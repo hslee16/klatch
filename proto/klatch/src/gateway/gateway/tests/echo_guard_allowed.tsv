@@ -63,9 +63,7 @@ keys/file.rs	get	"{} is readable by other users (mode {:o}); fix it with chmod 6
 keys/file.rs	get	"{}: {e}"	e	the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
 keys/file.rs	get	"{}: {e}"	path.display()	the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
 init/mod.rs	plan	"{}: {e}; nothing was written"	e	the operating system error of a local file the operator named; a local CLI echo (see #1776)
-init/mod.rs	plan	"{}: {e}; nothing was written"	path.display()	a local path of the operator running klatch init; a local CLI echo (see #1776)
 init/mod.rs	plan_removal	"{}: {e}; nothing was written"	e	the operating system error of a local file the operator named; a local CLI echo (see #1776)
-init/mod.rs	plan_removal	"{}: {e}; nothing was written"	path.display()	a local path of the operator running klatch init; a local CLI echo (see #1776)
 commands/wait.rs	no_dm_yet	"`{}`: no direct messages with {name} yet; start them with `klatch dm {name} TEXT`"	name	the NAME part of the argument, checked by valid_name in resolve_dm_targets before this runs
 commands/messaging.rs	answer	"#{n} is not an open ask in {} (answered, closed or no such number); nothing was posted"	n	a number (the ask sequence, an i64 parsed by the argument parser), so it holds no text to escape
 commands/messaging.rs	answer	"<expression>"	e.into()	the text of a gateway Error (its own message, already built from escaped values), not typed text
