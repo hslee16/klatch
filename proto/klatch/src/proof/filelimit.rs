@@ -117,10 +117,7 @@ pub fn charge(db: &Path, now: i64) -> Result<(), Charge> {
     let (count, times) = match read_capped(&mut f) {
         Some((bytes, false)) => lines_to_times(&bytes, now),
         _ => {
-            return Err(Charge::Io(format!(
-                "{} is not a plain file of one link, or it is over {MAX_FILE_BYTES} bytes; inspect it and remove it",
-                file.display()
-            )));
+            return Err(Charge::Io(not_plain_message(&file)));
         }
     };
     let wait = limit::remaining(count, times.iter().copied().max().unwrap_or(0), now);
@@ -128,6 +125,22 @@ pub fn charge(db: &Path, now: i64) -> Result<(), Charge> {
         return Err(Charge::Wait(wait));
     }
     f.write_all(format!("{now}\n").as_bytes()).map_err(io)
+}
+
+/// Why a file of attempts was refused as unsafe to read; the path comes from the store location (`KLATCH_HOME`, #1805).
+fn not_plain_message(file: &Path) -> String {
+    format!(
+        "{} is not a plain file of one link, or it is over {MAX_FILE_BYTES} bytes; inspect it and remove it",
+        crate::domain::shown_path(file)
+    )
+}
+
+/// Why the lock on the file of attempts was not taken (#1805).
+fn locked_message(file: &Path) -> String {
+    format!(
+        "{} is locked by another process; find what holds it and try again",
+        crate::domain::shown_path(file)
+    )
 }
 
 /// How long `charge` waits for another holder of the lock before it refuses.
@@ -145,10 +158,7 @@ fn lock_within(f: &std::fs::File, file: &Path) -> Result<(), Charge> {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
             Err(TryLockError::WouldBlock) => {
-                return Err(Charge::Io(format!(
-                    "{} is locked by another process; find what holds it and try again",
-                    file.display()
-                )));
+                return Err(Charge::Io(locked_message(file)));
             }
             Err(TryLockError::Error(e)) => return Err(Charge::Io(e.to_string())),
         }
@@ -228,6 +238,25 @@ pub fn settle<S: PolicyStore + ?Sized>(db: &Path, store: &S, now: i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1805: the files of attempts named in a refusal sit beside a store the operator placed (`KLATCH_HOME`).
+    #[test]
+    fn the_attempts_file_is_named_escaped_in_every_message() {
+        use crate::domain::path_echo_fixture::{Scratch, clean, nasty_gone};
+        clean(&not_plain_message(&nasty_gone()));
+        clean(&locked_message(&nasty_gone()));
+        clean(&super::super::failed_attempt_note(
+            &nasty_gone().join("rooms.db"),
+        ));
+        // the real refusal: the file of attempts is over the size cap
+        let s = Scratch::new("filelimit");
+        let db = s.nasty().join("rooms.db");
+        std::fs::write(path_for(&db), vec![b'1'; MAX_FILE_BYTES as usize + 1]).unwrap();
+        match charge(&db, 1) {
+            Err(Charge::Io(why)) => clean(&why),
+            other => panic!("expected an Io refusal, got {other:?}"),
+        }
+    }
 
     fn dir() -> crate::store::test_dir::TestDir {
         crate::store::test_dir::TestDir::new("filelimit")
