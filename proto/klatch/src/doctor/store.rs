@@ -109,6 +109,28 @@ pub(super) fn unkeyed_store(db: &Path) -> Option<(Status, String, Option<&'stati
     })
 }
 
+/// The store line when the keystore did not answer in time.
+pub(super) fn keystore_stuck_line(db: &Path) -> String {
+    format!(
+        "store: {} is encrypted, but the keystore did not answer within {} seconds; a dialog asking whether klatch may read the key is probably waiting for you",
+        shown_path(db),
+        KEYSTORE_PATIENCE.as_secs()
+    )
+}
+
+/// The archives line when the store key could not be read.
+pub(super) fn archives_no_key_line(dir: &Path) -> String {
+    format!(
+        "archives: {} exists but the store key could not be read, so the files were not checked",
+        shown_path(dir)
+    )
+}
+
+/// The archives line when the directory could not be listed.
+pub(super) fn archives_unlistable_line(dir: &Path) -> String {
+    format!("archives: {} could not be listed", shown_path(dir))
+}
+
 pub(super) fn check_store(r: &mut Report, home: Option<&Path>) {
     let Some(db) = store_path(home) else {
         r.add(
@@ -125,7 +147,7 @@ pub(super) fn check_store(r: &mut Report, home: Option<&Path>) {
     let Some((warning, found)) = probe_key(&db) else {
         r.add(
             Status::Fail,
-            format!("store: {} is encrypted, but the keystore did not answer within {} seconds; a dialog asking whether klatch may read the key is probably waiting for you", shown_path(&db), KEYSTORE_PATIENCE.as_secs()),
+            keystore_stuck_line(&db),
             Some("answer the dialog (choose Always Allow), or run any klatch command once from a terminal; see #371 and #372"),
         );
         return;
@@ -170,17 +192,13 @@ pub(super) fn check_archives(r: &mut Report, home: Option<&Path>) {
     let Some(key) = key_within_patience(&db) else {
         r.add(
             Status::Warn,
-            format!("archives: {} exists but the store key could not be read, so the files were not checked", shown_path(&dir)),
+            archives_no_key_line(&dir),
             Some("fix the store line above first; archives open only with the store key"),
         );
         return;
     };
     let Ok(found) = klatch::store::list_archives(&dir, &key) else {
-        r.add(
-            Status::Warn,
-            format!("archives: {} could not be listed", shown_path(&dir)),
-            None,
-        );
+        r.add(Status::Warn, archives_unlistable_line(&dir), None);
         return;
     };
     report_archives(r, &dir, &found);

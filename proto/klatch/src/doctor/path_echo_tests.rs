@@ -152,3 +152,10 @@ fn a_settings_file_that_cannot_be_read_is_named_escaped() {
     std::fs::create_dir_all(&file).unwrap();
     clean(&hook_lines(&project, Path::new("/opt/klatch/klatch")));
 }
+
+#[test]
+fn the_stuck_keystore_and_the_archive_failures_name_the_path_escaped() {
+    clean(&store::keystore_stuck_line(&nasty_gone().join("rooms.db")));
+    clean(&store::archives_no_key_line(&nasty_gone()));
+    clean(&store::archives_unlistable_line(&nasty_gone()));
+}

@@ -92,9 +92,13 @@ fn a_project_that_is_not_trusted_names_the_file_and_the_config_escaped() {
         "hooks.json",
         &hooks_json().to_string(),
     );
-    let home = s.0.join("home");
+    let home = s.0.join("home").join(crate::path_echo_fixture::NASTY);
     write(&home, "config.toml", "");
     let out = text(&hook_findings(&home, Some(&project)));
+    assert!(
+        out.matches(crate::path_echo_fixture::ESCAPED).count() >= 2,
+        "{out}"
+    );
     assert!(out.contains("not recorded as trusted"), "{out}");
     clean(&out);
 }
