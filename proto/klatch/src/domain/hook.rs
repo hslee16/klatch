@@ -1,4 +1,4 @@
-use crate::domain::{BudgetLevel, Claim, Message, OpenAsk, ReleasedClaim, flat};
+use crate::domain::{BudgetLevel, Claim, Message, OpenAsk, ReleasedClaim, flat, safe_line};
 
 /// What one room contributes to a hook's output.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -492,7 +492,7 @@ fn render_within_at(digests: &[RoomDigest], now: i64, budget: usize, level: Budg
 
 /// Ask text as one bounded line: a hook must not let an ask forge lines or grow without limit.
 pub(crate) fn clip(text: &str) -> String {
-    let one = flat(text);
+    let one = crate::domain::text::safe_line(text);
     if one.chars().count() > 160 {
         let cut: String = one.chars().take(160).collect();
         format!("{cut}...")

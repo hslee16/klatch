@@ -380,17 +380,7 @@ fn token_shaped(value: &str) -> bool {
 
 /// A character that cannot be shown as it is: a control character, or one that reorders, hides or breaks text.
 fn unshowable(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{200b}'..='\u{200f}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{2069}'
-                | '\u{feff}'
-                | '\u{00ad}'
-        )
+    crate::domain::unshowable(c)
 }
 
 /// The text of a ref as it is shown: control characters and bidirectional overrides escaped, nothing else changed.

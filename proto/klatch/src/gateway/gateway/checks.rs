@@ -49,6 +49,11 @@ impl Text<'_> {
         self.0.chars().any(char::is_control)
     }
 
+    /// At most `max` bytes with no control, bidi or invisible format character (#1798); letters of any script stay.
+    fn showable(&self, max: usize) -> bool {
+        self.0.len() <= max && !self.0.chars().any(crate::domain::unshowable)
+    }
+
     /// At most `max` bytes with no control character.
     fn plain(&self, max: usize) -> bool {
         self.0.len() <= max && !self.has_control()
@@ -146,17 +151,21 @@ pub(super) fn check_session_id<'a>(session_id: impl Into<SessionId<'a>>) -> Resu
 
 pub(super) fn check_path<'a>(path: impl Into<ClaimPath<'a>>) -> Result<()> {
     let path = Text(path.into().0);
-    let ok = !path.0.is_empty() && path.plain(MAX_PATH_BYTES);
+    let ok = !path.0.is_empty() && path.showable(MAX_PATH_BYTES);
     invalid(
         ok,
-        format!("bad claim path: 1 to {MAX_PATH_BYTES} bytes, no control characters"),
+        format!(
+            "bad claim path: 1 to {MAX_PATH_BYTES} bytes, no control, bidi or invisible format characters"
+        ),
     )
 }
 
 pub(super) fn check_reason<'a>(reason: impl Into<ClaimReason<'a>>) -> Result<()> {
     invalid(
-        Text(reason.into().0).plain(MAX_REASON_BYTES),
-        format!("bad claim reason: at most {MAX_REASON_BYTES} bytes, no control characters"),
+        Text(reason.into().0).showable(MAX_REASON_BYTES),
+        format!(
+            "bad claim reason: at most {MAX_REASON_BYTES} bytes, no control, bidi or invisible format characters"
+        ),
     )
 }
 
@@ -178,6 +187,43 @@ mod tests {
         assert!(check_path("a\nb").is_err());
         assert!(check_path("x".repeat(MAX_PATH_BYTES).as_str()).is_ok());
         assert!(check_path("x".repeat(MAX_PATH_BYTES + 1).as_str()).is_err());
+    }
+
+    /// #1798: a claim path or reason from another member reaches a terminal, so bidi and invisible format characters
+    /// are refused (a filename spoof, `src/<U+202E>txt.exe`); letters of any script stay.
+    #[test]
+    fn a_path_or_reason_refuses_bidi_and_invisible_format_characters_but_keeps_letters() {
+        for bad in [
+            "\u{202e}",
+            "\u{200b}",
+            "\u{200d}",
+            "\u{2066}",
+            "\u{feff}",
+            "\u{2800}",
+            "\u{3164}",
+            "\u{115f}",
+            "\u{e0041}",
+            "\u{fe0f}",
+            "\u{ad}",
+            "\u{34f}",
+            "\u{61c}",
+            "\u{a0}",
+            "\u{3000}",
+        ] {
+            let p = format!("src/a{bad}txt.exe");
+            let e = check_path(p.as_str()).unwrap_err().to_string();
+            assert!(!e.contains(bad), "the refusal repeats the text: {e:?}");
+            assert!(check_reason(p.as_str()).is_err(), "{bad:?}");
+        }
+        for ok in [
+            "src/caf\u{e9}.rs",
+            "\u{6587}\u{66f8}/\u{3042}.md",
+            "\u{43f}\u{443}\u{442}\u{44c}",
+            "a b",
+        ] {
+            assert!(check_path(ok).is_ok(), "{ok:?}");
+            assert!(check_reason(ok).is_ok(), "{ok:?}");
+        }
     }
 
     #[test]

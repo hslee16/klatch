@@ -51,10 +51,7 @@ fn name(s: &str) -> String {
 fn plain(s: &str, max: usize) -> String {
     let mut out: String = s
         .chars()
-        .filter(|c| {
-            !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}'..='\u{200F}'
-                | '\u{061C}' | '\u{FEFF}')
-        })
+        .filter(|c| !crate::domain::hidden_format(*c))
         .map(|c| {
             if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
                 ' '

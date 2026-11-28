@@ -239,3 +239,27 @@ fn text_a_member_wrote_cannot_forge_a_line_or_grow_a_section_without_limit() {
         "a line grew without limit"
     );
 }
+
+#[test]
+fn a_claim_path_with_hidden_characters_is_escaped_in_the_card() {
+    let mut cl = claims();
+    cl[0].path = "src/\u{202e}txt.exe\u{2800}".into();
+    let card = card_of(&board(), &cl[0].owner.clone(), None, (&cl, NOW)).unwrap();
+    let text = render_card(&card, "lobby", NOW);
+    assert!(!text.contains(['\u{202e}', '\u{2800}']), "{text:?}");
+    assert!(text.contains("\\u{202e}"), "{text}");
+}
+
+#[test]
+fn a_scope_with_hidden_characters_is_escaped_in_the_card() {
+    let card = card_of(
+        &board(),
+        "alice",
+        Some("git:\u{202e}x\u{2800}".into()),
+        (&claims(), NOW),
+    )
+    .unwrap();
+    let text = render_card(&card, "lobby", NOW);
+    assert!(!text.contains(['\u{202e}', '\u{2800}']), "{text:?}");
+    assert!(text.contains("scope: git:\\u{202e}x\\u{2800}"), "{text}");
+}

@@ -2,7 +2,7 @@
 //! blocked; a shell command that only mentions one gets a warning, because a shell can touch anything. This is a
 //! guardrail and not a boundary: a claim is advisory to every other route into the file.
 
-use crate::domain::{Claim, flat, overlaps, scopes_collide};
+use crate::domain::{Claim, overlaps, safe_line, scopes_collide};
 
 /// The tools that write a file named in their input.
 pub const EDIT_TOOLS: [&str; 5] = ["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"];
@@ -133,7 +133,7 @@ pub(super) fn mine_or_unrelated(h: &Held, who: &Asker) -> bool {
 }
 
 fn clip(s: &str, n: usize) -> String {
-    let one = flat(s);
+    let one = safe_line(s);
     if one.chars().count() > n {
         format!("{}...", one.chars().take(n).collect::<String>())
     } else {
@@ -322,6 +322,22 @@ mod tests {
             judge_tool(&call, &asker(), &[held("src/api.rs", "bob", "")]),
             ToolVerdict::Allow
         );
+    }
+
+    #[test]
+    fn a_blocked_edit_shows_a_spoofed_path_and_reason_escaped() {
+        let t = ["/w/src/a".to_string()];
+        let mut h = held("src/a", "bob", "");
+        h.claim.path = "src/a\u{202e}txt.exe".into();
+        h.claim.reason = "why\u{200b}\u{2800}".into();
+        let mut call = edit(&t);
+        let target = ["/w/src/a\u{202e}txt.exe".to_string()];
+        call.targets = &target;
+        let ToolVerdict::Block(m) = judge_tool(&call, &asker(), &[h]) else {
+            panic!()
+        };
+        assert!(!m.contains(['\u{202e}', '\u{200b}', '\u{2800}']), "{m:?}");
+        assert!(m.contains("\\u{202e}"), "{m}");
     }
 
     #[test]

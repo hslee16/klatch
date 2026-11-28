@@ -5,7 +5,8 @@
 
 use crate::domain::hook::clip;
 use crate::domain::{
-    BOARD_LIST_LIMIT, Board, Claim, Offer, OpenAsk, OpenPr, Parked, Task, flat, secs_between,
+    BOARD_LIST_LIMIT, Board, Claim, Offer, OpenAsk, OpenPr, Parked, Task, flat, safe_line,
+    secs_between,
 };
 
 /// What the board and the live claims say about one member.
@@ -143,7 +144,7 @@ fn head(card: &Card, room: &str, now: i64) -> String {
         flat(&card.name)
     );
     if let Some(scope) = &card.scope {
-        out.push_str(&format!("  scope: {}\n", flat(scope)));
+        out.push_str(&format!("  scope: {}\n", safe_line(scope)));
     }
     let status = card
         .status

@@ -77,6 +77,58 @@ pub fn flat(s: &str) -> String {
         .collect()
 }
 
+/// A character that is not a control character but cannot be shown as itself: it reorders text (bidi marks, embeddings,
+/// overrides, isolates), is zero-width or invisible (joiners, the word joiner, the byte order mark, soft hyphen,
+/// fillers, the braille blank, the combining grapheme joiner, Mongolian free variation selectors, variation selectors,
+/// tags, interlinear and musical format characters, prepended-concatenation marks), a line or paragraph separator, or a
+/// space other than the plain one (no-break, ogham, the en and em spaces, narrow, medium mathematical, ideographic).
+/// Letters of every script are not on the list. This is the one table (#1798): the gateway refuses these in claim
+/// paths and reasons, and `safe_line` and ask refs escape them on the way out.
+pub fn hidden_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{a0}' | '\u{ad}' | '\u{34f}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61c}' | '\u{6dd}' | '\u{70f}'
+            | '\u{890}'..='\u{891}' | '\u{8e2}'
+            | '\u{115f}'..='\u{1160}' | '\u{1680}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{2000}'..='\u{200f}'
+            | '\u{2028}'..='\u{202f}'
+            | '\u{205f}'..='\u{206f}'
+            | '\u{2800}' | '\u{3000}' | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}' | '\u{ffa0}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}' | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
+}
+
+/// A character that is a control character or `hidden_format`.
+pub fn unshowable(c: char) -> bool {
+    c.is_control() || hidden_format(c)
+}
+
+/// `flat`, and every `hidden_format` character written as a `\u{..}` escape: text from another member shown on one
+/// line cannot steer a terminal, reorder a filename (`src/<U+202E>txt.exe`) or hide characters, and letters of every
+/// script are shown as they are (#1798).
+pub fn safe_line(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in flat(s).chars() {
+        if hidden_format(c) {
+            out.push_str(&format!("\\u{{{:x}}}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Strip trailing slashes; the empty path becomes "/".
 pub fn norm(p: &str) -> String {
     let t = p.trim_end_matches('/');
@@ -181,6 +233,24 @@ pub(crate) fn short_strings(pieces: &[&str]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    /// #1798: a stored claim path may hold bidi or invisible characters; a line shows them as escapes and keeps letters.
+    #[test]
+    fn safe_line_escapes_hidden_characters_and_keeps_letters() {
+        assert_eq!(
+            super::safe_line("src/\u{202e}txt.exe"),
+            "src/\\u{202e}txt.exe"
+        );
+        assert_eq!(
+            super::safe_line("a\u{2800}b\u{3164}\u{e0041}"),
+            "a\\u{2800}b\\u{3164}\\u{e0041}"
+        );
+        assert_eq!(super::safe_line("a\nb\u{1b}"), "a b ");
+        assert_eq!(
+            super::safe_line("caf\u{e9} \u{6587}\u{66f8}"),
+            "caf\u{e9} \u{6587}\u{66f8}"
+        );
+    }
+
     #[test]
     fn shown_leaves_a_plain_name_alone_and_escapes_the_rest() {
         for plain in [

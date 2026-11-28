@@ -146,7 +146,7 @@ pub(super) fn claim(ctx: &Ctx, a: &ClaimArgs) -> Result<()> {
             "last released by {} {}s ago: {} (re-read it before you edit)",
             flat(&n.owner),
             klatch::domain::secs_between(ctx.now, n.ts),
-            flat(&n.note)
+            klatch::domain::safe_line(&n.note)
         );
     }
     Ok(())
@@ -207,20 +207,25 @@ pub(super) fn asks(ctx: &Ctx, room: &str) -> Result<()> {
 
 pub(super) fn claims(ctx: &Ctx, room: &str) -> Result<()> {
     for c in ctx.t.claims(room)? {
-        let scope = if c.scope.is_empty() {
-            String::new()
-        } else {
-            format!("\tscope: {}", c.scope)
-        };
-        println!(
-            "{}\t{}\t{}s left\t{}{scope}",
-            c.path,
-            c.owner,
-            klatch::domain::secs_between(c.expires, ctx.now),
-            flat(&c.reason)
-        );
+        println!("{}", claim_line(&c, ctx.now));
     }
     Ok(())
+}
+
+/// One `klatch claims` row.
+fn claim_line(c: &klatch::domain::Claim, now: i64) -> String {
+    let scope = if c.scope.is_empty() {
+        String::new()
+    } else {
+        format!("\tscope: {}", klatch::domain::safe_line(&c.scope))
+    };
+    format!(
+        "{}\t{}\t{}s left\t{}{scope}",
+        klatch::domain::safe_line(&c.path),
+        klatch::domain::safe_line(&c.owner),
+        klatch::domain::secs_between(c.expires, now),
+        klatch::domain::safe_line(&c.reason)
+    )
 }
 
 /// `klatch summary [ROOM]` (#1414): the human's one-screen view. It only reads, through the same guarded reads as
@@ -265,6 +270,26 @@ fn no_card(name: &str, room: &str) -> String {
 #[cfg(test)]
 mod echo_tests {
     use super::*;
+
+    /// #1798: an older store may hold a claim whose path or reason has bidi or invisible characters.
+    #[test]
+    fn a_stored_claim_lists_with_hidden_characters_escaped() {
+        let c = klatch::domain::Claim {
+            path: "src/\u{202e}txt.exe".into(),
+            owner: "bob".into(),
+            reason: "r\u{200b}x\u{2800}".into(),
+            expires: 100,
+            scope: "git:\u{202e}x".into(),
+        };
+        let line = claim_line(&c, 40);
+        assert!(line.contains("src/\\u{202e}txt.exe"), "{line}");
+        assert!(line.contains("r\\u{200b}x\\u{2800}"), "{line}");
+        assert!(line.contains("git:\\u{202e}x"), "{line}");
+        assert!(
+            !line.contains(['\u{202e}', '\u{200b}', '\u{2800}']),
+            "{line:?}"
+        );
+    }
 
     /// #1776: the words of a refused claim are typed text; none of them may reach the terminal raw.
     #[test]

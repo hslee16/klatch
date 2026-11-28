@@ -161,3 +161,21 @@ fn a_digest_with_only_an_aged_claim_is_not_quiet() {
     };
     assert!(!d.is_quiet());
 }
+
+/// #1798: a claim path or a release note from another member never reaches the hook with a bidi or invisible character.
+#[test]
+fn a_claim_path_with_hidden_characters_is_escaped_in_the_hook() {
+    let bad = "src/\u{202e}txt.exe\u{200b}\u{2800}";
+    let mut d = hostile_digest();
+    d.claims[0].path = bad.into();
+    d.released[0].path = bad.into();
+    d.released[0].note = Some(bad.into());
+    d.aged[0].path = bad.into();
+    d.cycles[0].path = bad.into();
+    let out = render_hook(&[d], 10);
+    assert!(
+        !out.contains(['\u{202e}', '\u{200b}', '\u{2800}']),
+        "{out:?}"
+    );
+    assert!(out.contains("\\u{202e}"), "{out}");
+}

@@ -6,16 +6,16 @@ fn render_claims(d: &RoomDigest, now: i64, out: &mut String) {
     for c in &d.claims {
         out.push_str(&format!(
             "  claim: {} holds {} for {}s more; avoid editing it\n",
-            flat(&c.owner),
-            flat(&c.path),
+            safe_line(&c.owner),
+            safe_line(&c.path),
             crate::domain::secs_between(c.expires, now)
         ));
     }
     for r in &d.released {
         out.push_str(&format!(
             "  claim released: {} no longer holds {}",
-            flat(&r.owner),
-            flat(&r.path)
+            safe_line(&r.owner),
+            safe_line(&r.path)
         ));
         if let Some(note) = r.note.as_deref().filter(|n| !n.is_empty()) {
             out.push_str(&format!(": {} (re-read it before you edit)", clip(note)));
@@ -29,7 +29,7 @@ fn render_aged_claims(d: &RoomDigest, out: &mut String) {
     for a in &d.aged {
         out.push_str(&format!(
             "  your claim on {} has been held for {}; release it if you are done, or ignore this to keep it\n",
-            flat(&a.path),
+            safe_line(&a.path),
             crate::domain::parked::span(a.held_secs)
         ));
     }
@@ -40,8 +40,8 @@ fn render_cycle_notices(d: &RoomDigest, out: &mut String) {
     for c in &d.cycles {
         out.push_str(&format!(
             "  deadlock: your wait for {} is now part of a cycle: {} took a claim and waits, directly or through others, for something you hold, so you yield: release the claims you hold in this room, wait, then try again\n",
-            flat(&c.path),
-            flat(&c.holder)
+            safe_line(&c.path),
+            safe_line(&c.holder)
         ));
     }
 }
