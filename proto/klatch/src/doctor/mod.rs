@@ -4,9 +4,12 @@
 //! store it reads, #1701) and never prints a key.
 
 mod hooks;
+#[cfg(test)]
+mod path_echo_tests;
 mod session;
 mod store;
 
+use klatch::domain::shown_path;
 use std::io::Write;
 use std::path::Path;
 
@@ -55,6 +58,15 @@ impl Report {
     }
 }
 
+/// The line that names this binary.
+fn binary_line(exe: &Path) -> String {
+    format!(
+        "binary: klatch {} at {}",
+        crate::version_text(),
+        shown_path(&exe)
+    )
+}
+
 /// Run every probe, print the report and return whether nothing failed.
 pub fn run(
     project_dir: &Path,
@@ -63,15 +75,7 @@ pub fn run(
     out: &mut dyn Write,
 ) -> std::io::Result<bool> {
     let mut r = Report { lines: Vec::new() };
-    r.add(
-        Status::Ok,
-        format!(
-            "binary: klatch {} at {}",
-            crate::version_text(),
-            exe.display()
-        ),
-        None,
-    );
+    r.add(Status::Ok, binary_line(exe), None);
     store::check_store(&mut r, home);
     store::check_archives(&mut r, home);
     store::check_growth(&mut r, home);
