@@ -72,17 +72,49 @@ fn one_ref(
 fn read_snippet(path: &str) -> Result<String> {
     use std::io::Read;
     let cap = klatch::domain::MAX_SNIPPET_BYTES;
-    let file = std::fs::File::open(path)
-        .map_err(|e| anyhow::anyhow!("cannot read snippet file {path}: {e}"))?;
+    let file = std::fs::File::open(path).map_err(|e| {
+        anyhow::anyhow!(
+            "cannot read snippet file {}: {e}",
+            klatch::domain::shown(path)
+        )
+    })?;
     let mut bytes = Vec::new();
     file.take(cap as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| anyhow::anyhow!("cannot read snippet file {path}: {e}"))?;
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "cannot read snippet file {}: {e}",
+                klatch::domain::shown(path)
+            )
+        })?;
     if bytes.len() > cap {
         bail!(
-            "the snippet file {path} is over {cap} bytes; nothing was cut, send the relevant part"
+            "the snippet file {} is over {cap} bytes; nothing was cut, send the relevant part",
+            klatch::domain::shown(path)
         );
     }
-    String::from_utf8(bytes)
-        .map_err(|_| anyhow::anyhow!("the snippet file {path} is not UTF-8 text"))
+    String::from_utf8(bytes).map_err(|_| {
+        anyhow::anyhow!(
+            "the snippet file {} is not UTF-8 text",
+            klatch::domain::shown(path)
+        )
+    })
+}
+
+#[cfg(test)]
+mod echo_tests {
+    use super::*;
+
+    /// #1776: the path of a snippet file is typed text; none of it may reach the terminal raw.
+    #[test]
+    fn a_snippet_path_is_echoed_escaped() {
+        let e = read_snippet("/nonexistent/\u{1b}]0;PWN\u{7}\u{1b}[2J\u{202e}\u{200b}")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("\\u{1b}"), "{e}");
+        assert!(
+            !e.chars().any(|c| c.is_control()) && !e.contains(['\u{202e}', '\u{200b}']),
+            "{e:?}"
+        );
+    }
 }

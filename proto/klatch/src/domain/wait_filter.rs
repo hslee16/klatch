@@ -132,6 +132,10 @@ mod tests {
             let e = resolve_dm_targets(std::slice::from_ref(&a), "me").unwrap_err();
             assert_escaped(&e, &a);
         }
+        let a = format!("dm:me:only={h}");
+        let e = resolve_dm_targets(std::slice::from_ref(&a), "me").unwrap_err();
+        assert!(e.contains("is yourself"), "{e}");
+        assert_escaped(&e, &a);
         let e = resolve_dm_targets(&["dm:me".to_string()], "me").unwrap_err();
         assert!(e.contains("`dm:me` is yourself"), "{e}");
     }

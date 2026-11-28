@@ -122,7 +122,8 @@ pub(super) fn claim_target(path: String, more: &[String]) -> Result<String> {
             .collect::<Vec<_>>()
             .join(" ");
         bail!(
-            "a claim names one target, and `{words}` is more than one word or only a noun. Write it as one word, like `ticket:602`, or quote a path that has spaces: `\"my dir/file.md\"`. (A `#` starts a shell comment, so `ticket #602` is just `ticket`.)"
+            "a claim names one target, and `{}` is more than one word or only a noun. Write it as one word, like `ticket:602`, or quote a path that has spaces: `\"my dir/file.md\"`. (A `#` starts a shell comment, so `ticket #602` is just `ticket`.)",
+            klatch::domain::shown(words)
         );
     }
     Ok(path)
@@ -174,11 +175,7 @@ pub(super) fn card(ctx: &Ctx, room: &str, member: Option<&str>) -> Result<()> {
             print!("{}", klatch::domain::render_card(&card, room, ctx.now));
             Ok(())
         }
-        None => bail!(
-            "{} has no card in {}: not on its board (not in the room, or not seen for over 10 minutes)",
-            flat(name),
-            flat(room)
-        ),
+        None => Err(anyhow::Error::msg(no_card(name, room))),
     }
 }
 
@@ -254,4 +251,44 @@ fn summary(ctx: &Ctx, room: Option<String>) -> Result<()> {
         klatch::domain::render_summary(&g.rooms, g.more, g.not_shown, ctx.now)
     );
     Ok(())
+}
+
+/// The refusal for a member with no card in a room.
+fn no_card(name: &str, room: &str) -> String {
+    format!(
+        "{} has no card in {}: not on its board (not in the room, or not seen for over 10 minutes)",
+        klatch::domain::shown(name),
+        klatch::domain::shown(room)
+    )
+}
+
+#[cfg(test)]
+mod echo_tests {
+    use super::*;
+
+    /// #1776: the words of a refused claim are typed text; none of them may reach the terminal raw.
+    #[test]
+    fn a_refused_claim_echoes_its_words_escaped() {
+        let e = claim_target(
+            "lobby".to_string(),
+            &["\u{1b}]0;PWN\u{7}\u{1b}[2J\u{202e}\u{200b}".to_string()],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("\\u{1b}"), "{e}");
+        assert!(
+            !e.chars().any(|c| c.is_control()) && !e.contains(['\u{202e}', '\u{200b}']),
+            "{e:?}"
+        );
+    }
+
+    #[test]
+    fn a_missing_card_echoes_the_member_and_room_escaped() {
+        let e = no_card("\u{1b}[2J\u{202e}\u{200b}", "\u{1b}[2J\u{202e}\u{200b}");
+        assert!(e.contains("\\u{1b}"), "{e}");
+        assert!(
+            !e.chars().any(|c| c.is_control()) && !e.contains(['\u{202e}', '\u{200b}']),
+            "{e:?}"
+        );
+    }
 }
