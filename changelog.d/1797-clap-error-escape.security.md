@@ -1,0 +1,1 @@
+- A bad command-line value, flag or subcommand is no longer echoed raw in the parse error: every character outside printable ASCII is written as a `\u{..}` escape, so a hostile argument cannot set the terminal title, clear the screen or reverse the text (#1797). Usage text, help and exit codes are unchanged.
