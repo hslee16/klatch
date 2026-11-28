@@ -409,3 +409,39 @@ fn giving_a_place_back_never_goes_below_zero() {
     give_back(&count);
     assert_eq!(count.load(Ordering::SeqCst), 1);
 }
+
+/// #1796: the failure of a reload names a path escaped, and the classifier strips that escaped form (not the raw path), so
+/// a directory named like a message still cannot change the answer.
+#[test]
+fn a_failure_naming_an_escaped_path_is_classified_by_its_words() {
+    let mut f = files();
+    f.cert = PathBuf::from("/d/client CRL file\u{1b}\u{202e}/c.pem");
+    let said = format!(
+        "cannot read the server certificate {}: NotFound",
+        crate::shown_path::shown_path(&f.cert)
+    );
+    assert!(said.contains("\\u{1b}"), "{said}");
+    assert_eq!(classify(&anyhow::anyhow!("{said}"), &f), Kind::Certificate);
+}
+
+/// #1796: a reload whose client CA file holds no certificate names the file escaped.
+#[test]
+fn the_empty_client_ca_refusal_of_a_reload_is_escaped() {
+    use crate::shown_path_tests::{Scratch, clean, err, nasty_in};
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new("reload-ca");
+    let ca = nasty_in(&s.0);
+    std::fs::write(&ca, b"\n").unwrap();
+    std::fs::set_permissions(&ca, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let mut files = files();
+    files.client_ca = ca;
+    let opts = Options {
+        listen: "127.0.0.1:0".into(),
+        max_connections: 4,
+        files,
+        allow_off_loopback: false,
+        limits: crate::tls_limits::Limits::defaults(4),
+        ws: Default::default(),
+    };
+    clean(&err(build(&opts, None)));
+}

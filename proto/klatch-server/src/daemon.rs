@@ -27,6 +27,7 @@
 //! session's bounded queue.
 
 use crate::conn_guard::{self, Registry, Slot};
+use crate::shown_path::shown_path;
 use anyhow::{Context, Result, bail};
 use klatch::domain::Principal;
 use klatch::gateway::{EvidenceTable, Identity, LocalIdentity, PeerEvidence};
@@ -126,13 +127,13 @@ pub fn directory_problem(dir: &Path, owner: u32, mode: u32, own_uid: u32) -> Opt
     if owner != own_uid {
         return Some(format!(
             "the socket directory {} is not safe: it is owned by uid {owner}, not by uid {own_uid} (the user running the daemon)",
-            dir.display()
+            shown_path(dir)
         ));
     }
     (mode & 0o022 != 0).then(|| {
         format!(
             "the socket directory {} is not safe: it is writable by its group or by others (mode {:o}); make it owned by you and not group or world writable (chmod 700)",
-            dir.display(),
+            shown_path(dir),
             mode & 0o777
         )
     })
@@ -143,7 +144,7 @@ fn own_uid() -> u32 {
 }
 
 /// The directory of `socket`, checked.
-fn checked_directory(socket: &Path) -> Result<PathBuf> {
+pub(crate) fn checked_directory(socket: &Path) -> Result<PathBuf> {
     if let Some(p) = path_problem(socket, path_limit()) {
         bail!("{p}");
     }
@@ -155,7 +156,7 @@ fn checked_directory(socket: &Path) -> Result<PathBuf> {
     let Some(md) = md else {
         bail!(
             "the socket directory {} does not exist or is not a directory",
-            dir.display()
+            shown_path(&dir)
         );
     };
     if let Some(p) = directory_problem(&dir, md.uid(), md.mode(), own_uid()) {
@@ -166,21 +167,21 @@ fn checked_directory(socket: &Path) -> Result<PathBuf> {
 
 /// Make the way free for a new socket at `path`: nothing there is fine; a socket nobody listens on (a dead daemon's) is
 /// removed; a live daemon's is never taken; anything else is never removed.
-fn clear_path(path: &Path) -> Result<()> {
+pub(crate) fn clear_path(path: &Path) -> Result<()> {
     let md = match std::fs::symlink_metadata(path) {
         Ok(md) => md,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => bail!("cannot look at {}: {e}", path.display()),
+        Err(e) => bail!("cannot look at {}: {e}", shown_path(path)),
     };
     if !md.file_type().is_socket() {
         bail!(
             "{} exists and is not a socket; not removing it",
-            path.display()
+            shown_path(path)
         );
     }
     // the one connect in this crate: a probe of the daemon's own socket path, to tell a live daemon from a dead one's file
     match UnixStream::connect(path) {
-        Ok(_) => bail!("a daemon is already listening on {}", path.display()),
+        Ok(_) => bail!("a daemon is already listening on {}", shown_path(path)),
         Err(e)
             if matches!(
                 e.kind(),
@@ -188,28 +189,36 @@ fn clear_path(path: &Path) -> Result<()> {
             ) =>
         {
             std::fs::remove_file(path)
-                .with_context(|| format!("cannot remove the stale socket {}", path.display()))
+                .with_context(|| format!("cannot remove the stale socket {}", shown_path(path)))
         }
         Err(e) => bail!(
             "cannot tell whether {} is in use ({e}); not removing it",
-            path.display()
+            shown_path(path)
         ),
     }
 }
 
+/// The line printed once the socket is bound.
+pub(crate) fn listening_line(socket: &Path, max_connections: usize) -> String {
+    format!(
+        "klatch-server: daemon listening on {} (local socket, mode 0600, up to {max_connections} connections)",
+        shown_path(socket)
+    )
+}
+
 /// The listening socket, and what is needed to remove it again (only if it is still ours).
-struct Bound {
+pub(crate) struct Bound {
     listener: UnixListener,
     path: PathBuf,
     ident: (u64, u64),
 }
 
-fn bind(path: &Path) -> Result<Bound> {
+pub(crate) fn bind(path: &Path) -> Result<Bound> {
     // the file is born 0600: no moment where it is more open than that
     let old = unsafe { libc::umask(0o177) };
     let bound = UnixListener::bind(path);
     unsafe { libc::umask(old) };
-    let listener = bound.with_context(|| format!("cannot listen on {}", path.display()))?;
+    let listener = bound.with_context(|| format!("cannot listen on {}", shown_path(path)))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     let md = std::fs::symlink_metadata(path)?;
     listener.set_nonblocking(true)?;
@@ -337,11 +346,7 @@ pub fn run(opts: &Options) -> Result<()> {
     clear_path(&opts.socket)?;
     let bound = bind(&opts.socket)?;
     install_signal_handlers();
-    eprintln!(
-        "klatch-server: daemon listening on {} (local socket, mode 0600, up to {} connections)",
-        opts.socket.display(),
-        opts.max_connections
-    );
+    eprintln!("{}", listening_line(&opts.socket, opts.max_connections));
     let shared = Shared {
         backend: gateway.session_backend(),
         claude_code_at: klatch::member::peer_runs_claude_code,

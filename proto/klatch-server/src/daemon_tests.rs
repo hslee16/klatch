@@ -306,3 +306,39 @@ fn an_unknown_option_is_echoed_escaped() {
         "{e:?}"
     );
 }
+
+use crate::shown_path_tests::{NASTY, Scratch, clean, err, nasty_in};
+
+/// #1796: every refusal of `clear_path` names the socket escaped.
+#[test]
+fn clear_path_errors_are_escaped() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new("clear");
+    // cannot look at: the parent is a file
+    let file = s.0.join("plain");
+    std::fs::write(&file, b"x").unwrap();
+    let blocked = Scratch::new("clear-blocked");
+    let under_file = file.join(NASTY);
+    clean(&err(clear_path(&under_file)));
+    // exists and is not a socket
+    let regular = nasty_in(&s.0);
+    std::fs::write(&regular, b"x").unwrap();
+    clean(&err(clear_path(&regular)));
+    // a live daemon
+    let live = nasty_in(&blocked.0);
+    let _listener = UnixListener::bind(&live).unwrap();
+    clean(&err(clear_path(&live)));
+    // cannot tell whether it is in use: no permission to connect
+    let denied_dir = Scratch::new("clear-denied");
+    let denied = nasty_in(&denied_dir.0);
+    let l = UnixListener::bind(&denied).unwrap();
+    std::fs::set_permissions(&denied, std::fs::Permissions::from_mode(0o000)).unwrap();
+    clean(&err(clear_path(&denied)));
+    drop(l);
+    // cannot remove the stale socket: the directory may not be changed
+    let stale_dir = Scratch::new("clear-stale");
+    let stale = nasty_in(&stale_dir.0);
+    drop(UnixListener::bind(&stale).unwrap());
+    std::fs::set_permissions(&stale_dir.0, std::fs::Permissions::from_mode(0o500)).unwrap();
+    clean(&err(clear_path(&stale)));
+}

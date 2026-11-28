@@ -9,6 +9,7 @@
 //! start that would have locked an issuer out into a refusal.
 
 use crate::der::{issuer_of, tlv};
+use crate::shown_path::shown_path;
 use crate::tls::Intermediate;
 use anyhow::{Result, bail};
 use ring::signature::{self, UnparsedPublicKey, VerificationAlgorithm};
@@ -133,7 +134,7 @@ pub fn check(
         if !verdicts.is_empty() && verdicts.iter().all(|v| *v == Verdict::Invalid) {
             bail!(
                 "the client CRL file {} holds a CRL (number {}) whose signature does not verify (or its key is not usable) against the certificate listed for its issuer in the client intermediates file: it would refuse every client of that issuer; replace the CRL, or the certificate in the intermediates file",
-                path.display(),
+                shown_path(path),
                 i + 1
             );
         }
@@ -223,6 +224,60 @@ mod tests {
             subject: subject.to_vec(),
             spki: spki.to_vec(),
         }]
+    }
+
+    /// #1796: a verifier that cannot be built (no CA at all) names the CRL file escaped.
+    #[test]
+    fn a_client_check_that_cannot_be_built_names_the_crl_file_escaped() {
+        use crate::shown_path_tests::{NASTY, Scratch, clean, err};
+        use std::os::unix::fs::PermissionsExt;
+        let (params, key, _) = ca(&rcgen::PKCS_ECDSA_P256_SHA256);
+        let dir = Scratch::new("nobuild");
+        let put = |name: String, text: String, mode: u32| {
+            let p = dir.0.join(name);
+            std::fs::write(&p, text).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+            p
+        };
+        let cert = params.self_signed(&key).unwrap().pem();
+        let now = SystemTime::now();
+        let list = CertificateRevocationListParams {
+            this_update: now.into(),
+            next_update: (now + Duration::from_secs(86_400)).into(),
+            crl_number: SerialNumber::from(1u64),
+            issuing_distribution_point: None,
+            revoked_certs: Vec::new(),
+            key_identifier_method: KeyIdMethod::Sha256,
+        };
+        let crl_pem = list
+            .signed_by(&Issuer::new(params.clone(), &key))
+            .unwrap()
+            .pem()
+            .unwrap();
+        let files = crate::tls::TlsFiles {
+            cert: put("c.pem".into(), cert, 0o644),
+            key: put("k.pem".into(), key.serialize_pem(), 0o600),
+            client_ca: dir.0.join("unused"),
+            client_crl: Some(put(format!("crl-{NASTY}"), crl_pem, 0o644)),
+            client_intermediates: None,
+        };
+        let text = err(crate::tls::build_config_at(
+            &files,
+            rustls::RootCertStore::empty(),
+            crate::tls_crl::Stage::Start,
+        ));
+        clean(&text);
+    }
+
+    /// #1796: the refusal names the CRL file escaped.
+    #[test]
+    fn a_forged_crl_refusal_names_the_file_escaped() {
+        let (params, _, cert) = ca(&rcgen::PKCS_ECDSA_P256_SHA256);
+        let forged =
+            CertificateRevocationListDer::from(crl(&params, &KeyPair::generate().unwrap()));
+        let path = Path::new("/d/no\u{1b}]0;PWN\u{7}\u{202e}dir\u{200b}s");
+        let err = check(&[forged], &[], &listed(&cert), path).unwrap_err();
+        crate::shown_path_tests::clean(&err.to_string());
     }
 
     #[test]
