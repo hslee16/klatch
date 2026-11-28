@@ -164,6 +164,14 @@ pub fn shown(value: impl AsRef<str>) -> String {
     out
 }
 
+/// A path as it may appear in text a person reads (#1805): lossy UTF-8, then [`shown`]. `Path::display` writes control,
+/// bidi and invisible characters as they are, so a path from a flag, an environment variable, a config or a file name
+/// could set a terminal title or reorder the text that follows it. Every print of such a path goes through here. A plain
+/// path comes back unchanged.
+pub fn shown_path(path: &std::path::Path) -> String {
+    shown(path.to_string_lossy())
+}
+
 /// Every string of 0 to 3 pieces drawn from `pieces` (multi-byte characters included).
 #[cfg(test)]
 pub(crate) fn short_strings(pieces: &[&str]) -> Vec<String> {

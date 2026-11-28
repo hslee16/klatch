@@ -169,11 +169,14 @@ pub use summary::{
     SUMMARY_LINE, SUMMARY_MAX_BYTES, SUMMARY_MAX_LINES, SUMMARY_ROOMS, SummaryRoom, gather,
     render_summary,
 };
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) mod path_echo_fixture;
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
 pub use text::{
     MAX_AUDIT_TARGET, MAX_PAYLOAD_BYTES, RESERVED_NAMES, TRUNCATED, flat, is_reserved_name,
-    mentions, norm, overlaps, secs_between, shown, valid_kind, valid_name,
+    mentions, norm, overlaps, secs_between, shown, shown_path, valid_kind, valid_name,
 };
 #[cfg(kani)]
 pub(crate) use toolguard::clean_bytes;

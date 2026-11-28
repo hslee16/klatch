@@ -3,6 +3,7 @@
 //! testable; the prompting and file writing are in `run`.
 
 use anyhow::{Context, bail};
+use klatch::domain::shown_path;
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -235,16 +236,16 @@ pub(crate) fn read_settings(path: &Path) -> anyhow::Result<Option<Value>> {
         return Ok(None);
     }
     let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", shown_path(&path)))?;
     let value = serde_json::from_str(&text)
-        .with_context(|| format!("{} is not valid JSON; nothing was written", path.display()))?;
+        .with_context(|| format!("{} is not valid JSON; nothing was written", shown_path(&path)))?;
     Ok(Some(value))
 }
 
 /// Read and merge one settings file; any failure stops the whole run before anything is written.
 fn plan(label: &'static str, path: PathBuf, bin: &str, choices: &Choices) -> anyhow::Result<Plan> {
     let existing = read_settings(&path)?;
-    let refuse = |e: String| anyhow::anyhow!("{}: {e}; nothing was written", path.display());
+    let refuse = |e: String| anyhow::anyhow!("{}: {e}; nothing was written", shown_path(&path));
     let mut merged = merge_hooks(
         existing.as_ref(),
         bin,
@@ -279,7 +280,7 @@ pub(crate) fn apply(plan: Plan, yes: bool, io: &mut Io) -> anyhow::Result<()> {
         merged,
     } = plan;
     if existing.as_ref() == Some(&merged) {
-        writeln!(io.out, "{} ({label}): already up to date", path.display())?;
+        writeln!(io.out, "{} ({label}): already up to date", shown_path(&path))?;
         return Ok(());
     }
     let old = existing
@@ -288,10 +289,10 @@ pub(crate) fn apply(plan: Plan, yes: bool, io: &mut Io) -> anyhow::Result<()> {
         .transpose()?
         .unwrap_or_default();
     let new = serde_json::to_string_pretty(&merged)?;
-    writeln!(io.out, "{} ({label}):", path.display())?;
+    writeln!(io.out, "{} ({label}):", shown_path(&path))?;
     write!(io.out, "{}", diff(&old, &new))?;
-    if !yes && !io.ask(&format!("Write {}?", path.display()), false)? {
-        writeln!(io.out, "skipped {}", path.display())?;
+    if !yes && !io.ask(&format!("Write {}?", shown_path(&path)), false)? {
+        writeln!(io.out, "skipped {}", shown_path(&path))?;
         return Ok(());
     }
     write_settings(&path, &new, io)
@@ -305,7 +306,7 @@ pub(crate) fn write_settings(path: &Path, text: &str, io: &mut Io) -> anyhow::Re
     let tmp = path.with_extension("json.klatch-tmp");
     std::fs::write(&tmp, format!("{text}\n"))?;
     std::fs::rename(&tmp, path)?;
-    writeln!(io.out, "wrote {}", path.display())?;
+    writeln!(io.out, "wrote {}", shown_path(&path))?;
     Ok(())
 }
 
@@ -356,7 +357,7 @@ fn plan_removal(label: &'static str, path: PathBuf) -> anyhow::Result<Removal> {
         Some(old) => {
             let mut new = old.clone();
             remove_hooks(&mut new)
-                .map_err(|e| anyhow::anyhow!("{}: {e}; nothing was written", path.display()))?;
+                .map_err(|e| anyhow::anyhow!("{}: {e}; nothing was written", shown_path(&path)))?;
             (new != old).then_some((old, new))
         }
     };
@@ -390,10 +391,10 @@ pub(crate) fn remove_from(
     } in removals
     {
         let Some((old, new)) = change else {
-            writeln!(io.out, "{} ({label}): nothing to remove", path.display())?;
+            writeln!(io.out, "{} ({label}): nothing to remove", shown_path(&path))?;
             continue;
         };
-        writeln!(io.out, "{} ({label}):", path.display())?;
+        writeln!(io.out, "{} ({label}):", shown_path(&path))?;
         let (old, new) = (
             serde_json::to_string_pretty(&old)?,
             serde_json::to_string_pretty(&new)?,
@@ -401,11 +402,11 @@ pub(crate) fn remove_from(
         write!(io.out, "{}", diff(&old, &new))?;
         if !yes
             && !io.ask(
-                &format!("Remove klatch's hooks from {}?", path.display()),
+                &format!("Remove klatch's hooks from {}?", shown_path(&path)),
                 false,
             )?
         {
-            writeln!(io.out, "skipped {}", path.display())?;
+            writeln!(io.out, "skipped {}", shown_path(&path))?;
             continue;
         }
         write_settings(&path, &new, io)?;
@@ -450,8 +451,8 @@ pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()
 /// changed here, and the check to run next. A set `KLATCH_HOME` wins over `~/.klatch`, as it does for the store.
 pub(crate) fn next_steps(klatch_home: Option<&std::ffi::OsStr>, home: Option<&Path>) -> String {
     let data = match (klatch_home, home) {
-        (Some(dir), _) => format!("{}", Path::new(dir).display()),
-        (None, Some(home)) => format!("{}", home.join(".klatch").display()),
+        (Some(dir), _) => shown_path(Path::new(dir)),
+        (None, Some(home)) => shown_path(&home.join(".klatch")),
         (None, None) => "~/.klatch".to_string(),
     };
     format!(
@@ -466,6 +467,8 @@ mod optional;
 mod pre_edit;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod path_echo_tests;
 pub use diff::*;
 pub use flags::*;
 pub use hooks::*;

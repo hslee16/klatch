@@ -9,5 +9,5 @@ use std::path::Path;
 /// `path` as plain ASCII: lossy UTF-8, then [`klatch::domain::shown`] (every character that is not printable ASCII, and
 /// the backslash, becomes a `\u{..}` escape; a very long path is cut). A plain path comes back unchanged.
 pub fn shown_path(path: &Path) -> String {
-    klatch::domain::shown(path.to_string_lossy())
+    klatch::domain::shown_path(path)
 }
