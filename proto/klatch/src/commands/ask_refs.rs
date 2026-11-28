@@ -119,9 +119,8 @@ mod echo_tests {
     }
 
     /// A scratch directory and a hostile name inside it, so the failing read has a real path to echo.
-    fn hostile_in_scratch(tag: &str) -> (std::path::PathBuf, String) {
-        let dir = std::env::temp_dir().join(format!("klatch-1776-{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+    fn hostile_in_scratch(tag: &str) -> (crate::test_dir::TestDir, String) {
+        let dir = crate::test_dir::TestDir::new(tag);
         let path = format!("{}/x\u{1b}]0;PWN\u{7}\u{202e}\u{200b}", dir.display());
         (dir, path)
     }
@@ -136,32 +135,32 @@ mod echo_tests {
 
     #[test]
     fn a_snippet_that_cannot_be_read_is_refused_with_its_path_escaped() {
-        let (dir, path) = hostile_in_scratch("dir");
+        let (dir, path) = hostile_in_scratch("snippet-dir");
         // opening a directory succeeds on unix and reading it fails
         std::fs::create_dir_all(&path).unwrap();
         let e = read_snippet(&path).unwrap_err().to_string();
         assert!(e.contains("cannot read snippet file"), "{e}");
         assert_clean(&e);
-        std::fs::remove_dir_all(dir).ok();
+        drop(dir);
     }
 
     #[test]
     fn an_oversize_snippet_is_refused_with_its_path_escaped() {
-        let (dir, path) = hostile_in_scratch("big");
+        let (dir, path) = hostile_in_scratch("snippet-big");
         std::fs::write(&path, vec![b'a'; klatch::domain::MAX_SNIPPET_BYTES + 1]).unwrap();
         let e = read_snippet(&path).unwrap_err().to_string();
         assert!(e.contains("is over"), "{e}");
         assert_clean(&e);
-        std::fs::remove_dir_all(dir).ok();
+        drop(dir);
     }
 
     #[test]
     fn a_snippet_that_is_not_text_is_refused_with_its_path_escaped() {
-        let (dir, path) = hostile_in_scratch("bin");
+        let (dir, path) = hostile_in_scratch("snippet-bin");
         std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
         let e = read_snippet(&path).unwrap_err().to_string();
         assert!(e.contains("not UTF-8"), "{e}");
         assert_clean(&e);
-        std::fs::remove_dir_all(dir).ok();
+        drop(dir);
     }
 }
