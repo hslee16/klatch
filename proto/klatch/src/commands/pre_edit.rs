@@ -143,4 +143,24 @@ mod tests {
         };
         assert!(pre_edit(&ctx, true).is_err());
     }
+
+    /// Review of #1802: the pre-edit step takes a passive claim by the same rules, so a hostile file name is not stored.
+    #[test]
+    fn a_file_name_with_a_bidi_character_is_not_claimed_by_the_pre_edit_step() {
+        let g = Rc::new(Gateway::new(
+            SqliteStore::open_in_memory().unwrap(),
+            Fixed,
+            AllowAll,
+        ));
+        let me = Principal::unattributed("alice");
+        g.join(&me, "lobby").unwrap();
+        let t = Direct::new(g.clone(), me.clone());
+        for (name, stored) in [("src/a\u{202e}txt.exe", 0), ("src/a.rs", 1)] {
+            let input = serde_json::json!({"tool_name": "Edit", "cwd": "/w",
+                "tool_input": {"file_path": format!("/w/{name}")}});
+            assert_eq!(claim_first(&t, &input), None);
+            assert_eq!(g.claims(&me, "lobby").unwrap().len(), stored, "{name:?}");
+            g.release_all(&me).unwrap();
+        }
+    }
 }

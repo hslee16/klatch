@@ -160,6 +160,17 @@ pub(super) fn check_path<'a>(path: impl Into<ClaimPath<'a>>) -> Result<()> {
     )
 }
 
+/// The path of a release: the old rule (1 to the limit bytes, no control character). A claim stored before bidi and
+/// invisible format characters were refused (#1798) can still be released by its holder; the release only ever finds
+/// the caller's own claim, and a miss says "no claim" without echoing the path.
+pub(super) fn check_release_path<'a>(path: impl Into<ClaimPath<'a>>) -> Result<()> {
+    let path = Text(path.into().0);
+    invalid(
+        !path.0.is_empty() && path.plain(MAX_PATH_BYTES),
+        format!("bad claim path: 1 to {MAX_PATH_BYTES} bytes, no control characters"),
+    )
+}
+
 pub(super) fn check_reason<'a>(reason: impl Into<ClaimReason<'a>>) -> Result<()> {
     invalid(
         Text(reason.into().0).showable(MAX_REASON_BYTES),

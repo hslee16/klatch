@@ -18,7 +18,10 @@ fn render_claims(d: &RoomDigest, now: i64, out: &mut String) {
             safe_line(&r.path)
         ));
         if let Some(note) = r.note.as_deref().filter(|n| !n.is_empty()) {
-            out.push_str(&format!(": {} (re-read it before you edit)", clip(note)));
+            out.push_str(&format!(
+                ": {} (re-read it before you edit)",
+                crate::domain::hook::claim_clip(note)
+            ));
         }
         out.push('\n');
     }

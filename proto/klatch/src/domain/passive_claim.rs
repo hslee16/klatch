@@ -27,8 +27,8 @@ pub fn never_claimed(path: &str) -> bool {
     NEVER_CLAIM.iter().any(|n| n.eq_ignore_ascii_case(name))
 }
 
-/// The claim name for an edited path, or none when it must not be claimed: empty, absolute, with `..`, a control
-/// character or more than 120 bytes; on the never-claim list; or a name that would not be a plain file claim (a work
+/// The claim name for an edited path, or none when it must not be claimed: empty, absolute, with `..`, a control,
+/// bidi or invisible format character (the set `check_path` refuses) or more than 120 bytes; on the never-claim list; or a name that would not be a plain file claim (a work
 /// item, an ask or a merge name is shared, and a file named like one must not turn into one).
 pub fn passive_path(path: &str) -> Option<String> {
     let plain = !path.is_empty()
@@ -38,7 +38,7 @@ pub fn passive_path(path: &str) -> Option<String> {
         && !path
             .split('/')
             .any(|s| s == ".." || s == "." || s.is_empty())
-        && !path.chars().any(char::is_control);
+        && !path.chars().any(super::unshowable);
     if !plain || never_claimed(path) {
         return None;
     }

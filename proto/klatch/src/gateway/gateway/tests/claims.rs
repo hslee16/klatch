@@ -130,3 +130,33 @@ fn claims_through_the_gateway_leave_event_rows_and_a_release_carries_its_hold_ti
     assert_eq!((h.handled, h.handled_wait_median), (1, Some(90)));
     assert_eq!((h.holds, h.hold_median), (1, Some(90)));
 }
+
+/// Review of #1802: a claim stored before the refusal can still be released by its holder (and by nobody else), so it
+/// does not have to wait for its lease to run out.
+#[test]
+fn the_holder_can_release_a_stored_claim_whose_path_would_now_be_refused() {
+    let g = open();
+    let (me, other) = (bob(), alice());
+    g.join(&me, "lobby").unwrap();
+    g.join(&other, "lobby").unwrap();
+    let path = "src/\u{202e}txt.exe";
+    g.store
+        .claim(&ClaimRequest::new(("lobby", "bob"), path, 60, ""), 500)
+        .unwrap();
+    assert_eq!(g.claims(&me, "lobby").unwrap().len(), 1);
+    let e = g.release(&other, "lobby", path).unwrap_err().to_string();
+    assert!(e.contains("no claim"), "{e}");
+    assert!(!e.contains('\u{202e}'), "{e:?}");
+    g.release(&me, "lobby", path).unwrap();
+    assert!(g.claims(&me, "lobby").unwrap().is_empty());
+    g.store
+        .claim(&ClaimRequest::new(("lobby", "bob"), path, 60, ""), 500)
+        .unwrap();
+    g.release_with_note(&me, ("lobby", path), "done").unwrap();
+    assert!(g.claims(&me, "lobby").unwrap().is_empty());
+    // a new claim on it is still refused
+    let e = g
+        .claim(&me, "lobby", &ClaimSpec::new(path, 60, ""))
+        .unwrap_err();
+    assert!(e.to_string().contains("bad claim path"), "{e}");
+}

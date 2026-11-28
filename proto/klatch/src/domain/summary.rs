@@ -47,24 +47,23 @@ fn name(s: &str) -> String {
         .collect()
 }
 
-/// Text with control characters as spaces, bidirectional and zero-width characters removed, cut to `max` characters.
+/// Text with control characters as spaces and bidirectional and zero-width characters written as `\u{..}` escapes
+/// (not dropped: two different paths must not look alike), cut to `max` characters without splitting an escape.
 fn plain(s: &str, max: usize) -> String {
-    let mut out: String = s
-        .chars()
-        .filter(|c| !crate::domain::hidden_format(*c))
-        .map(|c| {
-            if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
-                ' '
-            } else {
-                c
-            }
-        })
-        .take(max + 1)
-        .collect();
-    if out.chars().count() > max {
-        out = out.chars().take(max.saturating_sub(2)).collect();
-        out.push_str("..");
+    let pieces = crate::domain::safe_pieces(s);
+    let width = |p: &String| p.chars().count();
+    if pieces.iter().map(width).sum::<usize>() <= max {
+        return pieces.concat();
     }
+    let (mut out, mut len) = (String::new(), 0);
+    for p in &pieces {
+        if len + width(p) > max.saturating_sub(2) {
+            break;
+        }
+        out.push_str(p);
+        len += width(p);
+    }
+    out.push_str("..");
     out
 }
 

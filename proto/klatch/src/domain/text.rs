@@ -85,29 +85,44 @@ pub fn flat(s: &str) -> String {
 /// Letters of every script are not on the list. This is the one table (#1798): the gateway refuses these in claim
 /// paths and reasons, and `safe_line` and ask refs escape them on the way out.
 pub fn hidden_format(c: char) -> bool {
-    matches!(
-        c,
-        '\u{a0}' | '\u{ad}' | '\u{34f}'
-            | '\u{600}'..='\u{605}'
-            | '\u{61c}' | '\u{6dd}' | '\u{70f}'
-            | '\u{890}'..='\u{891}' | '\u{8e2}'
-            | '\u{115f}'..='\u{1160}' | '\u{1680}'
-            | '\u{17b4}'..='\u{17b5}'
-            | '\u{180b}'..='\u{180f}'
-            | '\u{2000}'..='\u{200f}'
-            | '\u{2028}'..='\u{202f}'
-            | '\u{205f}'..='\u{206f}'
-            | '\u{2800}' | '\u{3000}' | '\u{3164}'
-            | '\u{fe00}'..='\u{fe0f}'
-            | '\u{feff}' | '\u{ffa0}'
-            | '\u{fff9}'..='\u{fffb}'
-            | '\u{110bd}' | '\u{110cd}'
-            | '\u{13430}'..='\u{1343f}'
-            | '\u{1bca0}'..='\u{1bca3}'
-            | '\u{1d173}'..='\u{1d17a}'
-            | '\u{e0000}'..='\u{e0fff}'
-    )
+    HIDDEN_RANGES
+        .iter()
+        .any(|&(lo, hi)| (lo..=hi).contains(&(c as u32)))
 }
+
+/// The table behind `hidden_format`: inclusive code point ranges, sorted, a single character as `(x, x)`. The one
+/// place to change what is refused (#1798).
+pub const HIDDEN_RANGES: &[(u32, u32)] = &[
+    (0xa0, 0xa0),
+    (0xad, 0xad),
+    (0x34f, 0x34f),
+    (0x600, 0x605),
+    (0x61c, 0x61c),
+    (0x6dd, 0x6dd),
+    (0x70f, 0x70f),
+    (0x890, 0x891),
+    (0x8e2, 0x8e2),
+    (0x115f, 0x1160),
+    (0x1680, 0x1680),
+    (0x17b4, 0x17b5),
+    (0x180b, 0x180f),
+    (0x2000, 0x200f),
+    (0x2028, 0x202f),
+    (0x205f, 0x206f),
+    (0x2800, 0x2800),
+    (0x3000, 0x3000),
+    (0x3164, 0x3164),
+    (0xfe00, 0xfe0f),
+    (0xfeff, 0xfeff),
+    (0xffa0, 0xffa0),
+    (0xfff0, 0xfffb),
+    (0x110bd, 0x110bd),
+    (0x110cd, 0x110cd),
+    (0x13430, 0x1343f),
+    (0x1bca0, 0x1bca3),
+    (0x1d173, 0x1d17a),
+    (0xe0000, 0xe0fff),
+];
 
 /// A character that is a control character or `hidden_format`.
 pub fn unshowable(c: char) -> bool {
@@ -118,13 +133,34 @@ pub fn unshowable(c: char) -> bool {
 /// line cannot steer a terminal, reorder a filename (`src/<U+202E>txt.exe`) or hide characters, and letters of every
 /// script are shown as they are (#1798).
 pub fn safe_line(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in flat(s).chars() {
-        if hidden_format(c) {
-            out.push_str(&format!("\\u{{{:x}}}", c as u32));
-        } else {
-            out.push(c);
+    safe_pieces(s).concat()
+}
+
+/// The characters of `safe_line(s)` as pieces: a character, or the whole `\u{..}` escape of a hidden one.
+pub fn safe_pieces(s: &str) -> Vec<String> {
+    flat(s)
+        .chars()
+        .map(|c| {
+            if hidden_format(c) {
+                format!("\\u{{{:x}}}", c as u32)
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
+/// `safe_line(s)` cut to at most `n` characters, a cut marked `...`; an escape is kept whole or dropped, never split.
+pub fn safe_clip(s: &str, n: usize) -> String {
+    let (mut out, mut len) = (String::new(), 0);
+    for piece in safe_pieces(s) {
+        let w = piece.chars().count();
+        if len + w > n {
+            out.push_str("...");
+            return out;
         }
+        out.push_str(&piece);
+        len += w;
     }
     out
 }
@@ -233,6 +269,93 @@ pub(crate) fn short_strings(pieces: &[&str]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// The ranges of `hidden_format`, written out again from the Unicode names, so an edit to the table that moves an
+    /// endpoint is caught. A change to what is refused changes both lists (#1798).
+    const SPEC: &[(u32, u32)] = &[
+        (0xa0, 0xa0),
+        (0xad, 0xad),
+        (0x34f, 0x34f),
+        (0x600, 0x605),
+        (0x61c, 0x61c),
+        (0x6dd, 0x6dd),
+        (0x70f, 0x70f),
+        (0x890, 0x891),
+        (0x8e2, 0x8e2),
+        (0x115f, 0x1160),
+        (0x1680, 0x1680),
+        (0x17b4, 0x17b5),
+        (0x180b, 0x180f),
+        (0x2000, 0x200f),
+        (0x2028, 0x202f),
+        (0x205f, 0x206f),
+        (0x2800, 0x2800),
+        (0x3000, 0x3000),
+        (0x3164, 0x3164),
+        (0xfe00, 0xfe0f),
+        (0xfeff, 0xfeff),
+        (0xffa0, 0xffa0),
+        (0xfff0, 0xfffb),
+        (0x110bd, 0x110bd),
+        (0x110cd, 0x110cd),
+        (0x13430, 0x1343f),
+        (0x1bca0, 0x1bca3),
+        (0x1d173, 0x1d17a),
+        (0xe0000, 0xe0fff),
+    ];
+
+    fn hidden(cp: u32) -> bool {
+        char::from_u32(cp).is_some_and(hidden_format)
+    }
+
+    #[test]
+    fn every_range_endpoint_is_in_and_the_code_points_just_outside_are_out() {
+        for &(lo, hi) in HIDDEN_RANGES {
+            assert!(hidden(lo) && hidden(hi), "{lo:x}..{hi:x}");
+            let others = |cp: u32| HIDDEN_RANGES.iter().any(|&(l, h)| l <= cp && cp <= h);
+            assert!(hidden(lo - 1) == others(lo - 1), "below {lo:x}");
+            assert!(hidden(hi + 1) == others(hi + 1), "above {hi:x}");
+            assert!(lo - 1 != 0 || !hidden(0));
+        }
+        // sorted and not overlapping, so the table reads as one list
+        for w in HIDDEN_RANGES.windows(2) {
+            assert!(w[0].1 < w[1].0, "{w:x?}");
+        }
+    }
+
+    #[test]
+    fn the_table_is_exactly_the_spec_over_every_code_point() {
+        for cp in 0..=0x10ffffu32 {
+            let want = SPEC.iter().any(|&(l, h)| l <= cp && cp <= h);
+            assert_eq!(hidden(cp), want, "U+{cp:04X}");
+        }
+        for (cp, name) in [(0xfff0, "unassigned default ignorable"), (0xfff8, "same")] {
+            assert!(hidden(cp), "{name}");
+        }
+        for letter in ['a', 'Z', '7', '\u{e9}', '\u{6587}', '\u{43f}', '\u{1f600}'] {
+            assert!(!hidden_format(letter), "{letter:?}");
+        }
+    }
+
+    #[test]
+    fn safe_clip_never_splits_an_escape_and_marks_a_cut() {
+        let s = "ab\u{202e}cd";
+        assert_eq!(safe_clip(s, 20), "ab\\u{202e}cd");
+        // the escape is 8 characters: a cut inside it drops the whole escape
+        for n in 0..12 {
+            let out = safe_clip(s, n);
+            assert!(out.chars().count() <= n + 3, "{n}: {out}");
+            let body = out.strip_suffix("...").unwrap_or(&out);
+            let opens = body.matches("\\u{").count();
+            let whole = body.matches("\\u{202e}").count();
+            assert_eq!(opens, whole, "{n}: {out}");
+        }
+        assert_eq!(safe_clip(s, 3), "ab...");
+        assert_eq!(safe_clip("abc", 3), "abc");
+        assert_eq!(safe_clip("abcd", 3), "abc...");
+    }
+
     /// #1798: a stored claim path may hold bidi or invisible characters; a line shows them as escapes and keeps letters.
     #[test]
     fn safe_line_escapes_hidden_characters_and_keeps_letters() {
@@ -302,8 +425,6 @@ mod tests {
             );
         }
     }
-
-    use super::*;
 
     /// The old character-based form of `valid_name` and `valid_kind`, kept as the reference the byte form must match
     /// (the Kani proofs of #657 are over the byte form).

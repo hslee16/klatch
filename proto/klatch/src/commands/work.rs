@@ -142,14 +142,19 @@ pub(super) fn claim(ctx: &Ctx, a: &ClaimArgs) -> Result<()> {
     ctx.t.claim(room, &spec)?;
     println!("claimed {path} for {ttl}s (advisory)");
     if let Some(n) = earlier.filter(|n| n.owner != ctx.me) {
-        println!(
-            "last released by {} {}s ago: {} (re-read it before you edit)",
-            flat(&n.owner),
-            klatch::domain::secs_between(ctx.now, n.ts),
-            klatch::domain::safe_line(&n.note)
-        );
+        println!("{}", last_release_line(&n, ctx.now));
     }
     Ok(())
+}
+
+/// The line `klatch claim` prints when another member released the path before: the note is theirs, so it is escaped.
+fn last_release_line(n: &klatch::domain::ReleaseNote, now: i64) -> String {
+    format!(
+        "last released by {} {}s ago: {} (re-read it before you edit)",
+        klatch::domain::safe_line(&n.owner),
+        klatch::domain::secs_between(now, n.ts),
+        klatch::domain::safe_line(&n.note)
+    )
 }
 
 pub(super) fn scope_cmd(t: &dyn Transport, scope: Option<String>) -> Result<()> {
@@ -272,6 +277,24 @@ mod echo_tests {
     use super::*;
 
     /// #1798: an older store may hold a claim whose path or reason has bidi or invisible characters.
+    #[test]
+    fn the_last_released_line_escapes_a_hostile_note() {
+        let n = klatch::domain::ReleaseNote {
+            owner: "bob".into(),
+            note: "done\u{202e}gnp.exe\u{200b}\u{2800}".into(),
+            ts: 10,
+        };
+        let line = last_release_line(&n, 40);
+        assert!(
+            line.contains("done\\u{202e}gnp.exe\\u{200b}\\u{2800}"),
+            "{line}"
+        );
+        assert!(
+            !line.contains(['\u{202e}', '\u{200b}', '\u{2800}']),
+            "{line:?}"
+        );
+    }
+
     #[test]
     fn a_stored_claim_lists_with_hidden_characters_escaped() {
         let c = klatch::domain::Claim {

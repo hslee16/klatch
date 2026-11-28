@@ -2,7 +2,7 @@
 //! blocked; a shell command that only mentions one gets a warning, because a shell can touch anything. This is a
 //! guardrail and not a boundary: a claim is advisory to every other route into the file.
 
-use crate::domain::{Claim, overlaps, safe_line, scopes_collide};
+use crate::domain::{Claim, overlaps, scopes_collide};
 
 /// The tools that write a file named in their input.
 pub const EDIT_TOOLS: [&str; 5] = ["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"];
@@ -133,12 +133,7 @@ pub(super) fn mine_or_unrelated(h: &Held, who: &Asker) -> bool {
 }
 
 fn clip(s: &str, n: usize) -> String {
-    let one = safe_line(s);
-    if one.chars().count() > n {
-        format!("{}...", one.chars().take(n).collect::<String>())
-    } else {
-        one
-    }
+    crate::domain::safe_clip(s, n)
 }
 
 fn describe(h: &Held, now: i64) -> String {

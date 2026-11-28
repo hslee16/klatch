@@ -108,7 +108,13 @@ pub fn render_card(card: &Card, room: &str, now: i64) -> String {
     let claims: Vec<String> = card
         .claims
         .iter()
-        .map(|c| format!("{} ({}s left)", clip(&c.path), c.expires - now))
+        .map(|c| {
+            format!(
+                "{} ({}s left)",
+                crate::domain::hook::claim_clip(&c.path),
+                c.expires - now
+            )
+        })
         .collect();
     section(&mut out, "claims:", &claims, "claims");
     let tasks: Vec<String> = card.tasks.iter().map(|t| t.line(now, false)).collect();

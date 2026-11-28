@@ -114,6 +114,19 @@ fn hostile_names_paths_and_status_text_cannot_inject_lines_or_controls() {
 }
 
 #[test]
+fn hidden_characters_in_a_path_are_escaped_so_two_paths_do_not_look_alike() {
+    let mut r = room("lobby");
+    r.claims = vec![
+        claim("src/a\u{202e}txt.exe", "bob", 50),
+        claim("src/atxt.exe", "bob", 50),
+    ];
+    let out = render_summary(&[r], 0, 0, NOW);
+    no_control_or_bidi(&out);
+    assert!(out.contains("src/a\\u{202e}txt.exe"), "{out}");
+    assert!(out.contains("src/atxt.exe"), "{out}");
+}
+
+#[test]
 fn every_line_is_clipped_and_long_status_text_is_cut() {
     let mut r = room("lobby");
     r.board.members = vec![member("alice", 1, Some(&"x".repeat(5000)))];

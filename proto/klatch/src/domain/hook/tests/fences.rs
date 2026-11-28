@@ -179,3 +179,17 @@ fn a_claim_path_with_hidden_characters_is_escaped_in_the_hook() {
     );
     assert!(out.contains("\\u{202e}"), "{out}");
 }
+
+/// Review of #1802: the hook's clip is for message text and shows an emoji whole; only a claim's own text is escaped.
+#[test]
+fn clip_keeps_an_emoji_whole_and_claim_clip_never_splits_an_escape() {
+    let heart = "ship it \u{2764}\u{fe0f} \u{1f468}\u{200d}\u{1f469}";
+    assert_eq!(clip(heart), heart);
+    let note = format!("{}\u{202e}tail", "n".repeat(157));
+    let out = claim_clip(&note);
+    assert!(!out.contains('\u{202e}'), "{out:?}");
+    assert!(out.ends_with("..."), "{out}");
+    assert!(!out.contains("\\u{2"), "an escape was split: {out}");
+    let whole = claim_clip(&format!("{}\u{202e}", "n".repeat(100)));
+    assert!(whole.ends_with("\\u{202e}"), "{whole}");
+}

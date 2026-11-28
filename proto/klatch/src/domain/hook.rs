@@ -490,9 +490,14 @@ fn render_within_at(digests: &[RoomDigest], now: i64, budget: usize, level: Budg
     out
 }
 
+/// A claim's own text (a path, a release note) as one bounded line with hidden characters escaped, an escape never cut.
+pub(crate) fn claim_clip(text: &str) -> String {
+    crate::domain::safe_clip(text, 160)
+}
+
 /// Ask text as one bounded line: a hook must not let an ask forge lines or grow without limit.
 pub(crate) fn clip(text: &str) -> String {
-    let one = crate::domain::text::safe_line(text);
+    let one = flat(text);
     if one.chars().count() > 160 {
         let cut: String = one.chars().take(160).collect();
         format!("{cut}...")

@@ -173,8 +173,8 @@ pub use summary::{
 pub(crate) use text::safe_name_bytes;
 pub use text::{
     MAX_AUDIT_TARGET, MAX_PAYLOAD_BYTES, RESERVED_NAMES, TRUNCATED, flat, hidden_format,
-    is_reserved_name, mentions, norm, overlaps, safe_line, secs_between, shown, unshowable,
-    valid_kind, valid_name,
+    is_reserved_name, mentions, norm, overlaps, safe_clip, safe_line, safe_pieces, secs_between,
+    shown, unshowable, valid_kind, valid_name,
 };
 #[cfg(kani)]
 pub(crate) use toolguard::clean_bytes;

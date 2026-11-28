@@ -456,7 +456,7 @@ fn a_release_that_finds_no_claim_names_a_hostile_path_capped_and_ascii() {
     assert_bounded(&e.to_string(), "release no claim");
     let spoof = format!("/{}\u{202e}\u{e0041}x", "p".repeat(900));
     let e = g.release(&me, "lobby", &spoof).unwrap_err().to_string();
-    assert!(e.contains("bad claim path"), "{e}");
+    assert!(e.contains("no claim"), "{e}");
     assert!(!e.contains(['\u{202e}', '\u{e0041}']), "{e:?}");
     assert_bounded(&e, "release spoofed path");
 }
