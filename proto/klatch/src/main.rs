@@ -5,6 +5,7 @@
 mod admin;
 mod anchor;
 mod args;
+mod clap_safe;
 mod codex;
 mod commands;
 mod consent;
@@ -405,7 +406,7 @@ fn main() -> Result<()> {
     if let Ok(text) = std::env::var("KLATCH_TEST_PANIC") {
         panic!("{text}");
     }
-    let cli = Cli::parse();
+    let cli: Cli = clap_safe::parse();
     let hook_event = match &cli.cmd {
         Cmd::Agents(AgentsCmd::Hook { event, .. }) => Some(event.clone()),
         _ => None,
