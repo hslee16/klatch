@@ -105,7 +105,7 @@ fn dispatch(words: Vec<String>) -> Result<()> {
         Ok(c) => c,
         Err(e) => {
             // help and usage errors print and the shell goes on
-            let _ = e.print();
+            crate::clap_safe::report(e);
             return Ok(());
         }
     };
