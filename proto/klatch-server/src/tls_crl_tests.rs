@@ -34,7 +34,10 @@ fn a_file_owned_by_another_user_than_the_one_the_server_runs_as_is_refused_befor
         text.contains("is not owned by the user running the server or by root"),
         "{text}"
     );
-    assert!(text.contains(&path.display().to_string()), "{text}");
+    assert!(
+        text.contains(&crate::shown_path::shown_path(&path)),
+        "{text}"
+    );
     // the file's own owner passes the check, and is stopped later, by what the file holds
     let own = read_crls_as(&path, &[], None, 0, Stage::Start, owner).expect_err("not a CRL");
     assert!(!own.to_string().contains("not owned"), "{own}");

@@ -19,6 +19,7 @@
 
 use crate::channel::SharedOut;
 use crate::loopback::{self, Handler, Head, Request, Response};
+use crate::shown_path::shown_path;
 pub use crate::webhook_translate::*;
 use anyhow::{Result, bail};
 use hmac::{Hmac, Mac};
@@ -97,14 +98,14 @@ impl Secret {
                 let meta = std::fs::metadata(path).map_err(|e| {
                     anyhow::anyhow!(
                         "cannot read the webhook secret file {}: {}",
-                        path.display(),
+                        shown_path(path),
                         e.kind()
                     )
                 })?;
                 if !meta.is_file() || meta.len() > 4096 {
                     bail!(
                         "the webhook secret file {} is not a small regular file",
-                        path.display()
+                        shown_path(path)
                     );
                 }
                 #[cfg(unix)]
@@ -113,14 +114,14 @@ impl Secret {
                     if meta.permissions().mode() & 0o077 != 0 {
                         bail!(
                             "the webhook secret file {} is readable by group or others; run chmod 600 on it",
-                            path.display()
+                            shown_path(path)
                         );
                     }
                 }
                 let bytes = std::fs::read(path).map_err(|e| {
                     anyhow::anyhow!(
                         "cannot read the webhook secret file {}: {}",
-                        path.display(),
+                        shown_path(path),
                         e.kind()
                     )
                 })?;
@@ -129,7 +130,7 @@ impl Secret {
                     .rposition(|b| *b != b'\n' && *b != b'\r')
                     .map_or(0, |i| i + 1);
                 Secret::new(bytes[..end].to_vec()).map_err(|_| {
-                    anyhow::anyhow!("the webhook secret file {} is empty", path.display())
+                    anyhow::anyhow!("the webhook secret file {} is empty", shown_path(path))
                 })
             }
         }

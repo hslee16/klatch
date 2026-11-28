@@ -43,6 +43,7 @@
 //! can reach the plaintext side. The pump is `tls_bridge.rs`.
 
 use crate::loopback::{Stream, connected_pair};
+use crate::shown_path::shown_path;
 use crate::tls_admit::SessionSlots;
 use crate::tls_crl;
 use crate::tls_limits::{Handshakes, Limits};
@@ -94,7 +95,7 @@ pub(crate) fn read_pem(path: &Path, what: &str, trusted: bool) -> Result<Vec<u8>
 /// `euid` or root and not writable by group or other (the words go into the refusal), `None` for a file that is not held
 /// to that rule.
 fn read_pem_as(path: &Path, what: &str, rule: Option<&str>, euid: u32) -> Result<Vec<u8>> {
-    let shown = path.display();
+    let shown = shown_path(path);
     let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -145,8 +146,8 @@ pub fn euid() -> u32 {
 
 /// The private key, read only after the file passed its checks: a regular file (opened without following a symbolic
 /// link, and without blocking, so a FIFO cannot hold startup), owned by this user, with no access for group or other.
-fn read_key(path: &Path) -> Result<PrivateKeyDer<'static>> {
-    let shown = path.display();
+pub(crate) fn read_key(path: &Path) -> Result<PrivateKeyDer<'static>> {
+    let shown = shown_path(path);
     let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -180,13 +181,13 @@ fn read_key(path: &Path) -> Result<PrivateKeyDer<'static>> {
 }
 
 /// The certificates of a PEM file (at least one).
-fn read_certs(path: &Path, what: &str) -> Result<Vec<CertificateDer<'static>>> {
+pub(crate) fn read_certs(path: &Path, what: &str) -> Result<Vec<CertificateDer<'static>>> {
     let bytes = read_pem(path, what, false)?;
     let certs: Vec<_> = CertificateDer::pem_slice_iter(&bytes)
         .collect::<Result<_, _>>()
-        .map_err(|_| anyhow::anyhow!("the {what} {} is not valid PEM", path.display()))?;
+        .map_err(|_| anyhow::anyhow!("the {what} {} is not valid PEM", shown_path(path)))?;
     if certs.is_empty() {
-        bail!("the {what} {} holds no certificate", path.display());
+        bail!("the {what} {} holds no certificate", shown_path(path));
     }
     Ok(certs)
 }
@@ -198,12 +199,12 @@ pub fn client_roots(path: &Path) -> Result<RootCertStore> {
     let mut roots = RootCertStore::empty();
     for ca in CertificateDer::pem_slice_iter(&bytes) {
         let ca = ca.map_err(|_| {
-            anyhow::anyhow!("the client CA file {} is not valid PEM", path.display())
+            anyhow::anyhow!("the client CA file {} is not valid PEM", shown_path(path))
         })?;
         roots.add(ca).map_err(|_| {
             anyhow::anyhow!(
                 "the client CA file {} holds a certificate rustls cannot use",
-                path.display()
+                shown_path(path)
             )
         })?;
     }
@@ -238,7 +239,7 @@ pub struct Intermediate {
 /// another user (#1648).
 pub(crate) fn read_intermediates_as(path: &Path, euid: u32) -> Result<Vec<Intermediate>> {
     const WHAT: &str = "client intermediates file";
-    let shown = path.display();
+    let shown = shown_path(path);
     let bytes = read_pem_as(
         path,
         WHAT,
@@ -317,7 +318,7 @@ pub fn build_config_at(
     let verifier = builder.build().map_err(|e| match &files.client_crl {
         Some(path) => anyhow::anyhow!(
             "cannot build the client certificate check from the client CRL file {}: {e}",
-            path.display()
+            shown_path(path)
         ),
         None => anyhow::anyhow!("cannot build the client certificate check: {e}"),
     })?;
