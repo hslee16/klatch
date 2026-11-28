@@ -27,6 +27,7 @@
 //! **A stale CRL file.** A reload refuses a CRL file whose `nextUpdate` has passed while the CRLs in force are in date (the
 //! old configuration stays, the expiry is an ALERT line): see `tls_crl::Stage`.
 
+use crate::shown_path::shown_path;
 use crate::tls::{self, SharedConfig, TlsFiles};
 use crate::tls_crl::Stage;
 use crate::wire_https::Options;
@@ -131,7 +132,7 @@ fn classify(error: &anyhow::Error, files: &TlsFiles) -> Kind {
         files.client_intermediates.as_ref(),
     ];
     for p in paths.into_iter().flatten() {
-        text = text.replace(&p.display().to_string(), "");
+        text = text.replace(&shown_path(p), "");
     }
     if text.contains("do not fit together") {
         Kind::NoFit
@@ -160,7 +161,7 @@ fn build(opts: &Options, in_force_due: Option<i64>) -> Result<Built> {
     if roots.is_empty() {
         bail!(
             "the client CA file {} holds no certificate",
-            opts.files.client_ca.display()
+            shown_path(&opts.files.client_ca)
         );
     }
     tls::build_config_at(&opts.files, roots, Stage::Reload { in_force_due })

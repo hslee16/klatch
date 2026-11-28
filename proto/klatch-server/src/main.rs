@@ -23,6 +23,9 @@ mod loopback;
 mod loopback_tests;
 mod mcp_http;
 mod panic_log;
+mod shown_path;
+#[cfg(test)]
+mod shown_path_tests;
 mod tls;
 mod tls_admit;
 mod tls_bridge;
