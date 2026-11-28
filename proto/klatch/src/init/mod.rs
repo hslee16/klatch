@@ -237,8 +237,12 @@ pub(crate) fn read_settings(path: &Path) -> anyhow::Result<Option<Value>> {
     }
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", shown_path(&path)))?;
-    let value = serde_json::from_str(&text)
-        .with_context(|| format!("{} is not valid JSON; nothing was written", shown_path(&path)))?;
+    let value = serde_json::from_str(&text).with_context(|| {
+        format!(
+            "{} is not valid JSON; nothing was written",
+            shown_path(&path)
+        )
+    })?;
     Ok(Some(value))
 }
 
@@ -280,7 +284,11 @@ pub(crate) fn apply(plan: Plan, yes: bool, io: &mut Io) -> anyhow::Result<()> {
         merged,
     } = plan;
     if existing.as_ref() == Some(&merged) {
-        writeln!(io.out, "{} ({label}): already up to date", shown_path(&path))?;
+        writeln!(
+            io.out,
+            "{} ({label}): already up to date",
+            shown_path(&path)
+        )?;
         return Ok(());
     }
     let old = existing
@@ -464,11 +472,11 @@ mod diff;
 mod flags;
 mod hooks;
 mod optional;
+#[cfg(test)]
+mod path_echo_tests;
 mod pre_edit;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod path_echo_tests;
 pub use diff::*;
 pub use flags::*;
 pub use hooks::*;

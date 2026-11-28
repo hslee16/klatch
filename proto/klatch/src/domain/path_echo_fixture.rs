@@ -45,7 +45,10 @@ pub(crate) fn nasty_gone() -> PathBuf {
 /// `text` has no raw control, bidi or zero width character, and holds the escaped form.
 pub(crate) fn clean(text: &str) {
     no_raw(text);
-    assert!(text.contains(ESCAPED), "the escaped form is missing: {text}");
+    assert!(
+        text.contains(ESCAPED),
+        "the escaped form is missing: {text}"
+    );
 }
 
 /// `text` has no control character (a line break is fine), no bidi override and no zero width character.
