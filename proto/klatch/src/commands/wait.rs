@@ -38,7 +38,8 @@ pub(super) fn run_wait(ctx: &Ctx, cmd: WaitCmd) -> Result<()> {
 }
 
 /// A `dm:NAME` that resolved to a room nobody has made yet is refused with the way to make it, not left to wait out
-/// its timeout (#1186). Only the fixed form and the validated name are printed.
+/// its timeout (#1186). The argument is printed through `shown`: only its NAME part was validated, the text after
+/// the second colon is whatever was typed.
 fn check_dm_rooms(t: &dyn Transport, given: &[String], resolved: &[String]) -> Result<()> {
     for (arg, room) in given.iter().zip(resolved) {
         if arg == room {
@@ -46,13 +47,20 @@ fn check_dm_rooms(t: &dyn Transport, given: &[String], resolved: &[String]) -> R
         }
         let room = room.split(':').next().unwrap_or(room);
         if t.who(room).is_err() {
-            let name = arg.split(':').nth(1).unwrap_or_default();
-            anyhow::bail!(
-                "`{arg}`: no direct messages with {name} yet; start them with `klatch dm {name} TEXT`"
-            );
+            return Err(anyhow::Error::msg(no_dm_yet(arg)));
         }
     }
     Ok(())
+}
+
+/// The refusal for a `dm:NAME` with no room yet. `arg` is the whole argument as typed, including any text after the
+/// name (a filter), which `resolve_dm_targets` does not check; `name` is the part it did validate.
+fn no_dm_yet(arg: &str) -> String {
+    let name = arg.split(':').nth(1).unwrap_or_default();
+    format!(
+        "`{}`: no direct messages with {name} yet; start them with `klatch dm {name} TEXT`",
+        klatch::domain::shown(arg)
+    )
 }
 
 /// The longest one `wait` may block, so an agent looks at its own state at least this often.
@@ -514,5 +522,21 @@ mod wait_tests {
         assert_eq!(effective_timeout(301), (300, true));
         assert_eq!(effective_timeout(u64::MAX), (300, true));
         assert_eq!(effective_timeout(0), (0, false));
+    }
+}
+
+#[cfg(test)]
+mod echo_tests {
+    use super::*;
+
+    /// #1776: `resolve_dm_targets` checks only the NAME of `dm:NAME:filter`; the filter text reaches the refusal.
+    #[test]
+    fn a_dm_refusal_echoes_the_whole_argument_escaped() {
+        let e = no_dm_yet("dm:bob:\u{1b}]0;PWN\u{7}\u{1b}[2J\u{202e}\u{200b}");
+        assert!(e.contains("\\u{1b}"), "{e}");
+        assert!(
+            !e.chars().any(|c| c.is_control()) && !e.contains(['\u{202e}', '\u{200b}']),
+            "{e:?}"
+        );
     }
 }
