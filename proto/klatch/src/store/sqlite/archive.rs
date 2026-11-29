@@ -5,7 +5,7 @@
 //! ciphertext it is stored as.
 
 use super::{SqliteStore, be};
-use crate::domain::{Error, Result, shown_path};
+use crate::domain::{Error, Result, shown, shown_path};
 use crate::keys::Key;
 use crate::store::PolicyStore;
 use rusqlite::params;
@@ -80,8 +80,12 @@ fn inspect(path: &Path, key: &Key) -> ArchiveState {
     if let Err(e) = crate::store::encrypt::check_opens(path, key) {
         return ArchiveState::Unreadable(e.to_string());
     }
-    summarize(path, key)
-        .unwrap_or_else(|e| ArchiveState::Unreadable(format!("not an archive: {e}")))
+    summarize(path, key).unwrap_or_else(|e| ArchiveState::Unreadable(not_an_archive(&e)))
+}
+
+/// Why a file that opened is still no archive: SQLite's text, escaped, as it may carry a path (#1811).
+pub(super) fn not_an_archive(e: &rusqlite::Error) -> String {
+    format!("not an archive: {}", shown(e.to_string()))
 }
 
 /// Rooms, count and the oldest and newest message time of a file that already opened and passed the page check.
