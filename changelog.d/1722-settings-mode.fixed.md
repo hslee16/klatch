@@ -1,0 +1,1 @@
+- `klatch init`, `init --codex`, `consent` and `init --uninstall` no longer loosen a settings file's permissions: a rewrite keeps the file's mode (a 0600 file stays 0600, from the first byte of the temp file), a new file in a private directory is 0600, and a symlinked settings file stays a symlink (#1722).
