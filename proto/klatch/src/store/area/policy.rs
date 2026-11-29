@@ -121,6 +121,18 @@ pub trait PolicyStore {
         unsupported("refusals")
     }
 
+    /// Keep the refusal unless the same member already has one for the same rule at or after `now - window_secs`;
+    /// whether it was kept. The look and the write are one step, so concurrent processes of one member cannot each
+    /// keep a row in the same window (#1748). A store several processes write to must make it one transaction.
+    fn record_refusal_unless_recent(
+        &self,
+        _entry: &NewRefusal,
+        _now: i64,
+        _window_secs: i64,
+    ) -> Result<bool> {
+        unsupported("refusals")
+    }
+
     fn refusals(&self, _limit: usize) -> Result<Vec<crate::domain::RefusalRecord>> {
         unsupported("refusals")
     }

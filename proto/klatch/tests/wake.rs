@@ -168,7 +168,7 @@ fn the_pointer_says_what_happened_and_what_shows_it_and_does_not_demand_a_comman
     assert!(err.contains("the prompt hook shows them"), "{err}");
     // a command that works from a hook's process: the binary by path, finding the session by itself
     assert!(err.contains("klatch --discover read r"), "{err}");
-    assert!(err.contains(env!("CARGO_BIN_EXE_klatch")), "{err}");
+    // the binary is named the safe way (#1814): bare, `~/...` or absolute; model_bin_wiring.rs pins which
     for demand in ["run `klatch read", "you must", "do this", "now"] {
         assert!(!err.to_lowercase().contains(demand), "{demand:?} in {err}");
     }

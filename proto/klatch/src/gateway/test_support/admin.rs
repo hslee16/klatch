@@ -128,6 +128,19 @@ impl PolicyStore for SpyStore {
         self.inner.record_refusal(entry, now)
     }
 
+    fn record_refusal_unless_recent(
+        &self,
+        entry: &crate::store::NewRefusal,
+        now: i64,
+        window_secs: i64,
+    ) -> Result<bool> {
+        if let Some(hook) = self.in_refusal_window.borrow().as_ref() {
+            hook();
+        }
+        self.inner
+            .record_refusal_unless_recent(entry, now, window_secs)
+    }
+
     fn refusals(&self, limit: usize) -> Result<Vec<crate::domain::RefusalRecord>> {
         self.inner.refusals(limit)
     }
@@ -137,7 +150,11 @@ impl PolicyStore for SpyStore {
     }
 
     fn refusal_rules_since(&self, member: &str, since: i64) -> Result<Vec<String>> {
-        self.inner.refusal_rules_since(member, since)
+        let rules = self.inner.refusal_rules_since(member, since);
+        if let Some(hook) = self.in_refusal_window.borrow().as_ref() {
+            hook();
+        }
+        rules
     }
 
     fn record_audit(&self, entry: &NewAudit, now: i64) -> Result<()> {

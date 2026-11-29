@@ -6,7 +6,7 @@
 use super::archive::archive_files;
 use super::be;
 use super::label_keys::{Moved, move_text};
-use crate::domain::{Error, Result};
+use crate::domain::{Error, Result, shown_path};
 use crate::keys::Key;
 use rusqlite::params;
 use std::path::{Path, PathBuf};
@@ -34,6 +34,16 @@ fn open_archive(file: &Path, store_key: &Key, write: bool) -> Result<rusqlite::C
     Ok(conn)
 }
 
+/// The temporary copy of the archive `file` could not be made.
+pub(super) fn copy_failed(file: &Path, e: &dyn std::fmt::Display) -> Error {
+    Error::Backend(format!("copying {}: {e}", shown_path(file)))
+}
+
+/// The rewritten copy of the archive `file` could not be put in its place.
+pub(super) fn place_failed(file: &Path, e: &dyn std::fmt::Display) -> Error {
+    Error::Backend(format!("putting {} in place: {e}", shown_path(file)))
+}
+
 fn archived_rows(conn: &rusqlite::Connection, label: &str) -> rusqlite::Result<Vec<ArchivedRow>> {
     conn.prepare("SELECT room, seq, mid, body, payload FROM archived WHERE label=?1")
         .and_then(|mut st| {
@@ -58,7 +68,7 @@ fn plan_archive(
     label: &str,
     keys: (&Key, &Key),
 ) -> Result<Vec<Update>> {
-    let named = |e: &dyn std::fmt::Display| Error::Invalid(format!("{}: {e}", file.display()));
+    let named = |e: &dyn std::fmt::Display| Error::Invalid(format!("{}: {e}", shown_path(file)));
     let conn = open_archive(file, store_key, false).map_err(|e| named(&e))?;
     let rows = archived_rows(&conn, label).map_err(|e| named(&e))?;
     let mut plan = Vec::new();
@@ -155,8 +165,7 @@ fn write_archive(file: &Path, store_key: &Key, plan: &[Update]) -> Result<()> {
     let partial = PathBuf::from(partial);
     let _ = std::fs::remove_file(&partial);
     let made = (|| -> Result<()> {
-        std::fs::copy(file, &partial)
-            .map_err(|e| Error::Backend(format!("copying {}: {e}", file.display())))?;
+        std::fs::copy(file, &partial).map_err(|e| copy_failed(file, &e))?;
         let mut conn = open_archive(&partial, store_key, true)?;
         let tx = conn.transaction().map_err(be)?;
         for (room, seq, body, payload) in plan {
@@ -169,8 +178,7 @@ fn write_archive(file: &Path, store_key: &Key, plan: &[Update]) -> Result<()> {
         tx.commit().map_err(be)?;
         drop(conn);
         crate::store::encrypt::check_opens(&partial, store_key)?;
-        std::fs::rename(&partial, file)
-            .map_err(|e| Error::Backend(format!("putting {} in place: {e}", file.display())))
+        std::fs::rename(&partial, file).map_err(|e| place_failed(file, &e))
     })();
     if made.is_err() {
         let _ = std::fs::remove_file(&partial);
@@ -180,7 +188,7 @@ fn write_archive(file: &Path, store_key: &Key, plan: &[Update]) -> Result<()> {
 
 /// What sealing `label` under `key` rewrites in one archive file: every plain body and payload of the label.
 fn plan_seal(file: &Path, store_key: &Key, label: &str, key: &Key) -> Result<Vec<Update>> {
-    let named = |e: &dyn std::fmt::Display| Error::Invalid(format!("{}: {e}", file.display()));
+    let named = |e: &dyn std::fmt::Display| Error::Invalid(format!("{}: {e}", shown_path(file)));
     let conn = open_archive(file, store_key, false).map_err(|e| named(&e))?;
     let rows = archived_rows(&conn, label).map_err(|e| named(&e))?;
     let mut plan = Vec::new();

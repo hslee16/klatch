@@ -107,6 +107,27 @@ impl<S: Store> Gateway<S> {
         }
     }
 
+    /// Keep a record of a refusal unless the member already has one for the same rule within `window_secs`. The look
+    /// and the write are one step in the store, so concurrent processes of one member cannot each keep a row (#1748).
+    pub(super) fn note_refusal_unless_recent(
+        &self,
+        who: &Principal,
+        (room, operation): (&str, &str),
+        e: &Error,
+        window_secs: i64,
+    ) {
+        if let Error::Refused { rule, .. } = e {
+            let now = self.now();
+            let entry = NewRefusal::new(&who.member, room, operation, rule);
+            if let Ok(true) = self
+                .store
+                .record_refusal_unless_recent(&entry, now, window_secs)
+            {
+                let _ = self.check_breaker(who, now);
+            }
+        }
+    }
+
     /// Refuse text that looks like a credential or matches a private term, and keep a record of the refusal.
     pub(super) fn refuse_text(
         &self,

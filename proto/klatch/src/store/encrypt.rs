@@ -28,7 +28,11 @@ pub enum Outcome {
 const PLAIN_HEADER: &[u8; 16] = b"SQLite format 3\0";
 
 fn io(what: &str, e: impl std::fmt::Display) -> Error {
-    Error::Backend(format!("encrypting the store: {what}: {e}"))
+    // the text of an open failure carries the file path (#1811)
+    Error::Backend(format!(
+        "encrypting the store: {what}: {}",
+        crate::domain::shown(e.to_string())
+    ))
 }
 
 fn sidecar(path: &Path, ext: &str) -> PathBuf {

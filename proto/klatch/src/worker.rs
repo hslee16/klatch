@@ -9,6 +9,14 @@ use clap::Subcommand;
 use klatch::gateway::CredentialSpec;
 use std::path::PathBuf;
 
+/// The line that says where a worker's key bundle was written; the path comes from `--out` or `--out-dir` (#1805).
+fn bundle_written(member: &str, path: &std::path::Path, ttl: i64, cap: i64) -> String {
+    format!(
+        "wrote the key bundle for {member} to {} (idle timeout {ttl}s, renewed on use, at most {cap}s from now)",
+        klatch::domain::shown_path(path)
+    )
+}
+
 #[derive(Subcommand)]
 pub enum WorkerCmd {
     /// Issue a credential for a worker and write its key bundle (mode 600, never replacing a file); or, with
@@ -184,10 +192,7 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
             )?;
             let cap = max_life.unwrap_or(klatch::gateway::DEFAULT_CREDENTIAL_MAX_LIFE_SECS);
             for (member, path) in &issued {
-                println!(
-                    "wrote the key bundle for {member} to {} (idle timeout {ttl}s, renewed on use, at most {cap}s from now)",
-                    path.display()
-                );
+                println!("{}", bundle_written(member, path, ttl, cap));
             }
             println!(
                 "Give each worker the path of its bundle in KLATCH_IDENTITY_FILE, never the contents."
@@ -221,4 +226,15 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod path_echo_tests {
+    use crate::path_echo_fixture::{clean, nasty_gone};
+
+    /// #1805: the bundle path is a flag; the line that names it must not carry a raw escape or bidi character.
+    #[test]
+    fn the_bundle_line_escapes_the_path() {
+        clean(&super::bundle_written("w-1", &nasty_gone(), 3600, 86400));
+    }
 }

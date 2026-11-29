@@ -127,11 +127,16 @@ fn recover(ctx: &KeyCtx, code: &[String], label: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// The audit outcome for reading a run out of an archive; the path is the `--file` flag (#1805).
+fn archive_note(run: &str, file: &Path) -> String {
+    format!("{run} from {}", klatch::domain::shown_path(file))
+}
+
 fn run_archive(ctx: &KeyCtx, file: &Path, run: &str) -> Result<()> {
     let key = ctx.key_or("this store has no key to open an archive with")?;
     let text = run::read_archive(file, &key, run)?;
     // audited before anything is printed
-    ctx.note("run-archive", &format!("{run} from {}", file.display()))?;
+    ctx.note("run-archive", &archive_note(run, file))?;
     print!("{text}");
     Ok(())
 }
@@ -172,14 +177,33 @@ fn add_label_seal(ctx: &KeyCtx, label: &str, keep_plain: bool) -> Result<()> {
     Ok(())
 }
 
+/// The line after a backup; the path is the `--file` flag (#1805).
+fn backup_done(file: &Path) -> String {
+    format!(
+        "wrote an encrypted backup to {} (it opens only with this store's key: keep the recovery code too)",
+        klatch::domain::shown_path(file)
+    )
+}
+
+/// The line after a restore; the path is the `--file` flag (#1805).
+fn restore_done(file: &Path) -> String {
+    format!(
+        "restored {}; the store it replaced is kept as rooms.db.before-restore beside it",
+        klatch::domain::shown_path(file)
+    )
+}
+
+/// The file of a `--file` flag as the audit keeps it: escaped, because the listing flattens only control characters
+/// and a bidi override or a zero width character in a stored path would show (#1809).
+pub(super) fn audit_path(file: &Path) -> String {
+    klatch::domain::shown_path(file)
+}
+
 fn backup(ctx: &KeyCtx, file: &Path) -> Result<()> {
     let key = ctx.key_or("this store has no key yet; nothing to back up")?;
     custody::open_store(ctx.db)?.backup_to(file, &key)?;
-    ctx.note("backup", &file.to_string_lossy())?;
-    println!(
-        "wrote an encrypted backup to {} (it opens only with this store's key: keep the recovery code too)",
-        file.display()
-    );
+    ctx.note("backup", &audit_path(file))?;
+    println!("{}", backup_done(file));
     Ok(())
 }
 
@@ -187,11 +211,8 @@ fn restore(ctx: &KeyCtx, file: &Path) -> Result<()> {
     let key =
         ctx.key_or("this store has no key; restore the key first with `klatch admin recover`")?;
     klatch::store::encrypt::restore_backup(ctx.db, file, &key)?;
-    ctx.note("restore", &file.to_string_lossy())?;
-    println!(
-        "restored {}; the store it replaced is kept as rooms.db.before-restore beside it",
-        file.display()
-    );
+    ctx.note("restore", &audit_path(file))?;
+    println!("{}", restore_done(file));
     Ok(())
 }
 
@@ -227,4 +248,16 @@ fn rotate_label_key(ctx: &KeyCtx, label: &str) -> Result<()> {
         "Backups and archive copies made earlier keep the old key's text, so a leaked old key still opens those copies; remove them if that matters."
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod path_echo_tests {
+    use crate::path_echo_fixture::{clean, nasty_gone};
+
+    #[test]
+    fn the_backup_and_restore_lines_escape_the_file() {
+        clean(&super::backup_done(&nasty_gone()));
+        clean(&super::restore_done(&nasty_gone()));
+        clean(&super::archive_note("run-1", &nasty_gone()));
+    }
 }

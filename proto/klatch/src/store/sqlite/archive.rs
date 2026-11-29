@@ -5,7 +5,7 @@
 //! ciphertext it is stored as.
 
 use super::{SqliteStore, be};
-use crate::domain::{Error, Result};
+use crate::domain::{Error, Result, shown, shown_path};
 use crate::keys::Key;
 use crate::store::PolicyStore;
 use rusqlite::params;
@@ -43,7 +43,7 @@ pub fn list_archives(dir: &Path, key: &Key) -> Result<Vec<ArchiveInfo>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(Error::Backend(format!("{}: {e}", dir.display()))),
+        Err(e) => return Err(Error::Backend(format!("{}: {e}", shown_path(dir)))),
     };
     let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
     paths.sort();
@@ -80,8 +80,12 @@ fn inspect(path: &Path, key: &Key) -> ArchiveState {
     if let Err(e) = crate::store::encrypt::check_opens(path, key) {
         return ArchiveState::Unreadable(e.to_string());
     }
-    summarize(path, key)
-        .unwrap_or_else(|e| ArchiveState::Unreadable(format!("not an archive: {e}")))
+    summarize(path, key).unwrap_or_else(|e| ArchiveState::Unreadable(not_an_archive(&e)))
+}
+
+/// Why a file that opened is still no archive: SQLite's text, escaped, as it may carry a path (#1811).
+pub(super) fn not_an_archive(e: &rusqlite::Error) -> String {
+    format!("not an archive: {}", shown(e.to_string()))
 }
 
 /// Rooms, count and the oldest and newest message time of a file that already opened and passed the page check.
@@ -141,7 +145,7 @@ pub fn archives_to_rekey(dir: &Path, old: &Key, new: &Key) -> Result<Vec<PathBuf
         }
         match crate::store::encrypt::check_opens(&path, old) {
             Ok(()) => todo.push(path),
-            Err(e) => stuck.push(format!("{}: {e}", path.display())),
+            Err(e) => stuck.push(format!("{}: {e}", shown_path(&path))),
         }
     }
     if !stuck.is_empty() {
@@ -159,7 +163,7 @@ pub(super) fn archive_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(Error::Backend(format!("{}: {e}", dir.display()))),
+        Err(e) => return Err(Error::Backend(format!("{}: {e}", shown_path(dir)))),
     };
     let mut files: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -178,10 +182,8 @@ pub fn rekey_archives_in(file: &Path, old: &Key, new: &Key) -> Result<()> {
     let partial = PathBuf::from(partial);
     let _ = std::fs::remove_file(&partial);
     let made = copy_rekeyed(file, &partial, old, new);
-    let placed = made.and_then(|()| {
-        std::fs::rename(&partial, file)
-            .map_err(|e| Error::Backend(format!("putting {} in place: {e}", file.display())))
-    });
+    let placed =
+        made.and_then(|()| std::fs::rename(&partial, file).map_err(|e| place_failed(file, &e)));
     if placed.is_err() {
         let _ = std::fs::remove_file(&partial);
     }
@@ -214,10 +216,7 @@ fn copy_rekeyed(file: &Path, partial: &Path, old: &Key, new: &Key) -> Result<()>
     conn.execute_batch("DETACH DATABASE rk").map_err(be)?;
     drop(conn);
     if before != after {
-        return Err(Error::Backend(format!(
-            "re-keying {}: {before} messages and its copy {after}",
-            file.display()
-        )));
+        return Err(count_mismatch(file, before, after));
     }
     crate::store::encrypt::check_opens(partial, new)
 }
@@ -234,10 +233,23 @@ pub(crate) struct ArchiveJob<'a> {
     pub(crate) key: &'a Key,
 }
 
+/// The rename that puts a finished copy of `file` in its place failed.
+pub(super) fn place_failed(file: &Path, e: &dyn std::fmt::Display) -> Error {
+    Error::Backend(format!("putting {} in place: {e}", shown_path(file)))
+}
+
+/// The copy of `file` made under a new key holds another number of messages than the file.
+pub(super) fn count_mismatch(file: &Path, before: i64, after: i64) -> Error {
+    Error::Backend(format!(
+        "re-keying {}: {before} messages and its copy {after}",
+        shown_path(file)
+    ))
+}
+
 fn already_exists(out: &Path) -> Error {
     Error::Invalid(format!(
         "{} already exists; an archive never overwrites a file",
-        out.display()
+        shown_path(out)
     ))
 }
 

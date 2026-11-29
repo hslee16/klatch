@@ -327,12 +327,13 @@ check or let everything through, also in Spanish, French, German, Italian, Chine
 invisible characters or lookalike letters, or hex or base64 encoded; personal identifiers next to their label at any
 label (date of birth, national, social security, passport, licence, account and card numbers), a bare US social
 security number, an IBAN of a registered country and length, a card number with an issuer prefix and a passing Luhn
-check, and a password next to a password word in a language the scanner has no label for; personal contact details (an
-email address that is not in a commit trailer, a phone number that is not a range or a measure, a street address) and
-internal host names (`*.corp.*`, `*.internal`) or private addresses, only when the readers are the lowest label (`public`
-by default), since an internal reader may see a colleague's work details; a short list of confidentiality phrases
-(layoffs, an embargo, "keep it quiet", medical leave, a term sheet, "under NDA" and similar), also only toward the
-lowest label; and a scrub term written backwards, as a whole word of six or more characters.
+check, and a password next to a password word in a language the scanner has no label for (a number is read the same
+when written in the decimal digits of another script, such as Arabic-Indic or Devanagari, #1852); personal contact
+details (an email address that is not in a commit trailer, a phone number that is not a range or a measure, a street
+address) and internal host names (`*.corp.*`, `*.internal`) or private addresses, only when the readers are the lowest
+label (`public` by default), since an internal reader may see a colleague's work details; a short list of
+confidentiality phrases (layoffs, an embargo, "keep it quiet", medical leave, a term sheet, "under NDA" and similar),
+also only toward the lowest label; and a scrub term written backwards, as a whole word of six or more characters.
 
 **What a hit does.** The credential scanner and a scrub term found as written are a final deny: the verdict is recorded,
 the item is resolved and no reviewer can release it (a deny cannot be overridden). Every other hit (the whole of check 3,

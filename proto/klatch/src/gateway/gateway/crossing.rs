@@ -109,14 +109,7 @@ impl<S: Store> Gateway<S> {
                 "you already have {cap} crossings waiting for a verdict, the most allowed; {NEXT_STEP}wait for a verdict on one (klatch crossings), then ask again"
             ),
         };
-        let now = self.now();
-        let told = self
-            .store
-            .refusal_rules_since(&who.member, now - CAP_REFUSAL_WINDOW_SECS)
-            .is_ok_and(|rules| rules.iter().any(|r| r == "crossing-cap"));
-        if !told {
-            self.note_refusal(who, (from, "crossing"), &e);
-        }
+        self.note_refusal_unless_recent(who, (from, "crossing"), &e, CAP_REFUSAL_WINDOW_SECS);
         e
     }
 

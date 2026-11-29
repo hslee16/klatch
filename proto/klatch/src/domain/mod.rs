@@ -23,6 +23,7 @@ mod dm;
 mod error;
 mod hook;
 mod hosted_judge;
+mod invisible;
 mod judge;
 mod judge_loop;
 mod kind;
@@ -48,6 +49,7 @@ pub use merge_queue::{
     REVERTED_PREFIX, merge_halt, merge_queue,
 };
 mod model;
+mod model_bin;
 pub(crate) mod parked;
 mod pr_lifecycle;
 mod receipt;
@@ -158,6 +160,7 @@ pub use scope::{
     MemberAttrs, SHARED_SCOPE, WORK_ITEM_NOUNS, canonical_claim_path, claim_scope, scopes_collide,
     valid_scope, work_item_name,
 };
+pub(crate) use screen::FloorText;
 pub use screen::{MAX_SCREEN_BYTES, Screened, screen};
 pub use session_budget::{BudgetLevel, PROMPT_BUDGET_BYTES, SESSION_BUDGET_BYTES};
 pub use stuck::{
@@ -169,12 +172,16 @@ pub use summary::{
     SUMMARY_LINE, SUMMARY_MAX_BYTES, SUMMARY_MAX_LINES, SUMMARY_ROOMS, SummaryRoom, gather,
     render_summary,
 };
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) mod path_echo_fixture;
+pub use model_bin::{model_bin, model_bin_here};
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
 pub use text::{
     MAX_AUDIT_TARGET, MAX_PAYLOAD_BYTES, RESERVED_NAMES, TRUNCATED, flat, hidden_format,
     is_reserved_name, mentions, norm, overlaps, safe_clip, safe_line, safe_pieces, secs_between,
-    shown, unshowable, valid_kind, valid_name,
+    shown, shown_path, unshowable, valid_kind, valid_name,
 };
 #[cfg(kani)]
 pub(crate) use toolguard::clean_bytes;

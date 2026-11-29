@@ -398,3 +398,41 @@ fn when_home_is_the_project_root_a_linked_user_claude_directory_is_still_read() 
     std::os::unix::fs::symlink(other.join(""), sub.join(".claude")).unwrap();
     assert_eq!(no_hooks_pointer(&sub, Some(&home), false), None);
 }
+
+fn codex_file(dir: &Path, text: &str) {
+    fs::create_dir_all(dir).unwrap();
+    fs::write(dir.join("hooks.json"), text).unwrap();
+}
+
+#[test]
+fn codex_hooks_in_the_default_codex_home_silence_it() {
+    let f = fx();
+    assert!(ask(&f).is_some());
+    codex_file(&f.home.join(".codex"), HOOKS);
+    assert_eq!(ask(&f), None);
+}
+
+#[test]
+fn codex_hooks_in_codex_home_silence_it_and_the_default_is_then_not_read() {
+    let f = fx();
+    let ch = f._t.join("codex-home");
+    codex_file(&ch, HOOKS);
+    assert_eq!(
+        no_hooks_pointer_in(&f.cwd, Some(&f.home), Some(&ch), false),
+        None
+    );
+    // CODEX_HOME names the directory Codex uses, so a hooks file in the default one does not count
+    let f = fx();
+    codex_file(&f.home.join(".codex"), HOOKS);
+    let other = f._t.join("empty-codex-home");
+    assert!(no_hooks_pointer_in(&f.cwd, Some(&f.home), Some(&other), false).is_some());
+}
+
+#[test]
+fn a_codex_hooks_file_without_klatch_hooks_keeps_the_pointer_and_a_broken_one_silences_it() {
+    let f = fx();
+    codex_file(&f.home.join(".codex"), r#"{"hooks":{}}"#);
+    assert!(ask(&f).is_some());
+    codex_file(&f.home.join(".codex"), "{ not json");
+    assert_eq!(ask(&f), None);
+}

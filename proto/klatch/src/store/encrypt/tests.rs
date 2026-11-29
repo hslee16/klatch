@@ -205,3 +205,23 @@ fn the_lock_is_on_the_directory_that_holds_the_store_not_on_the_current_one() {
     assert!(lock_dir_shared(&dir.join("missing").join("rooms.db")).is_err());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn an_error_of_the_conversion_escapes_the_text_it_carries() {
+    // an open failure names the file, and the file name may hold anything (#1811)
+    let m = io(
+        "opening the current store",
+        "no\u{1b}]0;PWN\u{202e}dir\u{200b}s",
+    )
+    .to_string();
+    assert!(
+        m.starts_with("encrypting the store: opening the current store: "),
+        "{m}"
+    );
+    assert!(m.contains("no\\u{1b}]0;PWN\\u{202e}dir\\u{200b}s"), "{m}");
+    assert!(
+        !m.chars()
+            .any(|c| c.is_control() || c == '\u{202e}' || c == '\u{200b}'),
+        "{m}"
+    );
+}

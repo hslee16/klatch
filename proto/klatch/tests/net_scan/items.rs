@@ -1,0 +1,314 @@
+//! Items read from tokens: `mod name;` declarations and their attributes, the files a `#[path]` or `include!` names, the
+//! places a program is started through `Command`, the items under `#[cfg(test)]`, and the crate's sources to scan.
+
+use std::path::{Path, PathBuf};
+
+use super::lex::{
+    Kind, Tok, close_checked, close_of, id, is_p, kind_text, next_p, str_at, tokenize, tokens_are,
+    type_item_at,
+};
+use super::paths::assoc_method_at;
+
+/// The string at `k` when it is the only argument, closed by the `)` after it.
+fn literal_arg(t: &[Tok], k: usize) -> Option<String> {
+    str_at(t, k)
+        .filter(|_| is_p(t, k + 1, ')'))
+        .map(str::to_string)
+}
+
+/// The file a `#[path = "..."]` at `k` (the `path`) names.
+fn attr_path_at(t: &[Tok], k: usize) -> Option<String> {
+    let is_attr =
+        id(t, k) == Some("path") && is_p(t, k + 1, '=') && is_p(t, k.wrapping_sub(1), '[');
+    is_attr
+        .then(|| str_at(t, k + 2).map(str::to_string))
+        .flatten()
+}
+
+/// The file an `include!("...")` at `k` (the `include`) names.
+fn include_at(t: &[Tok], k: usize) -> Option<String> {
+    let is_include = id(t, k) == Some("include") && is_p(t, k + 1, '!') && is_p(t, k + 2, '(');
+    is_include
+        .then(|| str_at(t, k + 3).map(str::to_string))
+        .flatten()
+}
+
+/// The files a `#[path = "..."]` attribute or an `include!("...")` names, as written, with the line.
+pub fn path_targets(src: &str) -> Vec<(usize, String)> {
+    let t = tokenize(src);
+    let mut out = Vec::new();
+    for k in 0..t.len() {
+        for s in [attr_path_at(&t, k), include_at(&t, k)]
+            .into_iter()
+            .flatten()
+        {
+            out.push((t[k].line, s));
+        }
+    }
+    out
+}
+
+/// A relative file name resolved against the directory of the file that names it, with `.` and `..` folded.
+pub fn resolve_relative(from_rel: &str, target: &str) -> String {
+    let mut parts: Vec<&str> = from_rel.split('/').collect();
+    parts.pop();
+    for seg in target.split('/') {
+        match seg {
+            "" | "." => {}
+            // a `..` out of the crate stays a `..` (the shared test helper of a sibling crate is reached that way)
+            ".." => {
+                if parts.last().is_some_and(|l| *l != "..") {
+                    parts.pop();
+                } else {
+                    parts.push("..");
+                }
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+/// The text of each `Command::new(...)` (also `process::Command::new(` and `std::process::Command::new(`) in the source,
+/// with its line: `Command::new("git")` for a literal program and `Command::new(program)` for anything else.
+pub fn command_new_calls(src: &str) -> Vec<(usize, String)> {
+    let t = tokenize(src);
+    let mut out = Vec::new();
+    for k in 0..t.len() {
+        if tokens_are(&t, k, &["Command", ":", ":", "new", "("]) {
+            let arg = literal_arg(&t, k + 5)
+                .map_or_else(|| "argument".to_string(), |s| format!("\"{s}\""));
+            out.push((t[k].line, format!("Command::new({arg})")));
+        }
+    }
+    out
+}
+
+/// A `mod name;` declaration with the attributes that stand directly before it, each as its tokens written without
+/// spaces (`cfg(test)`, `path="daemon_tests.rs"`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModDecl {
+    pub name: String,
+    pub line: usize,
+    pub attrs: Vec<String>,
+}
+
+/// The tokens written without spaces.
+fn tokens_text(t: &[Tok]) -> String {
+    t.iter().map(|x| kind_text(&x.kind)).collect()
+}
+
+/// The `mod name;` declarations of the source (not `mod name { .. }`), read from tokens, so a comment, a string or the
+/// spacing of the attributes cannot fake one.
+pub fn mod_decls(src: &str) -> Vec<ModDecl> {
+    let t = tokenize(src);
+    let mut out = Vec::new();
+    let mut pending: Vec<String> = Vec::new();
+    let mut k = 0;
+    while k < t.len() {
+        if is_p(&t, k, '#') && is_p(&t, k + 1, '[') {
+            // an attribute that is never closed ends the reading (it is a finding of `findings`)
+            let Some(close) = close_checked(&t, k + 1) else {
+                break;
+            };
+            pending.push(tokens_text(&t[k + 2..close]));
+            k = close + 1;
+        } else if let Some(name) = mod_decl_at(&t, k) {
+            let (line, attrs) = (t[k].line, std::mem::take(&mut pending));
+            out.push(ModDecl { name, line, attrs });
+            k += 3;
+        } else {
+            if !may_stand_before_mod(&t, k) {
+                pending.clear();
+            }
+            k += 1;
+        }
+    }
+    out
+}
+
+/// The name of a `mod name;` at `k` (the `mod`).
+fn mod_decl_at(t: &[Tok], k: usize) -> Option<String> {
+    let name = id(t, k + 1).filter(|_| id(t, k) == Some("mod") && is_p(t, k + 2, ';'))?;
+    Some(name.to_string())
+}
+
+/// Whether token `k` may stand between the attributes and `mod`: visibility (`pub(crate)`, `pub(in path)`) and `unsafe`.
+fn may_stand_before_mod(t: &[Tok], k: usize) -> bool {
+    matches!(
+        id(t, k),
+        Some("pub" | "unsafe" | "crate" | "super" | "self" | "in")
+    ) || is_p(t, k, '(')
+        || is_p(t, k, ')')
+}
+
+/// Whether the source declares `mod name;` exactly once, directly under `#[cfg(test)]` (other attributes may sit
+/// between them), by tokens. A second declaration of the same module, or one without the attribute, is not accepted.
+pub fn declared_under_cfg_test(src: &str, name: &str) -> bool {
+    declared_with_attr(src, name, "cfg(test)")
+}
+
+/// Whether the source declares `mod name;` exactly once and with the attribute `attr` (written without spaces, like
+/// `cfg(all(unix,feature="client-socket"))`) among those directly before it.
+pub fn declared_with_attr(src: &str, name: &str, attr: &str) -> bool {
+    let want = tokens_text(&tokenize(attr));
+    let decls: Vec<ModDecl> = mod_decls(src)
+        .into_iter()
+        .filter(|d| d.name == name)
+        .collect();
+    decls.len() == 1 && decls[0].attrs.contains(&want)
+}
+
+/// The `#[path = "file"] mod name;` declarations of the source: the target as written and the attributes before it.
+pub fn path_decls(src: &str) -> Vec<(String, Vec<String>)> {
+    mod_decls(src)
+        .into_iter()
+        .filter_map(|d| {
+            let target = d.attrs.iter().find_map(|a| {
+                a.strip_prefix("path=\"")
+                    .and_then(|r| r.strip_suffix('"'))
+                    .map(str::to_string)
+            })?;
+            Some((target, d.attrs))
+        })
+        .collect()
+}
+
+/// How a program is started in the source.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CommandUse {
+    /// `Command::new(...)`, also `process::Command::new(` and `<Command>::new(`: the literal program, if it is one.
+    Call {
+        line: usize,
+        program: Option<String>,
+        in_test: bool,
+    },
+    /// Anything else that makes or passes a program starter: `Command::new` not called at once (`.map(Command::new)`,
+    /// `let mk = Command::new;`), and a `type` item that names `Command`.
+    Indirect { line: usize, what: String },
+}
+
+/// The tokens of `#[cfg(test)]`.
+const CFG_TEST: [&str; 7] = ["#", "[", "cfg", "(", "test", ")", "]"];
+
+/// The index where an item that starts at `m` ends: the attributes before it skipped, then its `;` or the `}` that closes
+/// its body (groups in `(..)` and `[..]` on the way are skipped whole), or the end of the tokens.
+fn item_end(t: &[Tok], mut m: usize) -> usize {
+    while is_p(t, m, '#') && is_p(t, m + 1, '[') {
+        m = close_of(t, m + 1) + 1;
+    }
+    let mut q = m;
+    while q < t.len() {
+        match t[q].kind {
+            Kind::P(';') => return q,
+            Kind::P('{') => return close_of(t, q),
+            Kind::P('(' | '[') => q = close_of(t, q) + 1,
+            _ => q += 1,
+        }
+    }
+    t.len()
+}
+
+/// Whether token `k` is inside an item marked `#[cfg(test)]` (a module, a function, an impl): the attribute, then the item
+/// up to its `;` or past its `{ .. }`.
+pub fn in_test_item(t: &[Tok], k: usize) -> bool {
+    let mut j = 0;
+    while j < t.len() {
+        if !tokens_are(t, j, &CFG_TEST) {
+            j += 1;
+            continue;
+        }
+        let end = item_end(t, j + CFG_TEST.len());
+        if j <= k && k <= end {
+            return true;
+        }
+        j = end.max(j + 1);
+    }
+    false
+}
+
+/// The use of `Command` at `k`: `Command::new(..)` (also `<Command>::new(..)`) called at once, or `Command::new` passed.
+fn command_use_at(t: &[Tok], k: usize) -> Option<CommandUse> {
+    if id(t, k) != Some("Command") {
+        return None;
+    }
+    let new = assoc_method_at(t, k, "new")?;
+    let line = t[k].line;
+    Some(if is_p(t, new + 1, '(') {
+        CommandUse::Call {
+            line,
+            program: literal_arg(t, new + 2),
+            in_test: in_test_item(t, k),
+        }
+    } else {
+        CommandUse::Indirect {
+            line,
+            what: "Command::new not called at once".to_string(),
+        }
+    })
+}
+
+/// A `type X = ... Command ...;` item at `k`.
+fn command_type_at(t: &[Tok], k: usize) -> Option<CommandUse> {
+    if !type_item_at(t, k) {
+        return None;
+    }
+    let end = next_p(t, k, ';')?;
+    (k..end)
+        .any(|j| id(t, j) == Some("Command"))
+        .then(|| CommandUse::Indirect {
+            line: t[k].line,
+            what: "a type that names Command".to_string(),
+        })
+}
+
+/// Every place the source starts, or could start, a program through `Command` (by identifier, not by text).
+pub fn command_uses(src: &str) -> Vec<CommandUse> {
+    let t = tokenize(src);
+    let mut out: Vec<CommandUse> = (0..t.len()).filter_map(|k| command_use_at(&t, k)).collect();
+    // a `type X = ... Command ...;`
+    out.extend((0..t.len()).filter_map(|k| command_type_at(&t, k)));
+    out
+}
+
+/// Every `.rs` file under `dir`, recursively, except the directories `skip` names.
+fn walk(dir: &Path, skip: &dyn Fn(&Path) -> bool, out: &mut Vec<PathBuf>) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for p in read.flatten().map(|e| e.path()) {
+        if p.is_dir() {
+            if !skip(&p) {
+                walk(&p, skip, out);
+            }
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}
+
+/// Whether `p` is where cargo puts build output for the crate at `root`: `<root>/target` or
+/// `<root>/fuzz/{target,corpus,artifacts}`.
+fn is_build_output(root: &Path, p: &Path) -> bool {
+    p == root.join("target")
+        || ["target", "corpus", "artifacts"]
+            .iter()
+            .any(|n| p == root.join("fuzz").join(n))
+}
+
+/// The crate's own Rust sources to scan, by the rule of the guards: everything under `src`, `tests` and `fuzz`, and
+/// `build.rs`. Only the build output is skipped, and only where cargo puts it: `<root>/target`, and the cargo-fuzz
+/// directories `<root>/fuzz/{target,corpus,artifacts}`. A directory of that name anywhere else (under `src`, say) is
+/// ordinary source and is read.
+pub fn crate_sources(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let skip = |p: &Path| is_build_output(root, p);
+    let mut files = Vec::new();
+    for d in ["src", "tests", "fuzz"] {
+        walk(&root.join(d), &skip, &mut files);
+    }
+    if root.join("build.rs").is_file() {
+        files.push(root.join("build.rs"));
+    }
+    files.sort();
+    files
+}

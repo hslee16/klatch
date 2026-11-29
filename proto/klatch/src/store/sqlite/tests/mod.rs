@@ -36,6 +36,7 @@ mod members;
 mod messages;
 mod migration_property;
 mod migrations;
+mod path_echo;
 mod plaintext;
 mod read_only_probes;
 mod review;

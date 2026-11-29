@@ -29,6 +29,11 @@ fn report_path() -> std::path::PathBuf {
     std::env::temp_dir().join("klatch-jev-live.txt")
 }
 
+/// The last line of a run: where the report is. `$TMPDIR` names the directory, so the path is printed escaped (#1809).
+fn done_line(report: &std::path::Path) -> String {
+    format!("done; report at {}", crate::domain::shown_path(report))
+}
+
 fn record(line: &str) {
     let _g = REPORT.lock().unwrap_or_else(|e| e.into_inner());
     eprintln!("jev_live {line}");
@@ -158,6 +163,12 @@ fn the_synthetic_png_helpers_are_correct() {
     assert!(Image::from_bytes(synthetic_png(400)).is_ok());
 }
 
+#[test]
+fn the_report_line_escapes_the_path() {
+    let hostile = crate::domain::path_echo_fixture::nasty_gone().join("klatch-jev-live.txt");
+    crate::domain::path_echo_fixture::clean(&done_line(&hostile));
+}
+
 // ---- the live run ----
 
 #[test]
@@ -177,7 +188,7 @@ fn jev_live_all() {
     live_base64_image(&in_state);
     live_bad_key_and_model();
     live_burst();
-    record(&format!("done; report at {}", report_path().display()));
+    record(&done_line(&report_path()));
 }
 
 /// The model list, and the key check through it.

@@ -4,6 +4,7 @@
 //! `klatch` binary does not contain this code; `tests/no_telemetry.rs` pins both facts.
 
 use super::{Client, Error, Identity, Result};
+use crate::domain::shown_path;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -15,8 +16,9 @@ impl Client {
     /// name or the token); a path nobody listens on is an `Error::Session`. [`Client::close`] shuts the socket and
     /// waits for the daemon to end the session; it answers 0.
     pub fn connect_socket(path: &Path, identity: &Identity) -> Result<Self> {
-        let stream = UnixStream::connect(path)
-            .map_err(|e| Error::Session(format!("could not connect to {}: {e}", path.display())))?;
+        let stream = UnixStream::connect(path).map_err(|e| {
+            Error::Session(format!("could not connect to {}: {e}", shown_path(path)))
+        })?;
         let dup = |s: &UnixStream| {
             s.try_clone()
                 .map_err(|e| Error::Session(format!("could not use the socket: {e}")))
@@ -26,5 +28,21 @@ impl Client {
             let _ = stream.shutdown(Shutdown::Write);
         });
         Self::over(reader, writer, shutdown, identity)
+    }
+}
+
+#[cfg(test)]
+mod path_echo_tests {
+    use super::*;
+    use crate::domain::path_echo_fixture::{clean, nasty_gone};
+
+    /// #1805: the socket path is a flag of the caller; the error that names it must not carry a raw escape.
+    #[test]
+    fn a_socket_nobody_listens_on_is_named_escaped() {
+        let e = Client::connect_socket(&nasty_gone().join("k.sock"), &Identity::none())
+            .err()
+            .expect("an error");
+        assert!(matches!(e, Error::Session(_)));
+        clean(&e.to_string());
     }
 }

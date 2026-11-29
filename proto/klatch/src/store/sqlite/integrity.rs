@@ -3,13 +3,14 @@
 //! looking changes nothing (no migration, no journal switch), and it reports counts and room names, never message
 //! text.
 
-use crate::domain::{Error, Result};
+use crate::domain::{Error, Result, shown, shown_path};
 use crate::keys::Key;
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 
+/// The text goes through `shown`: an open failure carries the file path (#1811).
 fn be(e: rusqlite::Error) -> Error {
-    Error::Backend(e.to_string())
+    Error::Backend(shown(e.to_string()))
 }
 
 /// What SQLite's `PRAGMA integrity_check` says, as problems (it says `ok` once when all is well).
@@ -106,8 +107,13 @@ fn open_read_only(path: &Path, key: &Key) -> Result<Connection> {
     c.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
         r.get::<_, i64>(0)
     })
-    .map_err(|e| Error::Backend(format!("{}: {e}", path.display())))?;
+    .map_err(|e| unreadable(path, &e))?;
     Ok(c)
+}
+
+/// The file that could not be read, then SQLite's own text, both escaped (#1811).
+fn unreadable(path: &Path, e: &rusqlite::Error) -> Error {
+    Error::Backend(format!("{}: {}", shown_path(path), shown(e.to_string())))
 }
 
 /// The archive files next to the store (`archive/*.db`), opened read-only; a missing directory has none.
@@ -137,6 +143,21 @@ pub fn check_store(db: &Path, key: &Key) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unreadable_file_names_the_path_and_sqlite_text_escaped() {
+        let hostile = "x\u{1b}[2J\u{202e}y\u{200b}z";
+        let e = rusqlite::Error::SqlInputError {
+            error: rusqlite::ffi::Error::new(1),
+            msg: hostile.to_string(),
+            sql: String::new(),
+            offset: 0,
+        };
+        let m = unreadable(Path::new("/a/b"), &e).to_string();
+        crate::domain::path_echo_fixture::no_raw(&m);
+        assert!(m.starts_with("/a/b: "), "{m}");
+        assert!(m.contains("x\\u{1b}[2J\\u{202e}y\\u{200b}z"), "{m}");
+    }
 
     fn store() -> Connection {
         let c = Connection::open_in_memory().unwrap();

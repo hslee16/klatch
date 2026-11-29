@@ -371,3 +371,13 @@ fn a_low_confidence_deferral_is_not_a_failure_for_the_breaker() {
     }
     assert_eq!(r.calls(), 5, "the breaker never opened");
 }
+
+/// #1809: the settings file the session cannot write is named escaped.
+#[test]
+fn a_settings_file_that_cannot_be_written_is_named_escaped() {
+    let dir = crate::domain::path_echo_fixture::nasty_gone();
+    let err = Session::new(config("private"), None, &dir, &env)
+        .err()
+        .expect("an error");
+    crate::domain::path_echo_fixture::clean(&err);
+}

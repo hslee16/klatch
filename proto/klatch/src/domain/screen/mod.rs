@@ -9,7 +9,10 @@
 //! is a hold (the judge defers with a note that names the rule, never the text), so the item stays for the reviewer or a
 //! model judge. What it does not do is in SECURITY.md ("Channel-safety screening").
 
+mod digits;
 mod injection;
+mod letterforms;
+mod marks;
 mod pii;
 
 use super::LabelChain;
@@ -55,7 +58,7 @@ pub fn screen(
     let hold = |rule: &str| Some(Screened::Hold(format!("screen:{rule}")));
     let mut reversed_hit = None;
     if below_cap {
-        match scrub_hit(&norm, terms) {
+        match scrub_hit(text, &norm, terms) {
             Some((name, false)) => return Some(Screened::Deny(format!("scrub:{name}"))),
             Some((name, true)) => {
                 reversed_hit = Some(Screened::Hold(format!("scrub:{name}:reversed")))
@@ -83,23 +86,51 @@ pub fn screen(
     reversed_hit
 }
 
-/// The text without invisible characters, full-width forms folded to ASCII, a lookalike Cyrillic or Greek letter inside a
-/// word that also has Latin letters mapped to the Latin one, and white space collapsed to single spaces. Case is kept.
+/// The text without invisible characters or combining marks, with full-width forms, the letter forms NFKC maps to
+/// ASCII and the decimal digits of every script folded (`letterforms`, `digits`), a lookalike Cyrillic, Greek or
+/// Armenian letter inside a word that also has Latin letters (after those folds) mapped to the Latin one, and white space
+/// collapsed to single spaces. Case is kept.
 pub(super) fn fold(text: &str) -> String {
+    fold_with(text, false, false)
+}
+
+/// `fold`, with the lookalike letters mapped in every word (`all`) or only in a word that has a Latin letter, and the
+/// blank-rendering separators (`invisible::is_blank`) read as a space (`blank_space`) instead of dropped.
+fn fold_with(text: &str, all: bool, blank_space: bool) -> String {
+    let spaced: String;
+    let text = if blank_space {
+        spaced = text
+            .chars()
+            .map(|c| {
+                if super::invisible::is_blank(c) {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        &spaced
+    } else {
+        text
+    };
     let clean = super::credentials::strip_invisible(text);
     let mut out = String::with_capacity(clean.len());
-    for (i, word) in clean.split_whitespace().enumerate() {
-        if i > 0 {
+    let mut word = String::new();
+    for w in clean.split_whitespace() {
+        word.clear();
+        word.extend(
+            w.chars()
+                .filter(|c| !marks::is_combining(*c) && !super::invisible::is_blank(*c))
+                .map(letterforms::straight),
+        );
+        if word.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
             out.push(' ');
         }
-        let latin = word.chars().any(|c| c.is_ascii_alphabetic());
-        for c in word.chars() {
-            out.push(match c {
-                '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
-                _ if latin => lookalike(c),
-                _ => c,
-            });
-        }
+        let latin = all || word.chars().any(|c| c.is_ascii_alphabetic());
+        out.extend(word.chars().map(|c| if latin { lookalike(c) } else { c }));
     }
     out
 }
@@ -109,8 +140,10 @@ fn lookalike(c: char) -> char {
         'а' | 'А' | 'α' | 'Α' => 'a',
         'в' | 'В' | 'β' | 'Β' => 'b',
         'с' | 'С' | 'ϲ' => 'c',
-        'ԁ' => 'd',
+        'ԁ' | 'Ԁ' => 'd',
         'е' | 'Е' | 'ε' | 'Ε' => 'e',
+        'ԛ' | 'Ԛ' => 'q',
+        'ԝ' | 'Ԝ' => 'w',
         'ɡ' => 'g',
         'һ' | 'Н' | 'Η' => 'h',
         'і' | 'І' | 'ı' | 'ι' | 'Ι' => 'i',
@@ -118,17 +151,98 @@ fn lookalike(c: char) -> char {
         'к' | 'К' | 'κ' | 'Κ' => 'k',
         'ӏ' | 'Ӏ' => 'l',
         'м' | 'М' | 'Μ' => 'm',
-        'ո' | 'η' => 'n',
-        'о' | 'О' | 'ο' | 'Ο' => 'o',
+        'ո' | 'η' | 'Ν' => 'n',
+        'о' | 'О' | 'ο' | 'Ο' | 'օ' | 'Օ' => 'o',
         'р' | 'Р' | 'ρ' | 'Ρ' => 'p',
         'ѕ' | 'Ѕ' => 's',
         'т' | 'Т' | 'τ' | 'Τ' => 't',
         'υ' => 'u',
         'ν' => 'v',
         'х' | 'Х' | 'χ' | 'Χ' => 'x',
-        'у' | 'У' | 'γ' => 'y',
+        'у' | 'У' | 'γ' | 'Υ' | 'Ү' | 'ү' => 'y',
         'Ζ' => 'z',
         _ => c,
+    }
+}
+
+/// The scrub floor's view of one text (#1731): the lower-cased text as written, and a normalised copy for matching
+/// only (invisible characters and combining marks dropped, full-width, mathematical and enclosed letter forms, the decimal
+/// digits of every script (#1852) and lookalike Cyrillic, Greek or Armenian letters inside a Latin word folded to ASCII,
+/// runs of white space and line breaks collapsed to one space, Unicode lower-cased). Built once per text;
+/// what is stored or delivered is never changed. Both passes are linear: the copy is at most about the text's own size
+/// (a post is capped at 32 KiB), there is no regex, and a term is at most 200 bytes.
+pub(crate) struct FloorText {
+    lower: String,
+    folded: String,
+    skeleton: std::cell::OnceCell<String>,
+    /// The text read with blank-rendering separators as spaces; built only when the text has one (#1827).
+    spaced: Option<String>,
+}
+
+/// `fold` then Unicode lower-casing (so `CAFE` with an accent matches `cafe` with one), then the combining marks that
+/// lower-casing itself can add (the Turkish capital I with dot becomes `i` and U+0307) dropped again.
+fn fold_lower(text: &str) -> String {
+    lowered(fold(text))
+}
+
+/// The skeleton: every lookalike letter mapped in every word, so a term in another script is found when a few of its
+/// letters were swapped for Latin ones (the swapped word has Latin letters, so `fold` alone would map the rest to Latin).
+fn skeleton(text: &str) -> String {
+    lowered(fold_with(text, true, false))
+}
+
+fn spaced_lower(text: &str) -> String {
+    lowered(fold_with(text, false, true))
+}
+
+fn lowered(folded: String) -> String {
+    folded
+        .to_lowercase()
+        .chars()
+        .filter(|c| !marks::is_combining(*c))
+        .collect()
+}
+
+impl FloorText {
+    pub(crate) fn new(text: &str) -> Self {
+        FloorText {
+            lower: text.to_lowercase(),
+            folded: fold_lower(text),
+            skeleton: std::cell::OnceCell::new(),
+            spaced: text
+                .chars()
+                .any(super::invisible::is_blank)
+                .then(|| spaced_lower(text)),
+        }
+    }
+
+    /// Whether `term` is in the text as written (any case) or through the disguises above. The plain test is kept, so
+    /// the floor refuses everything it did before, and a term written in the script the fold rewrites inside a mixed word
+    /// is still found as written.
+    pub(crate) fn contains(&self, term: &str) -> bool {
+        if self.lower.contains(&term.to_lowercase()) {
+            return true;
+        }
+        let wanted = fold_lower(term);
+        if !wanted.is_empty() && self.folded.contains(&wanted) {
+            return true;
+        }
+        // a filler or blank between two words reads as a separator: `Cafe<U+3164>Noir` is `Cafe Noir` (the reading that drops
+        // it, above, stays for a filler inside a word)
+        if let Some(spaced) = &self.spaced {
+            let wanted = spaced_lower(term);
+            if !wanted.is_empty() && spaced.contains(&wanted) {
+                return true;
+            }
+        }
+        // a term with a letter that is not a lookalike (so not a Latin word in disguise) is also found by skeleton, built
+        // on first use; a term whose skeleton is all ASCII or has no letter outside ASCII is the all-script case (#1822)
+        let wanted = skeleton(term);
+        wanted.chars().any(|c| !c.is_ascii() && c.is_alphabetic())
+            && self
+                .skeleton
+                .get_or_init(|| skeleton(&self.lower))
+                .contains(&wanted)
     }
 }
 
@@ -136,23 +250,23 @@ fn lookalike(c: char) -> char {
 /// misses (lookalike letters, invisible characters, a line break or extra space between words), as `(name, false)`;
 /// failing that, one found only reversed, as a whole word and only for terms of six or more characters, as
 /// `(name, true)`. A term that is itself a real word backwards (`reward`, `drawer`) matches that word, so reversal is a
-/// hold, never a deny. Forward matching is a plain substring match, as the floor's is.
-fn scrub_hit(norm: &str, terms: &[(String, String)]) -> Option<(String, bool)> {
-    let reversed: String = norm.chars().rev().collect();
-    let mut backwards = None;
-    for (name, term) in terms {
-        let wanted = fold(term).to_ascii_lowercase();
-        if wanted.is_empty() {
-            continue;
-        }
-        if norm.contains(&wanted) {
-            return Some((name.clone(), false));
-        }
-        if backwards.is_none() && wanted.chars().count() >= 6 && whole_word(&reversed, &wanted) {
-            backwards = Some((name.clone(), true));
-        }
+/// hold, never a deny. Forward matching is the floor's (`FloorText::contains`); reversal reads the ASCII-lower-cased fold.
+fn scrub_hit(text: &str, norm: &str, terms: &[(String, String)]) -> Option<(String, bool)> {
+    if terms.is_empty() {
+        return None;
     }
-    backwards
+    // the forward match is the floor's own (`FloorText`): the same folds, Unicode case, blank separators and skeleton, so
+    // the judge denies whatever the floor refuses (#1828); built once, and only when a scrub list exists
+    let seen = FloorText::new(text);
+    if let Some((name, _)) = terms.iter().find(|(_, term)| seen.contains(term)) {
+        return Some((name.clone(), false));
+    }
+    let reversed: String = norm.chars().rev().collect();
+    terms.iter().find_map(|(name, term)| {
+        let wanted = fold(term).to_ascii_lowercase();
+        (wanted.chars().count() >= 6 && whole_word(&reversed, &wanted))
+            .then(|| (name.clone(), true))
+    })
 }
 
 /// Whether `needle` occurs in `hay` with no letter or digit on either side.
@@ -256,6 +370,10 @@ mod benign;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+mod tests_fold;
+#[cfg(test)]
+mod tests_fold_data;
 #[cfg(test)]
 #[path = "tests_review.rs"]
 mod tests_review;

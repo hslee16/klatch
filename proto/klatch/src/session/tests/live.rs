@@ -431,6 +431,14 @@ impl PolicyStore for FlakyStore {
     fn record_refusal(&self, e: &crate::store::NewRefusal, n: i64) -> Result<()> {
         self.inner.record_refusal(e, n)
     }
+    fn record_refusal_unless_recent(
+        &self,
+        e: &crate::store::NewRefusal,
+        n: i64,
+        w: i64,
+    ) -> Result<bool> {
+        self.inner.record_refusal_unless_recent(e, n, w)
+    }
     fn refusals(&self, l: usize) -> Result<Vec<crate::domain::RefusalRecord>> {
         self.inner.refusals(l)
     }

@@ -12,6 +12,12 @@ categories="added changed deprecated removed fixed security"
 
 fragments() { find "$dir" -maxdepth 1 -type f -name '*.md' ! -name README.md | sort; }
 
+# Byte-level counts through tr, which is identical on BSD and GNU (grep treats NUL and binary input differently per platform).
+# nul_bytes: bytes in the file minus bytes left after deleting NUL. ctl_bytes: bytes other than tab, newline, printable ASCII and
+# high bytes (UTF-8), counted in the C locale so the ranges are bytes.
+nul_bytes() { echo $(( $(LC_ALL=C wc -c < "$1") - $(LC_ALL=C tr -d '\000' < "$1" | LC_ALL=C wc -c) )); }
+ctl_bytes() { LC_ALL=C tr -d '\011\012\040-\176\200-\377' < "$1" | LC_ALL=C tr -d '\000' | LC_ALL=C wc -c | tr -d ' '; }
+
 check() {
   local fail=0 f base cat
   while IFS= read -r f; do
@@ -22,6 +28,8 @@ check() {
       echo "BAD NAME  $f: expected <topic>.<category>.md with a category of: $categories" >&2; fail=1
     fi
     if [ ! -s "$f" ]; then echo "EMPTY     $f" >&2; fail=1; fi
+    if [ "$(nul_bytes "$f")" -gt 0 ]; then echo "NUL BYTE  $f: contains a NUL byte" >&2; fail=1; fi
+    if [ "$(ctl_bytes "$f")" -gt 0 ]; then echo "CONTROL   $f: contains a control character (only tab and newline are allowed)" >&2; fail=1; fi
     if grep -qv '^- ' "$f"; then echo "BAD LINE  $f: every line must start with '- '" >&2; fail=1; fi
     if grep -q $'\xe2\x80\x94' "$f"; then echo "EM DASH   $f" >&2; fail=1; fi
   done < <(fragments)
