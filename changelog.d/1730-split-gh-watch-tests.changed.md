@@ -1,0 +1,1 @@
+- Split the gh-watch tests (`proto/scripts/test_gh_watch.py`) into one file per area (digest, launcher, receiver, claim, launchd, feed) under the file cap; the runner still runs the same 156 tests; no behaviour change (#1730).
