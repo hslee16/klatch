@@ -1,7 +1,7 @@
 //! An encrypted copy of the whole store.
 
 use super::{SqliteStore, be};
-use crate::domain::{Error, Result};
+use crate::domain::{Error, Result, shown_path};
 use crate::keys::Key;
 use rusqlite::params;
 use std::path::Path;
@@ -14,7 +14,7 @@ impl SqliteStore {
         if out.exists() {
             return Err(Error::Invalid(format!(
                 "{} already exists; a backup never overwrites a file",
-                out.display()
+                shown_path(out)
             )));
         }
         let mut partial = out.as_os_str().to_owned();

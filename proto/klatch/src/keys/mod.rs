@@ -8,6 +8,8 @@ mod bundle;
 mod file;
 mod key;
 mod labels;
+#[cfg(test)]
+mod path_echo_tests;
 mod recovery;
 mod sealed;
 mod source;
