@@ -29,6 +29,7 @@ fn the_split_directories_have_no_file_over_the_line_cap() {
         "args",
         "kani_proofs",
         "gateway/gateway/tests/zero_trust",
+        "gateway/gateway/tests/echo_guard",
         "domain/board",
         "gateway/gateway/board",
         "init",
