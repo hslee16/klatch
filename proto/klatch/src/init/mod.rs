@@ -306,14 +306,9 @@ pub(crate) fn apply(plan: Plan, yes: bool, io: &mut Io) -> anyhow::Result<()> {
     write_settings(&path, &new, io)
 }
 
-/// Write a settings file whole or not at all: beside it, then a rename.
+/// Write a settings file whole or not at all, keeping its mode (#1722); see `atomic`.
 pub(crate) fn write_settings(path: &Path, text: &str, io: &mut Io) -> anyhow::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.klatch-tmp");
-    std::fs::write(&tmp, format!("{text}\n"))?;
-    std::fs::rename(&tmp, path)?;
+    atomic::write_keeping_mode(path, &format!("{text}\n"))?;
     writeln!(io.out, "wrote {}", shown_path(path))?;
     Ok(())
 }
@@ -468,6 +463,7 @@ pub(crate) fn next_steps(klatch_home: Option<&std::ffi::OsStr>, home: Option<&Pa
     )
 }
 
+mod atomic;
 mod diff;
 mod flags;
 mod hooks;
