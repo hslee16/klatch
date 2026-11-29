@@ -348,8 +348,8 @@ fn source_finding(label: &str, file: &Path, config: &Path, judged: &[(String, Tr
             true,
             format!(
                 "{label}: klatch's hooks in {} have a trust record in {} that matches their current definition",
-                shown_path(&file),
-                shown_path(&config)
+                shown_path(file),
+                shown_path(config)
             ),
             None,
         );
@@ -358,7 +358,7 @@ fn source_finding(label: &str, file: &Path, config: &Path, judged: &[(String, Tr
         false,
         format!(
             "{label}: klatch hook(s) in {} will be skipped silently in `codex exec`: {}",
-            shown_path(&file),
+            shown_path(file),
             problems.join("; ")
         ),
         Some(FIX),
@@ -430,7 +430,7 @@ fn project_finding(
             format!(
                 "codex hooks (project): klatch hooks in {} cannot be checked: Codex loads a project .codex layer only when the project is trusted, and this project is not recorded as trusted in {}",
                 shown_path(&file),
-                shown_path(&config)
+                shown_path(config)
             ),
             Some("open Codex in this project and review the hooks in /hooks"),
         ));

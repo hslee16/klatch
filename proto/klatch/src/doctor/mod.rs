@@ -63,7 +63,7 @@ fn binary_line(exe: &Path) -> String {
     format!(
         "binary: klatch {} at {}",
         crate::version_text(),
-        shown_path(&exe)
+        shown_path(exe)
     )
 }
 

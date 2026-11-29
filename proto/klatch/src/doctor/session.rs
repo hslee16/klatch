@@ -87,7 +87,7 @@ pub(super) fn check_session(r: &mut Report) {
 pub(super) fn no_registry_line(dir: &Path) -> String {
     format!(
         "registry: no harness registry at {} (Claude Code has not run here)",
-        shown_path(&dir)
+        shown_path(dir)
     )
 }
 

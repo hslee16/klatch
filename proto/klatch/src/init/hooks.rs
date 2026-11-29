@@ -181,7 +181,7 @@ pub fn other_binary_note(exe: &Path, project_dir: &Path, home: Option<&Path>) ->
     }
     Some(format!(
         "klatch: this is {}, but the installed klatch is {}; use the installed one (`{} convention` prints the commands for a child agent)",
-        shown_path(&exe),
+        shown_path(exe),
         shown_path(&installed),
         shown_path(&installed)
     ))

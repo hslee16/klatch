@@ -164,7 +164,7 @@ impl Client {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| Error::Session(format!("could not start {}: {e}", shown_path(&binary))))?;
+            .map_err(|e| Error::Session(format!("could not start {}: {e}", shown_path(binary))))?;
         let stdout = child
             .stdout
             .take()

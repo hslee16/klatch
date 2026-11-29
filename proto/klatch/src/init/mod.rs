@@ -236,11 +236,11 @@ pub(crate) fn read_settings(path: &Path) -> anyhow::Result<Option<Value>> {
         return Ok(None);
     }
     let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", shown_path(&path)))?;
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", shown_path(path)))?;
     let value = serde_json::from_str(&text).with_context(|| {
         format!(
             "{} is not valid JSON; nothing was written",
-            shown_path(&path)
+            shown_path(path)
         )
     })?;
     Ok(Some(value))
@@ -314,7 +314,7 @@ pub(crate) fn write_settings(path: &Path, text: &str, io: &mut Io) -> anyhow::Re
     let tmp = path.with_extension("json.klatch-tmp");
     std::fs::write(&tmp, format!("{text}\n"))?;
     std::fs::rename(&tmp, path)?;
-    writeln!(io.out, "wrote {}", shown_path(&path))?;
+    writeln!(io.out, "wrote {}", shown_path(path))?;
     Ok(())
 }
 

@@ -60,7 +60,7 @@ fn hook_problem(installed: &Installed, exe: &Path) -> Option<(Status, String)> {
                 format!(
                     "the {event} hook runs {}, not this binary ({})",
                     shown(program),
-                    shown_path(&exe)
+                    shown_path(exe)
                 ),
             ));
         }
@@ -88,7 +88,7 @@ fn report_place(r: &mut Report, place: &Place, installed: &Installed, exe: &Path
                 format!(
                     "hooks ({label}): klatch runs on {} from {}",
                     events.join(", "),
-                    shown_path(&path)
+                    shown_path(path)
                 ),
                 None,
             );
@@ -115,7 +115,7 @@ fn check_place(r: &mut Report, place: &Place, exe: &Path) -> Option<Optional> {
                 Status::Warn,
                 format!(
                     "hooks ({label}): {} could not be read: {e}",
-                    shown_path(&path)
+                    shown_path(path)
                 ),
                 None,
             );

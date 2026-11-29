@@ -17,7 +17,7 @@ impl Client {
     /// waits for the daemon to end the session; it answers 0.
     pub fn connect_socket(path: &Path, identity: &Identity) -> Result<Self> {
         let stream = UnixStream::connect(path).map_err(|e| {
-            Error::Session(format!("could not connect to {}: {e}", shown_path(&path)))
+            Error::Session(format!("could not connect to {}: {e}", shown_path(path)))
         })?;
         let dup = |s: &UnixStream| {
             s.try_clone()

@@ -95,7 +95,7 @@ pub(super) fn unkeyed_store(db: &Path) -> Option<(Status, String, Option<&'stati
             Status::Ok,
             format!(
                 "store: no store yet at {}; it is created on first use",
-                shown_path(&db)
+                shown_path(db)
             ),
             None,
         ));
@@ -103,7 +103,7 @@ pub(super) fn unkeyed_store(db: &Path) -> Option<(Status, String, Option<&'stati
     klatch::store::encrypt::is_plaintext(db).then(|| {
         (
             Status::Warn,
-            format!("store: {} is not encrypted (an old prototype store); klatch converts it, keeping a verified backup, the next time any command opens it", shown_path(&db)),
+            format!("store: {} is not encrypted (an old prototype store); klatch converts it, keeping a verified backup, the next time any command opens it", shown_path(db)),
             Some("run any klatch command once, for example: klatch who lobby"),
         )
     })
@@ -163,18 +163,18 @@ pub(super) fn report_key(r: &mut Report, db: &Path, place: &str, found: Result<K
     match found {
         Ok(KeyState::WrongKey(why)) => r.add(
             Status::Fail,
-            format!("store: the key in {place} does not open the store at {}: {why}; growth, proof and passphrase checks were skipped", shown_path(&db)),
+            format!("store: the key in {place} does not open the store at {}: {why}; growth, proof and passphrase checks were skipped", shown_path(db)),
             Some("this is the wrong key for this store; restore the right key, or klatch admin recover (it asks for the recovery code)"),
         ),
         Ok(KeyState::DoesNotOpen(why)) => r.add(
             Status::Fail,
-            format!("store: the store at {} could not be opened (the key in {place} was found): {why}; growth, proof and passphrase checks were skipped", shown_path(&db)),
+            format!("store: the store at {} could not be opened (the key in {place} was found): {why}; growth, proof and passphrase checks were skipped", shown_path(db)),
             Some("check the file's permissions and owner, and that no other program holds it open; the key is not known to be at fault"),
         ),
-        Ok(KeyState::Opens) => r.add(Status::Ok, format!("store: {}, encrypted; the key is in {place}", shown_path(&db)), None),
+        Ok(KeyState::Opens) => r.add(Status::Ok, format!("store: {}, encrypted; the key is in {place}", shown_path(db)), None),
         Ok(KeyState::Missing) => r.add(
             Status::Fail,
-            format!("store: {} is encrypted and its key is not in {place}", shown_path(&db)),
+            format!("store: {} is encrypted and its key is not in {place}", shown_path(db)),
             Some("klatch admin recover (it asks for the recovery code); without the key or the code the data cannot be read"),
         ),
         Err(e) => r.add(Status::Fail, format!("store: the key in {place} could not be read: {e}"), Some("check the keystore, or klatch admin recover")),
@@ -223,7 +223,7 @@ pub(super) fn report_archives(r: &mut Report, dir: &Path, found: &[klatch::store
     if files > 0 {
         r.add(
             Status::Ok,
-            format!("archives: {files} file{}, {messages} messages, {bytes} bytes in {}; each opens with the store key and passes the page check", if files == 1 { "" } else { "s" }, shown_path(&dir)),
+            format!("archives: {files} file{}, {messages} messages, {bytes} bytes in {}; each opens with the store key and passes the page check", if files == 1 { "" } else { "s" }, shown_path(dir)),
             None,
         );
     }
@@ -429,7 +429,7 @@ pub(super) fn report_recovery_attempts(r: &mut Report, n: u32, file: &Path) {
         format!(
             "{} recorded in {} and no recovery has settled any yet (a count of {} means the file could not be read safely: a link, a pipe or one over the size cap)",
             klatch::proof::attempts_phrase(n),
-            shown_path(&file),
+            shown_path(file),
             u32::MAX
         ),
         Some("if these were not you, someone is guessing the recovery code (it carries 256 bits, so this is detection, not a risk of success); the file is audited and removed the next time a recovery succeeds and the store opens"),
