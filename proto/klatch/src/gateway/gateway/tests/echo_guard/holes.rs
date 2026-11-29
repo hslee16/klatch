@@ -75,17 +75,17 @@ pub(super) const FLAGGED_ARG: &[(&str, &str, &str)] = &[
     ),
     (
         "#1849.9 a let rebinds a parameter of a sink helper",
-        "fn refuse(why: String, u: &User) -> Error { let why = u.name.clone(); Error::Invalid(why.clone()) }",
+        "fn refuse(why: String, u: &User) -> Error { let why = u.name.clone(); Error::Invalid(why.clone()) }\nfn g(u: &User) -> Error { refuse(format!(\"{}\", shown(x)), u) }",
         "why.clone()",
     ),
     (
         "#1849.9 an if let rebinds a parameter of a sink helper",
-        "fn refuse(why: String, u: &User) -> Error { if let Some(why) = u.name() { return Error::Invalid(why.to_string()); } Error::Invalid(why) }",
+        "fn refuse(why: String, u: &User) -> Error { if let Some(why) = u.name() { return Error::Invalid(why.to_string()); } Error::Invalid(why) }\nfn g(u: &User) -> Error { refuse(format!(\"{}\", shown(x)), u) }",
         "why.to_string()",
     ),
     (
         "#1849.9 a match arm rebinds a parameter of a sink helper",
-        "fn refuse(why: String, u: &User) -> Error { match u.name() { Some(why) => Error::Invalid(why.to_string()), None => Error::Invalid(why) } }",
+        "fn refuse(why: String, u: &User) -> Error { match u.name() { Some(why) => Error::Invalid(why.to_string()), None => Error::Invalid(why) } }\nfn g(u: &User) -> Error { refuse(format!(\"{}\", shown(x)), u) }",
         "why.to_string()",
     ),
     (
@@ -194,8 +194,8 @@ pub(super) const FLAGGED_ARG: &[(&str, &str, &str)] = &[
         "to",
     ),
     (
-        "#1843 a parameter converted in a public helper with no checked caller",
-        "pub fn planted(label: &str) -> Result<(), Error> { Err(Error::Bad(label.to_string())) }",
+        "#1843 a parameter converted in a public helper, even with a checked caller here",
+        "pub fn planted(label: &str) -> Result<(), Error> { Err(Error::Bad(label.to_string())) }\nfn g() { let _ = planted(\"lit\"); }",
         "label.to_string()",
     ),
     (
@@ -212,6 +212,26 @@ pub(super) const FLAGGED_ARG: &[(&str, &str, &str)] = &[
         "#1843 a private helper called with a match-bound value",
         "fn planted(label: &str) -> Error { Error::Bad(label.to_string()) }\nfn g(x: Option<&str>) -> Error { match x { Some(m) => planted(m), None => planted(\"none\") } }",
         "label.to_string()",
+    ),
+    (
+        "#1850 M05 a range is not one number",
+        "fn f() { Err(Error::Invalid(format!(\"bad {:?}\", 1..member))) }",
+        "0..member",
+    ),
+    (
+        "#1850 M13 a positional index placeholder",
+        "fn f() { Err(Error::Invalid(format!(\"bad {0}\", member))) }",
+        "member",
+    ),
+    (
+        "#1850 M14 a comparison is not a named argument",
+        "fn f() { Err(Error::Invalid(format!(\"bad {}\", member == other))) }",
+        "member==other",
+    ),
+    (
+        "a + in an assert inside a sink is still a concatenation",
+        "fn f() { Err(Error::Invalid(m(assert!(n + 1 > 0, \"x\")))) }",
+        "m(assert!(n+0>0,\"x\"))",
     ),
 ];
 
@@ -278,6 +298,14 @@ pub(super) const SAFE: &[(&str, &str)] = &[
     (
         "a let that only shares its name with one a sink reads in another function",
         "fn a() -> Error { let m = format!(\"{member}\"); log(m); Error::Invalid(\"no\".into()) }\nfn b(m: String) -> Error { let n = m; Error::Invalid(n) }",
+    ),
+    (
+        "#1850 M09 a type path in a parameter is not a parameter",
+        "fn g(n: io::Error) -> Error { Error::Invalid(io::message()) }\nfn h() { log(g(format!(\"{member}\"))); }",
+    ),
+    (
+        "#1850 M21 a Refused with no reason is not a sink",
+        "fn f() -> R { let e = Refused { rule: format!(\"r-{kind}\") }; ok(e) }",
     ),
 ];
 
