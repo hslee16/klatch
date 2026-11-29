@@ -203,6 +203,16 @@ pub(super) const FLAGGED_ARG: &[(&str, &str, &str)] = &[
         "fn planted(label: &str) -> Result<(), Error> { Err(Error::Bad(label.to_string())) }\nfn g(req: &Req) { let _ = planted(&req.member); }",
         "label.to_string()",
     ),
+    (
+        "#1843 a private helper with no call in the file",
+        "fn planted(label: &str) -> Result<(), Error> { Err(Error::Bad(label.to_string())) }",
+        "label.to_string()",
+    ),
+    (
+        "#1843 a private helper called with a match-bound value",
+        "fn planted(label: &str) -> Error { Error::Bad(label.to_string()) }\nfn g(x: Option<&str>) -> Error { match x { Some(m) => planted(m), None => planted(\"none\") } }",
+        "label.to_string()",
+    ),
 ];
 
 /// Shapes near the holes that are safe or not caller text.
@@ -256,6 +266,18 @@ pub(super) const SAFE: &[(&str, &str)] = &[
     (
         "a unit inner cfg(test) file",
         "#![cfg(test)]\nfn f() { Err(Error::Invalid(format!(\"bad {member}\"))) }",
+    ),
+    (
+        "a method helper whose call passes a shown format (the receiver is not a parameter)",
+        "impl G { fn refuse(&self, why: &str) -> Error { Error::Invalid(why.to_string()) } fn g(&self) -> Error { self.refuse(&format!(\"{}\", shown(x))) } }",
+    ),
+    (
+        "a tuple parameter of a private helper whose call passes a let",
+        "fn refuse(who: &str, (rule, reason): (&str, &str)) -> Error { Error::Refused { rule: rule.into(), reason: reason.into() } }\nfn g() -> Error { let r = (\"a\", \"b\"); refuse(\"w\", r) }",
+    ),
+    (
+        "a let that only shares its name with one a sink reads in another function",
+        "fn a() -> Error { let m = format!(\"{member}\"); log(m); Error::Invalid(\"no\".into()) }\nfn b(m: String) -> Error { let n = m; Error::Invalid(n) }",
     ),
 ];
 

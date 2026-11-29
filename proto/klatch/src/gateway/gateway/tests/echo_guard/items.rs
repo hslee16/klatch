@@ -105,18 +105,23 @@ fn function_at(code: &Code, k: usize) -> Option<(Func, Params)> {
     }
     let end = code.close(body);
     let texty = (close + 1..body).any(|j| matches!(code.id(j), Some("String" | "Error")));
+    // the names by position are only those the parameter list reads as names
+    let names = fn_param_names(code, open, close);
     let func = Func {
         name: name.to_string(),
         start: body,
         end,
         texty,
         public: is_public(code, k),
-        params: fn_param_positions(code, open, close),
+        params: fn_param_positions(code, open, close)
+            .into_iter()
+            .map(|at| at.into_iter().filter(|n| names.contains(n)).collect())
+            .collect(),
     };
     let params = Params {
         start: body,
         end,
-        names: fn_param_names(code, open, close),
+        names,
     };
     Some((func, params))
 }

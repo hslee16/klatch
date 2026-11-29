@@ -8,28 +8,41 @@ use super::rules::{is_bare_conversion, is_safe};
 use super::sinks::Span;
 use super::tokens::{Code, split_args};
 
-/// Whether the value `arg` at `k` is exempt as a parameter of the sink helper it is in; `is_sink` says which names
-/// are sinks.
-pub(super) fn is_exempt_param(
-    code: &Code,
-    items: &Items,
-    is_sink: impl Fn(&str) -> bool,
-    k: usize,
-    arg: &[Tok],
-) -> bool {
-    let arg = arg.strip_prefix(&[Tok::P('&')]).unwrap_or(arg);
-    let Some(Tok::Id(root)) = arg.first() else {
-        return false;
-    };
-    let checked = Checked { code, items };
-    helpers(items)
-        .filter(|h| h.holds(k) && is_sink(h.name))
-        .any(|h| {
-            let index = h.params.iter().position(|names| names.contains(root));
-            index.is_some_and(|i| {
-                !h.public && !rebinds(code, h.start, k, root) && checked.callers(&h, i)
-            })
+/// The code of a file and the names of its error helpers, to say whether a value is exempt.
+pub(super) struct Exemption<'a> {
+    pub code: &'a Code,
+    pub items: &'a Items,
+    /// The error constructors and the helpers that reach one (a helper that only panics is never exempt).
+    pub helpers: &'a [String],
+}
+
+impl Exemption<'_> {
+    /// Whether the value `arg` at `k` is exempt as a parameter of the error helper it is in.
+    pub fn holds(&self, k: usize, arg: &[Tok]) -> bool {
+        let arg = arg.strip_prefix(&[Tok::P('&')]).unwrap_or(arg);
+        let Some(Tok::Id(root)) = arg.first() else {
+            return false;
+        };
+        helpers(self.items)
+            .filter(|h| h.holds(k) && self.helpers.iter().any(|n| n == h.name))
+            .any(|h| self.exempts(&h, k, root))
+    }
+
+    /// Whether the helper `h` exempts its parameter `root` at `k`: it is private, `root` is not rebound before `k`, and
+    /// every call of `h` passes a value the scan reads at that parameter.
+    fn exempts(&self, h: &Helper, k: usize, root: &str) -> bool {
+        let checked = Checked {
+            code: self.code,
+            items: self.items,
+        };
+        let index = h
+            .params
+            .iter()
+            .position(|names| names.iter().any(|n| n == root));
+        index.is_some_and(|i| {
+            !h.public && !rebinds(self.code, h.start, k, root) && checked.callers(h, i)
         })
+    }
 }
 
 /// A function or a closure bound by a let that may be a sink helper: its name, span, visibility, its parameters by

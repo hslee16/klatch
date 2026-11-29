@@ -37,8 +37,10 @@ pub(super) const SINKS: &[&str] = &[
     "refused",
     "reserved",
     "Err",
-    "expect",
 ];
+
+/// The calls whose text is a panic message: a sink for the format inside, never a reason to exempt a helper (#1849).
+pub(super) const PANIC_SINKS: &[&str] = &["expect"];
 
 /// Names that hold a count, a time or a sequence number wherever they are formatted into an error.
 const NUMBERS: &[&str] = &[
@@ -96,6 +98,16 @@ const ALWAYS_SINKS: &[&str] = &[
 /// Whether the format macro `m` makes error text wherever it stands.
 pub(super) fn always_a_sink(m: &str) -> bool {
     ALWAYS_SINKS.contains(&m)
+}
+
+/// Whether every argument of the format macro `m` after its writer is a format argument the format pass reads.
+pub(super) fn holds_only_format_args(m: &str) -> bool {
+    matches!(m, "format" | "write" | "writeln" | "bail" | "anyhow")
+}
+
+/// Whether the format macro `m` makes an error value (not a panic message): `bail!` and `anyhow!`.
+pub(super) fn makes_an_error(m: &str) -> bool {
+    matches!(m, "bail" | "anyhow")
 }
 
 /// The index of the format string among the arguments of the format macro `m`: after the writer of `write!`, the

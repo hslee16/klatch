@@ -1,11 +1,12 @@
 //! The scan of one file: the format strings that reach an error text, a `push_str` into a message a sink reads, and
 //! the arguments of a sink that concatenate or convert a value with no format string.
 
+use super::exempt::Exemption;
 use super::items::Items;
 use super::lex::Tok;
 use super::rules::{
     Echo, FORMAT_MACROS, NON_TEXT_FIELDS, SHOWN, always_a_sink, field_and_value,
-    is_bare_conversion, is_safe, placeholder_values, template_index,
+    holds_only_format_args, is_bare_conversion, is_safe, placeholder_values, template_index,
 };
 use super::sinks::{Sinks, Span};
 use super::tokens::{Code, split_args};
@@ -58,24 +59,28 @@ impl Scan<'_> {
     }
 
     /// Whether a format macro `m` at `k` makes error text: in `domain/error.rs`, a `bail!`, `anyhow!`, `panic!` or
-    /// `assert!` (and their kin), inside a sink,
-    /// a body a sink reads or a Display impl, or in a let statement whose name a sink reads.
+    /// `assert!` (and their kin), or one that stands where text reaches a sink.
     fn reaches_a_sink(&self, m: &str, k: usize) -> bool {
-        self.in_error_file
-            || always_a_sink(m)
-            || strictly_in(&self.sinks.spans, k)
-            || strictly_in(&self.sinks.bodies, k)
-            || strictly_in(&self.sinks.displays, k)
-            || self.sinks.in_reached_let(k)
+        self.in_error_file || always_a_sink(m) || self.in_sink_text(k)
+    }
+
+    /// Whether `k` is inside a sink, a body a sink reads, a Display impl, a let statement whose name a sink reads, or
+    /// a let a sink reads through other lets.
+    fn in_sink_text(&self, k: usize) -> bool {
+        let sinks = self.sinks;
+        [&sinks.spans, &sinks.bodies, &sinks.displays, &sinks.reached]
+            .iter()
+            .any(|spans| strictly_in(spans, k))
             || self
                 .items
                 .lets
                 .iter()
-                .any(|l| l.start < k && k < l.end && self.sinks.read.contains(&l.name))
+                .any(|l| l.start < k && k < l.end && sinks.read.contains(&l.name))
     }
 
     /// Every placeholder of a format string that reaches a sink with a value that is not safe. Returns the spans of
-    /// the format macros read, which the other passes leave to this one.
+    /// the format macros read whose arguments are all format arguments, which the other passes leave to this one (a
+    /// `+` in the condition of an `assert!` is not read here, so the concatenation pass still reads it).
     fn format_echoes(&self, found: &mut Vec<Echo>) -> Vec<Span> {
         let mut seen = Vec::new();
         for k in 0..self.code.len() {
@@ -96,7 +101,9 @@ impl Scan<'_> {
                     found.push(self.echo(k, template, &arg));
                 }
             }
-            seen.push((k, end));
+            if holds_only_format_args(m) {
+                seen.push((k, end));
+            }
         }
         seen
     }
@@ -148,10 +155,12 @@ impl Scan<'_> {
     /// Whether a sink argument (in the sink opened at `a`) converts a value to text, and the value is not a parameter
     /// of the sink helper it is in.
     fn is_raw_conversion(&self, a: usize, value: &[Tok]) -> bool {
-        is_bare_conversion(value)
-            && !self
-                .sinks
-                .is_param_of_sink_helper(self.code, self.items, a, value)
+        let exemption = Exemption {
+            code: self.code,
+            items: self.items,
+            helpers: &self.sinks.error_names,
+        };
+        is_bare_conversion(value) && !exemption.holds(a, value)
     }
 
     /// A local definition of `shown` (or `shown_path`, `audit_target`) that the file calls unqualified: a call of it

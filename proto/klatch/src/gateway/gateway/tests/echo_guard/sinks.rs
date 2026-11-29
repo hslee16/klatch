@@ -4,17 +4,19 @@
 
 use std::collections::BTreeSet;
 
-use super::exempt::is_exempt_param;
 use super::items::{Func, Items, Let};
 use super::lex::Tok;
-use super::rules::{SINKS, always_a_sink};
+use super::rules::{PANIC_SINKS, SINKS, always_a_sink, makes_an_error};
 use super::tokens::{Code, split_args};
 
 pub(super) type Span = (usize, usize);
 
 pub(super) struct Sinks {
-    /// The constructors and the helpers whose own parameter reaches one of them.
+    /// The constructors, the panic calls, and the helpers whose own parameter reaches one of them.
     pub names: Vec<String>,
+    /// The error constructors and the helpers whose own parameter reaches one of them (not a panic): the helpers
+    /// whose callers may be checked instead.
+    pub error_names: Vec<String>,
     /// The token spans of the sink calls, the reason of a refusal and the fields of a conflict.
     pub spans: Vec<Span>,
     /// The bodies of the functions that return the text of an error a sink reads.
@@ -31,9 +33,10 @@ pub(super) struct Sinks {
 impl Sinks {
     pub fn find(code: &Code, items: &Items) -> Sinks {
         let finder = Finder { code, items };
-        let names = finder.sink_names();
+        let names = finder.sink_names(&[SINKS, PANIC_SINKS].concat(), always_a_sink);
+        let error_names = finder.sink_names(SINKS, makes_an_error);
         let spans = sink_spans(code, &names);
-        let bodies = finder.body_spans(&names, &spans);
+        let bodies = finder.body_spans(&error_names, &spans);
         let read = spans
             .iter()
             .flat_map(|&(a, b)| code.ids_in(a, b))
@@ -43,32 +46,12 @@ impl Sinks {
         Sinks {
             reached,
             names,
+            error_names,
             displays: display_spans(code),
             spans,
             bodies,
             read,
         }
-    }
-
-    fn is_sink(&self, name: &str) -> bool {
-        self.names.iter().any(|x| x == name)
-    }
-
-    /// Whether the value at `k` is a parameter of the sink helper it is in, and the helper's callers are checked
-    /// instead (see `exempt`).
-    pub fn is_param_of_sink_helper(
-        &self,
-        code: &Code,
-        items: &Items,
-        k: usize,
-        arg: &[Tok],
-    ) -> bool {
-        is_exempt_param(code, items, |n| self.is_sink(n), k, arg)
-    }
-
-    /// Whether `k` is in a let statement a sink reads through other lets of its function.
-    pub fn in_reached_let(&self, k: usize) -> bool {
-        self.reached.iter().any(|&(a, b)| a < k && k < b)
     }
 
     /// Whether `name`, at `k`, is the name of a let statement a sink reads through other lets of its function.
@@ -89,10 +72,10 @@ struct Finder<'a> {
 }
 
 impl Finder<'_> {
-    /// The sink names: the constructors, and the helpers whose own parameter reaches one of them
-    /// (`fn refuse(why: String) -> Error { Error::Invalid(why) }`), to a fixed point.
-    fn sink_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = SINKS.iter().map(|s| s.to_string()).collect();
+    /// The sink names: the `base` constructors, and the helpers whose own parameter reaches one of them or a format
+    /// macro `is_macro` takes (`fn refuse(why: String) -> Error { Error::Invalid(why) }`), to a fixed point.
+    fn sink_names(&self, base: &[&str], is_macro: fn(&str) -> bool) -> Vec<String> {
+        let mut names: Vec<String> = base.iter().map(|s| s.to_string()).collect();
         let helpers: Vec<(&String, usize, usize)> = self
             .items
             .fns
@@ -103,7 +86,7 @@ impl Finder<'_> {
         loop {
             let mut grew = false;
             for &(name, a, b) in &helpers {
-                if !names.contains(name) && self.flows((a, b), &names) {
+                if !names.contains(name) && self.flows((a, b), &names, is_macro) {
                     names.push(name.clone());
                     grew = true;
                 }
@@ -115,14 +98,14 @@ impl Finder<'_> {
     }
 
     /// Whether a parameter of a function or closure starting in `a..=b` reaches a sink call in `a..b`.
-    fn flows(&self, (a, b): Span, names: &[String]) -> bool {
+    fn flows(&self, (a, b): Span, names: &[String], is_macro: fn(&str) -> bool) -> bool {
         let params = self.items.params_within(a, b);
         if params.is_empty() {
             return false;
         }
         let is_param = |x: &str| params.iter().any(|q| q.as_str() == x);
         (a..b)
-            .filter_map(|k| sink_args_at(self.code, k, names))
+            .filter_map(|k| sink_args_at(self.code, k, names, is_macro))
             .any(|(s, e)| self.code.ids_in(s, e).any(is_param))
     }
 
@@ -165,12 +148,17 @@ fn is_helper_call(code: &Code, k: usize, n: &str, names: &[String]) -> bool {
 }
 
 /// The span of the arguments of a sink at `k`: a call of a sink name (not its definition and not `Err`), a `Refused`
-/// or `Conflict` struct, or a `bail!` or `anyhow!`.
-fn sink_args_at(code: &Code, k: usize, names: &[String]) -> Option<Span> {
+/// or `Conflict` struct, or a format macro `is_macro` takes.
+fn sink_args_at(
+    code: &Code,
+    k: usize,
+    names: &[String],
+    is_macro: fn(&str) -> bool,
+) -> Option<Span> {
     match code.id(k)? {
         n if is_helper_call(code, k, n, names) => code.call_at(k),
         "Refused" | "Conflict" => struct_at(code, k),
-        m if code.p(k + 1, '!') && always_a_sink(m) => Some((k + 2, code.close(k + 2))),
+        m if code.p(k + 1, '!') && is_macro(m) => Some((k + 2, code.close(k + 2))),
         _ => None,
     }
 }
