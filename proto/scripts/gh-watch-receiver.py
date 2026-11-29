@@ -7,7 +7,8 @@ one-line notes (INFO or ALERT) and appends them to a log file (and, optionally, 
 
 Read-only by construction: it makes no call to GitHub, runs no other program than the one optional klatch post, and
 treats every character of every payload as data (never run, never built into a command, control characters removed,
-fields truncated). A test (test_gh_watch.py) asserts the absence of any GitHub call or HTTP client in this file.
+fields truncated). A test (SourceTests in test_gh_watch_digest.py) asserts the absence of any GitHub call or HTTP
+client in this file.
 """
 import argparse
 import collections
