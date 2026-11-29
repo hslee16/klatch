@@ -1,0 +1,236 @@
+//! What counts as safe in an error text, what a format string reads, and the names that make an error text.
+
+use super::lex::Tok;
+use super::tokens::{close_of, text_of};
+
+/// One raw echo found: where, the format string and the argument.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Echo {
+    pub file: String,
+    /// The function the echo is in: an allowlist entry holds for that site only.
+    pub func: String,
+    pub template: String,
+    pub arg: String,
+}
+
+impl Echo {
+    pub fn new(file: &str, func: String, template: &str, arg: &[Tok]) -> Echo {
+        Echo {
+            file: file.to_string(),
+            func,
+            template: template.to_string(),
+            arg: text_of(arg),
+        }
+    }
+}
+
+/// The constructors and helpers that make an error text.
+pub(super) const SINKS: &[&str] = &[
+    "Invalid",
+    "NotFound",
+    "Backend",
+    "Busy",
+    "Bad",
+    "fail_with",
+    "rpc_error",
+    "invalid",
+    "refused",
+    "reserved",
+    "Err",
+];
+
+/// Names that hold a count, a time or a sequence number wherever they are formatted into an error.
+const NUMBERS: &[&str] = &[
+    "seq",
+    "ttl",
+    "secs",
+    "secs_left",
+    "held_secs",
+    "limit",
+    "count",
+    "len",
+    "age",
+    "now",
+];
+
+/// The names that make a value shown: `shown`, `shown_path` (`shown` of a path, #1805) and `audit_target`.
+const SHOWN: &[&str] = &["shown", "shown_path", "audit_target"];
+
+/// The macros whose first string is a format string.
+pub(super) const FORMAT_MACROS: &[&str] = &["format", "write", "writeln", "bail", "anyhow"];
+
+/// The struct fields of a sink that are not text: the rule name is a literal of the code, the rest are numbers.
+pub(super) const NON_TEXT_FIELDS: &[&str] = &["rule", "secs_left", "held_secs", "deadlock"];
+
+/// The methods that turn a value into text with no format string.
+const CONVERSIONS: &[&str] = &["to_string", "clone", "into", "to_owned", "to_vec"];
+
+/// The roots of an expression that is not a value turned into text: a constructor, a format or a shown value.
+const NOT_A_VALUE_ROOT: &[&str] = &["String", "format", "shown", "shown_path", "audit_target"];
+
+/// Whether the expression is exactly one call of `shown` (or `shown_path` or `audit_target`): the identifier (alone or
+/// as the last path segment) and then a parenthesis that closes at the very end. `xshown(..)` and `shown(a).b` are not.
+pub(super) fn is_shown_call(e: &[Tok]) -> bool {
+    let e = e.strip_prefix(&[Tok::P('&')]).unwrap_or(e);
+    let Some(open) = e.iter().position(|x| *x == Tok::P('(')) else {
+        return false;
+    };
+    open > 0
+        && matches!(&e[open - 1], Tok::Id(f) if SHOWN.contains(&f.as_str()))
+        && is_path_prefix(&e[..open - 1])
+        && close_of(e, open) == e.len() - 1
+}
+
+/// Whether the tokens before `shown` are only path segments `a::b::`, read pairwise from the start (the last token is
+/// not checked on its own, as it never was).
+fn is_path_prefix(pre: &[Tok]) -> bool {
+    let mut k = 0;
+    while k + 1 < pre.len() {
+        match (&pre[k], &pre[k + 1]) {
+            (Tok::Id(_), Tok::P(':')) => k += 2,
+            (Tok::P(':'), Tok::Id(_)) => k += 1,
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn first_id(e: &[Tok]) -> Option<&str> {
+    first_id_of(e.iter())
+}
+
+fn last_id(e: &[Tok]) -> Option<&str> {
+    first_id_of(e.iter().rev())
+}
+
+fn first_id_of<'a>(mut it: impl Iterator<Item = &'a Tok>) -> Option<&'a str> {
+    it.find_map(|x| match x {
+        Tok::Id(s) => Some(s.as_str()),
+        _ => None,
+    })
+}
+
+fn is_const_name(s: &str) -> bool {
+    s.chars()
+        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// An expression that is not caller text: a number, a literal, a constant, or a chain whose root is a counter.
+pub(super) fn is_plain(e: &[Tok]) -> bool {
+    if matches!(e, [] | [Tok::Num | Tok::Str(_)]) {
+        return true;
+    }
+    let path_only = e.iter().all(|x| matches!(x, Tok::Id(_) | Tok::P(':')));
+    first_id(e).is_some_and(|r| NUMBERS.contains(&r))
+        || (path_only && last_id(e).is_some_and(is_const_name))
+}
+
+/// Whether a value is shown or plain, so it may stand in an error text.
+pub(super) fn is_safe(e: &[Tok]) -> bool {
+    is_shown_call(e) || is_plain(e)
+}
+
+/// The identifiers a format string reads, in order of the arguments: `(inline name)` for `{name}` and `None` for a
+/// positional `{}`, `{:?}` or `{0}`.
+pub(super) fn placeholders(template: &str) -> Vec<Option<String>> {
+    let c: Vec<char> = template.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '{' && c.get(i + 1) == Some(&'{') {
+            i += 2;
+        } else if c[i] == '{' {
+            let j = (i + 1..c.len()).find(|&j| c[j] == '}').unwrap_or(c.len());
+            out.push(placeholder_name(&c[i + 1..j]));
+            i = j + 1;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The name a placeholder body reads (`name` of `name:?`), or `None` for a positional one.
+fn placeholder_name(body: &[char]) -> Option<String> {
+    let body: String = body.iter().collect();
+    let name = body.split(':').next().unwrap_or("").trim().to_string();
+    (!name.is_empty() && !name.chars().all(|x| x.is_ascii_digit())).then_some(name)
+}
+
+/// Whether a format argument is named: `name = value` (and not `a == b`).
+fn is_named_arg(a: &[Tok]) -> bool {
+    a.len() > 1
+        && matches!(&a[0], Tok::Id(_))
+        && a[1] == Tok::P('=')
+        && a.get(2) != Some(&Tok::P('='))
+}
+
+/// The value each placeholder of `template` reads, from the arguments after the format string.
+pub(super) fn placeholder_values(template: &str, args: &[&[Tok]]) -> Vec<Vec<Tok>> {
+    let positional: Vec<&[Tok]> = args.iter().filter(|a| !is_named_arg(a)).copied().collect();
+    let named: Vec<(&str, &[Tok])> = args
+        .iter()
+        .filter(|a| is_named_arg(a))
+        .filter_map(|a| match &a[0] {
+            Tok::Id(n) => Some((n.as_str(), &a[2..])),
+            _ => None,
+        })
+        .collect();
+    let mut next = 0;
+    let mut out = Vec::new();
+    for ph in placeholders(template) {
+        out.push(match ph {
+            Some(name) => match named.iter().find(|(n, _)| *n == name) {
+                Some((_, e)) => e.to_vec(),
+                None => vec![Tok::Id(name)],
+            },
+            None => {
+                next += 1;
+                positional
+                    .get(next - 1)
+                    .map(|e| e.to_vec())
+                    .unwrap_or_default()
+            }
+        });
+    }
+    out
+}
+
+/// A struct field `name: value` of a sink argument: the field name, if any, and the value.
+pub(super) fn field_and_value(piece: &[Tok]) -> (Option<&str>, &[Tok]) {
+    match (piece.first(), piece.get(1)) {
+        (Some(Tok::Id(f)), Some(Tok::P(':'))) if piece.get(2) != Some(&Tok::P(':')) => {
+            (Some(f.as_str()), &piece[2..])
+        }
+        _ => (None, piece),
+    }
+}
+
+/// Whether a sink argument is a value turned into text with no format string: `x.to_string()`, `x.clone()`,
+/// `x.into()`, the conversion at the top level of the argument (not inside a call it contains).
+pub(super) fn is_bare_conversion(piece: &[Tok]) -> bool {
+    let rooted =
+        matches!(piece.first(), Some(Tok::Id(r)) if !NOT_A_VALUE_ROOT.contains(&r.as_str()));
+    rooted
+        && converts_at_top(piece)
+        && !is_safe(piece)
+        && !piece.contains(&Tok::Id("format".into()))
+}
+
+fn converts_at_top(piece: &[Tok]) -> bool {
+    let mut depth = 0i32;
+    let mut converts = false;
+    for (m, tok) in piece.iter().enumerate() {
+        match tok {
+            Tok::P('(' | '[' | '{') => depth += 1,
+            Tok::P(')' | ']' | '}') => depth -= 1,
+            Tok::P('.') if depth == 0 => converts |= is_conversion(piece.get(m + 1)),
+            _ => {}
+        }
+    }
+    converts
+}
+
+fn is_conversion(t: Option<&Tok>) -> bool {
+    matches!(t, Some(Tok::Id(f)) if CONVERSIONS.contains(&f.as_str()))
+}
