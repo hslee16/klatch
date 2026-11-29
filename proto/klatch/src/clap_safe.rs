@@ -45,10 +45,42 @@ fn escaped(mut e: Error) -> Error {
     e
 }
 
+/// Every character of a rendered line that is not printable ASCII (the newline and plain space aside) as a `\u{..}`
+/// escape. Unlike `shown` it leaves the backslash alone and does not cut the line, because it runs over text whose
+/// context was already escaped by `shown` and over clap's own words.
+fn ascii_lines(s: &StyledStr) -> String {
+    s.to_string()
+        .chars()
+        .map(|c| match c {
+            '\n' | ' ' => c.to_string(),
+            c if c.is_ascii_graphic() => c.to_string(),
+            c => format!("\\u{{{:x}}}", c as u32),
+        })
+        .collect()
+}
+
+/// The error ready to print: `Ok` is the error with its context escaped (clap prints it, colours and all). A custom
+/// `value_parser` error is kept by clap as the error's source and rendered as is, outside the context, so a parser
+/// that formats its input into its message would print it raw. That cannot be seen from the context, so whenever an
+/// error has a source the context is escaped and then the final rendered text is reduced to printable ASCII (`Err`,
+/// plain text, no colours). Nothing a parser author writes needs to remember this.
+fn safe(e: Error) -> Result<Error, String> {
+    let sourced = std::error::Error::source(&e).is_some();
+    let e = escaped(e);
+    if sourced {
+        Err(ascii_lines(&e.render()))
+    } else {
+        Ok(e)
+    }
+}
+
 /// The text of a parse error without clap's styling, as a test reads it.
 #[cfg(test)]
 pub fn render_error(e: Error) -> String {
-    escaped(e).render().to_string()
+    match safe(e) {
+        Ok(e) => e.render().to_string(),
+        Err(text) => text,
+    }
 }
 
 /// Print a parse error the way clap would (help and version on stdout, errors on stderr), but escaped.
@@ -59,7 +91,17 @@ pub fn report(e: Error) {
             | ErrorKind::DisplayVersion
             | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
     );
-    let _ = if help { e.print() } else { escaped(e).print() };
+    let _ = if help {
+        e.print()
+    } else {
+        match safe(e) {
+            Ok(e) => e.print(),
+            Err(text) => {
+                use std::io::Write;
+                write!(std::io::stderr().lock(), "{text}")
+            }
+        }
+    };
 }
 
 /// `Parser::parse` with the error escaped: on a parse error, print it and exit with clap's code.
@@ -78,6 +120,7 @@ pub fn parse<T: Parser>() -> T {
 mod tests {
     use super::*;
     use crate::Cli;
+    use clap::Command as ClapDef;
 
     const HOSTILE: &str = "\u{1b}]0;PWN\u{7}\u{1b}[2J\r\u{8}\u{9b}2J\u{202e}\u{200b}x";
 
@@ -206,5 +249,53 @@ mod tests {
         }
         let usage = e.get(ContextKind::Usage).unwrap().to_string();
         assert!(usage.contains("klatch"), "{usage}");
+    }
+
+    /// A throwaway command whose parser echoes its input into the error, the case clap keeps as the error source.
+    fn echoing(args: &[&str]) -> Error {
+        let cmd = ClapDef::new("t").arg(
+            clap::Arg::new("n")
+                .long("n")
+                .value_parser(|s: &str| -> Result<String, String> { Err(format!("bad {s}")) }),
+        );
+        let mut argv = vec!["t"];
+        argv.extend_from_slice(args);
+        cmd.try_get_matches_from(argv).unwrap_err()
+    }
+
+    #[test]
+    fn an_echoing_value_parser_error_is_escaped() {
+        let e = echoing(&["--n", HOSTILE]);
+        assert!(std::error::Error::source(&e).is_some());
+        let t = render_error(e);
+        assert_escaped(&t);
+        // clap strips the terminal sequences itself when it renders the source; the rest is escaped
+        assert!(
+            t.contains(": bad \\u{d}\\u{9b}2J\\u{202e}\\u{200b}x\n"),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn an_echoing_value_parser_error_in_the_equals_form_is_escaped() {
+        let arg = format!("--n={HOSTILE}");
+        assert_escaped(&render_error(echoing(&[&arg])));
+    }
+
+    #[test]
+    fn a_plain_value_parser_error_keeps_its_text() {
+        let t = render_error(echoing(&["--n", "abc"]));
+        assert!(
+            t.starts_with("error: invalid value 'abc' for '--n <n>': bad abc\n"),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn a_lone_escape_in_an_echoing_error_is_escaped() {
+        let t = render_error(echoing(&["--n", "a\u{1b}b\u{202e}\u{200b}"]));
+        assert_clean(&t);
+        assert!(t.contains("bad a"), "{t}");
+        assert!(t.contains("\\u{202e}\\u{200b}\n"), "{t}");
     }
 }

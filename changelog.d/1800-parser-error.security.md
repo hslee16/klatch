@@ -1,0 +1,1 @@
+- A custom value parser that echoes the typed text into its error can no longer print it raw: when a parse error carries a parser error, the whole rendered message is reduced to printable ASCII with `\u{..}` escapes, so no future parser has to remember to escape its own text (#1800).
