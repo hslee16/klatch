@@ -89,11 +89,28 @@ pub fn screen(
 /// ASCII folded (`letterforms`), a lookalike Cyrillic, Greek or Armenian letter inside a word that also has Latin letters
 /// (after those folds) mapped to the Latin one, and white space collapsed to single spaces. Case is kept.
 pub(super) fn fold(text: &str) -> String {
-    fold_with(text, false)
+    fold_with(text, false, false)
 }
 
-/// `fold`, with the lookalike letters mapped in every word (`all`) or only in a word that has a Latin letter.
-fn fold_with(text: &str, all: bool) -> String {
+/// `fold`, with the lookalike letters mapped in every word (`all`) or only in a word that has a Latin letter, and the
+/// blank-rendering separators (`invisible::is_blank`) read as a space (`blank_space`) instead of dropped.
+fn fold_with(text: &str, all: bool, blank_space: bool) -> String {
+    let spaced: String;
+    let text = if blank_space {
+        spaced = text
+            .chars()
+            .map(|c| {
+                if super::invisible::is_blank(c) {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        &spaced
+    } else {
+        text
+    };
     let clean = super::credentials::strip_invisible(text);
     let mut out = String::with_capacity(clean.len());
     let mut word = String::new();
@@ -101,7 +118,7 @@ fn fold_with(text: &str, all: bool) -> String {
         word.clear();
         word.extend(
             w.chars()
-                .filter(|c| !marks::is_combining(*c))
+                .filter(|c| !marks::is_combining(*c) && !super::invisible::is_blank(*c))
                 .map(letterforms::straight),
         );
         if word.is_empty() {
@@ -156,6 +173,8 @@ pub(crate) struct FloorText {
     lower: String,
     folded: String,
     skeleton: std::cell::OnceCell<String>,
+    /// The text read with blank-rendering separators as spaces; built only when the text has one (#1827).
+    spaced: Option<String>,
 }
 
 /// `fold` then Unicode lower-casing (so `CAFE` with an accent matches `cafe` with one), then the combining marks that
@@ -167,7 +186,11 @@ fn fold_lower(text: &str) -> String {
 /// The skeleton: every lookalike letter mapped in every word, so a term in another script is found when a few of its
 /// letters were swapped for Latin ones (the swapped word has Latin letters, so `fold` alone would map the rest to Latin).
 fn skeleton(text: &str) -> String {
-    lowered(fold_with(text, true))
+    lowered(fold_with(text, true, false))
+}
+
+fn spaced_lower(text: &str) -> String {
+    lowered(fold_with(text, false, true))
 }
 
 fn lowered(folded: String) -> String {
@@ -184,6 +207,10 @@ impl FloorText {
             lower: text.to_lowercase(),
             folded: fold_lower(text),
             skeleton: std::cell::OnceCell::new(),
+            spaced: text
+                .chars()
+                .any(super::invisible::is_blank)
+                .then(|| spaced_lower(text)),
         }
     }
 
@@ -197,6 +224,14 @@ impl FloorText {
         let wanted = fold_lower(term);
         if !wanted.is_empty() && self.folded.contains(&wanted) {
             return true;
+        }
+        // a filler or blank between two words reads as a separator: `Cafe<U+3164>Noir` is `Cafe Noir` (the reading that drops
+        // it, above, stays for a filler inside a word)
+        if let Some(spaced) = &self.spaced {
+            let wanted = spaced_lower(term);
+            if !wanted.is_empty() && spaced.contains(&wanted) {
+                return true;
+            }
         }
         // a term with a letter that is not a lookalike (so not a Latin word in disguise) is also found by skeleton, built
         // on first use; a term whose skeleton is all ASCII or has no letter outside ASCII is the all-script case (#1822)

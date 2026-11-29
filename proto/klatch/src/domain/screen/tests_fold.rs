@@ -258,3 +258,38 @@ fn a_non_latin_term_is_found_through_latin_lookalikes() {
     // a term made only of lookalikes is the all-script case (#1822), left as it is
     assert!(!hits("kot", "\u{43a}\u{43e}\u{442}"));
 }
+
+#[test]
+fn a_blank_rendering_separator_between_words_reads_as_a_space() {
+    for cp in [0x3164, 0xFFA0, 0x2800, 0x115F, 0x1160] {
+        let c = ch(cp);
+        assert!(
+            hits(&format!("Caf\u{e9}{c}Noir"), "Caf\u{e9} Noir"),
+            "{cp:x}"
+        );
+        assert!(
+            hits(&format!("caf\u{e9}{c}{c} {c}NOIR"), "Caf\u{e9} Noir"),
+            "{cp:x} runs"
+        );
+        // inside a word it is still dropped, so a one-word term is found
+        assert!(
+            hits(&format!("qu{c}okka"), "quokka"),
+            "{cp:x} inside a word"
+        );
+        // and a different second word is not a match
+        assert!(
+            !hits(&format!("Caf\u{e9}{c}Bar"), "Caf\u{e9} Noir"),
+            "{cp:x}"
+        );
+    }
+    // other invisible characters still join, not separate
+    assert!(!hits("Caf\u{e9}\u{200b}Noir", "Caf\u{e9} Noir"));
+    assert!(hits("Caf\u{e9}\u{200b}Noir", "Caf\u{e9}Noir"));
+}
+
+#[test]
+fn a_term_of_only_blank_characters_matches_nothing_and_a_spaced_term_is_folded() {
+    assert!(!hits("a\u{3164}b c", "\u{2800}"));
+    assert!(!hits("ab", "\u{3164}"));
+    assert!(hits("Caf\u{e9}\u{3164}Noir", "CAF\u{c9}   noir"));
+}
