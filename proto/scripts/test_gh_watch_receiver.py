@@ -142,6 +142,35 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(code, 413)
         self.assertEqual(self.log(), [])
 
+    def test_body_of_exactly_max_body_accepted_and_one_more_refused(self):
+        _, port = self.start("--max-body", "2048")
+        head = b'{"zen": "'
+        exact = head + b"x" * (2048 - len(head) - 2) + b'"}'
+        self.assertEqual(self.post(port, "ping", None, raw=exact, delivery="m1")[0], 200)
+        over = head + b"x" * (2049 - len(head) - 2) + b'"}'
+        self.assertEqual(self.post(port, "ping", None, raw=over, delivery="m2"), (413, "body too large\n"))
+
+    def test_delivery_id_is_at_most_64_characters(self):
+        _, port = self.start()
+        self.assertEqual(self.post(port, "push", push(), delivery="a" * 64)[0], 200)
+        self.assertEqual(self.post(port, "push", push(), delivery="b" * 65), (400, "bad headers\n"))
+        self.assertEqual(len(self.log()), 1)
+
+    def test_post_min_alert_posts_alerts_only_and_no_klatch_posts_nothing(self):
+        posted = []
+        sink = ghw.Sink(os.path.join(self.t, "o"), "/bin/klatch", "m", "r", "ALERT")
+        sink.post = posted.append
+        sink.emit("INFO", "an info note")
+        sink.emit("ALERT", "an alert note")
+        self.assertEqual(posted, ["ALERT an alert note"])
+        quiet = ghw.Sink(os.path.join(self.t, "q"), None, None, None, "INFO")
+        quiet.post = posted.append
+        quiet.emit("ALERT", "not posted")
+        self.assertEqual(posted, ["ALERT an alert note"])
+        with open(os.path.join(self.t, "o", "gh-watch.log"), encoding="utf-8") as f:
+            self.assertEqual([l.split(" ", 1)[1] for l in f.read().splitlines()],
+                             ["INFO an info note", "ALERT an alert note"])
+
     def test_duplicate_delivery_ignored(self):
         _, port = self.start()
         self.assertEqual(self.post(port, "pull_request", pr(), delivery="same")[0], 200)

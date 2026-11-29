@@ -270,6 +270,13 @@ class FeedReceiverTests(receiver_tests.ReceiverTests):
         self.assertEqual(rc, 2)
         self.assertIn("--feed-rate must be between 1 and 600", err)
 
+    def test_the_feed_rate_is_at_most_600(self):
+        rc, err = self.refused("--klatch-bin", "/bin/true", "--as-member", "m", "--room", "r", "--feed-room", "feed",
+                               "--feed-rate", "601", "--claim-renew", "0")
+        # the bad renew (checked later) keeps a receiver that wrongly takes the rate from serving: it exits either way
+        self.assertEqual(rc, 2)
+        self.assertIn("--feed-rate must be between 1 and 600", err)
+
     def test_a_refused_feed_post_is_logged_with_a_fixed_line_and_not_remembered(self):
         _, port = self.feed_receiver(rc=1)
         for n in range(3):

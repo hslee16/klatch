@@ -44,6 +44,15 @@ class DigestTests(unittest.TestCase):
         self.assertIn("#7", alert)
         self.assertIn("conflict", alert)
 
+    def test_a_closing_dirty_pr_is_no_conflict_alert(self):
+        # the closed event can arrive while the payload still says open: the action alone silences the alert
+        out = self.d("pull_request", pr(action="closed", state="open", mergeable_state="dirty"))
+        self.assertEqual([s for s, _ in out], ["INFO"])
+
+    def test_issue_labeled_line_names_the_label(self):
+        (_, text), = self.d("issues", issue("labeled", label="needs-review"))
+        self.assertEqual(text, "issue #9 labeled needs-review: A bug")
+
     def test_pr_mergeable_state_null_is_not_alert(self):
         out = self.d("pull_request", pr(mergeable_state=None))
         self.assertEqual([s for s, _ in out], ["INFO"])
@@ -116,6 +125,35 @@ class DigestTests(unittest.TestCase):
         self.assertEqual(self.d("push", "not a dict"), [])
 
 
+def _imported(node):
+    """The module names an import statement names (none for any other node)."""
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [node.module or ""]
+    return []
+
+
+LOADED_BANNED_IMPORTS = {"subprocess", "socket", "http", "urllib", "requests", "httpx", "urllib3", "aiohttp", "ftplib",
+                         "smtplib", "telnetlib"}
+LOADED_BANNED_WORDS = ("os.system", "os.popen", "eval(", "exec(", "shell=True", "importlib")
+
+
+def _looks_like_github_call(text):
+    v = text.strip()
+    return v == "gh" or v.startswith("gh ") or "api.github.com" in v
+
+
+def _loaded_module_findings(src):
+    """What a module the receiver loads must not hold: a process, socket or HTTP import, a gh call or GitHub API string,
+    or a word that runs code. Empty when clean."""
+    nodes = list(ast.walk(ast.parse(src)))
+    imported = {n.split(".")[0] for node in nodes for n in _imported(node)}
+    texts = [node.value for node in nodes if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+    return (sorted(imported & LOADED_BANNED_IMPORTS) + [v for v in texts if _looks_like_github_call(v)]
+            + [w for w in LOADED_BANNED_WORDS if w in src])
+
+
 class SourceTests(unittest.TestCase):
     """The watcher is read-only: no gh call, no GitHub API, no HTTP client (#1329)."""
 
@@ -143,6 +181,14 @@ class SourceTests(unittest.TestCase):
         self.assertEqual([c.func.attr for c in calls], ["run"], "the only subprocess use is the one klatch post")
         for word in ("os.system", "os.popen", "eval(", "exec(", "shell=True"):
             self.assertNotIn(word, src.replace("never " + word, ""))
+
+    def test_loaded_modules_run_nothing_and_open_nothing(self):
+        """The digest and claim modules the receiver loads (split out of it) import no process, socket or HTTP module
+        and hold no gh call: the receiver's one klatch post stays the only program run."""
+        for name in ("gh-watch-digest.py", "gh-watch-claim.py"):
+            with open(os.path.join(os.path.dirname(RECEIVER), name), encoding="utf-8") as f:
+                src = f.read()
+            self.assertEqual(_loaded_module_findings(src), [], name)
 
     def test_launcher_forward_command_prints_and_runs_nothing(self):
         with tempfile.TemporaryDirectory() as t:
