@@ -125,6 +125,35 @@ class DigestTests(unittest.TestCase):
         self.assertEqual(self.d("push", "not a dict"), [])
 
 
+def _imported(node):
+    """The module names an import statement names (none for any other node)."""
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [node.module or ""]
+    return []
+
+
+LOADED_BANNED_IMPORTS = {"subprocess", "socket", "http", "urllib", "requests", "httpx", "urllib3", "aiohttp", "ftplib",
+                         "smtplib", "telnetlib"}
+LOADED_BANNED_WORDS = ("os.system", "os.popen", "eval(", "exec(", "shell=True", "importlib")
+
+
+def _looks_like_github_call(text):
+    v = text.strip()
+    return v == "gh" or v.startswith("gh ") or "api.github.com" in v
+
+
+def _loaded_module_findings(src):
+    """What a module the receiver loads must not hold: a process, socket or HTTP import, a gh call or GitHub API string,
+    or a word that runs code. Empty when clean."""
+    nodes = list(ast.walk(ast.parse(src)))
+    imported = {n.split(".")[0] for node in nodes for n in _imported(node)}
+    texts = [node.value for node in nodes if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+    return (sorted(imported & LOADED_BANNED_IMPORTS) + [v for v in texts if _looks_like_github_call(v)]
+            + [w for w in LOADED_BANNED_WORDS if w in src])
+
+
 class SourceTests(unittest.TestCase):
     """The watcher is read-only: no gh call, no GitHub API, no HTTP client (#1329)."""
 
@@ -159,19 +188,7 @@ class SourceTests(unittest.TestCase):
         for name in ("gh-watch-digest.py", "gh-watch-claim.py"):
             with open(os.path.join(os.path.dirname(RECEIVER), name), encoding="utf-8") as f:
                 src = f.read()
-            for node in ast.walk(ast.parse(src)):
-                names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
-                    [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
-                for n in names:
-                    self.assertNotIn(n.split(".")[0], ("subprocess", "socket", "http", "urllib", "requests", "httpx",
-                                                       "urllib3", "aiohttp", "ftplib", "smtplib", "telnetlib"),
-                                     name + " imports " + n)
-                if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                    v = node.value.strip()
-                    self.assertFalse(v == "gh" or v.startswith("gh "), name + ": string looks like a gh call: " + v)
-                    self.assertNotIn("api.github.com", v)
-            for word in ("os.system", "os.popen", "eval(", "exec(", "shell=True", "importlib"):
-                self.assertNotIn(word, src, name)
+            self.assertEqual(_loaded_module_findings(src), [], name)
 
     def test_launcher_forward_command_prints_and_runs_nothing(self):
         with tempfile.TemporaryDirectory() as t:
