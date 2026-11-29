@@ -2,7 +2,10 @@
 //! the bind count, the planted sources each scan must flag, the dependents of a crate. Not a test file.
 
 use super::allowed::{NetAllowance, net_allowance_for};
-use super::{TCP_LISTENERS, token_problems};
+use super::corpus::{DAEMON_NAME_LINES, NEVER_LINES};
+use super::{
+    DAEMON_ONLY, TCP_LISTENERS, file_problems, line_problems, tls_problems, token_problems,
+};
 use crate::scan_common::{code_of, net_scan, tree};
 use std::path::Path;
 
@@ -138,4 +141,46 @@ pub fn temp_crate(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
         std::fs::write(p, text).unwrap();
     }
     root
+}
+
+/// Each `(name, line)` of `cases` is flagged as `uses {name}{suffix}` by the line scans in every file of `flagged`, and in
+/// no file of `allowed`.
+fn assert_line_flagged(cases: &[(&str, &str)], suffix: &str, flagged: &[&str], allowed: &[&str]) {
+    for (name, line) in cases {
+        let want = format!("at: uses {name}{suffix}");
+        let has = |rel: &str| line_problems(rel, line, "at").contains(&want);
+        for rel in flagged {
+            assert!(has(rel), "not flagged in {rel}: {line}");
+        }
+        for rel in allowed {
+            assert!(!has(rel), "flagged in {rel}: {line}");
+        }
+    }
+}
+
+/// The planted cases of #1840, each of which a mutant of the guard once passed: every name never allowed, in every kind
+/// of file; every daemon-only name outside the daemon module and not in it; a skip name in shipped code and in a
+/// `_tests.rs` file; a violation only the token scans see, through `file_problems`; the program a start is reported by;
+/// and a check order given reversed.
+pub fn assert_planted_judgments() {
+    let everywhere = ["src/loopback.rs", "src/daemon.rs", "src/wire_http.rs"];
+    assert_line_flagged(NEVER_LINES, "", &everywhere, &[]);
+    let outside = ["src/loopback.rs", "src/wire_http.rs"];
+    assert_line_flagged(
+        DAEMON_NAME_LINES,
+        " outside the daemon module",
+        &outside,
+        DAEMON_ONLY,
+    );
+    let usage = "let help = \"there is no with_no_client_auth option\";";
+    assert!(!tls_problems("src/wire_https.rs", usage).is_empty());
+    assert!(tls_problems("src/wire_https_tests.rs", usage).is_empty());
+    let token_only = "fn f() { let s = TcpStream::connect(a); }";
+    assert!(line_problems("src/loopback.rs", token_only, "at").is_empty());
+    assert!(!file_problems("src/loopback.rs", token_only).is_empty());
+    let curl = token_problems("src/x.rs", "fn f() { Command::new(\"curl\"); }");
+    assert!(curl.iter().any(|p| p.ends_with(": runs curl")), "{curl:?}");
+    let reversed =
+        std::panic::catch_unwind(|| assert_in_order("b(); a();", &["a(", "b("], "planted"));
+    assert!(reversed.is_err(), "a reversed order passed");
 }

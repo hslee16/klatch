@@ -29,8 +29,8 @@ use server_guard::allowed::{
 };
 use server_guard::checks::{
     UNLISTED_CALLS, assert_allowance_is_exact, assert_bind_counts, assert_in_order,
-    assert_token_flagged, assert_token_flagged_in, bind_count, callers, present, server_dependents,
-    source, temp_crate,
+    assert_planted_judgments, assert_token_flagged, assert_token_flagged_in, bind_count, callers,
+    present, server_dependents, source, temp_crate,
 };
 use server_guard::corpus;
 use server_guard::{
@@ -570,4 +570,11 @@ fn a_whitespace_mark_between_path_segments_hides_no_socket_call() {
 #[test]
 fn an_attribute_that_is_never_closed_is_a_finding_not_a_panic() {
     net_scan::check_unclosed_attributes();
+}
+
+/// Each planted case a mutant of the guard once passed is judged right (#1840): the names never allowed, the daemon-only
+/// names, a skip name in a `_tests.rs` file, a token-only violation through `file_problems`, a reversed order.
+#[test]
+fn every_planted_name_and_order_is_judged_where_it_stands() {
+    assert_planted_judgments();
 }
