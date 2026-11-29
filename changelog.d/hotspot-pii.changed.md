@@ -1,0 +1,1 @@
+- Internal cleanup of the personal data checks in the rules screen: split into one module per family (email, phone, street address, identifiers, dates, cards) with smaller functions, no behaviour change.
