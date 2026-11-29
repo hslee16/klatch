@@ -1,7 +1,7 @@
 //! What counts as safe in an error text, what a format string reads, and the names that make an error text.
 
 use super::lex::Tok;
-use super::tokens::{close_of, text_of};
+use super::tokens::{close_of, split_args, text_of};
 
 /// One raw echo found: where, the format string and the argument.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +39,9 @@ pub(super) const SINKS: &[&str] = &[
     "Err",
 ];
 
+/// The calls whose text is a panic message: a sink for the format inside, never a reason to exempt a helper (#1849).
+pub(super) const PANIC_SINKS: &[&str] = &["expect"];
+
 /// Names that hold a count, a time or a sequence number wherever they are formatted into an error.
 const NUMBERS: &[&str] = &[
     "seq",
@@ -54,16 +57,121 @@ const NUMBERS: &[&str] = &[
 ];
 
 /// The names that make a value shown: `shown`, `shown_path` (`shown` of a path, #1805) and `audit_target`.
-const SHOWN: &[&str] = &["shown", "shown_path", "audit_target"];
+pub(super) const SHOWN: &[&str] = &["shown", "shown_path", "audit_target"];
 
-/// The macros whose first string is a format string.
-pub(super) const FORMAT_MACROS: &[&str] = &["format", "write", "writeln", "bail", "anyhow"];
+/// The macros that take a format string.
+pub(super) const FORMAT_MACROS: &[&str] = &[
+    "format",
+    "format_args",
+    "write",
+    "writeln",
+    "bail",
+    "anyhow",
+    "panic",
+    "unreachable",
+    "todo",
+    "unimplemented",
+    "assert",
+    "assert_eq",
+    "assert_ne",
+    "debug_assert",
+    "debug_assert_eq",
+    "debug_assert_ne",
+];
+
+/// The format macros whose text is an error or a panic message wherever they stand (#1849).
+const ALWAYS_SINKS: &[&str] = &[
+    "bail",
+    "anyhow",
+    "panic",
+    "unreachable",
+    "todo",
+    "unimplemented",
+    "assert",
+    "assert_eq",
+    "assert_ne",
+    "debug_assert",
+    "debug_assert_eq",
+    "debug_assert_ne",
+];
+
+/// Whether the format macro `m` makes error text wherever it stands.
+pub(super) fn always_a_sink(m: &str) -> bool {
+    ALWAYS_SINKS.contains(&m)
+}
+
+/// Whether every argument of the format macro `m` after its writer is a format argument the format pass reads.
+pub(super) fn holds_only_format_args(m: &str) -> bool {
+    matches!(m, "format" | "write" | "writeln" | "bail" | "anyhow")
+}
+
+/// Whether the format macro `m` makes an error value (not a panic message): `bail!` and `anyhow!`.
+pub(super) fn makes_an_error(m: &str) -> bool {
+    matches!(m, "bail" | "anyhow")
+}
+
+/// The index of the format string among the arguments of the format macro `m`: after the writer of `write!`, the
+/// condition of `assert!` or the two sides of `assert_eq!`.
+pub(super) fn template_index(m: &str) -> usize {
+    match m {
+        "write" | "writeln" | "assert" | "debug_assert" => 1,
+        "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => 2,
+        _ => 0,
+    }
+}
 
 /// The struct fields of a sink that are not text: the rule name is a literal of the code, the rest are numbers.
 pub(super) const NON_TEXT_FIELDS: &[&str] = &["rule", "secs_left", "held_secs", "deadlock"];
 
-/// The methods that turn a value into text with no format string.
-const CONVERSIONS: &[&str] = &["to_string", "clone", "into", "to_owned", "to_vec"];
+/// The methods that turn a value into text (or keep it text) with no format string: the conversions, and the methods
+/// of text, paths and lists that return text made of the value (`join`, `to_uppercase`, `trim`, ..., #1849).
+const CONVERSIONS: &[&str] = &[
+    "to_string",
+    "clone",
+    "into",
+    "to_owned",
+    "to_vec",
+    "join",
+    "concat",
+    "connect",
+    "to_uppercase",
+    "to_lowercase",
+    "to_ascii_uppercase",
+    "to_ascii_lowercase",
+    "trim",
+    "trim_start",
+    "trim_end",
+    "trim_matches",
+    "trim_start_matches",
+    "trim_end_matches",
+    "strip_prefix",
+    "strip_suffix",
+    "replace",
+    "replacen",
+    "repeat",
+    "as_str",
+    "as_ref",
+    "as_deref",
+    "borrow",
+    "to_str",
+    "to_string_lossy",
+    "into_owned",
+    "into_string",
+    "into_boxed_str",
+    "display",
+    "unwrap",
+    "unwrap_or",
+    "unwrap_or_default",
+    "unwrap_or_else",
+    "expect",
+    "collect",
+    "cloned",
+    "escape_debug",
+    "escape_default",
+];
+
+/// The types whose constructors turn their argument into text: `String::from(x)` (#1849).
+const TEXT_TYPES: &[&str] = &["String", "str", "Cow", "ToString", "ToOwned"];
 
 /// The roots of an expression that is not a value turned into text: a constructor, a format or a shown value.
 const NOT_A_VALUE_ROOT: &[&str] = &["String", "format", "shown", "shown_path", "audit_target"];
@@ -121,8 +229,23 @@ pub(super) fn is_plain(e: &[Tok]) -> bool {
         return true;
     }
     let path_only = e.iter().all(|x| matches!(x, Tok::Id(_) | Tok::P(':')));
-    first_id(e).is_some_and(|r| NUMBERS.contains(&r))
-        || (path_only && last_id(e).is_some_and(is_const_name))
+    is_counter(e) || (path_only && last_id(e).is_some_and(is_const_name))
+}
+
+/// A chain whose root is a counter and that reads nothing else: `seq`, `count.max(1)`, `ttl.as_secs()`; not a field of
+/// it (`count.member_name`, #1849) nor a value passed to it.
+fn is_counter(e: &[Tok]) -> bool {
+    let Some(r) = e.iter().position(|x| matches!(x, Tok::Id(_))) else {
+        return false;
+    };
+    let reads_only_counters = |j: usize| match &e[j] {
+        Tok::Id(s) => {
+            e.get(j + 1) == Some(&Tok::P('(')) || NUMBERS.contains(&s.as_str()) || is_const_name(s)
+        }
+        Tok::Str(_) => false,
+        _ => true,
+    };
+    first_id(e).is_some_and(|x| NUMBERS.contains(&x)) && (r + 1..e.len()).all(reads_only_counters)
 }
 
 /// Whether a value is shown or plain, so it may stand in an error text.
@@ -207,14 +330,26 @@ pub(super) fn field_and_value(piece: &[Tok]) -> (Option<&str>, &[Tok]) {
 }
 
 /// Whether a sink argument is a value turned into text with no format string: `x.to_string()`, `x.clone()`,
-/// `x.into()`, the conversion at the top level of the argument (not inside a call it contains).
+/// `x.into()`, `names.join(..)`, a conversion at the top level of the argument (not inside a call it contains), or a
+/// text constructor of a value (`String::from(x)`).
 pub(super) fn is_bare_conversion(piece: &[Tok]) -> bool {
+    let piece = piece.strip_prefix(&[Tok::P('&')]).unwrap_or(piece);
     let rooted =
         matches!(piece.first(), Some(Tok::Id(r)) if !NOT_A_VALUE_ROOT.contains(&r.as_str()));
-    rooted
-        && converts_at_top(piece)
+    (rooted && converts_at_top(piece) || constructs_text(piece))
         && !is_safe(piece)
         && !piece.contains(&Tok::Id("format".into()))
+}
+
+/// Whether the piece is a call of a text constructor (`String::from(x)`, `Cow::from(x)`) with an argument that is not
+/// safe.
+fn constructs_text(piece: &[Tok]) -> bool {
+    let typed = matches!(piece.first(), Some(Tok::Id(r)) if TEXT_TYPES.contains(&r.as_str()));
+    let Some(open) = piece.iter().position(|x| *x == Tok::P('(')) else {
+        return false;
+    };
+    let args = piece.get(open + 1..close_of(piece, open)).unwrap_or(&[]);
+    typed && split_args(args).iter().any(|a| !is_safe(a))
 }
 
 fn converts_at_top(piece: &[Tok]) -> bool {
@@ -224,13 +359,14 @@ fn converts_at_top(piece: &[Tok]) -> bool {
         match tok {
             Tok::P('(' | '[' | '{') => depth += 1,
             Tok::P(')' | ']' | '}') => depth -= 1,
-            Tok::P('.') if depth == 0 => converts |= is_conversion(piece.get(m + 1)),
+            Tok::P('.') if depth == 0 => converts |= is_method(piece, m + 1),
             _ => {}
         }
     }
     converts
 }
 
-fn is_conversion(t: Option<&Tok>) -> bool {
-    matches!(t, Some(Tok::Id(f)) if CONVERSIONS.contains(&f.as_str()))
+/// Whether the identifier at `m` (after a `.`) is a conversion.
+fn is_method(piece: &[Tok], m: usize) -> bool {
+    matches!(piece.get(m), Some(Tok::Id(f)) if CONVERSIONS.contains(&f.as_str()))
 }

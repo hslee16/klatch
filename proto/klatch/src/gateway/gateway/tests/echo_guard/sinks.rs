@@ -4,16 +4,17 @@
 
 use std::collections::BTreeSet;
 
-use super::items::{Func, Items};
+use super::items::{Func, Items, Let};
 use super::lex::Tok;
-use super::rules::SINKS;
+use super::rules::{PANIC_SINKS, SINKS, always_a_sink, makes_an_error};
 use super::tokens::{Code, split_args};
 
 pub(super) type Span = (usize, usize);
 
 pub(super) struct Sinks {
-    /// The constructors and the helpers whose own parameter reaches one of them.
-    pub names: Vec<String>,
+    /// The error constructors and the helpers whose own parameter reaches one of them (not a panic): the helpers
+    /// whose callers may be checked instead.
+    pub error_names: Vec<String>,
     /// The token spans of the sink calls, the reason of a refusal and the fields of a conflict.
     pub spans: Vec<Span>,
     /// The bodies of the functions that return the text of an error a sink reads.
@@ -22,21 +23,27 @@ pub(super) struct Sinks {
     pub displays: Vec<Span>,
     /// The identifiers inside the sink spans.
     pub read: BTreeSet<String>,
+    /// The let statements whose plain name a sink reads, directly or through other such lets, in the same function
+    /// (`let a = format!(..); let b = a; Err(Error::Invalid(b))`, #1849).
+    pub reached: Vec<Span>,
 }
 
 impl Sinks {
     pub fn find(code: &Code, items: &Items) -> Sinks {
         let finder = Finder { code, items };
-        let names = finder.sink_names();
+        let names = finder.sink_names(&[SINKS, PANIC_SINKS].concat(), always_a_sink);
+        let error_names = finder.sink_names(SINKS, makes_an_error);
         let spans = sink_spans(code, &names);
-        let bodies = finder.body_spans(&names, &spans);
+        let bodies = finder.body_spans(&error_names, &spans);
         let read = spans
             .iter()
             .flat_map(|&(a, b)| code.ids_in(a, b))
             .map(str::to_string)
             .collect();
+        let reached = reached_lets(code, items, &spans);
         Sinks {
-            names,
+            reached,
+            error_names,
             displays: display_spans(code),
             spans,
             bodies,
@@ -44,32 +51,13 @@ impl Sinks {
         }
     }
 
-    fn is_sink(&self, name: &str) -> bool {
-        self.names.iter().any(|x| x == name)
-    }
-
-    /// Whether the value at `k` is a parameter of the sink helper it is in: the helper is a sink, so its callers are
-    /// checked instead.
-    pub fn is_param_of_sink_helper(&self, items: &Items, k: usize, arg: &[Tok]) -> bool {
-        let Some(Tok::Id(root)) = arg.first() else {
-            return false;
-        };
-        let around =
-            |start: usize, end: usize, name: &str| start <= k && k <= end && self.is_sink(name);
-        let fn_starts = items
-            .fns
-            .iter()
-            .filter(|f| around(f.start, f.end, &f.name))
-            .map(|f| f.start);
-        let let_starts = items
-            .closure_lets()
-            .filter(|l| around(l.start, l.end, &l.name))
-            .map(|l| l.start);
-        fn_starts.chain(let_starts).any(|start| {
-            items
-                .params
-                .iter()
-                .any(|p| p.start >= start && p.start <= k && k <= p.end && p.names.contains(root))
+    /// Whether `name`, at `k`, is the name of a let statement a sink reads through other lets of its function.
+    pub fn reached_name(&self, items: &Items, name: &str, k: usize) -> bool {
+        let f = items.fn_start_at(k);
+        items.lets.iter().any(|l| {
+            l.name == name
+                && self.reached.contains(&(l.start, l.end))
+                && items.fn_start_at(l.start) == f
         })
     }
 }
@@ -81,10 +69,10 @@ struct Finder<'a> {
 }
 
 impl Finder<'_> {
-    /// The sink names: the constructors, and the helpers whose own parameter reaches one of them
-    /// (`fn refuse(why: String) -> Error { Error::Invalid(why) }`), to a fixed point.
-    fn sink_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = SINKS.iter().map(|s| s.to_string()).collect();
+    /// The sink names: the `base` constructors, and the helpers whose own parameter reaches one of them or a format
+    /// macro `is_macro` takes (`fn refuse(why: String) -> Error { Error::Invalid(why) }`), to a fixed point.
+    fn sink_names(&self, base: &[&str], is_macro: fn(&str) -> bool) -> Vec<String> {
+        let mut names: Vec<String> = base.iter().map(|s| s.to_string()).collect();
         let helpers: Vec<(&String, usize, usize)> = self
             .items
             .fns
@@ -95,7 +83,7 @@ impl Finder<'_> {
         loop {
             let mut grew = false;
             for &(name, a, b) in &helpers {
-                if !names.contains(name) && self.flows((a, b), &names) {
+                if !names.contains(name) && self.flows((a, b), &names, is_macro) {
                     names.push(name.clone());
                     grew = true;
                 }
@@ -107,14 +95,14 @@ impl Finder<'_> {
     }
 
     /// Whether a parameter of a function or closure starting in `a..=b` reaches a sink call in `a..b`.
-    fn flows(&self, (a, b): Span, names: &[String]) -> bool {
+    fn flows(&self, (a, b): Span, names: &[String], is_macro: fn(&str) -> bool) -> bool {
         let params = self.items.params_within(a, b);
         if params.is_empty() {
             return false;
         }
         let is_param = |x: &str| params.iter().any(|q| q.as_str() == x);
         (a..b)
-            .filter_map(|k| sink_args_at(self.code, k, names))
+            .filter_map(|k| sink_args_at(self.code, k, names, is_macro))
             .any(|(s, e)| self.code.ids_in(s, e).any(is_param))
     }
 
@@ -157,12 +145,17 @@ fn is_helper_call(code: &Code, k: usize, n: &str, names: &[String]) -> bool {
 }
 
 /// The span of the arguments of a sink at `k`: a call of a sink name (not its definition and not `Err`), a `Refused`
-/// or `Conflict` struct, or a `bail!` or `anyhow!`.
-fn sink_args_at(code: &Code, k: usize, names: &[String]) -> Option<Span> {
+/// or `Conflict` struct, or a format macro `is_macro` takes.
+fn sink_args_at(
+    code: &Code,
+    k: usize,
+    names: &[String],
+    is_macro: fn(&str) -> bool,
+) -> Option<Span> {
     match code.id(k)? {
         n if is_helper_call(code, k, n, names) => code.call_at(k),
         "Refused" | "Conflict" => struct_at(code, k),
-        "bail" | "anyhow" if code.p(k + 1, '!') => Some((k + 2, code.close(k + 2))),
+        m if code.p(k + 1, '!') && is_macro(m) => Some((k + 2, code.close(k + 2))),
         _ => None,
     }
 }
@@ -198,7 +191,7 @@ fn sink_spans(code: &Code, names: &[String]) -> Vec<Span> {
 /// Whether the struct literal opened at `open` sets a `reason`.
 fn has_reason_field(code: &Code, open: usize) -> bool {
     let end = code.close(open);
-    split_args(&code.t[open + 1..end])
+    split_args(code.inner(open, end))
         .iter()
         .any(|piece| piece.first() == Some(&Tok::Id("reason".into())))
 }
@@ -213,4 +206,39 @@ fn display_spans(code: &Code) -> Vec<Span> {
             is_display.then(|| (open, code.close(open)))
         })
         .collect()
+}
+
+/// The let statements a sink reads through lets in the same function, to a fixed point: a let that binds a plain name
+/// is reached when a sink span, or a let already reached, reads that name after it in the same function.
+fn reached_lets(code: &Code, items: &Items, spans: &[Span]) -> Vec<Span> {
+    let mut reading: Vec<Span> = spans.to_vec();
+    let mut reached: Vec<Span> = Vec::new();
+    loop {
+        let mut grew = false;
+        for l in items.lets.iter().filter(|l| binds_a_name(code, l)) {
+            let span = (l.start, l.end);
+            if reached.contains(&span) {
+                continue;
+            }
+            let f = items.fn_start_at(l.start);
+            let reads_it =
+                |j: usize| j > l.end && code.id(j) == Some(&l.name) && items.fn_start_at(j) == f;
+            if reading.iter().any(|&(a, b)| (a..b).any(reads_it)) {
+                reached.push(span);
+                reading.push(span);
+                grew = true;
+            }
+        }
+        if !grew {
+            return reached;
+        }
+    }
+}
+
+/// Whether the let binds a plain name: `let [mut] name` followed by `=`, `:` or `;`.
+fn binds_a_name(code: &Code, l: &Let) -> bool {
+    let at = (l.start..l.end).find(|&j| code.id(j) == Some(l.name.as_str()));
+    at.is_some_and(|j| {
+        code.p(j + 1, '=') || code.p(j + 1, ';') || (code.p(j + 1, ':') && !code.p(j + 2, ':'))
+    })
 }

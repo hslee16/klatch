@@ -21,11 +21,12 @@ pub(super) fn close_of(t: &[Tok], open: usize) -> usize {
     t.len().saturating_sub(1)
 }
 
-/// The tokens without any `#[cfg(test)]` item (a module, function, use or impl): the attribute and the item after it.
-/// A file that starts with `#![cfg(test)]` is test code as a whole.
+/// The tokens without any `#[cfg(test)]` item (a module, function, use, impl, ...): the attribute and the item after
+/// it. On anything that is not an item (a match arm, a statement, a struct field) only the attribute goes, and the code
+/// it is on is read: skipping to the next `;` or block there swallowed the code after it (#1849). A file that starts
+/// with `#![cfg(test)]` is test code as a whole.
 pub(super) fn without_test_items(t: &[Tok]) -> Vec<Tok> {
-    // the inner attribute is matched up to its `)`, as it always was
-    if t.starts_with(&tokenize("#![cfg(test)")) {
+    if t.starts_with(&tokenize("#![cfg(test)]")) {
         return Vec::new();
     }
     let attr = tokenize("#[cfg(test)]");
@@ -33,7 +34,10 @@ pub(super) fn without_test_items(t: &[Tok]) -> Vec<Tok> {
     let mut k = 0;
     while k < t.len() {
         if t[k..].starts_with(&attr) {
-            k = past_test_item(t, k + attr.len());
+            k += attr.len();
+            if starts_an_item(t, k) {
+                k = past_test_item(t, k);
+            }
         } else {
             out.push(t[k].clone());
             k += 1;
@@ -42,17 +46,55 @@ pub(super) fn without_test_items(t: &[Tok]) -> Vec<Tok> {
     out
 }
 
-/// The index after the item whose attributes start at `k`: its other attributes, then the item up to a `;` or past a
-/// `{..}` block at depth 0.
-fn past_test_item(t: &[Tok], mut k: usize) -> usize {
+/// The keywords an item starts with.
+const ITEM_KEYWORDS: &[&str] = &[
+    "mod",
+    "fn",
+    "use",
+    "impl",
+    "struct",
+    "enum",
+    "union",
+    "const",
+    "static",
+    "type",
+    "trait",
+    "extern",
+    "unsafe",
+    "async",
+    "macro_rules",
+];
+
+/// Whether an item starts at `k`, after any other attributes and a visibility (`pub`, `pub(crate)`).
+fn starts_an_item(t: &[Tok], mut k: usize) -> bool {
+    k = past_attributes(t, k);
+    if t.get(k) == Some(&Tok::Id("pub".into())) {
+        k += 1;
+        if t.get(k) == Some(&Tok::P('(')) {
+            k = close_of(t, k) + 1;
+        }
+    }
+    matches!(t.get(k), Some(Tok::Id(w)) if ITEM_KEYWORDS.contains(&w.as_str()))
+}
+
+/// The index after the attributes `#[..]` that start at `k`.
+fn past_attributes(t: &[Tok], mut k: usize) -> usize {
     while t.get(k) == Some(&Tok::P('#')) && t.get(k + 1) == Some(&Tok::P('[')) {
         k = close_of(t, k + 1) + 1;
     }
+    k
+}
+
+/// The index after the item whose attributes start at `k`: its other attributes, then the item up to a `;` or past a
+/// `{..}` block at depth 0, and never past the bracket that closes the group the item is in.
+fn past_test_item(t: &[Tok], k: usize) -> usize {
+    let mut k = past_attributes(t, k);
     while k < t.len() {
         match &t[k] {
             Tok::P(';') => return k + 1,
             Tok::P('{') => return close_of(t, k) + 1,
             Tok::P('(' | '[') => k = close_of(t, k) + 1,
+            Tok::P(')' | ']' | '}') => return k,
             _ => k += 1,
         }
     }
@@ -134,6 +176,11 @@ impl Code {
 
     pub fn close(&self, open: usize) -> usize {
         close_of(&self.t, open)
+    }
+
+    /// The tokens strictly between `open` and `close`, empty when the group is cut short (#1844).
+    pub fn inner(&self, open: usize, close: usize) -> &[Tok] {
+        self.t.get(open + 1..close).unwrap_or(&[])
     }
 
     /// The first `k` in `from..` where `want` holds.

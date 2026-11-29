@@ -53,10 +53,72 @@ const SCANNED_FILES: &[&str] = &[
     "store/sqlite/credentials.rs",
 ];
 
+/// The entries directly under `src` the guard does not read yet (in `domain` and `store`, only the files in
+/// `SCANNED_FILES` are read): reviewing the raw echoes there is left for #1865. A new directory or file at the top of
+/// `src` fails the guard until it is scanned or listed here (#1849).
+const NOT_YET_SCANNED: &[&str] = &[
+    "admin",
+    "anchor.rs",
+    "args",
+    "clap_safe.rs",
+    "client",
+    "client.rs",
+    "codex",
+    "codex.rs",
+    "consent.rs",
+    "doctor",
+    "domain",
+    "harness",
+    "init_codex.rs",
+    "jev",
+    "jev.rs",
+    "judge.rs",
+    "lib.rs",
+    "main.rs",
+    "mediator",
+    "mediator.rs",
+    "member",
+    "proof",
+    "protocol",
+    "roles",
+    "roles.rs",
+    "router.rs",
+    "run.rs",
+    "store",
+    "sync.rs",
+    "worker.rs",
+];
+
+/// The entries directly under `src` that hold no production source.
+const NOT_PRODUCTION: &[&str] = &["kani_proofs", "shuttle_tests", "shuttle_tests.rs"];
+
+/// The entries directly under `src` that are neither scanned nor listed as not scanned yet, and the listed ones that
+/// are gone or scanned (each list must stay exact).
+pub(super) fn unlisted_and_stale_top_entries() -> (Vec<String>, Vec<&'static str>) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let names: Vec<String> = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+        .collect();
+    let listed = |n: &str| NOT_YET_SCANNED.contains(&n) || NOT_PRODUCTION.contains(&n);
+    let unlisted = names
+        .iter()
+        .filter(|n| !SCANNED.contains(&n.as_str()) && !listed(n))
+        .cloned()
+        .collect();
+    let stale = NOT_YET_SCANNED
+        .iter()
+        .chain(NOT_PRODUCTION)
+        .filter(|n| !names.iter().any(|x| x == *n) || SCANNED.contains(n))
+        .copied()
+        .collect();
+    (unlisted, stale)
+}
+
 /// The directories under a scanned one that hold no production source.
 const SKIPPED_DIRS: &[&str] = &["tests", "test_support", "conformance", "memory_spike"];
 
-fn is_test_file(p: &Path) -> bool {
+pub(super) fn is_test_file(p: &Path) -> bool {
     let stem = p.file_stem().unwrap().to_string_lossy();
     stem.ends_with("_tests") || stem == "tests"
 }

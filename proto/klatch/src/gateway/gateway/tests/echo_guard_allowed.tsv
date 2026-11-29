@@ -71,3 +71,7 @@ domain/error.rs	fmt	"refused ({rule}): {reason}"	reason	the reason already built
 domain/error.rs	fmt	"refused ({rule}): {reason}"	rule	the name of a rule, a literal of the code (or scrub:<rule name>, valid_name)
 domain/error.rs	fmt	"{m}"	m	the message already built by the site that made the error; that site is read by this guard
 store/sqlite/api/policy.rs	policy_set	"the policy key {shown} belongs to the admin passphrase and is changed only by `klatch admin` passphrase commands"	shown	the variable bound to audit_target(key) on the line before
+gateway/gateway.rs	new	"{e}"	e	the store's own missing-feature error from require_features (feature names from code, no caller text), a panic at wiring time (#1849 made panic! a sink)
+gateway/gateway/roles.rs	credential_refusal	"<expression>"	why.into()	why is the &'static str of credential_ended (revoked or expired), text of the code; the callers bind it in a match arm, which the scan cannot read (#1843)
+gateway/gateway/roles.rs	refuse_admin	"<expression>"	reason.into()	reason is the &'static str of a floor or admin_agent_refusal, text of the code; one caller binds it in a match arm, which the scan cannot read (#1843)
+session/methods.rs	params	"<expression>"	id.to_string()	id is the JSON-RPC request id, the id field of the frame that the protocol must echo, not message text; params is pub(crate), so its callers are not read (#1843)
