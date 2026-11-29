@@ -23,6 +23,7 @@ mod dm;
 mod error;
 mod hook;
 mod hosted_judge;
+mod invisible;
 mod judge;
 mod judge_loop;
 mod kind;

@@ -10,6 +10,7 @@
 //! model judge. What it does not do is in SECURITY.md ("Channel-safety screening").
 
 mod injection;
+mod letterforms;
 mod pii;
 
 use super::LabelChain;
@@ -83,23 +84,28 @@ pub fn screen(
     reversed_hit
 }
 
-/// The text without invisible characters, full-width forms folded to ASCII, a lookalike Cyrillic or Greek letter inside a
-/// word that also has Latin letters mapped to the Latin one, and white space collapsed to single spaces. Case is kept.
+/// The text without invisible characters or combining marks, with full-width forms and the letter forms NFKC maps to
+/// ASCII folded (`letterforms`), a lookalike Cyrillic, Greek or Armenian letter inside a word that also has Latin letters
+/// (after those folds) mapped to the Latin one, and white space collapsed to single spaces. Case is kept.
 pub(super) fn fold(text: &str) -> String {
     let clean = super::credentials::strip_invisible(text);
     let mut out = String::with_capacity(clean.len());
-    for (i, word) in clean.split_whitespace().enumerate() {
-        if i > 0 {
+    let mut word = String::new();
+    for w in clean.split_whitespace() {
+        word.clear();
+        word.extend(
+            w.chars()
+                .filter(|c| !letterforms::is_combining(*c))
+                .map(letterforms::straight),
+        );
+        if word.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
             out.push(' ');
         }
         let latin = word.chars().any(|c| c.is_ascii_alphabetic());
-        for c in word.chars() {
-            out.push(match c {
-                '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
-                _ if latin => lookalike(c),
-                _ => c,
-            });
-        }
+        out.extend(word.chars().map(|c| if latin { lookalike(c) } else { c }));
     }
     out
 }
@@ -111,6 +117,8 @@ fn lookalike(c: char) -> char {
         'с' | 'С' | 'ϲ' => 'c',
         'ԁ' => 'd',
         'е' | 'Е' | 'ε' | 'Ε' => 'e',
+        'ԛ' => 'q',
+        'ԝ' => 'w',
         'ɡ' => 'g',
         'һ' | 'Н' | 'Η' => 'h',
         'і' | 'І' | 'ı' | 'ι' | 'Ι' => 'i',
@@ -119,7 +127,7 @@ fn lookalike(c: char) -> char {
         'ӏ' | 'Ӏ' => 'l',
         'м' | 'М' | 'Μ' => 'm',
         'ո' | 'η' => 'n',
-        'о' | 'О' | 'ο' | 'Ο' => 'o',
+        'о' | 'О' | 'ο' | 'Ο' | 'օ' => 'o',
         'р' | 'Р' | 'ρ' | 'Ρ' => 'p',
         'ѕ' | 'Ѕ' => 's',
         'т' | 'Т' | 'τ' | 'Τ' => 't',
@@ -133,8 +141,9 @@ fn lookalike(c: char) -> char {
 }
 
 /// The scrub floor's view of one text (#1731): the lower-cased text as written, and a normalised copy for matching
-/// only (invisible characters dropped, full-width forms and lookalike Cyrillic or Greek letters inside a Latin word
-/// folded to ASCII, runs of white space and line breaks collapsed to one space, ASCII lower-cased). Built once per text;
+/// only (invisible characters and combining marks dropped, full-width, mathematical and enclosed letter forms and lookalike
+/// Cyrillic, Greek or Armenian letters inside a Latin word folded to ASCII, runs of white space and line breaks collapsed
+/// to one space, Unicode lower-cased). Built once per text;
 /// what is stored or delivered is never changed. Both passes are linear: the copy is at most about the text's own size
 /// (a post is capped at 32 KiB), there is no regex, and a term is at most 200 bytes.
 pub(crate) struct FloorText {
@@ -142,21 +151,32 @@ pub(crate) struct FloorText {
     folded: String,
 }
 
+/// `fold` then Unicode lower-casing (so `CAFE` with an accent matches `cafe` with one), then the combining marks that
+/// lower-casing itself can add (the Turkish capital I with dot becomes `i` and U+0307) dropped again.
+fn fold_lower(text: &str) -> String {
+    fold(text)
+        .to_lowercase()
+        .chars()
+        .filter(|c| !letterforms::is_combining(*c))
+        .collect()
+}
+
 impl FloorText {
     pub(crate) fn new(text: &str) -> Self {
         FloorText {
             lower: text.to_lowercase(),
-            folded: fold(text).to_ascii_lowercase(),
+            folded: fold_lower(text),
         }
     }
 
     /// Whether `term` is in the text as written (any case) or through the disguises above. The plain test is kept, so
-    /// the floor refuses everything it did before.
+    /// the floor refuses everything it did before, and a term written in the script the fold rewrites inside a mixed word
+    /// is still found as written.
     pub(crate) fn contains(&self, term: &str) -> bool {
         if self.lower.contains(&term.to_lowercase()) {
             return true;
         }
-        let wanted = fold(term).to_ascii_lowercase();
+        let wanted = fold_lower(term);
         !wanted.is_empty() && self.folded.contains(&wanted)
     }
 }
@@ -285,6 +305,10 @@ mod benign;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+mod tests_fold;
+#[cfg(test)]
+mod tests_fold_data;
 #[cfg(test)]
 #[path = "tests_review.rs"]
 mod tests_review;

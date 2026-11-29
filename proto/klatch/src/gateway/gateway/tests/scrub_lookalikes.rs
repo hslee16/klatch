@@ -151,3 +151,26 @@ fn a_word_made_only_of_cyrillic_letters_is_not_folded() {
         .unwrap();
     assert!(refused_as_scrub(&g, "p\u{43e}p"));
 }
+
+#[test]
+fn case_accents_combining_marks_and_math_letters_are_caught() {
+    let g = with_term("Caf\u{e9} Noir");
+    for text in [
+        "CA\u{200b}F\u{c9} noir",
+        "caf\u{e9}\u{300} noir",
+        "\u{1d402}af\u{e9} Noir",
+        "\u{ff23}\u{ff21}F\u{c9}\u{3000}NOIR",
+        "ca\u{fe0f}f\u{e9}\u{e0100} noir",
+        "caf\u{e9}\u{e0041} noir",
+    ] {
+        assert!(refused_as_scrub(&g, text), "{text:?}");
+    }
+}
+
+#[test]
+fn a_word_that_begins_with_a_lookalike_is_caught() {
+    let g = with_term("pop");
+    assert!(refused_as_scrub(&g, "\u{440}op"));
+    assert!(refused_as_scrub(&g, "\u{ff30}\u{ff2f}\u{ff30}"));
+    assert!(refused_as_scrub(&g, "\u{ff50}\u{ff4f}\u{ff50}\u{ff0e}"));
+}
