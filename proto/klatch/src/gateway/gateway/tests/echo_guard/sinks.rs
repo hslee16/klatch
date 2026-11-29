@@ -12,8 +12,6 @@ use super::tokens::{Code, split_args};
 pub(super) type Span = (usize, usize);
 
 pub(super) struct Sinks {
-    /// The constructors, the panic calls, and the helpers whose own parameter reaches one of them.
-    pub names: Vec<String>,
     /// The error constructors and the helpers whose own parameter reaches one of them (not a panic): the helpers
     /// whose callers may be checked instead.
     pub error_names: Vec<String>,
@@ -45,7 +43,6 @@ impl Sinks {
         let reached = reached_lets(code, items, &spans);
         Sinks {
             reached,
-            names,
             error_names,
             displays: display_spans(code),
             spans,

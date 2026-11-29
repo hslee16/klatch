@@ -220,8 +220,8 @@ fn scope_of(code: &Code, k: usize) -> Span {
     }
     let mut depth = 0i32;
     let mut after = None;
-    for j in k..code.len() {
-        match &code.t[j] {
+    for (j, tok) in code.t.iter().enumerate().skip(k) {
+        match tok {
             Tok::P('(' | '[' | '{') => depth += 1,
             Tok::P(')' | ']' | '}') if depth == 0 => return (after.unwrap_or(j), j),
             Tok::P(')' | ']' | '}') => depth -= 1,
