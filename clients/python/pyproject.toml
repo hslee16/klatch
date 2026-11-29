@@ -16,13 +16,16 @@ classifiers = ["Development Status :: 2 - Pre-Alpha"]
 Homepage = "https://github.com/hslee16/klatch"
 Source = "https://github.com/hslee16/klatch"
 
-# klatch_client.py stays the one source of the client; the wheel carries it as klatch/client.py.
+# klatch_client.py stays the source of the client, with its private modules _klatch_wire.py and _klatch_http.py beside
+# it; the wheel carries it as klatch/client.py and the private modules under their own names.
 [tool.hatch.build.targets.wheel]
 bypass-selection = true
 
 [tool.hatch.build.targets.wheel.force-include]
 "package/wheel_init.py" = "klatch/__init__.py"
 "klatch_client.py" = "klatch/client.py"
+"_klatch_wire.py" = "klatch/_klatch_wire.py"
+"_klatch_http.py" = "klatch/_klatch_http.py"
 
 [tool.hatch.build.targets.sdist]
-include = ["package/wheel_init.py", "klatch_client.py", "README.md", "LICENSE", "pyproject.toml"]
+include = ["package/wheel_init.py", "klatch_client.py", "_klatch_wire.py", "_klatch_http.py", "README.md", "LICENSE", "pyproject.toml"]

@@ -22,6 +22,17 @@ class PackageMetadata(unittest.TestCase):
         for name in ("Client", "ApiError", "ProtocolError", "PROTOCOL_VERSION"):
             self.assertIn(name, init)
 
+    def test_every_private_module_of_the_client_is_packaged(self):
+        """A module the client imports from beside itself goes into the sdist, the pure wheel and the platform wheels."""
+        pyproject = read("pyproject.toml")
+        builder = read("build_wheels.py")
+        modules = sorted(set(re.findall(r"^\s+from \.?(_klatch_\w+) import", read("klatch_client.py"), re.MULTILINE)))
+        self.assertEqual(modules, ["_klatch_http", "_klatch_wire"])
+        for m in modules:
+            self.assertIn(f'"{m}.py" = "klatch/{m}.py"', pyproject)
+            self.assertIn(f'"{m}.py"', pyproject.split("[tool.hatch.build.targets.sdist]")[1])
+            self.assertIn(f'"{m}.py"', builder.split("CLIENT_MODULES = ")[1].split("\n")[0])
+
     def test_the_readme_says_it_is_a_pre_release_with_no_review(self):
         text = read("README.md").lower()
         for phrase in ("pre-release", "not for sensitive data", "not related to design-in-product/klatch"):

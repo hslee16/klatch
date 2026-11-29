@@ -405,6 +405,47 @@ class Methods(SocketCase):
         c.request("who", room="r")
         self.assertEqual(d.received[0], '{"v":1,"type":"ack","room":"r","seq":4}')
 
+    def test_mute_sends_a_json_boolean_whatever_truthy_value_it_is_given(self):
+        d = self.serve()
+        c = self.connect(d)
+        c.mute("r", muted=0)
+        c.mute("r", muted="yes")
+        self.assertEqual(d.received[-2:], [
+            '{"v":1,"type":"request","id":"c1","method":"mute","params":{"room":"r","muted":false}}',
+            '{"v":1,"type":"request","id":"c2","method":"mute","params":{"room":"r","muted":true}}',
+        ])
+
+
+class DecodeFrame(unittest.TestCase):
+    def test_only_the_integer_one_is_version_one(self):
+        for v in ("true", "1.0", '"1"', "2", "null"):
+            with self.assertRaises(kc.ProtocolError, msg=v) as cm:
+                kc.decode_server_frame(f'{{"v":{v},"type":"hello"}}')
+            self.assertIn("is not supported; this client speaks 1", str(cm.exception))
+
+    def test_a_frame_without_a_string_type_is_a_protocol_error(self):
+        for line in ('{"v":1}', '{"v":1,"type":5}', '{"v":1,"type":null}'):
+            with self.assertRaises(kc.ProtocolError, msg=line) as cm:
+                kc.decode_server_frame(line)
+            self.assertEqual(str(cm.exception), "a frame has a type")
+
+
+class JunkFirstDaemon(FakeDaemon):
+    """A daemon whose first line is not a frame at all, with a good hello after it."""
+
+    def _session(self, conn):
+        conn.sendall(b"not a frame\n")
+        super()._session(conn)
+
+
+class FirstLine(unittest.TestCase):
+    def test_a_line_that_is_not_a_frame_before_the_hello_is_a_protocol_error(self):
+        d = JunkFirstDaemon()
+        self.addCleanup(d.stop)
+        with self.assertRaises(kc.ProtocolError) as cm:
+            kc.Client.connect_socket(d.path)
+        self.assertEqual(str(cm.exception), "the first frame is hello")
+
 
 class Stream(SocketCase):
     def test_subscribe_returns_the_head_and_collect_waits_for_caught_up(self):
