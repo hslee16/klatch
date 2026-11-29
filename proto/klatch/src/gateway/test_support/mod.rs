@@ -25,6 +25,10 @@ pub struct SpyStore {
     /// Called with the key just before a policy write reaches the store: a test uses it to make another connection
     /// act in the window between a check and its write (#897).
     pub before_policy_set: RefCell<Option<PolicyHook>>,
+    /// Called in the window a refusal throttle leaves between its look at the record and its write (#1748): after the
+    /// store answers a read of the recent refusal rules, and before a throttled write reaches the store. A test uses
+    /// it to make another connection write a refusal in that window.
+    pub in_refusal_window: RefCell<Option<Box<dyn Fn()>>>,
     /// The labels of each key ring handed to the store, oldest first (#1506): the owner thread of a shared gateway
     /// writes it, so a test on another thread reads what the store held and when.
     pub key_rings: Arc<Mutex<Vec<Vec<String>>>>,
@@ -45,6 +49,7 @@ impl SpyStore {
             fail: Cell::new(false),
             fail_message_room: Cell::new(false),
             before_policy_set: RefCell::new(None),
+            in_refusal_window: RefCell::new(None),
             key_rings: Arc::default(),
         }
     }

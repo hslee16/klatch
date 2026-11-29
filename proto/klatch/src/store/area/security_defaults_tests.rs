@@ -16,13 +16,17 @@ fn policy_audit_and_refusals_are_errors_not_empty() {
     let s = MemoryStore::new();
     let audit = NewAudit::new("a", "t", "d");
     let refusal = NewRefusal::new("m", "r", "rule", "op");
-    let outcomes: [(&str, bool); 9] = [
+    let outcomes: [(&str, bool); 10] = [
         ("policy_get", unsupported(s.policy_get("k"))),
         ("policy_set", unsupported(s.policy_set("k", Some("v"), 1))),
         ("policy_list", unsupported(s.policy_list("k"))),
         ("record_audit", unsupported(s.record_audit(&audit, 1))),
         ("audit_log", unsupported(s.audit_log(5))),
         ("record_refusal", unsupported(s.record_refusal(&refusal, 1))),
+        (
+            "record_refusal_unless_recent",
+            unsupported(s.record_refusal_unless_recent(&refusal, 1, 60)),
+        ),
         ("refusals", unsupported(s.refusals(5))),
         ("refusals_of", unsupported(s.refusals_of("m", 5))),
         (

@@ -1,0 +1,1 @@
+- The refusal row kept for a requester at the crossing cap is now written by one store step (`record_refusal_unless_recent`, a single `INSERT ... SELECT ... WHERE NOT EXISTS` under the write lock), so two processes of one member refused in the same minute keep one row, not one each (#1748).
