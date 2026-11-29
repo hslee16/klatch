@@ -24,6 +24,17 @@ pub const POINTER: &str = "klatch: no klatch hooks are installed where you work,
 /// The pointer for a member working in `cwd`, or None when hooks are installed, when this is a deliberately started
 /// headless worker, or when any settings file cannot be read with certainty (then nothing is said).
 pub fn no_hooks_pointer(cwd: &Path, home: Option<&Path>, headless: bool) -> Option<&'static str> {
+    no_hooks_pointer_in(cwd, home, None, headless)
+}
+
+/// `no_hooks_pointer` with the Codex home given (`CODEX_HOME`; None means `.codex` under `home`). Codex's `hooks.json`
+/// there counts like Claude Code's settings, since `klatch init --codex` writes only that file (#1749).
+pub fn no_hooks_pointer_in(
+    cwd: &Path,
+    home: Option<&Path>,
+    codex_home: Option<&Path>,
+    headless: bool,
+) -> Option<&'static str> {
     if headless {
         return None;
     }
@@ -51,6 +62,13 @@ pub fn no_hooks_pointer(cwd: &Path, home: Option<&Path>, headless: bool) -> Opti
             true,
         )?);
     }
+    // Codex keeps one user-level file; like the user scope it is read as the owner's own, links and all
+    let codex = codex_home
+        .map(Path::to_path_buf)
+        .or_else(|| home.map(|h| h.join(".codex")));
+    if let Some(c) = codex {
+        seen.push(scan::look(&c.join("hooks.json"), &c, true)?);
+    }
     (!seen.contains(&scan::Seen::Hooks)).then_some(POINTER)
 }
 
@@ -61,7 +79,10 @@ pub fn pointer_here() -> Option<&'static str> {
     let cwd = std::env::current_dir().ok()?;
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let headless = std::env::var_os("KLATCH_IDENTITY_FILE").is_some();
-    no_hooks_pointer(&cwd, home.as_deref(), headless)
+    let codex_home = std::env::var_os("CODEX_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    no_hooks_pointer_in(&cwd, home.as_deref(), codex_home.as_deref(), headless)
 }
 
 #[cfg(test)]
