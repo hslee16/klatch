@@ -469,6 +469,11 @@ fn policy_a_prefix_with_wildcard_characters_matches_literally() {
 }
 
 #[test]
+fn policy_a_refusal_is_kept_unless_the_member_has_one_for_the_rule_within_the_window() {
+    c::policy::a_refusal_is_kept_unless_the_member_has_one_for_the_rule_within_the_window(store);
+}
+
+#[test]
 fn policy_refusals_are_kept_newest_first_with_the_rule_and_no_text() {
     c::policy::refusals_are_kept_newest_first_with_the_rule_and_no_text(store);
 }

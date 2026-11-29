@@ -139,3 +139,39 @@ pub fn the_audit_page_filters_before_the_limit_leaves_out_the_note_and_counts_wh
     );
     assert!(s.audit_page(0, None).unwrap().rows.is_empty());
 }
+pub fn a_refusal_is_kept_unless_the_member_has_one_for_the_rule_within_the_window<S: Store>(
+    make: fn() -> S,
+) {
+    let s = make();
+    fn r<'a>(m: &'a str, rule: &'a str) -> NewRefusal<'a> {
+        NewRefusal::new(m, "r", "crossing", rule)
+    }
+    assert!(
+        s.record_refusal_unless_recent(&r("alice", "cap"), 100, 60)
+            .unwrap()
+    );
+    // the same member and rule inside the window (the boundary counts), whatever the room or operation
+    assert!(
+        !s.record_refusal_unless_recent(&r("alice", "cap"), 101, 60)
+            .unwrap()
+    );
+    assert!(
+        !s.record_refusal_unless_recent(&r("alice", "cap"), 160, 60)
+            .unwrap()
+    );
+    // another rule, another member: kept
+    assert!(
+        s.record_refusal_unless_recent(&r("alice", "label"), 101, 60)
+            .unwrap()
+    );
+    assert!(
+        s.record_refusal_unless_recent(&r("bob", "cap"), 101, 60)
+            .unwrap()
+    );
+    // just outside the window: kept again
+    assert!(
+        s.record_refusal_unless_recent(&r("alice", "cap"), 161, 60)
+            .unwrap()
+    );
+    assert_eq!(s.refusals_of("alice", 10).unwrap().len(), 3);
+}

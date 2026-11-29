@@ -155,6 +155,30 @@ impl PolicyStore for SqliteStore {
         )
     }
 
+    fn record_refusal_unless_recent(
+        &self,
+        entry: &NewRefusal,
+        now: i64,
+        window_secs: i64,
+    ) -> Result<bool> {
+        let NewRefusal {
+            member,
+            room,
+            operation,
+            rule,
+        } = *entry;
+        // one statement under the write lock: the look at the recent rows and the insert cannot be separated
+        let kept = self.immediate(|| {
+            self.exec(
+                "INSERT INTO refusals(ts,member,room,operation,rule)
+                 SELECT ?1,?2,?3,?4,?5
+                 WHERE NOT EXISTS (SELECT 1 FROM refusals WHERE member=?2 AND rule=?5 AND ts>=?6)",
+                params![now, member, room, operation, rule, now - window_secs],
+            )
+        })?;
+        Ok(kept > 0)
+    }
+
     fn refusals(&self, limit: usize) -> Result<Vec<RefusalRecord>> {
         self.rows(
             "SELECT ts,member,room,operation,rule FROM refusals ORDER BY id DESC LIMIT ?1",
