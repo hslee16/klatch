@@ -174,3 +174,15 @@ fn a_word_that_begins_with_a_lookalike_is_caught() {
     assert!(refused_as_scrub(&g, "\u{ff30}\u{ff2f}\u{ff30}"));
     assert!(refused_as_scrub(&g, "\u{ff50}\u{ff4f}\u{ff50}\u{ff0e}"));
 }
+
+#[test]
+fn a_filler_or_braille_blank_between_words_is_caught() {
+    let g = with_term("Caf\u{e9} Noir");
+    for sep in ["\u{3164}", "\u{ffa0}", "\u{2800}", "\u{3164}\u{3164}"] {
+        assert!(
+            refused_as_scrub(&g, &format!("about Caf\u{e9}{sep}Noir")),
+            "{sep:?}"
+        );
+    }
+    g.post(&alice(), "r", "Caf\u{e9}\u{3164}Bar").unwrap();
+}

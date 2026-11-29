@@ -49,3 +49,12 @@ pub(super) fn is_invisible(c: char) -> bool {
             })
             .is_ok()
 }
+
+/// An invisible character that still takes up room where it stands (Hangul fillers, the Braille blank). Between two words it
+/// is a separator; inside a word it is dropped like the rest, so the scrub floor matches both readings (#1827).
+pub(super) fn is_blank(c: char) -> bool {
+    matches!(
+        c,
+        '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}' | '\u{2800}'
+    )
+}

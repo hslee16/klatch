@@ -1,6 +1,7 @@
 //! Letter forms that fold to ASCII for the scrub floor's matching copy (#1731): full-width forms, the mathematical and
 //! enclosed alphabets (by arithmetic, no table), the modifier, subscript and letterlike letters that NFKC maps to one ASCII
-//! letter (a generated table), small capitals, and two Latin lookalikes (ɑ, ĸ). //! Nothing here changes stored text; `fold` builds a copy for matching only.
+//! letter (a generated table), small capitals, and two Latin lookalikes (ɑ, ĸ).
+//! Nothing here changes stored text; `fold` builds a copy for matching only.
 
 /// `c`, or the ASCII character it is a form of.
 pub(super) fn straight(c: char) -> char {
