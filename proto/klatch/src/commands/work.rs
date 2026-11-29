@@ -314,6 +314,36 @@ mod echo_tests {
         );
     }
 
+    /// #1798 (B): ZWNJ, ZWJ, VS16 and the no-break spaces are allowed in a claim path and reason (Persian, emoji, a
+    /// macOS screenshot name), and `klatch claims` and the last-released line show each as an escape, never raw.
+    #[test]
+    fn an_allowed_invisible_character_is_listed_escaped() {
+        let allowed = ['\u{200c}', '\u{200d}', '\u{fe0f}', '\u{a0}', '\u{202f}'];
+        let text: String = allowed.iter().collect();
+        let c = klatch::domain::Claim {
+            path: format!("p{text}"),
+            owner: "bob".into(),
+            reason: format!("r{text}"),
+            expires: 100,
+            scope: String::new(),
+        };
+        let n = klatch::domain::ReleaseNote {
+            owner: "bob".into(),
+            note: format!("n{text}"),
+            ts: 10,
+        };
+        let line = claim_line(&c, 40);
+        let released = last_release_line(&n, 40);
+        let escaped: String = allowed
+            .iter()
+            .map(|c| format!("\\u{{{:x}}}", *c as u32))
+            .collect();
+        assert!(line.contains(&format!("p{escaped}\tbob")), "{line}");
+        assert!(line.ends_with(&format!("r{escaped}")), "{line}");
+        assert!(released.contains(&format!("n{escaped}")), "{released}");
+        assert!(!format!("{line}{released}").contains(allowed), "{line:?}");
+    }
+
     /// #1776: the words of a refused claim are typed text; none of them may reach the terminal raw.
     #[test]
     fn a_refused_claim_echoes_its_words_escaped() {

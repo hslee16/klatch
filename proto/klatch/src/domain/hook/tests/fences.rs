@@ -193,3 +193,22 @@ fn clip_keeps_an_emoji_whole_and_claim_clip_never_splits_an_escape() {
     let whole = claim_clip(&format!("{}\u{202e}", "n".repeat(100)));
     assert!(whole.ends_with("\\u{202e}"), "{whole}");
 }
+
+/// #1798 (B): the invisible characters a claim path may hold are escaped in every hook section and release note.
+#[test]
+fn an_allowed_invisible_character_in_a_claim_path_or_note_is_escaped_in_the_hook() {
+    use crate::domain::claim_chars_corpus::{all_allowed, assert_allowed_escaped};
+    let path = all_allowed();
+    let views: [fn(&mut RoomDigest, &str); 5] = [
+        |d, p| d.claims[0].path = p.into(),
+        |d, p| d.released[0].path = p.into(),
+        |d, p| d.released[0].note = Some(p.into()),
+        |d, p| d.aged[0].path = p.into(),
+        |d, p| d.cycles[0].path = p.into(),
+    ];
+    for set in views {
+        let mut d = hostile_digest();
+        set(&mut d, &path);
+        assert_allowed_escaped(&render_hook(&[d], 10));
+    }
+}

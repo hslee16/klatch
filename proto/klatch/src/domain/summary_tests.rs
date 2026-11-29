@@ -445,3 +445,12 @@ fn cap_listing_stops_at_either_limit_and_counts_what_it_left() {
     assert_eq!(cap_listing(body, 1000, 20), (body.to_string(), 0));
     assert_eq!(cap_listing(body, 4, 1000), (body.to_string(), 0));
 }
+
+/// #1798 (B): ZWNJ, ZWJ, VS16 and the no-break spaces are allowed in a claim path but escaped in the summary.
+#[test]
+fn an_allowed_invisible_character_in_a_claim_path_is_escaped_in_the_summary() {
+    use crate::domain::claim_chars_corpus::{all_allowed, assert_allowed_escaped};
+    let mut r = room("lobby");
+    r.claims = vec![claim(&all_allowed(), "bob", 50)];
+    assert_allowed_escaped(&render_summary(&[r], 0, 0, NOW));
+}

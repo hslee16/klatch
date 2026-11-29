@@ -83,7 +83,8 @@ pub fn flat(s: &str) -> String {
 /// tags, interlinear and musical format characters, prepended-concatenation marks), a line or paragraph separator, or a
 /// space other than the plain one (no-break, ogham, the en and em spaces, narrow, medium mathematical, ideographic).
 /// Letters of every script are not on the list. This is the one table (#1798): the gateway refuses these in claim
-/// paths and reasons, and `safe_line` and ask refs escape them on the way out.
+/// paths and reasons except `CLAIM_ALLOWED_HIDDEN` (`claim_refused`), and `safe_line` and ask refs escape all of them on
+/// the way out.
 pub fn hidden_format(c: char) -> bool {
     HIDDEN_RANGES
         .iter()
@@ -127,6 +128,20 @@ pub const HIDDEN_RANGES: &[(u32, u32)] = &[
 /// A character that is a control character or `hidden_format`.
 pub fn unshowable(c: char) -> bool {
     c.is_control() || hidden_format(c)
+}
+
+/// The `hidden_format` characters a claim path or reason may still hold (#1798, owner decision B): ZWNJ and ZWJ (normal
+/// in Persian and Indic text and in emoji sequences), variation selector 16 (an emoji such as a red heart) and the
+/// no-break spaces (U+00A0, and U+202F in macOS screenshot names). None of them reorders text. VS15 (U+FE0E) stays
+/// refused: keyboards do not type it into names. They are stored as they are and every display escapes them.
+pub const CLAIM_ALLOWED_HIDDEN: [char; 5] =
+    ['\u{a0}', '\u{200c}', '\u{200d}', '\u{202f}', '\u{fe0f}'];
+
+/// A character a claim path or reason may not hold (#1798): a control character, or a `hidden_format` one that is not
+/// in `CLAIM_ALLOWED_HIDDEN` (bidi controls, tags, zero width space, word joiner, fillers, other spaces and the rest).
+/// The gateway and passive claims refuse these; displays escape every `hidden_format` character, allowed or not.
+pub fn claim_refused(c: char) -> bool {
+    c.is_control() || (hidden_format(c) && !CLAIM_ALLOWED_HIDDEN.contains(&c))
 }
 
 /// `flat`, and every `hidden_format` character written as a `\u{..}` escape: text from another member shown on one
@@ -276,317 +291,5 @@ pub(crate) fn short_strings(pieces: &[&str]) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The ranges of `hidden_format`, written out again from the Unicode names, so an edit to the table that moves an
-    /// endpoint is caught. A change to what is refused changes both lists (#1798).
-    const SPEC: &[(u32, u32)] = &[
-        (0xa0, 0xa0),
-        (0xad, 0xad),
-        (0x34f, 0x34f),
-        (0x600, 0x605),
-        (0x61c, 0x61c),
-        (0x6dd, 0x6dd),
-        (0x70f, 0x70f),
-        (0x890, 0x891),
-        (0x8e2, 0x8e2),
-        (0x115f, 0x1160),
-        (0x1680, 0x1680),
-        (0x17b4, 0x17b5),
-        (0x180b, 0x180f),
-        (0x2000, 0x200f),
-        (0x2028, 0x202f),
-        (0x205f, 0x206f),
-        (0x2800, 0x2800),
-        (0x3000, 0x3000),
-        (0x3164, 0x3164),
-        (0xfe00, 0xfe0f),
-        (0xfeff, 0xfeff),
-        (0xffa0, 0xffa0),
-        (0xfff0, 0xfffb),
-        (0x110bd, 0x110bd),
-        (0x110cd, 0x110cd),
-        (0x13430, 0x1343f),
-        (0x1bca0, 0x1bca3),
-        (0x1d173, 0x1d17a),
-        (0xe0000, 0xe0fff),
-    ];
-
-    fn hidden(cp: u32) -> bool {
-        char::from_u32(cp).is_some_and(hidden_format)
-    }
-
-    #[test]
-    fn every_range_endpoint_is_in_and_the_code_points_just_outside_are_out() {
-        for &(lo, hi) in HIDDEN_RANGES {
-            assert!(hidden(lo) && hidden(hi), "{lo:x}..{hi:x}");
-            let others = |cp: u32| HIDDEN_RANGES.iter().any(|&(l, h)| l <= cp && cp <= h);
-            assert!(hidden(lo - 1) == others(lo - 1), "below {lo:x}");
-            assert!(hidden(hi + 1) == others(hi + 1), "above {hi:x}");
-            assert!(lo - 1 != 0 || !hidden(0));
-        }
-        // sorted and not overlapping, so the table reads as one list
-        for w in HIDDEN_RANGES.windows(2) {
-            assert!(w[0].1 < w[1].0, "{w:x?}");
-        }
-    }
-
-    #[test]
-    fn the_table_is_exactly_the_spec_over_every_code_point() {
-        for cp in 0..=0x10ffffu32 {
-            let want = SPEC.iter().any(|&(l, h)| l <= cp && cp <= h);
-            assert_eq!(hidden(cp), want, "U+{cp:04X}");
-        }
-        for (cp, name) in [(0xfff0, "unassigned default ignorable"), (0xfff8, "same")] {
-            assert!(hidden(cp), "{name}");
-        }
-        for letter in ['a', 'Z', '7', '\u{e9}', '\u{6587}', '\u{43f}', '\u{1f600}'] {
-            assert!(!hidden_format(letter), "{letter:?}");
-        }
-    }
-
-    #[test]
-    fn safe_clip_never_splits_an_escape_and_marks_a_cut() {
-        let s = "ab\u{202e}cd";
-        assert_eq!(safe_clip(s, 20), "ab\\u{202e}cd");
-        // the escape is 8 characters: a cut inside it drops the whole escape
-        for n in 0..12 {
-            let out = safe_clip(s, n);
-            assert!(out.chars().count() <= n + 3, "{n}: {out}");
-            let body = out.strip_suffix("...").unwrap_or(&out);
-            let opens = body.matches("\\u{").count();
-            let whole = body.matches("\\u{202e}").count();
-            assert_eq!(opens, whole, "{n}: {out}");
-        }
-        assert_eq!(safe_clip(s, 3), "ab...");
-        assert_eq!(safe_clip("abc", 3), "abc");
-        assert_eq!(safe_clip("abcd", 3), "abc...");
-    }
-
-    /// #1798: a stored claim path may hold bidi or invisible characters; a line shows them as escapes and keeps letters.
-    #[test]
-    fn safe_line_escapes_hidden_characters_and_keeps_letters() {
-        assert_eq!(
-            super::safe_line("src/\u{202e}txt.exe"),
-            "src/\\u{202e}txt.exe"
-        );
-        assert_eq!(
-            super::safe_line("a\u{2800}b\u{3164}\u{e0041}"),
-            "a\\u{2800}b\\u{3164}\\u{e0041}"
-        );
-        assert_eq!(super::safe_line("a\nb\u{1b}"), "a b ");
-        assert_eq!(
-            super::safe_line("caf\u{e9} \u{6587}\u{66f8}"),
-            "caf\u{e9} \u{6587}\u{66f8}"
-        );
-    }
-
-    #[test]
-    fn shown_leaves_a_plain_name_alone_and_escapes_the_rest() {
-        for plain in [
-            "",
-            "alice",
-            "a-b_c.d",
-            "bad name",
-            "x:y/z*",
-            &"n".repeat(128),
-        ] {
-            assert_eq!(super::shown(plain), plain);
-        }
-        assert_eq!(super::shown("a\u{1b}[31m"), "a\\u{1b}[31m");
-        assert_eq!(super::shown("a\u{202e}b\u{e0041}"), "a\\u{202e}b\\u{e0041}");
-        assert_eq!(super::shown("a\nb\r\t\0"), "a\\u{a}b\\u{d}\\u{9}\\u{0}");
-        assert_eq!(super::shown("\u{e9}\u{ff41}"), "\\u{e9}\\u{ff41}");
-        assert_eq!(super::shown("a\\b"), "a\\u{5c}b");
-    }
-
-    #[test]
-    fn shown_leaves_the_double_quote_alone_and_a_quoted_value_stays_bounded_ascii() {
-        // documented: a quote passes through, so a quoted site cannot tell where a value with a quote ends
-        assert_eq!(super::shown("a\"b"), "a\"b");
-        let quoted = format!(
-            "\"{}\", and I only look",
-            super::shown(format!("x\", \u{1b}[2J{}", "n".repeat(500)))
-        );
-        assert!(quoted.is_ascii() && !quoted.chars().any(char::is_control));
-        assert!(quoted.len() < 200, "{}", quoted.len());
-    }
-
-    #[test]
-    fn shown_is_capped_pure_ascii_whatever_the_input() {
-        let hostile = format!("\u{1b}[31m\u{202e}\u{e0041}\r\n{}", "n".repeat(100 * 1024));
-        let t = super::shown(&hostile);
-        assert!(t.is_ascii() && !t.chars().any(char::is_control));
-        assert_eq!(t.len(), super::MAX_AUDIT_TARGET);
-        assert!(t.ends_with(super::TRUNCATED));
-        // exactly at the cap is not cut; one over is
-        assert_eq!(super::shown("a".repeat(128)).len(), 128);
-        assert!(super::shown("a".repeat(129)).ends_with(super::TRUNCATED));
-        // a cut never splits an escape, even when the cap falls inside one
-        for pad in 0..40 {
-            let t = super::shown(format!("{}{}", "a".repeat(pad + 90), "\u{202e}".repeat(20)));
-            assert!(t.len() <= super::MAX_AUDIT_TARGET, "{t}");
-            assert!(
-                !t.trim_end_matches(super::TRUNCATED).ends_with("\\u{20"),
-                "{t}"
-            );
-        }
-    }
-
-    /// The old character-based form of `valid_name` and `valid_kind`, kept as the reference the byte form must match
-    /// (the Kani proofs of #657 are over the byte form).
-    fn valid_name_by_chars(s: &str) -> bool {
-        !s.is_empty()
-            && s.len() <= 40
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
-    }
-
-    #[test]
-    fn the_byte_form_of_valid_name_and_kind_matches_the_character_form_on_every_short_string() {
-        let pieces = [
-            "a", "Z", "0", "-", "_", ".", " ", "/", ":", "*", "\n", "\u{e9}", "\u{ff41}",
-        ];
-        for s in short_strings(&pieces) {
-            assert_eq!(valid_name(&s), valid_name_by_chars(&s), "{s:?}");
-            assert_eq!(valid_kind(&s), valid_name_by_chars(&s), "{s:?}");
-        }
-        for n in 0..=45 {
-            let s = "a".repeat(n);
-            assert_eq!(valid_name(&s), valid_name_by_chars(&s), "{n}");
-        }
-        // a multi-byte character near the limit: 20 two-byte characters are 40 bytes but not in the alphabet
-        assert!(!valid_name(&"\u{e9}".repeat(20)));
-    }
-
-    #[test]
-    fn names_accept_the_safe_alphabet_only() {
-        assert!(valid_name("alice-1_x.y"));
-        assert!(!valid_name(""));
-        assert!(!valid_name("a b"));
-        assert!(!valid_name("a\nb"));
-        assert!(!valid_name("a/b"));
-        assert!(!valid_name(&"x".repeat(41)));
-        assert!(valid_name(&"x".repeat(40)));
-    }
-
-    #[test]
-    fn a_handoff_kind_is_a_short_safe_name() {
-        for ok in ["plan", "work-order.v2", "a", "Review_1", &"k".repeat(40)] {
-            assert!(valid_kind(ok), "{ok:?}");
-        }
-        for bad in [
-            "",
-            "has space",
-            "a/b",
-            "new\nline",
-            "x:y",
-            &"k".repeat(41),
-            "é",
-        ] {
-            assert!(!valid_kind(bad), "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn a_mention_is_the_exact_name_after_an_at_sign() {
-        let yes = [
-            "@alice please look",
-            "hi @alice.",
-            "hi @alice, ok?",
-            "(@alice)",
-            "first line\n@alice second",
-            "@bob and @alice",
-        ];
-        for body in yes {
-            assert!(mentions(body, "alice"), "{body:?}");
-        }
-    }
-
-    #[test]
-    fn a_name_inside_another_word_or_name_is_not_a_mention() {
-        let no = [
-            "@alice2 x",
-            "@alice-1 x",
-            "@alice.smith x",
-            "me@alice",
-            "@Alice",
-            "alice",
-            "@ alice",
-            "",
-        ];
-        for body in no {
-            assert!(!mentions(body, "alice"), "{body:?}");
-        }
-    }
-
-    #[test]
-    fn flat_removes_line_breaks() {
-        assert_eq!(flat("a\r\nb\nc"), "a  b c");
-    }
-
-    #[test]
-    fn norm_strips_trailing_slashes() {
-        assert_eq!(norm("src/"), "src");
-        assert_eq!(norm("src//"), "src");
-        assert_eq!(norm("/"), "/");
-        assert_eq!(norm(""), "/");
-    }
-
-    #[test]
-    fn overlap_is_by_path_component() {
-        assert!(overlaps("src", "src/a.rs"));
-        assert!(overlaps("src/a.rs", "src"));
-        assert!(overlaps("src/", "src"));
-        assert!(overlaps("/", "/abs/here"));
-        assert!(!overlaps("/", "relative/here")); // root covers absolute paths only
-        assert!(!overlaps("src", "srcs/a.rs"));
-        assert!(!overlaps("src/a", "src/b"));
-    }
-
-    fn overlaps_reference(a: &str, b: &str) -> bool {
-        let (a, b) = (norm(a), norm(b));
-        let pre =
-            |x: &str, y: &str| x == y || y.starts_with(&format!("{}/", x.trim_end_matches('/')));
-        pre(&a, &b) || pre(&b, &a)
-    }
-
-    #[test]
-    fn overlaps_equals_its_reference_on_every_short_input() {
-        // every string of up to 5 characters from / a b (the first form of `overlaps`, before the Kani rewrite, #404)
-        let mut all = vec![String::new()];
-        let mut layer = vec![String::new()];
-        for _ in 0..5 {
-            layer = layer
-                .iter()
-                .flat_map(|s| ['/', 'a', 'b'].map(move |c| format!("{s}{c}")))
-                .collect();
-            all.extend(layer.iter().cloned());
-        }
-        for a in &all {
-            for b in &all {
-                assert_eq!(overlaps(a, b), overlaps_reference(a, b), "{a:?} {b:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn flat_leaves_no_line_separator_or_control_character() {
-        for bad in [
-            "\r", "\n", "\u{2028}", "\u{2029}", "\u{85}", "\u{1b}", "\t", "\u{7}",
-        ] {
-            let out = flat(&format!("a{bad}b"));
-            assert_eq!(out, "a b", "{bad:?}");
-        }
-        let out = flat("x\u{1b}[2K\ry\u{2028}z\r\nw");
-        assert!(
-            out.chars()
-                .all(|c| !c.is_control() && c != '\u{2028}' && c != '\u{2029}')
-        );
-        assert_eq!(
-            flat("plain text, unicode: \u{e9}\u{4e2d}"),
-            "plain text, unicode: \u{e9}\u{4e2d}"
-        );
-    }
-}
+#[path = "text_tests.rs"]
+mod tests;

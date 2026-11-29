@@ -19,6 +19,7 @@ mod board;
 mod budget;
 mod canary_surfaces;
 mod claim_age;
+mod claim_chars;
 mod claim_edges;
 mod claims;
 mod could_answer;

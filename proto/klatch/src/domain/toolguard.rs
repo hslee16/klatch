@@ -335,6 +335,21 @@ mod tests {
         assert!(m.contains("\\u{202e}"), "{m}");
     }
 
+    /// #1798 (B): ZWNJ, ZWJ, VS16 and the no-break spaces are allowed in a claim but escaped in a blocked edit.
+    #[test]
+    fn a_blocked_edit_shows_an_allowed_invisible_character_escaped() {
+        use crate::domain::claim_chars_corpus::{all_allowed, assert_allowed_escaped};
+        let path = all_allowed();
+        let target = [format!("/w/{path}")];
+        let mut h = held(&path, "bob", "");
+        h.claim.reason = path.clone();
+        let ToolVerdict::Block(m) = judge_tool(&edit(&target), &asker(), &[h]) else {
+            panic!()
+        };
+        assert_allowed_escaped(m.split("their reason").next().unwrap());
+        assert_allowed_escaped(m.split("their reason").nth(1).unwrap());
+    }
+
     #[test]
     fn a_hostile_reason_cannot_forge_lines_or_grow_the_reason_without_limit() {
         let t = ["/w/src/a".to_string()];

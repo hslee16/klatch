@@ -263,3 +263,13 @@ fn a_scope_with_hidden_characters_is_escaped_in_the_card() {
     assert!(!text.contains(['\u{202e}', '\u{2800}']), "{text:?}");
     assert!(text.contains("scope: git:\\u{202e}x\\u{2800}"), "{text}");
 }
+
+/// #1798 (B): ZWNJ, ZWJ, VS16 and the no-break spaces are allowed in a claim path but never shown raw.
+#[test]
+fn an_allowed_invisible_character_in_a_claim_path_is_escaped_in_the_card() {
+    use crate::domain::claim_chars_corpus::{all_allowed, assert_allowed_escaped};
+    let mut cl = claims();
+    cl[0].path = all_allowed();
+    let card = card_of(&board(), &cl[0].owner.clone(), None, (&cl, NOW)).unwrap();
+    assert_allowed_escaped(&render_card(&card, "lobby", NOW));
+}
