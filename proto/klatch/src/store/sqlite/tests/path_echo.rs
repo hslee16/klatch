@@ -4,7 +4,7 @@
 
 use super::super::{archive, archive_keys};
 use super::*;
-use crate::domain::path_echo_fixture::{NASTY, Scratch, clean, nasty_gone};
+use crate::domain::path_echo_fixture::{NASTY, Scratch, clean, nasty_gone, no_raw};
 use crate::store::{
     archives_to_rekey, check_store, insecure_test_key, list_archives, resealable_archives,
     wrap_archives,
@@ -99,4 +99,105 @@ fn the_failed_copy_put_and_count_messages_escape_the_file() {
     clean(&archive_keys::place_failed(&file, &io).to_string());
     clean(&archive::place_failed(&file, &io).to_string());
     clean(&archive::count_mismatch(&file, 3, 2).to_string());
+}
+
+// #1811: a rusqlite open failure carries the path in its own text ("unable to open database file: <path>"), so the
+// mapping of the error must escape it, wherever a store is opened.
+
+/// Three ways a store cannot be opened: the parent is missing, the parent is a file, the path is a directory.
+fn unopenable(s: &Scratch) -> Vec<PathBuf> {
+    let dir_as_store = s.nasty();
+    vec![nasty_gone(), under_a_file(s), dir_as_store]
+}
+
+/// A directory in place of the file fails with SQLite's "disk I/O error", which names no path.
+fn tidy(m: &str) {
+    no_raw(m);
+    assert!(!m.is_empty());
+}
+
+fn plain_message(text: &str) {
+    assert!(
+        text.is_ascii() && !text.chars().any(|c| c.is_control()),
+        "{text:?}"
+    );
+}
+
+#[test]
+fn opening_a_store_that_cannot_be_opened_escapes_the_path() {
+    let s = Scratch::new("pe-open");
+    let key = insecure_test_key();
+    for p in unopenable(&s) {
+        let m = msg(SqliteStore::open(&p, &key));
+        clean(&m);
+        assert!(m.contains("unable to open"), "{m}");
+    }
+}
+
+#[test]
+fn the_read_only_probes_escape_the_path_of_a_store_that_cannot_be_opened() {
+    let s = Scratch::new("pe-probe");
+    let key = insecure_test_key();
+    let q = crate::store::Census {
+        action: "a",
+        targets: &["x"],
+        since: 0,
+        until: 1,
+        cap: 1,
+    };
+    for p in unopenable(&s) {
+        tidy(&msg(SqliteStore::read_growth(&p, &key)));
+        tidy(&msg(SqliteStore::read_audit_census(&p, &key, &q)));
+        tidy(&msg(SqliteStore::read_policy_has(&p, &key, "k")));
+        tidy(&msg(SqliteStore::read_member_modes(&p, &key)));
+    }
+}
+
+#[test]
+fn check_store_escapes_the_path_of_a_store_that_cannot_be_opened() {
+    let s = Scratch::new("pe-chk-open");
+    for p in unopenable(&s) {
+        // a directory in place of the file fails with SQLite's "disk I/O error", which names no path
+        let m = msg(check_store(&p, &insecure_test_key()));
+        no_raw(&m);
+        assert!(!m.is_empty());
+    }
+}
+
+#[test]
+fn the_open_error_of_a_plain_path_reads_as_before() {
+    let p = Path::new("/nonexistent-klatch-1811/store.db");
+    let m = msg(SqliteStore::open(p, &insecure_test_key()));
+    plain_message(&m);
+    assert!(m.contains("unable to open database file"), "{m}");
+    assert!(m.contains("/nonexistent-klatch-1811/store.db"), "{m}");
+}
+
+/// SQLite's own text with the hostile characters of the fixture, as a rusqlite error.
+fn hostile_error(code: i32) -> rusqlite::Error {
+    rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(code),
+        Some(format!("unable to open database file: {NASTY}")),
+    )
+}
+
+#[test]
+fn the_error_mapping_escapes_the_text_of_a_busy_and_of_any_other_failure() {
+    use super::super::be;
+    // a busy or locked database is its own kind of error, and it escapes too
+    for code in [rusqlite::ffi::SQLITE_BUSY, rusqlite::ffi::SQLITE_LOCKED] {
+        let e = be(hostile_error(code));
+        assert!(matches!(e, crate::domain::Error::Busy(_)), "{e:?}");
+        clean(&e.to_string());
+    }
+    let e = be(hostile_error(rusqlite::ffi::SQLITE_CANTOPEN));
+    assert!(matches!(e, crate::domain::Error::Backend(_)), "{e:?}");
+    clean(&e.to_string());
+}
+
+#[test]
+fn the_not_an_archive_state_escapes_the_text_of_the_failure() {
+    let m = archive::not_an_archive(&hostile_error(rusqlite::ffi::SQLITE_CANTOPEN));
+    assert!(m.starts_with("not an archive: "), "{m}");
+    clean(&m);
 }

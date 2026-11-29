@@ -2,7 +2,7 @@
 
 use super::schema::{SCHEMA, has_table, user_version};
 use super::{SCHEMA_VERSION, SqliteStore, schema};
-use crate::domain::{Error, Result};
+use crate::domain::{Error, Result, shown};
 use crate::keys::Key;
 use crate::store::Census;
 use rusqlite::Connection;
@@ -13,6 +13,10 @@ use std::time::Duration;
 const WRONG_KEY_MESSAGE: &str =
     "cannot open the store: wrong key, or the file is not an encrypted klatch store";
 
+/// A rusqlite error as a store error. SQLite writes the file path into the text of an open failure ("unable to open
+/// database file: <path>"), and the path may come from a flag, an environment variable or a file name, so the whole text
+/// goes through `shown` (#1811): no control, bidi or invisible character reaches a terminal or a log. A plain message
+/// of printable ASCII is unchanged.
 pub(super) fn be(e: rusqlite::Error) -> Error {
     match &e {
         rusqlite::Error::SqliteFailure(f, _)
@@ -21,9 +25,9 @@ pub(super) fn be(e: rusqlite::Error) -> Error {
                 rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
             ) =>
         {
-            Error::Busy(e.to_string())
+            Error::Busy(shown(e.to_string()))
         }
-        _ => Error::Backend(e.to_string()),
+        _ => Error::Backend(shown(e.to_string())),
     }
 }
 
