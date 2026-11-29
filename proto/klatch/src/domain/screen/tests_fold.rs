@@ -293,3 +293,59 @@ fn a_term_of_only_blank_characters_matches_nothing_and_a_spaced_term_is_folded()
     assert!(!hits("ab", "\u{3164}"));
     assert!(hits("Caf\u{e9}\u{3164}Noir", "CAF\u{c9}   noir"));
 }
+
+fn judged(text: &str, term: &str, to: &str) -> Option<Screened> {
+    let terms = vec![("c".to_string(), term.to_string())];
+    screen(text, "private", to, &LabelChain::default(), &terms)
+}
+
+fn denied(text: &str, term: &str) -> bool {
+    judged(text, term, "public") == Some(Screened::Deny("scrub:c".into()))
+}
+
+#[test]
+fn the_judge_denies_what_the_floor_matches_and_no_less() {
+    // Unicode case, a filler read as a space, a non-Latin term through Latin lookalikes, a term found only as written
+    assert!(denied("see CAF\u{c9} NOIR here", "Caf\u{e9} Noir"));
+    assert!(denied("Caf\u{e9}\u{3164}Noir", "Caf\u{e9} Noir"));
+    assert!(denied(
+        "x \u{43f}p\u{438}\u{432}e\u{442} y",
+        "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}"
+    ));
+    assert!(denied("x\u{440}\u{43e}\u{440}", "\u{440}\u{43e}\u{440}"));
+    // what the judge matched before still matches
+    assert!(denied(
+        "quill\u{200b}feather\nLOGISTICS",
+        "Quillfeather Logistics"
+    ));
+    // and it stays a floor on the label: the same text toward a private room is not denied, a miss is not denied
+    assert_eq!(judged("CAF\u{c9} NOIR", "Caf\u{e9} Noir", "private"), None);
+    assert_eq!(judged("caf\u{e9} bar", "Caf\u{e9} Noir", "public"), None);
+}
+
+#[test]
+fn a_reversed_term_is_still_only_a_hold() {
+    assert_eq!(
+        judged("scitsigol rehtaeflliuq", "Quillfeather Logistics", "public"),
+        Some(Screened::Hold("scrub:c:reversed".into()))
+    );
+}
+
+#[test]
+fn reversal_needs_six_characters_and_reads_the_term_folded() {
+    // a five-character term that is a word backwards is not held; six is
+    assert_eq!(judged("the devil", "lived", "public"), None);
+    assert_eq!(
+        judged("a drawer", "reward", "public"),
+        Some(Screened::Hold("scrub:c:reversed".into()))
+    );
+    // the term is folded (runs of spaces collapse) before it is reversed
+    assert_eq!(
+        judged(
+            "scitsigol rehtaeflliuq",
+            "Quillfeather   Logistics",
+            "public"
+        ),
+        Some(Screened::Hold("scrub:c:reversed".into()))
+    );
+}

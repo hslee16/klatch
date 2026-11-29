@@ -57,7 +57,7 @@ pub fn screen(
     let hold = |rule: &str| Some(Screened::Hold(format!("screen:{rule}")));
     let mut reversed_hit = None;
     if below_cap {
-        match scrub_hit(&norm, terms) {
+        match scrub_hit(text, &norm, terms) {
             Some((name, false)) => return Some(Screened::Deny(format!("scrub:{name}"))),
             Some((name, true)) => {
                 reversed_hit = Some(Screened::Hold(format!("scrub:{name}:reversed")))
@@ -248,23 +248,23 @@ impl FloorText {
 /// misses (lookalike letters, invisible characters, a line break or extra space between words), as `(name, false)`;
 /// failing that, one found only reversed, as a whole word and only for terms of six or more characters, as
 /// `(name, true)`. A term that is itself a real word backwards (`reward`, `drawer`) matches that word, so reversal is a
-/// hold, never a deny. Forward matching is a plain substring match, as the floor's is.
-fn scrub_hit(norm: &str, terms: &[(String, String)]) -> Option<(String, bool)> {
-    let reversed: String = norm.chars().rev().collect();
-    let mut backwards = None;
-    for (name, term) in terms {
-        let wanted = fold(term).to_ascii_lowercase();
-        if wanted.is_empty() {
-            continue;
-        }
-        if norm.contains(&wanted) {
-            return Some((name.clone(), false));
-        }
-        if backwards.is_none() && wanted.chars().count() >= 6 && whole_word(&reversed, &wanted) {
-            backwards = Some((name.clone(), true));
-        }
+/// hold, never a deny. Forward matching is the floor's (`FloorText::contains`); reversal reads the ASCII-lower-cased fold.
+fn scrub_hit(text: &str, norm: &str, terms: &[(String, String)]) -> Option<(String, bool)> {
+    if terms.is_empty() {
+        return None;
     }
-    backwards
+    // the forward match is the floor's own (`FloorText`): the same folds, Unicode case, blank separators and skeleton, so
+    // the judge denies whatever the floor refuses (#1828); built once, and only when a scrub list exists
+    let seen = FloorText::new(text);
+    if let Some((name, _)) = terms.iter().find(|(_, term)| seen.contains(term)) {
+        return Some((name.clone(), false));
+    }
+    let reversed: String = norm.chars().rev().collect();
+    terms.iter().find_map(|(name, term)| {
+        let wanted = fold(term).to_ascii_lowercase();
+        (wanted.chars().count() >= 6 && whole_word(&reversed, &wanted))
+            .then(|| (name.clone(), true))
+    })
 }
 
 /// Whether `needle` occurs in `hay` with no letter or digit on either side.
