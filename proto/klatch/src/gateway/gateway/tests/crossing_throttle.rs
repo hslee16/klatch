@@ -3,8 +3,8 @@
 //! the same minute. Every test races a second connection to the same database file into the window between the two.
 
 use super::*;
-use crate::store::SqliteStore;
 use crate::store::insecure_test_key;
+use crate::store::{NewRefusal, SqliteStore};
 use std::time::Duration;
 
 fn cap_rows(g: &Gateway<SpyStore>) -> usize {
@@ -46,7 +46,6 @@ fn two_processes_refused_in_the_same_minute_keep_one_refusal_row() {
             return;
         }
         // the other process of alice is refused too, and writes its row in the window between this one's look and write
-        use crate::store::NewRefusal;
         let _ = rival.record_refusal(
             &NewRefusal::new("alice", "vault", "crossing", "crossing-cap"),
             1_000,
@@ -57,4 +56,43 @@ fn two_processes_refused_in_the_same_minute_keep_one_refusal_row() {
         .unwrap_err();
     assert_eq!(rule_of(e), "crossing-cap", "the request is still refused");
     assert_eq!(cap_rows(&g), 1, "one row a minute, not one per process");
+}
+
+/// Put alice at the breaker's count of safety refusals, written straight to the store so no gateway call has run the
+/// breaker: it is waiting for its next look.
+fn seed_safety_refusals(g: &Gateway<SpyStore>) {
+    use super::super::tripwire::BREAKER_REFUSALS;
+    for _ in 0..BREAKER_REFUSALS {
+        g.store
+            .record_refusal(&NewRefusal::new("alice", "vault", "post", "label"), 1_000)
+            .unwrap();
+    }
+}
+
+fn tripped(g: &Gateway<SpyStore>) -> bool {
+    g.store.policy_get("trip:member:alice").unwrap().is_some()
+}
+
+#[test]
+fn a_refusal_that_is_kept_gives_the_breaker_its_look() {
+    // intended: the breaker looks after a refusal that was written, as after any other
+    let (g, _other) = at_the_cap("throttle-breaker-written");
+    seed_safety_refusals(&g);
+    assert!(g.request_crossing(&alice(), "vault", 2, "open").is_err());
+    assert_eq!(cap_rows(&g), 1);
+    assert!(tripped(&g));
+}
+
+#[test]
+fn a_refusal_throttled_away_does_not_give_the_breaker_a_look() {
+    // intended (as before #1748): a refusal that wrote no row (one is already kept for this minute) runs no breaker, so
+    // a flood of capped requests costs the member no more than the one look it already had
+    let (g, _other) = at_the_cap("throttle-breaker-throttled");
+    assert!(g.request_crossing(&alice(), "vault", 2, "open").is_err());
+    assert_eq!(cap_rows(&g), 1);
+    seed_safety_refusals(&g);
+    assert!(!tripped(&g));
+    assert!(g.request_crossing(&alice(), "vault", 2, "open").is_err());
+    assert_eq!(cap_rows(&g), 1, "throttled away");
+    assert!(!tripped(&g), "no row was written, so no breaker look");
 }
