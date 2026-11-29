@@ -107,8 +107,10 @@ fn a_session_start_that_joins_shows_the_convention_once_with_the_binary_path() {
         "no convention: {start}"
     );
     assert!(
-        start.contains(env!("CARGO_BIN_EXE_klatch")),
-        "no binary path: {start}"
+        // the binary as the safe text names it (#1814): `klatch`, `~/...` or the absolute path; model_bin_wiring.rs
+        // pins which one
+        start.contains("klatch --discover wait lobby"),
+        "no command: {start}"
     );
     assert_eq!(start.matches("[klatch convention v2]").count(), 1);
     assert!(start.contains("seeking:") && start.contains("offering:"));

@@ -102,7 +102,7 @@ pub(super) fn session_start(ctx: &Ctx, args: &HookArgs) -> Result<(String, Optio
     }
     // A session that joins is also taught how to use the lobby, in a few hundred bytes (DESIGN section 25.11).
     let taught = if !args.no_join || !boards.is_empty() {
-        convention(&std::env::current_exe()?.to_string_lossy())
+        convention(&klatch::domain::model_bin_here()?)
     } else {
         String::new()
     };
