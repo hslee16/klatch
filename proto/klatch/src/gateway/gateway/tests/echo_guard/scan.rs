@@ -4,8 +4,8 @@
 use super::items::Items;
 use super::lex::Tok;
 use super::rules::{
-    Echo, FORMAT_MACROS, NON_TEXT_FIELDS, field_and_value, is_bare_conversion, is_safe,
-    placeholder_values,
+    Echo, FORMAT_MACROS, NON_TEXT_FIELDS, SHOWN, always_a_sink, field_and_value,
+    is_bare_conversion, is_safe, placeholder_values, template_index,
 };
 use super::sinks::{Sinks, Span};
 use super::tokens::{Code, split_args};
@@ -26,6 +26,7 @@ pub(super) fn raw_echoes(file: &str, src: &str) -> Vec<Echo> {
     let formats = scan.format_echoes(&mut found);
     scan.push_str_echoes(&formats, &mut found);
     scan.sink_echoes(&formats, &mut found);
+    scan.shadow_echoes(&mut found);
     found.sort_by(|x, y| (&x.func, &x.template, &x.arg).cmp(&(&y.func, &y.template, &y.arg)));
     found.dedup();
     found
@@ -56,14 +57,16 @@ impl Scan<'_> {
         (self.code.p(k + 1, '!') && opens).then(|| (m, (k + 2, self.code.close(k + 2))))
     }
 
-    /// Whether a format macro `m` at `k` makes error text: in `domain/error.rs`, a `bail!` or `anyhow!`, inside a sink,
+    /// Whether a format macro `m` at `k` makes error text: in `domain/error.rs`, a `bail!`, `anyhow!`, `panic!` or
+    /// `assert!` (and their kin), inside a sink,
     /// a body a sink reads or a Display impl, or in a let statement whose name a sink reads.
     fn reaches_a_sink(&self, m: &str, k: usize) -> bool {
         self.in_error_file
-            || matches!(m, "bail" | "anyhow")
+            || always_a_sink(m)
             || strictly_in(&self.sinks.spans, k)
             || strictly_in(&self.sinks.bodies, k)
             || strictly_in(&self.sinks.displays, k)
+            || self.sinks.in_reached_let(k)
             || self
                 .items
                 .lets
@@ -82,9 +85,9 @@ impl Scan<'_> {
             if !self.reaches_a_sink(m, k) {
                 continue;
             }
-            let args = split_args(&self.code.t[open + 1..end]);
-            // write!(f, "..", args): the first piece is the writer
-            let first = usize::from(matches!(m, "write" | "writeln"));
+            let args = split_args(self.code.inner(open, end));
+            // write!(f, "..", args): the first piece is the writer; assert!(cond, "..", args): the condition
+            let first = template_index(m);
             let Some(Tok::Str(template)) = args.get(first).and_then(|a| a.first()) else {
                 continue;
             };
@@ -108,13 +111,13 @@ impl Scan<'_> {
     /// A `push_str` of a value into a message that a sink reads, outside any format macro.
     fn push_str_echoes(&self, formats: &[Span], found: &mut Vec<Echo>) {
         for k in 2..self.code.len() {
-            let into_a_message = self
-                .push_str_receiver(k)
-                .is_some_and(|r| self.sinks.read.contains(r));
+            let into_a_message = self.push_str_receiver(k).is_some_and(|r| {
+                self.sinks.read.contains(r) || self.sinks.reached_name(self.items, r, k)
+            });
             if !into_a_message {
                 continue;
             }
-            let arg = &self.code.t[k + 2..self.code.close(k + 1)];
+            let arg = self.code.inner(k + 1, self.code.close(k + 1));
             if !is_safe(arg) && !covers(formats, k) {
                 found.push(self.echo(k, "<push_str>", arg));
             }
@@ -125,7 +128,7 @@ impl Scan<'_> {
     /// with no format macro.
     fn sink_echoes(&self, formats: &[Span], found: &mut Vec<Echo>) {
         for &(a, b) in &self.sinks.spans {
-            let inner = &self.code.t[a + 1..b];
+            let inner = self.code.inner(a, b);
             if self.concatenates(formats, (a, b)) {
                 found.push(self.echo(a, "<concatenation>", inner));
             }
@@ -145,7 +148,27 @@ impl Scan<'_> {
     /// Whether a sink argument (in the sink opened at `a`) converts a value to text, and the value is not a parameter
     /// of the sink helper it is in.
     fn is_raw_conversion(&self, a: usize, value: &[Tok]) -> bool {
-        is_bare_conversion(value) && !self.sinks.is_param_of_sink_helper(self.items, a, value)
+        is_bare_conversion(value)
+            && !self
+                .sinks
+                .is_param_of_sink_helper(self.code, self.items, a, value)
+    }
+
+    /// A local definition of `shown` (or `shown_path`, `audit_target`) that the file calls unqualified: a call of it
+    /// would count as shown although it is not the real one (#1849).
+    fn shadow_echoes(&self, found: &mut Vec<Echo>) {
+        let code = self.code;
+        for name in SHOWN {
+            let shadowing = (0..code.len())
+                .filter(|&k| code.id(k) == Some(name) && defines(code, k))
+                .find(|&k| {
+                    let (from, to) = scope_of(code, k);
+                    (from..to).any(|j| code.id(j) == Some(name) && calls_unqualified(code, j))
+                });
+            if let Some(k) = shadowing {
+                found.push(self.echo(k, "<shadows shown>", &[Tok::Id(name.to_string())]));
+            }
+        }
     }
 }
 
@@ -161,4 +184,41 @@ fn text_value(piece: &[Tok]) -> Option<&[Tok]> {
 /// Whether `k` is inside (or at the edge of) one of the format macro spans.
 fn covers(formats: &[Span], k: usize) -> bool {
     formats.iter().any(|&(s, e)| s <= k && k <= e)
+}
+
+/// Whether the name at `k` is defined there: a `fn`, a `let`, a `static` or `const`, or an import renamed to it.
+fn defines(code: &Code, k: usize) -> bool {
+    matches!(
+        code.prev_id(k),
+        Some("fn" | "let" | "mut" | "as" | "static" | "const")
+    )
+}
+
+/// Whether the name at `k` is called with no path before it (`shown(..)`, not `crate::domain::shown(..)` nor
+/// `x.shown(..)`) and is not a definition.
+fn calls_unqualified(code: &Code, k: usize) -> bool {
+    code.p(k + 1, '(')
+        && !code.prev_p(k, ':')
+        && !code.prev_p(k, '.')
+        && code.prev_id(k) != Some("fn")
+}
+
+/// Where a name defined at `k` is in scope: after its let statement to the end of the block it is in, or the whole
+/// file for an item or an import.
+fn scope_of(code: &Code, k: usize) -> Span {
+    if !matches!(code.prev_id(k), Some("let" | "mut")) {
+        return (0, code.len());
+    }
+    let mut depth = 0i32;
+    let mut after = None;
+    for j in k..code.len() {
+        match &code.t[j] {
+            Tok::P('(' | '[' | '{') => depth += 1,
+            Tok::P(')' | ']' | '}') if depth == 0 => return (after.unwrap_or(j), j),
+            Tok::P(')' | ']' | '}') => depth -= 1,
+            Tok::P(';') if depth == 0 && after.is_none() => after = Some(j),
+            _ => {}
+        }
+    }
+    (after.unwrap_or(code.len()), code.len())
 }

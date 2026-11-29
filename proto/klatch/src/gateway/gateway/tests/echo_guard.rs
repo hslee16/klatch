@@ -19,6 +19,8 @@
 
 mod allowlist;
 mod cases;
+mod exempt;
+mod holes;
 mod items;
 mod lex;
 mod rules;
@@ -26,7 +28,10 @@ mod scan;
 mod sinks;
 mod tokens;
 
-use allowlist::{SCANNED, allowed, allowed_entries, matches_entry, rel, scanned_sources};
+use allowlist::{
+    SCANNED, allowed, allowed_entries, is_test_file, matches_entry, rel, scanned_sources,
+    unlisted_and_stale_top_entries,
+};
 use lex::{Tok, tokenize};
 use rules::Echo;
 use scan::raw_echoes;
@@ -105,6 +110,57 @@ fn the_scanner_flags_each_blind_spot_snippet() {
     }
     assert!(!raw_echoes("x/domain/error.rs", cases::DISPLAY).is_empty());
     assert!(!raw_echoes("x/domain/other.rs", cases::DISPLAY).is_empty());
+}
+
+#[test]
+fn the_scanner_flags_each_hole_the_reviews_found() {
+    for (what, src, arg) in holes::FLAGGED_ARG {
+        let found = echoes(src);
+        assert!(
+            found.iter().any(|e| e.arg == *arg),
+            "not flagged: {what}: {found:?}"
+        );
+    }
+    for (what, src) in holes::SAFE {
+        assert!(echoes(src).is_empty(), "flagged: {what}: {:?}", echoes(src));
+    }
+}
+
+#[test]
+fn the_scanner_reads_malformed_and_cut_sources_without_a_panic() {
+    for src in holes::NO_PANIC {
+        let _ = echoes(src);
+    }
+    // a prefix of every scanned file, cut every few hundred characters (#1844)
+    for (_, file, src) in scanned_sources() {
+        for (n, (i, _)) in src.char_indices().enumerate() {
+            if n % 397 == 0 {
+                let _ = raw_echoes(&file, &src[..i]);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_entry_under_src_is_scanned_or_listed_as_not_yet_scanned() {
+    let (unlisted, stale) = unlisted_and_stale_top_entries();
+    assert!(
+        unlisted.is_empty(),
+        "new entries under src the echo guard does not read; add them to SCANNED (or, with a reason, to \
+         NOT_YET_SCANNED): {unlisted:?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "listed as not scanned but gone or scanned: {stale:?}"
+    );
+}
+
+#[test]
+fn a_file_is_a_test_file_by_its_exact_name_only() {
+    assert!(is_test_file(Path::new("x/tests.rs")));
+    assert!(is_test_file(Path::new("x/rooms_tests.rs")));
+    assert!(!is_test_file(Path::new("x/requests.rs")));
+    assert!(!is_test_file(Path::new("x/contests.rs")));
 }
 
 #[test]

@@ -4,9 +4,10 @@
 
 use std::collections::BTreeSet;
 
-use super::items::{Func, Items};
+use super::exempt::is_exempt_param;
+use super::items::{Func, Items, Let};
 use super::lex::Tok;
-use super::rules::SINKS;
+use super::rules::{SINKS, always_a_sink};
 use super::tokens::{Code, split_args};
 
 pub(super) type Span = (usize, usize);
@@ -22,6 +23,9 @@ pub(super) struct Sinks {
     pub displays: Vec<Span>,
     /// The identifiers inside the sink spans.
     pub read: BTreeSet<String>,
+    /// The let statements whose plain name a sink reads, directly or through other such lets, in the same function
+    /// (`let a = format!(..); let b = a; Err(Error::Invalid(b))`, #1849).
+    pub reached: Vec<Span>,
 }
 
 impl Sinks {
@@ -35,7 +39,9 @@ impl Sinks {
             .flat_map(|&(a, b)| code.ids_in(a, b))
             .map(str::to_string)
             .collect();
+        let reached = reached_lets(code, items, &spans);
         Sinks {
+            reached,
             names,
             displays: display_spans(code),
             spans,
@@ -48,28 +54,30 @@ impl Sinks {
         self.names.iter().any(|x| x == name)
     }
 
-    /// Whether the value at `k` is a parameter of the sink helper it is in: the helper is a sink, so its callers are
-    /// checked instead.
-    pub fn is_param_of_sink_helper(&self, items: &Items, k: usize, arg: &[Tok]) -> bool {
-        let Some(Tok::Id(root)) = arg.first() else {
-            return false;
-        };
-        let around =
-            |start: usize, end: usize, name: &str| start <= k && k <= end && self.is_sink(name);
-        let fn_starts = items
-            .fns
-            .iter()
-            .filter(|f| around(f.start, f.end, &f.name))
-            .map(|f| f.start);
-        let let_starts = items
-            .closure_lets()
-            .filter(|l| around(l.start, l.end, &l.name))
-            .map(|l| l.start);
-        fn_starts.chain(let_starts).any(|start| {
-            items
-                .params
-                .iter()
-                .any(|p| p.start >= start && p.start <= k && k <= p.end && p.names.contains(root))
+    /// Whether the value at `k` is a parameter of the sink helper it is in, and the helper's callers are checked
+    /// instead (see `exempt`).
+    pub fn is_param_of_sink_helper(
+        &self,
+        code: &Code,
+        items: &Items,
+        k: usize,
+        arg: &[Tok],
+    ) -> bool {
+        is_exempt_param(code, items, |n| self.is_sink(n), k, arg)
+    }
+
+    /// Whether `k` is in a let statement a sink reads through other lets of its function.
+    pub fn in_reached_let(&self, k: usize) -> bool {
+        self.reached.iter().any(|&(a, b)| a < k && k < b)
+    }
+
+    /// Whether `name`, at `k`, is the name of a let statement a sink reads through other lets of its function.
+    pub fn reached_name(&self, items: &Items, name: &str, k: usize) -> bool {
+        let f = items.fn_start_at(k);
+        items.lets.iter().any(|l| {
+            l.name == name
+                && self.reached.contains(&(l.start, l.end))
+                && items.fn_start_at(l.start) == f
         })
     }
 }
@@ -162,7 +170,7 @@ fn sink_args_at(code: &Code, k: usize, names: &[String]) -> Option<Span> {
     match code.id(k)? {
         n if is_helper_call(code, k, n, names) => code.call_at(k),
         "Refused" | "Conflict" => struct_at(code, k),
-        "bail" | "anyhow" if code.p(k + 1, '!') => Some((k + 2, code.close(k + 2))),
+        m if code.p(k + 1, '!') && always_a_sink(m) => Some((k + 2, code.close(k + 2))),
         _ => None,
     }
 }
@@ -198,7 +206,7 @@ fn sink_spans(code: &Code, names: &[String]) -> Vec<Span> {
 /// Whether the struct literal opened at `open` sets a `reason`.
 fn has_reason_field(code: &Code, open: usize) -> bool {
     let end = code.close(open);
-    split_args(&code.t[open + 1..end])
+    split_args(code.inner(open, end))
         .iter()
         .any(|piece| piece.first() == Some(&Tok::Id("reason".into())))
 }
@@ -213,4 +221,39 @@ fn display_spans(code: &Code) -> Vec<Span> {
             is_display.then(|| (open, code.close(open)))
         })
         .collect()
+}
+
+/// The let statements a sink reads through lets in the same function, to a fixed point: a let that binds a plain name
+/// is reached when a sink span, or a let already reached, reads that name after it in the same function.
+fn reached_lets(code: &Code, items: &Items, spans: &[Span]) -> Vec<Span> {
+    let mut reading: Vec<Span> = spans.to_vec();
+    let mut reached: Vec<Span> = Vec::new();
+    loop {
+        let mut grew = false;
+        for l in items.lets.iter().filter(|l| binds_a_name(code, l)) {
+            let span = (l.start, l.end);
+            if reached.contains(&span) {
+                continue;
+            }
+            let f = items.fn_start_at(l.start);
+            let reads_it =
+                |j: usize| j > l.end && code.id(j) == Some(&l.name) && items.fn_start_at(j) == f;
+            if reading.iter().any(|&(a, b)| (a..b).any(reads_it)) {
+                reached.push(span);
+                reading.push(span);
+                grew = true;
+            }
+        }
+        if !grew {
+            return reached;
+        }
+    }
+}
+
+/// Whether the let binds a plain name: `let [mut] name` followed by `=`, `:` or `;`.
+fn binds_a_name(code: &Code, l: &Let) -> bool {
+    let at = (l.start..l.end).find(|&j| code.id(j) == Some(l.name.as_str()));
+    at.is_some_and(|j| {
+        code.p(j + 1, '=') || code.p(j + 1, ';') || (code.p(j + 1, ':') && !code.p(j + 2, ':'))
+    })
 }

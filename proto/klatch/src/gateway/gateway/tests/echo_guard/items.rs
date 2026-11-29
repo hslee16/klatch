@@ -2,14 +2,18 @@
 //! statements.
 
 use super::lex::Tok;
-use super::tokens::Code;
+use super::tokens::{Code, split_args};
 
-/// A function with a body: its name, the span of the body, and whether the return type is text or an error.
+/// A function with a body: its name, the span of the body, whether the return type is text or an error, whether it
+/// is visible outside its module (callers in other files are not read), and its parameter names by position (a
+/// receiver `self` is not one).
 pub(super) struct Func {
     pub name: String,
     pub start: usize,
     pub end: usize,
     pub texty: bool,
+    pub public: bool,
+    pub params: Vec<Vec<String>>,
 }
 
 /// The parameter names of a function (by body span) or a closure (from its `|..|` to the end of its statement).
@@ -64,6 +68,15 @@ impl Items {
             .collect()
     }
 
+    /// The body start of the innermost function around `k`, if any.
+    pub fn fn_start_at(&self, k: usize) -> Option<usize> {
+        self.fns
+            .iter()
+            .filter(|f| f.start <= k && k <= f.end)
+            .min_by_key(|f| f.end - f.start)
+            .map(|f| f.start)
+    }
+
     /// The name of the innermost function around `k` (empty outside any).
     pub fn func_at(&self, k: usize) -> String {
         self.fns
@@ -97,6 +110,8 @@ fn function_at(code: &Code, k: usize) -> Option<(Func, Params)> {
         start: body,
         end,
         texty,
+        public: is_public(code, k),
+        params: fn_param_positions(code, open, close),
     };
     let params = Params {
         start: body,
@@ -104,6 +119,27 @@ fn function_at(code: &Code, k: usize) -> Option<(Func, Params)> {
         names: fn_param_names(code, open, close),
     };
     Some((func, params))
+}
+
+/// Whether the `fn` at `k` has a visibility (`pub`, `pub(crate)`), past `const`, `async`, `unsafe` and `extern "C"`.
+fn is_public(code: &Code, mut k: usize) -> bool {
+    while k > 0 {
+        k -= 1;
+        match &code.t[k] {
+            Tok::Id(w) if w == "pub" => return true,
+            Tok::Id(w) if ["const", "async", "unsafe", "extern"].contains(&w.as_str()) => {}
+            Tok::Str(_) => {}
+            Tok::P(')') => return opened_after_pub(code, k),
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Whether the `)` at `k` closes a `pub(..)`.
+fn opened_after_pub(code: &Code, k: usize) -> bool {
+    let open = (0..k).rev().find(|&j| code.p(j, '(') && code.close(j) == k);
+    open.is_some_and(|j| code.prev_id(j) == Some("pub"))
 }
 
 /// The names in a parameter list `(a: A, (b, c): (B, C))`.
@@ -119,6 +155,26 @@ fn fn_param_names(code: &Code, open: usize, close: usize) -> Vec<String> {
         }
     }
     names
+}
+
+/// The names each parameter of a list binds, by position: `(a: A, (b, c): (B, C))` is `[[a], [b, c]]`; a receiver
+/// (`self`, `&mut self`) is left out, as a method call passes it before the `.`.
+fn fn_param_positions(code: &Code, open: usize, close: usize) -> Vec<Vec<String>> {
+    split_args(code.inner(open, close))
+        .into_iter()
+        .map(|piece| {
+            let colon = (0..piece.len())
+                .find(|&m| piece[m] == Tok::P(':') && piece.get(m + 1) != Some(&Tok::P(':')));
+            piece[..colon.unwrap_or(piece.len())]
+                .iter()
+                .filter_map(|x| match x {
+                    Tok::Id(n) if n != "mut" && n != "ref" => Some(n.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<String>>()
+        })
+        .filter(|names| names.first().is_none_or(|n| n != "self"))
+        .collect()
 }
 
 /// The parameters of a closure `|a, b: T|` that opens at `k` after a `=` or a `move`; its body is the rest of the
@@ -137,7 +193,7 @@ fn closure_params_at(code: &Code, k: usize) -> Option<Params> {
         .collect();
     let end = code
         .find(close, |j| code.p(j, ';'))
-        .unwrap_or(code.len() - 1);
+        .unwrap_or(code.len().saturating_sub(1));
     Some(Params {
         start: close,
         end,
@@ -187,5 +243,5 @@ fn statement_end(t: &[Tok], k: usize) -> usize {
             _ => {}
         }
     }
-    t.len() - 1
+    t.len().saturating_sub(1)
 }
