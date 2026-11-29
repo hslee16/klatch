@@ -24,10 +24,9 @@ use telemetry_guard::programs::{
     FIXED_PATH_SPAWNERS, PROGRAM_FILES, TEST_ONLY_SPAWNERS, command_problems, is_test_only_spawner,
 };
 use telemetry_guard::{
-    CLIENT_CONNECTS, NETWORK, SOCKETS, all_sources, client_feature_problems,
-    declared_under_cfg_test, feature_bodies, feature_bodies_of, installer_url_problems, manifest,
-    may_connect_tcp, may_connect_unix_socket, may_open_loopback_socket, module_name,
-    network_crates_in, parent_text, pipes_a_download_into_a_shell, rel_of, repo,
+    CLIENT_CONNECTS, SOCKETS, all_sources, client_feature_problems, declared_under_cfg_test,
+    feature_bodies, manifest, may_connect_tcp, may_connect_unix_socket, may_open_loopback_socket,
+    module_name, network_crates_in, parent_text, pipes_a_download_into_a_shell, rel_of, repo,
     std_net_socket_item, std_net_socket_paths, tree_crates, walk_rs,
 };
 
@@ -66,18 +65,6 @@ fn no_networking_crate_is_in_the_dependency_tree() {
         "a networking crate is in klatch's dependencies: {found:?}"
     );
     assert!(deps.len() > 20, "the tree looks empty: {deps:?}");
-}
-
-/// Every name of the networking list is refused when it is in a tree, and only the exact crate name counts (#1840 found
-/// that nothing planted a name of the server's list; this is the same check for this list).
-#[test]
-fn every_networking_crate_is_refused_in_a_planted_tree() {
-    for n in NETWORK {
-        let tree = format!("klatch v0.2.0 (/x)\nserde v1.0.0\n{n} v1.0.0\nlibc v0.2.0\n");
-        assert_eq!(network_crates_in(&tree_crates(&tree)), [*n], "{n}");
-    }
-    let clean = "klatch v0.2.0 (/x)\nserde v1.0.0\nhyperlocal-free v1.0.0\nnixpkg v0.1.0\n";
-    assert!(network_crates_in(&tree_crates(clean)).is_empty());
 }
 
 #[test]
@@ -405,26 +392,6 @@ fn std_net_socket_items_are_found_by_path_however_they_are_written() {
     assert!(std_net_socket_item("src/client/http.rs", &segs("std::net::UdpSocket")).is_some());
 }
 
-/// The real Jev transport is an outbound network capability, so no default build may carry it: the feature is not in
-/// `default`, `client` or `cli`, and no shipped feature turns on the HTTP client (#871).
-#[test]
-fn the_optional_jev_http_transport_is_in_no_default_feature() {
-    let shipped = feature_bodies();
-    for name in ["default", "client", "cli"] {
-        let body = shipped
-            .get(name)
-            .unwrap_or_else(|| panic!("no feature {name}"));
-        assert!(
-            !body.contains("jev-http") && !body.contains("ureq"),
-            "{name} turns on the Jev HTTP client: {body}"
-        );
-    }
-    assert!(
-        shipped["jev-http"].contains("dep:ureq"),
-        "jev-http is where the HTTP client comes in"
-    );
-}
-
 /// The Rust client's socket connect (#1095) is a feature of its own: no default feature turns it on, so the shipped
 /// `klatch` binary contains no socket code, and it brings in nothing but the client.
 #[test]
@@ -444,45 +411,6 @@ fn the_client_socket_is_in_no_default_feature() {
 fn the_client_http_is_in_no_default_feature() {
     let problems = client_feature_problems(&feature_bodies(), "client-http", &[]);
     assert!(problems.is_empty(), "{problems:?}");
-}
-
-/// The feature checks refuse a planted manifest that turns a client connect on by default, or gives it more than the
-/// client (nothing planted a manifest before).
-#[test]
-fn a_planted_manifest_that_turns_a_client_connect_on_is_refused() {
-    let ok = "[features]\ndefault = [\"cli\"]\ncli = [\"client\"]\nclient = []\nclient-socket = [\"client\"]\nclient-http = [\"client\"]\n";
-    for (feature, names) in [
-        ("client-socket", ["default", "client", "cli"].as_slice()),
-        ("client-http", &[]),
-    ] {
-        assert!(
-            client_feature_problems(&feature_bodies_of(ok), feature, names).is_empty(),
-            "{feature}"
-        );
-        for bad in [
-            ok.replace(
-                "default = [\"cli\"]",
-                &format!("default = [\"cli\", \"{feature}\"]"),
-            ),
-            ok.replace(
-                "cli = [\"client\"]",
-                &format!("cli = [\n    \"client\",\n    \"{feature}\",\n]"),
-            ),
-            ok.replace(
-                &format!("{feature} = [\"client\"]"),
-                &format!("{feature} = [\"client\", \"dep:ureq\"]"),
-            ),
-            ok.replace(&format!("{feature} = [\"client\"]\n"), ""),
-        ] {
-            assert!(
-                !client_feature_problems(&feature_bodies_of(&bad), feature, names).is_empty(),
-                "{bad}"
-            );
-        }
-    }
-    // the HTTP connect may be turned on by no other feature at all, not only the shipped ones
-    let other = format!("{ok}extra = [\"client-http\"]\n");
-    assert!(!client_feature_problems(&feature_bodies_of(&other), "client-http", &[]).is_empty());
 }
 
 /// The allowance for `TcpStream` is for one file, declared one way; the same file elsewhere or another file is not it.
@@ -538,30 +466,6 @@ fn the_documents_never_tell_anyone_to_pipe_a_download_into_a_shell() {
                 n + 1
             );
         }
-    }
-}
-
-#[test]
-fn the_installer_talks_only_to_github() {
-    let script = std::fs::read_to_string(repo("install/install.sh")).unwrap();
-    let problems = installer_url_problems(&script);
-    assert!(problems.is_empty(), "{problems:?}");
-}
-
-/// The document and installer checks refuse planted lines (nothing planted one before).
-#[test]
-fn a_planted_piped_download_and_a_planted_installer_host_are_refused() {
-    for line in corpus::PIPED_DOWNLOADS {
-        assert!(pipes_a_download_into_a_shell(line), "{line}");
-    }
-    for line in corpus::NOT_PIPED_DOWNLOADS {
-        assert!(!pipes_a_download_into_a_shell(line), "{line}");
-    }
-    for line in corpus::BAD_INSTALLER_URLS {
-        assert!(!installer_url_problems(line).is_empty(), "{line}");
-    }
-    for line in corpus::GOOD_INSTALLER_URLS {
-        assert!(installer_url_problems(line).is_empty(), "{line}");
     }
 }
 

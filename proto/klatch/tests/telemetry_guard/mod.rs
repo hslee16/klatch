@@ -1,16 +1,23 @@
-//! The rules of `no_telemetry.rs`: where the sources are, which file may name which socket type, and the features that
-//! keep the client connects out of every default build. Not a test file; the tests that hold the crate to these rules are
-//! in `no_telemetry.rs`. `allowed` holds the exact-line network allowances and the OS-level scan, `programs` the program
-//! starts, and `corpus` the planted sources the scans must flag.
+//! The rules of `no_telemetry.rs`: where the sources are, which file may name which socket type, and which crates and
+//! downloads are refused. The tests that hold the crate to these rules are in `no_telemetry.rs` and `rule_tests` (the
+//! manifest, installer and dependency-tree tests, kept out of the test file for its line cap). `allowed` holds the
+//! exact-line network allowances and the OS-level scan, `programs` the program starts, `features` the features that keep
+//! the client connects out of every default build, `installer` the installer's urls, and `corpus` the planted inputs.
 
 pub mod allowed;
 pub mod corpus;
+pub mod features;
+pub mod installer;
 pub mod programs;
+#[cfg(test)]
+mod rule_tests;
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::net_scan;
+
+pub use features::{client_feature_problems, feature_bodies, feature_bodies_of, jev_http_problems};
+pub use installer::installer_url_problems;
 
 pub fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -28,50 +35,6 @@ pub fn rel_of(path: &Path) -> String {
         .unwrap()
         .display()
         .to_string()
-}
-
-/// Whether a line of a manifest is neither a comment nor blank.
-fn is_content(t: &str) -> bool {
-    !t.starts_with('#') && !t.is_empty()
-}
-
-/// The lines of the `[features]` section of this crate's Cargo.toml, without comments and blank lines.
-fn feature_lines(toml: &str) -> Vec<&str> {
-    let mut in_features = false;
-    let mut out = Vec::new();
-    for t in toml.lines().map(str::trim) {
-        if t.starts_with('[') {
-            in_features = t == "[features]";
-        } else if in_features && is_content(t) {
-            out.push(t);
-        }
-    }
-    out
-}
-
-/// The body of each feature of a Cargo.toml, by name (a feature may span several lines).
-pub fn feature_bodies_of(toml: &str) -> BTreeMap<String, String> {
-    let mut current = String::new();
-    let mut bodies = BTreeMap::<String, String>::new();
-    for t in feature_lines(toml) {
-        let (name, rest) = t.split_once('=').unzip();
-        if let Some(name) = name {
-            current = name.trim().to_string();
-        }
-        bodies
-            .entry(current.clone())
-            .or_default()
-            .push_str(rest.unwrap_or(t));
-    }
-    bodies
-}
-
-/// The body of each feature in this crate's Cargo.toml, by name.
-pub fn feature_bodies() -> BTreeMap<String, String> {
-    let toml = std::fs::read_to_string(manifest("Cargo.toml")).unwrap();
-    let bodies = feature_bodies_of(&toml);
-    assert!(!bodies.is_empty(), "a features section");
-    bodies
 }
 
 pub fn walk_rs(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -244,45 +207,6 @@ pub fn std_net_socket_paths(rel: &str, src: &str) -> Vec<usize> {
         .collect()
 }
 
-/// The features of `bodies` that turn on `feature`, among `names` (or among every other feature, when `names` is empty).
-fn features_turning_on(
-    bodies: &BTreeMap<String, String>,
-    feature: &str,
-    names: &[&str],
-) -> Vec<String> {
-    let judged = |name: &str| {
-        if names.is_empty() {
-            name != feature
-        } else {
-            names.contains(&name)
-        }
-    };
-    bodies
-        .iter()
-        .filter(|(name, body)| judged(name) && body.contains(feature))
-        .map(|(name, body)| format!("{name} turns on {feature}: {body}"))
-        .collect()
-}
-
-/// What is wrong with how a feature of `bodies` treats the client feature `feature`: one of the features `names` (or every
-/// other feature, when `names` is empty) turns it on or is missing, or it brings in more than the client.
-pub fn client_feature_problems(
-    bodies: &BTreeMap<String, String>,
-    feature: &str,
-    names: &[&str],
-) -> Vec<String> {
-    let mut out = features_turning_on(bodies, feature, names);
-    let missing = names.iter().filter(|name| !bodies.contains_key(**name));
-    out.extend(missing.map(|name| format!("no feature {name}")));
-    let body = bodies.get(feature);
-    if body.is_none_or(|b| b.trim() != "[\"client\"]") {
-        out.push(format!(
-            "{feature} brings in more than the client: {body:?}"
-        ));
-    }
-    out
-}
-
 /// The crates that open network connections, resolve names or speak TLS: none may be in klatch's dependency tree.
 pub const NETWORK: &[&str] = &[
     "reqwest",
@@ -337,29 +261,4 @@ pub fn pipes_a_download_into_a_shell(line: &str) -> bool {
         .any(|p| line.contains(p));
     let fetches = line.contains("curl") || line.contains("wget");
     piped && fetches
-}
-
-fn is_github_host(host: &str) -> bool {
-    host == "github.com" || host == "api.github.com" || host.starts_with('$')
-}
-
-/// What is wrong with the urls of an installer script: a host that is not GitHub, or plain http.
-pub fn installer_url_problems(script: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for word in script.split(|c: char| c.is_whitespace() || "\"'()<>".contains(c)) {
-        let Some(rest) = word
-            .strip_prefix("https://")
-            .or_else(|| word.strip_prefix("http://"))
-        else {
-            continue;
-        };
-        let host = rest.split(['/', ':']).next().unwrap();
-        if !is_github_host(host) {
-            out.push(format!("install.sh mentions another host: {word}"));
-        }
-        if !word.starts_with("https://") {
-            out.push(format!("install.sh uses plain http: {word}"));
-        }
-    }
-    out
 }
