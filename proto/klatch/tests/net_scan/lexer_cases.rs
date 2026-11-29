@@ -1,0 +1,298 @@
+//! The lexer edge cases with what rustc reads in them, and the check that runs them.
+
+use super::lex::{ids, strings, strip_comments};
+
+type LexerCase = (
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    &'static [&'static str],
+);
+
+/// `(what, source, identifiers, strings)`; see `lexer_cases`.
+const LEXER_CASES: &[LexerCase] = &[
+    (
+        "an escaped quote in a string",
+        "let a = \"x\\\"y\"; let z = 1;",
+        &["let", "a", "let", "z"],
+        &["x\\\"y"],
+    ),
+    (
+        "a backslash at the end of a string",
+        "let a = \"x\\\\\"; tail",
+        &["let", "a", "tail"],
+        &["x\\\\"],
+    ),
+    ("a raw string", "r\"a\\\"; tail", &["tail"], &["a\\"]),
+    (
+        "a raw string with one hash holding a quote",
+        "r#\"a\"b\"#; tail",
+        &["tail"],
+        &["a\"b"],
+    ),
+    (
+        "a raw string with two hashes holding a quote and one hash",
+        "r##\"a\"#b\"##; tail",
+        &["tail"],
+        &["a\"#b"],
+    ),
+    (
+        "a raw string with three hashes",
+        "r###\"a\"##b\"###; tail",
+        &["tail"],
+        &["a\"##b"],
+    ),
+    ("a byte string", "b\"x\\\"y\"; tail", &["tail"], &["x\\\"y"]),
+    (
+        "a raw byte string",
+        "br#\"a\"b\"#; tail",
+        &["tail"],
+        &["a\"b"],
+    ),
+    ("a C string", "c\"x\\\"y\"; tail", &["tail"], &["x\\\"y"]),
+    (
+        "an empty C string",
+        "let _b = c\"\"; tail",
+        &["let", "_b", "tail"],
+        &[""],
+    ),
+    (
+        "a raw C string ending in a backslash",
+        "let _a = cr\"\\\"; let _b = c\"\"; tail",
+        &["let", "_a", "let", "_b", "tail"],
+        &["\\", ""],
+    ),
+    (
+        "a raw C string with a hash",
+        "cr#\"a\"b\"#; tail",
+        &["tail"],
+        &["a\"b"],
+    ),
+    ("a byte char", "b'\\''; tail", &["tail"], &[]),
+    ("a byte char holding a quote", "b'\"'; tail", &["tail"], &[]),
+    (
+        "a char holding an escaped quote",
+        "quotes! { '\\'', '\"' } after",
+        &["quotes", "after"],
+        &[],
+    ),
+    (
+        "an escaped quote char, a comma and a double quote char, then a string",
+        "quotes!{'\\'','\"'} libc_after; let s = \"str\"; last",
+        &["quotes", "libc_after", "let", "s", "last"],
+        &["str"],
+    ),
+    (
+        "a char holding a double quote",
+        "let c = '\"'; after",
+        &["let", "c", "after"],
+        &[],
+    ),
+    (
+        "a char holding a backslash",
+        "let b = '\\\\'; next",
+        &["let", "b", "next"],
+        &[],
+    ),
+    (
+        "a unicode escape char",
+        "let u = '\\u{1F600}'; next",
+        &["let", "u", "next"],
+        &[],
+    ),
+    (
+        "a multi-byte char",
+        "let e = 'é'; next",
+        &["let", "e", "next"],
+        &[],
+    ),
+    (
+        "a char holding a slash then a comment",
+        "let c = '/'; // x\n y",
+        &["let", "c", "y"],
+        &[],
+    ),
+    (
+        "lifetimes are not chars",
+        "fn f<'a>(x: &'a str) -> char { 'x' }",
+        &["fn", "f", "x", "str", "char"],
+        &[],
+    ),
+    (
+        "a lifetime before a char",
+        "fn f<'a, 'b>() { let c = 'b'; d }",
+        &["fn", "f", "let", "c", "d"],
+        &[],
+    ),
+    (
+        "a static lifetime",
+        "let s: &'static str = \"s\"; after",
+        &["let", "s", "str", "after"],
+        &["s"],
+    ),
+    (
+        "a loop label",
+        "'outer: loop { break 'outer; } after",
+        &["loop", "break", "after"],
+        &[],
+    ),
+    (
+        "a raw identifier",
+        "let r#type = 1; r#loop(); after",
+        &["let", "type", "loop", "after"],
+        &[],
+    ),
+    (
+        "a nested block comment",
+        "/* a /* b */ still a comment */ real",
+        &["real"],
+        &[],
+    ),
+    (
+        "a deeper block comment",
+        "/* 1 /* 2 /* 3 */ 2 */ 1 */ real",
+        &["real"],
+        &[],
+    ),
+    (
+        "a block comment with a quote",
+        "/* \" */ real",
+        &["real"],
+        &[],
+    ),
+    (
+        "a line comment with a quote",
+        "// \" x\n real",
+        &["real"],
+        &[],
+    ),
+    (
+        "// in a string",
+        "let s = \"//\"; after",
+        &["let", "s", "after"],
+        &["//"],
+    ),
+    (
+        "/* in a string",
+        "let s = \"/*\"; after",
+        &["let", "s", "after"],
+        &["/*"],
+    ),
+    (
+        "/* in a raw string",
+        "let s = r#\"/*\"#; after",
+        &["let", "s", "after"],
+        &["/*"],
+    ),
+    (
+        "a number with a suffix",
+        "let n = 0x1F_u32; after",
+        &["let", "n", "after"],
+        &[],
+    ),
+    (
+        "a float",
+        "let n = 1.5e3; after",
+        &["let", "n", "after"],
+        &[],
+    ),
+    (
+        "a shebang line holding a quote",
+        "#!/x\"\nlet a = 1;",
+        &["let", "a"],
+        &[],
+    ),
+    (
+        "a shebang with env and no quote",
+        "#!/usr/bin/env run\nlet a = 1;",
+        &["let", "a"],
+        &[],
+    ),
+    (
+        "an inner attribute is not a shebang",
+        "#![allow(dead_code)]\nlet a = 1;",
+        &["allow", "dead_code", "let", "a"],
+        &[],
+    ),
+    (
+        "a shebang before an inner attribute",
+        "#!/usr/bin/env x\n#![allow(a)]\nz",
+        &["allow", "a", "z"],
+        &[],
+    ),
+    (
+        "a #! that is not on the first line is not a shebang",
+        "x\n#!/y\"\nz\"",
+        &["x", "y"],
+        &["\nz"],
+    ),
+    (
+        "a left-to-right mark between words",
+        "a\u{200e}b",
+        &["a", "b"],
+        &[],
+    ),
+    (
+        "a right-to-left mark between words",
+        "a\u{200f}b",
+        &["a", "b"],
+        &[],
+    ),
+    (
+        "a next-line character between words",
+        "a\u{85}b",
+        &["a", "b"],
+        &[],
+    ),
+    (
+        "a line separator between words",
+        "a\u{2028}b",
+        &["a", "b"],
+        &[],
+    ),
+    (
+        "a paragraph separator between words",
+        "a\u{2029}b",
+        &["a", "b"],
+        &[],
+    ),
+    (
+        "a string over lines",
+        "let s = \"a\\nb\"; after",
+        &["let", "s", "after"],
+        &["a\\nb"],
+    ),
+];
+
+/// Lexer edge cases with what rustc reads in them: `(what, source, identifiers, strings)`. Every string and char literal
+/// form, nested comments, raw identifiers, lifetimes against chars. A lexer that gets out of step after one of them hides
+/// the code that follows (#1783).
+pub fn lexer_cases() -> Vec<(
+    &'static str,
+    &'static str,
+    Vec<&'static str>,
+    Vec<&'static str>,
+)> {
+    LEXER_CASES
+        .iter()
+        .map(|(what, src, ids, strs)| (*what, *src, ids.to_vec(), strs.to_vec()))
+        .collect()
+}
+
+/// Run every lexer case: the identifiers and the strings must be exactly what rustc reads.
+pub fn check_lexer_cases() {
+    for (what, src, want_ids, want_strs) in lexer_cases() {
+        let got: Vec<String> = ids(src).into_iter().map(|(_, s)| s).collect();
+        assert_eq!(got, want_ids, "identifiers of {what}: {src}");
+        assert_eq!(strings(src), want_strs, "strings of {what}: {src}");
+        // strip_comments keeps the strings and loses the comments, on the same lines
+        let stripped = strip_comments(src);
+        assert_eq!(
+            stripped.lines().count(),
+            src.lines().count(),
+            "lines of {what}"
+        );
+        let got2: Vec<String> = ids(&stripped).into_iter().map(|(_, s)| s).collect();
+        assert_eq!(got2, want_ids, "identifiers of the stripped {what}: {src}");
+    }
+}
