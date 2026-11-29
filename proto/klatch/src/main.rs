@@ -560,11 +560,8 @@ fn run_convention(name: Option<&str>, room: Option<&str>) -> Result<()> {
             klatch::domain::shown(r)
         );
     }
-    let bin = std::env::current_exe()?;
-    print!(
-        "{}",
-        klatch::domain::subagent_brief(&bin.to_string_lossy(), name, room)
-    );
+    let bin = klatch::domain::model_bin_here()?;
+    print!("{}", klatch::domain::subagent_brief(&bin, name, room));
     Ok(())
 }
 
@@ -906,12 +903,9 @@ fn mcp_stdio(
     } else {
         session
     };
-    let bin = std::env::current_exe()?;
-    let instructions = klatch::domain::subagent_brief(
-        &bin.to_string_lossy(),
-        Some(&principal.member),
-        Some(commands::DEFAULT_ROOM),
-    );
+    let bin = klatch::domain::model_bin_here()?;
+    let instructions =
+        klatch::domain::subagent_brief(&bin, Some(&principal.member), Some(commands::DEFAULT_ROOM));
     klatch::session::mcp::McpServer::new(&session, instructions)
         // The reader runs on its own thread, so it takes the process's stdin by value, not a lock borrowed from a temporary.
         .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout())?;

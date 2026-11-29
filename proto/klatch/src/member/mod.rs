@@ -79,9 +79,7 @@ pub fn wake_pointer(room: &str, unread: usize, newest: i64) -> String {
 /// `wake_pointer` for member `me`: a direct-message room reads "dm from NAME" in place of its dotted name (#1192). The
 /// read command still names the room, which is how it is found.
 pub fn wake_pointer_for(me: Option<&str>, room: &str, unread: usize, newest: i64) -> String {
-    let bin = std::env::current_exe()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| "klatch".into());
+    let bin = crate::domain::model_bin_here().unwrap_or_else(|_| "klatch".into());
     let place = match me.and_then(|me| crate::domain::dm_peer_in_room(me, room)) {
         Some(peer) => format!("dm from {peer}"),
         None => format!("room {room}"),
@@ -248,5 +246,18 @@ mod wake_pointer_tests {
             lobby.starts_with("[klatch] 2 unread in room lobby, newest #7;"),
             "{lobby}"
         );
+    }
+
+    #[test]
+    fn the_read_command_names_the_binary_the_safe_way() {
+        let bin = crate::domain::model_bin_here().unwrap();
+        let p = wake_pointer("lobby", 1, 2);
+        assert!(p.contains(&format!("`{bin} --discover read lobby`")), "{p}");
+        let raw = std::env::current_exe()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        // under a test binary the safe name may equal the raw path, but never a raw hostile one
+        assert!(bin == raw || !bin.contains(&raw), "{bin}");
     }
 }

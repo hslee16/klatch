@@ -48,6 +48,7 @@ pub use merge_queue::{
     REVERTED_PREFIX, merge_halt, merge_queue,
 };
 mod model;
+mod model_bin;
 pub(crate) mod parked;
 mod pr_lifecycle;
 mod receipt;
@@ -172,6 +173,7 @@ pub use summary::{
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) mod path_echo_fixture;
+pub use model_bin::{model_bin, model_bin_here};
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
 pub use text::{
