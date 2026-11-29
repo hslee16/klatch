@@ -262,6 +262,12 @@ const LEXER_CASES: &[LexerCase] = &[
         &["let", "s", "after"],
         &["a\\nb"],
     ),
+    (
+        "an identifier ending in r before a string, at the start of the source",
+        "xr\"\\\" // \"; tail",
+        &["xr", "tail"],
+        &["\\\" // "],
+    ),
 ];
 
 /// Lexer edge cases with what rustc reads in them: `(what, source, identifiers, strings)`. Every string and char literal
@@ -279,8 +285,10 @@ pub fn lexer_cases() -> Vec<(
         .collect()
 }
 
-/// Run every lexer case: the identifiers and the strings must be exactly what rustc reads.
+/// Run every lexer case: the identifiers and the strings must be exactly what rustc reads. The item and path cases of
+/// `item_cases` run here too, so every test binary that includes the scanner runs them (#1841).
 pub fn check_lexer_cases() {
+    super::item_cases::check_item_cases();
     for (what, src, want_ids, want_strs) in lexer_cases() {
         let got: Vec<String> = ids(src).into_iter().map(|(_, s)| s).collect();
         assert_eq!(got, want_ids, "identifiers of {what}: {src}");

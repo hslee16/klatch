@@ -267,3 +267,25 @@ pub const WHITESPACE_MARKS: &[(&str, &str)] = &[
         "#!/x\"\nfn f() { TcpStream::connect(a); }\n",
     ),
 ];
+
+/// One planted line per name that is never allowed, in any file (#1840): (name, line).
+pub const NEVER_LINES: &[(&str, &str)] = &[
+    ("UdpSocket", "let s = UdpSocket::bind(a);"),
+    ("UnixDatagram", "let d = UnixDatagram::unbound();"),
+    ("ToSocketAddrs", "fn f<A: ToSocketAddrs>(a: A) {}"),
+    ("ureq", "let r = ureq::get(u);"),
+    ("reqwest", "let r = reqwest::get(u);"),
+    ("hyper", "let c = hyper::Client::new();"),
+    ("UNSPECIFIED", "let a = Ipv4Addr::UNSPECIFIED;"),
+];
+
+/// One planted line per name only the daemon module may use (#1840): (name, line).
+pub const DAEMON_NAME_LINES: &[(&str, &str)] = &[
+    ("UnixListener", "let l = UnixListener::bind(p);"),
+    ("UnixStream", "let s = UnixStream::pair();"),
+    ("std::os::unix::net", "use std::os::unix::net;"),
+    ("getsockopt", "unsafe { libc::getsockopt(fd, 1, 2, p, n) };"),
+    ("getpeereid", "unsafe { libc::getpeereid(fd, u, g) };"),
+    ("SO_PEERCRED", "let o = libc::SO_PEERCRED;"),
+    ("LOCAL_PEERPID", "let o = libc::LOCAL_PEERPID;"),
+];

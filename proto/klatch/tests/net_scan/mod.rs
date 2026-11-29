@@ -28,11 +28,12 @@
 //
 // The scanner is split by concern: `lex` (the tokenizer and the token helpers), `paths` (use trees, inline paths, type
 // aliases, associated calls), `rules` (the pattern lists and `findings`), `items` (`mod` declarations, `#[path]` and
-// `include!` targets, `Command` uses, `#[cfg(test)]` items, the sources to scan), and the self-test sources in `cases`
-// and `lexer_cases`. Every public name stays at `net_scan::name`. Each test binary that includes the scanner uses a
+// `include!` targets, `Command` uses, `#[cfg(test)]` items, the sources to scan), and the self-test sources in `cases`,
+// `lexer_cases` and `item_cases`. Every public name stays at `net_scan::name`. Each test binary that includes the scanner uses a
 // different part of it, so a re-export one binary does not use is allowed.
 
 mod cases;
+mod item_cases;
 mod items;
 mod lex;
 mod lexer_cases;
