@@ -3,7 +3,7 @@
 //! looking changes nothing (no migration, no journal switch), and it reports counts and room names, never message
 //! text.
 
-use crate::domain::{Error, Result};
+use crate::domain::{Error, Result, shown_path};
 use crate::keys::Key;
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
@@ -106,7 +106,7 @@ fn open_read_only(path: &Path, key: &Key) -> Result<Connection> {
     c.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
         r.get::<_, i64>(0)
     })
-    .map_err(|e| Error::Backend(format!("{}: {e}", path.display())))?;
+    .map_err(|e| Error::Backend(format!("{}: {e}", shown_path(path))))?;
     Ok(c)
 }
 

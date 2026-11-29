@@ -1,11 +1,17 @@
 //! A key in a file readable only by its owner: the fallback where there is no keystore, and the way unattended
 //! workers are keyed (a path handed over by the service manager or the parent, never the key itself).
 
+use crate::domain::shown_path;
 use crate::keys::source::check_name;
 use crate::keys::{Error, KEY_LEN, Key, KeySource};
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+
+/// A failure on `path`, which came from a flag or an environment variable and is printed escaped (#1809).
+fn at(path: &Path, e: &std::io::Error) -> Error {
+    Error::Store(format!("{}: {e}", shown_path(path)))
+}
 
 pub struct FileKeys {
     dir: PathBuf,
@@ -25,9 +31,10 @@ impl FileKeys {
 
     fn ensure_dir(&self) -> Result<(), Error> {
         std::fs::create_dir_all(&self.dir)
-            .map_err(|e| Error::Store(format!("{}: {e}", self.dir.display())))?;
-        std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| Error::Store(format!("{}: {e}", self.dir.display())))
+            .and_then(|()| {
+                std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700))
+            })
+            .map_err(|e| at(&self.dir, &e))
     }
 }
 
@@ -37,22 +44,20 @@ impl KeySource for FileKeys {
         let meta = match std::fs::metadata(&path) {
             Ok(m) => m,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(Error::Store(format!("{}: {e}", path.display()))),
+            Err(e) => return Err(at(&path, &e)),
         };
         // a key another user can read is no longer secret: refuse it instead of using it
         if meta.mode() & 0o077 != 0 {
             return Err(Error::Bad(format!(
                 "{} is readable by other users (mode {:o}); fix it with chmod 600",
-                path.display(),
+                shown_path(&path),
                 meta.mode() & 0o777
             )));
         }
-        let bytes =
-            std::fs::read(&path).map_err(|e| Error::Store(format!("{}: {e}", path.display())))?;
-        let arr: [u8; KEY_LEN] = bytes
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::Bad(format!("{} is not a {KEY_LEN}-byte key", path.display())))?;
+        let bytes = std::fs::read(&path).map_err(|e| at(&path, &e))?;
+        let arr: [u8; KEY_LEN] = bytes.as_slice().try_into().map_err(|_| {
+            Error::Bad(format!("{} is not a {KEY_LEN}-byte key", shown_path(&path)))
+        })?;
         Ok(Some(Key::from_bytes(arr)))
     }
 
@@ -63,16 +68,14 @@ impl KeySource for FileKeys {
         // moment with a readable file and a crash leaves either the old key or the new one
         let tmp = path.with_extension("key.tmp");
         let _ = std::fs::remove_file(&tmp);
-        let mut f = std::fs::OpenOptions::new()
+        std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(&tmp)
-            .map_err(|e| Error::Store(format!("{}: {e}", tmp.display())))?;
-        f.write_all(key.expose())
-            .and_then(|()| f.sync_all())
-            .map_err(|e| Error::Store(format!("{}: {e}", tmp.display())))?;
-        std::fs::rename(&tmp, &path).map_err(|e| Error::Store(format!("{}: {e}", path.display())))
+            .and_then(|mut f| f.write_all(key.expose()).and_then(|()| f.sync_all()))
+            .map_err(|e| at(&tmp, &e))?;
+        std::fs::rename(&tmp, &path).map_err(|e| at(&path, &e))
     }
 
     fn delete(&self, name: &str) -> Result<(), Error> {
@@ -80,7 +83,7 @@ impl KeySource for FileKeys {
         match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(Error::Store(format!("{}: {e}", path.display()))),
+            Err(e) => Err(at(&path, &e)),
         }
     }
 

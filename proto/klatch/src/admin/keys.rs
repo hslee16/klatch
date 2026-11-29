@@ -193,10 +193,16 @@ fn restore_done(file: &Path) -> String {
     )
 }
 
+/// The file of a `--file` flag as the audit keeps it: escaped, because the listing flattens only control characters
+/// and a bidi override or a zero width character in a stored path would show (#1809).
+pub(super) fn audit_path(file: &Path) -> String {
+    klatch::domain::shown_path(file)
+}
+
 fn backup(ctx: &KeyCtx, file: &Path) -> Result<()> {
     let key = ctx.key_or("this store has no key yet; nothing to back up")?;
     custody::open_store(ctx.db)?.backup_to(file, &key)?;
-    ctx.note("backup", &file.to_string_lossy())?;
+    ctx.note("backup", &audit_path(file))?;
     println!("{}", backup_done(file));
     Ok(())
 }
@@ -205,7 +211,7 @@ fn restore(ctx: &KeyCtx, file: &Path) -> Result<()> {
     let key =
         ctx.key_or("this store has no key; restore the key first with `klatch admin recover`")?;
     klatch::store::encrypt::restore_backup(ctx.db, file, &key)?;
-    ctx.note("restore", &file.to_string_lossy())?;
+    ctx.note("restore", &audit_path(file))?;
     println!("{}", restore_done(file));
     Ok(())
 }

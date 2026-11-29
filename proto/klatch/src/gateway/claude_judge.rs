@@ -12,7 +12,7 @@
 //! scrub list is never sent (the local rules judge applies it first, and the terms are private). The process sits
 //! behind [`ProcessRunner`], so tests use a fake and nothing reaches the network.
 
-use crate::domain::{Judge, LabelChain, ReviewItem, Verdict, label_below_ceiling};
+use crate::domain::{Judge, LabelChain, ReviewItem, Verdict, label_below_ceiling, shown_path};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -275,7 +275,7 @@ impl Session {
         }
         let settings = workdir.join("settings.json");
         std::fs::write(&settings, SETTINGS)
-            .map_err(|e| format!("cannot write {}: {e}", settings.display()))?;
+            .map_err(|e| format!("cannot write {}: {e}", shown_path(&settings)))?;
         let env = ENV_ALLOW
             .iter()
             .filter_map(|k| env(k).map(|v| (k.to_string(), v)))

@@ -3,6 +3,7 @@
 use super::keys::KeyCtx;
 use super::route::ArchiveAct;
 use super::*;
+use klatch::domain::shown_path;
 use klatch::keys::Key;
 use std::path::{Path, PathBuf};
 
@@ -47,8 +48,8 @@ fn restore_archive(ctx: &KeyCtx, file: &Path) -> Result<()> {
     let store = custody::open_store(ctx.db)?;
     let key = ctx.key_or("this store has no key; nothing to restore into")?;
     let n = store.restore_archive(file, &key)?;
-    ctx.note("restore-archive", &file.to_string_lossy())?;
-    println!("restored {n} messages from {}", file.display());
+    ctx.note("restore-archive", &super::keys::audit_path(file))?;
+    println!("{}", restored_line(n, file));
     Ok(())
 }
 
@@ -57,14 +58,30 @@ fn archives(ctx: &KeyCtx) -> Result<()> {
     match custody::current_key(ctx.db)? {
         Some(key) => list_archive_files(&dir, &key),
         None if !dir.exists() => {
-            println!("no archives in {}", dir.display());
+            println!("{}", no_archives_line(&dir));
             Ok(())
         }
-        None => bail!(
-            "{} exists but the store key is missing, so no file can be checked; see `klatch admin recover`",
-            dir.display()
-        ),
+        None => bail!("{}", key_missing_line(&dir)),
     }
+}
+
+pub(super) fn restored_line(n: usize, file: &Path) -> String {
+    format!("restored {n} messages from {}", shown_path(file))
+}
+
+pub(super) fn no_archives_line(dir: &Path) -> String {
+    format!("no archives in {}", shown_path(dir))
+}
+
+pub(super) fn key_missing_line(dir: &Path) -> String {
+    format!(
+        "{} exists but the store key is missing, so no file can be checked; see `klatch admin recover`",
+        shown_path(dir)
+    )
+}
+
+pub(super) fn archived_line(room: &str, n: usize, file: &Path) -> String {
+    format!("{room}: archived {n} messages to {}", shown_path(file))
 }
 
 /// The days of retention for a room: its own setting, else the `*` one.
@@ -119,7 +136,7 @@ impl ArchiveRun<'_> {
         match self.store.archive_before(room, before, &file, &self.key) {
             Ok(n) => {
                 if n > 0 {
-                    println!("{room}: archived {n} messages to {}", file.display());
+                    println!("{}", archived_line(room, n, &file));
                     self.total += n;
                     self.made.push(file);
                 }
@@ -182,7 +199,7 @@ fn archive(ctx: &KeyCtx, room: Option<String>, all_rooms: bool) -> Result<()> {
 
 /// What `admin archives` totals up over the files it lists.
 #[derive(Default)]
-struct Totals {
+pub(super) struct Totals {
     files: usize,
     messages: usize,
     bytes: u64,
@@ -203,7 +220,7 @@ impl Totals {
 }
 
 /// One archive file as its listing line, counted into `totals`.
-fn archive_line(a: &klatch::store::ArchiveInfo, at: i64, totals: &mut Totals) -> String {
+pub(super) fn archive_line(a: &klatch::store::ArchiveInfo, at: i64, totals: &mut Totals) -> String {
     use klatch::store::ArchiveState;
     let days = |t: i64| format!("{}d ago", (at - t).max(0) / 86_400);
     let size = format!("{} bytes", a.bytes);
@@ -219,7 +236,7 @@ fn archive_line(a: &klatch::store::ArchiveInfo, at: i64, totals: &mut Totals) ->
             totals.bytes += a.bytes;
             format!(
                 "{}\tok\t{}\t{messages} messages\toldest {}, newest {}\t{size}",
-                a.path.display(),
+                shown_path(&a.path),
                 rooms.join(","),
                 days(*oldest),
                 days(*newest)
@@ -227,11 +244,11 @@ fn archive_line(a: &klatch::store::ArchiveInfo, at: i64, totals: &mut Totals) ->
         }
         ArchiveState::Unreadable(why) => {
             totals.unusable += 1;
-            format!("{}\tUNUSABLE\t{why}\t{size}", a.path.display())
+            format!("{}\tUNUSABLE\t{why}\t{size}", shown_path(&a.path))
         }
         ArchiveState::Partial => format!(
             "{}\tpartial\tleft by an interrupted archive; safe to remove\t{size}",
-            a.path.display()
+            shown_path(&a.path)
         ),
     }
 }
@@ -242,7 +259,7 @@ fn archive_line(a: &klatch::store::ArchiveInfo, at: i64, totals: &mut Totals) ->
 fn list_archive_files(dir: &Path, key: &Key) -> Result<()> {
     let found = klatch::store::list_archives(dir, key)?;
     if found.is_empty() {
-        println!("no archives in {}", dir.display());
+        println!("{}", no_archives_line(dir));
         return Ok(());
     }
     let at = now();

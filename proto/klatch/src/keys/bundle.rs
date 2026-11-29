@@ -7,6 +7,7 @@
 //! of the same user that has the file can open the database directly. It separates labels and attribution; it does
 //! not isolate a hostile worker (that needs a separate OS user or a daemon).
 
+use crate::domain::shown_path;
 use crate::keys::{Error, KEY_LEN, Key, KeySource, label_key_name};
 use data_encoding::BASE32_NOPAD;
 use sha2::{Digest, Sha256};
@@ -57,6 +58,11 @@ impl std::fmt::Debug for Token {
     }
 }
 
+/// A failure on `path`, which came from `KLATCH_IDENTITY_FILE` or a flag and is printed escaped (#1809).
+fn at(path: &Path, e: &std::io::Error) -> Error {
+    Error::Store(format!("{}: {e}", shown_path(path)))
+}
+
 /// What a launcher hands a worker.
 pub struct Bundle {
     pub member: String,
@@ -99,32 +105,26 @@ impl Bundle {
         for (label, key) in &self.label_keys {
             text.push_str(&format!("label {label} {}\n", hex(key).as_str()));
         }
-        let mut f = std::fs::OpenOptions::new()
+        std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(path)
-            .map_err(|e| Error::Store(format!("{}: {e}", path.display())))?;
-        f.write_all(text.as_bytes())
-            .and_then(|()| f.sync_all())
-            .map_err(|e| Error::Store(format!("{}: {e}", path.display())))
+            .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()))
+            .map_err(|e| at(path, &e))
     }
 
     /// Read a bundle. A file other users can read is refused, and so is anything not exactly the format.
     pub fn read(path: &Path) -> Result<Self, Error> {
-        let meta = std::fs::metadata(path)
-            .map_err(|e| Error::Store(format!("{}: {e}", path.display())))?;
+        let meta = std::fs::metadata(path).map_err(|e| at(path, &e))?;
         if meta.mode() & 0o077 != 0 {
             return Err(bad(format!(
                 "{} is readable by other users (mode {:o}); a key bundle must be chmod 600",
-                path.display(),
+                shown_path(path),
                 meta.mode() & 0o777
             )));
         }
-        let text = Zeroizing::new(
-            std::fs::read_to_string(path)
-                .map_err(|e| Error::Store(format!("{}: {e}", path.display())))?,
-        );
+        let text = Zeroizing::new(std::fs::read_to_string(path).map_err(|e| at(path, &e))?);
         let mut lines = text.lines();
         if lines.next() != Some("klatch-bundle 1") {
             return Err(bad(

@@ -23,6 +23,8 @@ mod stats;
 
 #[cfg(test)]
 mod command_tests;
+#[cfg(test)]
+mod path_echo_tests;
 
 /// Who may create rooms and invite (#188).
 #[derive(Clone, Copy, ValueEnum)]
