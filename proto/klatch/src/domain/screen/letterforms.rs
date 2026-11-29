@@ -1,14 +1,19 @@
 //! Letter forms that fold to ASCII for the scrub floor's matching copy (#1731): full-width forms, the mathematical and
-//! enclosed alphabets (by arithmetic, no table), the modifier, subscript and letterlike letters that NFKC maps to one ASCII
-//! letter (a generated table), small capitals, and two Latin lookalikes (ɑ, ĸ).
+//! enclosed alphabets (by arithmetic, no table), the decimal digits of every script (`digits`, #1852), the modifier,
+//! subscript and letterlike letters that NFKC maps to one ASCII letter (a generated table), small capitals, and two Latin
+//! lookalikes (ɑ, ĸ).
 //! Nothing here changes stored text; `fold` builds a copy for matching only.
 
-/// `c`, or the ASCII character it is a form of.
+/// `c`, or the ASCII character it is a form of. ASCII returns at once, inlined into the caller's loop; the rest is out of
+/// line so the table lookups do not slow the ASCII path.
+#[inline]
 pub(super) fn straight(c: char) -> char {
+    if c.is_ascii() { c } else { straight_wide(c) }
+}
+
+#[inline(never)]
+fn straight_wide(c: char) -> char {
     let cp = c as u32;
-    if cp < 0x80 {
-        return c;
-    }
     let from = |base: char, off: u32| char::from_u32(base as u32 + off).unwrap_or(c);
     match cp {
         0xFF01..=0xFF5E => from('!', cp - 0xFF01),
@@ -26,10 +31,15 @@ pub(super) fn straight(c: char) -> char {
         0x2460..=0x2468 => from('1', cp - 0x2460),
         0x1CCF0..=0x1CCF9 => from('0', cp - 0x1CCF0),
         0x1FBF0..=0x1FBF9 => from('0', cp - 0x1FBF0),
-        _ => match LETTERFORMS.binary_search_by_key(&cp, |e| e.0) {
-            Ok(i) => LETTERFORMS[i].1,
-            Err(_) => c,
-        },
+        _ => super::digits::ascii(c).unwrap_or_else(|| from_table(c)),
+    }
+}
+
+/// `c`, or the ASCII letter `LETTERFORMS` gives for it.
+fn from_table(c: char) -> char {
+    match LETTERFORMS.binary_search_by_key(&(c as u32), |e| e.0) {
+        Ok(i) => LETTERFORMS[i].1,
+        Err(_) => c,
     }
 }
 

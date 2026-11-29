@@ -9,6 +9,7 @@
 //! is a hold (the judge defers with a note that names the rule, never the text), so the item stays for the reviewer or a
 //! model judge. What it does not do is in SECURITY.md ("Channel-safety screening").
 
+mod digits;
 mod injection;
 mod letterforms;
 mod marks;
@@ -85,9 +86,10 @@ pub fn screen(
     reversed_hit
 }
 
-/// The text without invisible characters or combining marks, with full-width forms and the letter forms NFKC maps to
-/// ASCII folded (`letterforms`), a lookalike Cyrillic, Greek or Armenian letter inside a word that also has Latin letters
-/// (after those folds) mapped to the Latin one, and white space collapsed to single spaces. Case is kept.
+/// The text without invisible characters or combining marks, with full-width forms, the letter forms NFKC maps to
+/// ASCII and the decimal digits of every script folded (`letterforms`, `digits`), a lookalike Cyrillic, Greek or
+/// Armenian letter inside a word that also has Latin letters (after those folds) mapped to the Latin one, and white space
+/// collapsed to single spaces. Case is kept.
 pub(super) fn fold(text: &str) -> String {
     fold_with(text, false, false)
 }
@@ -164,9 +166,9 @@ fn lookalike(c: char) -> char {
 }
 
 /// The scrub floor's view of one text (#1731): the lower-cased text as written, and a normalised copy for matching
-/// only (invisible characters and combining marks dropped, full-width, mathematical and enclosed letter forms and lookalike
-/// Cyrillic, Greek or Armenian letters inside a Latin word folded to ASCII, runs of white space and line breaks collapsed
-/// to one space, Unicode lower-cased). Built once per text;
+/// only (invisible characters and combining marks dropped, full-width, mathematical and enclosed letter forms, the decimal
+/// digits of every script (#1852) and lookalike Cyrillic, Greek or Armenian letters inside a Latin word folded to ASCII,
+/// runs of white space and line breaks collapsed to one space, Unicode lower-cased). Built once per text;
 /// what is stored or delivered is never changed. Both passes are linear: the copy is at most about the text's own size
 /// (a post is capped at 32 KiB), there is no regex, and a term is at most 200 bytes.
 pub(crate) struct FloorText {
