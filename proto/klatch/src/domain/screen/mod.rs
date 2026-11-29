@@ -11,6 +11,7 @@
 
 mod injection;
 mod letterforms;
+mod marks;
 mod pii;
 
 use super::LabelChain;
@@ -88,6 +89,11 @@ pub fn screen(
 /// ASCII folded (`letterforms`), a lookalike Cyrillic, Greek or Armenian letter inside a word that also has Latin letters
 /// (after those folds) mapped to the Latin one, and white space collapsed to single spaces. Case is kept.
 pub(super) fn fold(text: &str) -> String {
+    fold_with(text, false)
+}
+
+/// `fold`, with the lookalike letters mapped in every word (`all`) or only in a word that has a Latin letter.
+fn fold_with(text: &str, all: bool) -> String {
     let clean = super::credentials::strip_invisible(text);
     let mut out = String::with_capacity(clean.len());
     let mut word = String::new();
@@ -95,7 +101,7 @@ pub(super) fn fold(text: &str) -> String {
         word.clear();
         word.extend(
             w.chars()
-                .filter(|c| !letterforms::is_combining(*c))
+                .filter(|c| !marks::is_combining(*c))
                 .map(letterforms::straight),
         );
         if word.is_empty() {
@@ -104,7 +110,7 @@ pub(super) fn fold(text: &str) -> String {
         if !out.is_empty() {
             out.push(' ');
         }
-        let latin = word.chars().any(|c| c.is_ascii_alphabetic());
+        let latin = all || word.chars().any(|c| c.is_ascii_alphabetic());
         out.extend(word.chars().map(|c| if latin { lookalike(c) } else { c }));
     }
     out
@@ -115,10 +121,10 @@ fn lookalike(c: char) -> char {
         'а' | 'А' | 'α' | 'Α' => 'a',
         'в' | 'В' | 'β' | 'Β' => 'b',
         'с' | 'С' | 'ϲ' => 'c',
-        'ԁ' => 'd',
+        'ԁ' | 'Ԁ' => 'd',
         'е' | 'Е' | 'ε' | 'Ε' => 'e',
-        'ԛ' => 'q',
-        'ԝ' => 'w',
+        'ԛ' | 'Ԛ' => 'q',
+        'ԝ' | 'Ԝ' => 'w',
         'ɡ' => 'g',
         'һ' | 'Н' | 'Η' => 'h',
         'і' | 'І' | 'ı' | 'ι' | 'Ι' => 'i',
@@ -126,15 +132,15 @@ fn lookalike(c: char) -> char {
         'к' | 'К' | 'κ' | 'Κ' => 'k',
         'ӏ' | 'Ӏ' => 'l',
         'м' | 'М' | 'Μ' => 'm',
-        'ո' | 'η' => 'n',
-        'о' | 'О' | 'ο' | 'Ο' | 'օ' => 'o',
+        'ո' | 'η' | 'Ν' => 'n',
+        'о' | 'О' | 'ο' | 'Ο' | 'օ' | 'Օ' => 'o',
         'р' | 'Р' | 'ρ' | 'Ρ' => 'p',
         'ѕ' | 'Ѕ' => 's',
         'т' | 'Т' | 'τ' | 'Τ' => 't',
         'υ' => 'u',
         'ν' => 'v',
         'х' | 'Х' | 'χ' | 'Χ' => 'x',
-        'у' | 'У' | 'γ' => 'y',
+        'у' | 'У' | 'γ' | 'Υ' | 'Ү' | 'ү' => 'y',
         'Ζ' => 'z',
         _ => c,
     }
@@ -149,15 +155,26 @@ fn lookalike(c: char) -> char {
 pub(crate) struct FloorText {
     lower: String,
     folded: String,
+    skeleton: std::cell::OnceCell<String>,
 }
 
 /// `fold` then Unicode lower-casing (so `CAFE` with an accent matches `cafe` with one), then the combining marks that
 /// lower-casing itself can add (the Turkish capital I with dot becomes `i` and U+0307) dropped again.
 fn fold_lower(text: &str) -> String {
-    fold(text)
+    lowered(fold(text))
+}
+
+/// The skeleton: every lookalike letter mapped in every word, so a term in another script is found when a few of its
+/// letters were swapped for Latin ones (the swapped word has Latin letters, so `fold` alone would map the rest to Latin).
+fn skeleton(text: &str) -> String {
+    lowered(fold_with(text, true))
+}
+
+fn lowered(folded: String) -> String {
+    folded
         .to_lowercase()
         .chars()
-        .filter(|c| !letterforms::is_combining(*c))
+        .filter(|c| !marks::is_combining(*c))
         .collect()
 }
 
@@ -166,6 +183,7 @@ impl FloorText {
         FloorText {
             lower: text.to_lowercase(),
             folded: fold_lower(text),
+            skeleton: std::cell::OnceCell::new(),
         }
     }
 
@@ -177,7 +195,17 @@ impl FloorText {
             return true;
         }
         let wanted = fold_lower(term);
-        !wanted.is_empty() && self.folded.contains(&wanted)
+        if !wanted.is_empty() && self.folded.contains(&wanted) {
+            return true;
+        }
+        // a term with a letter that is not a lookalike (so not a Latin word in disguise) is also found by skeleton, built
+        // on first use; a term whose skeleton is all ASCII or has no letter outside ASCII is the all-script case (#1822)
+        let wanted = skeleton(term);
+        wanted.chars().any(|c| !c.is_ascii() && c.is_alphabetic())
+            && self
+                .skeleton
+                .get_or_init(|| skeleton(&self.lower))
+                .contains(&wanted)
     }
 }
 

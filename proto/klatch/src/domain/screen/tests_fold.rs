@@ -85,10 +85,10 @@ fn ordinary_characters_survive_the_invisible_drop() {
 
 #[test]
 fn combining_marks_are_dropped_from_the_matching_copy() {
-    for cp in [0x300, 0x301, 0x36F, 0x20D0, 0x20FF, 0xFE20, 0xFE2F] {
+    for cp in [0x300, 0x301, 0x36F, 0x20D0, 0x20F0, 0xFE20, 0xFE2F] {
         assert_eq!(fold(&format!("e{}x", ch(cp))), "ex", "{cp:x}");
     }
-    // outside the three ranges nothing is dropped: U+0370 is a letter, U+20CF and U+2100 are not marks
+    // outside the marks nothing is dropped: U+0370 is a letter, U+20CF is unassigned, U+2100 is a symbol
     for cp in [0x370, 0x20CF, 0x2100, 0xFE30] {
         assert_ne!(fold(&format!("e{}x", ch(cp))), "ex", "{cp:x}");
     }
@@ -205,4 +205,56 @@ fn the_floor_matches_a_term_through_combining_marks_and_math_letters() {
     assert!(hits("\u{1d42a}uokka", "quokka"));
     assert!(hits("q\u{24e4}okka", "quokka"));
     assert!(!hits("quokk", "quokka"));
+}
+
+#[test]
+fn every_nonspacing_and_enclosing_mark_is_dropped() {
+    for cp in [
+        0x483, 0x489, 0x5b4, 0x64b, 0x93c, 0xe31, 0x1ab0, 0x1abe, 0x1dc4, 0x1dff, 0x20d0, 0x302a,
+        0xfe20, 0x1d167, 0xe0100,
+    ] {
+        assert_eq!(fold(&format!("po{}p", ch(cp))), "pop", "{cp:x}");
+        assert!(hits(&format!("po{}p", ch(cp)), "pop"), "{cp:x}");
+    }
+    // spacing combining marks and ordinary letters stay
+    for cp in [0x903, 0x1d165, 0x4e2d, 0x61] {
+        assert_ne!(fold(&format!("po{}p", ch(cp))), "pop", "{cp:x}");
+    }
+}
+
+#[test]
+fn capital_lookalikes_are_folded_in_a_latin_word() {
+    for (text, term) in [
+        ("\u{51c}eb", "web"),
+        ("\u{51a}uery", "query"),
+        ("\u{555}pen", "open"),
+        ("\u{39d}one", "none"),
+        ("\u{3a5}es", "yes"),
+        ("\u{500}og", "dog"),
+        ("\u{4ae}ou", "you"),
+    ] {
+        assert!(hits(text, term), "{text:?} {term}");
+    }
+    assert!(
+        !hits("\u{51c}\u{51c}", "ww"),
+        "an all-capital-lookalike word has no Latin letter"
+    );
+}
+
+#[test]
+fn a_word_of_only_combining_marks_between_two_words_leaves_one_space() {
+    assert_eq!(fold("Caf\u{e9} \u{301} Noir"), "Caf\u{e9} Noir");
+    assert!(hits("Caf\u{e9} \u{301} Noir", "Caf\u{e9} Noir"));
+}
+
+#[test]
+fn a_non_latin_term_is_found_through_latin_lookalikes() {
+    // privet: Cyrillic p-r-i-v-e-t with the Cyrillic er and ie swapped for Latin p and e
+    let term = "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}";
+    assert!(hits("x \u{43f}p\u{438}\u{432}e\u{442} y", term));
+    assert!(hits(term, term));
+    assert!(!hits("privet", term));
+    assert!(!hits("\u{43f}\u{440}\u{438}", term));
+    // a term made only of lookalikes is the all-script case (#1822), left as it is
+    assert!(!hits("kot", "\u{43a}\u{43e}\u{442}"));
 }

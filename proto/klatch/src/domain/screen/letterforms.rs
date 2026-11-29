@@ -1,13 +1,6 @@
 //! Letter forms that fold to ASCII for the scrub floor's matching copy (#1731): full-width forms, the mathematical and
 //! enclosed alphabets (by arithmetic, no table), the modifier, subscript and letterlike letters that NFKC maps to one ASCII
-//! letter (a generated table), small capitals, and two Latin lookalikes (ɑ, ĸ). Combining marks are dropped here too.
-//! Nothing here changes stored text; `fold` builds a copy for matching only.
-
-/// A combining mark, dropped from the matching copy (a mark added to a letter must not hide it). Full NFD would need a
-/// Unicode table dependency, so a precomposed letter such as `\u{e9}` stays as it is.
-pub(super) fn is_combining(c: char) -> bool {
-    matches!(c, '\u{300}'..='\u{36f}' | '\u{20d0}'..='\u{20ff}' | '\u{fe20}'..='\u{fe2f}')
-}
+//! letter (a generated table), small capitals, and two Latin lookalikes (ɑ, ĸ). //! Nothing here changes stored text; `fold` builds a copy for matching only.
 
 /// `c`, or the ASCII character it is a form of.
 pub(super) fn straight(c: char) -> char {
