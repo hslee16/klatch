@@ -282,9 +282,49 @@ fn a_blank_rendering_separator_between_words_reads_as_a_space() {
             "{cp:x}"
         );
     }
-    // other invisible characters still join, not separate
-    assert!(!hits("Caf\u{e9}\u{200b}Noir", "Caf\u{e9} Noir"));
-    assert!(hits("Caf\u{e9}\u{200b}Noir", "Caf\u{e9}Noir"));
+    // joiners and other invisible characters still join, not separate (#1830 reads only separators as a space)
+    for cp in [0x200C, 0x200D, 0x2060, 0xFEFF, 0xAD, 0x34F, 0x200E] {
+        let c = ch(cp);
+        assert!(
+            !hits(&format!("Caf\u{e9}{c}Noir"), "Caf\u{e9} Noir"),
+            "{cp:x}"
+        );
+        assert!(
+            hits(&format!("Caf\u{e9}{c}Noir"), "Caf\u{e9}Noir"),
+            "{cp:x}"
+        );
+    }
+}
+
+#[test]
+fn a_zero_width_separator_between_words_reads_as_a_space_and_still_joins() {
+    for cp in [0x200B, 0x2063, 0x180E] {
+        let c = ch(cp);
+        // as a space: the multi-word term is found
+        assert!(
+            hits(&format!("Caf\u{e9}{c}Noir"), "Caf\u{e9} Noir"),
+            "{cp:x}"
+        );
+        assert!(
+            hits(&format!("CAF\u{c9}{c}{c} {c}NOIR"), "Caf\u{e9} Noir"),
+            "{cp:x} runs"
+        );
+        // dropped: the joined term is still found, and a one-word term split inside the word
+        assert!(
+            hits(&format!("Caf\u{e9}{c}Noir"), "Caf\u{e9}Noir"),
+            "{cp:x} joined"
+        );
+        assert!(
+            hits(&format!("qu{c}okka"), "quokka"),
+            "{cp:x} inside a word"
+        );
+        // a different second word is not a match
+        assert!(
+            !hits(&format!("Caf\u{e9}{c}Bar"), "Caf\u{e9} Noir"),
+            "{cp:x}"
+        );
+    }
+    assert!(denied("Caf\u{e9}\u{200b}Noir", "Caf\u{e9} Noir"));
 }
 
 #[test]
