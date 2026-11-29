@@ -132,6 +132,35 @@ fn lookalike(c: char) -> char {
     }
 }
 
+/// The scrub floor's view of one text (#1731): the lower-cased text as written, and a normalised copy for matching
+/// only (invisible characters dropped, full-width forms and lookalike Cyrillic or Greek letters inside a Latin word
+/// folded to ASCII, runs of white space and line breaks collapsed to one space, ASCII lower-cased). Built once per text;
+/// what is stored or delivered is never changed. Both passes are linear: the copy is at most about the text's own size
+/// (a post is capped at 32 KiB), there is no regex, and a term is at most 200 bytes.
+pub(crate) struct FloorText {
+    lower: String,
+    folded: String,
+}
+
+impl FloorText {
+    pub(crate) fn new(text: &str) -> Self {
+        FloorText {
+            lower: text.to_lowercase(),
+            folded: fold(text).to_ascii_lowercase(),
+        }
+    }
+
+    /// Whether `term` is in the text as written (any case) or through the disguises above. The plain test is kept, so
+    /// the floor refuses everything it did before.
+    pub(crate) fn contains(&self, term: &str) -> bool {
+        if self.lower.contains(&term.to_lowercase()) {
+            return true;
+        }
+        let wanted = fold(term).to_ascii_lowercase();
+        !wanted.is_empty() && self.folded.contains(&wanted)
+    }
+}
+
 /// The first scrub term found in the text as written, through the ways of writing it that the plain substring test
 /// misses (lookalike letters, invisible characters, a line break or extra space between words), as `(name, false)`;
 /// failing that, one found only reversed, as a whole word and only for terms of six or more characters, as

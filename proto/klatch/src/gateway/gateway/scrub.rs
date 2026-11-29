@@ -3,7 +3,7 @@
 //! scrubber only knows what a person listed. A refusal names the rule and never the matched text.
 
 use super::*;
-use crate::domain::NEXT_STEP;
+use crate::domain::{FloorText, NEXT_STEP};
 
 const MAX_TERM_BYTES: usize = 200;
 const PREFIX: &str = "scrub:";
@@ -21,10 +21,8 @@ impl<S: Store> Gateway<S> {
         if chain.dominates(&label, chain.default_cap()) {
             return Ok(());
         }
-        let lower = text.to_lowercase();
-        let hit = terms
-            .iter()
-            .find(|(_, term)| lower.contains(&term.to_lowercase()));
+        let seen = FloorText::new(text);
+        let hit = terms.iter().find(|(_, term)| seen.contains(term));
         match hit {
             None => Ok(()),
             Some((key, _)) => {
@@ -48,18 +46,18 @@ impl<S: Store> Gateway<S> {
     pub fn scrub_check(&self, who: &Principal, text: &str) -> Result<bool> {
         check_member(who)?;
         self.check_guard(who, &Operation::admin("scrub-check", ""))?;
-        let lower = text.to_lowercase();
+        let seen = FloorText::new(text);
         Ok(self
             .store
             .policy_list(PREFIX)?
             .iter()
             .fold(false, |hit, (_, term)| {
-                let m = lower.contains(&term.to_lowercase());
+                let m = seen.contains(term);
                 hit | m
             }))
     }
 
-    /// List a private term under a rule name. Matching ignores case.
+    /// List a private term under a rule name. Matching ignores case, and sees through lookalike letters, invisible characters and extra white space (#1731).
     pub fn admin_add_scrub_term(&self, who: &Principal, name: &str, term: &str) -> Result<()> {
         if !valid_name(name) {
             return Err(Error::Invalid(format!("bad rule name: {}", shown(name))));

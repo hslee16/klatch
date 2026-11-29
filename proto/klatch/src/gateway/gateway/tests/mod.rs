@@ -78,6 +78,7 @@ mod room_require;
 mod room_settings;
 mod runs;
 mod scrub;
+mod scrub_lookalikes;
 mod ssh_key;
 mod stream;
 mod stuck;
