@@ -96,7 +96,10 @@ fn the_failure_line_names_no_path_and_points_to_a_next_step() {
         let (ctx, _) = context(&out);
         let home = h.0.to_string_lossy().into_owned();
         assert!(!ctx.contains(&home), "{event}: store path in {ctx}");
-        assert!(!ctx.contains("rooms.db") && !ctx.contains('/'), "{event}: {ctx}");
+        assert!(
+            !ctx.contains("rooms.db") && !ctx.contains('/'),
+            "{event}: {ctx}"
+        );
         assert!(
             ctx.contains("klatch doctor") || ctx.contains("klatch admin recover"),
             "{event}: no next step in {ctx}"
