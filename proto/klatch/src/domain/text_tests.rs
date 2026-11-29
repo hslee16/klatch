@@ -90,6 +90,18 @@ fn a_claim_refuses_exactly_controls_and_the_table_without_the_allowed_four_over_
     assert!(claim_refused('\u{fe0e}'));
 }
 
+/// Review of 91d2333c: a real ZWNJ and the ASCII text of its escape must not look alike, so a literal backslash is an
+/// escape too (as in `shown`), kept whole by a cut.
+#[test]
+fn a_literal_backslash_is_escaped_so_an_escape_cannot_be_typed() {
+    use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ, assert_told_apart};
+    assert_told_apart(&safe_line(REAL_ZWNJ), &safe_line(LITERAL_ESCAPE));
+    assert_eq!(safe_line("C:\\x"), "C:\\u{5c}x");
+    assert_eq!(safe_pieces("a\\"), ["a", "\\u{5c}"]);
+    assert_eq!(safe_clip("ab\\cd", 8), "ab\\u{5c}...");
+    assert_eq!(safe_clip("ab\\cd", 7), "ab...");
+}
+
 #[test]
 fn safe_clip_never_splits_an_escape_and_marks_a_cut() {
     let s = "ab\u{202e}cd";

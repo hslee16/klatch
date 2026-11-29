@@ -485,3 +485,34 @@ fn a_claim_with_a_bidi_path_or_reason_is_refused_and_stores_nothing() {
     )
     .unwrap();
 }
+
+/// Review of 91d2333c: the editor's `claims` view is read by a person, so the path and reason of each claim are shown
+/// escaped (a real ZWNJ and the ASCII text of its escape look different); the gateway and the wire keep them raw.
+#[test]
+fn the_claims_view_shows_a_real_zwnj_and_its_typed_escape_differently() {
+    use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ, assert_told_apart};
+    use crate::gateway::ClaimSpec;
+    let g = gateway();
+    for p in [REAL_ZWNJ, LITERAL_ESCAPE] {
+        g.claim(&who("alice"), "r", &ClaimSpec::new(p, 60, p))
+            .unwrap();
+    }
+    let (text, _) = ask(&g, "claims r");
+    let v: Value = serde_json::from_str(&text).expect("the claims view is JSON");
+    let rows = v["claims"].as_array().unwrap();
+    let field = |row: usize, k: &str| rows[row][k].as_str().unwrap().to_string();
+    let (real, literal) = if field(0, "path").contains("\\u{5c}") {
+        (1, 0)
+    } else {
+        (0, 1)
+    };
+    assert_told_apart(&field(real, "path"), &field(literal, "path"));
+    assert_told_apart(&field(real, "reason"), &field(literal, "reason"));
+    let raw: Vec<String> = g
+        .claims(&who("alice"), "r")
+        .unwrap()
+        .into_iter()
+        .map(|c| c.path)
+        .collect();
+    assert!(raw.contains(&REAL_ZWNJ.to_string()) && raw.contains(&LITERAL_ESCAPE.to_string()));
+}

@@ -309,7 +309,10 @@ fn answer_text(method: &str, frames: Vec<ServerFrame>) -> String {
             ServerFrame::Response {
                 ok: true, result, ..
             } => {
-                let result = result.unwrap_or_else(|| json!({}));
+                let mut result = result.unwrap_or_else(|| json!({}));
+                if method == "claims" {
+                    escape_claims(&mut result);
+                }
                 let body = serde_json::to_string_pretty(&result).unwrap_or_default();
                 return if method == "read" || method == "history" {
                     format!("({DATA_NOTICE})\n{body}")
@@ -332,6 +335,22 @@ fn answer_text(method: &str, frames: Vec<ServerFrame>) -> String {
         "the gateway gave no answer".into()
     } else {
         refusals.join("\n")
+    }
+}
+
+/// The `claims` answer as a person reads it in the editor (#1798): the path and reason of each claim are another
+/// member's text, so they go through `safe_line` (hidden characters and the backslash as `\u{..}` escapes). Only this
+/// view changes; the wire answer that `serve` and MCP clients get keeps the raw text.
+fn escape_claims(result: &mut Value) {
+    let Some(rows) = result.get_mut("claims").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for row in rows {
+        for key in ["path", "reason"] {
+            if let Some(text) = row.get(key).and_then(Value::as_str) {
+                row[key] = json!(crate::domain::safe_line(text));
+            }
+        }
     }
 }
 

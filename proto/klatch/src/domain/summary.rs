@@ -50,7 +50,11 @@ fn name(s: &str) -> String {
 /// Text with control characters as spaces and bidirectional and zero-width characters written as `\u{..}` escapes
 /// (not dropped: two different paths must not look alike), cut to `max` characters without splitting an escape.
 fn plain(s: &str, max: usize) -> String {
-    let pieces = crate::domain::safe_pieces(s);
+    cut(crate::domain::safe_pieces(s), max)
+}
+
+/// `pieces` joined, or cut to `max` characters with a `..` mark; a piece (an escape) is kept whole or dropped.
+fn cut(pieces: Vec<String>, max: usize) -> String {
     let width = |p: &String| p.chars().count();
     if pieces.iter().map(width).sum::<usize>() <= max {
         return pieces.concat();
@@ -67,9 +71,34 @@ fn plain(s: &str, max: usize) -> String {
     out
 }
 
+/// The pieces of a row whose fields are already escaped: an escape the fields wrote (`\u{` hex `}`) stays one piece
+/// and is not escaped again, so a typed backslash stays `\u{5c}` and a real ZWNJ stays `\u{200c}` (#1798). Anything
+/// a field let through raw is still escaped here: a control character, a hidden one, a bare backslash.
+fn row_pieces(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let n = escape_len(rest).unwrap_or(c.len_utf8());
+        if n > c.len_utf8() {
+            out.push(rest[..n].to_string());
+        } else {
+            out.extend(crate::domain::safe_pieces(&rest[..n]));
+        }
+        rest = &rest[n..];
+    }
+    out
+}
+
+/// The byte length of the `\u{hex}` escape `s` starts with, if it starts with one.
+fn escape_len(s: &str) -> Option<usize> {
+    let hex = s.strip_prefix("\\u{")?;
+    let end = hex.find('}')?;
+    (end > 0 && end <= 6 && hex[..end].bytes().all(|b| b.is_ascii_hexdigit())).then_some(end + 4)
+}
+
 /// One row, clipped to the line cap.
 fn row(text: String) -> String {
-    format!("  {}\n", plain(&text, SUMMARY_LINE - 2))
+    format!("  {}\n", cut(row_pieces(&text), SUMMARY_LINE - 2))
 }
 
 /// A section heading, its rows (at most `cap`) and a `+N more` line for the rest.

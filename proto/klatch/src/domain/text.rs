@@ -144,19 +144,21 @@ pub fn claim_refused(c: char) -> bool {
     c.is_control() || (hidden_format(c) && !CLAIM_ALLOWED_HIDDEN.contains(&c))
 }
 
-/// `flat`, and every `hidden_format` character written as a `\u{..}` escape: text from another member shown on one
-/// line cannot steer a terminal, reorder a filename (`src/<U+202E>txt.exe`) or hide characters, and letters of every
-/// script are shown as they are (#1798).
+/// `flat`, and every `hidden_format` character and the backslash written as a `\u{..}` escape: text from another member
+/// shown on one line cannot steer a terminal, reorder a filename (`src/<U+202E>txt.exe`) or hide characters, letters
+/// of every script are shown as they are, and a typed `\u{200c}` (shown `\u{5c}u{200c}`) never looks like a real
+/// ZWNJ (shown `\u{200c}`), as in `shown` (#1798).
 pub fn safe_line(s: &str) -> String {
     safe_pieces(s).concat()
 }
 
-/// The characters of `safe_line(s)` as pieces: a character, or the whole `\u{..}` escape of a hidden one.
+/// The characters of `safe_line(s)` as pieces: a character, or the whole `\u{..}` escape of a hidden one or a
+/// backslash.
 pub fn safe_pieces(s: &str) -> Vec<String> {
     flat(s)
         .chars()
         .map(|c| {
-            if hidden_format(c) {
+            if hidden_format(c) || c == '\\' {
                 format!("\\u{{{:x}}}", c as u32)
             } else {
                 c.to_string()

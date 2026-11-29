@@ -379,7 +379,7 @@ pub(super) fn release(t: &dyn Transport, room: &str, path: &str, note: Option<&s
         Some(n) => t.release_with_note(room, path, n)?,
         None => t.release(room, path)?,
     }
-    println!("released {path}");
+    println!("{}", super::work::released_line(path));
     Ok(())
 }
 

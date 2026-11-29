@@ -350,6 +350,25 @@ mod tests {
         assert_allowed_escaped(m.split("their reason").nth(1).unwrap());
     }
 
+    /// Review of 91d2333c: a real ZWNJ path or reason and the ASCII text of its escape look different in a blocked edit.
+    #[test]
+    fn a_real_zwnj_and_its_typed_escape_look_different_in_a_blocked_edit() {
+        use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ, assert_told_apart};
+        let shown = |path: &str| {
+            let target = [format!("/w/{path}")];
+            let mut h = held(path, "bob", "");
+            h.claim.reason = path.to_string();
+            let ToolVerdict::Block(m) = judge_tool(&edit(&target), &asker(), &[h]) else {
+                panic!()
+            };
+            let (head, reason) = m.split_once("their reason").unwrap();
+            (head.to_string(), reason.to_string())
+        };
+        let (real, literal) = (shown(REAL_ZWNJ), shown(LITERAL_ESCAPE));
+        assert_told_apart(&real.0, &literal.0);
+        assert_told_apart(&real.1, &literal.1);
+    }
+
     #[test]
     fn a_hostile_reason_cannot_forge_lines_or_grow_the_reason_without_limit() {
         let t = ["/w/src/a".to_string()];

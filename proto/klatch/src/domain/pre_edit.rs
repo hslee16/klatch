@@ -181,6 +181,22 @@ mod tests {
         assert!(!line.contains("SECRET") && !line.contains('\n'), "{line}");
     }
 
+    /// Review of 91d2333c: the plain alphabet already tells a real ZWNJ path from the ASCII text of its escape (every
+    /// character outside it, the backslash included, is `?`).
+    #[test]
+    fn a_real_zwnj_path_and_its_typed_escape_look_different_in_the_warning() {
+        use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ};
+        let shown =
+            |p: &str| pre_edit_warning(&t(p), &[held(p, "bob", "lobby", 1_100)], &asker()).unwrap();
+        let (real, literal) = (shown(REAL_ZWNJ), shown(LITERAL_ESCAPE));
+        assert!(
+            real.contains("src/a?.rs") && !real.contains('\u{200c}'),
+            "{real:?}"
+        );
+        assert!(literal.contains("src/a?u?200c?.rs"), "{literal}");
+        assert_ne!(real, literal);
+    }
+
     #[test]
     fn nothing_for_mine_expired_unrelated_or_non_overlapping_claims() {
         let a = asker();

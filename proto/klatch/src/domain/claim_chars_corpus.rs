@@ -101,3 +101,20 @@ pub(crate) fn assert_allowed_escaped(out: &str) {
         assert!(out.contains(&escape(c)), "{c:?} not escaped in {out}");
     }
 }
+
+/// A path with a real ZWNJ, and the plain ASCII path that spells its escape (#1798 review of 91d2333c): every view must
+/// tell them apart, so a literal backslash is shown as the escape `\u{5c}`.
+pub(crate) const REAL_ZWNJ: &str = "src/a\u{200c}.rs";
+pub(crate) const LITERAL_ESCAPE: &str = "src/a\\u{200c}.rs";
+
+/// Asserts a view showed `REAL_ZWNJ` (giving `real`) and `LITERAL_ESCAPE` (giving `literal`) differently: the real
+/// character as its escape, the literal backslash as `\u{5c}`.
+pub(crate) fn assert_told_apart(real: &str, literal: &str) {
+    assert_ne!(real, literal, "the two paths look alike");
+    assert!(real.contains("a\\u{200c}.rs"), "{real}");
+    assert!(
+        !real.contains('\u{200c}') && !real.contains("\\u{5c}"),
+        "{real:?}"
+    );
+    assert!(literal.contains("a\\u{5c}u{200c}.rs"), "{literal}");
+}

@@ -140,11 +140,24 @@ pub(super) fn claim(ctx: &Ctx, a: &ClaimArgs) -> Result<()> {
         spec = spec.anchored(anchor);
     }
     ctx.t.claim(room, &spec)?;
-    println!("claimed {path} for {ttl}s (advisory)");
+    println!("{}", claimed_line(path, ttl));
     if let Some(n) = earlier.filter(|n| n.owner != ctx.me) {
         println!("{}", last_release_line(&n, ctx.now));
     }
     Ok(())
+}
+
+/// The line `klatch claim` prints when the claim is granted. The path is typed text, so it is shown escaped (#1798).
+fn claimed_line(path: &str, ttl: i64) -> String {
+    format!(
+        "claimed {} for {ttl}s (advisory)",
+        klatch::domain::safe_line(path)
+    )
+}
+
+/// The line `klatch release` prints. The path is typed text, so it is shown escaped (#1798).
+pub(super) fn released_line(path: &str) -> String {
+    format!("released {}", klatch::domain::safe_line(path))
 }
 
 /// The line `klatch claim` prints when another member released the path before: the note is theirs, so it is escaped.
@@ -342,6 +355,43 @@ mod echo_tests {
         assert!(line.ends_with(&format!("r{escaped}")), "{line}");
         assert!(released.contains(&format!("n{escaped}")), "{released}");
         assert!(!format!("{line}{released}").contains(allowed), "{line:?}");
+    }
+
+    /// Review of 91d2333c: a real ZWNJ and the ASCII text of its escape look different in `klatch claims` (path and
+    /// reason), the last-released line and the `claimed` line. The corpus lives in the library's tests, so it is
+    /// written out here.
+    #[test]
+    fn a_real_zwnj_and_its_typed_escape_look_different_in_every_claim_line() {
+        let (real, literal) = ("src/a\u{200c}.rs", "src/a\\u{200c}.rs");
+        let apart = |r: String, l: String| {
+            assert_ne!(r, l);
+            assert!(r.contains("a\\u{200c}.rs") && !r.contains("\\u{5c}"), "{r}");
+            assert!(l.contains("a\\u{5c}u{200c}.rs"), "{l}");
+        };
+        let claim = |p: &str| klatch::domain::Claim {
+            path: p.into(),
+            owner: "bob".into(),
+            reason: p.into(),
+            expires: 100,
+            scope: String::new(),
+        };
+        let row = |p: &str| claim_line(&claim(p), 40);
+        let reason = |p: &str| row(p).rsplit('\t').next().unwrap().to_string();
+        apart(row(real), row(literal));
+        apart(reason(real), reason(literal));
+        let note = |p: &str| {
+            last_release_line(
+                &klatch::domain::ReleaseNote {
+                    owner: "bob".into(),
+                    note: p.into(),
+                    ts: 10,
+                },
+                40,
+            )
+        };
+        apart(note(real), note(literal));
+        apart(claimed_line(real, 60), claimed_line(literal, 60));
+        apart(released_line(real), released_line(literal));
     }
 
     /// #1776: the words of a refused claim are typed text; none of them may reach the terminal raw.

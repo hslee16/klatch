@@ -212,3 +212,24 @@ fn an_allowed_invisible_character_in_a_claim_path_or_note_is_escaped_in_the_hook
         assert_allowed_escaped(&render_hook(&[d], 10));
     }
 }
+
+/// Review of 91d2333c: a real ZWNJ path and the ASCII text of its escape look different in every hook section.
+#[test]
+fn a_real_zwnj_path_and_its_typed_escape_look_different_in_the_hook() {
+    use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ, assert_told_apart};
+    let views: [fn(&mut RoomDigest, &str); 5] = [
+        |d, p| d.claims[0].path = p.into(),
+        |d, p| d.released[0].path = p.into(),
+        |d, p| d.released[0].note = Some(p.into()),
+        |d, p| d.aged[0].path = p.into(),
+        |d, p| d.cycles[0].path = p.into(),
+    ];
+    for set in views {
+        let shown = |path: &str| {
+            let mut d = hostile_digest();
+            set(&mut d, path);
+            render_hook(&[d], 10)
+        };
+        assert_told_apart(&shown(REAL_ZWNJ), &shown(LITERAL_ESCAPE));
+    }
+}

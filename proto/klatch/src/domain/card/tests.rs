@@ -273,3 +273,16 @@ fn an_allowed_invisible_character_in_a_claim_path_is_escaped_in_the_card() {
     let card = card_of(&board(), &cl[0].owner.clone(), None, (&cl, NOW)).unwrap();
     assert_allowed_escaped(&render_card(&card, "lobby", NOW));
 }
+
+/// Review of 91d2333c: a real ZWNJ path and the ASCII text of its escape look different in the card.
+#[test]
+fn a_real_zwnj_path_and_its_typed_escape_look_different_in_the_card() {
+    use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ, assert_told_apart};
+    let shown = |path: &str| {
+        let mut cl = claims();
+        cl[0].path = path.into();
+        let card = card_of(&board(), &cl[0].owner.clone(), None, (&cl, NOW)).unwrap();
+        render_card(&card, "lobby", NOW)
+    };
+    assert_told_apart(&shown(REAL_ZWNJ), &shown(LITERAL_ESCAPE));
+}
