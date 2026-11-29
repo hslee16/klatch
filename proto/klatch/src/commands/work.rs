@@ -376,8 +376,9 @@ mod echo_tests {
             scope: String::new(),
         };
         let row = |p: &str| claim_line(&claim(p), 40);
+        let path = |p: &str| row(p).split('\t').next().unwrap().to_string();
         let reason = |p: &str| row(p).rsplit('\t').next().unwrap().to_string();
-        apart(row(real), row(literal));
+        apart(path(real), path(literal));
         apart(reason(real), reason(literal));
         let note = |p: &str| {
             last_release_line(

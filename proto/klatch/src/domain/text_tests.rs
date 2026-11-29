@@ -96,10 +96,15 @@ fn a_claim_refuses_exactly_controls_and_the_table_without_the_allowed_four_over_
 fn a_literal_backslash_is_escaped_so_an_escape_cannot_be_typed() {
     use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ, assert_told_apart};
     assert_told_apart(&safe_line(REAL_ZWNJ), &safe_line(LITERAL_ESCAPE));
-    assert_eq!(safe_line("C:\\x"), "C:\\u{5c}x");
     assert_eq!(safe_pieces("a\\"), ["a", "\\u{5c}"]);
-    assert_eq!(safe_clip("ab\\cd", 8), "ab\\u{5c}...");
-    assert_eq!(safe_clip("ab\\cd", 7), "ab...");
+    // a cut keeps the backslash escape whole or drops it
+    for (text, n, want) in [
+        ("C:\\x", 99, "C:\\u{5c}x"),
+        ("ab\\cd", 8, "ab\\u{5c}..."),
+        ("ab\\cd", 7, "ab..."),
+    ] {
+        assert_eq!(safe_clip(text, n), want, "{text} {n}");
+    }
 }
 
 #[test]
