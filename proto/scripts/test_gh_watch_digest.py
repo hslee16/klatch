@@ -44,6 +44,15 @@ class DigestTests(unittest.TestCase):
         self.assertIn("#7", alert)
         self.assertIn("conflict", alert)
 
+    def test_a_closing_dirty_pr_is_no_conflict_alert(self):
+        # the closed event can arrive while the payload still says open: the action alone silences the alert
+        out = self.d("pull_request", pr(action="closed", state="open", mergeable_state="dirty"))
+        self.assertEqual([s for s, _ in out], ["INFO"])
+
+    def test_issue_labeled_line_names_the_label(self):
+        (_, text), = self.d("issues", issue("labeled", label="needs-review"))
+        self.assertEqual(text, "issue #9 labeled needs-review: A bug")
+
     def test_pr_mergeable_state_null_is_not_alert(self):
         out = self.d("pull_request", pr(mergeable_state=None))
         self.assertEqual([s for s, _ in out], ["INFO"])
@@ -143,6 +152,26 @@ class SourceTests(unittest.TestCase):
         self.assertEqual([c.func.attr for c in calls], ["run"], "the only subprocess use is the one klatch post")
         for word in ("os.system", "os.popen", "eval(", "exec(", "shell=True"):
             self.assertNotIn(word, src.replace("never " + word, ""))
+
+    def test_loaded_modules_run_nothing_and_open_nothing(self):
+        """The digest and claim modules the receiver loads (split out of it) import no process, socket or HTTP module
+        and hold no gh call: the receiver's one klatch post stays the only program run."""
+        for name in ("gh-watch-digest.py", "gh-watch-claim.py"):
+            with open(os.path.join(os.path.dirname(RECEIVER), name), encoding="utf-8") as f:
+                src = f.read()
+            for node in ast.walk(ast.parse(src)):
+                names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
+                    [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+                for n in names:
+                    self.assertNotIn(n.split(".")[0], ("subprocess", "socket", "http", "urllib", "requests", "httpx",
+                                                       "urllib3", "aiohttp", "ftplib", "smtplib", "telnetlib"),
+                                     name + " imports " + n)
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    v = node.value.strip()
+                    self.assertFalse(v == "gh" or v.startswith("gh "), name + ": string looks like a gh call: " + v)
+                    self.assertNotIn("api.github.com", v)
+            for word in ("os.system", "os.popen", "eval(", "exec(", "shell=True", "importlib"):
+                self.assertNotIn(word, src, name)
 
     def test_launcher_forward_command_prints_and_runs_nothing(self):
         with tempfile.TemporaryDirectory() as t:
