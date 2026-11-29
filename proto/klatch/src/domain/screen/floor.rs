@@ -1,0 +1,69 @@
+//! The scrub floor's matching copy of a text (#1731), shared by the floor and the rules judge.
+
+use std::cell::OnceCell;
+
+use super::super::invisible::is_blank;
+use super::folding::{fold_lower, skeleton, spaced_lower};
+
+/// The scrub floor's view of one text (#1731): the lower-cased text as written, and a normalised copy for matching
+/// only (invisible characters and combining marks dropped, full-width, mathematical and enclosed letter forms, the decimal
+/// digits of every script (#1852) and lookalike Cyrillic, Greek or Armenian letters inside a Latin word folded to ASCII,
+/// runs of white space and line breaks collapsed to one space, Unicode lower-cased). Built once per text;
+/// what is stored or delivered is never changed. Both passes are linear: the copy is at most about the text's own size
+/// (a post is capped at 32 KiB), there is no regex, and a term is at most 200 bytes.
+pub(crate) struct FloorText {
+    lower: String,
+    folded: String,
+    skeleton: OnceCell<String>,
+    /// The text read with blank-rendering separators as spaces; built only when the text has one (#1827).
+    spaced: Option<String>,
+}
+
+impl FloorText {
+    pub(crate) fn new(text: &str) -> Self {
+        FloorText {
+            lower: text.to_lowercase(),
+            folded: fold_lower(text),
+            skeleton: OnceCell::new(),
+            spaced: text.chars().any(is_blank).then(|| spaced_lower(text)),
+        }
+    }
+
+    /// Whether `term` is in the text as written (any case) or through the disguises above. The plain test is kept, so
+    /// the floor refuses everything it did before, and a term written in the script the fold rewrites inside a mixed word
+    /// is still found as written.
+    pub(crate) fn contains(&self, term: &str) -> bool {
+        self.lower.contains(&term.to_lowercase())
+            || found(&self.folded, &fold_lower(term))
+            || self.spaced_contains(term)
+            || self.skeleton_contains(term)
+    }
+
+    /// A filler or blank between two words reads as a separator: `Cafe<U+3164>Noir` is `Cafe Noir` (the reading that
+    /// drops it, the folded view, stays for a filler inside a word).
+    fn spaced_contains(&self, term: &str) -> bool {
+        self.spaced
+            .as_deref()
+            .is_some_and(|spaced| found(spaced, &spaced_lower(term)))
+    }
+
+    /// A term with a letter that is not a lookalike (so not a Latin word in disguise) is also found by skeleton, built
+    /// on first use; a term whose skeleton is all ASCII or has no letter outside ASCII is the all-script case (#1822).
+    fn skeleton_contains(&self, term: &str) -> bool {
+        let wanted = skeleton(term);
+        has_letter_outside_ascii(&wanted)
+            && self
+                .skeleton
+                .get_or_init(|| skeleton(&self.lower))
+                .contains(&wanted)
+    }
+}
+
+/// Whether a non-empty `wanted` occurs in `hay` (an empty one would match every text).
+fn found(hay: &str, wanted: &str) -> bool {
+    !wanted.is_empty() && hay.contains(wanted)
+}
+
+fn has_letter_outside_ascii(text: &str) -> bool {
+    text.chars().any(|c| !c.is_ascii() && c.is_alphabetic())
+}
