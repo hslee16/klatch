@@ -2,6 +2,7 @@
 //! permission modes the hooks recorded for its members.
 
 use super::{Report, Status};
+use klatch::domain::shown_path;
 use klatch::keys::Key;
 use klatch::sync::within;
 use std::path::{Path, PathBuf};
@@ -31,7 +32,7 @@ type KeyProbe = (Option<String>, Result<KeyState, String>);
 
 /// Whether the store key exists, and if it does, whether it opens the store (#1585), and if not whether the key is
 /// at fault (#1701).
-enum KeyState {
+pub(super) enum KeyState {
     Missing,
     Opens,
     /// The key exists but the store could not be opened for another reason (permissions, a lock, a damaged file): the
@@ -67,10 +68,15 @@ fn probe_key(db: &Path) -> Option<KeyProbe> {
     })
 }
 
+/// The place of a key kept in files under `dir` (`KLATCH_KEY_DIR`).
+pub(super) fn key_dir_place(dir: &std::ffi::OsStr) -> String {
+    format!("key files in {}", shown_path(&PathBuf::from(dir)))
+}
+
 /// Where the key lives, as far as the environment and the platform say.
 fn key_place(warned: bool) -> String {
     if let Some(dir) = std::env::var_os("KLATCH_KEY_DIR") {
-        format!("key files in {}", PathBuf::from(dir).display())
+        key_dir_place(&dir)
     } else if std::env::var_os("KLATCH_IDENTITY_FILE").is_some() {
         "this worker's key bundle".to_string()
     } else if cfg!(target_os = "macos") {
@@ -83,13 +89,13 @@ fn key_place(warned: bool) -> String {
 }
 
 /// A store that needs no key check: there is none yet, or it is an old plaintext one. `None` when it is encrypted.
-fn unkeyed_store(db: &Path) -> Option<(Status, String, Option<&'static str>)> {
+pub(super) fn unkeyed_store(db: &Path) -> Option<(Status, String, Option<&'static str>)> {
     if !db.exists() {
         return Some((
             Status::Ok,
             format!(
                 "store: no store yet at {}; it is created on first use",
-                db.display()
+                shown_path(db)
             ),
             None,
         ));
@@ -97,10 +103,32 @@ fn unkeyed_store(db: &Path) -> Option<(Status, String, Option<&'static str>)> {
     klatch::store::encrypt::is_plaintext(db).then(|| {
         (
             Status::Warn,
-            format!("store: {} is not encrypted (an old prototype store); klatch converts it, keeping a verified backup, the next time any command opens it", db.display()),
+            format!("store: {} is not encrypted (an old prototype store); klatch converts it, keeping a verified backup, the next time any command opens it", shown_path(db)),
             Some("run any klatch command once, for example: klatch who lobby"),
         )
     })
+}
+
+/// The store line when the keystore did not answer in time.
+pub(super) fn keystore_stuck_line(db: &Path) -> String {
+    format!(
+        "store: {} is encrypted, but the keystore did not answer within {} seconds; a dialog asking whether klatch may read the key is probably waiting for you",
+        shown_path(db),
+        KEYSTORE_PATIENCE.as_secs()
+    )
+}
+
+/// The archives line when the store key could not be read.
+pub(super) fn archives_no_key_line(dir: &Path) -> String {
+    format!(
+        "archives: {} exists but the store key could not be read, so the files were not checked",
+        shown_path(dir)
+    )
+}
+
+/// The archives line when the directory could not be listed.
+pub(super) fn archives_unlistable_line(dir: &Path) -> String {
+    format!("archives: {} could not be listed", shown_path(dir))
 }
 
 pub(super) fn check_store(r: &mut Report, home: Option<&Path>) {
@@ -119,7 +147,7 @@ pub(super) fn check_store(r: &mut Report, home: Option<&Path>) {
     let Some((warning, found)) = probe_key(&db) else {
         r.add(
             Status::Fail,
-            format!("store: {} is encrypted, but the keystore did not answer within {} seconds; a dialog asking whether klatch may read the key is probably waiting for you", db.display(), KEYSTORE_PATIENCE.as_secs()),
+            keystore_stuck_line(&db),
             Some("answer the dialog (choose Always Allow), or run any klatch command once from a terminal; see #371 and #372"),
         );
         return;
@@ -131,22 +159,22 @@ pub(super) fn check_store(r: &mut Report, home: Option<&Path>) {
 }
 
 /// The store line for an encrypted store: its key is in `place`, is not there, or could not be read.
-fn report_key(r: &mut Report, db: &Path, place: &str, found: Result<KeyState, String>) {
+pub(super) fn report_key(r: &mut Report, db: &Path, place: &str, found: Result<KeyState, String>) {
     match found {
         Ok(KeyState::WrongKey(why)) => r.add(
             Status::Fail,
-            format!("store: the key in {place} does not open the store at {}: {why}; growth, proof and passphrase checks were skipped", db.display()),
+            format!("store: the key in {place} does not open the store at {}: {why}; growth, proof and passphrase checks were skipped", shown_path(db)),
             Some("this is the wrong key for this store; restore the right key, or klatch admin recover (it asks for the recovery code)"),
         ),
         Ok(KeyState::DoesNotOpen(why)) => r.add(
             Status::Fail,
-            format!("store: the store at {} could not be opened (the key in {place} was found): {why}; growth, proof and passphrase checks were skipped", db.display()),
+            format!("store: the store at {} could not be opened (the key in {place} was found): {why}; growth, proof and passphrase checks were skipped", shown_path(db)),
             Some("check the file's permissions and owner, and that no other program holds it open; the key is not known to be at fault"),
         ),
-        Ok(KeyState::Opens) => r.add(Status::Ok, format!("store: {}, encrypted; the key is in {place}", db.display()), None),
+        Ok(KeyState::Opens) => r.add(Status::Ok, format!("store: {}, encrypted; the key is in {place}", shown_path(db)), None),
         Ok(KeyState::Missing) => r.add(
             Status::Fail,
-            format!("store: {} is encrypted and its key is not in {place}", db.display()),
+            format!("store: {} is encrypted and its key is not in {place}", shown_path(db)),
             Some("klatch admin recover (it asks for the recovery code); without the key or the code the data cannot be read"),
         ),
         Err(e) => r.add(Status::Fail, format!("store: the key in {place} could not be read: {e}"), Some("check the keystore, or klatch admin recover")),
@@ -164,24 +192,20 @@ pub(super) fn check_archives(r: &mut Report, home: Option<&Path>) {
     let Some(key) = key_within_patience(&db) else {
         r.add(
             Status::Warn,
-            format!("archives: {} exists but the store key could not be read, so the files were not checked", dir.display()),
+            archives_no_key_line(&dir),
             Some("fix the store line above first; archives open only with the store key"),
         );
         return;
     };
     let Ok(found) = klatch::store::list_archives(&dir, &key) else {
-        r.add(
-            Status::Warn,
-            format!("archives: {} could not be listed", dir.display()),
-            None,
-        );
+        r.add(Status::Warn, archives_unlistable_line(&dir), None);
         return;
     };
     report_archives(r, &dir, &found);
 }
 
 /// One line for each archive file that is not good, then one line counting the good ones.
-fn report_archives(r: &mut Report, dir: &Path, found: &[klatch::store::ArchiveInfo]) {
+pub(super) fn report_archives(r: &mut Report, dir: &Path, found: &[klatch::store::ArchiveInfo]) {
     use klatch::store::ArchiveState;
     for a in found {
         report_bad_archive(r, a);
@@ -199,7 +223,7 @@ fn report_archives(r: &mut Report, dir: &Path, found: &[klatch::store::ArchiveIn
     if files > 0 {
         r.add(
             Status::Ok,
-            format!("archives: {files} file{}, {messages} messages, {bytes} bytes in {}; each opens with the store key and passes the page check", if files == 1 { "" } else { "s" }, dir.display()),
+            format!("archives: {files} file{}, {messages} messages, {bytes} bytes in {}; each opens with the store key and passes the page check", if files == 1 { "" } else { "s" }, shown_path(dir)),
             None,
         );
     }
@@ -212,12 +236,12 @@ fn report_bad_archive(r: &mut Report, a: &klatch::store::ArchiveInfo) {
         ArchiveState::Ok { .. } => {}
         ArchiveState::Unreadable(why) => r.add(
             Status::Fail,
-            format!("archives: {} is unusable: {why}", a.path.display()),
+            format!("archives: {} is unusable: {why}", shown_path(&a.path)),
             Some("restore this file from a backup; messages archived into it stay tombstones in the live store until a good copy can be restored, and nothing else is affected"),
         ),
         ArchiveState::Partial => r.add(
             Status::Warn,
-            format!("archives: {} was left by an interrupted `klatch admin archive`", a.path.display()),
+            format!("archives: {} was left by an interrupted `klatch admin archive`", shown_path(&a.path)),
             Some("remove it; the live messages were not changed (an archive is put in place before any message becomes a tombstone)"),
         ),
     }
@@ -405,7 +429,7 @@ pub(super) fn report_recovery_attempts(r: &mut Report, n: u32, file: &Path) {
         format!(
             "{} recorded in {} and no recovery has settled any yet (a count of {} means the file could not be read safely: a link, a pipe or one over the size cap)",
             klatch::proof::attempts_phrase(n),
-            file.display(),
+            shown_path(file),
             u32::MAX
         ),
         Some("if these were not you, someone is guessing the recovery code (it carries 256 bits, so this is detection, not a risk of success); the file is audited and removed the next time a recovery succeeds and the store opens"),

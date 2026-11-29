@@ -2,6 +2,7 @@
 
 use super::{Report, Status};
 use crate::init::{HookKind, hook_program, installed_hooks};
+use klatch::domain::{shown, shown_path};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -46,7 +47,10 @@ fn hook_problem(installed: &Installed, exe: &Path) -> Option<(Status, String)> {
         if !Path::new(program).is_file() {
             return Some((
                 Status::Fail,
-                format!("the {event} hook runs {program}, which does not exist"),
+                format!(
+                    "the {event} hook runs {}, which does not exist",
+                    shown(program)
+                ),
             ));
         }
         let same = std::fs::canonicalize(program).ok() == std::fs::canonicalize(exe).ok();
@@ -54,8 +58,9 @@ fn hook_problem(installed: &Installed, exe: &Path) -> Option<(Status, String)> {
             problem = Some((
                 Status::Warn,
                 format!(
-                    "the {event} hook runs {program}, not this binary ({})",
-                    exe.display()
+                    "the {event} hook runs {}, not this binary ({})",
+                    shown(program),
+                    shown_path(exe)
                 ),
             ));
         }
@@ -83,7 +88,7 @@ fn report_place(r: &mut Report, place: &Place, installed: &Installed, exe: &Path
                 format!(
                     "hooks ({label}): klatch runs on {} from {}",
                     events.join(", "),
-                    path.display()
+                    shown_path(path)
                 ),
                 None,
             );
@@ -108,7 +113,10 @@ fn check_place(r: &mut Report, place: &Place, exe: &Path) -> Option<Optional> {
         Err(e) => {
             r.add(
                 Status::Warn,
-                format!("hooks ({label}): {} could not be read: {e}", path.display()),
+                format!(
+                    "hooks ({label}): {} could not be read: {e}",
+                    shown_path(path)
+                ),
                 None,
             );
             return None;

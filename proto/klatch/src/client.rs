@@ -5,6 +5,7 @@
 //! more (an [`Identity`]). Over `klatch-server http` (feature `client-http`, #1122) a bearer credential and the member name
 //! say who you are, and the stream is server-sent events. A frame type or field this version does not know is ignored.
 
+use crate::domain::shown_path;
 use crate::protocol::{
     Attribution, ClientFrame, PROTOCOL_VERSION, ServerFrame, decode_server_line, encode_line,
 };
@@ -163,7 +164,7 @@ impl Client {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| Error::Session(format!("could not start {}: {e}", binary.display())))?;
+            .map_err(|e| Error::Session(format!("could not start {}: {e}", shown_path(binary))))?;
         let stdout = child
             .stdout
             .take()
@@ -425,5 +426,22 @@ impl Drop for Client {
         if let Some(child) = self.child.as_mut() {
             let _ = child.wait();
         }
+    }
+}
+
+#[cfg(test)]
+mod path_echo_tests {
+    use super::*;
+    use crate::domain::path_echo_fixture::{clean, nasty_gone};
+
+    /// #1805: the path of the binary comes from the integrator's configuration (a flag, an environment variable) and
+    /// may be named in the error; it must not reach a log or a terminal raw.
+    #[test]
+    fn a_binary_that_cannot_start_is_named_escaped() {
+        let e = Client::connect(&nasty_gone().join("klatch"), &[])
+            .err()
+            .expect("an error");
+        assert!(matches!(e, Error::Session(_)));
+        clean(&e.to_string());
     }
 }

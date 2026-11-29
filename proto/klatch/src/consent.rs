@@ -5,6 +5,7 @@
 
 use crate::init::{self, HookKind, Io, Places, Scope, Switch};
 use anyhow::{Context, bail};
+use klatch::domain::shown_path;
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -242,7 +243,7 @@ struct Change {
 /// Print the consents of each scope, read only.
 fn show(scope: Scope, io: &mut Io, places: &Places) -> anyhow::Result<()> {
     for (label, path) in init::targets(scope, places)? {
-        writeln!(io.out, "{label} ({}):", path.display())?;
+        writeln!(io.out, "{label} ({}):", shown_path(&path))?;
         match init::read_settings(&path)?.as_ref().and_then(read_state) {
             Some(state) => {
                 for line in state.lines() {
@@ -269,13 +270,13 @@ fn plan(
             writeln!(
                 io.out,
                 "{} ({label}): klatch is not installed here, skipped",
-                path.display()
+                shown_path(&path)
             )?;
             continue;
         };
         let mut new = old.clone();
         apply(&mut new, setting)
-            .map_err(|e| anyhow::anyhow!("{}: {e}; nothing was written", path.display()))?;
+            .map_err(|e| anyhow::anyhow!("{}: {e}; nothing was written", shown_path(&path)))?;
         changes.push(Change {
             label,
             path,
@@ -305,18 +306,18 @@ fn write_changes(changes: Vec<Change>, yes: bool, io: &mut Io) -> anyhow::Result
             writeln!(
                 io.out,
                 "{} ({label}): already set, nothing to change",
-                path.display()
+                shown_path(&path)
             )?;
             continue;
         }
-        writeln!(io.out, "{} ({label}):", path.display())?;
+        writeln!(io.out, "{} ({label}):", shown_path(&path))?;
         let diff = init::diff(
             &serde_json::to_string_pretty(&old)?,
             &serde_json::to_string_pretty(&new)?,
         );
         write!(io.out, "{diff}")?;
-        if !yes && !io.ask(&format!("Write {}?", path.display()), false)? {
-            writeln!(io.out, "skipped {}", path.display())?;
+        if !yes && !io.ask(&format!("Write {}?", shown_path(&path)), false)? {
+            writeln!(io.out, "skipped {}", shown_path(&path))?;
             continue;
         }
         init::write_settings(&path, &serde_json::to_string_pretty(&new)?, io)?;
@@ -438,5 +439,117 @@ mod tests {
         ] {
             assert!(Setting::parse(n, v).is_err(), "{n} {v}");
         }
+    }
+}
+
+#[cfg(test)]
+mod path_echo_tests {
+    //! #1805: `klatch consent` names each settings file in its lines and errors; a project directory with an escape
+    //! sequence, a bidi override or a zero width character in its name must reach the terminal escaped.
+    use super::*;
+    use crate::path_echo_fixture::{Scratch, clean, err};
+    use serde_json::json;
+    use std::io::Cursor;
+    use std::path::Path;
+
+    fn run_in(
+        project: &Path,
+        (name, value): (&str, &str),
+        yes: bool,
+        answers: &str,
+    ) -> (String, anyhow::Result<()>) {
+        let mut input = Cursor::new(answers.as_bytes().to_vec());
+        let mut out = Vec::new();
+        let options = Options {
+            scope: Some(Scope::Project),
+            name: (!name.is_empty()).then(|| name.to_string()),
+            value: (!value.is_empty()).then(|| value.to_string()),
+            yes,
+        };
+        let places = Places {
+            project_dir: project,
+            home: None,
+            bin: Path::new("/opt/klatch/klatch"),
+            codex_home: None,
+        };
+        let r = run(
+            &options,
+            &mut Io {
+                input: &mut input,
+                out: &mut out,
+            },
+            &places,
+        );
+        (String::from_utf8(out).unwrap(), r)
+    }
+
+    fn install(project: &Path, settings: &Value) {
+        let file = project.join(".claude").join("settings.local.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, settings.to_string()).unwrap();
+    }
+
+    fn installed() -> Value {
+        init::merge_hooks(None, "/opt/klatch/klatch", None, true).unwrap()
+    }
+
+    #[test]
+    fn showing_the_consents_names_the_settings_file_escaped() {
+        let s = Scratch::new("consent-show");
+        let project = s.nasty();
+        let (out, r) = run_in(&project, ("", ""), false, "");
+        r.unwrap();
+        clean(&out);
+        install(&project, &installed());
+        let (out, r) = run_in(&project, ("", ""), false, "");
+        r.unwrap();
+        clean(&out);
+    }
+
+    #[test]
+    fn a_scope_without_klatch_is_skipped_naming_the_file_escaped() {
+        let s = Scratch::new("consent-skip");
+        let project = s.nasty();
+        let (out, r) = run_in(&project, ("join", "off"), true, "");
+        assert!(r.is_err());
+        assert!(out.contains("not installed here, skipped"), "{out}");
+        clean(&out);
+    }
+
+    #[test]
+    fn a_consent_already_set_names_the_file_escaped() {
+        let s = Scratch::new("consent-set");
+        let project = s.nasty();
+        install(&project, &installed());
+        let (out, r) = run_in(&project, ("join", "on"), true, "");
+        r.unwrap();
+        assert!(out.contains("already set"), "{out}");
+        clean(&out);
+    }
+
+    #[test]
+    fn a_change_names_the_file_in_the_question_the_skip_and_the_write() {
+        let s = Scratch::new("consent-change");
+        let project = s.nasty();
+        install(&project, &installed());
+        let (out, r) = run_in(&project, ("join", "off"), false, "n\n");
+        r.unwrap();
+        assert!(out.contains("Write ") && out.contains("skipped"), "{out}");
+        clean(&out);
+        let (out, r) = run_in(&project, ("join", "off"), true, "");
+        r.unwrap();
+        assert!(out.contains("wrote"), "{out}");
+        clean(&out);
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_applied_is_refused_naming_the_file_escaped() {
+        let s = Scratch::new("consent-refuse");
+        let project = s.nasty();
+        let mut v = installed();
+        v["hooks"]["PreToolUse"] = json!("wrong");
+        install(&project, &v);
+        let (_, r) = run_in(&project, ("enforce", "on"), true, "");
+        clean(&err(r));
     }
 }

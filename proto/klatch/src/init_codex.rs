@@ -5,6 +5,7 @@
 
 use crate::init::{self, Io, Options, Places, Plan};
 use anyhow::{Context, bail};
+use klatch::domain::shown_path;
 
 /// The flag that makes the member come from the hook's own session id and working directory (#341).
 const MODE: &str = "--codex";
@@ -72,7 +73,7 @@ pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()
     let merged = init::merge_commands(existing.as_ref(), |event| {
         init::command_with(bin, MODE, event, (board.as_deref(), join))
     })
-    .map_err(|e| anyhow::anyhow!("{}: {e}; nothing was written", path.display()))?;
+    .map_err(|e| anyhow::anyhow!("{}: {e}; nothing was written", shown_path(&path)))?;
     init::apply(
         Plan {
             label: "codex",

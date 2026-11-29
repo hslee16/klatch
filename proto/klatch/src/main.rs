@@ -13,6 +13,11 @@ mod doctor;
 mod init;
 mod init_codex;
 mod judge;
+/// The hostile path and the checks of the path echo tests (#1805), compiled into the binary's tests too.
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "domain/path_echo_fixture.rs"]
+mod path_echo_fixture;
 mod roles;
 mod run;
 /// The scratch-directory guard of the library's store tests, compiled into the binary's tests too (#812).

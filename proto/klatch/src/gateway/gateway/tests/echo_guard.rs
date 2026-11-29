@@ -251,7 +251,8 @@ fn split_args(t: &[Tok]) -> Vec<&[Tok]> {
     out
 }
 
-/// Whether the expression is exactly one call of `shown`: the identifier `shown` (alone or as the last path segment)
+/// Whether the expression is exactly one call of `shown` (or of `shown_path`, which is `shown` of a path, #1805): the
+/// identifier (alone or as the last path segment)
 /// and then a parenthesis that closes at the very end. `xshown(..)` and `shown(a).b` are not.
 fn is_shown_call(e: &[Tok]) -> bool {
     let e = if e.first() == Some(&Tok::P('&')) {
@@ -262,7 +263,9 @@ fn is_shown_call(e: &[Tok]) -> bool {
     let Some(open) = e.iter().position(|x| *x == Tok::P('(')) else {
         return false;
     };
-    if open == 0 || !matches!(&e[open - 1], Tok::Id(f) if f == "shown" || f == "audit_target") {
+    if open == 0
+        || !matches!(&e[open - 1], Tok::Id(f) if f == "shown" || f == "shown_path" || f == "audit_target")
+    {
         return false;
     }
     // before `shown`: only path segments `a::b::`
@@ -739,7 +742,7 @@ pub(super) fn raw_echoes(file: &str, src: &str) -> Vec<Echo> {
             if matches!(field, Some("rule" | "secs_left" | "held_secs" | "deadlock")) {
                 continue;
             }
-            let rooted = matches!(piece.first(), Some(Tok::Id(r)) if !matches!(r.as_str(), "String" | "format" | "shown" | "audit_target"));
+            let rooted = matches!(piece.first(), Some(Tok::Id(r)) if !matches!(r.as_str(), "String" | "format" | "shown" | "shown_path" | "audit_target"));
             // a conversion at the top level of the argument, not inside a call it contains
             let mut depth = 0i32;
             let mut converts = false;
@@ -1163,6 +1166,10 @@ fn the_scanner_passes_what_is_safe() {
         (
             "shown by path",
             r#"fn f() { Err(Error::Invalid(format!("bad {}", crate::domain::shown(member)))) }"#,
+        ),
+        (
+            "shown_path of a path (#1805)",
+            r#"fn f() { Err(Error::Invalid(format!("bad {}", shown_path(&path)))) }"#,
         ),
         (
             "shown of a reference",

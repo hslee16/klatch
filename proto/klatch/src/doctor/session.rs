@@ -2,6 +2,7 @@
 //! with its liveness probe.
 
 use super::{Report, Status};
+use klatch::domain::shown_path;
 use klatch::harness::PsTable;
 use std::path::Path;
 
@@ -82,19 +83,20 @@ pub(super) fn check_session(r: &mut Report) {
     }
 }
 
+/// The line for a registry directory that is not there.
+pub(super) fn no_registry_line(dir: &Path) -> String {
+    format!(
+        "registry: no harness registry at {} (Claude Code has not run here)",
+        shown_path(dir)
+    )
+}
+
 pub(super) fn check_registry(r: &mut Report) {
     let Some((registry, domain)) = klatch::member::registry_and_domain() else {
         return;
     };
     if !registry.dir.exists() {
-        r.add(
-            Status::Ok,
-            format!(
-                "registry: no harness registry at {} (Claude Code has not run here)",
-                registry.dir.display()
-            ),
-            None,
-        );
+        r.add(Status::Ok, no_registry_line(&registry.dir), None);
         return;
     }
     let found = klatch::harness::list(&registry, &PsTable, domain);

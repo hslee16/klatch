@@ -20,6 +20,7 @@
 //! record. A project that is not recorded as trusted is reported unchecked, since Codex then loads none of its hooks.
 
 use super::{Finding, finding};
+use klatch::domain::shown_path;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
@@ -282,6 +283,7 @@ fn judge(file: &Path, events: &Events, trusted: &HashMap<String, String>) -> Vec
     slots(events)
         .filter(|(.., h)| crate::init::is_klatch_command(&h.command))
         .map(|(event, n, m, group, h)| {
+            // the key is matched against Codex's own record, never printed: it stays the raw path
             let key = format!("{}:{}:{n}:{m}", file.display(), snake(event));
             (
                 event.to_string(),
@@ -346,8 +348,8 @@ fn source_finding(label: &str, file: &Path, config: &Path, judged: &[(String, Tr
             true,
             format!(
                 "{label}: klatch's hooks in {} have a trust record in {} that matches their current definition",
-                file.display(),
-                config.display()
+                shown_path(file),
+                shown_path(config)
             ),
             None,
         );
@@ -356,7 +358,7 @@ fn source_finding(label: &str, file: &Path, config: &Path, judged: &[(String, Tr
         false,
         format!(
             "{label}: klatch hook(s) in {} will be skipped silently in `codex exec`: {}",
-            file.display(),
+            shown_path(file),
             problems.join("; ")
         ),
         Some(FIX),
@@ -427,8 +429,8 @@ fn project_finding(
             false,
             format!(
                 "codex hooks (project): klatch hooks in {} cannot be checked: Codex loads a project .codex layer only when the project is trusted, and this project is not recorded as trusted in {}",
-                file.display(),
-                config.display()
+                shown_path(&file),
+                shown_path(config)
             ),
             Some("open Codex in this project and review the hooks in /hooks"),
         ));
@@ -456,7 +458,7 @@ pub fn hook_findings(codex_home: &Path, project_dir: Option<&Path>) -> Vec<Findi
                 false,
                 format!(
                     "codex hooks: {} is not valid JSON, so klatch cannot tell whether its hooks are trusted",
-                    file.display()
+                    shown_path(&file)
                 ),
                 None,
             )),
@@ -482,6 +484,10 @@ fn sourced(
     let judged = judge(file, events, trusted);
     (!judged.is_empty()).then(|| source_finding("codex hooks", file, config, &judged))
 }
+
+#[cfg(test)]
+#[path = "path_echo_tests.rs"]
+mod path_echo_tests;
 
 #[cfg(test)]
 mod tests {

@@ -511,7 +511,7 @@ pub fn failed_attempt_note(db: &std::path::Path) -> String {
     format!(
         "klatch: that recovery code was wrong; {} on record in {} until a recovery succeeds (`klatch doctor` shows the count)",
         attempts_phrase(filelimit::attempts(db)),
-        filelimit::path_for(db).display()
+        crate::domain::shown_path(&filelimit::path_for(db))
     )
 }
 
