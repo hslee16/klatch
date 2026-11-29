@@ -114,6 +114,19 @@ fn hostile_names_paths_and_status_text_cannot_inject_lines_or_controls() {
 }
 
 #[test]
+fn hidden_characters_in_a_path_are_escaped_so_two_paths_do_not_look_alike() {
+    let mut r = room("lobby");
+    r.claims = vec![
+        claim("src/a\u{202e}txt.exe", "bob", 50),
+        claim("src/atxt.exe", "bob", 50),
+    ];
+    let out = render_summary(&[r], 0, 0, NOW);
+    no_control_or_bidi(&out);
+    assert!(out.contains("src/a\\u{202e}txt.exe"), "{out}");
+    assert!(out.contains("src/atxt.exe"), "{out}");
+}
+
+#[test]
 fn every_line_is_clipped_and_long_status_text_is_cut() {
     let mut r = room("lobby");
     r.board.members = vec![member("alice", 1, Some(&"x".repeat(5000)))];
@@ -431,4 +444,51 @@ fn cap_listing_stops_at_either_limit_and_counts_what_it_left() {
     assert_eq!(cap_listing(body, 1000, 14), ("aaaa\nbbbb\n".to_string(), 2));
     assert_eq!(cap_listing(body, 1000, 20), (body.to_string(), 0));
     assert_eq!(cap_listing(body, 4, 1000), (body.to_string(), 0));
+}
+
+/// #1798 (B): ZWNJ, ZWJ, VS16 and the no-break spaces are allowed in a claim path but escaped in the summary.
+#[test]
+fn an_allowed_invisible_character_in_a_claim_path_is_escaped_in_the_summary() {
+    use crate::domain::claim_chars_corpus::{all_allowed, assert_allowed_escaped};
+    let mut r = room("lobby");
+    r.claims = vec![claim(&all_allowed(), "bob", 50)];
+    assert_allowed_escaped(&render_summary(&[r], 0, 0, NOW));
+}
+
+/// Mutant m25 of #1798: a claim path has its own column, cut to 48 characters (escapes kept whole) before the row cap.
+#[test]
+fn a_long_claim_path_is_cut_to_its_column_and_an_escape_is_kept_whole() {
+    let mut r = room("lobby");
+    let long = format!("{}\u{200c}{}", "p".repeat(36), "q".repeat(30));
+    r.claims = vec![claim(&long, "bob", 50)];
+    let out = render_summary(&[r], 0, 0, NOW);
+    // 36 letters and the 8 character escape leave room for two more before the `..` mark (48 in all)
+    let want = format!("{}\\u{{200c}}qq..  bob", "p".repeat(36));
+    assert!(out.contains(&want), "{out}");
+    assert!(!out.contains("qqq"), "{out}");
+}
+
+/// Review of 91d2333c: a real ZWNJ path and the ASCII text of its escape look different in the summary.
+#[test]
+fn a_real_zwnj_path_and_its_typed_escape_look_different_in_the_summary() {
+    use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ, assert_told_apart};
+    let shown = |path: &str| {
+        let mut r = room("lobby");
+        r.claims = vec![claim(path, "bob", 50)];
+        render_summary(&[r], 0, 0, NOW)
+    };
+    assert_told_apart(&shown(REAL_ZWNJ), &shown(LITERAL_ESCAPE));
+}
+
+/// The row cap keeps the escapes its fields wrote as they are (not `\u{5c}u{..}` again) and still escapes what a field
+/// let through raw: a hidden character, a control character, a bare backslash, a backslash that starts no escape.
+#[test]
+fn the_row_cap_keeps_field_escapes_and_escapes_anything_raw() {
+    assert_eq!(row_pieces("a\\u{200c}b").concat(), "a\\u{200c}b");
+    assert_eq!(row_pieces("a\\u{5c}u{41}").concat(), "a\\u{5c}u{41}");
+    assert_eq!(row_pieces("\u{200c}\u{1b}x").concat(), "\\u{200c} x");
+    for raw in ["\\", "\\u", "\\u{", "\\u{}", "\\u{zz}", "\\u{1234567}"] {
+        assert!(row_pieces(raw).concat().starts_with("\\u{5c}"), "{raw}");
+    }
+    assert_eq!(row_pieces("x\\u{200c}y").len(), 3);
 }

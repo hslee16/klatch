@@ -449,9 +449,70 @@ fn a_release_that_finds_no_claim_names_a_hostile_path_capped_and_ascii() {
     let g = gateway();
     let me = who("bob");
     g.join(&me, "lobby").unwrap();
-    // a claim path may hold bidi and tag characters (no control characters), up to 1024 bytes
-    let path = format!("/{}\u{202e}\u{e0041}x", "p".repeat(900));
+    // a claim path may hold letters of any script, up to 1024 bytes (bidi and tag characters are refused, #1798)
+    let path = format!("/{}\u{e9}\u{6587}x", "p".repeat(900));
     let e = g.release(&me, "lobby", &path).unwrap_err();
     assert!(e.to_string().contains("no claim"), "{e}");
     assert_bounded(&e.to_string(), "release no claim");
+    let spoof = format!("/{}\u{202e}\u{e0041}x", "p".repeat(900));
+    let e = g.release(&me, "lobby", &spoof).unwrap_err().to_string();
+    assert!(e.contains("no claim"), "{e}");
+    assert!(!e.contains(['\u{202e}', '\u{e0041}']), "{e:?}");
+    assert_bounded(&e, "release spoofed path");
+}
+
+#[test]
+fn a_claim_with_a_bidi_path_or_reason_is_refused_and_stores_nothing() {
+    use crate::gateway::ClaimSpec;
+    let g = gateway();
+    let me = who("bob");
+    g.join(&me, "lobby").unwrap();
+    let bad = [
+        ClaimSpec::new("src/\u{202e}txt.exe", 60, ""),
+        ClaimSpec::new("src/a.rs", 60, "x\u{200b}y"),
+        ClaimSpec::new("src/a.rs", 60, "x\u{2800}y"),
+    ];
+    for spec in &bad {
+        let e = g.claim(&me, "lobby", spec).unwrap_err().to_string();
+        assert!(e.contains("bad claim"), "{e}");
+        assert!(!e.contains(['\u{202e}', '\u{200b}', '\u{2800}']), "{e:?}");
+    }
+    assert!(g.claims(&me, "lobby").unwrap().is_empty());
+    g.claim(
+        &me,
+        "lobby",
+        &ClaimSpec::new("src/caf\u{e9}.rs", 60, "\u{6587}"),
+    )
+    .unwrap();
+}
+
+/// Review of 91d2333c: the editor's `claims` view is read by a person, so the path and reason of each claim are shown
+/// escaped (a real ZWNJ and the ASCII text of its escape look different); the gateway and the wire keep them raw.
+#[test]
+fn the_claims_view_shows_a_real_zwnj_and_its_typed_escape_differently() {
+    use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ, assert_told_apart};
+    use crate::gateway::ClaimSpec;
+    let g = gateway();
+    for p in [REAL_ZWNJ, LITERAL_ESCAPE] {
+        g.claim(&who("alice"), "r", &ClaimSpec::new(p, 60, p))
+            .unwrap();
+    }
+    let (text, _) = ask(&g, "claims r");
+    let v: Value = serde_json::from_str(&text).expect("the claims view is JSON");
+    let rows = v["claims"].as_array().unwrap();
+    let field = |row: usize, k: &str| rows[row][k].as_str().unwrap().to_string();
+    let (real, literal) = if field(0, "path").contains("\\u{5c}") {
+        (1, 0)
+    } else {
+        (0, 1)
+    };
+    assert_told_apart(&field(real, "path"), &field(literal, "path"));
+    assert_told_apart(&field(real, "reason"), &field(literal, "reason"));
+    let raw: Vec<String> = g
+        .claims(&who("alice"), "r")
+        .unwrap()
+        .into_iter()
+        .map(|c| c.path)
+        .collect();
+    assert!(raw.contains(&REAL_ZWNJ.to_string()) && raw.contains(&LITERAL_ESCAPE.to_string()));
 }

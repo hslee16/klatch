@@ -154,6 +154,27 @@ fn never_claimed_and_unusable_paths_are_skipped() {
     assert!(held(&g, "lobby").is_empty());
 }
 
+/// Review of #1802: the passive path takes the same refusal as an explicit claim path.
+#[test]
+fn a_path_with_a_bidi_or_invisible_character_is_never_claimed_passively() {
+    let g = open();
+    g.join(&alice(), "lobby").unwrap();
+    for bad in ["\u{202e}", "\u{200b}", "\u{2800}", "\u{e0041}", "\u{fff0}"] {
+        let p = format!("src/a{bad}txt.exe");
+        assert_eq!(
+            g.passive_claim(&alice(), &p).unwrap(),
+            PassiveOutcome::Skipped,
+            "{p:?}"
+        );
+        assert_eq!(crate::domain::passive_path(&p), None, "{p:?}");
+    }
+    assert!(held(&g, "lobby").is_empty());
+    assert_eq!(
+        crate::domain::passive_path("src/caf\u{e9}.rs").as_deref(),
+        Some("src/caf\u{e9}.rs")
+    );
+}
+
 #[test]
 fn the_lobby_is_the_room_and_ask_rooms_and_direct_messages_are_never_used() {
     let g = open();

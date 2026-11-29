@@ -1,4 +1,4 @@
-use crate::domain::{BudgetLevel, Claim, Message, OpenAsk, ReleasedClaim, flat};
+use crate::domain::{BudgetLevel, Claim, Message, OpenAsk, ReleasedClaim, flat, safe_line};
 
 /// What one room contributes to a hook's output.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -488,6 +488,11 @@ fn render_within_at(digests: &[RoomDigest], now: i64, budget: usize, level: Budg
         out.push_str(&collapsed_line(collapsed));
     }
     out
+}
+
+/// A claim's own text (a path, a release note) as one bounded line with hidden characters escaped, an escape never cut.
+pub(crate) fn claim_clip(text: &str) -> String {
+    crate::domain::safe_clip(text, 160)
 }
 
 /// Ask text as one bounded line: a hook must not let an ask forge lines or grow without limit.

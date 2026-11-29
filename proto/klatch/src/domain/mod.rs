@@ -173,14 +173,17 @@ pub use summary::{
     render_summary,
 };
 #[cfg(test)]
+pub(crate) mod claim_chars_corpus;
+#[cfg(test)]
 #[allow(dead_code)]
 pub(crate) mod path_echo_fixture;
 pub use model_bin::{model_bin, model_bin_here};
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
 pub use text::{
-    MAX_AUDIT_TARGET, MAX_PAYLOAD_BYTES, RESERVED_NAMES, TRUNCATED, flat, is_reserved_name,
-    mentions, norm, overlaps, secs_between, shown, shown_path, valid_kind, valid_name,
+    CLAIM_ALLOWED_HIDDEN, MAX_AUDIT_TARGET, MAX_PAYLOAD_BYTES, RESERVED_NAMES, TRUNCATED,
+    claim_refused, flat, hidden_format, is_reserved_name, mentions, norm, overlaps, safe_clip,
+    safe_line, safe_pieces, secs_between, shown, shown_path, unshowable, valid_kind, valid_name,
 };
 #[cfg(kani)]
 pub(crate) use toolguard::clean_bytes;

@@ -239,3 +239,50 @@ fn text_a_member_wrote_cannot_forge_a_line_or_grow_a_section_without_limit() {
         "a line grew without limit"
     );
 }
+
+#[test]
+fn a_claim_path_with_hidden_characters_is_escaped_in_the_card() {
+    let mut cl = claims();
+    cl[0].path = "src/\u{202e}txt.exe\u{2800}".into();
+    let card = card_of(&board(), &cl[0].owner.clone(), None, (&cl, NOW)).unwrap();
+    let text = render_card(&card, "lobby", NOW);
+    assert!(!text.contains(['\u{202e}', '\u{2800}']), "{text:?}");
+    assert!(text.contains("\\u{202e}"), "{text}");
+}
+
+#[test]
+fn a_scope_with_hidden_characters_is_escaped_in_the_card() {
+    let card = card_of(
+        &board(),
+        "alice",
+        Some("git:\u{202e}x\u{2800}".into()),
+        (&claims(), NOW),
+    )
+    .unwrap();
+    let text = render_card(&card, "lobby", NOW);
+    assert!(!text.contains(['\u{202e}', '\u{2800}']), "{text:?}");
+    assert!(text.contains("scope: git:\\u{202e}x\\u{2800}"), "{text}");
+}
+
+/// #1798 (B): ZWNJ, ZWJ, VS16 and the no-break spaces are allowed in a claim path but never shown raw.
+#[test]
+fn an_allowed_invisible_character_in_a_claim_path_is_escaped_in_the_card() {
+    use crate::domain::claim_chars_corpus::{all_allowed, assert_allowed_escaped};
+    let mut cl = claims();
+    cl[0].path = all_allowed();
+    let card = card_of(&board(), &cl[0].owner.clone(), None, (&cl, NOW)).unwrap();
+    assert_allowed_escaped(&render_card(&card, "lobby", NOW));
+}
+
+/// Review of 91d2333c: a real ZWNJ path and the ASCII text of its escape look different in the card.
+#[test]
+fn a_real_zwnj_path_and_its_typed_escape_look_different_in_the_card() {
+    use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ, assert_told_apart};
+    let shown = |path: &str| {
+        let mut cl = claims();
+        cl[0].path = path.into();
+        let card = card_of(&board(), &cl[0].owner.clone(), None, (&cl, NOW)).unwrap();
+        render_card(&card, "lobby", NOW)
+    };
+    assert_told_apart(&shown(REAL_ZWNJ), &shown(LITERAL_ESCAPE));
+}

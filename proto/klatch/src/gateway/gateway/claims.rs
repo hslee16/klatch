@@ -114,7 +114,7 @@ impl<S: Store> Gateway<S> {
     pub fn release(&self, who: &Principal, room: &str, path: &str) -> Result<()> {
         check_member(who)?;
         check_room(room)?;
-        check_path(path)?;
+        check_release_path(path)?;
         let path = crate::domain::canonical_claim_path(path);
         let path = path.as_str();
         self.authorize(who, &Operation::release(room, path))?;
@@ -133,7 +133,7 @@ impl<S: Store> Gateway<S> {
     ) -> Result<()> {
         check_member(who)?;
         check_room(room)?;
-        check_path(path)?;
+        check_release_path(path)?;
         let path = crate::domain::canonical_claim_path(path);
         let path = path.as_str();
         self.refuse_text(who, (room, "release"), note)?;

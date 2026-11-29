@@ -2,7 +2,7 @@
 //! blocked; a shell command that only mentions one gets a warning, because a shell can touch anything. This is a
 //! guardrail and not a boundary: a claim is advisory to every other route into the file.
 
-use crate::domain::{Claim, flat, overlaps, scopes_collide};
+use crate::domain::{Claim, overlaps, scopes_collide};
 
 /// The tools that write a file named in their input.
 pub const EDIT_TOOLS: [&str; 5] = ["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"];
@@ -133,12 +133,7 @@ pub(super) fn mine_or_unrelated(h: &Held, who: &Asker) -> bool {
 }
 
 fn clip(s: &str, n: usize) -> String {
-    let one = flat(s);
-    if one.chars().count() > n {
-        format!("{}...", one.chars().take(n).collect::<String>())
-    } else {
-        one
-    }
+    crate::domain::safe_clip(s, n)
 }
 
 fn describe(h: &Held, now: i64) -> String {
@@ -322,6 +317,56 @@ mod tests {
             judge_tool(&call, &asker(), &[held("src/api.rs", "bob", "")]),
             ToolVerdict::Allow
         );
+    }
+
+    #[test]
+    fn a_blocked_edit_shows_a_spoofed_path_and_reason_escaped() {
+        let t = ["/w/src/a".to_string()];
+        let mut h = held("src/a", "bob", "");
+        h.claim.path = "src/a\u{202e}txt.exe".into();
+        h.claim.reason = "why\u{200b}\u{2800}".into();
+        let mut call = edit(&t);
+        let target = ["/w/src/a\u{202e}txt.exe".to_string()];
+        call.targets = &target;
+        let ToolVerdict::Block(m) = judge_tool(&call, &asker(), &[h]) else {
+            panic!()
+        };
+        assert!(!m.contains(['\u{202e}', '\u{200b}', '\u{2800}']), "{m:?}");
+        assert!(m.contains("\\u{202e}"), "{m}");
+    }
+
+    /// #1798 (B): ZWNJ, ZWJ, VS16 and the no-break spaces are allowed in a claim but escaped in a blocked edit.
+    #[test]
+    fn a_blocked_edit_shows_an_allowed_invisible_character_escaped() {
+        use crate::domain::claim_chars_corpus::{all_allowed, assert_allowed_escaped};
+        let path = all_allowed();
+        let target = [format!("/w/{path}")];
+        let mut h = held(&path, "bob", "");
+        h.claim.reason = path.clone();
+        let ToolVerdict::Block(m) = judge_tool(&edit(&target), &asker(), &[h]) else {
+            panic!()
+        };
+        assert_allowed_escaped(m.split("their reason").next().unwrap());
+        assert_allowed_escaped(m.split("their reason").nth(1).unwrap());
+    }
+
+    /// Review of 91d2333c: a real ZWNJ path or reason and the ASCII text of its escape look different in a blocked edit.
+    #[test]
+    fn a_real_zwnj_and_its_typed_escape_look_different_in_a_blocked_edit() {
+        use crate::domain::claim_chars_corpus::{LITERAL_ESCAPE, REAL_ZWNJ, assert_told_apart};
+        let shown = |path: &str| {
+            let target = [format!("/w/{path}")];
+            let mut h = held(path, "bob", "");
+            h.claim.reason = path.to_string();
+            let ToolVerdict::Block(m) = judge_tool(&edit(&target), &asker(), &[h]) else {
+                panic!()
+            };
+            let (head, reason) = m.split_once("their reason").unwrap();
+            (head.to_string(), reason.to_string())
+        };
+        let (real, literal) = (shown(REAL_ZWNJ), shown(LITERAL_ESCAPE));
+        assert_told_apart(&real.0, &literal.0);
+        assert_told_apart(&real.1, &literal.1);
     }
 
     #[test]

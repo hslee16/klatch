@@ -79,8 +79,9 @@ mod presence;
 mod priority;
 mod reading;
 use checks::{
-    check_event_name, check_member, check_no_credentials, check_path, check_reason, check_room,
-    check_session_id, check_status, identifier, invalid, plain_text,
+    check_event_name, check_member, check_no_credentials, check_path, check_reason,
+    check_release_path, check_room, check_session_id, check_status, identifier, invalid,
+    plain_text,
 };
 mod specs;
 pub use specs::{ClaimSpec, Handoff};

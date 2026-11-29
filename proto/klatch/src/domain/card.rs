@@ -5,7 +5,8 @@
 
 use crate::domain::hook::clip;
 use crate::domain::{
-    BOARD_LIST_LIMIT, Board, Claim, Offer, OpenAsk, OpenPr, Parked, Task, flat, secs_between,
+    BOARD_LIST_LIMIT, Board, Claim, Offer, OpenAsk, OpenPr, Parked, Task, flat, safe_line,
+    secs_between,
 };
 
 /// What the board and the live claims say about one member.
@@ -107,7 +108,13 @@ pub fn render_card(card: &Card, room: &str, now: i64) -> String {
     let claims: Vec<String> = card
         .claims
         .iter()
-        .map(|c| format!("{} ({}s left)", clip(&c.path), c.expires - now))
+        .map(|c| {
+            format!(
+                "{} ({}s left)",
+                crate::domain::hook::claim_clip(&c.path),
+                c.expires - now
+            )
+        })
         .collect();
     section(&mut out, "claims:", &claims, "claims");
     let tasks: Vec<String> = card.tasks.iter().map(|t| t.line(now, false)).collect();
@@ -143,7 +150,7 @@ fn head(card: &Card, room: &str, now: i64) -> String {
         flat(&card.name)
     );
     if let Some(scope) = &card.scope {
-        out.push_str(&format!("  scope: {}\n", flat(scope)));
+        out.push_str(&format!("  scope: {}\n", safe_line(scope)));
     }
     let status = card
         .status

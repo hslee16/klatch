@@ -140,16 +140,34 @@ pub(super) fn claim(ctx: &Ctx, a: &ClaimArgs) -> Result<()> {
         spec = spec.anchored(anchor);
     }
     ctx.t.claim(room, &spec)?;
-    println!("claimed {path} for {ttl}s (advisory)");
+    println!("{}", claimed_line(path, ttl));
     if let Some(n) = earlier.filter(|n| n.owner != ctx.me) {
-        println!(
-            "last released by {} {}s ago: {} (re-read it before you edit)",
-            flat(&n.owner),
-            klatch::domain::secs_between(ctx.now, n.ts),
-            flat(&n.note)
-        );
+        println!("{}", last_release_line(&n, ctx.now));
     }
     Ok(())
+}
+
+/// The line `klatch claim` prints when the claim is granted. The path is typed text, so it is shown escaped (#1798).
+fn claimed_line(path: &str, ttl: i64) -> String {
+    format!(
+        "claimed {} for {ttl}s (advisory)",
+        klatch::domain::safe_line(path)
+    )
+}
+
+/// The line `klatch release` prints. The path is typed text, so it is shown escaped (#1798).
+pub(super) fn released_line(path: &str) -> String {
+    format!("released {}", klatch::domain::safe_line(path))
+}
+
+/// The line `klatch claim` prints when another member released the path before: the note is theirs, so it is escaped.
+fn last_release_line(n: &klatch::domain::ReleaseNote, now: i64) -> String {
+    format!(
+        "last released by {} {}s ago: {} (re-read it before you edit)",
+        klatch::domain::safe_line(&n.owner),
+        klatch::domain::secs_between(now, n.ts),
+        klatch::domain::safe_line(&n.note)
+    )
 }
 
 pub(super) fn scope_cmd(t: &dyn Transport, scope: Option<String>) -> Result<()> {
@@ -207,20 +225,25 @@ pub(super) fn asks(ctx: &Ctx, room: &str) -> Result<()> {
 
 pub(super) fn claims(ctx: &Ctx, room: &str) -> Result<()> {
     for c in ctx.t.claims(room)? {
-        let scope = if c.scope.is_empty() {
-            String::new()
-        } else {
-            format!("\tscope: {}", c.scope)
-        };
-        println!(
-            "{}\t{}\t{}s left\t{}{scope}",
-            c.path,
-            c.owner,
-            klatch::domain::secs_between(c.expires, ctx.now),
-            flat(&c.reason)
-        );
+        println!("{}", claim_line(&c, ctx.now));
     }
     Ok(())
+}
+
+/// One `klatch claims` row.
+fn claim_line(c: &klatch::domain::Claim, now: i64) -> String {
+    let scope = if c.scope.is_empty() {
+        String::new()
+    } else {
+        format!("\tscope: {}", klatch::domain::safe_line(&c.scope))
+    };
+    format!(
+        "{}\t{}\t{}s left\t{}{scope}",
+        klatch::domain::safe_line(&c.path),
+        klatch::domain::safe_line(&c.owner),
+        klatch::domain::secs_between(c.expires, now),
+        klatch::domain::safe_line(&c.reason)
+    )
 }
 
 /// `klatch summary [ROOM]` (#1414): the human's one-screen view. It only reads, through the same guarded reads as
@@ -265,6 +288,112 @@ fn no_card(name: &str, room: &str) -> String {
 #[cfg(test)]
 mod echo_tests {
     use super::*;
+
+    /// #1798: an older store may hold a claim whose path or reason has bidi or invisible characters.
+    #[test]
+    fn the_last_released_line_escapes_a_hostile_note() {
+        let n = klatch::domain::ReleaseNote {
+            owner: "bob".into(),
+            note: "done\u{202e}gnp.exe\u{200b}\u{2800}".into(),
+            ts: 10,
+        };
+        let line = last_release_line(&n, 40);
+        assert!(
+            line.contains("done\\u{202e}gnp.exe\\u{200b}\\u{2800}"),
+            "{line}"
+        );
+        assert!(
+            !line.contains(['\u{202e}', '\u{200b}', '\u{2800}']),
+            "{line:?}"
+        );
+    }
+
+    #[test]
+    fn a_stored_claim_lists_with_hidden_characters_escaped() {
+        let c = klatch::domain::Claim {
+            path: "src/\u{202e}txt.exe".into(),
+            owner: "bob".into(),
+            reason: "r\u{200b}x\u{2800}".into(),
+            expires: 100,
+            scope: "git:\u{202e}x".into(),
+        };
+        let line = claim_line(&c, 40);
+        assert!(line.contains("src/\\u{202e}txt.exe"), "{line}");
+        assert!(line.contains("r\\u{200b}x\\u{2800}"), "{line}");
+        assert!(line.contains("git:\\u{202e}x"), "{line}");
+        assert!(
+            !line.contains(['\u{202e}', '\u{200b}', '\u{2800}']),
+            "{line:?}"
+        );
+    }
+
+    /// #1798 (B): ZWNJ, ZWJ, VS16 and the no-break spaces are allowed in a claim path and reason (Persian, emoji, a
+    /// macOS screenshot name), and `klatch claims` and the last-released line show each as an escape, never raw.
+    #[test]
+    fn an_allowed_invisible_character_is_listed_escaped() {
+        let allowed = ['\u{200c}', '\u{200d}', '\u{fe0f}', '\u{a0}', '\u{202f}'];
+        let text: String = allowed.iter().collect();
+        let c = klatch::domain::Claim {
+            path: format!("p{text}"),
+            owner: "bob".into(),
+            reason: format!("r{text}"),
+            expires: 100,
+            scope: String::new(),
+        };
+        let n = klatch::domain::ReleaseNote {
+            owner: "bob".into(),
+            note: format!("n{text}"),
+            ts: 10,
+        };
+        let line = claim_line(&c, 40);
+        let released = last_release_line(&n, 40);
+        let escaped: String = allowed
+            .iter()
+            .map(|c| format!("\\u{{{:x}}}", *c as u32))
+            .collect();
+        assert!(line.contains(&format!("p{escaped}\tbob")), "{line}");
+        assert!(line.ends_with(&format!("r{escaped}")), "{line}");
+        assert!(released.contains(&format!("n{escaped}")), "{released}");
+        assert!(!format!("{line}{released}").contains(allowed), "{line:?}");
+    }
+
+    /// Review of 91d2333c: a real ZWNJ and the ASCII text of its escape look different in `klatch claims` (path and
+    /// reason), the last-released line and the `claimed` line. The corpus lives in the library's tests, so it is
+    /// written out here.
+    #[test]
+    fn a_real_zwnj_and_its_typed_escape_look_different_in_every_claim_line() {
+        let (real, literal) = ("src/a\u{200c}.rs", "src/a\\u{200c}.rs");
+        let apart = |r: String, l: String| {
+            assert_ne!(r, l);
+            assert!(r.contains("a\\u{200c}.rs") && !r.contains("\\u{5c}"), "{r}");
+            assert!(l.contains("a\\u{5c}u{200c}.rs"), "{l}");
+        };
+        let claim = |p: &str| klatch::domain::Claim {
+            path: p.into(),
+            owner: "bob".into(),
+            reason: p.into(),
+            expires: 100,
+            scope: String::new(),
+        };
+        let row = |p: &str| claim_line(&claim(p), 40);
+        let path = |p: &str| row(p).split('\t').next().unwrap().to_string();
+        let reason = |p: &str| row(p).rsplit('\t').next().unwrap().to_string();
+        apart(path(real), path(literal));
+        apart(reason(real), reason(literal));
+        let note = |p: &str| {
+            last_release_line(
+                &klatch::domain::ReleaseNote {
+                    owner: "bob".into(),
+                    note: p.into(),
+                    ts: 10,
+                },
+                40,
+            )
+        };
+        apart(note(real), note(literal));
+        apart(claimed_line(real, 60), claimed_line(literal, 60));
+        apart(released_line(real), released_line(literal));
+    }
 
     /// #1776: the words of a refused claim are typed text; none of them may reach the terminal raw.
     #[test]
