@@ -454,3 +454,16 @@ fn an_allowed_invisible_character_in_a_claim_path_is_escaped_in_the_summary() {
     r.claims = vec![claim(&all_allowed(), "bob", 50)];
     assert_allowed_escaped(&render_summary(&[r], 0, 0, NOW));
 }
+
+/// Mutant m25 of #1798: a claim path has its own column, cut to 48 characters (escapes kept whole) before the row cap.
+#[test]
+fn a_long_claim_path_is_cut_to_its_column_and_an_escape_is_kept_whole() {
+    let mut r = room("lobby");
+    let long = format!("{}\u{200c}{}", "p".repeat(36), "q".repeat(30));
+    r.claims = vec![claim(&long, "bob", 50)];
+    let out = render_summary(&[r], 0, 0, NOW);
+    // 36 letters and the 8 character escape leave room for two more before the `..` mark (48 in all)
+    let want = format!("{}\\u{{200c}}qq..  bob", "p".repeat(36));
+    assert!(out.contains(&want), "{out}");
+    assert!(!out.contains("qqq"), "{out}");
+}
