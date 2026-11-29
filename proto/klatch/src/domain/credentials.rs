@@ -59,19 +59,11 @@ fn shape_kind(text: &str) -> Option<&'static str> {
         .or_else(|| json_web_token(text).then_some("a JSON web token"))
 }
 
-/// The text without zero-width and other invisible format characters.
+/// The text without invisible characters (every format character and the other default-ignorable ones, see
+/// `invisible.rs`).
 pub(super) fn strip_invisible(text: &str) -> String {
     text.chars()
-        .filter(|c| {
-            !matches!(
-                c,
-                '\u{200b}'..='\u{200f}'
-                    | '\u{2060}'
-                    | '\u{feff}'
-                    | '\u{00ad}'
-                    | '\u{202a}'..='\u{202e}'
-            )
-        })
+        .filter(|c| !super::invisible::is_invisible(*c))
         .collect()
 }
 
