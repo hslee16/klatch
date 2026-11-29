@@ -8,128 +8,33 @@
 //! `cfg_attr`, `include!(concat!(..))`, a build script that emits `cargo:rustc-cfg=test`, or symbols resolved at run time.
 //! The real boundary is the dependency-tree tests (no networking crate in the tree or in `Cargo.lock`), the exact-line
 //! allowlists with their reasons, and review. `net_scan/mod.rs` says the same at more length.
+//!
+//! The rules live in `tests/telemetry_guard` (the file lists, the allowances, the scans and the planted sources); the
+//! tests that hold the crate to them are here.
 
 mod net_scan;
+mod telemetry_guard;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn repo(rel: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(rel)
-}
+use telemetry_guard::allowed::{NET_ALLOWED, net_allowance_for, net_problems, protected_files};
+use telemetry_guard::corpus;
+use telemetry_guard::programs::{
+    FIXED_PATH_SPAWNERS, PROGRAM_FILES, TEST_ONLY_SPAWNERS, command_problems, is_test_only_spawner,
+};
+use telemetry_guard::{
+    CLIENT_CONNECTS, NETWORK, SOCKETS, all_sources, client_feature_problems,
+    declared_under_cfg_test, feature_bodies, feature_bodies_of, installer_url_problems, manifest,
+    may_connect_tcp, may_connect_unix_socket, may_open_loopback_socket, module_name,
+    network_crates_in, parent_text, pipes_a_download_into_a_shell, rel_of, repo,
+    std_net_socket_item, std_net_socket_paths, tree_crates, walk_rs,
+};
 
-fn manifest(rel: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)
+/// A parent that declares nothing (a throwaway source has no parent).
+fn never(_: &str) -> Option<String> {
+    None
 }
-
-/// The path of a source file relative to the crate.
-fn rel_of(path: &Path) -> String {
-    path.strip_prefix(env!("CARGO_MANIFEST_DIR"))
-        .unwrap()
-        .display()
-        .to_string()
-}
-
-/// Whether a line of a manifest is neither a comment nor blank.
-fn is_content(t: &str) -> bool {
-    !t.starts_with('#') && !t.is_empty()
-}
-
-/// The lines of the `[features]` section of this crate's Cargo.toml, without comments and blank lines.
-fn feature_lines(toml: &str) -> Vec<&str> {
-    let mut in_features = false;
-    let mut out = Vec::new();
-    for t in toml.lines().map(str::trim) {
-        if t.starts_with('[') {
-            in_features = t == "[features]";
-        } else if in_features && is_content(t) {
-            out.push(t);
-        }
-    }
-    out
-}
-
-/// The body of each feature in this crate's Cargo.toml, by name (a feature may span several lines).
-fn feature_bodies() -> std::collections::BTreeMap<String, String> {
-    let toml = std::fs::read_to_string(manifest("Cargo.toml")).unwrap();
-    let mut current = String::new();
-    let mut bodies = std::collections::BTreeMap::<String, String>::new();
-    for t in feature_lines(&toml) {
-        let (name, rest) = t.split_once('=').unzip();
-        if let Some(name) = name {
-            current = name.trim().to_string();
-        }
-        bodies
-            .entry(current.clone())
-            .or_default()
-            .push_str(rest.unwrap_or(t));
-    }
-    assert!(!bodies.is_empty(), "a features section");
-    bodies
-}
-
-fn walk_rs(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(read) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in read.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            walk_rs(&p, out);
-        } else if p.extension().is_some_and(|x| x == "rs") {
-            out.push(p);
-        }
-    }
-}
-
-fn read_all(files: Vec<PathBuf>) -> Vec<(PathBuf, String)> {
-    files
-        .into_iter()
-        .map(|p| {
-            let text = std::fs::read_to_string(&p).unwrap();
-            (p, text)
-        })
-        .collect()
-}
-
-/// Everything Rust that this crate builds or runs: `src`, `build.rs` (which runs on the machine of whoever installs it),
-/// `tests` and `fuzz` (#1783). Only the build output is skipped, where cargo puts it (`net_scan::crate_sources`); a
-/// directory named `target` under `src` is source and is read.
-fn all_sources() -> Vec<(PathBuf, String)> {
-    read_all(net_scan::crate_sources(&manifest("")))
-}
-
-const NETWORK: &[&str] = &[
-    "reqwest",
-    "hyper",
-    "hyper-util",
-    "h2",
-    "ureq",
-    "curl",
-    "curl-sys",
-    "isahc",
-    "attohttpc",
-    "surf",
-    "minreq",
-    "tungstenite",
-    "tokio-tungstenite",
-    "tokio",
-    "async-std",
-    "smol",
-    "mio",
-    "socket2",
-    "rustls",
-    "native-tls",
-    "openssl",
-    "quinn",
-    "hickory-resolver",
-    "trust-dns-resolver",
-    "reqwest-middleware",
-    "nix",
-    "rustix",
-];
 
 #[test]
 fn no_networking_crate_is_in_the_dependency_tree() {
@@ -154,212 +59,25 @@ fn no_networking_crate_is_in_the_dependency_tree() {
         String::from_utf8_lossy(&out.stderr)
     );
     let tree = String::from_utf8(out.stdout).unwrap();
-    let deps: Vec<&str> = tree
-        .lines()
-        .filter_map(|l| l.split_whitespace().next())
-        .collect();
-    for n in NETWORK {
-        assert!(
-            !deps.contains(n),
-            "a networking crate is in klatch's dependencies: {n}"
-        );
-    }
+    let deps = tree_crates(&tree);
+    let found = network_crates_in(&deps);
+    assert!(
+        found.is_empty(),
+        "a networking crate is in klatch's dependencies: {found:?}"
+    );
     assert!(deps.len() > 20, "the tree looks empty: {deps:?}");
 }
 
-/// Test-only modules that may run a program chosen at run time: they run the test binary again in a child process with
-/// a private environment, or start a stand-in for the coding agent's process, so key, registry and home paths can be
-/// tested without the real ones. Exact paths relative to the crate, never a suffix: a new file needs a new line here,
-/// and must be declared `#[cfg(test)] mod name;` in its parent so it is never part of the shipped binary (#771).
-const TEST_ONLY_SPAWNERS: &[&str] = &[
-    "src/admin/command_tests.rs",
-    "src/harness/linux_real.rs",
-    "src/member/custody/survivor_tests.rs",
-    "src/member/identity/survivor_tests.rs",
-];
-
-/// Shipped modules that may run a program chosen at run time because they choose it from a fixed list of absolute paths
-/// and never look a name up through PATH: the process table reader (#1568). Exact path, never a suffix, and the file may
-/// hold exactly one `Command::new(` (checked below), so a second spawn needs a new line here.
-const FIXED_PATH_SPAWNERS: &[&str] = &["src/harness/ps_snapshot.rs"];
-
-/// Test-only modules that may open a loopback socket: the unit tests of the optional real Jev transport (`jev-http`,
-/// #871) start a server on 127.0.0.1 inside the test and talk to it, so the transport can be tested without leaving the
-/// machine. Exact paths, and each must be declared `#[cfg(test)] mod name;` in its parent so it is never part of a
-/// shipped binary. The transport itself (`src/jev/http.rs`) names no socket type and is not exempt.
-const TEST_ONLY_LOOPBACK_SERVERS: &[&str] = &["src/jev/http/tests.rs"];
-
-/// The module a file declares: its file name without `.rs`.
-fn module_name(rel: &str) -> &str {
-    rel.rsplit('/')
-        .next()
-        .and_then(|f| f.strip_suffix(".rs"))
-        .unwrap_or("")
-}
-
-fn may_open_loopback_socket(rel: &str) -> bool {
-    let name = module_name(rel);
-    TEST_ONLY_LOOPBACK_SERVERS.contains(&rel)
-        && parent_text(rel).is_some_and(|text| declared_under_cfg_test(&text, name))
-}
-
-/// The one file that may name `UnixStream` (and no other socket type): the Rust client's connect to the klatch-server
-/// daemon over a local Unix socket (#1095). It connects to a path on this machine and listens for nothing. It is
-/// allowed only while its parent declares it `mod socket;` directly under `#[cfg(all(unix, feature = "client-socket"))]`,
-/// a feature that is in no default feature (see `the_client_socket_is_in_no_default_feature`), so the shipped binary
-/// never contains it.
-const CLIENT_SOCKET_FILE: &str = "src/client/socket.rs";
-
-fn may_connect_unix_socket(rel: &str) -> bool {
-    rel == CLIENT_SOCKET_FILE
-        && parent_text(rel).is_some_and(|text| {
-            net_scan::declared_with_attr(
-                &text,
-                "socket",
-                "cfg(all(unix, feature = \"client-socket\"))",
-            )
-        })
-}
-
-/// The one file that may name `TcpStream` (and no other socket type): the Rust client's connect to `klatch-server http`
-/// (#1122). It connects to a loopback port and listens for nothing (the url is checked before a socket is opened). It
-/// is allowed only while its parent declares it `mod http;` directly under `#[cfg(feature = "client-http")]`, a feature
-/// that is in no default feature (see `the_client_http_is_in_no_default_feature`), so the shipped binary never
-/// contains it. It names no other socket type, and no resolver (`ToSocketAddrs`, `lookup_host`).
-const CLIENT_HTTP_FILE: &str = "src/client/http.rs";
-
-fn may_connect_tcp(rel: &str) -> bool {
-    rel == CLIENT_HTTP_FILE
-        && parent_text(rel).is_some_and(|text| {
-            net_scan::declared_with_attr(&text, "http", "cfg(feature = \"client-http\")")
-        })
-}
-
-/// The text of the file that declares the module at `rel` (`src/a/b.rs` is declared in `src/a.rs` or `src/a/mod.rs`),
-/// for the first of them that exists.
-fn parent_text(rel: &str) -> Option<String> {
-    let (dir, _) = rel.rsplit_once('/')?;
-    [format!("{dir}.rs"), format!("{dir}/mod.rs")]
-        .iter()
-        .find_map(|p| std::fs::read_to_string(manifest(p)).ok())
-}
-
-/// Whether `text` declares `mod name;` exactly once, directly under `#[cfg(test)]` (other attributes may sit between them),
-/// read from tokens: a comment, a string or odd spacing cannot fake it, and a second declaration of the module is refused.
-fn declared_under_cfg_test(text: &str, name: &str) -> bool {
-    net_scan::declared_under_cfg_test(text, name)
-}
-
-/// Whether the file at `rel` may run a program chosen at run time: it is listed in `exempt` by its exact path and
-/// `parent_text` (the declaring file) declares it under `#[cfg(test)]`.
-fn is_test_only_spawner(
-    rel: &str,
-    exempt: &[&str],
-    parent_text: &dyn Fn(&str) -> Option<String>,
-) -> bool {
-    let name = module_name(rel);
-    exempt.contains(&rel)
-        && parent_text(rel).is_some_and(|text| declared_under_cfg_test(&text, name))
-}
-
-/// Where a program name may be started: the file, and whether the call has to be in test code. `WholeFile` is a file that
-/// its parent declares under `#[cfg(test)]`; `InTestItem` is a `#[cfg(test)]` item inside a shipped file.
-#[derive(Clone, Copy, PartialEq)]
-enum Scope {
-    Shipped,
-    InTestItem,
-    WholeFile,
-}
-
-/// The programs klatch starts by literal name, and the only files that may start each (#1783: a name allowed in one file
-/// is not allowed in all). git finds a repository (and the build script reads the commit); ps is the process table of a
-/// unit test; secret-tool and busctl ask the keyring (busctl only whether a locked keyring hid a key, #561); codex is only
-/// `--version` and `queue --help` in `klatch doctor`; claude is `--version` in `klatch doctor` and before `klatch wake`
-/// (#482: no login, no model call) and, only when an operator opts in with `klatch judge run --hosted-judge`, one headless
-/// call per queued item (#960): the one call that reaches a model service; sh runs only in unit tests (a script that must
-/// become executable, a child that exits, a fifo). Every other program is run for a local answer and is not asked to talk
-/// to a network. The Rust client starts the binary the caller names.
-const PROGRAM_FILES: &[(&str, &str, Scope)] = &[
-    ("git", "src/member/scope.rs", Scope::Shipped),
-    ("git", "build.rs", Scope::Shipped),
-    ("ps", "src/session/cancel_hook_tests.rs", Scope::WholeFile),
-    ("secret-tool", "src/keys/linux.rs", Scope::Shipped),
-    ("busctl", "src/keys/linux.rs", Scope::Shipped),
-    ("codex", "src/codex.rs", Scope::Shipped),
-    ("claude", "src/gateway/claude_judge.rs", Scope::Shipped),
-    ("claude", "src/harness/capability.rs", Scope::Shipped),
-    ("sh", "src/harness/process.rs", Scope::InTestItem),
-    ("sh", "src/keys/linux.rs", Scope::InTestItem),
-    ("sh", "src/proof/filelimit.rs", Scope::InTestItem),
-];
-
-/// The programs the integration tests (`tests/`, test crates that run the built binary) may start by literal name.
-const TEST_CRATE_PROGRAMS: &[&str] = &["bash", "sh", "ps", "kill", "secret-tool", "git"];
-
-/// What is wrong with the ways the source starts a program, if anything: a program not listed for this file, a program
-/// chosen at run time outside the client and the test-only modules, or `Command::new` that is not called at once.
-fn command_problems(rel: &str, text: &str) -> Vec<String> {
-    let mut problems = Vec::new();
-    for u in net_scan::command_uses(text) {
-        match u {
-            net_scan::CommandUse::Indirect { line, what } => {
-                problems.push(format!("{rel}:{line}: {what}"))
-            }
-            net_scan::CommandUse::Call {
-                line,
-                program: Some(p),
-                in_test,
-            } => {
-                let listed = PROGRAM_FILES.iter().any(|(prog, file, scope)| {
-                    *prog == p
-                        && *file == rel
-                        && match scope {
-                            Scope::Shipped => true,
-                            Scope::InTestItem => in_test,
-                            Scope::WholeFile => is_test_only_spawner(rel, &[file], &parent_text),
-                        }
-                });
-                let in_test_crate =
-                    rel.starts_with("tests/") && TEST_CRATE_PROGRAMS.contains(&p.as_str());
-                if !listed && !in_test_crate {
-                    problems.push(format!("{rel}:{line}: runs {p}"));
-                }
-            }
-            net_scan::CommandUse::Call {
-                line,
-                program: None,
-                ..
-            } => {
-                let fine = rel.ends_with("src/client.rs")
-                    || FIXED_PATH_SPAWNERS.contains(&rel)
-                    || is_test_only_spawner(rel, TEST_ONLY_SPAWNERS, &parent_text)
-                    || rel.starts_with("tests/");
-                if !fine {
-                    problems.push(format!("{rel}:{line}: runs a program chosen at run time"));
-                }
-            }
-        }
+/// Every name of the networking list is refused when it is in a tree, and only the exact crate name counts (#1840 found
+/// that nothing planted a name of the server's list; this is the same check for this list).
+#[test]
+fn every_networking_crate_is_refused_in_a_planted_tree() {
+    for n in NETWORK {
+        let tree = format!("klatch v0.2.0 (/x)\nserde v1.0.0\n{n} v1.0.0\nlibc v0.2.0\n");
+        assert_eq!(network_crates_in(&tree_crates(&tree)), [*n], "{n}");
     }
-    problems
-}
-
-const SOCKETS: [&str; 9] = [
-    "TcpStream",
-    "TcpListener",
-    "UdpSocket",
-    "UnixStream",
-    "UnixListener",
-    "UnixDatagram",
-    "TcpSocket",
-    "UnixSeqpacket",
-    "UnixSeqpacketListener",
-];
-
-/// Whether the file at `rel` is allowed to name this socket type.
-fn socket_allowed(rel: &str, socket: &str) -> bool {
-    may_open_loopback_socket(rel)
-        || (socket == "UnixStream" && may_connect_unix_socket(rel))
-        || (socket == "TcpStream" && may_connect_tcp(rel))
+    let clean = "klatch v0.2.0 (/x)\nserde v1.0.0\nhyperlocal-free v1.0.0\nnixpkg v0.1.0\n";
+    assert!(network_crates_in(&tree_crates(clean)).is_empty());
 }
 
 #[test]
@@ -375,239 +93,9 @@ fn the_source_runs_only_the_programs_it_is_known_to_run() {
     );
 }
 
-/// A use of an OS-level network call that is allowed, by exact file and exact line, with the reason. `test_only` needs
-/// the file to be declared `#[cfg(test)] mod name;` by its parent, so it is never part of a shipped binary. Nothing
-/// else is allowed: a new line needs a new entry here, and an entry that matches no line (or more than one) fails
-/// `every_network_allowance_matches_exactly_one_real_line`.
-struct NetAllowance {
-    file: &'static str,
-    line: &'static str,
-    /// How many times the line occurs in the file.
-    count: usize,
-    test_only: bool,
-    reason: &'static str,
-}
-
-const NET_ALLOWED: &[NetAllowance] = &[
-    NetAllowance {
-        file: "tests/harness_peer_identity.rs",
-        line: "use std::os::unix::net::{UnixListener, UnixStream};",
-        count: 1,
-        test_only: true,
-        reason: "an integration test (experiment 14.3, #29) of the peer-pid lookup: it listens on a Unix socket in its own \
-                 temporary directory and connects to it from the same test, so the pid of a local process can be read; it \
-                 is a test crate, never part of a shipped binary, and no network is involved",
-    },
-    NetAllowance {
-        file: "tests/harness_peer_identity.rs",
-        line: "let listener = UnixListener::bind(&socket).unwrap();",
-        count: 2,
-        test_only: true,
-        reason: "the same test, in its two cases: a Unix listener bound in its own temporary directory (a path under the \
-                 SUN_LEN limit it checks), so the pid of the local connecting process can be read; a test crate, no network",
-    },
-    NetAllowance {
-        file: "tests/harness_peer_identity.rs",
-        line: "fn peer_pid(stream: &UnixStream) -> Option<u32> {",
-        count: 1,
-        test_only: true,
-        reason: "the same test: the helper that reads the pid at the other end of a local Unix socket with getsockopt; it \
-                 takes a stream the test already holds and opens, binds and connects nothing",
-    },
-    NetAllowance {
-        file: "tests/harness_peer_identity.rs",
-        line: "fn getsockopt(",
-        count: 1,
-        test_only: true,
-        reason: "the same test: getsockopt(LOCAL_PEERPID or SO_PEERCRED) on that local Unix socket, to learn the pid at the \
-                 other end; it declares the one function it calls and nothing that opens, binds or connects a socket",
-    },
-    NetAllowance {
-        file: "src/harness/hooks_pointer/tests.rs",
-        line: "unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, fds.as_mut_ptr()) },",
-        count: 1,
-        test_only: true,
-        reason: "the #1770 fixture: an unnamed pair of connected Unix sockets inside the test process, used only to hand the \
-             hooks-pointer reader a socket file handle so its type check can be tested; no name, no address, nothing \
-             leaves the process",
-    },
-];
-
-fn net_allowance_for<'a>(
-    rel: &str,
-    code: &str,
-    parent: &dyn Fn(&str) -> Option<String>,
-) -> Option<&'a NetAllowance> {
-    NET_ALLOWED.iter().find(|a| {
-        a.file == rel
-            && a.line == code.trim()
-            && (!a.test_only
-                || rel.starts_with("tests/")
-                || parent(rel).is_some_and(|text| declared_under_cfg_test(&text, module_name(rel))))
-    })
-}
-
-/// The files a test-only allowance names: a `#[path]` or `include!` that reaches one of them from shipped code would
-/// pull a test fixture, or a spawner, into a shipped binary (#1783).
-fn protected_files() -> Vec<&'static str> {
-    NET_ALLOWED
-        .iter()
-        .map(|a| a.file)
-        .chain(TEST_ONLY_SPAWNERS.iter().copied())
-        .chain(TEST_ONLY_LOOPBACK_SERVERS.iter().copied())
-        .collect()
-}
-
-/// OS-level network calls and names in one source file (#1771, #1783): what `net_scan::findings` reports, the socket type
-/// names of `SOCKETS` (in `src` only; the integration tests are test code and test the client), and a `#[path]` or
-/// `include!` that names a protected test-only file. A line with an allowance (`NET_ALLOWED`) is not a problem.
-fn net_problems(rel: &str, text: &str, parent: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut problems = Vec::new();
-    let mut report = |line: usize, what: String| {
-        let raw = lines.get(line.wrapping_sub(1)).copied().unwrap_or("");
-        if net_allowance_for(rel, raw, parent).is_none() {
-            problems.push(format!("{rel}:{line}: {what}: {}", raw.trim()));
-        }
-    };
-    for f in net_scan::findings(text) {
-        if f.what == "std::os::unix::net" && may_connect_unix_socket(rel) {
-            continue;
-        }
-        report(f.line, f.what);
-    }
-    for (line, name) in net_scan::ids(text) {
-        if SOCKETS.contains(&name.as_str()) && !socket_allowed(rel, &name) {
-            report(line, format!("the socket type {name}"));
-        }
-    }
-    let protected = protected_files();
-    for (line, target) in net_scan::path_targets(text) {
-        let resolved = net_scan::resolve_relative(rel, &target);
-        // any extension: a file that is not Rust, or one that is not there, cannot be read by this guard
-        if !resolved.ends_with(".rs") {
-            report(
-                line,
-                format!("a #[path] or include! of {resolved}, which is not a Rust file"),
-            );
-        } else if !manifest(&resolved).is_file() {
-            report(
-                line,
-                format!("a #[path] or include! of {resolved}, which does not exist"),
-            );
-        } else if protected.contains(&resolved.as_str()) {
-            report(
-                line,
-                format!("a #[path] or include! of the test-only file {resolved}"),
-            );
-        }
-    }
-    problems.sort();
-    problems.dedup();
-    problems
-}
-
-/// A throwaway source line per pattern that the guard must flag, with the pattern's name for the message.
-fn flagged_snippets() -> Vec<(&'static str, String)> {
-    let mut v: Vec<(&'static str, String)> = Vec::new();
-    for call in [
-        "socket",
-        "socketpair",
-        "connect",
-        "bind",
-        "listen",
-        "accept",
-        "accept4",
-        "sendto",
-        "sendmsg",
-        "sendmmsg",
-        "recvfrom",
-        "recvmsg",
-        "recvmmsg",
-        "send",
-        "recv",
-        "getaddrinfo",
-        "getnameinfo",
-        "gethostbyname",
-        "gethostbyaddr",
-        "getsockname",
-        "getpeername",
-        "setsockopt",
-        "getsockopt",
-        "shutdown",
-    ] {
-        v.push((
-            "a libc call by path",
-            format!("    let r = unsafe {{ libc::{call}(fd, std::ptr::null_mut(), 0) }};\n"),
-        ));
-        v.push((
-            "a libc call by import",
-            format!("use libc::{{c_int, {call}}};\nfn f() {{ unsafe {{ {call}(1, 2, 3) }}; }}\n"),
-        ));
-        v.push((
-            "a libc call by import over lines",
-            format!("use libc::{{\n    c_int,\n    {call} as raw_call,\n}};\n"),
-        ));
-        v.push((
-            "an extern declaration",
-            format!("unsafe extern \"C\" {{\n    fn {call}(a: i32, b: i32, c: i32) -> i32;\n}}\n"),
-        ));
-    }
-    for what in [
-        "libc::AF_INET",
-        "libc::AF_INET6",
-        "libc::AF_UNIX",
-        "libc::AF_NETLINK",
-        "libc::SOCK_STREAM",
-        "libc::SOCK_DGRAM",
-        "libc::IPPROTO_TCP",
-        "libc::SOL_SOCKET",
-        "libc::sockaddr_in",
-        "libc::sockaddr_un",
-        "libc::addrinfo",
-        "libc::msghdr",
-    ] {
-        v.push((
-            "a libc socket constant or type",
-            format!("    let x = {what};\n"),
-        ));
-    }
-    v.push(("a glob import of libc", "use libc::*;\n".to_string()));
-    v.push((
-        "a glob import of libc in braces",
-        "use libc::{c_int, *};\n".to_string(),
-    ));
-    for what in [
-        "nix::sys::socket::socket(a, b, c, d)",
-        "rustix::net::socket(a, b, c)",
-        "socket2::Socket::new(a, b, c)",
-        "tokio::net::TcpStream::connect(a)",
-        "mio::net::TcpListener::bind(a)",
-        "async_std::net::UdpSocket::bind(a)",
-        "smol::net::TcpStream::connect(a)",
-        "std::os::unix::net::UnixDatagram::unbound()",
-        "std::os::unix::net::UnixListener::bind(a)",
-        "std::net::TcpStream::connect(a)",
-        "std::net::UdpSocket::bind(a)",
-        "std::net::TcpListener::bind(a)",
-        "addr.to_socket_addrs()",
-        "std::net::ToSocketAddrs::to_socket_addrs(&a)",
-        "tokio::net::lookup_host(a)",
-        "TcpSocket::new_v4()",
-        "UnixSeqpacket::connect(a)",
-    ] {
-        v.push((
-            "another network crate or std name",
-            format!("    let c = {what};\n"),
-        ));
-    }
-    v
-}
-
 #[test]
 fn every_network_pattern_is_flagged_in_a_throwaway_source() {
-    let never = |_: &str| None;
-    for (what, src) in flagged_snippets() {
+    for (what, src) in corpus::flagged_snippets() {
         let found = net_problems("src/some/new_file.rs", &src, &never);
         assert!(!found.is_empty(), "not flagged: {what}:\n{src}");
     }
@@ -630,20 +118,14 @@ fn the_guard_reads_build_rs_tests_and_fuzz_as_well_as_src() {
             rels.len()
         );
     }
-    assert!(
-        rels.iter().any(|r| r.starts_with("fuzz/")),
-        "fuzz is not read"
-    );
-    assert!(
-        rels.iter().any(|r| r.starts_with("tests/")),
-        "tests are not read"
-    );
+    for dir in ["fuzz/", "tests/"] {
+        assert!(rels.iter().any(|r| r.starts_with(dir)), "{dir} is not read");
+    }
 }
 
 /// Every way past the first version of the guard (#1783) is reported, in a file with no allowance.
 #[test]
 fn every_evasion_of_the_first_guard_is_flagged() {
-    let never = |_: &str| None;
     for (what, file, src) in net_scan::evasions() {
         let found = net_problems(file, &src, &never);
         assert!(!found.is_empty(), "not flagged: {what}:\n{src}");
@@ -654,47 +136,9 @@ fn every_evasion_of_the_first_guard_is_flagged() {
 /// to a file that is not Rust, or that is not there, is reported (#1783).
 #[test]
 fn a_path_is_read_whatever_its_extension_and_a_missing_target_is_a_finding() {
-    let never = |_: &str| None;
-    assert!(
-        net_problems(
-            "tests/x.rs",
-            "#[path = \"../src/store/test_dir.rs\"]\nmod test_dir;\n",
-            &never
-        )
-        .is_empty()
-    );
-    for (what, file, src) in [
-        (
-            "a non-Rust target",
-            "src/some/new_file.rs",
-            "#[path = \"sock.inc\"]\nmod sock;\n",
-        ),
-        (
-            "a non-Rust target that exists",
-            "src/some/new_file.rs",
-            "#[path = \"../../Cargo.toml\"]\nmod sock;\n",
-        ),
-        (
-            "a non-Rust target with a dot dot",
-            "src/a/b.rs",
-            "#[path = \"../c/sock.txt\"] mod sock;\n",
-        ),
-        (
-            "an include! of a non-Rust file",
-            "src/some/new_file.rs",
-            "include!(\"sock.inc\");\n",
-        ),
-        (
-            "a missing Rust target",
-            "src/some/new_file.rs",
-            "#[path = \"nowhere.rs\"]\nmod nowhere;\n",
-        ),
-        (
-            "a missing Rust target through ..",
-            "src/some/new_file.rs",
-            "#[path = \"../nowhere/x.rs\"]\nmod nowhere;\n",
-        ),
-    ] {
+    let shared = "#[path = \"../src/store/test_dir.rs\"]\nmod test_dir;\n";
+    assert!(net_problems("tests/x.rs", shared, &never).is_empty());
+    for (what, file, src) in corpus::PLANTED_PATH_TARGETS {
         assert!(
             !net_problems(file, src, &never).is_empty(),
             "not flagged: {what}"
@@ -705,7 +149,6 @@ fn a_path_is_read_whatever_its_extension_and_a_missing_target_is_a_finding() {
 /// A `#[path]` or `include!` that reaches a protected test-only file is reported, whichever file does it.
 #[test]
 fn a_path_or_include_of_a_protected_test_only_file_is_flagged() {
-    let never = |_: &str| None;
     let protected = protected_files();
     assert!(protected.len() >= 8, "{protected:?}");
     for target in protected {
@@ -719,7 +162,6 @@ fn a_path_or_include_of_a_protected_test_only_file_is_flagged() {
 /// Words in strings and comments, and libc names that make no network use, are not reported.
 #[test]
 fn comments_strings_and_ordinary_libc_use_are_not_flagged() {
-    let never = |_: &str| None;
     for (what, src) in net_scan::clean_sources() {
         let found = net_problems("src/some/new_file.rs", &src, &never);
         assert!(found.is_empty(), "flagged: {what}: {found:?}");
@@ -738,17 +180,7 @@ fn the_tokenizer_matches_rustc_on_the_lexer_edge_cases() {
 #[test]
 fn the_tokenizer_keeps_step_on_every_rust_file_of_the_repository() {
     let mut files = Vec::new();
-    for dir in [
-        "../klatch/src",
-        "../klatch/tests",
-        "../klatch/fuzz",
-        "../klatch-server/src",
-        "../klatch-server/tests",
-        "../klatch-bench/src",
-        "../wire",
-        "../linux-keys",
-        "../linux-discovery",
-    ] {
+    for dir in corpus::TOKENIZED_DIRS {
         walk_rs(&manifest(dir), &mut files);
     }
     assert!(files.len() > 300, "{} files", files.len());
@@ -771,10 +203,11 @@ fn the_scanner_reads_tokens_not_lines() {
     assert_eq!(f.len(), 1, "{f:?}");
     assert!(f[0].what.contains("connect"));
     // the line of a finding is the line of the token, across a split path
-    let f = findings(
-        "fn f() {\n    unsafe {\n        libc\n            ::\n            socket(1, 2, 3)\n    };\n}\n",
+    let split = "fn f() {\n    unsafe {\n        libc\n            ::\n            socket(1, 2, 3)\n    };\n}\n";
+    assert_eq!(
+        findings(split).iter().map(|x| x.line).collect::<Vec<_>>(),
+        [3]
     );
-    assert_eq!(f.iter().map(|x| x.line).collect::<Vec<_>>(), [3]);
     // an alias is followed, and only libc's own aliases
     assert_eq!(
         findings("use libc as l;\nfn f() { l::socket(1, 2, 3); }\n").len(),
@@ -782,17 +215,14 @@ fn the_scanner_reads_tokens_not_lines() {
     );
     assert!(findings("use other as l;\nfn f() { l::socket(1, 2, 3); }\n").is_empty());
     // comments are stripped with the line count kept, strings stay
-    assert_eq!(
-        strip_comments("a // x\nb /* y\nz */ c \"//\"\n")
-            .lines()
-            .count(),
-        3
-    );
+    let stripped = strip_comments("a // x\nb /* y\nz */ c \"//\"\n");
+    assert_eq!(stripped.lines().count(), 3);
     assert!(strip_comments("let u = \"//\"; // x\n").contains("\"//\""));
     assert!(!strip_comments("let u = 1; // x\n").contains('x'));
     // a #[path] and an include! are resolved against the file that names them
+    let targets = path_targets("#[path = \"a/b.rs\"] mod m;\ninclude!(\"c.rs\");\n");
     assert_eq!(
-        path_targets("#[path = \"a/b.rs\"] mod m;\ninclude!(\"c.rs\");\n"),
+        targets,
         [(1, "a/b.rs".to_string()), (2, "c.rs".to_string())]
     );
     assert_eq!(resolve_relative("src/x/y.rs", "../z/w.rs"), "src/z/w.rs");
@@ -813,16 +243,20 @@ fn the_source_makes_no_os_level_network_call() {
     );
 }
 
+/// How many lines of `text` are exactly `line`, a trailing `//` comment aside.
+fn exact_line_hits(text: &str, line: &str) -> usize {
+    text.lines()
+        .filter(|l| l.split("//").next().unwrap_or("").trim() == line)
+        .count()
+}
+
 /// Every allowance names a file that exists, and its line occurs exactly once there: a stale or widened entry fails.
 #[test]
 fn every_network_allowance_matches_exactly_one_real_line() {
     for a in NET_ALLOWED {
         let text = std::fs::read_to_string(manifest(a.file))
             .unwrap_or_else(|_| panic!("{} is allowed but does not exist", a.file));
-        let hits = text
-            .lines()
-            .filter(|l| l.split("//").next().unwrap_or("").trim() == a.line)
-            .count();
+        let hits = exact_line_hits(&text, a.line);
         assert_eq!(hits, a.count, "{}: the allowed line {:?}", a.file, a.line);
         assert!(a.reason.len() > 40, "{}: a reason is needed", a.file);
         assert!(
@@ -830,13 +264,44 @@ fn every_network_allowance_matches_exactly_one_real_line() {
             "{}: only a test fixture may be allowed here",
             a.file
         );
+        let declared_test =
+            parent_text(a.file).is_some_and(|t| declared_under_cfg_test(&t, module_name(a.file)));
         assert!(
-            a.file.starts_with("tests/")
-                || parent_text(a.file)
-                    .is_some_and(|t| declared_under_cfg_test(&t, module_name(a.file))),
+            a.file.starts_with("tests/") || declared_test,
             "{}: not a test crate and not declared #[cfg(test)] by its parent",
             a.file
         );
+    }
+}
+
+/// The same line in another file, or a changed line, is not the allowed line.
+fn assert_allowance_is_exact(file: &str, line: &str, declared: &dyn Fn(&str) -> Option<String>) {
+    assert!(
+        net_allowance_for(file, &format!("    {line}  "), declared).is_some(),
+        "{line}"
+    );
+    for other in corpus::NOT_THE_ALLOWED_FILE {
+        assert!(
+            net_allowance_for(other, line, declared).is_none(),
+            "{other}: {line}"
+        );
+    }
+    // a changed line, or a second call on it, is not the allowed line
+    let swapped = line
+        .replace("net::", "net2::")
+        .replace("AF_UNIX", "AF_INET")
+        .replace("SOCK_STREAM", "SOCK_DGRAM");
+    for changed in [
+        format!("{line} libc::connect(1, 2, 3);"),
+        format!("{line}x"),
+        swapped,
+    ] {
+        if changed != line {
+            assert!(
+                net_allowance_for(file, &changed, declared).is_none(),
+                "{changed}"
+            );
+        }
     }
 }
 
@@ -850,43 +315,8 @@ fn the_network_allowance_is_five_exact_lines_and_covers_nothing_else() {
     );
     let declared = |_: &str| Some("#[cfg(test)]\nmod tests;\n".to_string());
     let plain = |_: &str| Some("mod tests;\n".to_string());
-    let none = |_: &str| None;
     for a in NET_ALLOWED {
-        // the exact line in the exact file is allowed; the same line elsewhere is not
-        assert!(
-            net_allowance_for(a.file, &format!("    {}  ", a.line), &declared).is_some(),
-            "{}",
-            a.line
-        );
-        for other in [
-            "src/harness/hooks_pointer.rs",
-            "src/harness/other/tests.rs",
-            "src/x/src/harness/hooks_pointer/tests.rs",
-            "tests/other.rs",
-            "src/tests/harness_peer_identity.rs",
-        ] {
-            assert!(
-                net_allowance_for(other, a.line, &declared).is_none(),
-                "{other}: {}",
-                a.line
-            );
-        }
-        // a changed line, or a second call on it, is not the allowed line
-        for changed in [
-            format!("{} libc::connect(1, 2, 3);", a.line),
-            format!("{}x", a.line),
-            a.line
-                .replace("net::", "net2::")
-                .replace("AF_UNIX", "AF_INET")
-                .replace("SOCK_STREAM", "SOCK_DGRAM"),
-        ] {
-            if changed != a.line {
-                assert!(
-                    net_allowance_for(a.file, &changed, &declared).is_none(),
-                    "{changed}"
-                );
-            }
-        }
+        assert_allowance_is_exact(a.file, a.line, &declared);
         // a module file needs its parent to declare it under cfg(test); a test crate (under tests/) is its own root
         if !a.file.starts_with("tests/") {
             assert!(
@@ -894,17 +324,12 @@ fn the_network_allowance_is_five_exact_lines_and_covers_nothing_else() {
                 "declared without cfg(test)"
             );
             assert!(
-                net_allowance_for(a.file, a.line, &none).is_none(),
+                net_allowance_for(a.file, a.line, &never).is_none(),
                 "not declared"
             );
         }
         // and every other network call in the allowed file is still a problem
-        for call in [
-            "fn f() { unsafe { libc::connect(fd, a, 3) }; }",
-            "fn f() { unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) }; }",
-            "fn f() { unsafe { libc::socketpair(1, 2, 3, p) }; }",
-            "fn f() { unsafe { libc::syscall(41) }; }",
-        ] {
+        for call in corpus::CALLS_IN_AN_ALLOWED_FILE {
             assert!(
                 !net_problems(a.file, &format!("{call}\n"), &declared).is_empty(),
                 "{call}"
@@ -917,37 +342,18 @@ fn the_network_allowance_is_five_exact_lines_and_covers_nothing_else() {
 #[test]
 fn the_network_pattern_lists_keep_the_calls_they_must_catch() {
     use net_scan::*;
-    for call in [
-        "socket",
-        "socketpair",
-        "connect",
-        "connectx",
-        "bind",
-        "listen",
-        "accept",
-        "paccept",
-        "sendto",
-        "sendmsg",
-        "sendmsg_x",
-        "recvfrom",
-        "recvmsg",
-        "getaddrinfo",
-        "getifaddrs",
-        "res_init",
-        "syscall",
+    for (list, want) in [
+        (LIBC_NET_CALLS, corpus::MUST_CATCH_CALLS),
+        (LIBC_SPAWN_CALLS, corpus::MUST_CATCH_SPAWNS),
+        (LIBC_NET_PREFIXES, corpus::MUST_CATCH_PREFIXES),
+        (LIBC_NET_NAMES, &["socklen_t"]),
+        (RESOLVERS, corpus::MUST_CATCH_RESOLVERS),
+        (SOCKETS.as_slice(), corpus::MUST_CATCH_SOCKETS),
     ] {
-        assert!(LIBC_NET_CALLS.contains(&call), "{call}");
+        for name in want {
+            assert!(list.contains(name), "{name}");
+        }
     }
-    for call in ["execvp", "system", "popen", "posix_spawnp", "fexecve"] {
-        assert!(LIBC_SPAWN_CALLS.contains(&call), "{call}");
-    }
-    for prefix in [
-        "AF_", "SOCK_", "IPPROTO_", "sockaddr", "SYS_", "INADDR_", "NETLINK_", "SIOC", "SO_",
-        "MSG_", "PF_",
-    ] {
-        assert!(LIBC_NET_PREFIXES.contains(&prefix), "{prefix}");
-    }
-    assert!(LIBC_NET_NAMES.contains(&"socklen_t"));
     for module in [
         ["tokio", "net"].as_slice(),
         &["mio", "net"],
@@ -957,42 +363,6 @@ fn the_network_pattern_lists_keep_the_calls_they_must_catch() {
     ] {
         assert!(NET_MODULES.contains(&module), "{module:?}");
     }
-    for name in [
-        "ToSocketAddrs",
-        "lookup_host",
-        "getaddrinfo",
-        "to_socket_addrs",
-        "getnameinfo",
-    ] {
-        assert!(RESOLVERS.contains(&name), "{name}");
-    }
-    for socket in [
-        "TcpStream",
-        "TcpListener",
-        "UdpSocket",
-        "UnixStream",
-        "UnixListener",
-        "UnixDatagram",
-    ] {
-        assert!(SOCKETS.contains(&socket), "{socket}");
-    }
-}
-
-/// The `std::net` items that only a socket user, or a resolver, needs.
-const STD_NET_SOCKET_ITEMS: &[&str] = &[
-    "TcpStream",
-    "TcpListener",
-    "UdpSocket",
-    "ToSocketAddrs",
-    "lookup_host",
-];
-
-/// What a path out of `std::net` names that only a socket user needs, if anything. The client's HTTP file names
-/// `TcpStream` and nothing else of the kind.
-fn std_net_socket_item(rel: &str, segs: &[String]) -> Option<&'static str> {
-    STD_NET_SOCKET_ITEMS.iter().copied().find(|item| {
-        segs.iter().any(|s| s == item) && !(*item == "TcpStream" && may_connect_tcp(rel))
-    })
 }
 
 /// `std::net` is read by paths (a `use` tree, braces and all, or an inline path), not by lines of text: only addresses may
@@ -1005,17 +375,13 @@ fn std_net_is_only_used_to_read_addresses() {
             continue;
         }
         let lines: Vec<&str> = text.lines().collect();
-        for p in net_scan::path_uses(&text) {
-            if p.segs.len() >= 2 && p.segs[..2] == ["std", "net"] {
-                let raw = lines.get(p.line.wrapping_sub(1)).copied().unwrap_or("");
-                assert!(
-                    std_net_socket_item(&rel, &p.segs).is_none()
-                        || net_allowance_for(&rel, raw, &parent_text).is_some(),
-                    "{}:{}: {raw}",
-                    path.display(),
-                    p.line
-                );
-            }
+        for line in std_net_socket_paths(&rel, &text) {
+            let raw = lines.get(line.wrapping_sub(1)).copied().unwrap_or("");
+            assert!(
+                net_allowance_for(&rel, raw, &parent_text).is_some(),
+                "{}:{line}: {raw}",
+                path.display()
+            );
         }
     }
 }
@@ -1023,35 +389,20 @@ fn std_net_is_only_used_to_read_addresses() {
 /// The same reading, on throwaway sources: a socket item out of `std::net` is reported however it is written.
 #[test]
 fn std_net_socket_items_are_found_by_path_however_they_are_written() {
-    for src in [
-        "use std::net::TcpStream;",
-        "use std::net::{IpAddr, TcpStream};",
-        "use std::net::{self, UdpSocket};",
-        "use std::{net::TcpListener};",
-        "fn f() { std::net::UdpSocket::bind(a); }",
-        "fn f() { let s = std :: net :: TcpStream :: connect(a); }",
-        "use std::net::ToSocketAddrs;",
-        "fn f() { std::net::lookup_host(a); }",
-    ] {
-        let found = net_scan::path_uses(src).iter().any(|p| {
-            p.segs.len() >= 2
-                && p.segs[..2] == ["std", "net"]
-                && std_net_socket_item("src/some/new_file.rs", &p.segs).is_some()
-        });
-        assert!(found, "{src}");
+    let found = |src: &str| !std_net_socket_paths("src/some/new_file.rs", src).is_empty();
+    for src in corpus::STD_NET_SOCKET_SOURCES {
+        assert!(found(src), "{src}");
     }
-    for src in [
-        "use std::net::{IpAddr, SocketAddr};",
-        "use std::net::Shutdown;",
-        "let s = \"std::net::TcpStream\";",
-    ] {
-        let found = net_scan::path_uses(src).iter().any(|p| {
-            p.segs.len() >= 2
-                && p.segs[..2] == ["std", "net"]
-                && std_net_socket_item("src/some/new_file.rs", &p.segs).is_some()
-        });
-        assert!(!found, "{src}");
+    for src in corpus::STD_NET_ADDRESS_SOURCES {
+        assert!(!found(src), "{src}");
     }
+    // the client's HTTP file may name TcpStream and nothing else of the kind
+    let segs = |p: &str| p.split("::").map(str::to_string).collect::<Vec<_>>();
+    assert_eq!(
+        std_net_socket_item("src/client/http.rs", &segs("std::net::TcpStream")),
+        None
+    );
+    assert!(std_net_socket_item("src/client/http.rs", &segs("std::net::UdpSocket")).is_some());
 }
 
 /// The real Jev transport is an outbound network capability, so no default build may carry it: the feature is not in
@@ -1078,19 +429,12 @@ fn the_optional_jev_http_transport_is_in_no_default_feature() {
 /// `klatch` binary contains no socket code, and it brings in nothing but the client.
 #[test]
 fn the_client_socket_is_in_no_default_feature() {
-    let bodies = feature_bodies();
-    for name in ["default", "client", "cli"] {
-        assert!(
-            !bodies[name].contains("client-socket"),
-            "{name} turns on the client socket: {}",
-            bodies[name]
-        );
-    }
-    assert_eq!(
-        bodies["client-socket"].trim(),
-        "[\"client\"]",
-        "client-socket brings in nothing but the client"
+    let problems = client_feature_problems(
+        &feature_bodies(),
+        "client-socket",
+        &["default", "client", "cli"],
     );
+    assert!(problems.is_empty(), "{problems:?}");
 }
 
 /// The Rust client's HTTP connect (#1122) is a feature of its own, like the socket connect: no default feature turns it
@@ -1098,20 +442,47 @@ fn the_client_socket_is_in_no_default_feature() {
 /// default features) contains no network socket type, and it brings in nothing but the client.
 #[test]
 fn the_client_http_is_in_no_default_feature() {
-    let bodies = feature_bodies();
-    for (name, body) in &bodies {
-        if name != "client-http" {
+    let problems = client_feature_problems(&feature_bodies(), "client-http", &[]);
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+/// The feature checks refuse a planted manifest that turns a client connect on by default, or gives it more than the
+/// client (nothing planted a manifest before).
+#[test]
+fn a_planted_manifest_that_turns_a_client_connect_on_is_refused() {
+    let ok = "[features]\ndefault = [\"cli\"]\ncli = [\"client\"]\nclient = []\nclient-socket = [\"client\"]\nclient-http = [\"client\"]\n";
+    for (feature, names) in [
+        ("client-socket", ["default", "client", "cli"].as_slice()),
+        ("client-http", &[]),
+    ] {
+        assert!(
+            client_feature_problems(&feature_bodies_of(ok), feature, names).is_empty(),
+            "{feature}"
+        );
+        for bad in [
+            ok.replace(
+                "default = [\"cli\"]",
+                &format!("default = [\"cli\", \"{feature}\"]"),
+            ),
+            ok.replace(
+                "cli = [\"client\"]",
+                &format!("cli = [\n    \"client\",\n    \"{feature}\",\n]"),
+            ),
+            ok.replace(
+                &format!("{feature} = [\"client\"]"),
+                &format!("{feature} = [\"client\", \"dep:ureq\"]"),
+            ),
+            ok.replace(&format!("{feature} = [\"client\"]\n"), ""),
+        ] {
             assert!(
-                !body.contains("client-http"),
-                "{name} turns on the client HTTP transport: {body}"
+                !client_feature_problems(&feature_bodies_of(&bad), feature, names).is_empty(),
+                "{bad}"
             );
         }
     }
-    assert_eq!(
-        bodies["client-http"].trim(),
-        "[\"client\"]",
-        "client-http brings in nothing but the client"
-    );
+    // the HTTP connect may be turned on by no other feature at all, not only the shipped ones
+    let other = format!("{ok}extra = [\"client-http\"]\n");
+    assert!(!client_feature_problems(&feature_bodies_of(&other), "client-http", &[]).is_empty());
 }
 
 /// The allowance for `TcpStream` is for one file, declared one way; the same file elsewhere or another file is not it.
@@ -1129,13 +500,24 @@ fn only_the_client_http_file_may_name_a_tcp_stream() {
     }
 }
 
-/// Whether a line fetches a script and pipes it into a shell.
-fn pipes_a_download_into_a_shell(line: &str) -> bool {
-    let piped = ["| sh", "| bash", "|sh", "|bash"]
-        .iter()
-        .any(|p| line.contains(p));
-    let fetches = line.contains("curl") || line.contains("wget");
-    piped && fetches
+/// Each client connect may name only its own socket type, and the two allowances are the whole list.
+#[test]
+fn each_client_connect_may_name_only_its_own_socket_type() {
+    assert_eq!(CLIENT_CONNECTS.len(), 2);
+    for c in CLIENT_CONNECTS {
+        // the declaration that keeps the file optional names the feature that no default build turns on
+        assert!(
+            c.attr.contains(&format!("feature = \"{}\"", c.feature)),
+            "{}",
+            c.file
+        );
+        for socket in SOCKETS {
+            let allowed = telemetry_guard::socket_allowed(c.file, socket);
+            assert_eq!(allowed, socket == c.socket, "{}: {socket}", c.file);
+        }
+    }
+    assert!(may_connect_unix_socket("src/client/socket.rs"));
+    assert!(!may_connect_unix_socket("src/client/http.rs"));
 }
 
 #[test]
@@ -1159,28 +541,27 @@ fn the_documents_never_tell_anyone_to_pipe_a_download_into_a_shell() {
     }
 }
 
-fn is_github_host(host: &str) -> bool {
-    host == "github.com" || host == "api.github.com" || host.starts_with('$')
-}
-
 #[test]
 fn the_installer_talks_only_to_github() {
     let script = std::fs::read_to_string(repo("install/install.sh")).unwrap();
-    for word in script.split(|c: char| c.is_whitespace() || "\"'()<>".contains(c)) {
-        if let Some(rest) = word
-            .strip_prefix("https://")
-            .or_else(|| word.strip_prefix("http://"))
-        {
-            let host = rest.split(['/', ':']).next().unwrap();
-            assert!(
-                is_github_host(host),
-                "install.sh mentions another host: {word}"
-            );
-            assert!(
-                word.starts_with("https://"),
-                "install.sh uses plain http: {word}"
-            );
-        }
+    let problems = installer_url_problems(&script);
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+/// The document and installer checks refuse planted lines (nothing planted one before).
+#[test]
+fn a_planted_piped_download_and_a_planted_installer_host_are_refused() {
+    for line in corpus::PIPED_DOWNLOADS {
+        assert!(pipes_a_download_into_a_shell(line), "{line}");
+    }
+    for line in corpus::NOT_PIPED_DOWNLOADS {
+        assert!(!pipes_a_download_into_a_shell(line), "{line}");
+    }
+    for line in corpus::BAD_INSTALLER_URLS {
+        assert!(!installer_url_problems(line).is_empty(), "{line}");
+    }
+    for line in corpus::GOOD_INSTALLER_URLS {
+        assert!(installer_url_problems(line).is_empty(), "{line}");
     }
 }
 
@@ -1190,9 +571,14 @@ fn exempt_with(rel: &str, parent: &dyn Fn(&str) -> Option<String>) -> bool {
     is_test_only_spawner(rel, &[EXEMPT_PATH], parent)
 }
 
+/// A parent whose text is `text`.
+fn parent_of(text: &'static str) -> impl Fn(&str) -> Option<String> {
+    move |_: &str| Some(text.to_string())
+}
+
 #[test]
 fn a_test_module_is_exempt_only_by_exact_path_and_only_when_declared_under_cfg_test() {
-    let declared = |_: &str| Some("#[cfg(test)]\nmod survivor_tests;\n".to_string());
+    let declared = parent_of("#[cfg(test)]\nmod survivor_tests;\n");
     assert!(exempt_with(EXEMPT_PATH, &declared));
     // the same file name in another directory is not exempt, whatever its parent says
     for other in [
@@ -1203,20 +589,20 @@ fn a_test_module_is_exempt_only_by_exact_path_and_only_when_declared_under_cfg_t
         assert!(!exempt_with(other, &declared), "{other}");
     }
     // listed, but the parent declares it without #[cfg(test)], with cfg(not(test)), or not at all
-    let plain = |_: &str| Some("mod survivor_tests;\n".to_string());
-    let not_test = |_: &str| Some("#[cfg(not(test))]\nmod survivor_tests;\n".to_string());
-    let other_mod = |_: &str| Some("#[cfg(test)]\nmod other_tests;\n".to_string());
-    let separated = |_: &str| Some("#[cfg(test)]\nfn f() {}\nmod survivor_tests;\n".to_string());
-    let none = |_: &str| None;
-    for parent in
-        [&plain, &not_test, &other_mod, &separated, &none] as [&dyn Fn(&str) -> Option<String>; 5]
-    {
-        assert!(!exempt_with(EXEMPT_PATH, parent));
+    for text in [
+        "mod survivor_tests;\n",
+        "#[cfg(not(test))]\nmod survivor_tests;\n",
+        "#[cfg(test)]\nmod other_tests;\n",
+        "#[cfg(test)]\nfn f() {}\nmod survivor_tests;\n",
+    ] {
+        assert!(!exempt_with(EXEMPT_PATH, &parent_of(text)), "{text}");
     }
+    assert!(!exempt_with(EXEMPT_PATH, &never));
     // another attribute between the cfg and the module is fine
-    let attr =
-        |_: &str| Some("#[cfg(test)]\n#[allow(dead_code)]\nmod survivor_tests;\n".to_string());
-    assert!(exempt_with(EXEMPT_PATH, &attr));
+    assert!(exempt_with(
+        EXEMPT_PATH,
+        &parent_of("#[cfg(test)]\n#[allow(dead_code)]\nmod survivor_tests;\n")
+    ));
 }
 
 #[test]
@@ -1264,28 +650,7 @@ fn temp_crate(tag: &str, files: &[(&str, &str)]) -> PathBuf {
 #[test]
 fn only_the_build_output_directories_are_skipped_never_a_directory_of_that_name_under_src() {
     let evil = "fn f() { unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) }; std::net::TcpStream::connect(a); std::process::Command::new(\"curl\"); }\n";
-    let root = temp_crate(
-        "walk",
-        &[
-            ("src/lib.rs", "// ok\n"),
-            ("src/target/mod.rs", evil),
-            ("src/artifacts/mod.rs", evil),
-            ("src/corpus/x.rs", evil),
-            ("tests/target/t.rs", evil),
-            ("fuzz/fuzz_targets/f.rs", "// ok\n"),
-            ("fuzz/src/target/g.rs", evil),
-            ("fuzz/corpus/c.rs", evil),
-            ("fuzz/target/t.rs", evil),
-            ("fuzz/artifacts/a.rs", evil),
-            ("target/b.rs", evil),
-            ("build.rs", "fn main() {}\n"),
-        ],
-    );
-    let files: Vec<String> = net_scan::crate_sources(&root)
-        .iter()
-        .map(|p| p.strip_prefix(&root).unwrap().display().to_string())
-        .collect();
-    for want in [
+    let read = [
         "src/lib.rs",
         "src/target/mod.rs",
         "src/artifacts/mod.rs",
@@ -1294,26 +659,48 @@ fn only_the_build_output_directories_are_skipped_never_a_directory_of_that_name_
         "fuzz/fuzz_targets/f.rs",
         "fuzz/src/target/g.rs",
         "build.rs",
-    ] {
-        assert!(
-            files.iter().any(|f| f == want),
-            "{want} is not read: {files:?}"
-        );
-    }
-    for skip in [
+    ];
+    let skipped = [
         "fuzz/corpus/c.rs",
         "fuzz/target/t.rs",
         "fuzz/artifacts/a.rs",
         "target/b.rs",
-    ] {
+    ];
+    let ok = ["src/lib.rs", "fuzz/fuzz_targets/f.rs", "build.rs"];
+    let files: Vec<(&str, &str)> = read
+        .iter()
+        .chain(&skipped)
+        .map(|f| {
+            (
+                *f,
+                if ok.contains(f) {
+                    "fn main() {}\n"
+                } else {
+                    evil
+                },
+            )
+        })
+        .collect();
+    let root = temp_crate("walk", &files);
+    let found: Vec<String> = net_scan::crate_sources(&root)
+        .iter()
+        .map(|p| p.strip_prefix(&root).unwrap().display().to_string())
+        .collect();
+    for want in read {
         assert!(
-            !files.iter().any(|f| f == skip),
-            "{skip} is the build output and is read: {files:?}"
+            found.iter().any(|f| f == want),
+            "{want} is not read: {found:?}"
+        );
+    }
+    for skip in skipped {
+        assert!(
+            !found.iter().any(|f| f == skip),
+            "{skip} is the build output and is read: {found:?}"
         );
     }
     // and what src/target/mod.rs holds is a problem, three ways
     let text = std::fs::read_to_string(root.join("src/target/mod.rs")).unwrap();
-    assert!(net_problems("src/target/mod.rs", &text, &|_: &str| None).len() >= 3);
+    assert!(net_problems("src/target/mod.rs", &text, &never).len() >= 3);
     assert!(!command_problems("src/target/mod.rs", &text).is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1322,104 +709,38 @@ fn only_the_build_output_directories_are_skipped_never_a_directory_of_that_name_
 /// `std::net`, and programs are judged there like in `src` (#1783).
 #[test]
 fn build_rs_tests_and_fuzz_get_every_check_src_gets() {
-    let never = |_: &str| None;
+    let curl = "fn main() { std::process::Command::new(\"curl\"); }\n";
     for file in ["build.rs", "tests/new_test.rs", "fuzz/fuzz_targets/new.rs"] {
-        for (what, src) in [
-            (
-                "a TcpStream connect",
-                "fn f() { std::net::TcpStream::connect(\"example.com:80\"); }\n",
-            ),
-            (
-                "a UdpSocket bind",
-                "use std::net::UdpSocket;\nfn f() { UdpSocket::bind(a); }\n",
-            ),
-            (
-                "a libc connect",
-                "fn f() { unsafe { libc::connect(1, 2, 3) }; }\n",
-            ),
-        ] {
+        for (what, src) in corpus::PLANTED_OUTSIDE_SRC {
             assert!(
                 !net_problems(file, src, &never).is_empty(),
                 "{file}: {what}"
             );
         }
-        assert!(
-            !command_problems(
-                file,
-                "fn main() { std::process::Command::new(\"curl\"); }\n"
-            )
-            .is_empty(),
-            "{file}: curl"
-        );
+        assert!(!command_problems(file, curl).is_empty(), "{file}: curl");
     }
     // the program lists still let the build script read the commit, and a test crate run its helpers
+    let git = "fn f() { Command::new(\"git\"); }\n";
     assert!(command_problems("build.rs", "fn main() { Command::new(\"git\"); }\n").is_empty());
-    assert!(
-        command_problems(
-            "tests/new_test.rs",
-            "fn f() { Command::new(\"ps\"); Command::new(bin); }\n"
-        )
-        .is_empty()
-    );
-    assert!(
-        !command_problems(
-            "fuzz/fuzz_targets/new.rs",
-            "fn f() { Command::new(\"git\"); }\n"
-        )
-        .is_empty()
-    );
-    assert!(!command_problems("src/other.rs", "fn f() { Command::new(\"git\"); }\n").is_empty());
+    let helpers = "fn f() { Command::new(\"ps\"); Command::new(bin); }\n";
+    assert!(command_problems("tests/new_test.rs", helpers).is_empty());
+    for file in ["fuzz/fuzz_targets/new.rs", "src/other.rs"] {
+        assert!(!command_problems(file, git).is_empty(), "{file}");
+    }
+}
+
+/// Whether the file at `rel` may start what `src` starts.
+fn runs_cleanly(rel: &str, src: &str) -> bool {
+    command_problems(rel, src).is_empty()
 }
 
 /// Every way to start a program that is not `Command::new("literal")` called at once, and a name allowed in one file is
 /// not allowed in another, nor outside test code where it is a test helper (#1783).
 #[test]
 fn programs_are_found_by_identifier_and_each_name_is_allowed_only_where_it_is_listed() {
-    for (what, src) in [
-        (
-            "a type alias",
-            "type C = std::process::Command;\nfn f() { C::new(\"curl\"); }\n",
-        ),
-        (
-            "map with Command::new",
-            "use std::process::Command;\nfn f() { v.iter().map(Command::new); }\n",
-        ),
-        ("a UFCS call", "fn f() { <Command>::new(\"curl\"); }\n"),
-        (
-            "a path value",
-            "fn f() { let mk = Command::new; mk(\"curl\"); }\n",
-        ),
-        (
-            "a nested use with map",
-            "use std::process::{Stdio, Command};\nfn f() { v.map(Command::new); }\n",
-        ),
-        (
-            "sh -c in a file that may not run sh",
-            "fn f() { Command::new(\"sh\").arg(\"-c\"); }\n",
-        ),
-        (
-            "a mark before ::",
-            "fn f() { Command\u{200e}::new(\"curl\"); }\n",
-        ),
-        (
-            "a mark after ::",
-            "fn f() { Command::\u{200f}new(\"curl\"); }\n",
-        ),
-        (
-            "a line separator in the call",
-            "fn f() { Command\u{2028}::new(\"curl\"); }\n",
-        ),
-        (
-            "a shebang line holding a quote",
-            "#!/x\"\nfn f() { Command::new(\"curl\"); }\n",
-        ),
-        (
-            "a program with spaces around the path",
-            "fn f() { Command :: new ( \"curl\" ); }\n",
-        ),
-    ] {
+    for (what, src) in corpus::PLANTED_PROGRAM_STARTS {
         assert!(
-            !command_problems("src/some/new_file.rs", src).is_empty(),
+            !runs_cleanly("src/some/new_file.rs", src),
             "not flagged: {what}"
         );
     }
@@ -1432,27 +753,18 @@ fn programs_are_found_by_identifier_and_each_name_is_allowed_only_where_it_is_li
         "src/keys/linux.rs",
         "src/proof/filelimit.rs",
     ] {
-        assert!(
-            !command_problems(rel, outside).is_empty(),
-            "{rel} outside test code"
-        );
-        assert!(
-            command_problems(rel, inside).is_empty(),
-            "{rel} inside test code"
-        );
+        assert!(!runs_cleanly(rel, outside), "{rel} outside test code");
+        assert!(runs_cleanly(rel, inside), "{rel} inside test code");
     }
     assert!(
-        !command_problems("src/gateway/claude_judge.rs", inside).is_empty(),
+        !runs_cleanly("src/gateway/claude_judge.rs", inside),
         "claude_judge may not run sh"
     );
     // git is the member scope's and the build script's; claude is two files'; a name does not travel to another file
-    assert!(
-        command_problems("src/member/scope.rs", "fn f() { Command::new(\"git\"); }\n").is_empty()
-    );
-    assert!(
-        !command_problems("src/keys/linux.rs", "fn f() { Command::new(\"git\"); }\n").is_empty()
-    );
-    assert!(!command_problems("src/codex.rs", "fn f() { Command::new(\"claude\"); }\n").is_empty());
+    let run = |p: &str| format!("fn f() {{ Command::new(\"{p}\"); }}\n");
+    assert!(runs_cleanly("src/member/scope.rs", &run("git")));
+    assert!(!runs_cleanly("src/keys/linux.rs", &run("git")));
+    assert!(!runs_cleanly("src/codex.rs", &run("claude")));
     // every entry of the table is a real call of a real file
     for (prog, file, _) in PROGRAM_FILES {
         let text = std::fs::read_to_string(manifest(file))
@@ -1468,53 +780,33 @@ fn programs_are_found_by_identifier_and_each_name_is_allowed_only_where_it_is_li
 /// required (#1783).
 #[test]
 fn a_declaration_is_read_from_tokens_and_must_be_the_only_one() {
-    // the commented-out attribute trick
-    let faked = "/*\n#[cfg(test)]\n#[ */\nmod survivor_tests;\n";
-    assert!(!declared_under_cfg_test(faked, "survivor_tests"));
-    assert!(!declared_under_cfg_test(
+    let survivor = |text: &str| declared_under_cfg_test(text, "survivor_tests");
+    // the commented-out attribute trick, a line comment, a string; a second declaration, unconditional or not
+    for faked in [
+        "/*\n#[cfg(test)]\n#[ */\nmod survivor_tests;\n",
         "// #[cfg(test)]\nmod survivor_tests;\n",
-        "survivor_tests"
-    ));
-    assert!(!declared_under_cfg_test(
         "const S: &str = \"#[cfg(test)]\";\nmod survivor_tests;\n",
-        "survivor_tests"
-    ));
-    // spacing and other attributes between are fine
-    assert!(declared_under_cfg_test(
-        "#[ cfg ( test ) ]\n#[allow(dead_code)]\npub(crate) mod survivor_tests ;\n",
-        "survivor_tests"
-    ));
-    // a second declaration of the same module, unconditional or not, is refused
-    assert!(!declared_under_cfg_test(
         "#[cfg(test)]\nmod survivor_tests;\nmod survivor_tests;\n",
-        "survivor_tests"
-    ));
-    assert!(!declared_under_cfg_test(
         "mod survivor_tests;\n#[cfg(test)]\nmod survivor_tests;\n",
-        "survivor_tests"
+    ] {
+        assert!(!survivor(faked), "{faked}");
+    }
+    // spacing and other attributes between are fine
+    assert!(survivor(
+        "#[ cfg ( test ) ]\n#[allow(dead_code)]\npub(crate) mod survivor_tests ;\n"
     ));
     // the feature declarations of the client files
+    let attr = "cfg(all(unix, feature = \"client-socket\"))";
+    let socket = |text: &str| net_scan::declared_with_attr(text, "socket", attr);
     let ok = "#[cfg(all(unix, feature = \"client-socket\"))]\nmod socket;\n";
-    assert!(net_scan::declared_with_attr(
-        ok,
-        "socket",
-        "cfg(all(unix, feature = \"client-socket\"))"
-    ));
-    assert!(!net_scan::declared_with_attr(
-        "/*\n#[cfg(all(unix, feature = \"client-socket\"))]\n#[ */\nmod socket;\n",
-        "socket",
-        "cfg(all(unix, feature = \"client-socket\"))"
-    ));
-    assert!(!net_scan::declared_with_attr(
-        &format!("{ok}mod socket;\n"),
-        "socket",
-        "cfg(all(unix, feature = \"client-socket\"))"
-    ));
-    assert!(!net_scan::declared_with_attr(
-        "mod socket;\n",
-        "socket",
-        "cfg(all(unix, feature = \"client-socket\"))"
-    ));
+    assert!(socket(ok));
+    for faked in [
+        "/*\n#[cfg(all(unix, feature = \"client-socket\"))]\n#[ */\nmod socket;\n".to_string(),
+        format!("{ok}mod socket;\n"),
+        "mod socket;\n".to_string(),
+    ] {
+        assert!(!socket(&faked), "{faked}");
+    }
     // the real parents still pass
     assert!(may_connect_unix_socket("src/client/socket.rs"));
     assert!(may_connect_tcp("src/client/http.rs"));
