@@ -10,6 +10,8 @@ mod scan;
 mod street;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_digits;
 
 #[cfg(test)]
 pub(super) use card::luhn;
