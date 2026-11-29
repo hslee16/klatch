@@ -78,10 +78,11 @@ fn may_run(rel: &str, p: &str, in_test: bool) -> bool {
     listed || (rel.starts_with("tests/") && TEST_CRATE_PROGRAMS.contains(&p))
 }
 
-/// Whether the file at `rel` may start a program chosen at run time: the client, the fixed-path spawners, the listed
-/// test-only modules and the integration tests.
+/// Whether the file at `rel` may start a program chosen at run time: the client (`src/client.rs` by its exact path, so a
+/// file of that name in `fuzz` or deeper in `src` may not, #1848), the fixed-path spawners, the listed test-only modules
+/// and the integration tests.
 fn may_run_any(rel: &str) -> bool {
-    rel.ends_with("src/client.rs")
+    rel == "src/client.rs"
         || FIXED_PATH_SPAWNERS.contains(&rel)
         || is_test_only_spawner(rel, TEST_ONLY_SPAWNERS, &parent_text)
         || rel.starts_with("tests/")
