@@ -1,0 +1,1 @@
+- A hook that cannot read the store no longer copies the error text into the line the model sees (it could carry the store path or text from a file name); the line gives a fixed reason and the next step (#1723).
