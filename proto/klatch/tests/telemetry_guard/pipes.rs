@@ -5,7 +5,7 @@
 //! rule's substring test is kept as a floor, so nothing it refused is accepted (it also refuses `| sha256sum` and
 //! `|| sh`, which no document holds).
 
-use super::fetch_lines::{dequoted, word_at};
+use super::fetch_lines::{dequoted, joined_lines, word_at};
 
 /// The documents and scripts the rule reads.
 pub const PIPE_CHECKED_DOCS: &[&str] = &[
@@ -47,8 +47,19 @@ const RUNNERS: &[&str] = &[
 
 const FETCHERS: &[&str] = &["curl", "wget", "fetch"];
 
-/// Whether `word` runs a script: a `RUNNERS` name, by path or with a version (`/bin/sh`, `python3.12`).
+/// `word` without the punctuation a shell reads around a command name: `(sh)`, `sh;`, `>(sh)`, `sh&`.
+fn trimmed(word: &str) -> &str {
+    word.trim_start_matches(['(', '>', '<'])
+        .trim_end_matches([')', ';', '&'])
+}
+
+/// Whether `word` runs a script: a `RUNNERS` name, by path or with a version (`/bin/sh`, `python3.12`), or the shell
+/// variable `$SHELL`.
 fn is_runner(word: &str) -> bool {
+    let word = trimmed(word);
+    if matches!(word, "$SHELL" | "${SHELL}") {
+        return true;
+    }
     let plain = dequoted(word);
     let name = plain.rsplit('/').next().unwrap_or("");
     let bare = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
@@ -61,11 +72,18 @@ fn fetches(stage: &str) -> bool {
     stage.contains("://") || FETCHERS.iter().any(|f| !word_at(&plain, f).is_empty())
 }
 
-/// Whether a stage runs a script: any of its words is a runner, or it starts with `.`.
+/// Whether a stage runs a script: any of its words is a runner, it starts with `.`, or `sudo` is asked for a shell
+/// (`sudo -s`, `sudo su`).
 fn runs_a_script(stage: &str) -> bool {
-    let mut words = stage.trim_start_matches('&').split_ascii_whitespace();
-    let first = words.next().unwrap_or("");
-    first == "." || is_runner(first) || words.any(is_runner)
+    let words: Vec<&str> = stage
+        .trim_start_matches('&')
+        .split_ascii_whitespace()
+        .map(trimmed)
+        .collect();
+    let sudo_shell = words
+        .windows(2)
+        .any(|w| dequoted(w[0]) == "sudo" && matches!(w[1], "-s" | "-i" | "su"));
+    words.first() == Some(&".") || sudo_shell || words.iter().any(|w| is_runner(w))
 }
 
 /// The stages of the pipelines of `line`: split on each `|` that is not part of `||`.
@@ -94,17 +112,33 @@ fn piped_into_a_runner(line: &str) -> bool {
         .is_some_and(|first| stages[first + 1..].iter().any(|s| runs_a_script(s)))
 }
 
-/// Whether `line` hands a fetch's output to a runner through `$(..)`, `<(..)` or backquotes.
+/// `inner` without the leading `command`, `builtin` and backslashes that still run the program that follows.
+fn bare_command(inner: &str) -> &str {
+    let mut rest = inner.trim_start().trim_start_matches('\\');
+    while let Some(next) = ["command ", "builtin "]
+        .iter()
+        .find_map(|p| rest.strip_prefix(p))
+    {
+        rest = next.trim_start().trim_start_matches('\\');
+    }
+    rest
+}
+
+/// Whether `line` hands a fetch's output to a runner (`.` and `source` included) through `$(..)`, `<(..)` or
+/// backquotes.
 fn substituted_into_a_runner(line: &str) -> bool {
     let substituted = ["$(", "<(", "`"].iter().any(|open| {
         line.match_indices(open).any(|(i, _)| {
-            let inner = line[i + open.len()..].trim_start();
+            let inner = bare_command(&line[i + open.len()..]);
             FETCHERS
                 .iter()
                 .any(|f| word_at(inner, f).first() == Some(&0))
         })
     });
-    substituted && line.split_ascii_whitespace().any(is_runner)
+    substituted
+        && line
+            .split_ascii_whitespace()
+            .any(|w| w == "." || is_runner(w))
 }
 
 /// The first rule (#1847): a line that says curl or wget and holds `| sh`, `| bash`, `|sh` or `|bash`.
@@ -116,6 +150,16 @@ fn first_rule(line: &str) -> bool {
 }
 
 /// Whether a line fetches a script and runs it without reading it first.
+///
+/// The line is read as the shell reads it once its continuations are joined (`joined_lines`).
 pub fn pipes_a_download_into_a_shell(line: &str) -> bool {
     first_rule(line) || piped_into_a_runner(line) || substituted_into_a_runner(line)
+}
+
+/// The commands of `text`, continuations joined as the shell joins them, that fetch a script and run it unread.
+pub fn lines_piping_a_download(text: &str) -> Vec<String> {
+    joined_lines(text)
+        .into_iter()
+        .filter(|l| pipes_a_download_into_a_shell(l))
+        .collect()
 }

@@ -26,8 +26,8 @@ use telemetry_guard::programs::{
 use telemetry_guard::{
     CLIENT_CONNECTS, SOCKETS, all_sources, client_feature_problems, declared_under_cfg_test,
     feature_bodies, manifest, may_connect_tcp, may_connect_unix_socket, may_open_loopback_socket,
-    module_name, network_crates_in, parent_text, pipes_a_download_into_a_shell, rel_of, repo,
-    std_net_socket_item, std_net_socket_paths, tree_crates, walk_rs,
+    module_name, network_crates_in, parent_text, rel_of, repo, std_net_socket_item,
+    std_net_socket_paths, tree_crates, walk_rs,
 };
 
 /// A parent that declares nothing (a throwaway source has no parent).
@@ -452,13 +452,11 @@ fn each_client_connect_may_name_only_its_own_socket_type() {
 fn the_documents_never_tell_anyone_to_pipe_a_download_into_a_shell() {
     for doc in telemetry_guard::pipes::PIPE_CHECKED_DOCS {
         let text = std::fs::read_to_string(repo(doc)).unwrap();
-        for (n, line) in text.lines().enumerate() {
-            assert!(
-                !pipes_a_download_into_a_shell(line),
-                "{doc}:{}: pipes a download into a shell: {line}",
-                n + 1
-            );
-        }
+        let found = telemetry_guard::pipes::lines_piping_a_download(&text);
+        assert!(
+            found.is_empty(),
+            "{doc}: pipes a download into a shell: {found:?}"
+        );
     }
 }
 

@@ -159,9 +159,9 @@ pub fn word_at(text: &str, word: &str) -> Vec<usize> {
         .collect()
 }
 
-/// Whether `text`, its quoting removed, runs or names curl or wget.
+/// Whether `text`, its quoting removed and in any case (a case-insensitive disk runs `CURL`), runs or names curl or wget.
 pub fn names_a_client(text: &str) -> bool {
-    let plain = dequoted(text);
+    let plain = dequoted(text).to_ascii_lowercase();
     ["curl", "wget"]
         .iter()
         .any(|w| !word_at(&plain, w).is_empty())
@@ -295,7 +295,7 @@ pub fn option_problems(line: &str) -> Vec<String> {
     for segment in segments(line) {
         let words = words(&segment);
         let plain: Vec<String> = words.iter().map(|w| dequoted(w)).collect();
-        let base = |w: &String| w.rsplit('/').next().unwrap_or("").to_string();
+        let base = |w: &String| w.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
         let Some(at) = plain
             .iter()
             .position(|w| base(w) == "curl" || base(w) == "wget")

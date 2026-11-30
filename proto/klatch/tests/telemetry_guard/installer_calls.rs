@@ -38,14 +38,37 @@ const INSTALLER: Scope<'static> = Scope {
     whole: true,
 };
 
-/// The lines of the script that the shell runs: not blank, not a comment.
-fn code_lines(script: &str) -> impl Iterator<Item = (usize, &str)> {
-    script
-        .lines()
-        .map(str::trim)
-        .enumerate()
-        .filter(|(_, l)| !l.is_empty() && !l.starts_with('#'))
-        .map(|(n, l)| (n + 1, l))
+/// The commands of the script that the shell runs, each with the number of its first line: a line ending in a backslash
+/// is joined to the next as the shell joins them (what is left of the next line stays as written, so `cu\` then `rl` is
+/// `curl` and `cu\` then `  rl` is two words), a comment line never continues, and blank lines and comments are dropped.
+fn code_lines(script: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut start = 0;
+    for (i, raw) in script.lines().enumerate() {
+        if current.is_empty() {
+            start = i + 1;
+            if raw.trim_start().starts_with('#') {
+                continue;
+            }
+        }
+        match raw.strip_suffix('\\') {
+            Some(head) => current.push_str(head),
+            None => {
+                current.push_str(raw);
+                let line = std::mem::take(&mut current);
+                let line = line.trim();
+                if !line.is_empty() {
+                    out.push((start, line.to_string()));
+                }
+            }
+        }
+    }
+    let rest = current.trim();
+    if !rest.is_empty() {
+        out.push((start, rest.to_string()));
+    }
+    out
 }
 
 /// The calls of the fetch helpers on `line` whose url does not start as `FETCH_URLS` says, counted on the line with its
@@ -82,10 +105,11 @@ fn touches_base(line: &str) -> bool {
 /// not one of its own, a fetch call with any other url, or `eval`.
 fn line_problems(n: usize, line: &str) -> Vec<String> {
     let plain = dequoted(line);
+    let lower = plain.to_ascii_lowercase();
     let own = CLIENT_LINES.contains(&line);
     let names_client = ["curl", "wget"]
         .iter()
-        .any(|w| !word_at(&plain, w).is_empty());
+        .any(|w| !word_at(&lower, w).is_empty());
     let checks = [
         (
             names_client && !own,
@@ -100,7 +124,7 @@ fn line_problems(n: usize, line: &str) -> Vec<String> {
             "BASE is set or named other than by its one line",
         ),
         (
-            !word_at(&plain, "eval").is_empty(),
+            !word_at(&lower, "eval").is_empty(),
             "eval builds a command the check cannot read",
         ),
     ];
@@ -115,9 +139,13 @@ fn line_problems(n: usize, line: &str) -> Vec<String> {
 /// line.
 fn call_problems(script: &str) -> Vec<String> {
     let mut out: Vec<String> = code_lines(script)
-        .flat_map(|(n, l)| line_problems(n, l))
+        .iter()
+        .flat_map(|(n, l)| line_problems(*n, l))
         .collect();
-    let bases = code_lines(script).filter(|(_, l)| *l == BASE_LINE).count();
+    let bases = code_lines(script)
+        .iter()
+        .filter(|(_, l)| l == BASE_LINE)
+        .count();
     if bases != 1 {
         out.push(format!(
             "install.sh sets BASE by its line {bases} times, not once"
