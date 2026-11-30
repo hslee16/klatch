@@ -6,8 +6,15 @@
 
 pub mod allowed;
 pub mod corpus;
+pub mod deps;
 pub mod features;
+pub mod fetch_lines;
+#[cfg(test)]
+mod hole_tests;
+pub mod holes;
 pub mod installer;
+pub mod installer_calls;
+pub mod pipes;
 pub mod programs;
 #[cfg(test)]
 mod rule_tests;
@@ -16,8 +23,12 @@ use std::path::{Path, PathBuf};
 
 use crate::net_scan;
 
-pub use features::{client_feature_problems, feature_bodies, feature_bodies_of, jev_http_problems};
+pub use features::{
+    client_feature_problems, feature_bodies, feature_bodies_of, jev_http_problems,
+    jev_http_problems_of,
+};
 pub use installer::installer_url_problems;
+pub use pipes::pipes_a_download_into_a_shell;
 
 pub fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -51,16 +62,62 @@ pub fn walk_rs(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// Everything Rust that this crate builds or runs: `src`, `build.rs` (which runs on the machine of whoever installs it),
-/// `tests` and `fuzz` (#1783). Only the build output is skipped, where cargo puts it (`net_scan::crate_sources`); a
-/// directory named `target` under `src` is source and is read.
+/// `tests` and `fuzz` (#1783), and every Rust file a `#[path]` or `include!` of them names, wherever it is (#1869). Only
+/// the build output is skipped, where cargo puts it (`net_scan::crate_sources`); a directory named `target` under `src` is
+/// source and is read.
 pub fn all_sources() -> Vec<(PathBuf, String)> {
-    net_scan::crate_sources(&manifest(""))
+    let crate_files = net_scan::crate_sources(&manifest(""))
         .into_iter()
         .map(|p| {
             let text = std::fs::read_to_string(&p).unwrap();
-            (p, text)
+            (rel_of(&p), text)
         })
+        .collect();
+    let read = |rel: &str| {
+        rel.ends_with(".rs")
+            .then(|| std::fs::read_to_string(manifest(rel)).ok())
+            .flatten()
+    };
+    with_included(crate_files, &read)
+        .into_iter()
+        .map(|(rel, text)| (manifest(&rel), text))
         .collect()
+}
+
+/// The files a `#[path]` or `include!` of the file `rel` names that are not in `known`, read with `read` (a file that
+/// cannot be read is left to the path check, which reports it).
+fn included_by(
+    rel: &str,
+    text: &str,
+    known: &[(String, String)],
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    for (_, target) in net_scan::path_targets(text) {
+        let resolved = net_scan::resolve_relative(rel, &target);
+        let seen = known.iter().chain(&found).any(|(r, _)| *r == resolved);
+        if let Some(text) = read(&resolved).filter(|_| !seen) {
+            found.push((resolved, text));
+        }
+    }
+    found
+}
+
+/// `sources` (crate-relative path, text) and every file a `#[path]` or `include!` of them names, however deep, read with
+/// `read`: a file outside `src`, `tests` and `fuzz` that a source pulls in is judged like the source (#1869).
+pub fn with_included(
+    sources: Vec<(String, String)>,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    let mut all = sources;
+    let mut next = 0;
+    while next < all.len() {
+        let (rel, text) = &all[next];
+        let found = included_by(rel, text, &all, read);
+        all.extend(found);
+        next += 1;
+    }
+    all
 }
 
 /// The module a file declares: its file name without `.rs`.
@@ -252,13 +309,4 @@ pub fn network_crates_in(deps: &[&str]) -> Vec<&'static str> {
         .copied()
         .filter(|n| deps.contains(n))
         .collect()
-}
-
-/// Whether a line fetches a script and pipes it into a shell.
-pub fn pipes_a_download_into_a_shell(line: &str) -> bool {
-    let piped = ["| sh", "| bash", "|sh", "|bash"]
-        .iter()
-        .any(|p| line.contains(p));
-    let fetches = line.contains("curl") || line.contains("wget");
-    piped && fetches
 }

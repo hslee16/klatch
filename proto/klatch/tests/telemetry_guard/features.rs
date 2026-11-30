@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::manifest;
+use super::{deps, manifest};
 
 /// The features every default build is made of: the `klatch` binary, the wheels, the npm package and Homebrew build with
 /// `default`, and a Rust integrator asks for `client`.
@@ -54,19 +54,26 @@ pub fn feature_bodies() -> BTreeMap<String, String> {
     bodies
 }
 
-/// The feature names of `bodies` that are not plain (letters, digits, `-`, `_`, `+`, `.`), such as a quoted key: the walk
-/// compares names exactly, so a name it could not follow is a problem, not a feature it skips.
-fn odd_names(bodies: &BTreeMap<String, String>) -> Vec<String> {
+/// The feature names of `bodies` that are not plain (letters, digits, `-`, `_`, `+`, `.`), such as a quoted key, and the
+/// bodies that hold a backslash: the walk compares names exactly and does not decode TOML escapes (`\u002d` is `-` to
+/// Cargo, #1868), so a name or value it could not follow is a problem, not a feature it skips.
+fn unreadable(bodies: &BTreeMap<String, String>) -> Vec<String> {
     let plain = |n: &str| {
         !n.is_empty()
             && n.chars()
                 .all(|c| c.is_ascii_alphanumeric() || "-_+.".contains(c))
     };
-    bodies
+    let names = bodies
         .keys()
         .filter(|n| !plain(n))
-        .map(|n| format!("a feature name the check cannot follow: {n}"))
-        .collect()
+        .map(|n| format!("a feature name the check cannot follow: {n}"));
+    let escaped = bodies
+        .iter()
+        .filter(|(_, body)| body.contains('\\'))
+        .map(|(n, body)| {
+            format!("a feature with an escape the check does not decode: {n} = {body}")
+        });
+    names.chain(escaped).collect()
 }
 
 /// The quoted items of a feature body, in either quote TOML allows.
@@ -131,7 +138,7 @@ pub fn client_feature_problems(
     names: &[&str],
 ) -> Vec<String> {
     let mut out = features_turning_on(bodies, feature, names);
-    out.extend(odd_names(bodies));
+    out.extend(unreadable(bodies));
     let missing = names.iter().filter(|name| !bodies.contains_key(**name));
     out.extend(missing.map(|name| format!("no feature {name}")));
     let body = bodies.get(feature);
@@ -147,9 +154,31 @@ pub fn client_feature_problems(
 /// is `jev-http` or turns on `jev-http` or `ureq`, a shipped feature is missing, a feature name is not plain, or `jev-http`
 /// is not where `ureq` comes in.
 pub fn jev_http_problems(bodies: &BTreeMap<String, String>) -> Vec<String> {
-    let mut out = odd_names(bodies);
+    jev_problems(bodies, &[])
+}
+
+/// What is wrong with how the manifest `toml`, in the workspace whose manifest is `workspace`, treats the Jev HTTP client:
+/// `jev_http_problems`, with every name `ureq` is renamed to (#1868) counted as `ureq`, and any rename the check cannot
+/// read.
+pub fn jev_http_problems_of(toml: &str, workspace: &str) -> Vec<String> {
+    let (mut renames, mut out) = deps::renames_in(toml);
+    let (inherited, unread) = deps::renames_in(workspace);
+    renames.extend(inherited);
+    out.extend(unread);
+    let aliases: Vec<&str> = renames
+        .iter()
+        .filter(|(key, package)| package.as_str() == "ureq" && key.as_str() != "ureq")
+        .map(|(key, _)| key.as_str())
+        .collect();
+    out.extend(jev_problems(&feature_bodies_of(toml), &aliases));
+    out
+}
+
+/// `jev_http_problems`, with `aliases` the other names `ureq` goes by.
+fn jev_problems(bodies: &BTreeMap<String, String>, aliases: &[&str]) -> Vec<String> {
+    let mut out = unreadable(bodies);
     for name in SHIPPED {
-        out.extend(shipped_jev_problems(bodies, name));
+        out.extend(shipped_jev_problems(bodies, name, aliases));
     }
     if !bodies
         .get("jev-http")
@@ -160,18 +189,25 @@ pub fn jev_http_problems(bodies: &BTreeMap<String, String>) -> Vec<String> {
     out
 }
 
-/// Whether the feature `name`, with this body, is the Jev HTTP client or turns it on.
-fn is_jev_http(name: &str, body: &str) -> bool {
-    let named = ["jev-http", "ureq"].iter().any(|n| body.contains(n));
+/// Whether the feature `name`, with this body, is the Jev HTTP client or turns it on, `ureq` going by `aliases` too.
+fn is_jev_http(name: &str, body: &str, aliases: &[&str]) -> bool {
+    let named = ["jev-http", "ureq"]
+        .iter()
+        .chain(aliases)
+        .any(|n| body.contains(n));
     name == "jev-http" || named
 }
 
 /// What is wrong with the shipped feature `name` and the Jev HTTP client: it is missing, or reaches the client.
-fn shipped_jev_problems(bodies: &BTreeMap<String, String>, name: &str) -> Vec<String> {
+fn shipped_jev_problems(
+    bodies: &BTreeMap<String, String>,
+    name: &str,
+    aliases: &[&str],
+) -> Vec<String> {
     let missing = (!bodies.contains_key(name)).then(|| format!("no feature {name}"));
     let reached = reachable(bodies, name)
         .into_iter()
-        .filter(|r| is_jev_http(r, &bodies[r]))
+        .filter(|r| is_jev_http(r, &bodies[r], aliases))
         .map(|r| {
             format!(
                 "{name} turns on the Jev HTTP client through {r}: {}",

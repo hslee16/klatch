@@ -450,14 +450,7 @@ fn each_client_connect_may_name_only_its_own_socket_type() {
 
 #[test]
 fn the_documents_never_tell_anyone_to_pipe_a_download_into_a_shell() {
-    for doc in [
-        "README.md",
-        "UNINSTALL.md",
-        "RELEASING.md",
-        "CONTRIBUTING.md",
-        "SECURITY.md",
-        "install/install.sh",
-    ] {
+    for doc in telemetry_guard::pipes::PIPE_CHECKED_DOCS {
         let text = std::fs::read_to_string(repo(doc)).unwrap();
         for (n, line) in text.lines().enumerate() {
             assert!(
