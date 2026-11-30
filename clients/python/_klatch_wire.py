@@ -5,6 +5,9 @@ import json
 
 PROTOCOL_VERSION = 1
 
+# The longest line the gateway reads (`MAX_LINE_BYTES` in the Rust codec), newline included.
+MAX_LINE_BYTES = 1_048_576
+
 # The public names belong to the client module, as when they were defined in it: `klatch.client` in the wheel,
 # `klatch_client` in the source tree. Their repr, pickling, help and tracebacks name it.
 _PUBLIC_MODULE = f"{__package__}.client" if __package__ else "klatch_client"
@@ -59,6 +62,22 @@ def _given(*pairs):
 
 def encode_line(frame):
     return json.dumps({"v": PROTOCOL_VERSION, **frame}, separators=(",", ":")) + "\n"
+
+
+def assert_ack_readable(room, seq):
+    """Raise TypeError, naming no value, unless an `ack` of `room` up to `seq` is a line the gateway can read: `room` text
+    with no lone surrogate, `seq` a non-negative integer no larger than 2**53 - 1 (a bool is not one), the line within the
+    gateway's limit (#1887, #1909)."""
+    if not isinstance(room, str):
+        raise TypeError("an ack's room is text with no lone surrogate")
+    try:
+        room.encode("utf-8")
+    except UnicodeEncodeError:
+        raise TypeError("an ack's room is text with no lone surrogate") from None
+    if type(seq) is not int or not 0 <= seq <= 2**53 - 1:
+        raise TypeError("an ack's seq is a non-negative integer")
+    if len(encode_line({"type": "ack", "room": room, "seq": seq}).encode("utf-8")) > MAX_LINE_BYTES:
+        raise TypeError("an ack's room is too long")
 
 
 decode_server_frame.__module__ = encode_line.__module__ = _PUBLIC_MODULE

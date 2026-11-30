@@ -22,10 +22,14 @@ import time
 
 if __package__:  # the wheel: klatch/client.py beside klatch/_klatch_wire.py and klatch/_klatch_http.py
     from ._klatch_http import _HttpPatience, _HttpTarget, _HttpTransport, _loopback_endpoint
-    from ._klatch_wire import PROTOCOL_VERSION, ApiError, ProtocolError, _given, decode_server_frame, encode_line
+    from ._klatch_wire import (
+        MAX_LINE_BYTES, PROTOCOL_VERSION, ApiError, ProtocolError, _given, assert_ack_readable, decode_server_frame, encode_line,
+    )  # noqa: F401
 else:  # the source tree: clients/python on the path
     from _klatch_http import _HttpPatience, _HttpTarget, _HttpTransport, _loopback_endpoint
-    from _klatch_wire import PROTOCOL_VERSION, ApiError, ProtocolError, _given, decode_server_frame, encode_line  # noqa: F401
+    from _klatch_wire import (
+        MAX_LINE_BYTES, PROTOCOL_VERSION, ApiError, ProtocolError, _given, assert_ack_readable, decode_server_frame, encode_line,
+    )  # noqa: F401
 
 # The longest one request waits for its answer, in seconds, counted from when it is sent. Heartbeats prove the gateway is
 # alive, not that this request will be answered, so no frame extends it (#1877). `Client.request_timeout` sets it for one
@@ -152,7 +156,6 @@ class Client:
         self._frames = queue.Queue()
         self._next_id = 0
         self._closed = False
-        self._acked = False  # an `ack` was sent since the last answer: a refusal of the line may be the ack's
         self.refusals = []
         self._pending_messages = []
         self._caught_up = {}
@@ -208,8 +211,8 @@ class Client:
         surrogate, a line over the gateway's limit) is refused and never answered: that raises ApiError at once, its
         `code` the refusal's rule (`protocol.decode`) and its message the gateway's reason, never the refused text. A
         request not answered within `request_timeout` seconds of being sent (30 by default) raises ProtocolError;
-        heartbeats do not extend that deadline. After an `ack` that has had no answer since, such a refusal could be the
-        ack's (an ack is never answered), so it is kept in `refusals` and only the deadline ends the request."""
+        heartbeats do not extend that deadline. An `ack` the gateway could not read is refused before it is sent (`ack`
+        raises TypeError), so such a refusal while a request waits is always that request's."""
         if self._closed:
             raise ProtocolError("the session is closed")
         self._next_id += 1
@@ -225,14 +228,14 @@ class Client:
             if frame is None:
                 raise ProtocolError("the gateway closed the session or did not answer")
             if frame.get("type") == "response" and frame.get("id") == rid:
-                self._acked = False  # the gateway reads lines in order: any ack sent before is behind us
                 return self._result_of(frame)
             self._note(frame)
             self._raise_if_the_line_was_refused(frame)
 
     def _raise_if_the_line_was_refused(self, frame):
-        """ApiError when `frame` refuses the request's line (kept in `refusals`), unless an ack may be what it refuses."""
-        if not self._acked and _refuses_the_line(frame):
+        """ApiError when `frame` refuses the request's line (kept in `refusals`). An ack is checked before it is sent, so the
+        gateway never refuses one and the refusal is always this request's."""
+        if _refuses_the_line(frame):
             reason = f"the gateway could not read the request and will not answer it ({frame.get('reason', '')})"
             raise ApiError(frame["rule"], reason, list(self.refusals))
 
@@ -420,7 +423,10 @@ class Client:
         self.request("unsubscribe", room=room)
 
     def ack(self, room, seq):
-        self._acked = True
+        """Acknowledge `room` up to `seq`. An ack is never answered, so one the gateway could not read is refused here
+        instead: TypeError, never naming the value, for a room that is not text without a lone surrogate, a seq that is
+        not a non-negative integer (a bool is not one), or a line over `MAX_LINE_BYTES`."""
+        assert_ack_readable(room, seq)
         self._send({"type": "ack", "room": room, "seq": seq})
 
     # ---- the stream ----
