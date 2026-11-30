@@ -64,9 +64,15 @@ def encode_line(frame):
     return json.dumps({"v": PROTOCOL_VERSION, **frame}, separators=(",", ":")) + "\n"
 
 
+# The gateway reads an ack's seq as a u64 (`seq: u64` in proto/klatch/src/protocol/frames.rs), so it would accept up to
+# 2**64 - 1. This client stops at 2**53 - 1 on purpose: the TypeScript client can only hold that many exactly
+# (`Number.isSafeInteger`), and the two clients refuse the same acks. No stream has a seq near it.
+_MAX_ACK_SEQ = 2**53 - 1
+
+
 def assert_ack_readable(room, seq):
     """Raise TypeError, naming no value, unless an `ack` of `room` up to `seq` is a line the gateway can read: `room` text
-    with no lone surrogate, `seq` a non-negative integer no larger than 2**53 - 1 (a bool is not one), the line within the
+    with no lone surrogate, `seq` a non-negative integer no larger than 2**53 - 1 (see `_MAX_ACK_SEQ`; a bool is not one), the line within the
     gateway's limit (#1887, #1909)."""
     if not isinstance(room, str):
         raise TypeError("an ack's room is text with no lone surrogate")
@@ -74,7 +80,7 @@ def assert_ack_readable(room, seq):
         room.encode("utf-8")
     except UnicodeEncodeError:
         raise TypeError("an ack's room is text with no lone surrogate") from None
-    if type(seq) is not int or not 0 <= seq <= 2**53 - 1:
+    if type(seq) is not int or not 0 <= seq <= _MAX_ACK_SEQ:
         raise TypeError("an ack's seq is a non-negative integer")
     if len(encode_line({"type": "ack", "room": room, "seq": seq}).encode("utf-8")) > MAX_LINE_BYTES:
         raise TypeError("an ack's room is too long")
