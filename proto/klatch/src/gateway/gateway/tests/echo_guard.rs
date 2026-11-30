@@ -20,6 +20,7 @@
 mod allowlist;
 mod cases;
 mod exempt;
+mod followups;
 mod holes;
 mod holes_more;
 mod items;
@@ -141,6 +142,40 @@ fn the_scanner_flags_each_shape_the_review_of_1871_found() {
         .map(|(what, _)| *what)
         .collect();
     assert!(wrong.is_empty(), "flagged: {wrong:#?}");
+}
+
+#[test]
+fn the_scanner_reads_the_followups_of_1903() {
+    let missed: Vec<&str> = followups::FLAGGED
+        .iter()
+        .filter(|(_, src)| echoes(src).is_empty())
+        .map(|(what, _)| *what)
+        .collect();
+    assert!(missed.is_empty(), "not flagged: {missed:#?}");
+    let wrong: Vec<&str> = followups::SAFE
+        .iter()
+        .filter(|(_, src)| !echoes(src).is_empty())
+        .map(|(what, _)| *what)
+        .collect();
+    assert!(wrong.is_empty(), "flagged: {wrong:#?}");
+}
+
+#[test]
+fn the_print_macros_are_sinks_outside_the_cli_commands_and_the_log_macros_everywhere() {
+    let print = "fn f(member: &str) { eprintln!(\"bad {member}\"); println!(\"bad {}\", member); }";
+    assert!(!raw_echoes("x/gateway/x.rs", print).is_empty());
+    assert!(!raw_echoes("x/session/x.rs", print).is_empty());
+    assert!(raw_echoes("x/commands/x.rs", print).is_empty());
+    assert!(raw_echoes("x/commands/deep/x.rs", print).is_empty());
+    assert!(!raw_echoes("x/gateway/my_commands/x.rs", print).is_empty());
+    // a file named like the directory is not a command
+    assert!(!raw_echoes("x/gateway/commands.rs", print).is_empty());
+    let log = "fn f(member: &str) { tracing::warn!(\"bad {member}\"); }";
+    assert!(!raw_echoes("x/commands/x.rs", log).is_empty());
+    // a helper that prints is a sink helper outside the CLI, and not in it
+    let helper = "fn say(m: &str) { println!(\"{}\", m); }\nfn g(a: &str) { say(a.to_string()); }";
+    assert!(!raw_echoes("x/gateway/x.rs", helper).is_empty());
+    assert!(raw_echoes("x/commands/x.rs", helper).is_empty());
 }
 
 #[test]

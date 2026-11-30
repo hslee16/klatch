@@ -1,12 +1,13 @@
 //! The scan of one file: the format strings that reach an error text, a `push_str` into a message a sink reads, and
 //! the arguments of a sink that concatenate or convert a value with no format string.
 
-use super::exempt::{Exemption, rebinds};
+use super::exempt::{Exemption, let_init, rebinds};
 use super::items::Items;
 use super::lex::Tok;
 use super::rules::{
-    Echo, FORMAT_MACROS, MOVING_SINKS, NON_TEXT_FIELDS, SHOWN, always_a_sink, field_and_value,
-    holds_only_format_args, is_bare_conversion, is_safe, placeholder_values, template_index,
+    Echo, FORMAT_MACROS, MOVING_SINKS, NON_TEXT_FIELDS, SHOWN, always_a_sink, always_a_sink_in_cli,
+    field_and_value, holds_only_format_args, is_bare_conversion, is_cli_file, is_safe,
+    placeholder_values, template_index,
 };
 use super::sinks::{Sinks, Span};
 use super::tokens::{Code, split_args};
@@ -15,13 +16,15 @@ use super::tokens::{Code, split_args};
 pub(super) fn raw_echoes(file: &str, src: &str) -> Vec<Echo> {
     let code = Code::read(src);
     let items = Items::read(&code);
-    let sinks = Sinks::find(&code, &items);
+    let cli = is_cli_file(file);
+    let sinks = Sinks::find(&code, &items, cli);
     let scan = Scan {
         file,
         code: &code,
         items: &items,
         sinks: &sinks,
         in_error_file: file.ends_with("domain/error.rs"),
+        cli,
     };
     let mut found = Vec::new();
     let formats = scan.format_echoes(&mut found);
@@ -39,7 +42,12 @@ struct Scan<'a> {
     items: &'a Items,
     sinks: &'a Sinks,
     in_error_file: bool,
+    /// The file is a command of the CLI, where the print macros are not sinks (#1900).
+    cli: bool,
 }
+
+/// How many lets of a plain name (`let b = a; let c = b;`) are followed from a sink argument to a conversion.
+const LET_HOPS: usize = 4;
 
 /// Whether `k` is strictly inside one of the spans.
 fn strictly_in(spans: &[Span], k: usize) -> bool {
@@ -61,7 +69,12 @@ impl Scan<'_> {
     /// Whether a format macro `m` at `k` makes error text: in `domain/error.rs`, a `bail!`, `anyhow!`, `panic!` or
     /// `assert!` (and their kin), or one that stands where text reaches a sink.
     fn reaches_a_sink(&self, m: &str, k: usize) -> bool {
-        self.in_error_file || always_a_sink(m) || self.in_sink_text(k)
+        let always = if self.cli {
+            always_a_sink_in_cli(m)
+        } else {
+            always_a_sink(m)
+        };
+        self.in_error_file || always || self.in_sink_text(k)
     }
 
     /// Whether `k` is inside a sink, a body a sink reads, a Display impl, a let statement whose name a sink reads, or
@@ -145,6 +158,12 @@ impl Scan<'_> {
                     found.push(self.echo(a, "<expression>", value));
                 } else if self.is_moved_value(a, value) {
                     found.push(self.echo(a, "<moved>", value));
+                } else if let Some(init) = self
+                    .calls_a_free_helper(a)
+                    .then(|| self.let_conversion(a, value))
+                    .flatten()
+                {
+                    found.push(self.echo(a, "<let>", init));
                 }
             }
         }
@@ -156,15 +175,60 @@ impl Scan<'_> {
         plus && a + 1 < b
     }
 
-    /// Whether a sink argument (in the sink opened at `a`) converts a value to text, and the value is not a parameter
-    /// of the sink helper it is in.
-    fn is_raw_conversion(&self, a: usize, value: &[Tok]) -> bool {
-        let exemption = Exemption {
+    fn exemption(&self) -> Exemption<'_> {
+        Exemption {
             code: self.code,
             items: self.items,
             helpers: &self.sinks.error_names,
+        }
+    }
+
+    /// Whether a sink argument (in the sink opened at `a`) converts a value to text, and the value is not a parameter
+    /// of the sink helper it is in.
+    fn is_raw_conversion(&self, a: usize, value: &[Tok]) -> bool {
+        is_bare_conversion(value) && !self.exemption().holds(a, value)
+    }
+
+    /// Whether the sink opened at `a` is called as a function or constructor (`Err(..)`, `refuse(..)`, `Self::new(..)`,
+    /// `self.refuse(..)`), not as a method of another value (`b.head(..)`): a method of that name may be another
+    /// function of the same name, and its parameters are not read (#1910).
+    fn calls_a_free_helper(&self, a: usize) -> bool {
+        let code = self.code;
+        let name = a.saturating_sub(1);
+        !code.prev_p(name, '.') || code.id(name.saturating_sub(2)) == Some("self")
+    }
+
+    /// The conversion a sink argument that is a plain name was bound to by a let before the sink, in the same
+    /// function: `let m = member.to_string(); Error::Invalid(m)`, also through other lets of a plain name. The nearest
+    /// let of the name is read; a name that is bound again to a safe value is not an echo (#1910).
+    fn let_conversion(&self, a: usize, value: &[Tok]) -> Option<&[Tok]> {
+        let value = value.strip_prefix(&[Tok::P('&')]).unwrap_or(value);
+        let [Tok::Id(first)] = value else {
+            return None;
         };
-        is_bare_conversion(value) && !exemption.holds(a, value)
+        if first == "_" {
+            return None;
+        }
+        let f = self.items.fn_start_at(a);
+        let mut name = first.as_str();
+        for _ in 0..LET_HOPS {
+            let l = self
+                .items
+                .lets
+                .iter()
+                .filter(|l| l.name == name && l.start < a && self.items.fn_start_at(l.start) == f)
+                .max_by_key(|l| l.start)?;
+            let init = let_init(self.code, l);
+            let init = init.strip_prefix(&[Tok::P('&')]).unwrap_or(init);
+            if is_bare_conversion(init) && !self.exemption().holds(l.start, init) {
+                return Some(init);
+            }
+            let [Tok::Id(next)] = init else {
+                return None;
+            };
+            name = next;
+        }
+        None
     }
 
     /// Whether a sink argument (in the constructor opened at `a`) moves a value into the text

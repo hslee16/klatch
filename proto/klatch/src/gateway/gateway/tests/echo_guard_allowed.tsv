@@ -72,7 +72,7 @@ domain/error.rs	fmt	"refused ({rule}): {reason}"	rule	the name of a rule, a lite
 domain/error.rs	fmt	"{m}"	m	the message already built by the site that made the error; that site is read by this guard
 store/sqlite/api/policy.rs	policy_set	"the policy key {shown} belongs to the admin passphrase and is changed only by `klatch admin` passphrase commands"	shown	the variable bound to audit_target(key) on the line before
 gateway/gateway.rs	new	"{e}"	e	the store's own missing-feature error from require_features (feature names from code, no caller text), a panic at wiring time (#1849 made panic! a sink)
-gateway/gateway/roles.rs	credential_refusal	"<expression>"	why.into()	why is the &'static str of credential_ended (revoked or expired), text of the code; the callers bind it in a match arm, which the scan cannot read (#1843)
-gateway/gateway/roles.rs	refuse_admin	"<expression>"	reason.into()	reason is the &'static str of a floor or admin_agent_refusal, text of the code; one caller binds it in a match arm, which the scan cannot read (#1843)
 session/methods.rs	params	"<expression>"	id.to_string()	id is the JSON-RPC request id, the id field of the frame that the protocol must echo, not message text; params is pub(crate), so its callers are not read (#1843)
 gateway/gateway/checks.rs	invalid	"<moved>"	what	a pub(super) helper called in checks.rs, scrub.rs and presence.rs; every call passes a literal `.into()` or a format! of constants only (the bad-shape messages of the validators)
+gateway/gateway/policy.rs	post_label	"<let>"	asked.unwrap_or(&room_label)	the label goes to known_label, which shows it with shown() in its own error; it is not echoed raw here
+init/mod.rs	run	"<let>"	places.bin.to_str().context("the path of this binary is not valid text")?	the path of the running binary of the operator, not text of a caller; plan only writes it into the hook command it builds

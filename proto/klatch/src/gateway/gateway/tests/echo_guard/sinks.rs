@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use super::items::{Func, Items, Let};
 use super::lex::Tok;
-use super::rules::{PANIC_SINKS, SINKS, always_a_sink, makes_an_error};
+use super::rules::{PANIC_SINKS, SINKS, always_a_sink, always_a_sink_in_cli, makes_an_error};
 use super::tokens::{Code, split_args};
 
 pub(super) type Span = (usize, usize);
@@ -29,9 +29,14 @@ pub(super) struct Sinks {
 }
 
 impl Sinks {
-    pub fn find(code: &Code, items: &Items) -> Sinks {
+    pub fn find(code: &Code, items: &Items, cli: bool) -> Sinks {
         let finder = Finder { code, items };
-        let names = finder.sink_names(&[SINKS, PANIC_SINKS].concat(), always_a_sink);
+        let always = if cli {
+            always_a_sink_in_cli
+        } else {
+            always_a_sink
+        };
+        let names = finder.sink_names(&[SINKS, PANIC_SINKS].concat(), always);
         let error_names = finder.sink_names(SINKS, makes_an_error);
         let spans = sink_spans(code, &names);
         let bodies = finder.body_spans(&error_names, &spans);

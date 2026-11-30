@@ -146,7 +146,8 @@ impl Lexer {
         raw_string_at(&self.c, self.i)
     }
 
-    /// A char literal (`'x'`, `'\n'`, `'\u{..}'`) reads as a number; a lifetime (`'a`) is dropped.
+    /// A char literal (`'x'`, `'\n'`, `'\u{..}'`) reads as a number; a lifetime (`'a`) is dropped, but
+    /// `'static` stays one identifier, `'static`, so a parameter typed `&'static str` can be told from a `&str` (#1901).
     fn quote(&mut self) {
         if self.at(self.i + 1) == Some('\\') {
             self.i += 2;
@@ -157,8 +158,12 @@ impl Lexer {
             self.i += 3;
             self.out.push(Tok::Num);
         } else {
+            let st = self.i + 1;
             self.i += 1;
             self.skip_while(is_id_char);
+            if self.c[st..self.i].iter().collect::<String>() == "static" {
+                self.out.push(Tok::Id("'static".into()));
+            }
         }
     }
 

@@ -329,7 +329,7 @@ impl<S: Store> Gateway<S> {
         &self,
         who: &Principal,
         action: &str,
-        (rule, reason): (&str, &str),
+        (rule, reason): (&'static str, &'static str),
     ) -> Result<()> {
         let e = Error::Refused {
             rule: rule.into(),
@@ -410,7 +410,7 @@ fn may_take_merge_claim(role: Option<Role>, who: &Principal) -> bool {
     role == Some(Role::Integrator) || who.member == "admin"
 }
 
-fn credential_refusal(why: &str) -> Error {
+fn credential_refusal(why: &'static str) -> Error {
     Error::Refused {
         rule: "credential".into(),
         reason: why.into(),

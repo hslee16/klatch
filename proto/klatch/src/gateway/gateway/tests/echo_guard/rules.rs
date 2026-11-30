@@ -83,10 +83,29 @@ pub(super) const FORMAT_MACROS: &[&str] = &[
     "debug_assert",
     "debug_assert_eq",
     "debug_assert_ne",
+    "print",
+    "println",
+    "eprint",
+    "eprintln",
+    "trace",
+    "debug",
+    "info",
+    "warn",
+    "error",
 ];
 
-/// The format macros whose text is an error or a panic message wherever they stand (#1849).
+/// The format macros whose text is an error or a panic message wherever they stand (#1849), and the macros that print
+/// or log a message a person reads, where a raw caller name is as much an echo (#1900).
 const ALWAYS_SINKS: &[&str] = &[
+    "print",
+    "println",
+    "eprint",
+    "eprintln",
+    "trace",
+    "debug",
+    "info",
+    "warn",
+    "error",
     "bail",
     "anyhow",
     "panic",
@@ -101,9 +120,24 @@ const ALWAYS_SINKS: &[&str] = &[
     "debug_assert_ne",
 ];
 
+/// The macros that print to the terminal of whoever runs the command.
+const PRINTING: &[&str] = &["print", "println", "eprint", "eprintln"];
+
 /// Whether the format macro `m` makes error text wherever it stands.
 pub(super) fn always_a_sink(m: &str) -> bool {
     ALWAYS_SINKS.contains(&m)
+}
+
+/// The same inside a command of the CLI (`src/commands`), which prints its operator's own data and what other
+/// members posted to the operator's terminal on purpose: the print macros are not sinks there, the log macros and the
+/// panics still are (#1900, 131 prints of the tree were measured and all are in `commands`).
+pub(super) fn always_a_sink_in_cli(m: &str) -> bool {
+    always_a_sink(m) && !PRINTING.contains(&m)
+}
+
+/// Whether the file is in a `commands` directory: a command of the CLI.
+pub(super) fn is_cli_file(file: &str) -> bool {
+    file.split('/').any(|d| d == "commands")
 }
 
 /// Whether every argument of the format macro `m` after its writer is a format argument the format pass reads.
@@ -352,15 +386,31 @@ pub(super) fn is_bare_conversion(piece: &[Tok]) -> bool {
         || block_values(piece).any(|v| !is_const_root(v) && is_bare_conversion(v))
 }
 
-/// Whether the piece is a plain name root (`name.m()`), where `to_string` may be a number's display.
+/// Whether the piece is rooted in a name, or in a parenthesised or array value that is not a deref (`(name)`,
+/// `(r.member)`, `(name.trim())`, `[name][0]`), where `to_string` may be a number's display. A deref `(*n)` is left
+/// out: without the type, `(*n).to_string()` is as likely a number as text.
 fn is_name_root(piece: &[Tok]) -> bool {
-    matches!(piece.first(), Some(Tok::Id(_)))
+    match piece.first() {
+        Some(Tok::Id(_) | Tok::P('[')) => true,
+        Some(Tok::P('(')) => piece.get(1) != Some(&Tok::P('*')),
+        _ => false,
+    }
 }
 
-/// Whether the piece starts with a constant (`NAME.to_string()` in a branch is text of the code).
+/// Whether the piece starts with a constant method call that mixes in no caller value: `NAME.to_string()`, or a chain
+/// of calls (`NAME.trim().repeat(2)`) whose every argument is safe. `TEMPLATE.replace("{}", name)` and
+/// `SEP.join(names)` are not, and are read as a value (#1912).
 fn is_const_root(piece: &[Tok]) -> bool {
-    matches!(piece.first(), Some(Tok::Id(r)) if is_const_name(r))
-        && piece.get(1) == Some(&Tok::P('.'))
+    let root = matches!(piece.first(), Some(Tok::Id(r)) if is_const_name(r))
+        && piece.get(1) == Some(&Tok::P('.'));
+    root && call_groups(piece).all(|group| split_args(group).iter().all(|a| is_safe(a)))
+}
+
+/// The argument lists of the calls of the piece: the tokens inside each `(..)` that follows a name.
+fn call_groups(piece: &[Tok]) -> impl Iterator<Item = &[Tok]> {
+    (1..piece.len())
+        .filter(|&k| piece[k] == Tok::P('(') && matches!(piece[k - 1], Tok::Id(_)))
+        .map(|k| piece.get(k + 1..close_of(piece, k)).unwrap_or(&[]))
 }
 
 /// Whether the piece starts with something that may hold a caller value: a name (not a constructor, a format, a shown
@@ -376,10 +426,7 @@ fn is_value_root(piece: &[Tok]) -> bool {
         Some(Tok::P('(')) => {
             let inner = piece.get(1..close_of(piece, 0)).unwrap_or(&[]);
             let inner = inner.strip_prefix(&[Tok::P('*')]).unwrap_or(inner);
-            !inner.is_empty()
-                && inner
-                    .iter()
-                    .all(|t| matches!(t, Tok::Id(_) | Tok::P('.' | ':')))
+            is_path_chain(inner)
         }
         Some(Tok::P('[')) => piece
             .get(1..close_of(piece, 0))
@@ -388,6 +435,27 @@ fn is_value_root(piece: &[Tok]) -> bool {
             .any(|t| matches!(t, Tok::Id(i) if !is_const_name(i))),
         _ => false,
     }
+}
+
+/// Whether the tokens are a path with method calls, `name`, `r.member`, `name.trim()`, `name.trim_matches('x')`: names
+/// and dots, and an argument list only right after a method (not `f(x)` nor `a - b`).
+fn is_path_chain(t: &[Tok]) -> bool {
+    let mut k = 0;
+    while k < t.len() {
+        match &t[k] {
+            Tok::Id(_) | Tok::P('.' | ':') => k += 1,
+            Tok::P('(') if k > 0 && is_method_at(t, k - 1) => {
+                k = close_of(t, k) + 1;
+            }
+            _ => return false,
+        }
+    }
+    !t.is_empty()
+}
+
+/// Whether the identifier at `k` follows a `.`: a method, not a function.
+fn is_method_at(t: &[Tok], k: usize) -> bool {
+    matches!(t[k], Tok::Id(_)) && k > 0 && t[k - 1] == Tok::P('.')
 }
 
 /// The value expressions of a block-like piece: `{ a; b }` gives `b`, `if c { a } else { b }` gives `a` and `b`, and
