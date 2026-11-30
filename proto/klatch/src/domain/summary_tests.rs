@@ -391,13 +391,13 @@ fn dm_and_ask_rooms_are_never_read_and_are_counted_not_shown() {
 }
 
 #[test]
-fn a_clipped_status_is_exactly_the_cap_with_two_dots() {
+fn a_clipped_status_is_exactly_the_cap_with_the_cut_mark() {
     let mut r = room("lobby");
     r.board.members = vec![member("alice", 1, Some(&"x".repeat(500)))];
     let out = render_summary(&[r], 0, 0, NOW);
-    let want = format!("status: {}..", "x".repeat(STATUS_CHARS - 2));
+    let want = format!("status: {}\\..", "x".repeat(STATUS_CHARS - 3));
     assert!(
-        out.contains(&want) && !out.contains(&format!("{}x", "x".repeat(STATUS_CHARS - 2))),
+        out.contains(&want) && !out.contains(&format!("{}x", "x".repeat(STATUS_CHARS - 3))),
         "{out}"
     );
     // text exactly at the cap is not marked as cut
@@ -405,7 +405,7 @@ fn a_clipped_status_is_exactly_the_cap_with_two_dots() {
     r.board.members = vec![member("alice", 1, Some(&"y".repeat(STATUS_CHARS)))];
     let out = render_summary(&[r], 0, 0, NOW);
     assert!(
-        out.contains(&"y".repeat(STATUS_CHARS)) && !out.contains("yy.."),
+        out.contains(&"y".repeat(STATUS_CHARS)) && !out.contains("yy\\.."),
         "{out}"
     );
 }
@@ -462,8 +462,8 @@ fn a_long_claim_path_is_cut_to_its_column_and_an_escape_is_kept_whole() {
     let long = format!("{}\u{200c}{}", "p".repeat(36), "q".repeat(30));
     r.claims = vec![claim(&long, "bob", 50)];
     let out = render_summary(&[r], 0, 0, NOW);
-    // 36 letters and the 8 character escape leave room for two more before the `..` mark (48 in all)
-    let want = format!("{}\\u{{200c}}qq..  bob", "p".repeat(36));
+    // 36 letters and the 8 character escape leave room for one more before the 3 character mark (48 in all)
+    let want = format!("{}\\u{{200c}}q\\..  bob", "p".repeat(36));
     assert!(out.contains(&want), "{out}");
     assert!(!out.contains("qqq"), "{out}");
 }
@@ -491,4 +491,116 @@ fn the_row_cap_keeps_field_escapes_and_escapes_anything_raw() {
         assert!(row_pieces(raw).concat().starts_with("\\u{5c}"), "{raw}");
     }
     assert_eq!(row_pieces("x\\u{200c}y").len(), 3);
+}
+
+/// #1876 (1): a path cut at the column and an uncut one that ends in `..` must not render the same. The cut mark starts
+/// with a bare backslash, which no escaped field holds.
+#[test]
+fn a_cut_claim_path_is_told_apart_from_an_uncut_one_ending_in_dots() {
+    let shown = |path: &str| {
+        let mut r = room("lobby");
+        r.claims = vec![claim(path, "bob", 50)];
+        render_summary(&[r], 0, 0, NOW)
+    };
+    let stem = format!("/w/{}", "a".repeat(37));
+    // 40 + 8 characters: the uncut path ends in `..`; the cut one is longer
+    let uncut = shown(&format!("{stem}\\.."));
+    let cut = shown(&format!("{stem}\\\\"));
+    assert_ne!(uncut, cut);
+    assert!(
+        uncut.contains(&format!("{stem}\\u{{5c}}..  bob")),
+        "{uncut}"
+    );
+    assert!(cut.contains(&format!("{stem}\\..  bob")), "{cut}");
+    // a plain path ending in dots, at the column, is shown as it is
+    let plain = format!("/w/{}..", "b".repeat(40));
+    assert!(shown(&plain).contains(&format!("{plain}  bob")), "{plain}");
+    let cut = shown(&format!("/w/{}..", "b".repeat(46)));
+    assert!(
+        cut.contains(&format!("/w/{}\\..  bob", "b".repeat(42))),
+        "{cut}"
+    );
+}
+
+/// The row cap marks its own cut the same way, and the mark a field wrote stays whole through the cap.
+#[test]
+fn the_row_cap_mark_is_the_bare_backslash_cut_and_a_fields_mark_survives_it() {
+    assert_eq!(row_pieces("a\\..").concat(), "a\\..");
+    assert_eq!(row_pieces("a\\..").len(), 2);
+    assert_eq!(
+        row("a".repeat(SUMMARY_LINE)),
+        format!("  {}\\..\n", "a".repeat(SUMMARY_LINE - 5))
+    );
+}
+
+/// #1876 (2), mutant M5: a row cut by character would split an escape at the 98 column cap. A member row of a 40
+/// character name and a 60 character status of escapes reaches the cap inside the status.
+#[test]
+fn the_row_cap_never_splits_an_escape_in_a_status_row() {
+    let mut r = room("lobby");
+    let name = "n".repeat(40);
+    // each ZWNJ is the 8 character escape `\u{200c}`; the status column holds 7 of them (56) and a cut mark
+    r.board.members = vec![member(&name, 1, Some(&"\u{200c}".repeat(30)))];
+    let out = render_summary(&[r], 0, 0, NOW);
+    for line in out.lines().filter(|l| l.contains("status:")) {
+        let body = line.strip_suffix("\\..").unwrap_or(line);
+        assert_eq!(
+            body.matches("\\u{").count(),
+            body.matches("\\u{200c}").count(),
+            "{line}"
+        );
+        assert!(line.chars().count() <= SUMMARY_LINE, "{line}");
+    }
+    assert!(out.contains("status: \\u{200c}"), "{out}");
+}
+
+/// Old-vs-new differential for #1876: the old `cut` (a `..` mark, two characters reserved) is kept here. For text that
+/// fits, the new `cut` is identical; for text that does not, the new one keeps one character fewer and its mark is
+/// `\..` where the old one's was `..`.
+#[test]
+fn cut_differs_from_the_old_one_only_in_its_mark_and_one_character_of_room() {
+    fn old(pieces: Vec<String>, max: usize) -> String {
+        let width = |p: &String| p.chars().count();
+        if pieces.iter().map(width).sum::<usize>() <= max {
+            return pieces.concat();
+        }
+        let (mut out, mut len) = (String::new(), 0);
+        for p in &pieces {
+            if len + width(p) > max.saturating_sub(2) {
+                break;
+            }
+            out.push_str(p);
+            len += width(p);
+        }
+        out.push_str("..");
+        out
+    }
+    let atoms = ["a", ".", "\\u{5c}", "\\u{200c}", "é", "z"];
+    let mut seed = 11u64;
+    for _ in 0..4000 {
+        let mut pieces = Vec::new();
+        for _ in 0..(seed % 20) {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            pieces.push(atoms[(seed >> 33) as usize % atoms.len()].to_string());
+        }
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let max = 3 + (seed >> 33) as usize % 40;
+        let total: usize = pieces.iter().map(|p| p.chars().count()).sum();
+        let new = cut(pieces.clone(), max);
+        if total <= max {
+            assert_eq!(new, old(pieces, max), "{max}");
+        } else {
+            // the old text under a max one smaller keeps the same pieces; only the mark differs
+            let want = old(pieces, max - 1);
+            assert_eq!(
+                new,
+                format!("{}\\..", want.strip_suffix("..").unwrap()),
+                "{max}"
+            );
+        }
+    }
 }

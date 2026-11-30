@@ -167,13 +167,19 @@ pub fn safe_pieces(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// `safe_line(s)` cut to at most `n` characters, a cut marked `...`; an escape is kept whole or dropped, never split.
+/// The marker that ends a cut `safe_clip` text (#1876). It starts with a bare backslash, which an escaped body never
+/// holds (every literal backslash is written `\u{5c}`), so a cut text is never the same string as an uncut one that
+/// ends in dots.
+pub const CLIP_MARK: &str = "\\...";
+
+/// `safe_line(s)` cut to at most `n` characters, a cut marked `CLIP_MARK`; an escape is kept whole or dropped, never
+/// split.
 pub fn safe_clip(s: &str, n: usize) -> String {
     let (mut out, mut len) = (String::new(), 0);
     for piece in safe_pieces(s) {
         let w = piece.chars().count();
         if len + w > n {
-            out.push_str("...");
+            out.push_str(CLIP_MARK);
             return out;
         }
         out.push_str(&piece);
