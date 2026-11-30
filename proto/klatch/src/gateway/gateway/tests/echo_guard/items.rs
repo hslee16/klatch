@@ -16,8 +16,6 @@ pub(super) struct Func {
     pub params: Vec<Vec<String>>,
     /// The parameters whose type is an owned `String` (a value a constructor can take as it is).
     pub owned: Vec<String>,
-    /// The parameters whose type is `&'static str`: text of the code, never a caller's (#1901).
-    pub statics: Vec<String>,
 }
 
 /// The parameter names of a function (by body span) or a closure (from its `|..|` to the end of its statement).
@@ -117,7 +115,6 @@ fn function_at(code: &Code, k: usize) -> Option<(Func, Params)> {
         texty,
         public: is_public(code, k),
         owned: owned_params(code, open, close),
-        statics: static_params(code, open, close),
         params: fn_param_positions(code, open, close)
             .into_iter()
             .map(|at| at.into_iter().filter(|n| names.contains(n)).collect())
@@ -173,64 +170,6 @@ fn owned_params(code: &Code, open: usize, close: usize) -> Vec<String> {
         .filter(|&j| code.p(j + 1, ':') && !code.p(j + 2, ':') && code.id(j + 2) == Some("String"))
         .filter_map(|j| code.id(j).map(str::to_string))
         .collect()
-}
-
-/// Whether the type tokens are exactly `&'static str`.
-fn is_static_str(ty: &[Tok]) -> bool {
-    ty == [
-        Tok::P('&'),
-        Tok::Id("'static".into()),
-        Tok::Id("str".into()),
-    ]
-}
-
-/// The names of the parameters of type `&'static str`: `why: &'static str`, and the parts of a tuple pattern whose
-/// type part is one, `(rule, reason): (&'static str, &'static str)`.
-fn static_params(code: &Code, open: usize, close: usize) -> Vec<String> {
-    split_args(code.inner(open, close))
-        .into_iter()
-        .filter_map(|piece| {
-            // the first `:` of a parameter is the one before its type (the `::` guard of a path in the pattern is never
-            // reached by a valid parameter, so no case pins it)
-            let colon = (0..piece.len())
-                .find(|&m| piece[m] == Tok::P(':') && piece.get(m + 1) != Some(&Tok::P(':')))?;
-            Some(static_names(&piece[..colon], &piece[colon + 1..]))
-        })
-        .flatten()
-        .collect()
-}
-
-/// The names a parameter `pattern: ty` binds to a `&'static str`.
-fn static_names(pattern: &[Tok], ty: &[Tok]) -> Vec<String> {
-    if is_static_str(ty) {
-        return plain_name(pattern).into_iter().collect();
-    }
-    let (Some(ps), Some(ts)) = (tuple_parts(pattern), tuple_parts(ty)) else {
-        return Vec::new();
-    };
-    ps.iter()
-        .zip(&ts)
-        .filter(|(_, t)| is_static_str(t))
-        .filter_map(|(p, _)| plain_name(p))
-        .collect()
-}
-
-/// The parts of a tuple `(a, b)`.
-fn tuple_parts(t: &[Tok]) -> Option<Vec<&[Tok]>> {
-    match t {
-        [Tok::P('('), inner @ .., Tok::P(')')] => Some(split_args(inner)),
-        _ => None,
-    }
-}
-
-/// The name a pattern binds when it is one name, `name` or `mut name`. (A lone `ref` is no pattern, so the `ref` guard
-/// changes no result; no case pins it.)
-fn plain_name(p: &[Tok]) -> Option<String> {
-    match p {
-        [Tok::Id(n)] if n != "mut" && n != "ref" => Some(n.clone()),
-        [Tok::Id(m), Tok::Id(n)] if m == "mut" => Some(n.clone()),
-        _ => None,
-    }
 }
 
 /// The names each parameter of a list binds, by position: `(a: A, (b, c): (B, C))` is `[[a], [b, c]]`; a receiver

@@ -28,7 +28,6 @@ mod lex;
 mod rules;
 mod scan;
 mod sinks;
-mod statics;
 mod tokens;
 
 use allowlist::{
@@ -196,31 +195,6 @@ fn the_print_macros_are_sinks_outside_the_cli_commands_and_the_log_macros_everyw
     let helper = "fn say(m: &str) { println!(\"{}\", m); }\nfn g(a: &str) { say(a.to_string()); }";
     assert!(!raw_echoes("x/src/gateway/x.rs", helper).is_empty());
     assert!(raw_echoes(&cli, helper).is_empty());
-}
-
-#[test]
-fn only_a_reference_to_static_str_is_a_static_parameter() {
-    let statics = |src: &str| -> Vec<String> {
-        let items = items::Items::read(&tokens::Code::read(src));
-        items.fns.into_iter().flat_map(|f| f.statics).collect()
-    };
-    assert_eq!(statics("fn f(why: &'static str) {}"), ["why"]);
-    assert_eq!(statics("fn f(mut why: &'static str) {}"), ["why"]);
-    assert_eq!(
-        statics("fn f((a, b): (&'static str, &str), c: &'static str) {}"),
-        ["a", "c"]
-    );
-    for ty in [
-        "static str",
-        "&str",
-        "&'static mut str",
-        "&'a str",
-        "'static str",
-        "&'static",
-        "str",
-    ] {
-        assert!(statics(&format!("fn f(why: {ty}) {{}}")).is_empty(), "{ty}");
-    }
 }
 
 #[test]

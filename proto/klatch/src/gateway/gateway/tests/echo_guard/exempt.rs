@@ -6,7 +6,6 @@ use super::items::{Items, Let};
 use super::lex::Tok;
 use super::rules::{block_values, is_bare_conversion, is_safe};
 use super::sinks::Span;
-use super::statics::Statics;
 use super::tokens::{Code, split_args};
 
 /// The code of a file and the names of its error helpers, to say whether a value is exempt.
@@ -15,8 +14,6 @@ pub(super) struct Exemption<'a> {
     pub items: &'a Items,
     /// The error constructors and the helpers that reach one (a helper that only panics is never exempt).
     pub helpers: &'a [String],
-    /// The spans of the sink calls.
-    pub spans: &'a [Span],
 }
 
 impl Exemption<'_> {
@@ -26,20 +23,9 @@ impl Exemption<'_> {
         let Some(Tok::Id(root)) = arg.first() else {
             return false;
         };
-        if self.statics().exempts(k, root) {
-            return true;
-        }
         helpers(self.items)
             .filter(|h| h.holds(k) && self.helpers.iter().any(|n| n == h.name))
             .any(|h| self.exempts(&h, k, root))
-    }
-
-    fn statics(&self) -> Statics<'_> {
-        Statics {
-            code: self.code,
-            items: self.items,
-            spans: self.spans,
-        }
     }
 
     /// Whether the helper `h` exempts its parameter `root` at `k`: it is private, `root` is not rebound before `k`, and

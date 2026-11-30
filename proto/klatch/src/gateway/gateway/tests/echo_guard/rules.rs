@@ -456,13 +456,6 @@ fn turbofish_start(piece: &[Tok], gt: usize) -> Option<usize> {
     None
 }
 
-/// Whether the tokens are a constant path: `NAME`, `module::NAME`.
-pub(super) fn is_const_path(e: &[Tok]) -> bool {
-    !e.is_empty()
-        && e.iter().all(|x| matches!(x, Tok::Id(_) | Tok::P(':')))
-        && last_id(e).is_some_and(is_const_name)
-}
-
 /// Whether the piece starts with something that may hold a caller value: a name (not a constructor, a format, a shown
 /// value or a literal macro `concat!`), a deref, a parenthesised plain path (`(*name)`, not `(a - b)` or `(f(x))`), or
 /// an array that holds a name (`[name, "!"]`, not `["a", "b"]`).
