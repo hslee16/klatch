@@ -3,9 +3,9 @@
 # SHA256SUMS, and installs the `klatch` and `klatch-server` binaries (both are in the one archive) into a directory you own. It never uses sudo and never changes an
 # existing install unless every check has passed.
 #
-#   curl -fsSLO https://github.com/hslee16/klatch/releases/download/<tag>/install.sh   # download it,
-#   less install.sh                                                                    # read it,
-#   sh install.sh                                                                      # then run it
+#   curl --proto '=https' --tlsv1.2 -fsSLO https://github.com/hslee16/klatch/releases/download/<tag>/install.sh   # download it,
+#   less install.sh                                                                                              # read it,
+#   sh install.sh                                                                                                # then run it
 #
 # Do not pipe it into a shell: read what you run. (A release's install.sh is checksummed and attested with the archives;
 # `gh attestation verify install.sh --repo hslee16/klatch` checks that it is the file the release workflow built.)
@@ -16,7 +16,7 @@
 #
 # If the GitHub CLI is installed and logged in, the download's build provenance is verified too
 # (`gh attestation verify`); otherwise only the checksum is. See SECURITY.md for verifying by hand.
-# For tests: KLATCH_INSTALL_BASE_URL (a directory laid out like the releases), KLATCH_OS, KLATCH_ARCH.
+# For tests: KLATCH_INSTALL_BASE_URL (an https url of a directory laid out like the releases), KLATCH_OS, KLATCH_ARCH.
 set -eu
 
 REPO="hslee16/klatch"
@@ -27,14 +27,23 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'klatch install: %s\n' "$*" >&2; exit 1; }
 
 # --- fetch -------------------------------------------------------------------------------------------------------
+# Only https is ever fetched (#1884). The base url must be an https url with a host (no userinfo, no whitespace or control
+# character in it), and it is checked here, once, before anything is fetched. curl is told to refuse any other scheme,
+# redirects included. wget is not supported: its --https-only applies only to recursive downloads, so it would still
+# fetch http (and follow an https to http redirect) for a plain download.
+require_https_base() {
+  case "$BASE" in
+    *[[:space:][:cntrl:]@\\]*) die "the download base must be a plain https url, not $BASE" ;;
+    https://[!/?#]*) ;;
+    *) die "the download base must be an https url, not $BASE" ;;
+  esac
+}
+require_https_base
 if command -v curl >/dev/null 2>&1; then
-  fetch() { curl -fsSL "$1" -o "$2"; }
-  fetch_stdout() { curl -fsSL "$1"; }
-elif command -v wget >/dev/null 2>&1; then
-  fetch() { wget -q "$1" -O "$2"; }
-  fetch_stdout() { wget -q "$1" -O -; }
+  fetch() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$1" -o "$2"; }
+  fetch_stdout() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$1"; }
 else
-  die "needs curl or wget"
+  die "needs curl (wget is not supported); install curl and run this again"
 fi
 
 sha256_of() {

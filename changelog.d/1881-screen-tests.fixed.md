@@ -1,0 +1,1 @@
+- Tests now pin the order of the screen's hold families, one case per confidentiality phrase, and the row cap never splitting an escape (#1881, #1876).

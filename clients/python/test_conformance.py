@@ -142,6 +142,7 @@ class HttpStore(Store):
         super().close()
 
 
+@unittest.skipUnless(os.path.exists(BIN), "klatch is not built (cargo build -p klatch)")
 class Conformance(unittest.TestCase):
     make_store = Store
 
@@ -451,6 +452,7 @@ class Conformance(unittest.TestCase):
         self.assertEqual(a.close(), 0)
 
 
+@unittest.skipUnless(os.path.exists(BIN), "klatch is not built (cargo build -p klatch)")
 @unittest.skipUnless(os.name == "posix", "the admin passphrase is typed on a pseudo-terminal")
 class ReviewerOverARealServer(unittest.TestCase):
     """`review_next` against the real gateway (#1773): a reviewer is made by the admin acts typed on a pty (the way the Rust
