@@ -27,6 +27,8 @@ HOMEPAGE = "https://github.com/hslee16/klatch"
 REQUIRES_PYTHON = ">=3.9"
 # 1980-01-02, the earliest date a zip can hold, unless SOURCE_DATE_EPOCH says otherwise
 DEFAULT_EPOCH = 315619200
+# The private modules of the client, read from beside the client source and carried under their own names.
+CLIENT_MODULES = ("_klatch_wire.py", "_klatch_http.py")
 
 # Which wheel each release target becomes. The Linux wheels are the static musl builds: they need no glibc, so one
 # wheel serves both glibc (manylinux 2.17, the oldest tag pip still reads everywhere) and musl (musllinux 1.1) systems.
@@ -124,6 +126,12 @@ def _read_bytes(path):
         return f.read()
 
 
+def _client_modules(client_source):
+    """name -> (bytes, mode) of the client's private modules, which sit beside `client_source`."""
+    here = os.path.dirname(client_source)
+    return {f"{NAME}/{m}": (_read_bytes(os.path.join(here, m)), 0o644) for m in CLIENT_MODULES}
+
+
 def _wheel_files(version, tags, sources):
     """name -> (bytes, mode) of everything in the wheel, RECORD last. `sources` are the input paths by role."""
     command = _read_bytes(sources["binary"])
@@ -133,6 +141,7 @@ def _wheel_files(version, tags, sources):
     files = {
         f"{NAME}/__init__.py": (_read_bytes(sources["init_source"]), 0o644),
         f"{NAME}/client.py": (_read_bytes(sources["client_source"]), 0o644),
+        **_client_modules(sources["client_source"]),
         f"{data_dir}/scripts/{NAME}": (command, 0o755),
         f"{data_dir}/scripts/{SERVER_NAME}": (server, 0o755),
         f"{dist_info}/licenses/LICENSE": (_read_bytes(sources["license_file"]), 0o644),

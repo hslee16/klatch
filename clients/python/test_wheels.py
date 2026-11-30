@@ -68,6 +68,8 @@ class WheelContents(unittest.TestCase):
         for want in (
             "klatch/__init__.py",
             "klatch/client.py",
+            "klatch/_klatch_wire.py",
+            "klatch/_klatch_http.py",
             "klatch-0.1.0.dev1.data/scripts/klatch",
             "klatch-0.1.0.dev1.data/scripts/klatch-server",
             "klatch-0.1.0.dev1.dist-info/METADATA",

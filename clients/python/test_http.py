@@ -335,6 +335,57 @@ class HttpClient(unittest.TestCase):
                 kc.Client.connect_http(url, member="w-1", token=TOKEN)
         self.assertEqual(self.server.requests, [])
 
+    def test_a_refused_credential_is_an_api_error_and_nothing_else(self):
+        try:
+            kc.Client.connect_http(self.server.url, member="w-1", token="wrong")
+            got = None
+        except Exception as e:  # noqa: BLE001 (the type itself is what is checked)
+            got = e
+        self.assertIsInstance(got, kc.ApiError)
+        self.assertEqual((got.code, got.message), ("identity.refused", "the server refused the credential"))
+
+    def test_a_busy_session_is_posted_again_until_it_takes_the_frame(self):
+        c = self.connect()
+        self.server.posts_refused = 3
+        try:
+            got = c.post("lobby", "x")
+        except Exception as e:  # noqa: BLE001
+            got = e
+        self.assertEqual(got, {"seq": 1, "id": "m1"})
+        posts = [r for r in self.server.requests if r[0] == "POST" and json.loads(r[3]).get("method") == "post"]
+        self.assertEqual(len(posts), 4)
+
+    def test_a_post_the_server_does_not_take_is_a_protocol_error_naming_the_status(self):
+        c = self.connect()
+        with self.server.lock:
+            self.server.sessions.clear()
+        try:
+            c.ack("lobby", 1)
+            got = None
+        except Exception as e:  # noqa: BLE001
+            got = e
+        self.assertIsInstance(got, kc.ProtocolError)
+        self.assertEqual(str(got), "the session is closed: the server answered 404 to a post")
+
+    def test_a_url_that_is_not_loopback_http_is_a_value_error_with_its_rule(self):
+        port = self.server.port
+        for url in (f"https://127.0.0.1:{port}", f"ftp://127.0.0.1:{port}", "http://127.0.0.1"):
+            try:
+                kc.Client.connect_http(url, member="w-1", token=TOKEN, connect_timeout=2)
+                got = None
+            except Exception as e:  # noqa: BLE001
+                got = e
+            self.assertEqual((type(got), str(got)), (ValueError, "the url is http://127.0.0.1:PORT (plain http, loopback only)"), url)
+        self.assertEqual(self.server.requests, [])
+
+    def test_the_one_space_after_data_is_not_part_of_the_frame_line(self):
+        import _klatch_http  # the assembler is private; this pins the server-sent-events rule it follows
+
+        events = _klatch_http._EventAssembler()
+        self.assertIsNone(events.feed("data: {\"a\":"))
+        self.assertIsNone(events.feed("data:  1}"))
+        self.assertEqual(events.feed(""), ('{"a":\n 1}', False))
+
     def test_a_port_nobody_listens_on_is_an_os_error(self):
         port = self.server.port
         self.server.close()
