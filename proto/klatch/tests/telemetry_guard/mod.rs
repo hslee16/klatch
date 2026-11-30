@@ -20,6 +20,10 @@ pub mod programs;
 mod rule_tests;
 #[cfg(test)]
 mod shapes_1892;
+#[cfg(test)]
+mod shapes_1895;
+#[cfg(test)]
+mod shapes_1899;
 
 use std::path::{Path, PathBuf};
 

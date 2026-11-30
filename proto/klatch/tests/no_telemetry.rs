@@ -450,14 +450,9 @@ fn each_client_connect_may_name_only_its_own_socket_type() {
 
 #[test]
 fn the_documents_never_tell_anyone_to_pipe_a_download_into_a_shell() {
-    for doc in telemetry_guard::pipes::PIPE_CHECKED_DOCS {
-        let text = std::fs::read_to_string(repo(doc)).unwrap();
-        let found = telemetry_guard::pipes::lines_piping_a_download(&text);
-        assert!(
-            found.is_empty(),
-            "{doc}: pipes a download into a shell: {found:?}"
-        );
-    }
+    let read = |doc: &str| std::fs::read_to_string(repo(doc)).unwrap();
+    let found = telemetry_guard::pipes::documents_piping_a_download(&read);
+    assert!(found.is_empty(), "pipes a download into a shell: {found:?}");
 }
 
 const EXEMPT_PATH: &str = "src/a/survivor_tests.rs";
