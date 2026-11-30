@@ -251,7 +251,11 @@ pub fn url_problems(text: &str, hosts: &Hosts<'_>) -> Vec<String> {
     out
 }
 
+/// The case arm of the installer's base check that lets an https base through. It is a pattern that looks like the start
+/// of a url, so the url scan leaves its first occurrence out; `installer_calls::PRELUDE` pins the arm in place.
+pub const HTTPS_ARM: &str = "https://[!/?#]*) ;;";
+
 /// What is wrong with the urls of an installer script: `url_problems` with GitHub's two hosts.
 pub fn installer_url_problems(script: &str) -> Vec<String> {
-    url_problems(script, &INSTALLER)
+    url_problems(&script.replacen(HTTPS_ARM, "", 1), &INSTALLER)
 }

@@ -160,27 +160,138 @@ fn the_installer_fetches_only_base_or_github_urls_through_its_own_fetch_lines() 
     assert!(!installer_problems(&script.replace(base, "")).is_empty());
 }
 
-/// #1884: the installer's curl and wget lines carry the https-only options, and a copy with either line back to its
-/// unflagged form is refused (the lines are pinned, so dropping a flag cannot pass unseen).
+/// #1884: the installer's curl lines carry the https-only options, and a copy with a line back to its unflagged form, a
+/// wget call, or the old unflagged curl line added is refused.
 #[test]
-fn the_installer_fetch_lines_carry_the_https_only_options() {
+fn the_installer_fetch_lines_carry_the_https_only_options_and_wget_is_refused() {
     let script = std::fs::read_to_string(repo("install/install.sh")).unwrap();
-    let curl_flags = "--proto '=https' --proto-redir '=https' --tlsv1.2";
-    for (with, without) in [
-        (format!("curl {curl_flags} -fsSL"), "curl -fsSL"),
-        ("wget --https-only -q".to_string(), "wget -q"),
-    ] {
-        assert!(script.contains(&with), "install.sh lacks {with}");
-        let mutant = script.replace(&with, without);
+    let flags = "--proto '=https' --proto-redir '=https' --tlsv1.2";
+    let with = format!("curl {flags} -fsSL");
+    assert!(script.contains(&with), "install.sh lacks {with}");
+    // every curl line of the script loses its flags: refused
+    assert!(!installer_problems(&script.replace(&with, "curl -fsSL")).is_empty());
+    // one flag lost at a time: refused
+    for flag in ["--proto '=https' ", "--proto-redir '=https' ", "--tlsv1.2 "] {
+        let mutant = script.replace(flag, "");
+        assert_ne!(mutant, script);
         assert!(
             !installer_problems(&mutant).is_empty(),
-            "accepted a fetch line without the https options: {without}"
+            "accepted without {flag}"
         );
     }
-    // the scheme check of the base is pinned too: without its line the script is refused
-    let check = "case \"${BASE%%:*}\" in";
-    assert!(script.contains(check));
-    assert!(!installer_problems(&script.replace(check, "case \"x\" in")).is_empty());
+    // a wget call anywhere is refused, with or without the flag that does nothing for a plain download
+    for line in [
+        "wget --https-only -q \"$1\" -O \"$2\"",
+        "fetch() { wget --https-only -q \"$1\" -O \"$2\"; }",
+        "fetch_stdout() { wget --https-only -q \"$1\" -O -; }",
+        "elif command -v wget >/dev/null 2>&1; then",
+        "wget -q \"$BASE/x\" -O x",
+    ] {
+        assert!(
+            !installer_problems(&format!("{script}{line}\n")).is_empty(),
+            "accepted: {line}"
+        );
+    }
+    // the old unflagged curl helper line, planted by itself, is refused
+    for line in [
+        "fetch() { curl -fsSL \"$1\" -o \"$2\"; }",
+        "fetch_stdout() { curl -fsSL \"$1\"; }",
+    ] {
+        assert!(
+            !installer_problems(&format!("{script}{line}\n")).is_empty(),
+            "accepted: {line}"
+        );
+    }
+}
+
+/// #1884: the check of the base url is pinned whole. Each planted change of it (an arm that lets http or anything
+/// through, the check moved, made conditional, hidden in a heredoc or an uncalled function, a `die` that returns) is
+/// refused, and the real installer passes.
+#[test]
+fn the_https_check_of_the_base_is_pinned_whole() {
+    let script = std::fs::read_to_string(repo("install/install.sh")).unwrap();
+    assert!(installer_problems(&script).is_empty());
+    let check_start = script.find("require_https_base() {").unwrap();
+    let call = "require_https_base\n";
+    let call_at = script.find(&format!("}}\n{call}")).unwrap() + 2;
+    let function = &script[check_start..call_at];
+    let fetch_at = script.find("if command -v curl").unwrap();
+    let plants: Vec<(&str, String)> = vec![
+        (
+            "fail arm lets through",
+            script.replace(
+                "*) die \"the download base must be an https url, not $BASE\" ;;",
+                "*) ;;",
+            ),
+        ),
+        (
+            "fail arm only warns",
+            script.replace(
+                "*) die \"the download base must be an https url, not $BASE\" ;;",
+                "*) say \"warning\" ;;",
+            ),
+        ),
+        (
+            "https or http arm",
+            script.replace("https://[!/?#]*) ;;", "https://[!/?#]* | http://*) ;;"),
+        ),
+        (
+            "added http arm",
+            script.replace("https://[!/?#]*) ;;", "https://[!/?#]*) ;;\n    http:*) ;;"),
+        ),
+        (
+            "userinfo arm dropped",
+            script.replace("@\\\\]*) die", "\\\\]*) die"),
+        ),
+        (
+            "check after the call removed",
+            script.replace(&format!("\n{call}"), "\n"),
+        ),
+        ("check moved after the first fetch definition", {
+            let moved = script.replacen(&format!("{call}"), "", 1);
+            moved.replacen("sha256_of() {", &format!("{call}sha256_of() {{"), 1)
+        }),
+        (
+            "in a false conditional",
+            script.replace(
+                &format!("\n{call}"),
+                &format!("\nif false; then\n{call}fi\n"),
+            ),
+        ),
+        (
+            "in a heredoc",
+            script.replace(function, &format!(": <<'X'\n{function}X\n")),
+        ),
+        (
+            "in a function never called",
+            script.replace(
+                &format!("\n{call}"),
+                "\ncheck_scheme() {\nrequire_https_base\n}\n",
+            ),
+        ),
+        (
+            "die that returns, before the check",
+            script.replace("die() {", "die() { :; }\nolddie() {"),
+        ),
+        (
+            "check function renamed and not called",
+            script.replace(&format!("\n{call}if command"), "\nif command"),
+        ),
+        (
+            "heredoc opened at the top",
+            script
+                .replacen("set -eu\n", ": <<'X'\nset -eu\n", 1)
+                .replacen("\nsha256_of() {", "\nX\nsha256_of() {", 1),
+        ),
+    ];
+    let _ = fetch_at;
+    for (name, mutant) in &plants {
+        assert_ne!(mutant, &script, "plant did not change the script: {name}");
+        assert!(
+            !installer_problems(mutant).is_empty(),
+            "the guard accepted: {name}"
+        );
+    }
 }
 
 const GITHUB_OR_LOOPBACK: Scope = Scope {

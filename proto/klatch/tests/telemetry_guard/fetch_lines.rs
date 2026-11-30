@@ -3,7 +3,7 @@
 //! certificate checked, and takes no url or option from a file or an unquoted expansion. A script in `whole` scope has every
 //! url judged, not only those of its fetch lines, and may name no proxy variable or client configuration file anywhere.
 
-use super::installer::{GITHUB_HOSTS, Hosts, url_problems};
+use super::installer::{GITHUB_HOSTS, HTTPS_ARM, Hosts, url_problems};
 use super::repo;
 
 /// The rules for one file: the hosts its urls may name, whether it may show a loopback `http` fetch, and whether every
@@ -342,7 +342,13 @@ pub fn document_problems(text: &str, scope: &Scope<'_>) -> Vec<String> {
         .flat_map(|line| fetch_line_problems(line, scope))
         .collect();
     if scope.whole {
-        out.extend(url_problems(text, &hosts_of(scope)));
+        // the installer's one scheme pattern is not a url (see `HTTPS_ARM`)
+        let scanned = if scope.path.ends_with("install.sh") {
+            text.replacen(HTTPS_ARM, "", 1)
+        } else {
+            text.to_string()
+        };
+        out.extend(url_problems(&scanned, &hosts_of(scope)));
         let names = client_config_names(text).into_iter();
         out.extend(
             names.map(|n| format!("{}: names a proxy or client configuration: {n}", scope.path)),

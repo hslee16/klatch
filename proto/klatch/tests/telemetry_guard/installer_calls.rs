@@ -5,26 +5,47 @@
 //! is removed first, so `c""url` and `f"etch"` are read as what they run.
 
 use super::fetch_lines::{Scope, dequoted, document_problems, word_at};
-use super::installer::GITHUB_HOSTS;
+use super::installer::{GITHUB_HOSTS, HTTPS_ARM};
 
 /// The only lines of the installer that may name curl or wget.
 const CLIENT_LINES: &[&str] = &[
     "if command -v curl >/dev/null 2>&1; then",
     "fetch() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \"$1\" -o \"$2\"; }",
     "fetch_stdout() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \"$1\"; }",
-    "elif command -v wget >/dev/null 2>&1; then",
-    "fetch() { wget --https-only -q \"$1\" -O \"$2\"; }",
-    "fetch_stdout() { wget --https-only -q \"$1\" -O -; }",
-    "die \"needs curl or wget\"",
+    "die \"needs curl (wget is not supported); install curl and run this again\"",
+];
+
+/// The commands the script opens with, exactly and in order (#1884): the settings, the helpers, the one check that the
+/// base url is plain https (its every arm, its failing branch and its unconditional call at the top level) and the
+/// curl definitions that follow it. Nothing can be wrapped around, moved in front of, or slipped between these lines
+/// (a heredoc, `if false`, an uncalled function, a `die` that returns, an arm that lets http through) without the
+/// script no longer opening with them. wget is not here: it is refused wherever it appears.
+const PRELUDE: &[&str] = &[
+    "set -eu",
+    "REPO=\"hslee16/klatch\"",
+    BASE_LINE,
+    "DEST=\"${KLATCH_INSTALL_DIR:-$HOME/.local/bin}\"",
+    "say() { printf '%s\\n' \"$*\"; }",
+    "die() { printf 'klatch install: %s\\n' \"$*\" >&2; exit 1; }",
+    "require_https_base() {",
+    "case \"$BASE\" in",
+    "*[[:space:][:cntrl:]@\\\\]*) die \"the download base must be a plain https url, not $BASE\" ;;",
+    HTTPS_ARM,
+    "*) die \"the download base must be an https url, not $BASE\" ;;",
+    "esac",
+    "}",
+    "require_https_base",
+    "if command -v curl >/dev/null 2>&1; then",
+    "fetch() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \"$1\" -o \"$2\"; }",
+    "fetch_stdout() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \"$1\"; }",
+    "else",
+    "die \"needs curl (wget is not supported); install curl and run this again\"",
+    "fi",
 ];
 
 /// The one line that sets `BASE`.
 const BASE_LINE: &str =
     "BASE=\"${KLATCH_INSTALL_BASE_URL:-https://github.com/$REPO/releases/download}\"";
-
-/// The one line that reads the scheme of `BASE` to refuse a base that is not https (#1884); the only other line that may
-/// name `BASE` in an expansion, and it must be present once.
-const SCHEME_LINE: &str = "case \"${BASE%%:*}\" in";
 
 /// How the url a fetch helper is handed must start.
 const FETCH_URLS: &[&str] = &[
@@ -124,7 +145,7 @@ fn line_problems(n: usize, line: &str) -> Vec<String> {
             "a fetch of a url that is not $BASE or GitHub's",
         ),
         (
-            line != BASE_LINE && line != SCHEME_LINE && touches_base(line),
+            line != BASE_LINE && touches_base(line),
             "BASE is set or named other than by its one line",
         ),
         (
@@ -155,14 +176,17 @@ fn call_problems(script: &str) -> Vec<String> {
             "install.sh sets BASE by its line {bases} times, not once"
         ));
     }
-    let schemes = code_lines(script)
+    let lines = code_lines(script);
+    let opening: Vec<&str> = lines
         .iter()
-        .filter(|(_, l)| l == SCHEME_LINE)
-        .count();
-    if schemes != 1 {
-        out.push(format!(
-            "install.sh checks the scheme of BASE by its line {schemes} times, not once"
-        ));
+        .take(PRELUDE.len())
+        .map(|(_, l)| l.as_str())
+        .collect();
+    if opening != PRELUDE {
+        out.push(
+            "install.sh does not open with its pinned prelude (settings, helpers, the https check of BASE and its call, the curl definitions)"
+                .to_string(),
+        );
     }
     out
 }

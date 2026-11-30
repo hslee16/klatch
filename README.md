@@ -30,10 +30,13 @@ it installs anything, writes to `~/.local/bin`, and never uses sudo. Download it
 asks you to pipe a download into a shell):
 
 ```
-curl -fsSLO https://raw.githubusercontent.com/hslee16/klatch/main/install/install.sh
+curl --proto '=https' --tlsv1.2 -fsSLO https://raw.githubusercontent.com/hslee16/klatch/main/install/install.sh
 less install.sh
 sh install.sh
 ```
+
+The installer needs curl and uses https only. Other download tools are not supported, BusyBox and old wget included:
+wget's https-only option does not apply to a plain download.
 
 Or from source (a few minutes: it compiles the bundled SQLCipher and OpenSSL; while only pre-releases exist cargo
 needs the version spelled out; this builds `klatch`, and `klatch-server` is built from a checkout with

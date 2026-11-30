@@ -107,7 +107,13 @@ fi
 echo '{"num_turns":2,"total_cost_usd":0.01}'
 FAKE
 chmod +x "$work/hang.sh"; rm -f "$work/count"; export HANG_PID="$work/hangpid"
-out="$(python3 "$repeat" --runs 2 --timeout 10 -- "$work/hang.sh" 2>&1)"; code=$?
+# an outer alarm bounds the call: if repeat.py failed to kill the hung scenario it would wait for the whole 300 second
+# sleep and the checks below would pass late (the output goes to a file: a pipe would be held open by that sleep), so a call that outlives the alarm is a failure, reported at once
+started=$(date +%s)
+perl -e 'alarm 60; exec @ARGV' python3 "$repeat" --runs 2 --timeout 10 -- "$work/hang.sh" > "$work/hang.out" 2>&1; code=$?
+out="$(cat "$work/hang.out")"
+elapsed=$(( $(date +%s) - started ))
+if [ "$code" -ne 142 ] && [ "$elapsed" -lt 60 ]; then ok "the timeout call returned in ${elapsed}s, well inside the 300 second hang"; else bad "the timeout call ran ${elapsed}s (exit $code): a hung run was not killed at its timeout"; fi
 case "$out" in *"failures: 1 of 2"*) ok "timeout counted as a failure, loop continued";; *) bad "timeout report: $out";; esac
 case "$out" in *"timeout 1"*) ok "outcome says timeout";; *) bad "timeout outcome: $out";; esac
 if [ "$code" -eq 1 ]; then ok "a timed-out run makes the exit non-zero"; else bad "timeout exit $code"; fi

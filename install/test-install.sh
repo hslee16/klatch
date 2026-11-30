@@ -11,38 +11,44 @@ fails=0
 pass() { printf '  ok    %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
-# the installer fetches over https only (#1884), so the tests put a fake curl and wget first on PATH. Each refuses a call
-# without the https-only options, and serves https://github.com/fake/<absolute path> from the disk; any other url fails
-# like an unreachable host. FAKE_NET_LOG, when set, records every call.
+# the installer fetches over https only (#1884), so the tests put a fake curl first on PATH. It is strict: it accepts exactly
+# the options the installer is meant to pass (--proto =https, --proto-redir =https, --tlsv1.2 and -fsSL, in any order, and
+# -o FILE), rejects any other option or a missing one with exit 97, serves only the urls under the base (KLATCH_INSTALL_BASE_URL,
+# https://github.com/fake<dir>, or GitHub's own with FAKE_ROOT as the directory) from the disk and the release lookup (https://api.github.com/..., from
+# FAKE_API_FILE), and fails like curl -f on a missing file or any other url. FAKE_NET_LOG, when set, records every call.
 shimbin="$work/shim"; mkdir -p "$shimbin"
 cat > "$shimbin/curl" <<'FAKE'
 #!/bin/sh
 [ -z "${FAKE_NET_LOG:-}" ] || printf 'curl %s\n' "$*" >> "$FAKE_NET_LOG"
-case " $* " in *" --proto =https "* | *" --proto '=https' "*) ;; *) echo "fake curl: no --proto =https" >&2; exit 97 ;; esac
-case " $* " in *" --tlsv1.2 "*) ;; *) echo "fake curl: no --tlsv1.2" >&2; exit 97 ;; esac
-out=""; url=""
+proto=""; redir=""; tls=""; short=""; out=""; url=""; nurl=0
 while [ $# -gt 0 ]; do
-  case "$1" in -o) out="$2"; shift ;; --proto | --proto-redir) shift ;; -*) ;; *) url="$1" ;; esac
+  case "$1" in
+    --proto) proto="$2"; shift ;;
+    --proto-redir) redir="$2"; shift ;;
+    --tlsv1.2) tls=1 ;;
+    -fsSL) short=1 ;;
+    -o) out="$2"; shift ;;
+    -*) echo "fake curl: unexpected option $1" >&2; exit 97 ;;
+    *) url="$1"; nurl=$((nurl + 1)) ;;
+  esac
   shift
 done
-case "$url" in https://github.com/fake/*) src="${url#https://github.com/fake}" ;; *) exit 22 ;; esac
+[ "$proto" = "=https" ] || { echo "fake curl: --proto must be =https" >&2; exit 97; }
+[ "$redir" = "=https" ] || { echo "fake curl: --proto-redir must be =https" >&2; exit 97; }
+[ -n "$tls" ] || { echo "fake curl: no --tlsv1.2" >&2; exit 97; }
+[ -n "$short" ] || { echo "fake curl: no -fsSL" >&2; exit 97; }
+[ "$nurl" = 1 ] || { echo "fake curl: need exactly one url" >&2; exit 97; }
+base="${KLATCH_INSTALL_BASE_URL:-https://github.com/hslee16/klatch/releases/download}"
+case "$url" in
+  "$base"/*) src="${FAKE_ROOT:-${base#https://github.com/fake}}${url#"$base"}" ;;
+  https://api.github.com/repos/hslee16/klatch/releases?per_page=1) src="${FAKE_API_FILE:-/nonexistent}" ;;
+  *) exit 22 ;;
+esac
 [ -f "$src" ] || exit 22
 if [ -n "$out" ]; then cp "$src" "$out"; else cat "$src"; fi
 FAKE
-cat > "$shimbin/wget" <<'FAKE'
-#!/bin/sh
-[ -z "${FAKE_NET_LOG:-}" ] || printf 'wget %s\n' "$*" >> "$FAKE_NET_LOG"
-case " $* " in *" --https-only "*) ;; *) echo "fake wget: no --https-only" >&2; exit 97 ;; esac
-out=""; url=""
-while [ $# -gt 0 ]; do
-  case "$1" in -O) out="$2"; shift ;; -*) ;; *) url="$1" ;; esac
-  shift
-done
-case "$url" in https://github.com/fake/*) src="${url#https://github.com/fake}" ;; *) exit 8 ;; esac
-[ -f "$src" ] || exit 8
-if [ "$out" = - ]; then cat "$src"; else cp "$src" "$out"; fi
-FAKE
-chmod 755 "$shimbin/curl" "$shimbin/wget"
+printf '#!/bin/sh\nexit 1\n' > "$shimbin/gh"   # not logged in, so no provenance check against the real GitHub
+chmod 755 "$shimbin/curl" "$shimbin/gh"
 PATH="$shimbin:$PATH"; export PATH
 
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -213,27 +219,44 @@ for tag in v0.2.0-gamma.1 v0.2.0alpha1 0.2.0a1 v1; do
   elif grep -q "cannot read a version from the tag" "$d/out"; then pass "refuses the tag $tag with a message"; else fail "tag $tag refusal: $(cat "$d/out")"; fi
 done
 
-# 12. https only at run time (#1884): the calls carry the https-only options, and a base that is not https is refused
-# before any download. Rows of the fake tools log what they were given.
-d="$work/t12"; mkdir -p "$d"; : > "$d/net"
-env FAKE_NET_LOG="$d/net" KLATCH_INSTALL_BASE_URL="https://github.com/nothing-here" KLATCH_VERSION=v0.1.0.dev1 \
-  KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1
-if grep -q "^curl --proto =https --proto-redir =https --tlsv1.2 " "$d/net" || grep -q "^curl --proto '=https' --proto-redir '=https' --tlsv1.2 " "$d/net"; then pass "curl is called with --proto =https, --proto-redir =https and --tlsv1.2"; else fail "curl args: $(cat "$d/net")"; fi
-# only wget on PATH: a PATH of the shimmed wget and the basic tools
-basic="$work/t12-basic"; mkdir -p "$basic" "$work/t12-w"; cp "$shimbin/wget" "$work/t12-w/wget"
+# 12. https only at run time (#1884): curl gets the https-only options on both fetch paths, curl is required, and a base
+# that is not plain https is refused before any download.
+d="$work/t12"; mkdir -p "$d"; make_release "$d" x86_64-unknown-linux-gnu; : > "$d/net"
+printf '[{"tag_name": "v0.1.0.dev1"}]\n' > "$d/api.json"
+if env FAKE_NET_LOG="$d/net" FAKE_API_FILE="$d/api.json" FAKE_ROOT="$d" KLATCH_INSTALL_DIR="$d/bin" \
+    KLATCH_LDD_OUTPUT="ldd (GNU libc) 2.35" KLATCH_OS=Linux KLATCH_ARCH=x86_64 sh "$installer" >"$d/out" 2>&1 && [ -x "$d/bin/klatch" ]; then pass "installs through the release lookup with the fake curl"; else fail "lookup install: $(cat "$d/out") $(cat "$d/net")"; fi
+flags="--proto =https --proto-redir =https --tlsv1.2 -fsSL"
+lookup_url="https://api.github.com/repos/hslee16/klatch/releases?per_page=1"
+archive_url="https://github.com/hslee16/klatch/releases/download/v0.1.0.dev1"
+if grep -qF "curl $flags $lookup_url" "$d/net" && [ "$(grep -cF "$lookup_url" "$d/net")" = 1 ]; then pass "the release lookup (fetch_stdout) carries the https-only options"; else fail "lookup call: $(cat "$d/net")"; fi
+if grep -q "^curl $flags $archive_url/.*\.tar\.gz -o " "$d/net"; then pass "the archive download (fetch) carries the https-only options"; else fail "archive call: $(cat "$d/net")"; fi
+# curl missing: the script stops before any download and says to install curl
+basic="$work/t12-basic"; mkdir -p "$basic"
 for t in sh uname mktemp rm mkdir cat printf grep head tail cut tr sed id dirname basename date ldd awk cp; do
   p=$(command -v "$t" 2>/dev/null) && [ -x "$p" ] && ln -sf "$p" "$basic/$t"
 done
-d="$work/t12w"; mkdir -p "$d"; : > "$d/net"
-env PATH="$work/t12-w:$basic" FAKE_NET_LOG="$d/net" KLATCH_INSTALL_BASE_URL="https://github.com/nothing-here" KLATCH_VERSION=v0.1.0.dev1 \
-  KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1
-if grep -q "^wget --https-only " "$d/net"; then pass "wget is called with --https-only"; else fail "wget args: $(cat "$d/net") $(cat "$d/out")"; fi
-for base in "http://github.com/x" "file:///tmp/x" "ftp://github.com/x" "/tmp/x"; do
-  key="refuse-$(printf '%s' "$base" | tr -c '[:lower:]' _)"; d="$work/t12-$key"; mkdir -p "$d"; : > "$d/net"
+d="$work/t12-nocurl"; mkdir -p "$d"; : > "$d/net"
+fakebase="https://github.com/fake$d"
+if env PATH="$basic" FAKE_NET_LOG="$d/net" KLATCH_INSTALL_BASE_URL="$fakebase" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" \
+    KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1; then fail "ran without curl"
+elif [ ! -s "$d/net" ] && grep -q "needs curl" "$d/out" && grep -q "wget is not supported" "$d/out"; then pass "without curl it stops before any download and says to install curl (wget is not supported)"
+else fail "no curl: $(cat "$d/out")"; fi
+# bases that are refused (no download is tried) and bases that are accepted (the download is tried)
+nl=$(printf '\nx'); nl=${nl%x}; cr=$(printf '\rx'); cr=${cr%x}; ctl=$(printf '\001x'); ctl=${ctl%x}; esc=$(printf '\033x'); esc=${esc%x}
+n=0
+for base in "http://github.com/x" "file:///tmp/x" "ftp://github.com/x" "/tmp/x" "https" "https:" "https:x" "https:/x" "https:\\x" \
+    "https://@evil" "https://u:p@evil" "https:///x" "https:// x" "https://x${nl}http://y" "https://x${cr}" "https://x/${nl}" "https://github.com/x@y" "https://github.com/x${ctl}y" "https://github.com/x${esc}"; do
+  n=$((n + 1)); d="$work/t12-refuse-$n"; mkdir -p "$d"; : > "$d/net"
   if env FAKE_NET_LOG="$d/net" KLATCH_INSTALL_BASE_URL="$base" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" \
-      KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1; then fail "accepted the base $base"
-  elif [ ! -s "$d/net" ] && grep -qi "https" "$d/out"; then pass "refuses the non-https base $base before any download"
-  else fail "base $base: net=$(cat "$d/net") out=$(cat "$d/out")"; fi
+      KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1; then fail "accepted the base $(printf '%s' "$base" | od -c | head -1)"
+  elif [ ! -s "$d/net" ] && grep -qi "https url" "$d/out"; then pass "refuses the base number $n before any download"
+  else fail "base number $n: net=$(cat "$d/net") out=$(cat "$d/out")"; fi
+done
+for base in "https://github.com/nothing" "https://github.com:8443/nothing" "https://localhost/a/b"; do
+  d="$work/t12-ok-$(printf '%s' "$base" | tr -c '[:alnum:]' _)"; mkdir -p "$d"; : > "$d/net"
+  env FAKE_NET_LOG="$d/net" KLATCH_INSTALL_BASE_URL="$base" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" \
+    KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1 || true
+  if grep -q "^curl " "$d/net" && ! grep -qi "https url" "$d/out"; then pass "accepts the https base $base (and tries the download)"; else fail "base $base: $(cat "$d/out")"; fi
 done
 
 echo
