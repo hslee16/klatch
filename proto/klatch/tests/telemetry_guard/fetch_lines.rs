@@ -1,0 +1,354 @@
+//! The fetch rules of the documents and scripts (#1869): every line that runs `curl` or `wget` fetches over https from a
+//! host its file lists (or from loopback, where the file shows the loopback server), through no proxy, with the
+//! certificate checked, and takes no url or option from a file or an unquoted expansion. A script in `whole` scope has every
+//! url judged, not only those of its fetch lines, and may name no proxy variable or client configuration file anywhere.
+
+use super::installer::{GITHUB_HOSTS, Hosts, url_problems};
+use super::repo;
+
+/// The rules for one file: the hosts its urls may name, whether it may show a loopback `http` fetch, and whether every
+/// url and name of it is judged (`whole`) or only its fetch lines.
+pub struct Scope<'a> {
+    pub path: &'a str,
+    pub hosts: &'a [&'a str],
+    pub loopback: bool,
+    pub whole: bool,
+}
+
+/// A file of the repository and its rules.
+pub struct ScopeFile {
+    pub path: String,
+    pub hosts: &'static [&'static str],
+    pub loopback: bool,
+    pub whole: bool,
+}
+
+impl ScopeFile {
+    pub fn as_scope(&self) -> Scope<'_> {
+        Scope {
+            path: &self.path,
+            hosts: self.hosts,
+            loopback: self.loopback,
+            whole: self.whole,
+        }
+    }
+}
+
+const README_HOSTS: &[&str] = &["github.com", "api.github.com", "raw.githubusercontent.com"];
+const CONTRIBUTING_HOSTS: &[&str] = &["github.com", "api.github.com", "api.codescene.io"];
+const VERIFY_HOSTS: &[&str] = &["crates.io", "raw.githubusercontent.com"];
+const DOCKER_HOSTS: &[&str] = &["sh.rustup.rs"];
+
+/// The named files in scope: `(path, hosts, loopback, whole)`.
+const NAMED: &[(&str, &[&str], bool, bool)] = &[
+    ("install/install.sh", GITHUB_HOSTS, false, true),
+    ("release/verify-published.sh", VERIFY_HOSTS, false, true),
+    ("install/test-install.sh", &[], false, false),
+    ("README.md", README_HOSTS, false, false),
+    ("UNINSTALL.md", GITHUB_HOSTS, false, false),
+    ("RELEASING.md", GITHUB_HOSTS, false, false),
+    ("SECURITY.md", GITHUB_HOSTS, false, false),
+    ("CONTRIBUTING.md", CONTRIBUTING_HOSTS, false, false),
+    ("proto/klatch-server/README.md", GITHUB_HOSTS, true, false),
+    (
+        "release/RELEASE-NOTES.template.md",
+        GITHUB_HOSTS,
+        false,
+        false,
+    ),
+    ("proto/linux-keys/Dockerfile", DOCKER_HOSTS, false, false),
+];
+
+/// The directories whose files (not their subdirectories) are in scope with no host: none of them fetches today.
+const DIRS: &[&str] = &["release", "proto/scripts", ".github/workflows"];
+
+/// Every file in scope and its rules: the named files, and each other file of `DIRS`.
+pub fn fetch_scopes() -> Vec<ScopeFile> {
+    let mut out: Vec<ScopeFile> = NAMED
+        .iter()
+        .map(|(path, hosts, loopback, whole)| ScopeFile {
+            path: path.to_string(),
+            hosts,
+            loopback: *loopback,
+            whole: *whole,
+        })
+        .collect();
+    for dir in DIRS {
+        let mut files: Vec<String> = std::fs::read_dir(repo(dir))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().is_file())
+            .map(|e| format!("{dir}/{}", e.file_name().to_string_lossy()))
+            .filter(|p| !out.iter().any(|s| s.path == *p))
+            .collect();
+        files.sort();
+        out.extend(files.into_iter().map(|path| ScopeFile {
+            path,
+            hosts: &[],
+            loopback: false,
+            whole: false,
+        }));
+    }
+    out
+}
+
+/// The curl options that send the connection somewhere else, turn off the certificate check, or read options or urls from
+/// a file (a long option is matched by its start, so `--socks5-hostname` and `--proxy-insecure` are found).
+const CURL_LONG: &[&str] = &[
+    "--proxy",
+    "--preproxy",
+    "--socks",
+    "--connect-to",
+    "--resolve",
+    "--insecure",
+    "--config",
+    "--doh-",
+    "--dns-",
+    "--cacert",
+    "--capath",
+    "--unix-socket",
+    "--abstract-unix-socket",
+    "--haproxy",
+    "--alt-svc",
+    "--variable",
+    "--expand-",
+];
+const CURL_SHORT: &str = "xkK";
+
+/// The same for wget, whose long options may be shortened to any unambiguous start (`--input` is `--input-file`).
+const WGET_LONG: &[&str] = &[
+    "--input-file",
+    "--input-metalink",
+    "--execute",
+    "--no-check-certificate",
+    "--config",
+    "--base",
+    "--ca-certificate",
+    "--ca-directory",
+    "--use-askpass",
+];
+const WGET_SHORT: &str = "ieB";
+
+/// The names of the variables and files that point curl or wget at a proxy, a configuration or other certificates.
+const CLIENT_NAMES: &[&str] = &[
+    "curl_home",
+    "wgetrc",
+    "system_wgetrc",
+    "curl_ca_bundle",
+    "ssl_cert_file",
+    "ssl_cert_dir",
+];
+
+/// `text` without the characters the shell removes as quoting: an evasion like `c""url` reads as `curl`.
+pub fn dequoted(text: &str) -> String {
+    text.chars().filter(|c| !"\"'\\".contains(*c)).collect()
+}
+
+fn is_ident(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// The byte offsets where `word` is written in `text` as a whole word (no letter, digit, `_` or `-` on either side).
+pub fn word_at(text: &str, word: &str) -> Vec<usize> {
+    let bound = |c: Option<char>| c.is_none_or(|c| !is_ident(c) && c != '-');
+    text.match_indices(word)
+        .filter(|(i, _)| {
+            bound(text[..*i].chars().next_back()) && bound(text[i + word.len()..].chars().next())
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Whether `text`, its quoting removed, runs or names curl or wget.
+pub fn names_a_client(text: &str) -> bool {
+    let plain = dequoted(text);
+    ["curl", "wget"]
+        .iter()
+        .any(|w| !word_at(&plain, w).is_empty())
+}
+
+/// The lines of `text` with each line ending in a backslash joined to the next, as the shell reads them.
+pub fn joined_lines(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for line in text.lines() {
+        match line.strip_suffix('\\') {
+            Some(head) => current.push_str(head),
+            None => {
+                current.push_str(line);
+                out.push(std::mem::take(&mut current));
+            }
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+/// The proxy variables (any name ending in `_proxy`, in any case), client configuration files and certificate variables
+/// that `text` names.
+pub fn client_config_names(text: &str) -> Vec<String> {
+    let lower = text.to_ascii_lowercase();
+    let mut out: Vec<String> = lower
+        .split(|c: char| !is_ident(c))
+        .filter(|w| w.ends_with("_proxy") || CLIENT_NAMES.contains(w))
+        .map(str::to_string)
+        .collect();
+    out.extend(
+        ["curlrc", "wgetrc"]
+            .iter()
+            .filter(|n| lower.contains(*n))
+            .map(|n| n.to_string()),
+    );
+    out
+}
+
+/// Each character of `text` and whether it stands outside quotes (a quote that opens or closes a string does not).
+fn with_quoting(text: &str) -> Vec<(char, bool)> {
+    let mut quote: Option<char> = None;
+    text.chars()
+        .map(|c| {
+            let is_quote = c == '"' || c == '\'';
+            let free = quote.is_none() && !is_quote;
+            quote = match quote {
+                None if is_quote => Some(c),
+                Some(q) if q == c => None,
+                q => q,
+            };
+            (c, free)
+        })
+        .collect()
+}
+
+/// `text` split at each character outside quotes that `sep` accepts (the separator dropped, quotes kept).
+fn split_unquoted(text: &str, sep: impl Fn(char) -> bool) -> Vec<String> {
+    let mut out = vec![String::new()];
+    for (c, free) in with_quoting(text) {
+        if free && sep(c) {
+            out.push(String::new());
+        } else {
+            out.last_mut().unwrap().push(c);
+        }
+    }
+    out
+}
+
+/// The words of a command segment, split on unquoted blanks, as written (quotes kept).
+fn words(segment: &str) -> Vec<String> {
+    let mut out = split_unquoted(segment, |c| c.is_ascii_whitespace());
+    out.retain(|w| !w.is_empty());
+    out
+}
+
+/// The command segments of a line: split on the unquoted characters that end a simple command or open a nested one.
+fn segments(line: &str) -> Vec<String> {
+    split_unquoted(line, |c| "|;&(){}`".contains(c))
+}
+
+/// Whether a word has a `$` outside quotes (the shell splits what it expands into more words, so options may appear), or
+/// is `$@` or `$*` anywhere.
+fn unquoted_expansion(word: &str) -> bool {
+    let free_dollar = with_quoting(word)
+        .into_iter()
+        .any(|(c, free)| free && c == '$');
+    free_dollar || word.contains("$@") || word.contains("$*")
+}
+
+/// Whether the option `word` of the client `tool` is one of its refused options.
+fn refused_option(tool: &str, word: &str) -> bool {
+    let (long, short, prefix_of_long) = match tool {
+        "curl" => (CURL_LONG, CURL_SHORT, false),
+        _ => (WGET_LONG, WGET_SHORT, true),
+    };
+    if let Some(rest) = word.strip_prefix("--") {
+        let name = format!("--{}", rest.split('=').next().unwrap_or(""));
+        let shortened =
+            prefix_of_long && name.len() > 2 && long.iter().any(|l| l.starts_with(&name));
+        return shortened || long.iter().any(|l| name.starts_with(l));
+    }
+    word.strip_prefix('-')
+        .is_some_and(|letters| letters.chars().any(|c| short.contains(c)))
+}
+
+/// What is wrong with the words that follow the client `tool` in one command segment.
+fn client_word_problems(tool: &str, rest: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for word in rest {
+        if unquoted_expansion(word) {
+            out.push(format!(
+                "{tool} is given an expansion that may add any option: {word}"
+            ));
+        } else if refused_option(tool, &dequoted(word)) {
+            out.push(format!(
+                "{tool} is given a proxy, redirect, certificate or file option: {word}"
+            ));
+        }
+    }
+    out
+}
+
+/// What is wrong with the options of the curl and wget runs of one line: a refused option, an unquoted expansion, or
+/// `xargs` handing it urls from its input.
+pub fn option_problems(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for segment in segments(line) {
+        let words = words(&segment);
+        let plain: Vec<String> = words.iter().map(|w| dequoted(w)).collect();
+        let base = |w: &String| w.rsplit('/').next().unwrap_or("").to_string();
+        let Some(at) = plain
+            .iter()
+            .position(|w| base(w) == "curl" || base(w) == "wget")
+        else {
+            continue;
+        };
+        if plain[..at].iter().any(|w| base(w) == "xargs") {
+            out.push(format!(
+                "xargs hands {} urls from its input: {segment}",
+                plain[at]
+            ));
+        }
+        out.extend(client_word_problems(&base(&plain[at]), &words[at + 1..]));
+    }
+    out
+}
+
+fn hosts_of<'a>(scope: &'a Scope<'a>) -> Hosts<'a> {
+    Hosts {
+        names: scope.hosts,
+        loopback: scope.loopback,
+        label: scope.path,
+    }
+}
+
+/// What is wrong with one fetch line by the rules of `scope`: its urls, its options and the client names it holds.
+pub fn fetch_line_problems(line: &str, scope: &Scope<'_>) -> Vec<String> {
+    let mut out = url_problems(line, &hosts_of(scope));
+    out.extend(option_problems(line));
+    out.extend(
+        client_config_names(line)
+            .into_iter()
+            .map(|n| format!("{}: names a proxy or client configuration: {n}", scope.path)),
+    );
+    out
+}
+
+/// What is wrong with a document or script by the rules of `scope`: each fetch line, and in `whole` scope every url and
+/// client name of the text.
+pub fn document_problems(text: &str, scope: &Scope<'_>) -> Vec<String> {
+    let mut out: Vec<String> = joined_lines(text)
+        .iter()
+        .filter(|line| names_a_client(line))
+        .flat_map(|line| fetch_line_problems(line, scope))
+        .collect();
+    if scope.whole {
+        out.extend(url_problems(text, &hosts_of(scope)));
+        let names = client_config_names(text).into_iter();
+        out.extend(
+            names.map(|n| format!("{}: names a proxy or client configuration: {n}", scope.path)),
+        );
+    }
+    out.sort();
+    out.dedup();
+    out
+}

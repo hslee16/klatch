@@ -416,6 +416,9 @@ pub const TURNED_ON_THROUGH_ANOTHER_FEATURE: &[&str] = &[
     "default = ['cli', 'full']\nfull = ['{F}']",
     "default = [\n    \"cli\",\n    \"full\",\n]\nfull = [\n    \"{F}\",\n]",
     "default = [\"cli\", \"a\"]\na = [\"b\"]\nb = [\"a\", \"{F}\"]",
+    // #1869 F2: deeper than the three features a capped walk would follow; F11: through hyphenated names
+    "default = [\"cli\", \"a\"]\na = [\"b\"]\nb = [\"c\"]\nc = [\"d\"]\nd = [\"e\"]\ne = [\"{F}\"]",
+    "default = [\"cli\", \"full-set\"]\nfull-set = [\"more-of-it\"]\nmore-of-it = [\"{F}\"]",
 ];
 
 /// `OK_MANIFEST` with the line that sets the first feature of `template` replaced by `template`, `{F}` being `feature`.
