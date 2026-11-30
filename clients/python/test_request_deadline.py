@@ -7,6 +7,7 @@ tests run against the real daemon, `klatch serve --stdio` and `klatch-server htt
 nothing but heartbeats. Every call runs in a thread with its own limit, so a client that hangs fails an assertion
 instead of hanging the suite.
 """
+import json
 import os
 import threading
 import time
@@ -81,29 +82,28 @@ class RefusedLineOverARealGateway:
                 self.assertEqual(kind, "ok", f"{name}: {value!r}")
                 self.assertEqual(self.c.refusals, [])
 
-    def test_a_refused_ack_does_not_end_the_next_request(self):
-        # an ack is never answered, so its refusal arrives while the next request waits; the request still answers
-        for i, bad in enumerate((float("nan"), "x", None, -5, 1.5)):
+    def test_an_ack_the_gateway_could_not_read_is_refused_locally_and_the_next_request_is_unaffected(self):
+        for i, bad in enumerate((float("nan"), "x", None, -5, 1.5, float("inf"), 2**60, True, False)):
             with self.subTest(bad):
-                self.c.ack("r", bad)
+                with self.assertRaises(TypeError):
+                    self.c.ack("r", bad)
                 kind, value = outcome(lambda i=i: self.c.post("r", f"after ack {i}"))
                 self.assertEqual(kind, "ok", f"{bad!r}: {value!r}")
                 self.assertIn("seq", value)
+        with self.assertRaises(TypeError) as cm:
+            self.c.ack("secret\ud800", 1)
+        self.assertNotIn("secret", str(cm.exception))
+        with self.assertRaises(TypeError):
+            self.c.ack("r" * 1_100_000, 1)
+        self.assertEqual(outcome(lambda: self.c.post("r", "last"))[0], "ok")
 
-    def test_after_an_ack_a_refused_line_ends_at_the_deadline_not_never(self):
+    def test_after_a_valid_ack_a_refused_line_still_ends_the_request_at_once(self):
         self.c.post("r", "one")
         self.c.ack("r", 1)
-        self.c.request_timeout = 1
-        call, _ = PLANTED["lone surrogate"]
         started = time.monotonic()
-        kind, value = outcome(lambda: call(self.c))
-        self.assertIs(type(value), kc.ProtocolError, f"{kind}: {value!r}")
-        self.assertLess(time.monotonic() - started, 4)
-        self.assertEqual([r["rule"] for r in self.c.refusals], ["protocol.decode"])
-        # an answer clears it: the next refused line ends at once again
-        self.c.request_timeout = kc.REQUEST_TIMEOUT
-        self.assertEqual(outcome(lambda: self.c.post("r", "two"))[0], "ok")
         self.assert_refused("lone surrogate")
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(outcome(lambda: self.c.post("r", "two"))[0], "ok")
 
     def test_a_normal_request_still_answers(self):
         self.c.post("r", "hello")
@@ -165,6 +165,16 @@ class HeartbeatsOnly(unittest.TestCase):
         c = kc.Client.connect_socket(d.path)
         self.addCleanup(c.close)
         return c
+
+    def serve_daemon(self, answer=lambda f: []):
+        d = FakeDaemon(answer=answer, hello=HELLO)
+        self.addCleanup(d.stop)
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+        threading.Thread(target=heartbeats, args=(d, stop), daemon=True).start()
+        c = kc.Client.connect_socket(d.path)
+        self.addCleanup(c.close)
+        return d, c
 
     def test_the_default_deadline_is_thirty_seconds_and_documented(self):
         self.assertEqual(kc.REQUEST_TIMEOUT, 30)
@@ -229,15 +239,43 @@ class HeartbeatsOnly(unittest.TestCase):
         self.assertEqual(outcome(lambda: c.request("x")), ("ok", {"n": 2}))
         self.assertEqual(len(c.refusals), 2)
 
-    def test_a_refusal_of_the_line_after_an_ack_is_kept_and_the_answer_returned(self):
-        c = self.serve(answer=lambda f: [{"type": "refusal", "rule": "protocol.decode", "reason": "the ack"}, ok(f["id"], {"n": 3})])
+    def test_an_unreadable_ack_is_never_sent_so_no_later_refusal_is_mistaken_for_it(self):
+        d, c = self.serve_daemon(answer=lambda f: [ok(f["id"], {"n": 3})])
         c.request_timeout = 2
-        c.ack("r", 1)
+        for bad in (float("nan"), "x", -1, 1.5, None, True, 2**53):
+            with self.assertRaises(TypeError):
+                c.ack("r", bad)
+        for room in ("\ud800", None, 5, b"r"):
+            with self.assertRaises(TypeError):
+                c.ack(room, 1)
         self.assertEqual(outcome(lambda: c.request("x")), ("ok", {"n": 3}))
-        self.assertEqual([r["reason"] for r in c.refusals], ["the ack"])
-        # the answer cleared the ack, so the same frames now end the request at the refusal
-        kind, value = outcome(lambda: c.request("y"))
+        self.assertEqual([json.loads(line)["type"] for line in d.received], ["request"])
+
+    def test_a_line_of_exactly_the_limit_is_sent_and_one_byte_over_is_not(self):
+        d, c = self.serve_daemon()
+        overhead = len(kc.encode_line({"type": "ack", "room": "", "seq": 1}).encode())
+        c.ack("r" * (kc.MAX_LINE_BYTES - overhead), 1)
+        with self.assertRaises(TypeError):
+            c.ack("r" * (kc.MAX_LINE_BYTES - overhead + 1), 1)
+        c.ack("r", 2 ** 53 - 1)
+        c.ack("r", 0)
+        c.request_timeout = 2
+        outcome(lambda: c.request("x"))
+        self.assertEqual(len(d.received), 4)
+        self.assertEqual(len(d.received[0]), kc.MAX_LINE_BYTES - 1)  # the line less its newline
+
+    def test_a_valid_ack_is_sent_and_a_refusal_of_the_next_line_then_ends_that_request_at_once(self):
+        d, c = self.serve_daemon(answer=lambda f: [{"type": "refusal", "rule": "protocol.decode", "reason": "unreadable"}])
+        c.ack("r", 0)
+        c.ack("r", 7)
+        c.request_timeout = 5
+        started = time.monotonic()
+        kind, value = outcome(lambda: c.request("x"))
+        self.assertLess(time.monotonic() - started, 3)
         self.assertEqual((kind, type(value)), ("raised", kc.ApiError))
+        self.assertEqual(value.code, "protocol.decode")
+        acks = [json.loads(line) for line in d.received if json.loads(line)["type"] == "ack"]
+        self.assertEqual([(a["room"], a["seq"]) for a in acks], [("r", 0), ("r", 7)])
 
     def test_a_policy_refusal_still_comes_with_its_failed_response(self):
         def answer(f):
