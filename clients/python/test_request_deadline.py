@@ -7,12 +7,13 @@ tests run against the real daemon, `klatch serve --stdio` and `klatch-server htt
 nothing but heartbeats. Every call runs in a thread with its own limit, so a client that hangs fails an assertion
 instead of hanging the suite.
 """
+import os
 import threading
 import time
 import unittest
 
 import klatch_client as kc
-from test_conformance import DaemonStore, HttpStore, Store
+from test_conformance import BIN, ISSUE_BIN, SERVER_BIN, DaemonStore, HttpStore, Store
 from test_socket import HELLO, FakeDaemon, frame_line, ok
 
 LIMIT = 8  # seconds a call gets before the test calls it a hang; well under the gateway's 15 s heartbeat
@@ -111,14 +112,22 @@ class RefusedLineOverARealGateway:
         self.assertEqual([m["body"] for m in value["messages"]], ["hello"])
 
 
+# The same guards as test_conformance: CI's client job builds klatch but not klatch-server, so the daemon and HTTP cases
+# skip there, and the heartbeat fake below runs everywhere with no binary.
+@unittest.skipUnless(os.path.exists(BIN), "klatch is not built (cargo build -p klatch)")
 class RefusedLineOverStdio(RefusedLineOverARealGateway, unittest.TestCase):
     store_class = Store
 
 
+@unittest.skipUnless(os.path.exists(SERVER_BIN), "klatch-server is not built (cargo build -p klatch-server)")
 class RefusedLineOverTheDaemon(RefusedLineOverARealGateway, unittest.TestCase):
     store_class = DaemonStore
 
 
+@unittest.skipUnless(
+    os.path.exists(SERVER_BIN) and os.path.exists(ISSUE_BIN),
+    "klatch-server or the credential helper is not built (cargo build -p klatch-server --example issue_test_credential)",
+)
 class RefusedLineOverHttp(RefusedLineOverARealGateway, unittest.TestCase):
     """Over HTTP a body over the limit is answered 413 before the session sees it, which was already a ProtocolError
     and stays one; the other lines reach the session and are refused there."""
@@ -197,11 +206,15 @@ class HeartbeatsOnly(unittest.TestCase):
         for rule in ("protocol.decode", "protocol.version", "frame.too_large"):
             with self.subTest(rule):
                 c = self.serve(answer=lambda f, rule=rule: [{"type": "refusal", "rule": rule, "reason": "unreadable"}])
-                kind, value = outcome(lambda c=c: c.request("x"))
+                # the refused text never comes back, with or without a binary to plant it in
+                kind, value = outcome(lambda c=c: c.post("r", "secret-body"))
                 self.assertEqual(kind, "raised", value)
                 self.assertIs(type(value), kc.ApiError, repr(value))
-                self.assertEqual((value.code, value.refusals[0]["rule"]), (rule, rule))
+                self.assertEqual(value.code, rule)
+                self.assertEqual([r.get("rule") for r in value.refusals], [rule])
+                self.assertEqual(c.refusals, value.refusals)
                 self.assertIn("unreadable", value.message)
+                self.assertNotIn("secret", str(value))
 
     def test_a_refusal_of_another_rule_or_naming_a_request_does_not_end_the_request(self):
         def answer(f):

@@ -109,9 +109,11 @@ function assertRefused(name: string, o: Outcome, c: Client, secret: string) {
   assert.deepEqual(c.refusals, o.value.refusals, name);
 }
 
-const built = existsSync(BIN) && existsSync(SERVER_BIN);
+// What each transport needs built, as conformance.test.ts guards it: CI's client job builds klatch but not klatch-server,
+// so the daemon and HTTP cases skip there, and the heartbeat fake below runs everywhere with no binary.
+const NEEDS = { stdio: [BIN], daemon: [SERVER_BIN], http: [SERVER_BIN, ISSUE_BIN] };
 for (const transport of ["stdio", "daemon", "http"] as const) {
-  const skip = !built || (transport === "http" && !existsSync(ISSUE_BIN));
+  const skip = !NEEDS[transport].every((p) => existsSync(p));
   describe(`a refused request line over ${transport}`, { skip }, () => {
     let s: Store;
     afterEach(async () => s.close());
@@ -278,12 +280,15 @@ describe("a request against nothing but heartbeats", () => {
   for (const rule of ["protocol.decode", "protocol.version", "frame.too_large"]) {
     it(`a refusal of the line (${rule}) ends the request with its rule`, async () => {
       await serve(() => [{ type: "refusal", rule, reason: "unreadable" }]);
-      const o = await outcome(() => c.request("x"));
+      // the refused text never comes back, with or without a binary to plant it in
+      const o = await outcome(() => c.post("r", "secret-body"));
       assert.equal(o.kind, "raised", String(o.value));
       assert.ok(o.value instanceof ApiError, String(o.value));
       assert.equal(o.value.code, rule);
-      assert.equal(o.value.refusals[0].rule, rule);
+      assert.deepEqual(o.value.refusals.map((r: any) => r.rule), [rule]);
+      assert.deepEqual(c.refusals, o.value.refusals);
       assert.match(o.value.detail, /unreadable/);
+      assert.ok(!String(o.value).includes("secret"), String(o.value));
     });
   }
 
