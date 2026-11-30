@@ -28,11 +28,13 @@
 //
 // The scanner is split by concern: `lex` (the tokenizer and the token helpers), `paths` (use trees, inline paths, type
 // aliases, associated calls), `rules` (the pattern lists and `findings`), `items` (`mod` declarations, `#[path]` and
-// `include!` targets, `Command` uses, `#[cfg(test)]` items, the sources to scan), and the self-test sources in `cases`,
-// `lexer_cases` and `item_cases`. Every public name stays at `net_scan::name`. Each test binary that includes the scanner uses a
-// different part of it, so a re-export one binary does not use is allowed.
+// `include!` targets, `Command` uses, the sources to scan), `gated` (what a `#[cfg(test)]` gates), and the self-test
+// sources in `cases`, `lexer_cases`, `item_cases` and `gated_cases`. Every public name stays at `net_scan::name`. Each test binary that
+// includes the scanner uses a different part of it, so a re-export one binary does not use is allowed.
 
 mod cases;
+mod gated;
+mod gated_cases;
 mod item_cases;
 mod items;
 mod lex;
@@ -43,9 +45,11 @@ mod rules;
 #[allow(unused_imports)]
 pub use cases::{check_unclosed_attributes, clean_sources, evasions, path_evasions};
 #[allow(unused_imports)]
+pub use gated::in_test_item;
+#[allow(unused_imports)]
 pub use items::{
     CommandUse, ModDecl, command_new_calls, command_uses, crate_sources, declared_under_cfg_test,
-    declared_with_attr, in_test_item, mod_decls, path_decls, path_targets, resolve_relative,
+    declared_with_attr, mod_decls, path_decls, path_targets, resolve_relative,
 };
 #[allow(unused_imports)]
 pub use lex::{
