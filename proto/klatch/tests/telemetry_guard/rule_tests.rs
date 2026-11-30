@@ -219,7 +219,9 @@ fn only_the_client_may_start_a_program_chosen_at_run_time() {
 
 /// #1888, #1896, #1897: in a file allowed to run `sh` only inside test items, a shipped `sh` after a `#[cfg(test)]` that
 /// gates something else is refused (a match arm, a field, a raw identifier, a const generic parameter), and an `sh` inside
-/// what the attribute does gate (a test item, arm, expression statement, `async` block) is accepted.
+/// what the attribute does gate (a test item, arm, expression statement, `async` block) is accepted. Inside a
+/// `macro_rules!` body a `#[cfg(test)]` gates nothing the scanner can read (its scope depends on the expansion), so
+/// even `#[cfg(test)] $e.run(sh);` is refused there: the safe direction (#1904).
 #[test]
 fn a_shipped_sh_after_a_test_gate_that_hides_nothing_is_refused() {
     let file = "src/harness/process.rs";
@@ -328,6 +330,78 @@ fn a_shipped_sh_after_a_test_gate_that_hides_nothing_is_refused() {
             ),
         ),
         (
+            "arm after a while arm built on a metavariable",
+            format!(
+                "macro_rules! m {{ ($b:block) => {{ fn f(x: u8) {{ match x {{ #[cfg(test)] 1 => while false $b 2 => {sh}, _ => {{}} }} }} }} }}"
+            ),
+        ),
+        (
+            "arm after a loop arm built on a metavariable",
+            format!(
+                "macro_rules! m {{ ($b:block) => {{ fn f(x: u8) {{ match x {{ #[cfg(test)] 1 => loop $b 2 => {sh}, _ => {{}} }} }} }} }}"
+            ),
+        ),
+        (
+            "arm after an if arm built on metavariables",
+            format!(
+                "macro_rules! m {{ ($b:block) => {{ fn f(x: u8) {{ match x {{ #[cfg(test)] 1 => if true $b else $b 2 => {sh}, _ => {{}} }} }} }} }}"
+            ),
+        ),
+        (
+            "statement after a metavariable and a path",
+            format!(
+                "macro_rules! m {{ ($b:block) => {{ fn f() {{ #[cfg(test)] $b ::std::mem::drop({sh}); }} }} }}"
+            ),
+        ),
+        (
+            "statement after a metavariable and a range",
+            format!(
+                "macro_rules! m {{ ($b:block) => {{ fn f() {{ #[cfg(test)] $b ..drop({sh}); }} }} }}"
+            ),
+        ),
+        (
+            "fn after a test fn whose body is a metavariable",
+            format!(
+                "macro_rules! m {{ ($b:block) => {{ #[cfg(test)] fn helper() $b }} }}\nfn shipped() {{ {sh}; }}"
+            ),
+        ),
+        (
+            "fn after a test fn with a metavariable return type and body",
+            format!(
+                "macro_rules! m {{ ($t:ty, $b:block) => {{ #[cfg(test)] fn helper() -> $t $b }} }}\nfn shipped() {{ {sh}; }}"
+            ),
+        ),
+        (
+            "method after a test method whose body is a metavariable",
+            format!(
+                "macro_rules! m {{ ($b:block) => {{ impl X {{ #[cfg(test)] fn helper() $b fn shipped() {{ {sh}; }} }} }} }}"
+            ),
+        ),
+        (
+            "statements after test loop, if and while on a metavariable",
+            format!(
+                "macro_rules! m {{ ($b:block) => {{ fn f() {{ #[cfg(test)] loop $b #[cfg(test)] if true $b #[cfg(test)] while false $b {sh}; }} }} }}"
+            ),
+        ),
+        (
+            "metavariable statement in a macro body",
+            format!(
+                "macro_rules! m {{ ($e:expr) => {{ fn f() {{ #[cfg(test)] $e.run({sh}); }} }} }}"
+            ),
+        ),
+        (
+            "crate path statement in a macro body",
+            format!(
+                "macro_rules! m {{ ($e:expr) => {{ fn f() {{ #[cfg(test)] $crate::g($e, {sh}); }} }} }}"
+            ),
+        ),
+        (
+            "test fn in a nested macro body",
+            format!(
+                "macro_rules! m {{ () => {{ macro_rules! n {{ ($e:expr) => {{ #[cfg(test)] fn g() {{ {sh}; }} }} }} }} }}"
+            ),
+        ),
+        (
             "closure parameter",
             format!("fn f() {{ |#[cfg(test)] a: u8| {sh}; }}"),
         ),
@@ -337,15 +411,13 @@ fn a_shipped_sh_after_a_test_gate_that_hides_nothing_is_refused() {
     for (what, src) in [
         ("item", format!("#[cfg(test)] fn t() {{ {sh}; }}")),
         (
-            "metavariable statement",
-            format!(
-                "macro_rules! m {{ ($e:expr) => {{ fn f() {{ #[cfg(test)] $e.run({sh}); }} }} }}"
-            ),
+            "macro definition",
+            format!("#[cfg(test)] macro_rules! m {{ ($e:expr) => {{ {sh}.run($e) }} }}"),
         ),
         (
-            "crate path statement",
+            "mod with a macro definition",
             format!(
-                "macro_rules! m {{ ($e:expr) => {{ fn f() {{ #[cfg(test)] $crate::g($e, {sh}); }} }} }}"
+                "#[cfg(test)] mod t {{ macro_rules! m {{ ($e:expr) => {{ $e }} }} fn f() {{ {sh}; }} }}"
             ),
         ),
         (

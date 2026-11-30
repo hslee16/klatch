@@ -5,7 +5,8 @@
 //! can stand, #1897). On anything else (a field, a parameter, an enum variant, a generic parameter) the attribute gates
 //! only that node, and the scanner does not drop it: the node and the code after it are read as shipped code. Where the
 //! reading cannot tell, it fails safe the same way: an item whose end is not reached before the bracket that closes its
-//! group gates nothing. A raw identifier (`r#fn`) is a name, never a keyword (#1896).
+//! group gates nothing, and so does one that reaches a `$` (a macro body is not valid Rust before its expansion), and
+//! a `#[cfg(test)]` inside a `macro_rules!` definition (#1904). A raw identifier (`r#fn`) is a name, never a keyword (#1896).
 
 use super::lex::{Kind, Tok, close_of, id, is_p, is_sep, kw, tokens_are};
 
@@ -32,9 +33,13 @@ const AFTER_QUALIFIER: &[&str] = &[
 /// Whether token `k` is inside what a `#[cfg(test)]` gates: the attribute, then the item (or `let`, block statement, match
 /// arm or expression statement) up to its end.
 pub fn in_test_item(t: &[Tok], k: usize) -> bool {
+    let macros = macro_rules_bodies(t);
     let mut j = 0;
     while j < t.len() {
-        if !tokens_are(t, j, &CFG_TEST) {
+        // inside a `macro_rules!` definition what an attribute gates depends on the expansion (`$( .. )*`, `$b:block`),
+        // which the reading cannot tell: it gates nothing
+        if !tokens_are(t, j, &CFG_TEST) || macros.iter().any(|&(open, close)| open < j && j < close)
+        {
             j += 1;
             continue;
         }
@@ -48,6 +53,22 @@ pub fn in_test_item(t: &[Tok], k: usize) -> bool {
         j = end.max(j + 1);
     }
     false
+}
+
+/// The `(open, close)` indexes of the token tree of every `macro_rules! name { .. }` definition (the name is the token
+/// before the group) (nested ones lie inside
+/// their outer one).
+fn macro_rules_bodies(t: &[Tok]) -> Vec<(usize, usize)> {
+    (0..t.len())
+        .filter(|&k| kw(t, k) == Some("macro_rules") && is_p(t, k + 1, '!'))
+        .filter(|&k| {
+            matches!(
+                t.get(k + 3).map(|x| &x.kind),
+                Some(Kind::P('{' | '(' | '['))
+            )
+        })
+        .map(|k| (k + 3, close_of(t, k + 3)))
+        .collect()
 }
 
 /// The index where what the attribute at `j` gates ends, or `None` when it gates nothing the reading drops (or the end is
@@ -206,7 +227,7 @@ fn item_end(t: &[Tok], m: usize) -> Option<usize> {
     let mut q = m;
     while q < t.len() {
         match t[q].kind {
-            Kind::P('$') if is_p(t, q + 1, '(') => return None,
+            Kind::P('$') => return None,
             Kind::P(';') => return Some(q),
             Kind::P('{') => return Some(close_of(t, q)),
             Kind::P('(' | '[') => q = close_of(t, q) + 1,
@@ -240,10 +261,8 @@ fn if_end(t: &[Tok], m: usize) -> Option<usize> {
 fn arm_end(t: &[Tok], m: usize) -> Option<usize> {
     let mut q = m;
     while q < t.len() {
-        if macro_unsure(t, q) {
-            return None;
-        }
         match t[q].kind {
+            Kind::P('$') => return None,
             Kind::P('(' | '[' | '{') => q = close_of(t, q) + 1,
             Kind::P('=') if is_p(t, q + 1, '>') => {
                 let body = q + 2;
@@ -279,10 +298,8 @@ fn block_like_end(t: &[Tok], m: usize) -> Option<usize> {
 fn expression_end(t: &[Tok], m: usize) -> Option<usize> {
     let mut q = m;
     while q < t.len() {
-        if macro_unsure(t, q) {
-            return None;
-        }
         match t[q].kind {
+            Kind::P('$') => return None,
             Kind::P('(' | '[' | '{') => q = close_of(t, q) + 1,
             Kind::P(',' | ';' | ')' | ']' | '}') => return q.checked_sub(1),
             _ => q += 1,
@@ -296,10 +313,8 @@ fn expression_end(t: &[Tok], m: usize) -> Option<usize> {
 fn statement_end(t: &[Tok], m: usize) -> Option<usize> {
     let mut q = m;
     while q < t.len() {
-        if macro_unsure(t, q) {
-            return None;
-        }
         match t[q].kind {
+            Kind::P('$') => return None,
             Kind::P(';') => return Some(q),
             Kind::P('(' | '[') => q = close_of(t, q) + 1,
             Kind::P('=') if is_p(t, q + 1, '>') => return None,
@@ -308,26 +323,4 @@ fn statement_end(t: &[Tok], m: usize) -> Option<usize> {
         }
     }
     None
-}
-
-/// Whether the `$` at `q` makes the end of a statement, arm or expression impossible to read: inside a macro body, `$( .. )`
-/// expands to any number of nodes and a metavariable (`$b:block`, `$s:stmt`, `$i:item`, `$e:expr`, `$t:tt`) to a node
-/// that may need no `;` or `,` after it, so what follows may be a new statement or arm that the attribute does not gate.
-/// Nothing is hidden then. A metavariable followed by a token that cannot start a node (`;`, `,`, `.`, `?`, `=`, `:`, a
-/// closing bracket, a binary operator) continues one node; `$crate` is a path.
-fn macro_unsure(t: &[Tok], q: usize) -> bool {
-    if !is_p(t, q, '$') {
-        return false;
-    }
-    if is_p(t, q + 1, '(') {
-        return true;
-    }
-    // `$crate` is followed by `::`, which continues a path like any other metavariable name
-    id(t, q + 1).is_some()
-        && !matches!(
-            t.get(q + 2).map(|x| &x.kind),
-            Some(Kind::P(
-                ';' | ',' | '.' | '?' | '=' | ':' | '}' | '+' | '/' | '%' | '^' | '>' | '@'
-            ))
-        )
 }
