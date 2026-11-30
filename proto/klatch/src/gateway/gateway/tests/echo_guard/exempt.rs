@@ -4,7 +4,7 @@
 
 use super::items::{Items, Let};
 use super::lex::Tok;
-use super::rules::{block_values, is_bare_conversion, is_safe};
+use super::rules::{block_values, calls_take_only_safe, is_bare_conversion, is_safe};
 use super::sinks::Span;
 use super::tokens::{Code, split_args};
 
@@ -23,7 +23,7 @@ impl Exemption<'_> {
         let Some(Tok::Id(root)) = arg.first() else {
             return false;
         };
-        if self.is_static_param(k, root) {
+        if self.is_static_param(k, root) && calls_take_only_safe(arg) {
             return true;
         }
         helpers(self.items)
@@ -31,11 +31,12 @@ impl Exemption<'_> {
             .any(|h| self.exempts(&h, k, root))
     }
 
-    /// Whether `root` is a parameter typed `&'static str` of the function around `k`, not bound again before `k`: text
-    /// of the code, whoever calls the function and whatever its visibility (#1901).
+    /// Whether `root` is a parameter typed `&'static str` of the function around `k`, not bound or assigned again
+    /// before `k`: text of the code, whoever calls the function and whatever its visibility (#1901). The caller checks
+    /// that the argument mixes nothing else in.
     fn is_static_param(&self, k: usize, root: &str) -> bool {
         self.items.fn_at(k).is_some_and(|f| {
-            f.statics.iter().any(|n| n == root) && !rebinds(self.code, f.start, k, root)
+            f.statics.iter().any(|n| n == root) && !replaced(self.code, f.start, k, root)
         })
     }
 
@@ -106,6 +107,34 @@ fn helpers(items: &Items) -> impl Iterator<Item = Helper<'_>> {
 pub(super) fn rebinds(code: &Code, from: usize, k: usize, root: &str) -> bool {
     (from + 1..k)
         .any(|j| code.id(j) == Some(root) && (in_let_pattern(code, j) || in_arm_pattern(code, j)))
+}
+
+/// Whether `root` is bound again in `(from, k)` as `rebinds` reads it, or by a closure parameter (`|root|`,
+/// `|root: &str|`), or assigned a value that is not safe (`root = member.leak()`).
+fn replaced(code: &Code, from: usize, k: usize, root: &str) -> bool {
+    rebinds(code, from, k, root)
+        || (from + 1..k).any(|j| {
+            code.id(j) == Some(root) && (in_closure_params(code, j) || assigned_unsafe(code, j))
+        })
+}
+
+/// Whether the identifier at `j` is in the parameters `|a, b: T|` of a closure: the nearest `|` before it opens a
+/// closure (it follows a `(`, a `,`, a `=` or `move`; the `|` that closes one follows a name, a type or a pattern).
+fn in_closure_params(code: &Code, j: usize) -> bool {
+    (0..j).rev().find(|&m| code.p(m, '|')).is_some_and(|open| {
+        code.prev_p(open, '(')
+            || code.prev_p(open, ',')
+            || code.prev_p(open, '=')
+            || code.prev_id(open) == Some("move")
+    })
+}
+
+/// Whether the identifier at `j` is assigned (`name = value;`) a value that is not safe. (A `name =>` is a match arm
+/// binding, which `rebinds` has read already, so excluding it changes no result; no case pins it.)
+fn assigned_unsafe(code: &Code, j: usize) -> bool {
+    let assigns = code.p(j + 1, '=') && !code.p(j + 2, '=') && !code.p(j + 2, '>');
+    let end = code.find(j, |m| code.p(m, ';')).unwrap_or(code.len());
+    assigns && !is_safe(code.t.get(j + 2..end).unwrap_or(&[]))
 }
 
 /// Whether the identifier at `j` stands in the pattern of a `let`, `if let`, `while let` or `for`.
@@ -214,7 +243,8 @@ impl Checked<'_> {
     }
 }
 
-/// The tokens a let binds its name to: after its first `=`.
+/// The tokens a let binds its name to: after its first `=`. (The `==` and `=>` checks guard a pattern or a type that
+/// holds one before the binding, which no let does today; removing them changes no result, so no case pins them.)
 pub(super) fn let_init<'a>(code: &'a Code, l: &Let) -> &'a [Tok] {
     let eq =
         (l.start..l.end).find(|&m| code.p(m, '=') && !code.p(m + 1, '=') && !code.p(m + 1, '>'));

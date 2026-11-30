@@ -142,6 +142,55 @@ pub(super) const FLAGGED: &[(&str, &str)] = &[
         "#1901 a nested function with a &str parameter inside one with a 'static one",
         "fn outer(why: &'static str) -> usize { fn inner(why: &str) -> Error { Error::Invalid(why.into()) } why.len() }",
     ),
+    // review of #1923: what a 'static parameter is mixed with, shadows of it, and caller text leaked into it
+    (
+        "#1923 a 'static parameter with a caller argument in replace",
+        "pub fn p(reason: &'static str, member: &str) -> Error { Error::Invalid(reason.replace(\"{}\", member)) }",
+    ),
+    (
+        "#1923 a 'static parameter with a caller argument in replacen",
+        "pub fn p(why: &'static str, member: &str) -> Error { Error::Invalid(why.replacen(\"{}\", member, 1)) }",
+    ),
+    (
+        "#1923 a 'static parameter chained with caller chars",
+        "pub fn p(why: &'static str, member: &str) -> Error { Error::Refused { rule: \"r\".into(), reason: why.chars().chain(member.chars()).collect() } }",
+    ),
+    (
+        "#1923 a closure parameter hides the 'static one",
+        "pub fn p(why: &'static str, names: &[String]) -> Vec<Error> { names.iter().map(|why| Error::Invalid(why.clone())).collect() }",
+    ),
+    (
+        "#1923 a typed closure parameter hides the 'static one",
+        "pub fn p(why: &'static str, names: &[String]) -> Vec<Error> { names.iter().map(|why: &String| Error::Invalid(why.clone())).collect() }",
+    ),
+    (
+        "#1923 an assignment to a 'static parameter",
+        "pub fn p(mut why: &'static str, member: String) -> Error { why = member.leak(); Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923 caller text leaked through Box::leak into a 'static parameter",
+        "fn h(why: &'static str) -> Error { Error::Invalid(why.into()) }\nfn g(member: &str) -> Error { h(Box::leak(member.to_string().into_boxed_str())) }",
+    ),
+    (
+        "#1923 caller text leaked through str leak into a 'static parameter",
+        "fn h(why: &'static str) -> Error { Error::Invalid(why.into()) }\nfn g(member: String) -> Error { h(member.leak()) }",
+    ),
+    (
+        "#1923 caller text leaked through a let into a 'static parameter",
+        "fn h(why: &'static str) -> Error { Error::Invalid(why.into()) }\nfn g(member: String) -> Error { let w = member.leak(); h(w) }",
+    ),
+    (
+        "#1923 a closure parameter after a comma hides the 'static one",
+        "pub fn p(why: &'static str, names: &[String]) -> Option<Error> { names.iter().fold(None, |_, why| Some(Error::Invalid(why.clone()))) }",
+    ),
+    (
+        "#1923 a closure parameter after an equals sign hides the 'static one",
+        "pub fn p(why: &'static str) -> Error { let f = |why: &String| Error::Invalid(why.clone()); f(&String::new()) }",
+    ),
+    (
+        "#1923 a move closure parameter hides the 'static one",
+        "pub fn p(why: &'static str) -> Error { let f = move |why: &String| Error::Invalid(why.clone()); f(&String::new()) }",
+    ),
     // M48 and M49: the item after a cfg(test) union or macro_rules is still read
     (
         "M48 the item after a cfg(test) union is read",
@@ -234,6 +283,30 @@ pub(super) const SAFE: &[(&str, &str)] = &[
     (
         "#1901 a mut 'static str parameter",
         "fn refuse(mut why: &'static str, c: bool) -> Error { if c { why = \"other\"; } Error::Invalid(why.to_string()) }",
+    ),
+    (
+        "#1923 a 'static parameter with a literal argument in replace",
+        "pub fn p(why: &'static str) -> Error { Error::Invalid(why.replace(\"{}\", \"x\")) }",
+    ),
+    (
+        "#1923 a 'static parameter assigned a literal",
+        "pub fn p(mut why: &'static str, c: bool) -> Error { if c { why = \"other\"; } Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923 a comparison of a 'static parameter is no assignment",
+        "pub fn p(why: &'static str) -> Error { if why == \"x\" { return Error::Invalid(why.into()); } Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923 a closure that only reads the 'static parameter is no rebinding",
+        "pub fn p(why: &'static str, names: &[String]) -> Error { let n = names.iter().map(|x| why.len() + x.len()).count(); Error::Invalid(why.into()) }",
+    ),
+    (
+        "M44 a function call in parentheses is not a value",
+        "fn f(who: &str) -> Error { Error::Invalid((len_of(who)).to_string()) }",
+    ),
+    (
+        "M44 a path call in parentheses is not a value",
+        "fn f(who: &str) -> Error { Error::Invalid((Self::len_of(who)).to_string()) }",
     ),
     (
         "M32 a private String parameter beside a public one of the same name",

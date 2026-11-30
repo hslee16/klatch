@@ -190,6 +190,8 @@ fn static_params(code: &Code, open: usize, close: usize) -> Vec<String> {
     split_args(code.inner(open, close))
         .into_iter()
         .filter_map(|piece| {
+            // the first `:` of a parameter is the one before its type (the `::` guard of a path in the pattern is never
+            // reached by a valid parameter, so no case pins it)
             let colon = (0..piece.len())
                 .find(|&m| piece[m] == Tok::P(':') && piece.get(m + 1) != Some(&Tok::P(':')))?;
             Some(static_names(&piece[..colon], &piece[colon + 1..]))
@@ -221,7 +223,8 @@ fn tuple_parts(t: &[Tok]) -> Option<Vec<&[Tok]>> {
     }
 }
 
-/// The name a pattern binds when it is one name, `name` or `mut name`.
+/// The name a pattern binds when it is one name, `name` or `mut name`. (A lone `ref` is no pattern, so the `ref` guard
+/// changes no result; no case pins it.)
 fn plain_name(p: &[Tok]) -> Option<String> {
     match p {
         [Tok::Id(n)] if n != "mut" && n != "ref" => Some(n.clone()),

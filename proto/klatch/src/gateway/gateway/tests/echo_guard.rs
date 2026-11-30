@@ -163,19 +163,67 @@ fn the_scanner_reads_the_followups_of_1903() {
 #[test]
 fn the_print_macros_are_sinks_outside_the_cli_commands_and_the_log_macros_everywhere() {
     let print = "fn f(member: &str) { eprintln!(\"bad {member}\"); println!(\"bad {}\", member); }";
-    assert!(!raw_echoes("x/gateway/x.rs", print).is_empty());
-    assert!(!raw_echoes("x/session/x.rs", print).is_empty());
-    assert!(raw_echoes("x/commands/x.rs", print).is_empty());
-    assert!(raw_echoes("x/commands/deep/x.rs", print).is_empty());
-    assert!(!raw_echoes("x/gateway/my_commands/x.rs", print).is_empty());
-    // a file named like the directory is not a command
-    assert!(!raw_echoes("x/gateway/commands.rs", print).is_empty());
+    let cli = "/home/u/klatch/proto/klatch/src/commands/x.rs";
+    assert!(!raw_echoes("x/src/gateway/x.rs", print).is_empty());
+    assert!(!raw_echoes("x/src/session/x.rs", print).is_empty());
+    assert!(raw_echoes(cli, print).is_empty());
+    assert!(raw_echoes("x/src/commands/deep/x.rs", print).is_empty());
+    for m in ["print", "println", "eprint", "eprintln"] {
+        let one = format!("fn f(member: &str) {{ {m}!(\"bad {{member}}\"); }}");
+        assert!(raw_echoes(cli, &one).is_empty(), "{m} in a command");
+        assert!(!raw_echoes("x/src/gateway/x.rs", &one).is_empty(), "{m}");
+    }
+    // a directory named commands that is not src/commands is no command, whatever the checkout path
+    for other in [
+        "/home/u/commands/klatch/proto/klatch/src/gateway/x.rs",
+        "/home/u/commands/klatch/proto/klatch/src/commands_x/x.rs",
+        "x/src/gateway/commands/x.rs",
+        "x/src/gateway/my_commands/x.rs",
+        "x/src/gateway/commands.rs",
+        "x/commands/x.rs",
+        "commands/x.rs",
+        "/home/u/src/commands/klatch/proto/klatch/src/gateway/x.rs",
+    ] {
+        assert!(!raw_echoes(other, print).is_empty(), "{other}");
+    }
+    // a checkout under a directory named src or commands still finds src/commands
+    for nested in [
+        "/home/u/src/commands/klatch/proto/klatch/src/commands/x.rs",
+        "/home/u/src/klatch/proto/klatch/src/commands/x.rs",
+    ] {
+        assert!(raw_echoes(nested, print).is_empty(), "{nested}");
+    }
     let log = "fn f(member: &str) { tracing::warn!(\"bad {member}\"); }";
-    assert!(!raw_echoes("x/commands/x.rs", log).is_empty());
+    assert!(!raw_echoes(cli, log).is_empty());
     // a helper that prints is a sink helper outside the CLI, and not in it
     let helper = "fn say(m: &str) { println!(\"{}\", m); }\nfn g(a: &str) { say(a.to_string()); }";
-    assert!(!raw_echoes("x/gateway/x.rs", helper).is_empty());
-    assert!(raw_echoes("x/commands/x.rs", helper).is_empty());
+    assert!(!raw_echoes("x/src/gateway/x.rs", helper).is_empty());
+    assert!(raw_echoes(cli, helper).is_empty());
+}
+
+#[test]
+fn only_a_reference_to_static_str_is_a_static_parameter() {
+    let statics = |src: &str| -> Vec<String> {
+        let items = items::Items::read(&tokens::Code::read(src));
+        items.fns.into_iter().flat_map(|f| f.statics).collect()
+    };
+    assert_eq!(statics("fn f(why: &'static str) {}"), ["why"]);
+    assert_eq!(statics("fn f(mut why: &'static str) {}"), ["why"]);
+    assert_eq!(
+        statics("fn f((a, b): (&'static str, &str), c: &'static str) {}"),
+        ["a", "c"]
+    );
+    for ty in [
+        "static str",
+        "&str",
+        "&'static mut str",
+        "&'a str",
+        "'static str",
+        "&'static",
+        "str",
+    ] {
+        assert!(statics(&format!("fn f(why: {ty}) {{}}")).is_empty(), "{ty}");
+    }
 }
 
 #[test]

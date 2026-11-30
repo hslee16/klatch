@@ -135,9 +135,13 @@ pub(super) fn always_a_sink_in_cli(m: &str) -> bool {
     always_a_sink(m) && !PRINTING.contains(&m)
 }
 
-/// Whether the file is in a `commands` directory: a command of the CLI.
+/// Whether the file is a command of the CLI: under `src/commands` of the crate. The path is read from its last `/src/`,
+/// so a checkout in a directory named `commands` (or `src`) changes nothing, and neither does a `commands` directory
+/// elsewhere in the crate.
 pub(super) fn is_cli_file(file: &str) -> bool {
-    file.split('/').any(|d| d == "commands")
+    file.rsplit("/src/")
+        .next()
+        .is_some_and(|rel| rel != file && rel.starts_with("commands/"))
 }
 
 /// Whether every argument of the format macro `m` after its writer is a format argument the format pass reads.
@@ -383,6 +387,7 @@ pub(super) fn is_bare_conversion(piece: &[Tok]) -> bool {
     }
     (is_value_root(piece) && converts_at_top(piece, |m| m != "to_string" || is_name_root(piece)))
         || constructs_text(piece)
+        || leaks(piece)
         || block_values(piece).any(|v| !is_const_root(v) && is_bare_conversion(v))
 }
 
@@ -403,7 +408,22 @@ fn is_name_root(piece: &[Tok]) -> bool {
 fn is_const_root(piece: &[Tok]) -> bool {
     let root = matches!(piece.first(), Some(Tok::Id(r)) if is_const_name(r))
         && piece.get(1) == Some(&Tok::P('.'));
-    root && call_groups(piece).all(|group| split_args(group).iter().all(|a| is_safe(a)))
+    root && calls_take_only_safe(piece)
+}
+
+/// Whether every argument of every call in the piece is safe: `NAME.trim().repeat(2)` is, `NAME.replace("{}", name)`
+/// and `why.chars().chain(member.chars())` are not.
+pub(super) fn calls_take_only_safe(piece: &[Tok]) -> bool {
+    call_groups(piece).all(|group| split_args(group).iter().all(|a| is_safe(a)))
+}
+
+/// Whether the piece leaks a value into a `&'static str`: a call of `leak` (`member.leak()`, `Box::leak(..)`).
+fn leaks(piece: &[Tok]) -> bool {
+    (1..piece.len()).any(|k| {
+        piece[k] == Tok::Id("leak".into())
+            && piece.get(k + 1) == Some(&Tok::P('('))
+            && matches!(piece[k - 1], Tok::P('.' | ':'))
+    })
 }
 
 /// The argument lists of the calls of the piece: the tokens inside each `(..)` that follows a name.
