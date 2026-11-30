@@ -27,6 +27,20 @@ else:  # the source tree: clients/python on the path
     from _klatch_http import _HttpPatience, _HttpTarget, _HttpTransport, _loopback_endpoint
     from _klatch_wire import PROTOCOL_VERSION, ApiError, ProtocolError, _given, decode_server_frame, encode_line  # noqa: F401
 
+# The longest one request waits for its answer, in seconds, counted from when it is sent. Heartbeats prove the gateway is
+# alive, not that this request will be answered, so no frame extends it (#1877). `Client.request_timeout` sets it for one
+# client.
+REQUEST_TIMEOUT = 30
+
+# The refusal rules of a line the gateway could not read (PROTOCOL.md, "Refusal rules", and the daemon's first-line
+# limit). Such a refusal carries no `request` and the line is never answered.
+_UNREADABLE_LINE_RULES = frozenset({"protocol.decode", "protocol.version", "frame.too_large"})
+
+
+def _refuses_the_line(frame):
+    """Whether `frame` is the gateway refusing a line it could not read (and so will never answer)."""
+    return frame.get("type") == "refusal" and frame.get("request") is None and frame.get("rule") in _UNREADABLE_LINE_RULES
+
 
 def _check_identity(name, member, token):
     """A name, or a member with its token, or neither; never a mix."""
@@ -59,6 +73,8 @@ def _connect_unix(path):
 
 class Client:
     """One session with the gateway. Not thread safe: use one client per thread."""
+
+    request_timeout = REQUEST_TIMEOUT
 
     def __init__(self, binary, env=None, args=("serve", "--stdio")):
         proc = subprocess.Popen(
@@ -136,6 +152,7 @@ class Client:
         self._frames = queue.Queue()
         self._next_id = 0
         self._closed = False
+        self._acked = False  # an `ack` was sent since the last answer: a refusal of the line may be the ack's
         self.refusals = []
         self._pending_messages = []
         self._caught_up = {}
@@ -185,7 +202,14 @@ class Client:
     # ---- requests ----
 
     def request(self, method, **params):
-        """Send a request and return its result, or raise ApiError. Frames that arrive meanwhile are kept."""
+        """Send a request and return its result, or raise ApiError. Frames that arrive meanwhile are kept.
+
+        A line the gateway cannot read (NaN or Infinity, which `json.dumps` writes and JSON does not have, a lone
+        surrogate, a line over the gateway's limit) is refused and never answered: that raises ApiError at once, its
+        `code` the refusal's rule (`protocol.decode`) and its message the gateway's reason, never the refused text. A
+        request not answered within `request_timeout` seconds of being sent (30 by default) raises ProtocolError;
+        heartbeats do not extend that deadline. After an `ack` that has had no answer since, such a refusal could be the
+        ack's (an ack is never answered), so it is kept in `refusals` and only the deadline ends the request."""
         if self._closed:
             raise ProtocolError("the session is closed")
         self._next_id += 1
@@ -195,13 +219,22 @@ class Client:
         return self._await_response(rid)
 
     def _await_response(self, rid):
+        deadline = time.monotonic() + self.request_timeout
         while True:
-            frame = self._frame(timeout=30)
+            frame = self._frame(timeout=max(0.0, deadline - time.monotonic()))
             if frame is None:
                 raise ProtocolError("the gateway closed the session or did not answer")
             if frame.get("type") == "response" and frame.get("id") == rid:
+                self._acked = False  # the gateway reads lines in order: any ack sent before is behind us
                 return self._result_of(frame)
             self._note(frame)
+            self._raise_if_the_line_was_refused(frame)
+
+    def _raise_if_the_line_was_refused(self, frame):
+        """ApiError when `frame` refuses the request's line (kept in `refusals`), unless an ack may be what it refuses."""
+        if not self._acked and _refuses_the_line(frame):
+            reason = f"the gateway could not read the request and will not answer it ({frame.get('reason', '')})"
+            raise ApiError(frame["rule"], reason, list(self.refusals))
 
     def _result_of(self, response):
         if response.get("ok"):
@@ -387,6 +420,7 @@ class Client:
         self.request("unsubscribe", room=room)
 
     def ack(self, room, seq):
+        self._acked = True
         self._send({"type": "ack", "room": room, "seq": seq})
 
     # ---- the stream ----
