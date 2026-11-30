@@ -5,17 +5,42 @@
 //! is removed first, so `c""url` and `f"etch"` are read as what they run.
 
 use super::fetch_lines::{Scope, dequoted, document_problems, word_at};
-use super::installer::GITHUB_HOSTS;
+use super::installer::{GITHUB_HOSTS, HTTPS_ARM};
 
 /// The only lines of the installer that may name curl or wget.
 const CLIENT_LINES: &[&str] = &[
     "if command -v curl >/dev/null 2>&1; then",
-    "fetch() { curl -fsSL \"$1\" -o \"$2\"; }",
-    "fetch_stdout() { curl -fsSL \"$1\"; }",
-    "elif command -v wget >/dev/null 2>&1; then",
-    "fetch() { wget -q \"$1\" -O \"$2\"; }",
-    "fetch_stdout() { wget -q \"$1\" -O -; }",
-    "die \"needs curl or wget\"",
+    "fetch() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \"$1\" -o \"$2\"; }",
+    "fetch_stdout() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \"$1\"; }",
+    "die \"needs curl (wget is not supported); install curl and run this again\"",
+];
+
+/// The commands the script opens with, exactly and in order (#1884): the settings, the helpers, the one check that the
+/// base url is plain https (its every arm, its failing branch and its unconditional call at the top level) and the
+/// curl definitions that follow it. Nothing can be wrapped around, moved in front of, or slipped between these lines
+/// (a heredoc, `if false`, an uncalled function, a `die` that returns, an arm that lets http through) without the
+/// script no longer opening with them. wget is not here: it is refused wherever it appears.
+const PRELUDE: &[&str] = &[
+    "set -eu",
+    "REPO=\"hslee16/klatch\"",
+    BASE_LINE,
+    "DEST=\"${KLATCH_INSTALL_DIR:-$HOME/.local/bin}\"",
+    "say() { printf '%s\\n' \"$*\"; }",
+    "die() { printf 'klatch install: %s\\n' \"$*\" >&2; exit 1; }",
+    "require_https_base() {",
+    "case \"$BASE\" in",
+    "*[[:space:][:cntrl:]@\\\\]*) die \"the download base must be a plain https url, not $BASE\" ;;",
+    HTTPS_ARM,
+    "*) die \"the download base must be an https url, not $BASE\" ;;",
+    "esac",
+    "}",
+    "require_https_base",
+    "if command -v curl >/dev/null 2>&1; then",
+    "fetch() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \"$1\" -o \"$2\"; }",
+    "fetch_stdout() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \"$1\"; }",
+    "else",
+    "die \"needs curl (wget is not supported); install curl and run this again\"",
+    "fi",
 ];
 
 /// The one line that sets `BASE`.
@@ -150,6 +175,18 @@ fn call_problems(script: &str) -> Vec<String> {
         out.push(format!(
             "install.sh sets BASE by its line {bases} times, not once"
         ));
+    }
+    let lines = code_lines(script);
+    let opening: Vec<&str> = lines
+        .iter()
+        .take(PRELUDE.len())
+        .map(|(_, l)| l.as_str())
+        .collect();
+    if opening != PRELUDE {
+        out.push(
+            "install.sh does not open with its pinned prelude (settings, helpers, the https check of BASE and its call, the curl definitions)"
+                .to_string(),
+        );
     }
     out
 }
