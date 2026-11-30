@@ -178,10 +178,22 @@ const PROGRAM_CASES: &[(&str, &str, Option<&str>, bool)] = &[
         false,
     ),
     (
-        "#1862 the else of a test if is read as shipped",
+        "#1897 the else of a test if is test code, as rustc gates the whole if",
         "fn f() { #[cfg(test)] if a { g() } else { Command::new(\"sh\"); } }",
         Some("sh"),
+        true,
+    ),
+    (
+        "#1904 the arm after a test arm ending in an if without a comma",
+        "fn f(x: i32) { match x { #[cfg(test)] 1 => if x > 0 { 1 } else { 2 } _ => { Command::new(\"sh\"); } } }",
+        Some("sh"),
         false,
+    ),
+    (
+        "#1904 a test arm ending in an if without a comma",
+        "fn f(x: i32) { match x { #[cfg(test)] 1 => if x > 0 { Command::new(\"sh\"); } else { } _ => () } }",
+        Some("sh"),
+        true,
     ),
     // real test items stay test code
     (
