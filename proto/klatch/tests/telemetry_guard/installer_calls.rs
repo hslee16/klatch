@@ -10,17 +10,21 @@ use super::installer::GITHUB_HOSTS;
 /// The only lines of the installer that may name curl or wget.
 const CLIENT_LINES: &[&str] = &[
     "if command -v curl >/dev/null 2>&1; then",
-    "fetch() { curl -fsSL \"$1\" -o \"$2\"; }",
-    "fetch_stdout() { curl -fsSL \"$1\"; }",
+    "fetch() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \"$1\" -o \"$2\"; }",
+    "fetch_stdout() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \"$1\"; }",
     "elif command -v wget >/dev/null 2>&1; then",
-    "fetch() { wget -q \"$1\" -O \"$2\"; }",
-    "fetch_stdout() { wget -q \"$1\" -O -; }",
+    "fetch() { wget --https-only -q \"$1\" -O \"$2\"; }",
+    "fetch_stdout() { wget --https-only -q \"$1\" -O -; }",
     "die \"needs curl or wget\"",
 ];
 
 /// The one line that sets `BASE`.
 const BASE_LINE: &str =
     "BASE=\"${KLATCH_INSTALL_BASE_URL:-https://github.com/$REPO/releases/download}\"";
+
+/// The one line that reads the scheme of `BASE` to refuse a base that is not https (#1884); the only other line that may
+/// name `BASE` in an expansion, and it must be present once.
+const SCHEME_LINE: &str = "case \"${BASE%%:*}\" in";
 
 /// How the url a fetch helper is handed must start.
 const FETCH_URLS: &[&str] = &[
@@ -120,7 +124,7 @@ fn line_problems(n: usize, line: &str) -> Vec<String> {
             "a fetch of a url that is not $BASE or GitHub's",
         ),
         (
-            line != BASE_LINE && touches_base(line),
+            line != BASE_LINE && line != SCHEME_LINE && touches_base(line),
             "BASE is set or named other than by its one line",
         ),
         (
@@ -149,6 +153,15 @@ fn call_problems(script: &str) -> Vec<String> {
     if bases != 1 {
         out.push(format!(
             "install.sh sets BASE by its line {bases} times, not once"
+        ));
+    }
+    let schemes = code_lines(script)
+        .iter()
+        .filter(|(_, l)| l == SCHEME_LINE)
+        .count();
+    if schemes != 1 {
+        out.push(format!(
+            "install.sh checks the scheme of BASE by its line {schemes} times, not once"
         ));
     }
     out

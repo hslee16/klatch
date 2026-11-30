@@ -11,6 +11,40 @@ fails=0
 pass() { printf '  ok    %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
+# the installer fetches over https only (#1884), so the tests put a fake curl and wget first on PATH. Each refuses a call
+# without the https-only options, and serves https://github.com/fake/<absolute path> from the disk; any other url fails
+# like an unreachable host. FAKE_NET_LOG, when set, records every call.
+shimbin="$work/shim"; mkdir -p "$shimbin"
+cat > "$shimbin/curl" <<'FAKE'
+#!/bin/sh
+[ -z "${FAKE_NET_LOG:-}" ] || printf 'curl %s\n' "$*" >> "$FAKE_NET_LOG"
+case " $* " in *" --proto =https "* | *" --proto '=https' "*) ;; *) echo "fake curl: no --proto =https" >&2; exit 97 ;; esac
+case " $* " in *" --tlsv1.2 "*) ;; *) echo "fake curl: no --tlsv1.2" >&2; exit 97 ;; esac
+out=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; --proto | --proto-redir) shift ;; -*) ;; *) url="$1" ;; esac
+  shift
+done
+case "$url" in https://github.com/fake/*) src="${url#https://github.com/fake}" ;; *) exit 22 ;; esac
+[ -f "$src" ] || exit 22
+if [ -n "$out" ]; then cp "$src" "$out"; else cat "$src"; fi
+FAKE
+cat > "$shimbin/wget" <<'FAKE'
+#!/bin/sh
+[ -z "${FAKE_NET_LOG:-}" ] || printf 'wget %s\n' "$*" >> "$FAKE_NET_LOG"
+case " $* " in *" --https-only "*) ;; *) echo "fake wget: no --https-only" >&2; exit 97 ;; esac
+out=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in -O) out="$2"; shift ;; -*) ;; *) url="$1" ;; esac
+  shift
+done
+case "$url" in https://github.com/fake/*) src="${url#https://github.com/fake}" ;; *) exit 8 ;; esac
+[ -f "$src" ] || exit 8
+if [ "$out" = - ]; then cat "$src"; else cp "$src" "$out"; fi
+FAKE
+chmod 755 "$shimbin/curl" "$shimbin/wget"
+PATH="$shimbin:$PATH"; export PATH
+
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
 # a fake release for tag v0.1.0.dev1 (files are named for version 0.1.0-dev.1) and one target; the archive holds klatch and
@@ -31,7 +65,7 @@ make_release() { # dir target [no-server]
 
 run_install() { # dir [env assignments...]; installs into $dir/bin
   d="$1"; shift
-  env KLATCH_LDD_OUTPUT="ldd (Ubuntu GLIBC 2.35-0ubuntu3.8) 2.35" "$@" KLATCH_INSTALL_BASE_URL="file://$d" KLATCH_VERSION=v0.1.0.dev1 \
+  env KLATCH_LDD_OUTPUT="ldd (Ubuntu GLIBC 2.35-0ubuntu3.8) 2.35" "$@" KLATCH_INSTALL_BASE_URL="https://github.com/fake$d" KLATCH_VERSION=v0.1.0.dev1 \
     KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Linux KLATCH_ARCH=x86_64 sh "$installer" >"$d/out" 2>&1
 }
 
@@ -52,7 +86,7 @@ if run_install "$d"; then fail "installed an unlisted archive"; elif [ ! -e "$d/
 
 # 4. an unsupported platform is refused with a message
 d="$work/t4"; mkdir -p "$d"; make_release "$d" x86_64-unknown-linux-gnu
-if env KLATCH_INSTALL_BASE_URL="file://$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Plan9 KLATCH_ARCH=mips sh "$installer" >"$d/out" 2>&1; then fail "accepted Plan9"; elif grep -qi "unsupported" "$d/out"; then pass "refuses an unsupported platform"; else fail "platform message: $(cat "$d/out")"; fi
+if env KLATCH_INSTALL_BASE_URL="https://github.com/fake$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Plan9 KLATCH_ARCH=mips sh "$installer" >"$d/out" 2>&1; then fail "accepted Plan9"; elif grep -qi "unsupported" "$d/out"; then pass "refuses an unsupported platform"; else fail "platform message: $(cat "$d/out")"; fi
 
 # 5. a failed install leaves an existing klatch exactly as it was
 d="$work/t5"; mkdir -p "$d/bin"; make_release "$d" x86_64-unknown-linux-gnu
@@ -70,28 +104,28 @@ if run_install "$d" && [ "$("$d/bin/klatch")" = "klatch 0.1.0-dev.1" ]; then pas
 d="$work/t7"; mkdir -p "$d/bin" "$d/fakebin"; make_release "$d" x86_64-unknown-linux-gnu
 printf '#!/bin/sh\necho called > "%s/sudo-called"\nexit 1\n' "$d" > "$d/fakebin/sudo"; chmod 755 "$d/fakebin/sudo"
 chmod 555 "$d/bin"
-env PATH="$d/fakebin:$PATH" KLATCH_INSTALL_BASE_URL="file://$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" \
+env PATH="$d/fakebin:$PATH" KLATCH_INSTALL_BASE_URL="https://github.com/fake$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" \
   KLATCH_OS=Linux KLATCH_ARCH=x86_64 sh "$installer" >"$d/out" 2>&1; rc=$?
 chmod 755 "$d/bin"
 if [ "$rc" -ne 0 ] && [ ! -e "$d/sudo-called" ]; then pass "never calls sudo (an unwritable directory is an error)"; else fail "sudo or success: rc=$rc $(cat "$d/out")"; fi
 
 # 8. it warns when the install directory is not on PATH
 d="$work/t8"; mkdir -p "$d"; make_release "$d" x86_64-unknown-linux-gnu
-run_install "$d" PATH=/usr/bin:/bin
+run_install "$d" PATH="$shimbin:/usr/bin:/bin"
 if grep -q "not on your PATH" "$d/out"; then pass "warns when the directory is not on PATH"; else fail "no PATH warning: $(cat "$d/out")"; fi
 
 # 9. the arm and macOS names map to the release targets
 for pair in "Darwin:arm64:aarch64-apple-darwin" "Darwin:x86_64:x86_64-apple-darwin" "Linux:aarch64:aarch64-unknown-linux-gnu" "Linux:amd64:x86_64-unknown-linux-gnu"; do
   os=${pair%%:*}; rest=${pair#*:}; arch=${rest%%:*}; target=${rest#*:}
   d="$work/t9-$os-$arch"; mkdir -p "$d"; make_release "$d" "$target"
-  if env KLATCH_LDD_OUTPUT="ldd (GNU libc) 2.35" KLATCH_INSTALL_BASE_URL="file://$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS="$os" KLATCH_ARCH="$arch" sh "$installer" >"$d/out" 2>&1 && [ -x "$d/bin/klatch" ]; then pass "$os $arch installs the $target archive"; else fail "$os $arch: $(cat "$d/out")"; fi
+  if env KLATCH_LDD_OUTPUT="ldd (GNU libc) 2.35" KLATCH_INSTALL_BASE_URL="https://github.com/fake$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS="$os" KLATCH_ARCH="$arch" sh "$installer" >"$d/out" 2>&1 && [ -x "$d/bin/klatch" ]; then pass "$os $arch installs the $target archive"; else fail "$os $arch: $(cat "$d/out")"; fi
 done
 
 # 10. which Linux build: glibc 2.34 or later gets the dynamic build; older glibc, musl and an unknown libc get the static one
 linux_pick() { # label ldd-text expected-target [extra env]
   label="$1"; ldd_text="$2"; want="$3"; shift 3
   d="$work/t10-$label"; mkdir -p "$d"; make_release "$d" "$want"
-  if env KLATCH_LDD_OUTPUT="$ldd_text" "$@" KLATCH_INSTALL_BASE_URL="file://$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" \
+  if env KLATCH_LDD_OUTPUT="$ldd_text" "$@" KLATCH_INSTALL_BASE_URL="https://github.com/fake$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" \
       KLATCH_OS=Linux KLATCH_ARCH=x86_64 sh "$installer" >"$d/out" 2>&1 && [ -x "$d/bin/klatch" ] && grep -q "$want" "$d/out"; then
     pass "Linux $label uses the $want archive"
   else
@@ -111,9 +145,9 @@ linux_pick forced-gnu "musl libc (x86_64)" x86_64-unknown-linux-gnu KLATCH_LIBC=
 
 # a bad KLATCH_LIBC is refused, and macOS ignores it
 d="$work/t10-bad"; mkdir -p "$d"; make_release "$d" x86_64-unknown-linux-gnu
-if env KLATCH_LIBC=uclibc KLATCH_LDD_OUTPUT="ldd (GNU libc) 2.35" KLATCH_INSTALL_BASE_URL="file://$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Linux KLATCH_ARCH=x86_64 sh "$installer" >"$d/out" 2>&1; then fail "accepted KLATCH_LIBC=uclibc"; elif grep -q "KLATCH_LIBC must be gnu or musl" "$d/out" && ! grep -q "^klatch .* for " "$d/out"; then pass "refuses an unknown KLATCH_LIBC with a message"; else fail "wrong refusal: $(cat "$d/out")"; fi
+if env KLATCH_LIBC=uclibc KLATCH_LDD_OUTPUT="ldd (GNU libc) 2.35" KLATCH_INSTALL_BASE_URL="https://github.com/fake$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Linux KLATCH_ARCH=x86_64 sh "$installer" >"$d/out" 2>&1; then fail "accepted KLATCH_LIBC=uclibc"; elif grep -q "KLATCH_LIBC must be gnu or musl" "$d/out" && ! grep -q "^klatch .* for " "$d/out"; then pass "refuses an unknown KLATCH_LIBC with a message"; else fail "wrong refusal: $(cat "$d/out")"; fi
 d="$work/t10-mac"; mkdir -p "$d"; make_release "$d" aarch64-apple-darwin
-if env KLATCH_LIBC=musl KLATCH_INSTALL_BASE_URL="file://$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Darwin KLATCH_ARCH=arm64 sh "$installer" >"$d/out" 2>&1 && [ -x "$d/bin/klatch" ]; then pass "macOS ignores KLATCH_LIBC"; else fail "macOS with KLATCH_LIBC: $(cat "$d/out")"; fi
+if env KLATCH_LIBC=musl KLATCH_INSTALL_BASE_URL="https://github.com/fake$d" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Darwin KLATCH_ARCH=arm64 sh "$installer" >"$d/out" 2>&1 && [ -x "$d/bin/klatch" ]; then pass "macOS ignores KLATCH_LIBC"; else fail "macOS with KLATCH_LIBC: $(cat "$d/out")"; fi
 
 # 11. both binaries are installed, executable, and the new one runs (#1236)
 d="$work/t11"; mkdir -p "$d"; make_release "$d" x86_64-unknown-linux-gnu
@@ -166,7 +200,7 @@ for row in "v0.2.0a1 0.2.0-alpha.1 yes" "v0.2.0b2 0.2.0-beta.2 yes" "v0.2.0rc1 0
   echo MIT > "$d/stage/$name/LICENSE"; echo notices > "$d/stage/$name/THIRD-PARTY-LICENSES.txt"
   tar -czf "$d/$tag/$name.tar.gz" -C "$d/stage" "$name"
   printf '%s  %s\n' "$(sha256 "$d/$tag/$name.tar.gz")" "$name.tar.gz" > "$d/$tag/SHA256SUMS"
-  if env KLATCH_LDD_OUTPUT="ldd (GNU libc) 2.35" KLATCH_INSTALL_BASE_URL="file://$d" KLATCH_VERSION="$tag" KLATCH_INSTALL_DIR="$d/bin" \
+  if env KLATCH_LDD_OUTPUT="ldd (GNU libc) 2.35" KLATCH_INSTALL_BASE_URL="https://github.com/fake$d" KLATCH_VERSION="$tag" KLATCH_INSTALL_DIR="$d/bin" \
       KLATCH_OS=Linux KLATCH_ARCH=x86_64 sh "$installer" >"$d/out" 2>&1 && [ "$("$d/bin/klatch")" = "klatch $ver" ] && grep -q "^klatch $ver for " "$d/out"; then
     pass "tag $tag installs $name.tar.gz"
   else fail "tag $tag: $(cat "$d/out")"; fi
@@ -175,8 +209,31 @@ for row in "v0.2.0a1 0.2.0-alpha.1 yes" "v0.2.0b2 0.2.0-beta.2 yes" "v0.2.0rc1 0
 done
 d="$work/t11-bad"; mkdir -p "$d"
 for tag in v0.2.0-gamma.1 v0.2.0alpha1 0.2.0a1 v1; do
-  if env KLATCH_INSTALL_BASE_URL="file://$d" KLATCH_VERSION="$tag" KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1; then fail "accepted the tag $tag"
+  if env KLATCH_INSTALL_BASE_URL="https://github.com/fake$d" KLATCH_VERSION="$tag" KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1; then fail "accepted the tag $tag"
   elif grep -q "cannot read a version from the tag" "$d/out"; then pass "refuses the tag $tag with a message"; else fail "tag $tag refusal: $(cat "$d/out")"; fi
+done
+
+# 12. https only at run time (#1884): the calls carry the https-only options, and a base that is not https is refused
+# before any download. Rows of the fake tools log what they were given.
+d="$work/t12"; mkdir -p "$d"; : > "$d/net"
+env FAKE_NET_LOG="$d/net" KLATCH_INSTALL_BASE_URL="https://github.com/nothing-here" KLATCH_VERSION=v0.1.0.dev1 \
+  KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1
+if grep -q "^curl --proto =https --proto-redir =https --tlsv1.2 " "$d/net" || grep -q "^curl --proto '=https' --proto-redir '=https' --tlsv1.2 " "$d/net"; then pass "curl is called with --proto =https, --proto-redir =https and --tlsv1.2"; else fail "curl args: $(cat "$d/net")"; fi
+# only wget on PATH: a PATH of the shimmed wget and the basic tools
+basic="$work/t12-basic"; mkdir -p "$basic" "$work/t12-w"; cp "$shimbin/wget" "$work/t12-w/wget"
+for t in sh uname mktemp rm mkdir cat printf grep head tail cut tr sed id dirname basename date ldd awk cp; do
+  p=$(command -v "$t" 2>/dev/null) && [ -x "$p" ] && ln -sf "$p" "$basic/$t"
+done
+d="$work/t12w"; mkdir -p "$d"; : > "$d/net"
+env PATH="$work/t12-w:$basic" FAKE_NET_LOG="$d/net" KLATCH_INSTALL_BASE_URL="https://github.com/nothing-here" KLATCH_VERSION=v0.1.0.dev1 \
+  KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1
+if grep -q "^wget --https-only " "$d/net"; then pass "wget is called with --https-only"; else fail "wget args: $(cat "$d/net") $(cat "$d/out")"; fi
+for base in "http://github.com/x" "file:///tmp/x" "ftp://github.com/x" "/tmp/x"; do
+  key="refuse-$(printf '%s' "$base" | tr -c 'a-z' _)"; d="$work/t12-$key"; mkdir -p "$d"; : > "$d/net"
+  if env FAKE_NET_LOG="$d/net" KLATCH_INSTALL_BASE_URL="$base" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" \
+      KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1; then fail "accepted the base $base"
+  elif [ ! -s "$d/net" ] && grep -qi "https" "$d/out"; then pass "refuses the non-https base $base before any download"
+  else fail "base $base: net=$(cat "$d/net") out=$(cat "$d/out")"; fi
 done
 
 echo

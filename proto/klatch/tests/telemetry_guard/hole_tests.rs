@@ -160,6 +160,29 @@ fn the_installer_fetches_only_base_or_github_urls_through_its_own_fetch_lines() 
     assert!(!installer_problems(&script.replace(base, "")).is_empty());
 }
 
+/// #1884: the installer's curl and wget lines carry the https-only options, and a copy with either line back to its
+/// unflagged form is refused (the lines are pinned, so dropping a flag cannot pass unseen).
+#[test]
+fn the_installer_fetch_lines_carry_the_https_only_options() {
+    let script = std::fs::read_to_string(repo("install/install.sh")).unwrap();
+    let curl_flags = "--proto '=https' --proto-redir '=https' --tlsv1.2";
+    for (with, without) in [
+        (format!("curl {curl_flags} -fsSL"), "curl -fsSL"),
+        ("wget --https-only -q".to_string(), "wget -q"),
+    ] {
+        assert!(script.contains(&with), "install.sh lacks {with}");
+        let mutant = script.replace(&with, without);
+        assert!(
+            !installer_problems(&mutant).is_empty(),
+            "accepted a fetch line without the https options: {without}"
+        );
+    }
+    // the scheme check of the base is pinned too: without its line the script is refused
+    let check = "case \"${BASE%%:*}\" in";
+    assert!(script.contains(check));
+    assert!(!installer_problems(&script.replace(check, "case \"x\" in")).is_empty());
+}
+
 const GITHUB_OR_LOOPBACK: Scope = Scope {
     path: "planted",
     hosts: GITHUB_HOSTS,

@@ -93,7 +93,9 @@ FAKE
 chmod +x "$work/nocost.sh"
 if python3 "$repeat" --runs 2 --max-cost 1 -- "$work/nocost.sh" > "$work/o" 2>&1; then bad "no-cost run under a cap exited 0"; else ok "a run with no cost under --max-cost fails loudly"; fi
 
-# per-run timeout: the hung scenario and its children are killed, counted as a failure, the loop goes on
+# per-run timeout: the hung scenario and its children are killed, counted as a failure, the loop goes on. The limit is
+# generous (the second, instant run must finish inside it even on a machine busy with other gates, #1915) and the checks
+# that follow wait on the event, the child dying, with a bound instead of looking once.
 cat > "$work/hang.sh" <<'FAKE'
 #!/usr/bin/env bash
 n=$(( $(cat "$FAKE_COUNT" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$FAKE_COUNT"
@@ -105,11 +107,18 @@ fi
 echo '{"num_turns":2,"total_cost_usd":0.01}'
 FAKE
 chmod +x "$work/hang.sh"; rm -f "$work/count"; export HANG_PID="$work/hangpid"
-out="$(python3 "$repeat" --runs 2 --timeout 3 -- "$work/hang.sh" 2>&1)"; code=$?
+out="$(python3 "$repeat" --runs 2 --timeout 10 -- "$work/hang.sh" 2>&1)"; code=$?
 case "$out" in *"failures: 1 of 2"*) ok "timeout counted as a failure, loop continued";; *) bad "timeout report: $out";; esac
 case "$out" in *"timeout 1"*) ok "outcome says timeout";; *) bad "timeout outcome: $out";; esac
 if [ "$code" -eq 1 ]; then ok "a timed-out run makes the exit non-zero"; else bad "timeout exit $code"; fi
-if [ -f "$HANG_PID" ] && ! kill -0 "$(cat "$HANG_PID")" 2>/dev/null; then ok "the hung child was killed"; else bad "hung child still alive"; kill -9 "$(cat "$HANG_PID")" 2>/dev/null; fi
+hung_dead=no
+if [ -f "$HANG_PID" ]; then
+  for _ in $(seq 1 150); do
+    if ! kill -0 "$(cat "$HANG_PID")" 2>/dev/null; then hung_dead=yes; break; fi
+    sleep 0.1
+  done
+fi
+if [ "$hung_dead" = yes ]; then ok "the hung child was killed"; else bad "hung child still alive"; [ ! -f "$HANG_PID" ] || kill -9 "$(cat "$HANG_PID")" 2>/dev/null; fi
 
 # a crashing scenario no longer aborts the loop
 printf '#!/usr/bin/env bash\nexit 7\n' > "$work/crash.sh"; chmod +x "$work/crash.sh"

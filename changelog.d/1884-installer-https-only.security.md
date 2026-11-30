@@ -1,0 +1,1 @@
+- install.sh now refuses to download over anything but https at run time: it rejects a `KLATCH_INSTALL_BASE_URL` that is not https, and calls `curl` with `--proto '=https' --proto-redir '=https' --tlsv1.2` and `wget` with `--https-only`. The installer tests serve a fake release through fake `curl` and `wget` instead of `file://` bases (#1884).

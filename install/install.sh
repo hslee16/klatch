@@ -16,7 +16,7 @@
 #
 # If the GitHub CLI is installed and logged in, the download's build provenance is verified too
 # (`gh attestation verify`); otherwise only the checksum is. See SECURITY.md for verifying by hand.
-# For tests: KLATCH_INSTALL_BASE_URL (a directory laid out like the releases), KLATCH_OS, KLATCH_ARCH.
+# For tests: KLATCH_INSTALL_BASE_URL (an https url of a directory laid out like the releases), KLATCH_OS, KLATCH_ARCH.
 set -eu
 
 REPO="hslee16/klatch"
@@ -27,12 +27,18 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'klatch install: %s\n' "$*" >&2; exit 1; }
 
 # --- fetch -------------------------------------------------------------------------------------------------------
+# Only https is ever fetched (#1884): the base url must be https (a KLATCH_INSTALL_BASE_URL that is not is refused), and
+# the download tool is told to refuse any other scheme, redirects included.
+case "${BASE%%:*}" in
+  https) ;;
+  *) die "the download base must be an https url, not $BASE" ;;
+esac
 if command -v curl >/dev/null 2>&1; then
-  fetch() { curl -fsSL "$1" -o "$2"; }
-  fetch_stdout() { curl -fsSL "$1"; }
+  fetch() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$1" -o "$2"; }
+  fetch_stdout() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$1"; }
 elif command -v wget >/dev/null 2>&1; then
-  fetch() { wget -q "$1" -O "$2"; }
-  fetch_stdout() { wget -q "$1" -O -; }
+  fetch() { wget --https-only -q "$1" -O "$2"; }
+  fetch_stdout() { wget --https-only -q "$1" -O -; }
 else
   die "needs curl or wget"
 fi
