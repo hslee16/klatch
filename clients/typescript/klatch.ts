@@ -5,43 +5,21 @@
 // more (#102). A frame type or field this version does not know is ignored.
 
 import { spawn } from "node:child_process";
-import { request as httpRequest, type IncomingMessage } from "node:http";
+import { type IncomingMessage } from "node:http";
 import { createConnection, type Socket } from "node:net";
 import { createInterface } from "node:readline";
 import { PassThrough, Writable, type Readable } from "node:stream";
-import { setTimeout as sleep } from "node:timers/promises";
 
-export const PROTOCOL_VERSION = 1;
+import { ApiError, assertAckReadable, PROTOCOL_VERSION, ProtocolError, decodeServerFrame, encodeLine, refusesTheLine, type Frame } from "./klatch_wire.ts";
+import { HttpTransport, loopbackEndpoint, type HttpOptions } from "./klatch_http.ts";
+export { ApiError, PROTOCOL_VERSION, ProtocolError, decodeServerFrame, encodeLine, type Frame };
+export type { HttpOptions };
 
 /** The longest one request waits for its answer, in milliseconds, counted from when it is sent. Heartbeats prove the
  * gateway is alive, not that this request will be answered, so no frame extends it (#1877). `Client.requestTimeoutMs`
  * sets it for one client. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
-/** The refusal rules of a line the gateway could not read (PROTOCOL.md, "Refusal rules", and the daemon's first-line
- * limit). Such a refusal carries no `request` and the line is never answered. */
-const UNREADABLE_LINE_RULES = new Set(["protocol.decode", "protocol.version", "frame.too_large"]);
-
-/** Whether `frame` is the gateway refusing a line it could not read (and so will never answer). */
-function refusesTheLine(frame: Frame): boolean {
-  return frame.type === "refusal" && frame.request == null && UNREADABLE_LINE_RULES.has(String(frame.rule));
-}
-
-export class ProtocolError extends Error {}
-
-export class ApiError extends Error {
-  code: string;
-  detail: string;
-  refusals: Frame[];
-  constructor(code: string, detail: string, refusals: Frame[] = []) {
-    super(`${code}: ${detail}`);
-    this.code = code;
-    this.detail = detail;
-    this.refusals = refusals;
-  }
-}
-
-export type Frame = { type: string; [key: string]: unknown };
 /** A reference an ask carries (#1318): `kind` is any token of `[a-z0-9_.-]{1,32}`; klatch never fetches or resolves it. */
 export type AskRef = { kind: string; value: string; label?: string; snippet?: string };
 
@@ -64,332 +42,12 @@ export type Message = {
   [key: string]: unknown;
 };
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The JSON object a line holds, or a ProtocolError. */
-function parseFrameObject(line: string): Record<string, unknown> {
-  let frame: unknown;
-  try {
-    frame = JSON.parse(line);
-  } catch (e) {
-    throw new ProtocolError(`not JSON: ${(e as Error).message}`);
-  }
-  if (!isPlainObject(frame)) throw new ProtocolError("a frame is a JSON object");
-  return frame;
-}
-
-/** One line from the gateway as a frame, or null for a blank line. An unknown type or field is not an error. */
-export function decodeServerFrame(line: string): Frame | null {
-  if (line.trim() === "") return null;
-  const f = parseFrameObject(line);
-  if (f.v !== PROTOCOL_VERSION) {
-    throw new ProtocolError(`protocol version ${JSON.stringify(f.v)} is not supported; this client speaks ${PROTOCOL_VERSION}`);
-  }
-  if (typeof f.type !== "string") throw new ProtocolError("a frame has a type");
-  return f as Frame;
-}
-
-export function encodeLine(frame: Record<string, unknown>): string {
-  return JSON.stringify({ v: PROTOCOL_VERSION, ...frame }) + "\n";
-}
-
 type Waiter = (frame: Frame | null) => void;
 
 /** Who a connection over the daemon's socket says it is (the `identify` first request): a typed `name` (unattributed),
  * or a `member` and its credential `token` (verified; the token only, never the key bundle file), or neither
  * (`unmapped-process`). */
 export type Identity = { name?: string; member?: string; token?: string };
-
-/** What `Client.connectHttp` takes: the credential (a member and its token) and how patient to be. */
-export type HttpOptions = {
-  member?: string;
-  token?: string;
-  /** Milliseconds to wait for the server to answer a connect or a post (default 10000). */
-  connectTimeoutMs?: number;
-  /** Times to try to reopen a stream that ended without `close()` (default 5). */
-  reconnectAttempts?: number;
-  /** Base delay between those tries, multiplied by the try number (default 200). */
-  reconnectDelayMs?: number;
-};
-
-/** Where an HTTP session goes and who it is. */
-type HttpTarget = { host: string; port: number; member: string; token: string };
-
-/** How long an HTTP session waits to connect and how hard it tries to reopen a stream. */
-type HttpPatience = { connectTimeoutMs: number; reconnectAttempts: number; reconnectDelayMs: number };
-
-/** What an event ends with: its frame line, and whether it is the hello of a session. */
-type FinishedEvent = { frame: string; hello: boolean };
-
-/** Assembles the frame lines of a server-sent-events stream from its lines: the `data:` lines of an event, ended by a
- * blank line, are one frame line. The first frame of a session is its hello. */
-class EventAssembler {
-  private data: string[] = [];
-  private first = true;
-
-  /** Take one line of the stream. When it ends an event, that event; otherwise null. */
-  feed(line: string): FinishedEvent | null {
-    if (line === "") return this.data.length === 0 ? null : this.finishEvent();
-    if (line.startsWith("data:")) this.data.push(line.slice(line[5] === " " ? 6 : 5));
-    return null;
-  }
-
-  private finishEvent(): FinishedEvent {
-    const frame = this.data.join("\n");
-    this.data = [];
-    const hello = this.first && /"type"\s*:\s*"hello"/.test(frame);
-    this.first = false;
-    return { frame, hello };
-  }
-}
-
-/** Splits arriving text into complete lines (without the line break or a trailing CR), keeping the rest for next time. */
-class LineSplitter {
-  private buf = "";
-
-  push(chunk: string): string[] {
-    this.buf += chunk;
-    const lines = this.buf.split("\n");
-    this.buf = lines.pop() ?? "";
-    return lines.map((l) => l.replace(/\r$/, ""));
-  }
-}
-
-/** The request frames in some written text, one per line that holds one. */
-function* requestFrames(text: string): Generator<any> {
-  for (const line of text.split("\n")) {
-    if (line.trim() === "") continue;
-    let f: any;
-    try {
-      f = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (f?.type === "request") yield f;
-  }
-}
-
-/** The session a stream response opens, or the error its status or headers call for. */
-function sessionOf(res: IncomingMessage): string {
-  if (res.statusCode === 401) throw new ApiError("identity.refused", "the server refused the credential");
-  const session = res.headers["x-klatch-session"];
-  const usable = [res.statusCode === 200, typeof session === "string", session !== ""];
-  if (!usable.every(Boolean)) throw new Error(`the server answered ${res.statusCode} to the stream`);
-  return session as string;
-}
-
-/** `klatch-server http` as a readable of frame lines and a writable of frame lines (#1114). The stream is
- * `GET /v1/stream` with the credential; its `X-Klatch-Session` header names the session; the `data:` of each event is one
- * frame line exactly. Each written line is a `POST /v1/frames` with that header, in order; the answer comes on the
- * stream, as on the daemon's connection. A stream that ends without `shut()` (the server went away, a reset) is reopened,
- * the `hello` of the new session is dropped, and every subscribed room is resubscribed from the last `seq` seen in it,
- * so the caller sees no gap and no repeat. */
-class HttpTransport {
-  readonly input = new PassThrough({ encoding: "utf8" });
-  readonly output: Writable;
-  stream: IncomingMessage | null = null;
-  closed = false;
-  private session = "";
-  private ready: Promise<void> = Promise.resolve();
-  private subs = new Map<string, number>(); // room -> the from_seq to resume from
-  private rid = 0;
-  private done!: (code: number) => void;
-  readonly exited = new Promise<number>((resolve) => (this.done = resolve));
-
-  private target: HttpTarget;
-  private patience: HttpPatience;
-  private onSendError: (e: Error) => void;
-
-  // plain fields, not parameter properties: the tests run with Node's type stripping, which does not support them
-  constructor(target: HttpTarget, patience: HttpPatience, onSendError: (e: Error) => void) {
-    this.target = target;
-    this.patience = patience;
-    this.onSendError = onSendError;
-    let chain: Promise<void> = Promise.resolve();
-    this.output = new Writable({
-      write: (chunk, _enc, cb) => {
-        const text = String(chunk);
-        this.noteSent(text);
-        // posts go out in order; a failed one is reported as a send error, answered by the next request
-        chain = chain.then(() => this.post(text)).catch((e) => this.onSendError(e as Error));
-        cb();
-      },
-    });
-    this.output.on("error", () => {});
-  }
-
-  private headers(): Record<string, string> {
-    return { Authorization: `Bearer ${this.target.token}`, "X-Klatch-Member": this.target.member };
-  }
-
-  /** Open a session. Rejects with an ApiError (`identity.refused`) for a 401 and with the socket's error when nothing listens. */
-  open(skipHello: boolean): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const { host, port } = this.target;
-      const req = httpRequest(
-        { host, port, path: "/v1/stream", method: "GET", headers: { ...this.headers(), Accept: "text/event-stream" } },
-        (res) => {
-          req.setTimeout(0);
-          try {
-            this.session = sessionOf(res);
-          } catch (e) {
-            res.resume();
-            return reject(e);
-          }
-          this.stream = res;
-          this.read(res, skipHello);
-          resolve();
-        },
-      );
-      req.setTimeout(this.patience.connectTimeoutMs, () => req.destroy(new Error("the server did not answer the connect in time")));
-      req.on("error", reject);
-      req.end();
-    });
-  }
-
-  private read(res: IncomingMessage, skipHello: boolean) {
-    res.setEncoding("utf8");
-    const lines = new LineSplitter();
-    const events = new EventAssembler();
-    const end = () => {
-      if (this.stream !== res) return;
-      this.stream = null;
-      void this.reconnect();
-    };
-    res.on("data", (chunk: string) => {
-      if (this.stream !== res) return;
-      for (const line of lines.push(chunk)) this.accept(events.feed(line), skipHello);
-    });
-    res.on("end", end);
-    res.on("close", end);
-    res.on("error", end); // a reset (ECONNRESET on Linux) is a stream that ended, as a clean end is
-  }
-
-  /** Pass on the frame line of a finished event, except the hello of a reconnect, which the caller already has. */
-  private accept(event: FinishedEvent | null, skipHello: boolean) {
-    if (event === null) return;
-    if (event.hello && skipHello) return;
-    this.noteSeen(event.frame);
-    this.input.write(event.frame + "\n");
-  }
-
-  private async reconnect() {
-    if (this.closed) return;
-    let release!: () => void;
-    let fail!: (e: Error) => void;
-    this.ready = new Promise<void>((res, rej) => ((release = res), (fail = rej)));
-    this.ready.catch(() => {});
-    for (let attempt = 1; attempt <= this.patience.reconnectAttempts; attempt++) {
-      if (this.closed) return;
-      try {
-        await this.open(true);
-        release();
-        await this.resubscribe();
-        return;
-      } catch {
-        await sleep(this.patience.reconnectDelayMs * attempt);
-      }
-    }
-    fail(new Error("the stream could not be reopened"));
-    this.finish();
-  }
-
-  private async resubscribe() {
-    for (const [room, from_seq] of [...this.subs]) {
-      const line = JSON.stringify({ v: PROTOCOL_VERSION, type: "request", id: `r${++this.rid}`, method: "subscribe", params: { room, from_seq } }) + "\n";
-      try {
-        await this.post(line);
-      } catch {
-        return;
-      }
-    }
-  }
-
-  private noteSent(text: string) {
-    for (const f of requestFrames(text)) {
-      if (f.method === "subscribe" && typeof f.params?.room === "string") this.subs.set(f.params.room, f.params.from_seq ?? 0);
-      else if (f.method === "unsubscribe") this.subs.delete(f.params?.room);
-    }
-  }
-
-  private noteSeen(frameLine: string) {
-    let f: any;
-    try {
-      f = JSON.parse(frameLine);
-    } catch {
-      return; // not JSON: the client reports it as an _error frame
-    }
-    if (f?.type !== "message" || !Number.isInteger(f.seq)) return;
-    if (this.subs.has(f.room)) this.subs.set(f.room, f.seq);
-  }
-
-  /** Wait until a session is open (a reconnect may be under way); the session is closed if it never reopens or was shut. */
-  private async awaitOpenSession() {
-    try {
-      await this.ready;
-    } catch {
-      throw new Error("the session is closed");
-    }
-    if (this.closed) throw new Error("the session is closed");
-  }
-
-  /** One POST of `text` to `/v1/frames`; the status the server answered. */
-  private postOnce(text: string): Promise<number> {
-    return new Promise<number>((resolve, reject) => {
-      const body = Buffer.from(text, "utf8");
-      const { host, port } = this.target;
-      const req = httpRequest(
-        {
-          host,
-          port,
-          path: "/v1/frames",
-          method: "POST",
-          headers: { ...this.headers(), "X-Klatch-Session": this.session, "Content-Type": "application/x-ndjson", "Content-Length": body.length },
-        },
-        (res) => {
-          res.resume();
-          res.on("end", () => resolve(res.statusCode ?? 0));
-          res.on("error", reject);
-        },
-      );
-      req.setTimeout(this.patience.connectTimeoutMs, () => req.destroy(new Error("the server did not answer the post in time")));
-      req.on("error", reject);
-      req.end(body);
-    });
-  }
-
-  /** One POST, retried while the session's inbox is full (429); any other answer than 202 is an error. */
-  private async post(text: string): Promise<void> {
-    for (let attempt = 0; ; attempt++) {
-      await this.awaitOpenSession();
-      const status = await this.postOnce(text);
-      if (status === 202) return;
-      if (!this.inboxFullAndWorthARetry(status, attempt)) throw new Error(`the server answered ${status} to a post`);
-      await sleep(50);
-    }
-  }
-
-  private inboxFullAndWorthARetry(status: number, attempt: number): boolean {
-    return status === 429 && attempt < 39 && !this.closed;
-  }
-
-  private finish() {
-    this.input.destroy();
-    this.done(0);
-  }
-
-  /** End the session: dropping the stream ends it on the server. */
-  shut() {
-    if (this.closed) return;
-    this.closed = true;
-    const stream = this.stream;
-    this.stream = null;
-    stream?.destroy();
-    this.finish();
-  }
-}
 
 /** A name, or a member with its token, or neither; never a mix (a TypeError). */
 function checkIdentity({ name, member, token }: Identity) {
@@ -414,23 +72,6 @@ function connectUnix(path: string): Promise<Socket> {
   });
 }
 
-const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"];
-const LOOPBACK_URL_MESSAGE = "the url is http://127.0.0.1:PORT (plain http, loopback only)";
-
-/** The host and port of a plain `http` url to a loopback address, or a TypeError. */
-function loopbackEndpoint(url: string): { host: string; port: number } {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new TypeError(LOOPBACK_URL_MESSAGE);
-  }
-  const host = parsed.hostname.replace(/^\[|\]$/g, "");
-  const plainLoopback = [parsed.protocol === "http:", LOOPBACK_HOSTS.includes(host), parsed.port !== ""];
-  if (!plainLoopback.every(Boolean)) throw new TypeError(LOOPBACK_URL_MESSAGE);
-  return { host, port: Number(parsed.port) };
-}
-
 /** One session with the gateway. */
 export class Client {
   member = "";
@@ -444,7 +85,6 @@ export class Client {
   private frames: (Frame | null)[] = [];
   private waiters: Waiter[] = [];
   private nextId = 0;
-  private acked = false; // an `ack` was sent since the last answer: a refusal of the line may be the ack's
   private pendingMessages: Message[] = [];
   private caughtUp = new Map<string, Frame>();
   private exited: Promise<number>;
@@ -594,8 +234,8 @@ export class Client {
    * over the gateway's limit) is refused and never answered: that throws ApiError at once, its `code` the refusal's rule
    * (`protocol.decode`) and its detail the gateway's reason, never the refused text. A request not answered within
    * `requestTimeoutMs` of being sent (30 seconds by default) throws ProtocolError; heartbeats do not extend that
-   * deadline. After an `ack` that has had no answer since, such a refusal could be the ack's (an ack is never
-   * answered), so it is kept in `refusals` and only the deadline ends the request. */
+   * deadline. An `ack` the gateway could not read is refused before it is sent (`ack` throws), so a refusal of the line
+   * while a request waits is always that request's (#1887). */
   async request(method: string, params: Record<string, unknown> = {}): Promise<Record<string, any>> {
     if (this.ended) throw new ProtocolError("the session is closed");
     const id = `c${++this.nextId}`;
@@ -610,7 +250,6 @@ export class Client {
       const frame = await this.frame(Math.max(0, deadline - Date.now()));
       this.throwIfUnanswerable(frame);
       if (frame.type === "response" && frame.id === id) {
-        this.acked = false; // the gateway reads lines in order: any ack sent before is behind us
         return this.resultOf(frame);
       }
       this.note(frame);
@@ -622,7 +261,7 @@ export class Client {
   private throwIfUnanswerable(frame: Frame | null): asserts frame is Frame {
     if (frame === null) throw new ProtocolError("the gateway closed the session or did not answer");
     if (frame.type === "_send_error") throw new ProtocolError(`the session is closed: ${frame.error}`);
-    if (this.acked || !refusesTheLine(frame)) return;
+    if (!refusesTheLine(frame)) return;
     this.refusals.push(frame);
     const reason = `the gateway could not read the request and will not answer it (${frame.reason ?? ""})`;
     throw new ApiError(String(frame.rule), reason, [...this.refusals]);
@@ -846,8 +485,11 @@ export class Client {
     await this.request("unsubscribe", { room });
   }
 
+  /** Acknowledge the room up to `seq`. Throws TypeError, sending nothing, for a `room` that is not a string without a lone
+   * surrogate, a `seq` that is not a safe non-negative integer, or a line over the gateway's limit: the gateway would
+   * refuse such a line, an ack is never answered, and the refusal would look like the next request's (#1887). */
   ack(room: string, seq: number) {
-    this.acked = true;
+    assertAckReadable(room, seq);
     this.send({ type: "ack", room, seq });
   }
 

@@ -8,7 +8,8 @@
     "rootDir": ".",
     "strict": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": ["node"],
+    "rewriteRelativeImportExtensions": true
   },
-  "include": ["klatch.ts"]
+  "include": ["klatch.ts", "klatch_wire.ts", "klatch_http.ts"]
 }
