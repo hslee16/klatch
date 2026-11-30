@@ -6,6 +6,7 @@
 //! `|| sh`, which no document holds).
 
 use super::fetch_lines::{dequoted, joined_lines, word_at};
+use super::shell::lex;
 
 /// The documents and scripts the rule reads.
 pub const PIPE_CHECKED_DOCS: &[&str] = &[
@@ -74,6 +75,12 @@ const SUDO_VALUE_LONG: &[&str] = &[
     "close-from",
     "other-user",
     "command-timeout",
+];
+
+/// Programs that take `curl`, `wget` or `fetch` as an argument without running it (`git fetch`, `echo curl`).
+const NOT_FETCHING: &[&str] = &[
+    "git", "hg", "svn", "jj", "echo", "printf", "which", "type", "whence", "grep", "rg", "man",
+    "dirname", "basename",
 ];
 
 /// Words in front of a name that only look it up (`command -v curl`, `which curl`): not a run.
@@ -185,48 +192,11 @@ fn runs_a_script(stage: &str) -> bool {
         .iter()
         .enumerate()
         .any(|(i, w)| AWKS.contains(&program(w).as_str()) && awk_reads_stdin(&words[i + 1..]));
-    first == "."
+    lex(stage).dot_command
         || command_is_dollar_zero
         || sudo_shell
         || awk
         || words.iter().any(|w| is_runner(w))
-}
-
-/// The pipelines of `line`: split on each `;`, `&&` and `||` outside quotes, parentheses, braces and backquotes.
-fn pipelines(line: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut quote: Option<char> = None;
-    let mut depth = 0_i32;
-    let mut skip = 0;
-    let chars: Vec<(usize, char)> = line.char_indices().collect();
-    for (n, &(i, c)) in chars.iter().enumerate() {
-        if skip > 0 {
-            skip -= 1;
-            continue;
-        }
-        let next = chars.get(n + 1).map(|(_, c)| *c);
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (Some('"'), '\\') | (None, '\\') => skip = 1,
-            (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '(' | '{' | '`') if c != '`' || depth == 0 => depth += 1,
-            (None, ')' | '}' | '`') => depth = (depth - 1).max(0),
-            (None, ';') if depth == 0 => {
-                out.push(&line[start..i]);
-                start = i + 1;
-            }
-            (None, '&' | '|') if depth == 0 && next == Some(c) => {
-                out.push(&line[start..i]);
-                start = i + 2;
-                skip = 1;
-            }
-            _ => {}
-        }
-    }
-    out.push(&line[start..]);
-    out
 }
 
 /// The stages of a pipeline: split on each `|` that is not part of `||`.
@@ -248,7 +218,7 @@ fn stages(line: &str) -> Vec<&str> {
 
 /// Whether a stage after the first fetch of a pipeline runs a script.
 fn piped_into_a_runner(line: &str) -> bool {
-    pipelines(line).into_iter().any(|pipeline| {
+    lex(line).pipelines.into_iter().any(|pipeline| {
         let stages = stages(pipeline);
         stages
             .iter()
@@ -257,17 +227,25 @@ fn piped_into_a_runner(line: &str) -> bool {
     })
 }
 
-/// Whether the body of a substitution runs a fetcher as any of its commands: a word naming curl, wget or fetch (by path,
-/// in any case), unless the word before it only looks it up (`command -v curl`, `which curl`).
+/// Whether the body of a substitution runs a fetcher as one of its commands: a word naming curl, wget or fetch (by path,
+/// in any case) with only wrappers and options before it (`env curl`, `command -p curl`, `sudo -u root curl`). Not a
+/// program that has `fetch` as an argument (`git fetch`, `echo curl`), and not a lookup (`command -v curl`, `which curl`).
 fn substitution_fetches(body: &str) -> bool {
-    let words: Vec<&str> = body
-        .split(|c: char| c.is_ascii_whitespace() || "|;&(".contains(c))
-        .filter(|w| !w.is_empty())
-        .collect();
-    words.iter().enumerate().any(|(i, w)| {
-        let looked_up = i > 0 && LOOKUPS.contains(&dequoted(words[i - 1]).as_str());
-        FETCHERS.contains(&program(w).as_str()) && !looked_up
-    })
+    body.split(|c: char| "|;&(){}`\n".contains(c))
+        .any(|command| {
+            let words: Vec<&str> = command.split_ascii_whitespace().collect();
+            let Some(at) = words
+                .iter()
+                .position(|w| FETCHERS.contains(&program(w).as_str()))
+            else {
+                return false;
+            };
+            let looked_up = at > 0 && LOOKUPS.contains(&dequoted(words[at - 1]).as_str());
+            let argument = words[..at]
+                .iter()
+                .any(|w| NOT_FETCHING.contains(&program(w).as_str()));
+            !looked_up && !argument
+        })
 }
 
 /// Whether `line` hands a fetch's output to a runner (`.` and `source` included) through `$(..)`, `<(..)` or
@@ -281,11 +259,7 @@ fn substituted_into_a_runner(line: &str) -> bool {
                 substitution_fetches(after.split(*close).next().unwrap_or(""))
             })
         });
-    substituted
-        && (line.split_ascii_whitespace().any(is_runner)
-            || pipelines(line)
-                .iter()
-                .any(|p| p.split_ascii_whitespace().next() == Some(".")))
+    substituted && (line.split_ascii_whitespace().any(is_runner) || lex(line).dot_command)
 }
 
 /// The first rule (#1847): a line that says curl or wget and holds `| sh`, `| bash`, `|sh` or `|bash`.
@@ -304,7 +278,12 @@ fn ends_in_a_pipe(line: &str) -> bool {
     piped && !text.starts_with(['|', '#'])
 }
 
-/// `lines` with each line that ends in a pipe joined to the next command line (blank lines and comments between them are
+/// Whether `line` fetches, pipes the fetch on and leaves a loop, `if`, `case` or group open: what follows is its body.
+fn leaves_a_pipeline_open(line: &str) -> bool {
+    line.contains('|') && fetches(line) && lex(line).open
+}
+
+/// `lines` with each line that ends in a pipe, or that opens a loop or group after a fetch's pipe, joined to the next command line (blank lines and comments between them are
 /// skipped), as the shell reads a pipeline that continues.
 fn pipe_joined(lines: Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
@@ -318,7 +297,7 @@ fn pipe_joined(lines: Vec<String>) -> Vec<String> {
             Some(head) => format!("{head} {}", line.trim_start()),
             None => line,
         };
-        if ends_in_a_pipe(&text) {
+        if ends_in_a_pipe(&text) || leaves_a_pipeline_open(&text) {
             open = Some(text);
         } else {
             out.push(text);

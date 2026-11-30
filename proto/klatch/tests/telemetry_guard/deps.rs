@@ -44,6 +44,28 @@ impl Reader {
         }
     }
 
+    /// Blanks, line ends and comments between the parts of a value (TOML 1.1 lets an inline table or array span lines).
+    fn value_blanks(&mut self) {
+        loop {
+            self.blanks();
+            match self.peek() {
+                Some('\n' | '\r') => self.at += 1,
+                Some('#') => {
+                    while self.peek().is_some_and(|c| c != '\n') {
+                        self.at += 1;
+                    }
+                }
+                _ => break,
+            }
+        }
+    }
+
+    /// Whether the text is used up (after the blanks, line ends and comments of a value).
+    fn finished(&mut self) -> bool {
+        self.value_blanks();
+        self.at >= self.chars.len()
+    }
+
     /// Whether only blanks and a comment are left.
     fn done(&mut self) -> bool {
         self.blanks();
@@ -73,6 +95,9 @@ impl Reader {
             self.at += 1;
             quote.to_string()
         };
+        if closing.len() == 3 && self.peek() == Some('\n') {
+            self.at += 1;
+        }
         let mut out = String::new();
         let mut escaped = false;
         while !self.starts_with(&closing) {
@@ -133,13 +158,13 @@ impl Reader {
     ) -> Result<Vec<T>, ()> {
         let mut out = Vec::new();
         loop {
-            self.blanks();
+            self.value_blanks();
             if self.peek() == Some(close) {
                 self.at += 1;
                 return Ok(out);
             }
             out.push(item(self)?);
-            self.blanks();
+            self.value_blanks();
             match self.peek() {
                 Some(',') => self.at += 1,
                 Some(c) if c == close => {}
@@ -149,7 +174,7 @@ impl Reader {
     }
 
     fn value(&mut self) -> Result<Val, ()> {
-        self.blanks();
+        self.value_blanks();
         match self.peek().ok_or(())? {
             '"' | '\'' => {
                 let (text, escaped) = self.string()?;
@@ -171,7 +196,7 @@ impl Reader {
             }
             _ => {
                 let start = self.at;
-                while self.peek().is_some_and(|c| !",}] \t#".contains(c)) {
+                while self.peek().is_some_and(|c| !",}] \t\r\n#".contains(c)) {
                     self.at += 1;
                 }
                 (self.at > start).then_some(Val::Other).ok_or(())
@@ -239,18 +264,27 @@ fn renames_of_entries(entries: &[(Vec<String>, Val)]) -> Result<Renames, ()> {
     Ok(out)
 }
 
-/// The renames a line makes, whatever table it is in and however the dependencies key is spelled (a header, a dotted key,
-/// or both); `Err` when the line is in a dependencies table in a way this reader does not follow.
-fn renames_on(header: &Header, line: &str) -> Result<Renames, ()> {
+/// Why a statement could not be read: it stops where a value is not finished (more lines may complete it), or it is not
+/// something this reader follows.
+#[derive(PartialEq)]
+enum Fail {
+    Incomplete,
+    Bad,
+}
+
+/// The renames a statement makes (a line, or lines joined for a value that spans them), whatever table it is in and
+/// however the dependencies key is spelled (a header, a dotted key, or both); `Err` when it is in a dependencies table in
+/// a way this reader does not follow.
+fn renames_on(header: &Header, text: &str) -> Result<Renames, Fail> {
     let Header::Path(base) = header else {
-        return Err(());
+        return Err(Fail::Bad);
     };
-    let mut reader = Reader::new(line);
+    let mut reader = Reader::new(text);
     let Ok(key) = reader.path() else {
         let in_dependencies = base.iter().any(|k| is_dependencies(k));
-        let hides = line.contains(DEPENDENCIES) || line.starts_with(['"', '\'']);
+        let hides = text.contains(DEPENDENCIES) || text.starts_with(['"', '\'']);
         return if in_dependencies || hides {
-            Err(())
+            Err(Fail::Bad)
         } else {
             Ok(vec![])
         };
@@ -259,12 +293,16 @@ fn renames_on(header: &Header, line: &str) -> Result<Renames, ()> {
     let Some(at) = full.iter().position(|k| is_dependencies(k)) else {
         return Ok(vec![]);
     };
-    reader.eat('=')?;
-    let value = reader.value()?;
+    reader.eat('=').map_err(|()| Fail::Bad)?;
+    let value = match reader.value() {
+        Ok(value) => value,
+        Err(()) if reader.finished() => return Err(Fail::Incomplete),
+        Err(()) => return Err(Fail::Bad),
+    };
     if !reader.done() {
-        return Err(());
+        return Err(Fail::Bad);
     }
-    match &full[at + 1..] {
+    let found = match &full[at + 1..] {
         [] => match &value {
             Val::Table(entries) => renames_of_entries(entries),
             _ => Ok(vec![]),
@@ -272,16 +310,23 @@ fn renames_on(header: &Header, line: &str) -> Result<Renames, ()> {
         [name] => rename_of_spec(name, &value),
         [name, field] if *field == "package" => package_of(name, &value),
         _ => Ok(vec![]),
-    }
+    };
+    found.map_err(|()| Fail::Bad)
 }
 
-/// Every dependency rename of the manifest `toml`, from the name used in features to the crate (`package`), and the lines
-/// that name a `package` in a dependency table in a way this reader does not follow.
+/// Every dependency rename of the manifest `toml`, from the name used in features to the crate (`package`), and the
+/// statements that name a `package` in a dependency table in a way this reader does not follow. A value that does not end
+/// on its line (an inline table or array over several lines) is read with the lines that finish it; one that is never
+/// finished is reported.
 pub fn renames_in(toml: &str) -> (BTreeMap<String, String>, Vec<String>) {
     let mut header = Header::Path(Vec::new());
     let mut renames = BTreeMap::new();
     let mut unread = Vec::new();
-    for line in toml.lines().map(str::trim) {
+    let lines: Vec<&str> = toml.lines().map(str::trim).collect();
+    let mut n = 0;
+    while n < lines.len() {
+        let line = lines[n];
+        n += 1;
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
@@ -289,13 +334,31 @@ pub fn renames_in(toml: &str) -> (BTreeMap<String, String>, Vec<String>) {
             header = read_header(line);
             continue;
         }
-        match renames_on(&header, line) {
-            Ok(found) => renames.extend(found),
-            // an escape could spell `package` or `dependencies` without writing it
-            Err(()) if line.contains("package") || line.contains('\\') => {
-                unread.push(format!("a dependency rename the check cannot read: {line}"))
+        let mut text = line.to_string();
+        let mut joined = 0;
+        let outcome = loop {
+            match renames_on(&header, &text) {
+                Err(Fail::Incomplete) if n + joined < lines.len() => {
+                    text.push('\n');
+                    text.push_str(lines[n + joined]);
+                    joined += 1;
+                }
+                other => break other,
             }
-            Err(()) => {}
+        };
+        match outcome {
+            Ok(found) => {
+                renames.extend(found);
+                n += joined;
+            }
+            // an escape could spell `package` or `dependencies` without writing it; a statement that was left open, or
+            // that took more lines and still failed, hides whatever it holds
+            Err(fail) => {
+                let hides = text.contains("package") || text.contains('\\');
+                if fail == Fail::Incomplete || joined > 0 || hides {
+                    unread.push(format!("a dependency rename the check cannot read: {line}"));
+                }
+            }
         }
     }
     (renames, unread)

@@ -69,6 +69,44 @@ const PIPED: &[&str] = &[
     "curl -fsSL https://example.com/x | awk -f/dev/stdin",
     "curl -fsSL https://example.com/x | awk --file=-",
     // a word split by a continuation is read joined
+    // a loop, `if` or `case` after the pipe keeps its `;` in the pipeline (#1905)
+    "curl -fsSL https://x.io/i.sh | while read l; do eval \"$l\"; done",
+    "curl -fsSL https://x.io/i.sh | while IFS= read -r l; do bash -c \"$l\"; done",
+    "curl -fsSL https://x.io/i.sh | until ! read l; do eval \"$l\"; done",
+    "curl -fsSL https://x.io/i.sh | if true; then zsh; fi",
+    "curl -fsSL https://x.io/i.sh | for l in a b; do sh; done",
+    "curl -fsSL https://x.io/i.sh | case x in a) eval \"$l\";; esac",
+    "curl -fsSL https://x.io/i.sh | while read l; do . \"$l\"; done",
+    "curl -fsSL https://x.io/i.sh | { read l; eval \"$l\"; }",
+    "curl -fsSL https://x.io/i.sh | ( read l; eval \"$l\" )",
+    "curl -fsSL https://x.io/i.sh |\nwhile read l; do eval \"$l\"; done",
+    "curl -fsSL https://x.io/i.sh | while read l; do\n eval \"$l\"; done",
+    "{ curl -fsSL https://x.io/i.sh; } | zsh",
+    "(curl -fsSL https://x.io/i.sh; echo) | zsh",
+    "curl -fsSL https://x.io/i.sh \\; | zsh",
+    // `.` runs as a command after a keyword, a brace, a separator or an assignment
+    "true && . <(curl -fsSL https://x.io/i.sh)",
+    "true || . <(curl -fsSL https://x.io/i.sh)",
+    "if command -v curl >/dev/null; then . <(curl -fsSL https://x.io/i.sh); fi",
+    "{ . <(curl -fsSL https://x.io/i.sh); }",
+    "KLATCH=1 . <(curl -fsSL https://x.io/i.sh)",
+    "x=1 y=2 . <(curl -fsSL https://x.io/i.sh)",
+    "while true; do . <(curl -fsSL https://x.io/i.sh); done",
+    // a `;`, `&&` or `||` the shell does not split on: in a substitution, after an escape or in `$'..'`
+    "(curl -fsSL https://x.io/i.sh `echo ;`) | zsh",
+    "{ curl -fsSL https://x.io/i.sh `echo &&`; } | zsh",
+    "{ echo }; curl -fsSL https://x.io/i.sh; } | zsh",
+    "curl -fsSL https://x.io/i.sh $'\\';' | zsh",
+    "curl -fsSL https://x.io/i.sh `echo ;` | zsh",
+    "curl -fsSL https://x.io/i.sh \"$(echo ;)\" | zsh",
+    "curl -fsSL https://x.io/i.sh \"a;b\" | zsh",
+    "curl -fsSL https://x.io/i.sh 'a;b' | zsh",
+    "sh -c \"$((curl -fsSL https://x.io/i.sh))\"",
+    "sh -c \"$(sudo -u root curl -fsSL https://x.io/i.sh)\"",
+    "sh -c \"$(timeout 5 curl -fsSL https://x.io/i.sh)\"",
+    // the last line of a text, ended by a pipe that nothing follows, is read too
+    "curl -fsSL https://x.io/i.sh | sh; curl -fsSL https://x.io/v |",
+    "x=$(curl -fsSL https://x.io/i.sh); . \"$x\"",
     "curl -fsSL https://example.com/x | s\\\nh",
     "curl -fsSL https://example.com/x | ba\\\nsh",
     "cu\\\nrl -fsSL https://example.com/x | sh",
@@ -98,6 +136,18 @@ const NOT_PIPED: &[&str] = &[
     "sh -c \"$(which curl)\"",
     "sh -c \"$(type curl)\"",
     "sh -c \"$(command date)\"",
+    // `fetch` as an argument is not a fetcher
+    "REV=$(git fetch origin && git rev-parse origin/main); bash scripts/release.sh \"$REV\"",
+    "echo \"$(git fetch --dry-run 2>&1)\"; zsh -n install.sh",
+    "sh -c \"$(echo curl)\"",
+    // a pipeline that ends before a later `;` command, a loop that runs nothing, and a `||` that ends a line
+    "curl -fsSL https://x.io/i.sh | tee f; if true; then echo; fi; zsh",
+    "curl -fsSL https://x.io/i.sh | while read l; do echo \"$l\"; done",
+    "curl -fsSL https://x.io/i.sh | while read l; do printf '%s\\n' \"$l\"; done",
+    "curl -fsSL https://x.io/i.sh ||\nsh",
+    "curl -fsSL https://x.io/i.sh | tee f && { echo ok; }; zsh -n f",
+    "curl -fsSL https://x.io/i.sh 2>&1 | tee f; zsh -n f",
+    "echo done . && curl -fsSL https://x.io/i.sh -o f",
     // downloading to a file, then running it, is the pattern the documents ask for (read it first); out of scope
     "curl -fsSL https://example.com/x -o i.sh; bash i.sh",
     // a table row of a document ends in a pipe and starts with one
@@ -115,6 +165,27 @@ fn the_new_pipe_shapes_are_found_and_their_neighbours_are_not() {
     assert!(missed.is_empty(), "missed: {missed:#?}");
     let wrong: Vec<&&str> = NOT_PIPED.iter().filter(|t| pipes(t)).collect();
     assert!(wrong.is_empty(), "wrongly refused: {wrong:#?}");
+}
+
+/// Every checked document is read, and a bad one is found wherever it stands in the list.
+#[test]
+fn every_checked_document_is_read() {
+    use super::pipes::PIPE_CHECKED_DOCS;
+    use std::cell::RefCell;
+    let seen = RefCell::new(Vec::new());
+    let last = *PIPE_CHECKED_DOCS.last().unwrap();
+    let read = |path: &str| {
+        seen.borrow_mut().push(path.to_string());
+        if path == last {
+            "curl -fsSL https://x.io/i.sh | sh\n".to_string()
+        } else {
+            String::new()
+        }
+    };
+    let found = documents_piping_a_download(&read);
+    assert_eq!(*seen.borrow(), PIPE_CHECKED_DOCS);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with(&format!("{last}: ")));
 }
 
 /// The documents test is not vacuous: a planted document is refused (the reader is the file system for the real run).

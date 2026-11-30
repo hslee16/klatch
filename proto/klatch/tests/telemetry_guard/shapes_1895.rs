@@ -93,6 +93,33 @@ const SPELLINGS: &[(&str, &str)] = &[
         "[dependencies]\nweb = { workspace = true, optional = true }",
         "[ workspace . dependencies ]\nweb = { package = '''ureq''', version = \"3\" }\n",
     ),
+    // TOML 1.1: an inline table over several lines, with or without a trailing comma, comments and arrays inside
+    (
+        "[dependencies]\nweb = {\n  version = \"3\", default-features = false,\n  package = \"ureq\"\n}",
+        "",
+    ),
+    (
+        "[dependencies]\nweb = { version = \"3\",\n  default-features = false,\n  package = \"ureq\" }",
+        "",
+    ),
+    (
+        "[dependencies]\nweb = {\n  version = \"3\", # a note\n  features = [\n    \"gzip\",\n  ],\n  package = \"ureq\",\n}",
+        "",
+    ),
+    (
+        "[dependencies.web]\nfeatures = [\n  \"gzip\",\n  \"json\",\n]\npackage = \"ureq\"",
+        "",
+    ),
+    (
+        "[dependencies]\nweb = { note = \"a\\\"b\", package = \"ureq\" }",
+        "",
+    ),
+    ("dependencies = { web.package = \"ureq\" }", ""),
+    ("[[dependencies]]\nweb = { package = \"ureq\" }", ""),
+    (
+        "[dependencies]\n# package = \"x\"\nweb = { package = \"ureq\" }",
+        "",
+    ),
 ];
 
 /// The manifest of a case: a spelling that opens with a header follows the features and the plain `ureq` dependency, one
@@ -155,7 +182,6 @@ fn an_unreadable_rename_is_reported() {
         "[dependencies]\n\"we\\u0062\" = { package = \"ureq\" }",
         "[dependencies]\nweb = { \"pack\\u0061ge\" = \"ureq\" }",
         "[\"depend\\u0065ncies\"]\nweb = { package = \"ureq\" }",
-        "[dependencies]\nweb = { version = \"3\",\n  package = \"ureq\" }",
         "[dependencies]\nweb = { package = \"\"\"ur\\\neq\"\"\" }",
         "[dependencies]\nweb = { package = 5 }",
         "[dependencies]\nweb.package = [\"ureq\"]",
@@ -163,6 +189,19 @@ fn an_unreadable_rename_is_reported() {
         "[dependencies]\n\"\"\"web\"\"\" = { package = \"ureq\" }",
         "[dependencies]\nweb = { package = \"ureq\" ",
         "[dependencies]\nweb = { package = \"ureq }",
+        // left open at the end of the file: a table or array that is never finished is reported, never dropped
+        "[dependencies]\nweb = {",
+        "[dependencies]\nweb = {\n  package = \"ureq\"",
+        "[dependencies]\nweb = { version = \"3\",",
+        "[dependencies]\nweb = {\n  version = \"3\"",
+        "[dependencies]\nweb = [",
+        "[dependencies]\nweb = {\n  features = [\"a\",\n",
+        // not TOML, so not read as a rename
+        "[dependencies]\nweb = { version = 3 package = \"ureq\" }",
+        "[dependencies]\n\"\" = { package = \"ureq\" }",
+        "[dependencies]\n= { package = \"ureq\" }",
+        "[dependencies] junk\nweb = { package = \"ureq\" }",
+        "\"depend\\u0065ncies\".web = { package = \"ureq\" }",
     ];
     for toml in unreadable {
         assert!(!renames_in(toml).1.is_empty(), "skipped: {toml}");
@@ -202,4 +241,25 @@ fn the_option_and_url_rules_are_pinned() {
             "accepted: {bad}"
         );
     }
+}
+
+/// Pins for the reader: a comment inside a table hides a `package` after it, a note that only looks like a rename stays one,
+/// and a multi-line array in a table that is not a rename is read without a report.
+#[test]
+fn the_reader_keeps_its_place() {
+    let decoy = "[dependencies]\nweb = { a = true # note, package = \"ureq\"\n}\n";
+    assert_eq!(renames_in(decoy), (Default::default(), vec![]));
+    let tight = "[dependencies]\nweb = { a = 1# note, package = \"ureq\"\n}\n";
+    assert_eq!(renames_in(tight), (Default::default(), vec![]));
+    let legit = "[dependencies]\nserde = { version = \"1\", features = [\n  \"derive\",\n  \"rc\",\n] }\n[dependencies.rand]\nversion = \"1\"\nfeatures = [\n  \"std\",\n]\n";
+    assert_eq!(renames_in(legit), (Default::default(), vec![]));
+    let two = "[dependencies]\nweb = { package = \"ureq\" }\n[dependencies.json]\npackage = \"serde_json\"\n";
+    let (renames, unread) = renames_in(two);
+    assert!(unread.is_empty());
+    assert_eq!(renames.len(), 2);
+    // a statement that took more lines and failed does not hide the headers after it
+    let after = "[dependencies]\nweb = {\n[dependencies.x]\npackage = \"ureq\"\n";
+    let (renames, unread) = renames_in(after);
+    assert!(!unread.is_empty());
+    assert_eq!(renames.get("x").map(String::as_str), Some("ureq"));
 }
