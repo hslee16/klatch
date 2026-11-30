@@ -18,6 +18,8 @@ pub mod pipes;
 pub mod programs;
 #[cfg(test)]
 mod rule_tests;
+#[cfg(test)]
+mod shapes_1892;
 
 use std::path::{Path, PathBuf};
 
