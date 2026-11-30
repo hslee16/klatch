@@ -14,6 +14,8 @@ pub struct Tok {
     pub kind: Kind,
     /// The line of the token, starting at 1.
     pub line: usize,
+    /// Whether the token is a raw identifier (`r#fn`): its `kind` is the name without the `r#`, and it is never a keyword.
+    pub raw: bool,
 }
 
 /// What rustc reads as white space: `Pattern_White_Space`, that is U+0009 to U+000D, U+0020, U+0085, U+200E, U+200F,
@@ -208,7 +210,11 @@ struct Lexer {
 
 impl Lexer {
     fn push(&mut self, kind: Kind, line: usize) {
-        self.out.push(Tok { kind, line });
+        self.out.push(Tok {
+            kind,
+            line,
+            raw: false,
+        });
     }
 
     /// The readers, in the order they are tried: each reads what starts at the position or returns false.
@@ -328,6 +334,9 @@ impl Lexer {
         }
         let word = self.c[from..end].iter().collect();
         self.push(Kind::Id(word), self.line);
+        if let Some(last) = self.out.last_mut() {
+            last.raw = raw;
+        }
         self.i = end;
         true
     }
@@ -372,6 +381,15 @@ pub(super) fn id(t: &[Tok], k: usize) -> Option<&str> {
         Some(Tok {
             kind: Kind::Id(s), ..
         }) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// The identifier at `k` when it is a plain one, `None` for a raw identifier: the word to compare with a keyword (`fn`,
+/// `const`, `unsafe`), since `r#fn` is a name and never a keyword (#1896).
+pub(super) fn kw(t: &[Tok], k: usize) -> Option<&str> {
+    match t.get(k) {
+        Some(x) if !x.raw => id(t, k),
         _ => None,
     }
 }

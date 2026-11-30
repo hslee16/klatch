@@ -217,6 +217,72 @@ fn only_the_client_may_start_a_program_chosen_at_run_time() {
     }
 }
 
+/// #1888, #1896, #1897: in a file allowed to run `sh` only inside test items, a shipped `sh` after a `#[cfg(test)]` that
+/// gates something else is refused (a match arm, a field, a raw identifier, a const generic parameter), and an `sh` inside
+/// what the attribute does gate (a test item, arm, expression statement, `async` block) is accepted.
+#[test]
+fn a_shipped_sh_after_a_test_gate_that_hides_nothing_is_refused() {
+    let file = "src/harness/process.rs";
+    let sh = "Command::new(\"sh\")";
+    for (what, src) in [
+        (
+            "arm",
+            format!("fn f(x: u8) {{ match x {{ #[cfg(test)] 0 => (), _ => {{ {sh}; }} }} }}"),
+        ),
+        (
+            "field",
+            format!("fn f() {{ S {{ #[cfg(test)] a: 1, b: {{ {sh} }} }}; }}"),
+        ),
+        (
+            "raw",
+            format!("fn f() {{ S {{ #[cfg(test)] r#fn: 1, b: {{ {sh} }} }}; }}"),
+        ),
+        (
+            "raw let arm",
+            format!("fn f(x: u8) {{ match x {{ #[cfg(test)] r#let => 1, _ => {{ {sh}; 2 }} }} }}"),
+        ),
+        (
+            "raw closure",
+            format!("fn f() {{ g(|#[cfg(test)] r#fn: u8| {{ {sh}; }}); }}"),
+        ),
+        (
+            "const generic",
+            format!("fn run<#[cfg(test)] const N: usize>() {{ {sh}; }}"),
+        ),
+        (
+            "impl const generic",
+            format!("impl<#[cfg(test)] const N: usize> X {{ fn f() {{ {sh}; }} }}"),
+        ),
+        (
+            "closure parameter",
+            format!("fn f() {{ |#[cfg(test)] a: u8| {sh}; }}"),
+        ),
+    ] {
+        assert!(!command_problems(file, &src).is_empty(), "{what}: {src}");
+    }
+    for (what, src) in [
+        ("item", format!("#[cfg(test)] fn t() {{ {sh}; }}")),
+        (
+            "arm",
+            format!("fn f(x: u8) {{ match x {{ #[cfg(test)] 0 => {{ {sh}; }} _ => () }} }}"),
+        ),
+        (
+            "expression statement",
+            format!("fn f() {{ #[cfg(test)] {sh}.status().ok(); }}"),
+        ),
+        (
+            "async block",
+            format!("fn f() {{ #[cfg(test)] async {{ {sh}; }}; }}"),
+        ),
+        (
+            "if else",
+            format!("fn f() {{ #[cfg(test)] if a {{ g() }} else {{ {sh}; }} }}"),
+        ),
+    ] {
+        assert!(command_problems(file, &src).is_empty(), "{what}: {src}");
+    }
+}
+
 /// #1848 M21: a listed test-only file matches by its exact path, never as a suffix of a longer one.
 #[test]
 fn a_listed_file_is_matched_by_its_exact_path() {

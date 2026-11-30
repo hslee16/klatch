@@ -1,11 +1,13 @@
 //! What a `#[cfg(test)]` attribute gates (#1862): the item after it (a module, a function, an impl, a use, a type, a
-//! macro, ...), a `let` statement or a block statement (`if`, `match`, `loop`, `while`, `for`, `unsafe { .. }`,
-//! `{ .. }`), up to its `;` or past its first `{ .. }`. On anything else (a match arm, a field, a
-//! parameter, an enum variant, an expression) the attribute gates only that node, and the scanner does not drop it: the
-//! node and the code after it are read as shipped code. Where the reading cannot tell, it fails safe the same way: an
-//! item whose end is not reached before the bracket that closes its group gates nothing.
+//! macro, ...), a `let` statement or a block statement (`if` with its `else` chain, `match`, `loop`, `while`, `for`,
+//! `unsafe { .. }`, `async { .. }`, `const { .. }`, a labelled block, `{ .. }`), up to its `;` or past its first
+//! `{ .. }`; a match arm (up to its `,` or its block) and an expression statement (up to its `;`, only where a statement
+//! can stand, #1897). On anything else (a field, a parameter, an enum variant, a generic parameter) the attribute gates
+//! only that node, and the scanner does not drop it: the node and the code after it are read as shipped code. Where the
+//! reading cannot tell, it fails safe the same way: an item whose end is not reached before the bracket that closes its
+//! group gates nothing. A raw identifier (`r#fn`) is a name, never a keyword (#1896).
 
-use super::lex::{Kind, Tok, close_of, id, is_p, str_at, tokens_are};
+use super::lex::{Kind, Tok, close_of, id, is_p, is_sep, kw, tokens_are};
 
 /// The tokens of `#[cfg(test)]`.
 const CFG_TEST: [&str; 7] = ["#", "[", "cfg", "(", "test", ")", "]"];
@@ -20,14 +22,15 @@ const ITEM_KEYWORDS: &[&str] = &[
 const BLOCK_STATEMENTS: &[&str] = &["if", "match", "loop", "while", "for"];
 
 /// The words that may follow a qualifier (`async`, `unsafe`, `safe`, `default`) in an item: `async fn`, `unsafe impl`,
-/// `default unsafe fn`, ...; anything else after a qualifier (`unsafe {`, `async move`) is an expression.
+/// `default unsafe fn`, ...; anything else after a qualifier (`unsafe {`, `async move`) is an expression. Adding `move`
+/// here changes nothing (an equivalent mutant, #1897): `item_at` reads `move` as a macro call and finds none.
 const AFTER_QUALIFIER: &[&str] = &[
     "fn", "impl", "trait", "mod", "extern", "unsafe", "safe", "async", "const", "type", "static",
     "auto",
 ];
 
-/// Whether token `k` is inside what a `#[cfg(test)]` gates: the attribute, then the item (or `let`, or block statement)
-/// up to its `;` or past its first `{ .. }`.
+/// Whether token `k` is inside what a `#[cfg(test)]` gates: the attribute, then the item (or `let`, block statement, match
+/// arm or expression statement) up to its end.
 pub fn in_test_item(t: &[Tok], k: usize) -> bool {
     let mut j = 0;
     while j < t.len() {
@@ -35,7 +38,7 @@ pub fn in_test_item(t: &[Tok], k: usize) -> bool {
             j += 1;
             continue;
         }
-        let Some(end) = gated_end(t, j + CFG_TEST.len()) else {
+        let Some(end) = gated_end(t, j) else {
             j += 1;
             continue;
         };
@@ -47,13 +50,27 @@ pub fn in_test_item(t: &[Tok], k: usize) -> bool {
     false
 }
 
-/// The index where what the attribute before `m` gates ends, or `None` when it gates no item (or the item's end is not
-/// found inside the group that holds it).
-fn gated_end(t: &[Tok], m: usize) -> Option<usize> {
-    let m = past_attributes(t, m);
-    item_at(t, past_visibility(t, m))
-        .then(|| item_end(t, m))
-        .flatten()
+/// The index where what the attribute at `j` gates ends, or `None` when it gates nothing the reading drops (or the end is
+/// not found inside the group that holds it).
+fn gated_end(t: &[Tok], j: usize) -> Option<usize> {
+    let m = past_attributes(t, j + CFG_TEST.len());
+    let v = past_visibility(t, m);
+    let before = before_attributes(t, j).map(|p| &t[p].kind);
+    if item_at(t, v) && !const_parameter(t, v, before) {
+        return if kw(t, v) == Some("if") {
+            if_end(t, m)
+        } else {
+            item_end(t, m)
+        };
+    }
+    match before {
+        Some(Kind::P('{' | ',' | '}')) => arm_end(t, m),
+        _ => None,
+    }
+    .or_else(|| match before {
+        Some(Kind::P(';' | '{' | '}')) => statement_end(t, m),
+        _ => None,
+    })
 }
 
 /// The index after the attributes `#[..]` that start at `m`.
@@ -64,9 +81,39 @@ fn past_attributes(t: &[Tok], mut m: usize) -> usize {
     m
 }
 
+/// The token that stands before the attributes that end at the attribute at `j` (the first attribute of the node), or
+/// `None` at the start of the source.
+fn before_attributes(t: &[Tok], mut j: usize) -> Option<usize> {
+    loop {
+        let p = j.checked_sub(1)?;
+        if !is_p(t, p, ']') {
+            return Some(p);
+        }
+        // the `[` that opens this group; an attribute is `#[..]` (or `#![..]`)
+        let mut depth = 0i32;
+        let open = (0..=p).rev().find(|&q| {
+            match t[q].kind {
+                Kind::P(']') => depth += 1,
+                Kind::P('[') => depth -= 1,
+                _ => {}
+            }
+            depth == 0
+        })?;
+        let hash = if open > 0 && is_p(t, open - 1, '!') {
+            open.checked_sub(2)
+        } else {
+            open.checked_sub(1)
+        };
+        match hash {
+            Some(h) if is_p(t, h, '#') => j = h,
+            _ => return Some(p),
+        }
+    }
+}
+
 /// The index after a visibility (`pub`, `pub(crate)`, `pub(in path)`) at `m`, or `m`.
 fn past_visibility(t: &[Tok], m: usize) -> usize {
-    if id(t, m) != Some("pub") {
+    if kw(t, m) != Some("pub") {
         return m;
     }
     if is_p(t, m + 1, '(') {
@@ -76,20 +123,30 @@ fn past_visibility(t: &[Tok], m: usize) -> usize {
     }
 }
 
-/// Whether an item starts at `m` (after its attributes and visibility). The contextual words (`union`, `auto`,
-/// `default`, `safe`, `macro_rules`) count only in the shape of an item, so a field, an arm or a binding of that name
-/// is not one.
+/// Whether the `const` at `v` is a const generic parameter (`<const N: usize>`, `<A, const N: usize>`), not an item: it
+/// stands after the `<` or `,` of a generic list, never where an item can. `before` is the token before its attributes.
+fn const_parameter(t: &[Tok], v: usize, before: Option<&Kind>) -> bool {
+    kw(t, v) == Some("const") && matches!(before, Some(Kind::P('<' | ',')))
+}
+
+/// Whether an item (or a statement the attribute gates whole) starts at `m` (after its attributes and visibility). The
+/// contextual words (`union`, `auto`, `default`, `safe`, `macro_rules`) count only in the shape of an item, so a field, an
+/// arm or a binding of that name is not one. A raw identifier is never a keyword.
 fn item_at(t: &[Tok], m: usize) -> bool {
-    let Some(w) = id(t, m) else {
-        return is_p(t, m, '{');
+    let Some(w) = kw(t, m) else {
+        return is_p(t, m, '{')
+            || labelled_at(t, m)
+            || ((id(t, m).is_some() || is_sep(t, m)) && macro_call_at(t, m));
     };
     match w {
         w if ITEM_KEYWORDS.contains(&w) || BLOCK_STATEMENTS.contains(&w) => true,
-        "const" => id(t, m + 1).is_some(),
+        "const" => id(t, m + 1).is_some() || is_p(t, m + 1, '{'),
         "unsafe" => is_p(t, m + 1, '{') || qualified_at(t, m + 1),
-        "async" | "safe" | "default" => qualified_at(t, m + 1),
-        "extern" => extern_at(t, m + 1),
-        "auto" => id(t, m + 1) == Some("trait"),
+        "async" => async_block_at(t, m + 1) || qualified_at(t, m + 1),
+        "safe" | "default" => qualified_at(t, m + 1),
+        // `extern` always starts an item (a crate, a block, a function); only a raw `r#extern` is a name
+        "extern" => true,
+        "auto" => kw(t, m + 1) == Some("trait"),
         "union" => union_at(t, m + 1),
         "macro_rules" => is_p(t, m + 1, '!') && id(t, m + 2).is_some(),
         _ => macro_call_at(t, m),
@@ -98,25 +155,35 @@ fn item_at(t: &[Tok], m: usize) -> bool {
 
 /// Whether the rest of an item follows a qualifier, at `m`.
 fn qualified_at(t: &[Tok], m: usize) -> bool {
-    id(t, m).is_some_and(|w| AFTER_QUALIFIER.contains(&w)) && item_at(t, m)
+    kw(t, m).is_some_and(|w| AFTER_QUALIFIER.contains(&w)) && item_at(t, m)
 }
 
-/// Whether an `extern` item continues at `m`: an optional ABI string, then `crate`, an extern block or a function.
-fn extern_at(t: &[Tok], m: usize) -> bool {
-    let m = m + usize::from(str_at(t, m).is_some());
-    id(t, m) == Some("crate") || is_p(t, m, '{') || qualified_at(t, m)
+/// Whether the body of an `async` block starts at `m` (`async {`, `async move {`), not a closure (`async move ||`).
+fn async_block_at(t: &[Tok], m: usize) -> bool {
+    is_p(t, m, '{') || (kw(t, m) == Some("move") && is_p(t, m + 1, '{'))
+}
+
+/// Whether a labelled block or loop starts at `m`. The tokenizer drops a lifetime, so the label `'a:` is the `:` alone; a
+/// lifetime parameter with a bound (`<'a: 'b>`) is not followed by a block.
+fn labelled_at(t: &[Tok], m: usize) -> bool {
+    is_p(t, m, ':')
+        && (is_p(t, m + 1, '{')
+            || kw(t, m + 1).is_some_and(|w| matches!(w, "loop" | "while" | "for")))
 }
 
 /// Whether a `union` item continues at `m`: its name, then generics, a where clause or its fields.
 fn union_at(t: &[Tok], m: usize) -> bool {
     id(t, m).is_some()
-        && (is_p(t, m + 1, '{') || is_p(t, m + 1, '<') || id(t, m + 1) == Some("where"))
+        && (is_p(t, m + 1, '{') || is_p(t, m + 1, '<') || kw(t, m + 1) == Some("where"))
 }
 
-/// Whether a macro call that is an item or a statement starts at `m`: a path, `!`, then `(..);`, `[..];` or `{..}`. A
-/// call in parentheses or brackets without its `;` (a pattern, an argument) is not one.
+/// Whether a macro call that is an item or a statement starts at `m`: a path (it may start with `::`), `!`, then `(..);`,
+/// `[..];` or `{..}`. A call in parentheses or brackets without its `;` (a pattern, an argument) is not one.
 fn macro_call_at(t: &[Tok], mut m: usize) -> bool {
-    while id(t, m).is_some() && is_p(t, m + 1, ':') && is_p(t, m + 2, ':') {
+    if is_sep(t, m) {
+        m += 2;
+    }
+    while id(t, m).is_some() && is_sep(t, m + 1) {
         m += 3;
     }
     if id(t, m).is_none() || !is_p(t, m + 1, '!') {
@@ -147,4 +214,72 @@ fn item_end(t: &[Tok], m: usize) -> Option<usize> {
         }
     }
     Some(t.len())
+}
+
+/// The index where the `if` at `m` ends: its first block, then every `else { .. }` and `else if .. { .. }` after it, as
+/// rustc gates the whole `if` chain. `None` as `item_end`.
+fn if_end(t: &[Tok], m: usize) -> Option<usize> {
+    let mut end = item_end(t, m)?;
+    while is_p(t, end, '}') && kw(t, end + 1) == Some("else") {
+        let n = end + 2;
+        end = if is_p(t, n, '{') {
+            close_of(t, n)
+        } else if kw(t, n) == Some("if") {
+            item_end(t, n).filter(|&e| is_p(t, e, '}'))?
+        } else {
+            break;
+        };
+    }
+    Some(end)
+}
+
+/// The index where the match arm that starts at `m` ends, or `None` when `m` does not start an arm: its pattern (and
+/// guard) reach a `=>` before a `,`, a `;`, or a bracket that closes the group. The arm ends at the `}` of a block body, or
+/// before the `,` (or closing bracket) after an expression body.
+fn arm_end(t: &[Tok], m: usize) -> Option<usize> {
+    let mut q = m;
+    while q < t.len() {
+        match t[q].kind {
+            Kind::P('(' | '[' | '{') => q = close_of(t, q) + 1,
+            Kind::P('=') if is_p(t, q + 1, '>') => {
+                let body = q + 2;
+                if is_p(t, body, '{') {
+                    return Some(close_of(t, body));
+                }
+                return expression_end(t, body).filter(|&e| e >= body);
+            }
+            Kind::P(',' | ';' | ')' | ']' | '}' | '>') => return None,
+            _ => q += 1,
+        }
+    }
+    None
+}
+
+/// The index of the last token of the expression that starts at `m`: before the `,` or closing bracket at its depth.
+fn expression_end(t: &[Tok], m: usize) -> Option<usize> {
+    let mut q = m;
+    while q < t.len() {
+        match t[q].kind {
+            Kind::P('(' | '[' | '{') => q = close_of(t, q) + 1,
+            Kind::P(',' | ';' | ')' | ']' | '}') => return q.checked_sub(1),
+            _ => q += 1,
+        }
+    }
+    None
+}
+
+/// The index of the `;` that ends the expression statement that starts at `m`, or `None` when a `,`, a bracket that closes
+/// the group, a block or an arrow comes first (a closure parameter, a field or a parameter is not a statement).
+fn statement_end(t: &[Tok], m: usize) -> Option<usize> {
+    let mut q = m;
+    while q < t.len() {
+        match t[q].kind {
+            Kind::P(';') => return Some(q),
+            Kind::P('(' | '[') => q = close_of(t, q) + 1,
+            Kind::P('=') if is_p(t, q + 1, '>') => return None,
+            Kind::P('{' | ',' | ')' | ']' | '}') => return None,
+            _ => q += 1,
+        }
+    }
+    None
 }

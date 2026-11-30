@@ -178,10 +178,10 @@ const PROGRAM_CASES: &[(&str, &str, Option<&str>, bool)] = &[
         false,
     ),
     (
-        "#1862 the else of a test if is read as shipped",
+        "#1897 the else of a test if is test code, as rustc gates the whole if",
         "fn f() { #[cfg(test)] if a { g() } else { Command::new(\"sh\"); } }",
         Some("sh"),
-        false,
+        true,
     ),
     // real test items stay test code
     (

@@ -336,6 +336,368 @@ pub const IN_TEST_CASES: &[(&str, &str, bool)] = &[
         "fn f() { #[cfg(test)] { TcpStream::connect(a); } }",
         true,
     ),
+    (
+        "#1896 a connect after a test match arm named r#let",
+        "fn f(x: u8) { match x { #[cfg(test)] r#let => r#let, _ => { TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#let",
+        "fn f() { S { #[cfg(test)] r#let: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#fn",
+        "fn f() { S { #[cfg(test)] r#fn: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#mod",
+        "fn f() { S { #[cfg(test)] r#mod: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#use",
+        "fn f() { S { #[cfg(test)] r#use: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#impl",
+        "fn f() { S { #[cfg(test)] r#impl: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#struct",
+        "fn f() { S { #[cfg(test)] r#struct: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#enum",
+        "fn f() { S { #[cfg(test)] r#enum: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#trait",
+        "fn f() { S { #[cfg(test)] r#trait: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#type",
+        "fn f() { S { #[cfg(test)] r#type: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#static",
+        "fn f() { S { #[cfg(test)] r#static: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#if",
+        "fn f() { S { #[cfg(test)] r#if: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#match",
+        "fn f() { S { #[cfg(test)] r#match: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#loop",
+        "fn f() { S { #[cfg(test)] r#loop: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#while",
+        "fn f() { S { #[cfg(test)] r#while: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#for",
+        "fn f() { S { #[cfg(test)] r#for: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#const",
+        "fn f() { S { #[cfg(test)] r#const: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#unsafe",
+        "fn f() { S { #[cfg(test)] r#unsafe: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#async",
+        "fn f() { S { #[cfg(test)] r#async: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#extern",
+        "fn f() { S { #[cfg(test)] r#extern: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test struct field named r#pub",
+        "fn f() { S { #[cfg(test)] r#pub: 1, b: { TcpStream::connect(a) } }; }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test closure parameter named r#fn",
+        "fn f() { g(|#[cfg(test)] r#fn: u8| { TcpStream::connect(a); }); }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test arm named r#extern",
+        "fn f(x: u8) { match x { #[cfg(test)] r#extern => (), _ => { TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test arm named r#unsafe",
+        "fn f(x: u8) { match x { #[cfg(test)] r#unsafe => (), _ => { TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test arm named r#async",
+        "fn f(x: u8) { match x { #[cfg(test)] r#async => (), _ => { TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test arm named r#pub",
+        "fn f(x: u8) { match x { #[cfg(test)] r#pub => (), _ => { TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1896 a connect in a fn after a test const generic parameter",
+        "fn run<#[cfg(test)] const N: usize>() { TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1896 a connect in an impl after a test const generic parameter",
+        "impl<#[cfg(test)] const N: usize> X { fn f() { TcpStream::connect(a); } }",
+        false,
+    ),
+    (
+        "#1896 a connect after a second test const generic parameter",
+        "fn run<A, #[cfg(test)] const N: usize>() { TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test const generic parameter with another attribute",
+        "fn run<#[a] #[cfg(test)] const N: usize>() { TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1896 a connect after a test const generic parameter with a default",
+        "struct S<#[cfg(test)] const N: usize = 1>(u8);
+fn f() { TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "a test const item after a semicolon",
+        "fn f() { g(); #[cfg(test)] const X: u8 = g(TcpStream::connect(a)); }",
+        true,
+    ),
+    (
+        "a test const item in an impl",
+        "impl X { #[cfg(test)] const X: u8 = g(TcpStream::connect(a)); }",
+        true,
+    ),
+    (
+        "#1897 a const that is not an item or a block is not read as one",
+        "macro_rules! m { ($x:ident) => { call(#[cfg(test)] const $x, { TcpStream::connect(a) }) } }",
+        false,
+    ),
+    (
+        "#1897 a test const block",
+        "fn f() { #[cfg(test)] const { TcpStream::connect(a); }; }",
+        true,
+    ),
+    (
+        "#1897 a test expression statement",
+        "fn f() { #[cfg(test)] TcpStream::connect(a).ok(); }",
+        true,
+    ),
+    (
+        "#1897 a test expression statement after a block",
+        "fn f() { if c { g() } #[cfg(test)] TcpStream::connect(a).ok(); }",
+        true,
+    ),
+    (
+        "#1897 a test expression statement after a semicolon",
+        "fn f() { g(); #[cfg(test)] TcpStream::connect(a).ok(); h(); }",
+        true,
+    ),
+    (
+        "#1897 the statement after a test expression statement",
+        "fn f() { #[cfg(test)] g(); TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1897 a closure parameter is not a statement",
+        "fn f() { |#[cfg(test)] a: u8| TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1897 a test closure parameter in a statement",
+        "fn f() { { |#[cfg(test)] a: u8| TcpStream::connect(a); } }",
+        false,
+    ),
+    (
+        "#1897 a struct field is not a statement",
+        "fn f() { S { #[cfg(test)] a: 1, b: x }; TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1897 a generic parameter is not a statement",
+        "fn f<#[cfg(test)] T: Tr>() { TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1897 a second generic parameter is not an arm",
+        "fn f<A, #[cfg(test)] T: Tr>(x: u8) -> u8 { match x { _ => TcpStream::connect(a) } }",
+        false,
+    ),
+    (
+        "#1897 a test expression statement ends before a block",
+        "fn f() { #[cfg(test)] S { a: 1 }.run(); TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1897 a test match arm with a block",
+        "fn f(x: u8) { match x { #[cfg(test)] 0 => { TcpStream::connect(a); } _ => () } }",
+        true,
+    ),
+    (
+        "#1897 a test match arm with an expression",
+        "fn f(x: u8) { match x { #[cfg(test)] 0 => TcpStream::connect(a), _ => () } }",
+        true,
+    ),
+    (
+        "#1897 a test match arm with a guard",
+        "fn f(x: u8) { match x { #[cfg(test)] y if y == 1 => TcpStream::connect(a), _ => () } }",
+        true,
+    ),
+    (
+        "#1897 the arm after a test arm",
+        "fn f(x: u8) { match x { #[cfg(test)] 0 => g(), _ => TcpStream::connect(a) } }",
+        false,
+    ),
+    (
+        "#1897 the arm after a test block arm",
+        "fn f(x: u8) { match x { #[cfg(test)] 0 => { g() } _ => TcpStream::connect(a) } }",
+        false,
+    ),
+    (
+        "#1897 the last arm after a test arm in a nested call",
+        "fn f(x: u8) { match x { #[cfg(test)] 0 => g(h(1, 2)), _ => TcpStream::connect(a) } }",
+        false,
+    ),
+    (
+        "#1897 a test arm after another arm",
+        "fn f(x: u8) { match x { 1 => (), #[cfg(test)] 0 => TcpStream::connect(a), _ => () } }",
+        true,
+    ),
+    (
+        "#1897 a test async block",
+        "fn f() { #[cfg(test)] async { TcpStream::connect(a); }; }",
+        true,
+    ),
+    (
+        "#1897 a test async move block",
+        "fn f() { #[cfg(test)] async move { TcpStream::connect(a); }; }",
+        true,
+    ),
+    (
+        "#1897 a test async closure is still not a block",
+        "fn f() { call(#[cfg(test)] async move || a, TcpStream::connect(a)) }",
+        false,
+    ),
+    (
+        "#1897 a test labelled block",
+        "fn f() { #[cfg(test)] 'a: { TcpStream::connect(a); } }",
+        true,
+    ),
+    (
+        "#1897 a test labelled loop",
+        "fn f() { #[cfg(test)] 'a: loop { TcpStream::connect(a); } }",
+        true,
+    ),
+    (
+        "#1897 a lifetime parameter bound is not a labelled block",
+        "fn f<#[cfg(test)] 'a: 'b>() { TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1897 a test macro call with a leading path separator",
+        "fn f() { #[cfg(test)] ::a::m!{ TcpStream::connect(a) } }",
+        true,
+    ),
+    (
+        "#1897 the else of a test if",
+        "fn f() { #[cfg(test)] if a { g() } else { TcpStream::connect(a); } }",
+        true,
+    ),
+    (
+        "#1897 the else if of a test if",
+        "fn f() { #[cfg(test)] if a { g() } else if b { h() } else { TcpStream::connect(a); } }",
+        true,
+    ),
+    (
+        "#1897 the code after a test if else",
+        "fn f() { #[cfg(test)] if a { g() } else { h() } TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1897 an else on a test let is not an if",
+        "fn f() { #[cfg(test)] let Some(a) = b else { return }; TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1897 a #[test] alone is not a cfg(test)",
+        "#[test] fn f() { TcpStream::connect(a); }",
+        false,
+    ),
+];
+
+/// `(what, source, token index, inside a #[cfg(test)] item)`: the reading of a token that is not an identifier, which
+/// pins where a gated item ends (the `;` or `}` that closes it is inside it, the token after it is not; #1897).
+pub const IN_TEST_END_CASES: &[(&str, &str, usize, bool)] = &[
+    (
+        "the closing brace of a test fn",
+        "#[cfg(test)] fn f() {}",
+        12,
+        true,
+    ),
+    (
+        "the token after a test fn",
+        "#[cfg(test)] fn f() {} x",
+        13,
+        false,
+    ),
+    (
+        "the semicolon of a test use",
+        "#[cfg(test)] use a;",
+        9,
+        true,
+    ),
+    (
+        "the token after a test use",
+        "#[cfg(test)] use a; x",
+        10,
+        false,
+    ),
+    (
+        "the attribute of a test fn",
+        "x #[cfg(test)] fn f() {}",
+        1,
+        true,
+    ),
+    (
+        "the token before a test attribute",
+        "x #[cfg(test)] fn f() {}",
+        0,
+        false,
+    ),
 ];
 
 /// The cases of `IN_TEST_CASES` whose reading is not the one wanted, each as `what: source`.
@@ -348,6 +710,12 @@ pub fn wrong_in_test_flags() -> Vec<String> {
             .collect();
         assert_eq!(at.len(), 1, "{what}: one TcpStream in {src}");
         if in_test_item(&t, at[0]) != *in_test {
+            wrong.push(format!("{what}: {src}"));
+        }
+    }
+    for (what, src, k, in_test) in IN_TEST_END_CASES {
+        let t = tokenize(src);
+        if in_test_item(&t, *k) != *in_test {
             wrong.push(format!("{what}: {src}"));
         }
     }
