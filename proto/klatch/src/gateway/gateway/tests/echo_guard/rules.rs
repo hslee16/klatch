@@ -36,7 +36,13 @@ pub(super) const SINKS: &[&str] = &[
     "invalid",
     "refused",
     "reserved",
+    "Other",
     "Err",
+];
+
+/// The constructors and structs that take their text as it is, so a bare value moved into one is an echo (#1870).
+pub(super) const MOVING_SINKS: &[&str] = &[
+    "Invalid", "NotFound", "Backend", "Busy", "Bad", "Other", "Refused", "Conflict",
 ];
 
 /// The calls whose text is a panic message: a sink for the format inside, never a reason to exempt a helper (#1849).
@@ -125,7 +131,7 @@ pub(super) const NON_TEXT_FIELDS: &[&str] = &["rule", "secs_left", "held_secs", 
 
 /// The methods that turn a value into text (or keep it text) with no format string: the conversions, and the methods
 /// of text, paths and lists that return text made of the value (`join`, `to_uppercase`, `trim`, ..., #1849).
-const CONVERSIONS: &[&str] = &[
+pub(super) const CONVERSIONS: &[&str] = &[
     "to_string",
     "clone",
     "into",
@@ -171,10 +177,18 @@ const CONVERSIONS: &[&str] = &[
 ];
 
 /// The types whose constructors turn their argument into text: `String::from(x)` (#1849).
-const TEXT_TYPES: &[&str] = &["String", "str", "Cow", "ToString", "ToOwned"];
+pub(super) const TEXT_TYPES: &[&str] = &["String", "str", "Cow", "ToString", "ToOwned"];
 
 /// The roots of an expression that is not a value turned into text: a constructor, a format or a shown value.
-const NOT_A_VALUE_ROOT: &[&str] = &["String", "format", "shown", "shown_path", "audit_target"];
+const NOT_A_VALUE_ROOT: &[&str] = &[
+    "String",
+    "format",
+    "concat",
+    "stringify",
+    "shown",
+    "shown_path",
+    "audit_target",
+];
 
 /// Whether the expression is exactly one call of `shown` (or `shown_path` or `audit_target`): the identifier (alone or
 /// as the last path segment) and then a parenthesis that closes at the very end. `xshown(..)` and `shown(a).b` are not.
@@ -330,24 +344,72 @@ pub(super) fn field_and_value(piece: &[Tok]) -> (Option<&str>, &[Tok]) {
 }
 
 /// Whether a sink argument is a value turned into text with no format string: `x.to_string()`, `x.clone()`,
-/// `x.into()`, `names.join(..)`, a conversion at the top level of the argument (not inside a call it contains), or a
-/// text constructor of a value (`String::from(x)`).
+/// `x.into()`, `names.join(..)`, a conversion at the top level of the argument (not inside a call it contains), a
+/// text constructor of a value (`String::from(x)`, also by a full path or `<String as From<&str>>::from(x)`), or a
+/// block or an `if` or `match` whose value is one (#1873).
 pub(super) fn is_bare_conversion(piece: &[Tok]) -> bool {
     let piece = piece.strip_prefix(&[Tok::P('&')]).unwrap_or(piece);
-    let rooted =
-        matches!(piece.first(), Some(Tok::Id(r)) if !NOT_A_VALUE_ROOT.contains(&r.as_str()));
-    (rooted && converts_at_top(piece) || constructs_text(piece))
-        && !is_safe(piece)
-        && !piece.contains(&Tok::Id("format".into()))
+    if is_safe(piece) || piece.contains(&Tok::Id("format".into())) {
+        return false;
+    }
+    let rooted = match piece.first() {
+        Some(Tok::Id(r)) => !NOT_A_VALUE_ROOT.contains(&r.as_str()),
+        first => matches!(first, Some(Tok::P('(' | '[' | '*'))),
+    };
+    (rooted && converts_at_top(piece))
+        || constructs_text(piece)
+        || block_values(piece).any(is_bare_conversion)
 }
 
-/// Whether the piece is a call of a text constructor (`String::from(x)`, `Cow::from(x)`) with an argument that is not
-/// safe.
+/// The value expressions of a block-like piece: `{ a; b }` gives `b`, `if c { a } else { b }` gives `a` and `b`, and
+/// `match x { p => a, q => b }` gives `a` and `b`. Nothing for any other piece.
+fn block_values(piece: &[Tok]) -> impl Iterator<Item = &[Tok]> {
+    let is_match = piece.first() == Some(&Tok::Id("match".into()));
+    let blocklike = matches!(piece.first(), Some(Tok::P('{')))
+        || matches!(piece.first(), Some(Tok::Id(w)) if ["if", "match", "unsafe"].contains(&w.as_str()));
+    let mut out: Vec<&[Tok]> = Vec::new();
+    let mut depth = 0i32;
+    let mut open = 0;
+    for (k, tok) in piece.iter().enumerate().filter(|_| blocklike) {
+        match tok {
+            Tok::P('(' | '[') => depth += 1,
+            Tok::P(')' | ']') => depth -= 1,
+            Tok::P('{') if depth == 0 => open = k,
+            Tok::P('}') if depth == 0 => {
+                let body = &piece[open + 1..k];
+                if is_match {
+                    out.extend(split_args(body).into_iter().filter_map(arm_value));
+                } else {
+                    out.extend(body.rsplit(|t| *t == Tok::P(';')).next());
+                }
+            }
+            _ => {}
+        }
+    }
+    out.into_iter()
+}
+
+/// The value of a match arm `pattern => value`.
+fn arm_value(arm: &[Tok]) -> Option<&[Tok]> {
+    let at = arm
+        .windows(2)
+        .position(|w| w == [Tok::P('='), Tok::P('>')])?;
+    Some(&arm[at + 2..])
+}
+
+/// Whether the piece is a call of a text constructor (`String::from(x)`, `Cow::from(x)`, `std::string::String::from(x)`,
+/// `<String as From<&str>>::from(x)`) with an argument that is not safe.
 fn constructs_text(piece: &[Tok]) -> bool {
-    let typed = matches!(piece.first(), Some(Tok::Id(r)) if TEXT_TYPES.contains(&r.as_str()));
     let Some(open) = piece.iter().position(|x| *x == Tok::P('(')) else {
         return false;
     };
+    let is_text_type =
+        |t: Option<&Tok>| matches!(t, Some(Tok::Id(r)) if TEXT_TYPES.contains(&r.as_str()));
+    // `Type::fn(` : the type is four tokens before the parenthesis; a qualified `<Type as Tr>::fn(` starts with it
+    let at = open.checked_sub(4).and_then(|j| piece.get(j));
+    let typed = (is_text_type(at)
+        && piece.get(open - 3..open - 1) == Some(&[Tok::P(':'), Tok::P(':')][..]))
+        || (piece.first() == Some(&Tok::P('<')) && is_text_type(piece.get(1)));
     let args = piece.get(open + 1..close_of(piece, open)).unwrap_or(&[]);
     typed && split_args(args).iter().any(|a| !is_safe(a))
 }

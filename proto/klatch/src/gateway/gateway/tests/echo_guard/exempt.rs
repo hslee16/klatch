@@ -92,7 +92,7 @@ fn helpers(items: &Items) -> impl Iterator<Item = Helper<'_>> {
 }
 
 /// Whether `root` is bound again in `(from, k)`: in a `let` or `for` pattern, or in a match arm pattern.
-fn rebinds(code: &Code, from: usize, k: usize, root: &str) -> bool {
+pub(super) fn rebinds(code: &Code, from: usize, k: usize, root: &str) -> bool {
     (from + 1..k)
         .any(|j| code.id(j) == Some(root) && (in_let_pattern(code, j) || in_arm_pattern(code, j)))
 }
@@ -138,37 +138,69 @@ struct Checked<'a> {
 }
 
 impl Checked<'_> {
-    /// Whether the helper has a call in the file and every call passes, at parameter `index`, a value the scan reads.
+    /// Whether the helper has a call in the file, is used nowhere else (a function pointer reaches it from callers
+    /// that are not read, #1873) and every call passes, at parameter `index`, a value the scan reads.
     fn callers(&self, h: &Helper, index: usize) -> bool {
         let code = self.code;
-        let calls: Vec<usize> = (0..code.len())
-            .filter(|&j| code.id(j) == Some(h.name) && code.prev_id(j) != Some("fn"))
-            .filter(|&j| code.p(j + 1, '(') && !(h.start <= j && j <= h.end))
+        let uses: Vec<usize> = (0..code.len())
+            .filter(|&j| code.id(j) == Some(h.name) && !is_definition(code, j))
+            .filter(|&j| !(h.start <= j && j <= h.end))
             .collect();
-        !calls.is_empty() && calls.iter().all(|&j| self.passes_read_value(j, index))
+        let called = |j: usize| code.p(j + 1, '(');
+        !uses.is_empty()
+            && uses.iter().all(|&j| called(j))
+            && uses.iter().all(|&j| self.passes_read_value(j, index))
     }
 
-    /// Whether the call at `j` passes, at `index`, a value the scan reads (each part of a tuple, if it is one).
+    /// Whether the call at `j` passes, at `index`, a value the scan reads.
     fn passes_read_value(&self, j: usize, index: usize) -> bool {
         let close = self.code.close(j + 1);
         let args = split_args(self.code.inner(j + 1, close));
-        args.get(index).is_some_and(|arg| match arg {
-            [Tok::P('('), inner @ .., Tok::P(')')] if !inner.is_empty() => split_args(inner)
-                .iter()
-                .all(|part| self.is_read_value(j, part)),
-            _ => self.is_read_value(j, arg),
-        })
+        args.get(index)
+            .is_some_and(|arg| self.is_read_value(j, arg))
     }
 
     /// Whether a value passed by the call at `j` is one the scan reads: a safe value, a format, a conversion (found at
-    /// the call), or a name bound by a let before the call in the same function (its formats are read).
+    /// the call), each part of a tuple, or a name bound by a let before the call in the same function whose own value
+    /// is read there (`let m = name; refuse(m)` is not, #1873).
     fn is_read_value(&self, j: usize, arg: &[Tok]) -> bool {
         let arg = arg.strip_prefix(&[Tok::P('&')]).unwrap_or(arg);
+        if let [Tok::P('('), inner @ .., Tok::P(')')] = arg
+            && !inner.is_empty()
+        {
+            return split_args(inner)
+                .iter()
+                .all(|part| self.is_read_value(j, part));
+        }
         let formats = arg.iter().any(|x| matches!(x, Tok::Id(m) if m == "format"));
-        let f = self.items.fn_start_at(j);
-        let let_bound = matches!(arg, [Tok::Id(x)] if self.items.lets.iter().any(|l| {
-            l.name == *x && l.start < j && self.items.fn_start_at(l.start) == f
-        }));
-        is_safe(arg) || formats || is_bare_conversion(arg) || let_bound
+        formats || is_safe(arg) || is_bare_conversion(arg) || self.let_value_is_read(j, arg)
     }
+
+    /// Whether `arg` is a plain name bound by a let before `j` in the same function whose value is read.
+    fn let_value_is_read(&self, j: usize, arg: &[Tok]) -> bool {
+        let [Tok::Id(x)] = arg else {
+            return false;
+        };
+        let f = self.items.fn_start_at(j);
+        self.items
+            .lets
+            .iter()
+            .filter(|l| l.name == *x && l.start < j && self.items.fn_start_at(l.start) == f)
+            .any(|l| {
+                let init = self.let_init(l);
+                !init.is_empty() && self.is_read_value(l.start, init)
+            })
+    }
+
+    /// The tokens a let binds its name to: after its first `=`.
+    fn let_init(&self, l: &super::items::Let) -> &[Tok] {
+        let eq = (l.start..l.end)
+            .find(|&m| self.code.p(m, '=') && !self.code.p(m + 1, '=') && !self.code.p(m + 1, '>'));
+        eq.map_or(&[], |e| self.code.t.get(e + 1..l.end).unwrap_or(&[]))
+    }
+}
+
+/// Whether the identifier at `j` defines a function or a let binding.
+fn is_definition(code: &Code, j: usize) -> bool {
+    matches!(code.prev_id(j), Some("fn" | "let" | "mut"))
 }

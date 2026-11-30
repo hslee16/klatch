@@ -74,7 +74,13 @@ fn starts_an_item(t: &[Tok], mut k: usize) -> bool {
             k = close_of(t, k) + 1;
         }
     }
-    matches!(t.get(k), Some(Tok::Id(w)) if ITEM_KEYWORDS.contains(&w.as_str()))
+    match t.get(k) {
+        // `union` and `macro_rules` are valid names too (a pattern, a field): an item only with its own next token
+        Some(Tok::Id(w)) if w == "union" => matches!(t.get(k + 1), Some(Tok::Id(_))),
+        Some(Tok::Id(w)) if w == "macro_rules" => t.get(k + 1) == Some(&Tok::P('!')),
+        Some(Tok::Id(w)) => ITEM_KEYWORDS.contains(&w.as_str()),
+        _ => false,
+    }
 }
 
 /// The index after the attributes `#[..]` that start at `k`.

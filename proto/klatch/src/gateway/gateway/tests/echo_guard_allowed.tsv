@@ -75,3 +75,4 @@ gateway/gateway.rs	new	"{e}"	e	the store's own missing-feature error from requir
 gateway/gateway/roles.rs	credential_refusal	"<expression>"	why.into()	why is the &'static str of credential_ended (revoked or expired), text of the code; the callers bind it in a match arm, which the scan cannot read (#1843)
 gateway/gateway/roles.rs	refuse_admin	"<expression>"	reason.into()	reason is the &'static str of a floor or admin_agent_refusal, text of the code; one caller binds it in a match arm, which the scan cannot read (#1843)
 session/methods.rs	params	"<expression>"	id.to_string()	id is the JSON-RPC request id, the id field of the frame that the protocol must echo, not message text; params is pub(crate), so its callers are not read (#1843)
+gateway/gateway/checks.rs	invalid	"<moved>"	what	a pub(super) helper whose every call is in checks.rs and passes a literal or a format! of constants (the bad-shape messages of the validators)

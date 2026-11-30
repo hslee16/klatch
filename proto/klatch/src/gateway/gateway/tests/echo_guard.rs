@@ -21,6 +21,7 @@ mod allowlist;
 mod cases;
 mod exempt;
 mod holes;
+mod holes_more;
 mod items;
 mod lex;
 mod rules;
@@ -123,6 +124,34 @@ fn the_scanner_flags_each_hole_the_reviews_found() {
     }
     for (what, src) in holes::SAFE {
         assert!(echoes(src).is_empty(), "flagged: {what}: {:?}", echoes(src));
+    }
+}
+
+#[test]
+fn the_scanner_flags_each_shape_the_review_of_1871_found() {
+    let missed: Vec<&str> = holes_more::FLAGGED
+        .iter()
+        .filter(|(_, src)| echoes(src).is_empty())
+        .map(|(what, _)| *what)
+        .collect();
+    assert!(missed.is_empty(), "not flagged: {missed:#?}");
+    let wrong: Vec<&str> = holes_more::SAFE
+        .iter()
+        .filter(|(_, src)| !echoes(src).is_empty())
+        .map(|(what, _)| *what)
+        .collect();
+    assert!(wrong.is_empty(), "flagged: {wrong:#?}");
+}
+
+#[test]
+fn every_conversion_method_and_text_type_alone_makes_a_value_text() {
+    for m in rules::CONVERSIONS {
+        let src = format!("fn f() {{ Err(Error::Invalid(name.{m}())) }}");
+        assert!(!echoes(&src).is_empty(), "not flagged: .{m}()");
+    }
+    for t in rules::TEXT_TYPES {
+        let src = format!("fn f() {{ Err(Error::Invalid({t}::from(name))) }}");
+        assert!(!echoes(&src).is_empty(), "not flagged: {t}::from");
     }
 }
 
