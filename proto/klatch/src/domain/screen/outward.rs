@@ -75,7 +75,7 @@ fn private_range(first: u16, second: u16) -> bool {
 /// Kept to ones that are rare in engineering talk (`reorg`, `performance review`, `settlement`, `unpatched` were
 /// dropped after the review of #1734: they are everyday words there); they will miss most private matter, which has
 /// no tell.
-const CONFIDENTIAL: &[&str] = &[
+pub(super) const CONFIDENTIAL: &[&str] = &[
     "layoff",
     "laid off",
     "redundancies",
