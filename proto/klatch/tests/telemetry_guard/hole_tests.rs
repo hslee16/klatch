@@ -215,7 +215,6 @@ fn the_https_check_of_the_base_is_pinned_whole() {
     let call = "require_https_base\n";
     let call_at = script.find(&format!("}}\n{call}")).unwrap() + 2;
     let function = &script[check_start..call_at];
-    let fetch_at = script.find("if command -v curl").unwrap();
     let plants: Vec<(&str, String)> = vec![
         (
             "fail arm lets through",
@@ -248,7 +247,7 @@ fn the_https_check_of_the_base_is_pinned_whole() {
             script.replace(&format!("\n{call}"), "\n"),
         ),
         ("check moved after the first fetch definition", {
-            let moved = script.replacen(&format!("{call}"), "", 1);
+            let moved = script.replacen(call, "", 1);
             moved.replacen("sha256_of() {", &format!("{call}sha256_of() {{"), 1)
         }),
         (
@@ -284,7 +283,6 @@ fn the_https_check_of_the_base_is_pinned_whole() {
                 .replacen("\nsha256_of() {", "\nX\nsha256_of() {", 1),
         ),
     ];
-    let _ = fetch_at;
     for (name, mutant) in &plants {
         assert_ne!(mutant, &script, "plant did not change the script: {name}");
         assert!(
