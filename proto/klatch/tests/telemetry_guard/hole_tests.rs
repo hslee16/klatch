@@ -155,6 +155,9 @@ fn the_installer_fetches_only_base_or_github_urls_through_its_own_fetch_lines() 
         .filter(|l| installer_problems(&format!("{script}{l}\n")).is_empty())
         .collect();
     assert!(accepted.is_empty(), "accepted: {accepted:#?}");
+    // the one BASE line is required: a script without it is refused
+    let base = script.lines().find(|l| l.starts_with("BASE=")).unwrap();
+    assert!(!installer_problems(&script.replace(base, "")).is_empty());
 }
 
 const GITHUB_OR_LOOPBACK: Scope = Scope {

