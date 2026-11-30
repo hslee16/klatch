@@ -1,7 +1,9 @@
 //! The pipe-into-a-shell rule (#1863): no document tells anyone to run a download without reading it first. A line is
 //! refused when a stage of a pipeline after a fetch runs a shell or an interpreter (however the pipe is spaced, `|&`
 //! included, behind `sudo` or `env`, by path or with a version), or when a shell is handed a fetch's output through
-//! `$(..)`, `<(..)` or backquotes. A fetch is a stage that names curl, wget or a `fetch` helper, or holds a url.
+//! `$(..)`, `<(..)` or backquotes. A fetch is a stage that names curl, wget or a `fetch` helper, or holds a url. The first
+//! rule's substring test is kept as a floor, so nothing it refused is accepted (it also refuses `| sha256sum` and
+//! `|| sh`, which no document holds).
 
 use super::fetch_lines::{dequoted, word_at};
 
@@ -105,7 +107,15 @@ fn substituted_into_a_runner(line: &str) -> bool {
     substituted && line.split_ascii_whitespace().any(is_runner)
 }
 
+/// The first rule (#1847): a line that says curl or wget and holds `| sh`, `| bash`, `|sh` or `|bash`.
+fn first_rule(line: &str) -> bool {
+    let piped = ["| sh", "| bash", "|sh", "|bash"]
+        .iter()
+        .any(|p| line.contains(p));
+    piped && (line.contains("curl") || line.contains("wget"))
+}
+
 /// Whether a line fetches a script and runs it without reading it first.
 pub fn pipes_a_download_into_a_shell(line: &str) -> bool {
-    piped_into_a_runner(line) || substituted_into_a_runner(line)
+    first_rule(line) || piped_into_a_runner(line) || substituted_into_a_runner(line)
 }

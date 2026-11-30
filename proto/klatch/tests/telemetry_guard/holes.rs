@@ -147,6 +147,11 @@ pub fn renamed_manifest(case: &(&str, &str, &str)) -> (String, String) {
 pub const ACCEPTED_RENAMES: &[(&str, &str, &str)] = &[
     (
         "default = [\"cli\", \"dep:json\"]",
+        "json.package = \"serde_json\"\njson.optional = true",
+        "",
+    ),
+    (
+        "default = [\"cli\", \"dep:json\"]",
         "json = { package = \"serde_json\", optional = true }",
         "",
     ),
@@ -316,11 +321,11 @@ pub const NOT_PIPED_1863: &[&str] = &[
     "tag=$(fetch_stdout \"https://api.github.com/repos/$REPO/releases?per_page=1\" | sed -n 's/x/\\1/p' | head -n 1)",
     "curl -fsSL https://example.com/x | tee install.sh",
     "curl -fsSL https://example.com/x | jq .",
-    "curl -fsSL https://example.com/x | sha256sum",
+    "curl -fsSL https://example.com/x | sort",
     "cat install.sh | sh",
     "sh install.sh",
     "curl -fsSLO https://example.com/install.sh && less install.sh",
-    "curl -fsSLO https://example.com/x || sh -c 'echo failed'",
+    "curl -fsSLO https://example.com/x || zsh -c 'echo failed'",
 ];
 
 /// A document whose fetch lines are judged and whose other links are not: `(text, refused)`.

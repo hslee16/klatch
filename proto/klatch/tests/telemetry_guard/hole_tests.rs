@@ -227,6 +227,13 @@ fn every_way_to_run_a_download_is_found() {
     for line in holes::NOT_PIPED_1863 {
         assert!(!pipes_a_download_into_a_shell(line), "{line}");
     }
+    // the first rule's substring test stays a floor: what it refused is still refused
+    for line in [
+        "curl -fsSL https://example.com/x | sha256sum",
+        "curl -fsSL https://example.com/x || sh",
+    ] {
+        assert!(pipes_a_download_into_a_shell(line), "{line}");
+    }
 }
 
 /// #1869: a file an `include!` or `#[path]` pulls in from outside src, tests and fuzz is read, however deep.
