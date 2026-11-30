@@ -14,6 +14,8 @@ pub(super) struct Func {
     pub texty: bool,
     pub public: bool,
     pub params: Vec<Vec<String>>,
+    /// The parameters whose type is an owned `String` (a value a constructor can take as it is).
+    pub owned: Vec<String>,
 }
 
 /// The parameter names of a function (by body span) or a closure (from its `|..|` to the end of its statement).
@@ -113,6 +115,7 @@ fn function_at(code: &Code, k: usize) -> Option<(Func, Params)> {
         end,
         texty,
         public: is_public(code, k),
+        owned: owned_params(code, open, close),
         params: fn_param_positions(code, open, close)
             .into_iter()
             .map(|at| at.into_iter().filter(|n| names.contains(n)).collect())
@@ -160,6 +163,14 @@ fn fn_param_names(code: &Code, open: usize, close: usize) -> Vec<String> {
         }
     }
     names
+}
+
+/// The names of the parameters of type `String` (not a reference): `name: String`, `mut name: String`.
+fn owned_params(code: &Code, open: usize, close: usize) -> Vec<String> {
+    (open + 1..close)
+        .filter(|&j| code.p(j + 1, ':') && !code.p(j + 2, ':') && code.id(j + 2) == Some("String"))
+        .filter_map(|j| code.id(j).map(str::to_string))
+        .collect()
 }
 
 /// The names each parameter of a list binds, by position: `(a: A, (b, c): (B, C))` is `[[a], [b, c]]`; a receiver

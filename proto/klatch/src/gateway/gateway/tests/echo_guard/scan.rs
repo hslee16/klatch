@@ -1,11 +1,11 @@
 //! The scan of one file: the format strings that reach an error text, a `push_str` into a message a sink reads, and
 //! the arguments of a sink that concatenate or convert a value with no format string.
 
-use super::exempt::Exemption;
+use super::exempt::{Exemption, rebinds};
 use super::items::Items;
 use super::lex::Tok;
 use super::rules::{
-    Echo, FORMAT_MACROS, NON_TEXT_FIELDS, SHOWN, always_a_sink, field_and_value,
+    Echo, FORMAT_MACROS, MOVING_SINKS, NON_TEXT_FIELDS, SHOWN, always_a_sink, field_and_value,
     holds_only_format_args, is_bare_conversion, is_safe, placeholder_values, template_index,
 };
 use super::sinks::{Sinks, Span};
@@ -140,8 +140,12 @@ impl Scan<'_> {
                 found.push(self.echo(a, "<concatenation>", inner));
             }
             let values = split_args(inner).into_iter().filter_map(text_value);
-            for value in values.filter(|v| self.is_raw_conversion(a, v)) {
-                found.push(self.echo(a, "<expression>", value));
+            for value in values {
+                if self.is_raw_conversion(a, value) {
+                    found.push(self.echo(a, "<expression>", value));
+                } else if self.is_moved_value(a, value) {
+                    found.push(self.echo(a, "<moved>", value));
+                }
             }
         }
     }
@@ -163,7 +167,37 @@ impl Scan<'_> {
         is_bare_conversion(value) && !exemption.holds(a, value)
     }
 
-    /// A local definition of `shown` (or `shown_path`, `audit_target`) that the file calls unqualified: a call of it
+    /// Whether a sink argument (in the constructor opened at `a`) moves a value into the text
+    /// with no conversion: a bare field path (`req.member`), or a bare `String` parameter of a public function, whose callers
+    /// in other files are not read (#1870). A private helper's parameter is read at its callers instead.
+    fn is_moved_value(&self, a: usize, value: &[Tok]) -> bool {
+        let moving = self
+            .code
+            .prev_id(a)
+            .is_some_and(|s| MOVING_SINKS.contains(&s));
+        if !moving || is_safe(value) {
+            return false;
+        }
+        let field_path = value.len() > 2
+            && value.iter().enumerate().all(|(k, t)| match t {
+                Tok::Id(_) => k % 2 == 0,
+                Tok::P('.') => k % 2 == 1,
+                _ => false,
+            })
+            && matches!(value.last(), Some(Tok::Id(_)));
+        let [Tok::Id(name)] = value else {
+            return field_path;
+        };
+        self.items.fns.iter().any(|f| {
+            f.public
+                && f.start <= a
+                && a <= f.end
+                && f.owned.contains(name)
+                && !rebinds(self.code, f.start, a, name)
+        })
+    }
+
+    /// A local definition of `shown` (or `shown_path`, `audit_target`) that the file calls, by name or by path: a call of it
     /// would count as shown although it is not the real one (#1849).
     fn shadow_echoes(&self, found: &mut Vec<Echo>) {
         let code = self.code;
@@ -172,7 +206,7 @@ impl Scan<'_> {
                 .filter(|&k| code.id(k) == Some(name) && defines(code, k))
                 .find(|&k| {
                     let (from, to) = scope_of(code, k);
-                    (from..to).any(|j| code.id(j) == Some(name) && calls_unqualified(code, j))
+                    (from..to).any(|j| code.id(j) == Some(name) && calls_by_name(code, j))
                 });
             if let Some(k) = shadowing {
                 found.push(self.echo(k, "<shadows shown>", &[Tok::Id(name.to_string())]));
@@ -203,13 +237,10 @@ fn defines(code: &Code, k: usize) -> bool {
     )
 }
 
-/// Whether the name at `k` is called with no path before it (`shown(..)`, not `crate::domain::shown(..)` nor
-/// `x.shown(..)`) and is not a definition.
-fn calls_unqualified(code: &Code, k: usize) -> bool {
-    code.p(k + 1, '(')
-        && !code.prev_p(k, ':')
-        && !code.prev_p(k, '.')
-        && code.prev_id(k) != Some("fn")
+/// Whether the name at `k` is called, by itself or by a path (`shown(..)`, `self::shown(..)`, `fake::shown(..)`,
+/// `Self::shown(..)`; not `x.shown(..)`) and is not a definition (#1873).
+fn calls_by_name(code: &Code, k: usize) -> bool {
+    code.p(k + 1, '(') && !code.prev_p(k, '.') && code.prev_id(k) != Some("fn")
 }
 
 /// Where a name defined at `k` is in scope: after its let statement to the end of the block it is in, or the whole
