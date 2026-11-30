@@ -2,7 +2,7 @@
 //! of that helper are checked instead. That holds only for a private helper whose every call in the file passes, at
 //! that parameter, a value the scan reads (#1843), and never for a parameter rebound before the sink (#1849).
 
-use super::items::Items;
+use super::items::{Items, Let};
 use super::lex::Tok;
 use super::rules::{block_values, is_bare_conversion, is_safe};
 use super::sinks::Span;
@@ -198,11 +198,17 @@ impl Checked<'_> {
     }
 
     /// The tokens a let binds its name to: after its first `=`.
-    fn let_init(&self, l: &super::items::Let) -> &[Tok] {
-        let eq = (l.start..l.end)
-            .find(|&m| self.code.p(m, '=') && !self.code.p(m + 1, '=') && !self.code.p(m + 1, '>'));
-        eq.map_or(&[], |e| self.code.t.get(e + 1..l.end).unwrap_or(&[]))
+    fn let_init(&self, l: &Let) -> &[Tok] {
+        let_init(self.code, l)
     }
+}
+
+/// The tokens a let binds its name to: after its first `=`. (The `==` and `=>` checks guard a pattern or a type that
+/// holds one before the binding, which no let does today; removing them changes no result, so no case pins them.)
+pub(super) fn let_init<'a>(code: &'a Code, l: &Let) -> &'a [Tok] {
+    let eq =
+        (l.start..l.end).find(|&m| code.p(m, '=') && !code.p(m + 1, '=') && !code.p(m + 1, '>'));
+    eq.map_or(&[], |e| code.t.get(e + 1..l.end).unwrap_or(&[]))
 }
 
 /// Whether the identifier at `j` is a field, not the function: `o.refuse`, `Opts { refuse: true }`, `refuse: bool`.

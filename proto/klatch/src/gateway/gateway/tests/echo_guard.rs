@@ -20,6 +20,7 @@
 mod allowlist;
 mod cases;
 mod exempt;
+mod followups;
 mod holes;
 mod holes_more;
 mod items;
@@ -141,6 +142,59 @@ fn the_scanner_flags_each_shape_the_review_of_1871_found() {
         .map(|(what, _)| *what)
         .collect();
     assert!(wrong.is_empty(), "flagged: {wrong:#?}");
+}
+
+#[test]
+fn the_scanner_reads_the_followups_of_1903() {
+    let missed: Vec<&str> = followups::FLAGGED
+        .iter()
+        .filter(|(_, src)| echoes(src).is_empty())
+        .map(|(what, _)| *what)
+        .collect();
+    assert!(missed.is_empty(), "not flagged: {missed:#?}");
+    let wrong: Vec<&str> = followups::SAFE
+        .iter()
+        .filter(|(_, src)| !echoes(src).is_empty())
+        .map(|(what, _)| *what)
+        .collect();
+    assert!(wrong.is_empty(), "flagged: {wrong:#?}");
+}
+
+#[test]
+fn the_print_macros_are_sinks_outside_the_cli_commands_and_the_log_macros_everywhere() {
+    let print = "fn f(member: &str) { eprintln!(\"bad {member}\"); println!(\"bad {}\", member); }";
+    let root = env!("CARGO_MANIFEST_DIR");
+    let cli = format!("{root}/src/commands/x.rs");
+    assert!(!raw_echoes("x/src/gateway/x.rs", print).is_empty());
+    assert!(!raw_echoes(&format!("{root}/src/session/x.rs"), print).is_empty());
+    assert!(raw_echoes(&cli, print).is_empty());
+    assert!(raw_echoes(&format!("{root}/src/commands/deep/x.rs"), print).is_empty());
+    for m in ["print", "println", "eprint", "eprintln"] {
+        let one = format!("fn f(member: &str) {{ {m}!(\"bad {{member}}\"); }}");
+        assert!(raw_echoes(&cli, &one).is_empty(), "{m} in a command");
+        assert!(!raw_echoes("x/src/gateway/x.rs", &one).is_empty(), "{m}");
+    }
+    // only this crate's src/commands is the CLI, whatever the checkout path or a nested src directory
+    for other in [
+        "/home/u/commands/klatch/proto/klatch/src/gateway/x.rs".to_string(),
+        "/home/u/commands/klatch/proto/klatch/src/commands_x/x.rs".to_string(),
+        format!("{root}/src/gateway/commands/x.rs"),
+        format!("{root}/src/gateway/src/commands/x.rs"),
+        format!("{root}/src/commands.rs"),
+        format!("{root}/src/commands_x/x.rs"),
+        format!("{root}/../other/src/commands/x.rs"),
+        "/other/src/commands/x.rs".to_string(),
+        "x/commands/x.rs".to_string(),
+        "commands/x.rs".to_string(),
+    ] {
+        assert!(!raw_echoes(&other, print).is_empty(), "{other}");
+    }
+    let log = "fn f(member: &str) { tracing::warn!(\"bad {member}\"); }";
+    assert!(!raw_echoes(&cli, log).is_empty());
+    // a helper that prints is a sink helper outside the CLI, and not in it
+    let helper = "fn say(m: &str) { println!(\"{}\", m); }\nfn g(a: &str) { say(a.to_string()); }";
+    assert!(!raw_echoes("x/src/gateway/x.rs", helper).is_empty());
+    assert!(raw_echoes(&cli, helper).is_empty());
 }
 
 #[test]

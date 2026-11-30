@@ -70,23 +70,22 @@ impl Items {
             .collect()
     }
 
-    /// The body start of the innermost function around `k`, if any.
-    pub fn fn_start_at(&self, k: usize) -> Option<usize> {
+    /// The innermost function around `k`, if any.
+    pub fn fn_at(&self, k: usize) -> Option<&Func> {
         self.fns
             .iter()
             .filter(|f| f.start <= k && k <= f.end)
             .min_by_key(|f| f.end - f.start)
-            .map(|f| f.start)
+    }
+
+    /// The body start of the innermost function around `k`, if any.
+    pub fn fn_start_at(&self, k: usize) -> Option<usize> {
+        self.fn_at(k).map(|f| f.start)
     }
 
     /// The name of the innermost function around `k` (empty outside any).
     pub fn func_at(&self, k: usize) -> String {
-        self.fns
-            .iter()
-            .filter(|f| f.start <= k && k <= f.end)
-            .min_by_key(|f| f.end - f.start)
-            .map(|f| f.name.clone())
-            .unwrap_or_default()
+        self.fn_at(k).map(|f| f.name.clone()).unwrap_or_default()
     }
 }
 
