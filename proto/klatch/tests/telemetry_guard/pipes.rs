@@ -161,7 +161,7 @@ fn awk_reads_stdin(after: &[&str]) -> bool {
         let joined = w
             .strip_prefix("-f")
             .or_else(|| w.strip_prefix("--file="))
-            .is_some_and(|rest| stdin(rest));
+            .is_some_and(&stdin);
         let split = matches!(w.as_str(), "-f" | "--file") && next.is_some_and(|n| stdin(&n));
         joined || split
     })
