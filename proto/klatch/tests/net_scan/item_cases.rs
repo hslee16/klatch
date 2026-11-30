@@ -68,6 +68,146 @@ const PROGRAM_CASES: &[(&str, &str, Option<&str>, bool)] = &[
         Some("sh"),
         false,
     ),
+    // #1862: a `#[cfg(test)]` on something that is not an item gates only that node; the code after it is shipped
+    (
+        "#1862 the arm after a test match arm",
+        "fn run(x: u8) { match x { #[cfg(test)] 0 => (), _ => drop(Command::new(\"sh\")) } }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the field after a test field of a struct expression",
+        "fn f() { S { #[cfg(test)] a: 1, b: Command::new(\"sh\") }; }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the body after a test parameter",
+        "fn f(#[cfg(test)] a: u8, b: u8) { Command::new(\"sh\"); }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the function after a test tail expression",
+        "fn f() { #[cfg(test)] g() }\nfn h() { Command::new(\"sh\"); }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the function after a test enum variant",
+        "enum E { #[cfg(test)] A }\nfn h() { Command::new(\"sh\"); }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the function after a test closure parameter",
+        "fn f() { call(|#[cfg(test)] a: u8| a) }\nfn h() { Command::new(\"sh\"); }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the statement after a test let",
+        "fn f() { #[cfg(test)] let a = 1; Command::new(\"sh\"); }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the statement after a test let with an else block",
+        "fn f() { #[cfg(test)] let Some(a) = b else { return }; Command::new(\"sh\"); }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the arm after a test arm named union",
+        "fn f(union: u8) { match union { #[cfg(test)] union => (), _ => drop(Command::new(\"sh\")) } }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the field after a test field named union",
+        "fn f() { S { #[cfg(test)] union: 1, b: Command::new(\"sh\") }; }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the arm after a test arm named macro_rules",
+        "fn f() { match y { #[cfg(test)] macro_rules => (), _ => drop(Command::new(\"sh\")) } }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the arm after a test arm named default",
+        "fn f() { match y { #[cfg(test)] default => (), _ => drop(Command::new(\"sh\")) } }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the arm after a test arm named auto",
+        "fn f() { match y { #[cfg(test)] auto => (), _ => drop(Command::new(\"sh\")) } }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the field after a test field named raw",
+        "fn f() { S { #[cfg(test)] raw: 1, b: Command::new(\"sh\") }; }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the arm after a test arm whose pattern is a macro",
+        "fn f() { match y { #[cfg(test)] m!{} => (), _ => drop(Command::new(\"sh\")) } }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the function after a test unsafe block",
+        "fn f() { #[cfg(test)] unsafe { g() } }\nfn h() { Command::new(\"sh\"); }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 a test async move closure is an expression, read as shipped",
+        "fn f() { call(#[cfg(test)] async move || a) }\nfn h() { Command::new(\"sh\"); }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 a test item whose end is never reached in its group",
+        "fn f() { call(#[cfg(test)] const X) }\nfn h() { Command::new(\"sh\"); }",
+        Some("sh"),
+        false,
+    ),
+    (
+        "#1862 the else of a test if is read as shipped",
+        "fn f() { #[cfg(test)] if a { g() } else { Command::new(\"sh\"); } }",
+        Some("sh"),
+        false,
+    ),
+    // real test items stay test code
+    (
+        "a test function",
+        "#[cfg(test)] fn t() { Command::new(\"sh\"); }",
+        Some("sh"),
+        true,
+    ),
+    (
+        "a test let statement",
+        "fn f() { #[cfg(test)] let c = Command::new(\"sh\"); }",
+        Some("sh"),
+        true,
+    ),
+    (
+        "a test macro item with braces",
+        "#[cfg(test)] m! { Command::new(\"sh\") }",
+        Some("sh"),
+        true,
+    ),
+    (
+        "a test macro item reached by a path",
+        "#[cfg(test)] a::m! { Command::new(\"sh\") }\nfn f() {}",
+        Some("sh"),
+        true,
+    ),
 ];
 
 /// Sources that declare `mod t;` once, directly under `#[cfg(test)]`, with only a visibility or `unsafe` between.
@@ -103,11 +243,24 @@ fn calls(src: &str) -> Vec<(Option<String>, bool)> {
         .collect()
 }
 
-/// Run every item case and the path tail case.
-pub fn check_item_cases() {
+/// The cases whose test flag is not the one wanted, each as `what: source`; all of them are listed, not the first.
+fn wrong_test_flags() -> Vec<String> {
+    let mut wrong = Vec::new();
     for (what, src, program, in_test) in PROGRAM_CASES {
         let want = (program.map(str::to_string), *in_test);
-        assert_eq!(calls(src), [want], "{what}: {src}");
+        if calls(src) != [want] {
+            wrong.push(format!("{what}: {src}"));
+        }
+    }
+    wrong.extend(super::gated_cases::wrong_in_test_flags());
+    wrong
+}
+
+/// Run every item case and the path tail case.
+pub fn check_item_cases() {
+    let wrong = wrong_test_flags();
+    assert!(wrong.is_empty(), "wrong test flag:\n{}", wrong.join("\n"));
+    for (what, src, program, _) in PROGRAM_CASES {
         let arg = program.map_or_else(|| "argument".to_string(), |p| format!("\"{p}\""));
         let texts: Vec<String> = command_new_calls(src).into_iter().map(|(_, s)| s).collect();
         assert_eq!(texts, [format!("Command::new({arg})")], "{what}: {src}");

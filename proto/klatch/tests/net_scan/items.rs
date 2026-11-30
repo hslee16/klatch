@@ -1,11 +1,12 @@
 //! Items read from tokens: `mod name;` declarations and their attributes, the files a `#[path]` or `include!` names, the
-//! places a program is started through `Command`, the items under `#[cfg(test)]`, and the crate's sources to scan.
+//! places a program is started through `Command` (whether under `#[cfg(test)]` is read by `gated`), and the crate's
+//! sources to scan.
 
 use std::path::{Path, PathBuf};
 
+use super::gated::in_test_item;
 use super::lex::{
-    Kind, Tok, close_checked, close_of, id, is_p, kind_text, next_p, str_at, tokenize, tokens_are,
-    type_item_at,
+    Tok, close_checked, id, is_p, kind_text, next_p, str_at, tokenize, tokens_are, type_item_at,
 };
 use super::paths::assoc_method_at;
 
@@ -186,45 +187,6 @@ pub enum CommandUse {
     /// Anything else that makes or passes a program starter: `Command::new` not called at once (`.map(Command::new)`,
     /// `let mk = Command::new;`), and a `type` item that names `Command`.
     Indirect { line: usize, what: String },
-}
-
-/// The tokens of `#[cfg(test)]`.
-const CFG_TEST: [&str; 7] = ["#", "[", "cfg", "(", "test", ")", "]"];
-
-/// The index where an item that starts at `m` ends: the attributes before it skipped, then its `;` or the `}` that closes
-/// its body (groups in `(..)` and `[..]` on the way are skipped whole), or the end of the tokens.
-fn item_end(t: &[Tok], mut m: usize) -> usize {
-    while is_p(t, m, '#') && is_p(t, m + 1, '[') {
-        m = close_of(t, m + 1) + 1;
-    }
-    let mut q = m;
-    while q < t.len() {
-        match t[q].kind {
-            Kind::P(';') => return q,
-            Kind::P('{') => return close_of(t, q),
-            Kind::P('(' | '[') => q = close_of(t, q) + 1,
-            _ => q += 1,
-        }
-    }
-    t.len()
-}
-
-/// Whether token `k` is inside an item marked `#[cfg(test)]` (a module, a function, an impl): the attribute, then the item
-/// up to its `;` or past its `{ .. }`.
-pub fn in_test_item(t: &[Tok], k: usize) -> bool {
-    let mut j = 0;
-    while j < t.len() {
-        if !tokens_are(t, j, &CFG_TEST) {
-            j += 1;
-            continue;
-        }
-        let end = item_end(t, j + CFG_TEST.len());
-        if j <= k && k <= end {
-            return true;
-        }
-        j = end.max(j + 1);
-    }
-    false
 }
 
 /// The use of `Command` at `k`: `Command::new(..)` (also `<Command>::new(..)`) called at once, or `Command::new` passed.
