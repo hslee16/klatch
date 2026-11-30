@@ -100,8 +100,8 @@ fn a_literal_backslash_is_escaped_so_an_escape_cannot_be_typed() {
     // a cut keeps the backslash escape whole or drops it
     for (text, n, want) in [
         ("C:\\x", 99, "C:\\u{5c}x"),
-        ("ab\\cd", 8, "ab\\u{5c}..."),
-        ("ab\\cd", 7, "ab..."),
+        ("ab\\cd", 8, "ab\\u{5c}\\..."),
+        ("ab\\cd", 7, "ab\\..."),
     ] {
         assert_eq!(safe_clip(text, n), want, "{text} {n}");
     }
@@ -114,15 +114,15 @@ fn safe_clip_never_splits_an_escape_and_marks_a_cut() {
     // the escape is 8 characters: a cut inside it drops the whole escape
     for n in 0..12 {
         let out = safe_clip(s, n);
-        assert!(out.chars().count() <= n + 3, "{n}: {out}");
-        let body = out.strip_suffix("...").unwrap_or(&out);
+        assert!(out.chars().count() <= n + 4, "{n}: {out}");
+        let body = out.strip_suffix("\\...").unwrap_or(&out);
         let opens = body.matches("\\u{").count();
         let whole = body.matches("\\u{202e}").count();
         assert_eq!(opens, whole, "{n}: {out}");
     }
-    assert_eq!(safe_clip(s, 3), "ab...");
+    assert_eq!(safe_clip(s, 3), "ab\\...");
     assert_eq!(safe_clip("abc", 3), "abc");
-    assert_eq!(safe_clip("abcd", 3), "abc...");
+    assert_eq!(safe_clip("abcd", 3), "abc\\...");
 }
 
 /// #1798: a stored claim path may hold bidi or invisible characters; a line shows them as escapes and keeps letters.
@@ -348,4 +348,79 @@ fn flat_leaves_no_line_separator_or_control_character() {
         flat("plain text, unicode: \u{e9}\u{4e2d}"),
         "plain text, unicode: \u{e9}\u{4e2d}"
     );
+}
+
+/// #1876 (1): the cut marker starts with a bare backslash, which an escaped body never holds (every backslash is the
+/// escape `\u{5c}`), so a cut text and an uncut one that ends in dots are never the same string.
+#[test]
+fn a_cut_is_never_identical_to_an_uncut_text_that_ends_in_dots() {
+    let body = "a".repeat(37);
+    let uncut = safe_clip(&format!("{body}\\..."), 160);
+    let cut = safe_clip(&format!("{body}\\{}", "z".repeat(200)), 44);
+    assert_eq!(uncut, format!("{body}\\u{{5c}}..."));
+    assert_eq!(cut, format!("{body}\\u{{5c}}z\\..."));
+    assert_ne!(uncut, cut);
+    let a = safe_clip(&format!("{body}..."), 40);
+    let b = safe_clip(&format!("{body}.{}", "z".repeat(50)), 40);
+    assert_eq!(
+        (a.as_str(), b.as_str()),
+        (
+            format!("{body}...").as_str(),
+            format!("{body}.zz\\...").as_str()
+        )
+    );
+    assert_ne!(a, b);
+    // a marker is the one place a bare backslash appears
+    assert_eq!(CLIP_MARK, "\\...");
+}
+
+/// Old-vs-new differential for #1876: the old `safe_clip` (marker `...`) is kept here; the new one returns the same
+/// text for every input that was not cut, and for a cut one the same text with only the marker changed.
+#[test]
+fn safe_clip_differs_from_the_old_one_only_in_its_cut_marker() {
+    fn old(s: &str, n: usize) -> String {
+        let (mut out, mut len) = (String::new(), 0);
+        for piece in safe_pieces(s) {
+            let w = piece.chars().count();
+            if len + w > n {
+                out.push_str("...");
+                return out;
+            }
+            out.push_str(&piece);
+            len += w;
+        }
+        out
+    }
+    let atoms = [
+        "a",
+        ".",
+        "\\",
+        "\u{200c}",
+        "\u{202e}",
+        "é",
+        "\n",
+        "z",
+        "\u{1f600}",
+    ];
+    let mut seed = 7u64;
+    for _ in 0..4000 {
+        let mut s = String::new();
+        for _ in 0..(seed % 24) {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            s.push_str(atoms[(seed >> 33) as usize % atoms.len()]);
+        }
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let n = (seed >> 33) as usize % 40;
+        let (o, w) = (old(&s, n), safe_clip(&s, n));
+        if safe_line(&s).chars().count() > n {
+            let body = o.strip_suffix("...").expect("a cut text ends in the mark");
+            assert_eq!(w, format!("{body}{CLIP_MARK}"), "{s:?} {n}");
+        } else {
+            assert_eq!(w, o, "{s:?} {n}");
+        }
+    }
 }

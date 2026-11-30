@@ -53,7 +53,11 @@ fn plain(s: &str, max: usize) -> String {
     cut(crate::domain::safe_pieces(s), max)
 }
 
-/// `pieces` joined, or cut to `max` characters with a `..` mark; a piece (an escape) is kept whole or dropped.
+/// The mark that ends a cut field or row (#1876). It starts with a bare backslash, which an escaped field never holds
+/// (every literal backslash is written `\u{5c}`), so a cut text never looks like an uncut one that ends in `..`.
+const CUT_MARK: &str = "\\..";
+
+/// `pieces` joined, or cut to `max` characters with `CUT_MARK`; a piece (an escape) is kept whole or dropped.
 fn cut(pieces: Vec<String>, max: usize) -> String {
     let width = |p: &String| p.chars().count();
     if pieces.iter().map(width).sum::<usize>() <= max {
@@ -61,13 +65,13 @@ fn cut(pieces: Vec<String>, max: usize) -> String {
     }
     let (mut out, mut len) = (String::new(), 0);
     for p in &pieces {
-        if len + width(p) > max.saturating_sub(2) {
+        if len + width(p) > max.saturating_sub(CUT_MARK.len()) {
             break;
         }
         out.push_str(p);
         len += width(p);
     }
-    out.push_str("..");
+    out.push_str(CUT_MARK);
     out
 }
 
@@ -78,7 +82,11 @@ fn row_pieces(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
-        let n = escape_len(rest).unwrap_or(c.len_utf8());
+        let n = if rest.starts_with(CUT_MARK) {
+            CUT_MARK.len()
+        } else {
+            escape_len(rest).unwrap_or(c.len_utf8())
+        };
         if n > c.len_utf8() {
             out.push(rest[..n].to_string());
         } else {

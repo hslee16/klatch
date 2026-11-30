@@ -142,7 +142,10 @@ fn text_of_exactly_the_limit_is_kept_and_one_more_is_clipped() {
 fn a_clipped_text_keeps_exactly_the_limit_in_characters_not_bytes() {
     let owner = "é".repeat(41);
     let m = edit_message(held("src/a", &owner, ""), "/w/src/a");
-    assert!(m.contains(&format!("{}... in room", "é".repeat(40))), "{m}");
+    assert!(
+        m.contains(&format!("{}\\... in room", "é".repeat(40))),
+        "{m}"
+    );
 }
 
 #[test]
