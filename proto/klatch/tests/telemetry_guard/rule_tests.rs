@@ -284,6 +284,50 @@ fn a_shipped_sh_after_a_test_gate_that_hides_nothing_is_refused() {
             ),
         ),
         (
+            "statement after a block metavariable",
+            format!("macro_rules! m {{ ($b:block) => {{ fn f() {{ #[cfg(test)] $b {sh}; }} }} }}"),
+        ),
+        (
+            "statement after a stmt metavariable",
+            format!("macro_rules! m {{ ($s:stmt) => {{ fn f() {{ #[cfg(test)] $s {sh}; }} }} }}"),
+        ),
+        (
+            "statement after an item metavariable",
+            format!("macro_rules! m {{ ($i:item) => {{ fn f() {{ #[cfg(test)] $i {sh}; }} }} }}"),
+        ),
+        (
+            "statement after an expr metavariable",
+            format!("macro_rules! m {{ ($e:expr) => {{ fn f() {{ #[cfg(test)] $e {sh}; }} }} }}"),
+        ),
+        (
+            "statement after a tt metavariable",
+            format!("macro_rules! m {{ ($t:tt) => {{ fn f() {{ #[cfg(test)] $t {sh}; }} }} }}"),
+        ),
+        (
+            "arm after a block metavariable arm",
+            format!(
+                "macro_rules! m {{ ($b:block) => {{ fn f(x: u8) {{ match x {{ #[cfg(test)] 1 => $b _ => {{ {sh} }} }} }} }} }}"
+            ),
+        ),
+        (
+            "arm after a repetition with a separator",
+            format!(
+                "macro_rules! m {{ ($($p:literal => $e:expr),*) => {{ fn f(x: u8) {{ match x {{ #[cfg(test)] 0 => () $( , $p => {{ {sh} }} )* , _ => {{}} }} }} }} }}"
+            ),
+        ),
+        (
+            "statement after a repetition with a separator",
+            format!(
+                "macro_rules! m {{ ($($e:expr),*) => {{ fn f() {{ #[cfg(test)] drop(1) $( ; {sh} )* ; }} }} }}"
+            ),
+        ),
+        (
+            "let after a repetition with a separator",
+            format!(
+                "macro_rules! m {{ ($($e:expr),*) => {{ fn f() {{ #[cfg(test)] let _a = 1 $( ; let _b = {sh} )* ; }} }} }}"
+            ),
+        ),
+        (
             "closure parameter",
             format!("fn f() {{ |#[cfg(test)] a: u8| {sh}; }}"),
         ),
@@ -292,6 +336,18 @@ fn a_shipped_sh_after_a_test_gate_that_hides_nothing_is_refused() {
     }
     for (what, src) in [
         ("item", format!("#[cfg(test)] fn t() {{ {sh}; }}")),
+        (
+            "metavariable statement",
+            format!(
+                "macro_rules! m {{ ($e:expr) => {{ fn f() {{ #[cfg(test)] $e.run({sh}); }} }} }}"
+            ),
+        ),
+        (
+            "crate path statement",
+            format!(
+                "macro_rules! m {{ ($e:expr) => {{ fn f() {{ #[cfg(test)] $crate::g($e, {sh}); }} }} }}"
+            ),
+        ),
         (
             "arm",
             format!("fn f(x: u8) {{ match x {{ #[cfg(test)] 0 => {{ {sh}; }} _ => () }} }}"),

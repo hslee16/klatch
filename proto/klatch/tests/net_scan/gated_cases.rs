@@ -858,6 +858,197 @@ x => { TcpStream::connect(a) }",
         "fn f() { #[cfg(test)] (TcpStream::connect(a)).ok(); }",
         true,
     ),
+    (
+        "#1904 the statement after a test metavariable (block) with no semicolon",
+        "macro_rules! m { ($block:block) => { fn f() { #[cfg(test)] $block TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1904 the statement after a test metavariable (stmt) with no semicolon",
+        "macro_rules! m { ($stmt:stmt) => { fn f() { #[cfg(test)] $stmt TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1904 the statement after a test metavariable (item) with no semicolon",
+        "macro_rules! m { ($item:item) => { fn f() { #[cfg(test)] $item TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1904 the statement after a test metavariable (expr) with no semicolon",
+        "macro_rules! m { ($expr:expr) => { fn f() { #[cfg(test)] $expr TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1904 the statement after a test metavariable (tt) with no semicolon",
+        "macro_rules! m { ($tt:tt) => { fn f() { #[cfg(test)] $tt TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm of a block metavariable with no comma",
+        "macro_rules! m { ($b:block) => { fn f(x: u8) { match x { #[cfg(test)] 1 => $b _ => { TcpStream::connect(a) } } } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm of an expr metavariable with no comma",
+        "macro_rules! m { ($b:expr) => { fn f(x: u8) { match x { #[cfg(test)] 1 => $b _ => { TcpStream::connect(a) } } } } }",
+        false,
+    ),
+    (
+        "#1904 the arms after a test arm and a repetition with a separator",
+        "macro_rules! m { ($($p:literal => $e:expr),*) => { fn f(x: u8) { match x { #[cfg(test)] 0 => () $( , $p => { let _ = $e; TcpStream::connect(a) } )* , _ => {} } } } }",
+        false,
+    ),
+    (
+        "#1904 the statements after a test statement and a repetition with a separator",
+        "macro_rules! m { ($($e:expr),*) => { fn f() { #[cfg(test)] drop(1) $( ; drop(TcpStream::connect(a)) )* ; } } }",
+        false,
+    ),
+    (
+        "#1904 the statements after a test let and a repetition with a separator",
+        "macro_rules! m { ($($e:expr),*) => { fn f() { #[cfg(test)] let _a = 1 $( ; let _b = TcpStream::connect(a) )* ; } } }",
+        false,
+    ),
+    (
+        "#1904 the statement after a test item metavariable followed by a call",
+        "macro_rules! m { ($b:block) => { fn f() { #[cfg(test)] $b (TcpStream::connect(a)); } } }",
+        false,
+    ),
+    (
+        "#1904 the statement after a test metavariable and a minus",
+        "macro_rules! m { ($b:block) => { fn f() { #[cfg(test)] $b -TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1904 a test statement of a metavariable and a semicolon",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] $e; } } }
+fn g() { TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1904 a test statement of a metavariable then a connect after its semicolon",
+        "macro_rules! m { ($n:expr) => { fn f() { #[cfg(test)] $n; TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1904 a test statement with a crate path",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] $crate::g($e, TcpStream::connect(a)); } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement of a metavariable method call",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] $e.run(TcpStream::connect(a)); } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement with an operator after a metavariable",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] $e + TcpStream::connect(a); } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement of a metavariable path",
+        "macro_rules! m { ($e:ident) => { fn f() { #[cfg(test)] $e::run(TcpStream::connect(a)); } } }",
+        true,
+    ),
+    (
+        "#1904 a test arm of metavariables",
+        "macro_rules! m { ($p:pat, $n:expr) => { fn f(x: u8) { match x { #[cfg(test)] $p => $n.run(TcpStream::connect(a)), _ => () } } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement with a metavariable inside a call",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] drop($e, TcpStream::connect(a)); } } }",
+        true,
+    ),
+    (
+        "#1904 a test arm with a metavariable and a call",
+        "macro_rules! m { ($e:expr) => { fn f(x: u8) { match x { #[cfg(test)] 0 => g($e, TcpStream::connect(a)), _ => () } } } }",
+        true,
+    ),
+    (
+        "#1904 a test arm of a metavariable body then a comma",
+        "macro_rules! m { ($e:expr) => { fn f(x: u8) { match x { #[cfg(test)] 0 => TcpStream::connect(a).run($e), _ => () } } } }",
+        true,
+    ),
+    (
+        "#1904 a test fn named by a metavariable",
+        "macro_rules! m { ($n:ident) => { #[cfg(test)] fn $n() { TcpStream::connect(a); } } }",
+        true,
+    ),
+    (
+        "#1904 a test fn after a metavariable visibility is not read as an item (fail safe, as before)",
+        "macro_rules! m { ($v:vis) => { #[cfg(test)] $v fn f() { TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1904 a lone dollar is not a metavariable",
+        "fn f() { #[cfg(test)] TcpStream::connect(a) == $ + 1; }",
+        true,
+    ),
+    (
+        "#1904 a test statement with a metavariable before ;",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] TcpStream::connect(a) == $e; } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement with a metavariable before .",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] TcpStream::connect(a) == $e.x; } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement with a metavariable before ?",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] TcpStream::connect(a) == $e?; } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement with a metavariable before :",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] TcpStream::connect(a) == $e::x; } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement with a metavariable before +",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] TcpStream::connect(a) + $e + 1; } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement with a metavariable before /",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] TcpStream::connect(a) / $e / 1; } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement with a metavariable before %",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] TcpStream::connect(a) % $e % 1; } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement with a metavariable before ^",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] TcpStream::connect(a) ^ $e ^ 1; } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement with a metavariable before >",
+        "macro_rules! m { ($e:expr) => { fn f() { #[cfg(test)] TcpStream::connect(a) == $e > 1; } } }",
+        true,
+    ),
+    (
+        "#1904 a test arm with a metavariable before a comma",
+        "macro_rules! m { ($e:expr) => { fn f(x: u8) { match x { #[cfg(test)] 0 => TcpStream::connect(a) + $e, _ => () } } } }",
+        true,
+    ),
+    (
+        "#1904 a test arm with a metavariable before a brace",
+        "macro_rules! m { ($e:expr) => { fn f(x: u8) { match x { #[cfg(test)] 0 => TcpStream::connect(a) + $e } } } }",
+        true,
+    ),
+    (
+        "#1904 a test arm pattern with a metavariable before an arrow",
+        "macro_rules! m { ($e:pat) => { fn f(x: u8) { match x { #[cfg(test)] TcpStream | $e => 1, _ => () } } } }",
+        true,
+    ),
+    (
+        "#1904 a test arm pattern with a metavariable before an at sign",
+        "macro_rules! m { ($i:ident) => { fn f(x: u8) { match x { #[cfg(test)] TcpStream | $i @ 1 => 1, _ => () } } } }",
+        true,
+    ),
 ];
 
 /// `(what, source, token index, inside a #[cfg(test)] item)`: the reading of a token that is not an identifier, which

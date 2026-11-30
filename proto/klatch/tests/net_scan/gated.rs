@@ -63,10 +63,6 @@ fn gated_end(t: &[Tok], j: usize) -> Option<usize> {
             item_end(t, m)
         };
     }
-    // `$( .. )*` in a macro body expands to any number of nodes, and the attribute gates only the first: cannot tell
-    if is_p(t, m, '$') && is_p(t, m + 1, '(') {
-        return None;
-    }
     match before {
         Some(Kind::P('{' | ',' | '}')) => arm_end(t, m),
         _ => None,
@@ -210,6 +206,7 @@ fn item_end(t: &[Tok], m: usize) -> Option<usize> {
     let mut q = m;
     while q < t.len() {
         match t[q].kind {
+            Kind::P('$') if is_p(t, q + 1, '(') => return None,
             Kind::P(';') => return Some(q),
             Kind::P('{') => return Some(close_of(t, q)),
             Kind::P('(' | '[') => q = close_of(t, q) + 1,
@@ -243,6 +240,9 @@ fn if_end(t: &[Tok], m: usize) -> Option<usize> {
 fn arm_end(t: &[Tok], m: usize) -> Option<usize> {
     let mut q = m;
     while q < t.len() {
+        if macro_unsure(t, q) {
+            return None;
+        }
         match t[q].kind {
             Kind::P('(' | '[' | '{') => q = close_of(t, q) + 1,
             Kind::P('=') if is_p(t, q + 1, '>') => {
@@ -279,6 +279,9 @@ fn block_like_end(t: &[Tok], m: usize) -> Option<usize> {
 fn expression_end(t: &[Tok], m: usize) -> Option<usize> {
     let mut q = m;
     while q < t.len() {
+        if macro_unsure(t, q) {
+            return None;
+        }
         match t[q].kind {
             Kind::P('(' | '[' | '{') => q = close_of(t, q) + 1,
             Kind::P(',' | ';' | ')' | ']' | '}') => return q.checked_sub(1),
@@ -293,6 +296,9 @@ fn expression_end(t: &[Tok], m: usize) -> Option<usize> {
 fn statement_end(t: &[Tok], m: usize) -> Option<usize> {
     let mut q = m;
     while q < t.len() {
+        if macro_unsure(t, q) {
+            return None;
+        }
         match t[q].kind {
             Kind::P(';') => return Some(q),
             Kind::P('(' | '[') => q = close_of(t, q) + 1,
@@ -302,4 +308,26 @@ fn statement_end(t: &[Tok], m: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether the `$` at `q` makes the end of a statement, arm or expression impossible to read: inside a macro body, `$( .. )`
+/// expands to any number of nodes and a metavariable (`$b:block`, `$s:stmt`, `$i:item`, `$e:expr`, `$t:tt`) to a node
+/// that may need no `;` or `,` after it, so what follows may be a new statement or arm that the attribute does not gate.
+/// Nothing is hidden then. A metavariable followed by a token that cannot start a node (`;`, `,`, `.`, `?`, `=`, `:`, a
+/// closing bracket, a binary operator) continues one node; `$crate` is a path.
+fn macro_unsure(t: &[Tok], q: usize) -> bool {
+    if !is_p(t, q, '$') {
+        return false;
+    }
+    if is_p(t, q + 1, '(') {
+        return true;
+    }
+    // `$crate` is followed by `::`, which continues a path like any other metavariable name
+    id(t, q + 1).is_some()
+        && !matches!(
+            t.get(q + 2).map(|x| &x.kind),
+            Some(Kind::P(
+                ';' | ',' | '.' | '?' | '=' | ':' | '}' | '+' | '/' | '%' | '^' | '>' | '@'
+            ))
+        )
 }
