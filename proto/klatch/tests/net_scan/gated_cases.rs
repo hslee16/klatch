@@ -828,6 +828,36 @@ x => { TcpStream::connect(a) }",
         "fn f() { call(#[cfg(test)] union u r#where, { TcpStream::connect(a) }) }",
         false,
     ),
+    (
+        "#1904 a statement after a test macro repetition is shipped",
+        "macro_rules! mk { ($($e:expr),*) => { fn f() { #[cfg(test)] $( drop($e); )* TcpStream::connect(a); } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test macro repetition is shipped",
+        "macro_rules! mk { ($($v:pat => $n:expr),*) => { fn g(x: i32) -> i32 { match x { #[cfg(test)] $( $v => $n, )* _ => { TcpStream::connect(a) } } } } }",
+        false,
+    ),
+    (
+        "#1904 a test statement of one metavariable",
+        "macro_rules! mk { ($e:expr) => { fn h() { #[cfg(test)] drop($e, TcpStream::connect(a)); } } }",
+        true,
+    ),
+    (
+        "#1904 a test arm of a metavariable pattern",
+        "macro_rules! mk { ($p:pat) => { fn i(x: i32) -> i32 { match x { #[cfg(test)] $p => TcpStream::connect(a), _ => 2 } } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement that starts with a metavariable",
+        "macro_rules! mk { ($e:expr) => { fn h() { #[cfg(test)] $e.run(TcpStream::connect(a)); } } }",
+        true,
+    ),
+    (
+        "#1904 a test statement that starts with a parenthesis",
+        "fn f() { #[cfg(test)] (TcpStream::connect(a)).ok(); }",
+        true,
+    ),
 ];
 
 /// `(what, source, token index, inside a #[cfg(test)] item)`: the reading of a token that is not an identifier, which

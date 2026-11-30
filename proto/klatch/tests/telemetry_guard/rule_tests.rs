@@ -272,6 +272,18 @@ fn a_shipped_sh_after_a_test_gate_that_hides_nothing_is_refused() {
             ),
         ),
         (
+            "statement after a macro repetition",
+            format!(
+                "macro_rules! mk {{ ($($e:expr),*) => {{ fn f() {{ #[cfg(test)] $( drop($e); )* {sh}; }} }} }}"
+            ),
+        ),
+        (
+            "arm after a macro repetition",
+            format!(
+                "macro_rules! mk {{ ($($v:pat => $n:expr),*) => {{ fn g(x: i32) -> i32 {{ match x {{ #[cfg(test)] $( $v => $n, )* _ => {{ {sh} }} }} }} }} }}"
+            ),
+        ),
+        (
             "closure parameter",
             format!("fn f() {{ |#[cfg(test)] a: u8| {sh}; }}"),
         ),

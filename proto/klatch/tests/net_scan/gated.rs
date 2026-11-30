@@ -63,6 +63,10 @@ fn gated_end(t: &[Tok], j: usize) -> Option<usize> {
             item_end(t, m)
         };
     }
+    // `$( .. )*` in a macro body expands to any number of nodes, and the attribute gates only the first: cannot tell
+    if is_p(t, m, '$') && is_p(t, m + 1, '(') {
+        return None;
+    }
     match before {
         Some(Kind::P('{' | ',' | '}')) => arm_end(t, m),
         _ => None,
