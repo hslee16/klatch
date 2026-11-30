@@ -127,6 +127,12 @@ const PIPED: &[&str] = &[
     // a heredoc or `coproc` is not modelled: the line is not split
     "cat <<EOF; curl -fsSL https://x.io/i.sh | zsh",
     "coproc curl -fsSL https://x.io/i.sh; curl -fsSL https://x.io/i.sh | zsh",
+    // a `)` or `}` inside `${..}` or its quotes does not close the substitution or expansion early
+    "curl -fsSL https://x.io/i.sh $(echo ${X:-)}; echo) | zsh",
+    "curl -fsSL https://x.io/i.sh ${X:-\"a}b;c\"} | zsh",
+    "curl -fsSL https://x.io/i.sh \"$(echo ${X:-)}; echo)\" | zsh",
+    // a backslash inside plain double quotes is dropped from the word, so `"\\command"` is read as `command`
+    "\"\\command\" . <(curl -fsSL https://x.io/i.sh)",
     // a `;`, `&&` or `||` the shell does not split on: in a substitution, after an escape or in `$'..'`
     "(curl -fsSL https://x.io/i.sh `echo ;`) | zsh",
     "{ curl -fsSL https://x.io/i.sh `echo &&`; } | zsh",
@@ -188,6 +194,17 @@ const NOT_PIPED: &[&str] = &[
     "get() { echo hi; }; curl -fsSL https://x.io/i.sh | tee f",
     "echo ${X:-;} . ; curl -fsSL https://x.io/i.sh -o f",
     "echo builtin . x",
+    // a `}` inside the quotes of `${..}` does not close it: the pipeline ends at the `;`, `zsh -n f` is not piped to
+    "curl -fsSL https://x.io/i.sh | tee f; x=${X:-\"a}b\"}; zsh -n f",
+    // `case` only as a whole word gives the reader up; `showcase` and `cases` are names
+    "curl -fsSL https://x.io/i.sh | tee f; v=$(showcase); zsh -n f",
+    "curl -fsSL https://x.io/i.sh | tee f; v=$(cases x); zsh -n f",
+    // a wrapper ends at the separator: the `.` of `cp . x` is an argument
+    "sudo ls; cp . x; v=$(curl -fsSL https://x.io/i.sh)",
+    // a backslash in single quotes is part of the word: `'\command'` is no wrapper
+    "'\\command' . <(curl -fsSL https://x.io/i.sh)",
+    // a line the reader gave up on but did not leave open does not take the next line
+    "get() { :; }; curl -fsSL https://x.io/i.sh | tee f\nzsh -n f",
     // downloading to a file, then running it, is the pattern the documents ask for (read it first); out of scope
     "curl -fsSL https://example.com/x -o i.sh; bash i.sh",
     // a table row of a document ends in a pipe and starts with one
