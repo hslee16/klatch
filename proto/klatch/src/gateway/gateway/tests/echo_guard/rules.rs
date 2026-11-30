@@ -135,13 +135,11 @@ pub(super) fn always_a_sink_in_cli(m: &str) -> bool {
     always_a_sink(m) && !PRINTING.contains(&m)
 }
 
-/// Whether the file is a command of the CLI: under `src/commands` of the crate. The path is read from its last `/src/`,
-/// so a checkout in a directory named `commands` (or `src`) changes nothing, and neither does a `commands` directory
-/// elsewhere in the crate.
+/// Whether the file is a command of the CLI: under `src/commands` of this crate, by its full path. A checkout in a
+/// directory named `commands` or `src`, a `commands` directory elsewhere in the crate, and another crate's
+/// `src/commands` are no command.
 pub(super) fn is_cli_file(file: &str) -> bool {
-    file.rsplit("/src/")
-        .next()
-        .is_some_and(|rel| rel != file && rel.starts_with("commands/"))
+    file.starts_with(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/"))
 }
 
 /// Whether every argument of the format macro `m` after its writer is a format argument the format pass reads.
@@ -387,7 +385,6 @@ pub(super) fn is_bare_conversion(piece: &[Tok]) -> bool {
     }
     (is_value_root(piece) && converts_at_top(piece, |m| m != "to_string" || is_name_root(piece)))
         || constructs_text(piece)
-        || leaks(piece)
         || block_values(piece).any(|v| !is_const_root(v) && is_bare_conversion(v))
 }
 
@@ -417,20 +414,53 @@ pub(super) fn calls_take_only_safe(piece: &[Tok]) -> bool {
     call_groups(piece).all(|group| split_args(group).iter().all(|a| is_safe(a)))
 }
 
-/// Whether the piece leaks a value into a `&'static str`: a call of `leak` (`member.leak()`, `Box::leak(..)`).
-fn leaks(piece: &[Tok]) -> bool {
-    (1..piece.len()).any(|k| {
-        piece[k] == Tok::Id("leak".into())
-            && piece.get(k + 1) == Some(&Tok::P('('))
-            && matches!(piece[k - 1], Tok::P('.' | ':'))
-    })
-}
-
 /// The argument lists of the calls of the piece: the tokens inside each `(..)` that follows a name.
 fn call_groups(piece: &[Tok]) -> impl Iterator<Item = &[Tok]> {
     (1..piece.len())
-        .filter(|&k| piece[k] == Tok::P('(') && matches!(piece[k - 1], Tok::Id(_)))
+        .filter(|&k| piece[k] == Tok::P('(') && names_a_call(piece, k - 1))
         .map(|k| piece.get(k + 1..close_of(piece, k)).unwrap_or(&[]))
+}
+
+/// Whether the token at `k`, before a `(`, ends the name of a call: an identifier, or the `>` that closes a turbofish
+/// `name::<T>` (nested `<..>` included). (The `::` before the `<` is not needed to tell a turbofish from a comparison:
+/// valid Rust has no `a < b > (c)`, so dropping that check changes no result and no case pins it.)
+fn names_a_call(piece: &[Tok], k: usize) -> bool {
+    match &piece[k] {
+        Tok::Id(_) => true,
+        Tok::P('>') => turbofish_start(piece, k).is_some_and(|lt| {
+            lt >= 3
+                && piece[lt - 1] == Tok::P(':')
+                && piece[lt - 2] == Tok::P(':')
+                && matches!(piece[lt - 3], Tok::Id(_))
+        }),
+        _ => false,
+    }
+}
+
+/// The index of the `<` that the `>` at `gt` closes (an arrow `->` is no bracket).
+fn turbofish_start(piece: &[Tok], gt: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    for m in (0..=gt).rev() {
+        match piece[m] {
+            Tok::P('>') if m > 0 && piece[m - 1] == Tok::P('-') => {}
+            Tok::P('>') => depth += 1,
+            Tok::P('<') => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(m);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether the tokens are a constant path: `NAME`, `module::NAME`.
+pub(super) fn is_const_path(e: &[Tok]) -> bool {
+    !e.is_empty()
+        && e.iter().all(|x| matches!(x, Tok::Id(_) | Tok::P(':')))
+        && last_id(e).is_some_and(is_const_name)
 }
 
 /// Whether the piece starts with something that may hold a caller value: a name (not a constructor, a format, a shown

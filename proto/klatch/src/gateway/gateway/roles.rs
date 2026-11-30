@@ -179,7 +179,7 @@ impl<S: Store> Gateway<S> {
 
     /// Why the principal's credential no longer works, or `None` when it works or there is nothing to check (an
     /// unattributed principal, or a verified one with no credential record). A store failure is an error: it refuses.
-    fn credential_ended(&self, who: &Principal) -> Result<Option<&'static str>> {
+    fn credential_ended(&self, who: &Principal) -> Result<Option<Ended>> {
         if who.attribution != crate::domain::Attribution::Verified {
             return Ok(None);
         }
@@ -187,9 +187,9 @@ impl<S: Store> Gateway<S> {
             return Ok(None);
         };
         Ok(if rec.revoked {
-            Some("the credential was revoked")
+            Some(Ended::Revoked)
         } else if self.now() >= rec.expires {
-            Some("the credential expired")
+            Some(Ended::Expired)
         } else {
             None
         })
@@ -293,7 +293,7 @@ impl<S: Store> Gateway<S> {
         let Operation::Admin { action, .. } = op else {
             return Ok(());
         };
-        let floor = admin_agent_refusal(action).filter(|(rule, _)| *rule == "floors");
+        let floor = admin_agent_refusal(action).filter(|r| *r == AdminRefusal::Floors);
         // `hook_runs` (content-free, any member's) stays open until the human decides otherwise
         let allowed = matches!(
             action.as_str(),
@@ -305,10 +305,7 @@ impl<S: Store> Gateway<S> {
         let refusal = match (floor, allowed) {
             (Some(f), _) => f,
             (None, true) => return Ok(()),
-            (None, false) => (
-                "admin-scope",
-                "that act is for the admin agent, not for a member",
-            ),
+            (None, false) => AdminRefusal::NotForMember,
         };
         self.refuse_admin(who, action, refusal)
     }
@@ -325,15 +322,19 @@ impl<S: Store> Gateway<S> {
     }
 
     /// Refuse an admin act; the refusal is kept in the refusals and in the audit, never with text.
-    fn refuse_admin(
-        &self,
-        who: &Principal,
-        action: &str,
-        (rule, reason): (&'static str, &'static str),
-    ) -> Result<()> {
+    fn refuse_admin(&self, who: &Principal, action: &str, why: AdminRefusal) -> Result<()> {
+        let rule = if why == AdminRefusal::Floors {
+            "floors"
+        } else {
+            "admin-scope"
+        };
         let e = Error::Refused {
             rule: rule.into(),
-            reason: reason.into(),
+            reason: match why {
+                AdminRefusal::Floors => "that edits a floor; floors are set by the person at a terminal, never by an agent".into(),
+                AdminRefusal::OutsideRole => "that act is outside the admin agent's role".into(),
+                AdminRefusal::NotForMember => "that act is for the admin agent, not for a member".into(),
+            },
         };
         self.note_refusal(who, ("*", &format!("admin:{action}")), &e);
         let detail = format!("{} refused: {rule}", who.member);
@@ -354,15 +355,20 @@ fn role_action(role: Role) -> &'static str {
     }
 }
 
-/// The rule and reason for an act an admin agent may not do, or None when it may.
-fn admin_agent_refusal(action: &str) -> Option<(&'static str, &'static str)> {
+/// Why an admin act is refused: the rule and reason are literals chosen in `refuse_admin`.
+#[derive(Clone, Copy, PartialEq)]
+enum AdminRefusal {
+    Floors,
+    OutsideRole,
+    NotForMember,
+}
+
+/// Why an act an admin agent may not do is refused, or None when it may.
+fn admin_agent_refusal(action: &str) -> Option<AdminRefusal> {
     if crate::gateway::guard::is_floor_act(action) {
-        Some((
-            "floors",
-            "that edits a floor; floors are set by the person at a terminal, never by an agent",
-        ))
+        Some(AdminRefusal::Floors)
     } else if !ADMIN_AGENT_ACTS.contains(&action) {
-        Some(("admin-scope", "that act is outside the admin agent's role"))
+        Some(AdminRefusal::OutsideRole)
     } else {
         None
     }
@@ -410,9 +416,20 @@ fn may_take_merge_claim(role: Option<Role>, who: &Principal) -> bool {
     role == Some(Role::Integrator) || who.member == "admin"
 }
 
-fn credential_refusal(why: &'static str) -> Error {
+/// Why a credential no longer works. A closed set, so the refusal text is chosen from literals and never passed in
+/// as a string (the echo guard reads a `&'static str` parameter only when every call passes a literal).
+#[derive(Clone, Copy)]
+enum Ended {
+    Revoked,
+    Expired,
+}
+
+fn credential_refusal(why: Ended) -> Error {
     Error::Refused {
         rule: "credential".into(),
-        reason: why.into(),
+        reason: match why {
+            Ended::Revoked => "the credential was revoked".into(),
+            Ended::Expired => "the credential expired".into(),
+        },
     }
 }

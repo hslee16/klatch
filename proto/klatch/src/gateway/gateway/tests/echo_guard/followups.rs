@@ -191,6 +191,127 @@ pub(super) const FLAGGED: &[(&str, &str)] = &[
         "#1923 a move closure parameter hides the 'static one",
         "pub fn p(why: &'static str) -> Error { let f = move |why: &String| Error::Invalid(why.clone()); f(&String::new()) }",
     ),
+    (
+        "#1923 fail closed: a mut 'static parameter reassigned a literal",
+        "fn refuse(mut why: &'static str, c: bool) -> Error { if c { why = \"other\"; } Error::Invalid(why.to_string()) }",
+    ),
+    (
+        "#1923 fail closed: a 'static parameter assigned a literal",
+        "pub fn p(mut why: &'static str, c: bool) -> Error { if c { why = \"other\"; } Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923 fail closed: a comparison of the 'static parameter",
+        "pub fn p(why: &'static str) -> Error { if why == \"x\" { return Error::Invalid(why.into()); } Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923 fail closed: a closure that reads the 'static parameter",
+        "pub fn p(why: &'static str, names: &[String]) -> Error { let n = names.iter().map(|x| why.len() + x.len()).count(); Error::Invalid(why.into()) }",
+    ),
+    // review 2 of #1923: the structural cases
+    (
+        "#1923b a turbofish hides the call arguments of a 'static parameter",
+        "pub fn p(why: &'static str, member: &str) -> Error { Error::Invalid(why.replace::<&str>(\"{}\", member)) }",
+    ),
+    (
+        "#1923b a turbofish hides the call arguments of a constant",
+        "fn f(c: bool, name: &str) -> Error { Error::Invalid(if c { TEMPLATE.replace::<&str>(\"{}\", name) } else { String::new() }) }",
+    ),
+    (
+        "#1923b a turbofish with an arrow in a constant branch",
+        "fn f(c: bool, make: fn() -> String) -> Error { Error::Invalid(if c { FLAG.then::<String, fn() -> String>(make).unwrap_or_default() } else { String::new() }) }",
+    ),
+    (
+        "#1923b a closure parameter after return hides the 'static one",
+        "pub fn p(why: &'static str) -> impl Fn(&str) -> Error { return |why: &str| Error::Invalid(why.to_string()); }",
+    ),
+    (
+        "#1923b a closure parameter as the tail hides the 'static one",
+        "pub fn p(why: &'static str) -> impl Fn(&str) -> Error { |why: &str| Error::Invalid(why.to_string()) }",
+    ),
+    (
+        "#1923b a closure parameter after a match arrow hides the 'static one",
+        "pub fn p(why: &'static str, k: u8) -> Error { let f: fn(&str) -> Error = match k { _ => |why: &str| Error::Invalid(why.to_string()) }; f(\"\") }",
+    ),
+    (
+        "#1923b an if let binding hides the 'static one",
+        "pub fn p(why: &'static str, o: Option<String>) -> Error { if let Some(why) = o { return Error::Invalid(why.clone()); } Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923b a match arm binding hides the 'static one",
+        "pub fn p(why: &'static str, o: String) -> Error { match o { why => Error::Invalid(why.clone()) } }",
+    ),
+    (
+        "#1923b laundering caller text through a function returning 'static",
+        "fn launder(s: String) -> &'static str { s.leak() }\nfn h(why: &'static str) -> Error { Error::Invalid(why.into()) }\nfn g(member: &str) -> Error { h(launder(member.to_string())) }",
+    ),
+    (
+        "#1923b transmuting caller text into a 'static argument",
+        "fn h(why: &'static str) -> Error { Error::Invalid(why.into()) }\nfn g(member: &str) -> Error { h(unsafe { std::mem::transmute::<&str, &'static str>(member) }) }",
+    ),
+    (
+        "#1923b a variable passed to a 'static parameter",
+        "fn h(why: &'static str) -> Error { Error::Invalid(why.into()) }\nfn g(w: &'static str, k: u8) -> Error { let x = if k == 0 { w } else { \"b\" }; h(x) }",
+    ),
+    (
+        "#1923b a tuple variable passed to 'static parameters",
+        "fn refuse(who: &str, (rule, reason): (&'static str, &'static str)) -> Error { Error::Refused { rule: rule.into(), reason: reason.into() } }\nfn g(r: (&'static str, &'static str)) -> Error { refuse(\"w\", r) }",
+    ),
+    (
+        "#1923b a tuple with a computed part passed to 'static parameters",
+        "fn refuse(who: &str, (rule, reason): (&'static str, &'static str)) -> Error { Error::Refused { rule: rule.into(), reason: reason.into() } }\nfn g(m: String) -> Error { refuse(\"w\", (\"a\", m.leak())) }",
+    ),
+    (
+        "#1923b a &mut write to the 'static parameter",
+        "pub fn p(mut why: &'static str, member: String) -> Error { let r = &mut why; *r = member.leak(); Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923b a mem replace of the 'static parameter",
+        "pub fn p(mut why: &'static str, member: String) -> Error { std::mem::replace(&mut why, member.leak()); Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923b a destructuring assignment to the 'static parameter",
+        "pub fn p(mut why: &'static str, member: String) -> Error { let mut n = 0; (why, n) = (member.leak(), 0); Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923b a shorthand struct pattern binds the name again",
+        "pub fn p(why: &'static str, c: Cfg) -> Error { let Cfg { leak: why } = c; Error::Invalid(why.to_string()) }",
+    ),
+    (
+        "#1923b a typed closure parameter after a comma hides the 'static one",
+        "pub fn p(why: &'static str, names: &[String]) -> Option<Error> { names.iter().fold(None, |_acc: Option<Error>, why: &String| Some(Error::Invalid(why.clone()))) }",
+    ),
+    (
+        "#1923b typed closure parameters inside a block hide the 'static one",
+        "pub fn p(why: &'static str) -> Error { let f = |a: u8, why: &str| Error::Invalid(why.to_string()); f(0, \"\") }",
+    ),
+    (
+        "#1923b a nested function parameter named like the 'static one revokes it",
+        "pub fn p(why: &'static str) -> Error { fn inner(a: u8, why: &str) -> u8 { a } Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923c a non-root use of the 'static parameter in a sink revokes it",
+        "fn wrap(a: &str, b: &str) -> String { format!(\"{}\", shown(a)) + b }\npub fn p(why: &'static str, member: &str) -> Error { let _a = Error::Invalid(why.into()); Error::Busy(wrap(why, member)) }",
+    ),
+    (
+        "#1923c a module path named like the 'static parameter is no label",
+        "mod why { pub fn f() {} }\npub fn p(why: &'static str) -> Error { let _a = Error::Invalid(why.into()); { why::f() } Error::Busy(String::new()) }",
+    ),
+    (
+        "#1923c a typed let binds the name again",
+        "pub fn p(why: &'static str, u: &U) -> Error { let _a = Error::Invalid(why.into()); let why: &str = u.name(); Error::Busy(why.into()) }",
+    ),
+    (
+        "#1923c an assigned 'static parameter passed on",
+        "fn h(why: &'static str) -> Error { Error::Invalid(why.into()) }\npub fn p(mut why: &'static str, member: String) -> Error { why = member.leak(); h(why) }",
+    ),
+    (
+        "#1923c a closure with a struct pattern before the typed parameter",
+        "pub fn p(why: &'static str) -> Error { let f = |Cfg { leak }, why: bool| leak; f(Cfg { leak: true }, false); Error::Invalid(why.into()) }",
+    ),
+    (
+        "#1923c a nested generic turbofish hides a caller value in a constant branch",
+        "fn f(c: bool, name: Vec<char>) -> Error { Error::Invalid(if c { TEMPLATE.chars().chain::<Vec<char>>(name).collect() } else { String::new() }) }",
+    ),
     // M48 and M49: the item after a cfg(test) union or macro_rules is still read
     (
         "M48 the item after a cfg(test) union is read",
@@ -281,32 +402,60 @@ pub(super) const SAFE: &[(&str, &str)] = &[
         "fn a(member: &str) -> usize { let m = member.to_string(); m.len() }\nfn f(m: String) -> Error { Error::Invalid(m) }",
     ),
     (
-        "#1901 a mut 'static str parameter",
-        "fn refuse(mut why: &'static str, c: bool) -> Error { if c { why = \"other\"; } Error::Invalid(why.to_string()) }",
-    ),
-    (
         "#1923 a 'static parameter with a literal argument in replace",
         "pub fn p(why: &'static str) -> Error { Error::Invalid(why.replace(\"{}\", \"x\")) }",
     ),
     (
-        "#1923 a 'static parameter assigned a literal",
-        "pub fn p(mut why: &'static str, c: bool) -> Error { if c { why = \"other\"; } Error::Invalid(why.into()) }",
+        "#1923b a literal argument to a 'static parameter",
+        "fn h(why: &'static str) -> Error { Error::Invalid(why.into()) }\nfn g() -> Error { h(\"lit\") }",
     ),
     (
-        "#1923 a comparison of a 'static parameter is no assignment",
-        "pub fn p(why: &'static str) -> Error { if why == \"x\" { return Error::Invalid(why.into()); } Error::Invalid(why.into()) }",
+        "#1923b a constant argument to a 'static parameter",
+        "fn h(why: &'static str) -> Error { Error::Invalid(why.into()) }\nfn g() -> Error { h(NAME) }",
     ),
     (
-        "#1923 a closure that only reads the 'static parameter is no rebinding",
-        "pub fn p(why: &'static str, names: &[String]) -> Error { let n = names.iter().map(|x| why.len() + x.len()).count(); Error::Invalid(why.into()) }",
+        "#1923b a 'static parameter passed on to a 'static parameter",
+        "fn h(why: &'static str) -> Error { Error::Invalid(why.into()) }\nfn g(a: &'static str) -> Error { h(a) }",
+    ),
+    (
+        "#1923b a literal tuple passed to 'static parameters",
+        "fn refuse(who: &str, (rule, reason): (&'static str, &'static str)) -> Error { Error::Refused { rule: rule.into(), reason: reason.into() } }\nfn g() -> Error { refuse(\"w\", (\"a\", NAME)) }",
+    ),
+    (
+        "#1923b a 'static parameter that no sink reads takes any 'static value",
+        "fn plan(label: &'static str) -> usize { label.len() }\nfn g(x: &'static str) -> usize { plan(x) }",
+    ),
+    (
+        "#1923b a field named leak is no call of leak",
+        "pub fn f(r: &Cfg) -> Result<(), bool> { Err(r.leak) }",
+    ),
+    (
+        "#1923b a struct field label named like the parameter",
+        "pub fn p(why: &'static str) -> Error { Error::Refused { rule: \"r\".into(), reason: why.into() } }",
+    ),
+    (
+        "#1923b a field label after a call field is a label",
+        "fn make(_: u8) -> &'static str { \"m\" }\npub fn p(reason: &'static str) -> Error { Error::Refused { rule: make(1).into(), reason: reason.into() } }",
+    ),
+    (
+        "#1923b a function called with a 'static value that no sink reads",
+        "fn plan(label: &'static str) -> usize { label.len() }\nfn name() -> &'static str { \"n\" }\nfn g() -> usize { plan(name()) }",
+    ),
+    (
+        "#1923c a reference to the 'static parameter passed to a sink helper",
+        "fn refuse(w: &str) -> Error { Error::Invalid(shown(w)) }\npub fn p(why: &'static str) -> Error { let _a = Error::Invalid(why.into()); refuse(&why) }",
+    ),
+    (
+        "#1923c a sink helper that reads a number beside a 'static parameter",
+        "fn refuse(count: usize, why: &'static str) -> Error { let _a = invalid(false, count.to_string()); Error::Invalid(why.into()) }\nfn g(n: usize) -> Error { refuse(n, \"lit\") }",
     ),
     (
         "M44 a function call in parentheses is not a value",
-        "fn f(who: &str) -> Error { Error::Invalid((len_of(who)).to_string()) }",
+        "fn len_of(s: &str) -> usize { s.len() }\nfn f(who: &str) -> Error { Error::Invalid((len_of(who)).to_string()) }",
     ),
     (
         "M44 a path call in parentheses is not a value",
-        "fn f(who: &str) -> Error { Error::Invalid((Self::len_of(who)).to_string()) }",
+        "struct Y;\nimpl Y { fn f(who: &str) -> Error { Error::Invalid((Self::len_of(who)).to_string()) } fn len_of(s: &str) -> usize { s.len() } }",
     ),
     (
         "M32 a private String parameter beside a public one of the same name",

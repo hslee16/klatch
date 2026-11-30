@@ -10,6 +10,7 @@ use super::rules::{
     placeholder_values, template_index,
 };
 use super::sinks::{Sinks, Span};
+use super::statics::Statics;
 use super::tokens::{Code, split_args};
 
 /// The raw echoes in the source of one file.
@@ -31,6 +32,7 @@ pub(super) fn raw_echoes(file: &str, src: &str) -> Vec<Echo> {
     scan.push_str_echoes(&formats, &mut found);
     scan.sink_echoes(&formats, &mut found);
     scan.shadow_echoes(&mut found);
+    scan.static_argument_echoes(&mut found);
     found.sort_by(|x, y| (&x.func, &x.template, &x.arg).cmp(&(&y.func, &y.template, &y.arg)));
     found.dedup();
     found
@@ -180,6 +182,7 @@ impl Scan<'_> {
             code: self.code,
             items: self.items,
             helpers: &self.sinks.error_names,
+            spans: &self.sinks.spans,
         }
     }
 
@@ -259,6 +262,18 @@ impl Scan<'_> {
                 && f.owned.contains(name)
                 && !rebinds(self.code, f.start, a, name)
         })
+    }
+
+    /// A call whose argument for a `&'static str` parameter that a sink reads is not text of the code (#1901).
+    fn static_argument_echoes(&self, found: &mut Vec<Echo>) {
+        let statics = Statics {
+            code: self.code,
+            items: self.items,
+            spans: &self.sinks.spans,
+        };
+        for (at, arg) in statics.bad_arguments() {
+            found.push(self.echo(at, "<static argument>", &arg));
+        }
     }
 
     /// A local definition of `shown` (or `shown_path`, `audit_target`) that the file calls, by name or by path: a call of it

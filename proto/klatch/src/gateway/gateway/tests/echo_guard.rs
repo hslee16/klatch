@@ -28,6 +28,7 @@ mod lex;
 mod rules;
 mod scan;
 mod sinks;
+mod statics;
 mod tokens;
 
 use allowlist::{
@@ -163,42 +164,38 @@ fn the_scanner_reads_the_followups_of_1903() {
 #[test]
 fn the_print_macros_are_sinks_outside_the_cli_commands_and_the_log_macros_everywhere() {
     let print = "fn f(member: &str) { eprintln!(\"bad {member}\"); println!(\"bad {}\", member); }";
-    let cli = "/home/u/klatch/proto/klatch/src/commands/x.rs";
+    let root = env!("CARGO_MANIFEST_DIR");
+    let cli = format!("{root}/src/commands/x.rs");
     assert!(!raw_echoes("x/src/gateway/x.rs", print).is_empty());
-    assert!(!raw_echoes("x/src/session/x.rs", print).is_empty());
-    assert!(raw_echoes(cli, print).is_empty());
-    assert!(raw_echoes("x/src/commands/deep/x.rs", print).is_empty());
+    assert!(!raw_echoes(&format!("{root}/src/session/x.rs"), print).is_empty());
+    assert!(raw_echoes(&cli, print).is_empty());
+    assert!(raw_echoes(&format!("{root}/src/commands/deep/x.rs"), print).is_empty());
     for m in ["print", "println", "eprint", "eprintln"] {
         let one = format!("fn f(member: &str) {{ {m}!(\"bad {{member}}\"); }}");
-        assert!(raw_echoes(cli, &one).is_empty(), "{m} in a command");
+        assert!(raw_echoes(&cli, &one).is_empty(), "{m} in a command");
         assert!(!raw_echoes("x/src/gateway/x.rs", &one).is_empty(), "{m}");
     }
-    // a directory named commands that is not src/commands is no command, whatever the checkout path
+    // only this crate's src/commands is the CLI, whatever the checkout path or a nested src directory
     for other in [
-        "/home/u/commands/klatch/proto/klatch/src/gateway/x.rs",
-        "/home/u/commands/klatch/proto/klatch/src/commands_x/x.rs",
-        "x/src/gateway/commands/x.rs",
-        "x/src/gateway/my_commands/x.rs",
-        "x/src/gateway/commands.rs",
-        "x/commands/x.rs",
-        "commands/x.rs",
-        "/home/u/src/commands/klatch/proto/klatch/src/gateway/x.rs",
+        "/home/u/commands/klatch/proto/klatch/src/gateway/x.rs".to_string(),
+        "/home/u/commands/klatch/proto/klatch/src/commands_x/x.rs".to_string(),
+        format!("{root}/src/gateway/commands/x.rs"),
+        format!("{root}/src/gateway/src/commands/x.rs"),
+        format!("{root}/src/commands.rs"),
+        format!("{root}/src/commands_x/x.rs"),
+        format!("{root}/../other/src/commands/x.rs"),
+        "/other/src/commands/x.rs".to_string(),
+        "x/commands/x.rs".to_string(),
+        "commands/x.rs".to_string(),
     ] {
-        assert!(!raw_echoes(other, print).is_empty(), "{other}");
-    }
-    // a checkout under a directory named src or commands still finds src/commands
-    for nested in [
-        "/home/u/src/commands/klatch/proto/klatch/src/commands/x.rs",
-        "/home/u/src/klatch/proto/klatch/src/commands/x.rs",
-    ] {
-        assert!(raw_echoes(nested, print).is_empty(), "{nested}");
+        assert!(!raw_echoes(&other, print).is_empty(), "{other}");
     }
     let log = "fn f(member: &str) { tracing::warn!(\"bad {member}\"); }";
-    assert!(!raw_echoes(cli, log).is_empty());
+    assert!(!raw_echoes(&cli, log).is_empty());
     // a helper that prints is a sink helper outside the CLI, and not in it
     let helper = "fn say(m: &str) { println!(\"{}\", m); }\nfn g(a: &str) { say(a.to_string()); }";
     assert!(!raw_echoes("x/src/gateway/x.rs", helper).is_empty());
-    assert!(raw_echoes(cli, helper).is_empty());
+    assert!(raw_echoes(&cli, helper).is_empty());
 }
 
 #[test]
