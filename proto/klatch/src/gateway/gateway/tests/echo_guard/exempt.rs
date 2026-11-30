@@ -4,7 +4,7 @@
 
 use super::items::Items;
 use super::lex::Tok;
-use super::rules::{is_bare_conversion, is_safe};
+use super::rules::{block_values, is_bare_conversion, is_safe};
 use super::sinks::Span;
 use super::tokens::{Code, split_args};
 
@@ -145,6 +145,7 @@ impl Checked<'_> {
         let uses: Vec<usize> = (0..code.len())
             .filter(|&j| code.id(j) == Some(h.name) && !is_definition(code, j))
             .filter(|&j| !(h.start <= j && j <= h.end))
+            .filter(|&j| !is_field(code, j))
             .collect();
         let called = |j: usize| code.p(j + 1, '(');
         !uses.is_empty()
@@ -172,6 +173,10 @@ impl Checked<'_> {
                 .iter()
                 .all(|part| self.is_read_value(j, part));
         }
+        let values: Vec<&[Tok]> = block_values(arg).collect();
+        if !values.is_empty() {
+            return values.iter().all(|v| self.is_read_value(j, v));
+        }
         let formats = arg.iter().any(|x| matches!(x, Tok::Id(m) if m == "format"));
         formats || is_safe(arg) || is_bare_conversion(arg) || self.let_value_is_read(j, arg)
     }
@@ -198,6 +203,12 @@ impl Checked<'_> {
             .find(|&m| self.code.p(m, '=') && !self.code.p(m + 1, '=') && !self.code.p(m + 1, '>'));
         eq.map_or(&[], |e| self.code.t.get(e + 1..l.end).unwrap_or(&[]))
     }
+}
+
+/// Whether the identifier at `j` is a field, not the function: `o.refuse`, `Opts { refuse: true }`, `refuse: bool`.
+fn is_field(code: &Code, j: usize) -> bool {
+    (code.prev_p(j, '.') && !code.p(j + 1, '('))
+        || (code.p(j + 1, ':') && !code.p(j + 2, ':') && !code.prev_p(j, ':'))
 }
 
 /// Whether the identifier at `j` defines a function or a let binding.

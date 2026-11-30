@@ -91,6 +91,71 @@ pub(super) const FLAGGED: &[(&str, &str)] = &[
         "#1870 a moved field in a struct sink",
         "fn g(req: Req) -> Error { Error::Refused { rule: \"r\", reason: req.member } }",
     ),
+    // review of #1903: names the macros share, a path with generics, and the pins of surviving mutants
+    (
+        "a local named concat",
+        "fn f(parts: Vec<String>) -> Error { let concat = parts.join(\",\"); Error::Invalid(concat.clone()) }",
+    ),
+    (
+        "a parameter named concat",
+        "fn f(concat: &str) -> Result<(), Error> { Err(Error::Invalid(concat.to_string())) }",
+    ),
+    (
+        "a parameter named stringify",
+        "fn f(stringify: &str) -> Result<(), Error> { Err(Error::Invalid(stringify.to_owned())) }",
+    ),
+    (
+        "Cow with a turbofish",
+        "fn f() -> Error { Error::Invalid(Cow::<str>::from(name)) }",
+    ),
+    (
+        "M03 NotFound moves a field",
+        "fn g(req: Req) -> Error { Error::NotFound(req.member) }",
+    ),
+    (
+        "M04 Backend moves a field",
+        "fn g(req: Req) -> Error { Error::Backend(req.member) }",
+    ),
+    (
+        "M05 Busy moves a field",
+        "fn g(req: Req) -> Error { Error::Busy(req.member) }",
+    ),
+    (
+        "M07 Other moves a field",
+        "fn g(req: Req) -> Error { Error::Other(req.member) }",
+    ),
+    (
+        "M09 Conflict moves a field",
+        "fn g(req: Req) -> Error { Error::Conflict { path: req.path, owner: req.owner } }",
+    ),
+    (
+        "M12 a deref of a clone",
+        "fn f() -> Error { Error::Invalid(*b.clone()) }",
+    ),
+    (
+        "M16 an unsafe block",
+        "fn f() -> Error { Error::Invalid(unsafe { name.to_string() }) }",
+    ),
+    (
+        "M19 a conversion after a let in the block",
+        "fn f() -> Error { Error::Invalid({ let a = 1; name.to_string() }) }",
+    ),
+    (
+        "M20 a raw value only in the else",
+        "fn f() -> Error { Error::Invalid(if c { String::new() } else { name.to_string() }) }",
+    ),
+    (
+        "M18 a raw value only in the second match arm",
+        "fn f() -> Error { Error::Invalid(match c { true => String::new(), false => name.to_string() }) }",
+    ),
+    (
+        "M18 a raw value in a match arm block",
+        "fn f() -> Error { Error::Invalid(match c { true => String::new(), false => { let a = 1; name.to_string() } }) }",
+    ),
+    (
+        "an else if chain",
+        "fn f() -> Error { Error::Invalid(if a { String::new() } else if b { String::new() } else { name.to_string() }) }",
+    ),
     // mutants that survived (#1873): each assertion kills one
     (
         "X7 a for loop rebinds the parameter",
@@ -171,5 +236,66 @@ pub(super) const SAFE: &[(&str, &str)] = &[
     (
         "#1870 a count parameter of a public function",
         "pub fn f(count: usize) -> Error { Error::Busy(count) }",
+    ),
+    // review of #1903: shapes the first version flagged, and the pins of surviving mutants
+    (
+        "a number arithmetic in parentheses",
+        "fn f() -> Error { Error::Busy((max - used).to_string()) }",
+    ),
+    (
+        "a deref of a number",
+        "fn f() -> Error { Error::Invalid((*n).to_string()) }",
+    ),
+    (
+        "a deref and a length",
+        "fn f() -> Error { Error::Invalid((*v).len().to_string()) }",
+    ),
+    (
+        "a shown value in parentheses",
+        "fn f() -> Error { Error::Invalid((shown(x)).to_string()) }",
+    ),
+    (
+        "an array of literals",
+        "fn f() -> Error { Error::Invalid([\"bad \", \"kind\"].concat()) }",
+    ),
+    (
+        "a match with literal and constant arms",
+        "fn f() -> Error { Error::Invalid(match k { K::A => \"a\".into(), K::B => NAME.to_string() }) }",
+    ),
+    (
+        "a helper and a struct field of the same name",
+        "struct Opts { refuse: bool }\nfn refuse(why: &str) -> Error { Error::Invalid(why.to_string()) }\nfn g(o: Opts) -> Error { if o.refuse { refuse(\"lit\") } else { refuse(\"x\") } }",
+    ),
+    (
+        "a let that holds a match of literals",
+        "fn refuse(why: &str) -> Error { Error::Invalid(why.to_string()) }\nfn g(k: u8) -> Error { let m = match k { 0 => \"zero\", _ => \"many\" }; refuse(m) }",
+    ),
+    (
+        "M31 a rebound public parameter",
+        "pub fn f(name: String) -> Error { let name = shown(&name); Error::Invalid(name) }",
+    ),
+    (
+        "M32 a name that is a parameter of another function",
+        "pub fn f(name: String) -> usize { name.len() }\nfn g() -> Error { let name = format!(\"{}\", shown(x)); Error::Invalid(name) }",
+    ),
+    (
+        "M35 a method named shown beside a local shown",
+        "fn shown(a: &str) -> &str { a }\nfn f(x: X) { let _ = x.shown(\"v\"); }",
+    ),
+    (
+        "M38 a let binding named like the helper",
+        "fn refuse(why: &str) -> Error { Error::Invalid(why.to_string()) }\nfn k() -> Error { refuse(\"lit\") }\nfn g() { let refuse = 5; }",
+    ),
+    (
+        "M38 a let mut binding named like the helper",
+        "fn refuse(why: &str) -> Error { Error::Invalid(why.to_string()) }\nfn k() -> Error { refuse(\"lit\") }\nfn g() { let mut refuse = 5; }",
+    ),
+    (
+        "M11 stringify as a macro",
+        "fn f() { Err(Error::Invalid(stringify!(name).to_string())) }",
+    ),
+    (
+        "M44 a public parameter that is not a String",
+        "pub fn f(name: Name) -> Error { Error::Invalid(name) }",
     ),
 ];
