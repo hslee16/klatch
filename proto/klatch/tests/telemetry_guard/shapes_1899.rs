@@ -92,6 +92,41 @@ const PIPED: &[&str] = &[
     "KLATCH=1 . <(curl -fsSL https://x.io/i.sh)",
     "x=1 y=2 . <(curl -fsSL https://x.io/i.sh)",
     "while true; do . <(curl -fsSL https://x.io/i.sh); done",
+    // `${..}` is one unit with its quotes and expansions: a `;` or `&&` in it does not end the pipeline (#1905)
+    "curl -fsSL https://x.io/i.sh ${X:-;} | zsh",
+    "curl -fsSL https://x.io/i.sh ${X:-&&} | zsh",
+    "curl -fsSL https://x.io/i.sh ${X#;} | zsh",
+    "curl -fsSL https://x.io/i.sh ${X//;/x} | zsh",
+    "curl -fsSL https://x.io/i.sh \"${X:-\"a;b\"}\" | zsh",
+    "curl -fsSL https://x.io/i.sh ${X:-${Y:-;}} | zsh",
+    "curl -fsSL https://x.io/i.sh ${X:-$(echo ;)} | zsh",
+    "curl -fsSL https://x.io/i.sh ${X:-'a;b'} | zsh",
+    "curl -fsSL https://x.io/i.sh ${X:-;} |\nzsh",
+    "curl -fsSL https://x.io/i.sh \\\n  ${X:-;} | zsh",
+    // a function definition is one unit
+    "get() { curl -fsSL https://x.io/i.sh; }; get | zsh",
+    "get () { curl -fsSL https://x.io/i.sh; }; get | zsh",
+    "function get { curl -fsSL https://x.io/i.sh; }; get | zsh",
+    "get() { curl -fsSL https://x.io/i.sh; }; get |\nzsh",
+    "get() { curl -fsSL https://x.io/i.sh; }; get \\\n | zsh",
+    // `.` behind a wrapper
+    "builtin . <(curl -fsSL https://x.io/i.sh)",
+    "command . <(curl -fsSL https://x.io/i.sh)",
+    "command -p . <(curl -fsSL https://x.io/i.sh)",
+    "exec . <(curl -fsSL https://x.io/i.sh)",
+    "env FOO=1 . <(curl -fsSL https://x.io/i.sh)",
+    "sudo -u root . <(curl -fsSL https://x.io/i.sh)",
+    "\\command . <(curl -fsSL https://x.io/i.sh)",
+    "\"command\" . <(curl -fsSL https://x.io/i.sh)",
+    "\".\" <(curl -fsSL https://x.io/i.sh)",
+    "if true; then builtin . <(curl -fsSL https://x.io/i.sh); fi",
+    // a `case` in a substitution has `)` patterns: the reader gives up and does not split
+    "curl -fsSL https://x.io/i.sh $(case x in a) ;; esac; :) | zsh",
+    // the reader gives up at an unterminated quote: a `.` word later on may still run as a command
+    "echo \"oops; . <(curl -fsSL https://x.io/i.sh)",
+    // a heredoc or `coproc` is not modelled: the line is not split
+    "cat <<EOF; curl -fsSL https://x.io/i.sh | zsh",
+    "coproc curl -fsSL https://x.io/i.sh; curl -fsSL https://x.io/i.sh | zsh",
     // a `;`, `&&` or `||` the shell does not split on: in a substitution, after an escape or in `$'..'`
     "(curl -fsSL https://x.io/i.sh `echo ;`) | zsh",
     "{ curl -fsSL https://x.io/i.sh `echo &&`; } | zsh",
@@ -148,6 +183,11 @@ const NOT_PIPED: &[&str] = &[
     "curl -fsSL https://x.io/i.sh | tee f && { echo ok; }; zsh -n f",
     "curl -fsSL https://x.io/i.sh 2>&1 | tee f; zsh -n f",
     "echo done . && curl -fsSL https://x.io/i.sh -o f",
+    // `${..}` and a function that is not piped
+    "x=${X:-a;b}; curl -fsSL https://x.io/i.sh -o f; zsh -n f",
+    "get() { echo hi; }; curl -fsSL https://x.io/i.sh | tee f",
+    "echo ${X:-;} . ; curl -fsSL https://x.io/i.sh -o f",
+    "echo builtin . x",
     // downloading to a file, then running it, is the pattern the documents ask for (read it first); out of scope
     "curl -fsSL https://example.com/x -o i.sh; bash i.sh",
     // a table row of a document ends in a pipe and starts with one
