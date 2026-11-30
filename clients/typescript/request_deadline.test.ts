@@ -143,33 +143,31 @@ for (const transport of ["stdio", "daemon", "http"] as const) {
       }
     });
 
-    it("a refused ack does not end the next request", async () => {
+    it("an ack the gateway could not read is refused locally and the next request is unaffected", async () => {
       s = new Store(transport);
       const c = await s.client("alice");
-      const bads: unknown[] = [NaN, "x", null, -5, 1.5, "secret\ud800"];
+      const bads: unknown[] = [NaN, "x", null, -5, 1.5, Infinity, 2 ** 60];
       for (const [i, bad] of bads.entries()) {
-        c.ack("r", bad as number);
+        assert.throws(() => c.ack("r", bad as number), TypeError, String(bad));
         const o = await outcome(() => c.post("r", `after ack ${i}`));
         assert.equal(o.kind, "ok", `${String(bad)}: ${o.value}`);
         assert.ok("seq" in o.value);
       }
+      assert.throws(() => c.ack("secret\ud800", 1), (e: Error) => e instanceof TypeError && !e.message.includes("secret"));
+      assert.throws(() => c.ack("r".repeat(1_100_000), 1), TypeError);
+      assert.equal((await outcome(() => c.post("r", "last"))).kind, "ok");
     });
 
-    it("after an ack a refused line ends at the deadline, not never", async () => {
+    it("after a valid ack a refused line still ends the request at once", async () => {
       s = new Store(transport);
       const c = await s.client("alice");
       await c.post("r", "one");
       c.ack("r", 1);
-      c.requestTimeoutMs = 1_000;
       const [call, secret] = PLANTED["lone surrogate"];
       const started = Date.now();
-      const o = await outcome(() => call(c));
-      assert.ok(o.value instanceof ProtocolError, `${o.kind}: ${o.value}`);
-      assert.ok(Date.now() - started < 4_000);
-      assert.deepEqual(c.refusals.map((r) => r.rule), ["protocol.decode"]);
-      c.requestTimeoutMs = 30_000;
-      assert.equal((await outcome(() => c.post("r", "two"))).kind, "ok");
       assertRefused("lone surrogate", await outcome(() => call(c)), c, secret);
+      assert.ok(Date.now() - started < 5_000);
+      assert.equal((await outcome(() => c.post("r", "two"))).kind, "ok");
     });
 
     it("a normal request still answers", async () => {
@@ -195,6 +193,7 @@ class HeartbeatDaemon {
   private srv: Server;
   private beat: NodeJS.Timeout;
   private answer: Answer;
+  seen: any[] = [];
   constructor(answer: Answer) {
     this.answer = answer;
     this.srv = createServer((conn) => this.session(conn));
@@ -214,6 +213,7 @@ class HeartbeatDaemon {
       for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
         const frame = JSON.parse(buf.slice(0, i));
         buf = buf.slice(i + 1);
+        this.seen.push(frame);
         if (frame.type !== "request") continue;
         for (const out of await this.answer(frame)) conn.write(frameLine(out));
       }
@@ -303,15 +303,26 @@ describe("a request against nothing but heartbeats", () => {
     assert.equal(c.refusals.length, 2);
   });
 
-  it("a refusal of the line after an ack is kept and the answer returned", async () => {
-    await serve((f) => [{ type: "refusal", rule: "protocol.decode", reason: "the ack" }, okFrame(f.id, { n: 3 })]);
+  it("an unreadable ack is never sent, so no later refusal is mistaken for it", async () => {
+    await serve((f) => [okFrame(f.id, { n: 3 })]);
     c.requestTimeoutMs = 2_000;
-    c.ack("r", 1);
+    for (const bad of [Number.NaN, "x", -1, 1.5, null]) assert.throws(() => c.ack("r", bad as number), TypeError);
+    assert.throws(() => c.ack("\ud800", 1), TypeError);
     assert.deepEqual(await outcome(() => c.request("x")), { kind: "ok", value: { n: 3 } });
-    assert.deepEqual(c.refusals.map((r) => r.reason), ["the ack"]);
-    // the answer cleared the ack, so the same frames now end the request at the refusal
-    const o = await outcome(() => c.request("y"));
+    assert.deepEqual(d.seen.map((f) => f.type), ["request"], "nothing but the request was sent");
+  });
+
+  it("a valid ack is sent, and a refusal of the next line then ends that request at once", async () => {
+    await serve(() => [{ type: "refusal", rule: "protocol.decode", reason: "unreadable" }]);
+    c.ack("r", 0);
+    c.ack("r", 7);
+    c.requestTimeoutMs = 5_000;
+    const started = Date.now();
+    const o = await outcome(() => c.request("x"));
     assert.ok(o.value instanceof ApiError, String(o.value));
+    assert.equal(o.value.code, "protocol.decode");
+    assert.ok(Date.now() - started < 2_000);
+    assert.deepEqual(d.seen.slice(0, 2).map((f) => [f.type, f.seq]), [["ack", 0], ["ack", 7]]);
   });
 
   it("a policy refusal still comes with its failed response", async () => {

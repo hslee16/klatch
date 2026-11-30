@@ -1,0 +1,1 @@
+- Internal cleanup of the TypeScript client: the frame codec and error types now live in `klatch_wire.ts` and the HTTP transport in `klatch_http.ts`, beside `klatch.ts`, and the package builds and ships them in `dist`. `import "@klatch/client"` and every public name, signature and error are unchanged; no behaviour change.
