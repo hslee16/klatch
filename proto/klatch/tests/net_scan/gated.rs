@@ -243,8 +243,9 @@ fn arm_end(t: &[Tok], m: usize) -> Option<usize> {
             Kind::P('(' | '[' | '{') => q = close_of(t, q) + 1,
             Kind::P('=') if is_p(t, q + 1, '>') => {
                 let body = q + 2;
-                if is_p(t, body, '{') {
-                    return Some(close_of(t, body));
+                // a block-like body ends at its own `}`: its comma may be left out, and the next arm follows it
+                if let Some(end) = block_like_end(t, body) {
+                    return Some(end);
                 }
                 return expression_end(t, body).filter(|&e| e >= body);
             }
@@ -253,6 +254,21 @@ fn arm_end(t: &[Tok], m: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// The index of the `}` that ends the block-like expression at `m` (`{ .. }`, `if` with its `else` chain, `match`, `loop`,
+/// `while`, `for`, `unsafe { .. }`, `const { .. }`, a labelled block or loop), or `None` when `m` starts something else.
+/// As a match arm body it needs no comma after it.
+fn block_like_end(t: &[Tok], m: usize) -> Option<usize> {
+    let end = match kw(t, m) {
+        None if is_p(t, m, '{') => Some(close_of(t, m)),
+        None if labelled_at(t, m) => block_like_end(t, m + 1),
+        Some("if") => if_end(t, m),
+        Some("match" | "loop" | "while" | "for") => item_end(t, m),
+        Some("unsafe" | "const") if is_p(t, m + 1, '{') => Some(close_of(t, m + 1)),
+        _ => None,
+    };
+    end.filter(|&e| is_p(t, e, '}'))
 }
 
 /// The index of the last token of the expression that starts at `m`: before the `,` or closing bracket at its depth.

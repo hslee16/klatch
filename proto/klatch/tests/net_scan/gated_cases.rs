@@ -657,6 +657,177 @@ fn f() { TcpStream::connect(a); }",
         "#[test] fn f() { TcpStream::connect(a); }",
         false,
     ),
+    (
+        "#1904 the arm after a test arm ending in if without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => if x > 0 { 1 } else { 2 } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in if else if without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => if x > 0 { 1 } else if x < 0 { 2 } else { 3 } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in match without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => match x { _ => 1 } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in unsafe without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => unsafe { 1 } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in loop without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => loop { break 1; } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in while without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => while false { } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in for without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => for _ in 0..1 { } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in const without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => const { 1 } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in labelled block without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => 'a: { break 'a 1; } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in labelled loop without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => 'a: loop { break 'a 1; } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in block without a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => { 1 } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in if, in the middle of a match",
+        "fn f(x: i32) -> i32 { match x { 0 => 0, #[cfg(test)] 1 => if x > 0 { 1 } else { 2 } 2 => { TcpStream::connect(a); 3 } _ => 4 } }",
+        false,
+    ),
+    (
+        "#1904 the arm after a test arm ending in else if",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => if x > 0 { 1 } else if x < 0 { 2 } else { 3 } _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 a test arm whose if body connects",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => if x > 0 { TcpStream::connect(a) } else { 2 } _ => 3 } }",
+        true,
+    ),
+    (
+        "#1904 a test arm whose else connects",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => if x > 0 { 1 } else { TcpStream::connect(a) } _ => 3 } }",
+        true,
+    ),
+    (
+        "#1904 a test arm whose else if connects",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => if x > 0 { 1 } else if x < 0 { TcpStream::connect(a) } else { 3 } _ => 3 } }",
+        true,
+    ),
+    (
+        "#1904 a test arm whose match body connects",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => match x { _ => TcpStream::connect(a) } _ => 3 } }",
+        true,
+    ),
+    (
+        "#1904 a test arm whose labelled block connects",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => 'a: { TcpStream::connect(a); } _ => 3 } }",
+        true,
+    ),
+    (
+        "#1904 a test arm whose unsafe block connects",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => unsafe { TcpStream::connect(a) } _ => 3 } }",
+        true,
+    ),
+    (
+        "#1904 a test arm whose if body has a comma after it",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => if x > 0 { 1 } else { TcpStream::connect(a) }, _ => 3 } }",
+        true,
+    ),
+    (
+        "#1904 the arm after a test arm ending in if and a comma",
+        "fn f(x: i32) -> i32 { match x { #[cfg(test)] 1 => if x > 0 { 1 } else { 2 }, _ => { TcpStream::connect(a); 3 } } }",
+        false,
+    ),
+    (
+        "#1904 a statement does not start after a comma",
+        "fn f() { m!{ a, #[cfg(test)] TcpStream::connect(a); b } }",
+        false,
+    ),
+    (
+        "#1904 a generic parameter list ends the scan for an arrow",
+        "fn f<A, #[cfg(test)] T: Tr>() {}
+x => { TcpStream::connect(a) }",
+        false,
+    ),
+    (
+        "#1904 an arm with an empty body gates nothing",
+        "fn f(x: u8) { match x { #[cfg(test)] TcpStream => , _ => () } }",
+        false,
+    ),
+    (
+        "#1904 an arrow stops the statement reading",
+        "fn f() { #[cfg(test)] a > b => TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1904 a block stops the statement reading",
+        "fn f() { #[cfg(test)] S { f: { TcpStream::connect(a); 1 } }.run(); }",
+        false,
+    ),
+    (
+        "#1904 a struct pattern in a test arm",
+        "fn f(x: u8) { match x { #[cfg(test)] S { a } => TcpStream::connect(a), _ => () } }",
+        true,
+    ),
+    (
+        "#1904 an else on a raw identifier is not an else",
+        "fn f() { #[cfg(test)] if a { g() } r#else { x: TcpStream::connect(a) }; }",
+        false,
+    ),
+    (
+        "#1904 an else if with no block gates nothing",
+        "fn f() { #[cfg(test)] if a { g() } else if TcpStream::connect(a); }",
+        false,
+    ),
+    (
+        "#1904 an auto before a raw trait is not an item",
+        "fn f() { call(#[cfg(test)] auto r#trait, { TcpStream::connect(a) }) }",
+        false,
+    ),
+    (
+        "#1904 a raw pub is not a visibility",
+        "fn f() { call(#[cfg(test)] r#pub struct, { TcpStream::connect(a) }) }",
+        false,
+    ),
+    (
+        "#1904 an inner attribute before a test statement",
+        "fn f() { #![allow(x)] #[cfg(test)] TcpStream::connect(a).ok(); }",
+        true,
+    ),
+    (
+        "#1904 a raw word after a qualifier is not an item word",
+        "fn f() { call(#[cfg(test)] unsafe r#impl!{ TcpStream::connect(a) }, 1) }",
+        false,
+    ),
+    (
+        "#1904 a raw where after a union name is not a where clause",
+        "fn f() { call(#[cfg(test)] union u r#where, { TcpStream::connect(a) }) }",
+        false,
+    ),
 ];
 
 /// `(what, source, token index, inside a #[cfg(test)] item)`: the reading of a token that is not an identifier, which

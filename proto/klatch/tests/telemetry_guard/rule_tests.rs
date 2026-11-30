@@ -254,6 +254,24 @@ fn a_shipped_sh_after_a_test_gate_that_hides_nothing_is_refused() {
             format!("impl<#[cfg(test)] const N: usize> X {{ fn f() {{ {sh}; }} }}"),
         ),
         (
+            "arm ending in if without a comma",
+            format!(
+                "fn f(x: i32) -> i32 {{ match x {{ #[cfg(test)] 1 => if x > 0 {{ 1 }} else {{ 2 }} _ => {{ {sh}; 3 }} }} }}"
+            ),
+        ),
+        (
+            "arm ending in else if without a comma",
+            format!(
+                "fn f(x: i32) -> i32 {{ match x {{ #[cfg(test)] 1 => if x > 0 {{ 1 }} else if x < 0 {{ 2 }} else {{ 3 }} 2 => {{ {sh}; 3 }} _ => 4 }} }}"
+            ),
+        ),
+        (
+            "arms ending in unsafe and a labelled block without a comma",
+            format!(
+                "fn f(x: i32) -> i32 {{ match x {{ 0 => 0, #[cfg(test)] 1 => unsafe {{ 1 }} #[cfg(test)] 2 => 'a: {{ break 'a 1; }} 3 => {{ {sh}; 3 }} _ => 4 }} }}"
+            ),
+        ),
+        (
             "closure parameter",
             format!("fn f() {{ |#[cfg(test)] a: u8| {sh}; }}"),
         ),
