@@ -229,7 +229,7 @@ env PATH="$work/t12-w:$basic" FAKE_NET_LOG="$d/net" KLATCH_INSTALL_BASE_URL="htt
   KLATCH_INSTALL_DIR="$d/bin" KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1
 if grep -q "^wget --https-only " "$d/net"; then pass "wget is called with --https-only"; else fail "wget args: $(cat "$d/net") $(cat "$d/out")"; fi
 for base in "http://github.com/x" "file:///tmp/x" "ftp://github.com/x" "/tmp/x"; do
-  key="refuse-$(printf '%s' "$base" | tr -c 'a-z' _)"; d="$work/t12-$key"; mkdir -p "$d"; : > "$d/net"
+  key="refuse-$(printf '%s' "$base" | tr -c '[:lower:]' _)"; d="$work/t12-$key"; mkdir -p "$d"; : > "$d/net"
   if env FAKE_NET_LOG="$d/net" KLATCH_INSTALL_BASE_URL="$base" KLATCH_VERSION=v0.1.0.dev1 KLATCH_INSTALL_DIR="$d/bin" \
       KLATCH_OS=Linux KLATCH_ARCH=x86_64 KLATCH_LIBC=gnu sh "$installer" >"$d/out" 2>&1; then fail "accepted the base $base"
   elif [ ! -s "$d/net" ] && grep -qi "https" "$d/out"; then pass "refuses the non-https base $base before any download"
