@@ -13,6 +13,20 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 export const PROTOCOL_VERSION = 1;
 
+/** The longest one request waits for its answer, in milliseconds, counted from when it is sent. Heartbeats prove the
+ * gateway is alive, not that this request will be answered, so no frame extends it (#1877). `Client.requestTimeoutMs`
+ * sets it for one client. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
+/** The refusal rules of a line the gateway could not read (PROTOCOL.md, "Refusal rules", and the daemon's first-line
+ * limit). Such a refusal carries no `request` and the line is never answered. */
+const UNREADABLE_LINE_RULES = new Set(["protocol.decode", "protocol.version", "frame.too_large"]);
+
+/** Whether `frame` is the gateway refusing a line it could not read (and so will never answer). */
+function refusesTheLine(frame: Frame): boolean {
+  return frame.type === "refusal" && frame.request == null && UNREADABLE_LINE_RULES.has(String(frame.rule));
+}
+
 export class ProtocolError extends Error {}
 
 export class ApiError extends Error {
@@ -423,12 +437,14 @@ export class Client {
   attribution = "";
   clearance = "";
   refusals: Frame[] = [];
+  requestTimeoutMs = REQUEST_TIMEOUT_MS;
   private ended = false;
   private writable: Writable;
   private socket: Socket | null;
   private frames: (Frame | null)[] = [];
   private waiters: Waiter[] = [];
   private nextId = 0;
+  private acked = false; // an `ack` was sent since the last answer: a refusal of the line may be the ack's
   private pendingMessages: Message[] = [];
   private caughtUp = new Map<string, Frame>();
   private exited: Promise<number>;
@@ -572,7 +588,14 @@ export class Client {
     this.writable.write(encodeLine(frame));
   }
 
-  /** Send a request and return its result, or throw ApiError. Frames that arrive meanwhile are kept. */
+  /** Send a request and return its result, or throw ApiError. Frames that arrive meanwhile are kept.
+   *
+   * A line the gateway cannot read (a lone surrogate, which JSON.stringify escapes and the gateway cannot decode, a line
+   * over the gateway's limit) is refused and never answered: that throws ApiError at once, its `code` the refusal's rule
+   * (`protocol.decode`) and its detail the gateway's reason, never the refused text. A request not answered within
+   * `requestTimeoutMs` of being sent (30 seconds by default) throws ProtocolError; heartbeats do not extend that
+   * deadline. After an `ack` that has had no answer since, such a refusal could be the ack's (an ack is never
+   * answered), so it is kept in `refusals` and only the deadline ends the request. */
   async request(method: string, params: Record<string, unknown> = {}): Promise<Record<string, any>> {
     if (this.ended) throw new ProtocolError("the session is closed");
     const id = `c${++this.nextId}`;
@@ -582,13 +605,27 @@ export class Client {
   }
 
   private async awaitResponse(id: string): Promise<Record<string, any>> {
+    const deadline = Date.now() + this.requestTimeoutMs;
     for (;;) {
-      const frame = await this.frame(30_000);
-      if (frame === null) throw new ProtocolError("the gateway closed the session or did not answer");
-      if (frame.type === "_send_error") throw new ProtocolError(`the session is closed: ${frame.error}`);
-      if (frame.type === "response" && frame.id === id) return this.resultOf(frame);
+      const frame = await this.frame(Math.max(0, deadline - Date.now()));
+      this.throwIfUnanswerable(frame);
+      if (frame.type === "response" && frame.id === id) {
+        this.acked = false; // the gateway reads lines in order: any ack sent before is behind us
+        return this.resultOf(frame);
+      }
       this.note(frame);
     }
+  }
+
+  /** Throw when `frame` means the request will never be answered: the session ended or the deadline passed (null),
+   * the send failed, or the gateway refused the line (kept in `refusals` first). */
+  private throwIfUnanswerable(frame: Frame | null): asserts frame is Frame {
+    if (frame === null) throw new ProtocolError("the gateway closed the session or did not answer");
+    if (frame.type === "_send_error") throw new ProtocolError(`the session is closed: ${frame.error}`);
+    if (this.acked || !refusesTheLine(frame)) return;
+    this.refusals.push(frame);
+    const reason = `the gateway could not read the request and will not answer it (${frame.reason ?? ""})`;
+    throw new ApiError(String(frame.rule), reason, [...this.refusals]);
   }
 
   private resultOf(response: Frame): Record<string, any> {
@@ -810,6 +847,7 @@ export class Client {
   }
 
   ack(room: string, seq: number) {
+    this.acked = true;
     this.send({ type: "ack", room, seq });
   }
 
