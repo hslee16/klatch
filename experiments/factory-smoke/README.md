@@ -22,6 +22,19 @@ Rules that hold throughout (owner decisions of 2026-11-26 on #118, #126, #414):
    main key. The key's own spend cap is the spend cap of this run: the smoke run is manual, so the coordbench approval file
    (SPEC section 8) is not needed here; it is for the harness's paid benchmark runs later. The smoke run needs the key only
    for the model calls of one worker.
+   Key source (owner, 2026-12-01): `ANTHROPIC_API_KEY` in Doppler project `governingdocs`, config `dev_alex`. Hand it to the
+   container with Doppler, which keeps it out of every file, and with `--only-secrets` so no other secret of that config
+   enters the container; `-e ANTHROPIC_API_KEY` (a name, no value) copies it from Doppler's environment to the container:
+
+   ```
+   doppler run --project governingdocs --config dev_alex --only-secrets ANTHROPIC_API_KEY -- \
+     docker run --rm --init -e ANTHROPIC_API_KEY ... IMAGE
+   ```
+
+   This is a development key of another project, so it may have no spend limit of its own. Until you know it has one, treat
+   the run as uncapped: one worker, a small task, watch usage in the Anthropic Console, and stop the container when the
+   task is done. The factory forwards its whole environment, this key included, to every agent it starts, which is why the
+   container is the isolation.
 3. Issue the bundles, outside the repository, one per worker you allow (the smoke run uses one, issue two so a restart or a
    second spawn does not stop the run):
 
