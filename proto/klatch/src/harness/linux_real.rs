@@ -104,7 +104,10 @@ fn a_padded_day_in_the_record_matches_the_real_lstart() {
     };
     assert_eq!(squash(&day_padded), start);
     // the real start time has a two digit day on most dates, so the padded form is also checked from a fixed sample (#1931)
-    assert_eq!(squash("Tue Dec  1 22:19:53 2026"), "Tue Dec 1 22:19:53 2026");
+    assert_eq!(
+        squash("Tue Dec  1 22:19:53 2026"),
+        "Tue Dec 1 22:19:53 2026"
+    );
     write_record(&s, f.harness.id(), &day_padded, "linux");
     assert!(find_session(f.child, &PsTable, &s.registry(), "linux").is_ok());
 }
