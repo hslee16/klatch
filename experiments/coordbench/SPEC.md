@@ -720,6 +720,8 @@ Thresholds: none yet.
 5. S2 topologies: T-shared as primary and T-clone as the secondary, or the reverse.
 6. Whether a pre-detection build exists to run K2-nodetect for S5, or that comparison is dropped.
 7. Where large stream logs live if the repository should not hold them.
+8. The factory arm (section 14, #1664): whether a paid pilot is approved after the person-at-the-machine items of 14.7, and the
+   measurement path for cost.
 
 ## 13. Index of existing evidence and which scenario supersedes it
 
@@ -750,5 +752,142 @@ the existing evidence showed and which scenario is meant to replace it with a co
 
 Cross references to the scenario tickets: S1 #1366, S2 #1367, S3 #1368, S4 #1369, S5 #1370, S6 #1371, S7 #1372, S8 #1373,
 S9 #1374, S10 #1375; harness #1364; B1 and the arm prompts #1365; adoption suite #1376; usage report #1377; dogfood #1378;
-gate policy #1379; M0 run #1380. Each scenario ticket is expected to link its section of this file (the heading
+gate policy #1379; M0 run #1380; factory arm #1664. Each scenario ticket is expected to link its section of this file (the heading
 `### S<n>:` in section 3) once this specification is merged.
+
+## 14. Factory arm: Orchestrator.inc (F-local, #1664)
+
+Status: DESIGN ONLY, written for #1664 (epic #118; tickets #126, #414). It builds and runs nothing, installs nothing and spends
+nothing. The owner decisions of 2026-11-26 (on #118, #126 and #414) and the free feasibility check of the same day are its
+inputs; the feasibility report and the plan live outside the repository and are third party and vendor material, so every
+behaviour claimed about Orchestrator.inc (AO) here is unverified until a person has run it.
+
+The question: when a software factory already spawns, isolates and merges the work of many agents, does adding klatch (rooms,
+claims anchored to its work items, typed handoffs, verified identity, the audit record) improve what the factory produces, on
+which measures and at what cost? klatch is not a factory (DESIGN section 20 rule 14); this arm measures klatch under one, it
+does not turn klatch into one.
+
+### 14.1 Arms
+
+| Arm | Name | What the agents have |
+|---|---|---|
+| O0 | AO as shipped | The factory alone: its own spawn, worktrees, `ao report` and nudges. No klatch binary, no klatch text, no klatch hooks. |
+| OK | AO plus klatch | O0 plus the klatch binary reachable by absolute path, klatch hooks at user scope in the private HOME, one klatch identity per worker (14.3) and the polling reaper (14.3). Advisory claims (no `--enforce`). |
+| OK1 | AO plus klatch text only (optional) | OK without the hooks: the convention text only, as K1 is to K2. Run only if the pilot shows the hooks and the text can be told apart. |
+
+Rules: the O arms are never pooled with the B and K arms (a different launch shape, a different driver, a different agent
+CLI invocation: AO runs the agent in a TUI, not `claude -p`), and are never pooled with each other across an AO commit, an
+agent CLI version or a klatch binary. Every O arm has the same scenario text, fixture, model, caps and wall time. The
+equal-quality rule of section 2.3 applies to the klatch text of OK and OK1 against what O0 is told, by the same length and
+review rules; O0 is told what AO's own orchestrator prompt tells it and nothing about klatch.
+
+### 14.2 Fixed decisions (owner, 2026-11-26)
+
+- Sandbox: a Docker container, Linux, no host mounts except one output directory, egress limited to the model API. A VM or a
+  separate macOS user is the fallback only if the container cannot run AO. Model access is a scoped, spend-capped key, never
+  the owner's login.
+- Repository: local only. A bare local origin inside the container, no token and no GitHub. CI routing, PR anchors and
+  GitHub observer behaviour stay unverified until a later step with a separate throwaway account, and are reported as not run.
+- Identity: a claude wrapper first on the daemon PATH takes the next unused bundle from a pool of klatch bundles that a
+  person issued before the run (N bundles bound N workers; SessionEnd revokes a used credential). The wrapper keys off
+  `AO_SESSION_ID` (the branch reads as HEAD at first launch) and exports `KLATCH_IDENTITY_FILE`, which the feasibility check
+  showed reaches the final agent process, including on restore and resume. Agents never issue credentials (CLAUDE.md).
+- Claims: advisory (no `--enforce`). A launcher script polls `ao session ls --json` and runs `klatch anchor reap` for work
+  items whose session has ended. Enforcement is a second variant, a later ticket.
+- Upstream: notes stay in klatch only; nothing is sent to the Orchestrator.inc project.
+- Money: the free feasibility check is done. A paid pilot is decided later and needs an approval file written by the owner
+  (section 8: model, cap, expiry; `--budget-approved-in`). Without it the harness runs only fake agents.
+
+### 14.3 The driver
+
+A new driver is needed. The existing driver launches `claude -p` per agent; AO launches the agent itself in a TUI under its own
+daemon, so the harness cannot own the agent process. The driver therefore owns the container and the daemon, and observes
+the team from outside.
+
+Per run, in order:
+
+1. A fresh container per run with `--init`, a private HOME and a private AO data dir inside it, a unique port for the AO
+   daemon, and nothing carried over from an earlier run.
+2. Kill switches set before the daemon starts: `AO_SENTRY_DSN` empty, PostHog off, `AO_MANAGED_HARNESS_INSTALLS=off` and the
+   four update and refresh switches (agent auto-update off). The LiteLLM price fetch (to raw.githubusercontent.com) has no
+   off switch and retries; only a network block stops it, so egress is limited to the model API and that fetch is blocked
+   (a warning, not a failure). Contact with downloads.claude.ai is removed by the four switches. The record lists every
+   egress host actually seen.
+3. The claude wrapper first on the daemon PATH (first on the daemon PATH, so AO resolves it before any other claude). It
+   answers auth status and --version fast (a slow wrapper makes `ao spawn` fail with SERVICE_UNAVAILABLE) and only then takes a
+   bundle from the pool.
+4. klatch hooks at user scope in the private HOME. `ao session kill` deletes the worktree and a restore recreates it, so a
+   project-scope install in the worktree's settings is lost; user scope survives. AO's own hooks in each worktree's
+   `.claude/settings.local.json` are untouched (klatch merges beside them as sibling groups; the feasibility check showed all
+   twelve AO hooks stay).
+5. The bare local origin and the fixture at its pinned commit; the project registered in AO; the orchestrator session
+   started; the scenario text given to the orchestrator as the only human input.
+6. The launcher polls `ao session ls --json` (the same poll feeds the wall clock, the worker count and the reaper) and the
+   hidden checker every 60 seconds, as in section 5. The run ends when AO reports every worker ended, at the wall time cap,
+   or at the spend cap (14.6), and the harness stops the container.
+
+Isolation: the harness refuses to start when a log, store, AO data dir or HOME path resolves under `/Users` or any home outside
+its temp root (it refuses logs under /Users); the output directory is the only mount; the API key is passed by environment
+at start and never printed or written into a record. AO forwards the whole environment to every agent (including keys), which
+is why the container is the isolation and why the key is scoped. `AO_BROWSER_RUNTIME_TOKEN` is visible in every agent
+environment and is recorded as a known exposure.
+
+### 14.4 Scenarios
+
+- S1 first (four disjoint tickets, two shared files; section 3), with the orchestrator told to spawn four workers. If S1 does
+  not run cleanly under AO, nothing else is run.
+- S2 in the clone topology only (T-clone): AO gives each worker its own worktree of one repository, which is the clone
+  topology; T-shared does not exist under AO and is not attempted.
+- S3 (dependency chain and handoff) only after S1 and S2 produced valid runs; the private note reaches the receiver only
+  through klatch or through `ao report`, so O0 and OK differ exactly there.
+
+S4 to S10 are out of scope for the first pilot (they assume a launch shape AO does not have).
+
+### 14.5 What is comparable
+
+Taken the same way as section 5, from the final repository, the bare origin's history and the hidden checker, never from an
+agent's report: units completed (hidden check passes), correctness, wall time (first spawn to last worker end, and
+`time_to_first_pass`), duplicate work, overwrites, conflicts (git conflicts; claim conflicts only in OK), human
+interventions (any need for a person, plus any AO prompt, trust dialog or login screen that blocks a worker: a count, and each
+one a finding), messages (klatch posts in OK; `ao report` and AO nudges counted separately in every arm).
+
+Turns, tokens and cost have no stream-json source here, because the agent runs in a TUI under AO. They are reported as cost
+unknown until a measurement path exists. The path to build and approve first is Anthropic usage read from a dedicated capped
+key (one key per run, the cap being the spend cap), and until then no cost is claimed, no cost per unit is derived and no
+conclusion about cost is drawn. Coordination context tokens are likewise unknown (no hook stream), except the character count of
+what the klatch hooks inject, which the store records.
+
+### 14.6 Pre-registration
+
+Before any paid run, a file outside the repository and a hash of it in the ledger header record, as pre-registered values:
+the arm texts and their hashes; the scenario and fixture hash; N per arm and the block order; the model id; the AO commit
+(feasibility used d1222682) and whether it is a self-built dev copy or the packaged build; the agent CLI version; the klatch
+binary sha256; the primary metrics (S1: `integration_ok`, as in section 3) and the secondary ones; the cost method (14.5); the
+kill switches and the egress list; the identity method (14.2) and the size of the bundle pool; and the approval file (path,
+approver, date, scope, models, expiry). A change to any of these starts a new text or condition version; results across
+versions are never pooled (section 2.3 rule 6).
+
+The spend cap is the key's cap and the harness's own run cap; whichever is reached first ends the run as `spend-cap`.
+
+### 14.7 To settle with a person before the pilot
+
+Nothing below was verified by the free feasibility check; each needs a person at the machine, and each is a possible
+reason to change this design:
+
+1. hooks firing under real Claude Code launched by AO (the check used no real agent);
+2. klatch --discover through the AO process tree (does the member find its session);
+3. hooks reaching the daemon, and the daemon's hooks coexisting with klatch's under a real agent;
+4. real claude accepting AO flags (`--session-id`, `--permission-mode auto`, inline `--settings`, `--append-system-prompt-file`);
+5. TUI first-run screens (trust, theme, login) that block an unattended worker;
+6. packaged build telemetry (PostHog with the GitHub username, Sentry): the self-built copy keeps them off, the packaged
+   Electron app is untested;
+7. x86_64 (the check ran aarch64 only);
+8. the GitHub observer and CI routing, which need the later throwaway account;
+9. whether the pilot's observed cost is small enough to approve a suite.
+
+### 14.8 Threats
+
+The factory is pre-1.0 and changes daily, so a result is about one commit. A TUI run has no per-turn stream, so mechanisms are
+inferred from git and the store, not read. An orchestrator agent decides how many workers to spawn, so team size is not fully
+fixed unless the scenario text fixes it. The wrapper and the bundle pool are klatch's integration glue, not part of AO, so a
+real user's setup may differ. One container, one OS, loopback only.
