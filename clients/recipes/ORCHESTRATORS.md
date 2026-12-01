@@ -1,11 +1,12 @@
 # klatch beside the orchestrators: where it sits, where it overlaps
 
 This page is for someone who already runs an orchestrator or agent-team tool and wants to know what klatch adds under it.
-It says only what the repository's own research and public descriptions support, and it says which. **None of the tools
-below has been installed or run against klatch**, so there is no tested recipe for any of them and every status line says
-`not run`. A claim about a third-party tool is a description from a source named in its section, never a measurement; a
-version, a flag or an option of a tool is not stated because none was checked. Running them is ticket #414 and needs a
-person with the desktop tools; ticket #126 stays open until it is done.
+It says only what the repository's own research and public descriptions support, and it says which. **One tool has been run
+against klatch, once, with one worker: Orchestrator.inc** (`RESEARCH-NOTES.md` section 58, 2026-12-01); its status line says
+`run, partial`, and its section is a recipe of what was done and what was found. **The others have not been installed or run**,
+so there is no tested recipe for them and their status lines say `not run`. A claim about a tool that was not run is a
+description from a source named in its section, never a measurement; a version, a flag or an option of such a tool is not
+stated because none was checked. Running the rest is ticket #414; ticket #126 stays open until it is done.
 
 What does run is the launcher pattern every one of them could use: `FACTORY.md` (the order of a launcher's work),
 `clients/recipes/launcher-demo.sh` (the whole flow with no model, in CI), `clients/recipes/claude-code-worker.py` (a headless
@@ -17,7 +18,7 @@ section 20 rule 14). It is the shared room, the claims and the refusals undernea
 | Tool | What it is, as described | Where klatch overlaps | What klatch adds | What klatch does not do |
 |---|---|---|---|---|
 | Claude Code agent teams | an experimental feature: a lead session spawns and messages teammate sessions | messages between sessions, a shared task list | a room that outlives a session and can be joined by sessions that are not teammates; claims on paths; history for a late joiner; refusals and an audit | spawn or schedule a teammate |
-| Orchestrator.inc | an orchestrator agent that starts workers in git worktrees and routes feedback to the worker that owns it | starting workers, routing feedback | claims on paths and work items across workers, handoffs with a kind and a payload | decide what work exists or route CI results |
+| Orchestrator.inc (run once, one worker) | an orchestrator agent that starts workers in git worktrees and routes feedback to the worker that owns it | starting workers, routing feedback | claims on paths and work items across workers, handoffs with a kind and a payload | decide what work exists or route CI results |
 | Claude Squad | a manager of several agent sessions, each in its own workspace | managing parallel sessions | a shared room between those sessions and claims so two do not edit one file | manage a terminal, a workspace or a worktree |
 | Conductor | a desktop tool that runs several coding agents in parallel workspaces | managing parallel sessions | the same as above | manage a workspace |
 | Agent Swarm | a multi-agent swarm tool | handing a task from one agent to another | a durable log, labels and clearance, a refusal record | plan or run a task graph |
@@ -45,18 +46,53 @@ Source: `RESEARCH-NOTES.md` section 2 (documentation read on 2026-11-12), `SURVE
 
 ## Orchestrator.inc
 
-Status: not run
+Status: run, partial (one worker, 2026-12-01; two workers sharing a path, claims, handoffs, the reaper and the GitHub path were not tried)
 
-As described in public material gathered on 2026-11-12: an orchestrator agent spawns workers in worktrees and routes CI and
-review feedback back to the owning worker. No source was read beyond the descriptions.
+What it is, as described in public material (`RESEARCH-NOTES.md` section 16, third-party and vendor material): an orchestrator
+agent spawns workers in git worktrees and routes CI and review feedback to the owning worker. What was observed is in
+`RESEARCH-NOTES.md` section 58; this section is the recipe from that run. The run was made in a container with one worker
+and one small task, by an agent at the owner's request, with a self-built copy of the open source repository at commit
+d1222682 (not the packaged desktop app), Claude Code 2.1.334 and the klatch 0.2.0-alpha.1 aarch64 release. Its cost is unknown.
 
-How klatch would sit beside it, **unverified**: the orchestrator is the launcher, so `FACTORY.md` applies as written: it
-issues each worker a credential (`klatch worker issue`), starts the worker with only the bundle's path, and releases a
-worker's anchored claims when the item is done (`klatch anchor`). Worktrees of one repository share a claim scope
-(`DESIGN.md` section 27), so two workers in two worktrees of the same repository do conflict on the same path, which is the
-point.
+What worked, as observed: klatch's hooks fired under the real Claude Code that Orchestrator.inc launched; Orchestrator.inc's
+twelve hooks and klatch's four coexisted and both fired; real Claude Code accepted the flags Orchestrator.inc passes;
+`KLATCH_IDENTITY_FILE` set by a wrapper reached the agent.
 
-Source: `RESEARCH-NOTES.md` section 16 (third-party and vendor material; verify before relying on it).
+The recipe, as run (the runbook is `experiments/factory-smoke/README.md`; the wrapper is `experiments/factory-smoke/claude-wrapper.sh`):
+
+1. A person issues the bundles outside any repository, more than there are workers:
+   `klatch worker issue --count N --prefix P --clearance internal --parent factory --ttl 3600 --out-dir POOL`. An agent
+   cannot do this by design.
+2. Build the sandbox: a Linux image with git, procps, **tmux**, Claude Code, the klatch binary and the Orchestrator.inc daemon
+   built from its repository at a commit you record. Without tmux a session shows `exited` about a second after spawn and the
+   log says nothing.
+3. Put the container on an internal Docker network whose only way out is an allowlisting proxy (HTTPS only) for
+   `api.anthropic.com` and `platform.claude.com`. Claude Code exits at startup unless `platform.claude.com` is reachable.
+4. Before the daemon starts, set the telemetry and update switches off (the names are in `experiments/factory-smoke/README.md`,
+   read from its source) and pass the model key by name from a secret manager, never in a file.
+5. Put the wrapper first on the daemon's PATH under the name `claude`. It answers `--version` and `auth` at once, then moves the
+   next bundle from the pool to a file named for the session id (`AO_SESSION_ID`), exports `KLATCH_IDENTITY_FILE` as that path
+   and runs the real `claude`. Export only the pool paths to the daemon, **not `KLATCH_KEY_DIR`**: the factory forwards its
+   whole environment (the key, its browser runtime token, any key directory) to every agent.
+6. Install klatch's hooks at user scope in the container's private HOME with `klatch init --scope user --yes`: the factory
+   deletes a worktree when a session is killed, which loses a project-scope install.
+7. Clear Claude Code's first-run screens for the private HOME before the first spawn (theme, folder trust, approval of the key;
+   the run preseeded `~/.claude.json`). Each is a human intervention if left to a person. This is the first-run screen finding.
+8. Start `ao daemon`, register the repository (`ao project add --path DIR`) and spawn the worker
+   (`ao spawn --project ID --name NAME --mode tui --permission auto --prompt TEXT`).
+
+Findings that change how to do it (each from the run, none confirmed on a second run): a restarted or resumed session reuses its
+bundle, which was found **revoked** (most likely the SessionEnd hook), so the wrapper must take a new bundle for a restart
+(#1935); the update switches did not stop a request to `downloads.claude.ai`; the module's second binary starts the daemon when
+given `--help`, so use `ao daemon`.
+
+How klatch sits beside it, as far as observed: the orchestrator is the launcher, so `FACTORY.md` applies as written (issue
+credentials with `klatch worker issue`, start the worker with only the bundle's path, release a worker's anchored claims when
+its item is done with `klatch anchor`). Worktrees of one repository share a claim scope (`DESIGN.md` section 27), which is
+why two workers there would conflict on one path; **that was not tried**. Not verified: packaged-build telemetry, x86_64,
+`klatch --discover` through the process tree, claims, handoffs, the reaper, the GitHub observer, two workers at once.
+
+Source: `RESEARCH-NOTES.md` section 58 (the run), section 16 (the description, third-party and vendor material).
 
 ## Claude Squad
 
