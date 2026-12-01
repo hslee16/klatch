@@ -136,7 +136,7 @@ class Wrapper(unittest.TestCase):
 class Runbook(unittest.TestCase):
     def test_readme_names_what_a_person_does_and_what_to_record(self):
         text = " ".join(open(os.path.join(HERE, "README.md"), encoding="utf-8").read().split()).lower()
-        for w in ("klatch worker issue", "docker", "approval file", "spend cap", "klatch_pool_dir", "ao_session_id",
+        for w in ("klatch worker issue", "docker", "approval file", "spend cap", "spend limit", "klatch_pool_dir", "ao_session_id",
                   "hooks fire", "klatch --discover", "first-run", "egress", "sha256", "not verified",
                   "do not paste", "fill in"):
             self.assertIn(w, text, w)

@@ -17,9 +17,11 @@ Rules that hold throughout (owner decisions of 2026-11-26 on #118, #126, #414):
 ## Before the run (only you can do these)
 
 1. Start Docker. Check `docker info` answers.
-2. Make the key: a dedicated, spend-capped Anthropic key. Write the approval file outside the repository, as the harness
-   expects (SPEC section 8: `approved_by`, `approved_on`, `suite_budget_usd`, `per_run_cap_usd`, `scope`, `models`,
-   `expires_on`). The smoke run needs the key only for the model calls of one worker.
+2. Make the key: an Anthropic API key made only for this run, in a separate workspace of the Anthropic Console with a monthly
+   spend limit set on it (a key on an account with a small prepaid balance gives the same ceiling). Not your login and not your
+   main key. The key's own spend cap is the spend cap of this run: the smoke run is manual, so the coordbench approval file
+   (SPEC section 8) is not needed here; it is for the harness's paid benchmark runs later. The smoke run needs the key only
+   for the model calls of one worker.
 3. Issue the bundles, outside the repository, one per worker you allow (the smoke run uses one, issue two so a restart or a
    second spawn does not stop the run):
 
