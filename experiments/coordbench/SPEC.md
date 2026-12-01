@@ -794,6 +794,12 @@ review rules; O0 is told what AO's own orchestrator prompt tells it and nothing 
   showed reaches the final agent process, including on restore and resume. Agents never issue credentials (CLAUDE.md).
 - Claims: advisory (no `--enforce`). A launcher script polls `ao session ls --json` and runs `klatch anchor reap` for work
   items whose session has ended. Enforcement is a second variant, a later ticket.
+  `anchor reap` and the other launcher acts need an admin passphrase typed at a terminal, and #1267 (human decision,
+  2026-11-22) keeps unattended launcher acts on a person's own store human-run. That decision is not weakened here: the
+  container has the run's own store, created for the run, and its admin acts go through the pseudo-terminal admin path of
+  section 2.2 with a throwaway passphrase that exists only inside the container for that run, never the human's passphrase,
+  never the human's store or keychain. If that path cannot be built, the reaper is dropped and claims wait for their lease
+  (reported as such), not given an unattended credential.
 - Upstream: notes stay in klatch only; nothing is sent to the Orchestrator.inc project.
 - Money: the free feasibility check is done. A paid pilot is decided later and needs an approval file written by the owner
   (section 8: model, cap, expiry; `--budget-approved-in`). Without it the harness runs only fake agents.

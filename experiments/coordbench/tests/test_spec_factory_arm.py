@@ -34,7 +34,8 @@ class FactoryArmSpec(unittest.TestCase):
 
     def test_owner_decisions(self):
         self.has("Docker", "no host mounts", "bare local origin", "no GitHub", "claude wrapper", "pool of klatch bundles",
-                 "--enforce", "ao session ls --json", "klatch anchor reap", "approval file", "notes stay in klatch")
+                 "--enforce", "ao session ls --json", "klatch anchor reap", "approval file", "notes stay in klatch",
+                 "#1267", "throwaway passphrase", "run's own store", "never the human's")
 
     def test_driver_and_kill_switches(self):
         self.has("--init", "AO_SENTRY_DSN", "PostHog", "AO_MANAGED_HARNESS_INSTALLS=off", "LiteLLM", "user scope",
