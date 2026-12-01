@@ -59,8 +59,8 @@ Set these before the daemon starts:
 |---|---|
 | `AO_SENTRY_DSN` | empty |
 | `AO_MANAGED_HARNESS_INSTALLS` | `off` |
-| PostHog telemetry off | fill in the variable from the AO source |
-| the four update and refresh switches (agent auto-update off) | fill in the four names from the AO source |
+| PostHog export off | `AO_TELEMETRY_REMOTE=off` (read from `docs/telemetry.md` at d1222682; the packaged app's own telemetry is not covered) |
+| update and refresh switches (agent auto-update off) | all `off`: `AO_HARNESS_UPDATE_CHECKS`, `AO_VERSION_REFRESH`, `AO_TUI_VERSION_REFRESH`, `AO_UPDATE_WHILE_RUNNING`, `AO_UPDATE_WHEN_IDLE` (names and meaning read from `backend/internal/config/config.go` at d1222682; behaviour not verified) |
 | `KLATCH_HOME`, `KLATCH_KEY_DIR` | a directory inside the container's private HOME, never `~/.klatch` |
 | `CLAUDE_REAL` | absolute path of the real `claude` |
 | `KLATCH_POOL_DIR`, `KLATCH_USED_DIR` | the pool from step 3 of the previous section, and an empty directory for taken bundles |
