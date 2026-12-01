@@ -96,13 +96,15 @@ fn a_padded_day_in_the_record_matches_the_real_lstart() {
     let f = spawn(&s.0, "claude");
     let (start, _) = observe(f.harness.id());
     let day_padded = {
-        let mut parts: Vec<&str> = start.split(' ').collect();
+        let mut parts: Vec<String> = start.split(' ').map(String::from).collect();
         if parts.get(2).is_some_and(|d| d.len() == 1) {
-            parts[2] = " ";
+            parts[2] = format!(" {}", parts[2]);
         }
         parts.join(" ")
     };
     assert_eq!(squash(&day_padded), start);
+    // the real start time has a two digit day on most dates, so the padded form is also checked from a fixed sample (#1931)
+    assert_eq!(squash("Tue Dec  1 22:19:53 2026"), "Tue Dec 1 22:19:53 2026");
     write_record(&s, f.harness.id(), &day_padded, "linux");
     assert!(find_session(f.child, &PsTable, &s.registry(), "linux").is_ok());
 }
