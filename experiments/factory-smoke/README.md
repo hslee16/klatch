@@ -35,8 +35,8 @@ Rules that hold throughout (owner decisions of 2026-11-26 on #118, #126, #414):
    the run as uncapped: one worker, a small task, watch usage in the Anthropic Console, and stop the container when the
    task is done. The factory forwards its whole environment, this key included, to every agent it starts, which is why the
    container is the isolation.
-3. Issue the bundles, outside the repository, one per worker you allow (the smoke run uses one, issue two so a restart or a
-   second spawn does not stop the run):
+3. Issue the bundles, outside the repository, one per worker you allow (the smoke run uses one worker; a restart takes a new bundle, so
+   issue several more than the workers you allow):
 
    ```
    klatch worker issue --count 2 --prefix ao --clearance internal --parent factory --ttl 3600 --out-dir POOL
@@ -102,9 +102,14 @@ design), x86_64 (unless your machine is), the GitHub observer and CI routing (ne
 
 ## The wrapper
 
-`claude-wrapper.sh` is a throwaway: it takes the next unused bundle from the pool by an atomic rename, keyed by the factory's
-`AO_SESSION_ID` (so a restart or resume of one session keeps its bundle), exports `KLATCH_IDENTITY_FILE` as the path of the
-taken bundle (never its contents), and runs `CLAUDE_REAL` with the arguments unchanged. It answers `--version` and `auth`
-without touching the pool. It refuses an unsafe session id (exit 2), an empty pool (exit 3) and a bad configuration (exit 4).
-Its tests are `test_wrapper.py` (a fake claude and a fixture pool, no model, no key, no network); the tested replacement is
-the wrapper ticket under #118. It does not revoke a used bundle; the SessionEnd hook does.
+`claude-wrapper.sh` (#1935) takes the next unused bundle from the pool by an atomic rename for every launch of an agent, names it
+for the factory's `AO_SESSION_ID` and the launch number (`fixture-1.1.bundle`, then `fixture-1.2.bundle` after a restart),
+exports `KLATCH_IDENTITY_FILE` as the path of the taken bundle (never its contents), and runs `CLAUDE_REAL` with the arguments
+unchanged. A restart takes a NEW bundle because the smoke run of 2026-12-01 found the earlier one revoked after the agent exited
+(most likely the SessionEnd hook), so the pool must hold more bundles than workers: one per launch, restarts included. Earlier
+bundles stay in the used directory and are never reused; `launches.log` there lists session, launch number, the bundle's name in
+the pool and the time (no contents). The agent does not get the pool, the used directory, the key directory or `CLAUDE_REAL` in its
+environment (the factory forwards its whole environment to every agent); `KLATCH_HOME` stays. The wrapper answers `--version`
+and `auth` without touching the pool. It refuses an unsafe session id (exit 2), an empty pool (exit 3) and a bad configuration
+(exit 4). Its tests are `test_wrapper.py` (a fake claude and a fixture pool, no model, no key, no network; they pass under macOS
+sh and under dash on Debian). It does not revoke a bundle; the SessionEnd hook does, and it creates no credential.
