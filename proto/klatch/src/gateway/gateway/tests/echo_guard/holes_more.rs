@@ -3,6 +3,31 @@
 
 /// Snippets that must give at least one raw echo.
 pub(super) const FLAGGED: &[(&str, &str)] = &[
+    // #1920: a log macro whose structured fields come before the message
+    (
+        "#1920 a tracing field with a display value before the message",
+        "fn f(member: &str) { tracing::warn!(member = %member, \"text\"); }",
+    ),
+    (
+        "#1920 a tracing field with a debug value",
+        "fn f(m: &str) { warn!(m = ?m, \"x\"); }",
+    ),
+    (
+        "#1920 a bare display field",
+        "fn f(member: &str) { tracing::info!(%member, \"x\"); }",
+    ),
+    (
+        "#1920 a bare identifier field",
+        "fn f(who: &str) { error!(who, \"x\"); }",
+    ),
+    (
+        "#1920 a field after a target",
+        "fn f(m: &str) { warn!(target: \"t\", m = %m, \"x\"); }",
+    ),
+    (
+        "#1920 a field value that is a conversion",
+        "fn f(m: &str) { debug!(m = m.to_string(), \"x\"); }",
+    ),
     (
         "#1873.1 self:: shown with a local shown",
         "fn shown(x: &str) -> &str { x }\nfn f() { Err(Error::Invalid(format!(\"bad {}\", self::shown(name)))) }",

@@ -27,6 +27,7 @@ mod holes;
 mod holes_more;
 mod items;
 mod lex;
+mod log_fields;
 mod rules;
 mod scan;
 mod sinks;
