@@ -684,7 +684,7 @@ fn a_version_42_database_gains_the_machine_status_counts_and_keeps_its_data() {
         |s| joined_and_posted(s, "working: x"),
         "DROP TABLE machine_status_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 48);
+    assert_eq!(SCHEMA_VERSION, 49);
     let columns: String = s
         .conn
         .query_row(
@@ -714,7 +714,7 @@ fn a_version_43_database_gains_the_ask_routing_tables_and_keeps_its_data() {
         |s| joined_and_posted(s, "seeking: x"),
         "DROP TABLE ask_routes; DROP TABLE ask_route_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 48);
+    assert_eq!(SCHEMA_VERSION, 49);
     assert_tables(&s, &["ask_routes", "ask_route_events"]);
     assert!(s.ask_routes("r").unwrap().is_empty(), "starts empty");
     assert!(s.route_ask("r", 1, &[], 3).unwrap());
@@ -733,7 +733,7 @@ fn a_version_44_database_gains_the_claim_lapses_table_empty_and_keeps_its_data()
         seed,
         "DROP TABLE claim_lapses;",
     );
-    assert_eq!(SCHEMA_VERSION, 48);
+    assert_eq!(SCHEMA_VERSION, 49);
     assert_eq!(
         count(&s, "SELECT COUNT(*) FROM claim_lapses"),
         0,
@@ -761,7 +761,7 @@ fn a_version_47_database_gains_done_ts_empty_and_starts_recording_a_done() {
         seed,
         "ALTER TABLE members DROP COLUMN done_ts;",
     );
-    assert_eq!(SCHEMA_VERSION, 48);
+    assert_eq!(SCHEMA_VERSION, 49);
     let bob = s
         .members("r")
         .unwrap()
@@ -776,4 +776,30 @@ fn a_version_47_database_gains_done_ts_empty_and_starts_recording_a_done() {
     assert_eq!(done_ts(&s), 0, "a status that is not a done records none");
     s.set_status(Seat::new("r", "bob"), "done: z", 9).unwrap();
     assert_eq!(done_ts(&s), 9, "a done is recorded from now on");
+}
+
+#[test]
+fn a_version_48_database_gains_the_note_fingerprints_empty_and_starts_remembering() {
+    use crate::store::NoteKind;
+    let (s, _db) = migrated_from(
+        "migrate-v48-note-fp",
+        48,
+        |s| s.join("r", "bob", 1).unwrap(),
+        "ALTER TABLE members DROP COLUMN notes_fp; ALTER TABLE members DROP COLUMN refused_fp;",
+    );
+    assert_eq!(SCHEMA_VERSION, 49);
+    let seat = Seat::new("r", "bob");
+    assert!(s.note_due(seat, NoteKind::Asks, 7, false).unwrap(), "first");
+    assert!(!s.note_due(seat, NoteKind::Asks, 7, false).unwrap(), "same");
+    assert!(
+        s.note_due(seat, NoteKind::Refused, 7, false).unwrap(),
+        "kinds are kept apart"
+    );
+    assert!(
+        s.note_due(seat, NoteKind::Asks, 8, false).unwrap(),
+        "changed"
+    );
+    assert!(s.note_due(seat, NoteKind::Asks, 8, true).unwrap(), "forced");
+    assert!(!s.note_due(seat, NoteKind::Asks, 0, false).unwrap(), "none");
+    assert!(s.note_due(seat, NoteKind::Asks, 8, false).unwrap(), "back");
 }

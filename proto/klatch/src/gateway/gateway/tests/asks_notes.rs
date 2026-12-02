@@ -28,7 +28,7 @@ fn notes_of(g: &Gateway<SpyStore>, who: &Principal) -> Vec<String> {
 }
 
 #[test]
-fn an_asker_past_the_bound_hears_it_at_every_hook_until_the_ask_is_closed() {
+fn an_asker_past_the_bound_hears_it_once_until_the_ask_is_closed() {
     let (g, t) = timed();
     g.join(&alice(), "r").unwrap();
     g.post(&alice(), "r", "seeking: a thing").unwrap();
@@ -40,8 +40,19 @@ fn an_asker_past_the_bound_hears_it_at_every_hook_until_the_ask_is_closed() {
         first[0].contains("your ask #1 has had no answer"),
         "{first:?}"
     );
-    assert_eq!(notes_of(&g, &alice()), first, "repeats while it holds");
-    assert_eq!(notes_of(&g, &alice()), first);
+    assert!(
+        notes_of(&g, &alice()).is_empty(),
+        "said once while it holds"
+    );
+    // the minutes only grow: the same note is not said again
+    t.set(t.get() + 600);
+    assert!(notes_of(&g, &alice()).is_empty(), "{:?}", t.get());
+    let start = g.digest_with(&alice(), true).unwrap();
+    assert_eq!(
+        start.rooms[0].asks_notes.len(),
+        1,
+        "a session start says it again"
+    );
     g.post(&alice(), "r", "closed #1").unwrap();
     assert!(notes_of(&g, &alice()).is_empty(), "stops when it clears");
 }
@@ -62,7 +73,7 @@ fn the_members_of_an_ask_cycle_hear_it_and_it_clears_with_a_released_claim() {
     assert_eq!(a.len(), 1, "{a:?}");
     assert!(a[0].contains("ask cycle"), "{a:?}");
     assert!(b[0].contains("ask cycle"), "{b:?}");
-    assert_eq!(notes_of(&g, &alice()), a, "repeats");
+    assert!(notes_of(&g, &alice()).is_empty(), "said once");
     g.release(&alice(), "r", "ask:1").unwrap();
     assert!(notes_of(&g, &alice()).is_empty());
     assert!(notes_of(&g, &bob()).is_empty());
@@ -86,7 +97,7 @@ fn a_helper_hears_that_its_asker_process_is_gone_and_stops_when_it_is_not() {
     let first = notes_of(&g, &bob());
     assert_eq!(first.len(), 1, "{first:?}");
     assert!(first[0].contains("alice has exited"), "{first:?}");
-    assert_eq!(notes_of(&g, &bob()), first, "repeats while it holds");
+    assert!(notes_of(&g, &bob()).is_empty(), "said once while it holds");
     assert!(
         notes_of(&g, &alice()).is_empty(),
         "only the helper hears it"

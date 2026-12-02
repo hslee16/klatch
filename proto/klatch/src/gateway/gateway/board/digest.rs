@@ -111,13 +111,23 @@ impl<S: Store> Gateway<S> {
                 room: room.clone(),
                 advance: true,
             };
+            let seat = Seat::new(&room, &who.member);
             if let Err(e) = self.authorize_quietly(who, &op) {
-                refused.push(Refused {
-                    room,
-                    reason: e.to_string(),
-                });
+                // the same refusal is said once and again only when its reason changes (#1417)
+                let fp = crate::domain::notes_fingerprint(&[e.to_string()]);
+                if self
+                    .store
+                    .note_due(seat, crate::store::NoteKind::Refused, fp, backlog)?
+                {
+                    refused.push(Refused {
+                        room,
+                        reason: e.to_string(),
+                    });
+                }
                 continue;
             }
+            self.store
+                .note_due(seat, crate::store::NoteKind::Refused, 0, backlog)?;
             rooms.push(self.digest_room(Walk { who, backlog, now }, room)?);
         }
         Ok(Digest {
@@ -149,7 +159,16 @@ impl<S: Store> Gateway<S> {
         let lapsed = self.store.lapsed_asks(&room, &who.member, now)?;
         let aged = self.store.claim_ages(&room, &who.member, now)?;
         let cycles = self.store.deadlock_notices(&room, &who.member, now)?;
-        let asks_notes = self.asks_notes(&room, &who.member, now)?;
+        // a note that holds is said once and again only when it changes (#1417); a session start says it again
+        let mut asks_notes = self.asks_notes(&room, &who.member, now)?;
+        let fp = crate::domain::notes_fingerprint(&asks_notes);
+        let seat = Seat::new(&room, &who.member);
+        if !self
+            .store
+            .note_due(seat, crate::store::NoteKind::Asks, fp, backlog)?
+        {
+            asks_notes.clear();
+        }
         let crossings = self.crossing_notices(&room, &who.member)?;
         let unowned_prs = if backlog {
             let mut prs = self.open_prs_of(&room, now)?;

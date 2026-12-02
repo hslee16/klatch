@@ -329,3 +329,44 @@ fn a_subagent_stop_with_the_flag_warns_once_and_without_it_or_without_tasks_prin
         ""
     );
 }
+
+fn without_post_tool_use(s: &Setup) {
+    s.init(&ARGS, "");
+    let mut v = Setup::read(&s.project_settings());
+    v["hooks"].as_object_mut().unwrap().remove("PostToolUse");
+    std::fs::write(
+        s.project_settings(),
+        serde_json::to_string_pretty(&v).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn consent_stop_warn_on_without_a_klatch_post_tool_use_entry_says_so_and_changes_nothing() {
+    let s = Setup::new();
+    without_post_tool_use(&s);
+    let before = std::fs::read(s.project_settings()).unwrap();
+    let o = s.klatch(
+        "consent",
+        &["stop-warn", "on", "--scope", "project", "--yes"],
+        "",
+    );
+    let text = format!("{}{}", out(&o), String::from_utf8_lossy(&o.stderr));
+    assert!(!o.status.success(), "{text}");
+    assert!(text.contains("PostToolUse"), "{text}");
+    assert_eq!(std::fs::read(s.project_settings()).unwrap(), before);
+}
+
+#[test]
+fn init_stop_warn_never_succeeds_while_installing_nothing() {
+    let s = Setup::new();
+    without_post_tool_use(&s);
+    let o = s.init(&with(&["--stop-warn"]), "");
+    let v = Setup::read(&s.project_settings());
+    let landed = has_flag(&v, "PostToolUse", "--stop-warn") == vec![true];
+    let text = format!("{}{}", out(&o), String::from_utf8_lossy(&o.stderr));
+    assert!(
+        landed || (!o.status.success() && text.contains("PostToolUse")),
+        "{text}"
+    );
+}

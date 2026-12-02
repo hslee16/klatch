@@ -89,7 +89,9 @@ pub use asks::{
     close_outcome, closed_target, is_ask, latest_close, moved_target, open_asks,
     parse_clarification, parse_outcome, reopen_target, review_close_note, still_ended,
 };
-pub use asks_notes::{AsksView, NOTES_PER_KIND, SERVED_WINDOW, derived_asks_notes};
+pub use asks_notes::{
+    AsksView, NOTES_PER_KIND, SERVED_WINDOW, derived_asks_notes, notes_fingerprint,
+};
 pub use board::{
     BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS,
     MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, STATUS_PREFIX, WITHDRAW_PREFIX,

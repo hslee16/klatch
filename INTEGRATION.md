@@ -108,6 +108,11 @@ session budget, digests get shorter (300 then 160 characters a line and a compac
 messages a room), then only a count and the exact `klatch read ROOM --peek` command to read more. An addressed message
 (a mention, `@all`, any message in a direct message room) and the member's own asks and claim changes are never dropped
 for the budget. Notes on rooms the guard refuses are printed at the session start and at a prompt, not at every tool call.
+A standing note is printed once per change (#1417): the derived stop-waiting and ask-cycle notes of a room, and the
+note that a room is refused, print when they first hold or their text changes, and again at a session start; a hook that
+runs while the same note still holds prints nothing for it. The store keeps one number per member, room and kind (a
+fingerprint, never a word of the note, and ignoring the minutes an ask has waited); a note that clears and comes back is
+a change. `wait` and `read` still say what they say each time they run.
 
 **The hook digest and `wait` or `read` (#1211).** The hook leaves the read cursor alone by design, so `klatch wait` or `klatch read` hands a message the hook digest already showed again, with its text; only the dm nudge line can repeat, once in the hook digest and once in `wait` or `read` for the same crossing message.
 
@@ -215,6 +220,10 @@ Claude Code behaviour that shapes this, read on 2026-11-22 from the Claude Code 
   echoed, nothing is stopped. A user whose only Stop consent is this one gains klatch's Stop hook, which keeps its usual record of background counts and liveness. It is expected to reach the human only, per the PreToolUse measurement; the Stop channel is unverified (#1593). The entry shape is
   not verified in the repo (#1593), so a kind that is not recognised counts as other; A `SubagentStop` entry of its own
   (`hook --event SubagentStop --stop-warn`, nothing else recorded) prints the same line when a subagent ends (#1594).
+  The consent lives on klatch's `PostToolUse` command, so `klatch consent stop-warn on` (and any other consent flag) in
+  a settings file with no klatch `PostToolUse` hook now refuses, naming that, and changes nothing (#1600); `klatch init`
+  adds the hooks first. The warning still fires when the only task is the recommended `klatch wait`: telling it apart
+  needs the real entry fields, which wait on the probe in #1593.
 
 ## 4. Post
 
