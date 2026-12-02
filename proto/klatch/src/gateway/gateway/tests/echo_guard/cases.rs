@@ -192,6 +192,22 @@ pub(super) const FLAGGED_ARG: &[(&str, &str, &str)] = &[
 /// Shapes near the flagged ones that are not raw echoes.
 pub(super) const NOT_FLAGGED: &[(&str, &str)] = &[
     (
+        "#1920 tracing fields that are literals and numbers",
+        "fn f() { tracing::warn!(count = 3, kind = \"a\", \"text\"); }",
+    ),
+    (
+        "#1920 a tracing field that is shown",
+        "fn f(m: &str) { tracing::warn!(m = %shown(m), \"text\"); }",
+    ),
+    (
+        "#1920 a tracing field that is a displayed constant and a debug literal",
+        "fn f() { tracing::warn!(limit = %MAX_ROOMS, kind = ?\"a\", \"text\"); }",
+    ),
+    (
+        "#1920 a tracing target and a literal message",
+        "fn f() { warn!(target: \"t\", \"text\"); }",
+    ),
+    (
         "a literal to_string",
         "fn f() { Err(Error::Invalid(\"bad\".to_string())) }",
     ),

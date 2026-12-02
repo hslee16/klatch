@@ -4,10 +4,11 @@
 use super::exempt::{Exemption, let_init, rebinds};
 use super::items::Items;
 use super::lex::Tok;
+use super::log_fields::{is_log_macro, log_field_value, template_at};
 use super::rules::{
     Echo, FORMAT_MACROS, MOVING_SINKS, NON_TEXT_FIELDS, SHOWN, always_a_sink, always_a_sink_in_cli,
     field_and_value, holds_only_format_args, is_bare_conversion, is_cli_file, is_safe,
-    placeholder_values, template_index,
+    placeholder_values,
 };
 use super::sinks::{Sinks, Span};
 use super::tokens::{Code, split_args};
@@ -105,7 +106,17 @@ impl Scan<'_> {
             }
             let args = split_args(self.code.inner(open, end));
             // write!(f, "..", args): the first piece is the writer; assert!(cond, "..", args): the condition
-            let first = template_index(m);
+            let first = template_at(m, &args);
+            // the structured fields of a log macro come before its message: `warn!(member = %m, "text")` (#1920)
+            for field in args[..first.min(args.len())]
+                .iter()
+                .filter(|_| is_log_macro(m))
+            {
+                let value = log_field_value(field);
+                if !value.is_empty() && !is_safe(value) {
+                    found.push(self.echo(k, "<field>", value));
+                }
+            }
             let Some(Tok::Str(template)) = args.get(first).and_then(|a| a.first()) else {
                 continue;
             };
