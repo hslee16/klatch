@@ -57,9 +57,10 @@ const NAMED: &[(&str, &[&str], bool, bool)] = &[
         false,
     ),
     ("proto/linux-keys/Dockerfile", DOCKER_HOSTS, false, false),
+    ("release/homebrew/klatch.rb", GITHUB_HOSTS, false, true),
 ];
 
-/// The directories whose files (not their subdirectories) are in scope with no host: none of them fetches today.
+/// The directories whose files, subdirectories included, are in scope with no host: none of them fetches today (#1885).
 const DIRS: &[&str] = &["release", "proto/scripts", ".github/workflows"];
 
 /// Every file in scope and its rules: the named files, and each other file of `DIRS`.
@@ -86,14 +87,9 @@ pub fn fetch_scopes_in(root: &std::path::Path) -> Vec<ScopeFile> {
         })
         .collect();
     for dir in DIRS {
-        let mut files: Vec<String> = std::fs::read_dir(root.join(dir))
-            .unwrap()
-            .flatten()
-            .filter(|e| e.path().is_file())
-            .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
-            .map(|e| format!("{dir}/{}", e.file_name().to_string_lossy()))
-            .filter(|p| !out.iter().any(|s| s.path == *p))
-            .collect();
+        let mut files = Vec::new();
+        files_under(root, dir, &mut files);
+        files.retain(|p| !out.iter().any(|s| s.path == *p));
         files.sort();
         out.extend(files.into_iter().map(|path| ScopeFile {
             path,
@@ -103,6 +99,23 @@ pub fn fetch_scopes_in(root: &std::path::Path) -> Vec<ScopeFile> {
         }));
     }
     out
+}
+
+/// Every file under `dir` of `root`, subdirectories included, as `dir/sub/name`. A dotfile or dot directory is not a
+/// document (#1945), and neither is Python's `__pycache__` (bytecode git ignores).
+fn files_under(root: &std::path::Path, dir: &str, out: &mut Vec<String>) {
+    for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || name == "__pycache__" {
+            continue;
+        }
+        let rel = format!("{dir}/{name}");
+        if e.path().is_dir() {
+            files_under(root, &rel, out);
+        } else if e.path().is_file() {
+            out.push(rel);
+        }
+    }
 }
 
 /// The curl options that send the connection somewhere else, turn off the certificate check, or read options or urls from
