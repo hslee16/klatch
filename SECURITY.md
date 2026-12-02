@@ -419,7 +419,7 @@ test, main corpus then hard; the first two numbers are tuned on, so read the sec
   `passphrase (see vault path ...)`), a bare passphrase of plain words, and a bare spelled-out secret
   (by design: the rules do not guess).
 - A scrub term written with spaces between its letters or with the words reordered, or a word written entirely in
-  Cyrillic or Greek lookalike letters (`сосо`: only a lookalike inside a word that also has Latin letters is folded). A
+  Cyrillic or Greek lookalike letters that is not the listed term in full (`сосо`: a lookalike inside a word that also has Latin letters is folded; a whole word of lookalikes only when it spells a listed Latin term in full, #1822, and a real word of that script that does so is refused too). A
   term that is itself a real word backwards (`reward`, `drawer`) holds that word, and a letters-only term is held, not refused, when written backwards (#1821); the floor refuses only a backwards term that has a digit, space or symbol. A term nobody listed is never matched.
 - Anything that needs judgement. The rules never redact, so even a stopped item is denied whole, and a clean message
   that quotes an injection phrase is flagged with the bad ones.

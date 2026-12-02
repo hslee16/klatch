@@ -37,6 +37,25 @@ impl FloorText {
             || found(&self.folded, &fold_lower(term))
             || self.spaced_contains(term)
             || self.skeleton_contains(term)
+            || self.all_script_contains(term)
+    }
+
+    /// A Latin term written as a whole word of lookalike Cyrillic, Greek or Armenian letters only (#1822), which `fold`
+    /// leaves alone because the word has no Latin letter. Only a word that spells the term in full counts (a match
+    /// inside a longer word does not), and only for a term that is itself ASCII once folded, so a Cyrillic term is
+    /// never matched by Latin text. A real word of that script that spells the term in lookalikes is refused too.
+    fn all_script_contains(&self, term: &str) -> bool {
+        let wanted = fold_lower(term);
+        wanted.is_ascii()
+            && !wanted.is_empty()
+            && self
+                .skeleton
+                .get_or_init(|| skeleton(&self.lower))
+                .match_indices(&wanted)
+                .any(|(at, m)| {
+                    let hay = self.skeleton.get().map_or("", String::as_str);
+                    !alphanumeric_before(hay, at) && !alphanumeric_after(hay, at + m.len())
+                })
     }
 
     /// What the scrub floor refuses: `contains`, or the term written backwards as a whole word (#1821). The reversed

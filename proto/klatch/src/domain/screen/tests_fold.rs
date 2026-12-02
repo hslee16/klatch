@@ -235,10 +235,9 @@ fn capital_lookalikes_are_folded_in_a_latin_word() {
     ] {
         assert!(hits(text, term), "{text:?} {term}");
     }
-    assert!(
-        !hits("\u{51c}\u{51c}", "ww"),
-        "an all-capital-lookalike word has no Latin letter"
-    );
+    // an all-lookalike word has no Latin letter, so `fold` leaves it, but the floor reads it as the term in full (#1822)
+    assert!(hits("\u{51c}\u{51c}", "ww"));
+    assert!(!hits("\u{51c}\u{51c}\u{43b}", "ww"));
 }
 
 #[test]
@@ -255,8 +254,27 @@ fn a_non_latin_term_is_found_through_latin_lookalikes() {
     assert!(hits(term, term));
     assert!(!hits("privet", term));
     assert!(!hits("\u{43f}\u{440}\u{438}", term));
-    // a term made only of lookalikes is the all-script case (#1822), left as it is
+    // a Cyrillic term is not matched by the Latin text its lookalikes spell
     assert!(!hits("kot", "\u{43a}\u{43e}\u{442}"));
+}
+
+#[test]
+fn a_whole_word_of_only_lookalikes_is_the_term_in_full_and_nothing_less() {
+    // #1822: Cyrillic er, o, er is `pop`; the fold leaves the word alone, the floor still reads it as the term
+    assert_eq!(fold("\u{440}\u{43e}\u{440}"), "\u{440}\u{43e}\u{440}");
+    assert!(hits("\u{440}\u{43e}\u{440}", "pop"));
+    assert!(hits("a \u{420}\u{41e}\u{420}, b", "pop"));
+    assert!(hits("\u{3c1}\u{3bf}\u{3c1}", "pop")); // Greek rho, omicron, rho
+    assert!(hits(
+        "\u{43a}\u{43e}\u{442}\u{430} \u{43a}\u{43e}\u{442}",
+        "kot"
+    ));
+    // a longer word, a prefix or a suffix that is not a word break, other letters
+    assert!(!hits("\u{440}\u{43e}\u{440}\u{430}", "pop"));
+    assert!(!hits("\u{43f}\u{440}\u{43e}\u{440}", "pop"));
+    assert!(!hits("\u{440}\u{43e}\u{43b}", "pop"));
+    // a multi-word term needs each word in full
+    assert!(hits("\u{43a}\u{43e}\u{442} \u{43e}\u{43d}\u{430}", "kot ona") == false);
 }
 
 #[test]

@@ -144,12 +144,33 @@ fn a_term_made_only_of_invisible_characters_does_not_refuse_everything() {
 }
 
 #[test]
-fn a_word_made_only_of_cyrillic_letters_is_not_folded() {
-    // "pop" typed with Cyrillic er, o, er is a word of its own language, not a disguise (conservative: no Latin letter in it)
+fn a_whole_word_of_only_lookalike_letters_that_spells_the_term_is_caught() {
+    // "pop" typed with Cyrillic er, o, er (#1822): a word of its own script, but it spells the listed term in full
     let g = with_term("pop");
-    g.post(&alice(), "r", "\u{440}\u{43e}\u{440} \u{441}\u{43e}\u{43b}")
+    assert!(refused_as_scrub(&g, "\u{440}\u{43e}\u{440}"));
+    assert!(refused_as_scrub(&g, "say \u{420}\u{41e}\u{420}, then go"));
+    // Greek omicron and rho
+    assert!(refused_as_scrub(&g, "\u{3c1}\u{3bf}\u{3c1}"));
+    let g = with_term("Quillfeather Logistics");
+    assert!(refused_as_scrub(&g, "x Quillfeather L\u{43e}gistics"));
+}
+
+#[test]
+fn only_a_whole_word_that_spells_the_term_is_caught_in_a_word_of_lookalikes() {
+    let g = with_term("pop");
+    // other Cyrillic words, even ones that share letters or contain the letters, are not refused
+    g.post(&alice(), "r", "\u{441}\u{43e}\u{43b}").unwrap();
+    g.post(
+        &alice(),
+        "r",
+        "\u{440}\u{43e}\u{440}\u{430} \u{43f}\u{43e}\u{43f}",
+    )
+    .unwrap();
+    g.post(&alice(), "r", "\u{43f}\u{440}\u{43e}\u{440}\u{43e}\u{43a}")
         .unwrap();
-    assert!(refused_as_scrub(&g, "p\u{43e}p"));
+    // a Cyrillic term is not matched by Latin text that its lookalikes spell
+    let g = with_term("\u{43a}\u{43e}\u{442}");
+    g.post(&alice(), "r", "kot").unwrap();
 }
 
 #[test]
