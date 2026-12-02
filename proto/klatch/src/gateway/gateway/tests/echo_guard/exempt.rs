@@ -109,7 +109,7 @@ fn moves_into_itself(code: &Code, j: usize, root: &str) -> bool {
 }
 
 /// Whether the identifier at `j` stands in the pattern of a `let`, `if let`, `while let` or `for`.
-fn in_let_pattern(code: &Code, j: usize) -> bool {
+pub(super) fn in_let_pattern(code: &Code, j: usize) -> bool {
     let binder = |m: usize| matches!(code.id(m), Some("let" | "for"));
     let pattern = |m: usize| {
         code.id(m) != Some("in")
@@ -127,7 +127,7 @@ fn in_let_pattern(code: &Code, j: usize) -> bool {
 
 /// Whether the identifier at `j` stands in a match arm pattern: a `=>` follows before any `;`, block, other `=`, or a
 /// `,` outside the pattern's brackets.
-fn in_arm_pattern(code: &Code, j: usize) -> bool {
+pub(super) fn in_arm_pattern(code: &Code, j: usize) -> bool {
     let mut depth = 0i32;
     for m in j + 1..code.len() {
         match &code.t[m] {

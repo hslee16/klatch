@@ -2,8 +2,8 @@
 //! the arguments of a sink that concatenate or convert a value with no format string.
 
 use super::cli_file::is_cli_file;
-use super::exempt::{Exemption, let_init, rebinds};
-use super::items::Items;
+use super::exempt::{Exemption, in_arm_pattern, in_let_pattern, let_init, rebinds};
+use super::items::{Func, Items};
 use super::lex::Tok;
 use super::log_fields::{is_log_macro, log_field_value, template_at};
 use super::rules::{
@@ -271,9 +271,75 @@ impl Scan<'_> {
             f.public
                 && f.start <= a
                 && a <= f.end
-                && f.owned.contains(name)
-                && !rebinds(self.code, f.start, a, name)
+                && ((f.owned.contains(name) && !rebinds(self.code, f.start, a, name))
+                    || self.is_alias_of_a_parameter(f, name, a))
         })
+    }
+
+    /// The tokens a pattern binding at `j` takes its value from: the initialiser of a `let` or `if let`, or the scrutinee
+    /// of the `match` whose arm it is (#1918).
+    fn pattern_source(&self, j: usize) -> Option<&[Tok]> {
+        let code = self.code;
+        if in_let_pattern(code, j) {
+            let eq = (j + 1..code.len().min(j + 40))
+                .find(|&m| code.p(m, '=') && !code.p(m + 1, '=') && !code.p(m + 1, '>'))?;
+            let end = (eq + 1..code.len()).find(|&m| code.p(m, ';') || code.p(m, '{'))?;
+            return code.t.get(eq + 1..end);
+        }
+        if in_arm_pattern(code, j) {
+            let mut depth = 0i32;
+            let open = (0..j).rev().find(|&m| match &code.t[m] {
+                Tok::P('}') => {
+                    depth += 1;
+                    false
+                }
+                Tok::P('{') if depth == 0 => true,
+                Tok::P('{') => {
+                    depth -= 1;
+                    false
+                }
+                _ => false,
+            })?;
+            let at = (open.saturating_sub(40)..open)
+                .rev()
+                .find(|&m| code.id(m) == Some("match"))?;
+            return code.t.get(at + 1..open);
+        }
+        None
+    }
+
+    /// Whether `name`, used at `a` in `f`, is bound by a pattern from a parameter: `match member { m => .. }`,
+    /// `if let Some(m) = Some(member)`, or a field of a struct pattern taken from a parameter (`let P { member, .. } = r`).
+    fn is_alias_of_a_parameter(&self, f: &Func, name: &str, a: usize) -> bool {
+        let code = self.code;
+        let params = self.items.params_within(f.start, f.end);
+        (f.start + 1..a)
+            .filter(|&j| code.id(j) == Some(name))
+            .any(|j| {
+                let Some(source) = self.pattern_source(j) else {
+                    return false;
+                };
+                let source = source.strip_prefix(&[Tok::P('&')]).unwrap_or(source);
+                let plain = match source {
+                    [Tok::Id(p)] => Some(p.as_str()),
+                    [Tok::Id(w), Tok::P('('), Tok::Id(p), Tok::P(')')]
+                        if w == "Some" || w == "Ok" =>
+                    {
+                        Some(p.as_str())
+                    }
+                    _ => None,
+                };
+                let in_struct_pattern = in_let_pattern(code, j)
+                    && (0..j).rev().take(12).any(|m| code.p(m, '{'))
+                    && !(0..j)
+                        .rev()
+                        .take(12)
+                        .any(|m| code.id(m) == Some("let") && m + 1 == j);
+                plain.is_some_and(|p| {
+                    (f.owned.iter().any(|o| o == p) && !rebinds(code, f.start, j, p))
+                        || (in_struct_pattern && params.iter().any(|q| q.as_str() == p))
+                })
+            })
     }
 
     /// A local definition of `shown` (or `shown_path`, `audit_target`) that the file calls, by name or by path: a call of it
