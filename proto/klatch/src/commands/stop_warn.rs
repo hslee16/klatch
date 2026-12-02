@@ -52,6 +52,16 @@ fn tally(input: &Value) -> ([usize; 4], usize) {
 
 /// The one line for a Stop input, or none when nothing still runs (or the input is not an object).
 pub(super) fn warning(input: &Value) -> Option<String> {
+    line(input, "this session stopped with")
+}
+
+/// The one line for a SubagentStop input (#1594): the same counts, worded for a subagent that ended while the session
+/// still has background tasks or crons.
+pub(super) fn subagent_warning(input: &Value) -> Option<String> {
+    line(input, "a subagent stopped; this session has")
+}
+
+fn line(input: &Value, lead: &str) -> Option<String> {
     let (kinds, crons) = tally(input);
     let tasks: usize = kinds.iter().sum();
     if tasks + crons == 0 {
@@ -69,7 +79,7 @@ pub(super) fn warning(input: &Value) -> Option<String> {
         by_kind.join(", ")
     };
     Some(format!(
-        "klatch: this session stopped with {tasks} background task(s) ({listed}) and {crons} cron(s) still running. Stop them, or start one wait only (klatch wait)."
+        "klatch: {lead} {tasks} background task(s) ({listed}) and {crons} cron(s) still running. Stop them, or start one wait only (klatch wait)."
     ))
 }
 
@@ -79,6 +89,15 @@ pub(super) fn output(input: Option<&Value>, consent: bool) -> Option<String> {
         return None;
     }
     let line = warning(input?)?;
+    Some(serde_json::json!({ "systemMessage": line }).to_string())
+}
+
+/// `output` for a SubagentStop hook (#1594).
+pub(super) fn subagent_output(input: Option<&Value>, consent: bool) -> Option<String> {
+    if !consent {
+        return None;
+    }
+    let line = subagent_warning(input?)?;
     Some(serde_json::json!({ "systemMessage": line }).to_string())
 }
 
@@ -156,5 +175,21 @@ mod tests {
         let input = json!({"background_tasks": [{"type": "shell"}]});
         assert_eq!(output(Some(&input), false), None);
         assert_eq!(output(None, true), None);
+    }
+
+    #[test]
+    fn a_subagent_stop_line_is_worded_for_the_subagent_and_never_echoes_task_text() {
+        let input = json!({"background_tasks": [{"type": "shell", "command": "SECRET"}], "session_crons": []});
+        assert_eq!(
+            subagent_warning(&input).unwrap(),
+            "klatch: a subagent stopped; this session has 1 background task(s) (shell 1) and 0 cron(s) still running. Stop them, or start one wait only (klatch wait)."
+        );
+        assert_eq!(subagent_output(Some(&input), false), None);
+        assert_eq!(subagent_output(Some(&json!({})), true), None);
+        assert!(
+            !subagent_output(Some(&input), true)
+                .unwrap()
+                .contains("SECRET")
+        );
     }
 }

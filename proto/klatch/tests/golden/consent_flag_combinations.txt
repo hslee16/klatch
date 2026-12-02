@@ -83,7 +83,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -186,7 +186,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -289,7 +289,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -392,7 +392,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -495,7 +495,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -598,7 +598,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -701,7 +701,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -804,7 +804,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -869,6 +869,17 @@ A change takes effect at the next session; one already running keeps the hooks i
 +           }
 +         ]
 +       }
++     ],
++     "SubagentStop": [
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
++             "timeout": 30
++           }
++         ]
++       }
 +     ]
 +   }
 + }
@@ -883,6 +894,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --stop-warn
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init --stop-warn: klatch consent
@@ -907,7 +919,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -972,6 +984,17 @@ A change takes effect at the next session; one already running keeps the hooks i
 +           }
 +         ]
 +       }
++     ],
++     "SubagentStop": [
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
++             "timeout": 30
++           }
++         ]
++       }
 +     ]
 +   }
 + }
@@ -986,6 +1009,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --sto
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init --passive-claims --stop-warn: klatch consent
@@ -1010,7 +1034,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -1075,6 +1099,17 @@ A change takes effect at the next session; one already running keeps the hooks i
 +           }
 +         ]
 +       }
++     ],
++     "SubagentStop": [
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
++             "timeout": 30
++           }
++         ]
++       }
 +     ]
 +   }
 + }
@@ -1089,6 +1124,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --stop-wa
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --checkpoint --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init --checkpoint --stop-warn: klatch consent
@@ -1113,7 +1149,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -1178,6 +1214,17 @@ A change takes effect at the next session; one already running keeps the hooks i
 +           }
 +         ]
 +       }
++     ],
++     "SubagentStop": [
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
++             "timeout": 30
++           }
++         ]
++       }
 +     ]
 +   }
 + }
@@ -1192,6 +1239,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init --passive-claims --checkpoint --stop-warn: klatch consent
@@ -1216,7 +1264,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -1281,6 +1329,17 @@ A change takes effect at the next session; one already running keeps the hooks i
 +           }
 +         ]
 +       }
++     ],
++     "SubagentStop": [
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
++             "timeout": 30
++           }
++         ]
++       }
 +     ]
 +   }
 + }
@@ -1295,6 +1354,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --machine-status --sto
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init --machine-status --stop-warn: klatch consent
@@ -1319,7 +1379,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -1384,6 +1444,17 @@ A change takes effect at the next session; one already running keeps the hooks i
 +           }
 +         ]
 +       }
++     ],
++     "SubagentStop": [
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
++             "timeout": 30
++           }
++         ]
++       }
 +     ]
 +   }
 + }
@@ -1398,6 +1469,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --mac
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init --passive-claims --machine-status --stop-warn: klatch consent
@@ -1422,7 +1494,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -1487,6 +1559,17 @@ A change takes effect at the next session; one already running keeps the hooks i
 +           }
 +         ]
 +       }
++     ],
++     "SubagentStop": [
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
++             "timeout": 30
++           }
++         ]
++       }
 +     ]
 +   }
 + }
@@ -1501,6 +1584,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init --checkpoint --machine-status --stop-warn: klatch consent
@@ -1525,7 +1609,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
@@ -1590,6 +1674,17 @@ A change takes effect at the next session; one already running keeps the hooks i
 +           }
 +         ]
 +       }
++     ],
++     "SubagentStop": [
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
++             "timeout": 30
++           }
++         ]
++       }
 +     ]
 +   }
 + }
@@ -1604,6 +1699,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init --passive-claims --checkpoint --machine-status --stop-warn: klatch consent
@@ -1628,7 +1724,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
 A change takes effect at the next session; one already running keeps the hooks it started with.
