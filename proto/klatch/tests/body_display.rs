@@ -101,3 +101,37 @@ fn ordinary_arabic_japanese_and_emoji_text_prints_unchanged() {
     let hist = h.ok("bob", &["history", "lobby"]);
     assert!(hist.contains(body), "{hist:?}");
 }
+
+#[test]
+fn claim_paths_show_a_confusable_slash_and_a_mark_stack_as_escapes() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    h.ok(
+        "alice",
+        &[
+            "claim",
+            "lobby",
+            "src\u{2215}evil.rs\u{338}",
+            "--reason",
+            "r\u{ff0f}s",
+        ],
+    );
+    h.ok("alice", &["claim", "lobby", "e\u{301}\u{302}ok.rs"]);
+    h.ok(
+        "alice",
+        &["claim", "lobby", "z\u{301}\u{302}\u{303}\u{304}.rs"],
+    );
+    {
+        let view = h.ok("bob", &["claims", "lobby"]);
+        assert!(view.contains("src\\u{2215}evil.rs\\u{338}"), "{view:?}");
+        assert!(
+            !view.contains('\u{2215}') && !view.contains('\u{338}'),
+            "{view:?}"
+        );
+        assert!(view.contains("e\u{301}\u{302}ok.rs"), "{view:?}");
+        assert!(
+            view.contains("z\u{301}\u{302}\\u{303}\\u{304}.rs"),
+            "{view:?}"
+        );
+    }
+}
