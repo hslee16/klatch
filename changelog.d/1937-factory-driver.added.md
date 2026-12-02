@@ -1,0 +1,1 @@
+- A driver for the factory arm of the coordination bench (`experiments/coordbench/factorydriver.py`): the container plan, the pre-registration and its hash, path guards, a run record that is never pooled and has cost unknown, and a dry run against a fake AO. The real container run is not built (#1937).
