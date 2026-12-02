@@ -50,11 +50,13 @@ daemon the bundle holds the store key, so a hostile process of the same user tha
 needs a separate OS user or a daemon (DESIGN section 32 item 13). Do not put a bundle in a repository, and hand a worker its
 path, not its contents.
 
-## Overlap and gaps with the orchestrators (desk research, not run)
+## Overlap and gaps with the orchestrators (Orchestrator.inc run once with one worker; the rest desk research)
 
-These rows come from the public descriptions gathered in RESEARCH-NOTES section 16 on 2026-11-12. **None of these tools was
-installed or run against klatch**, so none of this is a tested recipe; running them is ticket #414. Per tool, with where each
-claim comes from and how to verify one, see `clients/recipes/ORCHESTRATORS.md`.
+These rows come from the public descriptions gathered in RESEARCH-NOTES section 16 on 2026-11-12. **Only Orchestrator.inc was
+run against klatch, once, with one worker** (RESEARCH-NOTES section 58, 2026-12-01); its recipe and findings are in
+`clients/recipes/ORCHESTRATORS.md`. None of the other tools was installed or run, so their rows are not tested recipes;
+running them is ticket #414. Per tool, with where each claim comes from and how to verify one, see
+`clients/recipes/ORCHESTRATORS.md`.
 
 | Tool | What it is, as described | Where klatch overlaps | What klatch adds | What it does not do |
 |---|---|---|---|---|

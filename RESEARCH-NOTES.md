@@ -2169,3 +2169,33 @@ The Agent Client Protocol pages at agentclientprotocol.com were read on 2026-11-
 
 ### 57.2 Limits of this check
 The check is of published text, read through a page summarizer, not of the JSON schema file itself and not of any editor. No claim is made that Zed or JetBrains accept the agent.
+
+## 58. Orchestrator.inc under klatch: a one-worker smoke run in Docker (2026-12-01, Orchestrator.inc commit d1222682, Claude Code 2.1.334, klatch 0.2.0-alpha.1, aarch64, tickets #126, #414)
+One worker of Orchestrator.inc (AO) was run once in a Docker container, with klatch's hooks at user scope and a wrapper `claude` first on the PATH giving each session a klatch bundle from a pool. The runbook is `experiments/factory-smoke/README.md`. An agent ran it at the owner's request (the owner issued the bundles at a terminal; agents never issue credentials). The raw record (transcript, daemon log, proxy log, settings) is kept outside the repository; the facts below are from it.
+
+### 58.1 What was run
+- AO: the open source repository at commit d1222682, built with `go build` in a Go container (a self-built dev copy that prints `dev`; the packaged desktop app was not run). `ao daemon` in the foreground, one project (a small git repository with a bare local origin, no GitHub), one worker spawned with `ao spawn --mode tui --permission auto`.
+- Agent: Claude Code 2.1.334 from npm. klatch: the 0.2.0-alpha.1 aarch64 release binary, checksum verified (sha256 4793fcad...0984). Image: Debian 12 with git, procps and tmux 3.3a, a non-root user, `--init`.
+- Sandbox: an internal Docker network with an allowlisting proxy as the only way out (api.anthropic.com and platform.claude.com, HTTPS only). Telemetry and update switches set off before the daemon started. No host mounts except one output directory.
+- Key: a development key of another project taken from Doppler by name (`doppler run --only-secrets`). It had no known spend cap. Cost was not read from the Anthropic Console: **cost is unknown**.
+- Task: implement one function in a two-file fixture and commit on the worker's branch.
+
+### 58.2 What was observed
+- The klatch hooks fired under the real Claude Code that AO launched: SessionStart, UserPromptSubmit and PostToolUse events are in the transcript. AO's own twelve hook events (in the worktree's `.claude/settings.local.json`) and klatch's four (in the user settings) coexisted and both fired.
+- Real Claude Code accepted the flags AO passes (a session id, a permission mode, an inline settings JSON, a system prompt file).
+- The wrapper's `KLATCH_IDENTITY_FILE` reached the final agent process through AO's launch; AO took one bundle per session by the wrapper's atomic rename.
+- The worker wrote a correct implementation and committed it on its own branch. It could not run the test (no python3 in the image), said so, and committed anyway.
+
+### 58.3 Findings
+1. AO needs tmux on Linux to start sessions (its doctor and system check say so). Without it a worker shows `exited` about a second after spawn with nothing in the log. The feasibility check of 2026-11-26 had said tmux was not needed; that was not reproduced.
+2. First-run screens block an unattended worker. Claude Code's first screen is the theme picker, and it exits unless platform.claude.com is reachable at startup (an API key does not remove that check; the setting that turns off non-essential traffic does not either). The run preseeded `~/.claude.json` (onboarding, theme, approved key suffix, folder trust) to get past it. Each is a human intervention.
+3. Identity is lost on restart. After claude had exited twice and the session was resumed, the bundle kept for that AO session id was found revoked ("refused (credential): the credential was revoked"), most likely by the SessionEnd hook (the audit row was not read). SessionStart then told the agent so and nothing was posted to the rooms. A restored session needs a new bundle, and the pool must hold more bundles than workers (#1935).
+4. AO forwards its whole environment to the agent: the API key, AO's browser runtime token, and in this setup KLATCH_KEY_DIR (the store key directory). A worker can read the store key files. A launcher must not export KLATCH_KEY_DIR to the daemon.
+5. downloads.claude.ai was still requested although the update switches were off (the proxy refused it), and the price-table fetch to raw.githubusercontent.com was requested and refused.
+6. `aod`, the module's second binary, has no help flag: it starts the daemon. `ao daemon` is the supported foreground command.
+
+### 58.4 Not verified
+Packaged-build telemetry (PostHog and Sentry were not exercised; the AO data directory held an install id and two first-use marker files with remote export off), x86_64, the GitHub observer and CI routing, `klatch --discover` through AO's process tree, claims, handoffs and the reaper under AO, two workers at once, and cost.
+
+### 58.5 Limits of this run
+One worker, one task, one machine, aarch64, a self-built AO, an uncapped key, a preseeded first-run state. It shows that the pieces start and coexist; it does not show that klatch improves what a factory produces (that is the factory arm of the coordination bench, SPEC section 14).
