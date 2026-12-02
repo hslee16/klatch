@@ -1,0 +1,1 @@
+- A claim that lapses after its holder said `done` is no longer reported as a dead producer when the holder posted again afterwards (#1590). The store keeps the time of the last `done` status in a new `members.done_ts` column (store schema 48; a post still clears the visible status); the lapse reading counts it when it is at or after the claim began.

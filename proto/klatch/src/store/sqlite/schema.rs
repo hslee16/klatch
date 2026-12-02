@@ -14,7 +14,7 @@ pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 pub(super) const POSTS_SINCE_SQL: &str =
     "SELECT ts FROM messages WHERE sender=?1 AND ts>=?2 ORDER BY ts";
 
-pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAULT 'local', room TEXT, name TEXT, joined INTEGER, last_seen INTEGER, last_seq INTEGER DEFAULT 0, hook_seq INTEGER NOT NULL DEFAULT 0, wait_seq INTEGER NOT NULL DEFAULT 0, wake_seq INTEGER NOT NULL DEFAULT 0, status TEXT, status_ts INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,name));
+pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAULT 'local', room TEXT, name TEXT, joined INTEGER, last_seen INTEGER, last_seq INTEGER DEFAULT 0, hook_seq INTEGER NOT NULL DEFAULT 0, wait_seq INTEGER NOT NULL DEFAULT 0, wake_seq INTEGER NOT NULL DEFAULT 0, status TEXT, status_ts INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0, done_ts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,name));
  CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL DEFAULT 'local', room TEXT NOT NULL, seq INTEGER NOT NULL, mid TEXT NOT NULL, sender TEXT, member TEXT, body TEXT, ts INTEGER, attribution TEXT NOT NULL DEFAULT 'unattributed', label TEXT NOT NULL DEFAULT 'public', kind TEXT, payload TEXT);
  CREATE UNIQUE INDEX messages_room_seq ON messages(room, seq);
  CREATE UNIQUE INDEX messages_mid ON messages(mid);
@@ -522,6 +522,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v44,
     migrate_v45,
     migrate_v46,
+    migrate_v47,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -664,6 +665,19 @@ pub(super) fn migrate_v46(conn: &Connection) -> Result<()> {
          CREATE INDEX IF NOT EXISTS review_queue_untold ON review_queue(requester, room, id) WHERE told<2 AND to_room<>'';",
     )
     .map_err(be)
+}
+
+/// Version 47 to 48: when a member last said `done` (#1590). A `done` status clears on the member's next post (#260), so
+/// "done: shipped" followed by "thanks all" left nothing to show the holder had finished, and a claim that lapsed after it
+/// was reported as a dead producer. `done_ts` keeps the time the last `done` status was set and is not cleared by a post; the
+/// lapse reading counts it when it is at or after the claim began. 0 means none (every row an old database has; those keep
+/// the old reading through `status` and `status_ts`). Idempotent: the column is added once.
+pub(super) fn migrate_v47(conn: &Connection) -> Result<()> {
+    if !has_column(conn, "members", "done_ts")? {
+        conn.execute_batch("ALTER TABLE members ADD COLUMN done_ts INTEGER NOT NULL DEFAULT 0;")
+            .map_err(be)?;
+    }
+    Ok(())
 }
 
 /// Bring a database that is at `version` up to the current schema, one step at a time.

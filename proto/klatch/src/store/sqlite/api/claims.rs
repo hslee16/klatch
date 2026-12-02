@@ -133,7 +133,8 @@ impl ClaimStore for SqliteStore {
              WHERE c.expires<=?2 AND c.expires>?2-?3
                AND NOT EXISTS(SELECT 1 FROM claims l WHERE l.room=?1 AND l.path=c.path AND l.owner=c.owner AND l.expires>?2)
                AND NOT EXISTS(SELECT 1 FROM members m WHERE m.room=?1 AND m.name=c.owner
-                              AND m.status LIKE 'done%' AND m.status_ts>=c.since)
+                              AND ((m.status LIKE 'done%' AND m.status_ts>=c.since)
+                                   OR (m.done_ts>0 AND m.done_ts>=c.since)))
              GROUP BY path,owner
              ORDER BY MAX(expires) DESC, path, owner LIMIT ?5",
             params![
