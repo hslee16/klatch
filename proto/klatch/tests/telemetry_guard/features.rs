@@ -163,7 +163,7 @@ pub fn jev_http_problems(bodies: &BTreeMap<String, String>) -> Vec<String> {
 pub fn jev_http_problems_of(toml: &str, workspace: &str) -> Vec<String> {
     let (mut renames, mut out) = deps::renames_in(toml);
     let (inherited, unread) = deps::renames_in(workspace);
-    renames.extend(inherited);
+    deps::merge_renames(&mut renames, inherited);
     out.extend(unread);
     let aliases: Vec<&str> = renames
         .iter()
