@@ -102,6 +102,46 @@ fn the_admin_agent_reads_the_records_over_the_wire() {
     assert!(answer(&f).unwrap()["records"].is_array());
 }
 
+/// #1686: the wire audit leaves out the operational `forwarded-ignored` notes, as `klatch role act audit` and the human's
+/// `klatch admin audit` do (#1650, #1490), and says how many it left out in an optional `hidden` count.
+#[test]
+fn the_wire_audit_leaves_out_the_operational_rows_and_counts_them() {
+    let g = gateway();
+    let audit = |g: &Gateway<SqliteStore>| {
+        answer(&call(
+            g,
+            "ada",
+            "role_act",
+            json!({"act":"audit","limit":50}),
+        ))
+        .unwrap()
+    };
+    let none = audit(&g);
+    assert!(
+        none.get("hidden").is_none(),
+        "no hidden key when nothing is hidden: {none}"
+    );
+    g.note_forwarded_ignored("requests=1 x-real-ip=1").unwrap();
+    g.note_forwarded_ignored("requests=2 x-real-ip=2").unwrap();
+    let v = audit(&g);
+    let actions: Vec<&str> = v["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["action"].as_str())
+        .collect();
+    assert!(
+        !actions.contains(&crate::store::FORWARDED_IGNORED_ACTION),
+        "{v}"
+    );
+    assert_eq!(v["hidden"], 2, "{v}");
+    assert_eq!(
+        actions.len(),
+        none["records"].as_array().unwrap().len(),
+        "the other rows stay: {v}"
+    );
+}
+
 #[test]
 fn an_ordinary_member_is_refused_a_role_act() {
     let g = gateway();

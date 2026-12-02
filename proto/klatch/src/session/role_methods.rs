@@ -9,7 +9,7 @@ use crate::domain::{AuditRecord, Error, Principal, RefusalRecord, ReviewItem, Ve
 use crate::gateway::Gateway;
 use crate::protocol::ServerFrame;
 use crate::session::frames::{fail_with, failure, ok};
-use crate::store::Store;
+use crate::store::{AuditPage, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -97,9 +97,15 @@ fn act<S: Store>(g: &Gateway<S>, who: &Principal, call: Call) -> Vec<ServerFrame
     }
 }
 
-fn audit_json(rs: &[AuditRecord]) -> Value {
+/// The audit page: its records, the operational `forwarded-ignored` notes left out and, only when there were any, how many
+/// in `hidden` (#1686, as `klatch role act audit` and the human's `klatch admin audit` do, #1650, #1490).
+fn audit_json(page: &AuditPage) -> Value {
     let one = |a: &AuditRecord| json!({"ts": a.ts, "action": a.action, "target": a.target, "detail": a.detail});
-    json!({ "records": rs.iter().map(one).collect::<Vec<_>>() })
+    let mut v = json!({ "records": page.rows.iter().map(one).collect::<Vec<_>>() });
+    if page.hidden > 0 {
+        v["hidden"] = json!(page.hidden);
+    }
+    v
 }
 
 fn refusals_json(rs: &[RefusalRecord]) -> Value {
@@ -126,7 +132,9 @@ fn run_act<S: Store>(
         "allow" => done(g.admin_allow_member(who, room?, member?)),
         "clear" => done(g.admin_set_clearance(who, member?, label?)),
         "label" => done(g.admin_set_room_label(who, room?, label?)),
-        "audit" => g.admin_audit(who, limit).map(|rs| audit_json(&rs)),
+        "audit" => g
+            .admin_audit_page(who, limit, None)
+            .map(|page| audit_json(&page)),
         "refusals" => g.admin_refusals(who, limit).map(|rs| refusals_json(&rs)),
         _ => return run_or_anchor_act(g, who, p),
     })
