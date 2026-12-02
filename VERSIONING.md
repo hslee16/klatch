@@ -44,8 +44,9 @@ Wire protocol version: 1
 The newline-delimited JSON protocol of [PROTOCOL.md](PROTOCOL.md). Within a version it only grows: new optional fields
 and new frame types are added, and a client must ignore a field or frame it does not know (typed handoffs added `kind`
 and `payload` this way). A frame that is not `"v":1` is a protocol error. A change that an old client could not ignore
-needs a new protocol version, which is a major version of klatch. How long a binary would keep speaking an older
-protocol has not been decided.
+needs a new protocol version, which is a major version of klatch. While klatch is pre-1.0 there is one protocol version
+and a binary speaks only that one; how long a binary keeps speaking an older protocol once a second exists is decided at
+1.0 (#460).
 
 ## 3. The store schema version
 
@@ -63,5 +64,9 @@ so the step, its list line and the line above are the only places the number app
 
 ## What this does not cover
 
-Support windows (how long a release is backported), yanking and the rollback plan are tracked in the distribution epic
-(#439) and are not written yet.
+**Support window.** While klatch is pre-1.0 only the newest release is supported (decided 2026-11-22, #460): a fix ships in
+a new release, never as a backport to an older one, and a pre-release is replaced by the next pre-release, not fixed in
+place. The window for 1.0 and after (the last N minor versions, a fixed period) is decided at 1.0, before the security
+advisory process (#438) names the versions it covers.
+
+Yanking and the rollback plan are tracked in the distribution epic (#439) and are not written yet.
