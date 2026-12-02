@@ -33,8 +33,17 @@ const AFTER_QUALIFIER: &[&str] = &[
 /// Whether token `k` is inside what a `#[cfg(test)]` gates: the attribute, then the item (or `let`, block statement, match
 /// arm or expression statement) up to its end.
 pub fn in_test_item(t: &[Tok], k: usize) -> bool {
+    test_item_ranges(t)
+        .iter()
+        .any(|&(j, end)| j <= k && k <= end)
+}
+
+/// The `(first, last)` token indexes of every `#[cfg(test)]` and what it gates, in order. One pass: a caller that asks about
+/// every token of a file takes the ranges once (`in_test_item` takes them for each question).
+pub fn test_item_ranges(t: &[Tok]) -> Vec<(usize, usize)> {
     let mut macros = macro_rules_bodies(t);
     macros.extend(macro_call_bodies(t));
+    let mut ranges = Vec::new();
     let mut j = 0;
     while j < t.len() {
         // inside a `macro_rules!` definition or a macro call what an attribute gates depends on the expansion (`$( .. )*`,
@@ -48,12 +57,10 @@ pub fn in_test_item(t: &[Tok], k: usize) -> bool {
             j += 1;
             continue;
         };
-        if j <= k && k <= end {
-            return true;
-        }
+        ranges.push((j, end));
         j = end.max(j + 1);
     }
-    false
+    ranges
 }
 
 /// The `(open, close)` indexes of the token tree of every macro call `name!( .. )`, `name![ .. ]` or `name! { .. }`

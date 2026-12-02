@@ -34,8 +34,8 @@ use server_guard::checks::{
 };
 use server_guard::corpus;
 use server_guard::{
-    DAEMON_ONLY, count_in_shipped_code, file_problems, function, line_problems, tls_problems,
-    token_problems,
+    DAEMON_ONLY, count_in_shipped_code, daemon_problems, file_problems, function, line_problems,
+    tls_problems, token_problems,
 };
 use std::path::Path;
 
@@ -99,30 +99,7 @@ fn there_is_exactly_one_bind_and_each_way_to_it_checks_the_address_first() {
 fn the_daemon_module_has_one_unix_listener_one_probe_and_checks_the_peer_before_it_serves() {
     let sources = rust_sources();
     let text = source(&sources, "src/daemon.rs");
-    let code: Vec<&str> = text
-        .lines()
-        .map(code_of)
-        .take_while(|l| !l.contains("#[cfg(test)]"))
-        .collect();
-    let code_text = code.join("\n");
-    let unix_calls =
-        |ty: &str, method: &str| net_scan::assoc_calls_aliased(&code_text, &[ty], method).len();
-    assert_eq!(unix_calls("UnixListener", "bind"), 1, "one listener");
-    assert_eq!(
-        unix_calls("UnixStream", "connect"),
-        1,
-        "one probe, of the daemon's own path"
-    );
-    for forbidden in [
-        "TcpListener",
-        "TcpStream",
-        "TcpSocket",
-        "0.0.0.0",
-        "SocketAddr",
-    ] {
-        let count = code.iter().filter(|l| l.contains(forbidden)).count();
-        assert_eq!(count, 0, "{forbidden}");
-    }
+    assert_eq!(daemon_problems(text), Vec::<String>::new());
     // the order of admitting a connection (`admit`): who the peer is, then the uid check; and in the accept loop
     // (`accept_loop`) a connection is admitted before any thread is spawned for it, so nothing is served before the uid check
     let from = |start: &str| &text[text.find(start).unwrap_or_else(|| panic!("{start}"))..];

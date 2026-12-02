@@ -4,6 +4,7 @@
 pub mod allowed;
 pub mod checks;
 pub mod corpus;
+mod shipped;
 
 use crate::scan_common::{code_of, net_scan};
 
@@ -255,12 +256,62 @@ pub fn function<'a>(text: &'a str, signature: &str) -> &'a str {
     text[start..].split("\n}\n").next().unwrap()
 }
 
-/// The text of a source file before its `#[cfg(test)] mod tests {`: what the tests of a module name is not what the
-/// server could do.
-pub fn shipped_code(text: &str) -> &str {
-    text.split("#[cfg(test)]\nmod tests {")
-        .next()
-        .unwrap_or(text)
+/// The text of a source file with the items a `#[cfg(test)]` gates blanked out, wherever they stand (#1833): what the tests
+/// of a module name is not what the server could do, but code that follows a test module or a test function is shipped.
+/// A line keeps its place (a blank line stands for a gated one), so line numbers are those of the file. A line that holds
+/// both a gated and a shipped token is kept.
+pub fn shipped_code(text: &str) -> String {
+    let tokens = net_scan::tokenize(text);
+    let ranges = net_scan::test_item_ranges(&tokens);
+    let mut has_shipped = std::collections::BTreeSet::new();
+    let mut has_gated = std::collections::BTreeSet::new();
+    for (k, tok) in tokens.iter().enumerate() {
+        if ranges.iter().any(|&(first, last)| first <= k && k <= last) {
+            has_gated.insert(tok.line);
+        } else {
+            has_shipped.insert(tok.line);
+        }
+    }
+    text.lines()
+        .enumerate()
+        .map(|(n, line)| {
+            let gated_only = has_gated.contains(&(n + 1)) && !has_shipped.contains(&(n + 1));
+            if gated_only { "" } else { line }
+        })
+        .collect::<Vec<&str>>()
+        .join("\n")
+}
+
+/// What is wrong with the shipped code of `src/daemon.rs`: more than one Unix listener or probe, or a name that opens a
+/// network socket.
+pub fn daemon_problems(text: &str) -> Vec<String> {
+    let shipped = shipped_code(text);
+    let code: Vec<&str> = shipped.lines().map(code_of).collect();
+    let code_text = code.join("\n");
+    let unix_calls =
+        |ty: &str, method: &str| net_scan::assoc_calls_aliased(&code_text, &[ty], method).len();
+    let mut out = Vec::new();
+    for (what, ty, method) in [
+        ("listener", "UnixListener", "bind"),
+        ("probe", "UnixStream", "connect"),
+    ] {
+        let n = unix_calls(ty, method);
+        if n != 1 {
+            out.push(format!("src/daemon.rs has {n} {what}s, not one"));
+        }
+    }
+    for forbidden in [
+        "TcpListener",
+        "TcpStream",
+        "TcpSocket",
+        "0.0.0.0",
+        "SocketAddr",
+    ] {
+        if code.iter().any(|l| l.contains(forbidden)) {
+            out.push(format!("src/daemon.rs names {forbidden}"));
+        }
+    }
+    out
 }
 
 /// What one line of shipped code may not name: rustls outside the TLS modules, and a way to skip a check anywhere (the
