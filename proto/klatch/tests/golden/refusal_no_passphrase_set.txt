@@ -82,6 +82,10 @@ Error: no admin passphrase is set; run `klatch admin init-passphrase` at a termi
 Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
 (ended: refused)
 
+### $ klatch admin crossing-cap 5
+Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
+(ended: refused)
+
 ### $ klatch admin room-stale r 120
 Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
 (ended: refused)

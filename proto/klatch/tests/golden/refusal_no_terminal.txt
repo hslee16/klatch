@@ -82,6 +82,10 @@ Error: this needs the admin passphrase, typed at a real terminal; run it yoursel
 Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
 (ended: refused)
 
+### $ klatch admin crossing-cap 5
+Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
+(ended: refused)
+
 ### $ klatch admin room-stale r 120
 Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
 (ended: refused)

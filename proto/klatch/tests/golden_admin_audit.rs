@@ -25,6 +25,7 @@ fn acts(h: &Home) -> Vec<(Vec<String>, Vec<String>)> {
     vec![
         t(&["lease-cap", "100"], &[]),
         t(&["lease-grace", "60"], &[]),
+        t(&["crossing-cap", "5"], &[]),
         t(&["room-stale", "r", "120"], &[]),
         t(&["room-ask-lease", "r", "100"], &[]),
         t(&["room-ask-routing", "r", "off"], &[]),

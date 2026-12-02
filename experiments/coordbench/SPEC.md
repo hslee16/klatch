@@ -409,8 +409,11 @@ bug.
 - Every run stays in the ledger. A run with outcome `timeout`, `spend-cap`, `turn-cap`, `crash`, `error` or `trigger-not-fired` (S6: the
   kill never fired) counts as a run in the
   denominator and is scored on what its hidden checker found (usually zero units), not dropped. A censored measure
-  (a wall time that hit the cap) is entered at the cap value and marked censored; the report gives the count of censored
-  runs next to the median and the test is repeated with the censored values removed as a sensitivity line.
+  (a run that ended on `timeout`, `spend-cap` or `turn-cap`, #1613: its wall time, time to first pass and spend are lower
+  bounds of what the team would have needed) is entered at the value it reached and marked censored; the report gives the
+  count of censored runs next to the median and the wall time test, and the spend test when any run is censored, is
+  repeated with the censored runs removed as a sensitivity line. Stored values do not change, so `metric_version` stays 2:
+  censoring is a reading of the outcome in the report, not a different definition of a stored metric.
 - An invalid run is one where the harness or the environment, not the arms, broke the run: a fixture checkout failed, a
   store could not be created, the model API returned an outage error for a whole run, the harness crashed, a provider
   rate-limit stopped a run for reasons unrelated to the agents' work, or an arm text version mismatch. The run is kept with
