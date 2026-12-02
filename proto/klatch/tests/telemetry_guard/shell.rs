@@ -24,26 +24,25 @@ fn skip_single(c: &[char], mut i: usize) -> Option<usize> {
     Some(i + 1)
 }
 
-/// After a `$'..'` string whose opening quote is before `i` (a backslash escapes the next character).
-fn skip_ansi(c: &[char], mut i: usize) -> Option<usize> {
+/// After the `close` character of a span whose opening character is before `i` (a backslash escapes the next character).
+fn skip_escaped(c: &[char], mut i: usize, close: char) -> Option<usize> {
     loop {
         match c.get(i)? {
             '\\' => i += 2,
-            '\'' => return Some(i + 1),
+            ch if *ch == close => return Some(i + 1),
             _ => i += 1,
         }
     }
 }
 
+/// After a `$'..'` string whose opening quote is before `i`.
+fn skip_ansi(c: &[char], i: usize) -> Option<usize> {
+    skip_escaped(c, i, '\'')
+}
+
 /// After a backquoted command whose opening backquote is before `i`.
-fn skip_back(c: &[char], mut i: usize) -> Option<usize> {
-    loop {
-        match c.get(i)? {
-            '\\' => i += 2,
-            '`' => return Some(i + 1),
-            _ => i += 1,
-        }
-    }
+fn skip_back(c: &[char], i: usize) -> Option<usize> {
+    skip_escaped(c, i, '`')
 }
 
 /// After the `}` that closes a `${` whose brace is before `i`: quotes and nested expansions inside it are skipped.
@@ -146,10 +145,15 @@ struct State {
 }
 
 impl State {
-    fn add(&mut self, c: char) {
+    /// A word starts here if none is being read: it is a command when one is next.
+    fn begin_word(&mut self) {
         if self.word.is_empty() && !self.complex {
             self.word_is_command = self.command_next;
         }
+    }
+
+    fn add(&mut self, c: char) {
+        self.begin_word();
         self.word.push(c);
     }
 
@@ -161,10 +165,13 @@ impl State {
 
     /// A word the reader does not look inside (quoted, an expansion, a substitution).
     fn add_complex(&mut self) {
-        if self.word.is_empty() && !self.complex {
-            self.word_is_command = self.command_next;
-        }
+        self.begin_word();
         self.complex = true;
+    }
+
+    /// Whether the word being read stands where a command does, or follows a wrapper that runs one.
+    fn runs_as_command(&self) -> bool {
+        self.word_is_command || self.in_wrapper
     }
 
     /// The word ends: a keyword, brace or assignment at command position changes what comes next.
@@ -174,15 +181,42 @@ impl State {
         if word.is_empty() && !complex {
             return;
         }
-        if !complex && word == "." && (self.word_is_command || self.in_wrapper) {
+        let plain_dot = !complex && word == ".";
+        if plain_dot && self.runs_as_command() {
             self.dot = true;
         }
-        if complex || !self.word_is_command {
+        let skipped = complex || !self.word_is_command;
+        if skipped {
             self.command_next = false;
             return;
         }
+        self.command_next = self.after_command_word(&word);
+    }
+
+    /// Whether a command follows the plain word `word` read at command position; keywords and braces count what is open.
+    fn after_command_word(&mut self, word: &str) -> bool {
+        if let Some(command_next) = self.grouping(word) {
+            return command_next;
+        }
         let name = word.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
-        self.command_next = match word.as_str() {
+        match word {
+            "then" | "do" | "else" | "elif" | "!" => true,
+            "function" | "coproc" => {
+                self.unsure = true;
+                true
+            }
+            _ if WRAPPERS.contains(&name.as_str()) => {
+                self.in_wrapper = true;
+                true
+            }
+            w => is_assignment(w),
+        }
+    }
+
+    /// A word that opens or closes a compound command or a brace group counts it; whether a command follows it, or `None`
+    /// when `word` is neither.
+    fn grouping(&mut self, word: &str) -> Option<bool> {
+        Some(match word {
             "if" | "while" | "until" => {
                 self.compound += 1;
                 true
@@ -203,17 +237,8 @@ impl State {
                 self.brace = (self.brace - 1).max(0);
                 false
             }
-            "then" | "do" | "else" | "elif" | "!" => true,
-            "function" | "coproc" => {
-                self.unsure = true;
-                true
-            }
-            _ if WRAPPERS.contains(&name.as_str()) => {
-                self.in_wrapper = true;
-                true
-            }
-            w => is_assignment(w),
-        };
+            _ => return None,
+        })
     }
 
     fn open(&self, paren: i32) -> bool {
@@ -221,152 +246,210 @@ impl State {
     }
 }
 
-/// Reads `line`; see the module text.
-pub fn lex(line: &str) -> Lexed<'_> {
-    let chars: Vec<char> = line.chars().collect();
-    let mut offsets: Vec<usize> = line.char_indices().map(|(i, _)| i).collect();
-    offsets.push(line.len());
-    // the reader gives up: the line is one pipeline, and a `.` word anywhere may run as a command
-    let whole = |dot: bool, open: bool| Lexed {
-        pipelines: vec![line],
-        dot_command: dot || line.split_ascii_whitespace().any(|w| w == "."),
-        open,
-    };
-    let mut st = State {
-        command_next: true,
-        word: String::new(),
-        complex: false,
-        word_is_command: true,
-        compound: 0,
-        brace: 0,
-        dot: false,
-        in_wrapper: false,
-        unsure: false,
-    };
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut paren = 0_i32;
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        let next = chars.get(i + 1).copied();
+/// What the reader does with a `$..`, `<(` or `>(` expansion at a position.
+enum Expansion {
+    /// Not an expansion: the character is read as an ordinary one.
+    Absent,
+    /// The expansion ends before this index.
+    EndsAt(usize),
+    /// The expansion is never closed.
+    Unterminated,
+}
+
+/// Reads the line one character at a time: the state of the words, where the current pipeline started and which
+/// pipelines are done.
+struct Reader<'a> {
+    line: &'a str,
+    chars: Vec<char>,
+    /// The byte offset of each character, and of the end of the line.
+    offsets: Vec<usize>,
+    st: State,
+    pipelines: Vec<&'a str>,
+    start: usize,
+    paren: i32,
+}
+
+impl<'a> Reader<'a> {
+    fn new(line: &'a str) -> Self {
+        let mut offsets: Vec<usize> = line.char_indices().map(|(i, _)| i).collect();
+        offsets.push(line.len());
+        Reader {
+            line,
+            chars: line.chars().collect(),
+            offsets,
+            st: State {
+                command_next: true,
+                word: String::new(),
+                complex: false,
+                word_is_command: true,
+                compound: 0,
+                brace: 0,
+                dot: false,
+                in_wrapper: false,
+                unsure: false,
+            },
+            pipelines: Vec::new(),
+            start: 0,
+            paren: 0,
+        }
+    }
+
+    /// The reader gives up: the line is one pipeline, and a `.` word anywhere may run as a command.
+    fn whole(&self, open: bool) -> Lexed<'a> {
+        Lexed {
+            pipelines: vec![self.line],
+            dot_command: self.st.dot || self.line.split_ascii_whitespace().any(|w| w == "."),
+            open,
+        }
+    }
+
+    fn read(mut self) -> Lexed<'a> {
+        let mut i = 0;
+        while i < self.chars.len() {
+            match self.step(i) {
+                Some(next) => i = next,
+                None => return self.whole(true),
+            }
+        }
+        self.st.finish_word();
+        let open = self.st.open(self.paren);
+        if open || self.st.unsure {
+            return self.whole(open);
+        }
+        self.pipelines.push(&self.line[self.start..]);
+        Lexed {
+            pipelines: self.pipelines,
+            dot_command: self.st.dot,
+            open: false,
+        }
+    }
+
+    /// Reads the character at `i`; the index of the next one to read, or `None` when the reader gives up.
+    fn step(&mut self, i: usize) -> Option<usize> {
+        let c = self.chars[i];
+        let next = self.chars.get(i + 1).copied();
         match c {
             '\\' => {
                 match next {
-                    Some(n) => st.add(n),
-                    None => st.add_complex(),
+                    Some(n) => self.st.add(n),
+                    None => self.st.add_complex(),
                 }
-                i += 2;
-                continue;
+                return Some(i + 2);
             }
-            '\'' | '"' | '`' => {
-                let after = match c {
-                    '\'' => skip_single(&chars, i + 1),
-                    '"' => skip_double(&chars, i + 1),
-                    _ => skip_back(&chars, i + 1),
-                };
-                let Some(n) = after else {
-                    return whole(st.dot, true);
-                };
-                // what is inside plain quotes is part of the word; an expansion makes the word one the reader skips
-                let inside = &chars[i + 1..n - 1];
-                if c == '`' || (c == '"' && inside.iter().any(|ch| *ch == '$' || *ch == '`')) {
-                    st.add_complex();
-                } else {
-                    inside
-                        .iter()
-                        .filter(|ch| **ch != '\\' || c == '\'')
-                        .for_each(|ch| st.add(*ch));
-                }
-                i = n;
-                continue;
+            '\'' | '"' | '`' => return self.quoted(c, i),
+            _ => {}
+        }
+        match self.expansion(c, next, i) {
+            Expansion::EndsAt(end) => {
+                self.st.add_complex();
+                return Some(end);
             }
-            '$' if next == Some('{') => {
-                st.add_complex();
-                match skip_brace(&chars, i + 2) {
-                    Some(n) => i = n,
-                    None => return whole(st.dot, true),
-                }
-                continue;
-            }
-            '$' if matches!(next, Some('(' | '\'')) => {
-                st.add_complex();
-                let after = if next == Some('(') {
-                    skip_paren(&chars, i + 2)
-                } else {
-                    skip_ansi(&chars, i + 2)
-                };
-                match after {
-                    Some(n) => i = n,
-                    None => return whole(st.dot, true),
-                }
-                continue;
-            }
-            '<' | '>' if next == Some('(') => {
-                st.add_complex();
-                match skip_paren(&chars, i + 2) {
-                    Some(n) => i = n,
-                    None => return whole(st.dot, true),
-                }
-                continue;
-            }
-            '<' if next == Some('<') && chars.get(i + 2) != Some(&'<') => {
+            Expansion::Unterminated => return None,
+            Expansion::Absent => {}
+        }
+        match c {
+            '<' if is_heredoc(&self.chars, i) => {
                 // a heredoc: its body is on the next lines. Giving up here changes no verdict today (a `;` after the
                 // marker never separates a fetch from its runner), it keeps the reader closed if a body is ever joined in.
-                st.unsure = true;
-                st.finish_word();
+                self.st.unsure = true;
+                self.st.finish_word();
             }
-            ' ' | '\t' | '\r' | '\n' | '<' | '>' => st.finish_word(),
-            '(' => {
-                st.finish_word();
-                let mut j = i + 1;
-                while chars.get(j).is_some_and(|ch| ch.is_ascii_whitespace()) {
-                    j += 1;
-                }
-                // `name() { .. }`: a function definition is one unit
-                st.unsure |= chars.get(j) == Some(&')');
-                paren += 1;
-                st.separator();
-            }
+            ' ' | '\t' | '\r' | '\n' | '<' | '>' => self.st.finish_word(),
+            '(' => self.open_paren(i),
             ')' => {
-                st.finish_word();
-                paren = (paren - 1).max(0);
-                st.separator();
+                self.st.finish_word();
+                self.paren = (self.paren - 1).max(0);
+                self.st.separator();
             }
-            ';' | '&' | '|' => {
-                st.finish_word();
-                let prev = i.checked_sub(1).map(|p| chars[p]);
-                let doubled = next == Some(c) && c != ';' || (c == ';' && next == Some(';'));
-                let redirect = c == '&' && (matches!(prev, Some('>' | '<')) || next == Some('>'));
-                let ends = (c == ';' && !doubled) || (doubled && c != ';');
-                if redirect {
-                    // `2>&1`, `&>file`: part of a redirection, not a separator
-                } else {
-                    st.separator();
-                    if ends && !st.open(paren) {
-                        out.push(&line[start..offsets[i]]);
-                        // Starting one character early (`i + 1` for `&&`/`||`) is not observable: the next pipeline
-                        // would begin with the second `&` or `|`, which the stage split and the reader both read as a
-                        // separator with nothing before it, so the same stages and the same command words result.
-                        start = offsets[i + if doubled { 2 } else { 1 }];
-                    }
-                    if doubled || (c == '|' && next == Some('&')) {
-                        i += 1;
-                    }
-                }
-            }
-            _ => st.add(c),
+            ';' | '&' | '|' => return Some(self.separator(i, c, next)),
+            _ => self.st.add(c),
         }
-        i += 1;
+        Some(i + 1)
     }
-    st.finish_word();
-    if st.open(paren) || st.unsure {
-        return whole(st.dot, st.open(paren));
+
+    /// A quoted span opening at `i`: the index after it, or `None` when it is never closed.
+    fn quoted(&mut self, quote: char, i: usize) -> Option<usize> {
+        let end = match quote {
+            '\'' => skip_single(&self.chars, i + 1),
+            '"' => skip_double(&self.chars, i + 1),
+            _ => skip_back(&self.chars, i + 1),
+        }?;
+        // what is inside plain quotes is part of the word; an expansion makes the word one the reader skips
+        let inside = &self.chars[i + 1..end - 1];
+        let expands = inside.iter().any(|ch| *ch == '$' || *ch == '`');
+        let skipped_word = quote == '`' || (quote == '"' && expands);
+        if skipped_word {
+            self.st.add_complex();
+        } else {
+            // a backslash is kept only inside single quotes
+            let keeps = |ch: &&char| **ch != '\\' || quote == '\'';
+            for ch in inside.iter().filter(keeps) {
+                self.st.add(*ch);
+            }
+        }
+        Some(end)
     }
-    out.push(&line[start..]);
-    Lexed {
-        pipelines: out,
-        dot_command: st.dot,
-        open: false,
+
+    /// The `${..}`, `$(..)`, `$'..'`, `<(..)` or `>(..)` that starts at `i`, if one does.
+    fn expansion(&self, c: char, next: Option<char>, i: usize) -> Expansion {
+        let end = match (c, next) {
+            ('$', Some('{')) => skip_brace(&self.chars, i + 2),
+            ('$' | '<' | '>', Some('(')) => skip_paren(&self.chars, i + 2),
+            ('$', Some('\'')) => skip_ansi(&self.chars, i + 2),
+            _ => return Expansion::Absent,
+        };
+        end.map_or(Expansion::Unterminated, Expansion::EndsAt)
     }
+
+    /// A `(` at `i` opens a group, which ends the command before it and starts one.
+    fn open_paren(&mut self, i: usize) {
+        self.st.finish_word();
+        let mut j = i + 1;
+        while self.chars.get(j).is_some_and(|ch| ch.is_ascii_whitespace()) {
+            j += 1;
+        }
+        // `name() { .. }`: a function definition is one unit
+        self.st.unsure |= self.chars.get(j) == Some(&')');
+        self.paren += 1;
+        self.st.separator();
+    }
+
+    /// A `;`, `&` or `|` at `i`; the index of the next character to read.
+    fn separator(&mut self, i: usize, c: char, next: Option<char>) -> usize {
+        self.st.finish_word();
+        let prev = i.checked_sub(1).map(|p| self.chars[p]);
+        let doubled = next == Some(c);
+        if is_redirect_ampersand(c, prev, next) {
+            // `2>&1`, `&>file`: part of a redirection, not a separator
+            return i + 1;
+        }
+        // `;`, `&&` and `||` end a pipeline; `;;`, `&` and `|` do not
+        let ends_pipeline = if c == ';' { !doubled } else { doubled };
+        self.st.separator();
+        if ends_pipeline && !self.st.open(self.paren) {
+            self.pipelines.push(&self.line[self.start..self.offsets[i]]);
+            // Starting one character early (`i + 1` for `&&`/`||`) is not observable: the next pipeline
+            // would begin with the second `&` or `|`, which the stage split and the reader both read as a
+            // separator with nothing before it, so the same stages and the same command words result.
+            self.start = self.offsets[i + if doubled { 2 } else { 1 }];
+        }
+        let two_characters = doubled || (c == '|' && next == Some('&'));
+        i + 1 + usize::from(two_characters)
+    }
+}
+
+/// Whether the character `c` between `prev` and `next` is the `&` of a redirection (`2>&1`, `<&3`, `&>file`).
+fn is_redirect_ampersand(c: char, prev: Option<char>, next: Option<char>) -> bool {
+    let after_redirect = matches!(prev, Some('>' | '<'));
+    c == '&' && (after_redirect || next == Some('>'))
+}
+
+/// Whether the `<` at `i` starts a heredoc (`<<`, but not the here-string `<<<`).
+fn is_heredoc(c: &[char], i: usize) -> bool {
+    c.get(i + 1) == Some(&'<') && c.get(i + 2) != Some(&'<')
+}
+
+/// Reads `line`; see the module text.
+pub fn lex(line: &str) -> Lexed<'_> {
+    Reader::new(line).read()
 }
