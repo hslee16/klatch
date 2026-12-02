@@ -630,4 +630,4 @@ Tests: `tests/test_recovery_checker.py`, `test_recovery_unit.py`, `test_s6_scena
   worker. The replacement's cost is the roles'. The S6 git metrics see its recovery; the stream metrics do not.
 - Fake agents: in a role arm a step for K2 (B1) also runs; `sync` becomes a branch push, `ready: NAME` and a wait for the
   merge; `integrate` (the integrator merges listed branches in order, testing each) and `restart` are the role steps.
-  Tests: `tests/test_roles.py` (the K3 tests need `KLATCH_BIN` and `KLATCH_BENCH_BIN`).
+  Tests: `tests/test_roles.py` and `tests/test_roles_runs.py` (the K3 tests need `KLATCH_BIN` and `KLATCH_BENCH_BIN`).
