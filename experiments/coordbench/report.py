@@ -34,7 +34,8 @@ DEFAULT_SEED = 20261122
 DEFAULT_RESAMPLES = 10000
 MIN_N = 5
 INVALID_FLAG_SHARE = 0.2
-CENSORING_OUTCOMES = ("timeout",)
+# a run that ended on a cap is truncated: its wall time, time to first pass and spend are lower bounds (#1613)
+CENSORING_OUTCOMES = ("timeout", "spend-cap", "turn-cap")
 
 # name -> (getter, higher_is_better)
 CONT = {
@@ -140,6 +141,7 @@ def cell_of(runs, all_runs):
         "n": n, "n_invalid": invalid, "invalid_flag": bool(runs) and invalid / len(runs) > INVALID_FLAG_SHARE,
         "completed": k, "completion_rate": (k / n) if n else None, "wilson": [lo, hi], "outcomes": _outcome_counts(valid),
         "censored_wall": sum(1 for r in valid if r["outcome"] in CENSORING_OUTCOMES),
+        "censored": sum(1 for r in valid if r["outcome"] in CENSORING_OUTCOMES),
         "metrics": {name: stats.summary(v) for name, v in values.items()}, "values": values,
         "valid_runs": [{"outcome": r["outcome"], "wall_s": r.get("wall_s"), "complete": is_complete(r)} for r in valid],
     }
@@ -185,13 +187,14 @@ def _completion_test(ax, ay, cx, cy):
             "significant": False}
 
 
-def _uncensored_walls(runs):
-    return [float(r["wall_s"]) for r in runs if r.get("valid", True) and r["outcome"] not in CENSORING_OUTCOMES
-            and isinstance(r.get("wall_s"), (int, float))]
+def _uncensored(runs, getter):
+    vals = [(r, getter(r)) for r in runs if r.get("valid", True) and r["outcome"] not in CENSORING_OUTCOMES]
+    return [float(v) for _, v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
 
 
-def _p_without_censored(runs_x, runs_y):
-    xs, ys = _uncensored_walls(runs_x), _uncensored_walls(runs_y)
+def _p_without_censored(runs_x, runs_y, metric="wall_s"):
+    getter = CONT[metric][0]
+    xs, ys = _uncensored(runs_x, getter), _uncensored(runs_y, getter)
     return stats.mann_whitney(ys, xs)["p"] if xs and ys else None
 
 
@@ -208,6 +211,8 @@ def _pair_tests(runs, pair, cells, opts):
         tc = test_continuous(m, x, y, ax, ay, m == opts.primary, expl, opts.seed, opts.resamples)
         if m == "wall_s":
             tc["p_without_censored"] = _p_without_censored(runs[ax], runs[ay])
+        elif m == "cost_usd" and (cx["censored"] or cy["censored"]):
+            tc["p_without_censored"] = _p_without_censored(runs[ax], runs[ay], m)
         tests.append(tc)
     return tests
 
@@ -466,7 +471,7 @@ def _effect_text(t):
     if t["method"] == "Fisher exact":
         return "diff %s %s, risk ratio %s" % (f(t["diff"]), iv(t["diff_ci"]), f(t["rr"]))
     eff = "shift %s %s" % (f(t["shift"], 3), iv(t["shift_ci"], 3))
-    if t["metric"] == "wall_s" and t["p_without_censored"] is not None:
+    if t["metric"] in ("wall_s", "cost_usd") and t["p_without_censored"] is not None:
         eff += "; p without censored %s" % pf(t["p_without_censored"])
     return eff
 
