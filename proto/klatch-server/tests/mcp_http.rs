@@ -3,7 +3,7 @@
 //! request. The server runs as a child process against a temp store; a test is a client of plain sockets with a read
 //! timeout on every one, and never reads an open event stream to its end (heartbeats keep resetting a timeout). Covered:
 //! the credential matrix; `initialize` with the tools capability and no channel capability (channels are stdio only);
-//! the nine tools acting as the credential's member (an argument that names someone else is ignored); notifications
+//! the ten tools acting as the credential's member (an argument that names someone else is ignored); notifications
 //! answered `202`; JSON-RPC and HTTP errors; the Origin, Accept and protocol-version checks; sizes; the connection cap
 //! shared with the wire routes; a credential revoked while a client goes on is refused at once.
 
@@ -561,6 +561,7 @@ fn initialize_offers_the_tools_and_never_the_channel_capability() {
         [
             "klatch_asks",
             "klatch_claim",
+            "klatch_history",
             "klatch_invite",
             "klatch_join",
             "klatch_post",
