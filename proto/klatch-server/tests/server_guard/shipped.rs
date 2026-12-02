@@ -1,7 +1,8 @@
 //! What counts as shipped code in a source file (#1833): everything but the items a `#[cfg(test)]` gates, wherever they
 //! stand. Code after a test module, or after a test function, is shipped and is read like the rest.
 
-use super::{SKIPS, daemon_problems, shipped_code, tls_problems};
+use super::{SKIPS, daemon_problems, peer_problems, shipped_code, tls_problems};
+use crate::scan_common::rust_sources;
 
 const TEST_MODULE_FIRST: &str = "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = rustls::ServerConfig::builder(); dangerous(); }\n}\n";
 
@@ -77,4 +78,34 @@ fn the_daemon_checks_leave_the_test_items_out() {
         "{DAEMON_OK}#[cfg(test)]\nfn t() {{ let _ = UnixListener::bind(q); let _ = TcpStream::connect(a); }}\n"
     );
     assert_eq!(daemon_problems(&text), Vec::<String>::new());
+}
+
+/// `src/daemon_peer.rs` reads the credentials of a stream it is handed: it binds no Unix listener and connects no Unix
+/// socket, and a planted one is refused (#1787 7). The real file is clean.
+#[test]
+fn the_peer_module_binds_and_connects_nothing() {
+    let sources = rust_sources();
+    let real = &sources
+        .iter()
+        .find(|(r, _)| r == "src/daemon_peer.rs")
+        .unwrap()
+        .1;
+    assert_eq!(peer_problems(real), Vec::<String>::new());
+    for (what, extra) in [
+        ("a listener", "fn b() { let _ = UnixListener::bind(q); }\n"),
+        (
+            "a connect",
+            "fn b() { let _ = UnixStream::connect(\"/var/run/docker.sock\"); }\n",
+        ),
+        (
+            "a TCP socket",
+            "fn b() { let _ = TcpStream::connect(a); }\n",
+        ),
+    ] {
+        let text = format!("{real}\n{extra}");
+        assert!(!peer_problems(&text).is_empty(), "accepted: {what}");
+    }
+    // a test item may bind: it is not shipped
+    let gated = format!("{real}\n#[cfg(test)]\nfn t() {{ let _ = UnixListener::bind(q); }}\n");
+    assert_eq!(peer_problems(&gated), Vec::<String>::new());
 }

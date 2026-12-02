@@ -66,13 +66,23 @@ pub const TEST_CRATE_PROGRAMS: &[&str] = &["bash", "sh", "ps", "kill", "secret-t
 /// Whether the file at `rel` may start the program `p` by literal name, `in_test` saying whether the call is inside a
 /// `#[cfg(test)]` item.
 fn may_run(rel: &str, p: &str, in_test: bool) -> bool {
+    may_run_with(rel, p, in_test, &parent_text)
+}
+
+/// `may_run` with the declaring file of `rel` read by `parent` (a planted parent in a test).
+pub fn may_run_with(
+    rel: &str,
+    p: &str,
+    in_test: bool,
+    parent: &dyn Fn(&str) -> Option<String>,
+) -> bool {
     let listed = PROGRAM_FILES.iter().any(|(prog, file, scope)| {
         *prog == p
             && *file == rel
             && match scope {
                 Scope::Shipped => true,
                 Scope::InTestItem => in_test,
-                Scope::WholeFile => is_test_only_spawner(rel, &[file], &parent_text),
+                Scope::WholeFile => is_test_only_spawner(rel, &[file], parent),
             }
     });
     listed || (rel.starts_with("tests/") && TEST_CRATE_PROGRAMS.contains(&p))
@@ -88,10 +98,25 @@ fn may_run_any(rel: &str) -> bool {
         || rel.starts_with("tests/")
 }
 
+/// Traits a test crate implements for `Command` to add a method that starts nothing: the file by exact path and the trait.
+/// `Detach` (`tests/common/mod.rs`) puts the child in a session of its own with `pre_exec(setsid)` (#1233); it makes no
+/// `Command` and names no program. A trait implemented for `Command` anywhere else is refused (#1790 4).
+pub const COMMAND_TRAIT_IMPLS: &[(&str, &str)] = &[("tests/common/mod.rs", "Detach")];
+
+/// Whether `what` (an `Indirect` use) is a listed trait impl for `Command` in `rel`.
+fn indirect_allowed(rel: &str, what: &str) -> bool {
+    COMMAND_TRAIT_IMPLS
+        .iter()
+        .any(|(file, tr)| *file == rel && what == format!("a trait {tr} implemented for Command"))
+}
+
 /// What is wrong with one way the file at `rel` starts a program, if anything.
 fn command_problem(rel: &str, u: CommandUse) -> Option<String> {
     match u {
-        CommandUse::Indirect { line, what } => Some(format!("{rel}:{line}: {what}")),
+        CommandUse::Indirect { line, what } if !indirect_allowed(rel, &what) => {
+            Some(format!("{rel}:{line}: {what}"))
+        }
+        CommandUse::Indirect { .. } => None,
         CommandUse::Call {
             line,
             program: Some(p),
