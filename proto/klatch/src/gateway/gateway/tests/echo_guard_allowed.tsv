@@ -119,3 +119,23 @@ consent.rs	parse	"unknown consent {other:?}: board, join, session-end, enforce, 
 consent.rs	parse	"{name} takes on or off, not {other:?}"	name	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	parse	"{name} takes on or off, not {other:?}"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	plan	"{}: {e}; nothing was written"	e	the error of applying a setting to the operator's own hook settings (apply: fixed sentences about the hooks it expects), shown on their terminal; nothing of a caller
+mediator.rs	fmt	"invited {member} to {room}"	member	a member or room name read from the store or planned from it, validated by the name rules; printed on the operator's own terminal by klatch mediator or klatch router, never sent on
+mediator.rs	fmt	"invited {member} to {room}"	room	a member or room name read from the store or planned from it, validated by the name rules; printed on the operator's own terminal by klatch mediator or klatch router, never sent on
+mediator.rs	fmt	"proposed for {key}"	key	a stuck case key built by StuckEvent::key from numbers and validated names; printed on the operator's own terminal, and used only as the id of the proposal
+mediator.rs	fmt	"refused: {what}: {reason}"	reason	the Display of a gateway error, which this guard itself keeps free of raw caller values; printed on the operator's own terminal
+mediator.rs	fmt	"refused: {what}: {reason}"	what	a literal sentence filled with a proposal key or validated names, built in this file; printed on the operator's own terminal
+mediator.rs	pass	"<expression>"	e.to_string()	the Display of a gateway error, which this guard itself keeps free of raw caller values; printed on the operator's own terminal
+mediator.rs	pass	"post a proposal for {}"	p.key	a stuck case key built by StuckEvent::key from numbers and validated names; printed on the operator's own terminal, and used only as the id of the proposal
+mediator.rs	settle_room	"<expression>"	e.to_string()	the Display of a gateway error, which this guard itself keeps free of raw caller values; printed on the operator's own terminal
+mediator.rs	settle_room	"create room {room}"	room	a member or room name read from the store or planned from it, validated by the name rules; printed on the operator's own terminal by klatch mediator or klatch router, never sent on
+mediator.rs	settle_room	"invite {m} to {room}"	m	a member or room name read from the store or planned from it, validated by the name rules; printed on the operator's own terminal by klatch mediator or klatch router, never sent on
+mediator.rs	settle_room	"invite {m} to {room}"	room	a member or room name read from the store or planned from it, validated by the name rules; printed on the operator's own terminal by klatch mediator or klatch router, never sent on
+router.rs	fmt	"invited {member} to {room} for ask #{ask}"	ask	an ask number
+router.rs	fmt	"invited {member} to {room} for ask #{ask}"	member	a member or room name read from the store or planned from it, validated by the name rules; printed on the operator's own terminal by klatch mediator or klatch router, never sent on
+router.rs	fmt	"invited {member} to {room} for ask #{ask}"	room	a member or room name read from the store or planned from it, validated by the name rules; printed on the operator's own terminal by klatch mediator or klatch router, never sent on
+router.rs	fmt	"refused: {what}: {reason}"	reason	the Display of a gateway error, which this guard itself keeps free of raw caller values; printed on the operator's own terminal
+router.rs	fmt	"refused: {what}: {reason}"	what	a literal sentence filled with a proposal key or validated names, built in this file; printed on the operator's own terminal
+router.rs	pass	"<expression>"	e.to_string()	the Display of a gateway error, which this guard itself keeps free of raw caller values; printed on the operator's own terminal
+router.rs	pass	"create room {}"	route.room	the room planned for a topic by topic_room: topic- and a slug of dashes and plain characters, checked by valid_name; printed on the operator's own terminal
+router.rs	pass	"invite {m} to {}"	m	a member or room name read from the store or planned from it, validated by the name rules; printed on the operator's own terminal by klatch mediator or klatch router, never sent on
+router.rs	pass	"invite {m} to {}"	route.room	the room planned for a topic by topic_room: topic- and a slug of dashes and plain characters, checked by valid_name; printed on the operator's own terminal
