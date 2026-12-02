@@ -20,6 +20,17 @@ use crate::sync::within;
 /// "item not found" in the Security framework.
 const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
 
+/// The one place a Security framework failure is judged: the "item not found" status means the key is absent
+/// (`Ok`), every other status is an error and must never read as "no key" (fail closed). Pure, so a test can
+/// give it any status without the real Keychain (#1602).
+fn absent_or_err(code: i32, text: impl std::fmt::Display) -> Result<(), Error> {
+    if code == ERR_SEC_ITEM_NOT_FOUND {
+        Ok(())
+    } else {
+        Err(Error::Store(format!("keychain: {text}")))
+    }
+}
+
 pub struct Keychain {
     service: String,
 }
@@ -52,8 +63,7 @@ impl KeySource for Keychain {
                 })?;
                 Ok(Some(Key::from_bytes(arr)))
             }
-            Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(None),
-            Err(e) => Err(Error::Store(format!("keychain: {e}"))),
+            Err(e) => absent_or_err(e.code(), e).map(|()| None),
         }
     }
 
@@ -67,8 +77,7 @@ impl KeySource for Keychain {
         check_name(name)?;
         match delete_generic_password(&self.service, name) {
             Ok(()) => Ok(()),
-            Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(()),
-            Err(e) => Err(Error::Store(format!("keychain: {e}"))),
+            Err(e) => absent_or_err(e.code(), e),
         }
     }
 
@@ -96,6 +105,37 @@ mod tests {
         kc.delete("store").unwrap();
         assert!(kc.get("store").unwrap().is_none());
         kc.delete("store").unwrap();
+    }
+
+    /// #1602: the NotFound mapping as a pure function; no Keychain is touched.
+    #[test]
+    fn only_the_item_not_found_code_reads_as_no_key() {
+        assert_eq!(ERR_SEC_ITEM_NOT_FOUND, -25300);
+        assert!(absent_or_err(-25300, "item not found").is_ok());
+    }
+
+    /// The fail-closed property: any other status stays an error and never reads as "no key".
+    #[test]
+    fn every_other_status_stays_an_error() {
+        // -25293 errSecAuthFailed, -25308 errSecInteractionNotAllowed, -128 userCanceled, -25299 duplicate,
+        // the neighbours of the NotFound code, zero and the extremes.
+        for code in [
+            -25301,
+            -25299,
+            -25293,
+            -25308,
+            -128,
+            -1,
+            0,
+            1,
+            i32::MIN,
+            i32::MAX,
+        ] {
+            match absent_or_err(code, "boom") {
+                Err(Error::Store(m)) => assert_eq!(m, "keychain: boom", "code {code}"),
+                other => panic!("code {code} must be a Store error, got {other:?}"),
+            }
+        }
     }
 
     /// #723: the word an error names the key source by. It builds the source and asks for the word; no Keychain item
