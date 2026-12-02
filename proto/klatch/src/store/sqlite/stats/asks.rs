@@ -4,7 +4,7 @@
 use super::{LIVE, has, one, rows};
 use crate::domain::{
     AskCounts, StatsOptions, answer_target, close_counts, closed_target, is_ask, median_and_p90,
-    vocab,
+    reopen_target, still_ended, vocab,
 };
 use crate::domain::{Counts, Result};
 use rusqlite::Connection;
@@ -32,7 +32,7 @@ fn ask_words(conn: &Connection, o: &StatsOptions) -> Result<Vec<AskWord>> {
         &format!(
             "SELECT room,seq,sender,ts,label,substr(body,1,{ASK_PREFIX_CHARS}) FROM messages \
              WHERE kind IS NOT 'archived' AND (?1 IS NULL OR room=?1) AND ?2>=0 \
-             AND (body LIKE 'seeking:%' OR body LIKE 'answer to #%' OR body LIKE 'closed #%') ORDER BY room,seq"
+             AND (body LIKE 'seeking:%' OR body LIKE 'answer to #%' OR body LIKE 'closed #%' OR body LIKE 'reopen #%') ORDER BY room,seq"
         ),
         o,
         |r| {
@@ -81,21 +81,43 @@ fn closed_ask(w: &AskWord, created: &Created) -> Option<AskKey> {
     close_counts(asker, ask_text, &w.sender).then_some(key)
 }
 
-/// Seconds to the first answer by ask, and the set of asks closed.
+/// The ask this message reopens, when that ask was created in the window and the reopen is the asker's own: only the
+/// asker's `reopen #N:` counts, as on the board (#2048).
+fn reopened_ask(w: &AskWord, created: &Created) -> Option<AskKey> {
+    let key = (w.room.clone(), reopen_target(&w.text)?);
+    let (asker, _, _) = created.get(&key)?;
+    (w.sender == *asker).then_some(key)
+}
+
+/// Seconds to the first answer by ask, and the set of asks closed and not reopened since.
 fn answers_and_closes(
     words: &[AskWord],
     sealed: &HashSet<String>,
     created: &Created,
 ) -> (HashMap<AskKey, i64>, HashSet<AskKey>) {
     let mut first: HashMap<AskKey, i64> = HashMap::new();
-    let mut closed: HashSet<AskKey> = HashSet::new();
+    let mut latest_close: HashMap<AskKey, i64> = HashMap::new();
+    let mut latest_reopen: HashMap<AskKey, i64> = HashMap::new();
     for w in words.iter().filter(|w| !sealed.contains(&w.label)) {
         if let Some((key, secs)) = answer_delay(w, created) {
             let e = first.entry(key).or_insert(i64::MAX);
             *e = (*e).min(secs);
         }
-        closed.extend(closed_ask(w, created));
+        if let Some(key) = closed_ask(w, created) {
+            let e = latest_close.entry(key).or_insert(w.seq);
+            *e = (*e).max(w.seq);
+        }
+        if let Some(key) = reopened_ask(w, created) {
+            let e = latest_reopen.entry(key).or_insert(w.seq);
+            *e = (*e).max(w.seq);
+        }
     }
+    // closed unless the asker reopened after the latest close, by the board's own rule
+    let closed = latest_close
+        .iter()
+        .filter(|(key, close)| still_ended(Some(**close), latest_reopen.get(*key).copied()))
+        .map(|(key, _)| key.clone())
+        .collect();
     (first, closed)
 }
 

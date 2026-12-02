@@ -544,6 +544,17 @@ fn moved_to(messages: &[Message], ask: &Message) -> Option<MovedDm> {
         })
 }
 
+/// Whether an ask stays ended, given the seq of the latest message that ends it and the seq of the asker's latest
+/// `reopen #N:` of it: ended unless the reopen is newer than the end (#232). The one reopen rule for the board
+/// (`open_asks`) and the usage statistics (#2048).
+pub fn still_ended(latest_end: Option<i64>, latest_reopen: Option<i64>) -> bool {
+    match (latest_end, latest_reopen) {
+        (None, _) => false,
+        (Some(end), Some(reopen)) => reopen < end,
+        (Some(_), None) => true,
+    }
+}
+
 /// The asks in `messages` that are still open. `live_claims` are unexpired claims.
 pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
     let mut asks: Vec<&Message> = messages.iter().filter(|m| is_ask(&m.body)).collect();
@@ -567,11 +578,7 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
                     .map(|m| m.seq)
                     .max()
             };
-            match (latest(true), latest(false)) {
-                (None, _) => true,
-                (Some(end), Some(reopen)) => reopen > end,
-                (Some(_), None) => false,
-            }
+            !still_ended(latest(true), latest(false))
         })
         .map(|a| OpenAsk {
             seq: a.seq,

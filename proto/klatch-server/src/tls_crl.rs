@@ -100,7 +100,56 @@ pub(crate) fn read_crls_as(
     euid: u32,
 ) -> Result<(Vec<CertificateRevocationListDer<'static>>, Option<i64>)> {
     let shown = shown_path(path);
-    let file = std::fs::OpenOptions::new()
+    let bytes = read_checked_file(path, &shown, euid)?;
+    let crls = parse_crls(&bytes, &shown)?;
+    check_one_per_issuer(&crls, path)?;
+    let notices = check_cas_and_times(&crls, ca_subjects, intermediates, now, path)?;
+    let earliest = crls
+        .iter()
+        .filter_map(|c| next_update_of(c.as_ref()).ok())
+        .min();
+    if refused_as_expired_at_reload(stage, earliest, now) {
+        // an alert that says what happened: the file was not taken, so nothing about its clients changed
+        eprintln!("{}", expired_file_alert(path));
+        bail!(
+            "the client CRL file {shown} has passed its nextUpdate while the CRL in force has not: it is refused and the CRL in force stays (an expired list is older than the one in force and would refuse every client certificate of its issuer)"
+        );
+    }
+    for line in notice_lines(stage, &notices, crls.len(), path) {
+        eprintln!("{line}");
+    }
+    Ok((crls, earliest))
+}
+
+/// A reloaded file whose earliest `nextUpdate` has passed while the CRLs in force are still in date (see [`Stage`]).
+fn refused_as_expired_at_reload(stage: Stage, earliest: Option<i64>, now: i64) -> bool {
+    let Stage::Reload { in_force_due } = stage else {
+        return false;
+    };
+    let file_expired = earliest.is_some_and(|at| at <= now);
+    let in_force_in_date = in_force_due.is_some_and(|due| due > now);
+    file_expired && in_force_in_date
+}
+
+/// The bytes of the CRL file, after every check that is made on the file itself, in this order: it opens (not through a
+/// symbolic link), is a regular file, is owned by `euid` or root, is not over the cap, is not writable by group or other,
+/// is read within the cap, and is not empty.
+fn read_checked_file(path: &Path, shown: &str, euid: u32) -> Result<Vec<u8>> {
+    let file = open_without_following(path, shown)?;
+    // checked on the open file, so the file that was checked is the file that is read
+    let meta = file
+        .metadata()
+        .map_err(|e| anyhow::anyhow!("cannot inspect the client CRL file {shown}: {}", e.kind()))?;
+    check_file_meta(&meta, shown, euid)?;
+    let bytes = read_bounded(&file, shown)?;
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        bail!("the client CRL file {shown} is empty");
+    }
+    Ok(bytes)
+}
+
+fn open_without_following(path: &Path, shown: &str) -> Result<std::fs::File> {
+    std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
@@ -111,11 +160,10 @@ pub(crate) fn read_crls_as(
                 )
             }
             _ => anyhow::anyhow!("cannot open the client CRL file {shown}: {}", e.kind()),
-        })?;
-    // checked on the open file, so the file that was checked is the file that is read
-    let meta = file
-        .metadata()
-        .map_err(|e| anyhow::anyhow!("cannot inspect the client CRL file {shown}: {}", e.kind()))?;
+        })
+}
+
+fn check_file_meta(meta: &std::fs::Metadata, shown: &str, euid: u32) -> Result<()> {
     if !meta.is_file() {
         bail!("the client CRL file {shown} is not a regular file");
     }
@@ -131,10 +179,13 @@ pub(crate) fn read_crls_as(
             "the client CRL file {shown} is writable by group or other (mode {mode:04o}): whoever can write it can un-revoke a certificate; use 0644 or stricter"
         );
     }
+    Ok(())
+}
+
+fn read_bounded(file: &std::fs::File, shown: &str) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     // bounded again at the read: a file that grew since it was inspected is cut off and refused, not read whole
-    (&file)
-        .take(MAX_BYTES + 1)
+    file.take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| anyhow::anyhow!("cannot read the client CRL file {shown}: {}", e.kind()))?;
     if bytes.len() as u64 > MAX_BYTES {
@@ -142,11 +193,13 @@ pub(crate) fn read_crls_as(
             "the client CRL file {shown} grew beyond 4 MiB while it was being read: it is refused"
         );
     }
-    if bytes.iter().all(u8::is_ascii_whitespace) {
-        bail!("the client CRL file {shown} is empty");
-    }
+    Ok(bytes)
+}
+
+/// Every CRL of the PEM, at least one and at most `MAX_CRLS`.
+fn parse_crls(bytes: &[u8], shown: &str) -> Result<Vec<CertificateRevocationListDer<'static>>> {
     let mut crls: Vec<CertificateRevocationListDer<'static>> = Vec::new();
-    for crl in CertificateRevocationListDer::pem_slice_iter(&bytes) {
+    for crl in CertificateRevocationListDer::pem_slice_iter(bytes) {
         let crl =
             crl.map_err(|_| anyhow::anyhow!("the client CRL file {shown} is not valid PEM"))?;
         if crls.len() == MAX_CRLS {
@@ -159,33 +212,24 @@ pub(crate) fn read_crls_as(
     if crls.is_empty() {
         bail!("the client CRL file {shown} holds no CRL (a PEM block X509 CRL)");
     }
-    check_one_per_issuer(&crls, path)?;
-    let notices = check_cas_and_times(&crls, ca_subjects, intermediates, now, path)?;
+    Ok(crls)
+}
+
+/// The log line of each notice, in order, for a file of `of` CRLs read at `stage`.
+fn notice_lines(stage: Stage, notices: &[(usize, Notice)], of: usize, path: &Path) -> Vec<String> {
     let reload = matches!(stage, Stage::Reload { .. });
-    let earliest = crls
+    notices
         .iter()
-        .filter_map(|c| next_update_of(c.as_ref()).ok())
-        .min();
-    if let Stage::Reload { in_force_due } = stage
-        && earliest.is_some_and(|at| at <= now)
-        && in_force_due.is_some_and(|due| due > now)
-    {
-        // an alert that says what happened: the file was not taken, so nothing about its clients changed
-        eprintln!("{}", expired_file_alert(path));
-        bail!(
-            "the client CRL file {shown} has passed its nextUpdate while the CRL in force has not: it is refused and the CRL in force stays (an expired list is older than the one in force and would refuse every client certificate of its issuer)"
-        );
-    }
-    for (n, notice) in &notices {
-        // an expiry at a reload is an alert: it is a lock-out the operator just caused or kept
-        let level = if reload && *notice == Notice::Expired {
-            "ALERT"
-        } else {
-            "warning"
-        };
-        eprintln!("{}", notice_line_at(level, path, *n, crls.len(), *notice));
-    }
-    Ok((crls, earliest))
+        .map(|(n, notice)| {
+            // an expiry at a reload is an alert: it is a lock-out the operator just caused or kept
+            let level = if reload && *notice == Notice::Expired {
+                "ALERT"
+            } else {
+                "warning"
+            };
+            notice_line_at(level, path, *n, of, *notice)
+        })
+        .collect()
 }
 
 /// The time now in seconds since the Unix epoch: read once, by the caller of [`read_crls`], so the checks below are pure.
@@ -233,35 +277,62 @@ pub(crate) fn check_cas_and_times(
                 "the client CRL file {shown} holds a CRL whose issuer cannot be read: it is not a valid X.509 CRL"
             );
         };
-        let at = match next_update_of(crl.as_ref()) {
-            Ok(at) => at,
-            Err(TimeError::MissingNextUpdate) => bail!(
-                "the client CRL file {shown} holds a CRL (number {n}) that has no nextUpdate: it is not a valid CRL for this server (the verifier refuses a CRL without one); ask the CA for a CRL with a nextUpdate"
-            ),
-            Err(TimeError::BeforeEpoch) => bail!(
-                "the client CRL file {shown} holds a CRL (number {n}) with a thisUpdate or nextUpdate before 1970, which the verifier does not accept: it is not a valid CRL for this server"
-            ),
-            Err(TimeError::Unreadable) => bail!(
-                "the client CRL file {shown} holds a CRL (number {n}) whose thisUpdate or nextUpdate is not a valid time: it is not a valid X.509 CRL"
-            ),
-        };
-        if !ca_subjects.contains(&issuer) {
-            match intermediates {
-                // the strict option (#1623): an issuer that is no anchor and no listed intermediate is refused
-                Some(listed) if !listed.contains(&issuer) => bail!(
-                    "the client CRL file {shown} holds a CRL (number {n}) whose issuer matches no CA in the client CA file and no certificate in the client intermediates file: it would do nothing; list its issuer certificate in the client intermediates file, or remove the CRL"
-                ),
-                Some(_) => {}
-                None => notices.push((n, Notice::NoCa)),
-            }
+        let at = next_update_or_refuse(crl.as_ref(), &shown, n)?;
+        if let Some(notice) = issuer_notice(issuer, ca_subjects, intermediates, (&shown, n))? {
+            notices.push((n, notice));
         }
-        if at <= now {
-            notices.push((n, Notice::Expired));
-        } else if at - now <= SOON_SECS {
-            notices.push((n, Notice::ExpiresSoon));
+        if let Some(notice) = timing_notice(at, now) {
+            notices.push((n, notice));
         }
     }
     Ok(notices)
+}
+
+/// The `nextUpdate` of CRL number `n`, or the refusal that names why it cannot be used.
+fn next_update_or_refuse(crl: &[u8], shown: &str, n: usize) -> Result<i64> {
+    match next_update_of(crl) {
+        Ok(at) => Ok(at),
+        Err(TimeError::MissingNextUpdate) => bail!(
+            "the client CRL file {shown} holds a CRL (number {n}) that has no nextUpdate: it is not a valid CRL for this server (the verifier refuses a CRL without one); ask the CA for a CRL with a nextUpdate"
+        ),
+        Err(TimeError::BeforeEpoch) => bail!(
+            "the client CRL file {shown} holds a CRL (number {n}) with a thisUpdate or nextUpdate before 1970, which the verifier does not accept: it is not a valid CRL for this server"
+        ),
+        Err(TimeError::Unreadable) => bail!(
+            "the client CRL file {shown} holds a CRL (number {n}) whose thisUpdate or nextUpdate is not a valid time: it is not a valid X.509 CRL"
+        ),
+    }
+}
+
+/// What the issuer of CRL number `n` earns: nothing when it is a CA subject, a refusal when `intermediates` is the strict
+/// option (#1623) and the issuer is no anchor and no listed intermediate, else [`Notice::NoCa`] when there is no such option.
+fn issuer_notice(
+    issuer: &[u8],
+    ca_subjects: &[&[u8]],
+    intermediates: Option<&[&[u8]]>,
+    (shown, n): (&str, usize),
+) -> Result<Option<Notice>> {
+    if ca_subjects.contains(&issuer) {
+        return Ok(None);
+    }
+    match intermediates {
+        Some(listed) if !listed.contains(&issuer) => bail!(
+            "the client CRL file {shown} holds a CRL (number {n}) whose issuer matches no CA in the client CA file and no certificate in the client intermediates file: it would do nothing; list its issuer certificate in the client intermediates file, or remove the CRL"
+        ),
+        Some(_) => Ok(None),
+        None => Ok(Some(Notice::NoCa)),
+    }
+}
+
+/// Expired at `now` (the edge itself is expired), or due within [`SOON_SECS`].
+fn timing_notice(at: i64, now: i64) -> Option<Notice> {
+    if at <= now {
+        Some(Notice::Expired)
+    } else if at - now <= SOON_SECS {
+        Some(Notice::ExpiresSoon)
+    } else {
+        None
+    }
 }
 
 /// The alert printed when a reloaded CRL file is expired and the CRL in force is not.
@@ -408,3 +479,11 @@ fn classify(err: &rustls::Error) -> Option<(usize, &'static str)> {
 #[cfg(test)]
 #[path = "tls_crl_unit_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tls_crl_legacy.rs"]
+mod legacy;
+
+#[cfg(test)]
+#[path = "tls_crl_diff_tests.rs"]
+mod diff_tests;

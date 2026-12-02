@@ -256,7 +256,7 @@ pub(super) fn ask(
         );
     }
     let body = format!("{} {text}", klatch::domain::ASK_PREFIX);
-    let posted = ctx.t.post_ask(room, &body, scope, refs)?;
+    let posted = ctx.t.post_ask(room, &body, (scope, refs))?;
     let mut declared = scope.map_or(String::new(), |s| format!(", scope {s}"));
     if !refs.is_empty() {
         declared.push_str(&format!(
