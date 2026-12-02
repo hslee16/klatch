@@ -76,7 +76,9 @@ fn concurrent_connections_of_one_requester_cannot_exceed_the_cap() {
                     let it =
                         NewReview::new("r", t + 1, "public", "crossing").crossing("open", "alice");
                     gate.wait();
-                    s.enqueue_review_capped(&it, 1, CAP).unwrap().is_some()
+                    s.enqueue_review_capped(&it, 1, CAP, usize::MAX)
+                        .unwrap()
+                        .is_some()
                 })
             })
             .collect();
@@ -387,7 +389,7 @@ fn the_indexed_reads_of_the_queue_agree_with_a_scan_after_any_sequence_of_operat
             _ => {
                 let item = NewReview::new("v", 1 + pick(&tc, 4) as i64, "public", "r")
                     .crossing("open", who[pick(&tc, 3)]);
-                s.enqueue_review_capped(&item, now, 1 + pick(&tc, 3))
+                s.enqueue_review_capped(&item, now, 1 + pick(&tc, 3), usize::MAX)
                     .unwrap();
             }
         }

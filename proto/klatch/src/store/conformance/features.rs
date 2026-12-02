@@ -66,6 +66,7 @@ pub(in crate::store) fn probe<S: Store>(feature: Feature, make: fn() -> S) {
             reviews::a_capped_enqueue_stops_at_the_requesters_cap_and_returns_a_waiting_duplicate(
                 make,
             );
+            reviews::a_capped_enqueue_stops_at_the_total_across_requesters(make);
             reviews::a_capped_enqueue_never_hands_a_requester_another_requesters_item(make);
             reviews::an_enqueue_matches_a_waiting_item_only_for_the_same_requester_and_target_room(
                 make,

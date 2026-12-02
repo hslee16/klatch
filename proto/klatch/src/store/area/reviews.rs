@@ -14,17 +14,23 @@ pub trait ReviewStore {
         ))
     }
 
-    /// Queue a crossing unless its requester already has `cap` waiting; `None` when the cap stopped it (#1736). The order
-    /// is fixed: a crossing already waiting for the same message, label, requester and target room returns its id
-    /// whatever the cap (it adds nothing, and another member's item is never handed back, #1743); only then is the cap
-    /// applied to the requester's waiting crossings.
+    /// Queue a crossing unless its requester already has `cap` waiting, or `total` crossings wait in all (#1745); `None`
+    /// when a cap stopped it (#1736). The order is fixed: a crossing already waiting for the same message, label,
+    /// requester and target room returns its id whatever the caps (it adds nothing, and another member's item is never
+    /// handed back, #1743); then the cap on the requester's waiting crossings; then the total.
     ///
     /// This default looks, counts and then queues as separate steps, so it is NOT atomic: two writers of one member
     /// could both take the last place. It is right for a store with one writer (an in-process store, a test double). A
     /// store that several processes write to and that declares `Feature::Reviews` must override it and count and insert
     /// in one transaction, as the SQLite store does (#1747). The conformance tests run against this default (through
     /// the faulty double) and against the SQLite override, so the two agree on the order above.
-    fn enqueue_review_capped(&self, item: &NewReview, now: i64, cap: usize) -> Result<Option<i64>> {
+    fn enqueue_review_capped(
+        &self,
+        item: &NewReview,
+        now: i64,
+        cap: usize,
+        total: usize,
+    ) -> Result<Option<i64>> {
         let waiting = self.pending_reviews(usize::MAX >> 1)?;
         if let Some(same) = waiting.iter().find(|r| {
             (r.room.as_str(), r.seq, r.to_label.as_str()) == (item.room, item.seq, item.to_label)
@@ -33,6 +39,10 @@ pub trait ReviewStore {
             return Ok(Some(same.id));
         }
         if self.waiting_crossings_of(item.requester)? >= cap {
+            return Ok(None);
+        }
+        let all = waiting.iter().filter(|r| !r.to_room.is_empty()).count();
+        if all >= total {
             return Ok(None);
         }
         self.enqueue_review(item, now).map(Some)
