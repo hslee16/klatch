@@ -31,7 +31,7 @@ fn export_text_line(m: &klatch::domain::Message) -> String {
         m.ts,
         m.sender_label(),
         m.label,
-        flat(&m.body)
+        body_flat(&m.body)
     )
 }
 

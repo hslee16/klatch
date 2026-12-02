@@ -167,6 +167,34 @@ pub fn safe_pieces(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether a body may keep `c` as it is on a terminal (#1803): the five `CLAIM_ALLOWED_HIDDEN` characters (ZWNJ, ZWJ
+/// and VS16 that emoji and Persian or Indic text need, the no-break spaces) and the spaces other than the plain one
+/// (ogham, en and em, medium mathematical, ideographic: Japanese input types U+3000). None of them reorders text.
+fn body_keeps(c: char) -> bool {
+    CLAIM_ALLOWED_HIDDEN.contains(&c)
+        || matches!(c as u32, 0x1680 | 0x2000..=0x200a | 0x205f | 0x3000)
+}
+
+/// `flat`, and the characters that reorder or hide text written as `\u{..}` escapes: message-derived text (a body, an
+/// ask, an offer, a payload) shown on a terminal or to a model (#1803). Bidi controls, embeddings, overrides and
+/// isolates, the zero width space, word joiner, byte order mark, soft hyphen, fillers, tags, variation selectors but
+/// VS16, and the rest of `hidden_format` are escaped; letters of every script, emoji sequences (ZWJ, VS16), Persian
+/// ZWNJ and the spaces are shown as they are. Unlike `safe_line` it leaves a backslash alone, so code and Windows paths
+/// stay readable (a typed `\u{202e}` is therefore not told apart from an escape; claim paths, where that matters, use
+/// `safe_line`). Display only: the stored message and the wire keep every character.
+pub fn body_flat(s: &str) -> String {
+    flat(s)
+        .chars()
+        .map(|c| {
+            if hidden_format(c) && !body_keeps(c) {
+                format!("\\u{{{:x}}}", c as u32)
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
 /// The marker that ends a cut `safe_clip` text (#1876). It starts with a bare backslash, which an escaped body never
 /// holds (every literal backslash is written `\u{5c}`), so a cut text is never the same string as an uncut one that
 /// ends in dots.
@@ -301,3 +329,7 @@ pub(crate) fn short_strings(pieces: &[&str]) -> Vec<String> {
 #[cfg(test)]
 #[path = "text_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "text_body_tests.rs"]
+mod body_tests;
