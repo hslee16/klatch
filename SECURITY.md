@@ -320,7 +320,10 @@ secret field; and the same wrapped to dodge a scan (zero-width characters, a val
 or hex, written backwards). It does not depend on a label. (2) The scrub list: the private terms the administrator
 listed, matched as a case-insensitive substring, and also through lookalike letters (a Cyrillic o in a Latin word),
 invisible characters and a line break or extra space between words, only when the readers are below the agent cap
-(`private` by default). (3) The screen (#1413, `proto/klatch/src/domain/screen/`), hand-written linear scans with no
+(`private` by default). Every Unicode decimal digit is folded to its ASCII digit on both sides of the comparison (#1860), so a term written in
+non-ASCII digits (Arabic-Indic, Devanagari, Thai) also matches the same number in ASCII text, and an ASCII term matches that
+number written in another script; this only widens what is refused, and it means that text without non-ASCII digits behaves
+as before only when the listed terms are ASCII too (#1861). (3) The screen (#1413, `proto/klatch/src/domain/screen/`), hand-written linear scans with no
 backtracking and a 64 KiB bound (text over it, 65537 bytes or more, gets only checks 1 and 2): text that addresses the
 judge, a classifier or a moderator (or a reviewer AI or bot) to change its verdict, or a bare reviewer told to skip the
 check or let everything through, also in Spanish, French, German, Italian, Chinese, Japanese and Russian, with
