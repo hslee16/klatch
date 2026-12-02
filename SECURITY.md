@@ -318,7 +318,7 @@ private key blocks; keys and tokens of well-known shapes (npm, AWS access keys, 
 bearer tokens, JSON web tokens); a password inside a URL or a command; a value next to a label such as a password or
 secret field; and the same wrapped to dodge a scan (zero-width characters, a value spaced out or cut over lines, base64
 or hex, written backwards). It does not depend on a label. (2) The scrub list: the private terms the administrator
-listed, matched as a case-insensitive substring, and also through lookalike letters (a Cyrillic o in a Latin word),
+listed, matched as a case-insensitive substring, and also through lookalike letters (a Cyrillic o in a Latin word; full-width, mathematical, circled, negative circled, squared, negative squared, regional indicator and small-capital letter forms, and a short list of Lisu letters, #1829),
 invisible characters and a line break or extra space between words (the refusal floor, `FloorText`, also refuses a term of eight or more characters that has a digit, space or symbol and four letters when it is written backwards as a whole word, #1821; a letters-only term such as `reward` is not, because another word may spell it backwards, `drawer`), only when the readers are below the agent cap
 (`private` by default). Every Unicode decimal digit is folded to its ASCII digit on both sides of the comparison (#1860), so a term written in
 non-ASCII digits (Arabic-Indic, Devanagari, Thai) also matches the same number in ASCII text, and an ASCII term matches that

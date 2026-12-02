@@ -1,0 +1,1 @@
+- The scrub floor now folds negative circled (U+1F150), negative squared (U+1F170) and regional indicator (U+1F1E6) letters to ASCII, and 22 Lisu letters that look like one Latin letter, so a listed term written in them is refused. The Lisu list is short on purpose; Lisu letters not on it are left as they are (#1829).

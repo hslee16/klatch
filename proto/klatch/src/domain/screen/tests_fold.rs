@@ -145,6 +145,26 @@ fn each_block_of_letter_forms_is_folded_first_and_last() {
 }
 
 #[test]
+fn negative_circled_negative_squared_regional_indicator_and_lisu_letters_are_folded() {
+    // #1829: forms NFKC does not map
+    for (first, last) in [(0x1F150, 0x1F169), (0x1F170, 0x1F189), (0x1F1E6, 0x1F1FF)] {
+        assert_eq!(fold(&ch(first)), "A", "{first:x}");
+        assert_eq!(fold(&ch(last)), "Z", "{last:x}");
+        assert_eq!(fold(&ch(first + 16)), "Q", "{first:x} q");
+        for cp in [first - 1, last + 1] {
+            assert_ne!(fold(&ch(cp)).chars().count(), 0, "{cp:x}");
+            assert_ne!(fold(&ch(cp)), "A", "{cp:x} just outside");
+        }
+    }
+    let lisu = "\u{a4ee}\u{a4d0}\u{a4da}\u{a4d3}\u{a4f0}\u{a4f2}\u{a4d6}\u{a4d7}\u{a4e2}\u{a4e3}\u{a4f3}\u{a4f4}\u{a4eb}\u{a4ec}\u{a4ea}";
+    assert_eq!(fold(lisu).to_lowercase(), "abcdeigksrouxyw");
+    // a term spelled in these forms is found, in a flag run, with no space between
+    assert!(hits("\u{1f1f6}\u{1f1fa}\u{1f1f4}\u{1f1f0}\u{1f1f0}\u{1f1e6}", "quokka"));
+    assert!(hits("\u{1f160}\u{1f1fa}\u{1f17e}\u{1f17a}\u{1f17a}\u{1f150} x", "quokka"));
+    assert!(hits("\u{a4d1}\u{a4f3}\u{a4d1}", "pop"));
+}
+
+#[test]
 fn small_capitals_and_latin_lookalikes_are_folded() {
     let caps = "\u{1d00}\u{299}\u{1d04}\u{1d05}\u{1d07}\u{a730}\u{262}\u{29c}\u{26a}\u{1d0a}\u{1d0b}\u{29f}\u{1d0d}\u{274}\u{1d0f}\u{1d18}\u{a7af}\u{280}\u{a731}\u{1d1b}\u{1d1c}\u{1d20}\u{1d21}\u{28f}\u{1d22}";
     assert_eq!(fold(caps), "abcdefghijklmnopqrstuvwxyz".replace('x', ""));
