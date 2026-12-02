@@ -7,7 +7,8 @@ use crate::domain::{Message, Posted, Result};
 pub trait ImportStore {
     /// Append `message` to `room` exactly as it was kept elsewhere: its id, its seq, its time, its sender, attribution,
     /// label and handoff. It is refused (`Error::Invalid`, nothing written) when the id is malformed or already used
-    /// anywhere in the store, when the label is empty, or when `message.seq` is not the room's next seq, so a replay
+    /// anywhere in the store, when the label is empty, when the kind is `archived`, when the time is negative or more than a day ahead of the
+    /// clock, or when `message.seq` is not the room's next seq, so a replay
     /// in order keeps the log dense and ordered. It marks nobody present and moves no cursor: an import restores
     /// history, it is not a member acting. An importer must not import a body it read without the label key (a placeholder
     /// stands in for it), and `advisory`, `scope` and `refs` are not carried: the store leaves them unset on every message.
