@@ -49,7 +49,7 @@ pub use gated::in_test_item;
 #[allow(unused_imports)]
 pub use items::{
     CommandUse, ModDecl, command_new_calls, command_uses, crate_sources, declared_under_cfg_test,
-    declared_with_attr, mod_decls, path_decls, path_targets, resolve_relative,
+    declared_with_attr, mod_decls, path_decls, path_targets, resolve_relative, with_included,
 };
 #[allow(unused_imports)]
 pub use lex::{
