@@ -161,72 +161,92 @@ impl Lcg {
     }
 }
 
-#[test]
-fn the_batched_read_ends_the_same_yields_as_the_per_lapse_read_on_random_data() {
-    const ROOMS: [&str; 3] = ["r1", "r2", "r3"];
-    const MEMBERS: [&str; 3] = ["m1", "m2", "m3"];
-    for seed in 0..400u64 {
-        let mut g = Lcg(seed);
-        let (batched, per_lapse) = (store(), store());
-        let mut lapses = Vec::new();
-        for i in 0..(1 + g.next(8)) {
-            let (room, owner) = (ROOMS[g.next(3) as usize], MEMBERS[g.next(3) as usize]);
-            lapses.push(lapsed(
-                room,
-                owner,
-                &format!("p{i}"),
-                1000 + g.next(30) as i64,
-            ));
-        }
-        for room in ROOMS {
-            for member in MEMBERS {
-                if g.next(3) == 0 {
-                    continue;
-                }
-                // a mark on or next to the window edge of a random lapse, or anywhere
-                let near = &lapses[g.next(lapses.len() as u64) as usize];
-                let ts = match g.next(6) {
-                    0 => near.expires - YIELD_WINDOW_SECS - 1,
-                    1 => near.expires - YIELD_WINDOW_SECS,
-                    2 => near.expires,
-                    3 => near.expires + 1,
-                    4 => near.expires - g.next(YIELD_WINDOW_SECS as u64) as i64,
-                    _ => 500 + g.next(1200) as i64,
-                };
-                for s in [&batched, &per_lapse] {
-                    mark(s, room, member, ts);
-                    if g.next(2) == 0 {
-                        s.conn
-                            .execute(
-                                "INSERT OR IGNORE INTO claim_yields(room,member,path,ts,taker) VALUES(?1,?2,'pre',?3,'t')",
-                                params![room, member, ts],
-                            )
-                            .unwrap();
-                    }
-                }
-            }
-        }
-        // the rows the generator wrote differ between stores only by the coin above; make them equal
-        let rows = yields(&batched);
-        per_lapse
-            .conn
-            .execute("DELETE FROM claim_yields", [])
-            .unwrap();
-        for (room, member, path, ts, taker) in rows {
-            per_lapse
-                .conn
+const ROOMS: [&str; 3] = ["r1", "r2", "r3"];
+const MEMBERS: [&str; 3] = ["m1", "m2", "m3"];
+
+/// One to eight lapses in random rooms of random owners, ending within thirty seconds of each other.
+fn random_lapses(g: &mut Lcg) -> Vec<Lapsed> {
+    let mut lapses = Vec::new();
+    for i in 0..(1 + g.next(8)) {
+        let (room, owner) = (ROOMS[g.next(3) as usize], MEMBERS[g.next(3) as usize]);
+        let expires = 1000 + g.next(30) as i64;
+        lapses.push(lapsed(room, owner, &format!("p{i}"), expires));
+    }
+    lapses
+}
+
+/// A mark instant on or next to the window edge of the lapse `near`, or anywhere.
+fn mark_ts_near(g: &mut Lcg, near: &Lapsed) -> i64 {
+    match g.next(6) {
+        0 => near.expires - YIELD_WINDOW_SECS - 1,
+        1 => near.expires - YIELD_WINDOW_SECS,
+        2 => near.expires,
+        3 => near.expires + 1,
+        4 => near.expires - g.next(YIELD_WINDOW_SECS as u64) as i64,
+        _ => 500 + g.next(1200) as i64,
+    }
+}
+
+/// A deadlock mark in both stores, and by a coin a standing row of the same member beside it.
+fn mark_both(g: &mut Lcg, stores: [&SqliteStore; 2], (room, member, ts): (&str, &str, i64)) {
+    for s in stores {
+        mark(s, room, member, ts);
+        if g.next(2) == 0 {
+            s.conn
                 .execute(
-                    "INSERT INTO claim_yields(room,member,path,ts,taker) VALUES(?1,?2,?3,?4,?5)",
-                    params![room, member, path, ts, taker],
+                    "INSERT OR IGNORE INTO claim_yields(room,member,path,ts,taker) VALUES(?1,?2,'pre',?3,'t')",
+                    params![room, member, ts],
                 )
                 .unwrap();
         }
-        batched.note_lapsed_yield_ends(&lapses).unwrap();
-        for l in &lapses {
-            per_lapse
-                .note_yield_end(&l.room, (&l.owner, &l.path), l.expires)
-                .unwrap();
+    }
+}
+
+/// Marks for most members of every room, each near a random lapse.
+fn mark_most_members(g: &mut Lcg, stores: [&SqliteStore; 2], lapses: &[Lapsed]) {
+    for room in ROOMS {
+        for member in MEMBERS {
+            if g.next(3) == 0 {
+                continue;
+            }
+            let near = &lapses[g.next(lapses.len() as u64) as usize];
+            let ts = mark_ts_near(g, near);
+            mark_both(g, stores, (room, member, ts));
         }
+    }
+}
+
+/// Replace the yields of `to` with those of `from`: the generator wrote them differing only by its coin.
+fn copy_yields(from: &SqliteStore, to: &SqliteStore) {
+    to.conn.execute("DELETE FROM claim_yields", []).unwrap();
+    for (room, member, path, ts, taker) in yields(from) {
+        to.conn
+            .execute(
+                "INSERT INTO claim_yields(room,member,path,ts,taker) VALUES(?1,?2,?3,?4,?5)",
+                params![room, member, path, ts, taker],
+            )
+            .unwrap();
+    }
+}
+
+/// End the yields of `lapses` one lapse at a time, the way the batched read replaced.
+fn end_per_lapse(s: &SqliteStore, lapses: &[Lapsed]) {
+    for l in lapses {
+        s.note_yield_end(&l.room, (&l.owner, &l.path), l.expires)
+            .unwrap();
+    }
+}
+
+#[test]
+fn the_batched_read_ends_the_same_yields_as_the_per_lapse_read_on_random_data() {
+    for seed in 0..400u64 {
+        let mut g = Lcg(seed);
+        let (batched, per_lapse) = (store(), store());
+        let lapses = random_lapses(&mut g);
+        mark_most_members(&mut g, [&batched, &per_lapse], &lapses);
+        copy_yields(&batched, &per_lapse);
+        batched.note_lapsed_yield_ends(&lapses).unwrap();
+        end_per_lapse(&per_lapse, &lapses);
         assert_eq!(yields(&batched), yields(&per_lapse), "seed {seed}");
     }
 }
@@ -319,53 +339,66 @@ fn same_yields(lapses: &[Lapsed], marks: &[(String, String, i64)], label: &str) 
         }
     }
     batched.note_lapsed_yield_ends(lapses).unwrap();
-    for l in lapses {
-        per_lapse
-            .note_yield_end(&l.room, (&l.owner, &l.path), l.expires)
-            .unwrap();
-    }
+    end_per_lapse(&per_lapse, lapses);
     assert_eq!(yields(&batched), yields(&per_lapse), "{label}");
+}
+
+const SPAN_MEMBERS: [&str; 3] = ["m0", "m1", "m2"];
+
+/// `n` rooms of one or two lapses each, owned by random members, ending at one of five instants.
+fn span_lapses(g: &mut Lcg, n: usize) -> Vec<Lapsed> {
+    let mut lapses = Vec::new();
+    for r in 0..n {
+        for k in 0..(1 + g.next(2)) {
+            let owner = SPAN_MEMBERS[g.next(3) as usize];
+            let expires = 2000 + g.next(5) as i64 * 100;
+            lapses.push(lapsed(&format!("r{r}"), owner, &format!("p{k}"), expires));
+        }
+    }
+    lapses
+}
+
+/// A mark instant on or next to an edge of the span `first..=last` of the lease ends, or anywhere inside it.
+fn span_mark_ts(g: &mut Lcg, first: i64, last: i64) -> i64 {
+    match g.next(9) {
+        0 => first - YIELD_WINDOW_SECS - 1,
+        1 => first - YIELD_WINDOW_SECS,
+        2 => first - YIELD_WINDOW_SECS + 1,
+        3 => last - 1,
+        4 => last,
+        5 => last + 1,
+        6 => first,
+        _ => first - YIELD_WINDOW_SECS + g.next((last - first + 600) as u64) as i64,
+    }
+}
+
+/// Marks for most members of the `n` rooms, then marks in rooms with no lapse and one member marked in several rooms.
+fn span_marks(g: &mut Lcg, n: usize, (first, last): (i64, i64)) -> Vec<(String, String, i64)> {
+    let mut marks = Vec::new();
+    for r in 0..n {
+        for member in SPAN_MEMBERS {
+            let ts = span_mark_ts(g, first, last);
+            if g.next(3) != 0 {
+                marks.push((format!("r{r}"), member.to_string(), ts));
+            }
+        }
+    }
+    for r in 0..5 {
+        marks.push((format!("extra{r}"), "m0".to_string(), last));
+        marks.push((format!("extra{r}"), "m1".to_string(), first));
+    }
+    marks
 }
 
 #[test]
 fn the_batched_read_matches_the_per_lapse_read_across_chunk_boundaries_and_span_edges() {
-    const MEMBERS: [&str; 3] = ["m0", "m1", "m2"];
     for n in [1usize, 2, 3, 7, 499, 500, 501, 1000, 1001] {
         for seed in 0..3u64 {
             let mut g = Lcg(seed * 1000 + n as u64);
-            let mut lapses = Vec::new();
-            for r in 0..n {
-                for k in 0..(1 + g.next(2)) {
-                    let owner = MEMBERS[g.next(3) as usize];
-                    let expires = 2000 + g.next(5) as i64 * 100;
-                    lapses.push(lapsed(&format!("r{r}"), owner, &format!("p{k}"), expires));
-                }
-            }
+            let lapses = span_lapses(&mut g, n);
             let first = lapses.iter().map(|l| l.expires).min().unwrap();
             let last = lapses.iter().map(|l| l.expires).max().unwrap();
-            let mut marks = Vec::new();
-            for r in 0..n {
-                for member in MEMBERS {
-                    let ts = match g.next(9) {
-                        0 => first - YIELD_WINDOW_SECS - 1,
-                        1 => first - YIELD_WINDOW_SECS,
-                        2 => first - YIELD_WINDOW_SECS + 1,
-                        3 => last - 1,
-                        4 => last,
-                        5 => last + 1,
-                        6 => first,
-                        _ => first - YIELD_WINDOW_SECS + g.next((last - first + 600) as u64) as i64,
-                    };
-                    if g.next(3) != 0 {
-                        marks.push((format!("r{r}"), member.to_string(), ts));
-                    }
-                }
-            }
-            // rooms with marks but no lapse, and a member marked in several rooms
-            for r in 0..5 {
-                marks.push((format!("extra{r}"), "m0".to_string(), last));
-                marks.push((format!("extra{r}"), "m1".to_string(), first));
-            }
+            let marks = span_marks(&mut g, n, (first, last));
             same_yields(&lapses, &marks, &format!("rooms {n} seed {seed}"));
         }
     }

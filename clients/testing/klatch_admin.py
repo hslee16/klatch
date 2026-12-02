@@ -29,57 +29,90 @@ def is_prompt(text):
     return (text.endswith(": ") or text.endswith("> ")) and not last.startswith("Error:")
 
 
+def decode(raw):
+    return raw.decode("utf-8", "replace").replace("\r", "")
+
+
+def read_chunk(master):
+    """The next text on the terminal, or None where it ends."""
+    try:
+        got = os.read(master, 4096)
+    except OSError:
+        return None
+    return decode(got) if got else None
+
+
+class Typist:
+    """The terminal text so far, and the lines typed at its prompts, one line per prompt that is new."""
+
+    def __init__(self, master, typed):
+        self.master, self.typed = master, typed
+        self.text, self.next_line, self.answered_at = "", 0, 0
+
+    def waiting_for_a_line(self):
+        new_prompt = is_prompt(self.text) and len(self.text) > self.answered_at
+        return new_prompt and self.next_line < len(self.typed)
+
+    def take(self, chunk):
+        self.text += chunk
+        if self.waiting_for_a_line():
+            os.write(self.master, (self.typed[self.next_line] + "\n").encode())
+            self.next_line += 1
+            self.answered_at = len(self.text)
+
+    def drain(self):
+        """Read what is left on the terminal after the child ended."""
+        while select.select([self.master], [], [], 0)[0]:
+            chunk = read_chunk(self.master)
+            if chunk is None:
+                return
+            self.text += chunk
+
+
 def run_on_pty(argv, env, typed):
     """Run argv on a pty, typing one line per new prompt. Returns (exit status, terminal text)."""
     pid, master = pty.fork()
     if pid == 0:
         os.execve(argv[0], argv, env)
-    text, next_line, answered_at = "", 0, 0
+    typist = Typist(master, typed)
     end = time.monotonic() + DEADLINE
     while True:
         if time.monotonic() > end:
             os.kill(pid, 9)
-            raise RuntimeError("the command did not finish on its pty; so far:\n" + text)
-        ready, _, _ = select.select([master], [], [], 0.1)
-        if ready:
-            try:
-                got = os.read(master, 4096)
-            except OSError:
+            raise RuntimeError("the command did not finish on its pty; so far:\n" + typist.text)
+        if select.select([master], [], [], 0.1)[0]:
+            chunk = read_chunk(master)
+            if chunk is None:
                 break
-            if not got:
-                break
-            text += got.decode("utf-8", "replace").replace("\r", "")
-            if is_prompt(text) and len(text) > answered_at and next_line < len(typed):
-                os.write(master, (typed[next_line] + "\n").encode())
-                next_line += 1
-                answered_at = len(text)
-        else:
-            done, status = os.waitpid(pid, os.WNOHANG)
-            if done:
-                # the child ended: read what is left, then stop
-                try:
-                    while select.select([master], [], [], 0)[0]:
-                        got = os.read(master, 4096)
-                        if not got:
-                            break
-                        text += got.decode("utf-8", "replace").replace("\r", "")
-                except OSError:
-                    pass
-                return os.waitstatus_to_exitcode(status), text
+            typist.take(chunk)
+            continue
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            typist.drain()
+            return os.waitstatus_to_exitcode(status), typist.text
     _, status = os.waitpid(pid, 0)
-    return os.waitstatus_to_exitcode(status), text
+    return os.waitstatus_to_exitcode(status), typist.text
+
+
+def is_under_temp(home):
+    tmp = os.path.realpath(tempfile.gettempdir())
+    return any(home.startswith(root + os.sep) for root in (tmp, "/tmp", "/private/tmp"))
+
+
+def admin_env(home):
+    """The environment of an admin command: a fake HOME and the throwaway KLATCH_HOME and key directory."""
+    env = {k: v for k, v in os.environ.items() if k not in ("KLATCH_NAME", "KLATCH_IDENTITY_FILE", "KLATCH_DISCOVER")}
+    env.update(HOME=os.path.join(home, "fake-home"), KLATCH_HOME=home, KLATCH_KEY_DIR=os.path.join(home, "keys"))
+    return env
 
 
 def admin(klatch_bin, home, args):
     """Run `klatch admin ARGS` in `home`, setting the passphrase first if this home has none. Returns (status, text)."""
     home = os.path.realpath(home)
-    tmp = os.path.realpath(tempfile.gettempdir())
-    if not home.startswith(tmp + os.sep) and not home.startswith("/tmp" + os.sep) and not home.startswith("/private/tmp" + os.sep):
+    if not is_under_temp(home):
         raise SystemExit(f"refusing a home outside the temp directory: {home}")
-    fake = os.path.join(home, "fake-home")
-    os.makedirs(fake, exist_ok=True)
-    env = {k: v for k, v in os.environ.items() if k not in ("KLATCH_NAME", "KLATCH_IDENTITY_FILE", "KLATCH_DISCOVER")}
-    env.update(HOME=fake, KLATCH_HOME=home, KLATCH_KEY_DIR=os.path.join(home, "keys"))
+    os.makedirs(os.path.join(home, "fake-home"), exist_ok=True)
+    env = admin_env(home)
     marker = os.path.join(home, "passphrase-was-set")
     if not os.path.exists(marker):
         status, text = run_on_pty([klatch_bin, "admin", "init-passphrase"], env, [PASS, PASS])

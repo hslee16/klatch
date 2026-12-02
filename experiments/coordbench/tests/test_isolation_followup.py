@@ -23,7 +23,7 @@ import runpoll
 import schema
 from test_isolation_run import Base, EscapeDriver
 from test_isolation_scan import bash, call
-from test_roles import RoleBase
+from roles_support import RoleBase
 
 
 def settings_of(**kw):
