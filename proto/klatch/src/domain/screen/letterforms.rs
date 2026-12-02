@@ -35,6 +35,19 @@ fn straight_wide(c: char) -> char {
         0x249C..=0x24B5 => from('a', cp - 0x249C),
         0x24EA => '0',
         0x2460..=0x2468 => from('1', cp - 0x2460),
+        // digits outside Nd that stand for one digit (#1859): superscripts, subscripts, parenthesized, dotted, double
+        // circled, negative circled and dingbat circled digits; circled 10 and up, roman numerals and the like stay
+        0xB9 => '1',
+        0xB2 | 0xB3 => from('0', cp - 0xB0),
+        0x2070 | 0x2074..=0x2079 => from('0', cp - 0x2070),
+        0x2080..=0x2089 => from('0', cp - 0x2080),
+        0x2474..=0x247C => from('1', cp - 0x2474),
+        0x2488..=0x2490 => from('1', cp - 0x2488),
+        0x24F5..=0x24FD => from('1', cp - 0x24F5),
+        0x24FF => '0',
+        0x2776..=0x277E => from('1', cp - 0x2776),
+        0x2780..=0x2788 => from('1', cp - 0x2780),
+        0x278A..=0x2792 => from('1', cp - 0x278A),
         0x1CCF0..=0x1CCF9 => from('0', cp - 0x1CCF0),
         0x1FBF0..=0x1FBF9 => from('0', cp - 0x1FBF0),
         _ => super::digits::ascii(c).unwrap_or_else(|| from_table(c)),
@@ -85,7 +98,7 @@ fn from_table(c: char) -> char {
 }
 
 /// Sorted by code point. Generated with python unicodedata (Unicode 17.0.0): every non-ASCII character whose NFKC form is one
-/// ASCII letter or digit and that `straight` does not compute (superscript and subscript digits left out), plus the 25
+/// ASCII letter or digit and that `straight` does not compute (the superscript and subscript digits are in `straight`), plus the 25
 /// small capitals, \u{251} and \u{138}.
 const LETTERFORMS: &[(u32, char)] = &[
     (0xAA, 'a'),
