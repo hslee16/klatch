@@ -112,14 +112,20 @@ fn a_claimed_ask_is_never_stale_however_old_and_a_deadline_moves_the_report() {
         .unwrap()
         .seq;
     let at = |now| s.stale_asks(Seat::new("r", "alice"), now, 60).unwrap();
+    // posted five days before the end of the deadline day: told at a tenth of that span (about 14 hours), not at the
+    // deadline (#526)
     assert!(
-        at(t0 + 2 * DAY).is_empty(),
-        "before the deadline the dated ask is not stale"
+        at(t0 + 12 * 3600).is_empty(),
+        "before a tenth of its span the dated ask is not stale"
     );
-    let late = at(day + DAY);
+    let late = at(t0 + 2 * DAY);
     let seqs: Vec<_> = late.iter().map(|a| a.seq).collect();
-    assert_eq!(seqs, [dated], "after the deadline only the unclaimed one");
-    assert!(at(day + 2 * DAY).is_empty(), "reported once");
+    assert_eq!(
+        seqs,
+        [dated],
+        "after it only the unclaimed one, not the claimed one"
+    );
+    assert!(at(day + DAY).is_empty(), "reported once");
 }
 
 fn parked(why: &str, back_by: i64) -> Parked {
