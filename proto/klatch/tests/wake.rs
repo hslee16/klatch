@@ -197,8 +197,11 @@ fn the_pointer_changes_with_every_wake_so_claude_code_cannot_drop_it_as_a_repeat
         second.contains("1 unread") && second.contains("#2"),
         "{second}"
     );
+    // the pointer names the klatch binary by its absolute path in backticks, and a checkout path can hold "two" or "bob"
+    // (a directory called network, #1835): only the text outside that command is checked for the body and the sender
+    let outside_the_command: String = second.split('`').step_by(2).collect();
     assert!(
-        !second.contains("two") && !second.contains("bob"),
+        !outside_the_command.contains("two") && !outside_the_command.contains("bob"),
         "{second}"
     );
     assert_eq!(second.lines().count(), 1, "{second}");
