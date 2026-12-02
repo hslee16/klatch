@@ -102,10 +102,10 @@ impl Scan<'_> {
             let Some((m, (open, end))) = self.format_macro_at(k) else {
                 continue;
             };
-            if !self.reaches_a_sink(m, k) {
+            let args = split_args(self.code.inner(open, end));
+            if !self.reaches_a_sink(m, k) && !self.writes_into_a_message(m, &args, k) {
                 continue;
             }
-            let args = split_args(self.code.inner(open, end));
             // write!(f, "..", args): the first piece is the writer; assert!(cond, "..", args): the condition
             let first = template_at(m, &args);
             // the structured fields of a log macro come before its message: `warn!(member = %m, "text")` (#1920)
@@ -133,24 +133,56 @@ impl Scan<'_> {
         seen
     }
 
-    /// The receiver of a `recv.push_str(..)` whose name is at `k`.
-    fn push_str_receiver(&self, k: usize) -> Option<&str> {
-        let code = self.code;
-        let call = code.id(k) == Some("push_str") && code.p(k + 1, '(') && code.p(k - 1, '.');
-        call.then(|| code.id(k - 2)).flatten()
+    /// Whether `write!(msg, ..)` or `writeln!(msg, ..)` at `k` writes into a plain-named message that a sink reads (#1918).
+    fn writes_into_a_message(&self, m: &str, args: &[&[Tok]], k: usize) -> bool {
+        let [Tok::Id(msg)] = args.first().copied().unwrap_or(&[]) else {
+            return false;
+        };
+        matches!(m, "write" | "writeln")
+            && (self.sinks.read.contains(msg.as_str())
+                || self.sinks.reached_name(self.items, msg, k))
     }
 
-    /// A `push_str` of a value into a message that a sink reads, outside any format macro.
+    /// The receiver and the added value of a mutation of a message at `k`: `recv.push_str(..)`, `recv.extend(..)` and
+    /// `recv += value;` (#1918).
+    fn message_mutation_at(&self, k: usize) -> Option<(&str, &[Tok])> {
+        let code = self.code;
+        let call = matches!(code.id(k), Some("push_str" | "extend"))
+            && code.p(k + 1, '(')
+            && code.p(k - 1, '.');
+        if call {
+            let recv = code.id(k - 2)?;
+            return Some((recv, code.inner(k + 1, code.close(k + 1))));
+        }
+        // `recv += value;`: the value runs to the `;` that ends the statement
+        let compound = code.p(k, '+') && code.p(k + 1, '=') && !code.p(k + 2, '=');
+        let recv = code.id(k.checked_sub(1)?).filter(|_| compound)?;
+        let mut depth = 0i32;
+        let mut end = k + 2;
+        while end < code.len() {
+            match &code.t[end] {
+                Tok::P('(' | '[' | '{') => depth += 1,
+                Tok::P(')' | ']' | '}') if depth == 0 => break,
+                Tok::P(')' | ']' | '}') => depth -= 1,
+                Tok::P(';') if depth == 0 => break,
+                _ => {}
+            }
+            end += 1;
+        }
+        Some((recv, &code.t[k + 2..end]))
+    }
+
+    /// A value added to a message that a sink reads, outside any format macro: `push_str`, `extend` and `+=`.
     fn push_str_echoes(&self, formats: &[Span], found: &mut Vec<Echo>) {
         for k in 2..self.code.len() {
-            let into_a_message = self.push_str_receiver(k).is_some_and(|r| {
-                self.sinks.read.contains(r) || self.sinks.reached_name(self.items, r, k)
-            });
-            if !into_a_message {
+            let Some((recv, arg)) = self.message_mutation_at(k) else {
                 continue;
-            }
-            let arg = self.code.inner(k + 1, self.code.close(k + 1));
-            if !is_safe(arg) && !covers(formats, k) {
+            };
+            let into_a_message =
+                self.sinks.read.contains(recv) || self.sinks.reached_name(self.items, recv, k);
+            let counted = arg.ends_with(&[Tok::P('('), Tok::P(')')])
+                && matches!(arg.len().checked_sub(3).and_then(|i| arg.get(i)), Some(Tok::Id(m)) if m == "len" || m == "count");
+            if into_a_message && !counted && !is_safe(arg) && !covers(formats, k) {
                 found.push(self.echo(k, "<push_str>", arg));
             }
         }
