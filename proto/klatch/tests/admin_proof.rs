@@ -218,6 +218,41 @@ fn three_wrong_passphrases_lock_even_the_right_one_out_for_a_while() {
     );
 }
 
+/// #2050: the same terminal reached by another route is the same terminal to the failure count. Three wrong
+/// passphrases are typed with the terminal as standard input and output; the fourth run has no standard descriptor on
+/// the terminal at all (the prompt goes to `/dev/tty`), and it must still find the lock.
+#[test]
+fn the_lock_holds_when_the_same_terminal_is_reached_through_dev_tty() {
+    let h = Home::new();
+    h.set_passphrase();
+    let cmd = admin_cmd(&h, &["pause"]);
+    let mut sh = std::process::Command::new("sh");
+    sh.arg("-c")
+        .arg(
+            "for i in 1 2 3; do \"$0\" \"$@\"; done; out=\"$0.out\"; \
+             \"$0\" \"$@\" </dev/null >\"$out\" 2>&1; cat \"$out\"; rm -f \"$out\"",
+        )
+        .arg(cmd.get_program())
+        .args(cmd.get_args());
+    for (k, v) in cmd.get_envs() {
+        match v {
+            Some(v) => sh.env(k, v),
+            None => sh.env_remove(k),
+        };
+    }
+    if let Some(d) = cmd.get_current_dir() {
+        sh.current_dir(d);
+    }
+    let r = run_on_pty(sh, &[WRONG, WRONG, WRONG, PASS]);
+    assert_has(&r.text, &["too many wrong passphrases"]);
+    assert_eq!(
+        r.text.matches("admin passphrase to approve").count(),
+        3,
+        "the fourth run, reaching the terminal through /dev/tty, must not be asked: {}",
+        r.text
+    );
+}
+
 #[test]
 fn a_split_error_line_is_not_taken_for_a_prompt() {
     // the child writes "Error: " and the message in two writes; a read can end between them (seen on Linux CI)

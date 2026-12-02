@@ -34,7 +34,43 @@ const IDLE_FORGET_SECS: i64 = 7 * 24 * 3600;
 /// The state as stored: one `label=count,time of the last charged attempt` entry per terminal, separated by `;`.
 /// A row from before #1274 (`count,time`) is read as the asking terminal's own entry, once. A damaged value reads
 /// as the strictest wait from `now` for the asking terminal, so damage never grants an attempt.
+/// The label as it is counted. Before #2050 a label was `<device>/s<session>` (`ttys003/s4121`), or `/s<session>` when
+/// the device name lookup had failed; the terminal is now `tty/s<session>`. A label of the old shape is read as the
+/// new one, so a lock charged before the change still holds for that session and the count does not restart.
+fn canon(label: &str) -> String {
+    match label.rsplit_once("/s") {
+        Some((_, sid)) if !sid.is_empty() && sid.bytes().all(|b| b.is_ascii_digit()) => {
+            format!("tty/s{sid}")
+        }
+        _ => label.to_string(),
+    }
+}
+
+/// Entries under one canonical label merged to the strictest (highest count, latest time).
+fn merge(entries: Vec<(String, u32, i64)>) -> Vec<(String, u32, i64)> {
+    let mut out: Vec<(String, u32, i64)> = Vec::new();
+    for (l, c, t) in entries {
+        let l = canon(&l);
+        match out.iter_mut().find(|(k, _, _)| *k == l) {
+            Some(e) => {
+                e.1 = e.1.max(c);
+                e.2 = e.2.max(t);
+            }
+            None => out.push((l, c, t)),
+        }
+    }
+    out
+}
+
 fn read<S: PolicyStore + ?Sized>(
+    store: &S,
+    term: &str,
+    now: i64,
+) -> Result<Vec<(String, u32, i64)>> {
+    Ok(merge(read_raw(store, term, now)?))
+}
+
+fn read_raw<S: PolicyStore + ?Sized>(
     store: &S,
     term: &str,
     now: i64,
@@ -106,7 +142,7 @@ pub(super) fn remaining(count: u32, last: i64, now: i64) -> i64 {
 
 /// Seconds the next attempt from terminal `term` must wait, 0 when it may be made now.
 pub fn wait_secs<S: PolicyStore + ?Sized>(store: &S, term: &str, now: i64) -> Result<i64> {
-    let term = terminal::clean(term);
+    let term = canon(&terminal::clean(term));
     let (count, last) = of(&read(store, &term, now)?, &term);
     Ok(remaining(count, last, now))
 }
@@ -118,7 +154,7 @@ pub fn charge<S: PolicyStore + ?Sized>(
     term: &str,
     now: i64,
 ) -> Result<std::result::Result<u32, i64>> {
-    let term = terminal::clean(term);
+    let term = canon(&terminal::clean(term));
     let outcome = Cell::new(Ok(0u32));
     store.atomically(&mut || {
         let mut entries = read(store, &term, now)?;
@@ -140,7 +176,7 @@ pub fn charge<S: PolicyStore + ?Sized>(
 
 /// A success on `term`: forget that terminal's failures, and only those.
 pub fn clear<S: PolicyStore + ?Sized>(store: &S, term: &str, now: i64) -> Result<()> {
-    let term = terminal::clean(term);
+    let term = canon(&terminal::clean(term));
     store.atomically(&mut || {
         let mut entries = read(store, &term, now)?;
         entries.retain(|(l, _, _)| *l != term);
@@ -161,5 +197,39 @@ mod tests {
         assert_eq!(lock_secs(FREE + 2), 120);
         assert_eq!(lock_secs(FREE + 20), MAX_LOCK_SECS);
         assert_eq!(lock_secs(u32::MAX), MAX_LOCK_SECS);
+    }
+
+    use crate::store::SqliteStore;
+
+    fn seed(store: &SqliteStore, text: &str) {
+        store
+            .reserved_policy_set(&ProofCap::new(), KEY, Some(text), 1000)
+            .unwrap();
+    }
+
+    /// #2050: a lock charged under a label of the old shape (`<device>/s<session>`, or `/s<session>` when the name
+    /// lookup had failed) still holds after the label became `tty/s<session>`; the lock does not go away at deploy.
+    #[test]
+    fn a_lock_stored_under_an_old_label_still_holds_for_the_same_session() {
+        for old in ["ttys003/s4121", "/s4121", "pts/3/s4121"] {
+            let store = SqliteStore::open_in_memory().unwrap();
+            seed(&store, &format!("{old}=3,1000"));
+            assert_eq!(wait_secs(&store, "tty/s4121", 1001).unwrap(), 29, "{old}");
+            assert!(charge(&store, "tty/s4121", 1001).unwrap().is_err(), "{old}");
+            // another session is not locked by it
+            assert_eq!(wait_secs(&store, "tty/s9999", 1001).unwrap(), 0, "{old}");
+        }
+    }
+
+    #[test]
+    fn old_labels_of_one_session_merge_to_the_strictest() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        seed(&store, "ttys003/s7=1,900;/s7=3,1000;tty/s7=2,950");
+        assert_eq!(wait_secs(&store, "tty/s7", 1001).unwrap(), 29);
+        // a success clears every spelling of that terminal and only that one
+        seed(&store, "ttys003/s7=3,1000;ttys004/s8=3,1000");
+        clear(&store, "tty/s7", 1001).unwrap();
+        assert_eq!(wait_secs(&store, "tty/s7", 1001).unwrap(), 0);
+        assert_eq!(wait_secs(&store, "tty/s8", 1001).unwrap(), 29);
     }
 }
