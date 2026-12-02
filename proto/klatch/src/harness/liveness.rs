@@ -123,6 +123,10 @@ pub(crate) mod fake {
                 .cloned()
                 .map_or(Lookup::Missing, Lookup::Found)
         }
+
+        fn pids(&self) -> Option<std::collections::HashSet<u32>> {
+            Some(self.0.keys().copied().collect())
+        }
     }
 
     /// A table that cannot be read at all (a machine where `ps` cannot run).

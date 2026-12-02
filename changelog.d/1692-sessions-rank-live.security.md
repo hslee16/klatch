@@ -1,0 +1,1 @@
+- `klatch sessions` and `klatch doctor` read the records of running pids first, so a flood of fresh forged records of pids that do not run no longer hides a live session from the listing (#1692). Running pids with forged records can still fill the bound (#1706).

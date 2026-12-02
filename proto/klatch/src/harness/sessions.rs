@@ -17,20 +17,21 @@ pub struct Sessions {
 
 /// Sort every record of the registry into live and not live.
 pub fn list(registry: &dyn Registry, procs: &dyn ProcessTable, domain: &str) -> Sessions {
-    let (records, malformed) = registry.records();
-    let mut found = Sessions {
-        malformed,
-        ..Sessions::default()
-    };
     pinned(procs, |procs| {
+        // running pids first (#1692): a flood of fresh forged records of pids that do not run cannot push a live one out
+        let (records, malformed) = registry.records_ranked(procs.pids().as_ref());
+        let mut found = Sessions {
+            malformed,
+            ..Sessions::default()
+        };
         for rec in records {
             match check(&rec, procs, domain) {
                 Liveness::Live => found.live.push(rec),
                 other => found.ignored.push((rec, other)),
             }
         }
-    });
-    found
+        found
+    })
 }
 
 #[cfg(test)]
@@ -194,6 +195,31 @@ mod tests {
         assert_eq!(
             found(&d).live.iter().map(|r| r.pid).collect::<Vec<_>>(),
             vec![10, 60]
+        );
+    }
+
+    /// #1692: `klatch sessions` and doctor read the registry too, and a flood of forged but parseable records of pids
+    /// that do not run, each fresher than the real one, must not push a live session out of the bound.
+    #[test]
+    fn a_flood_of_fresh_forged_records_of_pids_that_do_not_run_cannot_hide_a_live_session() {
+        let d = dir();
+        put(&d, "10.json", &record(10, T, "darwin", ""));
+        let a_day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+        std::fs::File::options()
+            .write(true)
+            .open(d.join("10.json"))
+            .unwrap()
+            .set_modified(a_day_ago)
+            .unwrap();
+        for pid in 1000..1300 {
+            put(&d, &format!("{pid}.json"), &record(pid, T, "darwin", ""));
+        }
+        let f = found(&d);
+        assert_eq!(
+            f.live.iter().map(|r| r.pid).collect::<Vec<_>>(),
+            vec![10],
+            "the live session is listed behind {} forged records",
+            f.ignored.len()
         );
     }
 }

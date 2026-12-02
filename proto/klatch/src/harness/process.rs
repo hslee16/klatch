@@ -39,6 +39,12 @@ pub trait ProcessTable {
         None
     }
 
+    /// The pids in the table, so a registry listing can read the records of running processes first (#1692); `None`
+    /// (the default) for a table that cannot list them or cannot be read, which leaves the listing in age order.
+    fn pids(&self) -> Option<std::collections::HashSet<u32>> {
+        None
+    }
+
     /// `None` when there is no such process and when the table cannot be read; a caller that must tell the two
     /// apart uses `lookup`.
     fn info(&self, pid: u32) -> Option<ProcInfo> {

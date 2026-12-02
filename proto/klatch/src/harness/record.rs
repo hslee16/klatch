@@ -45,6 +45,12 @@ pub trait Registry {
     fn records(&self) -> (Vec<Record>, usize) {
         (Vec::new(), 0)
     }
+
+    /// `records`, with the records of the pids in `alive` read first when the registry has more than one pass reads
+    /// (#1692). A registry that does not rank (a fake) ignores `alive`.
+    fn records_ranked(&self, _alive: Option<&HashSet<u32>>) -> (Vec<Record>, usize) {
+        self.records()
+    }
 }
 
 /// Whether a file name is exactly `<pid>.json` with the pid written canonically (no leading zero, so `05000.json` is
@@ -86,6 +92,11 @@ impl FsRegistry {
 impl Registry for FsRegistry {
     fn records(&self) -> (Vec<Record>, usize) {
         let (records, malformed, _) = self.records_alive(None);
+        (records, malformed)
+    }
+
+    fn records_ranked(&self, alive: Option<&HashSet<u32>>) -> (Vec<Record>, usize) {
+        let (records, malformed, _) = self.records_alive(alive);
         (records, malformed)
     }
 

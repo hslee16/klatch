@@ -199,6 +199,10 @@ impl ProcessTable for Snapshot {
     fn start_ticks(&self, pid: u32) -> Option<u64> {
         crate::harness::proc_stat::read_start_ticks(pid)
     }
+
+    fn pids(&self) -> Option<std::collections::HashSet<u32>> {
+        self.0.as_ref().map(|t| t.keys().copied().collect())
+    }
 }
 
 /// The variable that must be set, besides `KLATCH_TEST_PS`, for the stand-in to be read (the way `KLATCH_TEST_SHORT_LIMITS`
