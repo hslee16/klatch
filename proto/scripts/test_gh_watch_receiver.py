@@ -492,6 +492,55 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(len(self.log()), 1)
         self.assertTrue(stat.S_IMODE(os.stat(self.out).st_mode) & 0o077 == 0, "out dir should be private")
 
+    def drafts_file(self):
+        return os.path.join(self.out, "drafts.json")
+
+    def stop_hard(self, proc):
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=10)
+
+    def alerts(self):
+        return [ln for ln in self.log() if "ALERT" in ln]
+
+    def test_draft_memory_survives_a_restart(self):
+        proc, port = self.start()
+        self.post(port, "pull_request", pr(number=9, draft=True))
+        self.post(port, "check_run", check_run(branch="alee/x", prs=[9]), delivery="d2")
+        self.assertEqual(self.alerts(), [], "a draft's failed check is no alert")
+        self.stop_hard(proc)
+        _, port = self.start()
+        self.post(port, "check_run", check_run(branch="alee/x", prs=[9]), delivery="d3")
+        self.assertEqual(self.alerts(), [], "the draft is remembered after the restart")
+        # a PR marked ready is no longer a draft
+        self.post(port, "pull_request", pr(number=9, action="ready_for_review"), delivery="d4")
+        self.post(port, "check_run", check_run(branch="alee/x", prs=[9]), delivery="d5")
+        self.assertEqual(len(self.alerts()), 1)
+
+    def test_draft_file_is_private_and_atomic(self):
+        _, port = self.start()
+        self.post(port, "pull_request", pr(number=9, draft=True))
+        self.assertEqual(stat.S_IMODE(os.stat(self.drafts_file()).st_mode), 0o600)
+        with open(self.drafts_file(), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {"drafts": [9]})
+        self.assertEqual([n for n in os.listdir(self.out) if n.startswith("drafts.json.")], [], "no temp file left")
+
+    def test_missing_or_corrupt_draft_file_is_tolerated(self):
+        cases = ((None, 1), ("not json{", 1), ('{"drafts": "x"}', 1), ("[]", 1),
+                 ('{"drafts": [true, "a", 1.5, null]}', 1), ('{"drafts": [5, "a"]}', 0))
+        for content, want_alerts in cases:
+            os.makedirs(self.out, mode=0o700, exist_ok=True)
+            if content is not None:
+                with open(self.drafts_file(), "w", encoding="utf-8") as f:
+                    f.write(content)
+            proc, port = self.start()
+            self.assertEqual(self.post(port, "pull_request", pr(number=3))[0], 200)
+            self.post(port, "check_run", check_run(branch="alee/x", prs=[5]), delivery="d9")
+            self.assertEqual(len(self.alerts()), want_alerts, content)
+            self.stop_hard(proc)
+            for name in ("drafts.json", "gh-watch.log"):
+                if os.path.exists(os.path.join(self.out, name)):
+                    os.unlink(os.path.join(self.out, name))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
