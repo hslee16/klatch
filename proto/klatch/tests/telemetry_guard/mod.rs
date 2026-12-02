@@ -21,8 +21,9 @@ mod rule_tests;
 #[cfg(test)]
 mod shapes_1892;
 #[cfg(test)]
-mod shapes_1895;
+mod shapes_1894;
 #[cfg(test)]
+mod shapes_1895;
 mod shapes_1899;
 pub mod shell;
 
