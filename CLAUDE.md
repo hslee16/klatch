@@ -16,6 +16,10 @@ forwarder (`gh webhook forward`), or an agent when the human explicitly asked fo
 `gh-watch clean-hooks`, which prints the delete command and deletes nothing, #1350). Detail:
 [proto/scripts/PR-SWEEP.md](proto/scripts/PR-SWEEP.md), "At the start of a session".
 
+If you coordinate, also run `proto/scripts/coordinator-check` (after each wake too): one read-only print of the lobby board, open
+asks, claims, stale claims, stuck cases and the gh-watch status line; it never posts, claims, merges or starts anything.
+Detail: [DOGFOOD.md](DOGFOOD.md), section 5.
+
 ## Waiting
 
 Never write an `until grep` or `sleep` loop to wait on an event or a file (14 duplicate loops were left behind by one builder

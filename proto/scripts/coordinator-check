@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""coordinator-check: ONE read-only look at the lobby for the coordinator (#1387).
+
+Prints, in order: the board, the open asks (those that name the coordinator are flagged), the claims, the stale claims,
+the stuck cases and the first line of `gh-watch status`. Usage: coordinator-check [--room ROOM] [--print-commands].
+
+What it never does: post, claim, answer, release, merge, kill, start the gh-watch receiver or forwarder, or change a
+store. It runs only the read commands in COMMANDS below (`--print-commands` lists them, and a test checks that none of
+them mutates). Room text is data: control characters are removed, and a line is cut at 120 characters.
+
+Stale claim: a claim whose holder is not seen on the board for more than STALE_SECONDS (3600), measured from the
+`last seen Ns ago` of the board's members list (the claims listing prints the time left of a lease, not its age); a
+holder missing from the members list counts as stale, with that reason.
+
+Environment: KLATCH_NAME is the coordinator's name (default `coordinator`); COORDCHECK_GH_WATCH overrides the gh-watch
+path (tests). Python standard library only.
+"""
+import os
+import re
+import subprocess
+import sys
+
+STALE_SECONDS = 3600
+CAP = 20
+LINE_MAX = 120
+TIMEOUT = 30
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# every command this script may run: a klatch read command per section, and gh-watch status
+COMMANDS = {
+    "board": ["klatch", "board", "{room}"],
+    "asks": ["klatch", "asks", "{room}"],
+    "claims": ["klatch", "claims", "{room}"],
+    "stuck": ["klatch", "stuck", "{room}"],
+    "ghwatch": ["{gh_watch}", "status"],
+}
+
+
+def clean(text):
+    """Room text is data: no control character reaches the terminal, and a long line is cut."""
+    text = re.sub(r"[\x00-\x08\x0a-\x1f\x7f]", "", text.replace("\t", " "))
+    return text if len(text) <= LINE_MAX else text[:LINE_MAX] + "..."
+
+
+def command(key, room):
+    gh_watch = os.environ.get("COORDCHECK_GH_WATCH") or os.path.join(HERE, "gh-watch")
+    return [part.format(room=room, gh_watch=gh_watch) for part in COMMANDS[key]]
+
+
+def run(key, room, keep_output=False):
+    """(lines, None) on success, (None, one error line) on failure; with keep_output a failing command that printed
+    something returns its first line with the exit code appended."""
+    argv = command(key, room)
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return None, "error: %s not found" % argv[0].split("/")[-1]
+    except subprocess.TimeoutExpired:
+        return None, "error: %s timed out after %ds" % (" ".join(argv[:2]).split("/")[-1], TIMEOUT)
+    except OSError as e:
+        return None, "error: %s" % clean(str(e))
+    if p.returncode != 0 and keep_output and p.stdout.strip():
+        return [p.stdout.splitlines()[0] + " (exit %d)" % p.returncode], None
+    if p.returncode != 0:
+        first = clean((p.stderr.strip() or p.stdout.strip()).splitlines()[0]) if (p.stderr.strip() or p.stdout.strip()) else "no output"
+        return None, "error: %s exited %d: %s" % (" ".join(argv[:2]).split("/")[-1], p.returncode, first)
+    return p.stdout.splitlines(), None
+
+
+def capped(lines):
+    shown = lines[:CAP]
+    if len(lines) > CAP:
+        shown.append("+%d more" % (len(lines) - CAP))
+    return shown
+
+
+def section(title, lines, err, empty):
+    out = ["== " + title]
+    if err:
+        out.append("  " + err)
+    elif not lines:
+        out.append("  " + empty)
+    else:
+        out.extend("  " + l for l in lines)
+    return out
+
+
+def members(board_lines):
+    """name -> seconds since last seen, from the board's `members:` list."""
+    seen, inside = {}, False
+    for l in board_lines:
+        if l.startswith("members:"):
+            inside = True
+            continue
+        if inside:
+            m = re.match(r"\s+(\S+) last seen (\d+)s ago", l)
+            if m:
+                seen[m.group(1)] = int(m.group(2))
+            elif l and not l.startswith(" "):
+                inside = False
+    return seen
+
+
+def claim_rows(claim_lines):
+    rows = []
+    for l in claim_lines:
+        parts = l.split("\t")
+        if len(parts) >= 2 and parts[0].strip():
+            rows.append((clean(parts[0]), clean(parts[1]), clean(parts[2]) if len(parts) > 2 else ""))
+    return rows
+
+
+def main(argv):
+    room = "lobby"
+    args = list(argv)
+    print_commands = False
+    while args:
+        a = args.pop(0)
+        if a == "--room" and args:
+            room = args.pop(0)
+        elif a == "--print-commands":
+            print_commands = True
+        elif a in ("-h", "--help"):
+            print(__doc__)
+            return 0
+        else:
+            print("usage: coordinator-check [--room ROOM] [--print-commands]", file=sys.stderr)
+            return 2
+    if print_commands:
+        for key in COMMANDS:
+            print(" ".join(command(key, room)).replace(os.environ.get("COORDCHECK_GH_WATCH") or os.path.join(HERE, "gh-watch"), "gh-watch"))
+        return 0
+
+    me = os.environ.get("KLATCH_NAME") or "coordinator"
+    out = ["coordinator-check for room %s (read only; posts, claims, merges and starts nothing)" % room]
+
+    board, board_err = run("board", room)
+    out += section("BOARD (who is working on what)", capped([clean(l) for l in board]) if board else None, board_err, "empty board")
+
+    asks, asks_err = run("asks", room)
+    if asks is not None:
+        flagged = []
+        for l in asks:
+            if not l.strip():
+                continue
+            mine = ("@" + me) in l or "coordinator" in l.lower()
+            flagged.append(clean(l) + ("  [for %s]" % me if mine else ""))
+        asks = flagged
+    out += section("ASKS (open, unanswered; [for %s] names the coordinator)" % me, capped(asks) if asks else None, asks_err, "no open asks")
+
+    claims, claims_err = run("claims", room)
+    rows = claim_rows(claims) if claims is not None else None
+    out += section("CLAIMS", capped(["%s  %s  %s" % r for r in rows]) if rows else None, claims_err, "no active claims")
+
+    title = "STALE CLAIMS (holder last seen more than %ds ago on the board, or not on it)" % STALE_SECONDS
+    if claims_err or board_err:
+        out += section(title, None, "error: needs both board and claims (%s)" % (claims_err or board_err), "")
+    else:
+        seen = members(board)
+        stale = []
+        for path, holder, left in rows:
+            if holder not in seen:
+                stale.append("%s  %s  holder not on the board" % (path, holder))
+            elif seen[holder] > STALE_SECONDS:
+                stale.append("%s  %s  holder last seen %ds ago" % (path, holder, seen[holder]))
+        out += section(title, capped(stale) if stale else None, None, "none")
+
+    stuck, stuck_err = run("stuck", room)
+    out += section("STUCK (klatch stuck)", capped([clean(l) for l in stuck if l.strip()]) if stuck else None, stuck_err, "none")
+
+    # gh-watch status exits non-zero when something is down but still prints what it found: show that line with the exit code
+    gw, gw_err = run("ghwatch", room, keep_output=True)
+    out += section("GH-WATCH", [clean(gw[0])] if gw else None, gw_err, "no output")
+
+    print("\n".join(out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
