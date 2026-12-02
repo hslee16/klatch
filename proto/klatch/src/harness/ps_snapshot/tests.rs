@@ -520,3 +520,41 @@ fn the_missing_process_table_is_one_fixed_line_and_a_present_one_says_nothing() 
     assert!(!NO_PROCESS_TABLE.contains('\n') && !NO_PROCESS_TABLE.contains('\u{2014}'));
     assert!(NO_PROCESS_TABLE.contains("/bin/ps") && NO_PROCESS_TABLE.contains("/usr/bin/ps"));
 }
+
+/// #1692 item 5 (mutant M6): `run_ps` itself waits for the reader at least `HAND_OVER` past the deadline. `ps` prints the
+/// table and exits about 50 ms before the 1 s deadline, but a child holds the pipe until 70 ms after `ps` is gone: the reader
+/// ends after the deadline, within the 100 ms hand-over. `recv_output` alone is pinned above; this pins the call in
+/// `run_ps`. It is a timing test, so a run that a busy machine spoiled is tried again (the mutant fails every time).
+#[test]
+fn run_ps_gives_a_ps_that_exited_cleanly_the_hand_over_to_finish_its_output() {
+    let d = dir("hand-over-run");
+    fs_write(&d.join("t"), TABLE);
+    let ps = fake_ps(
+        &d,
+        &format!(
+            "(while kill -0 $$ 2>/dev/null; do sleep 0.01; done; sleep 0.07) &\ncat '{}'\nsleep 0.95\nexit 0\n",
+            d.join("t").display()
+        ),
+    );
+    let limits = Limits {
+        timeout: Duration::from_secs(1),
+        cap: 1 << 20,
+    };
+    let program = ps.program.as_deref().unwrap();
+    let got = (0..5)
+        .find_map(|_| run_ps(program, &ps.pre_args, &["-A"], limits))
+        .expect("no run of five was given the hand-over");
+    assert_eq!(got, TABLE);
+}
+
+/// #1692 item 5 (mutant M5): `run_ps` is bounded by `MAX_LIVE_READERS` (the gated tests pick their own bound, so a `run_ps`
+/// passing `usize::MAX` survived). `LIVE_READERS` is process-wide, so a test that fills it would make every other test's
+/// `run_ps` refuse, and a child process is not allowed by the program guard; the call is pinned by its text instead.
+#[test]
+fn run_ps_is_bounded_by_the_production_reader_count_and_limit() {
+    assert_eq!(MAX_LIVE_READERS, 16);
+    let source = include_str!("../ps_snapshot.rs");
+    let run = source.split("pub(crate) fn run_ps(").nth(1).unwrap();
+    let body = run.split("\n}\n").next().unwrap();
+    assert!(body.contains("&LIVE_READERS, MAX_LIVE_READERS)"), "{body}");
+}
