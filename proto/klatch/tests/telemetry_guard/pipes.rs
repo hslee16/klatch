@@ -49,6 +49,7 @@ const RUNNERS: &[&str] = &[
     "osascript",
     "pwsh",
     "powershell",
+    "rscript",
     "source",
     "eval",
 ];
@@ -75,6 +76,11 @@ const SUDO_VALUE_LONG: &[&str] = &[
     "close-from",
     "other-user",
     "command-timeout",
+];
+
+/// The programs that run the command they are given, so `sudo env su` asks for a shell as `sudo su` does (#1911).
+const SUDO_WRAPPERS: &[&str] = &[
+    "env", "command", "exec", "nice", "nohup", "time", "stdbuf", "setsid",
 ];
 
 /// Programs that take `curl`, `wget` or `fetch` as an argument without running it (`git fetch`, `echo curl`).
@@ -152,6 +158,8 @@ fn sudo_asks_for_a_shell(after: &[&str]) -> bool {
                     break;
                 }
             }
+        } else if SUDO_WRAPPERS.contains(&word.as_str()) || word.contains('=') {
+            // `sudo env su`, `sudo env A=b su`: the wrapper runs what follows it
         } else {
             return word == "su";
         }
@@ -161,7 +169,7 @@ fn sudo_asks_for_a_shell(after: &[&str]) -> bool {
 
 /// Whether the words after an awk name read their program from stdin (`-f /dev/stdin`, `-f -`, `--file=-`).
 fn awk_reads_stdin(after: &[&str]) -> bool {
-    let stdin = |w: &str| matches!(w, "-" | "/dev/stdin");
+    let stdin = |w: &str| matches!(w, "-" | "/dev/stdin" | "/dev/fd/0");
     after.iter().enumerate().any(|(i, w)| {
         let w = dequoted(w);
         let next = after.get(i + 1).map(|n| dequoted(n));
@@ -172,6 +180,30 @@ fn awk_reads_stdin(after: &[&str]) -> bool {
         let split = matches!(w.as_str(), "-f" | "--file") && next.is_some_and(|n| stdin(&n));
         joined || split
     })
+}
+
+/// Whether the command of a stage (its first word) is a program that runs what it reads from stdin: `at`, `ssh`, `crontab -`,
+/// `make -f -` (#1911). Only the command word counts, so `grep at` and `tee ssh.log` are not runs.
+fn command_runs_stdin(words: &[&str]) -> bool {
+    let Some(first) = words.first() else {
+        return false;
+    };
+    let rest = &words[1..];
+    let reads_stdin = |w: &&str| matches!(dequoted(w).as_str(), "-" | "/dev/stdin" | "/dev/fd/0");
+    match program(first).as_str() {
+        "at" | "ssh" => true,
+        "crontab" => rest.iter().any(reads_stdin),
+        "make" | "gmake" => rest.windows(2).any(|p| {
+            matches!(dequoted(p[0]).as_str(), "-f" | "--file" | "--makefile") && reads_stdin(&p[1])
+        }),
+        _ => false,
+    }
+}
+
+/// Whether the command word of a stage is built by the shell (`"$(command -v sh)"`, `${PYTHON:-python3}`,
+/// `/bin/${SHELL##*/}`, a backquote): the program cannot be read from the text, so it is read as a runner (#1911).
+fn command_is_an_expansion(first: &str) -> bool {
+    first.contains('$') || first.contains('`')
 }
 
 /// Whether a stage runs a script: any of its words is a runner, it starts with `.` or `$0`, `sudo` is asked for a shell
@@ -194,6 +226,8 @@ fn runs_a_script(stage: &str) -> bool {
         .any(|(i, w)| AWKS.contains(&program(w).as_str()) && awk_reads_stdin(&words[i + 1..]));
     lex(stage).dot_command
         || command_is_dollar_zero
+        || command_runs_stdin(&words)
+        || command_is_an_expansion(first)
         || sudo_shell
         || awk
         || words.iter().any(|w| is_runner(w))
@@ -240,7 +274,14 @@ fn substitution_fetches(body: &str) -> bool {
             else {
                 return false;
             };
-            let looked_up = at > 0 && LOOKUPS.contains(&dequoted(words[at - 1]).as_str());
+            let flag = at > 0 && ["-v", "-V"].contains(&dequoted(words[at - 1]).as_str());
+            // `-v` looks a name up only for `command` (`command -v curl`); for `env` and `time` it is verbose and runs it
+            let looked_up = at > 0
+                && if flag {
+                    words[..at - 1].iter().any(|w| program(w) == "command")
+                } else {
+                    LOOKUPS.contains(&dequoted(words[at - 1]).as_str())
+                };
             let argument = words[..at]
                 .iter()
                 .any(|w| NOT_FETCHING.contains(&program(w).as_str()));
@@ -262,6 +303,15 @@ fn substituted_into_a_runner(line: &str) -> bool {
     substituted && (line.split_ascii_whitespace().any(is_runner) || lex(line).dot_command)
 }
 
+/// Whether `line` fetches and writes its output into a process substitution that runs a script (`curl .. > >(zsh)`).
+fn fetched_into_a_process_substitution(line: &str) -> bool {
+    fetches(line)
+        && line.match_indices(">(").any(|(i, _)| {
+            let body = line[i + 2..].split(')').next().unwrap_or("");
+            body.split(['|', ';']).any(runs_a_script)
+        })
+}
+
 /// The first rule (#1847): a line that says curl or wget and holds `| sh`, `| bash`, `|sh` or `|bash`.
 fn first_rule(line: &str) -> bool {
     let piped = ["| sh", "| bash", "|sh", "|bash"]
@@ -270,10 +320,28 @@ fn first_rule(line: &str) -> bool {
     piped && (line.contains("curl") || line.contains("wget"))
 }
 
+/// `line` up to a `#` that starts a comment: one at the start of the line or after a blank, outside quotes (#1911).
+fn without_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    let mut prev = ' ';
+    for (i, c) in line.char_indices() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == '#' && prev.is_whitespace() => return &line[..i],
+            None => {}
+        }
+        prev = c;
+    }
+    line
+}
+
 /// Whether `line` ends in a pipe that the shell continues on the next line (`|` and `|&`, not `||`). A line that starts
 /// with a pipe is a row of a table, and a comment is no command.
 fn ends_in_a_pipe(line: &str) -> bool {
-    let text = line.trim();
+    let text = without_comment(line).trim_end();
+    let text = text.trim_start();
     let piped = (text.ends_with('|') && !text.ends_with("||")) || text.ends_with("|&");
     piped && !text.starts_with(['|', '#'])
 }
@@ -311,7 +379,10 @@ fn pipe_joined(lines: Vec<String>) -> Vec<String> {
 ///
 /// The line is read as the shell reads it once its continuations are joined (`joined_lines`).
 pub fn pipes_a_download_into_a_shell(line: &str) -> bool {
-    first_rule(line) || piped_into_a_runner(line) || substituted_into_a_runner(line)
+    first_rule(line)
+        || piped_into_a_runner(line)
+        || substituted_into_a_runner(line)
+        || fetched_into_a_process_substitution(line)
 }
 
 /// The commands of `text`, continuations joined as the shell joins them, that fetch a script and run it unread.
