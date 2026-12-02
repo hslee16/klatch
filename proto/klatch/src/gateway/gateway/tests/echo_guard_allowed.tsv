@@ -244,3 +244,4 @@ store/sqlite/archive.rs	count_mismatch	"re-keying {}: {before} messages and its 
 store/sqlite/archive.rs	list_archives	"{}: {e}"	e	the error of the system or of the keys (an io error after shown_path of the file, a random source failure), not text of a caller; shown to the operator that runs the command
 store/sqlite/archive.rs	place_failed	"putting {} in place: {e}"	e	the error of the system or of the keys (an io error after shown_path of the file, a random source failure), not text of a caller; shown to the operator that runs the command
 store/area.rs	unsupported	"this store does not keep {what}"	what	every caller passes a literal (an audit, ...); the text is the code's own
+keys/linux.rs	put	"<push_str>"	self.attrs(name)	the argument vector of the secret-tool command (store --label ..), not an error message: the name args only matches an identifier a sink reads in this file; the attrs are the validated key name (check_name) and fixed words
