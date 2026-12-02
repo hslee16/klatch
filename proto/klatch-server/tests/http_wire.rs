@@ -808,6 +808,48 @@ fn routes_methods_and_sizes_are_limited() {
     assert!(text.starts_with("HTTP/1.1 501"), "{text}");
 }
 
+/// Everything the server sends before it closes, for a client that has half-closed (#1635).
+fn answer_after_half_close(addr: SocketAddr, sent: &[u8]) -> String {
+    let mut sock = TcpStream::connect(addr).unwrap();
+    sock.set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    sock.write_all(sent).unwrap();
+    sock.flush().unwrap();
+    sock.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut text = String::new();
+    let _ = sock.read_to_string(&mut text);
+    text
+}
+
+#[test]
+fn a_client_that_half_closes_in_the_middle_of_a_request_gets_a_400_and_a_silent_probe_gets_nothing()
+{
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Dir::new();
+    let token = issue_credential(&dir, "w-1");
+    let s = Server::started(&dir, &[]);
+    // a live session, so the route accepts the head and the body is what is read (without one the answer is a 404 first)
+    let sse = Sse::open(s.addr, "w-1", &token);
+    // the head promises 100 bytes, 10 arrive, then the client is done sending but can still read
+    let cut_body = answer_after_half_close(
+        s.addr,
+        format!(
+            "POST /v1/frames HTTP/1.1\r\nHost: x\r\nX-Klatch-Member: w-1\r\nAuthorization: Bearer {token}\r\nX-Klatch-Session: {}\r\nContent-Length: 100\r\n\r\n0123456789",
+            sse.session
+        )
+        .as_bytes(),
+    );
+    assert!(cut_body.starts_with("HTTP/1.1 400"), "{cut_body:?}");
+    // half-closing inside the head is answered the same way
+    let cut_head = answer_after_half_close(s.addr, b"GET /v1/stre");
+    assert!(cut_head.starts_with("HTTP/1.1 400"), "{cut_head:?}");
+    // a connection that sends nothing and closes is a probe: no byte of answer
+    let probe = answer_after_half_close(s.addr, b"");
+    assert_eq!(probe, "", "a probe that sent nothing gets nothing");
+    // none of that hurt the server
+    assert_eq!(exchange(s.addr, ("GET", "/nope"), &[], b"").status, 404);
+}
+
 #[test]
 fn connections_over_the_cap_are_refused_and_a_closed_one_frees_its_slot() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
