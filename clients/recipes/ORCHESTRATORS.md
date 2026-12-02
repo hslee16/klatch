@@ -70,10 +70,11 @@ The recipe, as run (the runbook is `experiments/factory-smoke/README.md`; the wr
    `api.anthropic.com` and `platform.claude.com`. Claude Code exits at startup unless `platform.claude.com` is reachable.
 4. Before the daemon starts, set the telemetry and update switches off (the names are in `experiments/factory-smoke/README.md`,
    read from its source) and pass the model key by name from a secret manager, never in a file.
-5. Put the wrapper first on the daemon's PATH under the name `claude`. It answers `--version` and `auth` at once, then moves the
-   next bundle from the pool to a file named for the session id (`AO_SESSION_ID`), exports `KLATCH_IDENTITY_FILE` as that path
-   and runs the real `claude`. Export only the pool paths to the daemon, **not `KLATCH_KEY_DIR`**: the factory forwards its
-   whole environment (the key, its browser runtime token, any key directory) to every agent.
+5. Put the wrapper first on the daemon's PATH under the name `claude`. It answers `--version` and `auth` at once, then, for
+   each launch, moves the next bundle from the pool to a file named for the session id (`AO_SESSION_ID`) and the launch number,
+   exports `KLATCH_IDENTITY_FILE` as that path and runs the real `claude` (#1935). Its tests are in
+   `experiments/factory-smoke/test_wrapper.py`. The agent is given neither the pool paths nor `KLATCH_KEY_DIR`, because the
+   factory forwards its whole environment (the key, its browser runtime token, any key directory) to every agent.
 6. Install klatch's hooks at user scope in the container's private HOME with `klatch init --scope user --yes`: the factory
    deletes a worktree when a session is killed, which loses a project-scope install.
 7. Clear Claude Code's first-run screens for the private HOME before the first spawn (theme, folder trust, approval of the key;
@@ -81,9 +82,10 @@ The recipe, as run (the runbook is `experiments/factory-smoke/README.md`; the wr
 8. Start `ao daemon`, register the repository (`ao project add --path DIR`) and spawn the worker
    (`ao spawn --project ID --name NAME --mode tui --permission auto --prompt TEXT`).
 
-Findings that change how to do it (each from the run, none confirmed on a second run): a restarted or resumed session reuses its
-bundle, which was found **revoked** (most likely the SessionEnd hook), so the wrapper must take a new bundle for a restart
-(#1935); the update switches did not stop a request to `downloads.claude.ai`; the module's second binary starts the daemon when
+Findings that change how to do it (each from the run, none confirmed on a second run): a restarted or resumed session reused its
+bundle, which was found **revoked** (most likely the SessionEnd hook), so the wrapper now takes a new bundle for every launch and the
+pool must hold more bundles than workers (#1935; the new behaviour is tested with a fake `claude`, not yet run under the
+factory); the update switches did not stop a request to `downloads.claude.ai`; the module's second binary starts the daemon when
 given `--help`, so use `ao daemon`.
 
 How klatch sits beside it, as far as observed: the orchestrator is the launcher, so `FACTORY.md` applies as written (issue
