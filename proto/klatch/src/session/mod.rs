@@ -572,6 +572,8 @@ mod cancel_hook_tests;
 #[cfg(test)]
 mod facilitator_tests;
 #[cfg(test)]
+mod mcp_char_tests;
+#[cfg(test)]
 mod never_read_tests;
 #[cfg(test)]
 mod role_tests;

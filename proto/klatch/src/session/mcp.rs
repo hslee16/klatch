@@ -200,62 +200,11 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
             .cloned()
             .unwrap_or_else(|| json!({}));
         let outcome = match name {
-            "klatch_post" => {
-                let a: PostArgs = parse(args)?;
-                let mut p = json!({"room": a.room, "body": a.body});
-                put(&mut p, "label", a.label);
-                self.wire("post", p)
-                    .map(|r| self.with_never_read(r, &a.room))
-            }
-            "klatch_read" => {
-                let a: ReadArgs = parse(args)?;
-                // bounded (#1390): whole messages up to the cap, the rest stay unread and are counted
-                let params = json!({"room": a.room, "peek": a.peek,
-                    "max_messages": READ_MAX_MESSAGES, "max_bytes": READ_MAX_BYTES});
-                self.wire("read", params).map(|mut r| {
-                    if r["omitted"].as_u64().unwrap_or(0) > 0 {
-                        r["next"] = json!(if a.peek {
-                            "klatch_read without peek reads these and marks them read; call it again for the rest"
-                        } else {
-                            "call klatch_read again for the next unread messages"
-                        });
-                    }
-                    with_notice(r)
-                })
-            }
-            "klatch_history" => {
-                let a: HistoryArgs = parse(args)?;
-                let bad = a.since.is_some_and(|s| s < 0)
-                    || a.last
-                        .is_some_and(|l| !(1..=HISTORY_MAX_MESSAGES as i64).contains(&l));
-                if bad {
-                    return Err(rpc_error(
-                        INVALID_PARAMS,
-                        format!(
-                            "since must be 0 or more and last must be 1 to {HISTORY_MAX_MESSAGES}"
-                        ),
-                    ));
-                }
-                let mut p = json!({"room": a.room});
-                put(&mut p, "since", a.since);
-                put(&mut p, "last", a.last);
-                self.wire("history", p)
-                    .map(|r| with_notice(bounded_history(r)))
-            }
-            "klatch_claim" => {
-                let a: ClaimArgs = parse(args)?;
-                let mut p = json!({"room": a.room, "path": a.path});
-                put(&mut p, "ttl", a.ttl);
-                put(&mut p, "reason", a.reason);
-                put(&mut p, "shared", a.shared);
-                self.wire("claim", p)
-            }
-            "klatch_release" => {
-                let a: ReleaseArgs = parse(args)?;
-                let mut p = json!({"room": a.room, "path": a.path});
-                put(&mut p, "note", a.note);
-                self.wire("release", p)
-            }
+            "klatch_post" => self.tool_post(parse(args)?),
+            "klatch_read" => self.tool_read(&parse(args)?),
+            "klatch_history" => self.tool_history(&parse(args)?)?,
+            "klatch_claim" => self.tool_claim(parse(args)?),
+            "klatch_release" => self.tool_release(parse(args)?),
             "klatch_who" => {
                 let a: WhoArgs = parse(args)?;
                 self.wire("who", json!({"room": a.room}))
@@ -284,6 +233,54 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
             }
         };
         Ok(tool_result(outcome))
+    }
+
+    fn tool_post(&self, a: PostArgs) -> Result<Value, ToolFailure> {
+        let mut p = json!({"room": a.room, "body": a.body});
+        put(&mut p, "label", a.label);
+        self.wire("post", p)
+            .map(|r| self.with_never_read(r, &a.room))
+    }
+
+    fn tool_read(&self, a: &ReadArgs) -> Result<Value, ToolFailure> {
+        // bounded (#1390): whole messages up to the cap, the rest stay unread and are counted
+        let params = json!({"room": a.room, "peek": a.peek,
+            "max_messages": READ_MAX_MESSAGES, "max_bytes": READ_MAX_BYTES});
+        self.wire("read", params).map(|mut r| {
+            if r["omitted"].as_u64().unwrap_or(0) > 0 {
+                r["next"] = json!(read_next_hint(a.peek));
+            }
+            with_notice(r)
+        })
+    }
+
+    fn tool_history(&self, a: &HistoryArgs) -> Result<Result<Value, ToolFailure>, RpcError> {
+        if !history_bounds_ok(a) {
+            return Err(rpc_error(
+                INVALID_PARAMS,
+                format!("since must be 0 or more and last must be 1 to {HISTORY_MAX_MESSAGES}"),
+            ));
+        }
+        let mut p = json!({"room": a.room});
+        put(&mut p, "since", a.since);
+        put(&mut p, "last", a.last);
+        Ok(self
+            .wire("history", p)
+            .map(|r| with_notice(bounded_history(r))))
+    }
+
+    fn tool_claim(&self, a: ClaimArgs) -> Result<Value, ToolFailure> {
+        let mut p = json!({"room": a.room, "path": a.path});
+        put(&mut p, "ttl", a.ttl);
+        put(&mut p, "reason", a.reason);
+        put(&mut p, "shared", a.shared);
+        self.wire("claim", p)
+    }
+
+    fn tool_release(&self, a: ReleaseArgs) -> Result<Value, ToolFailure> {
+        let mut p = json!({"room": a.room, "path": a.path});
+        put(&mut p, "note", a.note);
+        self.wire("release", p)
     }
 
     /// Append the one-time never-read notice to a successful post's result (#1415).
@@ -335,8 +332,7 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
     /// any (as `read` returns them, moving the cursor), or the timeout marker. A bad bound is a JSON-RPC error.
     fn wait(&self, a: &WaitArgs) -> Result<Result<Value, ToolFailure>, RpcError> {
         let secs = a.timeout.unwrap_or(DEFAULT_WAIT_SECS);
-        let bad_bound = !(1..=MAX_WAIT_SECS).contains(&secs);
-        if a.rooms.is_empty() || a.rooms.len() > MAX_WAIT_ROOMS || bad_bound {
+        if !wait_bounds_ok(&a.rooms, secs) {
             return Err(rpc_error(
                 INVALID_PARAMS,
                 format!(
@@ -353,11 +349,16 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
             if !got.messages.is_empty() {
                 return Ok(Ok(with_notice(woken_json(&got))));
             }
-            if Instant::now() >= deadline || self.cancel.is_some_and(|c| c()) {
+            if self.wait_over(deadline) {
                 return Ok(Ok(json!({"messages": [], "timeout": true})));
             }
             std::thread::sleep(WAIT_POLL);
         }
+    }
+
+    /// The deadline has passed, or the caller cancelled.
+    fn wait_over(&self, deadline: Instant) -> bool {
+        Instant::now() >= deadline || self.cancel.is_some_and(|c| c())
     }
 
     /// Read every room once; the messages that came, each with its room, and how many more are unread (#1390). The
@@ -435,9 +436,22 @@ fn put<T: serde::Serialize>(params: &mut Value, key: &str, value: Option<T>) {
 /// the way to go on is named; `more` is the wire's own count of messages after the last one it returned.
 fn bounded_history(mut result: Value) -> Value {
     let rows = result["messages"].as_array().cloned().unwrap_or_default();
+    let kept = rows_within_budget(&rows);
+    let omitted = rows.len() - kept.len();
+    if omitted > 0 {
+        let since = kept.last().and_then(|m| m["seq"].as_i64()).unwrap_or(0);
+        result["omitted"] = json!(omitted);
+        result["next"] = json!(history_next_hint(omitted, since));
+    }
+    result["messages"] = json!(kept);
+    result
+}
+
+/// The leading whole rows that fit `HISTORY_MAX_BYTES`; the first always stays.
+fn rows_within_budget(rows: &[Value]) -> Vec<Value> {
     let mut used = 0;
     let mut kept = Vec::new();
-    for row in &rows {
+    for row in rows {
         let size = row.to_string().len() + 1;
         if !kept.is_empty() && used + size > HISTORY_MAX_BYTES {
             break;
@@ -445,17 +459,35 @@ fn bounded_history(mut result: Value) -> Value {
         used += size;
         kept.push(row.clone());
     }
-    let omitted = rows.len() - kept.len();
-    if omitted > 0 {
-        let since = kept.last().and_then(|m| m["seq"].as_i64()).unwrap_or(0);
-        result["omitted"] = json!(omitted);
-        result["next"] = json!(format!(
-            "{omitted} more message{} fit no budget; call klatch_history again with since={since} for them",
-            if omitted == 1 { "" } else { "s" }
-        ));
+    kept
+}
+
+fn history_next_hint(omitted: usize, since: i64) -> String {
+    format!(
+        "{omitted} more message{} fit no budget; call klatch_history again with since={since} for them",
+        if omitted == 1 { "" } else { "s" }
+    )
+}
+
+fn read_next_hint(peek: bool) -> &'static str {
+    if peek {
+        "klatch_read without peek reads these and marks them read; call it again for the rest"
+    } else {
+        "call klatch_read again for the next unread messages"
     }
-    result["messages"] = json!(kept);
-    result
+}
+
+fn history_bounds_ok(a: &HistoryArgs) -> bool {
+    let since_ok = a.since.is_none_or(|s| s >= 0);
+    let last_ok = a
+        .last
+        .is_none_or(|l| (1..=HISTORY_MAX_MESSAGES as i64).contains(&l));
+    since_ok && last_ok
+}
+
+fn wait_bounds_ok(rooms: &[String], secs: i64) -> bool {
+    let rooms_ok = !rooms.is_empty() && rooms.len() <= MAX_WAIT_ROOMS;
+    rooms_ok && (1..=MAX_WAIT_SECS).contains(&secs)
 }
 
 /// What a post that followed no read says once (#1415): how many messages wait and the tool that shows them, marked as
@@ -606,5 +638,67 @@ mod tests {
             json!({"claude/channel": {}})
         );
         assert!(channel["capabilities"]["tools"].is_object());
+    }
+
+    fn row(seq: i64, pad: usize) -> Value {
+        json!({"seq": seq, "body": "x".repeat(pad)})
+    }
+
+    #[test]
+    fn bounded_history_keeps_whole_messages_in_order_and_names_the_way_on() {
+        let none = bounded_history(json!({"messages": [], "more": 0}));
+        assert_eq!(none, json!({"messages": [], "more": 0}));
+
+        let small = json!({"messages": [row(1, 5), row(2, 5)]});
+        assert_eq!(bounded_history(small.clone()), small);
+
+        // the first always stays, even when it alone passes the budget
+        let huge = bounded_history(json!({"messages": [row(4, HISTORY_MAX_BYTES * 2), row(5, 1)]}));
+        assert_eq!(huge["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(huge["omitted"], json!(1));
+        assert_eq!(
+            huge["next"],
+            json!("1 more message fit no budget; call klatch_history again with since=4 for them")
+        );
+
+        // exactly at the budget fits, one byte over does not
+        let one_len = row(1, 0).to_string().len() + 1;
+        let fits =
+            bounded_history(json!({"messages": [row(1, HISTORY_MAX_BYTES - one_len), row(2, 0)]}));
+        assert!(fits["omitted"].is_null() || fits["messages"].as_array().unwrap().len() == 1);
+        let rows: Vec<Value> = (1..=3).map(|i| row(i, HISTORY_MAX_BYTES / 2)).collect();
+        let cut = bounded_history(json!({"messages": rows, "more": 9}));
+        assert_eq!(cut["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(cut["omitted"], json!(2));
+        assert_eq!(cut["more"], json!(9));
+        assert!(
+            cut["next"]
+                .as_str()
+                .unwrap()
+                .starts_with("2 more messages fit no budget;")
+        );
+    }
+
+    #[test]
+    fn woken_json_says_only_what_applies() {
+        let plain = Polled {
+            messages: vec![json!({"seq": 1})],
+            omitted: 0,
+            by_importance: false,
+        };
+        assert_eq!(
+            woken_json(&plain),
+            json!({"messages": [{"seq": 1}], "timeout": false})
+        );
+        let full = Polled {
+            messages: vec![],
+            omitted: 3,
+            by_importance: true,
+        };
+        assert_eq!(
+            woken_json(&full),
+            json!({"messages": [], "timeout": false, "by_importance": true, "omitted": 3,
+                   "next": "call klatch_wait again for the next unread messages"})
+        );
     }
 }

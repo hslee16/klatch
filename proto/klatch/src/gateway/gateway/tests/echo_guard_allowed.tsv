@@ -166,8 +166,7 @@ member/custody/label_rotation.rs	rotate_label_key_in	"label {label} is not seale
 member/custody/label_rotation.rs	rotate_label_key_in	"no random source: {e}"	e	the error of the system (no random source, a spawn or open failure), not text of a caller; shown on the operator's own terminal
 member/custody/label_rotation.rs	wrap_label_archives	"label {label} has no key in the {}"	kh.source.describe()	KeySource::describe returns a &'static str (`key bundle`, `file`, the keystore name): a fixed word
 member/custody/label_rotation.rs	wrap_label_archives	"label {label} has no key in the {}"	label	a label name of a sealed label (checked by the label name rules when it was sealed) or the one the operator typed to `klatch admin recover --label`; shown on the operator's own terminal
-client/http.rs	event	"<expression>"	io::ErrorKind::ConnectionReset.into()	an io::ErrorKind converted to an io::Error: a fixed kind with its fixed description, no text of a caller
-client/http.rs	event	"<expression>"	io::ErrorKind::UnexpectedEof.into()	an io::ErrorKind converted to an io::Error: a fixed kind with its fixed description, no text of a caller
+client/http.rs	next_line	"<expression>"	io::ErrorKind::ConnectionReset.into()	an io::ErrorKind converted to an io::Error: a fixed kind with its fixed description, no text of a caller
 client/http.rs	open_stream	"the server answered {other} to the stream"	other	an HTTP status code the server answered, a number
 client/http.rs	parse_url	"the url is http://127.0.0.1:PORT (plain http, loopback address only, no path or credentials), not {url:?}"	url	the url the operator gave to the client, shown back on their own terminal debug-quoted (escapes control characters)
 client/http.rs	post_line	"the server answered {other} to a post"	other	an HTTP status code the server answered, a number
