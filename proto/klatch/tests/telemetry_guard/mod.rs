@@ -25,6 +25,7 @@ mod shapes_1894;
 #[cfg(test)]
 mod shapes_1895;
 mod shapes_1899;
+mod shapes_1911;
 mod shapes_1926;
 pub mod shell;
 

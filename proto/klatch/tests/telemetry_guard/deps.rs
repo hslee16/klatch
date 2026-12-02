@@ -314,6 +314,20 @@ fn renames_on(header: &Header, text: &str) -> Result<Renames, Fail> {
     found.map_err(|()| Fail::Bad)
 }
 
+/// Add the `found` renames to `into`. A name that any table renames to `ureq` stays `ureq`: cargo resolves each table on its
+/// own, so a later table, a target table or the workspace giving the same name another crate hides nothing (#1911).
+pub fn merge_renames(
+    into: &mut BTreeMap<String, String>,
+    found: impl IntoIterator<Item = (String, String)>,
+) {
+    for (name, package) in found {
+        let is_ureq = into.get(&name).is_some_and(|p| p == "ureq");
+        if !is_ureq || package == "ureq" {
+            into.insert(name, package);
+        }
+    }
+}
+
 /// Every dependency rename of the manifest `toml`, from the name used in features to the crate (`package`), and the
 /// statements that name a `package` in a dependency table in a way this reader does not follow. A value that does not end
 /// on its line (an inline table or array over several lines) is read with the lines that finish it; one that is never
@@ -348,7 +362,7 @@ pub fn renames_in(toml: &str) -> (BTreeMap<String, String>, Vec<String>) {
         };
         match outcome {
             Ok(found) => {
-                renames.extend(found);
+                merge_renames(&mut renames, found);
                 n += joined;
             }
             // an escape could spell `package` or `dependencies` without writing it; a statement that was left open, or
