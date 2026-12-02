@@ -55,6 +55,7 @@ pub(super) fn allowed(e: &Echo) -> bool {
 /// The directories the guard reads (relative to `src`).
 pub(super) const SCANNED: &[&str] = &[
     "gateway", "session", "keys", "init", "commands", "admin", "proof", "jev", "harness", "member",
+    "domain",
 ];
 
 /// Single files read as well: the error text of the domain and the store sites that echo a caller.
@@ -69,8 +70,6 @@ const SCANNED_FILES: &[&str] = &[
     "anchor.rs",
     "roles.rs",
     "judge.rs",
-    "domain/error.rs",
-    "domain/labels.rs",
     "store/sqlite/releases.rs",
     "store/sqlite/api/policy.rs",
     "store/sqlite/credentials.rs",
@@ -87,7 +86,6 @@ const NOT_YET_SCANNED: &[&str] = &[
     "codex",
     "codex.rs",
     "doctor",
-    "domain",
     "init_codex.rs",
     "lib.rs",
     "protocol",
@@ -154,14 +152,27 @@ fn is_cfg_test_module(file: &Path) -> bool {
     ) else {
         return false;
     };
-    let Ok(parent) = std::fs::read_to_string(dir.join("mod.rs")) else {
-        return false;
-    };
-    let lines: Vec<&str> = parent.lines().map(str::trim).collect();
+    // the file that declares the modules of a directory: its `mod.rs`, or the file named like it beside it (`pii.rs`)
+    let beside = dir
+        .file_name()
+        .map(|n| dir.with_file_name(format!("{}.rs", n.to_string_lossy())));
+    [Some(dir.join("mod.rs")), beside]
+        .into_iter()
+        .flatten()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .any(|parent| declares_under_cfg_test(&parent, &stem))
+}
+
+/// Whether `source` declares `mod stem;` (with any visibility) under a `#[cfg(test)]` attribute.
+fn declares_under_cfg_test(source: &str, stem: &str) -> bool {
+    let lines: Vec<&str> = source.lines().map(str::trim).collect();
     lines.iter().enumerate().any(|(n, line)| {
-        let declares = *line == format!("mod {stem};") || *line == format!("pub mod {stem};");
-        // the attributes just above it: one of them is exactly `#[cfg(test)]`
-        declares
+        let rest = match line.strip_prefix("pub") {
+            Some(r) if r.starts_with('(') => r.split_once(')').map_or("", |(_, t)| t.trim_start()),
+            Some(r) => r.trim_start(),
+            None => line,
+        };
+        rest == format!("mod {stem};")
             && lines[..n]
                 .iter()
                 .rev()
