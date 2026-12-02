@@ -89,7 +89,9 @@ impl MemberStore for SqliteStore {
         self.immediate(|| {
             self.touch(at.room, at.member, now)?;
             self.exec(
-                "UPDATE members SET status=?3, status_ts=?4 WHERE room=?1 AND name=?2",
+                "UPDATE members SET status=?3, status_ts=?4,
+                        done_ts=CASE WHEN ?3 LIKE 'done%' THEN ?4 ELSE done_ts END
+                 WHERE room=?1 AND name=?2",
                 params![at.room, at.member, status, now],
             )
             .map(|_| ())

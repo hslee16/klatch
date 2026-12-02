@@ -684,7 +684,7 @@ fn a_version_42_database_gains_the_machine_status_counts_and_keeps_its_data() {
         |s| joined_and_posted(s, "working: x"),
         "DROP TABLE machine_status_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 47);
+    assert_eq!(SCHEMA_VERSION, 48);
     let columns: String = s
         .conn
         .query_row(
@@ -714,7 +714,7 @@ fn a_version_43_database_gains_the_ask_routing_tables_and_keeps_its_data() {
         |s| joined_and_posted(s, "seeking: x"),
         "DROP TABLE ask_routes; DROP TABLE ask_route_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 47);
+    assert_eq!(SCHEMA_VERSION, 48);
     assert_tables(&s, &["ask_routes", "ask_route_events"]);
     assert!(s.ask_routes("r").unwrap().is_empty(), "starts empty");
     assert!(s.route_ask("r", 1, &[], 3).unwrap());
@@ -733,7 +733,7 @@ fn a_version_44_database_gains_the_claim_lapses_table_empty_and_keeps_its_data()
         seed,
         "DROP TABLE claim_lapses;",
     );
-    assert_eq!(SCHEMA_VERSION, 47);
+    assert_eq!(SCHEMA_VERSION, 48);
     assert_eq!(
         count(&s, "SELECT COUNT(*) FROM claim_lapses"),
         0,
@@ -747,4 +747,33 @@ fn a_version_44_database_gains_the_claim_lapses_table_empty_and_keeps_its_data()
     let lapsed = s.lapsed_claims("r", 701, (600, 20)).unwrap();
     assert_eq!(lapsed.len(), 1);
     assert_eq!(lapsed[0].0, "old.rs");
+}
+
+#[test]
+fn a_version_47_database_gains_done_ts_empty_and_starts_recording_a_done() {
+    let seed = |s: &SqliteStore| {
+        s.join("r", "bob", 1).unwrap();
+        s.set_status(Seat::new("r", "bob"), "done: x", 5).unwrap();
+    };
+    let (s, _db) = migrated_from(
+        "migrate-v47-done-ts",
+        47,
+        seed,
+        "ALTER TABLE members DROP COLUMN done_ts;",
+    );
+    assert_eq!(SCHEMA_VERSION, 48);
+    let bob = s
+        .members("r")
+        .unwrap()
+        .into_iter()
+        .find(|m| m.name == "bob")
+        .unwrap();
+    assert_eq!(bob.status.as_deref(), Some("done: x"), "the status is kept");
+    let done_ts = |s: &SqliteStore| count(s, "SELECT done_ts FROM members WHERE name='bob'");
+    assert_eq!(done_ts(&s), 0, "an old row has no done time: unknown");
+    s.set_status(Seat::new("r", "bob"), "working: y", 7)
+        .unwrap();
+    assert_eq!(done_ts(&s), 0, "a status that is not a done records none");
+    s.set_status(Seat::new("r", "bob"), "done: z", 9).unwrap();
+    assert_eq!(done_ts(&s), 9, "a done is recorded from now on");
 }
