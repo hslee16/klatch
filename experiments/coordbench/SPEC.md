@@ -260,6 +260,11 @@ on; the others are secondary.
 - Primary: coordination context tokens per member, as a curve over team size (4 from S1, 8, 16), and throughput per agent
   (tickets completed divided by agent-minutes); secondary messages, conflicts, the point where adding agents stops helping.
   The 88 KB `wait` output seen in the lobby is reported as the largest single coordination tool result in a run.
+  Both named primaries are always reported. `metrics.primary` of `scenarios/s7.json` is the single headline scalar the
+  scaling verdict is built on, `units_per_usd` (units completed per dollar, the cost-normalised form of throughput per
+  agent: the ratio of its median at 16 agents over 8 is the point where adding agents stops helping); the context-token
+  curve (`coordination_context_tokens_per_member`) and `tickets_per_agent_minute` are listed beside it in the file and
+  reported with it (#1529).
 
 ### S8: heterogeneous members (#1373)
 
