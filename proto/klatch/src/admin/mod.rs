@@ -169,6 +169,13 @@ pub enum AdminCmd {
         #[arg(long)]
         off: bool,
     },
+    /// How many crossings one member may have waiting for a verdict (1 to 10000), for example `crossing-cap 50`;
+    /// `crossing-cap --off` puts back the default of 20
+    CrossingCap {
+        cap: Option<i64>,
+        #[arg(long)]
+        off: bool,
+    },
     /// How long an ask may sit with no claim in ROOM before its asker is told, in seconds (10 to 3600), for example
     /// `room-stale lobby 120`; `room-stale lobby --off` puts back the default of 60 seconds
     RoomStale {

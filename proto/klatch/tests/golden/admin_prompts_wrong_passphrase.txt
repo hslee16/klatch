@@ -103,6 +103,11 @@ admin passphrase to approve `admin lease-grace 60 [store <HOME>/rooms.db]`:
 Error: wrong passphrase; nothing was done
 (ended: refused)
 
+### $ klatch admin crossing-cap 5
+admin passphrase to approve `admin crossing-cap 5 [store <HOME>/rooms.db]`: 
+Error: wrong passphrase; nothing was done
+(ended: refused)
+
 ### $ klatch admin room-stale r 120
 admin passphrase to approve `admin room-stale r 120 [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done

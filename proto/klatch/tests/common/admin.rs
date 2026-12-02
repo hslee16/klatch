@@ -35,6 +35,7 @@ pub fn admin_table(h: &Home) -> Vec<(&'static str, Vec<String>)> {
         ("rate-limit", s(&["rate-limit", "30", "60"])),
         ("lease-cap", s(&["lease-cap", "100"])),
         ("lease-grace", s(&["lease-grace", "60"])),
+        ("crossing-cap", s(&["crossing-cap", "5"])),
         ("room-stale", s(&["room-stale", "r", "120"])),
         ("room-ask-lease", s(&["room-ask-lease", "r", "100"])),
         ("room-ask-routing", s(&["room-ask-routing", "r", "off"])),

@@ -337,6 +337,19 @@ fn policy(t: &dyn Transport, act: PolicyAct) -> Result<()> {
                 None => println!("the lease grace is back to its default"),
             }
         }
+        PolicyAct::CrossingCap { cap, off } => {
+            let cap = secs_or_off(cap, off, "crossing-cap")?
+                .map(|n| {
+                    usize::try_from(n)
+                        .map_err(|_| anyhow::anyhow!("the crossing cap is 1 to 10000"))
+                })
+                .transpose()?;
+            t.admin_set_crossing_cap(cap)?;
+            match cap {
+                Some(n) => println!("a member may have {n} crossings waiting for a verdict"),
+                None => println!("the crossing cap is back to its default"),
+            }
+        }
         PolicyAct::RoomStale { room, secs, off } => room_stale(t, &room, (secs, off))?,
         PolicyAct::RoomAskLease { room, secs, off } => room_ask_lease(t, &room, (secs, off))?,
         PolicyAct::RoomAskRouting { room, state } => room_ask_routing(t, &room, state)?,

@@ -1,0 +1,1 @@
+- `klatch admin crossing-cap N` sets how many crossings one member may have waiting for a verdict (1 to 10000), and `klatch admin crossing-cap --off` puts back the default of 20 (#1739).

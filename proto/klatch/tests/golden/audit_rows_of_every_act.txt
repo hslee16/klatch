@@ -6,6 +6,10 @@ a busy holder with no progress keeps its claims for 100 seconds
 the claims of a holder found gone linger 60 seconds
 (ended: ok)
 
+### $ klatch admin crossing-cap 5
+a member may have 5 crossings waiting for a verdict
+(ended: ok)
+
 ### $ klatch admin room-stale r 120
 r: an ask with no claim is reported to its asker after 120 seconds
 (ended: ok)
@@ -239,7 +243,7 @@ largest sessions by bytes injected
 
 admin audit by act
   act               count
-  proof-ok          39
+  proof-ok          40
   canary            2
   rate-limit        2
   unlock-window     2
@@ -252,6 +256,7 @@ admin audit by act
   clear             1
   close             1
   create-room       1
+  crossing-cap      1
   facilitator       1
   grant-rooms       1
   grantor           1
@@ -309,6 +314,8 @@ label order is a < b; the agent cap is back to its default
 <AGE>s ago	lease-cap	100	
 <AGE>s ago	proof-ok		window 60s
 <AGE>s ago	lease-grace	60	
+<AGE>s ago	proof-ok		window 60s
+<AGE>s ago	crossing-cap	5	
 <AGE>s ago	proof-ok		window 60s
 <AGE>s ago	room-stale	r 120	
 <AGE>s ago	proof-ok		window 60s
