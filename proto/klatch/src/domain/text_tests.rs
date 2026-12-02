@@ -443,15 +443,37 @@ fn overlap_ignores_the_invisible_characters_a_claim_may_hold() {
         '\u{e01ef}',
     ] {
         let lookalike = format!("src/a.rs{c}");
-        assert!(overlaps(&lookalike, "src/a.rs"), "{c:?}");
-        assert!(overlaps("src/a.rs", &lookalike), "{c:?}");
-        assert!(overlaps(&format!("sr{c}c"), "src/a.rs"), "{c:?}");
-        assert!(overlaps("src", &format!("src/a{c}.rs")), "{c:?}");
-        assert!(!overlaps(&format!("src/a{c}"), "src/ab"), "{c:?}");
+        assert!(claim_overlaps(&lookalike, "src/a.rs"), "{c:?}");
+        assert!(claim_overlaps("src/a.rs", &lookalike), "{c:?}");
+        assert!(claim_overlaps(&format!("sr{c}c"), "src/a.rs"), "{c:?}");
+        assert!(claim_overlaps("src", &format!("src/a{c}.rs")), "{c:?}");
+        assert!(!claim_overlaps(&format!("src/a{c}"), "src/ab"), "{c:?}");
     }
     // U+3000 is a space, not an invisible mark: it tells names apart
-    assert!(!overlaps("a\u{3000}b", "ab"));
-    assert!(overlaps("a\u{3000}b", "a\u{3000}b"));
+    assert!(!claim_overlaps("a\u{3000}b", "ab"));
+    assert!(claim_overlaps("a\u{3000}b", "a\u{3000}b"));
+}
+
+#[test]
+fn an_ascii_path_is_its_own_claim_key_without_a_copy() {
+    for p in ["", "/", "src/a.rs", "a b/", "ticket:1"] {
+        assert!(
+            matches!(claim_key(p), std::borrow::Cow::Borrowed(q) if q == p),
+            "{p:?}"
+        );
+    }
+    // on ASCII `claim_overlaps` is `overlaps`, the function the Kani proofs cover
+    let pieces = ["/", "a", "b", " "];
+    for a in short_strings(&pieces) {
+        for b in short_strings(&pieces) {
+            assert_eq!(claim_overlaps(&a, &b), overlaps(&a, &b), "{a:?} {b:?}");
+        }
+    }
+    // a path with a non-ASCII letter but no invisible character is not copied either
+    assert!(matches!(
+        claim_key("caf\u{e9}"),
+        std::borrow::Cow::Borrowed(_)
+    ));
 }
 
 #[test]

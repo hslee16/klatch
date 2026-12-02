@@ -7,7 +7,7 @@
 //! ever built from text that needed no change, so it is a command whose arguments are exactly what it shows.
 
 use crate::domain::toolguard::mine_or_unrelated;
-use crate::domain::{Asker, Held, PassiveRefusal, overlaps};
+use crate::domain::{Asker, Held, PassiveRefusal, claim_overlaps};
 
 /// The most holder names one line spells out; the rest are a count.
 const NAMES_SHOWN: usize = 3;
@@ -91,7 +91,7 @@ pub fn pre_edit_warning(targets: &[Vec<String>], held: &[Held], who: &Asker) -> 
             let holders: Vec<&Held> = live
                 .iter()
                 .copied()
-                .filter(|h| spellings.iter().any(|t| overlaps(&h.claim.path, t)))
+                .filter(|h| spellings.iter().any(|t| claim_overlaps(&h.claim.path, t)))
                 .collect();
             (!holders.is_empty()).then(|| (&spellings[0], holders))
         })

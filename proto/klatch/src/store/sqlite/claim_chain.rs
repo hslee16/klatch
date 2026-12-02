@@ -3,7 +3,7 @@
 
 use super::claims::{Attempt, Held};
 use super::{SqliteStore, WAIT_WINDOW_SECS};
-use crate::domain::{Result, overlaps, scopes_collide};
+use crate::domain::{Result, claim_overlaps, scopes_collide};
 use rusqlite::params;
 
 /// A member's refused claim attempt, remembered as a wait.
@@ -19,7 +19,9 @@ pub(super) fn blockers<'a>(node: &str, waits: &[Wait], held: &'a [Held]) -> Vec<
     let mut out = Vec::new();
     for w in waits.iter().filter(|w| w.member == node) {
         let blocks = |h: &&Held| {
-            h.owner != w.member && overlaps(&h.path, &w.path) && scopes_collide(&h.scope, &w.scope)
+            h.owner != w.member
+                && claim_overlaps(&h.path, &w.path)
+                && scopes_collide(&h.scope, &w.scope)
         };
         out.extend(held.iter().filter(blocks).map(|h| h.owner.as_str()));
     }
@@ -92,7 +94,7 @@ pub(super) fn path_waited_for(
         .find(|h| {
             waits.iter().any(|w| {
                 w.member == waiter
-                    && overlaps(&h.path, &w.path)
+                    && claim_overlaps(&h.path, &w.path)
                     && scopes_collide(&h.scope, &w.scope)
             })
         })
@@ -121,7 +123,7 @@ impl SqliteStore {
         for w in &waits {
             for h in held.iter().filter(|h| {
                 h.owner != w.member
-                    && overlaps(&h.path, &w.path)
+                    && claim_overlaps(&h.path, &w.path)
                     && scopes_collide(&h.scope, &w.scope)
                     && reaches(&h.owner, &w.member, &waits, &held)
             }) {

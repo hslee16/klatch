@@ -7,7 +7,7 @@ use super::claim_lapses::Lapsed;
 use super::{SqliteStore, WAIT_WINDOW_SECS};
 use crate::domain::{
     AgedClaim, Error, PASSIVE_REASON, PassiveTaken, Result, SHARED_SCOPE, YIELD_WINDOW_SECS,
-    due_milestone, overlaps, scopes_collide,
+    claim_overlaps, due_milestone, scopes_collide,
 };
 use crate::store::ClaimRequest;
 use rusqlite::params;
@@ -36,7 +36,7 @@ pub(super) struct Held {
 
 /// Whether the live claim `h` refuses the attempt: another member's, overlapping, in a colliding scope.
 fn refuses(h: &Held, req: &Attempt) -> bool {
-    h.owner != req.owner && overlaps(&h.path, req.path) && scopes_collide(&h.scope, req.scope)
+    h.owner != req.owner && claim_overlaps(&h.path, req.path) && scopes_collide(&h.scope, req.scope)
 }
 
 /// A claim path is never empty (#1769): an empty path is the key of a deadlock mark in `claim_yields`, so a claim on
@@ -114,7 +114,10 @@ impl SqliteStore {
             params![req.room, req.owner, req.now - YIELD_WINDOW_SECS],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        for (member, path) in released.into_iter().filter(|(_, p)| overlaps(p, req.path)) {
+        for (member, path) in released
+            .into_iter()
+            .filter(|(_, p)| claim_overlaps(p, req.path))
+        {
             self.exec(
                 "UPDATE claim_yields SET taker=?4, ts=?5 WHERE room=?1 AND member=?2 AND path=?3",
                 params![req.room, member, path, req.owner, req.now],
@@ -274,7 +277,7 @@ impl SqliteStore {
         let held = self.live_claims(req.room)?;
         for w in waits.iter().filter(|w| {
             w.member != req.owner
-                && overlaps(&w.path, req.path)
+                && claim_overlaps(&w.path, req.path)
                 && scopes_collide(&w.scope, req.scope)
                 && reaches(req.owner, &w.member, &waits, &held)
         }) {
@@ -341,7 +344,7 @@ impl SqliteStore {
             params![req.room, req.owner],
             |r| r.get(0),
         )?;
-        for w in mine.into_iter().filter(|w| overlaps(w, req.path)) {
+        for w in mine.into_iter().filter(|w| claim_overlaps(w, req.path)) {
             self.exec(
                 "DELETE FROM claim_waits WHERE room=?1 AND member=?2 AND path=?3",
                 params![req.room, req.owner, w],
@@ -456,7 +459,7 @@ impl SqliteStore {
             .filter(|l| {
                 l.room == req.room
                     && l.owner != req.owner
-                    && overlaps(&l.path, req.path)
+                    && claim_overlaps(&l.path, req.path)
                     && scopes_collide(&l.scope, req.scope)
             })
             .map(|l| l.held)
@@ -605,7 +608,7 @@ impl SqliteStore {
                 // a holder that blocks the wait and waits, through others, for something this member holds
                 let holder = held.iter().find(|h| {
                     h.owner != member
-                        && overlaps(&h.path, &path)
+                        && claim_overlaps(&h.path, &path)
                         && scopes_collide(&h.scope, &scope)
                         && reaches(&h.owner, member, &waits, &held)
                 });

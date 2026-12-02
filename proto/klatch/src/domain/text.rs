@@ -276,17 +276,24 @@ fn trim_slashes(p: &str) -> &str {
     if n == 0 { "/" } else { &p[..n] }
 }
 
-/// a overlaps b if either is a path-component prefix of the other. The invisible characters a claim may hold are not
-/// compared (`claim_key`, #1872).
+/// a overlaps b if either is a path-component prefix of the other. Byte-level and exact: the Kani proofs of #404 cover
+/// this function. Claim paths are compared with `claim_overlaps`.
 pub fn overlaps(a: &str, b: &str) -> bool {
-    let (a, b) = (claim_key(a), claim_key(b));
-    let (a, b) = (trim_slashes(&a), trim_slashes(&b));
+    let (a, b) = (trim_slashes(a), trim_slashes(b));
     // `y` is under `x` when it continues with a `/` right after `x`; the root's prefix is the empty string
     let pre = |x: &str, y: &str| {
         let x = if x == "/" { "" } else { x };
         x == y || (y.starts_with(x) && y.as_bytes().get(x.len()) == Some(&b'/'))
     };
     pre(a, b) || pre(b, a)
+}
+
+/// `overlaps` on two claim paths (#1872): the invisible characters a claim may hold are not compared (`claim_key`), so
+/// `src/a.rs<NBSP>` overlaps `src/a.rs`. An ASCII path is not copied. Every claim conflict check, wait chain, guard and
+/// route goes through this; `overlaps` itself stays the plain function the Kani proofs cover, and `claim_key` is the
+/// identity on ASCII, so the two agree there (a unit test pins it).
+pub fn claim_overlaps(a: &str, b: &str) -> bool {
+    overlaps(&claim_key(a), &claim_key(b))
 }
 
 /// The marker that ends a refusal audit target cut to `MAX_AUDIT_TARGET` (#1755).
