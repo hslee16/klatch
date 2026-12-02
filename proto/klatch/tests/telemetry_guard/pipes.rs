@@ -19,6 +19,7 @@ pub const PIPE_CHECKED_DOCS: &[&str] = &[
     "release/RELEASE-NOTES.template.md",
     "install/install.sh",
     "install/test-install.sh",
+    "proto/linux-keys/Dockerfile",
 ];
 
 /// The programs that run what they are given as a script.

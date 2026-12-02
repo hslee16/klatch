@@ -6,6 +6,7 @@ use super::fetch_lines::{
     Scope, document_problems, fetch_line_problems, fetch_scopes, fetch_scopes_in, read_scope_text,
 };
 use super::installer::{GITHUB_HOSTS, installer_problems};
+use super::pipes::lines_piping_a_download;
 use super::{
     allowed::net_problems, client_feature_problems, feature_bodies_of, holes,
     installer_url_problems, jev_http_problems, jev_http_problems_of, manifest,
@@ -434,6 +435,29 @@ fn every_url_of_the_homebrew_formula_is_judged() {
             "{bad}"
         );
     }
+}
+
+/// #1883: the Linux key custody Dockerfile takes its Rust toolchain from the official image, so it fetches nothing: it is a
+/// checked document, no host is allowed in it, and the old `curl https://sh.rustup.rs | sh` line is refused.
+#[test]
+fn the_linux_keys_dockerfile_fetches_nothing_and_pipes_nothing_into_a_shell() {
+    use super::pipes::PIPE_CHECKED_DOCS;
+    let path = "proto/linux-keys/Dockerfile";
+    assert!(PIPE_CHECKED_DOCS.contains(&path));
+    let scope = fetch_scopes()
+        .into_iter()
+        .find(|s| s.path == path)
+        .expect("in scope");
+    assert!(scope.hosts.is_empty() && !scope.loopback);
+    let old = "RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable\n";
+    assert!(!lines_piping_a_download(old).is_empty());
+    assert!(!document_problems(old, &scope.as_scope()).is_empty());
+    let text = std::fs::read_to_string(repo(path)).unwrap();
+    assert!(lines_piping_a_download(&text).is_empty());
+    assert_eq!(
+        document_problems(&text, &scope.as_scope()),
+        Vec::<String>::new()
+    );
 }
 
 /// #1863: a download run by a shell or interpreter, however the pipe or the shell is written, is found.
