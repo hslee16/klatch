@@ -30,7 +30,18 @@ pub(super) fn allowed_entries() -> Vec<Entry> {
 
 /// The path of a file relative to `src`.
 pub(super) fn rel(file: &str) -> &str {
-    file.split("/src/").nth(1).unwrap_or(file)
+    rel_in(&env!("CARGO_MANIFEST_DIR").replace('\\', "/"), file)
+}
+
+/// `rel` for a crate at `root`: only the exact `root/src/` prefix is taken off, so a checkout whose own path holds a `src`
+/// directory (mounted at `/src`, as `proto/linux-discovery/run.sh` does) is not cut at that one (#1946). A name that is not
+/// under `root` (a planted source in a test) keeps the old reading: what follows its first `/src/`.
+pub(super) fn rel_in<'a>(root: &str, file: &'a str) -> &'a str {
+    let prefix = format!("{}/src/", root.trim_end_matches('/'));
+    match file.strip_prefix(prefix.as_str()) {
+        Some(under_src) => under_src,
+        None => file.split("/src/").nth(1).unwrap_or(file),
+    }
 }
 
 pub(super) fn matches_entry(e: &Echo, a: &[&str; 5]) -> bool {
