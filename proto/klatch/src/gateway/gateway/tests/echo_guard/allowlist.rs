@@ -57,6 +57,8 @@ pub(super) const SCANNED: &[&str] = &["gateway", "session", "keys", "init", "com
 
 /// Single files read as well: the error text of the domain and the store sites that echo a caller.
 const SCANNED_FILES: &[&str] = &[
+    "mediator.rs",
+    "router.rs",
     "main.rs",
     "run.rs",
     "worker.rs",
@@ -88,19 +90,21 @@ const NOT_YET_SCANNED: &[&str] = &[
     "jev",
     "jev.rs",
     "lib.rs",
-    "mediator",
-    "mediator.rs",
     "member",
     "proof",
     "protocol",
     "roles",
-    "router.rs",
     "store",
     "sync.rs",
 ];
 
 /// The entries directly under `src` that hold no production source.
-const NOT_PRODUCTION: &[&str] = &["kani_proofs", "shuttle_tests", "shuttle_tests.rs"];
+const NOT_PRODUCTION: &[&str] = &[
+    "kani_proofs",
+    "mediator",
+    "shuttle_tests",
+    "shuttle_tests.rs",
+];
 
 /// The entries directly under `src` that are neither scanned nor listed as not scanned yet, and the listed ones that
 /// are gone or scanned (each list must stay exact).
