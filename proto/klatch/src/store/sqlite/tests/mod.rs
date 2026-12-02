@@ -45,6 +45,7 @@ mod runs;
 mod schema_equality;
 mod shown;
 mod stats;
+mod stats_ask_close;
 mod stats_events;
 mod stats_fixture;
 mod stats_golden;
