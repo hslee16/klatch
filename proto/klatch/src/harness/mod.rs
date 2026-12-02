@@ -20,6 +20,7 @@ mod liveness;
 mod negotiate;
 mod own_records;
 mod probe;
+mod proc_stat;
 mod process;
 mod ps_snapshot;
 mod pstime;

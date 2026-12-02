@@ -5,10 +5,12 @@
 //! A fake harness is a symlink to `/bin/sh` named for the program under test, so the kernel's `comm` is the symlink
 //! name, as it is for a real `claude`. It runs `sleep 300 &` (killed when the test drops its stdin) so there is a real descendant to start the walk from.
 //! The registry is a fixture directory of `<pid>.json` records written here: the real `~/.claude/sessions` is never
-//! read or written. What this does not observe is a record written by a real Claude Code (#797).
+//! read or written. The shape of a record a real Claude Code writes was observed separately (RESEARCH-NOTES section 59); the fixture records here follow it.
 
 use crate::harness::ancestry::{Miss, find_session};
 use crate::harness::liveness::Liveness;
+use crate::harness::liveness::this_pid_domain;
+use crate::harness::proc_stat::read_start_ticks;
 use crate::harness::process::{ProcessTable, PsTable, squash};
 use crate::harness::record::FsRegistry;
 use crate::store::test_dir::TestDir;
@@ -173,6 +175,64 @@ fn a_record_from_another_pid_domain_is_never_live_here() {
     write_record(&s, f.harness.id(), &start, "darwin");
     assert_eq!(
         find_session(f.child, &PsTable, &s.registry(), "linux"),
+        Err(Miss::Stale(Liveness::OtherDomain))
+    );
+}
+
+// The shape a real Claude Code 2.1.334 writes on Linux (#171, observed 2026-12-02): `procStart` is the start time in clock
+// ticks (field 22 of /proc/<pid>/stat) and `pidDomain` is `linux::pid:[<pid namespace inode>]`.
+
+#[test]
+fn this_process_names_its_pid_namespace_as_real_claude_code_does() {
+    let link = std::fs::read_link("/proc/self/ns/pid").unwrap();
+    assert_eq!(
+        this_pid_domain(),
+        format!("linux::{}", link.to_string_lossy())
+    );
+}
+
+#[test]
+fn the_start_ticks_of_a_real_process_are_what_proc_says() {
+    let s = Scratch::new("ticks");
+    let f = spawn(&s.0, "claude");
+    let ticks = PsTable
+        .start_ticks(f.harness.id())
+        .expect("a live process has start ticks");
+    assert_eq!(Some(ticks), read_start_ticks(f.harness.id()));
+    assert_eq!(PsTable.start_ticks(u32::MAX), None);
+}
+
+#[test]
+fn a_record_in_the_shape_real_claude_code_writes_on_linux_finds_its_session() {
+    let s = Scratch::new("realshape");
+    let f = spawn(&s.0, "claude");
+    let ticks = PsTable.start_ticks(f.harness.id()).unwrap().to_string();
+    write_record(&s, f.harness.id(), &ticks, this_pid_domain());
+    let found =
+        find_session(f.child, &PsTable, &s.registry(), this_pid_domain()).expect("the session");
+    assert_eq!(found.pid, f.harness.id());
+}
+
+#[test]
+fn a_ticks_record_of_a_reused_pid_is_stale() {
+    let s = Scratch::new("realshape-reused");
+    let f = spawn(&s.0, "claude");
+    let other = PsTable.start_ticks(f.harness.id()).unwrap() + 1;
+    write_record(&s, f.harness.id(), &other.to_string(), this_pid_domain());
+    assert_eq!(
+        find_session(f.child, &PsTable, &s.registry(), this_pid_domain()),
+        Err(Miss::Stale(Liveness::Reused))
+    );
+}
+
+#[test]
+fn a_ticks_record_of_another_pid_namespace_is_never_live_here() {
+    let s = Scratch::new("realshape-ns");
+    let f = spawn(&s.0, "claude");
+    let ticks = PsTable.start_ticks(f.harness.id()).unwrap().to_string();
+    write_record(&s, f.harness.id(), &ticks, "linux::pid:[1]");
+    assert_eq!(
+        find_session(f.child, &PsTable, &s.registry(), this_pid_domain()),
         Err(Miss::Stale(Liveness::OtherDomain))
     );
 }

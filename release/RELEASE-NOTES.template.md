@@ -78,7 +78,7 @@ Also known:
 - A key bundle proves a member, not its harness: workers, wire joins and a typed name inside Claude Code are the generic
   floor, so a capability-requiring room refuses them (#880, #881, #1003).
 - The session-end hook cannot mark a member done when its credential idle-expired (#1027).
-- Hand-opened Claude Code sessions are discovered through the harness registry; Linux behaviour is unobserved (#171, #797).
+- Hand-opened Claude Code sessions are discovered through the harness registry; on Linux the registry shape was observed once (an npm-installed Claude Code in a container, RESEARCH-NOTES 59); a native-installer copy, busybox `ps` and WSL are unobserved (#797).
 - Loopback HTTP and MCP are plaintext TCP on 127.0.0.1 or ::1, defended by the bearer credential. Prefer the Unix socket
   or stdio, and never forward or proxy the port: that makes an unprotected network service. Remote transports are not part
   of this release.

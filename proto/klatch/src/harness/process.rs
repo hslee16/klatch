@@ -32,6 +32,13 @@ pub trait ProcessTable {
         None
     }
 
+    /// The start time of `pid` in clock ticks since boot, as a Linux registry record states it (`/proc/<pid>/stat`, #171);
+    /// `None` (the default) for a table that has no such figure, so a record that states its start that way is unreadable here,
+    /// never live.
+    fn start_ticks(&self, _pid: u32) -> Option<u64> {
+        None
+    }
+
     /// `None` when there is no such process and when the table cannot be read; a caller that must tell the two
     /// apart uses `lookup`.
     fn info(&self, pid: u32) -> Option<ProcInfo> {
@@ -69,6 +76,10 @@ pub(crate) const PID_LIMIT: u32 = 4_194_304;
 impl ProcessTable for PsTable {
     fn lookup(&self, pid: u32) -> Lookup {
         PsAt::fixed().lookup(pid)
+    }
+
+    fn start_ticks(&self, pid: u32) -> Option<u64> {
+        crate::harness::proc_stat::read_start_ticks(pid)
     }
 
     fn pin(&self) -> Option<Box<dyn ProcessTable>> {
