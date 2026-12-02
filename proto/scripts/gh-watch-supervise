@@ -9,7 +9,7 @@
 # OPTIONS are the ones the receiver was started with (they are handed to `gh-watch ensure` as they are):
 #   --klatch-bin PATH --as-member NAME --room NAME   required: the claim is read with `klatch claims ROOM`
 #   --out-dir DIR (default $GH_WATCH_DIR or ~/.local/state/klatch-gh-watch)  --port N (default 8787)  --secret-file FILE
-#   --post-min INFO|ALERT  --claim-ttl S  --claim-renew S  --no-claim   (the receiver's own options, handed to ensure too)
+#   --post-min INFO|ALERT  --claim-ttl S  --claim-renew S  --no-claim  --feed-room NAME  --feed-rate N   (the receiver's own options, handed to ensure too)
 # KLATCH_HOME must name the isolated status store (the receiver's own), never ~/.klatch: unset or a path with a .klatch
 # component (case-folded, symlinks resolved) is refused with exit 2 and nothing is run.
 #
@@ -63,18 +63,19 @@ die() { echo "gh-watch-supervise: $*" >&2; exit "${2:-1}"; }
 
 stopping=0 # set by the INT, TERM and HUP trap of the loop: a stop in progress is not a failure to report
 once=0 out_dir="${GH_WATCH_DIR:-${XDG_STATE_HOME:-${HOME:?}/.local/state}/klatch-gh-watch}" port=8787 secret_file=""
-klatch_bin="" member="" room="" post_min="" claim_ttl="" claim_renew="" no_claim=0
+klatch_bin="" member="" room="" post_min="" claim_ttl="" claim_renew="" no_claim=0 feed_room="" feed_rate=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h | --help) usage; exit 0 ;;
     --once) once=1; shift ;;
     --no-claim) no_claim=1; shift ;;
-    --out-dir | --port | --secret-file | --klatch-bin | --as-member | --room | --post-min | --claim-ttl | --claim-renew)
+    --out-dir | --port | --secret-file | --klatch-bin | --as-member | --room | --post-min | --claim-ttl | --claim-renew | --feed-room | --feed-rate)
       [ $# -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --out-dir) out_dir="$2" ;; --port) port="$2" ;; --secret-file) secret_file="$2" ;;
         --klatch-bin) klatch_bin="$2" ;; --as-member) member="$2" ;; --room) room="$2" ;;
         --post-min) post_min="$2" ;; --claim-ttl) claim_ttl="$2" ;; --claim-renew) claim_renew="$2" ;;
+        --feed-room) feed_room="$2" ;; --feed-rate) feed_rate="$2" ;;
       esac
       shift 2 ;;
     *) die "unknown argument $1 (Usage: gh-watch-supervise [--once] --klatch-bin PATH --as-member NAME --room NAME [--out-dir DIR])" ;;
@@ -87,6 +88,10 @@ name_re='^[A-Za-z0-9._-]{1,40}$'
 case "$port" in '' | *[!0-9]*) die "--port must be a number" ;; esac
 case "$post_min" in '' | INFO | ALERT) ;; *) die "--post-min must be INFO or ALERT" ;; esac
 for v in "$claim_ttl" "$claim_renew"; do case "$v" in *[!0-9]*) die "--claim-ttl and --claim-renew must be numbers" ;; esac; done
+# the feed options (#1404) are passed on to every ensure, so a feed survives a supervised restart (#1729)
+[ -z "$feed_room" ] || [ "$feed_room" = feed ] || die "--feed-room must be the room named feed (the only room that starts muted)"
+case "$feed_rate" in *[!0-9]*) die "--feed-rate must be a number" ;; esac
+[ -z "$feed_rate" ] || { [ "$feed_rate" -ge 1 ] && [ "$feed_rate" -le 600 ]; } || die "--feed-rate must be 1 to 600"
 case "$out_dir/" in */.klatch/*) die "--out-dir must not be inside .klatch (never the live store)" ;; esac
 
 gh_watch="${GHWS_GH_WATCH:-$here/gh-watch}"
@@ -312,6 +317,8 @@ restart() {
   [ -z "$claim_ttl" ] || eargs+=(--claim-ttl "$claim_ttl")
   [ -z "$claim_renew" ] || eargs+=(--claim-renew "$claim_renew")
   [ "$no_claim" -eq 0 ] || eargs+=(--no-claim)
+  [ -z "$feed_room" ] || eargs+=(--feed-room "$feed_room")
+  [ -z "$feed_rate" ] || eargs+=(--feed-rate "$feed_rate")
   detached "$gh_watch" "${eargs[@]}" < /dev/null > /dev/null 2>&1 || rc=$?
   rp="$(pid_of_receiver)"
   [ -z "$rp" ] || holder_for "$rp" > "$state/holder"
