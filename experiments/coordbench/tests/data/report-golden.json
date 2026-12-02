@@ -551,6 +551,7 @@
   "onefile": {
    "arms": {
     "B0": {
+     "censored": 0,
      "censored_wall": 0,
      "completed": 4,
      "completion_rate": 0.6666666666666666,
@@ -806,6 +807,7 @@
      ]
     },
     "K2": {
+     "censored": 0,
      "censored_wall": 0,
      "completed": 2,
      "completion_rate": 0.6666666666666666,
@@ -1183,6 +1185,7 @@
   "trivial": {
    "arms": {
     "B0": {
+     "censored": 0,
      "censored_wall": 0,
      "completed": 4,
      "completion_rate": 0.5714285714285714,
@@ -1453,6 +1456,7 @@
      ]
     },
     "B1": {
+     "censored": 1,
      "censored_wall": 1,
      "completed": 5,
      "completion_rate": 0.7142857142857143,
@@ -1724,6 +1728,7 @@
      ]
     },
     "K1": {
+     "censored": 0,
      "censored_wall": 0,
      "completed": 4,
      "completion_rate": 0.6666666666666666,
@@ -1979,6 +1984,7 @@
      ]
     },
     "K2": {
+     "censored": 0,
      "censored_wall": 0,
      "completed": 4,
      "completion_rate": 0.5714285714285714,
@@ -2460,7 +2466,7 @@
      "n_arm": 6,
      "p": 0.13752913752913754,
      "p_holm": null,
-     "p_without_censored": null,
+     "p_without_censored": 0.09307359307359307,
      "primary": false,
      "shift": 0.04000000000000001,
      "shift_ci": [
@@ -2778,7 +2784,7 @@
      "n_arm": 7,
      "p": 0.0048435981093812065,
      "p_holm": null,
-     "p_without_censored": null,
+     "p_without_censored": 0.006567350531116659,
      "primary": false,
      "shift": 0.10000000000000003,
      "shift_ci": [
