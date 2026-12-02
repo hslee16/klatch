@@ -75,6 +75,60 @@ class LaunchdTests(unittest.TestCase):
         self.assertEqual(by[self.FORWARDER_LABEL]["ProgramArguments"][0], os.path.join(HERE, "gh-watch-forward"))
         self.assertIn(os.path.join(self.state, "secret"), by[self.RECEIVER_LABEL]["ProgramArguments"])
 
+    def parsed_plists(self, out):
+        import plistlib
+        return {p["Label"]: p for p in (plistlib.loads(b.encode()) for b in self.plists(out))}
+
+    FEED = ["--feed-room", "feed", "--feed-rate", "5", "--klatch-bin", "/opt/klatch/klatch"]
+
+    def test_the_feed_options_and_the_klatch_binary_go_to_the_receiver_only(self):
+        # a feed started by hand (#1404) went off after a supervised restart because install-launchd refused the options
+        # (#1729); the receiver refuses a feed without --klatch-bin, so that goes with it
+        by = self.parsed_plists(self.install(*self.FEED))
+        rec = by[self.RECEIVER_LABEL]["ProgramArguments"]
+        for flag, value in (("--feed-room", "feed"), ("--feed-rate", "5"), ("--klatch-bin", "/opt/klatch/klatch")):
+            self.assertEqual(rec[rec.index(flag):rec.index(flag) + 2], [flag, value], rec)
+        self.assertEqual(rec[:2], [os.path.join(HERE, "gh-watch"), "serve"])
+        fwd = by[self.FORWARDER_LABEL]["ProgramArguments"]
+        for flag in ("--feed-room", "--feed-rate", "--klatch-bin"):
+            self.assertNotIn(flag, fwd)
+
+    def test_without_feed_options_the_receiver_plist_has_none(self):
+        rec = self.parsed_plists(self.install())[self.RECEIVER_LABEL]["ProgramArguments"]
+        self.assertFalse([a for a in rec if a.startswith("--feed") or a == "--klatch-bin"], rec)
+
+    def test_the_systemd_receiver_unit_gets_the_feed_options_and_the_forwarder_does_not(self):
+        out = self.install("--systemd", *self.FEED)
+        lines = [l for l in out.splitlines() if l.startswith("ExecStart=")]
+        self.assertEqual(len(lines), 2, out)
+        receiver = next(l for l in lines if "gh-watch serve" in l)
+        forwarder = next(l for l in lines if "gh-watch-forward" in l)
+        for text in ("--feed-room feed", "--feed-rate 5", "--klatch-bin /opt/klatch/klatch"):
+            self.assertIn(text, receiver)
+        self.assertNotIn("--feed", forwarder)
+        self.assertNotIn("--klatch-bin", forwarder)
+
+    def test_the_feed_options_are_checked_as_the_receiver_checks_them_and_nothing_is_printed_when_they_fail(self):
+        k = ["--klatch-bin", "/opt/klatch/klatch"]
+        bad_sets = [
+            ["--feed-room", "feed"],                                # no --klatch-bin: the receiver would refuse to start
+            ["--feed-room", "gh-feed", *k],                         # only the room named feed starts muted
+            ["--feed-room", "a b", *k], ["--feed-room", "", *k], ["--feed-room", *k[:1]],
+            ["--feed-room", "feed", "--feed-rate", "0", *k], ["--feed-room", "feed", "--feed-rate", "601", *k],
+            ["--feed-room", "feed", "--feed-rate", "x", *k], ["--feed-room", "feed", "--feed-rate", "-1", *k],
+            ["--feed-room", "feed", "--feed-rate", *k[:1]],
+            ["--feed-room", "feed", "--klatch-bin", "relative/klatch"],   # a plist needs an absolute program path
+            ["--feed-room", "feed", "--klatch-bin", "/opt/has space/klatch"],
+        ]
+        for bad in bad_sets:
+            r = subprocess.run([LAUNCHER, "install-launchd", "--out-dir", self.state, *bad], env=self.env,
+                               capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(r.returncode, 0, bad)
+            self.assertEqual(r.stdout, "", bad)
+            self.assertRegex(r.stderr, "feed|klatch-bin", bad)
+        for good_rate in ("1", "600"):
+            self.install("--feed-room", "feed", "--feed-rate", good_rate, *k)
+
     def test_plutil_lint_when_available(self):
         import shutil
         if not shutil.which("plutil"):

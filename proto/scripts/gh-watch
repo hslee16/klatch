@@ -10,6 +10,7 @@
 #                                       development webhook and PRINTS the delete command; it deletes nothing (#1350)
 #   gh-watch install-launchd [opts]     PRINT two LaunchAgent plists (receiver, forwarder wrapper) and the launchctl commands;
 #                                       --systemd prints systemd user units instead. Writes nothing, runs nothing (#1343)
+#                                       --klatch-bin PATH --feed-room feed --feed-rate N go to the receiver's plist or unit (#1729)
 #   gh-watch ensure [opts]              start ONLY the receiver, detached, if it is down (never the forwarder, never gh); then status
 # serve options: --out-dir DIR --secret-file FILE --port N --klatch-bin PATH --as-member NAME --room NAME
 #                --post-min INFO|ALERT --max-body BYTES --no-claim --claim-ttl S --claim-renew S   (--bind is accepted but only loopback is allowed)
@@ -22,7 +23,7 @@ receiver="$here/gh-watch-receiver.py"
 repo_slug="hslee16/klatch"
 events="pull_request,check_run,workflow_run,push,issues,issue_comment"
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "gh-watch: $*" >&2; exit 2; }
 
 default_out="${GH_WATCH_DIR:-${XDG_STATE_HOME:-${HOME:?}/.local/state}/klatch-gh-watch}"
@@ -87,9 +88,31 @@ cmd_forward_command() {
 # --- install-launchd (#1343): PRINTS only. No file is written, launchctl and gh are never run. -------------------------
 cmd_install_launchd() {
   local systemd=0 args=()
+  feed_args=() # the receiver's feed options and klatch binary (#1404), passed on to its plist or unit so a feed survives a restart (#1729)
+  local feed_room="" feed_rate="" klatch_bin=""
   while [ $# -gt 0 ]; do
-    case "$1" in --systemd) systemd=1; shift ;; *) args+=("$1"); shift ;; esac
+    case "$1" in
+      --systemd) systemd=1; shift ;;
+      --feed-room)
+        [ $# -ge 2 ] || die "install-launchd: --feed-room needs a value"
+        [ "$2" = feed ] || die "install-launchd: --feed-room must be the room named feed (the only room that starts muted)"
+        feed_room="$2"; shift 2 ;;
+      --feed-rate)
+        [ $# -ge 2 ] || die "install-launchd: --feed-rate needs a value"
+        case "$2" in '' | *[!0-9]*) die "install-launchd: --feed-rate must be a number" ;; esac
+        { [ "$2" -ge 1 ] && [ "$2" -le 600 ]; } || die "install-launchd: --feed-rate must be 1 to 600"
+        feed_rate="$2"; shift 2 ;;
+      --klatch-bin)
+        [ $# -ge 2 ] || die "install-launchd: --klatch-bin needs a value"
+        [[ $2 =~ ^/[^[:space:]]+$ ]] || die "install-launchd: --klatch-bin must be an absolute path without spaces (the plist runs it as given)"
+        klatch_bin="$2"; shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
   done
+  [ -z "$feed_room" ] || [ -n "$klatch_bin" ] || die "install-launchd: --feed-room needs --klatch-bin (the receiver posts the feed through it, and refuses to start without it)"
+  [ -z "$klatch_bin" ] || feed_args+=(--klatch-bin "$klatch_bin")
+  [ -z "$feed_room" ] || feed_args+=(--feed-room "$feed_room")
+  [ -z "$feed_rate" ] || feed_args+=(--feed-rate "$feed_rate")
   scan_args ${args[@]+"${args[@]}"}
   [ ${#rest[@]} -eq 0 ] || die "install-launchd: unknown option ${rest[0]}"
   if [ "$systemd" -eq 1 ]; then print_systemd; else print_plists; fi
@@ -103,11 +126,13 @@ here, out, secret, port, label, kind = sys.argv[1:7]
 script = "gh-watch" if kind == "receiver" else "gh-watch-forward"
 args = [here + "/" + script] + (["serve"] if kind == "receiver" else []) + [
     "--out-dir", out, "--secret-file", secret, "--port", port]
+if kind == "receiver":
+    args += sys.argv[7:]  # the feed options, for the receiver only
 d = {"Label": label, "ProgramArguments": args, "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 30,
      "StandardOutPath": out + "/" + kind + ".launchd.out", "StandardErrorPath": out + "/" + kind + ".launchd.err",
      "EnvironmentVariables": {"PATH": "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"}}
 sys.stdout.write(plistlib.dumps(d).decode())
-' "$here" "$out_dir" "$secret_file" "$port" "$1" "$2"
+' "$here" "$out_dir" "$secret_file" "$port" "$1" "$2" ${feed_args[@]+"${feed_args[@]}"}
 }
 
 print_plists() {
@@ -147,6 +172,8 @@ print_plists() {
 }
 
 print_systemd() {
+  local feed_text=""
+  [ ${#feed_args[@]} -eq 0 ] || feed_text=" ${feed_args[*]}" # plain names and numbers only (checked above), so no quoting is needed
   # shellcheck disable=SC2088
   local unitdir='~/.config/systemd/user'
   echo "# Run these yourself; gh-watch never writes a unit file, never runs systemctl and never runs gh."
@@ -159,7 +186,7 @@ print_systemd() {
 Description=klatch gh-watch receiver (loopback)
 
 [Service]
-ExecStart=$here/gh-watch serve --out-dir $out_dir --secret-file $secret_file --port $port
+ExecStart=$here/gh-watch serve --out-dir $out_dir --secret-file $secret_file --port $port${feed_text}
 Restart=always
 RestartSec=30
 StandardOutput=append:$out_dir/receiver.launchd.out

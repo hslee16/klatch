@@ -302,6 +302,20 @@ if grep -q -- '--post-min ALERT' <<< "$ea" && grep -q -- '--claim-ttl 60' <<< "$
 newworld; rc=0; "$sup" --once "${args[@]}" --post-min LOUD > "$fake/out" 2>&1 || rc=$?
 if [ "$rc" -eq 1 ]; then ok "a --post-min that is not INFO or ALERT is refused"; else bad "bad post-min rc=$rc"; fi
 
+# ensure also gets the feed options, so a feed survives a supervised restart (#1729)
+newworld; pid_dead; claim_none; printf '%s\n' "$stuck_ours" > "$fake/stuck.txt"
+"$sup" --once "${args[@]}" --feed-room feed --feed-rate 5 > "$fake/out" 2>&1
+ea="$(grep '^gh-watch ensure' "$fake/calls.log")"
+if grep -q -- '--feed-room feed' <<< "$ea" && grep -q -- '--feed-rate 5' <<< "$ea"; then ok "ensure gets --feed-room and --feed-rate (a restarted receiver keeps its feed)"; else bad "ensure args without the feed options: $ea"; fi
+newworld; pid_dead; claim_none; printf '%s\n' "$stuck_ours" > "$fake/stuck.txt"
+"$sup" --once "${args[@]}" > "$fake/out" 2>&1
+ea="$(grep '^gh-watch ensure' "$fake/calls.log")"
+if [ -n "$ea" ] && ! grep -q -- '--feed' <<< "$ea"; then ok "without feed options ensure gets none"; else bad "ensure args with an unasked feed option: $ea"; fi
+for badopt in "--feed-room|a b" "--feed-room|x;rm" "--feed-room|gh-feed" "--feed-rate|x" "--feed-rate|-1" "--feed-rate|0" "--feed-rate|601"; do
+  newworld; rc=0; "$sup" --once "${args[@]}" "${badopt%%|*}" "${badopt#*|}" > "$fake/out" 2>&1 || rc=$?
+  if [ "$rc" -eq 1 ]; then ok "a bad ${badopt%%|*} value is refused"; else bad "bad feed option '$badopt' rc=$rc"; fi
+done
+
 # the holder record is written after ensure (mutant M8 deleted it)
 newworld; pid_dead; claim_none; printf '%s\n' "$stuck_ours" > "$fake/stuck.txt"; tick
 if [ "$(cat "$st/holder" 2> /dev/null)" = "ghwatch.$alive" ]; then ok "after ensure the receiver's holder name is recorded in the state dir"; else bad "holder record: '$(cat "$st/holder" 2> /dev/null)'"; fi
