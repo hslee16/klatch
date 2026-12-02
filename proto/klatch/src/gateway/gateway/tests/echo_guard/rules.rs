@@ -1,6 +1,7 @@
 //! What counts as safe in an error text, what a format string reads, and the names that make an error text.
 
 use super::lex::Tok;
+use super::roots::{derefs_a_field, is_reference_cast};
 use super::tokens::{close_of, split_args, text_of};
 
 /// One raw echo found: where, the format string and the argument.
@@ -387,7 +388,7 @@ pub(super) fn is_bare_conversion(piece: &[Tok]) -> bool {
 fn is_name_root(piece: &[Tok]) -> bool {
     match piece.first() {
         Some(Tok::Id(_) | Tok::P('[')) => true,
-        Some(Tok::P('(')) => piece.get(1) != Some(&Tok::P('*')),
+        Some(Tok::P('(')) => piece.get(1) != Some(&Tok::P('*')) || derefs_a_field(piece),
         _ => false,
     }
 }
@@ -462,8 +463,10 @@ fn is_value_root(piece: &[Tok]) -> bool {
         Some(Tok::P('(')) => {
             let inner = piece.get(1..close_of(piece, 0)).unwrap_or(&[]);
             let inner = inner.strip_prefix(&[Tok::P('*')]).unwrap_or(inner);
-            is_path_chain(inner)
+            is_path_chain(inner) || is_reference_cast(inner)
         }
+        // a block with a value that may hold a caller value: `{ let why = m; why }.clone()` (#1929)
+        Some(Tok::P('{')) => block_values(piece).any(|v| !is_const_root(v) && is_value_root(v)),
         Some(Tok::P('[')) => piece
             .get(1..close_of(piece, 0))
             .unwrap_or(&[])
@@ -475,7 +478,7 @@ fn is_value_root(piece: &[Tok]) -> bool {
 
 /// Whether the tokens are a path with method calls, `name`, `r.member`, `name.trim()`, `name.trim_matches('x')`: names
 /// and dots, and an argument list only right after a method (not `f(x)` nor `a - b`).
-fn is_path_chain(t: &[Tok]) -> bool {
+pub(super) fn is_path_chain(t: &[Tok]) -> bool {
     let mut k = 0;
     while k < t.len() {
         match &t[k] {
