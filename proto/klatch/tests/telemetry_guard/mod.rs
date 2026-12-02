@@ -40,6 +40,8 @@ mod shapes_1911;
 mod shapes_1926;
 pub mod shell;
 #[cfg(test)]
+mod shell_tests;
+#[cfg(test)]
 mod source_tests;
 
 use std::path::{Path, PathBuf};
