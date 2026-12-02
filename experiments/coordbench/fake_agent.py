@@ -301,7 +301,23 @@ class Agent:
         self.tool("Edit", {"file_path": st["path"], "old_string": st["old"], "new_string": st["new"]}, "ok")
 
     def op_git(self, st, allow):
-        self.bash(["git"] + st["args"], allow)
+        argv = ["git"] + st["args"]
+        if st["args"][:1] != ["pull"]:
+            self.bash(argv, allow)
+            return
+        # a pull that fails for no conflict (a ref being updated by the other agent's push, origin busy under load) is
+        # tried again like `sync` does (#1639); a conflict or a pull that keeps failing is handled as any failed command
+        for _ in range(int(st.get("retries", 8)) - 1):
+            rc, out = self.run_cmd(argv)
+            if rc == 0 or self.unmerged_paths():
+                break
+            time.sleep(0.2)
+        else:
+            self.bash(argv, allow)
+            return
+        self.tool("Bash", {"command": shlex.join(argv)}, out)
+        if rc != 0 and not allow:
+            self.die("command failed (%d): %s" % (rc, shlex.join(argv)))
 
     def op_integrate(self, st, allow):
         self.integrate(st)
