@@ -2,13 +2,48 @@
 //! `FLAGGED` is refused; each in `NOT_FLAGGED` is not an echo.
 //!
 //! Still open (shapes the scanner does not read; each needs the value followed through a pattern, an alias or a
-//! mutation, not a token shape): a tuple pattern in the parameter list; a constructor bound to a name
-//! (`let e = Error::Invalid; e(member)`); a `let` that destructures a tuple.
+//! mutation, not a token shape): none known.
 
 use super::scan::raw_echoes;
 
 /// Shapes that must give at least one raw echo.
 const FLAGGED: &[(&str, &str)] = &[
+    (
+        "a tuple pattern parameter",
+        "pub fn f((a, _b): (String, String)) -> Error { Error::Invalid(a) }",
+    ),
+    (
+        "a tuple pattern parameter whose other element is not text",
+        "pub fn f((a, _n): (String, u32)) -> Error { Error::Invalid(a) }",
+    ),
+    (
+        "a tuple pattern parameter whose text is the second element",
+        "pub fn f((_n, a): (u32, String)) -> Error { Error::Invalid(a) }",
+    ),
+    (
+        "a tuple pattern parameter with mut",
+        "pub fn f((mut a, b): (String, String)) -> Error { a.push('x'); Error::Invalid(a) }",
+    ),
+    (
+        "a constructor bound to a name",
+        "pub fn f(member: String) -> Error { let e = Error::Invalid; e(member) }",
+    ),
+    (
+        "a constructor bound to a name by a path",
+        "pub fn f(member: String) -> Error { let make = crate::domain::Error::Invalid; make(member) }",
+    ),
+    (
+        "a let that destructures a tuple of a field",
+        "fn g(r: Req) -> Error { let (a, _b) = (r.member, 1); Error::Invalid(a) }",
+    ),
+    (
+        "a let that destructures a tuple, second element",
+        "fn g(r: Req) -> Error { let (_n, b) = (1, r.member); Error::Invalid(b) }",
+    ),
+    (
+        "a let that destructures a tuple of a parameter",
+        "pub fn g(member: String) -> Error { let (a, _b) = (member, 1); Error::Invalid(a) }",
+    ),
     (
         "a match arm that rebinds the parameter",
         "pub fn f(member: String) -> Error { match member { m => Error::Invalid(m) } }",
@@ -93,6 +128,38 @@ const FLAGGED: &[(&str, &str)] = &[
 
 /// Neighbours that are not echoes.
 const NOT_FLAGGED: &[(&str, &str)] = &[
+    (
+        "a tuple pattern parameter that is not text",
+        "pub fn f((a, _b): (u32, u32)) -> Error { Error::Invalid(label(a)) }",
+    ),
+    (
+        "a tuple pattern parameter that is shown",
+        "pub fn f((a, _b): (String, String)) -> Error { Error::Invalid(shown(&a)) }",
+    ),
+    (
+        "a constructor bound to a name and given a literal",
+        "pub fn f() -> Error { let e = Error::Invalid; e(\"fixed\".to_string()) }",
+    ),
+    (
+        "a name bound to a path that is not a constructor",
+        "pub fn f(member: String) -> Error { let e = other::build; e(member) }",
+    ),
+    (
+        "a tuple let of a parameter that is not text",
+        "pub fn g(count: u32) -> Error { let (a, _b) = (count, 1); Error::Invalid(a) }",
+    ),
+    (
+        "a name bound to something that is not a constructor",
+        "pub fn f(member: String) -> Error { let e = helper; e(shown(&member)) }",
+    ),
+    (
+        "a let that destructures a tuple, the other element is the field",
+        "fn g(r: Req) -> Error { let (a, _b) = (1, r.member); Error::Invalid(label(a)) }",
+    ),
+    (
+        "a let that destructures a tuple of shown values",
+        "fn g(r: Req) -> Error { let (a, _b) = (shown(&r.member), 1); Error::Invalid(a) }",
+    ),
     (
         "a match arm of a shown value",
         "pub fn f(member: String) -> Error { match member { m => Error::Invalid(shown(&m)) } }",

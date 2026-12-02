@@ -168,12 +168,52 @@ fn fn_param_names(code: &Code, open: usize, close: usize) -> Vec<String> {
 /// (`std::string::String`) or by an alias of the file (`type S = String;`, #1918).
 fn owned_params(code: &Code, open: usize, close: usize) -> Vec<String> {
     let aliases = string_aliases(code);
-    (open + 1..close)
+    let mut names: Vec<String> = (open + 1..close)
         .filter(|&j| {
             code.p(j + 1, ':') && !code.p(j + 2, ':') && is_string_type(code, j + 2, &aliases)
         })
         .filter_map(|j| code.id(j).map(str::to_string))
-        .collect()
+        .collect();
+    // a tuple pattern parameter: `(a, b): (String, u32)` owns `a`, the element whose type is `String` (#1918)
+    for j in open + 1..close {
+        let pattern = code.p(j, '(') && (code.prev_p(j, ',') || j == open + 1);
+        let typed = pattern && code.p(code.close(j) + 1, ':') && code.p(code.close(j) + 2, '(');
+        if !typed {
+            continue;
+        }
+        let types = code.close(j) + 2;
+        let (pattern_at, type_at) = (elements(code, j), elements(code, types));
+        for (n, &t) in type_at.iter().enumerate() {
+            if !is_string_type(code, t, &aliases) {
+                continue;
+            }
+            let from = pattern_at.get(n).copied().unwrap_or(code.close(j));
+            let to = pattern_at.get(n + 1).map_or(code.close(j), |next| next - 1);
+            names.extend(
+                (from..to)
+                    .filter_map(|k| code.id(k))
+                    .filter(|id| *id != "mut" && *id != "ref")
+                    .map(str::to_string),
+            );
+        }
+    }
+    names
+}
+
+/// The token index where each element of the tuple type or value that opens at `open` starts.
+pub(super) fn elements(code: &Code, open: usize) -> Vec<usize> {
+    let close = code.close(open);
+    let mut starts = vec![open + 1];
+    let mut depth = 0i32;
+    for (k, tok) in code.t.iter().enumerate().take(close).skip(open + 1) {
+        match tok {
+            Tok::P('(' | '[' | '{' | '<') => depth += 1,
+            Tok::P(')' | ']' | '}' | '>') => depth -= 1,
+            Tok::P(',') if depth == 0 => starts.push(k + 1),
+            _ => {}
+        }
+    }
+    starts
 }
 
 /// The names the file gives `String` by `type NAME = String;` (or by a path to it).
