@@ -53,12 +53,18 @@ pub(super) fn allowed(e: &Echo) -> bool {
 }
 
 /// The directories the guard reads (relative to `src`).
-pub(super) const SCANNED: &[&str] = &["gateway", "session", "keys", "init", "commands"];
+pub(super) const SCANNED: &[&str] = &["gateway", "session", "keys", "init", "commands", "admin"];
 
 /// Single files read as well: the error text of the domain and the store sites that echo a caller.
 const SCANNED_FILES: &[&str] = &[
     "mediator.rs",
     "router.rs",
+    "main.rs",
+    "run.rs",
+    "worker.rs",
+    "anchor.rs",
+    "roles.rs",
+    "judge.rs",
     "domain/error.rs",
     "domain/labels.rs",
     "store/sqlite/releases.rs",
@@ -70,8 +76,6 @@ const SCANNED_FILES: &[&str] = &[
 /// `SCANNED_FILES` are read): reviewing the raw echoes there is left for #1865. A new directory or file at the top of
 /// `src` fails the guard until it is scanned or listed here (#1849).
 const NOT_YET_SCANNED: &[&str] = &[
-    "admin",
-    "anchor.rs",
     "args",
     "clap_safe.rs",
     "client",
@@ -85,18 +89,13 @@ const NOT_YET_SCANNED: &[&str] = &[
     "init_codex.rs",
     "jev",
     "jev.rs",
-    "judge.rs",
     "lib.rs",
-    "main.rs",
     "member",
     "proof",
     "protocol",
     "roles",
-    "roles.rs",
-    "run.rs",
     "store",
     "sync.rs",
-    "worker.rs",
 ];
 
 /// The entries directly under `src` that hold no production source.
@@ -115,7 +114,9 @@ pub(super) fn unlisted_and_stale_top_entries() -> (Vec<String>, Vec<&'static str
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
         .collect();
-    let listed = |n: &str| NOT_YET_SCANNED.contains(&n) || NOT_PRODUCTION.contains(&n);
+    let listed = |n: &str| {
+        NOT_YET_SCANNED.contains(&n) || NOT_PRODUCTION.contains(&n) || SCANNED_FILES.contains(&n)
+    };
     let unlisted = names
         .iter()
         .filter(|n| !SCANNED.contains(&n.as_str()) && !listed(n))
@@ -124,7 +125,9 @@ pub(super) fn unlisted_and_stale_top_entries() -> (Vec<String>, Vec<&'static str
     let stale = NOT_YET_SCANNED
         .iter()
         .chain(NOT_PRODUCTION)
-        .filter(|n| !names.iter().any(|x| x == *n) || SCANNED.contains(n))
+        .filter(|n| {
+            !names.iter().any(|x| x == *n) || SCANNED.contains(n) || SCANNED_FILES.contains(n)
+        })
         .copied()
         .collect();
     (unlisted, stale)
