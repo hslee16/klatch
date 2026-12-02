@@ -176,6 +176,34 @@ fn a_word_that_begins_with_a_lookalike_is_caught() {
 }
 
 #[test]
+fn a_term_with_a_symbol_or_a_space_written_backwards_is_refused_as_a_whole_word() {
+    // #1821
+    let g = with_term("quokka.internal");
+    assert!(refused_as_scrub(&g, "lanretni.akkouq"));
+    assert!(refused_as_scrub(&g, "host: LANRETNI.AKKOUQ, ok"));
+    let g = with_term("Quillfeather Logistics");
+    assert!(refused_as_scrub(&g, "scitsigol rehtaeflliuq"));
+    assert!(refused_as_scrub(
+        &g,
+        "see scitsigol\u{200b} rehtaefll\u{456}uq"
+    ));
+    // not inside a longer word
+    g.post(&alice(), "r", "xscitsigol rehtaeflliuqx").unwrap();
+}
+
+#[test]
+fn a_plain_word_term_is_never_refused_for_its_reverse() {
+    // `reward` backwards is `drawer`: the floor leaves a letters-only term to the rules judge, which holds it (#1821)
+    let g = with_term("reward");
+    g.post(&alice(), "r", "the drawer is stuck").unwrap();
+    let g = with_term("stressed");
+    g.post(&alice(), "r", "desserts for all").unwrap();
+    // short terms with a symbol are not read backwards either
+    let g = with_term("a.b-c");
+    g.post(&alice(), "r", "c-b.a").unwrap();
+}
+
+#[test]
 fn a_filler_or_braille_blank_between_words_is_caught() {
     let g = with_term("Caf\u{e9} Noir");
     for sep in ["\u{3164}", "\u{ffa0}", "\u{2800}", "\u{3164}\u{3164}"] {

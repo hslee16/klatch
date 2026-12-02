@@ -39,6 +39,25 @@ impl FloorText {
             || self.skeleton_contains(term)
     }
 
+    /// What the scrub floor refuses: `contains`, or the term written backwards as a whole word (#1821). The reversed
+    /// reading applies only to a term that no ordinary word spells backwards (`reversible`); a letters-only term such as
+    /// `reward` (`drawer`) is left to the rules judge, which holds it.
+    pub(crate) fn refuses(&self, term: &str) -> bool {
+        self.contains(term) || self.contains_reversed(term)
+    }
+
+    fn contains_reversed(&self, term: &str) -> bool {
+        let folded = fold_lower(term);
+        if !reversible(&folded) {
+            return false;
+        }
+        let wanted: String = folded.chars().rev().collect();
+        self.folded.match_indices(&wanted).any(|(at, m)| {
+            !alphanumeric_before(&self.folded, at)
+                && !alphanumeric_after(&self.folded, at + m.len())
+        })
+    }
+
     /// A filler or blank between two words reads as a separator: `Cafe<U+3164>Noir` is `Cafe Noir` (the reading that
     /// drops it, the folded view, stays for a filler inside a word).
     fn spaced_contains(&self, term: &str) -> bool {
@@ -66,4 +85,27 @@ fn found(hay: &str, wanted: &str) -> bool {
 
 fn has_letter_outside_ascii(text: &str) -> bool {
     text.chars().any(|c| !c.is_ascii() && c.is_alphabetic())
+}
+
+/// Whether a folded term may be read backwards: at least `REVERSED_MIN_CHARS` characters, at least four letters, and a
+/// digit, space or symbol, so a plain word (the reverse of which may be another word) is never one, and a hostname, an
+/// identifier or a two-word name (whose reverse is not ordinary text) is.
+fn reversible(folded: &str) -> bool {
+    folded.chars().count() >= REVERSED_MIN_CHARS
+        && folded.chars().filter(|c| c.is_alphabetic()).count() >= 4
+        && folded.chars().any(|c| !c.is_alphabetic())
+}
+
+/// A reversible term has at least this many characters.
+const REVERSED_MIN_CHARS: usize = 8;
+
+fn alphanumeric_before(hay: &str, at: usize) -> bool {
+    hay[..at]
+        .chars()
+        .next_back()
+        .is_some_and(char::is_alphanumeric)
+}
+
+fn alphanumeric_after(hay: &str, at: usize) -> bool {
+    hay[at..].chars().next().is_some_and(char::is_alphanumeric)
 }
