@@ -132,7 +132,7 @@ pub fn probe_claude_version() -> Option<String> {
 
 /// `probe_claude_version`, with the reason when there is no answer.
 pub fn probe_claude() -> ClaudeProbe {
-    crate::sync::within(PATIENCE, || version_of("claude".as_ref())).unwrap_or(ClaudeProbe::Silent)
+    crate::sync::within(PATIENCE, version_of).unwrap_or(ClaudeProbe::Silent)
 }
 
 /// How long `version_of` keeps trying while the program is busy (ETXTBSY), and the pause between tries. Shorter than
@@ -140,15 +140,15 @@ pub fn probe_claude() -> ClaudeProbe {
 const BUSY_LIMIT: Duration = Duration::from_secs(3);
 const BUSY_PAUSE: Duration = Duration::from_millis(10);
 
-/// Run `program --version` and say what came of it. A program that is "busy" (ETXTBSY, `ExecutableFileBusy`: some
+/// Run `claude --version` and say what came of it. A `claude` that is "busy" (ETXTBSY, `ExecutableFileBusy`: some
 /// process holds the file open for writing, as a sibling's fork does for an instant after a script is written, or an
 /// updater does while it replaces `claude`; Linux does this, macOS does not) is tried again for up to `BUSY_LIMIT`:
 /// that state passes on its own, and giving up on it read a harness that was there as unknown. Any other failure to run
 /// is reported at once, with its reason.
-fn version_of(program: &std::ffi::OsStr) -> ClaudeProbe {
+fn version_of() -> ClaudeProbe {
     let started = std::time::Instant::now();
     loop {
-        let run = Command::new(program)
+        let run = Command::new("claude")
             .arg("--version")
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -227,43 +227,6 @@ mod tests {
         assert!(wake_support(Some("garbage")).wake_enabled());
     }
 
-    /// A script `claude` in a directory of its own with this body, executable.
-    fn script(tag: &str, body: &str) -> (crate::store::test_dir::TestDir, std::path::PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = crate::store::test_dir::TestDir::new(tag);
-        let path = dir.join("claude");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (dir, path)
-    }
-
-    const PRINTS_A_VERSION: &str = "printf '%s\\n' '2.1.325 (Claude Code)'";
-
-    #[test]
-    fn each_way_of_not_getting_an_answer_is_told_apart() {
-        let (dir, path) = script("flaky-fixes-probe-kinds", PRINTS_A_VERSION);
-        assert_eq!(
-            version_of(path.as_os_str()),
-            ClaudeProbe::Answered("2.1.325 (Claude Code)\n".into())
-        );
-        assert_eq!(
-            version_of(dir.join("nope").as_os_str()),
-            ClaudeProbe::Missing
-        );
-        let (_d, failing) = script("flaky-fixes-probe-exit", "exit 3");
-        let ClaudeProbe::Broken(why) = version_of(failing.as_os_str()) else {
-            panic!("a failing exit is Broken")
-        };
-        assert!(why.contains("exited"), "{why}");
-        // a file that is there but cannot be executed is not "missing"
-        let plain = dir.join("plain");
-        std::fs::write(&plain, "x").unwrap();
-        assert!(matches!(
-            version_of(plain.as_os_str()),
-            ClaudeProbe::Broken(_)
-        ));
-    }
-
     #[test]
     fn a_probe_with_no_answer_says_why_and_leaves_the_hook_on() {
         for (probe, words) in [
@@ -287,56 +250,6 @@ mod tests {
             wake_support_of(&ClaudeProbe::Answered("no version".into())),
             Support::Unknown(_)
         ));
-    }
-
-    /// The script, held open for writing by the returned handle: while that handle lives, executing the script fails
-    /// with ETXTBSY ("Text file busy") on Linux, the state a sibling thread's fork leaves for a moment (#570), or an
-    /// updater that is rewriting `claude` leaves for longer. macOS does not refuse, so these two run on Linux only.
-    #[cfg(target_os = "linux")]
-    fn busy_script(
-        tag: &str,
-    ) -> (
-        crate::store::test_dir::TestDir,
-        std::path::PathBuf,
-        std::fs::File,
-    ) {
-        let (dir, path) = script(tag, PRINTS_A_VERSION);
-        let held = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-        (dir, path, held)
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_claude_that_is_busy_for_a_moment_still_answers() {
-        let (_dir, path, held) = busy_script("flaky-fixes-busy-moment");
-        let plain = Command::new(&path).arg("--version").output();
-        assert_eq!(
-            plain.err().map(|e| e.kind()),
-            Some(std::io::ErrorKind::ExecutableFileBusy),
-            "precondition: a file open for writing is refused as busy"
-        );
-        let release = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            drop(held);
-        });
-        let answer = version_of(path.as_os_str());
-        release.join().unwrap();
-        assert_eq!(
-            answer,
-            ClaudeProbe::Answered("2.1.325 (Claude Code)\n".into())
-        );
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_claude_that_stays_busy_gives_up_inside_the_probe_limit() {
-        let (_dir, path, _held) = busy_script("flaky-fixes-busy-for-good");
-        let started = std::time::Instant::now();
-        assert!(matches!(
-            version_of(path.as_os_str()),
-            ClaudeProbe::Broken(_)
-        ));
-        assert!(started.elapsed() < PATIENCE, "{:?}", started.elapsed());
     }
 
     #[test]

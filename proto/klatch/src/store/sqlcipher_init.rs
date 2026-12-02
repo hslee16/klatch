@@ -7,8 +7,9 @@
 //! process from several threads at once (the server opening a store for two members that join together) can hit it.
 //!
 //! The fix is to have one thread run the start-up while the rest wait for it: every place that opens a database first
-//! calls `sqlcipher_ready`, a `Once`, so the thread that arrives first runs `sqlite3_initialize` to the end and the
-//! others block until it has. the test below fails if a place that opens a database skips it.
+//! calls `sqlcipher_ready`, a `Once`, so the thread that arrives first opens one throwaway in-memory connection, which
+//! runs `sqlite3_initialize` to the end, and the others block until it has. The test below fails if a place that opens a
+//! database skips it.
 
 use std::sync::Once;
 
@@ -18,9 +19,10 @@ static READY: Once = Once::new();
 /// every `Connection::open*` (a guard test checks that).
 pub(crate) fn sqlcipher_ready() {
     READY.call_once(|| {
-        // SAFETY: `sqlite3_initialize` may be called at any time, from any thread, and more than once.
-        // Its result is not needed: a failed start-up shows as an error from the open that follows.
-        let _ = unsafe { rusqlite::ffi::sqlite3_initialize() };
+        // Opening a connection makes rusqlite call `sqlite3_initialize` (through its threading-mode check) on this
+        // thread, which runs SQLCipher's start-up to the end before the open returns, with no unsafe code here. Its
+        // result is not needed: a failed start-up shows as an error from the open that follows.
+        let _ = rusqlite::Connection::open_in_memory();
     });
 }
 
