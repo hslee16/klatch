@@ -1,18 +1,21 @@
 //! The scan of one file: the format strings that reach an error text, a `push_str` into a message a sink reads, and
-//! the arguments of a sink that concatenate or convert a value with no format string.
+//! the arguments of a sink that concatenate or convert a value with no format string. The moved values (a field or a
+//! parameter put into the text with no conversion) are in `moved_value`.
+
+mod moved_value;
 
 use super::cli_file::is_cli_file;
-use super::exempt::{Exemption, in_arm_pattern, in_let_pattern, let_init, rebinds};
-use super::items::{Func, Items, elements};
+use super::exempt::{Exemption, let_init};
+use super::items::{Items, Let};
 use super::lex::Tok;
 use super::log_fields::{is_log_macro, log_field_value, template_at};
 use super::rules::{
-    Echo, FORMAT_MACROS, MOVING_SINKS, NON_TEXT_FIELDS, SHOWN, SINKS, always_a_sink,
-    always_a_sink_in_cli, block_values, field_and_value, holds_only_format_args,
-    is_bare_conversion, is_const_root, is_safe, placeholder_values,
+    Echo, FORMAT_MACROS, NON_TEXT_FIELDS, SHOWN, always_a_sink, always_a_sink_in_cli, block_values,
+    field_and_value, holds_only_format_args, is_bare_conversion, is_safe, placeholder_values,
 };
 use super::sinks::{Sinks, Span};
-use super::tokens::{Code, close_of, split_args};
+use super::tokens::{Code, split_args};
+use moved_value::{is_field_path, unparenthesised};
 
 /// The raw echoes in the source of one file.
 pub(super) fn raw_echoes(file: &str, src: &str) -> Vec<Echo> {
@@ -54,6 +57,40 @@ const LET_HOPS: usize = 4;
 /// Whether `k` is strictly inside one of the spans.
 fn strictly_in(spans: &[Span], k: usize) -> bool {
     spans.iter().any(|&(a, b)| a < k && k < b)
+}
+
+/// The tokens without a leading `&`.
+fn strip_ref(tokens: &[Tok]) -> &[Tok] {
+    tokens.strip_prefix(&[Tok::P('&')]).unwrap_or(tokens)
+}
+
+/// Whether the added value of a mutation is a length or a count (`v.len()`, `it.count()`), which is a number.
+fn is_counted(arg: &[Tok]) -> bool {
+    let name = arg.len().checked_sub(3).and_then(|i| arg.get(i));
+    arg.ends_with(&[Tok::P('('), Tok::P(')')])
+        && matches!(name, Some(Tok::Id(m)) if m == "len" || m == "count")
+}
+
+/// Whether the added value of a mutation is safe, or a length or a count.
+fn is_plain_value(arg: &[Tok]) -> bool {
+    is_safe(arg) || is_counted(arg)
+}
+
+/// Where the statement that starts at `from` ends: its `;`, or the bracket that closes the group it is in.
+fn statement_end(code: &Code, from: usize) -> usize {
+    let mut depth = 0i32;
+    let mut end = from;
+    while end < code.len() {
+        match &code.t[end] {
+            Tok::P('(' | '[' | '{') => depth += 1,
+            Tok::P(')' | ']' | '}') if depth == 0 => break,
+            Tok::P(')' | ']' | '}') => depth -= 1,
+            Tok::P(';') if depth == 0 => break,
+            _ => {}
+        }
+        end += 1;
+    }
+    end
 }
 
 impl Scan<'_> {
@@ -108,24 +145,11 @@ impl Scan<'_> {
             }
             // write!(f, "..", args): the first piece is the writer; assert!(cond, "..", args): the condition
             let first = template_at(m, &args);
-            // the structured fields of a log macro come before its message: `warn!(member = %m, "text")` (#1920)
-            for field in args[..first.min(args.len())]
-                .iter()
-                .filter(|_| is_log_macro(m))
-            {
-                let value = log_field_value(field);
-                if !value.is_empty() && !is_safe(value) {
-                    found.push(self.echo(k, "<field>", value));
-                }
-            }
+            found.extend(self.field_echoes(k, m, &args[..first.min(args.len())]));
             let Some(Tok::Str(template)) = args.get(first).and_then(|a| a.first()) else {
                 continue;
             };
-            for arg in placeholder_values(template, &args[first + 1..]) {
-                if !is_safe(&arg) {
-                    found.push(self.echo(k, template, &arg));
-                }
-            }
+            found.extend(self.placeholder_echoes(k, template, &args[first + 1..]));
             if holds_only_format_args(m) {
                 seen.push((k, end));
             }
@@ -133,14 +157,38 @@ impl Scan<'_> {
         seen
     }
 
+    /// The structured fields of a log macro come before its message: `warn!(member = %m, "text")` (#1920).
+    fn field_echoes(&self, k: usize, m: &str, fields: &[&[Tok]]) -> Vec<Echo> {
+        if !is_log_macro(m) {
+            return Vec::new();
+        }
+        let values = fields.iter().map(|field| log_field_value(field));
+        values
+            .filter(|value| !value.is_empty() && !is_safe(value))
+            .map(|value| self.echo(k, "<field>", value))
+            .collect()
+    }
+
+    /// The placeholders of the format string `template` of the macro at `k` whose value is not safe.
+    fn placeholder_echoes(&self, k: usize, template: &str, args: &[&[Tok]]) -> Vec<Echo> {
+        placeholder_values(template, args)
+            .into_iter()
+            .filter(|arg| !is_safe(arg))
+            .map(|arg| self.echo(k, template, &arg))
+            .collect()
+    }
+
     /// Whether `write!(msg, ..)` or `writeln!(msg, ..)` at `k` writes into a plain-named message that a sink reads (#1918).
     fn writes_into_a_message(&self, m: &str, args: &[&[Tok]], k: usize) -> bool {
         let [Tok::Id(msg)] = args.first().copied().unwrap_or(&[]) else {
             return false;
         };
-        matches!(m, "write" | "writeln")
-            && (self.sinks.read.contains(msg.as_str())
-                || self.sinks.reached_name(self.items, msg, k))
+        matches!(m, "write" | "writeln") && self.is_message_a_sink_reads(msg, k)
+    }
+
+    /// Whether the plain name `msg`, used at `k`, is a message that a sink reads, by name or through other lets.
+    fn is_message_a_sink_reads(&self, msg: &str, k: usize) -> bool {
+        self.sinks.read.contains(msg) || self.sinks.reached_name(self.items, msg, k)
     }
 
     /// The receiver and the added value of a mutation of a message at `k`: `recv.push_str(..)`, `recv.extend(..)` and
@@ -157,19 +205,7 @@ impl Scan<'_> {
         // `recv += value;`: the value runs to the `;` that ends the statement
         let compound = code.p(k, '+') && code.p(k + 1, '=') && !code.p(k + 2, '=');
         let recv = code.id(k.checked_sub(1)?).filter(|_| compound)?;
-        let mut depth = 0i32;
-        let mut end = k + 2;
-        while end < code.len() {
-            match &code.t[end] {
-                Tok::P('(' | '[' | '{') => depth += 1,
-                Tok::P(')' | ']' | '}') if depth == 0 => break,
-                Tok::P(')' | ']' | '}') => depth -= 1,
-                Tok::P(';') if depth == 0 => break,
-                _ => {}
-            }
-            end += 1;
-        }
-        Some((recv, &code.t[k + 2..end]))
+        Some((recv, &code.t[k + 2..statement_end(code, k + 2)]))
     }
 
     /// A value added to a message that a sink reads, outside any format macro: `push_str`, `extend` and `+=`.
@@ -178,11 +214,10 @@ impl Scan<'_> {
             let Some((recv, arg)) = self.message_mutation_at(k) else {
                 continue;
             };
-            let into_a_message =
-                self.sinks.read.contains(recv) || self.sinks.reached_name(self.items, recv, k);
-            let counted = arg.ends_with(&[Tok::P('('), Tok::P(')')])
-                && matches!(arg.len().checked_sub(3).and_then(|i| arg.get(i)), Some(Tok::Id(m)) if m == "len" || m == "count");
-            if into_a_message && !counted && !is_safe(arg) && !covers(formats, k) {
+            if is_plain_value(arg) || covers(formats, k) {
+                continue;
+            }
+            if self.is_message_a_sink_reads(recv, k) {
                 found.push(self.echo(k, "<push_str>", arg));
             }
         }
@@ -197,24 +232,27 @@ impl Scan<'_> {
                 found.push(self.echo(a, "<concatenation>", inner));
             }
             let values = split_args(inner).into_iter().filter_map(text_value);
-            for value in values {
-                if self.is_raw_conversion(a, value) {
-                    found.push(self.echo(a, "<expression>", value));
-                } else if self.is_moved_value(a, value) {
-                    found.push(self.echo(a, "<moved>", value));
-                } else if let Some(init) = self
-                    .calls_a_free_helper(a)
-                    .then(|| {
-                        leaves(value)
-                            .into_iter()
-                            .find_map(|v| self.let_conversion(a, v))
-                    })
-                    .flatten()
-                {
-                    found.push(self.echo(a, "<let>", init));
-                }
-            }
+            let kinds = values.filter_map(|value| self.value_echo(a, value));
+            found.extend(kinds.map(|(template, arg)| self.echo(a, template, arg)));
         }
+    }
+
+    /// The echo of one value of the sink opened at `a`, with the template that names its kind: a raw conversion, a
+    /// moved value, or a conversion that a let before the sink made.
+    fn value_echo<'s>(&'s self, a: usize, value: &'s [Tok]) -> Option<(&'static str, &'s [Tok])> {
+        if self.is_raw_conversion(a, value) {
+            return Some(("<expression>", value));
+        }
+        if self.is_moved_value(a, value) {
+            return Some(("<moved>", value));
+        }
+        if !self.calls_a_free_helper(a) {
+            return None;
+        }
+        leaves(value)
+            .into_iter()
+            .find_map(|v| self.let_conversion(a, v))
+            .map(|init| ("<let>", init))
     }
 
     /// Whether the sink in `(a, b)` holds a `+` outside any format macro (and is not empty).
@@ -250,26 +288,17 @@ impl Scan<'_> {
     /// function: `let m = member.to_string(); Error::Invalid(m)`, also through other lets of a plain name. The nearest
     /// let of the name is read; a name that is bound again to a safe value is not an echo (#1910).
     fn let_conversion(&self, a: usize, value: &[Tok]) -> Option<&[Tok]> {
-        let value = value.strip_prefix(&[Tok::P('&')]).unwrap_or(value);
-        let [Tok::Id(first)] = value else {
+        let [Tok::Id(first)] = strip_ref(value) else {
             return None;
         };
         if first == "_" {
             return None;
         }
-        let f = self.items.fn_start_at(a);
         let mut name = first.as_str();
         for _ in 0..LET_HOPS {
-            let l = self
-                .items
-                .lets
-                .iter()
-                .filter(|l| l.name == name && l.start < a && self.items.fn_start_at(l.start) == f)
-                .max_by_key(|l| l.start)?;
-            let init = let_init(self.code, l);
-            let init = init.strip_prefix(&[Tok::P('&')]).unwrap_or(init);
-            let moved = is_field_path(init) && self.is_moving_sink(a);
-            if (is_bare_conversion(init) || moved) && !self.exemption().holds(l.start, init) {
+            let l = self.nearest_let(name, a)?;
+            let init = strip_ref(let_init(self.code, l));
+            if self.let_converts(a, l.start, init) {
                 return Some(init);
             }
             let [Tok::Id(next)] = init else {
@@ -280,155 +309,21 @@ impl Scan<'_> {
         None
     }
 
-    /// Whether a sink argument (in the constructor opened at `a`) moves a value into the text
-    /// with no conversion: a bare field path (`req.member`), or a bare `String` parameter of a public function, whose callers
-    /// in other files are not read (#1870). A private helper's parameter is read at its callers instead.
-    fn is_moving_sink(&self, a: usize) -> bool {
-        self.code.prev_id(a).is_some_and(|s| {
-            MOVING_SINKS.contains(&s)
-                || (!SINKS.contains(&s) && self.sinks.error_names.iter().any(|n| n == s))
-        })
+    /// The nearest let of `name` before the sink at `a`, in the function that holds the sink.
+    fn nearest_let(&self, name: &str, a: usize) -> Option<&Let> {
+        let f = self.items.fn_start_at(a);
+        self.items
+            .lets
+            .iter()
+            .filter(|l| l.name == name && l.start < a && self.items.fn_start_at(l.start) == f)
+            .max_by_key(|l| l.start)
     }
 
-    fn is_moved_value(&self, a: usize, value: &[Tok]) -> bool {
-        if !self.is_moving_sink(a) || is_safe(value) {
-            return false;
-        }
-        // a parenthesised value moves what is inside: `Error::Invalid((m))` (#1929)
-        if let Some(inner) = unparenthesised(value) {
-            return self.is_moved_value(a, inner);
-        }
-        // a block, `if` or `match` argument moves what each of its branches gives (#1902)
-        if block_values(value).any(|v| !is_const_root(v) && self.is_moved_value(a, v)) {
-            return true;
-        }
-        // `req.member`, `req.pair.0`, and the value a `std::mem::take(&mut req.member)` moves out (#1918)
-        let field_path = is_field_path(value) || is_field_path(taken(value));
-        let [Tok::Id(name)] = value else {
-            return field_path;
-        };
-        if self.is_moved_by_a_tuple_let(name, a) {
-            return true;
-        }
-        self.items.fns.iter().any(|f| {
-            f.public
-                && f.start <= a
-                && a <= f.end
-                && ((f.owned.contains(name) && !rebinds(self.code, f.start, a, name))
-                    || self.is_alias_of_a_parameter(f, name, a))
-        })
-    }
-
-    /// Whether `name`, used at `a`, is bound by `let (x, name) = (v, w);` to the element that is a bare field path or a
-    /// text parameter of the public function around it (#1918).
-    fn is_moved_by_a_tuple_let(&self, name: &str, a: usize) -> bool {
-        let code = self.code;
-        let Some(f) = self.items.fn_at(a) else {
-            return false;
-        };
-        (f.start + 1..a)
-            .filter(|&j| code.id(j) == Some(name))
-            .any(|j| {
-                let mut depth = 0i32;
-                let open = (0..j).rev().find(|&m| match &code.t[m] {
-                    Tok::P(')') => {
-                        depth += 1;
-                        false
-                    }
-                    Tok::P('(') if depth == 0 => true,
-                    Tok::P('(') => {
-                        depth -= 1;
-                        false
-                    }
-                    _ => false,
-                });
-                let Some(open) = open.filter(|&o| code.prev_id(o) == Some("let")) else {
-                    return false;
-                };
-                let close = code.close(open);
-                if !(code.p(close + 1, '=') && code.p(close + 2, '(')) {
-                    return false;
-                }
-                let starts = elements(code, open);
-                let pos = starts.iter().rposition(|&st| st <= j).unwrap_or(0);
-                let init = close + 2;
-                let init_starts = elements(code, init);
-                let Some(&from) = init_starts.get(pos) else {
-                    return false;
-                };
-                let to = init_starts.get(pos + 1).map_or(code.close(init), |n| n - 1);
-                let value = code.t.get(from..to).unwrap_or(&[]);
-                is_field_path(value)
-                    || matches!(value, [Tok::Id(p)] if f.public
-                        && f.owned.iter().any(|o| o == p)
-                        && !rebinds(code, f.start, j, p))
-            })
-    }
-
-    /// The tokens a pattern binding at `j` takes its value from: the initialiser of a `let` or `if let`, or the scrutinee
-    /// of the `match` whose arm it is (#1918).
-    fn pattern_source(&self, j: usize) -> Option<&[Tok]> {
-        let code = self.code;
-        if in_let_pattern(code, j) {
-            let eq = (j + 1..code.len().min(j + 40))
-                .find(|&m| code.p(m, '=') && !code.p(m + 1, '=') && !code.p(m + 1, '>'))?;
-            let end = (eq + 1..code.len()).find(|&m| code.p(m, ';') || code.p(m, '{'))?;
-            return code.t.get(eq + 1..end);
-        }
-        if in_arm_pattern(code, j) {
-            let mut depth = 0i32;
-            let open = (0..j).rev().find(|&m| match &code.t[m] {
-                Tok::P('}') => {
-                    depth += 1;
-                    false
-                }
-                Tok::P('{') if depth == 0 => true,
-                Tok::P('{') => {
-                    depth -= 1;
-                    false
-                }
-                _ => false,
-            })?;
-            let at = (open.saturating_sub(40)..open)
-                .rev()
-                .find(|&m| code.id(m) == Some("match"))?;
-            return code.t.get(at + 1..open);
-        }
-        None
-    }
-
-    /// Whether `name`, used at `a` in `f`, is bound by a pattern from a parameter: `match member { m => .. }`,
-    /// `if let Some(m) = Some(member)`, or a field of a struct pattern taken from a parameter (`let P { member, .. } = r`).
-    fn is_alias_of_a_parameter(&self, f: &Func, name: &str, a: usize) -> bool {
-        let code = self.code;
-        let params = self.items.params_within(f.start, f.end);
-        (f.start + 1..a)
-            .filter(|&j| code.id(j) == Some(name))
-            .any(|j| {
-                let Some(source) = self.pattern_source(j) else {
-                    return false;
-                };
-                let source = source.strip_prefix(&[Tok::P('&')]).unwrap_or(source);
-                let plain = match source {
-                    [Tok::Id(p)] => Some(p.as_str()),
-                    [Tok::Id(w), Tok::P('('), Tok::Id(p), Tok::P(')')]
-                        if w == "Some" || w == "Ok" =>
-                    {
-                        Some(p.as_str())
-                    }
-                    _ => None,
-                };
-                let in_struct_pattern = in_let_pattern(code, j)
-                    && (0..j).rev().take(12).any(|m| code.p(m, '{'))
-                    && !(0..j)
-                        .rev()
-                        .take(12)
-                        .any(|m| code.id(m) == Some("let") && m + 1 == j);
-                plain.is_some_and(|p| {
-                    (f.owned.iter().any(|o| o == p) && !rebinds(code, f.start, j, p))
-                        || (in_struct_pattern && params.iter().any(|q| q.as_str() == p))
-                })
-            })
+    /// Whether the initialiser of the let at `at` turns a value into text for the sink at `a`: a conversion, or a bare
+    /// field path that the sink moves in as it is.
+    fn let_converts(&self, a: usize, at: usize, init: &[Tok]) -> bool {
+        let moved = is_field_path(init) && self.is_moving_sink(a);
+        (is_bare_conversion(init) || moved) && !self.exemption().holds(at, init)
     }
 
     /// A local definition of `shown` (or `shown_path`, `audit_target`) that the file calls, by name or by path: a call of it
@@ -449,19 +344,10 @@ impl Scan<'_> {
     }
 }
 
-/// The tokens inside one pair of parentheses that wraps the whole value, `(m)` gives `m`; `(a).f()` and a call are not
-/// one (a tuple `(a, b)` gives `a, b`, which is no value and so reads as nothing) (#1929).
-fn unparenthesised(value: &[Tok]) -> Option<&[Tok]> {
-    let inner = value
-        .strip_prefix(&[Tok::P('(')])?
-        .strip_suffix(&[Tok::P(')')])?;
-    (close_of(value, 0) == value.len() - 1).then_some(inner)
-}
-
 /// The values a sink argument may give: itself, or for `(v)`, a block, an `if` or a `match`, the values inside it,
 /// to any depth (#1929).
 fn leaves(value: &[Tok]) -> Vec<&[Tok]> {
-    let value = value.strip_prefix(&[Tok::P('&')]).unwrap_or(value);
+    let value = strip_ref(value);
     if let Some(inner) = unparenthesised(value) {
         return leaves(inner);
     }
@@ -471,37 +357,6 @@ fn leaves(value: &[Tok]) -> Vec<&[Tok]> {
     } else {
         branches.into_iter().flat_map(leaves).collect()
     }
-}
-
-/// Whether the tokens are a bare path of fields: `req.member`, `req.pair.0`.
-fn is_field_path(value: &[Tok]) -> bool {
-    value.len() > 2
-        && value.iter().enumerate().all(|(k, t)| match t {
-            Tok::Id(_) | Tok::Num => k % 2 == 0,
-            Tok::P('.') => k % 2 == 1,
-            _ => false,
-        })
-        && matches!(value.last(), Some(Tok::Id(_) | Tok::Num))
-}
-
-/// The place `std::mem::take(&mut place)` empties, or nothing for any other value.
-fn taken(value: &[Tok]) -> &[Tok] {
-    let at = value
-        .iter()
-        .position(|t| *t == Tok::Id("take".into()))
-        .filter(|&k| {
-            k >= 3
-                && value[k - 2..k] == [Tok::P(':'), Tok::P(':')]
-                && value[k - 3] == Tok::Id("mem".into())
-        });
-    let Some(k) = at else {
-        return &[];
-    };
-    let inner = value
-        .get(k + 2..value.len().saturating_sub(1))
-        .unwrap_or(&[]);
-    let inner = inner.strip_prefix(&[Tok::P('&')]).unwrap_or(inner);
-    inner.strip_prefix(&[Tok::Id("mut".into())]).unwrap_or(&[])
 }
 
 /// The value of a sink argument that may be text: the argument itself, or the value of a struct field that is not
