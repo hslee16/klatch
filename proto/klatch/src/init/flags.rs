@@ -162,6 +162,18 @@ pub(super) fn post_tool_use_flags(settings: &mut Value) -> Result<Flags, String>
     )?))
 }
 
+/// Whether the settings hold at least one klatch command under PostToolUse (the entry the consent flags live on).
+fn has_our_post_tool_use(settings: &Value) -> bool {
+    settings
+        .pointer("/hooks/PostToolUse")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.get("hooks").and_then(Value::as_array))
+        .flatten()
+        .any(is_ours)
+}
+
 /// Put one consent flag on, or take it off, every klatch command of `event` in the settings.
 pub(super) fn flag_event(
     settings: &mut Value,
@@ -234,6 +246,14 @@ pub(super) fn set_flag(
         return Ok(());
     }
     let on = how == Switch::On;
+    if on && !has_our_post_tool_use(settings) {
+        // The flags ride on klatch's PostToolUse command (the Stop hooks copy them from it), so with none there the
+        // consent would install nothing and still report success (#1600).
+        return Err(
+            "there is no klatch PostToolUse hook in this file, so this consent would install nothing; run `klatch init` to add the hooks first"
+                .to_string(),
+        );
+    }
     for event in ["PostToolUse", "SessionEnd"] {
         flag_event(settings, event, flag, on)?;
     }
