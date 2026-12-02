@@ -5,7 +5,9 @@ use super::*;
 impl<S: Store> Gateway<S> {
     /// The receiver budget (R22): a size cap, a burst limit and a refusal of an identical repeat, each with a stated
     /// reason. Looks only at the room's recent messages.
-    pub(super) fn check_budget(&self, who: &Principal, room: &str, body: &str) -> Result<()> {
+    /// The size cap alone, checked before the scrub floor reads the text so the floor never reads more than a post
+    /// may hold (#1825).
+    pub(super) fn check_post_size(&self, body: &str) -> Result<()> {
         use crate::domain::budget::*;
         if body.len() > MAX_POST_BYTES {
             return Err(Error::Invalid(format!(
@@ -13,6 +15,12 @@ impl<S: Store> Gateway<S> {
                 body.len()
             )));
         }
+        Ok(())
+    }
+
+    pub(super) fn check_budget(&self, who: &Principal, room: &str, body: &str) -> Result<()> {
+        use crate::domain::budget::*;
+        self.check_post_size(body)?;
         let now = self.now();
         let head = self.store.head(room)?;
         let recent = self.store.tail(

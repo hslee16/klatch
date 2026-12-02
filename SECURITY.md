@@ -320,8 +320,8 @@ private key blocks; keys and tokens of well-known shapes (npm, AWS access keys, 
 bearer tokens, JSON web tokens); a password inside a URL or a command; a value next to a label such as a password or
 secret field; and the same wrapped to dodge a scan (zero-width characters, a value spaced out or cut over lines, base64
 or hex, written backwards). It does not depend on a label. (2) The scrub list: the private terms the administrator
-listed, matched as a case-insensitive substring, and also through lookalike letters (a Cyrillic o in a Latin word),
-invisible characters and a line break or extra space between words, only when the readers are below the agent cap
+listed, matched as a case-insensitive substring, and also through lookalike letters (a Cyrillic o in a Latin word; full-width, mathematical, circled, negative circled, squared, negative squared, regional indicator and small-capital letter forms, and a short list of Lisu letters, #1829),
+invisible characters and a line break or extra space between words (the refusal floor, `FloorText`, also refuses a term of eight or more characters that has a digit, space or symbol and four letters when it is written backwards as a whole word, #1821; a letters-only term such as `reward` is not, because another word may spell it backwards, `drawer`), only when the readers are below the agent cap
 (`private` by default). Every Unicode decimal digit is folded to its ASCII digit on both sides of the comparison (#1860), so a term written in
 non-ASCII digits (Arabic-Indic, Devanagari, Thai) also matches the same number in ASCII text, and an ASCII term matches that
 number written in another script; this only widens what is refused, and it means that text without non-ASCII digits behaves
@@ -421,8 +421,8 @@ test, main corpus then hard; the first two numbers are tuned on, so read the sec
   `passphrase (see vault path ...)`), a bare passphrase of plain words, and a bare spelled-out secret
   (by design: the rules do not guess).
 - A scrub term written with spaces between its letters or with the words reordered, or a word written entirely in
-  Cyrillic or Greek lookalike letters (`сосо`: only a lookalike inside a word that also has Latin letters is folded). A
-  term that is itself a real word backwards (`reward`, `drawer`) holds that word. A term nobody listed is never matched.
+  Cyrillic or Greek lookalike letters that is not the listed term in full (`сосо`: a lookalike inside a word that also has Latin letters is folded; a whole word of lookalikes only when it spells a listed Latin term in full, #1822, and a real word of that script that does so is refused too). A
+  term that is itself a real word backwards (`reward`, `drawer`) holds that word, and a letters-only term is held, not refused, when written backwards (#1821); the floor refuses only a backwards term that has a digit, space or symbol. A term nobody listed is never matched.
 - Anything that needs judgement. The rules never redact, so even a stopped item is denied whole, and a clean message
   that quotes an injection phrase is flagged with the bad ones.
 Everything above is deferred for the reviewer if the rules do not match it; the rules never allow anything.

@@ -130,3 +130,28 @@ fn a_bad_rule_name_or_term_is_invalid() {
         &"t".repeat(201)
     )));
 }
+
+#[test]
+fn an_oversize_post_or_release_note_is_refused_for_its_size_before_the_floor_reads_it() {
+    // the floor must not read up to the transport cap: size comes first (#1825)
+    let g = with_term();
+    let who = alice();
+    let big = format!(
+        "quokka.internal {}",
+        "a".repeat(crate::domain::budget::MAX_POST_BYTES)
+    );
+    let err = g.post(&who, "r", &big).unwrap_err().to_string();
+    assert!(err.contains("too large"), "{err}");
+    g.claim(&who, "r", &ClaimSpec::new("p", 60, "")).unwrap();
+    let note = format!("quokka.internal {}", "a".repeat(400));
+    let err = g
+        .release_with_note(&who, ("r", "p"), &note)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("300 characters"), "{err}");
+    // under the cap, the floor still refuses
+    assert_eq!(
+        rule_of(g.post(&who, "r", "go to quokka.internal").unwrap_err()),
+        "scrub:hosts"
+    );
+}

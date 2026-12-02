@@ -22,7 +22,7 @@ impl<S: Store> Gateway<S> {
             return Ok(());
         }
         let seen = FloorText::new(text);
-        let hit = terms.iter().find(|(_, term)| seen.contains(term));
+        let hit = terms.iter().find(|(_, term)| seen.refuses(term));
         match hit {
             None => Ok(()),
             Some((key, _)) => {
@@ -52,7 +52,7 @@ impl<S: Store> Gateway<S> {
             .policy_list(PREFIX)?
             .iter()
             .fold(false, |hit, (_, term)| {
-                let m = seen.contains(term);
+                let m = seen.refuses(term);
                 hit | m
             }))
     }

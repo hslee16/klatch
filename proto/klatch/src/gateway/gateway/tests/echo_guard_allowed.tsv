@@ -9,7 +9,7 @@ gateway/claude_judge.rs	with_band	"the confidence band must be between 0 and 1, 
 gateway/guard.rs	check	"{action} edits a floor; floors are set by the person at a terminal (klatch admin), never by an agent"	action	action is matched against FLOOR_ACTIONS (a fixed list of eight words of the code) in the condition above, so it is one of those words
 gateway/gateway/policy.rs	known_label	"unknown label {}; the levels are {}"	chain.to_text()	the label chain: every name passed valid_name in LabelChain::new before it was stored
 gateway/gateway/tripwire.rs	canary_token	"no randomness for a canary: {e}"	e	the error of the operating system random source, no caller text
-gateway/gateway/budget.rs	check_budget	"message too large: {} bytes, at most {MAX_POST_BYTES}; put the detail in a file and post where it is"	body.len()	a byte count
+gateway/gateway/budget.rs	check_post_size	"message too large: {} bytes, at most {MAX_POST_BYTES}; put the detail in a file and post where it is"	body.len()	a byte count
 gateway/gateway/budget.rs	check_budget	"same as your message #{} posted {}s ago; say something new or do not repeat it"	crate::domain::secs_between(now,m.ts)	a number of seconds
 gateway/gateway/budget.rs	check_budget	"same as your message #{} posted {}s ago; say something new or do not repeat it"	m.seq	a message sequence number
 gateway/gateway/budget.rs	check_budget	"too many posts: at most {MAX_POSTS_PER_WINDOW} posts in {BURST_WINDOW_SECS} seconds in one room; wait {}s"	(BURST_WINDOW_SECS-(now-oldest_in_window)).max(0)	a number of seconds

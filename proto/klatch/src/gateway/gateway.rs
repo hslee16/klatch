@@ -276,6 +276,7 @@ impl<S: Store> Gateway<S> {
                 "empty message: there is nothing to post".into(),
             ));
         }
+        self.check_post_size(body)?;
         self.refuse_text(who, (room, "post"), body)?;
         if let Some(payload) = handoff.and_then(|h| h.payload) {
             self.refuse_text(who, (room, "post"), payload)?;

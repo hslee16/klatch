@@ -145,6 +145,67 @@ fn each_block_of_letter_forms_is_folded_first_and_last() {
 }
 
 #[test]
+fn negative_circled_negative_squared_regional_indicator_and_lisu_letters_are_folded() {
+    // #1829: forms NFKC does not map
+    for (first, last) in [(0x1F150, 0x1F169), (0x1F170, 0x1F189), (0x1F1E6, 0x1F1FF)] {
+        assert_eq!(fold(&ch(first)), "A", "{first:x}");
+        assert_eq!(fold(&ch(last)), "Z", "{last:x}");
+        assert_eq!(fold(&ch(first + 16)), "Q", "{first:x} q");
+        for cp in [first - 1, last + 1] {
+            assert_ne!(fold(&ch(cp)).chars().count(), 0, "{cp:x}");
+            assert_ne!(fold(&ch(cp)), "A", "{cp:x} just outside");
+        }
+    }
+    let lisu = "\u{a4ee}\u{a4d0}\u{a4da}\u{a4d3}\u{a4f0}\u{a4f2}\u{a4d6}\u{a4d7}\u{a4e2}\u{a4e3}\u{a4f3}\u{a4f4}\u{a4eb}\u{a4ec}\u{a4ea}";
+    assert_eq!(fold(lisu).to_lowercase(), "abcdelgksrouxyw");
+    // every Lisu letter confusables.txt (18.0.0) maps to one ASCII letter, and no other Lisu letter changes
+    let mapped = [
+        (0xA4D0, "B"),
+        (0xA4D1, "P"),
+        (0xA4D2, "d"),
+        (0xA4D3, "D"),
+        (0xA4D4, "T"),
+        (0xA4D6, "G"),
+        (0xA4D7, "K"),
+        (0xA4D9, "J"),
+        (0xA4DA, "C"),
+        (0xA4DC, "Z"),
+        (0xA4DD, "F"),
+        (0xA4DF, "M"),
+        (0xA4E0, "N"),
+        (0xA4E1, "L"),
+        (0xA4E2, "S"),
+        (0xA4E3, "R"),
+        (0xA4E6, "V"),
+        (0xA4E7, "H"),
+        (0xA4EA, "W"),
+        (0xA4EB, "X"),
+        (0xA4EC, "Y"),
+        (0xA4EE, "A"),
+        (0xA4F0, "E"),
+        (0xA4F2, "l"),
+        (0xA4F3, "O"),
+        (0xA4F4, "U"),
+    ];
+    for cp in 0xA4D0..=0xA4F7 {
+        match mapped.iter().find(|m| m.0 == cp) {
+            Some((_, want)) => assert_eq!(fold(&ch(cp)), *want, "{cp:x}"),
+            None => assert_eq!(fold(&ch(cp)), ch(cp), "{cp:x} stays"),
+        }
+    }
+    // a term spelled in these forms is found, in a flag run, with no space between
+    assert!(hits(
+        "\u{1f1f6}\u{1f1fa}\u{1f1f4}\u{1f1f0}\u{1f1f0}\u{1f1e6}",
+        "quokka"
+    ));
+    assert!(hits(
+        "\u{1f160}\u{1f1fa}\u{1f17e}\u{1f17a}\u{1f17a}\u{1f150} x",
+        "quokka"
+    ));
+    assert!(hits("\u{a4d1}\u{a4f3}\u{a4d1}", "pop"));
+}
+
+#[test]
 fn small_capitals_and_latin_lookalikes_are_folded() {
     let caps = "\u{1d00}\u{299}\u{1d04}\u{1d05}\u{1d07}\u{a730}\u{262}\u{29c}\u{26a}\u{1d0a}\u{1d0b}\u{29f}\u{1d0d}\u{274}\u{1d0f}\u{1d18}\u{a7af}\u{280}\u{a731}\u{1d1b}\u{1d1c}\u{1d20}\u{1d21}\u{28f}\u{1d22}";
     assert_eq!(fold(caps), "abcdefghijklmnopqrstuvwxyz".replace('x', ""));
@@ -235,10 +296,9 @@ fn capital_lookalikes_are_folded_in_a_latin_word() {
     ] {
         assert!(hits(text, term), "{text:?} {term}");
     }
-    assert!(
-        !hits("\u{51c}\u{51c}", "ww"),
-        "an all-capital-lookalike word has no Latin letter"
-    );
+    // an all-lookalike word has no Latin letter, so `fold` leaves it, but the floor reads it as the term in full (#1822)
+    assert!(hits("\u{51c}\u{51c}", "ww"));
+    assert!(!hits("\u{51c}\u{51c}\u{43b}", "ww"));
 }
 
 #[test]
@@ -255,8 +315,30 @@ fn a_non_latin_term_is_found_through_latin_lookalikes() {
     assert!(hits(term, term));
     assert!(!hits("privet", term));
     assert!(!hits("\u{43f}\u{440}\u{438}", term));
-    // a term made only of lookalikes is the all-script case (#1822), left as it is
+    // a Cyrillic term is not matched by the Latin text its lookalikes spell
     assert!(!hits("kot", "\u{43a}\u{43e}\u{442}"));
+}
+
+#[test]
+fn a_whole_word_of_only_lookalikes_is_the_term_in_full_and_nothing_less() {
+    // #1822: Cyrillic er, o, er is `pop`; the fold leaves the word alone, the floor still reads it as the term
+    assert_eq!(fold("\u{440}\u{43e}\u{440}"), "\u{440}\u{43e}\u{440}");
+    assert!(hits("\u{440}\u{43e}\u{440}", "pop"));
+    assert!(hits("a \u{420}\u{41e}\u{420}, b", "pop"));
+    assert!(hits("\u{3c1}\u{3bf}\u{3c1}", "pop")); // Greek rho, omicron, rho
+    assert!(hits(
+        "\u{43a}\u{43e}\u{442}\u{430} \u{43a}\u{43e}\u{442}",
+        "kot"
+    ));
+    // a longer word, a prefix or a suffix that is not a word break, other letters
+    assert!(!hits("\u{440}\u{43e}\u{440}\u{430}", "pop"));
+    assert!(!hits("\u{43f}\u{440}\u{43e}\u{440}", "pop"));
+    assert!(!hits("\u{440}\u{43e}\u{43b}", "pop"));
+    // a multi-word term needs each word in full
+    assert!(!hits(
+        "\u{43a}\u{43e}\u{442} \u{43e}\u{43d}\u{430}",
+        "kot ona"
+    ));
 }
 
 #[test]

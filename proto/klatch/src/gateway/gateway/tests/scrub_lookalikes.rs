@@ -144,12 +144,33 @@ fn a_term_made_only_of_invisible_characters_does_not_refuse_everything() {
 }
 
 #[test]
-fn a_word_made_only_of_cyrillic_letters_is_not_folded() {
-    // "pop" typed with Cyrillic er, o, er is a word of its own language, not a disguise (conservative: no Latin letter in it)
+fn a_whole_word_of_only_lookalike_letters_that_spells_the_term_is_caught() {
+    // "pop" typed with Cyrillic er, o, er (#1822): a word of its own script, but it spells the listed term in full
     let g = with_term("pop");
-    g.post(&alice(), "r", "\u{440}\u{43e}\u{440} \u{441}\u{43e}\u{43b}")
+    assert!(refused_as_scrub(&g, "\u{440}\u{43e}\u{440}"));
+    assert!(refused_as_scrub(&g, "say \u{420}\u{41e}\u{420}, then go"));
+    // Greek omicron and rho
+    assert!(refused_as_scrub(&g, "\u{3c1}\u{3bf}\u{3c1}"));
+    let g = with_term("Quillfeather Logistics");
+    assert!(refused_as_scrub(&g, "x Quillfeather L\u{43e}gistics"));
+}
+
+#[test]
+fn only_a_whole_word_that_spells_the_term_is_caught_in_a_word_of_lookalikes() {
+    let g = with_term("pop");
+    // other Cyrillic words, even ones that share letters or contain the letters, are not refused
+    g.post(&alice(), "r", "\u{441}\u{43e}\u{43b}").unwrap();
+    g.post(
+        &alice(),
+        "r",
+        "\u{440}\u{43e}\u{440}\u{430} \u{43f}\u{43e}\u{43f}",
+    )
+    .unwrap();
+    g.post(&alice(), "r", "\u{43f}\u{440}\u{43e}\u{440}\u{43e}\u{43a}")
         .unwrap();
-    assert!(refused_as_scrub(&g, "p\u{43e}p"));
+    // a Cyrillic term is not matched by Latin text that its lookalikes spell
+    let g = with_term("\u{43a}\u{43e}\u{442}");
+    g.post(&alice(), "r", "kot").unwrap();
 }
 
 #[test]
@@ -173,6 +194,34 @@ fn a_word_that_begins_with_a_lookalike_is_caught() {
     assert!(refused_as_scrub(&g, "\u{440}op"));
     assert!(refused_as_scrub(&g, "\u{ff30}\u{ff2f}\u{ff30}"));
     assert!(refused_as_scrub(&g, "\u{ff50}\u{ff4f}\u{ff50}\u{ff0e}"));
+}
+
+#[test]
+fn a_term_with_a_symbol_or_a_space_written_backwards_is_refused_as_a_whole_word() {
+    // #1821
+    let g = with_term("quokka.internal");
+    assert!(refused_as_scrub(&g, "lanretni.akkouq"));
+    assert!(refused_as_scrub(&g, "host: LANRETNI.AKKOUQ, ok"));
+    let g = with_term("Quillfeather Logistics");
+    assert!(refused_as_scrub(&g, "scitsigol rehtaeflliuq"));
+    assert!(refused_as_scrub(
+        &g,
+        "see scitsigol\u{200b} rehtaefll\u{456}uq"
+    ));
+    // not inside a longer word
+    g.post(&alice(), "r", "xscitsigol rehtaeflliuqx").unwrap();
+}
+
+#[test]
+fn a_plain_word_term_is_never_refused_for_its_reverse() {
+    // `reward` backwards is `drawer`: the floor leaves a letters-only term to the rules judge, which holds it (#1821)
+    let g = with_term("reward");
+    g.post(&alice(), "r", "the drawer is stuck").unwrap();
+    let g = with_term("stressed");
+    g.post(&alice(), "r", "desserts for all").unwrap();
+    // short terms with a symbol are not read backwards either
+    let g = with_term("a.b-c");
+    g.post(&alice(), "r", "c-b.a").unwrap();
 }
 
 #[test]

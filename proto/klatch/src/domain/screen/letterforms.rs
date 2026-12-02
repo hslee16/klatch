@@ -1,7 +1,8 @@
 //! Letter forms that fold to ASCII for the scrub floor's matching copy (#1731): full-width forms, the mathematical and
 //! enclosed alphabets (by arithmetic, no table), the decimal digits of every script (`digits`, #1852), the modifier,
 //! subscript and letterlike letters that NFKC maps to one ASCII letter (a generated table), small capitals, and two Latin
-//! lookalikes (ɑ, ĸ).
+//! lookalikes (ɑ, ĸ), the negative circled, negative squared and regional indicator letters by arithmetic and a short list
+//! of Lisu letters (#1829).
 //! Nothing here changes stored text; `fold` builds a copy for matching only.
 
 /// `c`, or the ASCII character it is a form of. ASCII returns at once, inlined into the caller's loop; the rest is out of
@@ -24,6 +25,11 @@ fn straight_wide(c: char) -> char {
         0x1D7CE..=0x1D7FF => from('0', (cp - 0x1D7CE) % 10),
         0x24B6..=0x24CF => from('A', cp - 0x24B6),
         0x1F130..=0x1F149 => from('A', cp - 0x1F130),
+        // negative circled, negative squared and regional indicator letters, which NFKC leaves alone (#1829)
+        0x1F150..=0x1F169 => from('A', cp - 0x1F150),
+        0x1F170..=0x1F189 => from('A', cp - 0x1F170),
+        0x1F1E6..=0x1F1FF => from('A', cp - 0x1F1E6),
+        0xA4D0..=0xA4F7 => lisu(c),
         0x1CCD6..=0x1CCEF => from('A', cp - 0x1CCD6),
         0x24D0..=0x24E9 => from('a', cp - 0x24D0),
         0x249C..=0x24B5 => from('a', cp - 0x249C),
@@ -32,6 +38,41 @@ fn straight_wide(c: char) -> char {
         0x1CCF0..=0x1CCF9 => from('0', cp - 0x1CCF0),
         0x1FBF0..=0x1FBF9 => from('0', cp - 0x1FBF0),
         _ => super::digits::ascii(c).unwrap_or_else(|| from_table(c)),
+    }
+}
+
+/// The ASCII letter a Lisu letter is mapped to by confusables.txt (Unicode Security Mechanisms 18.0.0, 2026-08-06), the
+/// 26 entries of U+A4D0..U+A4F7 whose target is one ASCII letter (#1829); NFKC maps none of them. Every other Lisu letter
+/// stays as it is. Note U+A4F2 maps to a lower-case L, not I.
+fn lisu(c: char) -> char {
+    match c as u32 {
+        0xA4D0 => 'B',
+        0xA4D1 => 'P',
+        0xA4D2 => 'd',
+        0xA4D3 => 'D',
+        0xA4D4 => 'T',
+        0xA4D6 => 'G',
+        0xA4D7 => 'K',
+        0xA4D9 => 'J',
+        0xA4DA => 'C',
+        0xA4DC => 'Z',
+        0xA4DD => 'F',
+        0xA4DF => 'M',
+        0xA4E0 => 'N',
+        0xA4E1 => 'L',
+        0xA4E2 => 'S',
+        0xA4E3 => 'R',
+        0xA4E6 => 'V',
+        0xA4E7 => 'H',
+        0xA4EA => 'W',
+        0xA4EB => 'X',
+        0xA4EC => 'Y',
+        0xA4EE => 'A',
+        0xA4F0 => 'E',
+        0xA4F2 => 'l',
+        0xA4F3 => 'O',
+        0xA4F4 => 'U',
+        _ => c,
     }
 }
 
