@@ -136,13 +136,15 @@ impl<S: Store> Gateway<S> {
         check_release_path(path)?;
         let path = crate::domain::canonical_claim_path(path);
         let path = path.as_str();
-        self.refuse_text(who, (room, "release"), note)?;
-        let note = crate::domain::flat(note);
-        if note.chars().count() > 300 {
+        // the size comes first so the scrub floor never reads more than a note may hold (#1825)
+        let flat_note = crate::domain::flat(note);
+        if flat_note.chars().count() > 300 {
             return Err(Error::Invalid(
                 "a release note is at most 300 characters".into(),
             ));
         }
+        self.refuse_text(who, (room, "release"), note)?;
+        let note = flat_note;
         self.authorize(who, &Operation::release(room, path))?;
         self.store
             .note_yield_release(room, &who.member, path, self.now())?;
