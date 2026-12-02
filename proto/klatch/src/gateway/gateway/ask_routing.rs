@@ -66,6 +66,23 @@ impl<S: Store> Gateway<S> {
         )
     }
 
+    /// Only the human: whether ask routing is on in `room` (#1716), the read side of `admin_set_room_ask_routing`. A
+    /// guarded read like `admin_rate_limits` (the admin action `room-ask-routing-read`, so an admin agent and a member
+    /// are refused): not a floor and no audit row. It answers with the same question routing asks, so a hand-written
+    /// key other than `off` reads as on.
+    pub fn admin_room_ask_routing(&self, who: &Principal, room: &str) -> Result<bool> {
+        check_member(who)?;
+        check_room(room)?;
+        self.check_guard(
+            who,
+            &Operation::Admin {
+                action: "room-ask-routing-read".into(),
+                target: room.into(),
+            },
+        )?;
+        self.routing_on(room)
+    }
+
     fn routing_on(&self, room: &str) -> Result<bool> {
         Ok(self
             .store
