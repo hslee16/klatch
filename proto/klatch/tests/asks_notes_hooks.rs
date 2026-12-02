@@ -1,6 +1,6 @@
 //! The ask cycle note reaches an agent that never lets a wait time out and only runs hooks, `wait` that returns at
-//! once and `read` (#789). The notes are derived from the room each time: they repeat while the cycle stands and stop
-//! when a claim is released.
+//! once and `read` (#789). The notes are derived from the room each time; a hook prints one once per change (#1417)
+//! and again at a session start, and it stops when a claim is released.
 mod common;
 
 use common::*;
@@ -21,16 +21,18 @@ fn hook(h: &Home, who: &str) -> String {
 }
 
 #[test]
-fn a_member_that_only_runs_hooks_hears_the_cycle_at_every_hook_until_it_clears() {
+fn a_member_that_only_runs_hooks_hears_the_cycle_once_per_change_until_it_clears() {
     let h = Home::new();
     cycle(&h);
     let first = hook(&h, "alice");
     assert!(first.contains("ask cycle"), "{first}");
-    let second = hook(&h, "alice");
-    assert!(
-        second.contains("ask cycle"),
-        "repeats while it holds: {second}"
-    );
+    for _ in 0..3 {
+        let again = hook(&h, "alice");
+        assert!(
+            !again.contains("ask cycle"),
+            "said once while it holds, not at every hook (#1417): {again}"
+        );
+    }
     let note = first.split("klatch: ask cycle").nth(1).unwrap();
     assert!(
         !note.contains("needs a thing"),
@@ -42,6 +44,48 @@ fn a_member_that_only_runs_hooks_hears_the_cycle_at_every_hook_until_it_clears()
         !after.contains("ask cycle"),
         "stops when it clears: {after}"
     );
+    // the same cycle forming again is a change: said again
+    h.ok("alice", &["claim", "lobby", "ask:2"]);
+    let again = hook(&h, "alice");
+    assert!(again.contains("ask cycle"), "{again}");
+}
+
+#[test]
+fn a_changed_cycle_is_said_again_and_a_session_start_says_it_again() {
+    let h = Home::new();
+    cycle(&h);
+    assert!(hook(&h, "alice").contains("ask cycle"));
+    assert!(!hook(&h, "alice").contains("ask cycle"));
+    // carol joins a three-way cycle: alice's note text changes
+    h.ok("carol", &["join", "lobby"]);
+    h.ok("carol", &["ask", "lobby", "carol needs a thing"]);
+    h.ok("bob", &["release", "lobby", "ask:1"]);
+    h.ok("carol", &["claim", "lobby", "ask:1"]);
+    h.ok("bob", &["claim", "lobby", "ask:3"]);
+    let changed = hook(&h, "alice");
+    assert!(changed.contains("ask cycle"), "{changed}");
+    assert!(!hook(&h, "alice").contains("ask cycle"));
+    let o = hook_as_session(
+        &h,
+        Some("alice"),
+        "s2",
+        &["hook", "--event", "SessionStart"],
+    );
+    let start = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(start.contains("ask cycle"), "{start}");
+}
+
+#[test]
+fn the_notes_are_kept_per_member() {
+    let h = Home::new();
+    cycle(&h);
+    assert!(hook(&h, "alice").contains("ask cycle"));
+    assert!(
+        hook(&h, "bob").contains("ask cycle"),
+        "bob has not heard it yet"
+    );
+    assert!(!hook(&h, "alice").contains("ask cycle"));
+    assert!(!hook(&h, "bob").contains("ask cycle"));
 }
 
 #[test]

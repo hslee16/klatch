@@ -90,6 +90,7 @@ pub(super) fn not_an_archive(e: &rusqlite::Error) -> String {
 
 /// Rooms, count and the oldest and newest message time of a file that already opened and passed the page check.
 fn summarize(path: &Path, key: &Key) -> rusqlite::Result<ArchiveState> {
+    crate::store::sqlcipher_ready();
     let c =
         rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     c.pragma_update(None, "key", key.sqlcipher_pragma().as_str())?;
@@ -191,6 +192,7 @@ pub fn rekey_archives_in(file: &Path, old: &Key, new: &Key) -> Result<()> {
 }
 
 fn copy_rekeyed(file: &Path, partial: &Path, old: &Key, new: &Key) -> Result<()> {
+    crate::store::sqlcipher_ready();
     let conn = rusqlite::Connection::open(file).map_err(be)?;
     conn.pragma_update(None, "key", old.sqlcipher_pragma().as_str())
         .map_err(be)?;

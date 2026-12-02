@@ -14,7 +14,7 @@ pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 pub(super) const POSTS_SINCE_SQL: &str =
     "SELECT ts FROM messages WHERE sender=?1 AND ts>=?2 ORDER BY ts";
 
-pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAULT 'local', room TEXT, name TEXT, joined INTEGER, last_seen INTEGER, last_seq INTEGER DEFAULT 0, hook_seq INTEGER NOT NULL DEFAULT 0, wait_seq INTEGER NOT NULL DEFAULT 0, wake_seq INTEGER NOT NULL DEFAULT 0, status TEXT, status_ts INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0, done_ts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,name));
+pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAULT 'local', room TEXT, name TEXT, joined INTEGER, last_seen INTEGER, last_seq INTEGER DEFAULT 0, hook_seq INTEGER NOT NULL DEFAULT 0, wait_seq INTEGER NOT NULL DEFAULT 0, wake_seq INTEGER NOT NULL DEFAULT 0, status TEXT, status_ts INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0, done_ts INTEGER NOT NULL DEFAULT 0, notes_fp INTEGER NOT NULL DEFAULT 0, refused_fp INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,name));
  CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL DEFAULT 'local', room TEXT NOT NULL, seq INTEGER NOT NULL, mid TEXT NOT NULL, sender TEXT, member TEXT, body TEXT, ts INTEGER, attribution TEXT NOT NULL DEFAULT 'unattributed', label TEXT NOT NULL DEFAULT 'public', kind TEXT, payload TEXT);
  CREATE UNIQUE INDEX messages_room_seq ON messages(room, seq);
  CREATE UNIQUE INDEX messages_mid ON messages(mid);
@@ -523,6 +523,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v45,
     migrate_v46,
     migrate_v47,
+    migrate_v48,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -676,6 +677,23 @@ pub(super) fn migrate_v47(conn: &Connection) -> Result<()> {
     if !has_column(conn, "members", "done_ts")? {
         conn.execute_batch("ALTER TABLE members ADD COLUMN done_ts INTEGER NOT NULL DEFAULT 0;")
             .map_err(be)?;
+    }
+    Ok(())
+}
+
+/// Version 48 to 49: what the hook last told a member about its ask notes and its refused room (#1417). `notes_fp` and
+/// `refused_fp` are, per member and room, a fingerprint of the last text printed (0 means nothing is standing), so a note
+/// that holds for many hooks is printed once and again only when it changes. A number only, never a word of the
+/// note. 0 for every existing row: the first hook after the upgrade prints as before. Idempotent: each column is
+/// added once.
+pub(super) fn migrate_v48(conn: &Connection) -> Result<()> {
+    for column in ["notes_fp", "refused_fp"] {
+        if !has_column(conn, "members", column)? {
+            conn.execute_batch(&format!(
+                "ALTER TABLE members ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0;"
+            ))
+            .map_err(be)?;
+        }
     }
     Ok(())
 }

@@ -416,6 +416,35 @@ fn a_term_of_only_blank_characters_matches_nothing_and_a_spaced_term_is_folded()
     assert!(hits("Caf\u{e9}\u{3164}Noir", "CAF\u{c9}   noir"));
 }
 
+/// Every character the floor reads as a word separator (`invisible::is_blank`), by code point.
+const SEPARATORS: [u32; 13] = [
+    0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0x200B, 0x2063, 0x180E, 0x17B4, 0x17B5, 0x2061, 0x2062,
+    0x2064,
+];
+
+#[test]
+fn a_listed_term_with_a_blank_separator_matches_plain_spaced_text_and_the_other_way_round() {
+    for cp in SEPARATORS {
+        let c = ch(cp);
+        let term = format!("cafe{c}noir");
+        assert!(hits("see cafe noir here", &term), "{cp:x} plain spaced");
+        assert!(hits("see CAFE   Noir here", &term), "{cp:x} case, runs");
+        assert!(hits("cafe\nnoir", &term), "{cp:x} line break");
+        assert!(hits(&format!("cafe{c}noir"), &term), "{cp:x} same blank");
+        assert!(hits("cafe\u{3164}noir", &term), "{cp:x} another blank");
+        assert!(hits("cafenoir", &term), "{cp:x} joined");
+        assert!(
+            hits("cafe noir", &format!("cafe{c}{c} {c}noir")),
+            "{cp:x} runs in the term"
+        );
+        // a different second word is still not a match
+        assert!(!hits("cafe bar noir", &term), "{cp:x} other words");
+        assert!(!hits("cafe", &term), "{cp:x} one word");
+        // the floor and the judge agree
+        assert!(denied("see cafe noir here", &term), "{cp:x} judge");
+    }
+}
+
 fn judged(text: &str, term: &str, to: &str) -> Option<Screened> {
     let terms = vec![("c".to_string(), term.to_string())];
     screen(text, "private", to, &LabelChain::default(), &terms)

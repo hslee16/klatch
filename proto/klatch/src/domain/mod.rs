@@ -85,11 +85,13 @@ pub use asker_gone::{Served, exited_asker_notes, gone_asker_notes, served_by};
 pub use asks::{
     ASK_LEASE_DEFAULT_SECS, ASK_LEASE_MAX_SECS, ASK_PREFIX, ASK_WORDS, AskRoom, CLAIM_DEFAULT_SECS,
     CLAIM_MAX_SECS, Clarification, CloseOutcome, MovedDm, NO_CAPABLE_AFTER, OpenAsk, Outcome,
-    OutcomeKind, ROOM_ACTIVE_SECS, STALE_AFTER_SECS, answer_target, claim_ttl, close_outcome,
-    closed_target, is_ask, latest_close, moved_target, open_asks, parse_clarification,
-    parse_outcome, reopen_target,
+    OutcomeKind, ROOM_ACTIVE_SECS, STALE_AFTER_SECS, answer_target, claim_ttl, close_counts,
+    close_outcome, closed_target, is_ask, latest_close, moved_target, open_asks,
+    parse_clarification, parse_outcome, reopen_target, review_close_note, still_ended,
 };
-pub use asks_notes::{AsksView, NOTES_PER_KIND, SERVED_WINDOW, derived_asks_notes};
+pub use asks_notes::{
+    AsksView, NOTES_PER_KIND, SERVED_WINDOW, derived_asks_notes, notes_fingerprint,
+};
 pub use board::{
     BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS,
     MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, STATUS_PREFIX, WITHDRAW_PREFIX,

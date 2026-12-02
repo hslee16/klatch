@@ -87,40 +87,38 @@ pub fn is_controlling_tty(fd: i32) -> bool {
     }
 }
 
-/// The raw label of this process's controlling terminal (cleaned by `terminal::current`): `<device>/s<session id>` (`ttys003/s4121`), or `none` when
-/// the process has no terminal (it cannot be asked anyway, so nothing is charged to it).
+/// The label of this process's controlling terminal (cleaned by `terminal::current`): `tty/s<session id>` (`tty/s4121`),
+/// or `none` when the process has no terminal (it cannot be asked anyway, so nothing is charged to it).
+///
+/// The failure limit counts per label, so the label of one terminal must be one string however it is reached and
+/// whatever fails (#2050). It is built from the session id alone: a session has at most one controlling terminal, and
+/// a descriptor counts as that terminal only when it belongs to our session (`is_controlling_tty`), so the session
+/// names the terminal. No device name is used: `ttyname_r` can fail under load or on a pty, and a label that then lost
+/// its device was a fresh count, which bypassed the lock. Standard descriptors and `/dev/tty` give the same label.
 pub fn terminal_label() -> String {
-    // SAFETY: these only inspect descriptors and the process; the name buffer is ours and NUL ended.
-    unsafe {
-        let mut fd = -1;
-        let mut device = String::new();
-        for candidate in [0, 1, 2] {
-            if super::tty::is_controlling_tty(candidate) {
-                let mut buf = [0 as libc::c_char; 128];
-                if libc::ttyname_r(candidate, buf.as_mut_ptr(), buf.len()) == 0 {
-                    device = std::ffi::CStr::from_ptr(buf.as_ptr())
-                        .to_string_lossy()
-                        .trim_start_matches("/dev/")
-                        .to_string();
-                }
-                fd = candidate;
-                break;
-            }
-        }
-        if fd < 0 {
-            // no standard descriptor is the terminal: the controlling terminal, if there is one
-            let Ok(file) = std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open("/dev/tty")
-            else {
-                return "none".into();
-            };
-            use std::os::fd::AsRawFd;
-            let sid = libc::tcgetsid(file.as_raw_fd());
-            return format!("tty/s{sid}");
-        }
-        format!("{device}/s{}", libc::tcgetsid(fd))
+    // SAFETY: getsid(0) only inspects this process.
+    let sid = unsafe { libc::getsid(0) };
+    label_with(sid, is_controlling_tty, || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")
+            .is_ok()
+    })
+}
+
+/// The label for session `sid`, given how to ask whether a standard descriptor is the controlling terminal and
+/// whether `/dev/tty` opens (the seam the tests use). A failed session lookup (`-1`) gives one fixed label that every
+/// such caller shares, so it is counted together and never escapes the count with a label of its own.
+pub(super) fn label_with(
+    sid: i32,
+    is_controlling: impl Fn(i32) -> bool,
+    dev_tty_opens: impl Fn() -> bool,
+) -> String {
+    if [0, 1, 2].into_iter().any(is_controlling) || dev_tty_opens() {
+        format!("tty/s{sid}")
+    } else {
+        "none".into()
     }
 }
 

@@ -242,6 +242,7 @@ fn is_busy(e: &rusqlite::Error) -> bool {
 /// One copy. `None` when the plaintext changed between the end of the copy and the lock taken again.
 fn copy_once(path: &Path, enc: &Path, key: &Key) -> Result<Option<(usize, u64, Connection)>> {
     let sql = |e: rusqlite::Error| io("copying", e);
+    super::sqlcipher_ready();
     let conn = Connection::open(path).map_err(sql)?;
     conn.busy_timeout(Duration::from_secs(5)).map_err(sql)?;
     // Rollback-journal mode: a lock then keeps every other process out, readers too, and closing the connection
@@ -310,6 +311,7 @@ fn copy_once(path: &Path, enc: &Path, key: &Key) -> Result<Option<(usize, u64, C
 /// check finds nothing wrong.
 fn verify_copy(enc: &Path, key: &Key, version: i64, tables: usize) -> Result<()> {
     let sql = |e: rusqlite::Error| io("verifying the copy", e);
+    super::sqlcipher_ready();
     let c = Connection::open(enc).map_err(sql)?;
     c.pragma_update(None, "key", key.sqlcipher_pragma().as_str())
         .map_err(sql)?;
@@ -367,6 +369,7 @@ fn swap(path: &Path, enc: &Path, old: &Path) -> Result<()> {
 /// Whether the encrypted file at `path` opens with `key` and passes SQLCipher's page check. Changes nothing.
 pub(crate) fn check_opens(path: &Path, key: &Key) -> Result<()> {
     let sql = |e: rusqlite::Error| io("checking the copy", e);
+    super::sqlcipher_ready();
     let c = Connection::open_with_flags(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
@@ -405,6 +408,7 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<()> {
         check_opens(&restoring, key)?;
         if db.exists() {
             // the current store must open with this key, and its log is folded in so the kept copy is whole
+            super::sqlcipher_ready();
             let c = Connection::open(db).map_err(|e| io("opening the current store", e))?;
             c.pragma_update(None, "key", key.sqlcipher_pragma().as_str())
                 .map_err(|e| io("opening the current store", e))?;

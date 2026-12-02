@@ -213,6 +213,14 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     };
     println!("posted (queued; not proof of read)");
     super::never_read::note(t, room);
+    if klatch::domain::closed_target(&body).is_some() {
+        // the asker closing its own review ask leaves it open: say so (a note, never an error)
+        if let Ok(open) = t.open_asks(room)
+            && let Some(note) = klatch::domain::review_close_note(&open, me, &body)
+        {
+            eprintln!("{note}");
+        }
+    }
     if klatch::domain::is_ask(&body) {
         // After the post, so a failed who never hides that the ask went in; on standard error like other notes.
         if let Ok(members) = t.who(room) {
@@ -248,7 +256,7 @@ pub(super) fn ask(
         );
     }
     let body = format!("{} {text}", klatch::domain::ASK_PREFIX);
-    let posted = ctx.t.post_ask(room, &body, scope, refs)?;
+    let posted = ctx.t.post_ask(room, &body, (scope, refs))?;
     let mut declared = scope.map_or(String::new(), |s| format!(", scope {s}"));
     if !refs.is_empty() {
         declared.push_str(&format!(
@@ -471,7 +479,8 @@ pub(super) fn handoff_suffix(m: &klatch::domain::Message) -> String {
             let flat_p = body_flat(p);
             let shown: String = flat_p.chars().take(240).collect();
             let more = if flat_p.chars().count() > 240 {
-                "..."
+                // not `...`: a payload may end in dots; backslashes are kept here, so `[cut]` is the mark (#1917)
+                "[cut]"
             } else {
                 ""
             };

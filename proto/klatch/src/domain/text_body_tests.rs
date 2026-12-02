@@ -16,7 +16,7 @@ fn body_flat_escapes_every_hidden_character_but_the_kept_ones_over_every_code_po
             continue;
         }
         let got = body_flat(&format!("a{c}b"));
-        if hidden_format(c) && !body_keeps(c) {
+        if (hidden_format(c) && !body_keeps(c)) || confusable_slash(c) {
             assert_eq!(got, format!("a\\u{{{cp:x}}}b"), "{cp:x}");
         } else {
             assert_eq!(got, format!("a{c}b"), "{cp:x}");

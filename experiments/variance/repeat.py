@@ -39,17 +39,16 @@ import tempfile
 METRICS = ["turns", "tokens", "cost_usd", "duration_s", "adoption", "lobby_messages", "dm_messages", "reply_latency_s"]
 
 
+_TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
 def normalise_claude(obj):
     usage = obj.get("usage") or {}
-    tokens = sum(
-        usage.get(k, 0) or 0
-        for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-    )
     rec = {}
     if "num_turns" in obj:
         rec["turns"] = obj["num_turns"]
     if usage:
-        rec["tokens"] = tokens
+        rec["tokens"] = sum(usage.get(k, 0) or 0 for k in _TOKEN_KEYS)
     if "total_cost_usd" in obj:
         rec["cost_usd"] = obj["total_cost_usd"]
     if "duration_ms" in obj:
@@ -84,7 +83,8 @@ def fmt(x):
     return ("%d" % x) if float(x).is_integer() else ("%g" % x)
 
 
-def report(runs, results):
+def _collect_agents(results):
+    """{name: {metric: [values], "outcomes": {word: count}}} over every run."""
     agents = {}
     for per_run in results:
         for name, rec in per_run.items():
@@ -94,13 +94,35 @@ def report(runs, results):
                     a.setdefault(m, []).append(float(rec[m]))
             oc = str(rec.get("outcome", "unknown"))
             a["outcomes"][oc] = a["outcomes"].get(oc, 0) + 1
-    failed = sum(1 for per_run in results if any(str(r.get("outcome", "unknown")) != "ok" for r in per_run.values()))
+    return agents
+
+
+def _run_failed(per_run):
+    return any(str(r.get("outcome", "unknown")) != "ok" for r in per_run.values())
+
+
+def report(runs, results):
+    failed = sum(1 for per_run in results if _run_failed(per_run))
     out = {"runs": runs, "failures": failed, "agents": {}}
-    for name, a in agents.items():
+    for name, a in _collect_agents(results).items():
         entry = {m: stats(a[m]) for m in METRICS if m in a}
         entry["outcomes"] = a["outcomes"]
         out["agents"][name] = entry
     return out
+
+
+def _print_agent(name, a, n):
+    print("agent %s" % name)
+    for m in METRICS:
+        if m not in a:
+            continue
+        s = a[m]
+        sd = "n/a" if s["sd"] is None else "%.2f" % s["sd"]
+        print("  %-11s mean %.2f  sd %s  min %s  max %s" % (m, s["mean"], sd, fmt(s["min"]), fmt(s["max"])))
+    oc = a["outcomes"]
+    ok = oc.get("ok", 0)
+    rest = "".join("  %s %d" % (k, v) for k, v in sorted(oc.items()) if k != "ok")
+    print("  %-11s ok %d/%d%s" % ("outcome", ok, n, rest))
 
 
 def print_report(rep):
@@ -108,29 +130,31 @@ def print_report(rep):
     print("runs: %d" % n)
     print("failures: %d of %d" % (rep["failures"], n))
     for name, a in rep["agents"].items():
-        print("agent %s" % name)
-        for m in METRICS:
-            if m not in a:
-                continue
-            s = a[m]
-            sd = "n/a" if s["sd"] is None else "%.2f" % s["sd"]
-            print("  %-11s mean %.2f  sd %s  min %s  max %s" % (m, s["mean"], sd, fmt(s["min"]), fmt(s["max"])))
-        oc = a["outcomes"]
-        ok = oc.get("ok", 0)
-        rest = "".join("  %s %d" % (k, v) for k, v in sorted(oc.items()) if k != "ok")
-        print("  %-11s ok %d/%d%s" % ("outcome", ok, n, rest))
+        _print_agent(name, a, n)
 
 
-def run_once(cmd, timeout):
-    """Run the scenario once in its own private stores. Returns (stdout, failure) where failure is None or an
-    outcome word (crashed, timeout). The scenario runs in its own process group so a timeout kills its children."""
-    base = tempfile.mkdtemp(prefix="klatch-repeat-")
+def _kill_group(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def _private_env(base):
     env = dict(os.environ)
     env["KLATCH_HOME"] = os.path.join(base, "home")
     env["KLATCH_KEY_DIR"] = os.path.join(base, "keys")
     os.makedirs(env["KLATCH_HOME"])
     os.makedirs(env["KLATCH_KEY_DIR"])
     env["KLATCH_RUN_DIR"] = base
+    return env
+
+
+def run_once(cmd, timeout):
+    """Run the scenario once in its own private stores. Returns (stdout, failure) where failure is None or an
+    outcome word (crashed, timeout). The scenario runs in its own process group so a timeout kills its children."""
+    base = tempfile.mkdtemp(prefix="klatch-repeat-")
+    env = _private_env(base)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, env=env, start_new_session=True)
     try:
         out, _ = proc.communicate(timeout=timeout)
@@ -138,22 +162,16 @@ def run_once(cmd, timeout):
         if failure:
             print("the scenario exited %d" % proc.returncode, file=sys.stderr)
     except subprocess.TimeoutExpired:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
+        _kill_group(proc)
         proc.communicate()
         out, failure = "", "timeout"
     finally:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
+        _kill_group(proc)
         shutil.rmtree(base, ignore_errors=True)
     return out, failure
 
 
-def main():
+def _parse_args():
     argv = sys.argv[1:]
     cmd = []
     if "--" in argv:
@@ -169,32 +187,28 @@ def main():
         p.error("--runs must be at least 1")
     if not cmd:
         p.error("give the scenario command after --")
-    results = []
-    harness_failures = 0
-    spent = 0.0
-    capped = False
-    for i in range(1, args.runs + 1):
-        out, failure = run_once(cmd, args.timeout)
-        if failure is None:
-            try:
-                res = parse_result(out)
-            except ValueError as e:
-                print("run %d: %s" % (i, e), file=sys.stderr)
-                failure = "unparseable"
-        if failure is not None:
-            harness_failures += 1
-            results.append({"scenario": {"outcome": failure}})
-            continue
-        results.append(res)
-        if args.max_cost is not None:
-            costs = [r["cost_usd"] for r in res.values() if isinstance(r.get("cost_usd"), (int, float))]
-            if not costs:
-                print("run %d: no cost in the result, cannot enforce --max-cost" % i, file=sys.stderr)
-                return 1
-            spent += sum(costs)
-            if spent >= args.max_cost and i < args.runs:
-                capped = True
-                break
+    return args, cmd
+
+
+def _one_run(i, cmd, timeout):
+    """(result, failure) of run number i: result is None when failure is an outcome word."""
+    out, failure = run_once(cmd, timeout)
+    if failure is not None:
+        return None, failure
+    try:
+        return parse_result(out), None
+    except ValueError as e:
+        print("run %d: %s" % (i, e), file=sys.stderr)
+        return None, "unparseable"
+
+
+def _result_cost(res):
+    """Total cost in one run's result, or None when no agent reports one."""
+    costs = [r["cost_usd"] for r in res.values() if isinstance(r.get("cost_usd"), (int, float))]
+    return sum(costs) if costs else None
+
+
+def _finish(args, results, spent, capped, harness_failures):
     rep = report(len(results), results)
     print_report(rep)
     rep["spent_usd"] = spent
@@ -208,6 +222,32 @@ def main():
     if capped:
         return 3
     return 1 if harness_failures else 0
+
+
+def main():
+    args, cmd = _parse_args()
+    results = []
+    harness_failures = 0
+    spent = 0.0
+    capped = False
+    for i in range(1, args.runs + 1):
+        res, failure = _one_run(i, cmd, args.timeout)
+        if failure is not None:
+            harness_failures += 1
+            results.append({"scenario": {"outcome": failure}})
+            continue
+        results.append(res)
+        if args.max_cost is None:
+            continue
+        cost = _result_cost(res)
+        if cost is None:
+            print("run %d: no cost in the result, cannot enforce --max-cost" % i, file=sys.stderr)
+            return 1
+        spent += cost
+        if spent >= args.max_cost and i < args.runs:
+            capped = True
+            break
+    return _finish(args, results, spent, capped, harness_failures)
 
 
 if __name__ == "__main__":

@@ -84,7 +84,8 @@ class FactoryConventions(unittest.TestCase):
 
     def test_cited_tests_exist(self):
         self.assertTrue(os.path.exists(TESTS))
-        src = read(TESTS)
+        d = os.path.dirname(TESTS)
+        src = "".join(read(os.path.join(d, f)) for f in os.listdir(d) if f.endswith(".rs"))
         cited = re.findall(r"`(a_[a-z_]+|an_[a-z_]+|every_[a-z_]+)`", section())
         self.assertGreaterEqual(len(cited), 5)
         for name in cited:

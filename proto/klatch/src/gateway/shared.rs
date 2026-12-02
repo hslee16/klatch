@@ -543,3 +543,28 @@ macro_rules! forward {
     )*};
 }
 pub(in crate::gateway) use forward;
+
+/// Like `forward!` for the calls that store a message: the posts count moves after each, so a waiter's token moves.
+macro_rules! forward_posting {
+    ($($name:ident($($a:ident: $t:ty),*) -> $ret:ty;)*) => {$(
+        fn $name(&self $(, $a: $t)*) -> $ret {
+            $(let $a = $crate::gateway::shared::Own::own(&$a);)*
+            self.posting(move |t| t.$name($($crate::gateway::shared::Lend::lend(&$a)),*))
+        }
+    )*};
+}
+pub(in crate::gateway) use forward_posting;
+
+/// The scope and refs of an ask travel together.
+impl Own for (Option<&str>, &[crate::domain::AskRef]) {
+    type Owned = (Option<String>, Vec<crate::domain::AskRef>);
+    fn own(&self) -> Self::Owned {
+        (self.0.map(str::to_owned), self.1.to_vec())
+    }
+}
+impl<'a> Lend<'a> for (Option<String>, Vec<crate::domain::AskRef>) {
+    type Borrowed = (Option<&'a str>, &'a [crate::domain::AskRef]);
+    fn lend(&'a self) -> Self::Borrowed {
+        (self.0.as_deref(), &self.1)
+    }
+}

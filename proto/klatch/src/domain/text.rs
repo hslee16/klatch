@@ -125,6 +125,36 @@ pub const HIDDEN_RANGES: &[(u32, u32)] = &[
     (0xe0000, 0xe0fff),
 ];
 
+/// A character that looks like a path separator but is not one (#1804): division slash, fraction slash, fullwidth
+/// solidus, big solidus, Kangxi radical slash, fullwidth reverse solidus, and the combining short and long solidus
+/// overlays (a letter plus an overlay draws a slash). Display only: claims stay advisory and exact-matched, so a
+/// look-alike is a different path and every display writes it as a `\u{..}` escape. U+1D23A is not here: by name it
+/// is Greek instrumental notation symbol-47, not a slash.
+pub fn confusable_slash(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x2215 | 0x2044 | 0xff0f | 0x29f8 | 0x2f03 | 0xff3c | 0x337 | 0x338
+    )
+}
+
+/// The most combining marks (U+0300 to U+036F) one base character shows (#1804): one accent is normal, two cover
+/// real text (Vietnamese), a stack of more is how a slash or a blank is faked or text is smeared.
+const MAX_MARKS: usize = 2;
+
+/// Whether `c` is escaped by the confusable rule, given how many combining marks of the current run were shown.
+/// `marks` is updated: it counts a run of shown marks and restarts on any other character.
+fn confusable_escape(c: char, marks: &mut usize) -> bool {
+    if confusable_slash(c) {
+        return true;
+    }
+    if ('\u{300}'..='\u{36f}').contains(&c) {
+        *marks += 1;
+        return *marks > MAX_MARKS;
+    }
+    *marks = 0;
+    false
+}
+
 /// A character that is a control character or `hidden_format`.
 pub fn unshowable(c: char) -> bool {
     c.is_control() || hidden_format(c)
@@ -194,10 +224,11 @@ pub fn safe_line(s: &str) -> String {
 /// The characters of `safe_line(s)` as pieces: a character, or the whole `\u{..}` escape of a hidden one or a
 /// backslash.
 pub fn safe_pieces(s: &str) -> Vec<String> {
+    let mut marks = 0;
     flat(s)
         .chars()
         .map(|c| {
-            if hidden_format(c) || c == '\\' {
+            if hidden_format(c) || c == '\\' || confusable_escape(c, &mut marks) {
                 format!("\\u{{{:x}}}", c as u32)
             } else {
                 c.to_string()
@@ -222,10 +253,11 @@ fn body_keeps(c: char) -> bool {
 /// stay readable (a typed `\u{202e}` is therefore not told apart from an escape; claim paths, where that matters, use
 /// `safe_line`). Display only: the stored message and the wire keep every character.
 pub fn body_flat(s: &str) -> String {
+    let mut marks = 0;
     flat(s)
         .chars()
         .map(|c| {
-            if hidden_format(c) && !body_keeps(c) {
+            if (hidden_format(c) && !body_keeps(c)) || confusable_escape(c, &mut marks) {
                 format!("\\u{{{:x}}}", c as u32)
             } else {
                 c.to_string()
@@ -381,3 +413,7 @@ mod tests;
 #[cfg(test)]
 #[path = "text_body_tests.rs"]
 mod body_tests;
+
+#[cfg(test)]
+#[path = "text_confusable_tests.rs"]
+mod confusable_tests;

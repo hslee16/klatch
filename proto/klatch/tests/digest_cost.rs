@@ -180,3 +180,26 @@ fn a_paused_room_is_explained_at_a_prompt_and_costs_nothing_at_a_tool_call() {
     assert_eq!(hook(&h, "alice", "PostToolUse"), "");
     assert_eq!(hook(&h, "alice", "PostToolUse"), "");
 }
+
+#[test]
+fn a_paused_room_is_explained_once_per_change() {
+    let h = Home::new();
+    h.set_passphrase();
+    h.ok("alice", &["join", "r"]);
+    let r = h.admin(&["pause"], &["pause"]);
+    assert!(r.ok(), "{}", r.text);
+    let prompt = hook(&h, "alice", "UserPromptSubmit");
+    assert!(prompt.contains("paused by the admin"), "{prompt}");
+    for _ in 0..2 {
+        let again = hook(&h, "alice", "UserPromptSubmit");
+        assert!(!again.contains("paused by the admin"), "#1417: {again}");
+    }
+    // lifting the pause clears what was remembered, so a later pause is said again
+    let r = h.admin(&["resume"], &["resume"]);
+    assert!(r.ok(), "{}", r.text);
+    assert!(!hook(&h, "alice", "UserPromptSubmit").contains("paused by the admin"));
+    let r = h.admin(&["pause"], &["pause"]);
+    assert!(r.ok(), "{}", r.text);
+    let again = hook(&h, "alice", "UserPromptSubmit");
+    assert!(again.contains("paused by the admin"), "{again}");
+}

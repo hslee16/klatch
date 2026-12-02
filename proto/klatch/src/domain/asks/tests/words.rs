@@ -118,3 +118,12 @@ fn the_asker_reopens_a_closed_ask() {
     ];
     assert_eq!(open_asks(&m, &[]).len(), 1);
 }
+
+#[test]
+fn latest_close_of_a_review_ask_is_another_members_close_not_the_askers() {
+    let ask = msg(1, "asker", "seeking: review: PR #7", 5);
+    let mut m = vec![ask.clone(), msg(2, "asker", "closed #1 ok", 6)];
+    assert_eq!(latest_close(&m, &ask), None);
+    m.push(msg(3, "human", "closed #1 unresolved", 7));
+    assert_eq!(latest_close(&m, &ask), Some(CloseOutcome::Unresolved));
+}

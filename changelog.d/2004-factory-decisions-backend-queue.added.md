@@ -1,0 +1,2 @@
+- FACTORY.md: four conventions for any factory, with no wire change, schema change or new command (epic #2010): owner decisions in a `decisions.<line>` room outside any run (#2004), the backend contract for swapping the coding agent under a worker (#2006), the labels a factory may put on a merged job (#2007), and the review queue invariant that a worker never merges its own work, with the gaps found (#2008, issues #2033 and #2034).
+- Tests that pin them: `proto/klatch/tests/factory_queue_decisions.rs` and `clients/recipes/test_factory_review_doc.py`.

@@ -109,3 +109,37 @@ fn wait_shows_a_handoff_too() {
         "{waited}"
     );
 }
+
+#[test]
+fn a_cut_handoff_payload_is_marked_cut_and_an_uncut_one_ending_in_dots_is_not() {
+    let h = Home::new();
+    let long = "x".repeat(300);
+    h.ok(
+        "alice",
+        &["post", "--kind", "note", "--payload", &long, "r", "cutone"],
+    );
+    h.ok(
+        "alice",
+        &[
+            "post",
+            "--kind",
+            "note",
+            "--payload",
+            "ends...",
+            "r",
+            "uncut",
+        ],
+    );
+    let read = h.ok("bob", &["read", "r", "--peek"]);
+    let cut = read.lines().find(|l| l.contains("cutone")).unwrap();
+    assert!(
+        cut.contains(&format!("payload={}[cut]]", "x".repeat(240))),
+        "{cut}"
+    );
+    assert!(!cut.contains("..."), "{cut}");
+    let uncut = read.lines().find(|l| l.contains("uncut")).unwrap();
+    assert!(
+        uncut.contains("payload=ends...]") && !uncut.contains("[cut]"),
+        "{uncut}"
+    );
+}
