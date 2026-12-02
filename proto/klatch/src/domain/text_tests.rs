@@ -77,7 +77,10 @@ fn a_claim_refuses_exactly_controls_and_the_table_without_the_allowed_four_over_
             continue;
         };
         let in_spec = SPEC.iter().any(|&(l, h)| l <= cp && cp <= h);
-        let want = c.is_control() || (in_spec && !CLAIM_ALLOWED_SPEC.contains(&cp));
+        // #1872: U+3000 and the ideographic variation selectors are allowed too (Japanese names)
+        let allowed =
+            CLAIM_ALLOWED_SPEC.contains(&cp) || cp == 0x3000 || (0xe0100..=0xe01ef).contains(&cp);
+        let want = c.is_control() || (in_spec && !allowed);
         assert_eq!(claim_refused(c), want, "U+{cp:04X}");
     }
     // the allowed ones are still escaped on every display
@@ -423,5 +426,110 @@ fn safe_clip_differs_from_the_old_one_only_in_its_cut_marker() {
         } else {
             assert_eq!(w, o, "{s:?} {n}");
         }
+    }
+}
+
+/// #1872 item 1: the invisible characters a claim path may hold do not tell two paths apart. Stored keys keep them;
+/// the comparison does not see them.
+#[test]
+fn overlap_ignores_the_invisible_characters_a_claim_may_hold() {
+    for c in [
+        '\u{200c}',
+        '\u{200d}',
+        '\u{fe0f}',
+        '\u{a0}',
+        '\u{202f}',
+        '\u{e0100}',
+        '\u{e01ef}',
+    ] {
+        let lookalike = format!("src/a.rs{c}");
+        assert!(claim_overlaps(&lookalike, "src/a.rs"), "{c:?}");
+        assert!(claim_overlaps("src/a.rs", &lookalike), "{c:?}");
+        assert!(claim_overlaps(&format!("sr{c}c"), "src/a.rs"), "{c:?}");
+        assert!(claim_overlaps("src", &format!("src/a{c}.rs")), "{c:?}");
+        assert!(!claim_overlaps(&format!("src/a{c}"), "src/ab"), "{c:?}");
+    }
+    // U+3000 is a space, not an invisible mark: it tells names apart
+    assert!(!claim_overlaps("a\u{3000}b", "ab"));
+    assert!(claim_overlaps("a\u{3000}b", "a\u{3000}b"));
+}
+
+#[test]
+fn an_ascii_path_is_its_own_claim_key_without_a_copy() {
+    for p in ["", "/", "src/a.rs", "a b/", "ticket:1"] {
+        assert!(
+            matches!(claim_key(p), std::borrow::Cow::Borrowed(q) if q == p),
+            "{p:?}"
+        );
+    }
+    // on ASCII `claim_overlaps` is `overlaps`, the function the Kani proofs cover
+    let pieces = ["/", "a", "b", " "];
+    for a in short_strings(&pieces) {
+        for b in short_strings(&pieces) {
+            assert_eq!(claim_overlaps(&a, &b), overlaps(&a, &b), "{a:?} {b:?}");
+        }
+    }
+    // a path with a non-ASCII letter but no invisible character is not copied either
+    assert!(matches!(
+        claim_key("caf\u{e9}"),
+        std::borrow::Cow::Borrowed(_)
+    ));
+}
+
+#[test]
+fn the_invisible_characters_are_stripped_for_comparison_only() {
+    assert_eq!(claim_key("src/a\u{200c}.rs\u{a0}"), "src/a.rs");
+    assert_eq!(claim_key("src/a.rs"), "src/a.rs");
+    assert_eq!(claim_key("a\u{3000}b"), "a\u{3000}b");
+}
+
+#[test]
+fn an_invisible_character_in_a_reserved_scope_name_is_found() {
+    for p in [
+        "merge:main\u{200c}",
+        "merge\u{200d}:main",
+        "ticket:602\u{200c}",
+        "tick\u{fe0f}et:602",
+        "pr:7\u{202f}",
+        "ask:\u{a0}5",
+        "ask\u{200c}:5",
+        "Design-Item:66\u{200d}",
+        "\u{200c}merge:main",
+    ] {
+        assert!(reserved_with_invisible(p), "{p:?}");
+    }
+    for p in [
+        "src/a\u{200c}.rs",
+        "ticket:602",
+        "merge:main",
+        "src/ticket:1\u{200c}",
+        "notes/\u{645}\u{6cc}\u{200c}\u{62e}.md",
+        "ticketing:1\u{200c}",
+    ] {
+        assert!(!reserved_with_invisible(p), "{p:?}");
+    }
+}
+
+#[test]
+fn a_leading_or_trailing_space_of_any_kind_is_found() {
+    for p in [
+        "src/a.rs ",
+        " src/a.rs",
+        "src/a.rs   ",
+        "src/a.rs\u{a0}",
+        "\u{202f}src/a.rs",
+        "src/a.rs\u{3000}",
+        "src/a.rs\t",
+    ] {
+        assert!(edge_space(p), "{p:?}");
+    }
+    for p in [
+        "src/a b.rs",
+        "src/a\u{3000}b.rs",
+        "src/a.rs",
+        "a",
+        "src/a.rs/",
+    ] {
+        assert!(!edge_space(p), "{p:?}");
     }
 }

@@ -157,7 +157,7 @@ impl SqliteStore {
             let mut first: Option<i64> = None;
             for (p, ts) in open
                 .into_iter()
-                .filter(|(p, _)| crate::domain::overlaps(p, path))
+                .filter(|(p, _)| crate::domain::claim_overlaps(p, path))
             {
                 first = Some(first.map_or(ts, |f| f.min(ts)));
                 self.exec(

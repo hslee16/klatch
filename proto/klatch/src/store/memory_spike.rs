@@ -3,7 +3,7 @@
 //! more than the required eleven. It is test-only and is not a supported backend.
 
 use super::*;
-use crate::domain::{Claim, Error, MemberInfo, Message, Posted, Result, overlaps};
+use crate::domain::{Claim, Error, MemberInfo, Message, Posted, Result, claim_overlaps};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -41,7 +41,9 @@ fn conflict_with(claims: &[(Claim, i64)], q: &ClaimRequest, now: i64) -> Option<
     claims
         .iter()
         .find(|(c, _)| {
-            c.owner != q.owner && scopes_collide(&c.scope, q.scope) && overlaps(&c.path, q.path)
+            c.owner != q.owner
+                && scopes_collide(&c.scope, q.scope)
+                && claim_overlaps(&c.path, q.path)
         })
         .map(|(c, exp)| Error::Conflict {
             path: c.path.clone(),

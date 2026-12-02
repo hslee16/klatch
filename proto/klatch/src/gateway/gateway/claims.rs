@@ -16,8 +16,21 @@ impl<S: Store> Gateway<S> {
         check_room(room)?;
         check_path(path)?;
         // a work item name is compared in one form, so `Design-Item:66 ` and `design-item:66` are one claim (#632)
+        if crate::domain::reserved_with_invisible(path) {
+            return Err(Error::Invalid(
+                "bad claim path: a reserved name (merge:, ticket:, pr:, ask: and the like) takes no invisible characters"
+                    .into(),
+            ));
+        }
         let path = crate::domain::canonical_claim_path(path);
         let path = path.as_str();
+        // a work item name is trimmed above; any other path with a space at an end looks like the path without it (#1872)
+        if crate::domain::edge_space(path) {
+            return Err(Error::Invalid(
+                "bad claim path: a leading or trailing space looks like the path without it; remove it"
+                    .into(),
+            ));
+        }
         check_reason(reason)?;
         if let Some(a) = anchor
             && !valid_anchor(a)

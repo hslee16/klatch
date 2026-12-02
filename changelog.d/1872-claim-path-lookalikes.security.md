@@ -1,0 +1,1 @@
+- Claim paths: two paths that differ only by ZWNJ, ZWJ, VS16, a no-break space or an ideographic variation selector now overlap, so `src/a.rs<NBSP>` cannot sit beside `src/a.rs`; a reserved name (`merge:main`, `ticket:N`, `pr:N`, `ask:N`) with such a character is refused; a claim path with a leading or trailing space is refused. Stored keys are unchanged (#1872).
