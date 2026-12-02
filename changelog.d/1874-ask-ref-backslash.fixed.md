@@ -1,0 +1,1 @@
+- Ask refs show a literal backslash as `\u{5c}`, so a typed `\u{202e}` or `\n` can no longer pass for the escape of a real hidden character or line break (#1874).
