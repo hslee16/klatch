@@ -16,6 +16,7 @@ mod claim_age;
 mod claim_events;
 mod claim_graph;
 mod claim_lapse_marks;
+mod claim_lapse_prune;
 mod claim_lapses;
 mod claims;
 mod concurrency;
