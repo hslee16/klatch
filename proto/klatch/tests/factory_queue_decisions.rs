@@ -160,19 +160,35 @@ fn a_review_ask_by_an_expired_member_stays_open() {
 }
 
 #[test]
-fn only_the_asker_closes_an_ask_so_a_worker_can_close_its_own_review_ask() {
+fn a_review_ask_is_ended_only_by_a_member_other_than_its_asker() {
     let h = Home::new();
     h.ok("w-1", &["post", "r", "pr: #7 add the thing"]);
     h.ok("w-1", &["ask", "r", "review: PR #7"]);
-    // someone else's close does nothing
-    h.ok("owner", &["post", "r", "closed #2 ok"]);
+    // the asker's own close leaves it open, in `asks` and on the board, and says so (a note, not an error)
+    let o = h.run("w-1", &["post", "r", "closed #2 ok"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("review ask"), "{}", text(&o));
+    let asks = h.ok("owner", &["asks", "r"]);
+    assert!(asks.contains("review: PR #7"), "{asks}");
+    let board = h.ok("owner", &["board", "r"]);
+    assert!(board.contains("review: PR #7"), "{board}");
+    h.ok("w-1", &["post", "r", "closed #2 unresolved"]);
     assert!(h.ok("owner", &["asks", "r"]).contains("review: PR #7"));
-    // the asker's close ends it: the gap, the reverse of "stays visible until a human closes it"
-    h.ok("w-1", &["post", "r", "closed #2 ok"]);
-    assert!(
-        !h.ok("owner", &["asks", "r"]).contains("review: PR #7"),
-        "a worker's close did not end its own review ask"
-    );
+    // another member's close ends it
+    h.ok("owner", &["post", "r", "closed #2 ok"]);
+    assert!(!h.ok("owner", &["asks", "r"]).contains("review: PR #7"));
+}
+
+#[test]
+fn another_members_unresolved_close_also_ends_a_review_ask_and_a_decision_ask_keeps_asker_closes() {
+    let h = Home::new();
+    h.ok("w-1", &["ask", "r", "review: PR #7"]);
+    h.ok("owner", &["post", "r", "closed #1 unresolved"]);
+    assert!(!h.ok("owner", &["asks", "r"]).contains("review: PR #7"));
+    h.ok("w-1", &["ask", "r", "decision: A or B?"]);
+    let o = h.run("w-1", &["post", "r", "closed #3 ok"]);
+    assert!(!text(&o).contains("review ask"), "{}", text(&o));
+    assert!(!h.ok("owner", &["asks", "r"]).contains("decision: A or B?"));
 }
 
 #[test]

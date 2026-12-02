@@ -228,6 +228,22 @@ mod tests {
     }
 
     #[test]
+    fn an_answered_review_ask_is_found_and_shows_only_another_members_close() {
+        let mut m = vec![
+            msg(1, "alice", "seeking: review: PR #7 gateway listen"),
+            msg(2, "bob", "answer to #1: approved"),
+            msg(3, "alice", "closed #1 ok"),
+        ];
+        let found = find_answered(&m, "gateway listen");
+        assert_eq!((found.len(), found[0].closed), (1, None));
+        m.push(msg(4, "bob", "closed #1 ok"));
+        assert_eq!(
+            find_answered(&m, "gateway listen")[0].closed,
+            Some(CloseOutcome::Ok)
+        );
+    }
+
+    #[test]
     fn a_reopened_ask_is_not_listed_until_answered_again() {
         let mut m = room();
         m.push(msg(6, "alice", "reopen #1: that port is wrong"));
