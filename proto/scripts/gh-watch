@@ -11,6 +11,8 @@
 #   gh-watch install-launchd [opts]     PRINT two LaunchAgent plists (receiver, forwarder wrapper) and the launchctl commands;
 #                                       --systemd prints systemd user units instead. Writes nothing, runs nothing (#1343)
 #                                       --klatch-bin PATH --feed-room feed --feed-rate N go to the receiver's plist or unit (#1729)
+#                                       --klatch-bin also needs --klatch-home DIR (KLATCH_HOME, never ~/.klatch), --as-member NAME
+#                                       and --room ROOM: then the receiver holds the watch:gh claim (#1682)
 #   gh-watch ensure [opts]              start ONLY the receiver, detached, if it is down (never the forwarder, never gh); then status
 # serve options: --out-dir DIR --secret-file FILE --port N --klatch-bin PATH --as-member NAME --room NAME
 #                --post-min INFO|ALERT --max-body BYTES --no-claim --claim-ttl S --claim-renew S   (--bind is accepted but only loopback is allowed)
@@ -23,7 +25,7 @@ receiver="$here/gh-watch-receiver.py"
 repo_slug="hslee16/klatch"
 events="pull_request,check_run,workflow_run,push,issues,issue_comment"
 
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "gh-watch: $*" >&2; exit 2; }
 
 default_out="${GH_WATCH_DIR:-${XDG_STATE_HOME:-${HOME:?}/.local/state}/klatch-gh-watch}"
@@ -89,7 +91,8 @@ cmd_forward_command() {
 cmd_install_launchd() {
   local systemd=0 args=()
   feed_args=() # the receiver's feed options and klatch binary (#1404), passed on to its plist or unit so a feed survives a restart (#1729)
-  local feed_room="" feed_rate="" klatch_bin=""
+  local feed_room="" feed_rate="" klatch_bin="" klatch_home="" as_member="" room=""
+  claim_env="" # KLATCH_HOME for the receiver (#1682), empty when not given
   while [ $# -gt 0 ]; do
     case "$1" in
       --systemd) systemd=1; shift ;;
@@ -105,12 +108,37 @@ cmd_install_launchd() {
       --klatch-bin)
         [ $# -ge 2 ] || die "install-launchd: --klatch-bin needs a value"
         [[ $2 =~ ^/[^[:space:]]+$ ]] || die "install-launchd: --klatch-bin must be an absolute path without spaces (the plist runs it as given)"
+        { [ -f "$2" ] && [ -x "$2" ]; } || die "install-launchd: --klatch-bin $2 is not an executable file"
         klatch_bin="$2"; shift 2 ;;
+      --klatch-home)
+        [ $# -ge 2 ] || die "install-launchd: --klatch-home needs a value"
+        [[ $2 =~ ^/[^[:space:]]+$ ]] || die "install-launchd: --klatch-home must be an absolute path without spaces"
+        python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("ghclaim", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+sys.exit(0 if m.claim_home_ok({"KLATCH_HOME": sys.argv[2]}) else 1)
+' "$here/gh-watch-claim.py" "$2" || die "install-launchd: --klatch-home must not be ~/.klatch or inside it (the status room is an isolated store, never your own)"
+        klatch_home="$2"; shift 2 ;;
+      --as-member | --room)
+        [ $# -ge 2 ] || die "install-launchd: $1 needs a value"
+        [[ $2 =~ ^[A-Za-z0-9._-]{1,40}$ ]] || die "install-launchd: $1 must be a plain name (1 to 40 of A-Za-z0-9._-)"
+        if [ "$1" = --room ]; then room="$2"; else as_member="$2"; fi
+        shift 2 ;;
       *) args+=("$1"); shift ;;
     esac
   done
   [ -z "$feed_room" ] || [ -n "$klatch_bin" ] || die "install-launchd: --feed-room needs --klatch-bin (the receiver posts the feed through it, and refuses to start without it)"
-  [ -z "$klatch_bin" ] || feed_args+=(--klatch-bin "$klatch_bin")
+  # the receiver holds the watch:gh claim only with all four, and refuses to start with some of them (#1682)
+  if [ -n "$klatch_bin" ]; then
+    { [ -n "$klatch_home" ] && [ -n "$as_member" ] && [ -n "$room" ]; } ||
+      die "install-launchd: --klatch-bin needs --klatch-home, --as-member and --room (the receiver refuses to start without them)"
+  elif [ -n "$klatch_home$as_member$room" ]; then
+    die "install-launchd: --klatch-home, --as-member and --room need --klatch-bin"
+  fi
+  [ -z "$klatch_bin" ] || feed_args+=(--klatch-bin "$klatch_bin" --as-member "$as_member" --room "$room")
+  claim_env="$klatch_home"
   [ -z "$feed_room" ] || feed_args+=(--feed-room "$feed_room")
   [ -z "$feed_rate" ] || feed_args+=(--feed-rate "$feed_rate")
   scan_args ${args[@]+"${args[@]}"}
@@ -122,17 +150,19 @@ cmd_install_launchd() {
 emit_plist() {
   python3 -I -c '
 import plistlib, sys
-here, out, secret, port, label, kind = sys.argv[1:7]
+here, out, secret, port, label, kind, home = sys.argv[1:8]
 script = "gh-watch" if kind == "receiver" else "gh-watch-forward"
 args = [here + "/" + script] + (["serve"] if kind == "receiver" else []) + [
     "--out-dir", out, "--secret-file", secret, "--port", port]
 if kind == "receiver":
-    args += sys.argv[7:]  # the feed options, for the receiver only
+    args += sys.argv[8:]  # the feed options, for the receiver only
 d = {"Label": label, "ProgramArguments": args, "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 30,
      "StandardOutPath": out + "/" + kind + ".launchd.out", "StandardErrorPath": out + "/" + kind + ".launchd.err",
      "EnvironmentVariables": {"PATH": "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"}}
+if kind == "receiver" and home:
+    d["EnvironmentVariables"]["KLATCH_HOME"] = home  # the factory store, never ~/.klatch (#1682)
 sys.stdout.write(plistlib.dumps(d).decode())
-' "$here" "$out_dir" "$secret_file" "$port" "$1" "$2" ${feed_args[@]+"${feed_args[@]}"}
+' "$here" "$out_dir" "$secret_file" "$port" "$1" "$2" "$claim_env" ${feed_args[@]+"${feed_args[@]}"}
 }
 
 print_plists() {
@@ -174,6 +204,8 @@ print_plists() {
 print_systemd() {
   local feed_text=""
   [ ${#feed_args[@]} -eq 0 ] || feed_text=" ${feed_args[*]}" # plain names and numbers only (checked above), so no quoting is needed
+  local env_line=""
+  [ -z "$claim_env" ] || env_line="Environment=KLATCH_HOME=$claim_env"$'\n'
   # shellcheck disable=SC2088
   local unitdir='~/.config/systemd/user'
   echo "# Run these yourself; gh-watch never writes a unit file, never runs systemctl and never runs gh."
@@ -186,7 +218,7 @@ print_systemd() {
 Description=klatch gh-watch receiver (loopback)
 
 [Service]
-ExecStart=$here/gh-watch serve --out-dir $out_dir --secret-file $secret_file --port $port${feed_text}
+${env_line}ExecStart=$here/gh-watch serve --out-dir $out_dir --secret-file $secret_file --port $port${feed_text}
 Restart=always
 RestartSec=30
 StandardOutput=append:$out_dir/receiver.launchd.out
