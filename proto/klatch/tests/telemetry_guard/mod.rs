@@ -1,9 +1,14 @@
 //! The rules of `no_telemetry.rs`: where the sources are, which file may name which socket type, and which crates and
-//! downloads are refused. The tests that hold the crate to these rules are in `no_telemetry.rs` and `rule_tests` (the
-//! manifest, installer and dependency-tree tests, kept out of the test file for its line cap). `allowed` holds the
+//! downloads are refused. The tests that hold the crate to these rules are split by responsibility (#1441): `scan_tests`
+//! (what the network scan flags), `source_tests` (which files are read), `allowance_tests` (the exact-line allowances and
+//! the socket declarations), `program_tests` (the program starts), `repo_tests` (the real manifest, tree and documents)
+//! and `rule_tests` (the manifest, installer and dependency-tree rules on planted text). They run as
+//! `telemetry_guard::<module>::<test>` in the `no_telemetry` test binary. `allowed` holds the
 //! exact-line network allowances and the OS-level scan, `programs` the program starts, `features` the features that keep
 //! the client connects out of every default build, `installer` the installer's urls, and `corpus` the planted inputs.
 
+#[cfg(test)]
+mod allowance_tests;
 pub mod allowed;
 pub mod corpus;
 pub mod deps;
@@ -15,9 +20,15 @@ pub mod holes;
 pub mod installer;
 pub mod installer_calls;
 pub mod pipes;
+#[cfg(test)]
+mod program_tests;
 pub mod programs;
 #[cfg(test)]
+mod repo_tests;
+#[cfg(test)]
 mod rule_tests;
+#[cfg(test)]
+mod scan_tests;
 #[cfg(test)]
 mod shapes_1892;
 #[cfg(test)]
@@ -28,6 +39,8 @@ mod shapes_1899;
 mod shapes_1911;
 mod shapes_1926;
 pub mod shell;
+#[cfg(test)]
+mod source_tests;
 
 use std::path::{Path, PathBuf};
 
@@ -39,6 +52,12 @@ pub use features::{
 };
 pub use installer::installer_url_problems;
 pub use pipes::pipes_a_download_into_a_shell;
+
+/// A parent that declares nothing (a throwaway source has no parent).
+#[cfg(test)]
+pub fn never(_: &str) -> Option<String> {
+    None
+}
 
 pub fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
