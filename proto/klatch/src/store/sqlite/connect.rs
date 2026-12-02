@@ -68,6 +68,7 @@ impl SqliteStore {
     /// The connection every read-only probe uses (#1709): opened with `SQLITE_OPEN_READ_ONLY` and nothing else, so it
     /// cannot write and cannot create the file.
     pub(super) fn open_probe(path: &Path) -> Result<Connection> {
+        crate::store::sqlcipher_ready();
         Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(be)
     }
 
@@ -184,6 +185,7 @@ impl SqliteStore {
     }
 
     pub(super) fn try_open(path: &Path, key: &Key, busy: Duration) -> Result<Self> {
+        crate::store::sqlcipher_ready();
         let conn = Connection::open(path).map_err(be)?;
         Self::unlock(&conn, key)?;
         conn.busy_timeout(busy).map_err(be)?;
@@ -242,6 +244,7 @@ impl SqliteStore {
 
     /// An unencrypted in-memory store, for tests: it is never written to disk.
     pub fn open_in_memory() -> Result<Self> {
+        crate::store::sqlcipher_ready();
         Self::init(Connection::open_in_memory().map_err(be)?)
     }
 

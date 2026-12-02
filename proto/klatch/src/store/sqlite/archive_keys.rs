@@ -28,6 +28,7 @@ fn open_archive(file: &Path, store_key: &Key, write: bool) -> Result<rusqlite::C
     } else {
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
     };
+    crate::store::sqlcipher_ready();
     let conn = rusqlite::Connection::open_with_flags(file, flags).map_err(be)?;
     conn.pragma_update(None, "key", store_key.sqlcipher_pragma().as_str())
         .map_err(be)?;

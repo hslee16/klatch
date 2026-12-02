@@ -84,6 +84,57 @@ fn doctor_with_no_claude_or_an_unreadable_answer_turns_nothing_off() {
     );
 }
 
+/// #1866, #1878: a probe with no answer says which kind of no answer it was, and an answer that never came is never
+/// told as "not on the PATH" when claude is there.
+#[test]
+fn doctor_says_why_claude_gave_no_answer() {
+    let s = Setup::new();
+    let t = doctor(&s, None);
+    assert!(
+        line(&t, "harness:").contains("claude is not on the PATH"),
+        "{t}"
+    );
+
+    let dir = s.home().join("failing");
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = dir.join("claude");
+    std::fs::write(&bin, "#!/bin/sh\nexit 3\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let t = doctor(&s, Some(&dir));
+    let l = line(&t, "harness:");
+    assert!(
+        l.contains("could not be run") && l.contains("exited") && !l.contains("not on the PATH"),
+        "{t}"
+    );
+    assert!(
+        l.contains("left as it is"),
+        "unknown must not turn it off: {t}"
+    );
+}
+
+/// Linux refuses to run a file that a process holds open for writing (ETXTBSY), as a sibling's fork does for an instant
+/// after a script is written and an updater does for longer. The probe waits that out instead of reading it as
+/// unknown. macOS does not refuse, so this runs on Linux only.
+#[cfg(target_os = "linux")]
+#[test]
+fn doctor_waits_out_a_claude_that_is_busy_for_a_moment() {
+    let s = Setup::new();
+    let dir = fake_claude(&s.home(), "2.1.325 (Claude Code)");
+    let held = std::fs::OpenOptions::new()
+        .write(true)
+        .open(dir.join("claude"))
+        .unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        drop(held);
+    });
+    let t = doctor(&s, Some(&dir));
+    release.join().unwrap();
+    let l = line(&t, "harness:");
+    assert!(l.starts_with("ok") && l.contains("2.1.325"), "{t}");
+}
+
 /// Run `klatch wake --timeout 6` as `bob` with `claude_dir` first on the PATH.
 fn wake(h: &Home, claude_dir: Option<&Path>) -> (Output, f64) {
     let started = Instant::now();

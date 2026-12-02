@@ -101,6 +101,7 @@ fn archived_somewhere(archives: &[Connection], room: &str, seq: i64, mid: &str) 
 }
 
 fn open_read_only(path: &Path, key: &Key) -> Result<Connection> {
+    crate::store::sqlcipher_ready();
     let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(be)?;
     c.pragma_update(None, "key", key.sqlcipher_pragma().as_str())
         .map_err(be)?;

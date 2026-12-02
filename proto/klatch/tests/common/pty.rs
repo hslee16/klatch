@@ -62,8 +62,11 @@ pub fn retry_transient<T>(
                             | libc::EBUSY
                             | libc::EMFILE
                             | libc::ENFILE
+                            | libc::ENXIO
                     )
-                );
+                ) // macOS under load reports ENXIO (the slave is not there yet) with its sign flipped, which shows
+                // as "Unknown error: -6" (#1958)
+                    || err.raw_os_error() == Some(-libc::ENXIO);
                 assert!(
                     transient && attempt < tries,
                     "openpty failed after {attempt} tries: {err}"

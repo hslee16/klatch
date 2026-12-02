@@ -8,7 +8,9 @@ pub mod encrypt;
 pub(crate) mod ids;
 #[cfg(test)]
 mod memory_spike;
+mod sqlcipher_init;
 mod sqlite;
+pub(crate) use sqlcipher_init::sqlcipher_ready;
 #[cfg(test)]
 pub(crate) mod test_dir;
 #[cfg(test)]
