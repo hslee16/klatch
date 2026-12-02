@@ -164,6 +164,11 @@ What klatch does, each pinned by a test:
   worker is done and its credential revoked, the open PR, the queue entry and its `review:` ask are still there
   (`a_review_queue_view_survives_the_worker_that_made_it_leaving_or_being_revoked`), and an ask of a member whose credential
   expired stays open (`a_review_ask_by_an_expired_member_stays_open`).
+- A `review:` ask is ended only by a member other than its asker (#2033): `closed #N ok` or `closed #N unresolved` from the
+  asker leaves it open on `klatch asks` and the board and prints a note, while the same words from another member end it
+  (`a_review_ask_is_ended_only_by_a_member_other_than_its_asker`). The asker is not stopped from posting the words and no
+  credential is consulted: the fold only compares names, so a worker cannot empty the queue by closing its own ask. Other
+  classes (`decision:`, `overlap:`, `interface:`) are still closed by their asker.
 - The queue state words `integrating:`, `checking:`, `dropped:` are ignored unless an integrator or the human posts them
   (`a_queue_state_word_from_a_plain_member_is_ignored`).
 - The worker allowlist in `proto/scripts/team` has `gh pr create`, `gh pr view` and `gh pr checks` and no `gh pr merge`; its
@@ -174,7 +179,7 @@ Gaps found, where klatch does not give the property today (no behaviour was chan
 
 | Gap | Behaviour | Issue |
 |---|---|---|
-| A worker closes its own `review:` ask | an ask is ended only by its asker, so the asker posting `closed #N ok` empties it; the owner's close does nothing (`only_the_asker_closes_an_ask_so_a_worker_can_close_its_own_review_ask`) | #2033 |
+| A worker closes its own `review:` ask | fixed (#2033): a `review:` ask is ended only by a member other than its asker, see above | #2033 (fixed) |
 | `merged: #N` from anyone drops the PR | a plain member's `merged: #7` is only a record, but the PR leaves open PRs and the queue, and no `merged` state shows (`a_merged_word_from_a_plain_member_is_only_a_record_but_it_hides_the_pull_request`) | #2034 |
 
 An expired or revoked member's ask was untested in the research and is now pinned: it stays open, so it is not a gap.
