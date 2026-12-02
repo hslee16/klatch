@@ -4,6 +4,31 @@ klatch is not an orchestrator, a scheduler, a workflow engine or a merge gate (D
 the workers of a factory share: who is here, who holds which path, what was handed to whom, and a durable record. A factory
 launches the workers and decides what work exists; klatch carries the coordination and enforces the rules it is given.
 
+## Factory vocabulary
+
+The nouns below are the ones klatch documents use for any factory, so two factories read each other's pages the same way.
+They name things the factory owns; each maps to what klatch already has. There is no new wire surface: no method, schema or
+core feature is added by this section (DESIGN section 20 rule 14).
+
+| Term | What it means in a factory | What it is in klatch |
+|---|---|---|
+| line | one kind of work with a named owner, long-lived | no object; the nearest things are a room, the members that work it and the tracker's work items. A line is not a run |
+| job | one unit of work on a line, from trigger to close | a tracker item (the anchor), the claims held under it, a task in a room (`working:` to `finished:`) and its handoffs |
+| trigger | what starts a job: a schedule, a webhook, a person | outside: klatch schedules nothing; a launcher or a `feed` room event starts work |
+| owner | the human accountable for a line | a member (a person) that answers asks on the line's room; the line's definition is outside |
+| worker | the process that does a job on a line | a member with an issued, expiring, revocable credential (`klatch worker issue`) |
+| backend | the coding agent a worker calls | outside: spawned by the launcher with only the bundle path; klatch sees a member, not the agent |
+| proof | the evidence a job gives that its work is right | a handoff (`--kind` and `--payload`) that carries a reference, not raw output; judging it is outside |
+| review queue | the finished work waiting for a human to accept it | a view over `pr:` and `ready:` messages in a room; klatch has no merge method, so the queue is a record |
+
+- A line is not a run. A run (`klatch run create <id>`, ended by `klatch run end <id> --archive <file>`) is bounded: its
+  `run.<id>.*` rooms are deleted at the end. A line outlives any run and may be worked by many runs. Do not model a line as a run.
+- The tracker item id is the anchor. A worker claims a path with `klatch claim <path> --anchor <work item>`, using the id the
+  factory's tracker gave the job, and `klatch anchor done <item>` releases it. The tracker, not klatch, is the durable record
+  of why a job closed, because a run's rooms do not outlive `run end`.
+- A job can close with no pull request (duplicate, already fixed, does not reproduce). That is the factory's decision and
+  the tracker's status; klatch carries the close as a handoff and does not interpret it.
+
 ## What a launcher does, in order
 
 | Step | Command | What it gives |
