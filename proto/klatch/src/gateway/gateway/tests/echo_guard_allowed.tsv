@@ -81,3 +81,18 @@ session/methods.rs	handle_claims	"<moved>"	call.id	the request id of the frame b
 session/methods.rs	handle_rooms	"<moved>"	call.id	the request id of the frame being answered: unknown_method puts it in the request field of the reply to the same sender (a correlation id, not error text), and shows the method name through shown() (a false positive of the helper rule, #1919)
 session/methods.rs	handle_talk	"<moved>"	call.id	the request id of the frame being answered: unknown_method puts it in the request field of the reply to the same sender (a correlation id, not error text), and shows the method name through shown() (a false positive of the helper rule, #1919)
 session/role_methods.rs	review_verdict	"<moved>"	p.id	the request id of the frame being answered: review_verdict hands it to the reply of the same request (a correlation id, not error text; the verdict text is not read from it, #1919)
+admin/keys.rs	key_or	"{why}"	why	every caller passes a literal sentence (this store has no key ...); the text is the code's own
+admin/keys.rs	recover	"{e}"	e	e is a RecoveryError, a fixed enum with fixed text (Malformed): the recovery words typed by the operator are never repeated
+admin/shell.rs	read_double	"<expression>"	NEVER_CLOSED.into()	NEVER_CLOSED is a constant of the function, not text of a caller
+admin/acts.rs	secs_or_off	"give SECS ({name} 600), or --off alone"	name	every caller passes a literal command name (room-stale ROOM, lease-cap, ...); the text is the code's own
+admin/archive.rs	archive	"{r} has no retention; set one first: klatch admin retention {r} <days>"	r	r is a room name the admin typed or read from the store, where room names are validated; shown on the admin's own terminal only
+admin/archive.rs	archive_room	"<expression>"	e.into()	a store error converted to anyhow, not text built from a caller value; the error is shown on the admin's own terminal
+admin/archive.rs	archives	"{}"	key_missing_line(&dir)	key_missing_line writes the directory through shown_path (the safe path text); the rest is a literal sentence
+admin/archive.rs	list_archive_files	"{} archive file(s) cannot be used; restore them from a backup"	totals.unusable	a count of unusable archive files, a number
+main.rs	main	"{text}"	text	the panic of the test-clock build only (feature test-clock, never shipped): the text is the test's own KLATCH_TEST_PANIC value
+main.rs	ssh_key_still_mapped	"the ssh key {label} {what}; this session ends, and a new one starts as whoever the key is mapped to"	label	the label was checked by valid_ssh_key_label when the key was mapped, and is the member's own key label, told to that member
+main.rs	ssh_key_still_mapped	"the ssh key {label} {what}; this session ends, and a new one starts as whoever the key is mapped to"	what	one of two literals chosen by the match just above
+run.rs	read_archive	"{e} (is this the archive of run {id}, made under this store's key?)"	e	e is a keys error (a fixed enum text), not caller text; shown on the operator's terminal
+run.rs	read_archive	"{e} (is this the archive of run {id}, made under this store's key?)"	id	the run id the operator gave to `klatch run`, shown back on the operator's own terminal
+run.rs	run	"<expression>"	e.to_string()	the error of writing the run archive (a file or key error, the operator's own path), not text of a caller; the call fails and the run stays open
+run.rs	write_archive	"no random source: {e}"	e	e is a keys error (a fixed enum text), not caller text; shown on the operator's terminal
