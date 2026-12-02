@@ -574,6 +574,10 @@ impl Client {
 }
 
 #[cfg(test)]
+#[path = "http_tests.rs"]
+mod stream_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
