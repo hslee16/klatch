@@ -207,8 +207,9 @@ fn only_the_proof_path_names_the_alarm_action_or_the_failure_action() {
         "alarm::{",
         "alarm::*",
     ];
-    const ALLOWED: [&str; 6] = [
+    const ALLOWED: [&str; 7] = [
         "proof/alarm.rs",
+        "proof/alarm_diff_tests.rs",
         "proof/alarm_recovery_tests.rs",
         "proof/filelimit.rs",
         "proof/alarm_tests.rs",
