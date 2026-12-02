@@ -472,7 +472,10 @@ pub fn latest_close(messages: &[Message], ask: &Message) -> Option<CloseOutcome>
         .max();
     messages
         .iter()
-        .filter(|m| close_counts(ask, &m.sender) && closed_target(&m.body) == Some(ask.seq))
+        .filter(|m| {
+            close_counts(&ask.sender, &ask.body, &m.sender)
+                && closed_target(&m.body) == Some(ask.seq)
+        })
         .filter(|m| latest_reopen.is_none_or(|r| m.seq > r))
         .max_by_key(|m| m.seq)
         .and_then(|m| close_outcome(&m.body))
@@ -485,10 +488,11 @@ pub fn is_review_ask(text: &str) -> bool {
     t.starts_with("review:")
 }
 
-/// Whether `closer` ending `ask` by a close word counts: the asker for every class but `review:`, any other member
-/// for it.
-fn close_counts(ask: &Message, closer: &str) -> bool {
-    (closer == ask.sender) != is_review_ask(&ask.body)
+/// Whether `closer` ending an ask by a close word counts: the asker for every class but `review:`, any other member
+/// for it. The one rule for the board (`open_asks`, `latest_close`) and the usage statistics (#2043); `ask_text` may
+/// be only the start of the ask, for the class is read from its first words.
+pub fn close_counts(asker: &str, ask_text: &str, closer: &str) -> bool {
+    (closer == asker) != is_review_ask(ask_text)
 }
 
 /// The note for a post of `body` by `me` when it is the asker's close of its own open review ask: the close leaves
@@ -554,7 +558,7 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
                     .filter(|m| {
                         if ends {
                             (m.sender != a.sender && answer_target(&m.body) == Some(a.seq))
-                                || (close_counts(a, &m.sender)
+                                || (close_counts(&a.sender, &a.body, &m.sender)
                                     && closed_target(&m.body) == Some(a.seq))
                         } else {
                             m.sender == a.sender && reopen_target(&m.body) == Some(a.seq)

@@ -1,0 +1,1 @@
+- `klatch admin stats` now counts an ask as closed by the same rule as the board: a `review:` ask only by a close from a member other than its asker, every other class only by a close from its asker, so the statistics and `klatch asks` no longer disagree (#2043).
