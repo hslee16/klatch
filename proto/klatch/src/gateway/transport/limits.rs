@@ -23,6 +23,8 @@ pub trait Limits {
     fn admin_set_room_ask_lease(&self, room: &str, secs: Option<i64>) -> Result<()>;
     /// Switch ask routing in a room on, off, or with `None` back to the default (on) (#1460).
     fn admin_set_room_ask_routing(&self, room: &str, state: Option<bool>) -> Result<()>;
+    /// Whether ask routing is on in a room, the read side of the switch above (#1716).
+    fn admin_room_ask_routing(&self, room: &str) -> Result<bool>;
     /// Require harness capabilities of a room as `refuse:CAPS` or `flag:CAPS`, or with `None` lift it (#61).
     fn admin_set_room_require(&self, room: &str, spec: Option<&str>) -> Result<()>;
 }
@@ -56,6 +58,9 @@ impl<S: Store> Limits for Direct<S> {
         self.gateway
             .admin_set_room_ask_routing(&self.principal, room, state)
     }
+    fn admin_room_ask_routing(&self, room: &str) -> Result<bool> {
+        self.gateway.admin_room_ask_routing(&self.principal, room)
+    }
     fn admin_set_room_require(&self, room: &str, spec: Option<&str>) -> Result<()> {
         self.gateway
             .admin_set_room_require(&self.principal, room, spec)
@@ -72,6 +77,7 @@ impl Limits for SharedTransport {
         admin_set_room_stale(room: &str, secs: Option<i64>) -> Result<()>;
         admin_set_room_ask_lease(room: &str, secs: Option<i64>) -> Result<()>;
         admin_set_room_ask_routing(room: &str, state: Option<bool>) -> Result<()>;
+        admin_room_ask_routing(room: &str) -> Result<bool>;
         admin_set_room_require(room: &str, spec: Option<&str>) -> Result<()>;
     }
 }

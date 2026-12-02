@@ -6,7 +6,8 @@
 //!   #1413 (personal data, injection phrasings, internal hosts, confidentiality phrases) defers with a note that
 //!   names the rule, so the item stays for the reviewer or the model judge; it otherwise defers; it never vouches for text, so clean text waits for a reviewer or a configured judge.
 //! - `Narrowed`: the rules run first, and a deny from them stands whatever the inner judge would say. The inner
-//!   judge is not shown text the rules denied.
+//!   judge is not shown text the rules denied, nor text the screen flagged `screen:injection`, which stays queued
+//!   for a person (#1735).
 //! - `Breaker`: a judge that keeps failing (it defers or panics) cannot allow by default. After `limit` failures in
 //!   a row the breaker opens and answers `Defer` without calling the judge again, so items stay queued.
 //!
@@ -95,17 +96,21 @@ impl<R: Judge, J: Judge> Narrowed<R, J> {
     }
 }
 
+/// The rule name the screen gives text that addresses the judge or reviewer (#1735). Text with this flag is what tries
+/// to steer a model, so a model never releases it.
+const INJECTION_FLAG: &str = "screen:injection";
+
 impl<R: Judge, J: Judge> Judge for Narrowed<R, J> {
     fn judge(&self, item: &ReviewItem) -> Verdict {
-        match self.rules.judge(item) {
-            denied @ Verdict::Deny(_) => denied,
-            _ => self.inner.judge(item),
-        }
+        self.judge_noted(item).0
     }
     fn judge_noted(&self, item: &ReviewItem) -> (Verdict, Option<String>) {
         let (verdict, flagged) = self.rules.judge_noted(item);
         match verdict {
             denied @ Verdict::Deny(_) => (denied, None),
+            // fail closed (#1735): the flagged text is what tries to steer the model, so it is not shown to the
+            // model and stays queued for a person
+            _ if flagged.as_deref() == Some(INJECTION_FLAG) => (Verdict::Defer, flagged),
             _ => match self.inner.judge_noted(item) {
                 // the screen's flag leads, so the audit still names the rule beside the model's own note
                 (Verdict::Defer, note) => (
