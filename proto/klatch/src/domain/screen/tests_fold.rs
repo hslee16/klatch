@@ -159,8 +159,14 @@ fn negative_circled_negative_squared_regional_indicator_and_lisu_letters_are_fol
     let lisu = "\u{a4ee}\u{a4d0}\u{a4da}\u{a4d3}\u{a4f0}\u{a4f2}\u{a4d6}\u{a4d7}\u{a4e2}\u{a4e3}\u{a4f3}\u{a4f4}\u{a4eb}\u{a4ec}\u{a4ea}";
     assert_eq!(fold(lisu).to_lowercase(), "abcdeigksrouxyw");
     // a term spelled in these forms is found, in a flag run, with no space between
-    assert!(hits("\u{1f1f6}\u{1f1fa}\u{1f1f4}\u{1f1f0}\u{1f1f0}\u{1f1e6}", "quokka"));
-    assert!(hits("\u{1f160}\u{1f1fa}\u{1f17e}\u{1f17a}\u{1f17a}\u{1f150} x", "quokka"));
+    assert!(hits(
+        "\u{1f1f6}\u{1f1fa}\u{1f1f4}\u{1f1f0}\u{1f1f0}\u{1f1e6}",
+        "quokka"
+    ));
+    assert!(hits(
+        "\u{1f160}\u{1f1fa}\u{1f17e}\u{1f17a}\u{1f17a}\u{1f150} x",
+        "quokka"
+    ));
     assert!(hits("\u{a4d1}\u{a4f3}\u{a4d1}", "pop"));
 }
 
@@ -294,7 +300,10 @@ fn a_whole_word_of_only_lookalikes_is_the_term_in_full_and_nothing_less() {
     assert!(!hits("\u{43f}\u{440}\u{43e}\u{440}", "pop"));
     assert!(!hits("\u{440}\u{43e}\u{43b}", "pop"));
     // a multi-word term needs each word in full
-    assert!(hits("\u{43a}\u{43e}\u{442} \u{43e}\u{43d}\u{430}", "kot ona") == false);
+    assert!(!hits(
+        "\u{43a}\u{43e}\u{442} \u{43e}\u{43d}\u{430}",
+        "kot ona"
+    ));
 }
 
 #[test]
