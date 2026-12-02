@@ -158,7 +158,13 @@ pub fn rules_judge<S: Store>(store: &S) -> Result<RulesJudge> {
         Some(text) => LabelChain::parse(&text).map_err(crate::domain::Error::Backend)?,
         None => LabelChain::default(),
     };
-    Ok(RulesJudge::new(store.policy_list("scrub:")?, chain))
+    // The store keys carry the `scrub:` prefix; the judge's rule names do not, as the verdict adds it once.
+    let terms = store
+        .policy_list("scrub:")?
+        .into_iter()
+        .map(|(key, term)| (key.strip_prefix("scrub:").unwrap_or(&key).to_string(), term))
+        .collect();
+    Ok(RulesJudge::new(terms, chain))
 }
 
 /// Keep the verdict word and a reason; never the text, which the audit must not hold. `action` says who ruled.
@@ -424,6 +430,23 @@ mod tests {
         let out = drain(&s, &flaky, 11).unwrap();
         assert_eq!((out.decided(), out.deferred), (0, 1));
         assert_eq!(s.pending_reviews(10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_scrub_deny_names_the_rule_with_the_prefix_once() {
+        let s = queued();
+        s.policy_set("scrub:acme", Some("hello"), 1).unwrap();
+        drain(&s, &rules_judge(&s).unwrap(), 10).unwrap();
+        let log = s.audit_log(10).unwrap();
+        assert!(
+            log.iter().any(|l| l.detail.contains("scrub:acme")),
+            "{log:?}"
+        );
+        assert!(
+            log.iter().all(|l| !l.detail.contains("scrub:scrub")),
+            "{log:?}"
+        );
+        assert!(log.iter().all(|l| !l.detail.contains("hello")), "{log:?}");
     }
 
     /// Defers on purpose with a note, as the rules judge does for a screen hit.

@@ -58,10 +58,13 @@ class Snapshots:
     def add(self, t, reason, text):
         with self._lock:
             self.taken += 1
-            if text is None or (self.distinct and self.distinct[-1]["text"] == text):
+            if text is None or self._is_repeat(text):
                 return False
             self.distinct.append({"t": round(t, 3), "reason": reason, "text": text})
             return True
+
+    def _is_repeat(self, text):
+        return bool(self.distinct) and self.distinct[-1]["text"] == text
 
     def texts(self):
         with self._lock:
@@ -118,34 +121,57 @@ def lost_edit_events(stream_lines, rel_path, base_text, final_text):
     final_lines = {l.strip() for l in (final_text or "").splitlines()}
     out = []
     for agent in sorted(stream_lines):
-        index = 0
-        for ln in stream_lines[agent]:
-            try:
-                msg = json.loads(ln)
-            except ValueError:
-                continue
-            if not isinstance(msg, dict) or msg.get("type") != "assistant":
-                continue
-            for block in streamshape.content(msg):
-                if not isinstance(block, dict) or block.get("type") != "tool_use" or block.get("name") not in EDIT_TOOLS:
-                    continue
-                inp = streamshape.tool_use(block)["input"]
-                target = inp.get("file_path") or ""
-                if os.path.normpath(target) != os.path.normpath(rel_path) and not target.endswith("/" + rel_path):
-                    continue
-                if block["name"] == "Write":
-                    texts = [inp.get("content")]
-                elif block["name"] == "MultiEdit":
-                    texts = [e.get("new_string") for e in inp.get("edits") or [] if isinstance(e, dict)]
-                else:
-                    texts = [inp.get("new_string", inp.get("append"))]
-                added = [l for t in texts for l in _added_lines(t, base_lines)]
-                lost = [l for l in added if l not in final_lines]
-                index += 1
-                if lost:
-                    out.append({"agent": agent, "tool": block["name"], "index": index, "added_lines": len(added),
-                                "lost_lines": len(lost)})
+        edits = _edits_of_file(stream_lines[agent], rel_path)
+        for index, (block, inp) in enumerate(edits, 1):
+            added = [l for t in _edit_texts(block["name"], inp) for l in _added_lines(t, base_lines)]
+            lost = [l for l in added if l not in final_lines]
+            if lost:
+                out.append({"agent": agent, "tool": block["name"], "index": index, "added_lines": len(added),
+                            "lost_lines": len(lost)})
     return out
+
+
+def _edit_blocks(stream_lines):
+    """The Write, Edit and MultiEdit tool_use blocks of an agent's stream, in order."""
+    for msg in _assistant_messages(stream_lines):
+        for block in streamshape.content(msg):
+            if _is_edit_block(block):
+                yield block
+
+
+def _assistant_messages(stream_lines):
+    for ln in stream_lines:
+        try:
+            msg = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(msg, dict) and msg.get("type") == "assistant":
+            yield msg
+
+
+def _is_edit_block(block):
+    if not isinstance(block, dict):
+        return False
+    return block.get("type") == "tool_use" and block.get("name") in EDIT_TOOLS
+
+
+def _edits_of_file(stream_lines, rel_path):
+    """[(block, input)] of the edit tool calls whose target is rel_path."""
+    pairs = [(b, streamshape.tool_use(b)["input"]) for b in _edit_blocks(stream_lines)]
+    return [(b, inp) for b, inp in pairs if _is_target(inp.get("file_path") or "", rel_path)]
+
+
+def _is_target(target, rel_path):
+    return os.path.normpath(target) == os.path.normpath(rel_path) or target.endswith("/" + rel_path)
+
+
+def _edit_texts(tool, inp):
+    """The texts one edit tool call puts into the file."""
+    if tool == "Write":
+        return [inp.get("content")]
+    if tool == "MultiEdit":
+        return [e.get("new_string") for e in inp.get("edits") or [] if isinstance(e, dict)]
+    return [inp.get("new_string", inp.get("append"))]
 
 
 def finalise(tree, env):

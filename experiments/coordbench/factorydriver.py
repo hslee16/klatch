@@ -136,36 +136,48 @@ def default_config(arm):
 
 def validate(cfg):
     """The list of errors in a config; empty when it can be pre-registered."""
-    errors = []
     arm = cfg.get("arm")
+    errors = []
     if arm not in ARMS:
         errors.append("arm %r is not one of %s" % (arm, ", ".join(ARMS)))
     if cfg.get("scenario") not in SCENARIOS:
         errors.append("scenario %r is not one of %s" % (cfg.get("scenario"), ", ".join(sorted(SCENARIOS))))
-    for key in ("model", "agent_cli_version"):
-        if not str(cfg.get(key) or "").strip():
-            errors.append("%s is required" % key)
-    ao = cfg.get("ao") or {}
+    errors += ["%s is required" % key for key in ("model", "agent_cli_version") if not str(cfg.get(key) or "").strip()]
+    errors += _ao_errors(cfg.get("ao") or {})
+    errors += _workers_errors(cfg, arm)
+    errors += _switch_errors(cfg.get("switches") or {})
+    errors += ["egress host %s is not approved (only %s)" % (h, ", ".join(EGRESS_ALLOW))
+               for h in cfg.get("egress_allow") or [] if h not in EGRESS_ALLOW]
+    return errors
+
+
+def _ao_errors(ao):
+    errors = []
     if not str(ao.get("commit") or "").strip():
         errors.append("ao commit is required")
     if ao.get("build") not in BUILDS:
         errors.append("ao build must be one of %s" % ", ".join(BUILDS))
+    return errors
+
+
+def _workers_errors(cfg, arm):
+    """The worker count, and for the klatch arms the binary hash and a pool larger than the workers."""
     workers = cfg.get("workers")
     if not isinstance(workers, int) or workers < 1:
-        errors.append("workers must be a whole number of at least 1")
-    elif arm in ("OK", "OK1"):
-        if not re.fullmatch(r"[0-9a-f]{64}", str(cfg.get("klatch_sha256") or "")):
-            errors.append("klatch_sha256 (the sha256 of the klatch binary) is required for %s" % arm)
-        if not isinstance(cfg.get("pool_size"), int) or cfg["pool_size"] <= workers:
-            errors.append("pool_size must exceed workers: one bundle per launch, restarts included (#1935)")
-    switches = cfg.get("switches") or {}
-    for name, value in REQUIRED_SWITCHES.items():
-        if name not in switches or switches[name] != value:
-            errors.append("kill switch %s must be set to %r before the daemon starts" % (name, value))
-    for host in cfg.get("egress_allow") or []:
-        if host not in EGRESS_ALLOW:
-            errors.append("egress host %s is not approved (only %s)" % (host, ", ".join(EGRESS_ALLOW)))
+        return ["workers must be a whole number of at least 1"]
+    if arm not in ("OK", "OK1"):
+        return []
+    errors = []
+    if not re.fullmatch(r"[0-9a-f]{64}", str(cfg.get("klatch_sha256") or "")):
+        errors.append("klatch_sha256 (the sha256 of the klatch binary) is required for %s" % arm)
+    if not isinstance(cfg.get("pool_size"), int) or cfg["pool_size"] <= workers:
+        errors.append("pool_size must exceed workers: one bundle per launch, restarts included (#1935)")
     return errors
+
+
+def _switch_errors(switches):
+    return ["kill switch %s must be set to %r before the daemon starts" % (name, value)
+            for name, value in REQUIRED_SWITCHES.items() if name not in switches or switches[name] != value]
 
 
 def preregistration(cfg):
@@ -255,6 +267,18 @@ def _container_env(cfg, run_dir):
     return env
 
 
+def _reaper_step(name):
+    return Step("reaper", ["docker", "exec", "-d", "-e", "KLATCH_HOME=/home/node/.klatch", "-e",
+                           "KLATCH_KEY_DIR=/home/node/.klatch/keys", name, "python3", "-I", "/opt/smoke/reaper/reaper.py",
+                           "--root", "/home/node", "--ao", "/opt/smoke/ao", "--klatch", "/opt/smoke/klatch",
+                           "--done-dir", "/home/node/reaper/done", "--log", "/home/node/reaper/reaper.log",
+                           "--private-home"],
+                before=[["docker", "exec", name, "mkdir", "-p", "/opt/smoke/reaper", "/home/node/reaper"],
+                        ["docker", "cp", os.path.join(HERE, "..", "factory-smoke", "reaper.py"), name + ":/opt/smoke/reaper/reaper.py"],
+                        ["docker", "cp", os.path.join(HERE, "roles.py"), name + ":/opt/smoke/reaper/roles.py"]],
+                note="the only step that holds the key directory; acts on the run's own store (#1267)")
+
+
 def plan(cfg, run_dir, out_dir):
     """The steps of one run as data. Nothing here runs anything."""
     arm, tag = cfg["arm"], _tag(run_dir)
@@ -300,15 +324,7 @@ def plan(cfg, run_dir, out_dir):
                                      cfg.get("arm_texts", {}).get("orchestrator") or orchestrator_text(cfg)],
                       note="the scenario text is the only human input"))
     if klatch:
-        steps.append(Step("reaper", ["docker", "exec", "-d", "-e", "KLATCH_HOME=/home/node/.klatch", "-e",
-                                     "KLATCH_KEY_DIR=/home/node/.klatch/keys", name, "python3", "-I", "/opt/smoke/reaper/reaper.py",
-                                     "--root", "/home/node", "--ao", "/opt/smoke/ao", "--klatch", "/opt/smoke/klatch",
-                                     "--done-dir", "/home/node/reaper/done", "--log", "/home/node/reaper/reaper.log",
-                                     "--private-home"],
-                          before=[["docker", "exec", name, "mkdir", "-p", "/opt/smoke/reaper", "/home/node/reaper"],
-                                  ["docker", "cp", os.path.join(HERE, "..", "factory-smoke", "reaper.py"), name + ":/opt/smoke/reaper/reaper.py"],
-                                  ["docker", "cp", os.path.join(HERE, "roles.py"), name + ":/opt/smoke/reaper/roles.py"]],
-                          note="the only step that holds the key directory; acts on the run's own store (#1267)"))
+        steps.append(_reaper_step(name))
     steps.append(Step("poll-checker", ex + ["ao", "session", "ls", "--json"],
                       note="every 60 s: the session list, and the hidden checker on a clone of the origin copied out of the container"))
     teardown_before = [["docker", "cp", name + ":/home/node/reaper/reaper.log", out_dir]] if klatch else []
@@ -346,7 +362,11 @@ def validate_record(rec):
         errors.append("preregistration_sha256 must be a sha256")
     if rec.get("outcome") not in OUTCOMES:
         errors.append("outcome must be one of %s" % ", ".join(OUTCOMES))
-    cost = rec.get("cost") or {}
+    return errors + _cost_errors(rec.get("cost") or {})
+
+
+def _cost_errors(cost):
+    errors = []
     if cost.get("known") is False and "usd" in cost:
         errors.append("cost is unknown, so no usd may be recorded")
     if cost.get("known") is True and not isinstance(cost.get("usd"), (int, float)):
@@ -382,81 +402,19 @@ def run_dry(cfg, run_dir, root):
     out_dir = os.path.join(run_dir, "out")
     os.makedirs(out_dir)
     os.makedirs(os.path.join(run_dir, "home"))
-    env = _dry_env(run_dir)
     p, h = preregistration(cfg)
-    fx = fixture_mod.Fixture(cfg["fixture"])
-    scn = scenario_mod.load(cfg["scenario"])
-    state = {"notes": [], "run_dir": run_dir, "origin": os.path.join(run_dir, "origin.git"), "fx": fx, "reaper": None}
-    ao_json = os.path.join(run_dir, "ao.json")
-    sessions = []
+    dry = _DryRun(cfg, run_dir)
     steps_log = []
-    checker = {"units_completed": 0, "units_total": 0, "integration_ok": None}
-    outcome = "ok"
-
-    def write_sessions():
-        with open(ao_json, "w") as f:
-            json.dump({"data": sessions, "meta": {}}, f)
-
     for step in plan(cfg, run_dir, out_dir):
-        executed = True
-        if step.name == "fixture":
-            work = os.path.join(run_dir, "work")
-            fx.materialise(work, cfg.get("seed", 1), env)
-            for a in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "fixture"]):
-                _git(a, work, env)
-            _git(["clone", "-q", "--bare", work, state["origin"]], run_dir, env)
-        elif step.name == "spawn":
-            sessions.append({"id": "orchestrator-1", "role": "orchestrator", "status": "working", "isTerminated": False})
-            for i in range(1, cfg["workers"] + 1):
-                sessions.append({"id": "fixture-%d" % i, "role": "worker", "status": "working", "isTerminated": False})
-            write_sessions()
-        elif step.name == "reaper":
-            ao, klatch = fake_factory.write_fakes(os.path.join(run_dir, "fakes"))
-            os.makedirs(os.path.join(run_dir, "klatch-home"))
-            os.makedirs(os.path.join(run_dir, "keys"), mode=0o700)
-            renv = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "KLATCH_HOME": os.path.join(run_dir, "klatch-home"),
-                    "KLATCH_KEY_DIR": os.path.join(run_dir, "keys"), "FAKE_AO_JSON": ao_json,
-                    "FAKE_AO_FAIL": os.path.join(run_dir, "ao-fails")}
-            state["reaper"] = reaper.Reaper(run_dir, ao, klatch, renv, os.path.join(run_dir, "done"),
-                                            os.path.join(run_dir, "reaper.log"), grace_s=0)
-        elif step.name == "poll-checker":
-            clock = 1000.0
-            if state["reaper"]:
-                state["reaper"].poll_once(clock)
-            # one fake worker applies the fixture's own reference solution; the others finish with no change
-            ref = os.path.join(fx.dir, "reference")
-            clone = os.path.join(run_dir, "agent-1")
-            _git(["clone", "-q", state["origin"], clone], run_dir, env)
-            shutil.copytree(ref, clone, dirs_exist_ok=True)
-            for a in (["add", "-A"], ["commit", "-q", "-m", "fake worker: reference solution"]):
-                _git(a, clone, env)
-            pushed = _git(["push", "-q", "origin", "HEAD:main"], clone, env)
-            if pushed.returncode != 0:
-                state["notes"].append("fake worker could not publish: %s" % pushed.stderr.strip()[-200:])
-            for s in sessions:
-                s["status"], s["isTerminated"] = "exited", True
-            write_sessions()
-            if state["reaper"]:
-                state["reaper"].poll_once(clock + 60)
-            final = os.path.join(run_dir, "final")
-            _git(["clone", "-q", state["origin"], final], run_dir, env)
-            checks, raw, err = fx.run_checker(final, env)
-            if err:
-                outcome = "error"
-                state["notes"].append("checker error: " + err)
-            else:
-                last = json.loads(raw.strip().splitlines()[-1])
-                checker = {"units_completed": last.get("units_completed", 0), "units_total": last.get("units_total", 0),
-                           "integration_ok": scenario_mod.integration_ok(scn, checks)}
-                if checker["integration_ok"] is not True:
-                    outcome = "invalid"
-        else:
-            executed = False  # a step that would run docker: only recorded
-        steps_log.append({"name": step.name, "executed": executed})
-    state["notes"].append("dry run: nothing executed in Docker; one fake worker applied the reference solution, so this proves the "
-                          "wiring (plan, guards, reaper, checker, record), not coordination")
-    rec = build_record(p, h, os.path.basename(os.path.abspath(run_dir)), True, outcome, round(time.monotonic() - started, 3),
-                       checker, [], [], state["notes"], steps_log)
+        handler = dry.handlers.get(step.name)
+        if handler:
+            handler()
+        # a step that would run docker is only recorded
+        steps_log.append({"name": step.name, "executed": handler is not None})
+    dry.notes.append("dry run: nothing executed in Docker; one fake worker applied the reference solution, so this proves the "
+                     "wiring (plan, guards, reaper, checker, record), not coordination")
+    rec = build_record(p, h, os.path.basename(os.path.abspath(run_dir)), True, dry.outcome, round(time.monotonic() - started, 3),
+                       dry.checker, [], [], dry.notes, steps_log)
     bad = validate_record(rec)
     if bad:
         raise Refused("the record is invalid: " + "; ".join(bad))
@@ -465,7 +423,107 @@ def run_dry(cfg, run_dir, root):
     return rec
 
 
+class _DryRun:
+    """The state of one dry run and the handlers of the plan steps it carries out (the others are only recorded)."""
+
+    def __init__(self, cfg, run_dir):
+        self.cfg, self.run_dir = cfg, run_dir
+        self.env = _dry_env(run_dir)
+        self.fx = fixture_mod.Fixture(cfg["fixture"])
+        self.scn = scenario_mod.load(cfg["scenario"])
+        self.origin = os.path.join(run_dir, "origin.git")
+        self.ao_json = os.path.join(run_dir, "ao.json")
+        self.notes, self.sessions, self.reaper = [], [], None
+        self.checker = {"units_completed": 0, "units_total": 0, "integration_ok": None}
+        self.outcome = "ok"
+        self.handlers = {"fixture": self.fixture, "spawn": self.spawn, "reaper": self.start_reaper,
+                         "poll-checker": self.poll_checker}
+
+    def _write_sessions(self):
+        with open(self.ao_json, "w") as f:
+            json.dump({"data": self.sessions, "meta": {}}, f)
+
+    def fixture(self):
+        work = os.path.join(self.run_dir, "work")
+        self.fx.materialise(work, self.cfg.get("seed", 1), self.env)
+        for a in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "fixture"]):
+            _git(a, work, self.env)
+        _git(["clone", "-q", "--bare", work, self.origin], self.run_dir, self.env)
+
+    def spawn(self):
+        self.sessions.append({"id": "orchestrator-1", "role": "orchestrator", "status": "working", "isTerminated": False})
+        for i in range(1, self.cfg["workers"] + 1):
+            self.sessions.append({"id": "fixture-%d" % i, "role": "worker", "status": "working", "isTerminated": False})
+        self._write_sessions()
+
+    def start_reaper(self):
+        run_dir = self.run_dir
+        ao, klatch = fake_factory.write_fakes(os.path.join(run_dir, "fakes"))
+        os.makedirs(os.path.join(run_dir, "klatch-home"))
+        os.makedirs(os.path.join(run_dir, "keys"), mode=0o700)
+        renv = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "KLATCH_HOME": os.path.join(run_dir, "klatch-home"),
+                "KLATCH_KEY_DIR": os.path.join(run_dir, "keys"), "FAKE_AO_JSON": self.ao_json,
+                "FAKE_AO_FAIL": os.path.join(run_dir, "ao-fails")}
+        self.reaper = reaper.Reaper(run_dir, ao, klatch, renv, os.path.join(run_dir, "done"),
+                                    os.path.join(run_dir, "reaper.log"), grace_s=0)
+
+    def poll_checker(self):
+        clock = 1000.0
+        if self.reaper:
+            self.reaper.poll_once(clock)
+        self._fake_worker_publishes()
+        for s in self.sessions:
+            s["status"], s["isTerminated"] = "exited", True
+        self._write_sessions()
+        if self.reaper:
+            self.reaper.poll_once(clock + 60)
+        self._run_checker()
+
+    def _fake_worker_publishes(self):
+        """One fake worker applies the fixture's own reference solution; the others finish with no change."""
+        ref = os.path.join(self.fx.dir, "reference")
+        clone = os.path.join(self.run_dir, "agent-1")
+        _git(["clone", "-q", self.origin, clone], self.run_dir, self.env)
+        shutil.copytree(ref, clone, dirs_exist_ok=True)
+        for a in (["add", "-A"], ["commit", "-q", "-m", "fake worker: reference solution"]):
+            _git(a, clone, self.env)
+        pushed = _git(["push", "-q", "origin", "HEAD:main"], clone, self.env)
+        if pushed.returncode != 0:
+            self.notes.append("fake worker could not publish: %s" % pushed.stderr.strip()[-200:])
+
+    def _run_checker(self):
+        final = os.path.join(self.run_dir, "final")
+        _git(["clone", "-q", self.origin, final], self.run_dir, self.env)
+        checks, raw, err = self.fx.run_checker(final, self.env)
+        if err:
+            self.outcome = "error"
+            self.notes.append("checker error: " + err)
+            return
+        last = json.loads(raw.strip().splitlines()[-1])
+        self.checker = {"units_completed": last.get("units_completed", 0), "units_total": last.get("units_total", 0),
+                        "integration_ok": scenario_mod.integration_ok(self.scn, checks)}
+        if self.checker["integration_ok"] is not True:
+            self.outcome = "invalid"
+
+
 # ---------------------------------------------------------------------------------------------------------------------
+
+
+def _refuse_real(a, cfg, out):
+    """A real run: the approval file and the config are checked, then it stops with exit 3 because it is not built."""
+    if not a.budget_approved_in:
+        raise Refused("a real run needs the owner's budget approval file (--budget-approved-in); none given")
+    try:
+        approval.load(a.budget_approved_in, a.model, a.model, None, None)
+    except approval.ApprovalError as e:
+        raise Refused(str(e))
+    errors = validate(cfg)
+    if errors:
+        raise Refused("; ".join(errors))
+    check_run_dir(a.run_dir, a.root)
+    out("not built: the real container run needs the owner and the items of SPEC 14.7 (hooks under real Claude Code, "
+        "discovery through the AO process tree, first-run screens, packaged-build telemetry, x86_64); use --dry-run")
+    return 3
 
 
 def main(argv=None, out=print):
@@ -491,19 +549,7 @@ def main(argv=None, out=print):
                model=a.model, klatch_sha256=a.klatch_sha256, workers=a.workers, pool_size=a.pool_size, paid=a.real)
     try:
         if a.real:
-            if not a.budget_approved_in:
-                raise Refused("a real run needs the owner's budget approval file (--budget-approved-in); none given")
-            try:
-                approval.load(a.budget_approved_in, a.model, a.model, None, None)
-            except approval.ApprovalError as e:
-                raise Refused(str(e))
-            errors = validate(cfg)
-            if errors:
-                raise Refused("; ".join(errors))
-            check_run_dir(a.run_dir, a.root)
-            out("not built: the real container run needs the owner and the items of SPEC 14.7 (hooks under real Claude Code, "
-                "discovery through the AO process tree, first-run screens, packaged-build telemetry, x86_64); use --dry-run")
-            return 3
+            return _refuse_real(a, cfg, out)
         rec = run_dry(cfg, a.run_dir, a.root)
         out("record: %s (outcome %s)" % (os.path.join(a.run_dir, "record.json"), rec["outcome"]))
         return 0

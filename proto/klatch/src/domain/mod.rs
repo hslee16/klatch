@@ -87,7 +87,7 @@ pub use asks::{
     CLAIM_MAX_SECS, Clarification, CloseOutcome, MovedDm, NO_CAPABLE_AFTER, OpenAsk, Outcome,
     OutcomeKind, ROOM_ACTIVE_SECS, STALE_AFTER_SECS, answer_target, claim_ttl, close_outcome,
     closed_target, is_ask, latest_close, moved_target, open_asks, parse_clarification,
-    parse_outcome, reopen_target,
+    parse_outcome, reopen_target, review_close_note,
 };
 pub use asks_notes::{AsksView, NOTES_PER_KIND, SERVED_WINDOW, derived_asks_notes};
 pub use board::{

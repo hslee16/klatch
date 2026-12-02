@@ -12,7 +12,7 @@ use super::rules::{
     is_bare_conversion, is_const_root, is_safe, placeholder_values,
 };
 use super::sinks::{Sinks, Span};
-use super::tokens::{Code, split_args};
+use super::tokens::{Code, close_of, split_args};
 
 /// The raw echoes in the source of one file.
 pub(super) fn raw_echoes(file: &str, src: &str) -> Vec<Echo> {
@@ -204,7 +204,11 @@ impl Scan<'_> {
                     found.push(self.echo(a, "<moved>", value));
                 } else if let Some(init) = self
                     .calls_a_free_helper(a)
-                    .then(|| self.let_conversion(a, value))
+                    .then(|| {
+                        leaves(value)
+                            .into_iter()
+                            .find_map(|v| self.let_conversion(a, v))
+                    })
                     .flatten()
                 {
                     found.push(self.echo(a, "<let>", init));
@@ -289,6 +293,10 @@ impl Scan<'_> {
     fn is_moved_value(&self, a: usize, value: &[Tok]) -> bool {
         if !self.is_moving_sink(a) || is_safe(value) {
             return false;
+        }
+        // a parenthesised value moves what is inside: `Error::Invalid((m))` (#1929)
+        if let Some(inner) = unparenthesised(value) {
+            return self.is_moved_value(a, inner);
         }
         // a block, `if` or `match` argument moves what each of its branches gives (#1902)
         if block_values(value).any(|v| !is_const_root(v) && self.is_moved_value(a, v)) {
@@ -438,6 +446,30 @@ impl Scan<'_> {
                 found.push(self.echo(k, "<shadows shown>", &[Tok::Id(name.to_string())]));
             }
         }
+    }
+}
+
+/// The tokens inside one pair of parentheses that wraps the whole value, `(m)` gives `m`; `(a).f()` and a call are not
+/// one (a tuple `(a, b)` gives `a, b`, which is no value and so reads as nothing) (#1929).
+fn unparenthesised(value: &[Tok]) -> Option<&[Tok]> {
+    let inner = value
+        .strip_prefix(&[Tok::P('(')])?
+        .strip_suffix(&[Tok::P(')')])?;
+    (close_of(value, 0) == value.len() - 1).then_some(inner)
+}
+
+/// The values a sink argument may give: itself, or for `(v)`, a block, an `if` or a `match`, the values inside it,
+/// to any depth (#1929).
+fn leaves(value: &[Tok]) -> Vec<&[Tok]> {
+    let value = value.strip_prefix(&[Tok::P('&')]).unwrap_or(value);
+    if let Some(inner) = unparenthesised(value) {
+        return leaves(inner);
+    }
+    let branches: Vec<&[Tok]> = block_values(value).collect();
+    if branches.is_empty() {
+        vec![value]
+    } else {
+        branches.into_iter().flat_map(leaves).collect()
     }
 }
 

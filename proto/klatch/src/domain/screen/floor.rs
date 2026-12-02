@@ -15,7 +15,8 @@ pub(crate) struct FloorText {
     lower: String,
     folded: String,
     skeleton: OnceCell<String>,
-    /// The text read with blank-rendering separators as spaces; built only when the text has one (#1827).
+    /// The text read with blank-rendering separators as spaces; built only when the text has one (#1827), else the folded
+    /// copy is that reading.
     spaced: Option<String>,
 }
 
@@ -79,10 +80,11 @@ impl FloorText {
 
     /// A filler or blank between two words reads as a separator: `Cafe<U+3164>Noir` is `Cafe Noir` (the reading that
     /// drops it, the folded view, stays for a filler inside a word).
+    /// The term is read the same way, so a listed term typed with a hidden separator (`cafe<U+3164>noir`) matches plain
+    /// `cafe noir` too. A text with no blank has no spaced copy of its own; its folded copy is that reading.
     fn spaced_contains(&self, term: &str) -> bool {
-        self.spaced
-            .as_deref()
-            .is_some_and(|spaced| found(spaced, &spaced_lower(term)))
+        let spaced = self.spaced.as_deref().unwrap_or(&self.folded);
+        found(spaced, &spaced_lower(term))
     }
 
     /// A term with a letter that is not a lookalike (so not a Latin word in disguise) is also found by skeleton, built
