@@ -447,16 +447,20 @@ fn runs_that_leave_a_child_holding_the_pipe_cannot_grow_the_reader_threads_witho
         cap: 1 << 20,
     };
     let args = ["-A"];
-    let mut refused = 0;
     for _ in 0..12 {
         let program = ps.program.as_deref().unwrap();
-        let t = Instant::now();
         let got = run_ps_gated(program, &ps.pre_args, &args, limits, &LIVE, 3);
         assert_eq!(got, None, "output that never ended is not a table");
-        refused += usize::from(t.elapsed() < Duration::from_millis(15));
         assert!(LIVE.load(Ordering::SeqCst) <= 3);
     }
-    assert!(refused > 0, "no run was refused at the bound");
+    // The reader of each run that was let in is held for the 3 s its sleeper keeps the pipe open, so after 12 runs exactly the
+    // bound of them hold a slot and the other nine were refused at the bound. This reads the count, not how long a run took
+    // (a refusal that took 15 ms or more on a busy machine was once read as "no run was refused", #1834).
+    assert_eq!(
+        LIVE.load(Ordering::SeqCst),
+        3,
+        "the first three runs hold their reader slots and no more were let in"
+    );
 }
 
 #[test]
