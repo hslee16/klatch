@@ -54,8 +54,8 @@ pub(super) fn allowed(e: &Echo) -> bool {
 
 /// The directories the guard reads (relative to `src`).
 pub(super) const SCANNED: &[&str] = &[
-    "gateway", "session", "keys", "init", "commands", "admin", "proof", "jev", "harness", "args",
-    "client", "codex", "doctor", "protocol",
+    "gateway", "session", "keys", "init", "commands", "admin", "proof", "jev", "harness", "member",
+    "args", "client", "codex", "doctor", "protocol",
 ];
 
 /// Single files read as well: the error text of the domain and the store sites that echo a caller.
@@ -86,7 +86,7 @@ const SCANNED_FILES: &[&str] = &[
 /// The entries directly under `src` the guard does not read yet (in `domain` and `store`, only the files in
 /// `SCANNED_FILES` are read): reviewing the raw echoes there is left for #1865. A new directory or file at the top of
 /// `src` fails the guard until it is scanned or listed here (#1849).
-const NOT_YET_SCANNED: &[&str] = &["domain", "member", "store"];
+const NOT_YET_SCANNED: &[&str] = &["domain", "store"];
 
 /// The entries directly under `src` that hold no production source.
 const NOT_PRODUCTION: &[&str] = &[
