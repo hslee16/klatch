@@ -259,5 +259,36 @@ for base in "https://github.com/nothing" "https://github.com:8443/nothing" "http
   if grep -q "^curl " "$d/net" && ! grep -qi "https url" "$d/out"; then pass "accepts the https base $base (and tries the download)"; else fail "base $base: $(cat "$d/out")"; fi
 done
 
+# 13. the fake curl is itself pinned (#1926): each loosening of it (an option dropped from the required set, an unknown option or a
+# second url accepted, any url served, exit 0 on a missing file) would let the installer lose a flag unseen, so each bad call
+# must be refused and the good call served
+fk="$work/t13"; mkdir -p "$fk/root/rel"; printf 'hello\n' > "$fk/root/rel/f"
+fb="https://github.com/fake$fk/root"
+fake="$shimbin/curl"
+good="--proto =https --proto-redir =https --tlsv1.2 -fsSL"
+# shellcheck disable=SC2086
+if [ "$(env KLATCH_INSTALL_BASE_URL="$fb" "$fake" $good "$fb/rel/f" 2>/dev/null)" = hello ]; then pass "the fake curl serves a call with every required option"; else fail "fake curl refuses the good call"; fi
+fake_refuses() { # label expected-status args...
+  label="$1"; want="$2"; shift 2
+  env KLATCH_INSTALL_BASE_URL="$fb" "$fake" "$@" >/dev/null 2>&1; got=$?
+  if [ "$got" = "$want" ]; then pass "the fake curl refuses $label"; else fail "fake curl on $label: exit $got, wanted $want"; fi
+}
+fake_refuses "a call without --proto" 97 --proto-redir =https --tlsv1.2 -fsSL "$fb/rel/f"
+fake_refuses "--proto =http" 97 --proto =http --proto-redir =https --tlsv1.2 -fsSL "$fb/rel/f"
+fake_refuses "a call without --proto-redir" 97 --proto =https --tlsv1.2 -fsSL "$fb/rel/f"
+fake_refuses "--proto-redir =http" 97 --proto =https --proto-redir =http --tlsv1.2 -fsSL "$fb/rel/f"
+fake_refuses "a call without --tlsv1.2" 97 --proto =https --proto-redir =https -fsSL "$fb/rel/f"
+fake_refuses "a call without -fsSL" 97 --proto =https --proto-redir =https --tlsv1.2 "$fb/rel/f"
+# shellcheck disable=SC2086
+fake_refuses "an unknown option" 97 $good -k "$fb/rel/f"
+# shellcheck disable=SC2086
+fake_refuses "a call with no url" 97 $good
+# shellcheck disable=SC2086
+fake_refuses "a call with two urls" 97 $good "$fb/rel/f" "$fb/rel/f"
+# shellcheck disable=SC2086
+fake_refuses "a url outside the base" 22 $good "https://evil.example/rel/f"
+# shellcheck disable=SC2086
+fake_refuses "a missing file" 22 $good "$fb/rel/missing"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "all install tests passed"; else echo "$fails install test(s) failed"; exit 1; fi
