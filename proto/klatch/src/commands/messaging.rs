@@ -213,6 +213,14 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     };
     println!("posted (queued; not proof of read)");
     super::never_read::note(t, room);
+    if klatch::domain::closed_target(&body).is_some() {
+        // the asker closing its own review ask leaves it open: say so (a note, never an error)
+        if let Ok(open) = t.open_asks(room)
+            && let Some(note) = klatch::domain::review_close_note(&open, me, &body)
+        {
+            eprintln!("{note}");
+        }
+    }
     if klatch::domain::is_ask(&body) {
         // After the post, so a failed who never hides that the ask went in; on standard error like other notes.
         if let Ok(members) = t.who(room) {

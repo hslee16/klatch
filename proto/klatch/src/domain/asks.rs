@@ -472,10 +472,36 @@ pub fn latest_close(messages: &[Message], ask: &Message) -> Option<CloseOutcome>
         .max();
     messages
         .iter()
-        .filter(|m| m.sender == ask.sender && closed_target(&m.body) == Some(ask.seq))
+        .filter(|m| close_counts(ask, &m.sender) && closed_target(&m.body) == Some(ask.seq))
         .filter(|m| latest_reopen.is_none_or(|r| m.seq > r))
         .max_by_key(|m| m.seq)
         .and_then(|m| close_outcome(&m.body))
+}
+
+/// Whether an ask is of class `review:` (`seeking: review: PR #7`). A review ask exists so someone else looks, so
+/// only a member other than its asker ends it by a close (#2033, DESIGN section 20 rule 14: a view over messages).
+pub fn is_review_ask(text: &str) -> bool {
+    let t = text.strip_prefix(ASK_PREFIX).unwrap_or(text).trim();
+    t.starts_with("review:")
+}
+
+/// Whether `closer` ending `ask` by a close word counts: the asker for every class but `review:`, any other member
+/// for it.
+fn close_counts(ask: &Message, closer: &str) -> bool {
+    (closer == ask.sender) != is_review_ask(&ask.body)
+}
+
+/// The note for a post of `body` by `me` when it is the asker's close of its own open review ask: the close leaves
+/// the ask open. `None` for anything else, so the post stays silent and never fails.
+pub fn review_close_note(open: &[OpenAsk], me: &str, body: &str) -> Option<String> {
+    let n = closed_target(body)?;
+    let ask = open
+        .iter()
+        .find(|a| a.seq == n && a.sender == me && is_review_ask(&a.text))?;
+    Some(format!(
+        "klatch: ask #{} is a review ask and stays open: only a member other than its asker closes it.",
+        ask.seq
+    ))
 }
 
 /// The ask number in `reopen #<N>:` at the start of a body.
@@ -520,7 +546,7 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
     asks.sort_by_key(|m| m.seq);
     asks.into_iter()
         .filter(|a| {
-            // An answer by someone else or a close by the asker ends the ask; a `reopen` by the asker after the
+            // An answer by someone else or a close by the asker (by another member for a `review:` ask) ends the ask; a `reopen` by the asker after the
             // latest of those (#232) puts it back. Only the asker's reopen counts.
             let latest = |ends: bool| {
                 messages
@@ -528,7 +554,8 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
                     .filter(|m| {
                         if ends {
                             (m.sender != a.sender && answer_target(&m.body) == Some(a.seq))
-                                || (m.sender == a.sender && closed_target(&m.body) == Some(a.seq))
+                                || (close_counts(a, &m.sender)
+                                    && closed_target(&m.body) == Some(a.seq))
                         } else {
                             m.sender == a.sender && reopen_target(&m.body) == Some(a.seq)
                         }
