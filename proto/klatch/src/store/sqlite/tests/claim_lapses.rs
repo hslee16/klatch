@@ -217,6 +217,69 @@ fn a_holder_that_posted_done_after_taking_the_claim_is_not_reported_even_after_t
     assert!(lapses(&s, "r", 151).is_empty());
 }
 
+/// #1590: `done` then a later post. The post clears the visible status (#260) but not the fact that the holder said done
+/// after taking the claim, so the lapse is not reported as a dead producer.
+#[test]
+fn a_done_followed_by_a_post_still_stands_for_the_claim_it_followed() {
+    let s = store();
+    s.join("r", "bob", 1).unwrap();
+    take(&s, ("r", "bob", "job"), 100, 2);
+    s.set_status(Seat::new("r", "bob"), "done: shipped", 50)
+        .unwrap();
+    s.clear_done(Seat::new("r", "bob"), 60).unwrap();
+    let bob = s
+        .members("r")
+        .unwrap()
+        .into_iter()
+        .find(|m| m.name == "bob")
+        .unwrap();
+    assert_eq!(
+        bob.status, None,
+        "the visible status clears on a post, as before"
+    );
+    take(&s, ("r", "alice", "x"), 50_000, 150);
+    assert!(
+        lapses(&s, "r", 151).is_empty(),
+        "the done after the claim began still counts"
+    );
+}
+
+/// A done before the claim began says nothing about it: the member came back, took the claim and let it lapse.
+#[test]
+fn a_done_before_the_claim_began_does_not_hide_its_lapse_after_a_post() {
+    let s = store();
+    s.join("r", "bob", 1).unwrap();
+    s.set_status(Seat::new("r", "bob"), "done: earlier job", 10)
+        .unwrap();
+    s.clear_done(Seat::new("r", "bob"), 20).unwrap();
+    take(&s, ("r", "bob", "job"), 100, 30);
+    take(&s, ("r", "alice", "x"), 50_000, 150);
+    assert_eq!(lapses(&s, "r", 151).len(), 1, "{:?}", lapses(&s, "r", 151));
+}
+
+/// A status that is not a done never counts, however it is cleared.
+#[test]
+fn a_working_status_is_not_a_done_for_the_lapse() {
+    let s = store();
+    s.join("r", "bob", 1).unwrap();
+    take(&s, ("r", "bob", "job"), 100, 2);
+    s.set_status(Seat::new("r", "bob"), "working: x", 50)
+        .unwrap();
+    s.clear_done(Seat::new("r", "bob"), 60).unwrap();
+    take(&s, ("r", "alice", "x"), 50_000, 150);
+    assert_eq!(lapses(&s, "r", 151).len(), 1);
+}
+
+/// A member that never said done has no done time (0): a claim taken at time 0 must not read that as "done at or after".
+#[test]
+fn a_member_that_never_said_done_does_not_hide_a_claim_taken_at_time_zero() {
+    let s = store();
+    s.join("r", "bob", 0).unwrap();
+    take(&s, ("r", "bob", "job"), 100, 0);
+    take(&s, ("r", "alice", "x"), 50_000, 150);
+    assert_eq!(lapses(&s, "r", 151).len(), 1, "{:?}", lapses(&s, "r", 151));
+}
+
 #[test]
 fn a_reclaim_then_a_clean_release_leaves_no_lapse_to_report() {
     let s = store();
