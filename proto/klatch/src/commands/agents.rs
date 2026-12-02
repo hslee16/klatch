@@ -216,6 +216,16 @@ pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
         }
         return pre_tool_use(ctx);
     }
+    // A subagent that ends (#1594): only the stop warning, when the hook carries the flag. Its input carries `agent_id`
+    // like a subagent's tool call, but nothing here is the parent's turn end: no record, status, checkpoint or release.
+    if args.is("SubagentStop") {
+        let json = super::stop_warn::subagent_output(ctx.stdin, args.stop_warn);
+        let _ = t.record_hook_run("SubagentStop", json.as_ref().map_or(0, String::len));
+        if let Some(json) = json {
+            print!("{json}");
+        }
+        return Ok(());
+    }
     // A tool call made by a subagent fires this hook as the parent session, whose member did not make the call. The
     // subagent speaks under its own typed name, so showing it mail here echoes its own posts and claims back and eats
     // the parent's unread mail (#493). Stay silent and leave every cursor where it is.

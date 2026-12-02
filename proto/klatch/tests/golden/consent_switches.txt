@@ -7,6 +7,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent board on
@@ -68,6 +69,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
             }
           ]
         }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
       ]
     }
   }
@@ -80,6 +92,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent join off
@@ -141,6 +154,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
             }
           ]
         }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
       ]
     }
   }
@@ -153,6 +177,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on --no-join
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent join on
@@ -214,6 +239,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
             }
           ]
         }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
       ]
     }
   }
@@ -226,6 +262,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent session-end off
@@ -265,17 +302,19 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
           ]
         }
       ],
++     "SubagentStop": [
 -     "SessionEnd": [
--       {
--         "hooks": [
--           {
--             "type": "command",
+        {
+          "hooks": [
+            {
+              "type": "command",
++             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
 -             "command": "<KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn",
--             "timeout": 30
--           }
--         ]
--       }
--     ],
+              "timeout": 30
+            }
+          ]
+        }
+      ],
       "Stop": [
         {
           "hooks": [
@@ -286,6 +325,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
             }
           ]
         }
+-     ],
+-     "SubagentStop": [
+-       {
+-         "hooks": [
+-           {
+-             "type": "command",
+-             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
+-             "timeout": 30
+-           }
+-         ]
+-       }
       ]
     }
   }
@@ -297,6 +347,7 @@ This takes effect at the next session; one already running keeps the hooks it st
 PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent session-end on
@@ -336,6 +387,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
           ]
         }
       ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
       "Stop": [
         {
           "hooks": [
@@ -369,6 +431,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent enforce off
@@ -380,6 +443,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent enforce on
@@ -414,6 +478,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
             {
               "type": "command",
               "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --machine-status --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
               "timeout": 30
             }
           ]
@@ -465,6 +540,7 @@ PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent wake off
@@ -477,6 +553,7 @@ PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent wake on
@@ -522,6 +599,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
             {
               "type": "command",
               "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --machine-status --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
               "timeout": 30
             }
           ]
@@ -586,6 +674,7 @@ SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
 Stop: <KLATCH> --discover wake --timeout 3500
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent checkpoint off
@@ -632,6 +721,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
               "type": "command",
 +             "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --machine-status --stop-warn",
 -             "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --machine-status --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
               "timeout": 30
             }
           ]
@@ -698,6 +798,7 @@ SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --machine-status --stop-warn
 Stop: <KLATCH> --discover wake --timeout 3500
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent checkpoint on
@@ -744,6 +845,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
               "type": "command",
 +             "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --machine-status --stop-warn",
 -             "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --machine-status --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
               "timeout": 30
             }
           ]
@@ -810,6 +922,7 @@ SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
 Stop: <KLATCH> --discover wake --timeout 3500
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent passive-claims off
@@ -856,6 +969,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
               "type": "command",
 +             "command": "<KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status --stop-warn",
 -             "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --machine-status --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
               "timeout": 30
             }
           ]
@@ -922,6 +1046,7 @@ SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status --stop-warn
 Stop: <KLATCH> --discover wake --timeout 3500
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent passive-claims on
@@ -968,6 +1093,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
               "type": "command",
 +             "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --machine-status --stop-warn",
 -             "command": "<KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
               "timeout": 30
             }
           ]
@@ -1034,6 +1170,7 @@ SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
 Stop: <KLATCH> --discover wake --timeout 3500
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent machine-status off
@@ -1080,6 +1217,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
               "type": "command",
 +             "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --stop-warn",
 -             "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --machine-status --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
               "timeout": 30
             }
           ]
@@ -1146,6 +1294,7 @@ SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --stop-warn
 Stop: <KLATCH> --discover wake --timeout 3500
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent machine-status on
@@ -1192,6 +1341,17 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
               "type": "command",
 +             "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --machine-status --stop-warn",
 -             "command": "<KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
               "timeout": 30
             }
           ]
@@ -1258,6 +1418,7 @@ SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
 Stop: <KLATCH> --discover wake --timeout 3500
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent stop-warn off
@@ -1309,6 +1470,20 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
           ]
         }
       ],
++     "PreToolUse": [
+-     "SubagentStop": [
+        {
++         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+          "hooks": [
+            {
+              "type": "command",
++             "command": "<KLATCH> --discover hook --event PreToolUse",
+-             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
       "Stop": [
         {
           "hooks": [
@@ -1343,18 +1518,18 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
             }
           ]
         }
-      ],
-      "PreToolUse": [
-        {
-          "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
-          "hooks": [
-            {
-              "type": "command",
-              "command": "<KLATCH> --discover hook --event PreToolUse",
-              "timeout": 30
-            }
-          ]
-        }
+-     ],
+-     "PreToolUse": [
+-       {
+-         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+-         "hooks": [
+-           {
+-             "type": "command",
+-             "command": "<KLATCH> --discover hook --event PreToolUse",
+-             "timeout": 30
+-           }
+-         ]
+-       }
       ]
     }
   }
@@ -1421,6 +1596,18 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
           ]
         }
       ],
+      "PreToolUse": [
+        {
+          "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "<KLATCH> --discover hook --event PreToolUse",
+              "timeout": 30
+            }
+          ]
+        }
+      ],
       "Stop": [
         {
           "hooks": [
@@ -1450,19 +1637,18 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
             {
               "type": "command",
 +             "command": "<KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn",
++             "timeout": 30
++           }
++         ]
++       }
++     ],
++     "SubagentStop": [
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event SubagentStop --stop-warn",
 -             "command": "<KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status",
-              "timeout": 30
-            }
-          ]
-        }
-      ],
-      "PreToolUse": [
-        {
-          "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
-          "hooks": [
-            {
-              "type": "command",
-              "command": "<KLATCH> --discover hook --event PreToolUse",
               "timeout": 30
             }
           ]
@@ -1482,5 +1668,6 @@ SessionStart: <KLATCH> --discover hook --event SessionStart --board on
 SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
 Stop: <KLATCH> --discover wake --timeout 3500
+SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
