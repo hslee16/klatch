@@ -115,6 +115,10 @@ pub(super) enum PolicyAct {
         secs: Option<i64>,
         off: bool,
     },
+    CrossingCap {
+        cap: Option<i64>,
+        off: bool,
+    },
     RoomStale {
         room: String,
         secs: Option<i64>,
@@ -273,6 +277,7 @@ impl From<AdminCmd> for Route {
             }),
             C::LeaseCap { secs, off } => Route::policy(PolicyAct::LeaseCap { secs, off }),
             C::LeaseGrace { secs, off } => Route::policy(PolicyAct::LeaseGrace { secs, off }),
+            C::CrossingCap { cap, off } => Route::policy(PolicyAct::CrossingCap { cap, off }),
             C::RoomStale { room, secs, off } => {
                 Route::policy(PolicyAct::RoomStale { room, secs, off })
             }

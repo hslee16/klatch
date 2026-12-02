@@ -502,6 +502,7 @@ by_copy!(
     bool,
     Option<i64>,
     Option<bool>,
+    Option<usize>,
     Option<(usize, i64)>,
     HistoryRange,
     crate::gateway::DeliveryView,
