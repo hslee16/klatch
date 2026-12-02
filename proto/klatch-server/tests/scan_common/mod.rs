@@ -11,6 +11,11 @@ use std::process::Command;
 pub mod net_scan;
 
 pub fn rust_sources() -> Vec<(String, String)> {
+    rust_sources_in(Path::new(env!("CARGO_MANIFEST_DIR")))
+}
+
+/// `rust_sources` of the crate at `root`.
+pub fn rust_sources_in(root: &Path) -> Vec<(String, String)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let p = e.path();
@@ -22,25 +27,26 @@ pub fn rust_sources() -> Vec<(String, String)> {
         }
     }
     let mut files = Vec::new();
-    walk(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut files,
-    );
+    walk(&root.join("src"), &mut files);
     files.sort();
-    files
+    let list: Vec<(String, String)> = files
         .into_iter()
         .map(|p| {
-            let rel = p
-                .strip_prefix(env!("CARGO_MANIFEST_DIR"))
-                .unwrap()
-                .display()
-                .to_string();
+            let rel = p.strip_prefix(root).unwrap().display().to_string();
             (
                 rel,
                 net_scan::strip_comments(&std::fs::read_to_string(&p).unwrap()),
             )
         })
-        .collect()
+        .collect();
+    // and every file a `#[path]` or `include!` of them names, wherever it is (#1882), without its comments like the rest
+    let read = |rel: &str| {
+        rel.ends_with(".rs")
+            .then(|| std::fs::read_to_string(root.join(rel)).ok())
+            .flatten()
+            .map(|text| net_scan::strip_comments(&text))
+    };
+    net_scan::with_included(list, &read)
 }
 
 /// Every Rust file this crate builds or runs: `src` and `tests` (there is no build script), as `(path relative to the
@@ -51,13 +57,20 @@ pub fn all_sources() -> Vec<(String, String)> {
 
 /// `all_sources` of the crate at `root`.
 pub fn all_sources_in(root: &Path) -> Vec<(String, String)> {
-    net_scan::crate_sources(root)
+    let list: Vec<(String, String)> = net_scan::crate_sources(root)
         .into_iter()
         .map(|p| {
             let rel = p.strip_prefix(root).unwrap().display().to_string();
             (rel, std::fs::read_to_string(&p).unwrap())
         })
-        .collect()
+        .collect();
+    // and every Rust file a `#[path]` or `include!` of them names, wherever it is, however deep (#1882)
+    let read = |rel: &str| {
+        rel.ends_with(".rs")
+            .then(|| std::fs::read_to_string(root.join(rel)).ok())
+            .flatten()
+    };
+    net_scan::with_included(list, &read)
 }
 
 /// The code of a line of `rust_sources()`: the line itself, because the comments are already gone (a split at `//` would
