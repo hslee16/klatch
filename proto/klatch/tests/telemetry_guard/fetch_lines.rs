@@ -64,6 +64,18 @@ const DIRS: &[&str] = &["release", "proto/scripts", ".github/workflows"];
 
 /// Every file in scope and its rules: the named files, and each other file of `DIRS`.
 pub fn fetch_scopes() -> Vec<ScopeFile> {
+    fetch_scopes_in(&repo(""))
+}
+
+/// The text of the file at `rel` under `root`, or why it could not be read as text, naming the file (#1945).
+pub fn read_scope_text(root: &std::path::Path, rel: &str) -> Result<String, String> {
+    std::fs::read_to_string(root.join(rel))
+        .map_err(|e| format!("{rel}: cannot be read as text: {e}"))
+}
+
+/// `fetch_scopes` for the repository at `root`. A dotfile of a scanned directory is not a document (a macOS Finder
+/// `.DS_Store`, which git ignores and CI never sees, made the guard panic on a developer's Mac, #1945).
+pub fn fetch_scopes_in(root: &std::path::Path) -> Vec<ScopeFile> {
     let mut out: Vec<ScopeFile> = NAMED
         .iter()
         .map(|(path, hosts, loopback, whole)| ScopeFile {
@@ -74,10 +86,11 @@ pub fn fetch_scopes() -> Vec<ScopeFile> {
         })
         .collect();
     for dir in DIRS {
-        let mut files: Vec<String> = std::fs::read_dir(repo(dir))
+        let mut files: Vec<String> = std::fs::read_dir(root.join(dir))
             .unwrap()
             .flatten()
             .filter(|e| e.path().is_file())
+            .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
             .map(|e| format!("{dir}/{}", e.file_name().to_string_lossy()))
             .filter(|p| !out.iter().any(|s| s.path == *p))
             .collect();
