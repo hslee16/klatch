@@ -36,7 +36,8 @@ sh install.sh
 ```
 
 The installer needs curl and uses https only. Other download tools are not supported, BusyBox and old wget included:
-wget's https-only option does not apply to a plain download.
+wget's https-only option does not apply to a plain download. On Alpine or another BusyBox system, install curl first
+(`apk add curl`), then run the installer.
 
 Or from source (a few minutes: it compiles the bundled SQLCipher and OpenSSL; while only pre-releases exist cargo
 needs the version spelled out; this builds `klatch`, and `klatch-server` is built from a checkout with
