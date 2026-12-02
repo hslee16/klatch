@@ -82,6 +82,9 @@ pub fn parse_clarification(body: &str) -> Option<(bool, i64, String)> {
 }
 
 /// The longest round note, in characters.
+/// The notice of a dated ask comes at this fraction of the span between its post and its deadline (#526).
+const DATED_NOTICE_DIVISOR: i64 = 10;
+
 const ROUND_NOTE_MAX: usize = 40;
 
 /// `after` without a leading round note: one space, then a parenthesis, up to `ROUND_NOTE_MAX` plain ASCII characters with no
@@ -243,12 +246,14 @@ impl OpenAsk {
         ask_deadline(&self.text)
     }
 
-    /// How long this ask may go unclaimed before its asker is told: the room default, or until its deadline
-    /// when it names one later than that. A long task needs no hurry, and a deadline in the past of the ask never
+    /// How long this ask may go unclaimed before its asker is told: the room default, or for an ask that names a deadline
+    /// a tenth of the span from its post to that deadline when that is longer (#526). A week-long ask is told after about
+    /// 17 hours, not after a week; a ten-minute one is not told in a minute; a deadline in the past of the ask never
     /// lowers the default (#306).
     pub fn stale_after(&self, default: i64) -> i64 {
-        self.deadline()
-            .map_or(default, |d| (d - self.ts).max(default))
+        self.deadline().map_or(default, |d| {
+            ((d - self.ts) / DATED_NOTICE_DIVISOR).max(default)
+        })
     }
 
     /// Enough helpers said `cannot` and none said `busy` or `failed`: nobody here may be able to do this.

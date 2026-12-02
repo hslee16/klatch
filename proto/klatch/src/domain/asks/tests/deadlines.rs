@@ -60,8 +60,8 @@ fn a_deadline_moves_the_stale_threshold_and_shows_on_the_summary() {
     .remove(0);
     assert_eq!(
         a.stale_after(60),
-        3 * 86_400 + 86_399,
-        "the deadline replaces the room default"
+        (3 * 86_400 + 86_399) / 10,
+        "a dated ask is reported at a tenth of its span, not at the deadline (#526)"
     );
     assert!(
         a.summary(day - 86_400).contains("due in 1d"),
@@ -90,4 +90,28 @@ fn a_deadline_moves_the_stale_threshold_and_shows_on_the_summary() {
         60,
         "a deadline before the ask was posted never lowers the default"
     );
+}
+
+/// #526: the notice of a dated ask comes at a tenth of the span between the post and the deadline, and never before the
+/// room default: a week-long ask is not quiet for a week, a ten-minute one is not told in a minute.
+#[test]
+fn a_dated_ask_is_reported_at_a_tenth_of_its_span_and_never_before_the_default() {
+    let day = 20_777 * 86_400;
+    let dated = |posted: i64| {
+        open_asks(
+            &[msg(1, "asker", "seeking: x (by 2026-11-20)", posted)],
+            &[],
+        )
+        .remove(0)
+    };
+    // posted a week before the end of the deadline day: span 7 days + 86_399 s
+    let week = dated(day - 7 * 86_400);
+    assert_eq!(week.stale_after(60), (7 * 86_400 + 86_399) / 10);
+    // posted a minute before the end of the day: a tenth of the span is under the default, so the default holds
+    let close = dated(day + 86_399 - 60);
+    assert_eq!(close.stale_after(60), 60);
+    assert_eq!(close.stale_after(30), 30);
+    // an ask with no date keeps the default
+    let plain = open_asks(&[msg(2, "asker", "seeking: y", 0)], &[]).remove(0);
+    assert_eq!(plain.stale_after(60), 60);
 }
