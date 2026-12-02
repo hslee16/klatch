@@ -161,7 +161,6 @@ pub(crate) fn read_crls_as(
     }
     check_one_per_issuer(&crls, path)?;
     let notices = check_cas_and_times(&crls, ca_subjects, intermediates, now, path)?;
-    let reload = matches!(stage, Stage::Reload { .. });
     let earliest = crls
         .iter()
         .filter_map(|c| next_update_of(c.as_ref()).ok())
@@ -176,16 +175,27 @@ pub(crate) fn read_crls_as(
             "the client CRL file {shown} has passed its nextUpdate while the CRL in force has not: it is refused and the CRL in force stays (an expired list is older than the one in force and would refuse every client certificate of its issuer)"
         );
     }
-    for (n, notice) in &notices {
-        // an expiry at a reload is an alert: it is a lock-out the operator just caused or kept
-        let level = if reload && *notice == Notice::Expired {
-            "ALERT"
-        } else {
-            "warning"
-        };
-        eprintln!("{}", notice_line_at(level, path, *n, crls.len(), *notice));
+    for line in notice_lines(stage, &notices, crls.len(), path) {
+        eprintln!("{line}");
     }
     Ok((crls, earliest))
+}
+
+/// The log line of each notice, in order, for a file of `of` CRLs read at `stage`.
+fn notice_lines(stage: Stage, notices: &[(usize, Notice)], of: usize, path: &Path) -> Vec<String> {
+    let reload = matches!(stage, Stage::Reload { .. });
+    notices
+        .iter()
+        .map(|(n, notice)| {
+            // an expiry at a reload is an alert: it is a lock-out the operator just caused or kept
+            let level = if reload && *notice == Notice::Expired {
+                "ALERT"
+            } else {
+                "warning"
+            };
+            notice_line_at(level, path, *n, of, *notice)
+        })
+        .collect()
 }
 
 /// The time now in seconds since the Unix epoch: read once, by the caller of [`read_crls`], so the checks below are pure.
@@ -408,3 +418,11 @@ fn classify(err: &rustls::Error) -> Option<(usize, &'static str)> {
 #[cfg(test)]
 #[path = "tls_crl_unit_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tls_crl_legacy.rs"]
+mod legacy;
+
+#[cfg(test)]
+#[path = "tls_crl_diff_tests.rs"]
+mod diff_tests;
