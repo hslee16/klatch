@@ -471,7 +471,8 @@ pub(super) fn handoff_suffix(m: &klatch::domain::Message) -> String {
             let flat_p = body_flat(p);
             let shown: String = flat_p.chars().take(240).collect();
             let more = if flat_p.chars().count() > 240 {
-                "..."
+                // not `...`: a payload may end in dots; backslashes are kept here, so `[cut]` is the mark (#1917)
+                "[cut]"
             } else {
                 ""
             };
