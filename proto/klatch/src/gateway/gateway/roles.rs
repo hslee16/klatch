@@ -417,7 +417,7 @@ fn may_take_merge_claim(role: Option<Role>, who: &Principal) -> bool {
 }
 
 /// Why a credential no longer works. A closed set, so the refusal text is chosen from literals and never passed in
-/// as a string (the echo guard reads a `&'static str` parameter only when every call passes a literal).
+/// as a string (the echo guard has no exemption for a `&'static str` parameter: a string passed in here would be flagged).
 #[derive(Clone, Copy)]
 enum Ended {
     Revoked,
