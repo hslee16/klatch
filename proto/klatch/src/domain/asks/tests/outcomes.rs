@@ -122,6 +122,58 @@ fn clarification_words_are_parsed_with_their_kind_ask_and_text() {
     }
 }
 
+/// Real agents write a round note between the ask number and the colon (`need-info #1 (3 of 4): ...`, #1255, read from the
+/// real runs of 2026-11-21), so the structured word still has to be read; the note is dropped, and only a short plain one is.
+#[test]
+fn a_short_round_note_before_the_colon_is_accepted_and_dropped() {
+    let accepted = [
+        (
+            "need-info #1 (3 of 4): which court?",
+            (true, 1, "which court?"),
+        ),
+        ("info #1 (round 2): the docket", (false, 1, "the docket")),
+        ("need-info #12 (2/3): x", (true, 12, "x")),
+        ("info #7 (answer 1 of 4): json", (false, 7, "json")),
+    ];
+    for (text, (need, n, t)) in accepted {
+        assert_eq!(
+            parse_clarification(text),
+            Some((need, n, t.to_string())),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn only_one_short_plain_round_note_is_accepted() {
+    let long = format!("need-info #1 ({}): x", "a".repeat(41));
+    let ok_long = format!("need-info #1 ({}): x", "a".repeat(40));
+    let rejected = [
+        "need-info #1 (3 of 4) which court?", // no colon
+        "need-info #1 (unclosed: x",          // never closed
+        "need-info #1 (a) (b): x",            // two notes
+        "need-info #1 (a) junk: x",           // text after the note
+        "need-info #1 (a)x: q",               // text glued after the note
+        "need-info #1 (): x",                 // an empty note
+        "need-info #1 (a(b)): x",             // a nested one
+        "need-info #1 (a\nb): x",             // a line break inside
+        "need-info #1 (caf\u{e9}): x",        // not plain ASCII
+        "need-info #1 (a\u{202e}b): x",       // a bidi override
+        "need-info #1  (3 of 4): x",          // two spaces
+        "need-info #1 (3 of 4) : x",          // a space before the colon
+        "I said need-info #1 (3 of 4): x",    // prose before the word
+    ];
+    for text in rejected {
+        assert_eq!(parse_clarification(text), None, "{text:?}");
+    }
+    assert_eq!(
+        parse_clarification(&long),
+        None,
+        "41 characters is too long"
+    );
+    assert!(parse_clarification(&ok_long).is_some(), "40 is the limit");
+}
+
 #[test]
 fn an_ask_waits_on_its_asker_until_the_asker_answers_the_helpers_question() {
     let base = vec![
