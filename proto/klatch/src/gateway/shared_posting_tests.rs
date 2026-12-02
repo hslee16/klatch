@@ -68,7 +68,7 @@ fn a_scoped_ask_and_an_ask_with_refs_carry_scope_and_refs_through() {
         ..Default::default()
     }];
     let seq = a
-        .post_ask("r", "seeking: a thing", None, &refs)
+        .post_ask("r", "seeking: a thing", (None, &refs))
         .unwrap()
         .seq;
     let seen = b.read("r", false).unwrap();
@@ -79,5 +79,5 @@ fn a_scoped_ask_and_an_ask_with_refs_carry_scope_and_refs_through() {
         value: "v".into(),
         ..Default::default()
     }];
-    assert!(a.post_ask("r", "seeking: x", None, &bad).is_err());
+    assert!(a.post_ask("r", "seeking: x", (None, &bad)).is_err());
 }
