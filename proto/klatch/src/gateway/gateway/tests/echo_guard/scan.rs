@@ -3,7 +3,7 @@
 
 use super::cli_file::is_cli_file;
 use super::exempt::{Exemption, in_arm_pattern, in_let_pattern, let_init, rebinds};
-use super::items::{Func, Items};
+use super::items::{Func, Items, elements};
 use super::lex::Tok;
 use super::log_fields::{is_log_macro, log_field_value, template_at};
 use super::rules::{
@@ -299,6 +299,9 @@ impl Scan<'_> {
         let [Tok::Id(name)] = value else {
             return field_path;
         };
+        if self.is_moved_by_a_tuple_let(name, a) {
+            return true;
+        }
         self.items.fns.iter().any(|f| {
             f.public
                 && f.start <= a
@@ -306,6 +309,52 @@ impl Scan<'_> {
                 && ((f.owned.contains(name) && !rebinds(self.code, f.start, a, name))
                     || self.is_alias_of_a_parameter(f, name, a))
         })
+    }
+
+    /// Whether `name`, used at `a`, is bound by `let (x, name) = (v, w);` to the element that is a bare field path or a
+    /// text parameter of the public function around it (#1918).
+    fn is_moved_by_a_tuple_let(&self, name: &str, a: usize) -> bool {
+        let code = self.code;
+        let Some(f) = self.items.fn_at(a) else {
+            return false;
+        };
+        (f.start + 1..a)
+            .filter(|&j| code.id(j) == Some(name))
+            .any(|j| {
+                let mut depth = 0i32;
+                let open = (0..j).rev().find(|&m| match &code.t[m] {
+                    Tok::P(')') => {
+                        depth += 1;
+                        false
+                    }
+                    Tok::P('(') if depth == 0 => true,
+                    Tok::P('(') => {
+                        depth -= 1;
+                        false
+                    }
+                    _ => false,
+                });
+                let Some(open) = open.filter(|&o| code.prev_id(o) == Some("let")) else {
+                    return false;
+                };
+                let close = code.close(open);
+                if !(code.p(close + 1, '=') && code.p(close + 2, '(')) {
+                    return false;
+                }
+                let starts = elements(code, open);
+                let pos = starts.iter().rposition(|&st| st <= j).unwrap_or(0);
+                let init = close + 2;
+                let init_starts = elements(code, init);
+                let Some(&from) = init_starts.get(pos) else {
+                    return false;
+                };
+                let to = init_starts.get(pos + 1).map_or(code.close(init), |n| n - 1);
+                let value = code.t.get(from..to).unwrap_or(&[]);
+                is_field_path(value)
+                    || matches!(value, [Tok::Id(p)] if f.public
+                        && f.owned.iter().any(|o| o == p)
+                        && !rebinds(code, f.start, j, p))
+            })
     }
 
     /// The tokens a pattern binding at `j` takes its value from: the initialiser of a `let` or `if let`, or the scrutinee

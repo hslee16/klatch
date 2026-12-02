@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use super::exempt::let_init;
 use super::items::{Func, Items, Let};
 use super::lex::Tok;
 use super::rules::{PANIC_SINKS, SINKS, always_a_sink, always_a_sink_in_cli, makes_an_error};
@@ -90,6 +91,13 @@ impl Finder<'_> {
             for &(name, a, b) in &helpers {
                 if !names.contains(name) && self.flows((a, b), &names, is_macro) {
                     names.push(name.clone());
+                    grew = true;
+                }
+            }
+            // a constructor or helper bound to a name: `let e = Error::Invalid; e(member)` (#1918)
+            for l in &self.items.lets {
+                if !names.contains(&l.name) && path_to_one_of(let_init(self.code, l), &names) {
+                    names.push(l.name.clone());
                     grew = true;
                 }
             }
@@ -246,4 +254,17 @@ fn binds_a_name(code: &Code, l: &Let) -> bool {
     at.is_some_and(|j| {
         code.p(j + 1, '=') || code.p(j + 1, ';') || (code.p(j + 1, ':') && !code.p(j + 2, ':'))
     })
+}
+
+/// Whether the tokens are a path of identifiers (`Error::Invalid`, `crate::domain::Error::Invalid`) ending in a sink name.
+fn path_to_one_of(init: &[Tok], names: &[String]) -> bool {
+    let Some(Tok::Id(last)) = init.last() else {
+        return false;
+    };
+    let path = init.iter().enumerate().all(|(k, t)| match t {
+        Tok::Id(_) => k % 3 == 0,
+        Tok::P(':') => k % 3 != 0,
+        _ => false,
+    });
+    path && init.len() % 3 == 1 && names.contains(last)
 }
