@@ -53,7 +53,9 @@ pub(super) fn allowed(e: &Echo) -> bool {
 }
 
 /// The directories the guard reads (relative to `src`).
-pub(super) const SCANNED: &[&str] = &["gateway", "session", "keys", "init", "commands", "admin"];
+pub(super) const SCANNED: &[&str] = &[
+    "gateway", "session", "keys", "init", "commands", "admin", "member",
+];
 
 /// Single files read as well: the error text of the domain and the store sites that echo a caller.
 const SCANNED_FILES: &[&str] = &[
@@ -90,7 +92,6 @@ const NOT_YET_SCANNED: &[&str] = &[
     "jev",
     "jev.rs",
     "lib.rs",
-    "member",
     "proof",
     "protocol",
     "roles",
