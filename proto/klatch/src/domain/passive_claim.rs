@@ -39,7 +39,9 @@ pub fn passive_path(path: &str) -> Option<String> {
         && !path
             .split('/')
             .any(|s| s == ".." || s == "." || s.is_empty())
-        && !path.chars().any(super::claim_refused);
+        && !path.chars().any(super::claim_refused)
+        && !super::edge_space(path)
+        && !super::reserved_with_invisible(path);
     if !plain || never_claimed(path) {
         return None;
     }

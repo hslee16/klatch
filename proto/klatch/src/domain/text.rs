@@ -141,7 +141,46 @@ pub const CLAIM_ALLOWED_HIDDEN: [char; 5] =
 /// in `CLAIM_ALLOWED_HIDDEN` (bidi controls, tags, zero width space, word joiner, fillers, other spaces and the rest).
 /// The gateway and passive claims refuse these; displays escape every `hidden_format` character, allowed or not.
 pub fn claim_refused(c: char) -> bool {
-    c.is_control() || (hidden_format(c) && !CLAIM_ALLOWED_HIDDEN.contains(&c))
+    c.is_control() || (hidden_format(c) && !claim_invisible(c) && c != '\u{3000}')
+}
+
+/// An invisible character a claim path or reason may hold: the five `CLAIM_ALLOWED_HIDDEN` and the ideographic variation
+/// selectors U+E0100..U+E01EF (they pick a glyph of a Japanese name, #1872). Nothing on screen tells a path with one
+/// from the path without, so `claim_key` drops them before two paths are compared.
+fn claim_invisible(c: char) -> bool {
+    CLAIM_ALLOWED_HIDDEN.contains(&c) || ('\u{e0100}'..='\u{e01ef}').contains(&c)
+}
+
+/// The form of a claim path that two paths are compared in (#1872): without the `claim_invisible` characters, so
+/// `src/a.rs<NBSP>` and `src<ZWJ>/a.rs` are `src/a.rs`. The comparison is the only place that does this: a stored key
+/// keeps its raw characters (no migration), and an older row is compared by this form like a new one. An ASCII path
+/// comes back as it is, without a copy.
+pub fn claim_key(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.is_ascii() || !s.chars().any(claim_invisible) {
+        return s.into();
+    }
+    s.chars()
+        .filter(|&c| !claim_invisible(c))
+        .collect::<String>()
+        .into()
+}
+
+/// Whether `p` is a reserved scope name (the merge claim, a work item name such as `ticket:602` or `pr:7`, `ask:<N>`)
+/// once its invisible characters are dropped, and holds some. Such a name gains nothing from an invisible character
+/// and would look like the real one (#1872), so the gateway refuses it.
+pub fn reserved_with_invisible(p: &str) -> bool {
+    let key = claim_key(p);
+    key != p
+        && (crate::domain::is_merge_claim(&key)
+            || crate::domain::work_item_name(&key).is_some()
+            || key.trim().starts_with("ask:"))
+}
+
+/// Whether `p` starts or ends with a space of any kind (a plain space, a no-break space, U+3000, a tab). `src/a.rs   `
+/// looks the same as `src/a.rs` (#1872).
+pub fn edge_space(p: &str) -> bool {
+    p.chars().next().is_some_and(char::is_whitespace)
+        || p.chars().next_back().is_some_and(char::is_whitespace)
 }
 
 /// `flat`, and every `hidden_format` character and the backslash written as a `\u{..}` escape: text from another member
@@ -237,9 +276,11 @@ fn trim_slashes(p: &str) -> &str {
     if n == 0 { "/" } else { &p[..n] }
 }
 
-/// a overlaps b if either is a path-component prefix of the other.
+/// a overlaps b if either is a path-component prefix of the other. The invisible characters a claim may hold are not
+/// compared (`claim_key`, #1872).
 pub fn overlaps(a: &str, b: &str) -> bool {
-    let (a, b) = (trim_slashes(a), trim_slashes(b));
+    let (a, b) = (claim_key(a), claim_key(b));
+    let (a, b) = (trim_slashes(&a), trim_slashes(&b));
     // `y` is under `x` when it continues with a `/` right after `x`; the root's prefix is the empty string
     let pre = |x: &str, y: &str| {
         let x = if x == "/" { "" } else { x };
