@@ -460,68 +460,6 @@ pub(super) fn history(
     Ok(())
 }
 
-/// How many matches `klatch find` prints; the rest are counted.
-pub(super) const FIND_MAX_SHOWN: usize = 10;
-/// The most messages `klatch find` looks through, oldest first, so a very long room cannot make one command run on.
-pub(super) const FIND_MAX_MESSAGES: usize = 5000;
-
-/// `klatch find ROOM TEXT` (#239): earlier answered asks that look like TEXT, read only (it pages `history`).
-pub(super) fn find(t: &dyn Transport, room: &str, text: &str) -> Result<()> {
-    if text.trim().is_empty() {
-        bail!("give some text to look for: `klatch find ROOM TEXT`");
-    }
-    let mut messages = Vec::new();
-    let mut since = 0;
-    while messages.len() < FIND_MAX_MESSAGES {
-        let page = t.history(
-            room,
-            klatch::gateway::HistoryRange {
-                since: Some(since),
-                last: None,
-            },
-        )?;
-        let Some(last) = page.messages.last().map(|m| m.seq) else {
-            break;
-        };
-        since = last;
-        messages.extend(page.messages);
-        if page.more == 0 {
-            break;
-        }
-    }
-    let found = klatch::domain::find_answered(&messages, text);
-    if found.is_empty() {
-        eprintln!("klatch: no answered ask in {room} looks like that.");
-        return Ok(());
-    }
-    eprintln!("{DATA_RULE}");
-    for a in found.iter().take(FIND_MAX_SHOWN) {
-        let closed = a
-            .closed
-            .filter(|c| *c != klatch::domain::CloseOutcome::Unspecified)
-            .map_or(String::new(), |c| format!(" ({})", c.word()));
-        println!(
-            "#{} {} [{}] answered by {} (#{}){}: {}{} => {}",
-            a.seq,
-            a.sender,
-            a.why,
-            a.answer_by,
-            a.answer_seq,
-            closed,
-            flat(&a.text),
-            klatch::domain::refs_mark(&a.refs),
-            flat(&a.answer)
-        );
-    }
-    if found.len() > FIND_MAX_SHOWN {
-        println!(
-            "[{} more matches not shown; narrow the text]",
-            found.len() - FIND_MAX_SHOWN
-        );
-    }
-    Ok(())
-}
-
 /// A handoff as `read` and `wait` print it: the kind and the payload on the same line, folded and cut, marked as data
 /// like everything else in the line.
 pub(super) fn handoff_suffix(m: &klatch::domain::Message) -> String {
