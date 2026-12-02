@@ -276,6 +276,12 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
+    /// The limit the stand-in tools run under in these tests, in place of the production `CALL_LIMIT` of 10 s. A stand-in
+    /// answers in milliseconds, but on a machine loaded by other gates and benches one start of `sh` can take seconds,
+    /// and a call that ran past 10 s was ended and reported as "did not answer" (#1489). Only the test that wants a hang
+    /// ended sets a short limit itself.
+    const CALL_LIMIT: Duration = Duration::from_secs(120);
+
     #[test]
     fn the_hex_form_round_trips_and_rejects_anything_else() {
         let b = [0xAB; KEY_LEN];
@@ -333,7 +339,8 @@ mod tests {
         // Another test thread may fork while the file is open for writing, and a child briefly holds that handle:
         // executing the script then fails with "Text file busy". Wait until it can be executed (CI flake, #570).
         // (sh execs the script and reports exit code 126 for "Text file busy".)
-        for _ in 0..200 {
+        let give_up = Instant::now() + Duration::from_secs(60);
+        loop {
             let status = std::process::Command::new("sh")
                 .args(["-c", "exec \"$0\""])
                 .arg(&link)
@@ -342,7 +349,15 @@ mod tests {
                 .stdout(std::process::Stdio::null())
                 .status();
             match status {
-                Ok(s) if s.code() == Some(126) => std::thread::sleep(Duration::from_millis(10)),
+                Ok(s) if s.code() == Some(126) => {
+                    // a bounded wait, and a loud end: going on with a script that cannot be started would fail the
+                    // test later with a message that does not say why
+                    assert!(
+                        Instant::now() < give_up,
+                        "{name}: still \"Text file busy\" after 60 s (#570)"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
                 _ => break,
             }
         }
@@ -461,7 +476,9 @@ mod tests {
         let (svc, _dir) = with_fake("sleep 30", Duration::from_millis(300));
         let started = Instant::now();
         let got = svc.get("store-a");
-        assert!(started.elapsed() < Duration::from_secs(5));
+        // the point is that the 30 s hang was not waited for; the bound is well below that but leaves a loaded machine
+        // room for process starts that take seconds (#1489)
+        assert!(started.elapsed() < Duration::from_secs(25));
         assert!(
             matches!(&got, Err(Error::Store(m)) if m.contains("did not answer")),
             "{got:?}"
