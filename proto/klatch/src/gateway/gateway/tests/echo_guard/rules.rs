@@ -501,9 +501,8 @@ fn is_method_at(t: &[Tok], k: usize) -> bool {
     matches!(t[k], Tok::Id(_)) && k > 0 && t[k - 1] == Tok::P('.')
 }
 
-/// The tokens after the last `;` of `body` that is at its own depth: a `;` inside a closure, a block, an array or the
-/// arguments of a macro belongs to that inner group and does not end the block's statements (#1927). All of `body` when it
-/// has none; nothing when it ends in one.
+/// The tokens after the last `;` of `body` at its own depth: a `;` inside a closure, block, array or macro arguments
+/// belongs to that group (#1927). All of `body` when there is none; nothing when it ends in one.
 fn after_last_top_level_semicolon(body: &[Tok]) -> &[Tok] {
     let mut depth = 0i32;
     let mut start = 0;
