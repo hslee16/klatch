@@ -315,49 +315,73 @@ fn client_word_problems(tool: &str, rest: &[String]) -> Vec<String> {
     out
 }
 
+/// The program a word names: its directory removed, in lower case.
+fn base(word: &str) -> String {
+    word.rsplit('/').next().unwrap_or("").to_ascii_lowercase()
+}
+
 /// What is wrong with the options of the curl and wget runs of one line: a refused option, an unquoted expansion, or
 /// `xargs` handing it urls from its input.
 pub fn option_problems(line: &str) -> Vec<String> {
+    let mut out: Vec<String> = segments(line)
+        .iter()
+        .flat_map(|segment| segment_problems(segment))
+        .collect();
+    out.extend(quoted_run_problems(line));
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// What is wrong with the client run of one command segment, if it has one.
+fn segment_problems(segment: &str) -> Vec<String> {
+    let words = words(segment);
+    let plain: Vec<String> = words.iter().map(|w| dequoted(w)).collect();
+    let Some(at) = plain
+        .iter()
+        .position(|w| base(w) == "curl" || base(w) == "wget")
+    else {
+        return Vec::new();
+    };
+    let tool = base(&plain[at]);
     let mut out = Vec::new();
-    for segment in segments(line) {
-        let words = words(&segment);
-        let plain: Vec<String> = words.iter().map(|w| dequoted(w)).collect();
-        let base = |w: &String| w.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
-        let Some(at) = plain
-            .iter()
-            .position(|w| base(w) == "curl" || base(w) == "wget")
-        else {
-            continue;
-        };
-        if plain[..at].iter().any(|w| base(w) == "xargs") {
-            out.push(format!(
-                "xargs hands {} urls from its input: {segment}",
-                plain[at]
-            ));
-        }
-        out.extend(client_word_problems(&base(&plain[at]), &words[at + 1..]));
-        out.extend(schemeless_problems(&base(&plain[at]), &words[at + 1..]));
+    if plain[..at].iter().any(|w| base(w) == "xargs") {
+        out.push(format!(
+            "xargs hands {} urls from its input: {segment}",
+            plain[at]
+        ));
     }
-    // a client run inside a quoted word is judged as its own line: the argument of `sh -c`, `env -S` or `eval`, and any
-    // `$(..)` or backtick substitution (a quoted pattern such as `grep -F "curl $flags"` runs nothing)
+    out.extend(client_word_problems(&tool, &words[at + 1..]));
+    out.extend(schemeless_problems(&tool, &words[at + 1..]));
+    out
+}
+
+/// What is wrong with a client run inside a quoted word, judged as its own line: the argument of `sh -c`, `env -S` or
+/// `eval`, and any `$(..)` or backtick substitution (a quoted pattern such as `grep -F "curl $flags"` runs nothing).
+fn quoted_run_problems(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
     for segment in segments(line) {
         let ws = words(&segment);
         for (i, word) in ws.iter().enumerate() {
             let runs = i > 0 && matches!(dequoted(&ws[i - 1]).as_str(), "-c" | "-S" | "eval");
             for body in quoted_bodies(word) {
-                if runs && names_a_client(&body) {
-                    out.extend(option_problems(&body));
-                }
-                for inner in substitutions(&body) {
-                    if names_a_client(&inner) {
-                        out.extend(option_problems(&inner));
-                    }
-                }
+                out.extend(body_problems(&body, runs));
             }
         }
     }
-    out.sort();
-    out.dedup();
+    out
+}
+
+/// What is wrong with the client runs in the body of a quoted word: the body itself when `runs` (it is a script), and
+/// each substitution in it.
+fn body_problems(body: &str, runs: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    if runs && names_a_client(body) {
+        out.extend(option_problems(body));
+    }
+    for inner in substitutions(body).iter().filter(|s| names_a_client(s)) {
+        out.extend(option_problems(inner));
+    }
     out
 }
 
@@ -368,21 +392,7 @@ fn substitutions(text: &str) -> Vec<String> {
     let mut k = 0;
     while k < chars.len() {
         if chars[k] == '$' && chars.get(k + 1) == Some(&'(') {
-            let mut depth = 0;
-            let mut end = chars.len();
-            for (j, c) in chars.iter().enumerate().skip(k + 1) {
-                match c {
-                    '(' => depth += 1,
-                    ')' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            end = j;
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            let end = closing_paren(&chars, k + 1);
             out.push(chars[k + 2..end.max(k + 2)].iter().collect());
         } else if chars[k] == '`'
             && let Some(len) = chars[k + 1..].iter().position(|c| *c == '`')
@@ -393,6 +403,24 @@ fn substitutions(text: &str) -> Vec<String> {
         k += 1;
     }
     out
+}
+
+/// The index of the `)` that closes the `(` at `open`, or the end of `chars` when it never closes.
+fn closing_paren(chars: &[char], open: usize) -> usize {
+    let mut depth = 0;
+    for (j, c) in chars.iter().enumerate().skip(open) {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return j;
+                }
+            }
+            _ => {}
+        }
+    }
+    chars.len()
 }
 
 /// The text inside each quoted part of one word, outer quotes removed (`x="$(curl a)"` gives `$(curl a)`).
@@ -424,6 +452,27 @@ const VALUE_OPTIONS: &[&str] = &[
     "--directory-prefix",
 ];
 
+/// Whether `label` is one dot-separated part of a host name.
+fn is_host_label(label: &str) -> bool {
+    !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Whether `host` is a dotted name whose last part is at least two characters (`evil.example`).
+fn is_dotted_host(host: &str) -> bool {
+    host.contains('.')
+        && host.split('.').all(is_host_label)
+        && host.rsplit('.').next().is_some_and(|tld| tld.len() >= 2)
+}
+
+/// Whether `rest` (what follows the host) starts with a port: `:8080` and `:8080/x`.
+fn starts_with_a_port(rest: &str) -> bool {
+    rest.strip_prefix(':').is_some_and(|r| {
+        r.split('/')
+            .next()
+            .is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    })
+}
+
 /// Whether a word is a host written with no scheme, which curl reads as `http://` and wget as `http://` too: a dotted
 /// name followed by a path, or a name with a port (`evil.example/x`, `evil.example:8080`).
 fn is_schemeless_url(word: &str) -> bool {
@@ -433,17 +482,7 @@ fn is_schemeless_url(word: &str) -> bool {
     }
     let host_end = word.find(['/', ':']).unwrap_or(word.len());
     let (host, rest) = word.split_at(host_end);
-    let dotted = host.contains('.')
-        && host
-            .split('.')
-            .all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
-        && host.rsplit('.').next().is_some_and(|tld| tld.len() >= 2);
-    let port = rest.strip_prefix(':').is_some_and(|r| {
-        r.split('/')
-            .next()
-            .is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
-    });
-    dotted && (rest.starts_with('/') || port)
+    is_dotted_host(host) && (rest.starts_with('/') || starts_with_a_port(rest))
 }
 
 /// The scheme-less urls among the words after the client `tool`, skipping the value of an output option.

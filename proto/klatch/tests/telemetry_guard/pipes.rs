@@ -133,36 +133,76 @@ fn fetches(stage: &str) -> bool {
     stage.contains("://") || FETCHERS.iter().any(|f| !word_at(&plain, f).is_empty())
 }
 
+/// What one word after `sudo` is.
+enum SudoWord {
+    /// An option that asks for a shell (`-s`, `-i`, `--shell`, `--login`).
+    AsksForShell,
+    /// An option that takes the next word as its value.
+    TakesValue,
+    /// Another option, or a wrapper or an assignment that runs what follows it: `sudo env su`, `sudo env A=b su`.
+    Skipped,
+    /// The command sudo runs, and whether it is `su`.
+    Command { is_su: bool },
+}
+
+/// The kind of the long option `--name` or `--name=value` (`word` is the whole word).
+fn long_sudo_option(long: &str, word: &str) -> SudoWord {
+    let name = long.split('=').next().unwrap_or("");
+    if matches!(name, "shell" | "login") {
+        SudoWord::AsksForShell
+    } else if !word.contains('=') && SUDO_VALUE_LONG.contains(&name) {
+        SudoWord::TakesValue
+    } else {
+        SudoWord::Skipped
+    }
+}
+
+/// The kind of the short options `-letters`: the letters are read up to the first one that takes a value, which takes
+/// the next word when it ends the word.
+fn short_sudo_options(letters: &str) -> SudoWord {
+    let mut chars = letters.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == 's' || c == 'i' {
+            return SudoWord::AsksForShell;
+        }
+        if SUDO_VALUE_SHORT.contains(c) {
+            let ends_the_word = chars.peek().is_none();
+            return if ends_the_word {
+                SudoWord::TakesValue
+            } else {
+                SudoWord::Skipped
+            };
+        }
+    }
+    SudoWord::Skipped
+}
+
+fn sudo_word(word: &str) -> SudoWord {
+    if let Some(long) = word.strip_prefix("--") {
+        long_sudo_option(long, word)
+    } else if let Some(letters) = word.strip_prefix('-') {
+        short_sudo_options(letters)
+    } else if SUDO_WRAPPERS.contains(&word) || word.contains('=') {
+        SudoWord::Skipped
+    } else {
+        SudoWord::Command {
+            is_su: word == "su",
+        }
+    }
+}
+
 /// Whether the words that follow `sudo` ask it for a shell: `-s`, `-i`, `--shell`, `--login` (alone or among other
 /// options, a value-taking option skipped with its value), or `su` as the command.
 fn sudo_asks_for_a_shell(after: &[&str]) -> bool {
     let mut words = after.iter().map(|w| dequoted(w));
     while let Some(word) = words.next() {
-        if let Some(long) = word.strip_prefix("--") {
-            let name = long.split('=').next().unwrap_or("");
-            if matches!(name, "shell" | "login") {
-                return true;
-            }
-            if !word.contains('=') && SUDO_VALUE_LONG.contains(&name) {
+        match sudo_word(&word) {
+            SudoWord::AsksForShell => return true,
+            SudoWord::TakesValue => {
                 words.next();
             }
-        } else if let Some(letters) = word.strip_prefix('-') {
-            let mut chars = letters.chars().peekable();
-            while let Some(c) = chars.next() {
-                if c == 's' || c == 'i' {
-                    return true;
-                }
-                if SUDO_VALUE_SHORT.contains(c) {
-                    if chars.peek().is_none() {
-                        words.next();
-                    }
-                    break;
-                }
-            }
-        } else if SUDO_WRAPPERS.contains(&word.as_str()) || word.contains('=') {
-            // `sudo env su`, `sudo env A=b su`: the wrapper runs what follows it
-        } else {
-            return word == "su";
+            SudoWord::Skipped => {}
+            SudoWord::Command { is_su } => return is_su,
         }
     }
     false
@@ -216,22 +256,23 @@ fn runs_a_script(stage: &str) -> bool {
         .map(trimmed)
         .collect();
     let first = words.first().copied().unwrap_or("");
-    let command_is_dollar_zero = variable_of(first).is_some_and(|v| v == "0");
-    let sudo_shell = words
-        .iter()
-        .enumerate()
-        .any(|(i, w)| program(w) == "sudo" && sudo_asks_for_a_shell(&words[i + 1..]));
-    let awk = words
-        .iter()
-        .enumerate()
-        .any(|(i, w)| AWKS.contains(&program(w).as_str()) && awk_reads_stdin(&words[i + 1..]));
     lex(stage).dot_command
-        || command_is_dollar_zero
+        || variable_of(first).is_some_and(|v| v == "0")
         || command_runs_stdin(&words)
         || command_is_an_expansion(first)
-        || sudo_shell
-        || awk
+        || program_then(&words, |name| name == "sudo", sudo_asks_for_a_shell)
+        || program_then(&words, |name| AWKS.contains(&name), awk_reads_stdin)
         || words.iter().any(|w| is_runner(w))
+}
+
+/// Whether a word of `words` names a program that `is_named` accepts and the words after it satisfy `then`.
+fn program_then(
+    words: &[&str],
+    is_named: impl Fn(&str) -> bool,
+    then: fn(&[&str]) -> bool,
+) -> bool {
+    let named = |(i, w): (usize, &&str)| is_named(&program(w)).then(|| &words[i + 1..]);
+    words.iter().enumerate().filter_map(named).any(then)
 }
 
 /// The stages of a pipeline: split on each `|` that is not part of `||`.
@@ -326,16 +367,24 @@ fn without_comment(line: &str) -> &str {
     let mut quote: Option<char> = None;
     let mut prev = ' ';
     for (i, c) in line.char_indices() {
-        match quote {
-            Some(q) if c == q => quote = None,
-            Some(_) => {}
-            None if c == '"' || c == '\'' => quote = Some(c),
-            None if c == '#' && prev.is_whitespace() => return &line[..i],
-            None => {}
-        }
+        quote = match quote {
+            Some(q) => (c != q).then_some(q),
+            None if is_quote(c) => Some(c),
+            None if starts_comment(prev, c) => return &line[..i],
+            None => None,
+        };
         prev = c;
     }
     line
+}
+
+fn is_quote(c: char) -> bool {
+    c == '"' || c == '\''
+}
+
+/// Whether `c`, after the character `prev`, starts a comment: a `#` at the start of the line or after a blank.
+fn starts_comment(prev: char, c: char) -> bool {
+    c == '#' && prev.is_whitespace()
 }
 
 /// Whether `line` ends in a pipe that the shell continues on the next line (`|` and `|&`, not `||`). A line that starts
