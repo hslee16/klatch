@@ -153,7 +153,26 @@ fn start_of(ctx: &Ctx, args: &HookArgs) -> Result<Start> {
             joined_new: false,
         });
     }
-    join_lobby(ctx)
+    match join_lobby(ctx) {
+        // The admin paused the rooms (#2061): joining is refused, which is a standing condition and not a fault. The
+        // start goes on without joining; the digest carries the one line that says the rooms are paused.
+        Err(e) if is_admin_pause(&e) => Ok(Start {
+            notice: None,
+            boards: Vec::new(),
+            joined_new: false,
+        }),
+        other => other,
+    }
+}
+
+/// True when the refusal is the admin's pause of every room, whatever context the error carries.
+fn is_admin_pause(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        matches!(
+            c.downcast_ref::<klatch::domain::Error>(),
+            Some(klatch::domain::Error::Refused { rule, .. }) if rule == "admin-pause"
+        )
+    })
 }
 
 /// The briefing replaces the unread backlog (#1409): the rooms it covers are the lobby (the member joined it or was
