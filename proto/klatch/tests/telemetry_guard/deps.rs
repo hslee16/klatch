@@ -14,6 +14,10 @@ enum Val {
     Other,
 }
 
+fn is_bare_key_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '-' || c == '_'
+}
+
 /// A cursor over one line of a manifest.
 struct Reader {
     chars: Vec<char>,
@@ -117,22 +121,29 @@ impl Reader {
     /// One key: bare (letters, digits, `-`, `_`) or a quoted string without an escape; never empty.
     fn key(&mut self) -> Result<String, ()> {
         let text = if matches!(self.peek(), Some('"' | '\'')) {
-            if self.starts_with("\"\"\"") || self.starts_with("'''") {
-                return Err(());
-            }
-            let (key, escaped) = self.string()?;
-            (!escaped).then_some(key)
+            self.quoted_key()?
         } else {
-            let start = self.at;
-            while self
-                .peek()
-                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-            {
-                self.at += 1;
-            }
-            Some(self.chars[start..self.at].iter().collect())
+            Some(self.bare_key())
         };
         text.filter(|k: &String| !k.is_empty()).ok_or(())
+    }
+
+    /// A quoted key: a string that is not triple-quoted, and holds no escape.
+    fn quoted_key(&mut self) -> Result<Option<String>, ()> {
+        if self.starts_with("\"\"\"") || self.starts_with("'''") {
+            return Err(());
+        }
+        let (key, escaped) = self.string()?;
+        Ok((!escaped).then_some(key))
+    }
+
+    /// A bare key: the letters, digits, `-` and `_` at the cursor.
+    fn bare_key(&mut self) -> String {
+        let start = self.at;
+        while self.peek().is_some_and(is_bare_key_char) {
+            self.at += 1;
+        }
+        self.chars[start..self.at].iter().collect()
     }
 
     /// A dotted key: keys joined by `.`, blanks allowed around each dot.
@@ -159,18 +170,32 @@ impl Reader {
         let mut out = Vec::new();
         loop {
             self.value_blanks();
-            if self.peek() == Some(close) {
-                self.at += 1;
+            if self.eat_close(close) {
                 return Ok(out);
             }
             out.push(item(self)?);
             self.value_blanks();
-            match self.peek() {
-                Some(',') => self.at += 1,
-                Some(c) if c == close => {}
-                _ => return Err(()),
-            }
+            self.after_item(close)?;
         }
+    }
+
+    /// Takes the character `close` when it is next.
+    fn eat_close(&mut self, close: char) -> bool {
+        let at_close = self.peek() == Some(close);
+        if at_close {
+            self.at += 1;
+        }
+        at_close
+    }
+
+    /// What may follow an item: a `,` (taken), or the closing character (left for the next turn).
+    fn after_item(&mut self, close: char) -> Result<(), ()> {
+        match self.peek() {
+            Some(',') => self.at += 1,
+            Some(c) if c == close => {}
+            _ => return Err(()),
+        }
+        Ok(())
     }
 
     fn value(&mut self) -> Result<Val, ()> {
@@ -272,6 +297,41 @@ enum Fail {
     Bad,
 }
 
+/// The renames the value of a statement makes, given the key words after `dependencies`: the entries of a
+/// `dependencies = { .. }` table, a dependency's spec, or its `package` key.
+fn renames_of_value(tail: &[&String], value: &Val) -> Result<Renames, ()> {
+    match tail {
+        [] => match value {
+            Val::Table(entries) => renames_of_entries(entries),
+            _ => Ok(vec![]),
+        },
+        [name] => rename_of_spec(name, value),
+        [name, field] if *field == "package" => package_of(name, value),
+        _ => Ok(vec![]),
+    }
+}
+
+/// What a statement whose key this reader cannot read is: bad when it is in a dependencies table or may hide the word
+/// `dependencies` (in a quoted key), nothing otherwise.
+fn unreadable_key(base: &[String], text: &str) -> Result<Renames, Fail> {
+    let in_dependencies = base.iter().any(|k| is_dependencies(k));
+    let hides = text.contains(DEPENDENCIES) || text.starts_with(['"', '\'']);
+    if in_dependencies || hides {
+        Err(Fail::Bad)
+    } else {
+        Ok(vec![])
+    }
+}
+
+/// The value after the `=` of a statement; when it cannot be read, whether more lines may complete it.
+fn read_value(reader: &mut Reader) -> Result<Val, Fail> {
+    match reader.value() {
+        Ok(value) => Ok(value),
+        Err(()) if reader.finished() => Err(Fail::Incomplete),
+        Err(()) => Err(Fail::Bad),
+    }
+}
+
 /// The renames a statement makes (a line, or lines joined for a value that spans them), whatever table it is in and
 /// however the dependencies key is spelled (a header, a dotted key, or both); `Err` when it is in a dependencies table in
 /// a way this reader does not follow.
@@ -281,37 +341,18 @@ fn renames_on(header: &Header, text: &str) -> Result<Renames, Fail> {
     };
     let mut reader = Reader::new(text);
     let Ok(key) = reader.path() else {
-        let in_dependencies = base.iter().any(|k| is_dependencies(k));
-        let hides = text.contains(DEPENDENCIES) || text.starts_with(['"', '\'']);
-        return if in_dependencies || hides {
-            Err(Fail::Bad)
-        } else {
-            Ok(vec![])
-        };
+        return unreadable_key(base, text);
     };
     let full: Vec<&String> = base.iter().chain(&key).collect();
     let Some(at) = full.iter().position(|k| is_dependencies(k)) else {
         return Ok(vec![]);
     };
     reader.eat('=').map_err(|()| Fail::Bad)?;
-    let value = match reader.value() {
-        Ok(value) => value,
-        Err(()) if reader.finished() => return Err(Fail::Incomplete),
-        Err(()) => return Err(Fail::Bad),
-    };
+    let value = read_value(&mut reader)?;
     if !reader.done() {
         return Err(Fail::Bad);
     }
-    let found = match &full[at + 1..] {
-        [] => match &value {
-            Val::Table(entries) => renames_of_entries(entries),
-            _ => Ok(vec![]),
-        },
-        [name] => rename_of_spec(name, &value),
-        [name, field] if *field == "package" => package_of(name, &value),
-        _ => Ok(vec![]),
-    };
-    found.map_err(|()| Fail::Bad)
+    renames_of_value(&full[at + 1..], &value).map_err(|()| Fail::Bad)
 }
 
 /// Add the `found` renames to `into`. A name that any table renames to `ureq` stays `ureq`: cargo resolves each table on its
@@ -326,6 +367,42 @@ pub fn merge_renames(
             into.insert(name, package);
         }
     }
+}
+
+/// A statement of the manifest: its text, the lines joined to it, and what it makes.
+struct Statement {
+    text: String,
+    joined: usize,
+    outcome: Result<Renames, Fail>,
+}
+
+/// The statement that starts at `lines[first]`, read with the lines that finish a value that does not end on its line.
+fn read_statement(header: &Header, lines: &[&str], first: usize) -> Statement {
+    let mut text = lines[first].to_string();
+    let mut joined = 0;
+    let outcome = loop {
+        let next = first + 1 + joined;
+        match renames_on(header, &text) {
+            Err(Fail::Incomplete) if next < lines.len() => {
+                text.push('\n');
+                text.push_str(lines[next]);
+                joined += 1;
+            }
+            other => break other,
+        }
+    };
+    Statement {
+        text,
+        joined,
+        outcome,
+    }
+}
+
+/// Whether a statement that failed may hide a rename. An escape could spell `package` or `dependencies` without writing
+/// it; a statement that was left open, or that took more lines and still failed, hides whatever it holds.
+fn may_hide_a_rename(fail: &Fail, text: &str, joined: usize) -> bool {
+    let hides = text.contains("package") || text.contains('\\');
+    *fail == Fail::Incomplete || joined > 0 || hides
 }
 
 /// Every dependency rename of the manifest `toml`, from the name used in features to the crate (`package`), and the
@@ -348,31 +425,20 @@ pub fn renames_in(toml: &str) -> (BTreeMap<String, String>, Vec<String>) {
             header = read_header(line);
             continue;
         }
-        let mut text = line.to_string();
-        let mut joined = 0;
-        let outcome = loop {
-            match renames_on(&header, &text) {
-                Err(Fail::Incomplete) if n + joined < lines.len() => {
-                    text.push('\n');
-                    text.push_str(lines[n + joined]);
-                    joined += 1;
-                }
-                other => break other,
-            }
-        };
+        let Statement {
+            text,
+            joined,
+            outcome,
+        } = read_statement(&header, &lines, n - 1);
         match outcome {
             Ok(found) => {
                 merge_renames(&mut renames, found);
                 n += joined;
             }
-            // an escape could spell `package` or `dependencies` without writing it; a statement that was left open, or
-            // that took more lines and still failed, hides whatever it holds
-            Err(fail) => {
-                let hides = text.contains("package") || text.contains('\\');
-                if fail == Fail::Incomplete || joined > 0 || hides {
-                    unread.push(format!("a dependency rename the check cannot read: {line}"));
-                }
+            Err(fail) if may_hide_a_rename(&fail, &text, joined) => {
+                unread.push(format!("a dependency rename the check cannot read: {line}"));
             }
+            Err(_) => {}
         }
     }
     (renames, unread)
