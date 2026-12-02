@@ -172,6 +172,43 @@ def remember(seen, delivery):
         seen.popitem(last=False)
 
 
+DRAFTS_FILE = "drafts.json"
+
+
+def load_drafts(path):
+    """The remembered draft PR numbers from `path` (#1333): [] when the file is missing, unreadable, not JSON or not the
+    expected shape; anything in it that is not a plain integer is dropped. A damaged file never stops the receiver."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    items = data.get("drafts") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return []
+    return [n for n in items if isinstance(n, int) and not isinstance(n, bool)][-SEEN_MAX:]
+
+
+def save_drafts(path, numbers):
+    """Write the draft numbers atomically (temp file in the same directory, mode 0600, then rename). False when it could
+    not be written: the memory is a convenience, so a failed write is not an error for the receiver."""
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"drafts": list(numbers)}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "gh-watch"
     sys_version = ""
@@ -241,20 +278,32 @@ class Handler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, ValueError):
             return 400, "bad json"
         remember(srv.seen, delivery)
-        for severity, text in digest(event, payload, srv.state):
+        notes = digest(event, payload, srv.state)
+        srv.save_drafts_if_changed()
+        for severity, text in notes:
             srv.sink.emit(severity, text)
         srv.sink.feed_event(event, payload, srv.state)
         return 200, "ok"
 
 
 class Server(HTTPServer):
-    def __init__(self, listen, secret, sink, max_body):
-        """`listen` is (address, socket family)."""
+    def __init__(self, listen, secret, sink, max_body, drafts_path=None):
+        """`listen` is (address, socket family); `drafts_path` is where the draft memory is kept (none: memory only)."""
         addr, self.address_family = listen
         super().__init__(addr, Handler)
         self.secret, self.sink, self.max_body = secret, sink, max_body
         self.seen = collections.OrderedDict()
         self.state = State()
+        self.drafts_path = drafts_path
+        if drafts_path:
+            for n in load_drafts(drafts_path):
+                self.state.set_draft(n, True)
+        self.saved_drafts = list(self.state.drafts)
+
+    def save_drafts_if_changed(self):
+        now = list(self.state.drafts)
+        if self.drafts_path and now != self.saved_drafts and save_drafts(self.drafts_path, now):
+            self.saved_drafts = now
 
 
 def build_parser():
@@ -431,7 +480,8 @@ def serve(a, ip, secret):
     family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
     sink = Sink(a.out_dir, a.klatch_bin, a.as_member, a.room, a.post_min, a.feed_room, a.feed_rate)
     try:
-        server = Server(((a.bind, a.port), family), secret, sink, a.max_body)
+        server = Server(((a.bind, a.port), family), secret, sink, a.max_body,
+                        os.path.join(a.out_dir, DRAFTS_FILE))
     except OSError as e:
         sys.stderr.write("gh-watch: cannot listen: %s\n" % e.strerror)
         return 2
