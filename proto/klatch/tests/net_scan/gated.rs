@@ -112,10 +112,10 @@ fn gated_end(t: &[Tok], j: usize) -> Option<usize> {
         };
     }
     // not an item: a match arm (after a `{`, `,` or `}`) or an expression statement (after a `;`, `{` or `}`)
-    if matches!(before, Some(Kind::P('{' | ',' | '}'))) {
-        if let Some(end) = arm_end(t, m) {
-            return Some(end);
-        }
+    if matches!(before, Some(Kind::P('{' | ',' | '}')))
+        && let Some(end) = arm_end(t, m)
+    {
+        return Some(end);
     }
     if matches!(before, Some(Kind::P(';' | '{' | '}'))) {
         return statement_end(t, m);
