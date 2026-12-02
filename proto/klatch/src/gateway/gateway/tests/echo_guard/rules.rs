@@ -135,13 +135,6 @@ pub(super) fn always_a_sink_in_cli(m: &str) -> bool {
     always_a_sink(m) && !PRINTING.contains(&m)
 }
 
-/// Whether the file is a command of the CLI: under `src/commands` of this crate, by its full path. A checkout in a
-/// directory named `commands` or `src`, a `commands` directory elsewhere in the crate, and another crate's
-/// `src/commands` are no command.
-pub(super) fn is_cli_file(file: &str) -> bool {
-    file.starts_with(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/"))
-}
-
 /// Whether every argument of the format macro `m` after its writer is a format argument the format pass reads.
 pub(super) fn holds_only_format_args(m: &str) -> bool {
     matches!(m, "format" | "write" | "writeln" | "bail" | "anyhow")

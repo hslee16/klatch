@@ -1,13 +1,14 @@
 //! The scan of one file: the format strings that reach an error text, a `push_str` into a message a sink reads, and
 //! the arguments of a sink that concatenate or convert a value with no format string.
 
+use super::cli_file::is_cli_file;
 use super::exempt::{Exemption, let_init, rebinds};
 use super::items::Items;
 use super::lex::Tok;
 use super::rules::{
     Echo, FORMAT_MACROS, MOVING_SINKS, NON_TEXT_FIELDS, SHOWN, always_a_sink, always_a_sink_in_cli,
-    field_and_value, holds_only_format_args, is_bare_conversion, is_cli_file, is_safe,
-    placeholder_values, template_index,
+    field_and_value, holds_only_format_args, is_bare_conversion, is_safe, placeholder_values,
+    template_index,
 };
 use super::sinks::{Sinks, Span};
 use super::tokens::{Code, split_args};
