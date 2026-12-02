@@ -383,7 +383,7 @@ fn unshowable(c: char) -> bool {
     crate::domain::unshowable(c)
 }
 
-/// The text of a ref as it is shown: control characters and bidirectional overrides escaped, nothing else changed.
+/// The text of a ref as it is shown: control characters, bidirectional overrides and the backslash escaped, nothing else changed.
 /// A line break becomes the two characters `\n` unless `keep_lines` is set, which keeps `\n` and tab as they are.
 pub fn inert(text: &str, keep_lines: bool) -> String {
     let mut out = String::with_capacity(text.len());
@@ -394,6 +394,9 @@ pub fn inert(text: &str, keep_lines: bool) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            // a literal backslash is escaped too, as `shown()` and the claim views do (#1802), so a typed `\u{202e}` or `\n`
+            // cannot pass for the escape of a real hidden character or line break (#1874)
+            '\\' => out.push_str("\\u{5c}"),
             c if unshowable(c) => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
             c => out.push(c),
         }

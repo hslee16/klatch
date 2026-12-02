@@ -304,3 +304,73 @@ fn searchable_text_covers_every_field() {
         assert!(s.contains(want), "{s}");
     }
 }
+
+// #1874: a literal backslash is written as \u{5c}, as `shown()` and the claim views do (#1802), so a typed escape cannot pass for
+// the escape of a real hidden character or line break.
+
+#[test]
+fn a_literal_backslash_is_written_as_u5c() {
+    assert_eq!(inert("a\\b", false), "a\\u{5c}b");
+    assert_eq!(inert("C:\\dir\\f", false), "C:\\u{5c}dir\\u{5c}f");
+    // plain text, spaces and emoji are untouched
+    assert_eq!(
+        inert("pr o/r#12 (the fix) \u{1f600}", false),
+        "pr o/r#12 (the fix) \u{1f600}"
+    );
+}
+
+#[test]
+fn a_real_hidden_character_and_its_typed_escape_render_differently() {
+    let real = "x\u{202e}y";
+    let typed = "x\\u{202e}y";
+    assert_eq!(inert(real, false), "x\\u{202e}y");
+    assert_eq!(inert(typed, false), "x\\u{5c}u{202e}y");
+    assert_ne!(inert(real, false), inert(typed, false));
+    // the same for a line break: a typed \n is not an escaped line break
+    assert_eq!(inert("a\nb", false), "a\\nb");
+    assert_eq!(inert("a\\nb", false), "a\\u{5c}nb");
+    assert_ne!(inert("a\nb", false), inert("a\\nb", false));
+    assert_ne!(inert("a\tb", false), inert("a\\tb", false));
+}
+
+#[test]
+fn keeping_lines_keeps_a_real_newline_and_tab_but_still_escapes_a_backslash() {
+    assert_eq!(inert("a\nb\tc\\d", true), "a\nb\tc\\u{5c}d");
+}
+
+#[test]
+fn every_view_of_a_ref_tells_a_real_hidden_character_from_its_typed_escape() {
+    let make = |text: &str| AskRef {
+        kind: "note".into(),
+        value: format!("v{text}"),
+        label: Some(format!("l{text}")),
+        snippet: Some(format!("s{text}")),
+    };
+    let (real, typed) = (make("\u{202e}"), make("\\u{202e}"));
+    // asks, read and wait (the line of one ref), the one-line mark of a message row, and the snippet lines under an ask
+    assert_ne!(real.line(), typed.line());
+    assert_ne!(
+        refs_mark(std::slice::from_ref(&real)),
+        refs_mark(std::slice::from_ref(&typed))
+    );
+    assert_ne!(
+        ref_lines(std::slice::from_ref(&real), true),
+        ref_lines(std::slice::from_ref(&typed), true)
+    );
+    assert_ne!(
+        ref_lines(std::slice::from_ref(&real), false),
+        ref_lines(std::slice::from_ref(&typed), false)
+    );
+    // and the typed one shows its backslash as \u{5c}, never as a lone backslash that could read as an escape
+    for text in [
+        typed.line(),
+        refs_mark(std::slice::from_ref(&typed)),
+        ref_lines(std::slice::from_ref(&typed), true).join("\n"),
+    ] {
+        assert!(
+            !text.contains("\\u{202e}"),
+            "a typed escape reads as a real one: {text}"
+        );
+        assert!(text.contains("\\u{5c}u{202e}"), "{text}");
+    }
+}
