@@ -175,7 +175,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | K1 vs B0 | coordination_context_tokens | Mann-Whitney U (normal-ties) | 6/7 | 1.0000 | n/a | shift 0 [0, 0] | no claim (not primary) |
 | K1 vs B1 | completion | Fisher exact | 6/7 | 1.0000 | 1.0000 | diff -0.05 [-0.47, 0.38], risk ratio 0.93 | not significant |
 | K1 vs B1 | units_completed | Mann-Whitney U (normal-ties) | 6/7 | 0.9290 | 1.0000 | shift 0 [-1, 1] | not significant |
-| K1 vs B1 | cost_usd | Mann-Whitney U (exact) | 6/7 | 0.1375 | n/a | shift 0.040 [-0.020, 0.110] | no claim (not primary) |
+| K1 vs B1 | cost_usd | Mann-Whitney U (exact) | 6/7 | 0.1375 | n/a | shift 0.040 [-0.020, 0.110]; p without censored 0.0931 | no claim (not primary) |
 | K1 vs B1 | turns | Mann-Whitney U (normal-ties) | 6/7 | 0.0726 | n/a | shift 2.500 [-0.500, 6] | no claim (not primary) |
 | K1 vs B1 | wall_s | Mann-Whitney U (exact) | 6/7 | 0.4452 | n/a | shift 4.500 [-10.500, 22]; p without censored 0.3095 | no claim (not primary) |
 | K1 vs B1 | tokens | Mann-Whitney U (normal-ties) | 6/7 | 0.7188 | n/a | shift -50 [-350, 300] | no claim (not primary) |
@@ -191,7 +191,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | K2 vs B0 | coordination_context_tokens | Mann-Whitney U (normal-ties) | 7/7 | 1.0000 | n/a | shift 0 [0, 0] | no claim (not primary) |
 | K2 vs B1 | completion | Fisher exact | 7/7 | 1.0000 | 1.0000 | diff -0.14 [-0.52, 0.30], risk ratio 0.80 | not significant |
 | K2 vs B1 | units_completed | Mann-Whitney U (normal-ties) | 7/7 | 0.6450 | 1.0000 | shift 0 [-1, 1] | not significant |
-| K2 vs B1 | cost_usd | Mann-Whitney U (normal-ties) | 7/7 | 0.0048 | n/a | shift 0.100 [0.040, 0.160] | no claim (not primary) |
+| K2 vs B1 | cost_usd | Mann-Whitney U (normal-ties) | 7/7 | 0.0048 | n/a | shift 0.100 [0.040, 0.160]; p without censored 0.0066 | no claim (not primary) |
 | K2 vs B1 | turns | Mann-Whitney U (normal-ties) | 7/7 | 0.0026 | n/a | shift 6 [3, 9] | no claim (not primary) |
 | K2 vs B1 | wall_s | Mann-Whitney U (exact) | 7/7 | 0.0728 | n/a | shift 14 [-1, 29]; p without censored 0.0513 | no claim (not primary) |
 | K2 vs B1 | tokens | Mann-Whitney U (normal-ties) | 7/7 | 1.0000 | n/a | shift 0 [-300, 300] | no claim (not primary) |
