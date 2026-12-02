@@ -1,0 +1,1 @@
+- With `--hosted-judge`, an item the rules screen flagged `screen:injection` (text that addresses the judge or reviewer) is no longer shown to the model and is never released by a model Allow or Redact; it stays queued for a person. Other screen flags still reach the model as before (#1735).
