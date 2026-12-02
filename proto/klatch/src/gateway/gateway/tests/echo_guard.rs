@@ -29,6 +29,7 @@ mod rules;
 mod scan;
 mod sinks;
 mod tokens;
+mod truncated;
 
 use allowlist::{
     SCANNED, allowed, allowed_entries, is_test_file, matches_entry, rel, scanned_sources,
