@@ -13,6 +13,11 @@ pub(super) const WAITING_SAME_SQL: &str = "SELECT id FROM review_queue WHERE roo
 pub(super) const WAITING_COUNT_SQL: &str =
     "SELECT COUNT(*) FROM review_queue WHERE resolved IS NULL AND to_room<>'' AND requester=?1";
 
+/// How many crossings wait in all, whoever asked (#1745). It walks the partial index of waiting rows, which the total
+/// cap itself keeps small (plain items add a few).
+pub(super) const WAITING_TOTAL_SQL: &str =
+    "SELECT COUNT(*) FROM review_queue WHERE resolved IS NULL AND to_room<>''";
+
 /// The tails of the two page reads of the waiting queue (never built from input: `after` is an integer). Both must be
 /// answered from `review_queue_waiting` (#1744), so a long history of resolved items is never walked.
 pub(super) const PENDING_TAIL: &str = "resolved IS NULL ORDER BY id";
@@ -45,7 +50,7 @@ impl SqliteStore {
         &self,
         item: &NewReview,
         now: i64,
-        cap: Option<usize>,
+        cap: Option<(usize, usize)>,
     ) -> Result<Option<i64>> {
         self.immediate(|| {
             // Only the requester's own item for the same target room counts as "already waiting", capped or not: another
@@ -60,7 +65,7 @@ impl SqliteStore {
             if let Some(id) = waiting {
                 return Ok(Some(id));
             }
-            if let Some(cap) = cap {
+            if let Some((cap, total)) = cap {
                 let n: i64 = self
                     .optional(
                         WAITING_COUNT_SQL,
@@ -69,6 +74,12 @@ impl SqliteStore {
                     )?
                     .unwrap_or(0);
                 if usize::try_from(n).unwrap_or(usize::MAX) >= cap {
+                    return Ok(None);
+                }
+                let all: i64 = self
+                    .optional(WAITING_TOTAL_SQL, params![], |r| r.get(0))?
+                    .unwrap_or(0);
+                if usize::try_from(all).unwrap_or(usize::MAX) >= total {
                     return Ok(None);
                 }
             }

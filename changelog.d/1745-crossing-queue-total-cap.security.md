@@ -1,0 +1,1 @@
+- The waiting crossing queue now has a total bound of 1000 across every member, on top of the per-member cap, so one owner with many identities cannot grow it without limit; a request over it is refused with the rule `crossing-cap` and no message text (#1745).

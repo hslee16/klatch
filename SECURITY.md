@@ -288,7 +288,9 @@ the human changes it with the policy key `crossing:cap`, 1 to 10000, through `ad
 out-of-range stored value is ignored and the default stays). A request over the cap fails closed: it is refused with the
 rule `crossing-cap`, kept as a refusal record (at most one row a minute per member however many requests are refused), and the message names only the number and what frees a place, never the
 message or its text. The cap counts waiting items only (one that has a verdict no longer counts), so a decided crossing
-frees a place and another member's queue is unaffected. The judge drain and the reviewer's `review_next` walk the whole
+frees a place and another member's queue is unaffected. A fixed total of 1000 waiting crossings across all members (#1745)
+bounds the queue whatever the number of identities; a request over it fails closed the same way (rule `crossing-cap`, no
+message text) and is checked in the same transaction as the per-member count. The judge drain and the reviewer's `review_next` walk the whole
 waiting queue by age in pages of 100 (`DRAIN_LIMIT`), so items behind 100 deferred or unreadable ones are still judged
 and shown; nothing is starved. The verdict semantics, the one-row-per-item audit and the fail-closed release are
 unchanged, and no schema changed. The count and the insert happen in one store transaction (`enqueue_review_capped`), so two processes of
