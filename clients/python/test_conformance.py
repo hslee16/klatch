@@ -15,6 +15,7 @@ import time
 import unittest
 
 import klatch_client as kc
+from daemon_wait import await_line
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.environ.get("KLATCH_BIN") or os.path.join(HERE, "..", "..", "proto", "target", "debug", "klatch")
@@ -59,13 +60,11 @@ class DaemonStore(Store):
         self.daemon = subprocess.Popen(
             [SERVER_BIN, "daemon", "--socket", self.sock], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.log
         )
-        until = time.monotonic() + 30
-        while time.monotonic() < until:
-            self.log.seek(0)
-            if "daemon listening on" in self.log.read():
-                return
-            time.sleep(0.02)
-        raise RuntimeError("the daemon never listened")
+        try:
+            await_line(self.daemon, self.log, r"daemon listening on [^\n]*\n", "the daemon")
+        except RuntimeError:
+            self.close()  # the daemon is already gone or killed; this removes its directories
+            raise
 
     def client(self, name):
         c = kc.Client.connect_socket(self.sock, name=name)
@@ -103,20 +102,11 @@ class HttpStore(Store):
             [SERVER_BIN, "http", "--listen", "127.0.0.1:0"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.log
         )
         self.port = None
-        until = time.monotonic() + 60
-        text = ""
-        while self.port is None and time.monotonic() < until:
-            self.log.seek(0)
-            text = self.log.read()
-            # The line counts only once it is complete (its newline is there), never half an address.
-            m = re.search(r"http listening on 127\.0\.0\.1:(\d+) [^\n]*\n", text)
-            if m:
-                self.port = int(m.group(1))
-            else:
-                time.sleep(0.02)
-        if self.port is None:
+        try:
+            self.port = int(await_line(self.server, self.log, r"http listening on 127\.0\.0\.1:(\d+) [^\n]*\n", "the server").group(1))
+        except RuntimeError:
             self.close()
-            raise RuntimeError("the server never listened; its stderr was:\n" + text)
+            raise
 
     def token(self, name):
         if name not in self.tokens:
