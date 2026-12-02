@@ -222,10 +222,15 @@ fn url_problem(url: &FoundUrl<'_>, hosts: &Hosts<'_>) -> Vec<String> {
         ),
         (url.joined, "joins something onto the front of a url"),
     ];
+    // a password written before the `@` of the authority is never repeated in a message
+    let shown = match url.authority.rsplit_once('@') {
+        Some((_, host)) => format!("***@{host}"),
+        None => url.authority.to_string(),
+    };
     checks
         .iter()
         .filter(|(bad, _)| *bad)
-        .map(|(_, what)| format!("{} {what}: {}://{}", hosts.label, url.scheme, url.authority))
+        .map(|(_, what)| format!("{} {what}: {}://{shown}", hosts.label, url.scheme))
         .collect()
 }
 

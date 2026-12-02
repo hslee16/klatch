@@ -139,6 +139,8 @@ const WGET_LONG: &[&str] = &[
     "--ca-certificate",
     "--ca-directory",
     "--use-askpass",
+    "--dns-servers",
+    "--bind-dns-address",
 ];
 const WGET_SHORT: &str = "ieB";
 
@@ -322,8 +324,128 @@ pub fn option_problems(line: &str) -> Vec<String> {
             ));
         }
         out.extend(client_word_problems(&base(&plain[at]), &words[at + 1..]));
+        out.extend(schemeless_problems(&base(&plain[at]), &words[at + 1..]));
+    }
+    // a client run inside a quoted word is judged as its own line: the argument of `sh -c`, `env -S` or `eval`, and any
+    // `$(..)` or backtick substitution (a quoted pattern such as `grep -F "curl $flags"` runs nothing)
+    for segment in segments(line) {
+        let ws = words(&segment);
+        for (i, word) in ws.iter().enumerate() {
+            let runs = i > 0 && matches!(dequoted(&ws[i - 1]).as_str(), "-c" | "-S" | "eval");
+            for body in quoted_bodies(word) {
+                if runs && names_a_client(&body) {
+                    out.extend(option_problems(&body));
+                }
+                for inner in substitutions(&body) {
+                    if names_a_client(&inner) {
+                        out.extend(option_problems(&inner));
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The commands inside the `$(..)` and backtick substitutions of `text`.
+fn substitutions(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut k = 0;
+    while k < chars.len() {
+        if chars[k] == '$' && chars.get(k + 1) == Some(&'(') {
+            let mut depth = 0;
+            let mut end = chars.len();
+            for (j, c) in chars.iter().enumerate().skip(k + 1) {
+                match c {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = j;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            out.push(chars[k + 2..end.max(k + 2)].iter().collect());
+        } else if chars[k] == '`'
+            && let Some(len) = chars[k + 1..].iter().position(|c| *c == '`')
+        {
+            out.push(chars[k + 1..k + 1 + len].iter().collect());
+            k += len + 1;
+        }
+        k += 1;
     }
     out
+}
+
+/// The text inside each quoted part of one word, outer quotes removed (`x="$(curl a)"` gives `$(curl a)`).
+fn quoted_bodies(word: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut body = String::new();
+    for c in word.chars() {
+        match quote {
+            None if c == '"' || c == '\'' => quote = Some(c),
+            Some(q) if c == q => {
+                out.push(std::mem::take(&mut body));
+                quote = None;
+            }
+            Some(_) => body.push(c),
+            None => {}
+        }
+    }
+    out
+}
+
+/// The options whose next word is a value (an output name), not a url.
+const VALUE_OPTIONS: &[&str] = &[
+    "-o",
+    "-O",
+    "-P",
+    "--output",
+    "--output-document",
+    "--directory-prefix",
+];
+
+/// Whether a word is a host written with no scheme, which curl reads as `http://` and wget as `http://` too: a dotted
+/// name followed by a path, or a name with a port (`evil.example/x`, `evil.example:8080`).
+fn is_schemeless_url(word: &str) -> bool {
+    let word = word.trim_matches(|c| c == '"' || c == '\'');
+    if word.contains("://") || word.starts_with(['-', '$', '/', '.', '~']) {
+        return false;
+    }
+    let host_end = word.find(['/', ':']).unwrap_or(word.len());
+    let (host, rest) = word.split_at(host_end);
+    let dotted = host.contains('.')
+        && host
+            .split('.')
+            .all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        && host.rsplit('.').next().is_some_and(|tld| tld.len() >= 2);
+    let port = rest.strip_prefix(':').is_some_and(|r| {
+        r.split('/')
+            .next()
+            .is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    });
+    dotted && (rest.starts_with('/') || port)
+}
+
+/// The scheme-less urls among the words after the client `tool`, skipping the value of an output option.
+fn schemeless_problems(tool: &str, rest: &[String]) -> Vec<String> {
+    let plain: Vec<String> = rest.iter().map(|w| dequoted(w)).collect();
+    plain
+        .iter()
+        .enumerate()
+        .filter(|(i, w)| {
+            let value = *i > 0 && VALUE_OPTIONS.contains(&plain[*i - 1].as_str());
+            !value && is_schemeless_url(w)
+        })
+        .map(|(_, w)| format!("{tool} is given a url with no scheme (read as http): {w}"))
+        .collect()
 }
 
 fn hosts_of<'a>(scope: &'a Scope<'a>) -> Hosts<'a> {
