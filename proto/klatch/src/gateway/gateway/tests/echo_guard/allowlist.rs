@@ -55,7 +55,7 @@ pub(super) fn allowed(e: &Echo) -> bool {
 /// The directories the guard reads (relative to `src`).
 pub(super) const SCANNED: &[&str] = &[
     "gateway", "session", "keys", "init", "commands", "admin", "proof", "jev", "harness", "member",
-    "args", "client", "codex", "doctor", "protocol",
+    "args", "client", "codex", "doctor", "protocol", "store",
 ];
 
 /// Single files read as well: the error text of the domain and the store sites that echo a caller.
@@ -78,9 +78,6 @@ const SCANNED_FILES: &[&str] = &[
     "judge.rs",
     "domain/error.rs",
     "domain/labels.rs",
-    "store/sqlite/releases.rs",
-    "store/sqlite/api/policy.rs",
-    "store/sqlite/credentials.rs",
 ];
 
 /// The entries directly under `src` the guard does not read yet (in `domain` and `store`, only the files in
