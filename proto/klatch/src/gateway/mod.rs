@@ -21,6 +21,8 @@ mod shared_fairness_tests;
 #[cfg(test)]
 mod shared_forwarded_tests;
 #[cfg(test)]
+mod shared_posting_tests;
+#[cfg(test)]
 mod shared_session_tests;
 #[cfg(test)]
 mod shared_tests;

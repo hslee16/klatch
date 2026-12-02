@@ -11,8 +11,8 @@ use crate::gateway::History;
 use crate::gateway::HistoryRange;
 use crate::gateway::SharedTransport;
 use crate::gateway::Subscription;
-use crate::gateway::shared::forward;
 use crate::gateway::shared::{Lend, Own};
+use crate::gateway::shared::{forward, forward_posting};
 use crate::store::Store;
 
 /// Joining a room, posting, reading and history, receipts, and the subscription stream.
@@ -39,8 +39,7 @@ pub trait Messages {
         &self,
         room: &str,
         body: &str,
-        scope: Option<&str>,
-        refs: &[crate::domain::AskRef],
+        ask: (Option<&str>, &[crate::domain::AskRef]),
     ) -> Result<Posted>;
     fn read(&self, room: &str, advance: bool) -> Result<Vec<Message>>;
     /// Read the unread messages up to `through` (a seq) and mark only those read: the ones past it stay unread, so
@@ -105,8 +104,7 @@ impl<S: Store> Messages for Direct<S> {
         &self,
         room: &str,
         body: &str,
-        scope: Option<&str>,
-        refs: &[crate::domain::AskRef],
+        (scope, refs): (Option<&str>, &[crate::domain::AskRef]),
     ) -> Result<Posted> {
         self.gateway
             .post_ask(&self.principal, (room, body, None), scope, refs)
@@ -166,25 +164,11 @@ impl Messages for SharedTransport {
     }
 
     // The calls that store a message also move the posts count, so a waiter's change token moves.
-    fn dm(
-        &self,
-        to: &str,
-        body: &str,
-        label: Option<&str>,
-    ) -> Result<(String, crate::domain::Posted)> {
-        let (to, body, label) = (Own::own(&to), Own::own(&body), Own::own(&label));
-        self.posting(move |t| t.dm(Lend::lend(&to), Lend::lend(&body), Lend::lend(&label)))
-    }
-    fn post_labeled(
-        &self,
-        room: &str,
-        body: &str,
-        label: Option<&str>,
-    ) -> Result<crate::domain::Posted> {
-        let (room, body, label) = (Own::own(&room), Own::own(&body), Own::own(&label));
-        self.posting(move |t| {
-            t.post_labeled(Lend::lend(&room), Lend::lend(&body), Lend::lend(&label))
-        })
+    forward_posting! {
+        dm(to: &str, body: &str, label: Option<&str>) -> Result<(String, Posted)>;
+        post_labeled(room: &str, body: &str, label: Option<&str>) -> Result<Posted>;
+        post_scoped(room: &str, body: &str, scope: &str) -> Result<Posted>;
+        post_ask(room: &str, body: &str, ask: (Option<&str>, &[crate::domain::AskRef])) -> Result<Posted>;
     }
     fn post_handoff(
         &self,
@@ -201,30 +185,6 @@ impl Messages for SharedTransport {
             t.post_handoff(
                 (Lend::lend(&room), Lend::lend(&body), Lend::lend(&label)),
                 &handoff,
-            )
-        })
-    }
-    fn post_scoped(&self, room: &str, body: &str, scope: &str) -> Result<crate::domain::Posted> {
-        let (room, body, scope) = (Own::own(&room), Own::own(&body), Own::own(&scope));
-        self.posting(move |t| {
-            t.post_scoped(Lend::lend(&room), Lend::lend(&body), Lend::lend(&scope))
-        })
-    }
-    fn post_ask(
-        &self,
-        room: &str,
-        body: &str,
-        scope: Option<&str>,
-        refs: &[crate::domain::AskRef],
-    ) -> Result<crate::domain::Posted> {
-        let (room, body, scope) = (Own::own(&room), Own::own(&body), Own::own(&scope));
-        let refs = refs.to_vec();
-        self.posting(move |t| {
-            t.post_ask(
-                Lend::lend(&room),
-                Lend::lend(&body),
-                Lend::lend(&scope),
-                &refs,
             )
         })
     }
