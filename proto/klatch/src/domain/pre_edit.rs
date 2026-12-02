@@ -45,13 +45,16 @@ pub(crate) fn clip(s: &str, n: usize) -> String {
     shown(s, n).0
 }
 
-/// The `klatch ask ROOM "overlap: PATH is held by OWNER, may I edit it?"` command for a holder, or none when the room,
+/// The `klatch ask ROOM "overlap: PATH is held by OWNER, may I edit it?"` command for a holder (`klatch ask -- ROOM ...` for a
+/// room whose name starts with a dash), or none when the room,
 /// the path or the owner would not be shown unchanged: a command is never built from text that was altered or cut, so
 /// no shell syntax and no invisible character can reach it (the plain alphabet has none).
 pub(crate) fn ask_command(room: &str, path: &str, owner: &str) -> Option<String> {
     let ((room, a), (path, b), (owner, c)) = (shown(room, 40), shown(path, 120), shown(owner, 40));
+    // a room name may start with `-` (#1727); `--` makes the command read it as the room and not as an option
+    let dashes = if room.starts_with('-') { "-- " } else { "" };
     (a && b && c && !room.is_empty()).then(|| {
-        format!("klatch ask {room} \"overlap: {path} is held by {owner}, may I edit it?\"")
+        format!("klatch ask {dashes}{room} \"overlap: {path} is held by {owner}, may I edit it?\"")
     })
 }
 
@@ -282,6 +285,36 @@ mod tests {
             line.contains("bob") && line.contains("klatch ask lobby"),
             "{line}"
         );
+    }
+
+    #[test]
+    fn a_room_named_like_an_option_gets_a_double_dash_so_the_suggested_command_works() {
+        // room names may start with `-` (#1727): without `--` the ask reads the room as an option and fails
+        for room in [
+            "-h",
+            "--scope",
+            "--ref",
+            "--ref-snippet-file",
+            "--to",
+            "-x",
+            "-",
+        ] {
+            assert_eq!(
+                ask_command(room, "src/a.rs", "bob").as_deref(),
+                Some(
+                    format!(
+                        "klatch ask -- {room} \"overlap: src/a.rs is held by bob, may I edit it?\""
+                    )
+                    .as_str()
+                ),
+                "{room}"
+            );
+        }
+        // a plain room is unchanged, and so is a dash inside a name
+        for room in ["lobby", "a-b", "r-"] {
+            let cmd = ask_command(room, "src/a.rs", "bob").unwrap();
+            assert!(cmd.starts_with(&format!("klatch ask {room} \"")), "{cmd}");
+        }
     }
 
     #[test]

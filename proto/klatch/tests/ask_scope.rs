@@ -74,3 +74,36 @@ fn a_bad_scope_and_a_scope_with_to_are_refused_and_nothing_is_posted() {
     assert!(dm.contains("--scope"), "{dm}");
     assert!(h.ok("bob", &["asks", "lobby"]).trim().is_empty());
 }
+
+// The pre-edit warning prints `klatch ask -- ROOM "overlap: ..."` for a room whose name starts with a dash (#1727): that is the
+// command a person or agent runs next, so it has to work, and without the `--` it does not.
+#[test]
+fn the_ask_the_pre_edit_warning_suggests_for_a_room_named_like_an_option_works_with_the_double_dash()
+ {
+    let h = Home::new();
+    for m in ["alice", "bob"] {
+        h.ok(m, &["join", "--", "-h"]);
+    }
+    let said = h.ok(
+        "alice",
+        &[
+            "ask",
+            "--",
+            "-h",
+            "overlap: src/a.rs is held by bob, may I edit it?",
+        ],
+    );
+    assert!(said.contains("seeking") || said.contains("ask"), "{said}");
+    let seen = h.ok("bob", &["read", "--", "-h"]);
+    assert!(
+        seen.contains("seeking: overlap: src/a.rs is held by bob, may I edit it?"),
+        "{seen}"
+    );
+    // without the double dash the room reads as an option and the ask does not post
+    let bare = h.run(
+        "alice",
+        &["ask", "-h", "overlap: x is held by bob, may I edit it?"],
+    );
+    let bare_out = String::from_utf8_lossy(&bare.stdout).to_string();
+    assert!(!bare_out.contains("seeking: overlap: x"), "{bare_out}");
+}
