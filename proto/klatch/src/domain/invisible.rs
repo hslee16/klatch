@@ -51,7 +51,8 @@ pub(super) fn is_invisible(c: char) -> bool {
 }
 
 /// An invisible character that stands where a space would, so between two words it is a separator (#1827, #1830): the
-/// Hangul fillers, the Braille blank, the zero-width space, the invisible separator and the Mongolian vowel separator.
+/// Hangul fillers, the Khmer inherent vowels (fillers), the Braille blank, the zero-width space, the invisible
+/// separator, the invisible math operators (function application, times, plus) and the Mongolian vowel separator.
 /// Inside a word it is dropped like the rest, so the scrub floor matches both readings. Joiners (U+200C, U+200D, U+2060,
 /// U+FEFF), the soft hyphen, the grapheme joiner and the direction marks are left out: their job is to join or to leave the
 /// text as it is, so they are only dropped.
@@ -66,5 +67,10 @@ pub(super) fn is_blank(c: char) -> bool {
             | '\u{200b}'
             | '\u{2063}'
             | '\u{180e}'
+            | '\u{17b4}'
+            | '\u{17b5}'
+            | '\u{2061}'
+            | '\u{2062}'
+            | '\u{2064}'
     )
 }
