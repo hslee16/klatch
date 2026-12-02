@@ -29,7 +29,7 @@ those arms, and "allow_fail": true to go on after a failing command. Steps (op):
                                  resolve: "union" (keep both sides of every conflicted file) or "ours" (keep this
                                  agent's side, dropping the other's lines) resolves a conflicted pull and goes on; without
                                  it the agent stops on a conflict as before; retries (default 8) is how many times a lost push
-                                 race is retried (a team of 16 racing on one file needs more)
+                                 race, or a pull that failed without a conflict, is retried (a team of 16 racing on one file needs more)
   klatch {args}                  run the klatch binary given by --klatch-bin ({{ROOM}} and {{NAME}} are filled in)
   say {text}                     an assistant text message
   read {path}                    a Read tool call on a file (its text is the result)
@@ -327,9 +327,18 @@ class Agent:
         self.bash(["git", "commit", "-q", "-m", st.get("message", "work")], True)
         resolve = st.get("resolve")
         for _ in range(int(st.get("retries", 8))):
-            rc, _ = self.bash(["git", "pull", "--no-rebase", "--no-edit", "origin", "main"], allow or bool(resolve))
-            if rc != 0 and not self.settle_failed_pull(resolve):
-                return
+            rc, out = self.bash(["git", "pull", "--no-rebase", "--no-edit", "origin", "main"], True)
+            if rc != 0:
+                if not self.unmerged_paths():
+                    # not a conflict: origin was busy or a ref was being updated by another agent's push (#1539). Like a
+                    # lost push race, try again; it is not a reason to stop or to fail the agent.
+                    time.sleep(0.2)
+                    continue
+                if not resolve:
+                    if not allow:
+                        self.die("command failed (%d): git pull: %s" % (rc, out.strip()[:200]))
+                    return
+                self.resolve_conflicts(resolve)
             rc, _ = self.bash(["git", "push", "origin", "HEAD:main"], True)
             if rc == 0:
                 return
@@ -337,13 +346,10 @@ class Agent:
         if not allow:
             self.die("push kept losing the race")
 
-    def settle_failed_pull(self, resolve):
-        """After a failed pull in sync: False to stop (no resolve asked), True to go on once the conflict is resolved."""
-        if not resolve:
-            return False
-        if not self.resolve_conflicts(resolve):
-            self.die("pull failed and there is no conflict to resolve")
-        return True
+    def unmerged_paths(self):
+        """The paths a pull left conflicted; empty when it failed for another reason."""
+        rc, out = self.run_cmd(["git", "diff", "--name-only", "--diff-filter=U"])
+        return [p for p in out.splitlines() if p] if rc == 0 else []
 
     def op_klatch(self, st, allow):
         if not self.args.klatch_bin:
