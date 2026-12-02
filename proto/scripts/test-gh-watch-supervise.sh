@@ -240,7 +240,8 @@ if [ "$(ensures)" -eq 2 ]; then ok "a second crash that was never seen held (a l
 # ---- one supervisor at a time ----
 newworld; mkdir -p "$st"; ln -s "$alive" "$st/lock"; pid_dead; claim_none
 rc=0; tick || rc=$?
-if [ "$rc" -eq 0 ] && [ "$(ensures)" -eq 0 ] && ! grep -q '^klatch' "$fake/calls.log" && [ "$(readlink "$st/lock")" = "$alive" ]; then ok "a --once pass while another supervisor holds the lock does nothing and leaves the lock alone"; else bad "lock held: rc=$rc calls=$(cat "$fake/calls.log")"; fi
+if [ "$rc" -eq 1 ] && [ "$(ensures)" -eq 0 ] && ! grep -q '^klatch' "$fake/calls.log" && [ "$(readlink "$st/lock")" = "$alive" ]; then ok "a --once pass while another supervisor holds the lock does nothing, exits 1 and leaves the lock alone"; else bad "lock held: rc=$rc calls=$(cat "$fake/calls.log")"; fi
+if [ "$(log | grep -c "ALERT watcher supervisor: .*pid $alive")" -eq 1 ] && [ "$(log | grep -c ALERT)" -eq 1 ]; then ok "a blocked --once pass writes one ALERT line to the log naming the lock holder pid"; else bad "blocked once alert: $(log)"; fi
 rc=0; "$sup" "${args[@]}" > "$fake/out" 2>&1 || rc=$?
 if [ "$rc" -eq 1 ] && grep -q 'another supervisor is running' "$fake/out"; then ok "a second loop supervisor on the same state exits 1"; else bad "second loop rc=$rc $(cat "$fake/out")"; fi
 rm -f "$st/lock"; ln -s "$dead" "$st/lock"; tick
@@ -382,5 +383,14 @@ newworld; real_clock; pid_dead; touch "$fake/claims-hang"
 n=0; while [ "$n" -lt 50 ] && ! grep -q '^klatch claims' "$fake/calls.log"; do /bin/sleep 0.1; n=$((n + 1)); done
 kill -TERM "$lp"; wait "$lp" 2> /dev/null
 if ! log_has 'unreadable' && ! log_has 'timed out'; then ok "TERM during a klatch call logs no false claim-state ALERT"; else bad "false alert on clean stop: $(log)"; fi
+
+# read_claim: with several held watch:gh lines, the holder that is the receiver is read, not the first line
+two_claims() { printf 'watch:gh\t%s\t60s left\tx\nwatch:gh\t%s\t60s left\tx\n' "$1" "$2" > "$fake/claims.txt"; }
+newworld; pid_alive; two_claims other.1 "ghwatch.$alive"; tick
+if [ -e "$st/held" ] && ! log_has ALERT; then ok "receiver alive, two held lines, ours second: the recorded holder's line is read (healthy)"; else bad "second line ignored: held=$(ls "$st")"; fi
+newworld; pid_dead; two_claims other.1 ghwatch.5; tick
+if log_has 'waiting for the watch:gh claim to lapse' && ! log_has 'another holder'; then ok "no holder recorded: a line matching our member name is preferred over an earlier foreign line"; else bad "no-record prefer: $(log)"; fi
+newworld; pid_dead; two_claims other.1 other.2; tick
+if log_has 'held by another holder'; then ok "(control) no held line matches: the first held line is the fallback, another holder"; else bad "fallback: $(log)"; fi
 
 if [ "$fails" -eq 0 ]; then echo "all gh-watch-supervise tests passed"; else echo "$fails FAILED"; exit 1; fi

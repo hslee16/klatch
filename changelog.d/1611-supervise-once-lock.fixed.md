@@ -1,0 +1,1 @@
+- `gh-watch-supervise --once` blocked by a live supervisor's lock now writes one ALERT line naming the holder pid and exits 1 (it exited 0 with nothing logged, so a cron run looked healthy); with several held `watch:gh` claim lines it reads the receiver's own line, the first held line only when none matches (#1611).

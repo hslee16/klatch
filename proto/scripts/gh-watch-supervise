@@ -4,7 +4,7 @@
 # `gh-watch ensure`, which starts the receiver and nothing else.
 #
 #   gh-watch-supervise OPTIONS            run until a signal (INT, TERM, HUP) or until the restart limit stops it (exit 3)
-#   gh-watch-supervise --once OPTIONS     one pass, then exit (0, or 3 when the restart limit is reached)
+#   gh-watch-supervise --once OPTIONS     one pass, then exit (0, 3 when the restart limit is reached, 1 when a live supervisor holds the lock)
 #
 # OPTIONS are the ones the receiver was started with (they are handed to `gh-watch ensure` as they are):
 #   --klatch-bin PATH --as-member NAME --room NAME   required: the claim is read with `klatch claims ROOM`
@@ -31,7 +31,8 @@
 #                                extended on every attempt, so a failed ensure is retried on the backoff. The loop clears
 #                                old evidence when it starts (--once keeps it, it expires by itself)
 # One supervisor per state dir (a lock symlink with the pid; a dead holder's lock is taken over): a second loop exits 1, a
-# second --once pass exits 0 doing nothing, so the restart count and the pid file are never raced. `ensure` runs in its own
+# second --once pass exits 1 too after one ALERT line naming the lock holder pid (a cron run must not look healthy when
+# supervision did nothing), so the restart count and the pid file are never raced. `ensure` runs in its own
 # session (setsid, else perl POSIX::setsid, else a job-control subshell), so Ctrl-C to the supervisor never stops the
 # receiver it started. KLATCH_HOME must already hold rooms.db (klatch would create a store in a missing home).
 # Bounds: at most GHWS_MAX_RESTARTS ensure runs (default 3) in any GHWS_WINDOW_SECS (default 3600), the wait before the next
@@ -41,6 +42,8 @@
 # credential. If `klatch claims` fails (store busy, a credential would be needed) it logs an ALERT and restarts nothing.
 # Off switch: while GHWS_OFF_FILE exists (default ~/.klatch-gh-watch-supervisor-off) nothing is restarted.
 #
+# Claim read: when `klatch claims` shows several held watch:gh lines, the line whose holder is the receiver (the recorded
+# holder, or with none recorded our member name and a pid) is read; the first held line is used only when none matches.
 # Log: one fixed-template line per change of state (never per pass) appended to OUT_DIR/gh-watch.log (TIME INFO|ALERT text,
 # the file the session Monitor already tails) and printed. No claim, room, webhook or stuck text is ever logged or run:
 # only the numbers it counted itself. State (restart times, flags) is in GHWS_STATE (default OUT_DIR/supervisor).
@@ -237,7 +240,10 @@ read_claim() {
   while IFS=$'\t' read -r line holder left _; do
     [ "$line" = "watch:gh" ] || continue
     [[ $left =~ ^([0-9]+)s\ left$ ]] || continue
-    if [ "${BASH_REMATCH[1]}" -gt 0 ]; then cstate=held; cholder="$holder"; return 0; fi
+    [ "${BASH_REMATCH[1]}" -gt 0 ] || continue
+    # several held lines: the receiver's own is the one that counts (is_ours), the first held line only when none matches
+    if is_ours "$holder"; then cstate=held; cholder="$holder"; return 0; fi
+    if [ "$cstate" != held ]; then cstate=held; cholder="$holder"; fi
   done <<< "$kout"
   return 0
 }
@@ -377,7 +383,11 @@ tick() {
 }
 
 if [ "$once" -eq 1 ]; then
-  take_lock || { echo "gh-watch-supervise: another supervisor is running on $state; nothing done" >&2; exit 0; }
+  take_lock || {
+    holder_pid="$(readlink "$lock" 2> /dev/null)"
+    say ALERT "a supervisor (pid ${holder_pid:-unknown}) holds the lock on the state dir, this pass did nothing (exit 1)"
+    echo "gh-watch-supervise: another supervisor is running on $state; nothing done" >&2; exit 1
+  }
   trap release_lock EXIT
   tick; exit $?
 fi
