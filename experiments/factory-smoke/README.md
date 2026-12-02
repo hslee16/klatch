@@ -113,3 +113,27 @@ environment (the factory forwards its whole environment to every agent); `KLATCH
 and `auth` without touching the pool. It refuses an unsafe session id (exit 2), an empty pool (exit 3) and a bad configuration
 (exit 4). Its tests are `test_wrapper.py` (a fake claude and a fixture pool, no model, no key, no network; they pass under macOS
 sh and under dash on Debian). It does not revoke a bundle; the SessionEnd hook does, and it creates no credential.
+
+## The reaper
+
+`reaper.py` (#1936) is the launcher script of SPEC 14.2: it polls `ao session ls --json`, treats a worker session as finished when
+it is terminated or has stayed `exited` past a grace period (an agent that restarts shows `exited` for a moment), writes a marker file
+for it named by klatch's rule, and runs `klatch anchor reap --dir DIR` so the claims anchored `ao:<session id>` are released. Every poll
+appends one JSON line (time, worker count, live count, items finished, any error) to its log for the driver. Run it inside the run's
+container, outside any coding-agent session:
+
+```
+python3 -I reaper.py --root RUN_ROOT --ao /path/to/ao --klatch /path/to/klatch --done-dir RUN_ROOT/done --log RUN_ROOT/reaper.log --private-home
+```
+
+`anchor reap` needs the admin passphrase at a terminal, and #1267 keeps unattended acts on a person's own store human-run, so the
+reaper acts only on the run's own store: it sets a random passphrase for that store through the bench's pseudo-terminal seam, keeps it
+in memory, never writes or prints it, and refuses to start when the store, the key directory or its own files are outside the run
+root, when the store is `~/.klatch` (use `--private-home` only inside the run's container, where HOME is the run's own), or when
+`KLATCH_IDENTITY_FILE` is set. klatch itself refuses to set the first passphrase from inside a coding-agent session; then the reaper
+drops itself, says so in its log, and claims wait for their lease while the worker counts keep flowing.
+
+Tests: `test_reaper.py` (a fake `ao` and a fake `klatch` that insists on a real terminal; no model, key or network) and the
+real-binary check `real-reaper-check.sh /path/to/linux/klatch`, which runs the same flow against a real klatch in a container.
+Verified once with klatch 0.2.0-alpha.1 on aarch64 Linux: a terminated session's claim was released and a working session's kept.
+Not yet run against a real Orchestrator.inc.
