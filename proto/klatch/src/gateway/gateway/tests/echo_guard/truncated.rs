@@ -104,7 +104,7 @@ fn a_cut_right_after_an_opening_bracket_never_panics() {
                 continue;
             }
             seen += 1;
-            if seen % 20 == 0 && panics(&file, &src[..i + c.len_utf8()]) {
+            if seen.is_multiple_of(20) && panics(&file, &src[..i + c.len_utf8()]) {
                 bad.push(format!("{file}@{i}"));
             }
         }
