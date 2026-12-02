@@ -20,6 +20,7 @@
 mod allowlist;
 mod cases;
 mod exempt;
+mod fn_names;
 mod followups;
 mod holes;
 mod holes_more;

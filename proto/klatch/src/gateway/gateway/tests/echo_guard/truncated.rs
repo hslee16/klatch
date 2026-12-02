@@ -1,6 +1,7 @@
 //! The scanner never panics on a cut or malformed source (#1844). A panic fails the guard loudly rather than passing, so
 //! this was never wrong today, but a guard that dies on an unclosed group cannot be trusted on a file being edited.
 
+use super::allowlist::rel_in;
 use super::{raw_echoes, scanned_sources};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -187,4 +188,24 @@ fn seeded_token_soups_never_panic() {
         }
     }
     assert!(bad.is_empty(), "token soups that panic: {bad:#?}");
+}
+
+/// #1946: a checkout mounted at /src has a `src` directory in front of the crate's own; the file's name relative to the crate's
+/// `src` must still be what the allowlist is keyed by.
+#[test]
+fn a_checkout_path_with_its_own_src_directory_does_not_change_a_files_name() {
+    for root in [
+        "/src/proto/klatch",
+        "/home/a/src/proto/klatch",
+        "/Users/x/klatch/proto/klatch",
+        "/src/src/proto/klatch",
+    ] {
+        let file = format!("{root}/src/gateway/claude_judge.rs");
+        assert_eq!(rel_in(root, &file), "gateway/claude_judge.rs", "{file}");
+        let nested = format!("{root}/src/domain/src/x.rs");
+        assert_eq!(rel_in(root, &nested), "domain/src/x.rs", "{nested}");
+    }
+    // a planted name that is not under the root keeps the old reading
+    assert_eq!(rel_in("/r/klatch", "x/src/gateway/a.rs"), "gateway/a.rs");
+    assert_eq!(rel_in("/r/klatch", "gateway/a.rs"), "gateway/a.rs");
 }

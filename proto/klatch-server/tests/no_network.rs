@@ -466,6 +466,46 @@ fn a_directory_named_target_under_src_is_read() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// #1882: a file an `include!` or `#[path]` pulls in from outside `src`, `tests` and `fuzz` is read, however deep, and judged like
+/// the source (the `klatch` crate's guard has done this since #1869; this guard read only its own directories).
+#[test]
+fn a_file_included_from_outside_the_scanned_dirs_is_read_and_judged() {
+    // an OS-level call (what `net_problems` judges) and a connect (what the per-file call counts judge)
+    let evil = "fn f() { std::net::TcpStream::connect(a); unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) }; }\n";
+    let root = temp_crate(
+        "included",
+        &[
+            ("src/lib.rs", "include!(\"../extra/a.rs\");\n"),
+            ("extra/a.rs", "include!(\"b/net.rs\");\n"),
+            ("extra/b/net.rs", evil),
+        ],
+    );
+    let files = all_sources_in(&root);
+    let rels: Vec<&str> = files.iter().map(|(r, _)| r.as_str()).collect();
+    for want in ["src/lib.rs", "extra/a.rs", "extra/b/net.rs"] {
+        assert!(rels.contains(&want), "{want}: {rels:?}");
+    }
+    let flagged: Vec<String> = files
+        .iter()
+        .flat_map(|(rel, text)| net_problems(rel, text))
+        .collect();
+    assert!(
+        flagged.iter().any(|p| p.starts_with("extra/b/net.rs")),
+        "the socket in the included file is not flagged: {flagged:?}"
+    );
+    // the comment-stripped list the call counts read follows the same includes, so the connect is counted there too
+    let stripped = rust_sources_in(&root);
+    let (_, text) = stripped
+        .iter()
+        .find(|(r, _)| r == "extra/b/net.rs")
+        .unwrap_or_else(|| panic!("{:?}", stripped.iter().map(|(r, _)| r).collect::<Vec<_>>()));
+    assert!(
+        !net_scan::assoc_calls_aliased(text, &["TcpStream"], "connect").is_empty(),
+        "the connect in the included file is not seen: {text}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The sockets the loopback module makes by an alias, and every spelling of a connect or a bind, are found from tokens
 /// (#1783): `pub type Stream = TcpStream;` and `pub type Listener = TcpListener;` are the way in.
 #[test]

@@ -70,6 +70,43 @@ pub fn resolve_relative(from_rel: &str, target: &str) -> String {
     parts.join("/")
 }
 
+/// The files a `#[path]` or `include!` of the file `rel` names that are not in `known`, read with `read` (a file that cannot be
+/// read is left to the path check, which reports it).
+fn included_by(
+    rel: &str,
+    text: &str,
+    known: &[(String, String)],
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    for (_, target) in path_targets(text) {
+        let resolved = resolve_relative(rel, &target);
+        let seen = known.iter().chain(&found).any(|(r, _)| *r == resolved);
+        if let Some(text) = read(&resolved).filter(|_| !seen) {
+            found.push((resolved, text));
+        }
+    }
+    found
+}
+
+/// `sources` (crate-relative path, text) and every file a `#[path]` or `include!` of them names, however deep, read with `read`:
+/// a file outside `src`, `tests` and `fuzz` that a source pulls in is judged like the source (#1869, #1882). Shared by the
+/// guards of the `klatch` and `klatch-server` crates.
+pub fn with_included(
+    sources: Vec<(String, String)>,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    let mut all = sources;
+    let mut next = 0;
+    while next < all.len() {
+        let (rel, text) = &all[next];
+        let found = included_by(rel, text, &all, read);
+        all.extend(found);
+        next += 1;
+    }
+    all
+}
+
 /// The text of each `Command::new(...)` (also `process::Command::new(` and `std::process::Command::new(`) in the source,
 /// with its line: `Command::new("git")` for a literal program and `Command::new(program)` for anything else.
 pub fn command_new_calls(src: &str) -> Vec<(usize, String)> {
