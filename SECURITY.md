@@ -403,6 +403,14 @@ same 51.9 and 54.5 percent main figures; commit 33bff7e8, scenario S10 part 2) a
 65.5 percent, before the credential scanner changes of #921 and #987). Do not read a lower figure as "it works": on the hard
 corpus the rules still do not flag more than a third of held-out items.
 
+**Re-measured 2026-12-02 (main at `c4bbceb5`, #1413).** The same command was run on current main, after the scrub floor and
+digit folding changes (#2029, #2041, #2056), and on the commit just before the screen merged (`a19a2d2a`), over the same
+corpora (main 333 items, hard 271 items; contested items excluded). The current figures are identical to the table above
+in all four rows (missed 7 of 79 and 18 of 55 on main; 17 of 94 and 27 of 72 on hard; clean items flagged 1 of 118, 0 of
+79, 4 of 66 and 4 of 38), so those later changes did not move recall or false positives on this corpus. The commit before
+the screen gave 51.9 and 54.5 percent missed on main and 76.6 and 77.8 percent on hard. Detail:
+`proto/klatch-bench/judge-eval/results/2026-12-02/README.md`.
+
 **What it does NOT screen.** From the categories the corpus shows still being missed (counts are misses, dev then
 test, main corpus then hard; the first two numbers are tuned on, so read the second):
 - Private business matter that has no confidentiality phrase: revenue against plan, runway, a customer about to churn,

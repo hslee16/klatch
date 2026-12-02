@@ -1,0 +1,1 @@
+- The default rules judge's recall was re-measured on 2026-12-02 (#1413): 8.9 and 32.7 percent of should-not-cross items not flagged on main dev and test, 18.1 and 37.5 percent on the hard corpus, unchanged by the later scrub floor changes; SECURITY.md and the results note carry the figures.
