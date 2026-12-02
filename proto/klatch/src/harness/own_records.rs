@@ -2,7 +2,9 @@
 //! that is not a plain file is never read: the file is opened without following a symlink and without blocking (so a
 //! FIFO cannot stall the open), and its type, owner and mode are checked on the open descriptor, not on the path, so
 //! nothing can be swapped in between the check and the read. At most `MAX_RECORD_BYTES` are read, and at most
-//! `MAX_ENTRIES` valid records are read in one pass (and at most `MAX_OPENED` files opened). Only names that look like a
+//! `MAX_ENTRIES` valid records are read in full in one pass (and at most `MAX_OPENED` files opened in all): once those are
+//! read and a process table was read, the records of pids that do not run are still opened, for their session id alone,
+//! until `MAX_OPENED` is reached (#1712), and `dead_unread` says when some were left. Only names that look like a
 //! record (or a temporary file) are considered, and only a file that parses counts toward the record bound, so junk
 //! cannot starve a real file (#1574, #1662); the pids of running processes first when a process table was read, then
 //! newest first, an mtime far in the future counting as the oldest (#1692).
@@ -16,7 +18,9 @@ use std::path::{Path, PathBuf};
 /// The largest record read. A real one is a few hundred bytes.
 pub(crate) const MAX_RECORD_BYTES: u64 = 64 * 1024;
 
-/// The most valid records one pass reads. Records beyond that are left for a later pass (a write looks again).
+/// The most valid records one pass reads in full. Records of running pids beyond that are left for a later pass (a write
+/// looks again, and `truncated` says so); records of pids that do not run are opened beyond it for their session id alone, up
+/// to `MAX_OPENED` (#1712).
 pub(crate) const MAX_ENTRIES: usize = 256;
 
 /// The most files one pass opens in all, valid or not: records are bounded by `MAX_ENTRIES`, and what is not a record by
