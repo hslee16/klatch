@@ -3,13 +3,32 @@
 //!
 //! Still open (shapes the scanner does not read; each needs the value followed through a pattern, an alias or a
 //! mutation, not a token shape): a match arm, an `if let` or a struct pattern that rebinds a parameter; a tuple pattern in
-//! the parameter list; a message built with `write!(s, ..)`, `s += member` or `s.extend(member.chars())` and then given to a
-//! sink; a constructor bound to a name (`let e = Error::Invalid; e(member)`); a `let` that destructures a tuple.
+//! the parameter list; a constructor bound to a name (`let e = Error::Invalid; e(member)`); a `let` that destructures a tuple.
 
 use super::scan::raw_echoes;
 
 /// Shapes that must give at least one raw echo.
 const FLAGGED: &[(&str, &str)] = &[
+    (
+        "a message built with write!",
+        "fn f(member: &str) -> Error { let mut s = String::new(); write!(s, \"bad {member}\").ok(); Error::Invalid(s) }",
+    ),
+    (
+        "a message built with writeln!",
+        "fn f(member: &str) -> Error { let mut s = String::new(); writeln!(s, \"bad {member}\").ok(); Error::Invalid(s) }",
+    ),
+    (
+        "a message built with +=",
+        "fn f(member: &str) -> Error { let mut s = String::new(); s += member; Error::Invalid(s) }",
+    ),
+    (
+        "a message built with += and a conversion",
+        "fn f(member: &str) -> Error { let mut s = String::from(\"bad \"); s += &member.to_string(); Error::Invalid(s) }",
+    ),
+    (
+        "a message built with extend",
+        "fn f(member: &str) -> Error { let mut s = String::new(); s.extend(member.chars()); Error::Invalid(s) }",
+    ),
     (
         "baseline: a String parameter of a public function",
         "pub fn f(member: String) -> Error { Error::Invalid(member) }",
@@ -50,6 +69,26 @@ const FLAGGED: &[(&str, &str)] = &[
 
 /// Neighbours that are not echoes.
 const NOT_FLAGGED: &[(&str, &str)] = &[
+    (
+        "a byte counter that grows by a length",
+        "fn f(chunk: &[u8], total: &mut usize) -> Error { *total += chunk.len(); Error::Invalid(shown(total)) }",
+    ),
+    (
+        "a message built with write! of a shown value",
+        "fn f(member: &str) -> Error { let mut s = String::new(); write!(s, \"bad {}\", shown(member)).ok(); Error::Invalid(s) }",
+    ),
+    (
+        "a message built with += of a literal and a number",
+        "fn f(count: usize) -> Error { let mut s = String::from(\"bad \"); s += \"count \"; s += &count.to_string(); Error::Invalid(s) }",
+    ),
+    (
+        "a write! into a buffer no sink reads",
+        "fn f(member: &str) -> usize { let mut s = String::new(); write!(s, \"{member}\").ok(); s.len() }",
+    ),
+    (
+        "extend of a buffer no sink reads",
+        "fn f(member: &str) -> usize { let mut s = String::new(); s.extend(member.chars()); s.len() }",
+    ),
     (
         "a rebinding through shown",
         "pub fn f(member: String) -> Error { let member = shown(&member); Error::Invalid(member) }",

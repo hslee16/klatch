@@ -198,3 +198,4 @@ domain/ask_refs.rs	check_value	"ref {n}: the value is empty"	n	a ref number or a
 domain/ask_refs.rs	check_value	"ref {n}: the value is over {MAX_VALUE_BYTES} bytes; nothing was cut, shorten it or put the text in a snippet"	n	a ref number or a count or a byte total, a number
 domain/text.rs		"<shadows shown>"	shown	the definition of the real shown: it escapes what it is given (the guard's own helper)
 domain/cascade_judge.rs	new	"the {name} threshold must be a number from 0 to 1"	name	the name is one of three literals (deny, allow, redact) of the loop just above
+keys/linux.rs	put	"<push_str>"	self.attrs(name)	the argument vector of the secret-tool command (store --label ..), not an error message: the name args only matches an identifier a sink reads in this file; the attrs are the validated key name (check_name) and fixed words
