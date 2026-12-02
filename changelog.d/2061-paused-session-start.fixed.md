@@ -1,0 +1,1 @@
+- A session start while the admin has paused the rooms now says the rooms are paused by the admin, as a prompt hook does, instead of "could not read the rooms" (#2061). A real read failure keeps its own message.
