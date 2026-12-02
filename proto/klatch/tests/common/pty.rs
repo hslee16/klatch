@@ -35,21 +35,66 @@ impl PtyRun {
     }
 }
 
+/// How many times `pty` tries `openpty`, and how long it waits between tries, when the system has no pty to give for a
+/// moment (#1958): a busy machine shares its pseudo-terminals (macOS `kern.tty.ptmx_max` is 511) with every shell and test
+/// that holds one, so a failure there is a condition that passes, not a fault of the test.
+const OPENPTY_TRIES: u32 = 40;
+const OPENPTY_PAUSE: Duration = Duration::from_millis(50);
+
+/// Call `once` until it succeeds, pausing `pause` between tries, when it fails with an error that passes (no pty, file or
+/// memory to give for a moment). The last try, or an error of another kind (a real fault), panics with the error and the
+/// try it was on (#1958).
+pub fn retry_transient<T>(
+    tries: u32,
+    pause: Duration,
+    mut once: impl FnMut() -> std::io::Result<T>,
+) -> T {
+    for attempt in 1..=tries {
+        match once() {
+            Ok(v) => return v,
+            Err(err) => {
+                let transient = matches!(
+                    err.raw_os_error(),
+                    Some(
+                        libc::EAGAIN
+                            | libc::ENOENT
+                            | libc::ENOMEM
+                            | libc::EBUSY
+                            | libc::EMFILE
+                            | libc::ENFILE
+                    )
+                );
+                assert!(
+                    transient && attempt < tries,
+                    "openpty failed after {attempt} tries: {err}"
+                );
+                std::thread::sleep(pause);
+            }
+        }
+    }
+    unreachable!("the loop returns or panics on its last try")
+}
+
 fn pty() -> (OwnedFd, OwnedFd) {
-    let (mut m, mut s) = (0, 0);
-    // SAFETY: openpty fills two descriptors; no termios or winsize is passed.
-    let r = unsafe {
-        libc::openpty(
-            &mut m,
-            &mut s,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    assert_eq!(r, 0, "openpty failed");
-    // SAFETY: both are fresh descriptors we own.
-    unsafe { (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(s)) }
+    retry_transient(OPENPTY_TRIES, OPENPTY_PAUSE, || {
+        let (mut m, mut s) = (0, 0);
+        // SAFETY: openpty fills two descriptors; no termios or winsize is passed.
+        let r = unsafe {
+            libc::openpty(
+                &mut m,
+                &mut s,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if r == 0 {
+            // SAFETY: both are fresh descriptors we own.
+            Ok(unsafe { (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(s)) })
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    })
 }
 
 /// Run `cmd` on a pseudo-terminal, typing `typed` one line per prompt. Kills the child after 120 seconds.
