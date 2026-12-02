@@ -2,7 +2,9 @@
 //! files pass, and the pins that kill the mutants #1869 lists (M3, F2, F4, F11, M11).
 
 use super::corpus::{OK_MANIFEST, TURNED_ON_THROUGH_ANOTHER_FEATURE, planted_manifest};
-use super::fetch_lines::{Scope, document_problems, fetch_line_problems, fetch_scopes};
+use super::fetch_lines::{
+    Scope, document_problems, fetch_line_problems, fetch_scopes, fetch_scopes_in, read_scope_text,
+};
 use super::installer::{GITHUB_HOSTS, installer_problems};
 use super::{
     allowed::net_problems, client_feature_problems, feature_bodies_of, holes,
@@ -342,10 +344,45 @@ fn every_document_and_script_that_fetches_passes_its_scope() {
     }
     let mut problems = Vec::new();
     for scope in &scopes {
-        let text = std::fs::read_to_string(repo(&scope.path)).unwrap();
+        let text = read_scope_text(&repo(""), &scope.path).unwrap_or_else(|e| panic!("{e}"));
         problems.extend(document_problems(&text, &scope.as_scope()));
     }
     assert!(problems.is_empty(), "{problems:#?}");
+}
+
+/// #1945: a dotfile of a scanned directory (a macOS Finder `.DS_Store`, which git ignores and CI never sees) is not a document,
+/// so it is not read as text; and a file that is not text names itself in the failure instead of a bare unwrap.
+#[test]
+fn a_dotfile_in_a_scanned_directory_is_not_a_document() {
+    let root = std::env::temp_dir().join(format!("klatch-scopes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for dir in ["release", "proto/scripts", ".github/workflows"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    std::fs::write(
+        root.join("release/.DS_Store"),
+        [0xffu8, 0xfe, 0xfd, 0x00, 0x80],
+    )
+    .unwrap();
+    std::fs::write(root.join("proto/scripts/.hidden"), [0xffu8, 0xfe]).unwrap();
+    std::fs::write(root.join("release/a.sh"), "echo hi\n").unwrap();
+    std::fs::write(root.join(".github/workflows/ci.yml"), "name: ci\n").unwrap();
+    let paths: Vec<String> = fetch_scopes_in(&root).into_iter().map(|s| s.path).collect();
+    for want in ["release/a.sh", ".github/workflows/ci.yml"] {
+        assert!(paths.iter().any(|p| p == want), "{want}: {paths:?}");
+    }
+    for hidden in ["release/.DS_Store", "proto/scripts/.hidden"] {
+        assert!(
+            !paths.iter().any(|p| p == hidden),
+            "{hidden} is in scope: {paths:?}"
+        );
+    }
+    // a file that is not text and not hidden is still a document: reading it fails with its name
+    let bad = root.join("release/blob.bin");
+    std::fs::write(&bad, [0xffu8, 0xfe]).unwrap();
+    let err = read_scope_text(&root, "release/blob.bin").unwrap_err();
+    assert!(err.contains("release/blob.bin"), "{err}");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// #1863: a download run by a shell or interpreter, however the pipe or the shell is written, is found.
