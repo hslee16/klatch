@@ -14,6 +14,10 @@
 
 mod net_scan;
 mod telemetry_guard;
+// the planted-layout tests of the guard make their directories with `TestDir` (#812, #995)
+#[allow(dead_code)]
+#[path = "../src/store/test_dir.rs"]
+mod test_dir;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

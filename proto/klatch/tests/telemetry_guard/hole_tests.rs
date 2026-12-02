@@ -354,8 +354,8 @@ fn every_document_and_script_that_fetches_passes_its_scope() {
 /// so it is not read as text; and a file that is not text names itself in the failure instead of a bare unwrap.
 #[test]
 fn a_dotfile_in_a_scanned_directory_is_not_a_document() {
-    let root = std::env::temp_dir().join(format!("klatch-scopes-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let tmp = crate::test_dir::TestDir::new("scopes");
+    let root: &std::path::Path = &tmp;
     for dir in ["release", "proto/scripts", ".github/workflows"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
@@ -367,7 +367,7 @@ fn a_dotfile_in_a_scanned_directory_is_not_a_document() {
     std::fs::write(root.join("proto/scripts/.hidden"), [0xffu8, 0xfe]).unwrap();
     std::fs::write(root.join("release/a.sh"), "echo hi\n").unwrap();
     std::fs::write(root.join(".github/workflows/ci.yml"), "name: ci\n").unwrap();
-    let paths: Vec<String> = fetch_scopes_in(&root).into_iter().map(|s| s.path).collect();
+    let paths: Vec<String> = fetch_scopes_in(root).into_iter().map(|s| s.path).collect();
     for want in ["release/a.sh", ".github/workflows/ci.yml"] {
         assert!(paths.iter().any(|p| p == want), "{want}: {paths:?}");
     }
@@ -380,9 +380,8 @@ fn a_dotfile_in_a_scanned_directory_is_not_a_document() {
     // a file that is not text and not hidden is still a document: reading it fails with its name
     let bad = root.join("release/blob.bin");
     std::fs::write(&bad, [0xffu8, 0xfe]).unwrap();
-    let err = read_scope_text(&root, "release/blob.bin").unwrap_err();
+    let err = read_scope_text(root, "release/blob.bin").unwrap_err();
     assert!(err.contains("release/blob.bin"), "{err}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// #1863: a download run by a shell or interpreter, however the pipe or the shell is written, is found.
