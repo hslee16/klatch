@@ -21,3 +21,19 @@ pub(super) fn is_reference_cast(t: &[Tok]) -> bool {
         .position(|x| *x == Tok::Id("as".into()))
         .is_some_and(|at| is_path_chain(&t[..at]) && t.get(at + 1) == Some(&Tok::P('&')))
 }
+
+/// The primitive types a cast makes a number, a flag or a character: none of them can carry text (#2045).
+const NON_TEXT_PRIMITIVES: &[&str] = &[
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32",
+    "f64", "bool", "char",
+];
+
+/// Whether the tokens are an expression cast to a primitive that cannot carry text: `n as u64`, `r.len as f64`. The
+/// target must be that one type and nothing after it, so `n as u64x` is not read as one.
+pub(super) fn is_numeric_cast(t: &[Tok]) -> bool {
+    t.iter()
+        .position(|x| *x == Tok::Id("as".into()))
+        .is_some_and(|at| {
+            matches!(&t[at + 1..], [Tok::Id(ty)] if NON_TEXT_PRIMITIVES.contains(&ty.as_str()))
+        })
+}
