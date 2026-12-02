@@ -493,6 +493,40 @@ fn the_row_cap_keeps_field_escapes_and_escapes_anything_raw() {
     assert_eq!(row_pieces("x\\u{200c}y").len(), 3);
 }
 
+/// #1924 (2): the row cap passes the whole cut mark `\..` through raw, so it can pass a typed one through as well if a field
+/// is ever let into a row raw. The carve-out is exactly that three-byte mark (a shorter prefix is escaped), it slices at a
+/// character boundary whatever follows it, and no field a row is built from holds a raw one today.
+#[test]
+fn the_cut_mark_carve_out_is_exactly_the_mark_and_slices_at_a_character_boundary() {
+    assert_eq!(row_pieces("a\\..\u{e9}").concat(), "a\\..\u{e9}");
+    assert_eq!(row_pieces("a\\..\u{1f600}").len(), 3);
+    // a backslash with one dot, or with another character, is a bare backslash and is escaped
+    for raw in ["\\.x", "\\.\u{e9}", "\\.", "\\x.."] {
+        assert!(row_pieces(raw).concat().starts_with("\\u{5c}"), "{raw}");
+    }
+}
+
+/// #1924 (2): a typed `\..` (and one followed by a multi-byte character) in every free-text field a summary row is built
+/// from comes out escaped, never as the bare cut mark: if a raw field is ever added to a row this fails, and a typed mark
+/// would pass for a cut. The asker of a stuck ask is left out on purpose: it is a member name, and a name cannot hold a
+/// backslash, so that line is the one place a field reaches the row cap raw (found by this test, #1924).
+#[test]
+fn a_typed_cut_mark_in_any_free_text_row_field_never_comes_out_as_the_bare_mark() {
+    let hostile = "\\..\u{e9}";
+    let mut r = room(hostile);
+    r.board.members = vec![member(hostile, 90, Some(hostile))];
+    r.board.asks = vec![ask(12, hostile, 300, true)];
+    r.claims = vec![claim(hostile, hostile, 120)];
+    r.stuck = vec![StuckEvent::StaleAsk {
+        ask: 12,
+        asker: "bob".into(),
+        age_secs: 300,
+    }];
+    let out = render_summary(&[r], 0, 0, NOW);
+    assert!(out.contains("\\u{5c}.."), "{out}");
+    assert!(!out.contains("\\.."), "a bare cut mark: {out}");
+}
+
 /// #1876 (1): a path cut at the column and an uncut one that ends in `..` must not render the same. The cut mark starts
 /// with a bare backslash, which no escaped field holds.
 #[test]

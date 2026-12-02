@@ -418,7 +418,8 @@ fn safe_clip_differs_from_the_old_one_only_in_its_cut_marker() {
         let (o, w) = (old(&s, n), safe_clip(&s, n));
         if safe_line(&s).chars().count() > n {
             let body = o.strip_suffix("...").expect("a cut text ends in the mark");
-            assert_eq!(w, format!("{body}{CLIP_MARK}"), "{s:?} {n}");
+            // the literal mark, not the constant: a CLIP_MARK of `...` must fail here (#1924)
+            assert_eq!(w, format!("{body}\\..."), "{s:?} {n}");
         } else {
             assert_eq!(w, o, "{s:?} {n}");
         }
