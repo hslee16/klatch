@@ -96,3 +96,26 @@ run.rs	read_archive	"{e} (is this the archive of run {id}, made under this store
 run.rs	read_archive	"{e} (is this the archive of run {id}, made under this store's key?)"	id	the run id the operator gave to `klatch run`, shown back on the operator's own terminal
 run.rs	run	"<expression>"	e.to_string()	the error of writing the run archive (a file or key error, the operator's own path), not text of a caller; the call fails and the run stays open
 run.rs	write_archive	"no random source: {e}"	e	e is a keys error (a fixed enum text), not caller text; shown on the operator's terminal
+proof/tty.rs	notice	"{text}"	text	the notice ask_new builds from its fixed sentence and the attempt counts; printed to the admin's own terminal
+proof/mod.rs	ask_new	"{why}; nothing was changed"	why	the sentence of check_new (a length rule with its constants, a space rule) or a literal of ask_new: the passphrase typed is never repeated; shown on the admin's own terminal
+proof/mod.rs	fmt	"too many wrong passphrases; try again in {s} seconds"	s	a count of seconds, a number
+proof/mod.rs	fmt	"{e}"	e	the Display of a store or file error of the proof, not text of a caller; shown on the admin's own terminal
+proof/mod.rs	fmt	"{why}"	why	the sentence of check_new (a length rule with its constants, a space rule) or a literal of ask_new: the passphrase typed is never repeated; shown on the admin's own terminal
+proof/mod.rs	note_if_wrong	"{}"	failed_attempt_note(db)	failed_attempt_note is a literal sentence with a count (attempts_phrase) and shown_path of the limit file
+jev/request.rs	fmt	"a question is not valid: {why}"	why	every `why` of the Jev errors is a &'static str chosen in the code (RequestError, JevError::Malformed): no variant holds a reply body or a caller value
+jev/request.rs	fmt	"the request structure is not valid: {why}"	why	every `why` of the Jev errors is a &'static str chosen in the code (RequestError, JevError::Malformed): no variant holds a reply body or a caller value
+jev/error.rs	fmt	"Jev answered HTTP {status}"	status	an HTTP status code, a number
+jev/error.rs	fmt	"Jev answered HTTP {status} ({})"	status	an HTTP status code, a number
+jev/error.rs	fmt	"Jev answered HTTP {status} ({})"	t.name()	ErrorType::name returns one of three &'static str names
+jev/error.rs	fmt	"the Jev reply was refused: {why}"	why	every `why` of the Jev errors is a &'static str chosen in the code (RequestError, JevError::Malformed): no variant holds a reply body or a caller value
+jev/error.rs	fmt	"the request was not sent: {why}"	why	every `why` of the Jev errors is a &'static str chosen in the code (RequestError, JevError::Malformed): no variant holds a reply body or a caller value
+jev/http/live.rs	record	"jev_live {line}"	line	the jev_live report line is a status and an error_type from the fixed set, in the live test only (no reply body, no key)
+harness/negotiate.rs	parse	"capability {word} is listed twice"	word	a capability name that Capability::parse has just accepted (one of the fixed names), listed a second time
+harness/negotiate.rs	parse	"unknown mode {other:?}; use refuse or flag"	other	the mode word of the operator's own --require argument, shown back on their terminal debug-quoted
+harness/codex_record.rs	prune	"{}.json"	rec.pid	a process id, a number
+harness/capability.rs	fmt	"{}.{}.{}"	self.0	a version number of three integers
+consent.rs	parse	"board takes off or a room name, not {value:?}"	value	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
+consent.rs	parse	"unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn or pre-edit-claims"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
+consent.rs	parse	"{name} takes on or off, not {other:?}"	name	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
+consent.rs	parse	"{name} takes on or off, not {other:?}"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
+consent.rs	plan	"{}: {e}; nothing was written"	e	the error of applying a setting to the operator's own hook settings (apply: fixed sentences about the hooks it expects), shown on their terminal; nothing of a caller

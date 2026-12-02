@@ -53,10 +53,14 @@ pub(super) fn allowed(e: &Echo) -> bool {
 }
 
 /// The directories the guard reads (relative to `src`).
-pub(super) const SCANNED: &[&str] = &["gateway", "session", "keys", "init", "commands", "admin"];
+pub(super) const SCANNED: &[&str] = &[
+    "gateway", "session", "keys", "init", "commands", "admin", "proof", "jev", "harness",
+];
 
 /// Single files read as well: the error text of the domain and the store sites that echo a caller.
 const SCANNED_FILES: &[&str] = &[
+    "jev.rs",
+    "consent.rs",
     "main.rs",
     "run.rs",
     "worker.rs",
@@ -80,18 +84,13 @@ const NOT_YET_SCANNED: &[&str] = &[
     "client.rs",
     "codex",
     "codex.rs",
-    "consent.rs",
     "doctor",
     "domain",
-    "harness",
     "init_codex.rs",
-    "jev",
-    "jev.rs",
     "lib.rs",
     "mediator",
     "mediator.rs",
     "member",
-    "proof",
     "protocol",
     "roles",
     "router.rs",
@@ -138,10 +137,37 @@ pub(super) fn is_test_file(p: &Path) -> bool {
 }
 
 fn is_source_file(p: &Path) -> bool {
-    !p.is_dir() && p.extension().is_some_and(|x| x == "rs") && !is_test_file(p)
+    !p.is_dir()
+        && p.extension().is_some_and(|x| x == "rs")
+        && !is_test_file(p)
+        && !is_cfg_test_module(p)
 }
 
-fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {
+/// Whether `file` is a module its directory's `mod.rs` declares under `#[cfg(test)]`: test code whatever its name (#1865).
+fn is_cfg_test_module(file: &Path) -> bool {
+    let (Some(dir), Some(stem)) = (
+        file.parent(),
+        file.file_stem().map(|s| s.to_string_lossy().to_string()),
+    ) else {
+        return false;
+    };
+    let Ok(parent) = std::fs::read_to_string(dir.join("mod.rs")) else {
+        return false;
+    };
+    let lines: Vec<&str> = parent.lines().map(str::trim).collect();
+    lines.iter().enumerate().any(|(n, line)| {
+        let declares = *line == format!("mod {stem};") || *line == format!("pub mod {stem};");
+        // the attributes just above it: one of them is exactly `#[cfg(test)]`
+        declares
+            && lines[..n]
+                .iter()
+                .rev()
+                .take_while(|l| l.starts_with("#["))
+                .any(|l| *l == "#[cfg(test)]")
+    })
+}
+
+pub(super) fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
         let name = p.file_name().unwrap().to_string_lossy().to_string();

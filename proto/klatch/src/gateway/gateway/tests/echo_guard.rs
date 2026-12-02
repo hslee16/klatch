@@ -19,6 +19,7 @@
 
 mod allowlist;
 mod cases;
+mod cfg_test_modules;
 mod cli_file;
 mod exempt;
 mod fn_names;
