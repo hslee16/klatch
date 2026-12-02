@@ -142,3 +142,64 @@ fn a_hand_written_key_other_than_off_still_routes() {
         .unwrap();
     assert!(addressed(&g, g.post(&alice(), "r", ASK).unwrap().seq) > 0);
 }
+
+#[test]
+fn the_admin_reads_the_switch_back_per_room() {
+    let g = open();
+    assert!(g.admin_room_ask_routing(&admin(), "r").unwrap());
+    g.admin_set_room_ask_routing(&admin(), "r", Some(false))
+        .unwrap();
+    assert!(!g.admin_room_ask_routing(&admin(), "r").unwrap());
+    assert!(g.admin_room_ask_routing(&admin(), "other").unwrap());
+    g.admin_set_room_ask_routing(&admin(), "r", Some(true))
+        .unwrap();
+    assert!(g.admin_room_ask_routing(&admin(), "r").unwrap());
+    g.admin_set_room_ask_routing(&admin(), "r", Some(false))
+        .unwrap();
+    g.admin_set_room_ask_routing(&admin(), "r", None).unwrap();
+    assert!(g.admin_room_ask_routing(&admin(), "r").unwrap());
+}
+
+#[test]
+fn the_read_agrees_with_what_routing_does_for_a_hand_written_key() {
+    let g = open();
+    g.store_for_tests()
+        .policy_set("room:r:ask-routing", Some("maybe"), 1)
+        .unwrap();
+    assert!(g.admin_room_ask_routing(&admin(), "r").unwrap());
+}
+
+#[test]
+fn reading_the_switch_is_a_guarded_read_that_writes_no_audit_row_and_is_not_a_floor() {
+    let g = open();
+    g.admin_set_room_ask_routing(&admin(), "r", Some(false))
+        .unwrap();
+    let before = g.admin_audit(&admin(), 50).unwrap().len();
+    g.admin_room_ask_routing(&admin(), "r").unwrap();
+    assert_eq!(g.admin_audit(&admin(), 50).unwrap().len(), before);
+    let agent = Gateway::new(
+        SpyStore::new(),
+        FixedClock(100),
+        crate::gateway::ForbidFloors::new(AllowAll),
+    );
+    assert!(agent.admin_room_ask_routing(&alice(), "r").unwrap());
+}
+
+#[test]
+fn an_admin_agent_and_a_member_may_not_read_it_and_a_bad_room_name_is_invalid() {
+    let g = open();
+    g.admin_set_admin_agent(&admin(), "ada", true).unwrap();
+    assert_eq!(
+        rule_of(g.admin_room_ask_routing(&who("ada"), "r").unwrap_err()),
+        "admin-scope"
+    );
+    assert!(is_refused(
+        open().for_members().admin_room_ask_routing(&alice(), "r")
+    ));
+    for bad in ["", "has space", "a:b", "new\nline"] {
+        assert!(
+            is_invalid(g.admin_room_ask_routing(&admin(), bad)),
+            "{bad:?}"
+        );
+    }
+}

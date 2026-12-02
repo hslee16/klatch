@@ -127,7 +127,8 @@ pub(super) enum PolicyAct {
     },
     RoomAskRouting {
         room: String,
-        state: RoutingState,
+        /// `None` reads the switch back (#1716).
+        state: Option<RoutingState>,
     },
     RoomRequire {
         room: String,
@@ -474,7 +475,7 @@ mod tests {
             match c.cmd {
                 AdminCmd::RoomAskRouting { room, state } => {
                     assert_eq!(room, "lobby");
-                    assert_eq!(state.as_option(), expect);
+                    assert_eq!(state.unwrap().as_option(), expect);
                 }
                 _ => panic!("not room-ask-routing"),
             }
@@ -485,6 +486,14 @@ mod tests {
                 "{bad:?}"
             );
         }
-        assert!(Cli::try_parse_from(["x", "room-ask-routing", "lobby"]).is_err());
+        // no value is the read (#1716)
+        let c = Cli::try_parse_from(["x", "room-ask-routing", "lobby"]).unwrap();
+        match c.cmd {
+            AdminCmd::RoomAskRouting { room, state } => {
+                assert_eq!(room, "lobby");
+                assert!(state.is_none());
+            }
+            _ => panic!("not room-ask-routing"),
+        }
     }
 }
