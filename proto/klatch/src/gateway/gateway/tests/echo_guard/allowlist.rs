@@ -55,10 +55,10 @@ pub(super) fn allowed(e: &Echo) -> bool {
 /// The directories the guard reads (relative to `src`).
 pub(super) const SCANNED: &[&str] = &[
     "gateway", "session", "keys", "init", "commands", "admin", "proof", "jev", "harness", "member",
-    "args", "client", "codex", "doctor", "protocol", "store",
+    "args", "client", "codex", "doctor", "protocol", "domain", "store",
 ];
 
-/// Single files read as well: the error text of the domain and the store sites that echo a caller.
+/// Single files at the top of `src` that are read: the command modules and the small ones.
 const SCANNED_FILES: &[&str] = &[
     "clap_safe.rs",
     "client.rs",
@@ -76,14 +76,11 @@ const SCANNED_FILES: &[&str] = &[
     "anchor.rs",
     "roles.rs",
     "judge.rs",
-    "domain/error.rs",
-    "domain/labels.rs",
 ];
 
-/// The entries directly under `src` the guard does not read yet (in `domain` and `store`, only the files in
-/// `SCANNED_FILES` are read): reviewing the raw echoes there is left for #1865. A new directory or file at the top of
-/// `src` fails the guard until it is scanned or listed here (#1849).
-const NOT_YET_SCANNED: &[&str] = &["domain", "store"];
+/// The entries directly under `src` the guard does not read yet: none, every directory and file is read or holds no
+/// production source (#1865). A new directory or file at the top of `src` fails the guard until it is scanned or listed.
+const NOT_YET_SCANNED: &[&str] = &[];
 
 /// The entries directly under `src` that hold no production source.
 const NOT_PRODUCTION: &[&str] = &[
@@ -144,14 +141,27 @@ fn is_cfg_test_module(file: &Path) -> bool {
     ) else {
         return false;
     };
-    let Ok(parent) = std::fs::read_to_string(dir.join("mod.rs")) else {
-        return false;
-    };
-    let lines: Vec<&str> = parent.lines().map(str::trim).collect();
+    // the file that declares the modules of a directory: its `mod.rs`, or the file named like it beside it (`pii.rs`)
+    let beside = dir
+        .file_name()
+        .map(|n| dir.with_file_name(format!("{}.rs", n.to_string_lossy())));
+    [Some(dir.join("mod.rs")), beside]
+        .into_iter()
+        .flatten()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .any(|parent| declares_under_cfg_test(&parent, &stem))
+}
+
+/// Whether `source` declares `mod stem;` (with any visibility) under a `#[cfg(test)]` attribute.
+fn declares_under_cfg_test(source: &str, stem: &str) -> bool {
+    let lines: Vec<&str> = source.lines().map(str::trim).collect();
     lines.iter().enumerate().any(|(n, line)| {
-        let declares = *line == format!("mod {stem};") || *line == format!("pub mod {stem};");
-        // the attributes just above it: one of them is exactly `#[cfg(test)]`
-        declares
+        let rest = match line.strip_prefix("pub") {
+            Some(r) if r.starts_with('(') => r.split_once(')').map_or("", |(_, t)| t.trim_start()),
+            Some(r) => r.trim_start(),
+            None => line,
+        };
+        rest == format!("mod {stem};")
             && lines[..n]
                 .iter()
                 .rev()
