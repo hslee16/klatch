@@ -29,6 +29,62 @@ core feature is added by this section (DESIGN section 20 rule 14).
 - A job can close with no pull request (duplicate, already fixed, does not reproduce). That is the factory's decision and
   the tracker's status; klatch carries the close as a handoff and does not interpret it.
 
+## Factory conventions
+
+Two conventions for any factory, both built from what klatch already has: no new wire surface, schema or command (DESIGN
+section 20 rule 14). Behaviour claims below are pinned by `proto/klatch/tests/factory_conventions.rs`.
+
+### Closing a job, and proving it (#2002, #2003)
+
+A job closes with a handoff of kind `job.closed`; the evidence for finished work travels in a handoff of kind `proof`.
+Both are ordinary handoffs (`klatch post --kind K --payload P ROOM BODY`). klatch stores and shows them and interprets neither.
+
+The payload of `job.closed` carries an `outcome` word:
+
+| outcome | meaning |
+|---|---|
+| `pr` | the job produced a pull request (name it in `ref`) |
+| `duplicate` | another job covers it (name that job in `of`) |
+| `already-fixed` | the problem is gone before any work |
+| `no-repro` | the worker could not reproduce the problem |
+| `declined` | the owner chose not to do it |
+
+```json
+{"job": "ticket:2002", "outcome": "duplicate", "of": "ticket:1999"}
+```
+
+A `proof` payload is a reference to the evidence, never raw output: commit ids, the commands run, the exit status before
+and after, and a CI run.
+
+```json
+{"job": "ticket:2002", "commits": ["abc1234"], "cmd": "cargo test --lib", "before": 101, "after": 0, "ci": "run 4521"}
+```
+
+- Payloads hold references, not raw output. The limit is 16384 bytes; one byte more is refused
+  (`a_payload_at_the_limit_is_accepted_and_one_byte_over_is_refused`).
+- A payload that carries a credential is refused and not stored, and the refusal does not repeat it
+  (`a_credential_in_a_closure_or_proof_payload_is_refused_and_not_stored`).
+- Each outcome word posts and reads back, and a late joiner reading the room sees both kinds
+  (`every_outcome_word_of_a_job_closed_handoff_is_accepted`,
+  `a_job_closed_handoff_and_a_proof_handoff_are_read_back_by_a_late_joiner`).
+- A message body that repeats the previous one is refused ("say something new"), so put the outcome and job in the body too.
+- The tracker, not the run's room, is where the reason survives: `klatch run end` deletes the run's rooms, so a factory
+  copies the outcome to the tracker item before it ends the run. klatch does not do that copy.
+
+### One job at a time, by a claim on an opaque string (#2005)
+
+To keep two workers off the same job, claim a string the factory chose: `fp:HASH` (a problem fingerprint) or `ticket:ID`.
+klatch does not look inside it. `klatch claim ROOM fp:HASH --anchor ID`; the second worker's claim is refused and the
+refusal names the target and the holder (`a_fingerprint_claim_excludes_a_second_worker_in_the_same_scope`).
+
+- Claims conflict inside one scope. A worker in another scope (`--member-scope`) is not excluded by an exclusive claim,
+  and is excluded by a `--shared` one. Use `--shared` for a factory whose workers have different scopes
+  (`an_exclusive_fingerprint_claim_does_not_exclude_another_scope_but_a_shared_one_does`).
+- The claim is a lease of at most 86400 seconds (`a_claim_is_a_lease_of_at_most_a_day`). It survives the exit of the
+  claiming command, and `klatch anchor done ID` releases it
+  (`a_fingerprint_claim_outlives_the_claiming_command_and_anchor_done_releases_it`).
+- This is in-flight exclusion only. Permanent never-twice memory of a problem is outside klatch: it is the tracker's.
+
 ## What a launcher does, in order
 
 | Step | Command | What it gives |
