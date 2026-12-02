@@ -198,13 +198,22 @@ fn path_end(code: &Code, at: usize) -> Option<usize> {
     Some(k)
 }
 
-/// Whether the type at `at` is `String`, by its name, a path ending in it, or an alias of the file; not a generic one.
+/// Whether the type at `at` is an owned text: `String` by its name, a path ending in it or an alias of the file, or
+/// `Cow<str>` and `Box<str>` (#1902); not a reference.
 fn is_string_type(code: &Code, at: usize, aliases: &[String]) -> bool {
     let Some(end) = path_end(code, at) else {
         return false;
     };
     let last = code.id(end - 1).unwrap_or("");
-    (last == "String" || aliases.iter().any(|a| a == last)) && !code.p(end, '<')
+    if code.p(end, '<') {
+        // the generic argument names `str` or `String` before it closes: `Cow<'a, str>`, `Box<str>`
+        let text = matches!(last, "Cow" | "Box");
+        return text
+            && (end + 1..(end + 8).min(code.len()))
+                .take_while(|&j| !code.p(j, '>'))
+                .any(|j| matches!(code.id(j), Some("str" | "String")));
+    }
+    last == "String" || aliases.iter().any(|a| a == last)
 }
 
 /// The names each parameter of a list binds, by position: `(a: A, (b, c): (B, C))` is `[[a], [b, c]]`; a receiver

@@ -395,7 +395,7 @@ fn is_name_root(piece: &[Tok]) -> bool {
 /// Whether the piece starts with a constant method call that mixes in no caller value: `NAME.to_string()`, or a chain
 /// of calls (`NAME.trim().repeat(2)`) whose every argument is safe. `TEMPLATE.replace("{}", name)` and
 /// `SEP.join(names)` are not, and are read as a value (#1912).
-fn is_const_root(piece: &[Tok]) -> bool {
+pub(super) fn is_const_root(piece: &[Tok]) -> bool {
     let root = matches!(piece.first(), Some(Tok::Id(r)) if is_const_name(r))
         && piece.get(1) == Some(&Tok::P('.'));
     root && calls_take_only_safe(piece)

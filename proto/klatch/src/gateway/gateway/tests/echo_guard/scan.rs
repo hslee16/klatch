@@ -8,8 +8,8 @@ use super::lex::Tok;
 use super::log_fields::{is_log_macro, log_field_value, template_at};
 use super::rules::{
     Echo, FORMAT_MACROS, MOVING_SINKS, NON_TEXT_FIELDS, SHOWN, SINKS, always_a_sink,
-    always_a_sink_in_cli, field_and_value, holds_only_format_args, is_bare_conversion, is_safe,
-    placeholder_values,
+    always_a_sink_in_cli, block_values, field_and_value, holds_only_format_args,
+    is_bare_conversion, is_const_root, is_safe, placeholder_values,
 };
 use super::sinks::{Sinks, Span};
 use super::tokens::{Code, split_args};
@@ -232,7 +232,8 @@ impl Scan<'_> {
                 .max_by_key(|l| l.start)?;
             let init = let_init(self.code, l);
             let init = init.strip_prefix(&[Tok::P('&')]).unwrap_or(init);
-            if is_bare_conversion(init) && !self.exemption().holds(l.start, init) {
+            let moved = is_field_path(init) && self.is_moving_sink(a);
+            if (is_bare_conversion(init) || moved) && !self.exemption().holds(l.start, init) {
                 return Some(init);
             }
             let [Tok::Id(next)] = init else {
@@ -246,13 +247,20 @@ impl Scan<'_> {
     /// Whether a sink argument (in the constructor opened at `a`) moves a value into the text
     /// with no conversion: a bare field path (`req.member`), or a bare `String` parameter of a public function, whose callers
     /// in other files are not read (#1870). A private helper's parameter is read at its callers instead.
-    fn is_moved_value(&self, a: usize, value: &[Tok]) -> bool {
-        let moving = self.code.prev_id(a).is_some_and(|s| {
+    fn is_moving_sink(&self, a: usize) -> bool {
+        self.code.prev_id(a).is_some_and(|s| {
             MOVING_SINKS.contains(&s)
                 || (!SINKS.contains(&s) && self.sinks.error_names.iter().any(|n| n == s))
-        });
-        if !moving || is_safe(value) {
+        })
+    }
+
+    fn is_moved_value(&self, a: usize, value: &[Tok]) -> bool {
+        if !self.is_moving_sink(a) || is_safe(value) {
             return false;
+        }
+        // a block, `if` or `match` argument moves what each of its branches gives (#1902)
+        if block_values(value).any(|v| !is_const_root(v) && self.is_moved_value(a, v)) {
+            return true;
         }
         // `req.member`, `req.pair.0`, and the value a `std::mem::take(&mut req.member)` moves out (#1918)
         let field_path = is_field_path(value) || is_field_path(taken(value));
