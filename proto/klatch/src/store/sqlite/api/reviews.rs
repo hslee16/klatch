@@ -12,8 +12,14 @@ impl ReviewStore for SqliteStore {
             .map(|id| id.unwrap_or_default())
     }
 
-    fn enqueue_review_capped(&self, item: &NewReview, now: i64, cap: usize) -> Result<Option<i64>> {
-        self.enqueue_review_row(item, now, Some(cap))
+    fn enqueue_review_capped(
+        &self,
+        item: &NewReview,
+        now: i64,
+        cap: usize,
+        total: usize,
+    ) -> Result<Option<i64>> {
+        self.enqueue_review_row(item, now, Some((cap, total)))
     }
 
     fn pending_reviews(&self, limit: usize) -> Result<Vec<QueuedReview>> {

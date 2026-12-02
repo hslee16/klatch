@@ -2,7 +2,7 @@
 //! The request is queued as a pointer; a verdict (judge or reviewer) releases, redacts or blocks it; the floors are
 //! checked again at release.
 
-use super::super::crossing::DEFAULT_CROSSING_CAP;
+use super::super::crossing::{DEFAULT_CROSSING_CAP, TOTAL_CROSSING_CAP};
 use super::*;
 use crate::domain::Verdict;
 
@@ -445,6 +445,39 @@ fn a_requester_cannot_have_more_than_the_cap_of_crossings_waiting() {
         "the refusal echoed message text: {shown}"
     );
     assert_eq!(g.store.pending_reviews(1000).unwrap().len(), cap);
+}
+
+#[test]
+fn the_waiting_queue_has_a_total_cap_across_members_that_fails_closed() {
+    let (g, _) = world();
+    // many identities, each far below its own cap, fill the queue
+    for i in 0..TOTAL_CROSSING_CAP {
+        let who = format!("ident{i}");
+        let item =
+            crate::store::NewReview::new("vault", 1, "public", "crossing").crossing("open", &who);
+        g.store.enqueue_review(&item, 1).unwrap();
+    }
+    let e = g
+        .request_crossing(&alice(), "vault", 1, "open")
+        .unwrap_err();
+    let shown = format!("{e}");
+    assert_eq!(rule_of(e), "crossing-cap");
+    assert!(shown.contains(&TOTAL_CROSSING_CAP.to_string()), "{shown}");
+    assert!(!shown.contains("the plan"), "text echoed: {shown}");
+    assert_eq!(
+        g.store
+            .pending_reviews(TOTAL_CROSSING_CAP + 10)
+            .unwrap()
+            .len(),
+        TOTAL_CROSSING_CAP,
+        "nothing was queued"
+    );
+    // a decided item frees a place
+    let first = g.store.pending_reviews(1).unwrap()[0].id;
+    g.store
+        .resolve_review(&crate::store::ReviewResolution::new(first, "deny", ""), 5)
+        .unwrap();
+    g.request_crossing(&alice(), "vault", 1, "open").unwrap();
 }
 
 #[test]

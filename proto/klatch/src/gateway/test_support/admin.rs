@@ -12,8 +12,9 @@ impl ReviewStore for SpyStore {
         item: &crate::store::NewReview,
         now: i64,
         cap: usize,
+        total: usize,
     ) -> Result<Option<i64>> {
-        self.inner.enqueue_review_capped(item, now, cap)
+        self.inner.enqueue_review_capped(item, now, cap, total)
     }
 
     fn pending_reviews_after(
