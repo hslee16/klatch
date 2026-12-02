@@ -1,4 +1,4 @@
-"""The throwaway claude wrapper for the Orchestrator.inc smoke run (#118, SPEC 14.3 step 3).
+"""The claude wrapper for the Orchestrator.inc runs (#118, #1935, SPEC 14.3 step 3).
 
 Uses a fake claude and a fixture pool in a temp directory: no model, no key, no network, no real bundle, no klatch binary.
 Run: python3 -I experiments/factory-smoke/test_wrapper.py"""
@@ -65,7 +65,7 @@ class Wrapper(unittest.TestCase):
         self.bundles(3)
         r = self.run_w("--session-id", "abc", "--settings", '{"a": "b c"}', "--append-system-prompt-file", "/x y")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.identity(r), os.path.join(self.used, "s1.bundle"))
+        self.assertEqual(self.identity(r), os.path.join(self.used, "s1.1.bundle"))
         with open(self.identity(r)) as f:
             self.assertEqual(f.read(), SECRET)
         args = [l[4:] for l in r.stdout.splitlines() if l.startswith("ARG=")]
@@ -79,12 +79,49 @@ class Wrapper(unittest.TestCase):
         self.assertNotIn(SECRET, r.stdout + r.stderr)
         self.assertEqual(r.stdout.strip().splitlines()[-1], "0")
 
-    def test_a_restart_of_the_same_session_keeps_its_bundle(self):
-        self.bundles(2)
+    def test_a_restart_of_the_same_session_takes_a_new_bundle(self):
+        # the smoke run found the first bundle revoked after the agent exited (SessionEnd), so a relaunch needs a new one
+        self.bundles(3)
         first = self.identity(self.run_w("go"))
         again = self.identity(self.run_w("--resume"))
-        self.assertEqual(first, again)
+        self.assertNotEqual(first, again)
+        self.assertEqual(first, os.path.join(self.used, "s1.1.bundle"))
+        self.assertEqual(again, os.path.join(self.used, "s1.2.bundle"))
+        self.assertTrue(os.path.exists(first), "the earlier bundle is kept, never reused")
         self.assertEqual(len(os.listdir(self.pool)), 1)
+
+    def test_a_restart_with_an_empty_pool_refuses(self):
+        self.bundles(1)
+        self.assertEqual(self.run_w("go").returncode, 0)
+        r = self.run_w("--resume")
+        self.assertEqual(r.returncode, 3)
+        self.assertNotIn("IDENTITY=", r.stdout)
+
+    def test_the_launch_log_names_session_launch_and_member_but_never_contents(self):
+        self.bundles(2)
+        self.run_w("go")
+        self.run_w("go")
+        with open(os.path.join(self.used, "launches.log")) as f:
+            lines = f.read().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].split()[:3] == ["s1", "1", "w-00.bundle"], lines)
+        self.assertTrue(lines[1].split()[:3] == ["s1", "2", "w-01.bundle"], lines)
+        self.assertNotIn(SECRET, "\n".join(lines))
+
+    def test_the_agent_does_not_see_the_pool_or_the_key_directory(self):
+        self.bundles(1)
+        probe = os.path.join(self.d, "probe-claude")
+        with open(probe, "w") as f:
+            f.write("#!/bin/sh\nfor n in KLATCH_KEY_DIR KLATCH_POOL_DIR KLATCH_USED_DIR CLAUDE_REAL KLATCH_HOME; do "
+                    "eval v=\\${$n-unset}; echo \"$n=$v\"; done\n")
+        os.chmod(probe, 0o755)
+        r = self.run_w("go", real=probe, extra={"KLATCH_KEY_DIR": "/keys", "KLATCH_HOME": "/home/x"})
+        got = dict(l.split("=", 1) for l in r.stdout.splitlines())
+        self.assertEqual(got["KLATCH_KEY_DIR"], "unset")
+        self.assertEqual(got["KLATCH_POOL_DIR"], "unset")
+        self.assertEqual(got["KLATCH_USED_DIR"], "unset")
+        self.assertEqual(got["CLAUDE_REAL"], "unset")
+        self.assertEqual(got["KLATCH_HOME"], "/home/x", "the store location stays; the bundle carries the key")
 
     def test_two_sessions_get_two_bundles(self):
         self.bundles(2)
