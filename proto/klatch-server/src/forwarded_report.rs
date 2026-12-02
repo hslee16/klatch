@@ -5,8 +5,8 @@
 //!   counts changed since the last line (`klatch-server: forwarded identity headers seen so far: requests=N name=K ...`);
 //! - **durable**: one audit row (`forwarded-ignored`, `Backend::note_forwarded_ignored`) per flush interval, only when
 //!   the counts changed, holding what was counted since the last row; plus one at shutdown. `klatch admin audit` shows
-//!   the rows; summing them gives a lower bound of the total across restarts (a name can be held back in a row, see
-//!   `Counts::since`), the shutdown summary line has the whole-run total.
+//!   the rows; summing them gives the total across restarts (a name can be held back in a mid-run row, see
+//!   `Counts::since`; the row at shutdown carries what is left, which can be names only, `requests=0 forwarded=1`).
 //!
 //! Nothing here runs on a request. A request only bumps an in-memory counter; the timer thread is the only writer, so
 //! a flood of requests with these headers cannot cause more lines or rows than one per interval (and one at stop). The
@@ -101,8 +101,8 @@ impl Pacer {
 
     /// The row handed out by `due` (or `last`) from `counts` was kept: the next row holds what is counted after that
     /// row. The baseline moves by what the row held, not to `counts`, so a name held back by `Counts::since` (more
-    /// than the request difference) waits for a later row. It drains only when requests arrive without that name, so the
-    /// audit rows are a lower bound for a name over a whole run; the shutdown summary line has the true total.
+    /// than the request difference) waits for a later row: one where requests arrive without that name, or the row at
+    /// shutdown, which carries what is left (`Pacer::last`), so the rows of a run add up to its total.
     pub(crate) fn kept(&mut self, counts: &Counts) {
         self.flushed = self.flushed.plus(&counts.since(&self.flushed));
         self.refusal_said = false;
@@ -114,10 +114,11 @@ impl Pacer {
         (!std::mem::replace(&mut self.refusal_said, true)).then(|| REFUSED_LINE.to_string())
     }
 
-    /// The row for shutdown, whatever the timer says: what is counted and not yet kept.
+    /// The row for shutdown, whatever the timer says: what is counted and not yet kept, including the names an earlier
+    /// row held back (`Counts::remainder`, #1702): nothing is mid-count now, so the rows of a run add up to its total.
     pub(crate) fn last(&self, counts: &Counts) -> Option<String> {
-        let rest = counts.since(&self.flushed);
-        (!rest.is_zero()).then(|| rest.render())
+        let rest = counts.remainder(&self.flushed);
+        (!rest.is_empty()).then(|| rest.render())
     }
 }
 
@@ -356,6 +357,36 @@ mod tests {
         c3.set_name0(3);
         let row = p.due(at(t0, 2400), &c3).flush.expect("a row");
         assert_eq!(row, "requests=2 forwarded=2");
+    }
+
+    #[test]
+    fn the_rows_of_a_run_add_up_to_the_total_even_where_every_request_carries_the_name() {
+        // #1702 item 3: behind a proxy every request carries the name, so a name held back by a mid-count flush never
+        // drained and the rows undercounted it for the whole run; shutdown now keeps the remainder
+        let t0 = Instant::now();
+        let mut p = Pacer::new(t0, S);
+        let mut rows: Vec<String> = Vec::new();
+        // a request half counted at the first row: its request but not yet its name
+        let mut c1 = Counts::of(0);
+        c1.set_requests(1);
+        rows.push(p.due(at(t0, 600), &c1).flush.expect("a row"));
+        p.kept(&c1);
+        // then its name arrives with a second request, every request carrying the name
+        let mut c2 = Counts::of(2);
+        c2.set_name0(2);
+        rows.push(p.due(at(t0, 1200), &c2).flush.expect("a row"));
+        p.kept(&c2);
+        // shutdown with nothing more counted: the name held back in the second row is the remainder
+        rows.extend(p.last(&c2));
+        let total = |name: &str| -> u64 {
+            rows.iter()
+                .flat_map(|r| r.split(' '))
+                .filter_map(|w| w.strip_prefix(name))
+                .map(|n| n.parse::<u64>().unwrap())
+                .sum()
+        };
+        assert_eq!(total("requests="), 2, "{rows:?}");
+        assert_eq!(total("forwarded="), 2, "{rows:?}");
     }
 
     #[test]

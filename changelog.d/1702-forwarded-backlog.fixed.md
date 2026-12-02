@@ -1,0 +1,1 @@
+- The forwarded-header audit rows of a run now add up to its total behind a proxy where every request carries the header: the name count a mid-run row held back is reported in the row at shutdown (which can read `requests=0 forwarded=1`) instead of being lost (#1702).
