@@ -68,7 +68,7 @@ pub fn notes_fingerprint<S: AsRef<str>>(notes: &[S]) -> i64 {
     }
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for note in notes {
-        for byte in stable_text(note.as_ref()).bytes().chain([b'\n']) {
+        for byte in stable_text(note.as_ref()).bytes().chain(*b"\n") {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(0x0100_0000_01b3);
         }
