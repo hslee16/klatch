@@ -9,6 +9,10 @@ use rusqlite::params;
 /// The longest id accepted: the minted ids are 26 characters; the margin is for ids another backend minted.
 const MAX_ID: usize = 64;
 
+/// How far past the clock an imported time may be (clock skew between machines); a later one would count against its
+/// sender's rate limit and never be archived.
+const MAX_FUTURE_SECS: i64 = 86_400;
+
 fn check(message: &Message) -> Result<()> {
     let id = &message.id;
     if id.is_empty() || id.len() > MAX_ID || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -18,6 +22,19 @@ fn check(message: &Message) -> Result<()> {
     }
     if message.label.is_empty() {
         return Err(Error::Invalid("an imported message needs a label".into()));
+    }
+    if message.kind.as_deref() == Some("archived") {
+        return Err(Error::Invalid(
+            "an imported message cannot have the archived kind (it would be a tombstone with no archive)".into(),
+        ));
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    if message.ts < 0 || message.ts > now.saturating_add(MAX_FUTURE_SECS) {
+        return Err(Error::Invalid(
+            "an imported message needs a time from 0 to one day ahead of now".into(),
+        ));
     }
     Ok(())
 }

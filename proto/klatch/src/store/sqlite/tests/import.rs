@@ -181,3 +181,31 @@ fn a_sealed_label_is_sealed_at_rest_on_import_and_opens_back_to_the_original() {
     );
     assert_eq!(s.tail("r", 0, 10).unwrap(), vec![m]);
 }
+
+#[test]
+fn a_negative_or_future_timestamp_is_refused_and_nothing_is_written() {
+    let s = store();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    for ts in [-1, now + 2 * 86_400] {
+        assert!(matches!(
+            s.import_message("r", &source_message("T1", 1, ts)),
+            Err(Error::Invalid(_))
+        ));
+    }
+    assert_eq!(s.head("r").unwrap(), 0);
+    s.import_message("r", &source_message("T1", 1, 0)).unwrap();
+    s.import_message("r", &source_message("T2", 2, now))
+        .unwrap();
+}
+
+#[test]
+fn the_archived_kind_is_refused_because_it_would_be_a_tombstone_with_no_archive() {
+    let s = store();
+    let mut m = source_message("K1", 1, 1);
+    m.kind = Some("archived".to_string());
+    assert!(matches!(s.import_message("r", &m), Err(Error::Invalid(_))));
+    assert_eq!(s.head("r").unwrap(), 0);
+}
