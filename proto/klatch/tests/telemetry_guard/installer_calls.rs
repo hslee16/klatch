@@ -198,3 +198,15 @@ pub fn installer_problems(script: &str) -> Vec<String> {
     out.extend(call_problems(script));
     out
 }
+
+/// #1926: the installer's own client lines are curl's; the one mention of wget is the `die` message that says it is not
+/// supported. Admitting a wget line to the list would let a wget fetcher through the prelude's pin of the list.
+#[test]
+fn the_installers_own_client_lines_name_wget_only_in_the_refusal_message() {
+    let naming: Vec<&&str> = CLIENT_LINES
+        .iter()
+        .filter(|l| !word_at(&l.to_ascii_lowercase(), "wget").is_empty())
+        .collect();
+    assert_eq!(naming.len(), 1, "{naming:?}");
+    assert!(naming[0].starts_with("die \""), "{naming:?}");
+}

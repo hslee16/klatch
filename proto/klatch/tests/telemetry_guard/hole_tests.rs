@@ -384,6 +384,58 @@ fn a_dotfile_in_a_scanned_directory_is_not_a_document() {
     assert!(err.contains("release/blob.bin"), "{err}");
 }
 
+/// #1885: a file in a subdirectory of a scanned directory is a document too (`release/homebrew/klatch.rb` is a download),
+/// but Python's `__pycache__` and a dot directory are not.
+#[test]
+fn a_file_in_a_subdirectory_of_a_scanned_directory_is_a_document() {
+    let tmp = crate::test_dir::TestDir::new("scopes_sub");
+    let root: &std::path::Path = &tmp;
+    for dir in [
+        "release/a/b",
+        "proto/scripts/__pycache__",
+        "proto/scripts/.cache",
+        ".github/workflows",
+    ] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    std::fs::write(root.join("release/a/b/deep.sh"), "echo hi\n").unwrap();
+    std::fs::write(root.join("proto/scripts/__pycache__/x.pyc"), [0xffu8, 0xfe]).unwrap();
+    std::fs::write(root.join("proto/scripts/.cache/y"), [0xffu8, 0xfe]).unwrap();
+    let paths: Vec<String> = fetch_scopes_in(root).into_iter().map(|s| s.path).collect();
+    assert!(
+        paths.iter().any(|p| p == "release/a/b/deep.sh"),
+        "{paths:?}"
+    );
+    for skipped in ["proto/scripts/__pycache__/x.pyc", "proto/scripts/.cache/y"] {
+        assert!(!paths.iter().any(|p| p == skipped), "{skipped}: {paths:?}");
+    }
+}
+
+/// #1885: the Homebrew formula is a download the package manager runs, so every url of it is judged by the GitHub hosts.
+#[test]
+fn every_url_of_the_homebrew_formula_is_judged() {
+    let scope = fetch_scopes()
+        .into_iter()
+        .find(|s| s.path == "release/homebrew/klatch.rb")
+        .expect("the formula is in scope");
+    assert!(scope.whole && scope.hosts.contains(&"github.com") && !scope.loopback);
+    let good = "url \"https://github.com/o/r/releases/download/v1/x.tar.gz\"\n";
+    assert_eq!(
+        document_problems(good, &scope.as_scope()),
+        Vec::<String>::new()
+    );
+    for bad in [
+        "url \"https://evil.example/x.tar.gz\"\n",
+        "url \"http://github.com/o/r/x.tar.gz\"\n",
+        "url \"https://github.com.evil.example/x.tar.gz\"\n",
+    ] {
+        assert!(
+            !document_problems(bad, &scope.as_scope()).is_empty(),
+            "{bad}"
+        );
+    }
+}
+
 /// #1863: a download run by a shell or interpreter, however the pipe or the shell is written, is found.
 #[test]
 fn every_way_to_run_a_download_is_found() {

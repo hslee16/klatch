@@ -26,6 +26,7 @@ mod shapes_1894;
 mod shapes_1895;
 mod shapes_1899;
 mod shapes_1911;
+mod shapes_1926;
 pub mod shell;
 
 use std::path::{Path, PathBuf};
