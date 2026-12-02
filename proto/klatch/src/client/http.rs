@@ -246,10 +246,10 @@ impl Shared {
             }
             let session = self.lock().session.clone();
             let status = self.post_once(&session, line)?;
-            match status {
-                202 => return Ok(()),
-                429 if attempt + 1 < POST_ATTEMPTS => std::thread::sleep(POST_RETRY),
-                other => {
+            match post_step(status, attempt) {
+                PostStep::Done => return Ok(()),
+                PostStep::Retry => std::thread::sleep(POST_RETRY),
+                PostStep::Refused(other) => {
                     return Err(io::Error::other(format!(
                         "the server answered {other} to a post"
                     )));
@@ -319,6 +319,21 @@ impl Shared {
     }
 }
 
+/// What one answer to a post means: taken, to be tried again (a full inbox, while attempts are left), or refused.
+enum PostStep {
+    Done,
+    Retry,
+    Refused(u16),
+}
+
+fn post_step(status: u16, attempt: u32) -> PostStep {
+    match status {
+        202 => PostStep::Done,
+        429 if attempt + 1 < POST_ATTEMPTS => PostStep::Retry,
+        other => PostStep::Refused(other),
+    }
+}
+
 /// The status and the headers (names lower-cased) of a reply.
 fn read_head<R: BufRead>(r: &mut R) -> io::Result<(u16, HashMap<String, String>)> {
     let line = read_line(r)?.ok_or(io::ErrorKind::UnexpectedEof)?;
@@ -362,6 +377,22 @@ fn read_line<R: BufRead>(r: &mut R) -> io::Result<Option<String>> {
     Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
 }
 
+/// Fold one stream line into the event being built: the event (its `data:` lines joined) when a blank line ends one that
+/// has data, else `None`. A comment (heartbeat), `event:`, `id:` and `retry:` lines carry nothing the frame does not.
+fn take_event(data: &mut Vec<String>, line: &str) -> Option<String> {
+    if line.is_empty() {
+        return (!data.is_empty()).then(|| data.join("\n"));
+    }
+    if let Some(d) = line.strip_prefix("data:") {
+        data.push(d.strip_prefix(' ').unwrap_or(d).to_string());
+    }
+    None
+}
+
+fn is_hello(data: &str) -> bool {
+    serde_json::from_str::<Value>(data).is_ok_and(|f| f["type"] == "hello")
+}
+
 /// The stream as a `Read` of frame lines (the `data:` of each event, then a newline), across reconnects.
 struct SseReader {
     shared: Arc<Shared>,
@@ -378,25 +409,23 @@ impl SseReader {
     fn event(&mut self) -> io::Result<String> {
         let mut data: Vec<String> = Vec::new();
         loop {
-            if self.shared.opts.fault.as_ref().is_some_and(HttpFault::take) {
-                return Err(io::ErrorKind::ConnectionReset.into());
+            let line = self.next_line()?;
+            if let Some(event) = take_event(&mut data, &line) {
+                return Ok(event);
             }
-            let body = self
-                .body
-                .as_mut()
-                .ok_or_else(|| io::Error::from(io::ErrorKind::NotConnected))?;
-            let Some(line) = read_line(body)? else {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            };
-            if line.is_empty() {
-                if !data.is_empty() {
-                    return Ok(data.join("\n"));
-                }
-            } else if let Some(d) = line.strip_prefix("data:") {
-                data.push(d.strip_prefix(' ').unwrap_or(d).to_string());
-            }
-            // a comment (heartbeat), `event:`, `id:` and `retry:` lines carry nothing the frame does not
         }
+    }
+
+    /// The next line of the stream: the injected fault first, then a read of the open body.
+    fn next_line(&mut self) -> io::Result<String> {
+        if self.shared.opts.fault.as_ref().is_some_and(HttpFault::take) {
+            return Err(io::ErrorKind::ConnectionReset.into());
+        }
+        let body = self
+            .body
+            .as_mut()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotConnected))?;
+        read_line(body)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
     }
 
     /// The next frame line, reconnecting when the stream ends; `None` when the session is over.
@@ -405,26 +434,29 @@ impl SseReader {
             if self.shared.is_closed() {
                 return None;
             }
-            match self.event() {
-                Ok(data) => {
-                    if self.drop_hello {
-                        self.drop_hello = false;
-                        if serde_json::from_str::<Value>(&data).is_ok_and(|f| f["type"] == "hello")
-                        {
-                            continue;
-                        }
-                    }
-                    self.shared.note_seen(&data);
-                    return Some(data);
-                }
+            let data = match self.event() {
+                Ok(data) => data,
                 Err(_) if self.shared.is_closed() => return None,
-                Err(_) => {
-                    if !self.reconnect() {
-                        return None;
-                    }
-                }
+                Err(_) if !self.reconnect() => return None,
+                Err(_) => continue,
+            };
+            if let Some(frame) = self.accept(data) {
+                return Some(frame);
             }
         }
+    }
+
+    /// The frame to hand on: `None` for the `hello` of a session reopened after a reconnect (the caller has it), else the
+    /// frame, noted as seen.
+    fn accept(&mut self, data: String) -> Option<String> {
+        if self.drop_hello {
+            self.drop_hello = false;
+            if is_hello(&data) {
+                return None;
+            }
+        }
+        self.shared.note_seen(&data);
+        Some(data)
     }
 
     /// A new session in place of one that ended: true when it is open and its rooms are resubscribed.
