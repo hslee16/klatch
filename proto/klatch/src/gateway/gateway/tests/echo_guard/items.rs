@@ -164,12 +164,47 @@ fn fn_param_names(code: &Code, open: usize, close: usize) -> Vec<String> {
     names
 }
 
-/// The names of the parameters of type `String` (not a reference): `name: String`, `mut name: String`.
+/// The names of the parameters of type `String` (not a reference): `name: String`, `mut name: String`, by a path
+/// (`std::string::String`) or by an alias of the file (`type S = String;`, #1918).
 fn owned_params(code: &Code, open: usize, close: usize) -> Vec<String> {
+    let aliases = string_aliases(code);
     (open + 1..close)
-        .filter(|&j| code.p(j + 1, ':') && !code.p(j + 2, ':') && code.id(j + 2) == Some("String"))
+        .filter(|&j| {
+            code.p(j + 1, ':') && !code.p(j + 2, ':') && is_string_type(code, j + 2, &aliases)
+        })
         .filter_map(|j| code.id(j).map(str::to_string))
         .collect()
+}
+
+/// The names the file gives `String` by `type NAME = String;` (or by a path to it).
+fn string_aliases(code: &Code) -> Vec<String> {
+    (0..code.len())
+        .filter(|&k| code.id(k) == Some("type") && code.p(k + 2, '='))
+        .filter(|&k| {
+            is_string_type(code, k + 3, &[])
+                && path_end(code, k + 3).is_some_and(|e| code.p(e, ';'))
+        })
+        .filter_map(|k| code.id(k + 1).map(str::to_string))
+        .collect()
+}
+
+/// The index after the path of identifiers separated by `::` that starts at `at`, if one does.
+fn path_end(code: &Code, at: usize) -> Option<usize> {
+    code.id(at)?;
+    let mut k = at + 1;
+    while code.p(k, ':') && code.p(k + 1, ':') && code.id(k + 2).is_some() {
+        k += 3;
+    }
+    Some(k)
+}
+
+/// Whether the type at `at` is `String`, by its name, a path ending in it, or an alias of the file; not a generic one.
+fn is_string_type(code: &Code, at: usize, aliases: &[String]) -> bool {
+    let Some(end) = path_end(code, at) else {
+        return false;
+    };
+    let last = code.id(end - 1).unwrap_or("");
+    (last == "String" || aliases.iter().any(|a| a == last)) && !code.p(end, '<')
 }
 
 /// The names each parameter of a list binds, by position: `(a: A, (b, c): (B, C))` is `[[a], [b, c]]`; a receiver

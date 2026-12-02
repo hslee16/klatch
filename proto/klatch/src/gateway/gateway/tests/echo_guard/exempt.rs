@@ -93,8 +93,19 @@ fn helpers(items: &Items) -> impl Iterator<Item = Helper<'_>> {
 
 /// Whether `root` is bound again in `(from, k)`: in a `let` or `for` pattern, or in a match arm pattern.
 pub(super) fn rebinds(code: &Code, from: usize, k: usize, root: &str) -> bool {
-    (from + 1..k)
-        .any(|j| code.id(j) == Some(root) && (in_let_pattern(code, j) || in_arm_pattern(code, j)))
+    (from + 1..k).any(|j| {
+        code.id(j) == Some(root)
+            && (in_let_pattern(code, j) || in_arm_pattern(code, j))
+            && !moves_into_itself(code, j, root)
+    })
+}
+
+/// Whether the name at `j` is bound by `let [mut] name = name;`: the value is the same one, so the name is not a new value
+/// (#1918).
+fn moves_into_itself(code: &Code, j: usize, root: &str) -> bool {
+    let started = code.prev_id(j) == Some("let")
+        || (code.prev_id(j) == Some("mut") && j >= 2 && code.id(j - 2) == Some("let"));
+    started && code.p(j + 1, '=') && code.id(j + 2) == Some(root) && code.p(j + 3, ';')
 }
 
 /// Whether the identifier at `j` stands in the pattern of a `let`, `if let`, `while let` or `for`.

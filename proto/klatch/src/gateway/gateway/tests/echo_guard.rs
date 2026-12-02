@@ -24,6 +24,7 @@ mod exempt;
 mod fn_names;
 mod followups;
 mod holes;
+mod holes_1918;
 mod holes_more;
 mod items;
 mod lex;
