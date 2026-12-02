@@ -33,11 +33,12 @@ const AFTER_QUALIFIER: &[&str] = &[
 /// Whether token `k` is inside what a `#[cfg(test)]` gates: the attribute, then the item (or `let`, block statement, match
 /// arm or expression statement) up to its end.
 pub fn in_test_item(t: &[Tok], k: usize) -> bool {
-    let macros = macro_rules_bodies(t);
+    let mut macros = macro_rules_bodies(t);
+    macros.extend(macro_call_bodies(t));
     let mut j = 0;
     while j < t.len() {
-        // inside a `macro_rules!` definition what an attribute gates depends on the expansion (`$( .. )*`, `$b:block`),
-        // which the reading cannot tell: it gates nothing
+        // inside a `macro_rules!` definition or a macro call what an attribute gates depends on the expansion (`$( .. )*`,
+        // `$b:block`, a matcher `$(#[$m:meta])*` that drops it), which the reading cannot tell: it gates nothing (#1907)
         if !tokens_are(t, j, &CFG_TEST) || macros.iter().any(|&(open, close)| open < j && j < close)
         {
             j += 1;
@@ -53,6 +54,21 @@ pub fn in_test_item(t: &[Tok], k: usize) -> bool {
         j = end.max(j + 1);
     }
     false
+}
+
+/// The `(open, close)` indexes of the token tree of every macro call `name!( .. )`, `name![ .. ]` or `name! { .. }`
+/// (nested ones lie inside their outer one). A macro may drop an attribute it is given and emit what the attribute wraps.
+fn macro_call_bodies(t: &[Tok]) -> Vec<(usize, usize)> {
+    (1..t.len())
+        .filter(|&k| is_p(t, k, '!') && matches!(t[k - 1].kind, Kind::Id(_)))
+        .filter(|&k| {
+            matches!(
+                t.get(k + 1).map(|x| &x.kind),
+                Some(Kind::P('{' | '(' | '['))
+            )
+        })
+        .map(|k| (k + 1, close_of(t, k + 1)))
+        .collect()
 }
 
 /// The `(open, close)` indexes of the token tree of every `macro_rules! name { .. }` definition (the name is the token

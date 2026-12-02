@@ -8,6 +8,33 @@ use super::lex::{Kind, tokenize};
 
 /// `(what, source, inside a #[cfg(test)] item)`: whether the one `TcpStream` of the source is read as test code.
 pub const IN_TEST_CASES: &[(&str, &str, bool)] = &[
+    // #1907: a macro that matches `$(#[$m:meta])*` and drops the attribute emits the code it wraps, so what stands in a macro
+    // call's token tree is read as shipped
+    (
+        "#1907 a function after a test attribute in a macro call",
+        "m! { #[cfg(test)] fn t() { TcpStream::connect(a); } }",
+        false,
+    ),
+    (
+        "#1907 a statement after a test attribute in a macro call",
+        "fn f() { m!(#[cfg(test)] TcpStream::connect(a);); }",
+        false,
+    ),
+    (
+        "#1907 a match arm after a test attribute in a macro call",
+        "m! { match x { #[cfg(test)] 0 => TcpStream::connect(a), _ => () } }",
+        false,
+    ),
+    (
+        "#1907 a test function beside the macro call is still test code",
+        "m! { x }\n#[cfg(test)]\nfn t() { TcpStream::connect(a); }",
+        true,
+    ),
+    (
+        "#1907 a test function after a call in a function is still test code",
+        "fn f() { m!(1); }\n#[cfg(test)]\nfn t() { TcpStream::connect(a); }",
+        true,
+    ),
     (
         "#1862 a connect after a test match arm",
         "fn f(x: u8) { match x { #[cfg(test)] 0 => (), _ => { TcpStream::connect(a); } } }",
