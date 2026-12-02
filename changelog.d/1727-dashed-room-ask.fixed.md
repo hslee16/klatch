@@ -1,0 +1,1 @@
+- The ask that the pre-edit warning suggests puts `--` before a room whose name starts with a dash, so it works as typed (#1727).
