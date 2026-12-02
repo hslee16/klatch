@@ -223,3 +223,112 @@ fn a_scrub_term_with_ascii_digits_is_found_written_in_other_digits() {
         );
     }
 }
+
+/// Digit-like characters outside Unicode Nd (#1859): `(first code point, first digit, count)`, each verified by name and
+/// `unicodedata.digit` (Unicode 17.0.0): superscripts (U+2070, U+B9, U+B2, U+B3, U+2074..U+2079), subscripts
+/// (U+2080..U+2089), circled digits (U+2460..U+2468, U+24EA), parenthesized digits (U+2474..U+247C), digit full stops
+/// (U+2488..U+2490), double circled digits (U+24F5..U+24FD), negative circled zero (U+24FF), dingbat negative circled
+/// digits (U+2776..U+277E), circled sans-serif digits (U+2780..U+2788) and negative circled sans-serif digits
+/// (U+278A..U+2792).
+const LOOKALIKE_RUNS: &[(u32, u32, u32)] = &[
+    (0x2070, 0, 1),
+    (0xB9, 1, 1),
+    (0xB2, 2, 2),
+    (0x2074, 4, 6),
+    (0x2080, 0, 10),
+    (0x2460, 1, 9),
+    (0x24EA, 0, 1),
+    (0x2474, 1, 9),
+    (0x2488, 1, 9),
+    (0x24F5, 1, 9),
+    (0x24FF, 0, 1),
+    (0x2776, 1, 9),
+    (0x2780, 1, 9),
+    (0x278A, 1, 9),
+];
+
+/// `ascii` with every digit that `runs` has a form for written in it; the first range that has it.
+fn in_lookalikes(ascii: &str, runs: &[(u32, u32, u32)]) -> String {
+    ascii
+        .chars()
+        .map(|c| {
+            let Some(d) = c.to_digit(10) else { return c };
+            for &(start, first, count) in runs {
+                if d >= first && d < first + count {
+                    return char::from_u32(start + d - first).expect("a char");
+                }
+            }
+            c
+        })
+        .collect()
+}
+
+/// Each range alone (digits it lacks stay ASCII), then all ranges at once.
+fn lookalike_styles() -> Vec<Vec<(u32, u32, u32)>> {
+    let mut styles: Vec<Vec<(u32, u32, u32)>> = LOOKALIKE_RUNS.iter().map(|r| vec![*r]).collect();
+    styles.push(LOOKALIKE_RUNS.to_vec());
+    styles
+}
+
+#[test]
+fn every_digit_like_character_outside_nd_folds_to_its_ascii_digit() {
+    for &(start, first, count) in LOOKALIKE_RUNS {
+        for i in 0..count {
+            let c = char::from_u32(start + i).expect("a char");
+            let want = char::from_digit(first + i, 10).expect("a digit");
+            assert_eq!(fold(&c.to_string()), want.to_string(), "U+{:04X}", c as u32);
+        }
+    }
+}
+
+#[test]
+fn planted_numbers_in_digit_like_characters_are_held_as_the_ascii_number_is() {
+    for ascii in PLANTED {
+        let want = held(ascii, "internal", "public");
+        assert!(want.is_some(), "{ascii:?}");
+        for runs in &lookalike_styles() {
+            let text = in_lookalikes(ascii, runs);
+            assert_eq!(held(&text, "internal", "public"), want, "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn clean_numbers_in_digit_like_characters_are_not_held() {
+    for ascii in CLEAN {
+        for runs in &lookalike_styles() {
+            let text = in_lookalikes(ascii, runs);
+            assert_eq!(held(&text, "internal", "public"), None, "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn exponents_and_footnote_markers_in_prose_are_not_held() {
+    for text in [
+        "the room is 12 m\u{B2} and the tank 3 m\u{B3}",
+        "as shown in the study\u{B9} and the survey\u{B2}",
+        "water is H\u{2082}O and carbon dioxide is CO\u{2082}",
+        "x\u{2074} + y\u{2075} = z\u{2076}",
+        "see items \u{2460}, \u{2461} and \u{2462} below",
+        "steps (\u{2474}) (\u{2475}) (\u{2476}) and 1\u{2488} 2\u{2489}",
+        "choose \u{2776} or \u{2777} or \u{2778}",
+    ] {
+        assert_eq!(held(text, "internal", "public"), None, "{text:?}");
+    }
+}
+
+#[test]
+fn the_neighbours_of_each_digit_like_range_do_not_fold_to_digits() {
+    // circled ten and up, parenthesized and dotted ten and up, roman numerals, ethiopic digits and their neighbours
+    for cp in [
+        0xB4, 0xBA, 0xBC, 0x2071, 0x2073, 0x208A, 0x2469, 0x2473, 0x247D, 0x2487, 0x2491, 0x24EB,
+        0x24F4, 0x24FE, 0x277F, 0x2789, 0x2793, 0x2160, 0x1369,
+    ] {
+        let c = char::from_u32(cp).expect("a char");
+        assert!(
+            !fold(&c.to_string()).chars().all(|d| d.is_ascii_digit()),
+            "U+{cp:04X}"
+        );
+    }
+}

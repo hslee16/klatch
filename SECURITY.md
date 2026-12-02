@@ -333,7 +333,10 @@ invisible characters or lookalike letters, or hex or base64 encoded; personal id
 label (date of birth, national, social security, passport, licence, account and card numbers), a bare US social
 security number, an IBAN of a registered country and length, a card number with an issuer prefix and a passing Luhn
 check, and a password next to a password word in a language the scanner has no label for (a number is read the same
-when written in the decimal digits of another script, such as Arabic-Indic or Devanagari, #1852); personal contact
+when written in the decimal digits of another script, such as Arabic-Indic or Devanagari, #1852, or in digit-like characters
+that are not decimal digits: superscript, subscript, circled, parenthesized, dotted and dingbat digits 0 to 9, #1859; a limit: circled
+and parenthesized numbers of 10 and up, the digit-comma forms U+1F100..U+1F10A, roman numerals and other number characters such as
+Ethiopic, Kharoshthi, Rumi and Brahmi digits are not read as digits, because the fold maps one character to one character); personal contact
 details (an email address that is not in a commit trailer, a phone number that is not a range or a measure, a street
 address) and internal host names (`*.corp.*`, `*.internal`) or private addresses, only when the readers are the lowest
 label (`public` by default), since an internal reader may see a colleague's work details; a short list of
