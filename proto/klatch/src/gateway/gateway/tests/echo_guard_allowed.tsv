@@ -139,3 +139,13 @@ router.rs	pass	"<expression>"	e.to_string()	the Display of a gateway error, whic
 router.rs	pass	"create room {}"	route.room	the room planned for a topic by topic_room: topic- and a slug of dashes and plain characters, checked by valid_name; printed on the operator's own terminal
 router.rs	pass	"invite {m} to {}"	m	a member or room name read from the store or planned from it, validated by the name rules; printed on the operator's own terminal by klatch mediator or klatch router, never sent on
 router.rs	pass	"invite {m} to {}"	route.room	the room planned for a topic by topic_room: topic- and a slug of dashes and plain characters, checked by valid_name; printed on the operator's own terminal
+client/http.rs	event	"<expression>"	io::ErrorKind::ConnectionReset.into()	an io::ErrorKind converted to an io::Error: a fixed kind with its fixed description, no text of a caller
+client/http.rs	event	"<expression>"	io::ErrorKind::UnexpectedEof.into()	an io::ErrorKind converted to an io::Error: a fixed kind with its fixed description, no text of a caller
+client/http.rs	open_stream	"the server answered {other} to the stream"	other	an HTTP status code the server answered, a number
+client/http.rs	parse_url	"the url is http://127.0.0.1:PORT (plain http, loopback address only, no path or credentials), not {url:?}"	url	the url the operator gave to the client, shown back on their own terminal debug-quoted (escapes control characters)
+client/http.rs	post_line	"the server answered {other} to a post"	other	an HTTP status code the server answered, a number
+clap_safe.rs	ascii_lines	"\\\\u{{{:x}}}"	casu32	a character code written in hex, a number
+client.rs	fmt	"{}: {}"	e.code	the code and message of the gateway's own error frame, which this guard keeps free of raw caller values; shown to the caller that made the request
+client.rs	fmt	"{}: {}"	e.message	the code and message of the gateway's own error frame, which this guard keeps free of raw caller values; shown to the caller that made the request
+init_codex.rs	refuse_claude_only	"{flag} is for Claude Code's settings; with --codex klatch writes only Codex's hooks.json (the synchronous hooks, never the wake or claim hooks)"	flag	the name of a command-line flag the operator typed (--wake and the like), shown back on their own terminal
+init_codex.rs	run	"{}: {e}; nothing was written"	e	the error of merging the Codex hooks (fixed sentences about the hooks.json it expects) after shown_path of the file, on the operator's own terminal
