@@ -6,7 +6,7 @@ against klatch, once, with one worker: Orchestrator.inc** (`RESEARCH-NOTES.md` s
 `run, partial`, and its section is a recipe of what was done and what was found. **The others have not been installed or run**,
 so there is no tested recipe for them and their status lines say `not run`. A claim about a tool that was not run is a
 description from a source named in its section, never a measurement; a version, a flag or an option of such a tool is not
-stated because none was checked. Running the rest is ticket #414; ticket #126 stays open until it is done.
+stated because none was checked. Running the rest is ticket #414 (it needs a person and, for most of them, an account or a desktop app). Ticket #126 asked for a recipe per tool that was actually run plus this table, and closed with both in place; each further run adds a recipe here under #414.
 
 What does run is the launcher pattern every one of them could use: `FACTORY.md` (the order of a launcher's work),
 `clients/recipes/launcher-demo.sh` (the whole flow with no model, in CI), `clients/recipes/claude-code-worker.py` (a headless
