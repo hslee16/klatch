@@ -295,6 +295,35 @@ mod tests {
     }
 
     #[test]
+    fn the_second_round_nudges_when_the_agents_write_a_round_note_as_they_do_in_real_runs() {
+        // lines in the shape the real runs of 2026-11-21 had (#1255): the same ask number each round, a note before the colon
+        let rows = [
+            (1, "helper", "need-info #1 (round 1 of 2): which court?"),
+            (2, "alpha", "info #1 (answer 1): the district court"),
+            (
+                3,
+                "helper",
+                "need-info #1 (round 2 of 2): and the docket number?",
+            ),
+        ];
+        assert_eq!(
+            clarification_round("alpha", &rows, &[3]),
+            Some(("helper".to_string(), 3))
+        );
+        // the note does not turn prose into a structured word
+        let prose = [
+            (1, "helper", "need-info #1 (round 1): which court?"),
+            (2, "alpha", "info #1 (answer 1): the district court"),
+            (
+                3,
+                "helper",
+                "I might say need-info #1 (round 2): and the docket?",
+            ),
+        ];
+        assert_eq!(clarification_round("alpha", &prose, &[3]), None);
+    }
+
+    #[test]
     fn the_clarification_trigger_needs_one_ask_one_pair_and_the_forms() {
         let other_ask = talk(&[
             ("helper", "need-info #7: a?"),

@@ -62,7 +62,8 @@ pub struct Clarification {
 }
 
 /// The ask number and text in `need-info #<N>: <question>` (a helper's question) or `info #<N>: <details>` (the
-/// asker's answer).
+/// asker's answer). One short plain round note may stand between the number and the colon (`need-info #1 (3 of 4): ...`),
+/// because real agents write it (#1255); the note is dropped and never read as a word.
 pub fn parse_clarification(body: &str) -> Option<(bool, i64, String)> {
     let (need, rest) = if let Some(r) = body.strip_prefix("need-info #") {
         (true, r)
@@ -70,7 +71,36 @@ pub fn parse_clarification(body: &str) -> Option<(bool, i64, String)> {
         (false, body.strip_prefix("info #")?)
     };
     let (n, after) = number(rest)?;
-    Some((need, n, after.strip_prefix(':')?.trim().to_string()))
+    Some((
+        need,
+        n,
+        strip_round_note(after)
+            .strip_prefix(':')?
+            .trim()
+            .to_string(),
+    ))
+}
+
+/// The longest round note, in characters.
+const ROUND_NOTE_MAX: usize = 40;
+
+/// `after` without a leading round note: one space, then a parenthesis, up to `ROUND_NOTE_MAX` plain ASCII characters with no
+/// parenthesis or control character, and the closing parenthesis. `after` itself when it does not start that way, so a
+/// malformed note leaves the colon unfound and the message is not a structured word.
+fn strip_round_note(after: &str) -> &str {
+    let Some(inner) = after.strip_prefix(" (") else {
+        return after;
+    };
+    let Some(end) = inner.find(')') else {
+        return after;
+    };
+    let note = &inner[..end];
+    let plain = !note.is_empty()
+        && note.len() <= ROUND_NOTE_MAX
+        && note
+            .bytes()
+            .all(|b| b.is_ascii() && !b.is_ascii_control() && b != b'(');
+    if plain { &inner[end + 1..] } else { after }
 }
 
 /// Why a helper did not take an ask.
