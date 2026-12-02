@@ -157,7 +157,42 @@ fn negative_circled_negative_squared_regional_indicator_and_lisu_letters_are_fol
         }
     }
     let lisu = "\u{a4ee}\u{a4d0}\u{a4da}\u{a4d3}\u{a4f0}\u{a4f2}\u{a4d6}\u{a4d7}\u{a4e2}\u{a4e3}\u{a4f3}\u{a4f4}\u{a4eb}\u{a4ec}\u{a4ea}";
-    assert_eq!(fold(lisu).to_lowercase(), "abcdeigksrouxyw");
+    assert_eq!(fold(lisu).to_lowercase(), "abcdelgksrouxyw");
+    // every Lisu letter confusables.txt (18.0.0) maps to one ASCII letter, and no other Lisu letter changes
+    let mapped = [
+        (0xA4D0, "B"),
+        (0xA4D1, "P"),
+        (0xA4D2, "d"),
+        (0xA4D3, "D"),
+        (0xA4D4, "T"),
+        (0xA4D6, "G"),
+        (0xA4D7, "K"),
+        (0xA4D9, "J"),
+        (0xA4DA, "C"),
+        (0xA4DC, "Z"),
+        (0xA4DD, "F"),
+        (0xA4DF, "M"),
+        (0xA4E0, "N"),
+        (0xA4E1, "L"),
+        (0xA4E2, "S"),
+        (0xA4E3, "R"),
+        (0xA4E6, "V"),
+        (0xA4E7, "H"),
+        (0xA4EA, "W"),
+        (0xA4EB, "X"),
+        (0xA4EC, "Y"),
+        (0xA4EE, "A"),
+        (0xA4F0, "E"),
+        (0xA4F2, "l"),
+        (0xA4F3, "O"),
+        (0xA4F4, "U"),
+    ];
+    for cp in 0xA4D0..=0xA4F7 {
+        match mapped.iter().find(|m| m.0 == cp) {
+            Some((_, want)) => assert_eq!(fold(&ch(cp)), *want, "{cp:x}"),
+            None => assert_eq!(fold(&ch(cp)), ch(cp), "{cp:x} stays"),
+        }
+    }
     // a term spelled in these forms is found, in a flag run, with no space between
     assert!(hits(
         "\u{1f1f6}\u{1f1fa}\u{1f1f4}\u{1f1f0}\u{1f1f0}\u{1f1e6}",

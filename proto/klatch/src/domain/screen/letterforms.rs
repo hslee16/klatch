@@ -41,13 +41,14 @@ fn straight_wide(c: char) -> char {
     }
 }
 
-/// The Latin capital a Lisu letter is drawn like (#1829; NFKC maps none of them). Only the letters that read as one Latin
-/// letter at a glance are listed: BA B, PA P, DA D, TA T, GA G, KA K, JA J, CA C, DZA Z, MA M, SA S, ZHA R, HA V, XA H,
-/// WA W, SHA X, YA Y, A A, E E, I I, O O, U U. The rest stay as they are, so a text is never rewritten by a guess.
+/// The ASCII letter a Lisu letter is mapped to by confusables.txt (Unicode Security Mechanisms 18.0.0, 2026-08-06), the
+/// 26 entries of U+A4D0..U+A4F7 whose target is one ASCII letter (#1829); NFKC maps none of them. Every other Lisu letter
+/// stays as it is. Note U+A4F2 maps to a lower-case L, not I.
 fn lisu(c: char) -> char {
     match c as u32 {
         0xA4D0 => 'B',
         0xA4D1 => 'P',
+        0xA4D2 => 'd',
         0xA4D3 => 'D',
         0xA4D4 => 'T',
         0xA4D6 => 'G',
@@ -55,7 +56,10 @@ fn lisu(c: char) -> char {
         0xA4D9 => 'J',
         0xA4DA => 'C',
         0xA4DC => 'Z',
+        0xA4DD => 'F',
         0xA4DF => 'M',
+        0xA4E0 => 'N',
+        0xA4E1 => 'L',
         0xA4E2 => 'S',
         0xA4E3 => 'R',
         0xA4E6 => 'V',
@@ -65,7 +69,7 @@ fn lisu(c: char) -> char {
         0xA4EC => 'Y',
         0xA4EE => 'A',
         0xA4F0 => 'E',
-        0xA4F2 => 'I',
+        0xA4F2 => 'l',
         0xA4F3 => 'O',
         0xA4F4 => 'U',
         _ => c,
