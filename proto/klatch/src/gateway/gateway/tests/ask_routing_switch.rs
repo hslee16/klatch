@@ -99,6 +99,28 @@ fn an_admin_agent_and_a_member_may_not_set_it() {
 }
 
 #[test]
+fn a_refused_attempt_to_switch_routing_is_audited_as_a_refusal_with_the_rule_and_no_text() {
+    // #1724: the generic refuse path covers it, so this pins that room-ask-routing goes through it
+    let g = open();
+    g.admin_set_admin_agent(&admin(), "ada", true).unwrap();
+    let _ = g
+        .admin_set_room_ask_routing(&who("ada"), "r", Some(false))
+        .unwrap_err();
+    let refusals = g.admin_refusals(&admin(), 5).unwrap();
+    assert_eq!(refusals[0].member, "ada", "{refusals:?}");
+    assert_eq!(refusals[0].rule, "admin-scope", "{refusals:?}");
+    let audit = g.admin_audit(&admin(), 5).unwrap();
+    assert_eq!(audit[0].action, "refused", "{audit:?}");
+    assert!(
+        audit[0].detail.contains("ada") && audit[0].detail.contains("admin-scope"),
+        "{:?}",
+        audit[0]
+    );
+    // nothing was stored
+    assert_eq!(key(&g), None);
+}
+
+#[test]
 fn each_change_is_audited_with_the_room_and_one_of_three_words() {
     let g = open();
     for (v, word) in [(Some(false), "off"), (Some(true), "on"), (None, "default")] {

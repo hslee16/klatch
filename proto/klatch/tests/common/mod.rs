@@ -130,9 +130,16 @@ impl Home {
     pub fn launcher_command(&self, args: &[&str]) -> Command {
         let fake = self.0.join("fake-home");
         std::fs::create_dir_all(&fake).unwrap();
+        // clap colours its errors only when TERM is set, so the same test printed coloured text on a developer's machine and
+        // plain text in a container with no TERM, and the golden text (which has the colour codes) failed there (#1724): the
+        // colour variables are pinned below, after the identity file (identity_env_isolation reads the first 300 bytes)
         let mut c = Command::new(env!("CARGO_BIN_EXE_klatch"));
         c.env_remove("KLATCH_NAME")
             .env_remove("KLATCH_IDENTITY_FILE")
+            .env("TERM", "xterm-256color")
+            .env_remove("NO_COLOR")
+            .env_remove("CLICOLOR")
+            .env_remove("CLICOLOR_FORCE")
             .env("HOME", &fake)
             .env("KLATCH_HOME", &self.0)
             .env("KLATCH_KEY_DIR", self.0.join("keys"))
