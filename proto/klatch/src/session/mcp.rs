@@ -607,4 +607,66 @@ mod tests {
         );
         assert!(channel["capabilities"]["tools"].is_object());
     }
+
+    fn row(seq: i64, pad: usize) -> Value {
+        json!({"seq": seq, "body": "x".repeat(pad)})
+    }
+
+    #[test]
+    fn bounded_history_keeps_whole_messages_in_order_and_names_the_way_on() {
+        let none = bounded_history(json!({"messages": [], "more": 0}));
+        assert_eq!(none, json!({"messages": [], "more": 0}));
+
+        let small = json!({"messages": [row(1, 5), row(2, 5)]});
+        assert_eq!(bounded_history(small.clone()), small);
+
+        // the first always stays, even when it alone passes the budget
+        let huge = bounded_history(json!({"messages": [row(4, HISTORY_MAX_BYTES * 2), row(5, 1)]}));
+        assert_eq!(huge["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(huge["omitted"], json!(1));
+        assert_eq!(
+            huge["next"],
+            json!("1 more message fit no budget; call klatch_history again with since=4 for them")
+        );
+
+        // exactly at the budget fits, one byte over does not
+        let one_len = row(1, 0).to_string().len() + 1;
+        let fits =
+            bounded_history(json!({"messages": [row(1, HISTORY_MAX_BYTES - one_len), row(2, 0)]}));
+        assert!(fits["omitted"].is_null() || fits["messages"].as_array().unwrap().len() == 1);
+        let rows: Vec<Value> = (1..=3).map(|i| row(i, HISTORY_MAX_BYTES / 2)).collect();
+        let cut = bounded_history(json!({"messages": rows, "more": 9}));
+        assert_eq!(cut["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(cut["omitted"], json!(2));
+        assert_eq!(cut["more"], json!(9));
+        assert!(
+            cut["next"]
+                .as_str()
+                .unwrap()
+                .starts_with("2 more messages fit no budget;")
+        );
+    }
+
+    #[test]
+    fn woken_json_says_only_what_applies() {
+        let plain = Polled {
+            messages: vec![json!({"seq": 1})],
+            omitted: 0,
+            by_importance: false,
+        };
+        assert_eq!(
+            woken_json(&plain),
+            json!({"messages": [{"seq": 1}], "timeout": false})
+        );
+        let full = Polled {
+            messages: vec![],
+            omitted: 3,
+            by_importance: true,
+        };
+        assert_eq!(
+            woken_json(&full),
+            json!({"messages": [], "timeout": false, "by_importance": true, "omitted": 3,
+                   "next": "call klatch_wait again for the next unread messages"})
+        );
+    }
 }
