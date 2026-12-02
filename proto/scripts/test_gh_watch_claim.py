@@ -129,6 +129,8 @@ class ClaimKeeperTests(unittest.TestCase):
         self.now += 30
         self.keeper.tick()
         self.assertEqual(fatal, [1])
+        # the "refused" log entry (#1601 part 3) is reached here: never held, so it is a refusal, not a loss
+        self.assertEqual(self.logged[-1], ("ALERT", "watcher claim watch:gh not held: another holder has it, retrying"))
 
     def test_a_clock_that_goes_back_renews_at_once(self):
         # wall clock: a set-back clock must not postpone renewal past the lease
