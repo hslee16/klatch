@@ -219,7 +219,6 @@ mod tests {
             "\u{ad}",
             "\u{34f}",
             "\u{61c}",
-            "\u{3000}",
             "\u{fe0e}",
         ] {
             let p = format!("src/a{bad}txt.exe");
@@ -234,6 +233,7 @@ mod tests {
             "a b",
             "img/\u{2764}\u{fe0f}.png",
             "a\u{200c}b\u{200d}c\u{a0}d\u{202f}e",
+            "a\u{3000}b\u{e0100}c",
         ] {
             assert!(check_path(ok).is_ok(), "{ok:?}");
             assert!(check_reason(ok).is_ok(), "{ok:?}");
