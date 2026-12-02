@@ -53,42 +53,72 @@ def events(event, payload, state, clean):
         return []
 
 
+def _is_int(n):
+    return isinstance(n, int) and not isinstance(n, bool)
+
+
+def _list(value):
+    return value if isinstance(value, list) else []
+
+
+def _pr_kind(action, p):
+    """(word, kind) for a pull_request action the feed reports, else None."""
+    if action == "opened":
+        return ("opened (draft)" if p.get("draft") else "opened"), "opened"
+    if action == "ready_for_review":
+        return "ready for review", "ready"
+    if action == "closed" and p.get("merged") is True:
+        return "merged", "merged"
+    return None
+
+
+def _pull_request_items(payload, action, clean):
+    p = payload.get("pull_request")
+    n = payload.get("number", _get(p, "number"))
+    if not isinstance(p, dict) or not _is_int(n):
+        return []
+    title = _text(p.get("title"), TITLE_MAX, clean)
+    who = _text(_get(p, "user", "login"), NAME_MAX, clean)
+    found = _pr_kind(action, p)
+    if found is None:
+        return []
+    word, kind = found
+    return [(("pr", n, kind), _line('PR #%d %s by %s: title="%s"' % (n, word, who, title)))]
+
+
+def _failed_completion(obj, action):
+    return isinstance(obj, dict) and action == "completed" and obj.get("conclusion") in FAIL_CONCLUSIONS
+
+
+def _default_branch(payload):
+    main = _get(payload, "repository", "default_branch")
+    return main if isinstance(main, str) and main else "main"
+
+
+def _run_items(event, payload, action, state, clean):
+    obj = payload.get(event)
+    if not _failed_completion(obj, action):
+        return []
+    branch = _get(obj, "check_suite", "head_branch") if event == "check_run" else obj.get("head_branch")
+    name = _text(obj.get("name"), NAME_MAX, clean)
+    if branch == _default_branch(payload) and _own_head(obj, payload):
+        sha = _text(obj.get("head_sha"), 40, clean)[:7]
+        return [(("main", sha, "red"), _line("main is red: %s %s at %s" % (
+            "check" if event == "check_run" else "workflow", name, sha or "?")))]
+    out = []
+    for item in _list(obj.get("pull_requests")):
+        n = item.get("number") if isinstance(item, dict) else None
+        if _is_int(n) and not state.is_draft(n):
+            out.append((("pr", n, "checks"), _line("PR #%d checks failed: %s" % (n, name))))
+    return out
+
+
 def _events(event, payload, state, clean):
     action = payload.get("action")
     if event == "pull_request":
-        p = payload.get("pull_request")
-        n = payload.get("number", _get(p, "number"))
-        if not isinstance(p, dict) or not isinstance(n, int) or isinstance(n, bool):
-            return []
-        title = _text(p.get("title"), TITLE_MAX, clean)
-        who = _text(_get(p, "user", "login"), NAME_MAX, clean)
-        if action == "opened":
-            word, kind = ("opened (draft)" if p.get("draft") else "opened"), "opened"
-        elif action == "ready_for_review":
-            word, kind = "ready for review", "ready"
-        elif action == "closed" and p.get("merged") is True:
-            word, kind = "merged", "merged"
-        else:
-            return []
-        return [(("pr", n, kind), _line('PR #%d %s by %s: title="%s"' % (n, word, who, title)))]
+        return _pull_request_items(payload, action, clean)
     if event in ("check_run", "workflow_run"):
-        obj = payload.get(event)
-        if not isinstance(obj, dict) or action != "completed" or obj.get("conclusion") not in FAIL_CONCLUSIONS:
-            return []
-        main = _get(payload, "repository", "default_branch")
-        main = main if isinstance(main, str) and main else "main"
-        branch = _get(obj, "check_suite", "head_branch") if event == "check_run" else obj.get("head_branch")
-        name = _text(obj.get("name"), NAME_MAX, clean)
-        if branch == main and _own_head(obj, payload):
-            sha = _text(obj.get("head_sha"), 40, clean)[:7]
-            return [(("main", sha, "red"), _line("main is red: %s %s at %s" % (
-                "check" if event == "check_run" else "workflow", name, sha or "?")))]
-        out = []
-        for item in obj.get("pull_requests") if isinstance(obj.get("pull_requests"), list) else []:
-            n = item.get("number") if isinstance(item, dict) else None
-            if isinstance(n, int) and not isinstance(n, bool) and not state.is_draft(n):
-                out.append((("pr", n, "checks"), _line("PR #%d checks failed: %s" % (n, name))))
-        return out
+        return _run_items(event, payload, action, state, clean)
     return []
 
 
@@ -99,15 +129,19 @@ def _own_head(obj, payload):
     names no head repository and no pull request cannot be told apart; that is a known limit (PR-SWEEP.md)."""
     repo = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
     heads = [obj.get("head_repository"), _get(obj, "check_suite", "head_repository")]
-    for item in obj.get("pull_requests") if isinstance(obj.get("pull_requests"), list) else []:
+    for item in _list(obj.get("pull_requests")):
         heads.append(_get(item, "head", "repo"))
-    for head in heads:
-        if not isinstance(head, dict):
-            continue
-        for field in ("full_name", "id"):
-            if head.get(field) is not None and repo.get(field) is not None and head[field] != repo[field]:
-                return False
-    return True
+    return not any(_differs(head, repo) for head in heads)
+
+
+def _differs(head, repo):
+    """True when `head` is a repository mapping that names a different repository than `repo`."""
+    if not isinstance(head, dict):
+        return False
+    for field in ("full_name", "id"):
+        if head.get(field) is not None and repo.get(field) is not None and head[field] != repo[field]:
+            return True
+    return False
 
 
 class Feed:
@@ -125,31 +159,48 @@ class Feed:
             self.window_start, self.count, self.dropped, self.failed = now, 0, 0, False
         return self.count < self.rate
 
+    def _recently_posted(self, key, now):
+        at = self.seen.get(key)
+        return at is not None and 0 <= now - at < DEDUPE_TTL
+
+    def _drop(self):
+        if self.dropped == 0:
+            self.log("feed rate cap of %d per %d s reached: dropping feed lines until the window ends"
+                     % (self.rate, WINDOW))
+        self.dropped += 1
+
+    def _try_post(self, line):
+        try:
+            return bool(self.post(line))
+        except Exception:  # a klatch trouble never stops the receiver
+            return False
+
+    def _post_failed(self):
+        # not remembered, so the next event for the PR is tried again; one fixed line per window, no payload text
+        if not self.failed:
+            self.failed = True
+            self.log("feed post failed (klatch refused or could not run); see serve.out; retrying with the "
+                     "next event")
+
+    def _remember(self, key, now):
+        self.seen[key] = now
+        self.seen.move_to_end(key)
+        while len(self.seen) > DEDUPE_MAX:
+            self.seen.popitem(last=False)
+
+    def _offer_one(self, key, line):
+        now = self.clock()
+        if self._recently_posted(key, now):
+            return
+        if not self._in_window(now):
+            self._drop()
+            return
+        self.count += 1
+        if self._try_post(line):
+            self._remember(key, now)
+        else:
+            self._post_failed()
+
     def offer(self, items):
         for key, line in items:
-            now = self.clock()
-            at = self.seen.get(key)
-            if at is not None and 0 <= now - at < DEDUPE_TTL:
-                continue
-            if not self._in_window(now):
-                if self.dropped == 0:
-                    self.log("feed rate cap of %d per %d s reached: dropping feed lines until the window ends"
-                             % (self.rate, WINDOW))
-                self.dropped += 1
-                continue
-            self.count += 1
-            try:
-                ok = bool(self.post(line))
-            except Exception:  # a klatch trouble never stops the receiver
-                ok = False
-            if not ok:
-                # not remembered, so the next event for the PR is tried again; one fixed line per window, no payload text
-                if not self.failed:
-                    self.failed = True
-                    self.log("feed post failed (klatch refused or could not run); see serve.out; retrying with the "
-                             "next event")
-                continue
-            self.seen[key] = now
-            self.seen.move_to_end(key)
-            while len(self.seen) > DEDUPE_MAX:
-                self.seen.popitem(last=False)
+            self._offer_one(key, line)
