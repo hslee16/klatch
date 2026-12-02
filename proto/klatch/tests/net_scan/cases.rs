@@ -2,6 +2,7 @@
 //! `#[path]` and `include!` reaches of a protected file, the sources that must not be reported, and the scanner's
 //! handling of source that is not valid Rust.
 
+use super::gap_cases::{GAP_CLEAN, GAP_EVASIONS, missed_libc_evasions};
 use super::items::{command_uses, mod_decls, path_decls, path_targets};
 use super::lex::tokenize;
 use super::paths::paths;
@@ -278,7 +279,12 @@ pub fn evasions() -> Vec<(&'static str, &'static str, String)> {
     let fixed = FIXED_EVASIONS
         .iter()
         .map(|(what, src)| (*what, src.to_string()));
+    let gaps = GAP_EVASIONS
+        .iter()
+        .map(|(what, src)| (*what, src.to_string()));
     fixed
+        .chain(gaps)
+        .chain(missed_libc_evasions())
         .chain(list_evasions())
         .map(|(what, src)| (what, new, src))
         .collect()
@@ -305,6 +311,11 @@ pub fn path_evasions(target: &str) -> Vec<(&'static str, String, String)> {
             "an include! of a protected file",
             format!("{dir}/zz_includer.rs"),
             format!("include!(\"{name}\");\n"),
+        ),
+        (
+            "a #[path] added by cfg_attr to a protected file",
+            format!("{dir}/zz_includer.rs"),
+            format!("#[cfg_attr(all(), path = \"{name}\")]\nmod shipped_copy;\n"),
         ),
     ]
 }
@@ -367,6 +378,7 @@ const CLEAN_SOURCES: &[(&str, &str)] = &[
 pub fn clean_sources() -> Vec<(&'static str, String)> {
     CLEAN_SOURCES
         .iter()
+        .chain(GAP_CLEAN)
         .map(|(what, src)| (*what, src.to_string()))
         .collect()
 }

@@ -15,6 +15,8 @@ pub mod deps;
 pub mod features;
 pub mod fetch_lines;
 #[cfg(test)]
+mod gap_tests;
+#[cfg(test)]
 mod hole_tests;
 pub mod holes;
 pub mod installer;

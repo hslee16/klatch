@@ -300,17 +300,41 @@ pub fn daemon_problems(text: &str) -> Vec<String> {
             out.push(format!("src/daemon.rs has {n} {what}s, not one"));
         }
     }
-    for forbidden in [
+    out.extend(forbidden_name_problems("src/daemon.rs", &shipped));
+    out
+}
+
+/// The network names the daemon module may not hold in its shipped code `shipped`, for the file `rel`.
+fn forbidden_name_problems(rel: &str, shipped: &str) -> Vec<String> {
+    [
         "TcpListener",
         "TcpStream",
         "TcpSocket",
         "0.0.0.0",
         "SocketAddr",
+    ]
+    .into_iter()
+    .filter(|forbidden| shipped.lines().any(|l| code_of(l).contains(forbidden)))
+    .map(|forbidden| format!("{rel} names {forbidden}"))
+    .collect()
+}
+
+/// What is wrong with the shipped code of `src/daemon_peer.rs`, which is exempt from the name checks like the rest of the
+/// daemon module (#1787 7): it reads the credentials of a stream the daemon hands it, so it may not bind a Unix listener
+/// or connect a Unix socket at all, and it names no network socket.
+pub fn peer_problems(text: &str) -> Vec<String> {
+    let shipped = shipped_code(text);
+    let mut out = Vec::new();
+    for (what, ty, method) in [
+        ("listener", "UnixListener", "bind"),
+        ("connect", "UnixStream", "connect"),
     ] {
-        if code.iter().any(|l| l.contains(forbidden)) {
-            out.push(format!("src/daemon.rs names {forbidden}"));
+        let n = net_scan::assoc_calls_aliased(&shipped, &[ty], method).len();
+        if n != 0 {
+            out.push(format!("src/daemon_peer.rs has {n} Unix {what}s, not none"));
         }
     }
+    out.extend(forbidden_name_problems("src/daemon_peer.rs", &shipped));
     out
 }
 

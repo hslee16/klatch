@@ -33,6 +33,7 @@
 // includes the scanner uses a different part of it, so a re-export one binary does not use is allowed.
 
 mod cases;
+mod gap_cases;
 mod gated;
 mod gated_cases;
 mod item_cases;
