@@ -1,7 +1,7 @@
 //! What counts as safe in an error text, what a format string reads, and the names that make an error text.
 
 use super::lex::Tok;
-use super::roots::{derefs_a_field, is_reference_cast};
+use super::roots::{derefs_a_field, is_numeric_cast, is_reference_cast};
 use super::tokens::{close_of, split_args, text_of};
 
 /// One raw echo found: where, the format string and the argument.
@@ -268,7 +268,7 @@ pub(super) fn is_plain(e: &[Tok]) -> bool {
         return true;
     }
     let path_only = e.iter().all(|x| matches!(x, Tok::Id(_) | Tok::P(':')));
-    is_counter(e) || (path_only && last_id(e).is_some_and(is_const_name))
+    is_counter(e) || is_numeric_cast(e) || (path_only && last_id(e).is_some_and(is_const_name))
 }
 
 /// A chain whose root is a counter and that reads nothing else: `seq`, `count.max(1)`, `ttl.as_secs()`; not a field of
@@ -463,7 +463,7 @@ fn is_value_root(piece: &[Tok]) -> bool {
         Some(Tok::P('(')) => {
             let inner = piece.get(1..close_of(piece, 0)).unwrap_or(&[]);
             let inner = inner.strip_prefix(&[Tok::P('*')]).unwrap_or(inner);
-            is_path_chain(inner) || is_reference_cast(inner)
+            (is_path_chain(inner) && !is_numeric_cast(inner)) || is_reference_cast(inner)
         }
         // a block with a value that may hold a caller value: `{ let why = m; why }.clone()` (#1929)
         Some(Tok::P('{')) => block_values(piece).any(|v| !is_const_root(v) && is_value_root(v)),
