@@ -19,6 +19,7 @@
 
 mod allowlist;
 mod cases;
+mod cli_file;
 mod exempt;
 mod fn_names;
 mod followups;
