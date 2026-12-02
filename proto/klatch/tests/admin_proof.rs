@@ -230,6 +230,51 @@ fn a_split_error_line_is_not_taken_for_a_prompt() {
     assert!(is_prompt("klatch> "));
 }
 
+/// #1958: the pty helper waits out a moment with no pty to give, and only that: a transient error is retried, a real fault
+/// and the last try panic with the error.
+#[test]
+fn the_pty_helper_retries_a_transient_openpty_error_and_nothing_else() {
+    use std::cell::Cell;
+    use std::time::Duration;
+    let calls = Cell::new(0u32);
+    let v = common::pty::retry_transient(5, Duration::ZERO, || {
+        calls.set(calls.get() + 1);
+        if calls.get() < 3 {
+            Err(std::io::Error::from_raw_os_error(libc::EAGAIN))
+        } else {
+            Ok(7)
+        }
+    });
+    assert_eq!(
+        (v, calls.get()),
+        (7, 3),
+        "two transient failures, then success"
+    );
+    let hit = std::panic::catch_unwind(|| {
+        common::pty::retry_transient::<()>(5, Duration::ZERO, || {
+            Err(std::io::Error::from_raw_os_error(libc::EINVAL))
+        })
+    });
+    let msg = *hit.unwrap_err().downcast::<String>().unwrap();
+    assert!(
+        msg.contains("after 1 tries"),
+        "a real fault is not retried: {msg}"
+    );
+    let calls = Cell::new(0u32);
+    let hit = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        common::pty::retry_transient::<()>(4, Duration::ZERO, || {
+            calls.set(calls.get() + 1);
+            Err(std::io::Error::from_raw_os_error(libc::EMFILE))
+        })
+    }));
+    let msg = *hit.unwrap_err().downcast::<String>().unwrap();
+    assert!(
+        calls.get() == 4 && msg.contains("after 4 tries"),
+        "gives up on the last try, with the error: {} {msg}",
+        calls.get()
+    );
+}
+
 #[test]
 fn a_pty_of_its_own_gets_its_own_failure_count_and_cannot_lock_another_terminal() {
     let h = Home::new();
