@@ -2,13 +2,37 @@
 //! `FLAGGED` is refused; each in `NOT_FLAGGED` is not an echo.
 //!
 //! Still open (shapes the scanner does not read; each needs the value followed through a pattern, an alias or a
-//! mutation, not a token shape): a match arm, an `if let` or a struct pattern that rebinds a parameter; a tuple pattern in
-//! the parameter list; a constructor bound to a name (`let e = Error::Invalid; e(member)`); a `let` that destructures a tuple.
+//! mutation, not a token shape): a tuple pattern in the parameter list; a constructor bound to a name
+//! (`let e = Error::Invalid; e(member)`); a `let` that destructures a tuple.
 
 use super::scan::raw_echoes;
 
 /// Shapes that must give at least one raw echo.
 const FLAGGED: &[(&str, &str)] = &[
+    (
+        "a match arm that rebinds the parameter",
+        "pub fn f(member: String) -> Error { match member { m => Error::Invalid(m) } }",
+    ),
+    (
+        "a match arm with mut that rebinds the parameter",
+        "pub fn f(member: String) -> Error { match member { mut m => { m.push('x'); Error::Invalid(m) } } }",
+    ),
+    (
+        "an if let that rebinds the parameter",
+        "pub fn f(member: String) -> Error { if let Some(m) = Some(member) { Error::Invalid(m) } else { Error::Busy(String::new()) } }",
+    ),
+    (
+        "an if let of an Ok that holds the parameter",
+        "pub fn f(member: String) -> Error { if let Ok(m) = Ok(member) { Error::Invalid(m) } else { Error::Busy(String::new()) } }",
+    ),
+    (
+        "an if let of the parameter itself",
+        "pub fn f(member: String) -> Error { if let m = member { Error::Invalid(m) } else { Error::Busy(String::new()) } }",
+    ),
+    (
+        "a struct pattern that takes the field",
+        "pub fn f(r: PReq) -> Error { let PReq { member, .. } = r; Error::Invalid(member) }",
+    ),
     (
         "a message built with write!",
         "fn f(member: &str) -> Error { let mut s = String::new(); write!(s, \"bad {member}\").ok(); Error::Invalid(s) }",
@@ -69,6 +93,26 @@ const FLAGGED: &[(&str, &str)] = &[
 
 /// Neighbours that are not echoes.
 const NOT_FLAGGED: &[(&str, &str)] = &[
+    (
+        "a match arm of a shown value",
+        "pub fn f(member: String) -> Error { match member { m => Error::Invalid(shown(&m)) } }",
+    ),
+    (
+        "a match of a parameter that was rebound to a shown value",
+        "pub fn f(member: String) -> Error { let member = shown(&member); match member { m => Error::Invalid(m) } }",
+    ),
+    (
+        "an if let of something that is not a parameter",
+        "pub fn f(member: String) -> Error { if let Some(m) = lookup() { Error::Invalid(m) } else { Error::Busy(String::new()) } }",
+    ),
+    (
+        "a match of a parameter that is not text",
+        "pub fn f(k: Kind) -> Error { match k { x => Error::Invalid(label(x)) } }",
+    ),
+    (
+        "a struct pattern of a value that is not a parameter",
+        "pub fn f() -> Error { let PReq { member, .. } = read(); Error::Invalid(shown(&member)) }",
+    ),
     (
         "a byte counter that grows by a length",
         "fn f(chunk: &[u8], total: &mut usize) -> Error { *total += chunk.len(); Error::Invalid(shown(total)) }",
