@@ -40,7 +40,7 @@
   "agents_note": "agents, units and shared_files are generated per size by fixtures/scale/gen.py (scenario_map) and merged in by run.py; they are empty here on purpose.",
   "metrics": {
     "primary": "units_per_usd",
-    "secondary": ["messages_per_agent", "read_context_tokens_per_member", "hook_digest_bytes_per_member", "max_coord_result_chars", "units_per_agent_turn", "units_completed", "git_conflicts", "overwrites", "duplicate_work", "wall_s", "units_per_usd_ratio"],
+    "secondary": ["coordination_context_tokens_per_member", "tickets_per_agent_minute", "messages_per_agent", "read_context_tokens_per_member", "hook_digest_bytes_per_member", "max_coord_result_chars", "units_per_agent_turn", "units_completed", "git_conflicts", "overwrites", "duplicate_work", "wall_s", "units_per_usd_ratio"],
     "definitions": {
       "units_completed": "Modules that pass the hidden oracle checks on the final main (0 to M, M = 2 x agents: 16 or 32). The checker's unit checks; a ticket is complete when both of its modules count (tickets_completed).",
       "messages_per_agent": "Messages posted, counted from the stream (a klatch post, dm, ask or answer command, or a SendMessage call) over all agents, divided by the number of agents.",

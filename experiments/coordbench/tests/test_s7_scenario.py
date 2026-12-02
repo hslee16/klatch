@@ -51,6 +51,18 @@ class TestScenarioFile(unittest.TestCase):
         self.assertTrue(self.scn["scale_metrics"])
         self.assertEqual(self.scn["units"], {}, "the unit map is generated per size")
 
+    def test_the_scenario_reports_what_the_spec_names_as_its_primaries(self):
+        # SPEC section 3 (S7) names the coordination context tokens per member (a curve over team size) and the throughput
+        # per agent as the primaries. `metrics.primary` is the single headline scalar the scaling verdict is built on
+        # (units per dollar, the cost-normalised form of throughput); the two named measures are always reported
+        # beside it, defined, and the SPEC says how they relate (#1529).
+        m = self.scn["metrics"]
+        for k in ("coordination_context_tokens_per_member", "tickets_per_agent_minute"):
+            self.assertIn(k, m["secondary"], k)
+            self.assertIn(k, m["definitions"], k)
+        spec = open(os.path.join(os.path.dirname(__file__), "..", "SPEC.md"), encoding="utf-8").read()
+        self.assertIn("`metrics.primary` of `scenarios/s7.json`", spec)
+
     def test_the_variants_match_the_fixture(self):
         for v, n in (("n8", 8), ("n16", 16)):
             f = fx(v)
