@@ -448,8 +448,8 @@ fn a_client_that_half_closes_in_the_middle_of_a_request_gets_a_prompt_clean_end_
     let answer = text(&answer);
     assert_eq!(end, End::Clean, "{answer:?}");
     assert!(
-        answer.is_empty() || answer.starts_with("HTTP/1.1 400"),
-        "wanted no answer or a 400 for a request cut short, got {answer:?}"
+        answer.starts_with("HTTP/1.1 400"),
+        "wanted a 400 for a request cut short (#1635), got {answer:?}"
     );
     assert!(
         started.elapsed() < Duration::from_secs(3),
@@ -473,8 +473,8 @@ fn a_client_that_half_closes_in_the_middle_of_a_request_gets_a_prompt_clean_end_
     let answer = text(&answer);
     assert_eq!(end, End::Clean, "{answer:?}");
     assert!(
-        answer.is_empty() || answer.starts_with("HTTP/1.1 400"),
-        "{answer:?}"
+        answer.starts_with("HTTP/1.1 400"),
+        "a half-close inside the head is answered with a 400 too (#1635): {answer:?}"
     );
     assert!(started.elapsed() < Duration::from_secs(3));
 }

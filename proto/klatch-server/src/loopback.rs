@@ -236,8 +236,11 @@ pub enum Fault {
     LengthRequired,
     /// `Transfer-Encoding` (chunked bodies are not read).
     Unsupported,
-    /// The client went away mid-request: nothing to answer.
+    /// The client reset the connection, or closed it before sending any byte (a probe): nothing to answer.
     Closed,
+    /// The client sent part of a request and then ended its side (a FIN, or a TLS close_notify through the bridge): it can
+    /// still read, so it is told (#1635). Distinct from `Closed`, where there is nobody to tell.
+    Truncated,
 }
 
 impl Fault {
@@ -250,6 +253,7 @@ impl Fault {
             Fault::Malformed(why) => Response::new(400, why),
             Fault::LengthRequired => Response::new(411, "content-length required"),
             Fault::Unsupported => Response::new(501, "transfer-encoding is not supported"),
+            Fault::Truncated => Response::new(400, "request ended before it was complete"),
             Fault::Closed => return None,
         })
     }
@@ -340,7 +344,7 @@ fn read_some(stream: &mut TcpStream, buf: &mut [u8], deadline: Instant) -> Resul
         .map_err(|_| Fault::Closed)?;
     loop {
         match stream.read(buf) {
-            Ok(0) => return Err(Fault::Closed),
+            Ok(0) => return Err(Fault::Truncated),
             Ok(n) => return Ok(n),
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
@@ -371,7 +375,11 @@ pub fn read_head(
         if buf.len() > limits.max_head {
             return Err(Fault::HeadTooLarge);
         }
-        let n = read_some(stream, &mut chunk, deadline)?;
+        let n = match read_some(stream, &mut chunk, deadline) {
+            // nothing of the request had arrived: a probe that connected and closed, not a request cut short
+            Err(Fault::Truncated) if buf.is_empty() => return Err(Fault::Closed),
+            other => other?,
+        };
         buf.extend_from_slice(&chunk[..n]);
     }
 }
