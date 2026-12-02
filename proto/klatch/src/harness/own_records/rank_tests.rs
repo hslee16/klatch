@@ -43,6 +43,39 @@ fn the_scan_bound_is_65536_names_and_covers_what_is_opened() {
     const _: () = assert!(MAX_SCANNED >= MAX_OPENED && MAX_OPENED >= MAX_ENTRIES);
 }
 
+/// #1656: nothing pinned the production bound (a mutant that removed it survived), because every other test passes its own small
+/// `scanned`. This builds the one directory that is large enough: exactly the bound, then a few over.
+#[test]
+fn the_production_scan_looks_at_no_more_than_max_scanned_entries_and_says_when_it_stopped_short() {
+    let d = crate::store::test_dir::TestDir::new("scan-cap");
+    let make = |from: usize, to: usize| {
+        for n in from..=to {
+            std::fs::File::create(d.join(format!("{n}.json"))).unwrap();
+        }
+    };
+    let nobody_runs: HashSet<u32> = HashSet::new();
+    // exactly the bound: every name is looked at and nothing was left out, so the pass is not cut
+    make(1, MAX_SCANNED);
+    assert_eq!(wanted_names(&d, |_| true).unwrap().len(), MAX_SCANNED);
+    let whole = scan_records(&d, Some(&nobody_runs), |_| None).unwrap();
+    assert!(
+        !whole.truncated,
+        "a directory of exactly the bound is read whole"
+    );
+    // a few over: the listing stops at the bound, and with no pid running only the entry bound can say the pass was cut
+    make(MAX_SCANNED + 1, MAX_SCANNED + 5);
+    assert_eq!(
+        wanted_names(&d, |_| true).unwrap().len(),
+        MAX_SCANNED,
+        "the production listing looks at no more than the bound"
+    );
+    let cut = scan_records(&d, Some(&nobody_runs), |_| None).unwrap();
+    assert!(
+        cut.truncated,
+        "five entries beyond the bound are unlooked at, and the pass says so"
+    );
+}
+
 fn valid(dir: &Path, pid: u32) {
     let json = format!(
         r#"{{"pid":{pid},"sessionId":"s{pid}","cwd":"/w","procStart":"x","pidDomain":"darwin"}}"#
