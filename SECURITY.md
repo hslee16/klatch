@@ -179,7 +179,10 @@ Supported versions: the newest release only, the current practice and not a poli
   taken and the line says `ALERT`. At start nothing older exists, so an expired CRL still starts the server with a warning.
   **Replace the CA and CRL files by rename, never by rewriting in place:** a rewrite cut between PEM blocks parses as valid
   with fewer CRLs or CAs. The build runs on its own thread with a 5 second bound; stopping the server abandons a build
-  that is still running. Signals are coalesced (at most one reload running,
+  that is still running. A build hung in a read that cannot be cancelled (a stalled network mount such as NFS) keeps further
+  reloads out until it has been stuck for 120 seconds; the next reload then gives it up, logs that a restart is needed to
+  end its thread, and runs. At most 3 stuck builds are given up in a run, after which a stuck build blocks reload until
+  it finishes or the server is restarted. A late answer from a given-up build is never applied. Signals are coalesced (at most one reload running,
   one pending, one start per half second), the handler only sets a flag, flags and file names are not re-read (no new
   address or limit), and the plain `http` server catches SIGHUP and ignores it (it survives closing its terminal and keeps its port). **Denial of service:** any peer that can reach the port
   can open connections without a certificate. A handshake deadline (3 s), a cap on connections in the handshake (a
