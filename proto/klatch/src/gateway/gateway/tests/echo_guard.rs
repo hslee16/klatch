@@ -32,6 +32,7 @@ mod items;
 mod lex;
 mod log_fields;
 mod moved;
+mod numeric_cast;
 mod roots;
 mod rules;
 mod scan;
