@@ -242,9 +242,9 @@ fn counts_are_exact_and_grammatical() {
     );
 }
 
-#[path = "summary_tests/commands.rs"]
+#[path = "summary_tests/commands_tests.rs"]
 mod commands;
-#[path = "summary_tests/cuts.rs"]
+#[path = "summary_tests/cuts_tests.rs"]
 mod cuts;
-#[path = "summary_tests/gather_rooms.rs"]
+#[path = "summary_tests/gather_rooms_tests.rs"]
 mod gather_rooms;
