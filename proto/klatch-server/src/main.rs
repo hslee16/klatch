@@ -14,6 +14,10 @@ mod der;
 #[cfg(test)]
 mod der_cert_tests;
 #[cfg(test)]
+mod der_diff_tests;
+#[cfg(test)]
+mod der_legacy;
+#[cfg(test)]
 mod der_tests;
 mod forwarded;
 mod forwarded_report;

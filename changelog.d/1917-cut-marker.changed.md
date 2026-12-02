@@ -1,0 +1,1 @@
+- A cut (truncated) text in a hook line, the board, the pre-edit warning and the payload of a handoff shown by `read` and `wait` now ends in `[cut]` instead of `...`, so it can no longer be mistaken for an uncut path or payload that really ends in dots. The marks of escaped text (`\...`, `\..`) are unchanged (#1917, #1924).

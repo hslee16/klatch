@@ -31,8 +31,11 @@ core feature is added by this section (DESIGN section 20 rule 14).
 
 ## Factory conventions
 
-Two conventions for any factory, both built from what klatch already has: no new wire surface, schema or command (DESIGN
-section 20 rule 14). Behaviour claims below are pinned by `proto/klatch/tests/factory_conventions.rs`.
+Conventions for any factory, all built from what klatch already has: no new wire surface, schema or command (DESIGN
+section 20 rule 14). Behaviour claims below are pinned by `proto/klatch/tests/factory_conventions.rs` (closure, proof,
+claims) and `proto/klatch/tests/factory_queue_decisions.rs` (decisions, the backend contract, the review queue); the
+agreement of this text with the tests and with `proto/scripts/team` is checked by
+`clients/recipes/test_factory_conventions_doc.py` and `clients/recipes/test_factory_review_doc.py`.
 
 ### Closing a job, and proving it (#2002, #2003)
 
@@ -84,6 +87,101 @@ refusal names the target and the holder (`a_fingerprint_claim_excludes_a_second_
   claiming command, and `klatch anchor done ID` releases it
   (`a_fingerprint_claim_outlives_the_claiming_command_and_anchor_done_releases_it`).
 - This is in-flight exclusion only. Permanent never-twice memory of a problem is outside klatch: it is the tracker's.
+
+### Owner decisions that outlive a run (#2004)
+
+A line's owner is asked a judgment call once and the answer is found by every later job. It is the existing `decision:` ask
+class, in a room that is outside any run:
+
+1. Keep one room per line for decisions, named `decisions.<line>` (for example `decisions.parser`). It is an ordinary
+   room, not a run room, so `klatch run end` does not delete it (`a_decisions_room_outside_any_run_survives_run_end_and_a_later_run_finds_the_answer`).
+   A decision asked in a `run.<id>.*` room is deleted at `run end` (`a_decision_asked_in_a_room_of_a_run_is_deleted_at_run_end`).
+2. Before asking, run `klatch find decisions.<line> "<need>"`. It lists answered asks that match by substring or by two shared
+   keywords, and reads the newest 5000 messages of the room (#2025).
+3. When nothing matches, ask `klatch ask decisions.<line> "decision: <need>"`. The owner answers with `klatch answer`; the
+   asker closes it with `closed #N ok` (or `closed #N unresolved`).
+4. The next job's `find` returns the answer, closed ok, to any member
+   (`an_answered_decision_ask_in_a_decisions_room_is_found_by_a_later_member`).
+
+- An answer carries no scope tag. An ask `scope` (#1171) says who may answer; it does not label an answer with a line or a path.
+  Name the line in the room, and the path or topic in the ask text.
+- klatch does not interpret an answer. A decision the factory must obey (a rule, not a preference) belongs in the guidance
+  files the workers read or in the tracker; `find` only recalls what was said. A rephrased question can miss, by design.
+
+### The backend contract: swap the coding agent under a worker (#2006)
+
+A backend is the coding agent a worker calls. A launcher can run any backend as a verified member if it does exactly this.
+klatch spawns nothing; the launcher does. The tested no-model flow is `clients/recipes/launcher-demo.sh` (run in CI).
+`clients/recipes/claude-code-worker.py` is not a tested instance: it was run once (2026-11-14), calls a model, and is not in CI.
+
+| Step | The backend's process gets | Pinned by |
+|---|---|---|
+| Spawn | an environment with `KLATCH_HOME` and `KLATCH_IDENTITY_FILE=<bundle path>`; no name, no `KLATCH_NAME` | `a_worker_with_a_bundle_is_a_verified_member_from_its_first_action` |
+| A new bundle per launch | a new bundle for each launch of the process, including a resumed one: a revoked bundle stays revoked, and the pool holds more bundles than workers (#1935) | `a_new_launch_gets_a_new_bundle_and_a_revoked_one_stays_revoked`, `a_revoked_an_expired_and_a_borrowed_bundle_are_refused` |
+| Secrets stay out | no `KLATCH_KEY_DIR` (the store key directory) and no model API key unless the backend itself needs one; a launcher that forwards its whole environment gives both away (RESEARCH-NOTES section 58.3, item 4) | `a_typed_name_cannot_be_added_on_top_of_a_bundle` |
+| Hooks | installed once at user scope by `klatch init`; the agent's own first-run screens (theme, trust, login) are a human step the launcher must preseed (RESEARCH-NOTES section 58.3, item 2) | `a_worker_at_the_lowest_clearance_works_and_a_hook_with_a_bad_bundle_says_so` |
+| Wait | `klatch wait ROOM --only PREFIX --timeout S`, or the client library; never a shell loop | see "How a worker waits" |
+| Exit | the SessionEnd hook revokes the worker's own credential; the launcher also runs `klatch anchor done <item>` (a worker cannot report its own work done) | `a_worker_whose_session_ends_loses_its_credential`, `a_worker_cannot_report_work_done_and_a_bad_anchor_is_refused` |
+
+The contract names no agent: klatch sees a member with a credential, not the process behind it. That is shown with what
+already exists, and no new stub was added: a process with only a bundle path and a Codex-shaped environment is the same
+verified member (`a_backend_that_is_not_claude_code_is_the_same_verified_member_when_given_only_a_bundle_path`),
+`proto/klatch/tests/codex_identity.rs` runs a second agent's hook identity, and the fake agent of `experiments/coordbench`
+(`fake_agent.py`, no model) drives the same commands. Swapping a backend changes the launcher's spawn line and nothing in klatch.
+
+### How a merged job may be labelled (#2007)
+
+Outcome words only. Closure is already a `job.closed` handoff with an `outcome` word (`pr`, `duplicate`, `already-fixed`,
+`no-repro`, `declined`, above). A factory that wants to say how a merged job went adds one more key to the same payload, `merge`,
+with one of four words:
+
+| `merge` | meaning |
+|---|---|
+| `clean` | merged as the worker made it |
+| `automated-fixes` | merged after bot or CI driven fixes |
+| `human-edits` | merged after a person changed the work |
+| `human-authored` | a person finished it; the worker's part was small |
+
+```json
+{"job": "ticket:2002", "outcome": "pr", "ref": "#2031", "merge": "human-edits"}
+```
+
+- klatch stores the word and interprets nothing. The classification input comes from the factory or the tracker: klatch
+  never sees a bot's comments or a person's edits, and `merged: #N` can come from anyone, so it is not evidence of how a job went.
+- A history report by line and outcome waits for a real factory run, which gives it data to be checked against. When it exists
+  it is a script that reads room history: a script, never core or a dashboard.
+
+### The review queue: a worker never merges its own work (#2008)
+
+The rule of a factory is that the worker does not merge its own work and a human reviews the persistent queue. klatch does
+not enforce that by itself; it pins what it does and lists where it does not.
+
+What klatch does, each pinned by a test:
+
+- There is no merge method: `klatch` has no merge command and reads nothing from the hosting service
+  (`klatch_has_no_merge_command`). Merge words are records: `merged: #N` is a line in a room, and nothing was merged.
+- The review queue is a view over `pr:` and `ready:` messages (the board's prs and queue). It survives the worker: after the
+  worker is done and its credential revoked, the open PR, the queue entry and its `review:` ask are still there
+  (`a_review_queue_view_survives_the_worker_that_made_it_leaving_or_being_revoked`), and an ask of a member whose credential
+  expired stays open (`a_review_ask_by_an_expired_member_stays_open`).
+- The queue state words `integrating:`, `checking:`, `dropped:` are ignored unless an integrator or the human posts them
+  (`a_queue_state_word_from_a_plain_member_is_ignored`).
+- The worker allowlist in `proto/scripts/team` has `gh pr create`, `gh pr view` and `gh pr checks` and no `gh pr merge`; its
+  only other `gh` call is a plain GET of the worker's own ticket, and a push is only to the worker's own branch
+  (`test_the_worker_allowlist_has_no_merge_command` in `clients/recipes/test_factory_review_doc.py`).
+
+Gaps found, where klatch does not give the property today (no behaviour was changed for them in this change):
+
+| Gap | Behaviour | Issue |
+|---|---|---|
+| A worker closes its own `review:` ask | an ask is ended only by its asker, so the asker posting `closed #N ok` empties it; the owner's close does nothing (`only_the_asker_closes_an_ask_so_a_worker_can_close_its_own_review_ask`) | #2033 |
+| `merged: #N` from anyone drops the PR | a plain member's `merged: #7` is only a record, but the PR leaves open PRs and the queue, and no `merged` state shows (`a_merged_word_from_a_plain_member_is_only_a_record_but_it_hides_the_pull_request`) | #2034 |
+
+An expired or revoked member's ask was untested in the research and is now pinned: it stays open, so it is not a gap.
+
+Outside klatch, and decisive: whether a worker can merge is decided by the token the launcher gives it (token scope) and by
+branch protection and required reviews on the hosting service. klatch cannot stop a worker that holds a token that can merge.
+A factory that needs the invariant gives workers a token that cannot, and requires a human review in branch protection.
 
 ## What a launcher does, in order
 
