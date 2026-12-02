@@ -508,9 +508,9 @@ pub(super) fn find(t: &dyn Transport, room: &str, text: &str) -> Result<()> {
             a.answer_by,
             a.answer_seq,
             closed,
-            flat(&a.text),
+            body_flat(&a.text),
             klatch::domain::refs_mark(&a.refs),
-            flat(&a.answer)
+            body_flat(&a.answer)
         );
     }
     if found.len() > FIND_MAX_SHOWN {
@@ -530,7 +530,7 @@ pub(super) fn handoff_suffix(m: &klatch::domain::Message) -> String {
     };
     match &m.payload {
         Some(p) => {
-            let flat_p = flat(p);
+            let flat_p = body_flat(p);
             let shown: String = flat_p.chars().take(240).collect();
             let more = if flat_p.chars().count() > 240 {
                 "..."

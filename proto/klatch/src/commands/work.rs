@@ -208,7 +208,7 @@ pub(super) fn asks(ctx: &Ctx, room: &str) -> Result<()> {
             a.seq,
             a.sender,
             klatch::domain::secs_between(ctx.now, a.ts),
-            flat(&a.text)
+            body_flat(&a.text)
         );
         // what the ask points at (#1318): inert text, one line each
         for line in klatch::domain::ref_lines(&a.refs, false) {
