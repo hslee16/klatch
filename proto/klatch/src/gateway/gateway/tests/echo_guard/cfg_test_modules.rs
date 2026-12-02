@@ -19,9 +19,9 @@ fn names(dir: &std::path::Path) -> Vec<String> {
 fn a_module_declared_cfg_test_is_left_out_and_the_others_are_read() {
     let tmp = TestDir::new("cfg_test_modules");
     let dir: &std::path::Path = &tmp;
-    let mod_rs = "mod shipped;\n#[cfg(test)]\nmod a;\n#[cfg(test)]\n#[cfg(target_os = \"linux\")]\nmod b;\n#[cfg(not(test))]\nmod d;\n#[cfg(feature = \"x\")]\nmod e;\n#[cfg(test)]\npub mod p;\n";
+    let mod_rs = "mod shipped;\n#[cfg(test)]\nmod a;\n#[cfg(test)]\n#[cfg(target_os = \"linux\")]\nmod b;\n#[cfg(not(test))]\nmod d;\n#[cfg(feature = \"x\")]\nmod e;\n#[cfg(test)]\npub mod p;\n#[cfg(test)]\n#[allow(dead_code)]\npub(crate) mod q;\n#[cfg(test)]\npub(super) mod r;\n";
     std::fs::write(dir.join("mod.rs"), mod_rs).unwrap();
-    for f in ["shipped", "a", "b", "d", "e", "p", "undeclared"] {
+    for f in ["shipped", "a", "b", "d", "e", "p", "q", "r", "undeclared"] {
         std::fs::write(dir.join(format!("{f}.rs")), "fn f() {}\n").unwrap();
     }
     assert_eq!(
@@ -36,4 +36,21 @@ fn a_directory_without_a_mod_rs_reads_every_file() {
     let dir: &std::path::Path = &tmp;
     std::fs::write(dir.join("a.rs"), "fn f() {}\n").unwrap();
     assert_eq!(names(dir), ["a.rs"]);
+}
+
+#[test]
+fn a_module_of_a_directory_declared_in_the_file_beside_it_is_found_too() {
+    let tmp = TestDir::new("cfg_test_modules_beside");
+    let root: &std::path::Path = &tmp;
+    let dir = root.join("pii");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(
+        root.join("pii.rs"),
+        "mod kept;\n#[cfg(test)]\n#[path = \"x\"]\nmod tests_digits;\n",
+    )
+    .unwrap();
+    for f in ["kept", "tests_digits"] {
+        std::fs::write(dir.join(format!("{f}.rs")), "fn f() {}\n").unwrap();
+    }
+    assert_eq!(names(&dir), ["kept.rs"]);
 }

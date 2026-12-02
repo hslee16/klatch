@@ -109,7 +109,6 @@ jev/error.rs	fmt	"Jev answered HTTP {status} ({})"	status	an HTTP status code, a
 jev/error.rs	fmt	"Jev answered HTTP {status} ({})"	t.name()	ErrorType::name returns one of three &'static str names
 jev/error.rs	fmt	"the Jev reply was refused: {why}"	why	every `why` of the Jev errors is a &'static str chosen in the code (RequestError, JevError::Malformed): no variant holds a reply body or a caller value
 jev/error.rs	fmt	"the request was not sent: {why}"	why	every `why` of the Jev errors is a &'static str chosen in the code (RequestError, JevError::Malformed): no variant holds a reply body or a caller value
-jev/http/live.rs	record	"jev_live {line}"	line	the jev_live report line is a status and an error_type from the fixed set, in the live test only (no reply body, no key)
 harness/negotiate.rs	parse	"capability {word} is listed twice"	word	a capability name that Capability::parse has just accepted (one of the fixed names), listed a second time
 harness/negotiate.rs	parse	"unknown mode {other:?}; use refuse or flag"	other	the mode word of the operator's own --require argument, shown back on their terminal debug-quoted
 harness/codex_record.rs	prune	"{}.json"	rec.pid	a process id, a number
@@ -178,3 +177,24 @@ client.rs	fmt	"{}: {}"	e.code	the code and message of the gateway's own error fr
 client.rs	fmt	"{}: {}"	e.message	the code and message of the gateway's own error frame, which this guard keeps free of raw caller values; shown to the caller that made the request
 init_codex.rs	refuse_claude_only	"{flag} is for Claude Code's settings; with --codex klatch writes only Codex's hooks.json (the synchronous hooks, never the wake or claim hooks)"	flag	the name of a command-line flag the operator typed (--wake and the like), shown back on their own terminal
 init_codex.rs	run	"{}: {e}; nothing was written"	e	the error of merging the Codex hooks (fixed sentences about the hooks.json it expects) after shown_path of the file, on the operator's own terminal
+domain/hook.rs	fmt	"\\\\u{:04x}"	casu32	a character code written in hex, a number
+domain/pre_edit.rs		"<shadows shown>"	shown	pre_edit::shown is its own cut-and-escape of a path for the pre-edit line (plain alphabet, a cut mark), not a pass-through, and the base of clip: its output is safe text
+domain/router.rs	parse	"a rule is prefix=member, not {text}"	text	the rule text of the operator's own `--rule` argument of klatch router, shown back on their own terminal
+domain/ask_refs.rs	check_kind_value	"ref {n}: a {} ref is {want}"	n	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_kind_value	"ref {n}: a {} ref is {want}"	r.kind	the kind was checked by valid_ref_kind (1 to MAX_KIND_CHARS of a-z 0-9 _ . -) before check_value runs, so it holds no control or hidden character
+domain/ask_refs.rs	check_kind_value	"ref {n}: a {} ref is {want}"	want	a literal sentence chosen by the match on the ref kind just above
+domain/ask_refs.rs	check_label	"ref {n}: the label has a control character; it is one line of text"	n	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_label	"ref {n}: the label is empty"	n	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_label	"ref {n}: the label is over {MAX_LABEL_BYTES} bytes; nothing was cut, shorten it"	n	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_refs	"an ask carries at most {MAX_REFS} refs and this one has {}; nothing was cut, send fewer"	refs.len()	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_refs	"ref {n} carries a credential ({why}); {}"	n	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_refs	"ref {n} carries a credential ({why}); {}"	why	the reason url_credential returns is a &'static str phrase (`a user name or password in the URL`, ...) chosen in the code and never repeats the credential
+domain/ask_refs.rs	check_refs	"ref {n}: bad kind: 1 to {MAX_KIND_CHARS} characters of a-z 0-9 _ . -"	n	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_refs	"the refs total {total} bytes and the most an ask carries is {MAX_TOTAL_BYTES}; nothing was cut, send less"	total	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_snippet	"ref {n}: the snippet is empty"	n	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_snippet	"ref {n}: the snippet is over {MAX_SNIPPET_BYTES} bytes; nothing was cut, send the relevant part"	n	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_value	"ref {n}: the value has a control character; it is one line of text"	n	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_value	"ref {n}: the value is empty"	n	a ref number or a count or a byte total, a number
+domain/ask_refs.rs	check_value	"ref {n}: the value is over {MAX_VALUE_BYTES} bytes; nothing was cut, shorten it or put the text in a snippet"	n	a ref number or a count or a byte total, a number
+domain/text.rs		"<shadows shown>"	shown	the definition of the real shown: it escapes what it is given (the guard's own helper)
+domain/cascade_judge.rs	new	"the {name} threshold must be a number from 0 to 1"	name	the name is one of three literals (deny, allow, redact) of the loop just above
