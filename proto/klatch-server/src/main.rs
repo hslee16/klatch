@@ -1,5 +1,5 @@
 //! `klatch-server` (epic #1056). Phase 1 (#1057) is one subcommand: `klatch-server channel`, a stdio MCP server that is
-//! `klatch mcp --stdio` (same member setup, same nine tools) and also a Claude Code channel: it declares
+//! `klatch mcp --stdio` (same member setup, same ten tools) and also a Claude Code channel: it declares
 //! `experimental['claude/channel']` and pushes `notifications/claude/channel` for messages addressed to its member.
 //! Phase 2 (#1058) adds `--webhook ADDR`, a loopback-only listener for `gh webhook forward` (modules `loopback` and
 //! `webhook`). Without that option it opens no network socket; it never starts a program. Step 2 of epic #13 (#102) adds

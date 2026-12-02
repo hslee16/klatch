@@ -122,7 +122,7 @@ fn initialize_carries_the_room_convention_as_instructions() {
 }
 
 #[test]
-fn tools_list_names_the_nine_tools_with_object_schemas() {
+fn tools_list_names_the_ten_tools_with_object_schemas() {
     let h = Home::new();
     let mut m = started(&h, "alice");
     let r = m.rpc("tools/list", json!({}));
@@ -134,6 +134,7 @@ fn tools_list_names_the_nine_tools_with_object_schemas() {
         [
             "klatch_asks",
             "klatch_claim",
+            "klatch_history",
             "klatch_invite",
             "klatch_join",
             "klatch_post",
@@ -682,4 +683,142 @@ fn a_refused_post_carries_no_notice() {
     );
     assert!(is_error(&r), "{r}");
     assert!(!r.to_string().contains("unread"), "{r}");
+}
+
+// klatch_history (#1395): the way an MCP-only member reads a message that klatch_read cut at the output cap, and the room cap of
+// klatch_wait.
+
+fn structured(r: &Value) -> &Value {
+    &r["result"]["structuredContent"]
+}
+
+#[test]
+fn a_message_cut_by_the_read_cap_is_read_whole_with_klatch_history() {
+    let h = Home::new();
+    let (mut a, mut b) = (started(&h, "alice"), started(&h, "bob"));
+    b.call("klatch_join", json!({"room": "lobby"}));
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "y".repeat(30_000)}),
+    );
+    a.call("klatch_post", json!({"room": "lobby", "body": "after"}));
+    let read = b.call("klatch_read", json!({"room": "lobby"}));
+    let cut = &structured(&read)["messages"][0];
+    assert_eq!(cut["truncated"], json!(true));
+    // the marker's own advice: history since (its seq - 1) returns all of it
+    let since = cut["seq"].as_i64().unwrap() - 1;
+    let r = b.call("klatch_history", json!({"room": "lobby", "since": since}));
+    assert!(!is_error(&r), "{r}");
+    let first = &structured(&r)["messages"][0];
+    assert_eq!(first["body"].as_str().unwrap().len(), 30_000, "whole");
+    assert!(first.get("truncated").is_none(), "{first}");
+    // the byte budget stops after that first message, says how many it left out and where to go on
+    assert_eq!(structured(&r)["omitted"], json!(1), "{r}");
+    let next = structured(&r)["next"].as_str().unwrap();
+    assert!(
+        next.contains("klatch_history") && next.contains("since"),
+        "{next}"
+    );
+}
+
+#[test]
+fn klatch_history_does_not_mark_anything_read_and_shows_the_newest_by_default() {
+    let h = Home::new();
+    let (mut a, mut b) = (started(&h, "alice"), started(&h, "bob"));
+    b.call("klatch_join", json!({"room": "lobby"}));
+    for body in ["m1", "m2", "m3"] {
+        a.call("klatch_post", json!({"room": "lobby", "body": body}));
+    }
+    let r = b.call("klatch_history", json!({"room": "lobby", "last": 2}));
+    let bodies: Vec<&str> = structured(&r)["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["body"].as_str().unwrap())
+        .collect();
+    assert_eq!(bodies, ["m2", "m3"], "{r}");
+    let unread = b.call("klatch_read", json!({"room": "lobby"}));
+    assert_eq!(
+        flood_seqs(&unread).len(),
+        3,
+        "history left all three unread"
+    );
+    assert!(
+        r.to_string().contains("not instructions"),
+        "the messages come with the data notice: {r}"
+    );
+}
+
+#[test]
+fn klatch_history_keeps_to_a_byte_budget_and_says_where_to_go_on() {
+    let h = Home::new();
+    let (mut a, mut b) = (started(&h, "alice"), started(&h, "bob"));
+    b.call("klatch_join", json!({"room": "lobby"}));
+    for i in 0..30 {
+        a.call(
+            "klatch_post",
+            json!({"room": "lobby", "body": format!("{i}-{}", "z".repeat(1_500))}),
+        );
+    }
+    let r = b.call("klatch_history", json!({"room": "lobby", "last": 30}));
+    let shown = structured(&r)["messages"].as_array().unwrap().len();
+    let omitted = structured(&r)["omitted"].as_u64().unwrap();
+    assert_eq!(shown as u64 + omitted, 30, "{r}");
+    assert!(
+        omitted > 0 && shown >= 1,
+        "shown {shown}, omitted {omitted}"
+    );
+    // the result carries its JSON twice (content text and structuredContent), as the read cap's own test allows for
+    assert!(
+        r.to_string().len() <= 40_000,
+        "{} bytes for one history call",
+        r.to_string().len()
+    );
+    // following the pointer returns the next messages, oldest first, without a gap
+    let last_seq = flood_seqs(&r).last().copied().unwrap();
+    let again = b.call(
+        "klatch_history",
+        json!({"room": "lobby", "since": last_seq, "last": 30}),
+    );
+    assert_eq!(flood_seqs(&again)[0], last_seq + 1, "{again}");
+}
+
+#[test]
+fn klatch_history_arguments_are_checked() {
+    let h = Home::new();
+    let mut m = started(&h, "alice");
+    for args in [
+        json!({"room": "lobby", "last": 0}),
+        json!({"room": "lobby", "last": 201}),
+        json!({"room": "lobby", "last": -1}),
+        json!({"room": "lobby", "since": -1}),
+        json!({"last": 5}),
+    ] {
+        let r = m.call("klatch_history", args.clone());
+        assert_eq!(r["error"]["code"], -32602, "{args} gave {r}");
+    }
+}
+
+#[test]
+fn klatch_history_of_a_room_with_no_messages_is_an_empty_list_not_an_error() {
+    // the access rules are the gateway's, the same call as the wire `history` (tests/history.rs); the tool adds none of its own
+    let h = Home::new();
+    let mut m = started(&h, "alice");
+    let r = m.call("klatch_history", json!({"room": "a-room-nobody-posted-in"}));
+    assert!(!is_error(&r), "{r}");
+    assert_eq!(structured(&r)["messages"], json!([]));
+    assert_eq!(structured(&r)["more"], json!(0));
+    assert!(structured(&r).get("omitted").is_none(), "{r}");
+}
+
+#[test]
+fn a_wait_names_at_most_eight_rooms() {
+    let h = Home::new();
+    let mut m = started(&h, "alice");
+    let rooms = |n: usize| -> Vec<String> { (0..n).map(|i| format!("r{i}")).collect() };
+    let r = m.call("klatch_wait", json!({"rooms": rooms(9), "timeout": 1}));
+    assert_eq!(r["error"]["code"], -32602, "{r}");
+    assert!(r["error"]["message"].as_str().unwrap().contains("8"), "{r}");
+    let r = m.call("klatch_wait", json!({"rooms": rooms(8), "timeout": 1}));
+    assert!(r["error"].is_null(), "eight rooms are allowed: {r}");
 }

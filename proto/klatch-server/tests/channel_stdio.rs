@@ -4,7 +4,7 @@
 //!
 //! What this verifies: the initialize result declares the channel capability, a post by another member produces exactly
 //! one notification with the meta keys and no message text, a muted room (not mentioned) and a message older than the
-//! server produce none, and the nine tools still list and work. What it cannot verify: that Claude Code loads and shows
+//! server produce none, and the ten tools still list and work. What it cannot verify: that Claude Code loads and shows
 //! the channel (a research preview, interactive sessions only, started with
 //! `--dangerously-load-development-channels server:klatch`).
 
@@ -190,7 +190,7 @@ const QUIET: Duration = Duration::from_millis(2500);
 const SETTLE: Duration = Duration::from_millis(700);
 
 #[test]
-fn initialize_declares_the_channel_capability_and_the_nine_tools_list_and_work() {
+fn initialize_declares_the_channel_capability_and_the_ten_tools_list_and_work() {
     let home = Home::new();
     let mut s = Server::start(&home.0, "alice");
     let init = s.request(
@@ -218,6 +218,7 @@ fn initialize_declares_the_channel_capability_and_the_nine_tools_list_and_work()
         [
             "klatch_asks",
             "klatch_claim",
+            "klatch_history",
             "klatch_invite",
             "klatch_join",
             "klatch_post",
