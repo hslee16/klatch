@@ -205,4 +205,15 @@ mod tests {
         assert_eq!(missing[0].1, klatch::harness::NO_PROCESS_TABLE);
         assert!(lines(&klatch::harness::PS_CANDIDATES).is_empty());
     }
+
+    /// #1692 item 5: `run` reads the real machine, where a `ps` exists and the process table check says nothing, so no
+    /// output tells a `run` that skips it from one that does not (a seam would be a production change). The call is pinned
+    /// by the text of `run` instead.
+    #[test]
+    fn run_checks_the_process_table() {
+        let source = include_str!("mod.rs");
+        let run = source.split("pub fn run(").nth(1).unwrap();
+        let body = run.split("\n}\n").next().unwrap();
+        assert!(body.contains("session::check_process_table(&mut r);"));
+    }
 }
