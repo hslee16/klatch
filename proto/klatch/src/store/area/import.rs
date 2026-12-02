@@ -13,4 +13,9 @@ pub trait ImportStore {
     /// history, it is not a member acting. An importer must not import a body it read without the label key (a placeholder
     /// stands in for it), and `advisory`, `scope` and `refs` are not carried: the store leaves them unset on every message.
     fn import_message(&self, room: &str, message: &Message) -> Result<Posted>;
+
+    /// Import `messages` into `room` in order, all in one transaction (#1579): every rule of `import_message` applies
+    /// to each message, in sequence (so each seq must follow the one before it, and an id repeated inside the batch is
+    /// refused). The first failure is `Error::Invalid` and nothing from the batch is written. An empty batch is a no-op.
+    fn import_messages(&self, room: &str, messages: &[Message]) -> Result<Vec<Posted>>;
 }
