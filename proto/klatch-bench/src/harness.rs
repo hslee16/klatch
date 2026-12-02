@@ -36,12 +36,25 @@ pub struct Session<'a> {
     seq: std::cell::Cell<u64>,
 }
 
+/// The pid domain the real klatch binary uses for this machine: `darwin` on macOS, and on Linux `linux::` and the target of
+/// `/proc/self/ns/pid` (`linux::pid:[<inode>]`, what a real Claude Code writes; #171). The fake sessions share this
+/// process's pid namespace.
 fn domain() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "darwin"
-    } else {
-        std::env::consts::OS
-    }
+    static DOMAIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DOMAIN
+        .get_or_init(|| {
+            if cfg!(target_os = "macos") {
+                "darwin".to_string()
+            } else if cfg!(target_os = "linux") {
+                match std::fs::read_link("/proc/self/ns/pid") {
+                    Ok(link) => format!("linux::{}", link.to_string_lossy()),
+                    Err(_) => "linux".to_string(),
+                }
+            } else {
+                std::env::consts::OS.to_string()
+            }
+        })
+        .as_str()
 }
 
 /// `ps` output for one field of a pid, with the time zone fixed to UTC and whitespace collapsed (the form the

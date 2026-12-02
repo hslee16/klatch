@@ -754,7 +754,7 @@ Observed in this Claude Code session (2.1.323, macOS), one observation each, rea
   sessions stale. `updatedAt` ages ranged from one minute to over four hours for live sessions, so freshness is not
   a liveness test. The `pidDomain` field (`darwin` here) marks which pid space the record belongs to. Not tested:
   a dead pid, a reused pid, and Linux (where start time would come from `/proc`).
-- **Linux (2026-11-18, #171).** Still **not observed**: no real Claude Code registry or `ps` was read on a Linux machine.
+- **Linux (2026-11-18, #171).** Still **not observed**: no real Claude Code registry or `ps` was read on a Linux machine. **Update 2026-12-02: observed, see section 59.** A real record carries `pidDomain` `linux::pid:[<inode>]` and `procStart` in `/proc` clock ticks, so the guesses below about the domain name and the start time were both wrong, and are fixed.
   What exists: CI runs the fake-harness scenarios and the `PsTable` tests on ubuntu against a real process table
   (a symlinked `claude`, `lstart` in UTC), and they pass, so the ancestry, liveness and start-time logic works with
   real procps output. What was added here, by hand and on macOS, is `harness/linux_shaped.rs`: the same code against
@@ -2199,3 +2199,19 @@ Packaged-build telemetry (PostHog and Sentry were not exercised; the AO data dir
 
 ### 58.5 Limits of this run
 One worker, one task, one machine, aarch64, a self-built AO, an uncapped key, a preseeded first-run state. It shows that the pieces start and coexist; it does not show that klatch improves what a factory produces (that is the factory arm of the coordination bench, SPEC section 14).
+
+## 59. A real Claude Code registry on Linux (2026-12-02, Claude Code 2.1.334 from npm, Debian 12 aarch64 in a Docker container, tickets #171, #797)
+A real Claude Code TUI was started in a container (private HOME, no model key, only `platform.claude.com` reachable through a proxy; it makes no model call until a prompt) and its registry file and the `/proc` facts for its process were read twice. Nothing here is from a person's own Linux desktop, from WSL, or from a native-installer copy of Claude Code.
+
+### 59.1 What was observed
+- The record `~/.claude/sessions/<pid>.json` (next to a `<pid>.<hash>.key` file, never opened) had these fields: `pid`, `sessionId`, `cwd`, `startedAt` (milliseconds since the epoch), `procStart`, `version`, `peerProtocol`, `peerFeatures`, `kind` (`interactive`), `entrypoint` (`cli`), `pidDomain`, `messagingSocketPath`, `name`, `nameSource`, `status` and timestamps.
+- `procStart` was `"85117"` for pid 94 and equalled field 22 of `/proc/94/stat`, the process start time in clock ticks since boot (`getconf CLK_TCK` printed 100). `btime` plus ticks over 100 matched `startedAt` to about a second. It is not the `ps -o lstart=` text that macOS records (`TZ=UTC ps -o lstart=` printed `Wed Dec  2 00:47:03 2026` for the same process).
+- `pidDomain` was `"linux::pid:[4026532696]"`: `linux::` and the target of `/proc/<pid>/ns/pid` (`readlink` printed `pid:[4026532696]`, the same as for the observing shell, which shared the namespace). It is not the bare `linux` that `std::env::consts::OS` gives.
+- `ps -o comm=` printed `claude` for the npm-installed program (6 characters, no truncation).
+- `ps` state letters seen for a session and its pty host included `Ssl`; procps on Debian runs the `ps -A -o pid=,ppid=,state=,time=` options the harness uses (the `linux_real` tests pass on it).
+
+### 59.2 What it changed
+Before this, klatch compared a record's `pidDomain` with `linux` and its `procStart` with `ps lstart` text. On a real Linux machine every record therefore read as `OtherDomain` (safe: discovery found no session and the probe said unknown, but nothing worked). Fixed in #171: `this_pid_domain()` is `linux::pid:[<inode>]` on Linux (read from `/proc/self/ns/pid`; the bare `linux` if it cannot be read), and a record whose `procStart` is all digits is compared with the process's start ticks from `/proc/<pid>/stat` (a table that cannot give ticks reads such a record as unreadable, never live), while a record with `lstart` text is compared as before. A record from another pid namespace is still `OtherDomain`.
+
+### 59.3 Not observed
+A native-installer copy of Claude Code (its `comm` may differ from the npm package's, #797 item 2), busybox `ps` (#797 item 4), WSL, a Linux desktop session, a hook run by Claude Code itself (discovery here was read from the registry and `/proc`, not from a hook), a background session (`kind` other than `interactive`), x86_64, and a pid namespace boundary between klatch and Claude Code (a record then reads as another domain, by design).

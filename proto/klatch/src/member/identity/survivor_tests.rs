@@ -400,11 +400,7 @@ fn check_parent(d: &std::path::Path, shell_pid: u32, kid_pid: u32) {
         "this host shows the fake harness as {:?}, not claude",
         info.command
     );
-    let domain = if cfg!(target_os = "macos") {
-        "darwin"
-    } else {
-        std::env::consts::OS
-    };
+    let domain = crate::harness::this_pid_domain();
     let sessions = d.join("home").join(".claude").join("sessions");
     std::fs::create_dir_all(&sessions).unwrap();
     let record = serde_json::json!({

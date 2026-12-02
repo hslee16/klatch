@@ -24,11 +24,8 @@ fn registry(setup: &Setup) -> std::path::PathBuf {
 }
 
 fn domain() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "darwin"
-    } else {
-        std::env::consts::OS
-    }
+    // this machine's own pid domain: `darwin`, or `linux::pid:[<namespace>]` on Linux (#171)
+    klatch::harness::this_pid_domain()
 }
 
 fn record(pid: u32, start: &str, name: &str) -> String {

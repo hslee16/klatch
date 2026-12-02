@@ -40,7 +40,17 @@ pub(crate) fn check_with(
         Lookup::Missing => return Liveness::Dead,
         Lookup::Unreadable => return Liveness::Unreadable,
     };
-    if info.start_utc != rec.proc_start {
+    // A Linux registry record states its start in clock ticks (`/proc/<pid>/stat`, #171); a macOS one states `ps lstart` text.
+    // A record in ticks that this table cannot give ticks for cannot be checked, so it is never live.
+    let started = if is_ticks(&rec.proc_start) {
+        match procs.start_ticks(rec.pid) {
+            Some(ticks) => ticks.to_string() == rec.proc_start,
+            None => return Liveness::Unreadable,
+        }
+    } else {
+        info.start_utc == rec.proc_start
+    };
+    if !started {
         return Liveness::Reused;
     }
     if !is_program(&info.command) {
@@ -49,16 +59,31 @@ pub(crate) fn check_with(
     Liveness::Live
 }
 
-/// The name the harness registry gives the pid space of a system (`pidDomain`): `darwin` for macOS, else the
-/// operating system's own name (`linux`). Whether Claude Code writes `linux` on a real Linux machine is not
-/// observed (#797); a different name there reads as another machine, which is safe.
+fn is_ticks(start: &str) -> bool {
+    !start.is_empty() && start.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The name the harness registry gives the pid space of a system (`pidDomain`) when the system has one name for all of it:
+/// `darwin` for macOS, else the operating system's own name. A real Claude Code on Linux writes `linux::pid:[<inode>]`, the
+/// pid namespace of the process (observed 2026-12-02, Claude Code 2.1.334; see `proc_stat.rs`), which `this_pid_domain` gives
+/// on Linux. A different name reads as another machine, which is safe.
 pub fn pid_domain_for(os: &'static str) -> &'static str {
     if os == "macos" { "darwin" } else { os }
 }
 
-/// The pid domain of this machine.
+/// The pid domain of this process: `darwin` on macOS, `linux::pid:[<inode>]` on Linux (the bare `linux` when the namespace
+/// cannot be read).
 pub fn this_pid_domain() -> &'static str {
-    pid_domain_for(std::env::consts::OS)
+    static DOMAIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DOMAIN
+        .get_or_init(|| {
+            if cfg!(target_os = "linux") {
+                crate::harness::proc_stat::linux_pid_domain()
+            } else {
+                pid_domain_for(std::env::consts::OS).to_string()
+            }
+        })
+        .as_str()
 }
 
 /// True for the Claude Code program name. A background session (registry kind `bg`) rewrites its process title, so
@@ -188,6 +213,84 @@ mod tests {
     fn the_domain_is_still_checked_before_an_unreadable_table() {
         let got = check(&rec(10), &super::fake::UnreadableTable, "linux");
         assert_eq!(got, Liveness::OtherDomain);
+    }
+
+    /// A table whose process also has a start time in clock ticks, as `/proc` gives on Linux.
+    struct WithTicks(FakeTable, u64);
+
+    impl ProcessTable for WithTicks {
+        fn lookup(&self, pid: u32) -> crate::harness::process::Lookup {
+            self.0.lookup(pid)
+        }
+        fn start_ticks(&self, _pid: u32) -> Option<u64> {
+            Some(self.1)
+        }
+    }
+
+    fn linux_rec(pid: u32, start: &str) -> Record {
+        Record {
+            proc_start: start.into(),
+            pid_domain: "linux::pid:[4026532696]".into(),
+            ..rec(pid)
+        }
+    }
+
+    const DOM: &str = "linux::pid:[4026532696]";
+
+    #[test]
+    fn a_linux_record_that_states_its_start_in_ticks_is_live_when_the_ticks_match() {
+        // the lstart text of the table is irrelevant to a record that states ticks
+        let t = WithTicks(
+            FakeTable::default().with((10, 1), "Wed Dec 2 00:47:03 2026", "claude"),
+            85117,
+        );
+        assert_eq!(check(&linux_rec(10, "85117"), &t, DOM), Liveness::Live);
+    }
+
+    #[test]
+    fn a_linux_record_with_other_ticks_is_a_reused_pid() {
+        let t = WithTicks(
+            FakeTable::default().with((10, 1), "Wed Dec 2 00:47:03 2026", "claude"),
+            99999,
+        );
+        assert_eq!(check(&linux_rec(10, "85117"), &t, DOM), Liveness::Reused);
+    }
+
+    #[test]
+    fn a_record_in_ticks_cannot_be_checked_by_a_table_with_no_ticks_and_is_never_live() {
+        let t = FakeTable::default().with((10, 1), "Wed Dec 2 00:47:03 2026", "claude");
+        let got = check(&linux_rec(10, "85117"), &t, DOM);
+        assert_eq!(got, Liveness::Unreadable);
+        assert_ne!(got, Liveness::Live);
+    }
+
+    #[test]
+    fn a_record_in_ticks_of_the_wrong_program_is_not_the_harness() {
+        let t = WithTicks(FakeTable::default().with((10, 1), "x", "vim"), 85117);
+        assert_eq!(
+            check(&linux_rec(10, "85117"), &t, DOM),
+            Liveness::NotHarness
+        );
+    }
+
+    #[test]
+    fn a_record_that_states_lstart_text_still_compares_the_text_even_when_ticks_exist() {
+        let t = WithTicks(FakeTable::default().with((10, 1), T, "claude"), 1);
+        assert_eq!(check(&rec(10), &t, "darwin"), Liveness::Live);
+        let t = WithTicks(
+            FakeTable::default().with((10, 1), "Sat Nov 7 09:00:00 2026", "claude"),
+            1,
+        );
+        assert_eq!(check(&rec(10), &t, "darwin"), Liveness::Reused);
+    }
+
+    #[test]
+    fn the_other_domain_is_still_decided_before_anything_is_read() {
+        let t = WithTicks(FakeTable::default(), 85117);
+        assert_eq!(
+            check(&linux_rec(10, "85117"), &t, "linux"),
+            Liveness::OtherDomain
+        );
     }
 
     #[test]

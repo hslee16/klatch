@@ -169,11 +169,7 @@ mod tests {
     fn record_for_this_process(home: &Path, session: &str) {
         let pid = std::process::id();
         let start = PsTable.info(pid).expect("ps sees this process").start_utc;
-        let domain = if cfg!(target_os = "macos") {
-            "darwin"
-        } else {
-            std::env::consts::OS
-        };
+        let domain = crate::harness::this_pid_domain();
         let json = format!(
             r#"{{"pid":{pid},"sessionId":"{session}","cwd":"/w","procStart":"{start}","pidDomain":"{domain}","status":"busy","statusUpdatedAt":1}}"#
         );

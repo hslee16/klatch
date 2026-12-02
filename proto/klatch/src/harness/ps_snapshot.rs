@@ -195,6 +195,10 @@ impl ProcessTable for Snapshot {
                 .map_or(Lookup::Missing, Lookup::Found),
         }
     }
+
+    fn start_ticks(&self, pid: u32) -> Option<u64> {
+        crate::harness::proc_stat::read_start_ticks(pid)
+    }
 }
 
 /// The variable that must be set, besides `KLATCH_TEST_PS`, for the stand-in to be read (the way `KLATCH_TEST_SHORT_LIMITS`
@@ -283,6 +287,10 @@ impl ProcessTable for PsAt {
             return Lookup::Missing;
         }
         self.snapshot().lookup(pid)
+    }
+
+    fn start_ticks(&self, pid: u32) -> Option<u64> {
+        crate::harness::proc_stat::read_start_ticks(pid)
     }
 
     fn pin(&self) -> Option<Box<dyn ProcessTable>> {

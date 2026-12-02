@@ -16,11 +16,7 @@ fn probe_every_live_session_and_report() {
     let registry = FsRegistry {
         dir: host.registry_dir.clone(),
     };
-    let domain = if cfg!(target_os = "macos") {
-        "darwin"
-    } else {
-        std::env::consts::OS
-    };
+    let domain = klatch::harness::this_pid_domain();
     let found = list(&registry, &PsTable, domain);
     println!("live sessions: {}", found.live.len());
     let t = Thresholds::default();
