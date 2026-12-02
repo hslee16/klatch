@@ -250,6 +250,20 @@ fn the_pty_helper_retries_a_transient_openpty_error_and_nothing_else() {
         (7, 3),
         "two transient failures, then success"
     );
+    // macOS under load: openpty failed with "Unknown error: -6", ENXIO ("Device not configured", the slave not yet
+    // there) with its sign flipped, in about one run in twenty of the pty tests with the CPUs busy (#1958)
+    for errno in [libc::ENXIO, -libc::ENXIO] {
+        let calls = Cell::new(0u32);
+        let v = common::pty::retry_transient(5, Duration::ZERO, || {
+            calls.set(calls.get() + 1);
+            if calls.get() < 2 {
+                Err(std::io::Error::from_raw_os_error(errno))
+            } else {
+                Ok(1)
+            }
+        });
+        assert_eq!((v, calls.get()), (1, 2), "errno {errno} is retried");
+    }
     let hit = std::panic::catch_unwind(|| {
         common::pty::retry_transient::<()>(5, Duration::ZERO, || {
             Err(std::io::Error::from_raw_os_error(libc::EINVAL))
