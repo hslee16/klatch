@@ -2,7 +2,7 @@
 
 use super::programs::TEST_ONLY_SPAWNERS;
 use super::{
-    SOCKETS, TEST_ONLY_LOOPBACK_SERVERS, declared_under_cfg_test, manifest,
+    CLIENT_CONNECTS, SOCKETS, TEST_ONLY_LOOPBACK_SERVERS, declared_under_cfg_test, manifest,
     may_connect_unix_socket, module_name, socket_allowed,
 };
 use crate::net_scan;
@@ -21,6 +21,15 @@ pub struct NetAllowance {
 }
 
 pub const NET_ALLOWED: &[NetAllowance] = &[
+    NetAllowance {
+        file: "src/store/memory_spike.rs",
+        line: "if r.is_ok() { pass.push(stringify!($m::$f)); } else { fail.push(stringify!($m::$f)); }",
+        count: 1,
+        test_only: true,
+        reason: "the memory store's conformance spike (#1603), a #[cfg(test)] module: its macro reports the names of the \
+                 conformance functions it runs with stringify!, and the module and function are one `$m :: $f` the call \
+                 site writes as a plain path; nothing is called through it and no crate is named by a macro argument",
+    },
     NetAllowance {
         file: "tests/harness_peer_identity.rs",
         line: "use std::os::unix::net::{UnixListener, UnixStream};",
@@ -87,6 +96,7 @@ pub fn protected_files() -> Vec<&'static str> {
         .map(|a| a.file)
         .chain(TEST_ONLY_SPAWNERS.iter().copied())
         .chain(TEST_ONLY_LOOPBACK_SERVERS.iter().copied())
+        .chain(CLIENT_CONNECTS.iter().map(|c| c.file))
         .collect()
 }
 

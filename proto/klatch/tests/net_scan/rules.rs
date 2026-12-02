@@ -44,6 +44,16 @@ pub const LIBC_NET_CALLS: &[&str] = &[
     "res_init",
     "res_query",
     "res_search",
+    "gethostbyname2",
+    "gethostbyname_r",
+    "gethostbyname2_r",
+    "gethostbyaddr_r",
+    "getservbyname",
+    "getservbyport",
+    "res_ninit",
+    "res_nquery",
+    "res_nsearch",
+    "sendfile",
     "syscall",
 ];
 
@@ -53,6 +63,7 @@ pub const LIBC_SPAWN_CALLS: &[&str] = &[
     "execve",
     "execvp",
     "execvpe",
+    "execveat",
     "execl",
     "execle",
     "execlp",
@@ -107,7 +118,9 @@ pub const NET_MODULES: &[&[&str]] = &[
 pub const RESOLVERS: &[&str] = &[
     "getaddrinfo",
     "gethostbyname",
+    "gethostbyname2",
     "getnameinfo",
+    "getservbyname",
     "to_socket_addrs",
     "ToSocketAddrs",
     "lookup_host",
@@ -158,25 +171,47 @@ fn libc_roots(paths: &[PathUse]) -> BTreeSet<String> {
     std::iter::once("libc".to_string()).chain(aliases).collect()
 }
 
-/// A path through `libc` (or an alias of it) to a dangerous name, or a glob of it. Importing `libc` itself is not one.
+/// The segments of `segs` after a leading `crate`, `self` or `super` (`super::libc::connect` is `libc::connect`).
+fn past_module_prefix(segs: &[String]) -> &[String] {
+    let n = segs
+        .iter()
+        .take_while(|s| matches!(s.as_str(), "crate" | "self" | "super"))
+        .count();
+    &segs[n..]
+}
+
+/// A path through `libc` (or an alias of it) to a dangerous name, or a glob of it, also when it starts with `crate::`,
+/// `self::` or `super::`. Importing `libc` itself is not one, unless it is `pub` (a re-export another file can name).
 fn libc_finding(p: &PathUse, roots: &BTreeSet<String>) -> Option<Finding> {
-    let first = p.segs.first().map(String::as_str).unwrap_or("");
-    let plain_import = p.import && p.segs.len() == 1 && !p.glob;
-    if !roots.contains(first) || plain_import {
+    let segs = past_module_prefix(&p.segs);
+    let first = segs.first().map(String::as_str).unwrap_or("");
+    let plain_import = p.import && segs.len() == 1 && !p.glob;
+    if !roots.contains(first) {
         return None;
     }
-    if p.glob && p.segs.len() == 1 {
+    if plain_import {
+        return (p.public && first == "libc").then(|| finding(p.line, "a pub re-export of libc"));
+    }
+    if p.glob && segs.len() == 1 {
         return Some(finding(p.line, "a glob import of libc"));
     }
-    let name = p.segs.get(1)?;
+    let name = segs.get(1)?;
     let kind = dangerous_libc_name(name)?;
     Some(finding(p.line, format!("libc::{name}, {kind}")))
+}
+
+/// A path whose first segment a macro fills in (`$a::$b()`): the crate it names is not read.
+fn macro_root_finding(p: &PathUse) -> Option<Finding> {
+    let first = p.segs.first()?;
+    (first.starts_with('$') && first != "$crate")
+        .then(|| finding(p.line, "a path whose crate a macro fills in"))
 }
 
 /// What one path reports: `libc`, the network modules, `std::os::unix::net`, and a glob of `std::process` or `Command`
 /// under another name.
 fn path_findings(p: &PathUse, roots: &BTreeSet<String>) -> Vec<Finding> {
     let mut out: Vec<Finding> = libc_finding(p, roots).into_iter().collect();
+    out.extend(macro_root_finding(p));
     for module in NET_MODULES.iter().filter(|m| starts_with(&p.segs, m)) {
         out.push(finding(
             p.line,
@@ -220,6 +255,17 @@ fn unclosed_attributes(t: &[Tok]) -> Vec<Finding> {
 }
 
 /// What one identifier at `k` reports on its own: a resolver, a run time lookup, inline assembly, `#[link_name]`.
+/// Whether the identifier `name` at `k` is the call of an inline assembly macro.
+fn is_asm_macro(t: &[Tok], k: usize, name: &str) -> bool {
+    matches!(name, "asm" | "global_asm" | "llvm_asm" | "naked_asm") && is_p(t, k + 1, '!')
+}
+
+/// Whether the identifier `name` at `k` is a `link_name` attribute: `#[link_name = ..]`, or the same added by
+/// `#[cfg_attr(.., link_name = ..)]`.
+fn is_link_name(t: &[Tok], k: usize, name: &str) -> bool {
+    name == "link_name" && (is_p(t, k.wrapping_sub(1), '[') || is_p(t, k + 1, '='))
+}
+
 fn name_findings(t: &[Tok], k: usize, name: &str) -> Vec<Finding> {
     let line = t[k].line;
     let mut out = Vec::new();
@@ -232,13 +278,26 @@ fn name_findings(t: &[Tok], k: usize, name: &str) -> Vec<Finding> {
             format!("{name}: a symbol looked up at run time"),
         ));
     }
-    if matches!(name, "asm" | "global_asm" | "llvm_asm") && is_p(t, k + 1, '!') {
+    if is_asm_macro(t, k, name) {
         out.push(finding(line, format!("{name}!: inline assembly")));
     }
-    if name == "link_name" && is_p(t, k.wrapping_sub(1), '[') {
+    if is_link_name(t, k, name) {
         out.push(finding(line, "#[link_name]"));
     }
     out
+}
+
+/// A string that turns `cfg(test)` on for the build (`cargo:rustc-cfg=test` from a build script, `--cfg test` in flags):
+/// every "declared under cfg(test)" allowance assumes it is off in what ships (#1790 2).
+fn cfg_test_findings(line: usize, text: &str) -> Vec<Finding> {
+    let squeezed: String = text.split_whitespace().collect();
+    // the flag is written in parts, so this file does not hold the text it looks for
+    ["rustc-cfg=", "--cfg", "--cfg="]
+        .iter()
+        .any(|p| squeezed.contains(&format!("{p}test")))
+        .then(|| finding(line, "a string that turns cfg(test) on for the build"))
+        .into_iter()
+        .collect()
 }
 
 fn token_findings(t: &[Tok]) -> Vec<Finding> {
@@ -246,6 +305,7 @@ fn token_findings(t: &[Tok]) -> Vec<Finding> {
         .enumerate()
         .filter_map(|(k, tok)| match &tok.kind {
             Kind::Id(name) => Some(name_findings(t, k, name)),
+            Kind::Str(s) => Some(cfg_test_findings(tok.line, s)),
             _ => None,
         })
         .flatten()
@@ -275,15 +335,19 @@ fn extern_blocks(t: &[Tok]) -> Vec<(usize, usize)> {
     out
 }
 
-/// A function an `extern` block declares under the name of a dangerous `libc` call (not a socket name or a macro name).
+/// A function an `extern` block declares under the name of a dangerous `libc` call, or under a name a macro fills in (the
+/// block is built from names the scan cannot read). Not a socket name.
 fn extern_declaration(t: &[Tok], k: usize) -> Option<Finding> {
     if id(t, k) != Some("fn") {
         return None;
     }
-    let name = id(t, k + 1)?;
-    let kind = dangerous_libc_name(name)?;
-    (kind != SOCKET_NAME && kind != MACRO_NAME)
-        .then(|| finding(t[k].line, format!("an extern declaration of {name}")))
+    let name = if is_p(t, k + 1, '$') {
+        format!("${}", id(t, k + 2)?)
+    } else {
+        id(t, k + 1)?.to_string()
+    };
+    let kind = dangerous_libc_name(&name)?;
+    (kind != SOCKET_NAME).then(|| finding(t[k].line, format!("an extern declaration of {name}")))
 }
 
 fn extern_findings(t: &[Tok]) -> Vec<Finding> {

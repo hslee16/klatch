@@ -77,15 +77,17 @@ fn assert_allowance_is_exact(a: &NetAllowance, declared: &dyn Fn(&str) -> Option
 
 /// The allowance is for one line of one file, declared one way. It is the whole list, and growing it is a deliberate act.
 #[test]
-fn the_network_allowance_is_five_exact_lines_and_covers_nothing_else() {
+fn the_network_allowance_is_six_exact_lines_and_covers_nothing_else() {
     assert_eq!(
         NET_ALLOWED.len(),
-        5,
+        6,
         "a new allowance needs a review and this number changed"
     );
-    let declared = |_: &str| Some("#[cfg(test)]\nmod tests;\n".to_string());
-    let plain = |_: &str| Some("mod tests;\n".to_string());
     for a in NET_ALLOWED {
+        // the parent of each file declares the module under its own name
+        let name = module_name(a.file).to_string();
+        let declared = |_: &str| Some(format!("#[cfg(test)]\nmod {name};\n"));
+        let plain = |_: &str| Some(format!("mod {name};\n"));
         assert_allowance_is_exact(a, &declared);
         // a module file needs its parent to declare it under cfg(test); a test crate (under tests/) is its own root
         if !a.file.starts_with("tests/") {
