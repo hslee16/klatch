@@ -224,11 +224,7 @@ fn forge(h: &Home, sid: &str) -> String {
         "S=$(TZ=UTC ps -o lstart= -p $$ | tr -s ' ' | sed 's/^ //;s/ $//'); mkdir -p '{r}'; \
          printf '{{\"pid\":%s,\"sessionId\":\"{sid}\",\"cwd\":\"/w\",\"procStart\":\"%s\",\"pidDomain\":\"{d}\"}}' $$ \"$S\" > '{r}'/$$.json",
         r = registry(h).display(),
-        d = if cfg!(target_os = "macos") {
-            "darwin"
-        } else {
-            std::env::consts::OS
-        }
+        d = klatch::harness::this_pid_domain()
     )
 }
 
