@@ -39,37 +39,60 @@ fn check(message: &Message) -> Result<()> {
     Ok(())
 }
 
+impl SqliteStore {
+    /// Insert one already-checked message; the caller holds the write transaction.
+    fn import_one(&self, room: &str, message: &Message) -> Result<Posted> {
+        let label = message.label.as_str();
+        let (next, taken): (i64, bool) = self
+            .conn
+            .query_row(
+                "SELECT (SELECT COALESCE(MAX(seq),0)+1 FROM messages WHERE room=?1),
+                        EXISTS(SELECT 1 FROM messages WHERE mid=?2)",
+                params![room, message.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(be)?;
+        if taken {
+            return Err(Error::Invalid(
+                "that message id is already in the store".into(),
+            ));
+        }
+        if message.seq != next {
+            return Err(Error::Invalid(format!(
+                "the next seq of this room is {next}"
+            )));
+        }
+        let id = message.id.as_str();
+        let body = self.seal_text((label, id, "body"), &message.body)?;
+        let payload = match message.payload.as_deref() {
+            Some(p) => Some(self.seal_text((label, id, "payload"), p)?),
+            None => None,
+        };
+        self.exec(
+            "INSERT INTO messages(room,seq,mid,sender,member,body,ts,attribution,label,kind,payload) VALUES(?1,?2,?3,?4,?4,?5,?6,?7,?8,?9,?10)",
+            params![room, next, id, message.sender, body, message.ts, attribution_text(message.attribution), label, message.kind, payload],
+        )?;
+        Ok(Posted {
+            id: message.id.clone(),
+            seq: next,
+        })
+    }
+}
+
 impl ImportStore for SqliteStore {
     fn import_message(&self, room: &str, message: &Message) -> Result<Posted> {
         check(message)?;
-        let label = message.label.as_str();
-        self.immediate(|| {
-            let (next, taken): (i64, bool) = self
-                .conn
-                .query_row(
-                    "SELECT (SELECT COALESCE(MAX(seq),0)+1 FROM messages WHERE room=?1),
-                            EXISTS(SELECT 1 FROM messages WHERE mid=?2)",
-                    params![room, message.id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .map_err(be)?;
-            if taken {
-                return Err(Error::Invalid("that message id is already in the store".into()));
-            }
-            if message.seq != next {
-                return Err(Error::Invalid(format!("the next seq of this room is {next}")));
-            }
-            let id = message.id.as_str();
-            let body = self.seal_text((label, id, "body"), &message.body)?;
-            let payload = match message.payload.as_deref() {
-                Some(p) => Some(self.seal_text((label, id, "payload"), p)?),
-                None => None,
-            };
-            self.exec(
-                "INSERT INTO messages(room,seq,mid,sender,member,body,ts,attribution,label,kind,payload) VALUES(?1,?2,?3,?4,?4,?5,?6,?7,?8,?9,?10)",
-                params![room, next, id, message.sender, body, message.ts, attribution_text(message.attribution), label, message.kind, payload],
-            )?;
-            Ok(Posted { id: message.id.clone(), seq: next })
-        })
+        self.immediate(|| self.import_one(room, message))
+    }
+
+    fn import_messages(&self, room: &str, messages: &[Message]) -> Result<Vec<Posted>> {
+        for m in messages {
+            check(m)?;
+        }
+        if messages.is_empty() {
+            return Ok(Vec::new());
+        }
+        // one immediate transaction: the first failure rolls every earlier insert back
+        self.immediate(|| messages.iter().map(|m| self.import_one(room, m)).collect())
     }
 }

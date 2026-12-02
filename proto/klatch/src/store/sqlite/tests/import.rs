@@ -209,3 +209,64 @@ fn the_archived_kind_is_refused_because_it_would_be_a_tombstone_with_no_archive(
     assert!(matches!(s.import_message("r", &m), Err(Error::Invalid(_))));
     assert_eq!(s.head("r").unwrap(), 0);
 }
+
+#[test]
+fn a_bulk_import_restores_many_messages_in_order_in_one_call() {
+    let s = store();
+    let batch: Vec<Message> = (1..=5)
+        .map(|n| source_message(&format!("B{n}"), n, 100 + n))
+        .collect();
+    let posted = s.import_messages("r", &batch).unwrap();
+    assert_eq!(
+        posted
+            .iter()
+            .map(|p| (p.id.as_str(), p.seq))
+            .collect::<Vec<_>>(),
+        [("B1", 1), ("B2", 2), ("B3", 3), ("B4", 4), ("B5", 5)]
+    );
+    assert_eq!(s.tail("r", 0, 10).unwrap(), batch);
+    assert!(s.members("r").unwrap().is_empty());
+    // an empty batch is a no-op
+    assert!(s.import_messages("r", &[]).unwrap().is_empty());
+    // a later batch continues the log
+    s.import_messages("r", &[source_message("B6", 6, 200)])
+        .unwrap();
+    assert_eq!(s.head("r").unwrap(), 6);
+}
+
+#[test]
+fn a_bulk_import_is_all_or_nothing() {
+    let s = store();
+    s.import_message("r", &source_message("KEEP", 1, 1))
+        .unwrap();
+    let mut bad = source_message("C2", 3, 1);
+    bad.label = String::new();
+    let cases: Vec<(&str, Vec<Message>)> = vec![
+        (
+            "gap",
+            vec![source_message("C1", 2, 1), source_message("C2", 4, 1)],
+        ),
+        (
+            "dup in batch",
+            vec![source_message("C1", 2, 1), source_message("C1", 3, 1)],
+        ),
+        (
+            "dup in store",
+            vec![source_message("C1", 2, 1), source_message("KEEP", 3, 1)],
+        ),
+        ("bad label", vec![source_message("C1", 2, 1), bad]),
+        ("wrong start", vec![source_message("C1", 5, 1)]),
+    ];
+    for (name, batch) in cases {
+        assert!(
+            matches!(s.import_messages("r", &batch), Err(Error::Invalid(_))),
+            "{name}"
+        );
+        assert_eq!(s.head("r").unwrap(), 1, "{name}");
+        assert_eq!(s.tail("r", 0, 10).unwrap().len(), 1, "{name}");
+    }
+    // the store still takes the right batch afterwards
+    s.import_messages("r", &[source_message("C1", 2, 1)])
+        .unwrap();
+    assert_eq!(s.head("r").unwrap(), 2);
+}
