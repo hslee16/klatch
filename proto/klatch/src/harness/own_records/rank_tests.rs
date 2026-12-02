@@ -132,3 +132,69 @@ fn a_cut_that_leaves_only_pids_that_do_not_run_is_not_a_truncation_that_matters(
     let s = scan_records_bounded(&d, 100, 3, 100, Some(&all), read).unwrap();
     assert!(s.truncated, "a running pid unread");
 }
+
+/// #1718 item 5 (mutant M8): the records of pids that do not run are read for their session ids up to the open bound, and
+/// `dead_unread` is true exactly when the bound left some unread.
+#[test]
+fn the_dead_pid_pass_reads_to_the_open_bound_and_says_when_it_left_some() {
+    let d = crate::store::test_dir::TestDir::new("dead-pass-bound");
+    for pid in 1..=6 {
+        valid(&d, pid);
+    }
+    let none_run: HashSet<u32> = HashSet::new();
+    let read = |n: &str| read_regular_named(&d, n);
+    // two records in full, the other four for their session ids: exactly the open bound, nothing left
+    let all = scan_records_bounded(&d, 100, 2, 6, Some(&none_run), read).unwrap();
+    assert_eq!((all.records.len(), all.dead_sessions.len()), (2, 4));
+    assert!(
+        !all.dead_unread,
+        "the open bound met exactly leaves nothing unread"
+    );
+    assert!(!all.truncated);
+    // one short of that: three read for their session ids, one left
+    let short = scan_records_bounded(&d, 100, 2, 5, Some(&none_run), read).unwrap();
+    assert_eq!((short.records.len(), short.dead_sessions.len()), (2, 3));
+    assert!(
+        short.dead_unread,
+        "a bound that stops before the last name says so"
+    );
+    // with no process table the pass does not run at all, and nothing is claimed unread
+    let blind = scan_records_bounded(&d, 100, 2, 6, None, read).unwrap();
+    assert!(blind.dead_sessions.is_empty() && !blind.dead_unread);
+}
+
+/// #1718 item 5 (mutant M7): a file of a pid that does not run counts for its session id only when it is filed under the
+/// pid its own record names, as a record read in full does.
+#[test]
+fn a_dead_pid_file_that_names_another_pid_gives_no_session_id() {
+    let d = crate::store::test_dir::TestDir::new("dead-pass-filed");
+    for pid in 1..=3 {
+        valid(&d, pid);
+    }
+    // filed under 5, but the record inside says pid 99; older than the rest, so the dead-pid pass (not the full read) meets it
+    let forged = d.join("5.json");
+    std::fs::write(
+        &forged,
+        r#"{"pid":99,"sessionId":"forged","cwd":"/w","procStart":"x","pidDomain":"darwin"}"#,
+    )
+    .unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&forged)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(3600))
+        .unwrap();
+    let none_run: HashSet<u32> = HashSet::new();
+    let read = |n: &str| read_regular_named(&d, n);
+    let s = scan_records_bounded(&d, 100, 1, 100, Some(&none_run), read).unwrap();
+    assert!(
+        !s.dead_sessions.iter().any(|id| id == "forged"),
+        "{:?}",
+        s.dead_sessions
+    );
+    assert_eq!(
+        (s.records.len(), s.dead_sessions.len()),
+        (1, 2),
+        "the valid ones only"
+    );
+}
