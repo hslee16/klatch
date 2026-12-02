@@ -168,6 +168,29 @@ class InvalidAndAborted(Base):
         self.assertIn("p_without_censored", t)
         self.assertIsNotNone(t["p_without_censored"])
 
+    def test_spend_cap_and_turn_cap_runs_are_censored_like_timeouts(self):
+        many(self.new, "B0", [(2, 0.1, 5, 50 + i, "ok") for i in range(5)] + [(0, 0.5, 9, 100, "spend-cap"),
+                                                                              (0, 0.2, 40, 90, "turn-cap")])
+        many(self.new, "K2", [(2, 0.1, 5, 30 + i, "ok") for i in range(7)])
+        a = self.analyse()
+        s = a["scenarios"]["trivial"]
+        self.assertEqual(s["arms"]["B0"]["censored_wall"], 2)
+        self.assertEqual(s["arms"]["B0"]["censored"], 2)
+        self.assertEqual(s["arms"]["K2"]["censored"], 0)
+        t = next(t for t in s["tests"] if t["metric"] == "wall_s" and t["arm"] == "K2")
+        self.assertIsNotNone(t["p_without_censored"])
+        tc = next(t for t in s["tests"] if t["metric"] == "cost_usd" and t["arm"] == "K2")
+        self.assertIsNotNone(tc["p_without_censored"])
+        md = report.render_markdown(a)
+        self.assertIn("(2 censored)", md)
+        self.assertIn("p without censored", md)
+
+    def test_no_censoring_leaves_the_spend_sensitivity_empty(self):
+        many(self.new, "B0", [(2, 0.1, 5, 50 + i, "ok") for i in range(5)])
+        many(self.new, "K2", [(2, 0.1, 5, 30 + i, "ok") for i in range(7)])
+        tc = next(t for t in self.analyse()["scenarios"]["trivial"]["tests"] if t["metric"] == "cost_usd" and t["arm"] == "K2")
+        self.assertIsNone(tc["p_without_censored"])
+
     def test_invalid_runs_are_counted_not_analysed_and_flagged_over_twenty_percent(self):
         for i in range(1, 9):
             write(self.new, make_record(arm="B0", run="r%02d" % i))
