@@ -233,7 +233,7 @@ fn stream_text(rng: &mut Rng) -> Vec<u8> {
         out.push_str(["\n", "\r\n"][rng.next() % 2]);
     }
     // sometimes the stream ends inside a line
-    if rng.next() % 3 == 0 {
+    if rng.next().is_multiple_of(3) {
         out.push_str("data: unfinished");
     }
     out.into_bytes()

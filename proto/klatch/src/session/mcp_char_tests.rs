@@ -152,8 +152,8 @@ fn each_tool_answers_through_the_wire_with_its_shape() {
     );
     let sc = |i: usize| out[i]["result"]["structuredContent"].clone();
     let is_err = |i: usize| out[i]["result"]["isError"] == json!(true);
-    for i in 0..8 {
-        assert!(!is_err(i), "{i}: {}", out[i]);
+    for (i, reply) in out.iter().enumerate().take(8) {
+        assert!(!is_err(i), "{i}: {reply}");
     }
     assert!(sc(1)["notice"].as_str().unwrap().contains("data"));
     assert!(sc(1)["messages"].is_array());
