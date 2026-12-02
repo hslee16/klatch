@@ -28,6 +28,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "coordbench"))
+sys.path.insert(0, HERE)  # a copy of roles.py beside this file (inside a container) is found too
 import roles  # noqa: E402  (the bench's pseudo-terminal admin seam)
 
 SAFE = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")

@@ -810,6 +810,14 @@ A new driver is needed. The existing driver launches `claude -p` per agent; AO l
 daemon, so the harness cannot own the agent process. The driver therefore owns the container and the daemon, and observes
 the team from outside.
 
+Status of the driver (#1937): `experiments/coordbench/factorydriver.py` builds the plan below as data, the pre-registration of 14.6
+with its hash, the path guard and the run record (never pooled, cost unknown), and runs a container-free dry run against a fake AO
+with the fixture's own reference solution judged by the real hidden checker and the reaper releasing the finished workers; it proves
+the wiring and not coordination. The real container run is not built: it needs the owner's approval file and a person for 14.7.
+The plan puts the kill switches in the container environment (so the daemon inherits them), gives the reaper alone the key directory,
+names the model key and never passes its value, and mounts nothing from the host except the output directory. The image must hold
+git, tmux, python3, procps, the agent CLI, `ao` and (for OK and OK1) klatch: the smoke run found tmux and python3 missing.
+
 Per run, in order:
 
 1. A fresh container per run with `--init`, a private HOME and a private AO data dir inside it, a unique port for the AO
