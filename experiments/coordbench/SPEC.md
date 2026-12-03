@@ -264,7 +264,7 @@ on; the others are secondary.
   (`coordination_context_tokens_per_member`, the table in `scale.py`, 4 from S1, 8, 16), with no significance claim made on it.
   `tickets_per_agent_minute` (throughput per agent), messages, conflicts and the other columns are secondary and reported with it.
   The 88 KB `wait` output seen in the lobby is reported as the largest single coordination tool result in a run.
-  `report.py` has one global `--primary` option, not the scenario file's primary (a known gap, section 11.1).
+  `report.py` reads this primary from the scenario file and tests it (section 6, #1670).
 
 ### S8: heterogeneous members (#1373)
 
@@ -402,8 +402,13 @@ bug.
   metric of each scenario is named before the run (section 3); other metrics are reported without a significance claim.
   `report.py` reads it from `metrics.primary` in the scenario file (`--primary METRIC` overrides it for every scenario, an
   explicit choice; a scenario file that names none falls back to `units_completed`). A primary that is not one of the
-  continuous metrics the report tests (a rate such as `integration_ok`, or `units_per_usd`) leaves the completion test as
-  that scenario's primary test; the Holm family is the primaries of all scenarios (#1670).
+  continuous metrics the report tests (a rate such as `integration_ok`) leaves the completion test as that scenario's
+  primary test; `units_per_usd` (units completed over spend, absent for a run without spend) is tested only for a scenario whose own
+  declared primary it is (S7), so the Holm family grows only by S7's `units_per_usd` tests and every other scenario's tests are
+  unchanged. A scenario file that
+  names no primary, or one that its own metric definitions do not define, stops the report with the scenario named (no silent
+  fallback to `units_completed`); only a scenario with no scenario file at all (a test fixture) uses `units_completed`. The
+  Holm family is the primary-metric tests of all scenarios taken together, each scenario contributing its own primary (#1670).
 - Multiple comparisons: with six scenarios and several arm pairs, the report states the number of tests made and applies
   the Holm correction to the primary-metric tests across the suite; unadjusted p values are shown next to it.
 - A difference is called real only when the corrected p is under 0.05 and the effect is at least what section 9 says
@@ -757,10 +762,8 @@ re-hash, with records of different versions never pooled. Read each result with 
   first draft's error), and `tests/test_s4_scenario.py` guards that every fixture's named fake script exists. Nothing in the
   frozen fixtures changed. Closed by the wording; no remaining limit.
 
-The S7 scenario file and the report differ in one more known way (#1529): `report.py` uses one global `--primary` option (default
-`units_completed`) for the Holm family and does not read a scenario file's `metrics.primary`. For S7 the tested primary is
-`units_per_usd` as section 3 says; run the report with `--primary units_per_usd` for the S7 family. A per-scenario primary in
-`report.py` is a known gap, not changed here.
+The S7 primary is tested (#1529, #1670): `report.py` takes each scenario's primary from `metrics.primary` in its scenario file, and
+`units_per_usd` is tested for S7 only (the scenario that declares it), so the S7 family has a real primary test and the Holm family grows only by those tests. Nothing in the frozen fixtures changed.
 
 ## 12. Open questions for the human
 
