@@ -309,13 +309,15 @@ mod tests {
             let input = json!({"background_tasks": [{"type": "shell", "command": command}]});
             assert!(warning(&input).is_some(), "{command}");
         }
-        let missing = json!({"background_tasks": [{"type": "shell", "description": "klatch wait lobby"}]});
+        let missing =
+            json!({"background_tasks": [{"type": "shell", "description": "klatch wait lobby"}]});
         assert!(warning(&missing).is_some());
     }
 
     #[test]
     fn only_shell_and_monitor_entries_can_be_the_wait() {
-        let agent = json!({"background_tasks": [{"type": "subagent", "command": "klatch wait lobby"}]});
+        let agent =
+            json!({"background_tasks": [{"type": "subagent", "command": "klatch wait lobby"}]});
         assert!(warning(&agent).is_some());
         let none = json!({"background_tasks": [{"command": "klatch wait lobby"}]});
         assert!(warning(&none).is_some());
