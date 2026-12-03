@@ -83,6 +83,9 @@ fn only_the_build_output_directories_are_skipped_never_a_directory_of_that_name_
         "fuzz/fuzz_targets/f.rs",
         "fuzz/src/target/g.rs",
         "build.rs",
+        // cargo builds and runs examples and benches too (#1790 6)
+        "examples/e.rs",
+        "benches/b.rs",
     ];
     let skipped = [
         "fuzz/corpus/c.rs",

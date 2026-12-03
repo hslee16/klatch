@@ -10,6 +10,7 @@
 #[cfg(test)]
 mod allowance_tests;
 pub mod allowed;
+pub mod cfg_flag;
 pub mod corpus;
 pub mod deps;
 pub mod features;

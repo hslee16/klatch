@@ -74,3 +74,60 @@ fn the_feature_gated_client_files_are_protected_from_a_path_or_include() {
         assert!(protected.contains(&c.file), "{} is not protected", c.file);
     }
 }
+
+/// Compiler flags that turn `cfg(test)` on for a build are found in files that are not Rust (#1790 2): `.cargo/config.toml`
+/// `rustflags`, `RUSTFLAGS` in a workflow or script, in the spellings those files use. Other cfgs are fine.
+#[test]
+fn a_flag_that_turns_cfg_test_on_is_found_in_any_spelling() {
+    use super::cfg_flag::turns_cfg_test_on;
+    for (what, text) in [
+        (
+            "rustflags array",
+            "[build]\nrustflags = [\"@C@\", \"test\"]\n",
+        ),
+        ("rustflags string", "[build]\nrustflags = \"@C@ test\"\n"),
+        ("equals form", "rustflags = [\"@C@=test\"]\n"),
+        (
+            "env in a workflow",
+            "env:\n  RUSTFLAGS: @C@ test -D warnings\n",
+        ),
+        (
+            "single quoted",
+            "RUSTFLAGS='@C@  test' cargo build --release\n",
+        ),
+        (
+            "split over lines",
+            "RUSTFLAGS=\"-D warnings \\\n  @C@ \\\n  test\" cargo build\n",
+        ),
+        (
+            "target table",
+            "[target.x86_64-unknown-linux-gnu]\nrustflags = [\"-C\", \"opt-level=3\", \"@C@\", \"test\"]\n",
+        ),
+    ] {
+        // the flag is spelled out here, so the source scan would take these strings for the real thing
+        let text = text.replace("@C@", &["--c", "fg"].concat());
+        assert!(turns_cfg_test_on(&text), "missed: {what}");
+    }
+    for (what, text) in [
+        ("shuttle", "RUSTFLAGS=\"--cfg shuttle\" cargo test\n"),
+        ("kani", "rustflags = [\"--cfg\", \"kani\"]\n"),
+        (
+            "a feature named test",
+            "RUSTFLAGS='--cfg feature=\"test\"'\n",
+        ),
+        (
+            "the word test elsewhere",
+            "cargo test --release # --cfg is not used\n",
+        ),
+        ("no flags", "[build]\njobs = 2\n"),
+    ] {
+        assert!(!turns_cfg_test_on(text), "false alarm: {what}");
+    }
+}
+
+/// No cargo config, workflow, script or installer of the repository turns `cfg(test)` on (#1790 2).
+#[test]
+fn no_build_file_of_the_repository_turns_cfg_test_on() {
+    let found = super::cfg_flag::cfg_test_flag_files();
+    assert!(found.is_empty(), "turns cfg(test) on: {found:?}");
+}
