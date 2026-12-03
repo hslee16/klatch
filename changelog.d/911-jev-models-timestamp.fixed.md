@@ -1,0 +1,1 @@
+- Fixed: the Jev model listing parser refused every real listing because `release_date` is an RFC 3339 timestamp, not a bare date (#911).

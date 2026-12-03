@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 pub struct ModelInfo {
     pub name: String,
     pub description: String,
-    /// `YYYY-MM-DD`.
+    /// A date or RFC 3339 timestamp, as sent.
     pub release_date: String,
 }
 
@@ -38,9 +38,11 @@ pub enum ModelStatus {
     NotListed,
 }
 
+/// `YYYY-MM-DD`, or an RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SS`, optional fraction, then `Z` or `+HH:MM`), which is
+/// what the API sends (seen 2026-12-03, #911).
 fn date_ok(s: &str) -> bool {
     let b = s.as_bytes();
-    if b.len() != 10 || ![4, 7].iter().all(|&i| b[i] == b'-') {
+    if b.len() < 10 || ![4, 7].iter().all(|&i| b[i] == b'-') {
         return false;
     }
     let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
@@ -49,11 +51,55 @@ fn date_ok(s: &str) -> bool {
     }
     let month: u32 = s[5..7].parse().unwrap_or(0);
     let day: u32 = s[8..10].parse().unwrap_or(0);
-    (1..=12).contains(&month) && (1..=31).contains(&day)
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return false;
+    }
+    b.len() == 10 || time_ok(&s[10..])
+}
+
+/// `THH:MM:SS`, an optional `.fraction`, then `Z` or `+HH:MM` / `-HH:MM`.
+fn time_ok(t: &str) -> bool {
+    let Some(t) = t.strip_prefix('T') else {
+        return false;
+    };
+    let b = t.as_bytes();
+    if b.len() < 9 || b[2] != b':' || b[5] != b':' {
+        return false;
+    }
+    let num = |r: std::ops::Range<usize>| {
+        let x = &t[r];
+        x.bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| x.parse::<u32>().unwrap_or(99))
+    };
+    if !(num(0..2).is_some_and(|h| h < 24)
+        && num(3..5).is_some_and(|m| m < 60)
+        && num(6..8).is_some_and(|s| s < 61))
+    {
+        return false;
+    }
+    let mut rest = &t[8..];
+    if let Some(frac) = rest.strip_prefix('.') {
+        let n = frac.bytes().take_while(u8::is_ascii_digit).count();
+        if n == 0 {
+            return false;
+        }
+        rest = &frac[n..];
+    }
+    if rest == "Z" {
+        return true;
+    }
+    let zone = rest.as_bytes();
+    zone.len() == 6
+        && (zone[0] == b'+' || zone[0] == b'-')
+        && zone[3] == b':'
+        && zone[1..3].iter().chain(&zone[4..]).all(u8::is_ascii_digit)
+        && rest[1..3].parse::<u32>().is_ok_and(|h| h < 24)
+        && rest[4..].parse::<u32>().is_ok_and(|m| m < 60)
 }
 
 /// Parse a listing strictly: an object with exactly `models`, an array of objects with exactly `name`, `description`
-/// and `release_date` (strings; a non-empty unique name and a `YYYY-MM-DD` date).
+/// and `release_date` (strings; a non-empty unique name and a date or RFC 3339 timestamp).
 pub fn parse_model_list(body: &str) -> Result<ModelList, JevError> {
     let bad = JevError::Malformed;
     let v: Value = serde_json::from_str(body).map_err(|_| bad("not JSON"))?;
