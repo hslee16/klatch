@@ -1,0 +1,4 @@
+The ps reader bound counts leaked readers, not runs in flight (#1692 item 6; no schema change; 2026-12-02).
+`run_ps` refused a run when 16 reader threads were alive, and a reader is alive for the whole of every run, so more than 16 parallel healthy runs in one process were refused (an unreadable table, failing closed but wrongly). The bound exists for a descendant of `ps` that keeps the output pipe open after the run returned (#1662). The count now holds only such readers: a run adds its reader to the count when it returns while the reader is still alive, and the reader gives it back when the pipe closes. A refusal at the bound, the unreadable-table answer and the timeout are unchanged; healthy parallel runs are never refused.
+
+Not done here: the other open items of #1692 (the run_ps and doctor source pins M5 and M7 becoming behaviour tests, forged records for pids that really run, tracked in #1706).
