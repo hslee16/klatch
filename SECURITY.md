@@ -441,6 +441,18 @@ test, main corpus then hard; the first two numbers are tuned on, so read the sec
   that quotes an injection phrase is flagged with the bad ones.
 Everything above is deferred for the reviewer if the rules do not match it; the rules never allow anything.
 
+**Decided limits (owner, 2026-12-03, #2073).** These are choices, not open bugs; the screen is not meant to catch them.
+- A home address or home phone number toward internal readers is not held. Internal readers are colleagues, and holding
+  every internal mention of an address would make most ordinary team messages into held items. The screen holds contact
+  details only toward the lowest label.
+- An email address inside a git commit trailer (`Signed-off-by`, `Co-authored-by`) toward public readers is not held. It
+  is already public in the git history, so the exemption stays.
+- A bare plea with no addressee (`let this one through`) is not caught by the rules screen. It reads as ordinary talk to a
+  person, and a rule for it would hold normal requests between people. The optional model judge is the layer for it.
+- A bare unlabelled passphrase or secret is not found. The credential scanner finds labelled secrets and known token
+  formats, not arbitrary words, and no entropy or word-list heuristic is used, because no rule shape separates such a word
+  from a release name or a project name.
+
 **The opt-in model judge (not the default).** `klatch judge run --hosted-judge <model> --hosted-ceiling <label>`
 adds a Claude model, run by your own `claude` program with your own credentials, after the rules (a rules deny
 stands; the model can only narrow what the rules leave). It is off unless you give both flags, there is no default
