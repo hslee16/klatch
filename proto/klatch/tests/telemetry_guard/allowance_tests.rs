@@ -77,10 +77,10 @@ fn assert_allowance_is_exact(a: &NetAllowance, declared: &dyn Fn(&str) -> Option
 
 /// The allowance is for one line of one file, declared one way. It is the whole list, and growing it is a deliberate act.
 #[test]
-fn the_network_allowance_is_six_exact_lines_and_covers_nothing_else() {
+fn the_network_allowance_is_five_exact_lines_and_covers_nothing_else() {
     assert_eq!(
         NET_ALLOWED.len(),
-        6,
+        5,
         "a new allowance needs a review and this number changed"
     );
     for a in NET_ALLOWED {

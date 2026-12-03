@@ -97,9 +97,9 @@ fn an_import_does_not_make_the_sender_a_member_and_a_normal_post_continues_the_s
 
 #[test]
 fn the_import_is_not_part_of_the_store_bound_so_the_gateway_and_server_cannot_call_it() {
-    // Compile-time shape: `Store` does not require `ImportStore`; the memory store is a `Store` without it.
+    // Compile-time shape: `Store` does not require `ImportStore`; the minimal test store is a `Store` without it.
     fn only_store<S: crate::store::Store>(_: &S) {}
-    only_store(&crate::store::memory_spike::MemoryStore::default());
+    only_store(&crate::store::minimal_store::MinimalStore::default());
     // Source-level: the method is named only in its trait (every crate under proto/ is scanned), its SQLite implementation and these tests.
     let proto = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut hits = Vec::new();
