@@ -22,15 +22,6 @@ pub struct NetAllowance {
 
 pub const NET_ALLOWED: &[NetAllowance] = &[
     NetAllowance {
-        file: "src/store/memory_spike.rs",
-        line: "if r.is_ok() { pass.push(stringify!($m::$f)); } else { fail.push(stringify!($m::$f)); }",
-        count: 1,
-        test_only: true,
-        reason: "the memory store's conformance spike (#1603), a #[cfg(test)] module: its macro reports the names of the \
-                 conformance functions it runs with stringify!, and the module and function are one `$m :: $f` the call \
-                 site writes as a plain path; nothing is called through it and no crate is named by a macro argument",
-    },
-    NetAllowance {
         file: "tests/harness_peer_identity.rs",
         line: "use std::os::unix::net::{UnixListener, UnixStream};",
         count: 1,

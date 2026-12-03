@@ -7,7 +7,7 @@ pub mod conformance;
 pub mod encrypt;
 pub(crate) mod ids;
 #[cfg(test)]
-mod memory_spike;
+mod minimal_store;
 mod sqlcipher_init;
 mod sqlite;
 pub(crate) use sqlcipher_init::sqlcipher_ready;
