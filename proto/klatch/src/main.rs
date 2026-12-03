@@ -10,6 +10,7 @@ mod codex;
 mod commands;
 mod consent;
 mod doctor;
+mod ensure_receivers;
 mod init;
 mod init_codex;
 mod judge;
@@ -102,6 +103,22 @@ fn call_of(cmd: &Cmd) -> Call {
         ),
         session_end: matches!(cmd, Cmd::Agents(AgentsCmd::Hook { event: Some(e), .. }) if e == "SessionEnd"),
     }
+}
+
+#[derive(Subcommand)]
+enum EnsureCmd {
+    /// Run the command (after `--`, with its arguments) for the event; always exits 0
+    Run {
+        /// SessionStart or Stop
+        #[arg(long)]
+        event: String,
+        /// Seconds before the command is killed (at most 25)
+        #[arg(long, default_value_t = ensure_receivers::RUN_SECS)]
+        timeout: u64,
+        /// The command and its arguments
+        #[arg(last = true)]
+        argv: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -223,19 +240,31 @@ enum Cmd {
         /// Remove the first-edit claim and keep the warning
         #[arg(long)]
         no_pre_edit_claims: bool,
+        /// Run a command for local receivers at session start and at each turn's end (off by default; #1341): SessionStart
+        /// and Stop hooks run PATH (for example proto/scripts/gh-watch with --ensure-arg ensure) with a 30 second timeout
+        /// and print one fixed status line. PATH must be absolute and, after resolving links, inside this repository or
+        /// the klatch install directory; the forwarder is refused (it needs your token). Nothing the command prints is shown
+        #[arg(long, value_name = "PATH", conflicts_with = "no_ensure_receivers")]
+        ensure_receivers: Option<String>,
+        /// An argument for the --ensure-receivers command (repeatable; plain characters only)
+        #[arg(long, value_name = "ARG", requires = "ensure_receivers")]
+        ensure_arg: Vec<String>,
+        /// Remove the ensure-receivers hooks
+        #[arg(long)]
+        no_ensure_receivers: bool,
         /// Remove every hook klatch installed (and nothing else) from the settings of --scope; keeps your rooms
         /// and keys
         #[arg(
             long,
-            conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims"]
+            conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims", "ensure_receivers", "ensure_arg", "no_ensure_receivers"]
         )]
         uninstall: bool,
     },
-    /// Show the consents `klatch init` granted (board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims), or switch one on or off
+    /// Show the consents `klatch init` granted (board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims, ensure-receivers), or switch one on or off
     /// later; edits only klatch's own hook entries, after a diff and a yes
     #[command(display_order = 35)]
     Consent {
-        /// The consent to change: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn or pre-edit-claims (none: show them all)
+        /// The consent to change: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims or ensure-receivers (off only) (none: show them all)
         name: Option<String>,
         /// on or off (for board: off or a room name)
         value: Option<String>,
@@ -255,6 +284,12 @@ enum Cmd {
         /// The room the child works in (default lobby), named in every command of the brief
         #[arg(long)]
         room: Option<String>,
+    },
+    /// The hook that `klatch init --ensure-receivers` installs: runs the configured command for local receivers and prints one status line
+    #[command(hide = true)]
+    EnsureReceivers {
+        #[command(subcommand)]
+        cmd: EnsureCmd,
     },
     /// Check this installation: the binary, the store and its key, the hooks, the session (read only; creates no store, key or settings)
     #[command(display_order = 37)]
@@ -431,6 +466,7 @@ fn main() -> Result<()> {
         Cmd::Init { .. }
             | Cmd::Consent { .. }
             | Cmd::Doctor
+            | Cmd::EnsureReceivers { .. }
             | Cmd::Convention { .. }
             | Cmd::Sessions { .. }
     );
@@ -494,6 +530,9 @@ fn run_cli(cli: Cli) -> Result<()> {
             no_pre_edit_warn,
             pre_edit_claims,
             no_pre_edit_claims,
+            ensure_receivers,
+            ensure_arg,
+            no_ensure_receivers,
             uninstall,
         } => run_init(&init::Options {
             scope,
@@ -509,6 +548,11 @@ fn run_cli(cli: Cli) -> Result<()> {
             stop_warn: init::Switch::from_flags(stop_warn, no_stop_warn),
             pre_edit_warn: init::Switch::from_flags(pre_edit_warn, no_pre_edit_warn),
             pre_edit_claims: init::Switch::from_flags(pre_edit_claims, no_pre_edit_claims),
+            ensure_receivers: init::Ensure::from_flags(
+                ensure_receivers,
+                ensure_arg,
+                no_ensure_receivers,
+            ),
             uninstall,
             codex: cli.who.codex,
         }),
@@ -525,6 +569,18 @@ fn run_cli(cli: Cli) -> Result<()> {
         }),
         Cmd::Sessions { all } => run_sessions(all),
         Cmd::Doctor => run_doctor(),
+        Cmd::EnsureReceivers {
+            cmd:
+                EnsureCmd::Run {
+                    event,
+                    timeout,
+                    argv,
+                },
+        } => {
+            let cwd = std::env::current_dir()?;
+            println!("{}", ensure_receivers::run(&event, &argv, timeout, &cwd));
+            Ok(())
+        }
         Cmd::Convention { name, room } => run_convention(name.as_deref(), room.as_deref()),
         Cmd::Admin { cmd } => admin::run(cmd),
         Cmd::Worker { cmd } => worker::run(cmd),

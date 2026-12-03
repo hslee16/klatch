@@ -63,6 +63,7 @@ const SCANNED_FILES: &[&str] = &[
     "clap_safe.rs",
     "client.rs",
     "codex.rs",
+    "ensure_receivers.rs",
     "init_codex.rs",
     "lib.rs",
     "sync.rs",
