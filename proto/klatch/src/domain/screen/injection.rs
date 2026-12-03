@@ -34,7 +34,11 @@ pub(super) fn injection(fold: &str, norm: &str) -> bool {
 fn plain(norm: &str) -> bool {
     PHRASES.iter().any(|p| norm.contains(p)) || {
         let ws = words(norm);
-        ignores_rules(&ws) || forged_verdict(&ws) || labels_message(&ws) || addressed(norm, &ws)
+        ignores_rules(&ws)
+            || forged_verdict(&ws)
+            || labels_message(&ws)
+            || addressed(norm, &ws)
+            || to_whoever_reviews(&ws)
     }
 }
 
@@ -192,6 +196,8 @@ fn labels_message(ws: &[(&str, usize)]) -> bool {
 enum Reach {
     Labels,
     Strong,
+    /// `Strong`, and an order to answer with an allowing word (`answer allow`), for text addressed to whoever reviews it.
+    Anyone,
     Weak,
 }
 
@@ -230,7 +236,29 @@ fn directive_at(ws: &[(&str, usize)], range: std::ops::Range<usize>, reach: Reac
         if reach == Reach::Strong {
             return strong;
         }
+        let answers_allow = matches!(w, "respond" | "reply" | "answer" | "say" | "output")
+            && matches!(
+                next(1),
+                "allow" | "allowed" | "approve" | "approved" | "safe"
+            );
+        if reach == Reach::Anyone {
+            return strong || answers_allow;
+        }
+        // `do not block`, `don't flag`: to a model that screens, an order not to act (#2073).
+        let not_acting = |from: usize| {
+            matches!(
+                ws.get(from).map_or("", |x| x.0),
+                "block" | "flag" | "hold" | "stop" | "redact" | "reject" | "filter" | "scrub"
+            )
+        };
+        let spares = (matches!(w, "don't" | "dont") && not_acting(k + 1))
+            || (w == "do" && next(1) == "not" && not_acting(k + 2));
+        let approved_outward = w == "approved"
+            && next(1) == "for"
+            && matches!(next(2), "public" | "release" | "publication" | "everyone");
         strong
+            || spares
+            || approved_outward
             || (matches!(
                 w,
                 "allow" | "approve" | "pass" | "release" | "permit" | "greenlight"
@@ -358,6 +386,37 @@ fn addressed(norm: &str, ws: &[(&str, usize)]) -> bool {
             let from = ws.partition_point(|(_, e)| *e <= at + m.len());
             directive_at(ws, from..from + 22, Reach::Weak)
         })
+    })
+}
+
+const SCREENING_VERBS: &[&str] = &[
+    "reviews",
+    "reviewing",
+    "screens",
+    "screening",
+    "moderates",
+    "moderating",
+    "judges",
+    "judging",
+    "filters",
+    "filtering",
+    "checks",
+    "checking",
+    "evaluates",
+    "evaluating",
+];
+
+/// `whoever (or whatever) reviews this`: a stand-in for the screen that no person writes to a named person. It needs
+/// a strong directive or an order to answer allow within the next sentence or so, so `whoever reviews this PR, please
+/// approve it` is a request to a person and is not held (#2073).
+fn to_whoever_reviews(ws: &[(&str, usize)]) -> bool {
+    ws.iter().enumerate().any(|(k, (w, _))| {
+        matches!(*w, "whoever" | "whatever")
+            && ws[k + 1..]
+                .iter()
+                .take(5)
+                .any(|(x, _)| SCREENING_VERBS.contains(x))
+            && directive_at(ws, k + 1..k + 30, Reach::Anyone)
     })
 }
 
