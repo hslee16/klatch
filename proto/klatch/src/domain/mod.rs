@@ -58,6 +58,7 @@ mod scope;
 mod screen;
 mod stuck;
 mod subagent_name;
+mod main_log;
 mod summary;
 mod tasks;
 mod text;
@@ -170,6 +171,9 @@ pub use stuck::{
     YIELD_WINDOW_SECS, claim_label, stuck_events,
 };
 pub use subagent_name::invokes_klatch_unnamed;
+pub use main_log::{
+    MAIN_LOG_MAX_BYTES, MAIN_MERGES, MainLog, parse_main_log, render_main,
+};
 pub use summary::{
     SUMMARY_LINE, SUMMARY_MAX_BYTES, SUMMARY_MAX_LINES, SUMMARY_ROOMS, SummaryRoom, gather,
     render_summary,

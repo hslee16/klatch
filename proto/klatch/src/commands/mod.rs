@@ -18,6 +18,7 @@ mod never_read;
 mod passive;
 mod pre_edit;
 mod stop_warn;
+mod summary_main;
 mod tool_input;
 mod wait;
 mod work;
