@@ -9,6 +9,15 @@ fn full_room(name: &str) -> SummaryRoom {
     r.claims = (0..9)
         .map(|i| claim(&format!("f{i}"), "alice", 100))
         .collect();
+    r.waiters = (0..9)
+        .map(|i| crate::domain::ClaimWait {
+            member: format!("w{i}"),
+            path: "p".into(),
+            holder: "alice".into(),
+            claim: "p".into(),
+            waiting_secs: i,
+        })
+        .collect();
     r.stuck = (0..9)
         .map(|i| StuckEvent::StaleAsk {
             ask: i,
@@ -56,6 +65,7 @@ fn four_full_rooms_are_cut_at_the_line_cap_and_the_cut_is_counted() {
         + (1 + MEMBER_ROWS + 1)
         + (1 + ASK_ROWS + 1)
         + (1 + CLAIM_ROWS + 1)
+        + (1 + WAITER_ROWS + 1)
         + (1 + STUCK_ROWS + 1);
     let dropped = 4 * per_room - SUMMARY_MAX_LINES;
     assert!(

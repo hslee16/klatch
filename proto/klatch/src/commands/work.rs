@@ -39,7 +39,7 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
         })?,
         WorkCmd::Card { room, member } => card(ctx, &room, member.as_deref())?,
         WorkCmd::Asks { room } => for_rooms(t, room, |room| asks(ctx, room))?,
-        WorkCmd::Summary { room } => summary(ctx, room)?,
+        WorkCmd::Summary { room, with_main } => summary(ctx, room, with_main.as_deref())?,
         WorkCmd::Stuck { room } => for_rooms(t, room, |room| {
             for e in t.stuck(room)? {
                 println!("{}", e.line());
@@ -249,13 +249,19 @@ fn claim_line(c: &klatch::domain::Claim, now: i64) -> String {
 /// `klatch summary [ROOM]` (#1414): the human's one-screen view. It only reads, through the same guarded reads as
 /// `board`, `claims` and `stuck`. Without a room it covers the rooms the caller joined except dms and ask rooms; a room
 /// whose reads are refused is counted and never named, so it leaves no trace of what the refusal protects.
-fn summary(ctx: &Ctx, room: Option<String>) -> Result<()> {
+fn summary(ctx: &Ctx, room: Option<String>, with_main: Option<&str>) -> Result<()> {
     let t = ctx.t;
+    // the named file is read first, so a refused file prints nothing; it is read only when the flag names one
+    let main = with_main
+        .map(super::summary_main::main_section)
+        .transpose()?;
+    let main = main.unwrap_or_default();
     let read = |room: &str| -> Result<klatch::domain::SummaryRoom> {
         Ok(klatch::domain::SummaryRoom {
             room: room.to_string(),
             board: t.board(room)?,
             claims: t.claims(room)?,
+            waiters: t.claim_waiters(room)?,
             stuck: t.stuck(room)?,
         })
     };
@@ -264,6 +270,7 @@ fn summary(ctx: &Ctx, room: Option<String>) -> Result<()> {
             "{}",
             klatch::domain::render_summary(&[read(&room)?], 0, 0, ctx.now)
         );
+        print!("{main}");
         return Ok(());
     }
     let mut names = t.rooms()?;
@@ -273,6 +280,7 @@ fn summary(ctx: &Ctx, room: Option<String>) -> Result<()> {
         "{}",
         klatch::domain::render_summary(&g.rooms, g.more, g.not_shown, ctx.now)
     );
+    print!("{main}");
     Ok(())
 }
 

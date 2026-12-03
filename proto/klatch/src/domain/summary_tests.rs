@@ -47,6 +47,7 @@ fn room(name: &str) -> SummaryRoom {
             ..Default::default()
         },
         claims: vec![],
+        waiters: vec![],
         stuck: vec![],
     }
 }
@@ -249,3 +250,5 @@ mod commands;
 mod cuts;
 #[path = "summary_tests/gather_rooms_tests.rs"]
 mod gather_rooms;
+#[path = "summary_tests/waiters_tests.rs"]
+mod waiters;

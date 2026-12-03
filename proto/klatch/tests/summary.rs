@@ -137,6 +137,7 @@ fn every_printed_command_parses_even_for_hostile_names() {
             expires: now + 100,
             scope: String::new(),
         }],
+        waiters: vec![],
         stuck: vec![],
     };
     let h = Home::new();

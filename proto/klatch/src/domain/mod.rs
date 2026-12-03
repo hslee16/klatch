@@ -49,6 +49,7 @@ pub use merge_queue::{
     INTEGRATING_PREFIX, QUEUE_ENDED_SHOWN, QUEUE_WORDS, QueueEntry, QueueState, READY_PREFIX,
     REVERTED_PREFIX, claim_text, merge_halt, merge_queue,
 };
+mod main_log;
 mod model;
 mod model_bin;
 pub(crate) mod parked;
@@ -146,6 +147,7 @@ pub use kind::{KIND_KEY, MemberKind};
 #[cfg(kani)]
 pub(crate) use labels::{ChainError, check_chain, default_cap_in, dominates_in, min_in};
 pub use labels::{DEFAULT_LABELS, LabelChain};
+pub use main_log::{MAIN_LOG_MAX_BYTES, MAIN_MERGES, MainLog, parse_main_log, render_main};
 pub use mediator::{MAX_PROPOSALS, Proposal, View as MediatorView, plan as plan_proposals};
 pub use model::{
     Attribution, AuditRecord, Claim, ClaimChanges, ClaimWait, CrossingStatus, HookRun, MemberInfo,
