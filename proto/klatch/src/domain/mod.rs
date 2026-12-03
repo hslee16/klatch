@@ -47,7 +47,7 @@ mod merge_queue;
 pub use merge_queue::{
     CHECKING_PREFIX, DROPPED_PREFIX, DropReason, HALTED_PREFIX, Halt, HaltReason,
     INTEGRATING_PREFIX, QUEUE_ENDED_SHOWN, QUEUE_WORDS, QueueEntry, QueueState, READY_PREFIX,
-    REVERTED_PREFIX, merge_halt, merge_queue,
+    REVERTED_PREFIX, claim_text, merge_halt, merge_queue,
 };
 mod model;
 mod model_bin;
