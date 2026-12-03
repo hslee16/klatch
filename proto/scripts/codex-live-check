@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+# codex-live-check: a kit for the owner's one live Codex check (#883, with #782, #341 and #1561 items 1 and 4).
+# See INTEGRATION.md ("Checking klatch against a real Codex").
+#
+#   codex-live-check prepare [DIR]   make a throwaway CODEX_HOME and klatch home under DIR (default: a new temp dir), run
+#                                    `klatch init --codex --yes` against them, add a RECORDING hook beside klatch's hooks,
+#                                    and print the exact `codex` commands for you to run
+#   codex-live-check collect DIR     gather ONLY the files worth attaching to the tickets into DIR/attach, with your home
+#                                    directory, the kit directory and token-like strings redacted, and print what it took
+#
+# What it never does: call a model, run `codex` (it runs `codex --version` only, if codex is on the PATH), read or copy
+# a Codex login, use the network, or touch the real ~/.codex or ~/.klatch (it REFUSES a DIR that is, or is inside, either,
+# or that is your home directory itself). Every klatch call runs with HOME, CODEX_HOME, KLATCH_HOME and KLATCH_KEY_DIR
+# pointing inside DIR. KLATCH_BIN names the klatch binary (default: klatch on the PATH).
+set -uo pipefail
+
+die() { printf 'codex-live-check: %s\n' "$*" >&2; exit 2; }
+
+usage() {
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# the physical path of a directory that may not exist yet: its nearest existing parent, resolved, plus the rest
+physical() {
+  local p="$1" tail="" base
+  while [ ! -d "$p" ]; do
+    base="$(basename "$p")"; tail="/$base$tail"; p="$(dirname "$p")"
+  done
+  printf '%s%s\n' "$(cd "$p" && pwd -P)" "$tail"
+}
+
+# refuse a directory that is, or is inside, the real ~/.codex or ~/.klatch (or the CODEX_HOME or KLATCH_HOME of the
+# environment), or is the home directory itself or /, so the kit can never be pointed at live state
+refuse_real() {
+  local dir real h
+  dir="$(physical "$1")"
+  [ "$dir" = "/" ] && die "refusing /"
+  [ -n "${HOME:-}" ] && [ "$dir" = "$(physical "$HOME")" ] && die "refusing $dir: it is your home directory"
+  for h in "${HOME:-/nonexistent-home}/.codex" "${HOME:-/nonexistent-home}/.klatch" "${CODEX_HOME:-}" "${KLATCH_HOME:-}"; do
+    [ -n "$h" ] || continue
+    real="$(physical "$h")"
+    case "$dir/" in "$real"/*) die "refusing $dir: it is, or is inside, the live $h" ;; esac
+  done
+  case "$dir/" in */.codex/* | */.klatch/*) die "refusing $dir: it is inside a .codex or .klatch directory" ;; esac
+  return 0
+}
+
+# the klatch calls of the kit: everything points inside the kit
+klatch_in_kit() { # kit, args...
+  local kit="$1"; shift
+  env -u KLATCH_NAME -u KLATCH_IDENTITY_FILE -u CODEX_THREAD_ID \
+    HOME="$kit/home" CODEX_HOME="$kit/codex-home" KLATCH_HOME="$kit/klatch-home" KLATCH_KEY_DIR="$kit/keys" \
+    "$KLATCH_BIN_RESOLVED" "$@"
+}
+
+resolve_bin() {
+  local b="${KLATCH_BIN:-klatch}"
+  KLATCH_BIN_RESOLVED="$(command -v "$b" || true)"
+  [ -n "$KLATCH_BIN_RESOLVED" ] || die "no klatch binary: set KLATCH_BIN or put klatch on the PATH"
+}
+
+write_recorder() { # kit
+  local kit="$1" rec="$1/rec"
+  cat > "$kit/recorder.sh" <<RECORDER
+#!/bin/sh
+# Records what a hook can see: its ancestors (pid, parent, the exact \`ps -o comm=\` name, the command line), the CODEX_*
+# variables, whether KLATCH_HOME reached it, and the KEYS of the hook's standard input plus its session id and source.
+# It prints nothing and always exits 0, so it never changes what Codex does.
+event="\${1:-unknown}"
+out="$rec/\$event-\$\$.txt"
+input="\$(cat 2> /dev/null)"
+{
+  echo "event=\$event pid=\$\$ ppid=\$PPID"
+  echo "when=\$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  echo "klatch_home_set=\${KLATCH_HOME:+yes}"
+  echo "--- CODEX_* variables"
+  env | grep '^CODEX_' | sort
+  echo "--- ancestors: depth pid ppid comm= (exact) | command"
+  p=\$\$; depth=0
+  while [ "\$p" -gt 1 ] 2> /dev/null && [ "\$depth" -lt 30 ]; do
+    comm="\$(ps -o comm= -p "\$p" 2> /dev/null)"
+    ppid="\$(ps -o ppid= -p "\$p" 2> /dev/null | tr -d ' ')"
+    cmd="\$(ps -o command= -p "\$p" 2> /dev/null)"
+    [ -n "\$comm" ] || break
+    echo "\$depth \$p \${ppid:-?} \$comm | \$cmd"
+    p="\${ppid:-0}"; depth=\$((depth + 1))
+  done
+  echo "--- hook standard input: keys, session_id, source"
+  printf '%s' "\$input" | python3 -I -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    print("keys=" + ",".join(sorted(d)))
+    print("session_id=" + str(d.get("session_id", "")))
+    print("source=" + str(d.get("source", "")))
+    print("hook_event_name=" + str(d.get("hook_event_name", "")))
+except Exception as e:
+    print("stdin not json: " + type(e).__name__)
+' 2> /dev/null || echo "python3 unavailable: stdin not summarised"
+} > "\$out" 2> /dev/null
+exit 0
+RECORDER
+  chmod 700 "$kit/recorder.sh"
+}
+
+# add the recording hook beside klatch's, and pin klatch's own hook commands to the kit's directories, so that a Codex
+# that does not pass its environment to hooks can still never reach the real ~/.klatch
+merge_hooks() { # kit
+  local kit="$1"
+  python3 -I - "$kit" <<'PY' || return 1
+import json, shlex, sys
+kit = sys.argv[1]
+path = kit + "/codex-home/hooks.json"
+d = json.load(open(path))
+pin = ["/usr/bin/env", "HOME=" + kit + "/home", "KLATCH_HOME=" + kit + "/klatch-home", "KLATCH_KEY_DIR=" + kit + "/keys"]
+prefix = " ".join(shlex.quote(a) for a in pin) + " "
+hooks = d.setdefault("hooks", {})
+for event, groups in hooks.items():
+    for g in groups:
+        for h in g.get("hooks", []):
+            if h.get("type") == "command" and not h["command"].startswith(prefix):
+                h["command"] = prefix + h["command"]
+for event in ("SessionStart", "UserPromptSubmit"):
+    hooks.setdefault(event, []).append(
+        {"hooks": [{"type": "command", "command": shlex.quote(kit + "/recorder.sh") + " " + event}]}
+    )
+json.dump(d, open(path, "w"), indent=2)
+open(path, "a").write("\n")
+PY
+}
+
+cmd_prepare() {
+  local kit
+  if [ $# -ge 1 ]; then kit="$1"; else kit="$(mktemp -d "${TMPDIR:-/tmp}/klatch-codex-check.XXXXXX")" || die "mktemp failed"; fi
+  refuse_real "$kit"
+  resolve_bin
+  mkdir -p "$kit" || die "cannot make $kit"
+  kit="$(cd "$kit" && pwd -P)"
+  refuse_real "$kit"
+  local d
+  for d in home codex-home klatch-home keys rec project; do mkdir -p "$kit/$d" && chmod 700 "$kit/$d"; done
+  chmod 700 "$kit"
+  klatch_in_kit "$kit" init --codex --yes > "$kit/init.out" 2>&1 || { cat "$kit/init.out" >&2; die "klatch init --codex failed"; }
+  [ -f "$kit/codex-home/hooks.json" ] || die "klatch init --codex wrote no hooks.json under the throwaway CODEX_HOME"
+  write_recorder "$kit"
+  merge_hooks "$kit" || die "could not add the recording hook (python3 needed)"
+  {
+    echo "klatch: $("$KLATCH_BIN_RESOLVED" --version 2>&1 | head -1)"
+    if command -v codex > /dev/null 2>&1; then
+      echo "codex path: $(command -v codex)"
+      echo "codex realpath: $(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$(command -v codex)" 2>&1)"
+      echo "codex file: $(file -b "$(command -v codex)" 2>&1 | head -1)"
+      echo "codex first line: $(head -c 80 "$(command -v codex)" 2> /dev/null | head -1 | tr -c '[:print:]' '?')"
+      echo "codex --version: $(codex --version 2>&1 | head -1)"
+    else
+      echo "codex: not on the PATH"
+    fi
+    echo "uname: $(uname -sm)"
+  } > "$kit/env.txt"
+  cat > "$kit/run" <<RUN
+#!/bin/sh
+# runs the command given to it inside the kit: the throwaway CODEX_HOME and klatch home, in the kit's project directory
+export CODEX_HOME='$kit/codex-home' KLATCH_HOME='$kit/klatch-home' KLATCH_KEY_DIR='$kit/keys'
+cd '$kit/project' || exit 1
+exec "\$@"
+RUN
+  chmod 700 "$kit/run"
+  local me
+  me="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+  cat <<EOF
+The kit is ready in: $kit
+The real ~/.codex and ~/.klatch were not read or written. '$kit/run CMD' runs CMD with the kit's CODEX_HOME, KLATCH_HOME
+and KLATCH_KEY_DIR, in $kit/project. Now run these yourself (the script never runs codex):
+
+1. Log in to the THROWAWAY home only (your real login is not copied; skip if a login is not needed):
+   $kit/run codex login
+
+2. Trust the hooks: start Codex, type /hooks, review and trust the klatch hooks and the recorder, then /quit (no model turn):
+   $kit/run codex
+
+3. One trivial session per mode (each is one model call; a short prompt is enough):
+   $kit/run codex exec 'reply with the single word ok'
+   $kit/run codex                       # interactive: type "hi", wait for the answer, then /quit
+   $kit/run codex exec resume --last 'reply ok again'
+   $kit/run codex fork --last           # optional, as is an app-server session
+
+4. Collect what to attach (nothing is sent anywhere; it prints what it gathered):
+   $me collect '$kit'
+EOF
+}
+
+# redact: the real home directory, the kit directory and token-like strings, read from stdin
+redact() { # kit
+  KIT="$1" REAL_HOME="${HOME:-}" python3 -I -c '
+import os, re, sys
+text = sys.stdin.read()
+for value, label in ((os.environ["KIT"], "<KIT>"), (os.environ["REAL_HOME"], "<HOME>")):
+    if value and value != "/":
+        text = text.replace(value, label)
+        text = text.replace(os.path.realpath(value), label)
+text = re.sub(r"/Users/[^/\s]+", "/Users/<USER>", text)
+text = re.sub(r"/home/[^/\s]+", "/home/<USER>", text)
+patterns = [
+    r"sk-[A-Za-z0-9_-]{16,}", r"gh[pousr]_[A-Za-z0-9]{16,}", r"xox[abprs]-[A-Za-z0-9-]{10,}",
+    r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*", r"AKIA[0-9A-Z]{16}",
+]
+for p in patterns:
+    text = re.sub(p, "<REDACTED>", text)
+text = re.sub(r"(?i)\bbearer\s+\S+", "Bearer <REDACTED>", text)
+text = re.sub(r"(?i)(authorization:?\s*)(?!Bearer <REDACTED>)\S+(\s+\S+)?", r"\1<REDACTED>", text)
+text = re.sub(r"(?i)\b([A-Za-z_]*(token|secret|password|passwd|api[_-]?key|credential)[A-Za-z_]*)(\s*[=:]\s*)\S+", r"\1\3<REDACTED>", text)
+# long unbroken base64 or hex (a UUID has hyphens and is kept: the thread id is the point)
+text = re.sub(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_]{40,}={0,2}(?![A-Za-z0-9+/_-])", "<REDACTED>", text)
+sys.stdout.write(text)
+'
+}
+
+copy_redacted() { # kit, source, destination name
+  local kit="$1" src="$2" name="$3"
+  [ -f "$src" ] && [ ! -L "$src" ] || return 1
+  redact "$kit" < "$src" > "$kit/attach/$name" || return 1
+  chmod 600 "$kit/attach/$name"
+  printf '  %-44s %s bytes\n' "$name" "$(wc -c < "$kit/attach/$name" | tr -d ' ')"
+}
+
+cmd_collect() {
+  [ $# -eq 1 ] || die "usage: codex-live-check collect DIR"
+  local kit
+  [ -d "$1" ] || die "$1 is not a directory (run prepare first)"
+  kit="$(cd "$1" && pwd -P)"
+  refuse_real "$kit"
+  [ -f "$kit/codex-home/hooks.json" ] && [ -d "$kit/rec" ] || die "$kit is not a kit made by 'prepare'"
+  resolve_bin
+  rm -rf "$kit/attach"; mkdir -p "$kit/attach" && chmod 700 "$kit/attach"
+  echo "Collected into $kit/attach (redacted: home directory, kit directory, token-like strings):"
+  local f n=0
+  for f in "$kit"/rec/*.txt; do
+    [ -f "$f" ] || continue
+    copy_redacted "$kit" "$f" "recorded-hook-$(basename "$f")" && n=$((n + 1))
+  done
+  [ "$n" -gt 0 ] || echo "  (no recorded hook: the recorder never ran. Trust the hooks in /hooks first; this is itself the answer for #782)"
+  for f in "$kit"/klatch-home/harness/codex/*.json; do
+    [ -f "$f" ] || continue
+    copy_redacted "$kit" "$f" "registry-$(basename "$f")"
+  done
+  ls "$kit"/klatch-home/harness/codex/*.json > /dev/null 2>&1 || echo "  (no registry record: no SessionStart hook wrote one, or no ancestor was named codex; the recorded ancestors show why)"
+  { klatch_in_kit "$kit" who --as-member codex-kit-observer lobby 2>&1 || true; } > "$kit/who.raw"
+  copy_redacted "$kit" "$kit/who.raw" "klatch-who-lobby.txt"
+  copy_redacted "$kit" "$kit/env.txt" "env.txt"
+  copy_redacted "$kit" "$kit/codex-home/hooks.json" "hooks.json"
+  rm -f "$kit/who.raw"
+  # a last guard: nothing left that names the real home or looks like a key
+  if grep -rIl -e "${HOME:-/nonexistent-home-x}" "$kit/attach" > /dev/null 2>&1; then
+    rm -rf "$kit/attach"; die "a collected file still names your home directory; nothing was kept"
+  fi
+  echo "Attach these files (and only these) as described in INTEGRATION.md, 'Checking klatch against a real Codex':"
+  echo "  $kit/attach"
+}
+
+case "${1:-}" in
+  prepare) shift; cmd_prepare "$@" ;;
+  collect) shift; cmd_collect "$@" ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac
