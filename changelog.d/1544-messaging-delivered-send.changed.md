@@ -1,0 +1,1 @@
+- coordbench: the messaging judge also counts a delivered SendMessage result as evidence that the peer was reachable (#1544), and SPEC and README state that the S10 B1 arm gets injections as TASKS.md lines, not native messages (#1437).
