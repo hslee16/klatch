@@ -1,0 +1,1 @@
+- A room whose label is sealed now shows its pull requests, merge queue and tasks on the board to a member that holds the label's key: the board matches its `pr:`, `ready:` and `merged:` words on the opened text. A member without the key learns nothing from the board of a sealed message, and nothing about how text is sealed or stored changed (#2124).
