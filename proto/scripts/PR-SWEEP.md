@@ -164,7 +164,7 @@ Every coordinating Claude session (one that merges, sweeps or answers for the op
 
 `status` prints the receiver (up or down), whether a `gh webhook forward` process for this repository exists, the age of the last line in `gh-watch.log`, and a last line that is `gh-watch: ok` (exit 0), `gh-watch: receiver down` (exit 3) `gh-watch: forwarder down` (exit 4) or `gh-watch: forwarder down: stale webhook` (exit 5, see "A stale webhook" below). The receiver counts as up only when the pid in `gh-watch.pid` (written by `serve`, removed when it ends) is alive AND a TCP connect to `127.0.0.1:PORT` succeeds: the pid file alone goes stale after a crash, and the port alone would count any other program on it. The forwarder is found with `ps` and only a yes or no is printed, never its arguments, because the secret is on its command line. The age is that of the log file's last write, one write per line.
 
-A SessionStart hook that runs `gh-watch ensure` is not part of this: installing hooks belongs to `klatch init` and the hook installer.
+A person can opt in to a SessionStart and Stop hook that runs `gh-watch ensure` with `klatch init --ensure-receivers PATH --ensure-arg ensure` (#1341, INTEGRATION.md "Ensure receivers"); it starts only the receiver and never the forwarder, which stays the human's.
 
 ### A stale webhook (#1350)
 

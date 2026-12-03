@@ -21,6 +21,7 @@ fn options(yes: bool) -> Options {
         stop_warn: flags::Switch::Keep,
         pre_edit_warn: flags::Switch::Keep,
         pre_edit_claims: flags::Switch::Keep,
+        ensure_receivers: Ensure::Keep,
         uninstall: false,
         codex: false,
     }
