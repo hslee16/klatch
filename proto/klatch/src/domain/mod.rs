@@ -165,7 +165,7 @@ pub use scope::{
     valid_scope, work_item_name,
 };
 pub(crate) use screen::FloorText;
-pub use screen::{MAX_SCREEN_BYTES, Screened, screen};
+pub use screen::{MAX_SCREEN_BYTES, Screened, injection_excerpt, screen};
 pub use session_budget::{BudgetLevel, PROMPT_BUDGET_BYTES, SESSION_BUDGET_BYTES};
 pub use stuck::{
     LAPSE_RECORD_CAP, LAPSE_TOTAL_CAP, LAPSED_CLAIM_MAX, LAPSED_WINDOW_SECS, StuckEvent,

@@ -217,7 +217,7 @@ Claude Code behaviour that shapes this, read on 2026-11-22 from the Claude Code 
   rides on `PostToolUse` and `SessionEnd` as the record of the consent) prints one `systemMessage` line for the human
   when a turn ends with `background_tasks` or `session_crons` still listed: how many remain, the task kinds (shell,
   monitor, agent, other) and a reminder to stop them or start one wait only. Counts and kinds only; no task text is
-  echoed, nothing is stopped. A user whose only Stop consent is this one gains klatch's Stop hook, which keeps its usual record of background counts and liveness. It is expected to reach the human only, per the PreToolUse measurement; the Stop channel is unverified (#1593). The entry shape is
+  echoed, nothing is stopped. A background task that is the recommended `klatch wait` (a shell or monitor task whose `command` is one plain `klatch wait ...` invocation, matched structurally; a compound or unparseable command does not count) is not counted, so a lone wait draws no warning (#1600). A user whose only Stop consent is this one gains klatch's Stop hook, which keeps its usual record of background counts and liveness. It is expected to reach the human only, per the PreToolUse measurement; the Stop channel is unverified (#1593). The entry shape is
   not verified in the repo (#1593), so a kind that is not recognised counts as other; A `SubagentStop` entry of its own
   (`hook --event SubagentStop --stop-warn`, nothing else recorded) prints the same line when a subagent ends (#1594).
   The consent lives on klatch's `PostToolUse` command, so `klatch consent stop-warn on` (and any other consent flag) in
