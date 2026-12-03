@@ -170,6 +170,32 @@ fn peer_addr_tokens(text: &str) -> usize {
         .sum()
 }
 
+/// The forbidden names one line of one file spells (the address reader may spell `peer_addr`), and `peer_octets` outside
+/// its two users.
+fn line_problems(file: &str, n: usize, line: &str) -> Vec<String> {
+    let code = code_of(line);
+    let reader = file.ends_with(ADDRESS_READER);
+    let mut found: Vec<String> = FORBIDDEN
+        .iter()
+        .filter(|f| code.contains(**f))
+        .filter(|f| !(**f == "peer_addr" && reader))
+        .map(|f| format!("{file}:{}: names {f}", n + 1))
+        .collect();
+    if code.contains("peer_octets") && !OCTETS_USERS.iter().any(|u| file.ends_with(u)) {
+        found.push(format!("{file}:{}: names peer_octets", n + 1));
+    }
+    found
+}
+
+/// The problem of a file that reads the peer address other than once in the reader (and never elsewhere).
+fn read_count_problem(file: &str, text: &str) -> Option<String> {
+    let n = peer_addr_tokens(text);
+    let want = usize::from(file.ends_with(ADDRESS_READER));
+    let counted = n != want && (n > 0 || want > 0);
+    (counted && !file.ends_with("forwarded.rs"))
+        .then(|| format!("{file}: reads the peer address {n} time(s), not {want}"))
+}
+
 /// Every place the sources break the rules above: a forwarded or forgeable name anywhere (the file that counts forwarded
 /// names excepted), `peer_addr` anywhere but once in the address reader, and `peer_octets` outside its two users.
 fn identity_problems(sources: &[(String, String)]) -> Vec<String> {
@@ -177,31 +203,16 @@ fn identity_problems(sources: &[(String, String)]) -> Vec<String> {
         .iter()
         .filter(|(file, _)| !file.ends_with("forwarded.rs"))
         .flat_map(|(file, text)| {
-            text.lines().enumerate().flat_map(move |(n, line)| {
-                let code = code_of(line);
-                let reader = file.ends_with(ADDRESS_READER);
-                let mut found: Vec<String> = FORBIDDEN
-                    .iter()
-                    .filter(|f| code.contains(**f))
-                    .filter(|f| !(**f == "peer_addr" && reader))
-                    .map(|f| format!("{file}:{}: names {f}", n + 1))
-                    .collect();
-                if code.contains("peer_octets") && !OCTETS_USERS.iter().any(|u| file.ends_with(u)) {
-                    found.push(format!("{file}:{}: names peer_octets", n + 1));
-                }
-                found
-            })
+            text.lines()
+                .enumerate()
+                .flat_map(move |(n, line)| line_problems(file, n, line))
         })
         .collect();
-    for (file, text) in sources {
-        let n = peer_addr_tokens(text);
-        let want = usize::from(file.ends_with(ADDRESS_READER));
-        if n != want && (n > 0 || want > 0) && !file.ends_with("forwarded.rs") {
-            problems.push(format!(
-                "{file}: reads the peer address {n} time(s), not {want}"
-            ));
-        }
-    }
+    problems.extend(
+        sources
+            .iter()
+            .filter_map(|(file, text)| read_count_problem(file, text)),
+    );
     problems
 }
 
@@ -266,6 +277,9 @@ fn the_identity_audit_catches_a_second_reader_of_the_peer_address_by_mutation() 
         0
     );
     assert_eq!(peer_addr_tokens("a.peer_addr().ok()?; b.peer_addr()"), 2);
+    // the file that counts forwarded names is exempt from the read count
+    assert!(read_count_problem("src/forwarded.rs", "a.peer_addr()").is_none());
+    assert!(read_count_problem("src/other.rs", "a.peer_addr()").is_some());
 }
 
 /// The one file that may spell the forwarded names counts them (#110): it is handed header names only, so it cannot read,
