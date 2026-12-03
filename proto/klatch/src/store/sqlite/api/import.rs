@@ -117,15 +117,21 @@ impl ImportStore for SqliteStore {
                 )
                 .map_err(be)?;
             if seq > head {
-                return Err(Error::Invalid(format!(
-                    "the head of this room is {head}; a cursor cannot pass a message that was not imported"
-                )));
+                return Err(Error::Invalid(
+                    "a cursor cannot pass the room's last imported message".into(),
+                ));
             }
             self.exec(
                 "INSERT INTO members(room,name,joined,last_seen,last_seq,muted)
                  VALUES(?1,?2,?4,?4,?3,?5)
                  ON CONFLICT(room,name) DO UPDATE SET last_seq=MAX(last_seq,?3)",
-                params![room, member, seq, now, super::super::exec::starts_muted(room)],
+                params![
+                    room,
+                    member,
+                    seq,
+                    now,
+                    super::super::exec::starts_muted(room)
+                ],
             )?;
             Ok(())
         })
