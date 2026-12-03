@@ -5,11 +5,30 @@ comes first: the line, the server's exit (reported at once, with its exit status
 deadline), or the deadline (generous, because a loaded machine can take many seconds to start a process). On every
 failure the server is killed and reaped, so a test that cannot start its server leaves no process behind.
 """
+import os
 import re
+import tempfile
 import time
 
 DEADLINE_S = 60.0  # an upper bound for a loaded machine, never a pause: a server that is up ends the wait at once
 POLL_S = 0.02
+
+
+def open_log(path=None):
+    """The readable file a server's stderr goes to, opened for append (#1554).
+
+    A child given an ordinary read-write file shares its file offset with this process. Every poll of `await_line` seeks
+    to 0 to read, so a line the server wrote in the moment between that seek and the read landed at offset 0 and
+    overwrote what was there, the ready line included: the line was lost and the wait ran to its deadline. With O_APPEND
+    each of the server's writes goes to the end whatever the offset, so a reader's seek can never move one. `path` None
+    gives an anonymous file (gone as soon as it is closed)."""
+    if path is not None:
+        return open(path, "a+")
+    fd, name = tempfile.mkstemp(prefix="klatch-err-")
+    os.close(fd)
+    log = open(name, "a+")  # reopened by name so the descriptor carries O_APPEND
+    os.unlink(name)
+    return log
 
 
 def _said(log):
