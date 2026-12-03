@@ -53,17 +53,58 @@ fn cfg_attr_paths_at(t: &[Tok], k: usize) -> Vec<(usize, String)> {
 
 /// The files a `#[path = "..."]` attribute (also one `cfg_attr` adds) or an `include!("...")` names, as written, with the
 /// line.
+///
+/// A `#[path]` (also one `cfg_attr` adds) inside an inline `mod name { .. }` is reported as `INLINE_MOD_PATH` instead of its
+/// target: rustc resolves it against the directory of that mod, which this scan does not track, so it fails closed (#1787).
 pub fn path_targets(src: &str) -> Vec<(usize, String)> {
     let t = tokenize(src);
     let mut out = Vec::new();
+    let inline = inside_inline_mod(&t);
     for k in 0..t.len() {
         for s in [attr_path_at(&t, k), include_at(&t, k)]
             .into_iter()
             .flatten()
         {
+            // an include! is read against the file, not the mod, so only a #[path] changes
+            let s = if id(&t, k) == Some("path") && inline[k] {
+                INLINE_MOD_PATH.to_string()
+            } else {
+                s
+            };
             out.push((t[k].line, s));
         }
-        out.extend(cfg_attr_paths_at(&t, k));
+        for (line, s) in cfg_attr_paths_at(&t, k) {
+            out.push((
+                line,
+                if inline[k] {
+                    INLINE_MOD_PATH.to_string()
+                } else {
+                    s
+                },
+            ));
+        }
+    }
+    out
+}
+
+/// What `path_targets` reports for a `#[path]` inside an inline mod. It is not a Rust file name, so the callers refuse it.
+pub const INLINE_MOD_PATH: &str = "a #[path] inside an inline mod";
+
+/// For each token, whether it stands between the braces of an inline `mod name { .. }`.
+fn inside_inline_mod(t: &[Tok]) -> Vec<bool> {
+    let mut braces: Vec<bool> = Vec::new();
+    let mut open_mods = 0usize;
+    let mut out = Vec::with_capacity(t.len());
+    for k in 0..t.len() {
+        out.push(open_mods > 0);
+        if is_p(t, k, '{') {
+            let is_mod =
+                id(t, k.wrapping_sub(1)).is_some() && id(t, k.wrapping_sub(2)) == Some("mod");
+            braces.push(is_mod);
+            open_mods += usize::from(is_mod);
+        } else if is_p(t, k, '}') && braces.pop() == Some(true) {
+            open_mods -= 1;
+        }
     }
     out
 }
