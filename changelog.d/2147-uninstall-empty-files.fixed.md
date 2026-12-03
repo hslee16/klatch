@@ -1,0 +1,1 @@
+- `klatch init --uninstall` deletes a settings file that holds nothing but klatch's hooks (the result is exactly `{}`), so the two empty files `init` created no longer stay behind after UNINSTALL.md. A file with any other setting is kept and a symlinked file is never deleted (#2147).

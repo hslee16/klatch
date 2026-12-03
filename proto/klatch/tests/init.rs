@@ -396,10 +396,113 @@ fn uninstall_cleans_both_scopes() {
     assert!(s.user_settings().exists() && s.project_settings().exists());
     let o = s.init(&["--uninstall", "--scope", "both", "--yes"], "");
     assert!(o.status.success());
-    for path in [s.user_settings(), s.project_settings()] {
-        let left = commands_anywhere(&Setup::read(&path));
-        assert!(left.is_empty(), "{}: {left:?}", path.display());
-    }
+    // init made both files and they hold nothing else, so uninstall leaves no file behind (#2147)
+    assert!(!s.user_settings().exists() && !s.project_settings().exists());
+}
+
+// ---- uninstall and the files init created (#2147) ----
+
+#[test]
+fn uninstall_deletes_a_settings_file_that_holds_nothing_but_klatchs_hooks() {
+    let s = Setup::new();
+    s.init(&["--scope", "both", "--yes", "--enforce", "--wake"], "");
+    let o = s.init(&["--uninstall", "--scope", "both", "--yes"], "");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        !s.user_settings().exists(),
+        "an empty {{}} user file was left"
+    );
+    assert!(
+        !s.project_settings().exists(),
+        "an empty {{}} project file was left"
+    );
+    assert!(
+        out(&o).contains("deleted"),
+        "the deletion is not said: {}",
+        out(&o)
+    );
+}
+
+#[test]
+fn uninstall_keeps_an_existing_file_init_only_added_to() {
+    let s = Setup::new();
+    install_everything(&s);
+    s.init(&["--uninstall", "--scope", "project", "--yes"], "");
+    let v = Setup::read(&s.project_settings());
+    assert_eq!(v["zeta"], 1);
+    assert!(commands_anywhere(&v).contains(&"/usr/bin/audit".to_string()));
+}
+
+#[test]
+fn uninstall_keeps_a_file_the_user_edited_after_init() {
+    let s = Setup::new();
+    s.init(&["--scope", "project", "--yes"], "");
+    let mut v = Setup::read(&s.project_settings());
+    v["theme"] = serde_json::json!("dark");
+    std::fs::write(s.project_settings(), v.to_string()).unwrap();
+    let o = s.init(&["--uninstall", "--scope", "project", "--yes"], "");
+    assert!(o.status.success());
+    assert_eq!(
+        Setup::read(&s.project_settings()),
+        serde_json::json!({"theme": "dark"})
+    );
+}
+
+#[test]
+fn uninstall_never_touches_an_empty_object_file_that_holds_no_klatch_hook() {
+    let s = Setup::new();
+    std::fs::create_dir_all(s.project().join(".claude")).unwrap();
+    std::fs::write(s.project_settings(), "{}\n").unwrap();
+    let o = s.init(&["--uninstall", "--scope", "project", "--yes"], "");
+    assert!(o.status.success());
+    assert!(out(&o).contains("nothing to remove"), "{}", out(&o));
+    assert_eq!(
+        std::fs::read_to_string(s.project_settings()).unwrap(),
+        "{}\n"
+    );
+}
+
+#[test]
+fn uninstall_deletes_a_file_that_was_an_empty_object_before_init_since_it_says_the_same() {
+    // init does not record which files it created, so a file that was exactly `{}` before init cannot be told from
+    // one init made. Both end as `{}` with no other key, which carries nothing, so both are deleted.
+    let s = Setup::new();
+    std::fs::create_dir_all(s.project().join(".claude")).unwrap();
+    std::fs::write(s.project_settings(), "{}\n").unwrap();
+    s.init(&["--scope", "project", "--yes"], "");
+    assert!(!commands_anywhere(&Setup::read(&s.project_settings())).is_empty());
+    s.init(&["--uninstall", "--scope", "project", "--yes"], "");
+    assert!(!s.project_settings().exists());
+}
+
+#[test]
+fn a_no_to_the_uninstall_keeps_the_file_even_when_it_would_be_empty() {
+    let s = Setup::new();
+    s.init(&["--scope", "project", "--yes"], "");
+    let before = std::fs::read(s.project_settings()).unwrap();
+    let o = s.init(&["--uninstall", "--scope", "project"], "n\n");
+    assert!(o.status.success());
+    assert_eq!(std::fs::read(s.project_settings()).unwrap(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn uninstall_leaves_a_symlinked_settings_file_in_place_as_an_empty_object() {
+    let s = Setup::new();
+    let target = s.home().join("dotfiles-settings.json");
+    std::fs::write(&target, "{}\n").unwrap();
+    std::fs::create_dir_all(s.project().join(".claude")).unwrap();
+    std::os::unix::fs::symlink(&target, s.project_settings()).unwrap();
+    s.init(&["--scope", "project", "--yes"], "");
+    s.init(&["--uninstall", "--scope", "project", "--yes"], "");
+    assert!(
+        std::fs::symlink_metadata(s.project_settings())
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the link was removed"
+    );
+    assert_eq!(Setup::read(&target), serde_json::json!({}));
 }
 
 #[test]
