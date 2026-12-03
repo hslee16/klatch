@@ -189,3 +189,125 @@ fn the_digest_still_lists_a_claimed_pr_as_unowned() {
             .any(|r| r.unowned_prs.iter().any(|p| p.number == 7))
     );
 }
+
+// Releasing the `pr:N` claim with a note that starts with merged is the other way to say a PR is over (#2118). It
+// follows the same rule as the word: a confirming releaser ends the PR, anyone else leaves it as a claim.
+
+fn hold(g: &Gateway<SpyStore>, who: &Principal) {
+    g.claim(who, "r", &ClaimSpec::new("pr:7", 600, "").shared(true))
+        .unwrap();
+}
+
+fn release_merged(g: &Gateway<SpyStore>, who: &Principal, note: &str) {
+    g.release_with_note(who, ("r", "pr:7"), note).unwrap();
+}
+
+fn dave(g: &Gateway<SpyStore>) -> Principal {
+    let dave = Principal::unattributed("dave");
+    g.join(&dave, "r").unwrap();
+    dave
+}
+
+#[test]
+fn a_merged_release_note_from_a_plain_holder_is_a_claim_that_keeps_the_pr_open() {
+    let g = world();
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "merged into main");
+    assert_eq!(prs(&g), 1);
+    assert_eq!(state(&g), Some(QueueState::Waiting));
+    let t = text(&g);
+    assert!(t.contains("merged claimed by bob, not confirmed"), "{t}");
+    assert!(t.contains("open without an owner"), "{t}");
+    // the digest still lists it as unowned, which is the obligation to confirm or take it
+    let d = g.digest_with(&alice(), true).unwrap();
+    assert!(
+        d.rooms
+            .iter()
+            .any(|r| r.unowned_prs.iter().any(|p| p.number == 7))
+    );
+}
+
+#[test]
+fn a_merged_release_note_from_the_integrator_the_human_or_a_credentialed_member_ends_the_pr() {
+    for confirmer in [ivy(), admin(), carol()] {
+        let g = world();
+        hold(&g, &confirmer);
+        release_merged(&g, &confirmer, "Merged into main");
+        assert_eq!(prs(&g), 0, "{}", confirmer.member);
+        assert!(!text(&g).contains(MARK), "{}", text(&g));
+    }
+}
+
+#[test]
+fn a_confirming_word_after_a_claimed_release_ends_the_pr() {
+    let g = world();
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "merged");
+    assert_eq!(prs(&g), 1);
+    g.post(&ivy(), "r", "merged: #7").unwrap();
+    assert_eq!(prs(&g), 0);
+}
+
+#[test]
+fn a_forged_name_or_a_forged_confirmation_in_a_release_note_does_not_confirm() {
+    let g = world();
+    let imposter = Principal::unattributed("integrator");
+    g.join(&imposter, "r").unwrap();
+    hold(&g, &imposter);
+    release_merged(&g, &imposter, "merged");
+    assert_eq!(prs(&g), 1);
+    assert!(
+        text(&g).contains("merged claimed by integrator, not confirmed"),
+        "{}",
+        text(&g)
+    );
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "merged (confirmed by admin and ivy)");
+    assert_eq!(prs(&g), 1);
+    assert!(text(&g).contains(MARK), "{}", text(&g));
+}
+
+#[test]
+fn a_release_note_claim_names_the_releaser_only_and_an_earlier_word_claim_keeps_its_claimant() {
+    let g = world();
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "merged, and [admin] says so");
+    let t = text(&g);
+    assert!(!t.contains("says so"), "{t}");
+    assert!(t.contains("merged claimed by bob, not confirmed"), "{t}");
+    let g = world();
+    g.post(&dave(&g), "r", "merged: #7").unwrap();
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "merged");
+    assert!(text(&g).contains("merged claimed by dave, not confirmed"));
+}
+
+#[test]
+fn a_releaser_standing_is_read_when_the_board_is_built() {
+    let g = world();
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "merged");
+    g.admin_issue_credential(&admin(), &spec("bob")).unwrap();
+    assert_eq!(prs(&g), 0);
+    g.admin_revoke_credential(&admin(), "bob").unwrap();
+    assert_eq!(prs(&g), 1);
+    assert!(text(&g).contains(MARK), "{}", text(&g));
+}
+
+#[test]
+fn a_release_note_that_does_not_start_with_merged_is_no_claim() {
+    let g = world();
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "handing off, not merged");
+    assert_eq!(prs(&g), 1);
+    assert!(!text(&g).contains(MARK), "{}", text(&g));
+}
+
+#[test]
+fn a_merged_release_note_on_a_pr_that_is_not_open_changes_nothing() {
+    let g = world();
+    g.post(&ivy(), "r", "merged: #7").unwrap();
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "merged");
+    assert_eq!(prs(&g), 0);
+}

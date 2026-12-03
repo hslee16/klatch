@@ -6,6 +6,7 @@
 //!
 //! `merged: #N` ends the PR only from a sender that confirms it (an integrator, the human or a credentialed member,
 //! #2034). From anyone else it is a claim: the PR stays open and its line says "merged claimed by NAME, not confirmed".
+//! A release note that says merged follows the same rule, applied by the gateway to the releaser (#2118).
 
 use crate::domain::hook::clip;
 use crate::domain::parked::span;

@@ -161,7 +161,8 @@ What klatch does, each pinned by a test:
 - There is no merge method: `klatch` has no merge command and reads nothing from the hosting service
   (`klatch_has_no_merge_command`). Merge words are records: `merged: #N` is a line in a room, and nothing was merged. It ends the PR on the board only from the
   integrator, the human or a credentialed member; from anyone else it is shown as "merged claimed by NAME, not confirmed" and
-  the PR stays in open PRs and in the queue (#2034).
+  the PR stays in open PRs and in the queue (#2034). Releasing the `pr:N` claim with a note that starts with `merged` follows the
+  same rule: it ends the PR from those senders, and from anyone else it is a claim and the PR stays in open PRs (#2118).
 - The review queue is a view over `pr:` and `ready:` messages (the board's prs and queue). It survives the worker: after the
   worker is done and its credential revoked, the open PR, the queue entry and its `review:` ask are still there
   (`a_review_queue_view_survives_the_worker_that_made_it_leaving_or_being_revoked`), and an ask of a member whose credential
@@ -182,7 +183,7 @@ Gaps found, where klatch does not give the property today (no behaviour was chan
 | Gap | Behaviour | Issue |
 |---|---|---|
 | A worker closes its own `review:` ask | fixed (#2033): a `review:` ask is ended only by a member other than its asker, see above | #2033 (fixed) |
-| `merged: #N` from anyone drops the PR | fixed (#2034): a `merged: #N` from a member who is not credentialed, the integrator or the human is a claim; the board shows "merged claimed by NAME, not confirmed" and the PR stays in open PRs and in the queue until a confirming word (`a_merged_word_from_a_plain_member_is_a_claim_that_keeps_the_pull_request_open_and_queued`). Still open: releasing the `pr:N` claim with `--note merged` ends the PR without a confirming word (#2118); a room with a sealed label shows no PRs or queue at all (#2124) | #2034 (fixed) |
+| `merged: #N` from anyone drops the PR | fixed (#2034): a `merged: #N` from a member who is not credentialed, the integrator or the human is a claim; the board shows "merged claimed by NAME, not confirmed" and the PR stays in open PRs and in the queue until a confirming word (`a_merged_word_from_a_plain_member_is_a_claim_that_keeps_the_pull_request_open_and_queued`). Releasing the `pr:N` claim with `--note merged` follows the same rule (fixed #2118, `a_merged_release_note_from_a_plain_holder_is_a_claim_that_keeps_the_pr_open`). Still open: a room with a sealed label shows no PRs or queue at all (#2124) | #2034 (fixed), #2118 (fixed) |
 
 An expired or revoked member's ask was untested in the research and is now pinned: it stays open, so it is not a gap.
 
