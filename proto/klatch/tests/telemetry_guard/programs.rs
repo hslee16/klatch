@@ -15,9 +15,12 @@ pub const TEST_ONLY_SPAWNERS: &[&str] = &[
 ];
 
 /// Shipped modules that may run a program chosen at run time because they choose it from a fixed list of absolute paths
-/// and never look a name up through PATH: the process table reader (#1568). Exact path, never a suffix, and the file may
+/// and never look a name up through PATH: the process table reader (#1568); and the ensure-receivers hook (#1341), which
+/// runs the one absolute path the operator gave `klatch init --ensure-receivers` and that it checks at every run to be a
+/// file inside the repository or the klatch install directory after resolving links, never a name looked up through PATH,
+/// never the forwarder, with its output discarded and a bounded run time. Exact path, never a suffix, and the file may
 /// hold exactly one `Command::new(` (checked in `no_telemetry.rs`), so a second spawn needs a new line here.
-pub const FIXED_PATH_SPAWNERS: &[&str] = &["src/harness/ps_snapshot.rs"];
+pub const FIXED_PATH_SPAWNERS: &[&str] = &["src/harness/ps_snapshot.rs", "src/ensure_receivers.rs"];
 
 /// Whether the file at `rel` may run a program chosen at run time: it is listed in `exempt` by its exact path and
 /// `parent_text` (the declaring file) declares it under `#[cfg(test)]`.

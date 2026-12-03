@@ -225,6 +225,23 @@ Claude Code behaviour that shapes this, read on 2026-11-22 from the Claude Code 
   adds the hooks first. The warning still fires when the only task is the recommended `klatch wait`: telling it apart
   needs the real entry fields, which wait on the probe in #1593.
 
+- Ensure receivers (opt in, `klatch init --ensure-receivers PATH [--ensure-arg ARG ...]`, #1341). Adds a `SessionStart`
+  and a `Stop` entry of its own, each running `klatch ensure-receivers run --event EVENT -- PATH ARGS` with a 30 second
+  timeout, so a coordinating session finds its local receivers up (for example `--ensure-receivers
+  /path/to/proto/scripts/gh-watch --ensure-arg ensure`: `gh-watch ensure` starts only the receiver). The hook runs that
+  one command as an argv list (never a shell string), kills it after 25 seconds at the latest, discards everything it
+  prints, and prints exactly one fixed line: `klatch: ensure-receivers: ok`, `failed (exit N)`, `timed out after Ns`,
+  `could not start the command` or `refused: REASON`; it exits 0 whatever happened, so it never fails a session. PATH
+  must be absolute, made of plain characters (letters, digits and `/ _ . - + : @ % , = ~`), a regular file, and inside
+  the repository (the nearest `.git` above the project) or the directory of the klatch binary after resolving links, so
+  a link that leaves them is refused; `init` stores the resolved path and the hook checks it again at every run. A
+  user-scope entry therefore works in the repository it names and is refused elsewhere. A command or argument that
+  names the forwarder (any word containing `forward`) is refused: the forwarder needs your `admin:repo_hook` token and
+  a hook never starts it. The klatch binary opens no socket and reads no credential for this; the command is yours.
+  A plain `init` re-run keeps the entries and the same flag again leaves the settings byte for byte as they were;
+  `--no-ensure-receivers`, `klatch consent ensure-receivers off` and `init --uninstall` remove them (other tools' hooks
+  stay); `consent` cannot switch it on (it needs a command). Not for Codex. Off by default.
+
 ## 4. Post
 
 Send a `request` frame on a `serve --stdio` session and wait for the `response` that echoes your `id`; other frames may
