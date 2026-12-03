@@ -64,6 +64,9 @@ pub struct Member {
     pub scope_differs: bool,
     /// The permission mode the member last reported (#677), if any hook has.
     pub mode: Option<String>,
+    /// The identity evidence level klatch holds for the member (#1410): `unverified`, `evidenced` or `credentialed`.
+    /// `None` from a server that predates it. Display only; it grants nothing.
+    pub evidence: Option<String>,
 }
 
 /// A live claim as `claims` lists it.

@@ -59,6 +59,7 @@ fn member(name: &str, status: Option<&str>) -> BoardMember {
         kind: None,
         place: None,
         advisory: false,
+        evidence: Default::default(),
     }
 }
 

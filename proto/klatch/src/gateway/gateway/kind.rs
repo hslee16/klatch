@@ -95,6 +95,28 @@ impl<S: Store> Gateway<S> {
         Ok(())
     }
 
+    /// Fill in how much identity evidence klatch holds for each member listed (#1410): a live credential a human
+    /// issued (`credentialed`), else a session record (`evidenced`), else none (`unverified`). Both are read from what
+    /// the store already keeps, nothing is collected here, and the result is for display only: nothing in the
+    /// gateway, the admin acts or the launcher reads the level.
+    pub(super) fn with_evidence(&self, members: &mut [MemberInfo]) -> Result<()> {
+        let now = self.now();
+        for m in members {
+            let live_credential = self
+                .store
+                .credential(&m.name)?
+                .is_some_and(|c| !c.revoked && now < c.expires);
+            m.evidence = if live_credential {
+                crate::domain::EvidenceLevel::Credentialed
+            } else if self.store.session_of_member(&m.name)?.is_some() {
+                crate::domain::EvidenceLevel::Evidenced
+            } else {
+                crate::domain::EvidenceLevel::Unverified
+            };
+        }
+        Ok(())
+    }
+
     /// The one overlay that marks flagged senders on what a reader is returned (#990, #878): `read`, `wait` and the
     /// hook digest pass their messages through here. A message is marked when its sender holds the room's advisory
     /// policy key, so the mark comes from the gateway's record and never from the message, and a stored message is

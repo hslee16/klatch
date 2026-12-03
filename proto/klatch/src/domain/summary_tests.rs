@@ -14,6 +14,7 @@ fn member(name: &str, seen_ago: i64, status: Option<&str>) -> BoardMember {
         kind: None,
         place: None,
         advisory: false,
+        evidence: Default::default(),
     }
 }
 

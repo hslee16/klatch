@@ -1,0 +1,1 @@
+- `klatch who` and the board show each member's identity evidence level (`unverified`, `evidenced`, `credentialed`), and the `who` wire answer carries it as an additive `evidence` key (#1410). Display only: no level changes what a member may do, and no admin or launcher act reads it.

@@ -24,6 +24,7 @@ pub fn join_is_idempotent_and_lists_the_member<S: Store>(make: fn() -> S) {
             place: None,
             mode: None,
             advisory: false,
+            evidence: Default::default(),
         }]
     );
     assert_eq!(s.rooms_of("alice").unwrap(), vec!["r".to_string()]);

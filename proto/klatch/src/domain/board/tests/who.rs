@@ -52,6 +52,7 @@ fn no_age_is_printed_negative_when_the_reader_clock_is_behind() {
             kind: None,
             place: None,
             advisory: false,
+            evidence: Default::default(),
         }],
         ..Default::default()
     };
@@ -86,6 +87,7 @@ fn a_child_session_is_shown_with_its_parent_in_who_and_on_the_board() {
             kind: None,
             place: None,
             advisory: false,
+            evidence: Default::default(),
         }],
         ..Default::default()
     };
@@ -117,6 +119,7 @@ fn a_members_kind_is_shown_in_who_and_on_the_board_and_a_member_without_one_show
             kind: Some(crate::domain::MemberKind::Service),
             place: None,
             advisory: false,
+            evidence: Default::default(),
         }],
         ..Default::default()
     };
@@ -307,4 +310,58 @@ fn who_marks_a_declared_scope_that_differs_from_the_derived_repository() {
         scope_differs: false,
     });
     assert!(!render_who(&[same], 1000, true).contains("scope!=repo"));
+}
+
+#[test]
+fn who_and_the_board_show_each_members_evidence_level() {
+    use crate::domain::EvidenceLevel;
+    let mut a = peer("alice", 990, None);
+    a.evidence = EvidenceLevel::Credentialed;
+    let mut b = peer("bob", 990, None);
+    b.evidence = EvidenceLevel::Evidenced;
+    let c = peer("carol", 990, None);
+    let who = render_who(&[a, b, c], 1000, false);
+    let line = |name: &str| {
+        who.lines()
+            .find(|l| l.starts_with(name))
+            .unwrap()
+            .to_string()
+    };
+    assert!(line("alice").ends_with("\tevidence: credentialed"), "{who}");
+    assert!(line("bob").ends_with("\tevidence: evidenced"), "{who}");
+    assert!(line("carol").ends_with("\tevidence: unverified"), "{who}");
+
+    let member = |name: &str, evidence| BoardMember {
+        status_ts: 0,
+        name: name.into(),
+        last_seen: 990,
+        status: None,
+        parent: None,
+        parked: None,
+        kind: None,
+        place: None,
+        advisory: false,
+        evidence,
+    };
+    let board = Board {
+        room: "lobby".into(),
+        members: vec![
+            member("alice", EvidenceLevel::Credentialed),
+            member("bob", EvidenceLevel::Evidenced),
+            member("carol", EvidenceLevel::Unverified),
+        ],
+        ..Default::default()
+    };
+    let out = render_board(&board, 1000);
+    for (name, word) in [
+        ("alice", "credentialed"),
+        ("bob", "evidenced"),
+        ("carol", "unverified"),
+    ] {
+        let l = out
+            .lines()
+            .find(|l| l.trim_start().starts_with(name))
+            .unwrap();
+        assert!(l.ends_with(&format!(", evidence: {word}")), "{out}");
+    }
 }
