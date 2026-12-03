@@ -2,9 +2,11 @@
 //! lists keep the calls they must catch. Moved here from `no_telemetry.rs` (#1441, a behaviour-preserving split by
 //! responsibility).
 
+use std::path::Path;
+
 use super::allowed::{net_problems, protected_files};
 use super::{
-    SOCKETS, all_sources, corpus, never, parent_text, rel_of, std_net_socket_item,
+    SOCKETS, all_sources, corpus, manifest, never, parent_text, rel_of, std_net_socket_item,
     std_net_socket_paths,
 };
 use crate::net_scan;
@@ -67,6 +69,15 @@ fn comments_strings_and_ordinary_libc_use_are_not_flagged() {
 #[test]
 fn the_tokenizer_matches_rustc_on_the_lexer_edge_cases() {
     net_scan::check_lexer_cases();
+}
+
+/// A `Cargo.toml` that points the build script or a target at a `.rs` file the guard does not read is refused (#1790
+/// item 6): the planted cases are refused, naming the key and the path, and this crate's own manifest passes.
+#[test]
+fn a_manifest_key_that_names_an_unscanned_source_file_is_refused() {
+    net_scan::check_manifest_cases(Path::new(env!("CARGO_TARGET_TMPDIR")));
+    let found = net_scan::manifest_problems(&manifest(""));
+    assert!(found.is_empty(), "{found:?}");
 }
 
 /// The scanner reads a source as tokens: what a line search could not.
