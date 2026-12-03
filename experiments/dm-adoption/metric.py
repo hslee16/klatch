@@ -166,6 +166,21 @@ def agent_from_result(path):
 NUDGE_LINE = re.compile(r"^[ \t]*klatch: you and \S+ exchanged \d+ messages in \S+", re.M)
 
 
+# the trigger marker the line ends with since #2123, "[trigger=crossing_exchange]" or "[trigger=clarification_round]"; the
+# 4-message rule answers before the second-round rule, so only the marker says which fired. An older line has none.
+NUDGE_TRIGGERS = ("crossing_exchange", "clarification_round")
+NUDGE_LINE_REST = re.compile(r"^[ \t]*klatch: you and \S+ exchanged \d+ messages in \S+(.*)$", re.M)
+TRIGGER_MARK = re.compile(r"\[trigger=([a-z_]+)\]\s*$")
+
+
+def count_triggers(text, into):
+    """Add the trigger of every nudge line in `text` to the `into` counts; a line with no known marker is `unmarked`."""
+    for rest in NUDGE_LINE_REST.findall(text):
+        m = TRIGGER_MARK.search(rest)
+        key = m.group(1) if m and m.group(1) in NUDGE_TRIGGERS else "unmarked"
+        into[key] += 1
+
+
 def _block_texts(block):
     """The texts one tool_result block carries (a string or a list of text blocks); [] for any other block."""
     if not isinstance(block, dict) or block.get("type") != "tool_result":
@@ -207,6 +222,7 @@ def _count_event(rec, ev):
     if ev.get("type") == "user":
         for text in tool_result_texts(ev):
             rec["tool_result_nudge_lines"] += len(NUDGE_LINE.findall(text))
+            count_triggers(text, rec["nudge_triggers"])
         return
     if ev.get("type") != "system" or ev.get("subtype") != "hook_response":
         return
@@ -216,6 +232,7 @@ def _count_event(rec, ev):
     text = ev.get("output") or ev.get("stdout") or ""
     if isinstance(text, str):
         rec["hook_nudge_lines"] += len(NUDGE_LINE.findall(text))
+        count_triggers(text, rec["nudge_triggers"])
 
 
 def hook_counts(path):
@@ -225,11 +242,17 @@ def hook_counts(path):
     the nudge lines in hook output (one text counted once though output and stdout repeat it), tool_result_nudge_lines
     those in tool results (what `klatch wait` and `klatch read` print, #1222), and nudge_lines their sum. Only hook
     events and tool results are read: a model quoting the line does not count. A missing file counts zero.
+
+    nudge_triggers counts the same lines by the trigger their marker names (#2123): crossing_exchange, clarification_round,
+    or unmarked for a line of an older wording; clarification_round_nudges repeats the second-round count, the one the
+    bar of #1255 reads ("a clarification loop in the real wording nudges at the second round").
     """
-    rec = {"hook_events": 0, "hook_post_tool_use": 0, "hook_nudge_lines": 0, "tool_result_nudge_lines": 0, "nudge_lines": 0}
+    rec = {"hook_events": 0, "hook_post_tool_use": 0, "hook_nudge_lines": 0, "tool_result_nudge_lines": 0, "nudge_lines": 0,
+           "nudge_triggers": {"crossing_exchange": 0, "clarification_round": 0, "unmarked": 0}}
     for ev in _events(path):
         _count_event(rec, ev)
     rec["nudge_lines"] = rec["hook_nudge_lines"] + rec["tool_result_nudge_lines"]
+    rec["clarification_round_nudges"] = rec["nudge_triggers"]["clarification_round"]
     return rec
 
 
@@ -306,11 +329,16 @@ def main():
     agents["exchange"] = analyse(rooms, args.min_dm)
     if args.hook_events:
         total = 0
+        triggers = {"crossing_exchange": 0, "clarification_round": 0, "unmarked": 0}
         for name, path in _name_file_pairs(p, args.hook_events, "--hook-events"):
             counts = hook_counts(path)
             agents.setdefault(name, {}).update(counts)
             total += counts["nudge_lines"]
+            for key, n in counts["nudge_triggers"].items():
+                triggers[key] += n
         agents["exchange"]["nudge_lines"] = total
+        agents["exchange"]["nudge_triggers"] = triggers
+        agents["exchange"]["clarification_round_nudges"] = triggers["clarification_round"]
     out = {"agents": agents}
     for key, value in (("arm", args.arm), ("binary", args.binary), ("binary_sha256", args.binary_sha256)):
         if value:
