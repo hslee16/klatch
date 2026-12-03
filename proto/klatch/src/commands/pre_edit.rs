@@ -18,7 +18,13 @@ use klatch::domain::{
 fn others_claims(t: &dyn Transport, me: &str, cwd: &str) -> Result<Vec<Held>> {
     let root = super::checkpoint::repo_root(cwd);
     let rooms = t.rooms()?;
-    Ok(held_in_rooms(&rooms, &|room| Ok(t.claims(room)?), me, cwd, &root))
+    Ok(held_in_rooms(
+        &rooms,
+        &|room| Ok(t.claims(room)?),
+        me,
+        cwd,
+        &root,
+    ))
 }
 
 /// The claims other than `me`'s in each of `rooms`, given where they really are. `lookup` is the per-room claims call:
