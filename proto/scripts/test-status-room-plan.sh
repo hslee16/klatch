@@ -57,7 +57,8 @@ if [ ! -s "$FAKE_LOG" ]; then ok "the plan never ran klatch"; else bad "klatch w
 if [ ! -e "$idir" ] && [ ! -e "$shome" ]; then ok "the plan created no directory"; else bad "the plan created a directory"; fi
 if ! LC_ALL=C grep -q $'\xe2\x80\x94' "$work/out" "$plan"; then ok "no em dash in the output or the script"; else bad "an em dash"; fi
 if ! printf '%s\n' "$out" | q -E 'cat .*bundle|KLATCH_NAME='; then ok "no step reads a bundle or sets KLATCH_NAME"; else bad "a step reads a bundle or sets KLATCH_NAME"; fi
-if ! grep -v '^[[:space:]]*#' "$plan" | grep -vE "printf|echo" | grep -qE '(^|[[:space:];|&(])(curl|wget|nc|ssh|gh)[[:space:]]'; then ok "the script runs no network command"; else bad "network command in the script"; fi
+code="$(grep -v '^[[:space:]]*#' "$plan" | grep -vE "printf|echo")"
+if ! grep -qE '(^|[[:space:];|&(])(curl|wget|nc|ssh|gh)[[:space:]]' <<< "$code"; then ok "the script runs no network command"; else bad "network command in the script"; fi
 
 # 2. the status store is never ~/.klatch
 mkdir -p "$home/real"

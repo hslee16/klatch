@@ -92,8 +92,8 @@ has_klatch_component() {
   case "/$c/" in */.klatch/*) return 0 ;; esac
   return 1
 }
-plain_name() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._-]{1,40}$'; }
-whole() { printf '%s' "$1" | grep -Eq '^[0-9]+$'; }
+plain_name() { grep -Eq '^[A-Za-z0-9._-]{1,40}$' <<< "$1"; }
+whole() { grep -Eq '^[0-9]+$' <<< "$1"; }
 
 real_home="$(resolve_loose "$home_dir")"
 # --- the binary
@@ -135,7 +135,7 @@ esac
 plain_name "$coordinator" || problem "bad coordinator member name (1 to 40 of A-Za-z0-9._-): '$coordinator'"
 plain_name "$ghwatch" || problem "bad gh-watch member name (1 to 40 of A-Za-z0-9._-): '$ghwatch'"
 [ "$coordinator" != "$ghwatch" ] || problem "the coordinator and gh-watch must be two different members: $coordinator"
-printf '%s' "$room" | grep -Eq '^[A-Za-z0-9._-]{1,40}$' || problem "bad room name (1 to 40 of A-Za-z0-9._-): '$room'"
+plain_name "$room" || problem "bad room name (1 to 40 of A-Za-z0-9._-): '$room'"
 if whole "$ttl" && [ "$ttl" -ge 1 ] && [ "$ttl" -le 2592000 ]; then :; else problem "--ttl must be 1 to 2592000 seconds: $ttl"; fi
 if whole "$max_life" && [ "$max_life" -ge 1 ] && [ "$max_life" -le 2592000 ]; then :; else problem "--max-life must be 1 to 2592000 seconds (30 days): $max_life"; fi
 
