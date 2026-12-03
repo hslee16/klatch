@@ -13,6 +13,7 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
 - `arms/`: the agent prompts for each arm (B0, B1, B1-roles, K1, K2, K3), `check_parity.py` (lengths, outline, shared prompt,
   no klatch words in B arms), `REVIEW.md` (the checklist for a reviewer who did not write them) and `PILOT.md` (the pilot
   plan). Proposed by #1365, unused until the human reviews them; the klatch arms must not get a better prompt than the baselines.
+- `rerun.py RECORD --reason TEXT`: prints the run.py command that reruns one invalid run (same seed, new suite id, `--supersedes` and `--rerun-reason`; #1399). It starts nothing.
 - `run.py`: runs one scenario against one or more arms, N times each (see Usage).
   The run itself is split over `runexec.py` (one run: origin, clones, agent processes, watch loop, record), `runmetrics.py` and `runroles.py` (its metrics and role support), `runprompt.py`, `runcli.py` and `runenv.py` (prompt, arguments and caps, guards and git); `run.py` keeps the CLI and the suite loop (#1455).
 - `report.py`, `compare.py`: generate REPORT.md from a results directory; compare two results directories.
