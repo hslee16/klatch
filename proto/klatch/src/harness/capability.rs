@@ -3,7 +3,8 @@
 //! flag, `asyncRewake`, which a Claude Code too old to have it ignores. A probe that says the harness is too old
 //! turns the watcher off and `klatch doctor` says why; a probe that cannot tell (no `claude` on the path, an answer
 //! that is not a version) turns nothing off, since "unknown" is never "unsupported" (the rule of the liveness probe).
-//! Nothing is written and no environment is read.
+//! Nothing is written. No environment is read, except that a debug build with `KLATCH_TEST_SEAMS` set reads the probe's
+//! time limit (`KLATCH_TEST_PROBE_PATIENCE_MS`), so a test fixes the limit instead of racing the production one (#1866).
 
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -24,6 +25,47 @@ pub const ASYNC_REWAKE_FLOOR: Version = Version(2, 1, 319);
 
 /// How long `claude --version` may take.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// The variable that sets the probe's time limit in milliseconds, read only by a build with debug assertions and only
+/// with `KLATCH_TEST_SEAMS` set as well (the rule of the other test seams): a release build never reads it. A test that
+/// needs the probe to answer sets it long, so a loaded machine cannot turn a present `claude` into "no answer" (#1866,
+/// #1878); a test of the "no answer in time" branch sets it tiny and uses a slow `claude`, so the branch is forced
+/// instead of waited for.
+#[cfg(debug_assertions)]
+pub const PATIENCE_VAR: &str = "KLATCH_TEST_PROBE_PATIENCE_MS";
+
+/// `PATIENCE`, or the limit the test seam names: `ms` counts when `seams` is set and `ms` is a whole number of
+/// milliseconds above zero.
+#[cfg(any(debug_assertions, test))]
+fn patience_from(ms: Option<std::ffi::OsString>, seams: Option<std::ffi::OsString>) -> Duration {
+    seams
+        .and(ms)
+        .and_then(|v| v.to_str().and_then(|t| t.parse::<u64>().ok()))
+        .filter(|ms| *ms > 0)
+        .map_or(PATIENCE, Duration::from_millis)
+}
+
+#[cfg(debug_assertions)]
+fn patience() -> Duration {
+    patience_from(
+        std::env::var_os(PATIENCE_VAR),
+        std::env::var_os(crate::harness::ps_snapshot::SEAMS_VAR),
+    )
+}
+
+#[cfg(not(debug_assertions))]
+fn patience() -> Duration {
+    PATIENCE
+}
+
+/// A limit in words: whole seconds, or milliseconds below one second.
+fn said(limit: Duration) -> String {
+    if limit.as_millis() >= 1000 && limit.subsec_millis() == 0 {
+        format!("{} seconds", limit.as_secs())
+    } else {
+        format!("{} ms", limit.as_millis())
+    }
+}
 
 /// The first version-looking word of `text` (`2.1.325 (Claude Code)` gives 2.1.325): three dot separated numbers, the
 /// last one may carry a suffix such as `-beta`.
@@ -116,8 +158,8 @@ impl ClaudeProbe {
             ClaudeProbe::Answered(_) => None,
             ClaudeProbe::Missing => Some("claude is not on the PATH".into()),
             ClaudeProbe::Silent => Some(format!(
-                "claude --version did not answer within {} seconds",
-                PATIENCE.as_secs()
+                "claude --version did not answer within {}",
+                said(patience())
             )),
             ClaudeProbe::Broken(why) => Some(format!("claude --version could not be run ({why})")),
         }
@@ -132,7 +174,7 @@ pub fn probe_claude_version() -> Option<String> {
 
 /// `probe_claude_version`, with the reason when there is no answer.
 pub fn probe_claude() -> ClaudeProbe {
-    crate::sync::within(PATIENCE, version_of).unwrap_or(ClaudeProbe::Silent)
+    crate::sync::within(patience(), version_of).unwrap_or(ClaudeProbe::Silent)
 }
 
 /// How long `version_of` keeps trying while the program is busy (ETXTBSY), and the pause between tries. Shorter than
@@ -250,6 +292,28 @@ mod tests {
             wake_support_of(&ClaudeProbe::Answered("no version".into())),
             Support::Unknown(_)
         ));
+    }
+
+    /// #1866, #1878: the probe's limit is the production five seconds unless the test seam names another, and the seam
+    /// needs both variables.
+    #[test]
+    fn the_probe_limit_is_five_seconds_unless_the_test_seam_names_one() {
+        use std::ffi::OsString;
+        let v = |t: &str| Some(OsString::from(t));
+        assert_eq!(patience_from(None, None), PATIENCE);
+        assert_eq!(patience_from(v("100"), None), PATIENCE, "no seams, no seam");
+        assert_eq!(patience_from(None, v("1")), PATIENCE);
+        assert_eq!(patience_from(v("100"), v("1")), Duration::from_millis(100));
+        for bad in ["0", "-3", "soon", ""] {
+            assert_eq!(patience_from(v(bad), v("1")), PATIENCE, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_limit_is_said_in_seconds_or_milliseconds() {
+        assert_eq!(said(Duration::from_secs(5)), "5 seconds");
+        assert_eq!(said(Duration::from_millis(150)), "150 ms");
+        assert_eq!(said(Duration::from_millis(1500)), "1500 ms");
     }
 
     #[test]

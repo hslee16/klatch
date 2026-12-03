@@ -7,7 +7,7 @@
 //! never does, and a capability name this build does not know is an error everywhere, so a room that names one
 //! refuses every joiner (fail closed).
 
-use super::capability::Support;
+use super::capability::{ASYNC_REWAKE_FLOOR, Support};
 
 /// One thing a harness may or may not do (the rows of DESIGN section 20's table, less the hook trust step, which is
 /// a condition on the hook rows and not a capability of its own).
@@ -77,6 +77,12 @@ pub trait Harness {
     fn id(&self) -> &str;
     /// How well this harness does `c`. An adapter that does not know answers `Absent`.
     fn level(&self, c: Capability) -> Level;
+    /// Why `c` is not native, when the harness knows (a probe that had no answer, a version below the floor). A refusal
+    /// says it, so a probe that merely came late is not told as "lacks wake" with no cause (#1866). `None` when it has
+    /// nothing to add.
+    fn why_not(&self, _c: Capability) -> Option<String> {
+        None
+    }
     /// What backs a `Native` level: a path from the repository root to the test or document that observed it. The
     /// conformance suite reads it and checks the file exists, so a `native` with no evidence behind it cannot pass.
     /// Anything below `Native` has none to give.
@@ -85,7 +91,7 @@ pub trait Harness {
 
 /// Claude Code through the hook tier that exists today (init, the hooks, wake, enforce, the liveness check).
 pub struct ClaudeCode {
-    wake: std::cell::OnceCell<Level>,
+    wake: std::cell::OnceCell<Support>,
     probe: Option<fn() -> Support>,
 }
 
@@ -103,7 +109,7 @@ impl ClaudeCode {
     /// `support` is the version probe's answer (#482).
     pub fn new(support: Support) -> ClaudeCode {
         ClaudeCode {
-            wake: std::cell::OnceCell::from(wake_level(&support)),
+            wake: std::cell::OnceCell::from(support),
             probe: None,
         }
     }
@@ -118,15 +124,35 @@ impl ClaudeCode {
     }
 }
 
+impl ClaudeCode {
+    /// The probe's reading, asked once.
+    fn wake_support(&self) -> &Support {
+        self.wake.get_or_init(|| {
+            self.probe
+                .map_or(Support::Unknown("no version probe was run".into()), |p| p())
+        })
+    }
+}
+
 impl Harness for ClaudeCode {
     fn id(&self) -> &str {
         "claude-code"
     }
+    fn why_not(&self, c: Capability) -> Option<String> {
+        if c != Capability::Wake {
+            return None;
+        }
+        match self.wake_support() {
+            Support::Supported(_) => None,
+            Support::Unsupported(v) => {
+                Some(format!("claude {v} is older than {ASYNC_REWAKE_FLOOR}"))
+            }
+            Support::Unknown(why) => Some(why.clone()),
+        }
+    }
     fn level(&self, c: Capability) -> Level {
         match c {
-            Capability::Wake => *self
-                .wake
-                .get_or_init(|| self.probe.map_or(Level::Degraded, |p| wake_level(&p()))),
+            Capability::Wake => wake_level(self.wake_support()),
             // `PreToolUse` covers Edit and Write; Bash is a warning only, which is why claims are on paths.
             Capability::PermissionMode => Level::Degraded,
             _ => Level::Native,
@@ -317,7 +343,13 @@ impl Admission {
             Admission::Flag(m) => ("flags", m),
             Admission::Refuse(m) => ("refuses", m),
         };
-        let names: Vec<&str> = missing.iter().map(|c| c.name()).collect();
+        let names: Vec<String> = missing
+            .iter()
+            .map(|c| match harness.why_not(*c) {
+                Some(why) => format!("{} ({why})", c.name()),
+                None => c.name().to_string(),
+            })
+            .collect();
         format!(
             "room {room} requires {} and {} lacks {}, so it {verb} this member; use a harness that has them or ask the admin to change room-require",
             req.render(),
@@ -387,6 +419,31 @@ mod tests {
         assert_eq!(h.level(Capability::Wake), Level::Native);
         assert_eq!(h.level(Capability::Wake), Level::Native);
         assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+    }
+
+    /// #1866: a refusal because the version probe had no answer says why, so a probe that came late is not told as a bare
+    /// "lacks wake"; a harness that has the capability, or one with no reason to give, adds nothing.
+    #[test]
+    fn a_refusal_for_wake_names_why_the_probe_did_not_measure_it() {
+        let req = Requirement::parse("refuse:wake,pre-action-enforcement").unwrap();
+        let late = ClaudeCode::new(Support::Unknown(
+            "claude --version did not answer within 5 seconds".into(),
+        ));
+        let said = negotiate(&req, &late).say("r", &late, &req);
+        assert!(
+            said.contains("lacks wake (claude --version did not answer within 5 seconds)"),
+            "{said}"
+        );
+        let old = ClaudeCode::new(Support::Unsupported(Version(2, 0, 7)));
+        let said = negotiate(&req, &old).say("r", &old, &req);
+        assert!(
+            said.contains("wake (claude 2.0.7 is older than 2.1.319)"),
+            "{said}"
+        );
+        let generic = Generic;
+        let said = negotiate(&req, &generic).say("r", &generic, &req);
+        assert!(!said.contains("wake ("), "{said}");
+        assert_eq!(late.why_not(Capability::PreActionEnforcement), None);
     }
 
     #[test]
