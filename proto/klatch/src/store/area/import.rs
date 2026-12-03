@@ -18,4 +18,13 @@ pub trait ImportStore {
     /// to each message, in sequence (so each seq must follow the one before it, and an id repeated inside the batch is
     /// refused). The first failure is `Error::Invalid` and nothing from the batch is written. An empty batch is a no-op.
     fn import_messages(&self, room: &str, messages: &[Message]) -> Result<Vec<Posted>>;
+
+    /// Restore `member`'s read cursor in `room` to `seq` (#1579), the only member state a migration or restore carries:
+    /// claims and asks expire by TTL and are not restored. Import the room's messages first: a `seq` above the room's
+    /// head is refused (`Error::Invalid`, nothing written), so a cursor can never point past a message that was not
+    /// imported, and so is a negative `seq` or a member name that is not a valid name. The cursor only moves forward
+    /// (a replay, or a lower value than the member already has, changes nothing), so the call is idempotent. A member
+    /// who is not in the room gets a member row joined and last seen at `now` (the restore time, so pruning treats it as
+    /// freshly joined); it is not marked present by the copy beyond that.
+    fn import_cursor(&self, room: &str, member: &str, seq: i64, now: i64) -> Result<()>;
 }
