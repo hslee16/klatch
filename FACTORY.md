@@ -147,7 +147,7 @@ with one of four words:
 ```
 
 - klatch stores the word and interprets nothing. The classification input comes from the factory or the tracker: klatch
-  never sees a bot's comments or a person's edits, and `merged: #N` can come from anyone, so it is not evidence of how a job went.
+  never sees a bot's comments or a person's edits, and `merged: #N` is only a record (a confirmed one from the integrator, the human or a credentialed member, #2034), so it is not evidence of how a job went.
 - A history report by line and outcome waits for a real factory run, which gives it data to be checked against. When it exists
   it is a script that reads room history: a script, never core or a dashboard.
 
@@ -159,7 +159,9 @@ not enforce that by itself; it pins what it does and lists where it does not.
 What klatch does, each pinned by a test:
 
 - There is no merge method: `klatch` has no merge command and reads nothing from the hosting service
-  (`klatch_has_no_merge_command`). Merge words are records: `merged: #N` is a line in a room, and nothing was merged.
+  (`klatch_has_no_merge_command`). Merge words are records: `merged: #N` is a line in a room, and nothing was merged. It ends the PR on the board only from the
+  integrator, the human or a credentialed member; from anyone else it is shown as "merged claimed by NAME, not confirmed" and
+  the PR stays in open PRs and in the queue (#2034).
 - The review queue is a view over `pr:` and `ready:` messages (the board's prs and queue). It survives the worker: after the
   worker is done and its credential revoked, the open PR, the queue entry and its `review:` ask are still there
   (`a_review_queue_view_survives_the_worker_that_made_it_leaving_or_being_revoked`), and an ask of a member whose credential
@@ -180,7 +182,7 @@ Gaps found, where klatch does not give the property today (no behaviour was chan
 | Gap | Behaviour | Issue |
 |---|---|---|
 | A worker closes its own `review:` ask | fixed (#2033): a `review:` ask is ended only by a member other than its asker, see above | #2033 (fixed) |
-| `merged: #N` from anyone drops the PR | a plain member's `merged: #7` is only a record, but the PR leaves open PRs and the queue, and no `merged` state shows (`a_merged_word_from_a_plain_member_is_only_a_record_but_it_hides_the_pull_request`) | #2034 |
+| `merged: #N` from anyone drops the PR | fixed (#2034): a `merged: #N` from a member who is not credentialed, the integrator or the human is a claim; the board shows "merged claimed by NAME, not confirmed" and the PR stays in open PRs and in the queue until a confirming word (`a_merged_word_from_a_plain_member_is_a_claim_that_keeps_the_pull_request_open_and_queued`). Still open: releasing the `pr:N` claim with `--note merged` ends the PR without a confirming word (#2118); a room with a sealed label shows no PRs or queue at all (#2124) | #2034 (fixed) |
 
 An expired or revoked member's ask was untested in the research and is now pinned: it stays open, so it is not a gap.
 

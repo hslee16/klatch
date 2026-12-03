@@ -81,24 +81,32 @@ fn status_available(body: &str) -> bool {
 }
 
 fn pr_opened(body: &str) -> bool {
-    open_prs(&[msg(1, "a", body)]).iter().any(|p| p.number == 7)
+    open_prs(&[msg(1, "a", body)], &|_| false)
+        .iter()
+        .any(|p| p.number == 7)
 }
 
+/// Whether `body` from the integrator `ivy` (a sender that confirms) ends PR 7.
 fn pr_merged(body: &str) -> bool {
-    open_prs(&[msg(1, "a", "pr: #7 t"), msg(2, "a", body)]).is_empty()
+    open_prs(&[msg(1, "a", "pr: #7 t"), msg(2, "ivy", body)], &|w| {
+        w == "ivy"
+    })
+    .is_empty()
 }
 
 /// Whether `body` from a member enqueues PR 7.
 fn queue_ready(body: &str) -> bool {
-    let q = merge_queue(&[msg(1, "a", body)], &|_| false);
+    let q = merge_queue(&[msg(1, "a", body)], &|_| false, &|_| false);
     q.first().map(|e| (e.number, e.state)) == Some((7, QueueState::Waiting))
 }
 
 /// Whether `body` from the integrator `ivy` puts the enqueued PR 7 in state `want`.
 fn queue_state(body: &str, want: QueueState) -> bool {
-    let q = merge_queue(&[msg(1, "a", "ready: #7"), msg(2, "ivy", body)], &|w| {
-        w == "ivy"
-    });
+    let q = merge_queue(
+        &[msg(1, "a", "ready: #7"), msg(2, "ivy", body)],
+        &|w| w == "ivy",
+        &|_| false,
+    );
     q.first().map(|e| e.state) == Some(want)
 }
 
@@ -187,6 +195,7 @@ pub static CONVENTION_WORDS: &[ConventionWord] = &[
                 msg(3, "ivy", b),
             ],
             &|w| w == "ivy",
+            &|_| false,
         );
         q.first().map(|e| e.state) == Some(QueueState::Reverted)
     }),
