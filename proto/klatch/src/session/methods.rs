@@ -265,6 +265,10 @@ fn member_json(m: &MemberInfo) -> Value {
     if let Some(harness) = &m.harness_shown {
         v["harness"] = json!(harness);
     }
+    // #880: additive and display only; the launcher's word, never evidence, absent when none was declared
+    if let Some(declared) = &m.declared_harness {
+        v["declared_harness"] = json!(declared);
+    }
     if let Some(place) = &m.place {
         place_json(&mut v, place);
     }

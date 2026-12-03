@@ -19,6 +19,7 @@ mod convention_words;
 mod could_answer;
 mod credentials;
 mod cycle_notice;
+mod declared_harness;
 mod dm;
 mod error;
 mod evidence;
@@ -129,6 +130,7 @@ pub use convention_words::{CONVENTION_WORDS, ConventionWord};
 pub use could_answer::{Blocker, CouldAnswer};
 pub use credentials::credential_kind;
 pub use cycle_notice::CycleNotice;
+pub use declared_harness::DeclaredHarness;
 pub use dm::{
     DM_NUDGE_MESSAGES, DM_NUDGE_THRESHOLDS, DM_NUDGE_WINDOW, DM_PREFIX, DmTrigger,
     clarification_round, crossing_exchange, dm_nudge, dm_peer_in_room, dm_reply_hint, dm_room,
