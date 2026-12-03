@@ -1,0 +1,1 @@
+- The network guards also read a crate's `examples/` and `benches/`, and a new test fails when a cargo config, workflow, script or installer passes `--cfg test` to rustc (#1790).

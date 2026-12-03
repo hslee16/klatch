@@ -388,14 +388,14 @@ fn is_build_output(root: &Path, p: &Path) -> bool {
             .any(|n| p == root.join("fuzz").join(n))
 }
 
-/// The crate's own Rust sources to scan, by the rule of the guards: everything under `src`, `tests` and `fuzz`, and
+/// The crate's own Rust sources to scan, by the rule of the guards: everything under `src`, `tests`, `fuzz`, `examples` and `benches`, and
 /// `build.rs`. Only the build output is skipped, and only where cargo puts it: `<root>/target`, and the cargo-fuzz
 /// directories `<root>/fuzz/{target,corpus,artifacts}`. A directory of that name anywhere else (under `src`, say) is
 /// ordinary source and is read.
 pub fn crate_sources(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     let skip = |p: &Path| is_build_output(root, p);
     let mut files = Vec::new();
-    for d in ["src", "tests", "fuzz"] {
+    for d in ["src", "tests", "fuzz", "examples", "benches"] {
         walk(&root.join(d), &skip, &mut files);
     }
     if root.join("build.rs").is_file() {
