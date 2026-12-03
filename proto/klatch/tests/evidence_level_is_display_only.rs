@@ -31,10 +31,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "store/sqlite/api/members.rs",
         "a store builds a member with no evidence",
     ),
-    (
-        "store/memory_spike.rs",
-        "a store builds a member with no evidence",
-    ),
 ];
 
 fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {

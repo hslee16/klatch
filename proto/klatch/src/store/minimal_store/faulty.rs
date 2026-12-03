@@ -1,5 +1,5 @@
 //! Test doubles for the park and review conformance tests (#956). `Faulty` keeps park/unpark and the review queue on
-//! top of the in-memory spike, correctly when its fault is `None` and with exactly one deliberate defect otherwise, so
+//! top of the minimal test store, correctly when its fault is `None` and with exactly one deliberate defect otherwise, so
 //! each new conformance test is shown to pass on a sound store and to fail on a broken one.
 
 use super::*;
@@ -44,7 +44,7 @@ fn fault() -> Fault {
 }
 
 struct Faulty {
-    inner: MemoryStore,
+    inner: MinimalStore,
     parks: RefCell<BTreeMap<String, Parked>>,
     queue: RefCell<Vec<QueuedReview>>,
     redacted: RefCell<BTreeMap<i64, String>>,
@@ -60,7 +60,7 @@ struct Faulty {
 impl Faulty {
     fn new() -> Self {
         Self {
-            inner: MemoryStore::new(),
+            inner: MinimalStore::new(),
             parks: Default::default(),
             queue: Default::default(),
             redacted: Default::default(),
