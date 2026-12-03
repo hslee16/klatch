@@ -26,12 +26,12 @@ fn source_message(id: &str, seq: i64, ts: i64) -> Message {
 fn an_imported_message_keeps_its_id_seq_time_sender_label_and_handoff() {
     let s = store();
     let posted = s
-        .import_message("r", &source_message("OLDID1", 1, 777))
+        .import_message("r", &source_message("0ED1D1", 1, 777))
         .unwrap();
-    assert_eq!((posted.id.as_str(), posted.seq), ("OLDID1", 1));
+    assert_eq!((posted.id.as_str(), posted.seq), ("0ED1D1", 1));
     assert_eq!(
         s.tail("r", 0, 10).unwrap(),
-        vec![source_message("OLDID1", 1, 777)]
+        vec![source_message("0ED1D1", 1, 777)]
     );
 }
 
@@ -58,9 +58,9 @@ fn imports_must_arrive_in_dense_seq_order() {
 #[test]
 fn a_duplicate_id_is_refused_even_in_another_room_and_nothing_is_written() {
     let s = store();
-    s.import_message("r", &source_message("DUP", 1, 1)).unwrap();
+    s.import_message("r", &source_message("D0P", 1, 1)).unwrap();
     assert!(matches!(
-        s.import_message("other", &source_message("DUP", 1, 2)),
+        s.import_message("other", &source_message("D0P", 1, 2)),
         Err(Error::Invalid(_))
     ));
     assert_eq!(s.head("other").unwrap(), 0);
@@ -80,7 +80,7 @@ fn a_bad_id_or_label_is_refused() {
             Err(Error::Invalid(_))
         ));
     }
-    let mut m = source_message("OK", 1, 1);
+    let mut m = source_message("0K", 1, 1);
     m.label = String::new();
     assert!(matches!(s.import_message("r", &m), Err(Error::Invalid(_))));
     assert_eq!(s.head("r").unwrap(), 0);
@@ -97,9 +97,9 @@ fn an_import_does_not_make_the_sender_a_member_and_a_normal_post_continues_the_s
 
 #[test]
 fn the_import_is_not_part_of_the_store_bound_so_the_gateway_and_server_cannot_call_it() {
-    // Compile-time shape: `Store` does not require `ImportStore`; the memory store is a `Store` without it.
+    // Compile-time shape: `Store` does not require `ImportStore`; the minimal test store is a `Store` without it.
     fn only_store<S: crate::store::Store>(_: &S) {}
-    only_store(&crate::store::memory_spike::MemoryStore::default());
+    only_store(&crate::store::minimal_store::MinimalStore::default());
     // Source-level: the method is named only in its trait (every crate under proto/ is scanned), its SQLite implementation and these tests.
     let proto = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut hits = Vec::new();
@@ -159,7 +159,7 @@ fn a_sealed_label_is_sealed_at_rest_on_import_and_opens_back_to_the_original() {
     s.set_label_keys(
         crate::keys::LabelKeys::new().with("secret", crate::keys::Key::from_bytes([0x33; 32])),
     );
-    let mut m = source_message("SEALED1", 1, 5);
+    let mut m = source_message("SEA3ED1", 1, 5);
     m.label = "secret".to_string();
     m.body = "the-sealed-launch-code".to_string();
     m.payload = Some("the-sealed-payload".to_string());
@@ -167,7 +167,7 @@ fn a_sealed_label_is_sealed_at_rest_on_import_and_opens_back_to_the_original() {
     let (body, payload): (String, String) = s
         .conn
         .query_row(
-            "SELECT body,payload FROM messages WHERE mid='SEALED1'",
+            "SELECT body,payload FROM messages WHERE mid='SEA3ED1'",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -190,7 +190,7 @@ fn a_negative_or_future_timestamp_is_refused_and_nothing_is_written() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
-    for ts in [-1, now + 2 * 86_400] {
+    for ts in [-1, now + 2 * 86_400, now + 10 * 60] {
         assert!(matches!(
             s.import_message("r", &source_message("T1", 1, ts)),
             Err(Error::Invalid(_))
@@ -270,4 +270,83 @@ fn a_bulk_import_is_all_or_nothing() {
     s.import_messages("r", &[source_message("C1", 2, 1)])
         .unwrap();
     assert_eq!(s.head("r").unwrap(), 2);
+}
+
+#[test]
+fn a_time_within_the_skew_allowance_is_kept_and_one_past_it_is_refused() {
+    let s = store();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    assert!(matches!(
+        s.import_message("r", &source_message("S1", 1, now + 6 * 60)),
+        Err(Error::Invalid(_))
+    ));
+    s.import_message("r", &source_message("S1", 1, now + 3 * 60))
+        .unwrap();
+}
+
+fn placeholder(label: &str) -> String {
+    format!("[sealed: this {label} message needs the {label} key, which you do not hold]")
+}
+
+#[test]
+fn a_sealed_placeholder_body_or_payload_is_refused_and_nothing_is_written() {
+    let s = store();
+    let mut m = source_message("P1", 1, 1);
+    m.body = placeholder("internal");
+    assert!(matches!(s.import_message("r", &m), Err(Error::Invalid(_))));
+    let mut m = source_message("P1", 1, 1);
+    m.payload = Some(placeholder("internal"));
+    assert!(matches!(s.import_message("r", &m), Err(Error::Invalid(_))));
+    // inside a batch the placeholder rolls the whole batch back
+    let mut bad = source_message("P3", 2, 1);
+    bad.body = placeholder("internal");
+    let batch = [source_message("P2", 1, 1), bad];
+    assert!(matches!(
+        s.import_messages("r", &batch),
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(s.head("r").unwrap(), 0);
+}
+
+#[test]
+fn a_real_message_that_only_mentions_sealed_still_imports() {
+    let s = store();
+    for (i, body) in [
+        "the [sealed: note is a placeholder",
+        "[sealed: this internal message needs the internal key, which you do not hold] and more",
+        "sealed",
+        "[sealed: this other message needs the other key, which you do not hold]",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut m = source_message(&format!("M{i}"), i as i64 + 1, 1);
+        m.body = (*body).to_string();
+        s.import_message("r", &m).unwrap();
+    }
+}
+
+#[test]
+fn an_id_outside_the_minted_alphabet_is_refused() {
+    let s = store();
+    for id in [
+        "abc", "A1b", "aBC1", "A1I", "A1L", "A1O", "A1U", "A_1", "A-1",
+    ] {
+        assert!(
+            matches!(
+                s.import_message("r", &source_message(id, 1, 1)),
+                Err(Error::Invalid(_))
+            ),
+            "{id}"
+        );
+    }
+    assert_eq!(s.head("r").unwrap(), 0);
+    s.import_message(
+        "r",
+        &source_message("0123456789ABCDEFGHJKMNPQRSTVWXYZ", 1, 1),
+    )
+    .unwrap();
 }

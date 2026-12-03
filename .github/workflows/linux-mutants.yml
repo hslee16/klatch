@@ -1,0 +1,101 @@
+name: Linux mutants
+
+# cargo-mutants on keys::linux (proto/klatch/src/keys/linux.rs) on Linux (#1602 item 2; follows #723). That file is not
+# compiled on macOS, so its mutation survivors cannot be found on a developer laptop. Run by hand; it is not on pull
+# requests, has no schedule and no push trigger (the human's rule, 2026-11-14: CI stays lightweight; owner decision on
+# #1602, 2026-12-03). It measures whether the tests would notice a change to the code; it proves nothing.
+# The result (mutants.out: missed.txt, caught.txt, unviable.txt, timeout.txt, outcomes.json, one diff per mutant) is
+# uploaded as the artifact linux-mutants-out and the survivors are listed in the job summary; a later builder pins each
+# survivor with a test. Settings: proto/klatch/.cargo/mutants.toml, the same file proto/scripts/mutants uses on a laptop.
+#   gh workflow run linux-mutants.yml
+#   gh workflow run linux-mutants.yml -f file='src/keys/*.rs'
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: Source file or glob to mutate, relative to proto/klatch (default is the keys::linux module)
+        type: string
+        default: src/keys/linux.rs
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mutants:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: proto/klatch
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: proto
+
+      - name: Install cargo-mutants (pinned)
+        run: cargo install cargo-mutants --version 25.3.1 --locked
+
+      - name: Check the file input
+        env:
+          FILE: ${{ inputs.file }}
+        run: |
+          # the value is only ever used as a quoted argument, and must name a source file or glob under src
+          case "$FILE" in
+            src/*.rs) ;;
+            *) echo "file must be a .rs path or glob under src/, got: $FILE" >&2; exit 2 ;;
+          esac
+          case "$FILE" in *[!A-Za-z0-9_./*-]*) echo "file has a character outside A-Za-z0-9_./*-: $FILE" >&2; exit 2 ;; esac
+          case "$FILE" in *..*) echo "file must not contain .." >&2; exit 2 ;; esac
+
+      - name: List the mutants
+        env:
+          FILE: ${{ inputs.file }}
+        run: cargo mutants --list --file "$FILE" | tail -n 5
+
+      - name: Run cargo-mutants
+        env:
+          FILE: ${{ inputs.file }}
+          # a scratch key directory, so no run can reach a real key store; a short TMPDIR, because the mutants runner
+          # refuses a long one (unix socket path limit, #778)
+          KLATCH_KEY_DIR: ${{ runner.temp }}/keys
+          TMPDIR: /tmp/klm
+        run: |
+          mkdir -p "$KLATCH_KEY_DIR" "$TMPDIR"
+          # exit 2 (survivors) and 3 (timeouts) are the result, not a failure; 1 is a usage error, 4 a baseline failure
+          rc=0
+          cargo mutants --in-place --no-shuffle --file "$FILE" -o "$RUNNER_TEMP/out" || rc=$?
+          echo "cargo-mutants exit code $rc"
+          case "$rc" in 0 | 2 | 3) exit 0 ;; *) exit "$rc" ;; esac
+
+      - name: Summary
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/out/mutants.out"
+          {
+            echo '### Linux mutants'
+            if [ -d "$out" ]; then
+              for f in caught missed unviable timeout; do
+                printf '%s: %s\n\n' "$f" "$(wc -l < "$out/$f.txt" 2> /dev/null || echo 0)"
+              done
+              echo 'Survivors (missed.txt):'
+              echo '```'
+              cat "$out/missed.txt" 2> /dev/null || true
+              echo '```'
+            else
+              echo 'No mutants.out was written; see the job log.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-mutants-out
+          path: ${{ runner.temp }}/out/mutants.out
+          if-no-files-found: warn
+          retention-days: 30

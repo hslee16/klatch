@@ -1,0 +1,1 @@
+- `ImportStore` refuses a body or payload that is the sealed placeholder a keyless read yields, an id outside the store's id alphabet (upper case Crockford base32), and a time more than 5 minutes ahead of the clock (was a day); the trait doc now says `advisory`, `scope` and `refs` are not carried (#1580).

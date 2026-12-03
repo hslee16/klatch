@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::domain::{Error, Result};
-use crate::store::memory_spike::MemoryStore;
+use crate::store::minimal_store::MinimalStore;
 use crate::store::{NewAudit, NewRefusal};
 
 fn unsupported<T: std::fmt::Debug>(r: Result<T>) -> bool {
@@ -13,7 +13,7 @@ fn unsupported<T: std::fmt::Debug>(r: Result<T>) -> bool {
 
 #[test]
 fn policy_audit_and_refusals_are_errors_not_empty() {
-    let s = MemoryStore::new();
+    let s = MinimalStore::new();
     let audit = NewAudit::new("a", "t", "d");
     let refusal = NewRefusal::new("m", "r", "rule", "op");
     let outcomes: [(&str, bool); 10] = [
@@ -41,7 +41,7 @@ fn policy_audit_and_refusals_are_errors_not_empty() {
 
 #[test]
 fn blocks_removal_and_room_state_are_errors_not_empty() {
-    let s = MemoryStore::new();
+    let s = MinimalStore::new();
     let outcomes: [(&str, bool); 7] = [
         ("block_member", unsupported(s.block_member("r", "m", 1))),
         ("unblock_member", unsupported(s.unblock_member("r", "m"))),
@@ -64,12 +64,12 @@ fn blocks_removal_and_room_state_are_errors_not_empty() {
 
 #[test]
 fn the_post_counts_the_rate_limit_reads_are_an_error_not_zero() {
-    let s = MemoryStore::new();
+    let s = MinimalStore::new();
     assert!(unsupported(s.posts_since("m", 0)));
 }
 
 #[test]
 fn the_message_room_lookup_is_an_error_not_none() {
-    let s = MemoryStore::new();
+    let s = MinimalStore::new();
     assert!(unsupported(s.message_room("any")));
 }
