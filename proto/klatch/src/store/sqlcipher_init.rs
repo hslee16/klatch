@@ -12,6 +12,7 @@
 //! database skips it.
 
 use std::sync::Once;
+use std::time::{Duration, Instant};
 
 static READY: Once = Once::new();
 
@@ -19,16 +20,81 @@ static READY: Once = Once::new();
 /// every `Connection::open*` (a guard test checks that).
 pub(crate) fn sqlcipher_ready() {
     READY.call_once(|| {
-        // Opening a connection makes rusqlite call `sqlite3_initialize` (through its threading-mode check) on this
-        // thread, which runs SQLCipher's start-up to the end before the open returns, with no unsafe code here. Its
-        // result is not needed: a failed start-up shows as an error from the open that follows.
-        let _ = rusqlite::Connection::open_in_memory();
+        // a start-up that never finishes shows as an error from the open that follows, so the answer is not needed
+        let _ = run_ready(open_throwaway, key_probe, READY_PATIENCE);
     });
+}
+
+/// How long the first caller waits for SQLCipher's start-up before it gives up and lets the real open report the error.
+const READY_PATIENCE: Duration = Duration::from_secs(10);
+
+/// Open one throwaway in-memory connection. rusqlite calls `sqlite3_initialize` (through its threading-mode check) on
+/// this thread, with no unsafe code here. Its result is not needed: a failed start-up shows as an error from the open
+/// that follows.
+fn open_throwaway() {
+    let _ = rusqlite::Connection::open_in_memory();
+}
+
+/// Whether SQLCipher's start-up has finished: a keyed connection only works after `sqlcipher_extra_init` has set its
+/// ready flag, and SQLCipher offers no other signal for it.
+fn key_probe() -> bool {
+    rusqlite::Connection::open_in_memory()
+        .and_then(|c| c.execute_batch("PRAGMA key = 'probe'"))
+        .is_ok()
+}
+
+/// The body of `sqlcipher_ready`, with its two steps passed in so a test can force the interleaving: `open` runs
+/// `sqlite3_initialize` on this thread, then `probe` is asked until it says SQLCipher is ready (or `patience` runs out;
+/// returns whether it was ready). The probe is needed because `open` returns at once when some other thread is already
+/// part-way through `sqlite3_initialize` (a thread that opens a database without calling `sqlcipher_ready`, as the tests
+/// that use `Connection::open` directly do): SQLite's early-out is taken as soon as `isInit` is set, before SQLCipher's
+/// start-up has finished, so without the probe the `Once` would complete too soon and let the callers it gates in early.
+fn run_ready(open: impl FnOnce(), mut probe: impl FnMut() -> bool, patience: Duration) -> bool {
+    open();
+    let deadline = Instant::now() + patience;
+    while !probe() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::yield_now();
+    }
+    true
 }
 
 #[cfg(test)]
 mod tests {
+    use super::run_ready;
     use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    /// `open` returning while another thread is still inside SQLCipher's start-up (the early-out) must not end the wait:
+    /// the probe says "not ready" twice, and `run_ready` has to keep asking until it says ready (#1505, #1933).
+    #[test]
+    fn ready_waits_for_the_start_up_another_thread_is_still_running() {
+        let mut asked = 0;
+        let ready = run_ready(
+            || {},
+            || {
+                asked += 1;
+                asked > 2
+            },
+            Duration::from_secs(30),
+        );
+        assert!(ready);
+        assert_eq!(asked, 3, "it stopped asking before the start-up finished");
+    }
+
+    #[test]
+    fn ready_gives_up_after_its_patience_and_says_so() {
+        assert!(!run_ready(|| {}, || false, Duration::from_millis(20)));
+    }
+
+    /// The real start-up, whichever thread ran it, leaves the probe passing.
+    #[test]
+    fn after_sqlcipher_ready_the_probe_passes() {
+        super::sqlcipher_ready();
+        assert!(super::key_probe());
+    }
 
     /// A file that is a `#[cfg(test)]` module as a whole: `tests.rs` or `*_tests.rs`.
     fn is_test_file(path: &Path) -> bool {
