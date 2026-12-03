@@ -41,6 +41,8 @@ pub struct BoardMember {
     pub evidence: crate::domain::EvidenceLevel,
     /// The harness read from the registry record of the member's session (#1561); display only, `None` when unknown.
     pub harness_shown: Option<String>,
+    /// The harness a launcher declared for a local worker (#880); display only, labelled `declared`, never evidence.
+    pub declared_harness: Option<String>,
 }
 
 /// The last component of a directory path, at most 40 characters, or `None` when there is none (the root, empty).
@@ -150,6 +152,10 @@ fn who_line(m: &MemberInfo, now: Now) -> String {
     if let Some(harness) = harness_text(m.harness_shown.as_deref()) {
         out.push_str(&format!("\tharness: {harness}"));
     }
+    // #880: the launcher's word, never shown as the plain `harness:` label
+    if let Some(declared) = harness_text(m.declared_harness.as_deref()) {
+        out.push_str(&format!("\tdeclared harness: {declared}"));
+    }
     out.push_str(&format!("\tevidence: {}", m.evidence.word()));
     out
 }
@@ -220,8 +226,11 @@ pub(super) fn render(board: &Board, now: Now, out: &mut String) {
         let harness = harness_text(m.harness_shown.as_deref())
             .map(|h| format!(", harness: {h}"))
             .unwrap_or_default();
+        let declared = harness_text(m.declared_harness.as_deref())
+            .map(|h| format!(", declared harness: {h}"))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "  {} last seen {}s ago{parent}{kind}{place}{status}{parked}{advisory}{harness}, evidence: {}\n",
+            "  {} last seen {}s ago{parent}{kind}{place}{status}{parked}{advisory}{harness}{declared}, evidence: {}\n",
             flat(&m.name),
             now.since(m.last_seen),
             m.evidence.word()

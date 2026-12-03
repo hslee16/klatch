@@ -105,6 +105,11 @@ pub struct MemberInfo {
     /// only; never read by a rule, a refusal, a role, a key or an admin act. The store leaves it `None`; the
     /// gateway fills it.
     pub harness_shown: Option<String>,
+    /// The harness the launcher declared for a local worker when it issued the credential (#880), a word of the closed
+    /// closed vocabulary, shown labelled `declared`. The launcher's word, not evidence: nobody verified it
+    /// in the running process. `None` for a member with no live credential or none declared. Display only; never
+    /// read by a rule, a refusal, a role, a key or an admin act. The store leaves it `None`; the gateway fills it.
+    pub declared_harness: Option<String>,
 }
 
 /// What a reader of `who` or the board may learn of where a member works: the derived repository id and the last
