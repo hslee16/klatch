@@ -115,11 +115,7 @@ impl Refusals {
     }
 
     pub fn note(&self) {
-        self.note_capped(
-            MAX_REFUSAL_THREADS,
-            Instant::now(),
-            &mut std::io::stderr(),
-        );
+        self.note_capped(MAX_REFUSAL_THREADS, Instant::now(), &mut std::io::stderr());
     }
 
     /// [`Refusals::note_at`], unless `cap` refusals are already in progress; returns whether it was noted.
@@ -222,9 +218,17 @@ mod tests {
     fn a_nat64_address_is_keyed_by_the_ipv4_address_it_carries() {
         let a = SourceKey::of(nat64(192, 0, 2, 1));
         assert_eq!(a, SourceKey::of(nat64(192, 0, 2, 1)));
-        assert_ne!(a, SourceKey::of(nat64(192, 0, 2, 2)), "two clients, one key");
+        assert_ne!(
+            a,
+            SourceKey::of(nat64(192, 0, 2, 2)),
+            "two clients, one key"
+        );
         assert_eq!(a, SourceKey::Nat64([192, 0, 2, 1]));
-        assert_ne!(a, SourceKey::of(v4(192, 0, 2, 1)), "not a native IPv4 source");
+        assert_ne!(
+            a,
+            SourceKey::of(v4(192, 0, 2, 1)),
+            "not a native IPv4 source"
+        );
         // the prefix is a /96: other bits set make it an ordinary IPv6 address
         let mut o = nat64(192, 0, 2, 1);
         o[8] = 1;
