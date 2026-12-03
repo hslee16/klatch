@@ -3,7 +3,7 @@
 //! #1271), so no admin act, launcher act, rule or refusal may name the level.
 //!
 //! This reads the non-test source and fails when a file outside the display and wire allowlist names `EvidenceLevel`
-//! or reads an `.evidence` field. A later change that wants to gate on the level has to change this list on purpose.
+//! or reads the level (`.evidence.word()`, `with_evidence`). A later change that wants to gate on the level has to change this list on purpose.
 
 use std::path::{Path, PathBuf};
 
@@ -79,7 +79,12 @@ fn nothing_but_the_display_and_the_wire_names_the_evidence_level() {
         }
         let text = std::fs::read_to_string(&file).unwrap();
         let text = non_test_part(&text);
-        if text.contains("EvidenceLevel") || text.contains(".evidence") {
+        // other code has harness "evidence" of its own (a session id, a name); only the level's type, its word and
+        // its overlay are the level
+        if text.contains("EvidenceLevel")
+            || text.contains(".evidence.word()")
+            || text.contains("with_evidence")
+        {
             offenders.push(rel);
         }
     }
