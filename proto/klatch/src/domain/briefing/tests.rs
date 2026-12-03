@@ -61,6 +61,7 @@ fn member(name: &str, status: Option<&str>) -> BoardMember {
         advisory: false,
         evidence: Default::default(),
         harness_shown: None,
+        declared_harness: None,
     }
 }
 

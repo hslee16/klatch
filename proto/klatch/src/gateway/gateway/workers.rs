@@ -9,6 +9,7 @@
 //! stop the worker.
 
 use super::*;
+use crate::domain::DeclaredHarness;
 use crate::keys::Token;
 use crate::store::NewCredential;
 
@@ -119,11 +120,20 @@ fn check_lifetimes(ttl: i64, max_life: Option<i64>) -> Result<()> {
     Ok(())
 }
 
-/// The audit detail of an issue: clearance, parent (or `none`) and lifetime.
-fn issue_detail(spec: &CredentialSpec) -> String {
+/// The policy key that holds the harness a launcher declared for a worker's credential (#880). Written only by the
+/// issue below, in the same step as the credential and its clearance; read only by the display overlay
+/// (in `kind.rs`), which believes it only for a live credential and only as a word of the closed `DeclaredHarness`
+/// vocabulary. This file never reads it back. The declared harness is never an authorization input.
+pub(super) const DECLARED_HARNESS_PREFIX: &str = "declared-harness:";
+
+/// The audit detail of an issue: clearance, parent (or `none`), lifetime and, when declared, the harness word.
+fn issue_detail(spec: &CredentialSpec, declared: Option<DeclaredHarness>) -> String {
     let parent = spec.parent.filter(|p| !p.is_empty()).unwrap_or("none");
+    let declared = declared
+        .map(|h| format!(" declared-harness={}", h.word()))
+        .unwrap_or_default();
     format!(
-        "clearance={} parent={parent} ttl={}s max-life={}s",
+        "clearance={} parent={parent} ttl={}s max-life={}s{declared}",
         spec.clearance,
         spec.ttl,
         spec.max_life.unwrap_or(DEFAULT_CREDENTIAL_MAX_LIFE_SECS)
@@ -134,6 +144,19 @@ impl<S: Store> Gateway<S> {
     /// Issue a credential for a worker and return its token (the only time it exists outside the worker). The
     /// worker's clearance is set to the one it carries, so every check that follows applies it.
     pub fn admin_issue_credential(&self, who: &Principal, spec: &CredentialSpec) -> Result<Token> {
+        self.admin_issue_credential_declaring(who, spec, None)
+    }
+
+    /// Issue a credential that also records the harness the launcher declares it starts the worker in (#880, local
+    /// workers only). The declaration is the launcher's word: shown by `who` and the board labelled `declared`, and
+    /// it grants nothing (no capability, no wake, no authority). A reissue replaces it, and one with `None` clears
+    /// the earlier word, so a declaration never outlives the credential it was issued with.
+    pub fn admin_issue_credential_declaring(
+        &self,
+        who: &Principal,
+        spec: &CredentialSpec,
+        declared: Option<DeclaredHarness>,
+    ) -> Result<Token> {
         check_spec(spec)?;
         let CredentialSpec {
             member,
@@ -160,10 +183,15 @@ impl<S: Store> Gateway<S> {
             )?;
             self.store
                 .policy_set(&format!("clearance:{member}"), Some(clearance), now)?;
+            self.store.policy_set(
+                &format!("{DECLARED_HARNESS_PREFIX}{member}"),
+                declared.map(DeclaredHarness::word),
+                now,
+            )?;
             if parent.is_some() {
                 self.store.note_parent(member, parent_text, now)?;
             }
-            Ok(issue_detail(spec))
+            Ok(issue_detail(spec, declared))
         })?;
         Ok(token)
     }

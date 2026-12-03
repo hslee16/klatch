@@ -248,7 +248,15 @@ Supported versions: the newest release only, the current practice and not a poli
   spoofable as the name unless the member holds a worker key bundle. A process with no key bundle acts as Unattributed
   under a typed or discovered name, by design (#161). A key bundle proves a member, not its harness: workers, wire joins
   and a typed name inside Claude Code are the generic floor, so a room that requires a capability refuses them (#880,
-  #881, #1003).
+  #881, #1003). A launcher may declare the harness it starts for a local worker (`klatch worker issue --harness
+  claude-code|codex`, the owner decision of 2026-12-03): `who`, the board and the wire `declared_harness` show it
+  labelled `declared`. It is the launcher's word, a harness nobody verified in the running process, recorded with the
+  credential in klatch's own store and believed only while that credential is live, only as a word of that closed list.
+  It is display only: it grants no capability, no wake and no authority, it does not change the evidence level or the
+  harness read from a registry record, and a room that requires a capability still refuses the worker as the generic
+  floor. A same-user process that can already open the store could write the row, as it could rewrite the clearance
+  beside it; a process without the store key cannot. Remote members (ssh, HTTP) stay the generic floor until the signed
+  attestation of #1138 (#157, #161, #155).
   A Codex session is recorded and shown as `codex` (and not `generic`) only when its process tree verifies the record the
   SessionStart hook wrote in klatch's own `harness/codex` directory (a live `codex` process, started when the record
   says, above the caller, for the same session, in a plain file of your own that group and others cannot write, read without following a symlink, in a directory that is also yours and sealed); it is granted no capability, klatch

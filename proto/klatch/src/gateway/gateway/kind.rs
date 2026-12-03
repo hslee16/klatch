@@ -123,6 +123,36 @@ impl<S: Store> Gateway<S> {
         Ok(())
     }
 
+    /// Fill in the harness a launcher declared for each member listed (#880), read from the policy row written with
+    /// the member's credential. Believed only while that credential is live, and only as a word of the closed
+    /// `DeclaredHarness` vocabulary (anything else shows nothing), so a forged row or a hostile value never reaches a
+    /// display. The launcher's word, not evidence; display only: nothing in the gateway, the admin acts or the
+    /// launcher reads it, and it is no authorization input.
+    pub(super) fn with_declared_harness(&self, members: &mut [MemberInfo]) -> Result<()> {
+        for m in members {
+            m.declared_harness = self.declared_harness_of(&m.name)?;
+        }
+        Ok(())
+    }
+
+    fn declared_harness_of(&self, name: &str) -> Result<Option<String>> {
+        let live = self
+            .store
+            .credential(name)?
+            .is_some_and(|c| !c.revoked && self.now() < c.expires);
+        if !live {
+            return Ok(None);
+        }
+        let row = self.store.policy_get(&format!(
+            "{}{name}",
+            super::workers::DECLARED_HARNESS_PREFIX
+        ))?;
+        Ok(row
+            .as_deref()
+            .and_then(crate::domain::DeclaredHarness::parse)
+            .map(|h| h.word().to_string()))
+    }
+
     /// The evidence level of one member, from what the store already keeps.
     fn evidence_of(&self, name: &str) -> Result<crate::domain::EvidenceLevel> {
         let live_credential = self
