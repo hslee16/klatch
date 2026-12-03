@@ -5,7 +5,8 @@
 //! **The source key.** An IPv4 address is counted as itself (a /32). An IPv6 address is counted by its first 64 bits (a
 //! /64): a host or a site is given a whole /64, so counting each /128 would let one machine hold as many places as it has
 //! addresses. An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is counted as the IPv4 address it carries, so a dual-stack
-//! listener cannot be used to count one host twice. The table that counts keys lives in `tls_limits.rs`.
+//! listener cannot be used to count one host twice. A NAT64 address (64:ff9b::/96) is counted as the IPv4 address it carries,
+//! under a key of its own kind (#1632). The table that counts keys lives in `tls_limits.rs`.
 //!
 //! **Sessions.** The number of connections that finished the handshake is capped at `--max-connections`. A connection still
 //! in the handshake is not counted here, so a flood of silent sockets cannot take the place of a client that has a
@@ -20,13 +21,21 @@ use std::time::{Duration, Instant};
 pub enum SourceKey {
     V4([u8; 4]),
     V6Net([u8; 8]),
+    /// A client behind a NAT64 gateway (64:ff9b::/96), by the IPv4 address in the address (#1632).
+    Nat64([u8; 4]),
 }
 
 impl SourceKey {
+    /// Known limit (#1632, owner decision 2026-12-03): a link-local fe80::/64 peer is keyed by its /64 without its scope
+    /// id (the peer octets carry none), so link-local peers on different interfaces share one key. Left as it is,
+    /// because link-local serving is not the exposed deployment; revisit if remote transports ship. See SECURITY.md.
+    ///
     /// The key of an address given as 16 octets (an IPv4 address in its IPv4-mapped IPv6 form, as
     /// `loopback::peer_octets` gives it).
     pub fn of(o: [u8; 16]) -> SourceKey {
-        if o[..10] == [0; 10] && o[10] == 0xff && o[11] == 0xff {
+        if o[..12] == [0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0] {
+            SourceKey::Nat64([o[12], o[13], o[14], o[15]])
+        } else if o[..10] == [0; 10] && o[10] == 0xff && o[11] == 0xff {
             SourceKey::V4([o[12], o[13], o[14], o[15]])
         } else {
             SourceKey::V6Net([o[0], o[1], o[2], o[3], o[4], o[5], o[6], o[7]])
@@ -80,6 +89,9 @@ impl SessionSlots {
     }
 }
 
+/// The most refusals that may be in progress at once (#1632).
+pub const MAX_REFUSAL_THREADS: usize = 32;
+
 /// How often the refusals are summarised in the log.
 const EVERY: Duration = Duration::from_secs(10);
 
@@ -90,6 +102,8 @@ const EVERY: Duration = Duration::from_secs(10);
 pub struct Refusals {
     unsaid: AtomicU64,
     total: AtomicU64,
+    /// Refusals being noted right now (a blocked stderr holds one), capped by `MAX_REFUSAL_THREADS`.
+    in_flight: AtomicUsize,
     last: Mutex<Option<Instant>>,
 }
 
@@ -101,7 +115,29 @@ impl Refusals {
     }
 
     pub fn note(&self) {
-        self.note_at(Instant::now(), &mut std::io::stderr());
+        self.note_capped(
+            MAX_REFUSAL_THREADS,
+            Instant::now(),
+            &mut std::io::stderr(),
+        );
+    }
+
+    /// [`Refusals::note_at`], unless `cap` refusals are already in progress; returns whether it was noted.
+    /// Over the cap the peer is simply closed: no line, no count, no wait. Sessions are never counted here.
+    fn note_capped(&self, cap: usize, now: Instant, out: &mut dyn std::io::Write) -> bool {
+        if self.in_flight.fetch_add(1, Ordering::SeqCst) >= cap {
+            self.in_flight.fetch_sub(1, Ordering::SeqCst);
+            return false;
+        }
+        struct Place<'a>(&'a AtomicUsize);
+        impl Drop for Place<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        let _place = Place(&self.in_flight);
+        self.note_at(now, out);
+        true
     }
 
     fn note_at(&self, now: Instant, out: &mut dyn std::io::Write) {
@@ -170,6 +206,105 @@ mod tests {
         let mut o = v4(192, 0, 2, 1);
         o[0] = 1;
         assert!(matches!(SourceKey::of(o), SourceKey::V6Net(_)));
+    }
+
+    /// An address under the NAT64 well-known prefix 64:ff9b::/96 carrying an IPv4 address in its last 32 bits (#1632).
+    fn nat64(a: u8, b: u8, c: u8, d: u8) -> [u8; 16] {
+        let mut o = [0u8; 16];
+        o[..4].copy_from_slice(&[0x00, 0x64, 0xff, 0x9b]);
+        o[12..].copy_from_slice(&[a, b, c, d]);
+        o
+    }
+
+    /// #1632 (3a): clients behind one NAT64 gateway are told apart by the IPv4 address in the address, not lumped under
+    /// the gateway's /64; the key is its own kind, so it never meets a native IPv4 or IPv6 source.
+    #[test]
+    fn a_nat64_address_is_keyed_by_the_ipv4_address_it_carries() {
+        let a = SourceKey::of(nat64(192, 0, 2, 1));
+        assert_eq!(a, SourceKey::of(nat64(192, 0, 2, 1)));
+        assert_ne!(a, SourceKey::of(nat64(192, 0, 2, 2)), "two clients, one key");
+        assert_eq!(a, SourceKey::Nat64([192, 0, 2, 1]));
+        assert_ne!(a, SourceKey::of(v4(192, 0, 2, 1)), "not a native IPv4 source");
+        // the prefix is a /96: other bits set make it an ordinary IPv6 address
+        let mut o = nat64(192, 0, 2, 1);
+        o[8] = 1;
+        assert!(matches!(SourceKey::of(o), SourceKey::V6Net(_)));
+        let mut o = nat64(192, 0, 2, 1);
+        o[3] = 0x9c;
+        assert!(matches!(SourceKey::of(o), SourceKey::V6Net(_)));
+        // an ordinary IPv6 and IPv4 source keep their keys
+        assert_eq!(
+            SourceKey::of(v6([0x2001, 0xdb8, 1, 2], 1)),
+            SourceKey::V6Net([0x20, 0x01, 0x0d, 0xb8, 0, 1, 0, 2])
+        );
+        assert_eq!(SourceKey::of(v4(10, 0, 0, 1)), SourceKey::V4([10, 0, 0, 1]));
+    }
+
+    /// #1632 (4b): a refusal past the cap on refusals in progress is closed with no log line and is not counted; the
+    /// refusals under the cap behave as before. The probe stands in for a stderr that blocks: while it is in `write`, the
+    /// refusing thread holds its place, and each nested call is another refused peer arriving meanwhile.
+    #[test]
+    fn refusals_past_the_cap_in_progress_are_closed_without_a_line_or_a_count() {
+        struct Nest<'a> {
+            r: &'a Refusals,
+            cap: usize,
+            depth: u32,
+            fired: bool,
+            seen: &'a std::cell::RefCell<Vec<bool>>,
+            lines: &'a std::cell::Cell<usize>,
+        }
+        impl std::io::Write for Nest<'_> {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                // `writeln!` reaches `write` in several pieces: one line, one nested arrival
+                if self.fired {
+                    return Ok(b.len());
+                }
+                self.fired = true;
+                self.lines.set(self.lines.get() + 1);
+                if self.depth < 4 {
+                    let mut inner = Nest {
+                        depth: self.depth + 1,
+                        fired: false,
+                        r: self.r,
+                        seen: self.seen,
+                        lines: self.lines,
+                        cap: self.cap,
+                    };
+                    // a later time each, so the interval never hides the line
+                    let now = Instant::now() + EVERY * (self.depth + 1);
+                    let admitted = self.r.note_capped(self.cap, now, &mut inner);
+                    self.seen.borrow_mut().push(admitted);
+                }
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let r = Refusals::default();
+        let seen = std::cell::RefCell::new(Vec::new());
+        let lines = std::cell::Cell::new(0);
+        let mut out = Nest {
+            r: &r,
+            cap: 2,
+            depth: 0,
+            fired: false,
+            seen: &seen,
+            lines: &lines,
+        };
+        assert!(r.note_capped(2, Instant::now(), &mut out));
+        // the outer call holds place 1, the first nested one place 2, the next is over the cap and ends the chain
+        assert_eq!(*seen.borrow(), vec![false, true], "innermost first");
+        assert_eq!(lines.get(), 2, "the refusal over the cap wrote a line");
+        assert_eq!(r.total(), 2, "the refusal over the cap was counted");
+        // every place was given back
+        assert!(r.note_capped(2, Instant::now() + EVERY * 9, &mut Vec::new()));
+        assert_eq!(r.total(), 3);
+    }
+
+    #[test]
+    fn the_cap_on_refusal_threads_is_a_few_dozen() {
+        assert_eq!(MAX_REFUSAL_THREADS, 32);
     }
 
     #[test]
