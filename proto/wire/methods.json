@@ -20,6 +20,11 @@
        {"name": "shared", "type": "boolean", "required": false}
      ],
      "wrappers": {"python": "claim", "typescript": "claim", "rust": "claim"}},
+    {"name": "claim_waiters", "mode": "read", "room_arg": "room", "result": "{waiters: [...]}",
+     "params": [
+       {"name": "room", "type": "string", "required": true}
+     ],
+     "wrappers": {"python": "claim_waiters", "typescript": "claimWaiters", "rust": "claim_waiters"}},
     {"name": "claims", "mode": "read", "room_arg": "room", "result": "{claims: [...]}",
      "params": [
        {"name": "room", "type": "string", "required": true}

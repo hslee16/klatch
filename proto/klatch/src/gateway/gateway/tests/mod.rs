@@ -22,6 +22,7 @@ mod canary_surfaces;
 mod claim_age;
 mod claim_chars;
 mod claim_edges;
+mod claim_waiters;
 mod claims;
 mod could_answer;
 mod credential_renewal;

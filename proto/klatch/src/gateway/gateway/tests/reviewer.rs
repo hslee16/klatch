@@ -55,6 +55,10 @@ fn a_reviewer_has_no_other_path_to_a_room() {
         ("who", Box::new(|| g.who(&rev(), "r").err())),
         ("claims", Box::new(|| g.claims(&rev(), "r").err())),
         (
+            "claim_waiters",
+            Box::new(|| g.claim_waiters(&rev(), "r").err()),
+        ),
+        (
             "claim",
             Box::new(|| g.claim(&rev(), "r", &ClaimSpec::new("p", 10, "")).err()),
         ),

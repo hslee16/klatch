@@ -303,6 +303,12 @@ class Client:
     def claims(self, room):
         return self.request("claims", room=room)["claims"]
 
+    def claim_waiters(self, room):
+        """Who waits on a live claim in a room (#1725): a list of {"member", "path", "holder", "claim", "waiting_secs"},
+        one per refused claim still inside the 120 second wait window and per live claim that blocks it. Names, paths
+        and seconds only, never a reason."""
+        return self.request("claim_waiters", room=room)["waiters"]
+
     def stuck(self, room):
         """The stuck cases of a room as events (stale_ask, nobody_capable, ask_cycle, claim_deadlock, long_exchange, dead_holder, possible_overwrite): a kind, a stable
         key, and ids, member names and numbers, never message text."""

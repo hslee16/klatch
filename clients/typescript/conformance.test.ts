@@ -265,6 +265,22 @@ describe(title, { skip }, () => {
     assert.deepEqual((await b2.collect(true)).messages.map((m) => m.seq), [5]);
   });
 
+  it("a refused claim is a waiter on the holder until the release", async () => {
+    const [a, b] = [await store.client("alice"), await store.client("bob")];
+    assert.deepEqual(await b.claimWaiters("r"), []);
+    await a.claim("r", "src/a.rs", { ttl: 60, reason: "SECRET-REASON" });
+    await assert.rejects(b.claim("r", "src/a.rs"), (e: ApiError) => e.code === "conflict");
+    const waiters = await a.claimWaiters("r");
+    assert.equal(waiters.length, 1);
+    assert.deepEqual(
+      { ...waiters[0], waiting_secs: 0 },
+      { member: "bob", path: "src/a.rs", holder: "alice", claim: "src/a.rs", waiting_secs: 0 },
+    );
+    assert.ok(!JSON.stringify(waiters).includes("SECRET"));
+    await a.release("r", "src/a.rs");
+    assert.deepEqual(await a.claimWaiters("r"), []);
+  });
+
   it("a second claim conflicts, names the holder, and a release frees the path", async () => {
     const [a, b] = [await store.client("alice"), await store.client("bob")];
     await a.claim("r", "src/a.rs", { ttl: 60, reason: "refactor" });
