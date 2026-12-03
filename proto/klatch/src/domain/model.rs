@@ -100,6 +100,11 @@ pub struct MemberInfo {
     /// How much identity evidence klatch holds for the member (#1410), for display only: never read by a rule, a
     /// refusal, a warning or an admin act. The store leaves it `Unverified`; the gateway fills it.
     pub evidence: crate::domain::EvidenceLevel,
+    /// The harness the member's session runs in (`claude-code`, `codex`), read at display time from the registry
+    /// record of its session (#1561 item 2): never stored, `None` when there is no record. A fixed word, for display
+    /// only; never read by a rule, a refusal, a role, a key or an admin act. The store leaves it `None`; the
+    /// gateway fills it.
+    pub harness_shown: Option<String>,
 }
 
 /// What a reader of `who` or the board may learn of where a member works: the derived repository id and the last

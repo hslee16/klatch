@@ -15,6 +15,7 @@ fn member(name: &str, last_seen: i64, status: Option<&str>) -> BoardMember {
         place: None,
         advisory: false,
         evidence: Default::default(),
+        harness_shown: None,
     }
 }
 

@@ -52,6 +52,7 @@ mod machine_checkpoint;
 mod machine_status;
 mod member_card;
 mod member_evidence;
+mod member_harness;
 mod member_kind;
 mod member_places;
 mod member_surface;

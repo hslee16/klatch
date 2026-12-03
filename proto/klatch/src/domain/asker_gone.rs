@@ -179,6 +179,7 @@ mod tests {
             mode: None,
             advisory: false,
             evidence: Default::default(),
+            harness_shown: None,
         }
     }
 

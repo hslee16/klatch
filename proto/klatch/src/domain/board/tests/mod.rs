@@ -41,6 +41,7 @@ fn peer(name: &str, last_seen: i64, status: Option<&str>) -> MemberInfo {
         mode: None,
         advisory: false,
         evidence: Default::default(),
+        harness_shown: None,
     }
 }
 
@@ -88,6 +89,7 @@ fn sample() -> Board {
                 place: None,
                 advisory: false,
                 evidence: Default::default(),
+                harness_shown: None,
             },
             BoardMember {
                 status_ts: 0,
@@ -100,6 +102,7 @@ fn sample() -> Board {
                 place: None,
                 advisory: false,
                 evidence: Default::default(),
+                harness_shown: None,
             },
         ],
         stale_members: 0,

@@ -39,6 +39,8 @@ pub struct BoardMember {
     pub advisory: bool,
     /// How much identity evidence klatch holds for the member (#1410); display only.
     pub evidence: crate::domain::EvidenceLevel,
+    /// The harness read from the registry record of the member's session (#1561); display only, `None` when unknown.
+    pub harness_shown: Option<String>,
 }
 
 /// The last component of a directory path, at most 40 characters, or `None` when there is none (the root, empty).
@@ -92,6 +94,21 @@ pub fn render_who(members: &[MemberInfo], now: i64, all: bool) -> String {
     out
 }
 
+/// The most characters of a harness shown (#1561): the words klatch supplies are far shorter, so this only bounds text
+/// that is not one of them.
+const HARNESS_SHOWN_CHARS: usize = 24;
+
+/// The harness as shown: one line with no control characters, at most `HARNESS_SHOWN_CHARS` characters, or `None`
+/// when there is nothing to show (unknown, or nothing left after flattening). Display only (#1561).
+fn harness_text(harness: Option<&str>) -> Option<String> {
+    let shown: String = flat(harness?)
+        .trim()
+        .chars()
+        .take(HARNESS_SHOWN_CHARS)
+        .collect();
+    (!shown.is_empty()).then_some(shown)
+}
+
 /// Not seen for over `MEMBER_ACTIVE_SECS` and not holding a park.
 fn is_stale(m: &MemberInfo, now: Now) -> bool {
     now.0 - m.last_seen > MEMBER_ACTIVE_SECS && !holds_park(m.parked.as_ref(), now)
@@ -130,6 +147,9 @@ fn who_line(m: &MemberInfo, now: Now) -> String {
         m.mode.as_deref().map_or("unknown".into(), flat),
         crate::domain::wake_path(m.mode.as_deref()).word()
     ));
+    if let Some(harness) = harness_text(m.harness_shown.as_deref()) {
+        out.push_str(&format!("\tharness: {harness}"));
+    }
     out.push_str(&format!("\tevidence: {}", m.evidence.word()));
     out
 }
@@ -197,8 +217,11 @@ pub(super) fn render(board: &Board, now: Now, out: &mut String) {
         } else {
             ""
         };
+        let harness = harness_text(m.harness_shown.as_deref())
+            .map(|h| format!(", harness: {h}"))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "  {} last seen {}s ago{parent}{kind}{place}{status}{parked}{advisory}, evidence: {}\n",
+            "  {} last seen {}s ago{parent}{kind}{place}{status}{parked}{advisory}{harness}, evidence: {}\n",
             flat(&m.name),
             now.since(m.last_seen),
             m.evidence.word()

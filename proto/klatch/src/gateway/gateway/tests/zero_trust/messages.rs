@@ -44,6 +44,7 @@ pub(super) const OWN_RECORD: &[(&str, &str)] = &[
     ("digest", "asks the guard once per room and reports the rooms it refused"),
     ("digest_with", "the same, with the backlog"),
     ("with_leases", "builds the gateway: where liveness comes from"),
+    ("with_harness_records", "builds the gateway: where the display-only harness of a member is read from"),
 ];
 
 #[rustfmt::skip]
@@ -53,6 +54,7 @@ pub(super) const NO_PRINCIPAL: &[&str] = &[
     "for_members",
     "now",
     "with_leases",
+    "with_harness_records",
     // asks the guard once per room, so a principal whose credential ended is refused for every room (#161)
     "digest",
     "digest_with",
