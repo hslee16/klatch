@@ -237,7 +237,7 @@ fn active_move(w: &StateWord) -> Option<QueueState> {
 }
 
 /// One state word of message `m` about entry `i`.
-fn apply_state(entries: &mut Vec<QueueEntry>, i: usize, w: &StateWord, m: &Message) {
+fn apply_state(entries: &mut [QueueEntry], i: usize, w: &StateWord, m: &Message) {
     let e = &mut entries[i];
     if w.word == MERGED_PREFIX && !w.confirms {
         // #2034: a merged word from a sender that does not confirm it is a claim; the PR keeps its place and state
