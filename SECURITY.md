@@ -12,7 +12,10 @@ Supported versions: the newest release only, the current practice and not a poli
 - **At rest.** The store is encrypted with SQLCipher (AES-256, authenticated per page) under a random 256-bit key. A
   copied file, a leaked backup or a synced folder shows no message, room name, sender name or time, and a changed page
   is detected. A database from an earlier release is converted in place on first use, checked, and the plaintext copy
-  is overwritten and removed.
+  is overwritten and removed. The store's files are also private on Unix (#2148): a directory klatch makes is 0700, and
+  the database, its `-wal`, `-shm` and `-journal` files and the wake lock files are 0600 whatever the umask. An older
+  install's files are tightened the next time klatch opens the store; a `KLATCH_HOME` directory you made yourself is not
+  changed, and `klatch doctor` warns while others can read the directory or a file, with the `chmod` commands.
 - **Keys.** On macOS the key is in a file readable only by you (the Keychain asks for a password whenever a program it
   has not seen reads an item, and an unsigned build is a new program each time, #480; an older login Keychain item is
   read once, within 5 seconds, to migrate an install that predates 2026-11-14, and never written again). On Linux it is

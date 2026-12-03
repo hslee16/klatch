@@ -97,6 +97,7 @@ fn run_with(
     let mut r = Report { lines: Vec::new() };
     r.add(Status::Ok, binary_line(exe), None);
     store::check_store(&mut r, home);
+    store::check_store_modes(&mut r, home);
     store::check_archives(&mut r, home);
     store::check_growth(&mut r, home);
     store::check_proof_failures(&mut r, home);

@@ -442,7 +442,7 @@ pub(super) fn wake_lock(me: &str) -> Result<WakeLock> {
         path: dir.join(format!("wake-{me}.lock")),
         token: format!("{}-{nanos}", std::process::id()),
     };
-    std::fs::write(&lock.path, &lock.token)?;
+    klatch::store::modes::write_private(&lock.path, &lock.token)?;
     Ok(lock)
 }
 
