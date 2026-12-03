@@ -3,6 +3,7 @@ name = "klatch-bench"
 description = "Scripted scenarios that drive the real klatch binary, with a report and a bug corpus"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 default-run = "klatch-bench"

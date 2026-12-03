@@ -3,6 +3,7 @@ name = "klatch-server"
 description = "The klatch server binary: a Claude Code channel over stdio today, loopback intake and HTTP later (epic #1056)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
