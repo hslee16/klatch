@@ -116,20 +116,23 @@ mod tests {
             assert!(t.contains(w), "missing {w}: {t}");
         }
         assert!(t.len() < 3100, "{} bytes", t.len());
-        let opened = crate::domain::open_prs(&[crate::domain::Message {
-            id: "id1".into(),
-            seq: 1,
-            sender: "a".into(),
-            attribution: crate::domain::Attribution::Unattributed,
-            label: "public".into(),
-            body: "pr: #12 a title".into(),
-            ts: 1,
-            kind: None,
-            payload: None,
-            advisory: false,
-            scope: None,
-            refs: Vec::new(),
-        }]);
+        let opened = crate::domain::open_prs(
+            &[crate::domain::Message {
+                id: "id1".into(),
+                seq: 1,
+                sender: "a".into(),
+                attribution: crate::domain::Attribution::Unattributed,
+                label: "public".into(),
+                body: "pr: #12 a title".into(),
+                ts: 1,
+                kind: None,
+                payload: None,
+                advisory: false,
+                scope: None,
+                refs: Vec::new(),
+            }],
+            &|_| false,
+        );
         assert_eq!(opened.len(), 1);
         assert!(crate::domain::is_merged_note("merged"));
         assert!("merged: #12".starts_with(crate::domain::MERGED_PREFIX));

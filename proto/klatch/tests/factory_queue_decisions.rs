@@ -1,6 +1,6 @@
 //! The decisions and review queue conventions of FACTORY.md (#2004, #2008, epic #2010). No new surface: these tests pin
 //! the behaviour the convention text relies on, including the gaps it lists (a worker can close its own `review:` ask,
-//! and `merged: #N` from anyone hides a pull request).
+//! and, until #2034, `merged: #N` from anyone hid a pull request; it is now a claim).
 mod common;
 use common::*;
 use std::path::PathBuf;
@@ -191,8 +191,14 @@ fn another_members_unresolved_close_also_ends_a_review_ask_and_a_decision_ask_ke
     assert!(!h.ok("owner", &["asks", "r"]).contains("decision: A or B?"));
 }
 
+/// The integrator `ivy` and the members the sealed-room case needs, set up by the human at a terminal.
+fn make_integrator(h: &Home, name: &str) {
+    let r = h.admin(&["integrator", name], &[]);
+    assert!(r.ok(), "integrator failed:\n{}", r.text);
+}
+
 #[test]
-fn a_merged_word_from_a_plain_member_is_only_a_record_but_it_hides_the_pull_request() {
+fn a_merged_word_from_a_plain_member_is_a_claim_that_keeps_the_pull_request_open_and_queued() {
     let h = Home::new();
     h.ok("w-1", &["post", "r", "pr: #7 add the thing"]);
     h.ok("w-1", &["post", "r", "ready: #7"]);
@@ -202,13 +208,136 @@ fn a_merged_word_from_a_plain_member_is_only_a_record_but_it_hides_the_pull_requ
         "{before}"
     );
     h.ok("w-1", &["post", "r", "merged: #7"]);
-    // nothing was merged (klatch has no merge method), the words are only records
+    // nothing was merged (klatch has no merge method), the word is only a record
     let log = h.ok("owner", &["read", "r", "--peek"]);
     assert!(log.contains("merged: #7"), "{log}");
-    // but the pull request is gone from open PRs and from the queue, with no `merged` state shown
+    // the pull request stays in open PRs and in the queue, and the board says it is only a claim (#2034)
     let after = h.ok("owner", &["board", "r"]);
-    assert!(!after.contains("#7 (open"), "{after}");
-    assert!(!after.contains("1. #7"), "{after}");
+    assert!(after.contains("#7 (open"), "{after}");
+    assert!(after.contains("1. #7 waiting"), "{after}");
+    assert_eq!(
+        after
+            .matches("merged claimed by w-1, not confirmed")
+            .count(),
+        2,
+        "{after}"
+    );
+    // a second plain member agreeing does not confirm it
+    h.ok("w-2", &["post", "r", "merged: #7"]);
+    assert!(h.ok("owner", &["board", "r"]).contains("1. #7 waiting"));
+}
+
+#[test]
+fn the_integrator_or_a_credentialed_member_confirms_a_claimed_merge() {
+    let h = Home::new();
+    make_integrator(&h, "ivy");
+    let c = issue(&h, "c-1", &[]);
+    for (confirm, by_bundle) in [("ivy", false), ("c-1", true)] {
+        let n = if by_bundle { 8 } else { 7 };
+        h.ok("w-1", &["post", "r", &format!("pr: #{n} thing")]);
+        h.ok("w-1", &["post", "r", &format!("ready: #{n}")]);
+        h.ok("w-1", &["post", "r", &format!("merged: #{n}")]);
+        let claimed = h.ok("owner", &["board", "r"]);
+        assert!(claimed.contains(&format!("#{n} (open")), "{claimed}");
+        let word = format!("merged: #{n}");
+        if by_bundle {
+            let o = h.worker(&c, &["post", "r", &word]);
+            assert!(o.status.success(), "{}", text(&o));
+        } else {
+            h.ok(confirm, &["post", "r", &word]);
+        }
+        let after = h.ok("owner", &["board", "r"]);
+        assert!(!after.contains(&format!("#{n} (open")), "{after}");
+        assert!(after.contains(&format!("#{n} merged (")), "{after}");
+        assert!(!after.contains("merged claimed by"), "{after}");
+    }
+}
+
+#[test]
+fn a_forged_name_does_not_confirm_a_claimed_merge() {
+    let h = Home::new();
+    make_integrator(&h, "ivy");
+    h.ok("w-1", &["post", "r", "pr: #7 thing"]);
+    h.ok("w-1", &["post", "r", "ready: #7"]);
+    // names that look like the integrator or the human, with no role and no credential
+    for who in ["integrator", "ivy-2", "admin-bot", "Ivy"] {
+        h.ok(who, &["post", "r", "merged: #7"]);
+    }
+    h.ok(
+        "w-1",
+        &["post", "r", "merged: #7 (confirmed by admin and ivy)"],
+    );
+    let board = h.ok("owner", &["board", "r"]);
+    assert!(
+        board.contains("#7 (open") && board.contains("1. #7 waiting"),
+        "{board}"
+    );
+    assert!(board.contains("merged claimed by"), "{board}");
+}
+
+#[test]
+fn a_claimed_merge_in_a_private_room_is_a_claim_for_the_cleared_and_nothing_for_the_rest() {
+    private_room_claim(false);
+}
+
+/// A sealed label stores bodies encrypted, and the board reads `pr:` and `ready:` words by a prefix match on the
+/// stored body, so a sealed room has no PRs or queue on the board at all (#2124). That holds for a claim and for a
+/// confirmation alike: nothing of the PR, the claim or the confirmation shows, to the cleared or to anyone else.
+#[test]
+fn a_claimed_merge_in_a_sealed_room_shows_nothing_on_the_board_to_anyone() {
+    private_room_claim(true);
+}
+
+fn private_room_claim(seal: bool) {
+    let h = Home::new();
+    h.ok("w-1", &["join", "sec"]);
+    h.ok("owner", &["join", "sec"]);
+    h.ok("ivy", &["join", "sec"]);
+    h.ok("mallory", &["join", "sec"]);
+    let mut acts = vec![vec!["label", "sec", "private"]];
+    if seal {
+        acts.push(vec!["seal-label", "private"]);
+    }
+    for who in ["owner", "w-1", "ivy"] {
+        acts.push(vec!["clear", who, "private"]);
+    }
+    acts.push(vec!["integrator", "ivy"]);
+    for act in acts {
+        let r = h.admin(&act, &[]);
+        assert!(r.ok(), "{act:?} failed:\n{}", r.text);
+    }
+    h.ok("w-1", &["post", "sec", "pr: #7 thing"]);
+    h.ok("w-1", &["post", "sec", "ready: #7"]);
+    h.ok("w-1", &["post", "sec", "merged: #7"]);
+    let board = h.ok("owner", &["board", "sec"]);
+    if seal {
+        assert!(
+            !board.contains("#7") && !board.contains("claimed"),
+            "{board}"
+        );
+    } else {
+        assert!(
+            board.contains("#7 (open") && board.contains("1. #7 waiting"),
+            "{board}"
+        );
+        assert!(
+            board.contains("merged claimed by w-1, not confirmed"),
+            "{board}"
+        );
+    }
+    // a member not cleared to the room learns nothing of the PR or the claim
+    let refused = h.fail("mallory", &["board", "sec"]);
+    assert!(
+        !refused.contains("merged claimed") && !refused.contains("#7"),
+        "{refused}"
+    );
+    h.ok("ivy", &["post", "sec", "merged: #7"]);
+    let after = h.ok("owner", &["board", "sec"]);
+    assert!(
+        !after.contains("#7 (open") && !after.contains("claimed"),
+        "{after}"
+    );
+    assert_eq!(after.contains("#7 merged ("), !seal, "{after}");
 }
 
 // The backend contract (#2006): the launcher hands over only the bundle path, so what started the process does not matter.
