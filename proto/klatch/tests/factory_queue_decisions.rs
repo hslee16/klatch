@@ -280,11 +280,11 @@ fn a_claimed_merge_in_a_private_room_is_a_claim_for_the_cleared_and_nothing_for_
     private_room_claim(false);
 }
 
-/// A sealed label stores bodies encrypted, and the board reads `pr:` and `ready:` words by a prefix match on the
-/// stored body, so a sealed room has no PRs or queue on the board at all (#2124). That holds for a claim and for a
-/// confirmation alike: nothing of the PR, the claim or the confirmation shows, to the cleared or to anyone else.
+/// A sealed label stores bodies encrypted. The board matches the `pr:`, `ready:` and `merged:` words on the opened text for
+/// a member that holds the label's key (#2124), so a sealed room shows its PRs, queue and claims to the cleared exactly as
+/// an unsealed private room does, and to a member that is not cleared nothing at all.
 #[test]
-fn a_claimed_merge_in_a_sealed_room_shows_nothing_on_the_board_to_anyone() {
+fn a_claimed_merge_in_a_sealed_room_is_a_claim_for_the_cleared_and_nothing_for_the_rest() {
     private_room_claim(true);
 }
 
@@ -310,21 +310,14 @@ fn private_room_claim(seal: bool) {
     h.ok("w-1", &["post", "sec", "ready: #7"]);
     h.ok("w-1", &["post", "sec", "merged: #7"]);
     let board = h.ok("owner", &["board", "sec"]);
-    if seal {
-        assert!(
-            !board.contains("#7") && !board.contains("claimed"),
-            "{board}"
-        );
-    } else {
-        assert!(
-            board.contains("#7 (open") && board.contains("1. #7 waiting"),
-            "{board}"
-        );
-        assert!(
-            board.contains("merged claimed by w-1, not confirmed"),
-            "{board}"
-        );
-    }
+    assert!(
+        board.contains("#7 (open") && board.contains("1. #7 waiting"),
+        "{board}"
+    );
+    assert!(
+        board.contains("merged claimed by w-1, not confirmed"),
+        "{board}"
+    );
     // a member not cleared to the room learns nothing of the PR or the claim
     let refused = h.fail("mallory", &["board", "sec"]);
     assert!(
@@ -337,7 +330,7 @@ fn private_room_claim(seal: bool) {
         !after.contains("#7 (open") && !after.contains("claimed"),
         "{after}"
     );
-    assert_eq!(after.contains("#7 merged ("), !seal, "{after}");
+    assert!(after.contains("#7 merged ("), "{after}");
 }
 
 // The backend contract (#2006): the launcher hands over only the bundle path, so what started the process does not matter.
