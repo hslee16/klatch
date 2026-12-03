@@ -49,6 +49,10 @@ before you rely on it.
   stops, as one summary line (`klatch-server: forwarded identity headers ignored: requests=3 x-forwarded-for=3`). It is
   also kept: one `forwarded-ignored` audit row every ten minutes (only when the count changed) and one at shutdown, each
   holding what was counted since the previous row, so the rows add up across restarts (`klatch admin audit --action forwarded-ignored` shows them; the default `klatch admin audit` leaves them out and says how many it hid).
+  A row is a difference between two readings of counters that are read without a lock, so a name count in a row can
+  differ from the `requests=` count of the same row: a mid-run row never shows a name above its requests (what it holds
+  back moves to a later row), and the shutdown row can show a name with fewer requests, even `requests=0 forwarded=1`,
+  because it carries what earlier rows held back. Read the rows as a sum: across the rows of a run the totals reconcile (#1649).
   A request never writes a row; a timer does (#1490).
 - **The token is a secret on the wire.** The Bearer token is in every request, so it must only ever cross a link that is
   encrypted end to end between the two machines. That is what the tunnel is for.
