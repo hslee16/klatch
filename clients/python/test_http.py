@@ -21,7 +21,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import klatch_client as kc
-from daemon_wait import await_line
+from daemon_wait import await_line, open_log
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER_BIN = os.environ.get("KLATCH_SERVER_BIN") or os.path.join(HERE, "..", "..", "proto", "target", "debug", "klatch-server")
@@ -411,7 +411,7 @@ class RealServer(unittest.TestCase):
     @unittest.skipUnless(os.path.exists(SERVER_BIN), "klatch-server is not built")
     def test_a_credential_the_store_does_not_know_is_identity_refused(self):
         home = tempfile.mkdtemp(prefix="klatch-http-")
-        log = tempfile.TemporaryFile("w+")
+        log = open_log()
         env = {"PATH": "/usr/bin:/bin", "HOME": home, "KLATCH_HOME": home, "KLATCH_KEY_DIR": os.path.join(home, "keys")}
         proc = subprocess.Popen([SERVER_BIN, "http", "--listen", "127.0.0.1:0"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
         self.addCleanup(shutil.rmtree, home, True)

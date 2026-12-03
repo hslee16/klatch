@@ -15,7 +15,7 @@ import time
 import unittest
 
 import klatch_client as kc
-from daemon_wait import await_line
+from daemon_wait import await_line, open_log
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.environ.get("KLATCH_BIN") or os.path.join(HERE, "..", "..", "proto", "target", "debug", "klatch")
@@ -55,7 +55,7 @@ class DaemonStore(Store):
         super().__init__()
         self.sockdir = tempfile.mkdtemp(prefix="kc-", dir="/tmp")  # a socket path is limited to about 100 bytes
         self.sock = os.path.join(self.sockdir, "d.sock")
-        self.log = open(os.path.join(self.sockdir, "err.log"), "w+")
+        self.log = open_log(os.path.join(self.sockdir, "err.log"))
         env = {"PATH": "/usr/bin:/bin", "HOME": self.home, "KLATCH_HOME": self.home, "KLATCH_KEY_DIR": os.path.join(self.home, "keys")}
         self.daemon = subprocess.Popen(
             [SERVER_BIN, "daemon", "--socket", self.sock], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.log
@@ -96,7 +96,7 @@ class HttpStore(Store):
         super().__init__()
         self.keys = os.path.join(self.home, "keys")
         self.tokens = {}
-        self.log = tempfile.TemporaryFile("w+")
+        self.log = open_log()
         env = {"PATH": "/usr/bin:/bin", "HOME": self.home, "KLATCH_HOME": self.home, "KLATCH_KEY_DIR": self.keys}
         self.server = subprocess.Popen(
             [SERVER_BIN, "http", "--listen", "127.0.0.1:0"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.log
