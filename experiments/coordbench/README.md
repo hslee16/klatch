@@ -61,7 +61,8 @@ Generate the report, check the ledger, compare with a previous release:
         experiments/coordbench/results/release-0.2.0
 
 The primary metric of each scenario is the one its scenario file names (`metrics.primary`); `--primary METRIC` names one for
-every scenario instead (SPEC section 6).
+every scenario instead (SPEC section 6). A scenario file with no primary, or an undefined one, stops the report with the
+scenario named.
 
 A real run (not made yet) adds `--driver claude --model MODEL_ID --claude-bin PATH --budget-approved-in FILE`, and
 optionally `--max-run-usd N --max-suite-usd N`. FILE is the budget approval (SPEC section 8; `approval.py`): a JSON file

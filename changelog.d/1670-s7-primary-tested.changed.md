@@ -1,0 +1,1 @@
+- coordbench report: a scenario file that names no primary, or an undefined one, now stops the report with the scenario named, and `units_per_usd` is a tested metric so S7 has a continuous primary test (#1670).

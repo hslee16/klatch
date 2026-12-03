@@ -56,7 +56,7 @@ All compared cells:
 | trivial | K2 | turns | 22 | 22 | 0 | 7/7 | 1.0000 |  |
 | trivial | K2 | wall_s | 96.50 | 96 | -0.50 | 7/7 | 1.0000 |  |
 
-Tests made: 40 (primary-metric tests 10, Holm-corrected across the whole report, the primary metric each scenario's file names, plus the completion rate). Bootstrap: 400 resamples, seed 20261122.
+Tests made: 45 (primary-metric tests 10, Holm-corrected across the whole report, the primary metric each scenario's file names, plus the completion rate). Bootstrap: 400 resamples, seed 20261122.
 
 ## Scenario onefile
 
@@ -80,6 +80,7 @@ Per metric, median with quartiles, range, then mean and sd as a second line:
 | B0 | git_conflicts | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | B0 | coordination_context_tokens | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | B0 | idle_turns | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| B0 | units_per_usd | 6 | 5.132 | 3.750 | 5.728 | 2.778 | 6.250 | 4.751 | 1.397 |
 | B0 | human_interventions | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | units_completed | 3 | 2 | 1.500 | 2 | 1 | 2 | 1.667 | 0.577 |
 | K2 | cost_usd | 3 | 0.370 | 0.360 | 0.380 | 0.350 | 0.390 | 0.370 | 0.020 |
@@ -90,6 +91,7 @@ Per metric, median with quartiles, range, then mean and sd as a second line:
 | K2 | git_conflicts | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | coordination_context_tokens | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | idle_turns | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| K2 | units_per_usd | 3 | 5.405 | 3.985 | 5.560 | 2.564 | 5.714 | 4.561 | 1.736 |
 | K2 | human_interventions | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 Tests, each K arm against each B arm. The shift is the first arm minus the second.
@@ -104,6 +106,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | K2 vs B0 | tokens | Mann-Whitney U (normal-ties) | 3/6 | 0.2956 | n/a | shift -150 [-400, 100] | EXPLORATORY, no claim |
 | K2 vs B0 | messages | Mann-Whitney U (normal-ties) | 3/6 | 0.7937 | n/a | shift 0.500 [-2, 3] | EXPLORATORY, no claim |
 | K2 vs B0 | coordination_context_tokens | Mann-Whitney U (normal-ties) | 3/6 | 1.0000 | n/a | shift 0 [0, 0] | EXPLORATORY, no claim |
+| K2 vs B0 | units_per_usd | Mann-Whitney U (exact) | 3/6 | 0.9048 | n/a | shift -0.191 [-3.318, 2.350] | EXPLORATORY, no claim |
 
 Reading the tests: with 10 runs per arm, Fisher exact detects 0.9 against 0.2 with power 0.84 but 0.9 against 0.4 with only 0.47 (SPEC 6.1), and Mann-Whitney detects a shift of about 1.3 standard deviations with power 0.78. A result of no significant difference is not the same as no difference; effects under about one standard deviation are out of reach at affordable N. Means and standard deviations are a second line.
 
@@ -129,6 +132,7 @@ Per metric, median with quartiles, range, then mean and sd as a second line:
 | B0 | git_conflicts | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | B0 | coordination_context_tokens | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | B0 | idle_turns | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| B0 | units_per_usd | 7 | 5 | 3.056 | 5.573 | 2.381 | 6.250 | 4.413 | 1.558 |
 | B0 | human_interventions | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | B1 | units_completed | 7 | 2 | 1.500 | 2 | 1 | 2 | 1.714 | 0.488 |
 | B1 | cost_usd | 7 | 0.410 | 0.380 | 0.440 | 0.350 | 0.470 | 0.410 | 0.043 |
@@ -139,6 +143,7 @@ Per metric, median with quartiles, range, then mean and sd as a second line:
 | B1 | git_conflicts | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | B1 | coordination_context_tokens | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | B1 | idle_turns | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| B1 | units_per_usd | 7 | 4.651 | 3.410 | 5.142 | 2.222 | 5.714 | 4.242 | 1.353 |
 | B1 | human_interventions | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K1 | units_completed | 6 | 2 | 1.250 | 2 | 1 | 2 | 1.667 | 0.516 |
 | K1 | cost_usd | 6 | 0.450 | 0.425 | 0.475 | 0.400 | 0.500 | 0.450 | 0.037 |
@@ -149,6 +154,7 @@ Per metric, median with quartiles, range, then mean and sd as a second line:
 | K1 | git_conflicts | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K1 | coordination_context_tokens | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K1 | idle_turns | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| K1 | units_per_usd | 6 | 4.174 | 2.786 | 4.496 | 2.083 | 5 | 3.726 | 1.205 |
 | K1 | human_interventions | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | units_completed | 7 | 2 | 1 | 2 | 1 | 2 | 1.571 | 0.535 |
 | K2 | cost_usd | 7 | 0.510 | 0.480 | 0.540 | 0.450 | 0.570 | 0.510 | 0.043 |
@@ -159,6 +165,7 @@ Per metric, median with quartiles, range, then mean and sd as a second line:
 | K2 | git_conflicts | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | coordination_context_tokens | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | idle_turns | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| K2 | units_per_usd | 7 | 3.636 | 2.092 | 3.928 | 1.754 | 4.255 | 3.098 | 1.074 |
 | K2 | human_interventions | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 Tests, each K arm against each B arm. The shift is the first arm minus the second.
@@ -173,6 +180,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | K1 vs B0 | tokens | Mann-Whitney U (normal-ties) | 6/7 | 0.7188 | n/a | shift -50 [-350, 300] | no claim (not primary) |
 | K1 vs B0 | messages | Mann-Whitney U (normal-ties) | 6/7 | 0.0217 | n/a | shift 3.500 [0.500, 7] | no claim (not primary) |
 | K1 vs B0 | coordination_context_tokens | Mann-Whitney U (normal-ties) | 6/7 | 1.0000 | n/a | shift 0 [0, 0] | no claim (not primary) |
+| K1 vs B0 | units_per_usd | Mann-Whitney U (normal-ties) | 6/7 | 0.2827 | n/a | shift -0.800 [-3.031, 1.667] | no claim (not primary) |
 | K1 vs B1 | completion | Fisher exact | 6/7 | 1.0000 | 1.0000 | diff -0.05 [-0.47, 0.38], risk ratio 0.93 | not significant |
 | K1 vs B1 | units_completed | Mann-Whitney U (normal-ties) | 6/7 | 0.9290 | 1.0000 | shift 0 [-1, 1] | not significant |
 | K1 vs B1 | cost_usd | Mann-Whitney U (exact) | 6/7 | 0.1375 | n/a | shift 0.040 [-0.020, 0.110]; p without censored 0.0931 | no claim (not primary) |
@@ -181,6 +189,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | K1 vs B1 | tokens | Mann-Whitney U (normal-ties) | 6/7 | 0.7188 | n/a | shift -50 [-350, 300] | no claim (not primary) |
 | K1 vs B1 | messages | Mann-Whitney U (normal-ties) | 6/7 | 0.2498 | n/a | shift 1.500 [-1.500, 5] | no claim (not primary) |
 | K1 vs B1 | coordination_context_tokens | Mann-Whitney U (normal-ties) | 6/7 | 1.0000 | n/a | shift 0 [0, 0] | no claim (not primary) |
+| K1 vs B1 | units_per_usd | Mann-Whitney U (exact) | 6/7 | 0.3660 | n/a | shift -0.443 [-2.650, 1.784] | no claim (not primary) |
 | K2 vs B0 | completion | Fisher exact | 7/7 | 1.0000 | 1.0000 | diff 0 [-0.42, 0.42], risk ratio 1 | not significant |
 | K2 vs B0 | units_completed | Mann-Whitney U (normal-ties) | 7/7 | 1.0000 | 1.0000 | shift 0 [-1, 1] | not significant |
 | K2 vs B0 | cost_usd | Mann-Whitney U (exact) | 7/7 | 0.0006 | n/a | shift 0.150 [0.090, 0.210] | no claim (not primary) |
@@ -189,6 +198,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | K2 vs B0 | tokens | Mann-Whitney U (normal-ties) | 7/7 | 1.0000 | n/a | shift 0 [-300, 300] | no claim (not primary) |
 | K2 vs B0 | messages | Mann-Whitney U (normal-ties) | 7/7 | 0.0026 | n/a | shift 6 [3, 9] | no claim (not primary) |
 | K2 vs B0 | coordination_context_tokens | Mann-Whitney U (normal-ties) | 7/7 | 1.0000 | n/a | shift 0 [0, 0] | no claim (not primary) |
+| K2 vs B0 | units_per_usd | Mann-Whitney U (exact) | 7/7 | 0.1282 | n/a | shift -1.364 [-3.660, 1.002] | no claim (not primary) |
 | K2 vs B1 | completion | Fisher exact | 7/7 | 1.0000 | 1.0000 | diff -0.14 [-0.52, 0.30], risk ratio 0.80 | not significant |
 | K2 vs B1 | units_completed | Mann-Whitney U (normal-ties) | 7/7 | 0.6450 | 1.0000 | shift 0 [-1, 1] | not significant |
 | K2 vs B1 | cost_usd | Mann-Whitney U (normal-ties) | 7/7 | 0.0048 | n/a | shift 0.100 [0.040, 0.160]; p without censored 0.0066 | no claim (not primary) |
@@ -197,6 +207,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | K2 vs B1 | tokens | Mann-Whitney U (normal-ties) | 7/7 | 1.0000 | n/a | shift 0 [-300, 300] | no claim (not primary) |
 | K2 vs B1 | messages | Mann-Whitney U (normal-ties) | 7/7 | 0.0124 | n/a | shift 4 [1, 7] | no claim (not primary) |
 | K2 vs B1 | coordination_context_tokens | Mann-Whitney U (normal-ties) | 7/7 | 1.0000 | n/a | shift 0 [0, 0] | no claim (not primary) |
+| K2 vs B1 | units_per_usd | Mann-Whitney U (normal-ties) | 7/7 | 0.0547 | n/a | shift -1.104 [-3.183, 1.209] | no claim (not primary) |
 
 Reading the tests: with 10 runs per arm, Fisher exact detects 0.9 against 0.2 with power 0.84 but 0.9 against 0.4 with only 0.47 (SPEC 6.1), and Mann-Whitney detects a shift of about 1.3 standard deviations with power 0.78. A result of no significant difference is not the same as no difference; effects under about one standard deviation are out of reach at affordable N. Means and standard deviations are a second line.
 

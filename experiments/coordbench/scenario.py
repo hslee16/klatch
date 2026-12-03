@@ -55,6 +55,35 @@ def primary_metric(name, scenarios_dir=None, fixtures_dir=None):
     return None
 
 
+def _scenario_id_of(name, fixtures_dir):
+    parts = name.split(" [")[0].split("-")
+    for i in range(len(parts), 0, -1):
+        scn = _fixture_scenario("-".join(parts[:i]), fixtures_dir)
+        if scn:
+            return scn
+    return None
+
+
+def declared_primary(name, scenarios_dir=None, fixtures_dir=None):
+    """The primary metric the scenario file of the record scenario `name` declares (SPEC section 6, #1670), or None when
+    the scenario has no scenario file (a test fixture; the report then marks the default it falls back to). A scenario
+    file that names no primary, or one that is not among its own metric definitions, raises ScenarioError naming the
+    scenario: a typo must never quietly become units_completed."""
+    fixtures_dir = fixtures_dir or os.path.join(HERE, "fixtures")
+    scn = _scenario_id_of(name, fixtures_dir)
+    if not scn:
+        return None
+    metrics = load(scn, scenarios_dir).get("metrics")
+    primary = metrics.get("primary") if isinstance(metrics, dict) else None
+    if not isinstance(primary, str) or not primary:
+        raise ScenarioError("scenario %s (%s): scenarios/%s.json declares no metrics.primary" % (name, scn, scn))
+    defined = metrics.get("definitions")
+    if not isinstance(defined, dict) or primary not in defined:
+        raise ScenarioError("scenario %s (%s): metrics.primary %r is not one of the metrics scenarios/%s.json defines"
+                            % (name, scn, primary, scn))
+    return primary
+
+
 def _git(repo, args, env):
     p = subprocess.run(["git", "-C", repo] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     return p.returncode, p.stdout.decode("utf-8", "replace")

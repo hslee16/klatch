@@ -50,8 +50,16 @@ CONT = {
     "git_conflicts": (lambda r: r["metrics"].get("git_conflicts"), False),
     "coordination_context_tokens": (lambda r: r["metrics"].get("coordination_context_tokens"), False),
     "idle_turns": (lambda r: r["metrics"].get("idle_turns"), False),
+    # S7's tested primary (#1529): units completed per dollar; absent without spend (fake agents), never zero by default
+    "units_per_usd": (lambda r: _per_usd(r), True),
     "human_interventions": (lambda r: r["metrics"].get("human_interventions"), False),
 }
+
+
+def _per_usd(r):
+    units, usd = r["metrics"].get("units_completed"), r["spend"].get("usd")
+    ok = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    return units / usd if ok(units) and ok(usd) and usd > 0 else None
 
 
 def _store(name):
@@ -73,7 +81,8 @@ CONT.update({
     "members_posted_never_read": (_store("members_posted_never_read"), False),
     "hook_bytes_injected": (_store("hook_bytes_injected"), None),
 })
-TESTED = ("units_completed", "cost_usd", "turns", "wall_s", "tokens", "messages", "coordination_context_tokens")
+TESTED = ("units_completed", "cost_usd", "turns", "wall_s", "tokens", "messages", "coordination_context_tokens",
+          "units_per_usd")
 COMPARED = ("units_completed", "cost_usd", "turns", "wall_s")
 REQUIRED = ("run_id", "scenario", "arm", "metrics", "spend", "turns", "tokens")
 
@@ -246,9 +255,10 @@ def _by_scenario_and_arm(records):
 
 
 def analyse(records, primary=None, seed=DEFAULT_SEED, resamples=DEFAULT_RESAMPLES,
-            primary_of=scenario_mod.primary_metric):
+            primary_of=scenario_mod.declared_primary):
     """`primary` (the --primary option) names one metric for every scenario; without it each scenario's primary is what its
-    scenario file names (`primary_of`, SPEC section 6, #1670), units_completed when it names none. A primary that is not a
+    scenario file names (`primary_of`, SPEC section 6, #1670); a scenario file that names none or an unknown one raises
+    ScenarioError, and a scenario with no scenario file at all (a test fixture) uses units_completed. A primary that is not a
     tested continuous metric (a rate such as integration_ok) leaves the completion test as that scenario's primary test."""
     newest = fixhash.newest_only(metricver.newest_only(records))  # the scaling table never mixes metric or hash versions
     records, versions = metricver.split_scenarios(records)
@@ -598,10 +608,15 @@ def main(argv=None):
     a = _parse(argv)
     if a.check_ledger:
         return _run_ledger_check(a.results_dir)
-    an = analyse(_load_with_warnings(a.results_dir), a.primary, a.seed, a.resamples)
+    try:
+        an = analyse(_load_with_warnings(a.results_dir), a.primary, a.seed, a.resamples)
+        base = analyse(_load_with_warnings(a.baseline), a.primary, a.seed, a.resamples) if a.baseline else None
+    except scenario_mod.ScenarioError as e:  # a scenario file with no or an unknown primary (#1670): name it, do not guess
+        print("report.py: %s (name one for every scenario with --primary, or fix the scenario file)" % e, file=sys.stderr)
+        return 2
     cmp_ = None
-    if a.baseline:
-        cmp_ = compare(an, analyse(_load_with_warnings(a.baseline), a.primary, a.seed, a.resamples))
+    if base:
+        cmp_ = compare(an, base)
         an["comparison"] = cmp_
     md = render_markdown(an, cmp_, a.baseline, a.results_dir, comparison_only=a.comparison_only)
     if a.json:
