@@ -25,7 +25,17 @@ fn path_with(first: Option<&Path>) -> String {
     first.map_or(base.to_string(), |d| format!("{}:{base}", d.display()))
 }
 
+/// The probe's limit for a test that needs `claude` to answer: far above anything a loaded machine takes, so the answer
+/// is never raced against the production five seconds (#1866, #1878).
+const LONG_PATIENCE_MS: u64 = 120_000;
+
 fn doctor(s: &Setup, claude_dir: Option<&Path>) -> String {
+    doctor_within(s, claude_dir, LONG_PATIENCE_MS)
+}
+
+/// `doctor` with the probe's limit set by the test seam (`KLATCH_TEST_PROBE_PATIENCE_MS`, which needs
+/// `KLATCH_TEST_SEAMS`; both are read by a debug build only).
+fn doctor_within(s: &Setup, claude_dir: Option<&Path>, patience_ms: u64) -> String {
     let o = Command::new(env!("CARGO_BIN_EXE_klatch"))
         .env_remove("KLATCH_IDENTITY_FILE")
         .env_clear()
@@ -33,6 +43,8 @@ fn doctor(s: &Setup, claude_dir: Option<&Path>) -> String {
         .env("HOME", s.home())
         .env("KLATCH_KEY_DIR", s.home().join("keys"))
         .env("PATH", path_with(claude_dir))
+        .env("KLATCH_TEST_SEAMS", "1")
+        .env("KLATCH_TEST_PROBE_PATIENCE_MS", patience_ms.to_string())
         .arg("doctor")
         .output()
         .unwrap();
@@ -82,6 +94,52 @@ fn doctor_with_no_claude_or_an_unreadable_answer_turns_nothing_off() {
         l.contains("left as it is"),
         "unknown must not turn it off: {t}"
     );
+}
+
+/// A directory holding a `claude` that takes `secs` seconds to print a version: the slow child that forces the "no
+/// answer in time" branch without waiting for a loaded machine to do it.
+fn slow_claude(dir: &Path, secs: u32) -> PathBuf {
+    let bin_dir = dir.join("slowbin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let bin = bin_dir.join("claude");
+    std::fs::write(
+        &bin,
+        format!("#!/bin/sh\nsleep {secs}\nprintf '%s\\n' '2.1.325 (Claude Code)'\n"),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin_dir
+}
+
+/// #1866, #1878: a `claude` that is there but slower than the probe's limit is "did not answer in time", never "not
+/// on the PATH", and it turns nothing off (the same slow child passes with a limit it fits in). Forced with a tiny limit,
+/// so no load is needed to reach the branch.
+#[test]
+fn a_claude_slower_than_the_limit_is_a_late_answer_not_a_missing_claude() {
+    let s = Setup::new();
+    let dir = slow_claude(&s.home(), 2);
+    let t = doctor_within(&s, Some(&dir), 100);
+    let l = line(&t, "harness:");
+    assert!(l.starts_with("ok"), "{t}");
+    assert!(l.contains("did not answer within 100 ms"), "{t}");
+    assert!(!l.contains("not on the PATH"), "{t}");
+    assert!(l.contains("left as it is"), "{t}");
+
+    let t = doctor(&s, Some(&dir));
+    let l = line(&t, "harness:");
+    assert!(l.starts_with("ok") && l.contains("2.1.325"), "{t}");
+}
+
+/// #1866, #1878: a `claude` that is slow to start still answers under the test's long limit, so the tests that need an
+/// answer do not depend on the machine being quick.
+#[test]
+fn a_slow_to_start_claude_still_answers_under_the_test_limit() {
+    let s = Setup::new();
+    let dir = slow_claude(&s.home(), 1);
+    let t = doctor(&s, Some(&dir));
+    let l = line(&t, "harness:");
+    assert!(l.starts_with("ok") && l.contains("asyncRewake"), "{t}");
 }
 
 /// #1866, #1878: a probe with no answer says which kind of no answer it was, and an answer that never came is never

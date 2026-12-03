@@ -216,12 +216,44 @@ fn a_wake_requirement_is_met_by_a_claude_new_enough_to_have_it() {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
     let cmd = klatch_in_session(&h, &fake, None, "--discover join gated");
+    // The probe's limit is fixed far above what a loaded machine takes (the seam needs both variables), so the answer is
+    // never raced against the production five seconds (#1866).
     let cmd = format!(
-        "PATH='{}':/usr/bin:/bin; export PATH; {cmd}",
+        "PATH='{}':/usr/bin:/bin; export PATH; KLATCH_TEST_SEAMS=1; KLATCH_TEST_PROBE_PATIENCE_MS=120000; \
+         export KLATCH_TEST_SEAMS KLATCH_TEST_PROBE_PATIENCE_MS; {cmd}",
         bin_dir.display()
     );
     let (ok, text) = finish(session(&h, &fake, &cmd, "sess-wake-2"));
     assert!(ok, "{text}");
+}
+
+/// #1866: a `claude` that is there but slower than the probe's limit is refused (fail closed: wake is not measured) and the
+/// refusal says it did not answer in time, not that wake is lacking for no reason. Forced with a slow child and a tiny
+/// limit, so no load is needed.
+#[test]
+fn a_wake_requirement_is_refused_with_the_reason_when_claude_answers_too_late() {
+    let h = Home::new();
+    require(&h, "gated", "refuse:wake");
+    let fake = fake_home(&h);
+    let bin_dir = h.0.join("slowbin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let claude = bin_dir.join("claude");
+    std::fs::write(
+        &claude,
+        "#!/bin/sh\nsleep 2\nprintf '%s\\n' '2.1.325 (Claude Code)'\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cmd = klatch_in_session(&h, &fake, None, "--discover join gated");
+    let cmd = format!(
+        "PATH='{}':/usr/bin:/bin; export PATH; KLATCH_TEST_SEAMS=1; KLATCH_TEST_PROBE_PATIENCE_MS=100; \
+         export KLATCH_TEST_SEAMS KLATCH_TEST_PROBE_PATIENCE_MS; {cmd}",
+        bin_dir.display()
+    );
+    let (ok, text) = finish(session(&h, &fake, &cmd, "sess-wake-3"));
+    assert!(!ok, "{text}");
+    assert!(text.contains("did not answer within 100 ms"), "{text}");
 }
 
 /// `klatch serve --stdio` in a session, fed one `join gated` request on standard input.
