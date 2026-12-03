@@ -169,6 +169,7 @@ impl Client {
             mode: opt_str(&m["mode"]),
             evidence: opt_str(&m["evidence"]),
             harness: opt_str(&m["harness"]),
+            declared_harness: opt_str(&m["declared_harness"]),
         }))
     }
 

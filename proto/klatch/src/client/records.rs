@@ -70,6 +70,10 @@ pub struct Member {
     /// The harness a registry record says the member's session runs in (#1561), for example `claude-code` or
     /// `codex`. `None` when no record names one, and from a server that predates it. Display only; it grants nothing.
     pub harness: Option<String>,
+    /// The harness the launcher declared for a local worker when it issued the credential (#880), for example
+    /// `claude-code` or `codex`. The launcher's word, not evidence and not the `harness` above. `None` when none was
+    /// declared, and from a server that predates it. Display only; it grants nothing.
+    pub declared_harness: Option<String>,
 }
 
 /// A live claim as `claims` lists it.

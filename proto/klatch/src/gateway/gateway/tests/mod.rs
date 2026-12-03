@@ -51,6 +51,7 @@ mod librarian;
 mod machine_checkpoint;
 mod machine_status;
 mod member_card;
+mod member_declared_harness;
 mod member_evidence;
 mod member_harness;
 mod member_kind;
