@@ -184,3 +184,23 @@ fn review_close_note_names_only_an_asker_closing_its_own_open_review_ask() {
     assert!(review_close_note(&open, "w", "closed #9 ok").is_none());
     assert!(review_close_note(&open, "w", "hello").is_none());
 }
+
+#[test]
+fn the_human_admin_closes_an_ask_of_every_class_and_no_other_member_closes_a_plain_one() {
+    // the human is the reserved name `admin`, which no member can take: its close counts for every class, the
+    // one fold the board and the usage statistics share
+    for text in [
+        "seeking: help",
+        "seeking: review: PR #7",
+        "seeking: decision: A?",
+    ] {
+        let m = [
+            msg(1, "asker", text, 5),
+            msg(2, "admin", "closed #1 unresolved", 9),
+        ];
+        assert!(open_asks(&m, &[]).is_empty(), "{text}");
+        assert!(close_counts("asker", text, "admin"), "{text}");
+        assert_eq!(latest_close(&m, &m[0]), Some(CloseOutcome::Unresolved));
+    }
+    assert!(!close_counts("asker", "seeking: help", "other"));
+}

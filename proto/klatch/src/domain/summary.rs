@@ -208,6 +208,16 @@ fn render_room(r: &SummaryRoom, now: i64) -> String {
     out
 }
 
+/// Whether a claim path is safe to copy into a command line: plain characters only, so no shell or terminal sequence
+/// can ride in it (#1725). A path outside this is not printed at all.
+fn plain_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 200
+        && path
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/-:@+=,".contains(c))
+}
+
 /// One intervention: its explanation on a line of its own, then the command alone on the next, so every command line is
 /// complete when copied (a trailing note would break it in every shell). Names go after a `--` (or `--room=`) so a
 /// name that starts with a dash cannot be read as an option.
@@ -222,11 +232,23 @@ fn interventions(rooms: &[SummaryRoom], now: i64) -> String {
     );
     let mut steps = 0;
     for r in rooms.iter().filter(|r| valid_name(&r.room)) {
-        if let Some(c) = r
-            .claims
-            .iter()
-            .find(|c| c.expires > now && valid_name(&c.owner))
-        {
+        let live = || {
+            r.claims
+                .iter()
+                .filter(|c| c.expires > now && valid_name(&c.owner))
+        };
+        // the narrow act when a live claim's path is safe to print, else the member's removal (#1725)
+        if let Some(c) = live().find(|c| plain_path(&c.path)) {
+            step(
+                &mut out,
+                &format!(
+                    "release the claim on {} in {} ({} keeps its other claims and stays in the room)",
+                    c.path, r.room, c.owner
+                ),
+                &format!("klatch admin release-claim -- {} {}", r.room, c.path),
+            );
+            steps += 1;
+        } else if let Some(c) = live().next() {
             step(
                 &mut out,
                 &format!(
@@ -247,13 +269,10 @@ fn interventions(rooms: &[SummaryRoom], now: i64) -> String {
             step(
                 &mut out,
                 &format!(
-                    "close the oldest ask in {} by answering it (posts as you)",
+                    "close the oldest ask in {} as the human (it posts only a close word, `closed #N unresolved`; a review ask too)",
                     r.room
                 ),
-                &format!(
-                    "klatch answer -- {} {} \"closed by the human\"",
-                    r.room, a.seq
-                ),
+                &format!("klatch admin close-ask -- {} {}", r.room, a.seq),
             );
             steps += 1;
         }

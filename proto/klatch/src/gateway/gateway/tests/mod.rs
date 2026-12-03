@@ -8,6 +8,7 @@ use crate::store::areas::*;
 use std::rc::Rc;
 
 mod admin_acts;
+mod admin_release_close;
 mod admin_role;
 mod anchors;
 mod ask_refs;

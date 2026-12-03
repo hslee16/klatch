@@ -57,6 +57,17 @@ pub enum AdminCmd {
         #[arg(long)]
         all_rooms: bool,
     },
+    /// Let go of the one live claim on PATH in ROOM, whoever holds it, and nothing else: the holder keeps its other
+    /// claims and stays in the room; refused when no live claim is on that path. A name that starts with a dash goes
+    /// after `--`
+    ReleaseClaim { room: String, path: String },
+    /// End ask number N in ROOM as the human's close, so the board and `klatch asks` show it closed (a `review:` ask
+    /// too); refused when N is not an open ask. It posts `closed #N unresolved` as the human and nothing else
+    CloseAsk {
+        room: String,
+        #[arg(value_parser = clap::value_parser!(i64).range(1..))]
+        n: i64,
+    },
     /// Lift a removal
     Allow {
         member: String,

@@ -50,6 +50,8 @@ pub(super) enum RoomAct {
     Label { room: String, label: String },
     Canary { room: String },
     CanaryRetire { room: String },
+    ReleaseClaim { room: String, path: String },
+    CloseAsk { room: String, n: i64 },
 }
 
 pub(super) enum MemberAct {
@@ -218,6 +220,8 @@ impl From<AdminCmd> for Route {
             C::Resume => Route::room(RoomAct::Resume),
             C::Close { room } => Route::room(RoomAct::Close { room }),
             C::Reopen { room } => Route::room(RoomAct::Reopen { room }),
+            C::ReleaseClaim { room, path } => Route::room(RoomAct::ReleaseClaim { room, path }),
+            C::CloseAsk { room, n } => Route::room(RoomAct::CloseAsk { room, n }),
             C::Label { room, label } => Route::room(RoomAct::Label { room, label }),
             C::Canary { room } => Route::room(RoomAct::Canary { room }),
             C::CanaryRetire { room } => Route::room(RoomAct::CanaryRetire { room }),
@@ -465,6 +469,44 @@ mod tests {
             all_rooms: true,
         };
         assert_eq!(family(archive), "archive");
+    }
+
+    #[test]
+    fn release_claim_and_close_ask_parse_after_a_double_dash_and_route_to_the_room_family() {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Cli {
+            #[command(subcommand)]
+            cmd: AdminCmd,
+        }
+        let c = Cli::try_parse_from(["x", "release-claim", "--", "lobby", "src/x.rs"]).unwrap();
+        assert_eq!(family(c.cmd), "room");
+        match Cli::try_parse_from(["x", "release-claim", "--", "-r", "-p"])
+            .unwrap()
+            .cmd
+        {
+            AdminCmd::ReleaseClaim { room, path } => {
+                assert_eq!((room.as_str(), path.as_str()), ("-r", "-p"))
+            }
+            _ => panic!("not release-claim"),
+        }
+        let c = Cli::try_parse_from(["x", "close-ask", "--", "lobby", "7"]).unwrap();
+        match &c.cmd {
+            AdminCmd::CloseAsk { room, n } => assert_eq!((room.as_str(), *n), ("lobby", 7)),
+            _ => panic!("not close-ask"),
+        }
+        assert_eq!(family(c.cmd), "room");
+        for bad in [
+            &["release-claim", "lobby"][..],
+            &["release-claim", "lobby", "a", "b"],
+            &["close-ask", "lobby"],
+            &["close-ask", "lobby", "x"],
+            &["close-ask", "lobby", "0"],
+            &["close-ask", "lobby", "-1"],
+        ] {
+            let argv = std::iter::once("x").chain(bad.iter().copied());
+            assert!(Cli::try_parse_from(argv).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
