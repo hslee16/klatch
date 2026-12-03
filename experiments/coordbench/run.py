@@ -85,6 +85,8 @@ class Suite:
         marker = isolation.live_marker(self.logs_root, tok)
         rec = self.skeleton(run_id, arm, seed, started)
         notes, final = [], os.path.join(self.logs_root, run_id)
+        if rec["supersedes"]:
+            notes.append("rerun of %s: %s" % (rec["supersedes"], self.args.rerun_reason.strip()))
         published = False
         try:
             try:
@@ -129,7 +131,7 @@ class Suite:
             "topology": self.fx.topology, "arm": arm, "arm_text_version": a.arm_text_version,
             "metric_version": metricver.METRIC_VERSION,
             **runidentity.identity(a, self.fx, arm, seed), "seed": seed, "valid": True,
-            "supersedes": None,
+            "supersedes": a.supersedes.strip() if a.supersedes else None,
             "models": {"agent": a.model or self.driver.name, "roles": a.roles_model if roles_mod.is_role_arm(arm) else None,
                        "resolved_ids": []},
             "claude_code_version": self.driver_version, "klatch": {"commit": self.commit, "binary_sha256": sha,
@@ -276,6 +278,11 @@ def _usage_problem(a):
     """Why the arguments are refused (exit 2), or None."""
     if a.runs < 1 or not a.arm_list:
         return "need at least one arm and one run"
+    if a.supersedes is not None or a.rerun_reason is not None:
+        if not (a.supersedes or "").strip() or not (a.rerun_reason or "").strip():
+            return "--supersedes and --rerun-reason go together, and neither may be blank (a rerun records why the run was invalid)"
+        if a.runs != 1 or len(a.arm_list) != 1:
+            return "a rerun is one run of one arm: --runs 1 and a single --arm"
     missing = [arm for arm in a.arm_list if not os.path.exists(os.path.join(a.arms_dir, arm + ".md"))]
     if missing:
         return "no arm prompt %s.md in %s" % (missing[0], a.arms_dir)
