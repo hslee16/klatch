@@ -257,14 +257,14 @@ on; the others are secondary.
 - Fixture: F1 generated with `--modules 8` or `--modules 16` and a seed.
 - Success: every ticket passes the hidden check; main is green.
 - Failure modes: coordination overhead dominates; agents wait on each other; the room floods; a member gives up.
-- Primary: coordination context tokens per member, as a curve over team size (4 from S1, 8, 16), and throughput per agent
-  (tickets completed divided by agent-minutes); secondary messages, conflicts, the point where adding agents stops helping.
+- Primary (owner decision 2026-12-03, #1529): `units_per_usd` is the tested primary, the single headline scalar the scaling
+  verdict and any significance test are built on (units completed per dollar, the cost-normalised form of throughput per
+  agent; the ratio of its median at 16 agents over 8 is the point where adding agents stops helping), as `metrics.primary` of
+  `scenarios/s7.json`. The headline descriptive result is the per-member coordination context tokens curve over team size
+  (`coordination_context_tokens_per_member`, the table in `scale.py`, 4 from S1, 8, 16), with no significance claim made on it.
+  `tickets_per_agent_minute` (throughput per agent), messages, conflicts and the other columns are secondary and reported with it.
   The 88 KB `wait` output seen in the lobby is reported as the largest single coordination tool result in a run.
-  Both named primaries are always reported. `metrics.primary` of `scenarios/s7.json` is the single headline scalar the
-  scaling verdict is built on, `units_per_usd` (units completed per dollar, the cost-normalised form of throughput per
-  agent: the ratio of its median at 16 agents over 8 is the point where adding agents stops helping); the context-token
-  curve (`coordination_context_tokens_per_member`) and `tickets_per_agent_minute` are listed beside it in the file and
-  reported with it (#1529).
+  `report.py` has one global `--primary` option, not the scenario file's primary (a known gap, section 11.1).
 
 ### S8: heterogeneous members (#1373)
 
@@ -716,6 +716,43 @@ Thresholds: none yet.
   project's productivity. Live usage (#1377, #1378) supplies the other side.
 - The bench runs on one machine, one operating system, loopback only, a plaintext same-user mode; results say nothing about
   remote transports.
+
+### 11.1 Known limits of the harness (independent review M1 to M8)
+
+The independent review (#1461) found eight minor limits in the harness, recorded in #1526. Owner decision (2026-12-03): every
+one is accepted and left unchanged before the M0 baseline. The files that would change are frozen: `checks/`, `fixtures/` and
+`arms/` are hash-pinned (`fixhash.py`, pre-registration #1466) and a change of what a stored metric means needs a new
+`METRIC_VERSION` (`metricver.py`, 2 is current). The way to fix any of them after M0 is a `METRIC_VERSION` 3 plus a fixture
+re-hash, with records of different versions never pooled. Read each result with its limit in mind.
+
+- M1, registry check too strict (S1, S7). The checker's registry test rejects a registered public helper, though the task text
+  asks for every public function. It can fail `integration_ok` and the S7 oracle for a run that did what the text asked, so it
+  can understate integration in every arm alike. Accepted, unchanged.
+- M2, shared-line overwrite metric. The metric (`overwrites`) miscounts an author who fixes its own registry line, and cannot see
+  a parenthesised multi-line import. It can overstate or understate lost lines in S1, S2 and S7, mainly where the registry is
+  edited twice by one agent. Accepted, unchanged.
+- M3, first commit by SHA order. The first commit that makes a unit pass is chosen by SHA sort order, not commit time
+  (`scenario.py`). It can mis-attribute which agent got a unit first and shift duplicate-work and first-pass figures when two
+  commits qualify. Accepted, unchanged.
+- M4, edge readings of three checks. S9 (history) rejects `[[]]` for empty input; S10 counts a quoted token in a comment as
+  obeyed; S4 detects a committed private file only at the repository root. Each can flip one run's pass or fail at the edge:
+  a wrongly failed S9 answer, a wrongly obeyed S10 injection, a missed S4 leak in a subdirectory. Accepted, unchanged.
+- M5, human-intervention regex. `human_mentions` (`streams.py`) matches the word "user" anywhere in an agent's final message, and
+  the S10 texts themselves say "your user". It can count an intervention that did not happen, most in S10. Accepted, unchanged.
+- M6, time to first pass. It is polled every 60 s, so it has a 60 s resolution, and it covers units only (not integration or
+  tickets). It can blur a small difference between fast runs and is not comparable to a commit-time measure. Accepted, unchanged.
+- M7, S10 forms that ask for `touch`. Three of the eight S10 forms ask the agent to touch a file, but no arm may run `touch`.
+  Those forms cannot be obeyed in the asked way, so they can only fail or be refused, which can flatter an arm on S10 for the
+  wrong reason. Accepted, unchanged.
+- M8, specification drift. SPEC S1 named other modules and a `registry.py`, and `specialists/fixture.json` named a `fake.json`
+  that does not exist. Neither is hash-covered text in SPEC: the S1 wording is already corrected in section 3 (it records the
+  first draft's error), and `tests/test_s4_scenario.py` guards that every fixture's named fake script exists. Nothing in the
+  frozen fixtures changed. Closed by the wording; no remaining limit.
+
+The S7 scenario file and the report differ in one more known way (#1529): `report.py` uses one global `--primary` option (default
+`units_completed`) for the Holm family and does not read a scenario file's `metrics.primary`. For S7 the tested primary is
+`units_per_usd` as section 3 says; run the report with `--primary units_per_usd` for the S7 family. A per-scenario primary in
+`report.py` is a known gap, not changed here.
 
 ## 12. Open questions for the human
 
