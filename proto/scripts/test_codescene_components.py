@@ -138,6 +138,39 @@ class Formats(unittest.TestCase):
         r = run("json", "--leading-slash", "--root", root, "--components", c)
         self.assertEqual(json.loads(r.stdout)[1]["patterns"], ["/src/b/**", "/tools/*.sh"])
 
+    def test_root_prefix_is_default_empty_for_csv_and_json(self):
+        root, c = make_repo(GOOD_FILES, GOOD)
+        self.assertEqual(json.loads(run("json", "--root", root, "--components", c).stdout), GOOD)
+
+    def test_root_prefix_prefixes_every_csv_glob(self):
+        root, c = make_repo(GOOD_FILES, GOOD)
+        r = run("csv", "--root-prefix", "klatch", "--root", root, "--components", c)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.splitlines(), ["a,klatch/src/a/**", "b,klatch/src/b/**", "b,klatch/tools/*.sh"])
+
+    def test_root_prefix_accepts_slashes_around_it(self):
+        root, c = make_repo(GOOD_FILES, GOOD)
+        r = run("csv", "--root-prefix", "/klatch/", "--root", root, "--components", c)
+        self.assertEqual(r.stdout.splitlines()[0], "a,klatch/src/a/**")
+
+    def test_root_prefix_prefixes_json_and_combines_with_leading_slash(self):
+        root, c = make_repo(GOOD_FILES, GOOD)
+        r = run("json", "--root-prefix", "klatch", "--root", root, "--components", c)
+        self.assertEqual(json.loads(r.stdout)[1]["patterns"], ["klatch/src/b/**", "klatch/tools/*.sh"])
+        r = run("json", "--root-prefix", "klatch", "--leading-slash", "--root", root, "--components", c)
+        self.assertEqual(json.loads(r.stdout)[1]["patterns"], ["/klatch/src/b/**", "/klatch/tools/*.sh"])
+
+    def test_root_prefix_refuses_a_comma_in_the_prefix_for_csv(self):
+        root, c = make_repo(GOOD_FILES, GOOD)
+        r = run("csv", "--root-prefix", "a,b", "--root", root, "--components", c)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "")
+
+    def test_csv_help_says_it_is_for_on_prem_only(self):
+        r = run("csv", "--help")
+        self.assertIn("on-prem", r.stdout)
+        self.assertIn("Cloud", r.stdout)
+
     def test_real_components_file_loads_and_has_the_planned_areas(self):
         r = run("json", "--root", REPO)
         names = {c["name"] for c in json.loads(r.stdout)}
@@ -289,6 +322,27 @@ class Apply(unittest.TestCase):
                 "--project-id", "42", "--yes", env=env)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("https", r.stderr)
+
+    def test_root_prefix_reaches_the_put_body(self):
+        r = self.apply("--yes", "--root-prefix", "klatch")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        put = [q for q in self.srv.requests if q["method"] == "PUT"][0]
+        self.assertEqual(json.loads(put["body"])[0]["patterns"], ["klatch/src/a/**"])
+
+    def test_404_on_put_blames_the_endpoint_not_the_project(self):
+        self.srv.force_status = {"PUT": 404}
+        r = self.apply("--yes")
+        text = (r.stdout + r.stderr).lower()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("404", text)
+        self.assertIn("refused the put", text)
+        self.assertNotIn("no such project", text)
+        self.assertIn("get of the same project", text)
+
+    def test_404_on_get_still_names_the_project_id(self):
+        self.srv.force_status = {"GET": 404}
+        r = self.apply("--yes")
+        self.assertIn("no such project", (r.stdout + r.stderr).lower())
 
     def test_error_statuses_have_clear_messages(self):
         for code, word in ((401, "token"), (403, "permission"), (404, "project"), (422, "rejected")):
