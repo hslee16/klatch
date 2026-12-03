@@ -1,0 +1,1 @@
+- codescene-components: new `--root-prefix` for csv, json and apply (CodeScene paths start with the repository root name), a 404 on the components PUT now says the endpoint refused the method or path instead of blaming the project id, and the help and CONTRIBUTING say csv is for on-prem only and apply is unverified on Cloud (#1542).
