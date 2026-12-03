@@ -10,9 +10,10 @@ const CAP: usize = 9999;
 /// The kinds a background task is counted under, in the order the line lists them.
 const KINDS: [&str; 4] = ["shell", "monitor", "agent", "other"];
 
-/// The fixed kind a task entry counts under. The entry shape is not documented in the repo (ticket 1593), so a string
-/// under `type` or else `kind` is matched against fixed words, and anything else (no field, a number, an unknown
-/// word) is "other". The word itself is never kept.
+/// The fixed kind a task entry counts under. A live probe (#1593, 2026-12-03) showed the field is `type`, with the
+/// values `shell`, `monitor` and `subagent` (the research note for #1593). `kind` and the other words stay accepted as
+/// a harmless fallback; a string under `type` or else `kind` is matched against fixed words, and anything else (no
+/// field, a number, an unknown word) is "other". The word itself is never kept.
 fn kind_of(entry: &Value) -> &'static str {
     let word = ["type", "kind"]
         .iter()
@@ -152,6 +153,23 @@ mod tests {
         assert_eq!(
             warning(&input).unwrap(),
             "klatch: this session stopped with 4 background task(s) (shell 2, monitor 1, agent 1) and 2 cron(s) still running. Stop them, or start one wait only (klatch wait)."
+        );
+    }
+
+    #[test]
+    fn the_shapes_a_live_stop_hook_input_carried_count_under_their_real_kinds() {
+        // Captured from a live Claude Code 2.1.335 Stop hook input (#1593), ids and text redacted.
+        let input = json!({
+            "background_tasks": [
+                {"id": "ID1", "type": "shell", "status": "running", "description": "D", "command": "sleep 60"},
+                {"id": "ID2", "type": "subagent", "status": "running", "description": "D", "agent_type": "general-purpose"},
+                {"id": "ID3", "type": "monitor", "status": "running", "description": "D", "command": "sleep 45; echo hi"}
+            ],
+            "session_crons": [{"id": "ID4", "schedule": "7,37 * * * *", "recurring": true, "prompt": "hi"}]
+        });
+        assert_eq!(
+            warning(&input).unwrap(),
+            "klatch: this session stopped with 3 background task(s) (shell 1, monitor 1, agent 1) and 1 cron(s) still running. Stop them, or start one wait only (klatch wait)."
         );
     }
 

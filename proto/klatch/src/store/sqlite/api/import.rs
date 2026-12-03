@@ -106,4 +106,45 @@ impl ImportStore for SqliteStore {
         // one immediate transaction: the first failure rolls every earlier insert back
         self.immediate(|| messages.iter().map(|m| self.import_one(room, m)).collect())
     }
+
+    fn import_cursor(&self, room: &str, member: &str, seq: i64, now: i64) -> Result<()> {
+        if !crate::domain::valid_name(member) {
+            return Err(Error::Invalid(
+                "an imported cursor needs a valid member name".into(),
+            ));
+        }
+        if seq < 0 {
+            return Err(Error::Invalid(
+                "an imported cursor cannot be negative".into(),
+            ));
+        }
+        self.immediate(|| {
+            let head: i64 = self
+                .conn
+                .query_row(
+                    "SELECT COALESCE(MAX(seq),0) FROM messages WHERE room=?1",
+                    params![room],
+                    |r| r.get(0),
+                )
+                .map_err(be)?;
+            if seq > head {
+                return Err(Error::Invalid(
+                    "a cursor cannot pass the room's last imported message".into(),
+                ));
+            }
+            self.exec(
+                "INSERT INTO members(room,name,joined,last_seen,last_seq,muted)
+                 VALUES(?1,?2,?4,?4,?3,?5)
+                 ON CONFLICT(room,name) DO UPDATE SET last_seq=MAX(last_seq,?3)",
+                params![
+                    room,
+                    member,
+                    seq,
+                    now,
+                    super::super::exec::starts_muted(room)
+                ],
+            )?;
+            Ok(())
+        })
+    }
 }
