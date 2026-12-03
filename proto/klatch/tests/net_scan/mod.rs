@@ -23,7 +23,8 @@
 //! `cargo:rustc-cfg=test`, a symbol resolved at run time through a table, or a descriptor inherited from the parent. The
 //! real boundary is elsewhere: the dependency-tree tests (no networking crate in the tree, none in `Cargo.lock` outside the
 //! optional `jev-http` feature), review of every allowlist line (exact file, exact line, a reason), and the code review of
-//! what the tree does let in. A new evasion found is a ticket and, if cheap, a self-test here (#1787).
+//! what the tree does let in. A new evasion found is a ticket and, if cheap, a self-test here (#1787). The accepted limits
+//! are listed in SECURITY.md, "Known limits of the source guards".
 #![allow(dead_code)]
 //
 // The scanner is split by concern: `lex` (the tokenizer and the token helpers), `paths` (use trees, inline paths, type

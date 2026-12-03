@@ -282,6 +282,39 @@ Supported versions: the newest release only, the current practice and not a poli
   old key's text, so a leaked old label key still opens those copies; remove them if that matters. Workers launched
   with the old key hold a dead one and must be relaunched.
 
+### Known limits of the source guards
+
+The no-network and no-telemetry claims above are pinned by tests that read the source text of `klatch` and
+`klatch-server` (`proto/klatch/tests/no_telemetry.rs`, `proto/klatch-server/tests/no_network.rs`, the shared scanner in
+`proto/klatch/tests/net_scan/`). Those guards are a tripwire for accidental network or telemetry code. They are not a
+proof against a determined contributor, who can write code they do not see. The real controls are code review (every
+allowlist line is an exact file, an exact line and a reason), the dependency-tree tests (no networking crate in the
+tree) and review of `Cargo.lock`. On 2026-12-03 the owner decided to accept the limits below and record them here
+instead of adding a parser (`syn`) or more refusal rules (#1787). A new evasion found is a ticket and, if cheap, a
+self-test; it is not a reason to trust the guard more.
+
+- **Paths through other files.** A call written `crate::`, `self::` or `super::` before `libc::name` is read through, and
+  a `pub use` of `libc` is itself a finding, but a path that reaches the call through a re-export alias, or an alias of
+  an alias, defined in another file stays unresolved. Resolving it needs name resolution across files, which a token
+  scan does not do.
+- **Macros.** The scan cannot see code a macro writes. A macro handed the crate name and the call name as separate
+  arguments, or one that builds an `extern` block, can hide a call. The two common shapes (`$a::$b` and `fn $n`) are
+  refused, but a macro that spells the name another way is not seen.
+- **`cfg_attr` link names and paths.** `cfg_attr` carrying `link_name` or `path` is read for the plain spellings only;
+  a condition or nesting the reader does not expect can hide the target.
+- **`include!(concat!(env!(..), ..))`.** An `include!` whose argument is not a string literal is refused as a target that
+  cannot be read, but a file included some other way (a build script, a macro) is not scanned.
+- **libc names the lists do not include.** The keyword lists name the socket, resolver, `exec` and raw-syscall
+  functions known today (the ones the review of #1786 found missing, `execveat`, the `gethostbyname` variants,
+  `getservbyname`, `res_ninit` and `sendfile`, and `naked_asm!`, were added in #2062). A libc function nobody has listed
+  is not caught; every new platform call that moves data or starts a program needs a list entry.
+- **`daemon_peer.rs` and the one-bind count.** Only `src/daemon.rs` carries the "one bind, one probe" count. Since #2062
+  `src/daemon_peer.rs` has its own check (no Unix bind, no Unix connect, no TCP names), but that check is the same
+  token scan and shares every limit above.
+- **False positives on resolver names.** The resolver check fires on any identifier named `getaddrinfo` or
+  `to_socket_addrs`, including an own field or method of that name. It errs in the safe direction: a false positive is a
+  one-line allowlist row and hides nothing, so it is accepted.
+
 ## Channel-safety screening: what the default catches and misses (read this before relying on it)
 
 **What it is.** When a message is copied from a room into a room labelled below it (`klatch cross`), klatch screens
