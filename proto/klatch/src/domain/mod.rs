@@ -21,6 +21,7 @@ mod credentials;
 mod cycle_notice;
 mod dm;
 mod error;
+mod evidence;
 mod hook;
 mod hosted_judge;
 mod invisible;
@@ -133,6 +134,7 @@ pub use dm::{
     move_to_dm_nudge,
 };
 pub use error::{Error, NEXT_STEP, Result};
+pub use evidence::EvidenceLevel;
 pub use hook::{
     RoomDigest, cut_lines_to_fit, hook_context_json, hook_output_json, outside_view_line,
     printed_len, refused_lines_within, render_hook, render_hook_at, render_hook_within,

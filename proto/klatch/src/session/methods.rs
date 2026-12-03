@@ -259,6 +259,8 @@ fn member_json(m: &MemberInfo) -> Value {
     if let Some(mode) = &m.mode {
         v["mode"] = json!(mode);
     }
+    // #1410: display only; present on every member, so a consumer that does not know it sees what it always saw
+    v["evidence"] = json!(m.evidence.word());
     if let Some(place) = &m.place {
         place_json(&mut v, place);
     }

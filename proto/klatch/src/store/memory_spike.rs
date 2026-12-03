@@ -149,6 +149,7 @@ impl MemberStore for MemoryStore {
                     place: None,
                     mode: None,
                     advisory: false,
+                    evidence: Default::default(),
                 })
                 .collect()
         }))

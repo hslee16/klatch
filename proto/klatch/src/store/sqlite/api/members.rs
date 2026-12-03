@@ -259,6 +259,7 @@ impl MemberStore for SqliteStore {
                     place: None,
                     mode: None,
                     advisory: false,
+                    evidence: Default::default(),
                 })
             },
         )
