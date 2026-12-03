@@ -23,7 +23,7 @@ class Command(unittest.TestCase):
     def test_headless_stream_json_with_the_pinned_model(self):
         a = self.argv()
         self.assertEqual(a[0], "/usr/local/bin/claude")
-        self.assertEqual(a[a.index("-p") + 1], "PROMPT TEXT")
+        self.assertTrue(a[a.index("-p") + 1].startswith("--"), "-p is a bare flag, the prompt goes on stdin (#1532)")
         self.assertEqual(a[a.index("--model") + 1], "claude-haiku-4-5-20251001")
         self.assertEqual(a[a.index("--output-format") + 1], "stream-json")
         for flag in ("--verbose", "--include-hook-events", "--no-session-persistence", "--strict-mcp-config"):
@@ -92,7 +92,18 @@ class Command(unittest.TestCase):
 
     def test_the_prompt_is_the_only_free_text_in_the_command(self):
         # the cwd, the klatch path and the budget are flags, never pasted into the prompt by the driver
-        self.assertEqual(self.argv().count("PROMPT TEXT"), 1)
+        self.assertEqual(self.argv().count("PROMPT TEXT"), 0, "the prompt names the agent's paths, so it is not in argv (#1532)")
+
+    def test_the_driver_says_the_prompt_goes_on_stdin_and_the_fake_driver_does_not(self):
+        d, _ = make()
+        self.assertTrue(d.prompt_on_stdin)
+        self.assertFalse(drivers.FakeDriver("/s.json").prompt_on_stdin)
+
+    def test_no_argument_carries_the_prompt_or_an_agent_path_for_any_arm(self):
+        for arm in ("B0", "B1", "K1", "K2"):
+            d, arm = make(arm)
+            argv, _ = d.command(name="a", arm=arm, prompt="WORKDIR=/tmp/x/clone secret", cwd="/tmp/x/clone", out_dir="/tmp/x/out")
+            self.assertFalse([x for x in argv if "WORKDIR" in x or "secret" in x], arm)
 
 
 class Environment(unittest.TestCase):
