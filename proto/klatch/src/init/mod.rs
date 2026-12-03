@@ -405,6 +405,7 @@ pub(crate) fn remove_from(
             continue;
         };
         writeln!(io.out, "{} ({label}):", shown_path(&path))?;
+        let empty = is_empty_object(&new);
         let (old, new) = (
             serde_json::to_string_pretty(&old)?,
             serde_json::to_string_pretty(&new)?,
@@ -419,11 +420,37 @@ pub(crate) fn remove_from(
             writeln!(io.out, "skipped {}", shown_path(&path))?;
             continue;
         }
-        write_settings(&path, &new, io)?;
+        if empty && !is_symlink(&path) {
+            delete_empty_settings(&path, io)?;
+        } else {
+            write_settings(&path, &new, io)?;
+        }
     }
     writeln!(
         io.out,
         "Your rooms, messages and keys are not touched; see UNINSTALL.md to remove them."
+    )?;
+    Ok(())
+}
+
+/// Whether removing klatch's hooks left a file with no key at all (#2147): nothing of the user's is in it.
+fn is_empty_object(v: &Value) -> bool {
+    v.as_object().is_some_and(serde_json::Map::is_empty)
+}
+
+fn is_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// Delete a settings file whose only content was klatch's hooks. `init` does not record which files it created, so
+/// the rule is on the result: exactly `{}`. A file with any other key is written back without klatch's entries, never
+/// deleted. A symlinked file is not deleted, so a dotfile manager's link keeps pointing at something.
+fn delete_empty_settings(path: &Path, io: &mut Io) -> anyhow::Result<()> {
+    std::fs::remove_file(path).with_context(|| format!("deleting {}", shown_path(path)))?;
+    writeln!(
+        io.out,
+        "deleted {} (nothing else was in it)",
+        shown_path(path)
     )?;
     Ok(())
 }

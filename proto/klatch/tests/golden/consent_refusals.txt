@@ -250,9 +250,10 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 -     ]
 -   }
 - }
-wrote <PROJECT>/.claude/settings.local.json
+deleted <PROJECT>/.claude/settings.local.json (nothing else was in it)
 Your rooms, messages and keys are not touched; see UNINSTALL.md to remove them.
 (ended: ok)
 
 ### the hook commands after it
+(no settings file)
 
