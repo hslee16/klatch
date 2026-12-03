@@ -28,6 +28,7 @@ mod encryption;
 mod false_deadlock;
 mod immediate_txn;
 mod import;
+mod import_cursor;
 mod key_variants;
 mod label_keys;
 mod long_tasks;

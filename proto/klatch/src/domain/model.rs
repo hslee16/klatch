@@ -97,6 +97,9 @@ pub struct MemberInfo {
     /// room asked for, so its reliability is advisory. For display only, never authority. The store leaves it
     /// `false`; the gateway fills it.
     pub advisory: bool,
+    /// How much identity evidence klatch holds for the member (#1410), for display only: never read by a rule, a
+    /// refusal, a warning or an admin act. The store leaves it `Unverified`; the gateway fills it.
+    pub evidence: crate::domain::EvidenceLevel,
 }
 
 /// What a reader of `who` or the board may learn of where a member works: the derived repository id and the last

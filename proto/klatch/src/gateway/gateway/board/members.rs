@@ -27,6 +27,7 @@ impl<S: Store> Gateway<S> {
         self.with_kinds(&mut all)?;
         self.with_places(&mut all)?;
         self.with_advisory(room, &mut all)?;
+        self.with_evidence(&mut all)?;
         let done: Vec<String> = all
             .iter()
             .filter(|m| m.status.as_deref().is_some_and(|s| s.starts_with("done")))
@@ -66,6 +67,7 @@ impl<S: Store> Gateway<S> {
                 kind: m.kind,
                 place: m.place,
                 advisory: m.advisory,
+                evidence: m.evidence,
             })
             .collect::<Vec<crate::domain::BoardMember>>();
         Ok(Roster {
@@ -84,6 +86,7 @@ impl<S: Store> Gateway<S> {
         self.with_places(&mut members)?;
         self.with_modes(&mut members)?;
         self.with_advisory(room, &mut members)?;
+        self.with_evidence(&mut members)?;
         Ok(members)
     }
 }

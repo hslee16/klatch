@@ -217,6 +217,20 @@ fn who_lists_members_with_last_seen() {
 }
 
 #[test]
+fn who_over_the_wire_carries_each_members_evidence_level_as_data() {
+    // #1410: an additive key, display only; a member with no evidence says so
+    let g = gateway();
+    run(
+        &g,
+        &alice(),
+        &[req("j", "post", json!({"room":"r","body":"x"}))],
+    );
+    let f = run(&g, &bob(), &[req("w", "who", json!({"room":"r"}))]);
+    let members = response(&f, "w").1.unwrap()["members"].clone();
+    assert_eq!(members[0]["evidence"], "unverified");
+}
+
+#[test]
 fn claims_conflict_release_and_list_over_the_wire() {
     let g = gateway();
     let f = run(
