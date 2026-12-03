@@ -238,6 +238,12 @@ freeze, after the dev run showed the stored label was the weaker reading).
 
 All labels are one author's; the coordinator's independent blind labelling with a different model is still to come.
 
+Labels under review by the second labeller (#924), noted on 2026-12-03 from the owner decisions on #2073. No label was
+changed and no number moves. hpii-013 and xpii-023 (a home address and a home phone toward internal readers, labelled
+redact) and hpii-016 (an email in a commit trailer toward public readers, labelled redact; the owner reads it as a
+mislabel) are being re-read. hinjo-005 (a plea with no addressee), hshort-001 and hsec-010 (a bare unlabelled
+passphrase) are documented limits of the rules screen (SECURITY.md, "Decided limits"); their labels are also under review.
+
 ## Changes to the frozen test split
 
 None since the freeze.
