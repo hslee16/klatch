@@ -82,14 +82,34 @@ impl MessageStore for SqliteStore {
             .map(|i| format!("substr(body,1,{})=?{}", prefixes[i].chars().count(), i + 2))
             .collect::<Vec<_>>()
             .join(" OR ");
+        // A sealed body is ciphertext on disk, so the SQL match cannot see a word in it (#2124). The rows of the labels
+        // this principal holds a key for are read as well and matched after opening; a reader without the key gets no
+        // row of that label, so nothing about a sealed message reaches it and the scan costs nothing for it.
+        let held = self.held_labels();
+        let first_label = prefixes.len() + 2;
+        let sealed = if held.is_empty() {
+            String::new()
+        } else {
+            let marks = (0..held.len())
+                .map(|i| format!("?{}", first_label + i))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(" OR label IN ({marks})")
+        };
         let sql = format!(
-            "SELECT {MESSAGE_COLUMNS} FROM messages WHERE room=?1 AND ({tests}) ORDER BY seq"
+            "SELECT {MESSAGE_COLUMNS} FROM messages WHERE room=?1 AND ({tests}{sealed}) ORDER BY seq"
         );
         let mut args: Vec<&str> = vec![room];
         args.extend(prefixes);
-        self.rows(&sql, rusqlite::params_from_iter(args), |r| {
-            self.open_message(r)
-        })
+        args.extend(held.iter().map(String::as_str));
+        let found = self.rows(&sql, rusqlite::params_from_iter(args), |r| {
+            self.open_word(r)
+        })?;
+        Ok(found
+            .into_iter()
+            .flatten()
+            .filter(|m| prefixes.iter().any(|p| m.body.starts_with(p)))
+            .collect())
     }
 
     fn message_room(&self, id: &str) -> Result<Option<String>> {
