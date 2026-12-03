@@ -1,0 +1,1 @@
+- The dm nudge line now ends with a marker naming the rule that fired it, `[trigger=crossing_exchange]` or `[trigger=clarification_round]`, so a run's stream shows whether a clarification loop nudged at the second round (#2123, #1255).

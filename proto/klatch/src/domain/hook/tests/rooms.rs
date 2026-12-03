@@ -159,13 +159,13 @@ fn the_dm_reply_hint_and_the_move_nudge_are_fixed_lines_of_names_and_a_count() {
     let d = RoomDigest {
         room: "lobby".into(),
         messages: vec![msg(1, "hi")],
-        move_to_dm: Some(("bob".into(), 4)),
+        move_to_dm: Some(("bob".into(), 4, crate::domain::DmTrigger::CrossingExchange)),
         ..Default::default()
     };
     let out = render_hook(&[d], 0);
     shows!(
         out,
-        "  klatch: you and bob exchanged 4 messages in lobby. Do this now: klatch dm bob \"<text>\" (send your next message there, not in lobby)\n"
+        "  klatch: you and bob exchanged 4 messages in lobby. Do this now: klatch dm bob \"<text>\" (send your next message there, not in lobby) [trigger=crossing_exchange]\n"
     );
 }
 
@@ -176,7 +176,11 @@ fn the_dm_lines_collapse_with_their_room_under_a_tight_budget() {
             room: format!("dm.a{i}.me"),
             messages: vec![msg(1, "hi")],
             dm_peer: Some(format!("a{i}")),
-            move_to_dm: Some((format!("a{i}"), 4)),
+            move_to_dm: Some((
+                format!("a{i}"),
+                4,
+                crate::domain::DmTrigger::CrossingExchange,
+            )),
             ..Default::default()
         })
         .collect();

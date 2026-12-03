@@ -97,7 +97,7 @@ fn the_nudge_names_the_count_and_never_message_text() {
         .unwrap();
     assert_eq!(
         nudge,
-        "klatch: you and bob exchanged 5 messages in lobby. Do this now: klatch dm bob \"<text>\" (send your next message there, not in lobby)"
+        "klatch: you and bob exchanged 5 messages in lobby. Do this now: klatch dm bob \"<text>\" (send your next message there, not in lobby) [trigger=crossing_exchange]"
     );
     assert!(!nudge.contains("b3") && !nudge.contains("a2"));
 }
