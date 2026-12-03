@@ -118,7 +118,6 @@
       "experiments/headless/**",
       "experiments/hegel-bench/**",
       "experiments/identity/**",
-      "experiments/turso-spike/**",
       "experiments/variance/**",
       "experiments/factory-smoke/**"
     ]
