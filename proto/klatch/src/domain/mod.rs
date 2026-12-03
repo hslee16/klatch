@@ -146,7 +146,7 @@ pub(crate) use labels::{ChainError, check_chain, default_cap_in, dominates_in, m
 pub use labels::{DEFAULT_LABELS, LabelChain};
 pub use mediator::{MAX_PROPOSALS, Proposal, View as MediatorView, plan as plan_proposals};
 pub use model::{
-    Attribution, AuditRecord, Claim, ClaimChanges, CrossingStatus, HookRun, MemberInfo,
+    Attribution, AuditRecord, Claim, ClaimChanges, ClaimWait, CrossingStatus, HookRun, MemberInfo,
     MemberPlace, Message, Posted, Principal, RefusalRecord, ReleaseNote, ReleasedClaim,
 };
 pub use priority::{Importance, REORDERED_NOTE, is_reordered, order_by_importance};

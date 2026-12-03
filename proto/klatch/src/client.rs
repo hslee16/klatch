@@ -29,7 +29,7 @@ mod http;
 pub use http::{HttpFault, HttpOptions};
 
 pub use records::{
-    BoundedRead, ClaimInfo, Collected, History, Member, Message, ReviewItem, Verdict,
+    BoundedRead, ClaimInfo, ClaimWaiter, Collected, History, Member, Message, ReviewItem, Verdict,
 };
 use records::{array_of, message_of, opt_str, str_of};
 pub use requests::{ClaimRequest, Handoff, PostRequest, ReadRequest, RefInput};
