@@ -214,6 +214,8 @@ The CodeScene Refactoring Targets tab needs architectural components before it c
 2. Run `CODESCENE_TOKEN=... proto/scripts/codescene-components apply --project-id ID --yes --run-analysis` (add `--leading-slash` if `apply` notes that the existing patterns have one; `--dry-run` shows what would be sent; `--token-file FILE` reads a mode-0600 file instead). Without `--yes` it only prints the existing components and the difference, because the PUT replaces every existing component.
 3. Or paste the output of `proto/scripts/codescene-components csv` into the UI components import (two columns, no header).
 
+Status (#1542): `apply` is unverified. On a real CodeScene Cloud account the documented PUT returned 404 (even for an empty list) while the GET of the same path returned 200, so the PUT may be refused for Cloud accounts; ask CodeScene support whether it is enabled. The CSV import in step 3 exists only in the on-prem Enterprise manual; CodeScene Cloud has no CSV import or export, only the Architectural Component Editor (enter the patterns by hand). CodeScene names files with the repository root as the first path segment (`klatch/proto/...`), so add `--root-prefix klatch` to `csv`, `json` and `apply`; the default prefix is empty.
+
 When the analysis has run, compare the Refactoring Targets view with the inventory in #1441.
 
 ## Monthly usage review
