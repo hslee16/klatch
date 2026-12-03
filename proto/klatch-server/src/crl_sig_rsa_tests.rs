@@ -220,3 +220,118 @@ fn an_rsa_pss_crl_is_unknown_and_passes_through_check() {
     check(&[crl], &[], &both, Path::new("/d/crl.pem"))
         .expect("Unknown next to Unknown was refused");
 }
+
+const OID_RSA_SHA256: [u8; 11] = [
+    0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b,
+];
+
+/// The CRL with its OUTER `signatureAlgorithm` OID (the last occurrence of the sha256WithRSA OID, which is after the
+/// signed part) replaced by `new`, so the declared algorithm is not the one that made the signature (#1648). `new` is the
+/// whole OID element (tag, length, content).
+fn with_outer_alg(crl: &str, new: &[u8]) -> Vec<u8> {
+    let der = unhex(crl);
+    let at = der
+        .windows(OID_RSA_SHA256.len())
+        .rposition(|w| w == OID_RSA_SHA256)
+        .unwrap();
+    assert!(
+        at > 60,
+        "must be the outer OID, not the one in the signed part"
+    );
+    let mut out = der[..at].to_vec();
+    out.extend_from_slice(new);
+    out.extend_from_slice(&der[at + OID_RSA_SHA256.len()..]);
+    out
+}
+
+fn rsa_oid_ending(last: u8) -> [u8; 11] {
+    let mut o = OID_RSA_SHA256;
+    o[10] = last;
+    o
+}
+
+/// #1648: the declared algorithm must be the real one. A sha256 signature declared as sha384 or sha512 is `Invalid` (the
+/// bytes do not verify under that hash); declared as sha1WithRSA (not known here) or as ECDSA over an RSA key it is
+/// `Unknown`, left to the verifier.
+#[test]
+fn an_rsa_crl_with_the_wrong_algorithm_identifier_is_not_valid() {
+    let key = spki(CA);
+    assert_eq!(judge(&unhex(CRL_256), &key), Verdict::Valid);
+    for last in [0x0c, 0x0d] {
+        let bad = with_outer_alg(CRL_256, &rsa_oid_ending(last));
+        assert_eq!(judge(&bad, &key), Verdict::Invalid, "alg byte {last:#x}");
+    }
+    let sha1 = with_outer_alg(CRL_256, &rsa_oid_ending(0x05));
+    assert_eq!(judge(&sha1, &key), Verdict::Unknown);
+    let ecdsa = [0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
+    assert_eq!(
+        judge(&with_outer_alg(CRL_256, &ecdsa), &key),
+        Verdict::Unknown
+    );
+    // a sha384 signature declared as sha256 (the sha384 fixture's outer OID ends 0x0c)
+    let mut sha384 = unhex(CRL_384);
+    let at = sha384
+        .windows(11)
+        .rposition(|w| w == rsa_oid_ending(0x0c))
+        .unwrap();
+    sha384[at + 10] = 0x0b;
+    assert_eq!(judge(&sha384, &key), Verdict::Invalid);
+}
+
+fn listed_for(ca: &str) -> Vec<Intermediate> {
+    let der = unhex(ca);
+    let (subject, key) = subject_and_key_of(&der).unwrap();
+    vec![Intermediate {
+        subject: subject.to_vec(),
+        spki: key.to_vec(),
+    }]
+}
+
+/// #1648, through `check` (the start-time refusal): a good RSA CRL starts; a tampered signature, a CRL of another RSA key
+/// and a wrong algorithm each refuse, naming the CRL number.
+#[test]
+fn check_accepts_a_good_rsa_crl_and_refuses_each_bad_one() {
+    let listed = listed_for(CA);
+    let path = Path::new("/d/crl.pem");
+    let run = |der: Vec<u8>| {
+        check(
+            &[CertificateRevocationListDer::from(der)],
+            &[],
+            &listed,
+            path,
+        )
+    };
+    run(unhex(CRL_256)).expect("a good RSA CRL was refused");
+    let mut flipped = unhex(CRL_256);
+    let last = flipped.len() - 1;
+    flipped[last] ^= 0x01;
+    for bad in [
+        flipped,
+        unhex(CRL_OTHER_KEY),
+        with_outer_alg(CRL_256, &rsa_oid_ending(0x0c)),
+    ] {
+        let err = run(bad).unwrap_err().to_string();
+        assert!(
+            err.contains("number 1") && err.contains("does not verify"),
+            "{err}"
+        );
+    }
+}
+
+/// #1648: an RSA CRL past its nextUpdate (`now` is given, so no fixture needs to expire) still verifies, since the
+/// signature check ignores time, and `tls_crl` reports it as expired: the two checks are independent.
+#[test]
+fn an_rsa_crl_past_its_next_update_still_verifies_and_is_reported_expired() {
+    use crate::der::next_update_of;
+    use crate::tls_crl::{Notice, check_cas_and_times};
+    let der = unhex(CRL_256);
+    let due = next_update_of(&der).unwrap();
+    let crls = [CertificateRevocationListDer::from(der.clone())];
+    let path = Path::new("/d/crl.pem");
+    let in_date = check_cas_and_times(&crls, &[], None, due - 30 * 86_400, path).unwrap();
+    assert!(!in_date.iter().any(|(_, n)| *n == Notice::Expired));
+    let expired = check_cas_and_times(&crls, &[], None, due + 1, path).unwrap();
+    assert!(expired.contains(&(1, Notice::Expired)));
+    assert_eq!(judge(&der, &spki(CA)), Verdict::Valid);
+    check(&crls, &[], &listed_for(CA), path).expect("an expired but well signed CRL was refused");
+}

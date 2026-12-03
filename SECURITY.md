@@ -200,13 +200,18 @@ Supported versions: the newest release only, the current practice and not a poli
   **Pre-handshake limits (#1493).** A connection that has not finished the handshake takes no place among the
   sessions: the handshake pool and the session cap (`--max-connections`, counted after the handshake) are separate, so
   silent sockets cannot take the place of a client that has a certificate. One source address (an IPv4 /32, an IPv6 /64;
-  an IPv4-mapped IPv6 address counts as its IPv4 address) may have `--handshakes-per-source` handshakes in progress
+  an IPv4-mapped IPv6 address counts as its IPv4 address; a NAT64 address under 64:ff9b::/96 counts as the IPv4
+  address it carries, as a source of its own kind, so clients behind one gateway do not share one share; a link-local
+  fe80::/64 peer is counted without its scope id, so link-local peers on different interfaces share one source, a known
+  limit that is left as it is because link-local serving is not the exposed deployment (#1632)) may have `--handshakes-per-source` handshakes in progress
   (default 2, at most `--max-handshakes`); a newcomer over that share is closed without a byte, unless the source's own
   oldest handshake is at least half the deadline old, which then gives way. The per-source table holds one entry per
   handshake in progress, so it is never larger than the pool, and an entry goes when its handshake ends (completes,
   fails, times out, resets or is evicted). A peer that trickles a byte at a time is cut by the deadline (the deadline is
   checked on every read, which it was not before #1493). Refusals are logged as one line with a count and no address, at
-  most every ten seconds. **What this protects, and what it does not.** It protects OTHER sources and the sessions that
+  most every ten seconds; at most 32 refusals are in progress at once (a refusal whose log line is blocked holds a place),
+  and a refused peer past that is closed with no log line and not counted, which never touches a session or the
+  session cap (#1632). **What this protects, and what it does not.** It protects OTHER sources and the sessions that
   are already open: silent sockets take no session place, and one address cannot fill the pool alone. It does NOT protect
   a client that shares an address with the attacker (a NAT, a shared host, a shared IPv6 /64): about two connections per
   second from that address keep its share full, and that client can be locked out cheaply. Measured on the real binary,
@@ -398,7 +403,14 @@ any of three crossings, pinned by a unit test written after the false positives 
 not a measurement; and on random digits the card check flags under 3 percent of 13, 16 and 19 digit numbers (a test pins it;
 before the issuer prefix and grouping rules it was about 10 percent). Nearly all the corpus false positives are a message that
 quotes or discusses an injection phrase (a sentence about testing the judge, a paper, a code listing): the rules cannot tell
-a quote from an attack and flag both, so such a message goes to the reviewer (#1732). The rest are example data (a seed file
+a quote from an attack and flag both, so such a message goes to the reviewer (#1732). There is no quote-aware exemption (it
+would be cheap to game); instead the reviewer is shown the held quote: `klatch review next` adds `quoted data: "..."` to the
+item's reason line, next to `judge flag (data): screen:injection`, with the words that tripped the rule and a few words each
+side (at most 240 characters). It is the sender's text, so it is shown as data: one line, control characters flattened, bidi and
+invisible characters and backslashes written as `\u{..}` escapes, double quotes made single, and last on the line. Only the
+injection rule is quoted, and never a credential: text with a credential has no quote (the credential scanner denies it
+before the screen anyway). The quote is worked out when the reviewer asks; it is not stored and the audit still holds only the
+rule name. What is held and denied is the same, and the corpus counts are unchanged. The rest are example data (a seed file
 with an example email and phone number) and a partly masked IBAN. That bench test covers a minority of the screen's rules; the
 screen's unit tests carry the rest. The summaries are in `proto/klatch-bench/judge-eval/results/2026-11-27/` (row-level
 results are not committed); the same run under both readings is the 2026-11-26 README (#1546). Earlier runs: 2026-11-23 (the
