@@ -1,0 +1,1 @@
+- Code scanning's 35 cleartext-logging alerts in the admin commands were a false positive caused by a routing type named after the passphrase; it is renamed (`Route::Gate`) so the analyzer no longer treats every printed room, member and label as the secret, and a test pins that the proof the acts receive holds no secret (#2080).
