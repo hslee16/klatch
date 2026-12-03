@@ -132,10 +132,19 @@ marked so people stop picking it. In this order, so that nobody new is steered t
 goes through a private security advisory (see SECURITY.md), published when it is fixed; the written advisory process
 waits for the outside review (#438).
 
-**Not yet exercised.** None of these has been run against a real release. The one piece that has been used is
-`gh release delete-asset`, which removed and replaced the assets of the v0.1.0.dev1 test release on 2026-11-14. The
-yank, deprecate and revert steps are written from each tool's documented behaviour. Run each once on a throwaway
-pre-release before relying on it.
+**Not yet exercised.** Some of these steps have been run and some have not.
+
+Rehearsed on 2026-11-22 (#576), against the already published 0.1.0-dev.2 (no new version number spent), reversible steps only:
+the GitHub draft release (created, read back as a draft, deleted), `cargo yank` and `cargo yank --undo` (the API showed yanked
+False, True, False), and `npm deprecate` with a message and then with an empty message (`npm view` showed the message, then
+nothing). `gh release delete-asset` was also used earlier, on the v0.1.0.dev1 test release on 2026-11-14.
+
+Not rehearsed: the PyPI yank and un-yank, and the Homebrew tap revert. They are written from each tool's documented behaviour.
+The owner accepted this risk on 2026-12-03: the risk is low, and both are written out step by step in
+`release/rollback-rehearsal.sh`, which prints them for you to do by hand.
+
+Finding from the rehearsal: the npm deprecate step needs the owner's one-time password or security key, so it cannot run
+unattended. The owner runs that step (deprecate, and the undo) in a terminal logged in to npm.
 
 **The rehearsal (#576).** `release/rollback-rehearsal.sh <version>` prints, for a version, the exact command of every
 step above and runs nothing (the default). `--execute` runs the reversible steps
