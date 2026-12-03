@@ -46,6 +46,8 @@ pub mod shell;
 mod shell_tests;
 #[cfg(test)]
 mod source_tests;
+#[cfg(test)]
+mod survivors_2065;
 
 use std::path::{Path, PathBuf};
 
