@@ -252,7 +252,9 @@ fn claim_line(c: &klatch::domain::Claim, now: i64) -> String {
 fn summary(ctx: &Ctx, room: Option<String>, with_main: Option<&str>) -> Result<()> {
     let t = ctx.t;
     // the named file is read first, so a refused file prints nothing; it is read only when the flag names one
-    let main = with_main.map(super::summary_main::main_section).transpose()?;
+    let main = with_main
+        .map(super::summary_main::main_section)
+        .transpose()?;
     let main = main.unwrap_or_default();
     let read = |room: &str| -> Result<klatch::domain::SummaryRoom> {
         Ok(klatch::domain::SummaryRoom {

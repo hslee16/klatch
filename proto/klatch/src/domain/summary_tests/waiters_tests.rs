@@ -20,7 +20,10 @@ fn a_waiter_shows_who_waits_on_whom_for_which_path_and_how_long() {
     r.waiters = vec![wait("bob", "src/x/y.rs", "alice", "src/x", 45)];
     let out = render_summary(&[r], 0, 0, NOW);
     assert!(out.contains("waiters (1)"), "{out}");
-    let line = out.lines().find(|l| l.contains("bob")).expect("a waiter row");
+    let line = out
+        .lines()
+        .find(|l| l.contains("bob"))
+        .expect("a waiter row");
     for want in ["bob", "src/x/y.rs", "alice", "src/x", "45s"] {
         assert!(line.contains(want), "{want} missing in {line}");
     }
