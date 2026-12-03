@@ -40,6 +40,8 @@ mod item_cases;
 mod items;
 mod lex;
 mod lexer_cases;
+mod manifest;
+mod manifest_cases;
 mod paths;
 mod rules;
 
@@ -58,6 +60,10 @@ pub use lex::{
 };
 #[allow(unused_imports)]
 pub use lexer_cases::{check_lexer_cases, lexer_cases};
+#[allow(unused_imports)]
+pub use manifest::manifest_problems;
+#[allow(unused_imports)]
+pub use manifest_cases::check_manifest_cases;
 #[allow(unused_imports)]
 pub use paths::{PathUse, assoc_calls, assoc_calls_aliased, path_uses, paths, type_aliases};
 #[allow(unused_imports)]

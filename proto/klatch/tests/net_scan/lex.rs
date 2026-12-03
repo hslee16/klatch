@@ -52,6 +52,38 @@ fn is_id_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// The ASCII letter or digit that `c` normalises to, or `c` itself (#1790 item 9). rustc reads an identifier in NFC, so
+/// `SOC\u{212A}_STREAM` (U+212A KELVIN SIGN, canonically the capital K) is `SOCK_STREAM` to it, and a match on the raw
+/// characters misses it. The scanner has no normalisation table, and over-folding is the safe side (a lookalike that is
+/// a different identifier to rustc only makes a finding more likely), so this also folds the compatibility lookalikes of
+/// ASCII (NFKC): fullwidth forms, the long s, circled letters and the mathematical alphanumerics.
+fn fold_lookalike(c: char) -> char {
+    let cp = c as u32;
+    let from = |base: u32, ascii: u8, n: u32| {
+        char::from(ascii + u8::try_from((cp - base) % n).unwrap_or(0))
+    };
+    match cp {
+        0x212A => 'K',
+        0x017F => 's',
+        0xFF21..=0xFF3A => from(0xFF21, b'A', 26),
+        0xFF41..=0xFF5A => from(0xFF41, b'a', 26),
+        0xFF10..=0xFF19 => from(0xFF10, b'0', 10),
+        0x24B6..=0x24CF => from(0x24B6, b'A', 26),
+        0x24D0..=0x24E9 => from(0x24D0, b'a', 26),
+        // bold, italic, script, fraktur, double-struck, sans, monospace: thirteen runs of A-Z then a-z
+        0x1D400..=0x1D6A3 => {
+            let i = (cp - 0x1D400) % 52;
+            if i < 26 {
+                char::from(b'A' + i as u8)
+            } else {
+                char::from(b'a' + (i - 26) as u8)
+            }
+        }
+        0x1D7CE..=0x1D7FF => from(0x1D7CE, b'0', 10),
+        _ => c,
+    }
+}
+
 /// Whether the two characters at `i` are `a` then `b`.
 fn pair_at(c: &[char], i: usize, a: char, b: char) -> bool {
     c.get(i) == Some(&a) && c.get(i + 1) == Some(&b)
@@ -347,7 +379,11 @@ impl Lexer {
         if raw {
             end = id_end(&self.c, from);
         }
-        let word = self.c[from..end].iter().collect();
+        let word = self.c[from..end]
+            .iter()
+            .copied()
+            .map(fold_lookalike)
+            .collect();
         self.push(Kind::Id(word), self.line);
         if let Some(last) = self.out.last_mut() {
             last.raw = raw;
