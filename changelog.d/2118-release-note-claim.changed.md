@@ -1,0 +1,1 @@
+- Releasing the `pr:N` claim with a note that says merged now follows the rule of the `merged: #N` word: from the integrator, the human or a credentialed member it ends the PR, from anyone else the board shows "merged claimed by NAME, not confirmed" and the PR stays in open PRs and in the digest (#2118, follow-up of #2034).
