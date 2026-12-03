@@ -531,3 +531,66 @@ fn restoring_already_sealed_archived_text_puts_it_back_as_it_was() {
     assert!(raw_bodies(&s, "secret").iter().all(|b| is_sealed(b)));
     assert!(read_all(&s).contains(&"archived secret".to_string()));
 }
+
+// `words` matches prefixes on the text a reader sees (#2124): a sealed body is ciphertext on disk, so the match is on
+// the opened text, and only for a reader that holds the label's key. A reader without it matches nothing there.
+
+/// Words of a sealed label and of a plain one, plus chatter, in room `r`; and a word in another room.
+fn words_store() -> SqliteStore {
+    let s = store();
+    s.policy_set("sealed:secret", Some("1"), 1).unwrap();
+    s.set_label_keys(ring("secret", 0x33));
+    post(&s, ("r", "secret"), "pr: #7 sealed thing", 2);
+    post(&s, ("r", "secret"), "chatter about pr: #8", 3);
+    post(&s, ("r", "public"), "pr: #9 plain thing", 4);
+    post(&s, ("r", "secret"), "merged: #7", 5);
+    post(&s, ("other", "secret"), "pr: #10 other room", 6);
+    s
+}
+
+fn word_bodies(s: &SqliteStore) -> Vec<String> {
+    s.words("r", &["pr:", "merged:"])
+        .unwrap()
+        .into_iter()
+        .map(|m| m.body)
+        .collect()
+}
+
+#[test]
+fn words_finds_a_prefix_inside_a_sealed_body_for_a_reader_that_holds_the_key() {
+    let s = words_store();
+    assert!(raw_bodies(&s, "secret").iter().all(|b| is_sealed(b)));
+    assert_eq!(
+        word_bodies(&s),
+        vec!["pr: #7 sealed thing", "pr: #9 plain thing", "merged: #7"]
+    );
+    let got = s.words("r", &["pr:"]).unwrap();
+    assert_eq!(got.iter().map(|m| m.seq).collect::<Vec<_>>(), vec![1, 3]);
+    assert_eq!(got[0].label, "secret");
+}
+
+#[test]
+fn words_finds_nothing_in_a_sealed_body_for_a_reader_without_the_key_or_with_another_key() {
+    let s = words_store();
+    s.set_label_keys(LabelKeys::new());
+    assert_eq!(word_bodies(&s), vec!["pr: #9 plain thing"]);
+    s.set_label_keys(ring("secret", 0x44));
+    assert_eq!(word_bodies(&s), vec!["pr: #9 plain thing"]);
+    // a key for another label does not open this one
+    s.set_label_keys(ring("public", 0x33));
+    assert_eq!(word_bodies(&s), vec!["pr: #9 plain thing"]);
+}
+
+#[test]
+fn a_prefix_of_the_sealed_marker_or_the_note_matches_no_word_and_nothing_sealed_leaks() {
+    let s = words_store();
+    s.set_label_keys(LabelKeys::new());
+    assert!(s.words("r", &["klatch-sealed"]).unwrap().is_empty());
+    // what a reader sees in place of a sealed body it cannot open is not a word a caller can ask for, whether it
+    // holds no key or a key that does not open the text
+    for ring in [LabelKeys::new(), ring("secret", 0x44)] {
+        s.set_label_keys(ring);
+        let got = s.words("r", &["[sealed:"]).unwrap();
+        assert!(got.is_empty(), "{got:?}");
+    }
+}
