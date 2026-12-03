@@ -100,19 +100,8 @@ impl<S: Store> Gateway<S> {
     /// the store already keeps, nothing is collected here, and the result is for display only: nothing in the
     /// gateway, the admin acts or the launcher reads the level.
     pub(super) fn with_evidence(&self, members: &mut [MemberInfo]) -> Result<()> {
-        let now = self.now();
         for m in members {
-            let live_credential = self
-                .store
-                .credential(&m.name)?
-                .is_some_and(|c| !c.revoked && now < c.expires);
-            m.evidence = if live_credential {
-                crate::domain::EvidenceLevel::Credentialed
-            } else if self.store.session_of_member(&m.name)?.is_some() {
-                crate::domain::EvidenceLevel::Evidenced
-            } else {
-                crate::domain::EvidenceLevel::Unverified
-            };
+            m.evidence = self.evidence_of(&m.name)?;
         }
         Ok(())
     }
@@ -132,6 +121,29 @@ impl<S: Store> Gateway<S> {
             };
         }
         Ok(())
+    }
+
+    /// The evidence level of one member, from what the store already keeps.
+    fn evidence_of(&self, name: &str) -> Result<crate::domain::EvidenceLevel> {
+        let live_credential = self
+            .store
+            .credential(name)?
+            .is_some_and(|c| !c.revoked && self.now() < c.expires);
+        Ok(if live_credential {
+            crate::domain::EvidenceLevel::Credentialed
+        } else if self.store.session_of_member(name)?.is_some() {
+            crate::domain::EvidenceLevel::Evidenced
+        } else {
+            crate::domain::EvidenceLevel::Unverified
+        })
+    }
+
+    /// Whether `name` holds a live credential a human issued (#2034). The one reader of the level that is not a
+    /// display of the level itself: the board uses it to tell a confirmed `merged:` word from a claim. It is read when
+    /// the board is built, so a credential revoked or expired later stops counting. Never an admin or launcher act:
+    /// `tests/evidence_level_is_display_only.rs` lists the only files that may call it.
+    pub(super) fn is_credentialed(&self, name: &str) -> Result<bool> {
+        Ok(self.evidence_of(name)? == crate::domain::EvidenceLevel::Credentialed)
     }
 
     /// The one overlay that marks flagged senders on what a reader is returned (#990, #878): `read`, `wait` and the

@@ -59,6 +59,7 @@ mod member_surface;
 mod members;
 mod merge_claim;
 mod merge_queue;
+mod merged_claim;
 mod mute;
 mod my_role;
 mod notify;

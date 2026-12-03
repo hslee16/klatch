@@ -39,9 +39,25 @@ impl<S: Store> Gateway<S> {
                 vouched.push(who.to_string());
             }
         }
+        // a `merged:` word also ends a PR from a credentialed member (#2034); asked once per sender, read now like a role
+        let mut credentialed: Vec<String> = Vec::new();
+        let mut asked: Vec<&str> = Vec::new();
+        for m in words
+            .iter()
+            .filter(|m| m.body.starts_with(crate::domain::MERGED_PREFIX))
+        {
+            let who = m.sender.as_str();
+            if !asked.contains(&who) {
+                asked.push(who);
+                if self.is_credentialed(who)? {
+                    credentialed.push(who.to_string());
+                }
+            }
+        }
         let trusted = |who: &str| vouched.iter().any(|v| v == who);
+        let confirms = |who: &str| credentialed.iter().any(|c| c == who);
         let halt = crate::domain::merge_halt(&words, &trusted);
-        let mut queue = crate::domain::merge_queue(&words, &trusted);
+        let mut queue = crate::domain::merge_queue(&words, &trusted, &confirms);
         for e in &mut queue {
             let path = e.path();
             e.owner = claims
