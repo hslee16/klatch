@@ -264,7 +264,10 @@ mod tests {
     }
 
     /// `run` is `run_with` over the production candidate list (`run` also reads the real registry, which a test must
-    /// not), so only that delegation is pinned by the text of `run`.
+    /// not), so only that delegation is pinned by the text of `run`. #1692 mutant M7 (the doctor skipping the process
+    /// table check) is killed by behaviour: `run_with` is the whole of `run` apart from the candidate list, and the test
+    /// above turns red when `run_with` does not call `check_process_table_in`; a `run` that passed other candidates is
+    /// what this text pin catches.
     #[test]
     fn run_uses_the_production_ps_candidates() {
         let source = include_str!("mod.rs");
