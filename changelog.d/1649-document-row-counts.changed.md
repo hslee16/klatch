@@ -1,0 +1,1 @@
+- The behind-a-tunnel recipe now says that a forwarded-ignored audit row can show a name count above the requests= count of the same row (the shutdown row carries what earlier rows held back) while the totals across rows reconcile (#1649).
