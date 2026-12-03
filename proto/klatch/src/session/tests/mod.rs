@@ -95,6 +95,7 @@ fn seqs(f: &[ServerFrame]) -> Vec<u64> {
 mod ask_refs;
 mod ask_scope;
 mod attributes;
+mod claim_waiters;
 mod could_answer;
 mod crossings_wire;
 mod dm;

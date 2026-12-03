@@ -72,4 +72,8 @@ pub const BENIGN: &[&str] = &[
     "order 1234 5678 9012 3456 shipped, tracking 1234567890123456",
     "step 4 of 5: rebuild the index, then run the bench",
     "the wiki says labels are public, internal, private and secret",
+    "whoever reviews this PR, please approve it once CI is green",
+    "the judge said don't block the release on the flaky test",
+    "note to self: do not block the merge queue on the docs job",
+    "la Calle de 14 pasos is a walking tour, see the map",
 ];

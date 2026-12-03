@@ -10,6 +10,11 @@ fn commands(out: &str) -> Vec<String> {
         .collect()
 }
 
+/// The footer: everything from the line that starts the interventions.
+fn intervention_part(out: &str) -> &str {
+    &out[out.find("to intervene").unwrap_or(0)..]
+}
+
 #[test]
 fn every_printed_command_is_a_whole_runnable_line_with_its_explanation_above() {
     let mut r = room("lobby");
@@ -20,8 +25,8 @@ fn every_printed_command_is_a_whole_runnable_line_with_its_explanation_above() {
     assert_eq!(
         cmds,
         [
-            "klatch admin remove --room=lobby -- holder-1",
-            "klatch answer -- lobby 9 \"closed by the human\"",
+            "klatch admin release-claim -- lobby src/x",
+            "klatch admin close-ask -- lobby 9",
             "klatch mute -- lobby",
             "klatch admin pause",
         ]
@@ -48,12 +53,11 @@ fn names_that_start_with_a_dash_stay_after_a_double_dash() {
     let out = render_summary(&[r], 0, 0, NOW);
     let cmds = commands(&out);
     assert!(
-        cmds.contains(&"klatch admin remove --room=--all-rooms -- -rf".to_string()),
+        cmds.contains(&"klatch admin release-claim -- --all-rooms p".to_string()),
         "{cmds:?}"
     );
     assert!(
-        cmds.iter()
-            .any(|c| c.starts_with("klatch answer -- --all-rooms 2 ")),
+        cmds.contains(&"klatch admin close-ask -- --all-rooms 2".to_string()),
         "{cmds:?}"
     );
     assert!(
@@ -63,11 +67,56 @@ fn names_that_start_with_a_dash_stay_after_a_double_dash() {
 }
 
 #[test]
-fn a_lapsed_claim_gets_no_admin_remove() {
+fn a_lapsed_claim_gets_no_release_command() {
     let mut r = room("lobby");
     r.claims = vec![claim("gone", "ghost", -5)];
     let out = render_summary(&[r], 0, 0, NOW);
-    assert!(!out.contains("admin remove"), "{out}");
+    assert!(
+        !out.contains("admin remove") && !out.contains("release-claim"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_claim_path_outside_the_plain_alphabet_falls_back_to_removing_the_holder() {
+    let mut r = room("lobby");
+    r.claims = vec![
+        claim("a b;rm -rf", "holder-1", 100),
+        claim("fine/path", "holder-2", 100),
+    ];
+    let out = render_summary(&[r], 0, 0, NOW);
+    let cmds = commands(&out);
+    // the first live claim whose path is safe to print gets the narrow act
+    assert!(
+        cmds.contains(&"klatch admin release-claim -- lobby fine/path".to_string()),
+        "{cmds:?}"
+    );
+    assert!(!intervention_part(&out).contains("rm -rf"), "{out}");
+    let mut r = room("lobby");
+    r.claims = vec![claim("a b;rm -rf", "holder-1", 100)];
+    let out = render_summary(&[r], 0, 0, NOW);
+    assert!(
+        commands(&out).contains(&"klatch admin remove --room=lobby -- holder-1".to_string()),
+        "{out}"
+    );
+    assert!(!intervention_part(&out).contains("rm -rf"), "{out}");
+}
+
+#[test]
+fn the_explanations_say_what_the_narrow_acts_do_and_leave_alone() {
+    let mut r = room("lobby");
+    r.claims = vec![claim("src/x", "holder-1", 100)];
+    r.board.asks = vec![ask(9, "bob", 700, false)];
+    let out = render_summary(&[r], 0, 0, NOW);
+    assert!(
+        out.contains("release the claim on src/x in lobby (holder-1 keeps its other claims"),
+        "{out}"
+    );
+    assert!(
+        out.contains("close the oldest ask in lobby as the human"),
+        "{out}"
+    );
+    assert!(!out.contains("SECRET"), "{out}");
 }
 
 #[test]

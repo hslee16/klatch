@@ -22,6 +22,14 @@ Error: no admin passphrase is set; run `klatch admin init-passphrase` at a termi
 Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
 (ended: refused)
 
+### $ klatch admin release-claim r src/a.rs
+Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
+(ended: refused)
+
+### $ klatch admin close-ask r 1
+Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
+(ended: refused)
+
 ### $ klatch admin label r private
 Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
 (ended: refused)

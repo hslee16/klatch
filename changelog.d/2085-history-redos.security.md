@@ -1,0 +1,1 @@
+- coordbench `history.py`: the `git log/show/commit/add...` command classifiers no longer use regexes that backtrack exponentially on a crafted command line (CodeQL py/redos alerts 11, 12, 13); they split the command into words and decide each once, with the same answers as before (#2085, #2078).

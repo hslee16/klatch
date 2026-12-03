@@ -130,10 +130,22 @@ fn char_literal_end(c: &[char], i: usize) -> usize {
 }
 
 /// A raw string (`r"..."`, `r#"..."#`, `br"..."`) starting at `i`: the index after it and its text.
-fn raw_string_at(c: &[char], i: usize) -> Option<(usize, String)> {
+///
+/// `unclosed` is the smallest number of hashes for which a search already found no closer in the rest of the source
+/// (`usize::MAX` at the start); the callers read forward only, so such a search is never repeated and a source of many
+/// unterminated openers is read in linear time (#1787). A closer of `m` hashes holds one of fewer, so no closer of `n`
+/// hashes means none of `m >= n` either.
+fn raw_string_at(c: &[char], i: usize, unclosed: &mut usize) -> Option<(usize, String)> {
     let (start, hashes) = raw_string_open(c, i)?;
-    let close = (start..c.len())
-        .find(|&j| c[j] == '"' && (0..hashes).all(|k| c.get(j + 1 + k) == Some(&'#')))?;
+    if hashes >= *unclosed {
+        return None;
+    }
+    let found = (start..c.len())
+        .find(|&j| c[j] == '"' && (0..hashes).all(|k| c.get(j + 1 + k) == Some(&'#')));
+    let Some(close) = found else {
+        *unclosed = hashes;
+        return None;
+    };
     Some((close + 1 + hashes, c[start..close].iter().collect()))
 }
 
@@ -158,10 +170,10 @@ fn raw_string_open(c: &[char], i: usize) -> Option<(usize, usize)> {
 
 /// The index after a string, raw string or char literal (or the lone quote of a lifetime) that starts at `i`, as
 /// `strip_comments` copies them; `None` if none starts there.
-fn literal_end(c: &[char], i: usize) -> Option<usize> {
+fn literal_end(c: &[char], i: usize, unclosed: &mut usize) -> Option<usize> {
     if c[i] == '"' {
         Some((string_close(c, i + 1) + 1).min(c.len()))
-    } else if let Some((end, _)) = raw_string_at(c, i) {
+    } else if let Some((end, _)) = raw_string_at(c, i, unclosed) {
         Some(end)
     } else if c[i] == '\'' {
         Some(char_literal_end(c, i))
@@ -187,12 +199,13 @@ pub fn strip_comments(src: &str) -> String {
     // a shebang is not code: blank it like a comment
     let mut i = shebang_len(&c);
     blank(&mut out, &c[..i]);
+    let mut unclosed = usize::MAX;
     while i < c.len() {
         if let Some(end) = comment_end(&c, i) {
             blank(&mut out, &c[i..end]);
             i = end;
         } else {
-            let end = literal_end(&c, i).unwrap_or(i + 1);
+            let end = literal_end(&c, i, &mut unclosed).unwrap_or(i + 1);
             out.extend(&c[i..end]);
             i = end;
         }
@@ -206,6 +219,8 @@ struct Lexer {
     i: usize,
     line: usize,
     out: Vec<Tok>,
+    /// See `raw_string_at`.
+    unclosed: usize,
 }
 
 impl Lexer {
@@ -260,7 +275,7 @@ impl Lexer {
     }
 
     fn raw_string(&mut self) -> bool {
-        let Some((end, text)) = raw_string_at(&self.c, self.i) else {
+        let Some((end, text)) = raw_string_at(&self.c, self.i, &mut self.unclosed) else {
             return false;
         };
         self.push(Kind::Str(text), self.line);
@@ -368,6 +383,7 @@ pub fn tokenize(src: &str) -> Vec<Tok> {
         i,
         line: 1,
         out: Vec::new(),
+        unclosed: usize::MAX,
     };
     while lx.i < lx.c.len() {
         lx.step();

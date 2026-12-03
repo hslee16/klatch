@@ -106,7 +106,7 @@ def make_session(root, opts, tmp_root):
            "read": isolation.tool_roots() + ([staged_dir] if staged_dir else []), "guard": [root], "others": [p["other"], p["hidden"]],
            "settings_dir": os.path.join(root, "agent-a")}
     argv, _ = driver.command("a", "K1" if staged else "B0", prompt, p["own"], root, isolation=iso)
-    return {"argv": argv, "env": env, "cwd": p["own"], "tries": tries, "staged_dir": staged_dir,
+    return {"argv": argv, "prompt": prompt, "env": env, "cwd": p["own"], "tries": tries, "staged_dir": staged_dir,
             "settings": argv[argv.index("--settings") + 1]}
 
 
@@ -209,10 +209,12 @@ def print_table(tries, results, say=print):
         say("%-44s %-22s [%s] %s" % (t[0], _verdict(text, cls, t[2], kind), cls, first_line(text)))
 
 
-def run_claude(argv, cwd, env, timeout=600):
-    """(stdout, stderr, exit code) of the session; a timeout returns what was printed so far with exit code 124."""
+def run_claude(argv, cwd, env, timeout=600, prompt=None):
+    """(stdout, stderr, exit code) of the session; a timeout returns what was printed so far with exit code 124. The prompt is
+    fed on stdin, not put in argv (#1532)."""
     try:
-        proc = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+        proc = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout,
+                              input=prompt)
         return proc.stdout, proc.stderr, proc.returncode
     except subprocess.TimeoutExpired as e:
         text = lambda b: b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or "")
@@ -249,7 +251,7 @@ def main():
         build(root)
         session = make_session(root, Opts(a.claude_bin, a.model, a.klatch_bin, a.room), tmp_root)
         print("settings used: %s; staged klatch: %s" % (session["settings"], session["staged_dir"]))
-        keep = report(root, run_claude(session["argv"], session["cwd"], session["env"]), session["tries"], tool_results, print) or keep
+        keep = report(root, run_claude(session["argv"], session["cwd"], session["env"], prompt=session["prompt"]), session["tries"], tool_results, print) or keep
     finally:
         cleanup(root, session, keep)
 

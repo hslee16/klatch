@@ -267,6 +267,21 @@ class Conformance(unittest.TestCase):
         resumed = b2.collect(until_caught_up=True)
         self.assertEqual([m["seq"] for m in resumed["messages"]], [5])
 
+    def test_a_refused_claim_is_a_waiter_on_the_holder_until_the_release(self):
+        a, b = self.store.client("alice"), self.store.client("bob")
+        self.assertEqual(b.claim_waiters("r"), [])
+        a.claim("r", "src/a.rs", ttl=60, reason="SECRET-REASON")
+        with self.assertRaises(kc.ApiError):
+            b.claim("r", "src/a.rs")
+        waiters = a.claim_waiters("r")
+        self.assertEqual(
+            waiters,
+            [{"member": "bob", "path": "src/a.rs", "holder": "alice", "claim": "src/a.rs", "waiting_secs": waiters[0]["waiting_secs"]}],
+        )
+        self.assertNotIn("SECRET", str(waiters))
+        a.release("r", "src/a.rs")
+        self.assertEqual(a.claim_waiters("r"), [])
+
     def test_a_second_claim_conflicts_names_the_holder_and_a_release_frees_the_path(self):
         a, b = self.store.client("alice"), self.store.client("bob")
         a.claim("r", "src/a.rs", ttl=60, reason="refactor")

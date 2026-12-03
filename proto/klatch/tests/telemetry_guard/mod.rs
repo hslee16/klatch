@@ -10,6 +10,7 @@
 #[cfg(test)]
 mod allowance_tests;
 pub mod allowed;
+pub mod cfg_flag;
 pub mod corpus;
 pub mod deps;
 pub mod features;
@@ -45,6 +46,8 @@ pub mod shell;
 mod shell_tests;
 #[cfg(test)]
 mod source_tests;
+#[cfg(test)]
+mod survivors_2065;
 
 use std::path::{Path, PathBuf};
 

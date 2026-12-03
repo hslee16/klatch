@@ -259,6 +259,14 @@ const BIT_STRING: u8 = 0x03;
 /// is not where X.509 puts its fields, with anything after it, or with a length that is not definite and minimal.
 /// It reads the NAME only: it never checks a signature, a validity or a key usage, because a name match is not a trust
 /// decision (the certificates this is read from are never trust anchors).
+///
+/// Two leniencies are deliberate (#1648, owner may still choose to tighten them): the CONTENT of the `[0]` version
+/// element is not read (any well formed `[0]` element is skipped, so a version outside {0, 1, 2} is accepted), and the
+/// elements after the subject are not read here (the key info is checked by [`subject_and_key_of`], the rest of
+/// `tbsCertificate` is not checked at all). Both are accepted because the file only decides which CRL issuer names pass
+/// the start check; it grants no trust, and a certificate with a bad version or tail is no more dangerous than a valid
+/// one. Requiring a well formed rest would refuse a file that is accepted today. Pinned by
+/// `a_version_value_and_the_elements_after_the_subject_are_not_read` in `der_cert_tests.rs`.
 #[cfg(test)]
 pub fn subject_of(cert: &[u8]) -> Option<&[u8]> {
     let (subject, _) = subject_and_after(cert)?;

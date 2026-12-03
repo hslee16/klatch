@@ -8,6 +8,7 @@ use crate::store::areas::*;
 use std::rc::Rc;
 
 mod admin_acts;
+mod admin_release_close;
 mod admin_role;
 mod anchors;
 mod ask_refs;
@@ -21,6 +22,7 @@ mod canary_surfaces;
 mod claim_age;
 mod claim_chars;
 mod claim_edges;
+mod claim_waiters;
 mod claims;
 mod could_answer;
 mod credential_renewal;

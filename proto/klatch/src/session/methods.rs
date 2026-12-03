@@ -352,6 +352,17 @@ fn claims_json(cs: &[Claim]) -> Value {
     json!({ "claims": cs.iter().map(one).collect::<Vec<_>>() })
 }
 
+/// Who waits on a live claim, as the wire shows it (#1725): names, paths and seconds, no reason.
+fn claim_waiters_json(ws: &[crate::domain::ClaimWait]) -> Value {
+    let one = |w: &crate::domain::ClaimWait| {
+        json!({
+            "member": w.member, "path": w.path, "holder": w.holder,
+            "claim": w.claim, "waiting_secs": w.waiting_secs
+        })
+    };
+    json!({ "waiters": ws.iter().map(one).collect::<Vec<_>>() })
+}
+
 /// The stuck-case events as the wire shows them (#271): a kind, a stable key, and ids, names and numbers; no text.
 fn stuck_json(events: &[crate::domain::StuckEvent]) -> Value {
     use crate::domain::StuckEvent;
@@ -458,7 +469,9 @@ pub(crate) fn handle<S: Store>(
         | "kind"
         | "label_order"
         | "prune" => handle_rooms(g, who, call, harness),
-        "claim" | "release" | "claims" | "stuck" | "could_answer" => handle_claims(g, who, call),
+        "claim" | "release" | "claims" | "claim_waiters" | "stuck" | "could_answer" => {
+            handle_claims(g, who, call)
+        }
         "role_act" | "review_next" | "review_verdict" => {
             crate::session::role_methods::handle(g, who, call)
         }
@@ -641,6 +654,10 @@ fn handle_claims<S: Store>(g: &Gateway<S>, who: &Principal, call: Call) -> Vec<S
             empty,
         ),
         "claims" => call.run(|p: RoomParams| g.claims(who, &p.room), |cs| claims_json(&cs)),
+        "claim_waiters" => call.run(
+            |p: RoomParams| g.claim_waiters(who, &p.room),
+            |ws| claim_waiters_json(&ws),
+        ),
         "stuck" => call.run(|p: RoomParams| g.stuck(who, &p.room), |ev| stuck_json(&ev)),
         "could_answer" => call.run(
             |p: CouldAnswerParams| g.could_answer(who, &p.room, &p.member, p.ask),

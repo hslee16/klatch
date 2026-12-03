@@ -32,6 +32,8 @@ def parse_claude_version(text):
 
 
 class Driver:
+    prompt_on_stdin = False  # True: the prompt is not in argv, the harness feeds it on the process's stdin (#1532)
+
     name = "driver"
     lists_logs = False
     passthrough = ()
@@ -88,6 +90,7 @@ class FakeDriver(Driver):
 
 class ClaudeDriver(Driver):
     name = "claude"
+    prompt_on_stdin = True  # `ps -ww` shows every argument of every agent of the user; the prompt names the agent's paths (#1532)
     passthrough = ("ANTHROPIC_API_KEY",)
 
     def __init__(self, claude_bin, model, max_turns, per_agent_usd, klatch_bin=None):
@@ -144,7 +147,7 @@ class ClaudeDriver(Driver):
 
     def command(self, name, arm, prompt, cwd, out_dir, session=1, max_turns=None, role=None, model=None, max_usd=None,
                 isolation=None):
-        argv = [self.claude_bin, "-p", prompt, "--model", model or self.model, "--setting-sources", "local",
+        argv = [self.claude_bin, "-p", "--model", model or self.model, "--setting-sources", "local",
                 "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
                 "--permission-mode", "acceptEdits", "--allowedTools"] + self.allowed_tools(arm, role) + [
                 "--max-budget-usd", "%.2f" % (self.per_agent_usd if max_usd is None else max_usd), "--max-turns", str(max_turns or self.max_turns),

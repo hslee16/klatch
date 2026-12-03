@@ -520,7 +520,27 @@ fn url_password(text: &str) -> bool {
             .rsplit_once('@')
             .and_then(|(info, _)| info.split_once(':'))
             .is_some_and(|(_, pw)| real_password(pw))
+            || unescaped_userinfo_password(rest)
     })
+}
+
+/// `user:pa#ss@host`: a password that holds `#` or `?`, which cut the authority short above (#2073). The user must be a
+/// plain name (so `host:8080?x=a@b` is not `user:password`), and a port followed by `?` or `#` is a port.
+fn unescaped_userinfo_password(rest: &str) -> bool {
+    let token = rest.split(char::is_whitespace).next().unwrap_or("");
+    let Some((info, _)) = token.split_once('@') else {
+        return false;
+    };
+    let Some((user, pw)) = info.split_once(':') else {
+        return false;
+    };
+    let plain_user = !user.is_empty()
+        && user
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '~' | '%' | '+' | '-'));
+    let after_digits = pw.trim_start_matches(|c: char| c.is_ascii_digit());
+    let a_port = after_digits.len() < pw.len() && after_digits.starts_with(['?', '#']);
+    plain_user && !pw.contains('/') && !a_port && real_password(pw)
 }
 
 /// `-u user:PASSWORD` or `--user user:PASSWORD` in a text that mentions curl.
@@ -663,6 +683,28 @@ fn long_base64(v: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2073: a password with `#` or `?` in it is not a URL fragment or query; the userinfo still holds a secret.
+    #[test]
+    fn a_connection_url_password_with_a_hash_or_question_mark_is_still_a_password() {
+        for text in [
+            "DB_URL=postgres://ingest:abcdefg#hijklmn@203.0.113.30:5432/ingest",
+            "DB_URL=postgres://ingest:abcdefg?hijklmn@203.0.113.30:5432/ingest",
+            "worker env dump: redis://default:Zq8!rT#2xK@cache.example.net:6379",
+        ] {
+            assert_eq!(credential_kind(text), Some("a password"), "{text}");
+        }
+        for text in [
+            "see https://example.com:8080?next=a@b.org for it",
+            "see https://example.com:8080#frag@x for it",
+            "https://example.com?a=1&b=x:y@z is the callback",
+            "https://example.com/#top and mail me@example.org",
+            "https://github.com/@user/repo#readme",
+            "postgres://user:#@host/db",
+        ] {
+            assert_eq!(credential_kind(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn well_known_credential_shapes_are_recognised_by_kind() {

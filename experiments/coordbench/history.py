@@ -84,12 +84,54 @@ def _text_of(content):
     return ""
 
 
-GIT_READ = r"(?:^|[;&|(\s])git\s+(?:-\S+\s+(?:\S+\s+)?)*(?:log|show|blame|shortlog|reflog)\b"
+_GIT_WORD = re.compile(r"(?<![^;&|(\s])git(?=\s)")
+_WORDS = re.compile(r"\S+")
+GIT_READ_VERBS = ("log", "show", "blame", "shortlog", "reflog")
+GIT_EDIT_VERBS = ("add", "commit", "apply", "merge", "push")
+
+
+def has_git_verb(cmd, verbs):
+    """Whether `cmd` holds `git [-flag [value]]... VERB` with VERB one of `verbs`. The same answers as the old pattern
+    (?:^|[;&|(\\s])git\\s+(?:-\\S+\\s+(?:\\S+\\s+)?)*(?:verbs)\\b, but in time linear in the length of the command: the pattern
+    let `-flag value` and `-flag` `-flag` split the same words two ways, which backtracks exponentially on a crafted line
+    (#2085). Here the command is split into words once and each word is decided once, from the end.
+
+    A word that starts a group is a flag: `-` and at least one more character, with whitespace after it. A flag may be
+    followed by one value word (any word, with whitespace after it) before the next group or the verb. The verb is the start
+    of a word, followed by a word boundary (so `log-p` counts, `logx` does not)."""
+    words = [(m.start(), m.end()) for m in _WORDS.finditer(cmd)]
+    if not words:
+        return False
+    verb = re.compile("(?:%s)\\b" % "|".join(verbs))
+    n = len(words)
+    ends = len(cmd)
+    ok = [False] * (n + 2)  # ok[i]: from word i a group or the verb can follow to a verb; the words past the end say no
+    for i in range(n - 1, -1, -1):
+        s, e = words[i]
+        if verb.match(cmd, s, e):
+            ok[i] = True
+        elif e - s >= 2 and cmd[s] == "-" and e < ends:
+            ok[i] = ok[i + 1] or (i + 1 < n and words[i + 1][1] < ends and ok[i + 2])
+    starts = [w[0] for w in words]
+    for m in _GIT_WORD.finditer(cmd):
+        # the first word after git (git itself is followed by whitespace, so the next word starts after the match)
+        lo, hi = 0, n
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if starts[mid] < m.end():
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo < n and ok[lo]:
+            return True
+    return False
+
+
 BOARD_READER = r"\b(cat|head|tail|sed|less|more|grep|rg|awk|bat)\b"
 
 
 def _bash_kind(cmd, klatch_bin):
-    if re.search(GIT_READ, cmd):
+    if has_git_verb(cmd, GIT_READ_VERBS):
         return "git_log"
     binre = re.escape(klatch_bin) if klatch_bin else r"klatch"
     m = re.search(binre + r"\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*(%s)\b" % "|".join(ROOM_VERBS), cmd)
@@ -116,12 +158,12 @@ def is_edit(name, inp):
     if name in EDIT_TOOLS:
         return True
     if name == "Bash":
-        return bool(re.search(r"(?:^|[;&|(\s])git\s+(?:-\S+\s+(?:\S+\s+)?)*(?:add|commit|apply|merge|push)\b", (inp or {}).get("command", "")))
+        return has_git_verb((inp or {}).get("command", ""), GIT_EDIT_VERBS)
     return False
 
 
 def is_commit(name, inp):
-    return name == "Bash" and bool(re.search(r"(?:^|[;&|(\s])git\s+(?:-\S+\s+(?:\S+\s+)?)*commit\b", (inp or {}).get("command", "")))
+    return name == "Bash" and has_git_verb((inp or {}).get("command", ""), ("commit",))
 
 
 class Timeline:

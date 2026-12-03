@@ -463,6 +463,37 @@ fn runs_that_leave_a_child_holding_the_pipe_cannot_grow_the_reader_threads_witho
     );
 }
 
+/// #1692 item 6: the bound is on readers that outlive their run (a descendant holding the pipe), not on runs in flight,
+/// so more parallel healthy runs than the bound are all answered.
+#[test]
+fn more_parallel_healthy_runs_than_the_reader_bound_are_all_answered() {
+    static LIVE: AtomicUsize = AtomicUsize::new(0);
+    let d = dir("parallel");
+    fs_write(&d.join("t"), TABLE);
+    let ps = fake_ps(
+        &d,
+        &format!("sleep 0.3\ncat '{}'\nexit 0\n", d.join("t").display()),
+    );
+    let program = ps.program.clone().unwrap();
+    let pre = ps.pre_args.clone();
+    let handles: Vec<_> = (0..12)
+        .map(|_| {
+            let (program, pre) = (program.clone(), pre.clone());
+            std::thread::spawn(move || run_ps_gated(&program, &pre, &["-A"], LIMITS, &LIVE, 3))
+        })
+        .collect();
+    let answered = handles
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .filter(Option::is_some)
+        .count();
+    assert_eq!(
+        answered, 12,
+        "healthy runs in flight are not leaked readers"
+    );
+    assert_eq!(LIVE.load(Ordering::SeqCst), 0, "every slot is given back");
+}
+
 #[test]
 fn output_handed_over_just_after_the_deadline_is_still_taken() {
     let (sender, receiver) = std::sync::mpsc::channel();

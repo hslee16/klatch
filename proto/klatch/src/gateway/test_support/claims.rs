@@ -99,6 +99,11 @@ impl ClaimStore for SpyStore {
         self.inner.wait_cycles(room, now)
     }
 
+    fn claim_waits(&self, room: &str, now: i64) -> Result<Vec<crate::domain::ClaimWait>> {
+        self.gate()?;
+        self.inner.claim_waits(room, now)
+    }
+
     fn note_yield_release(&self, room: &str, owner: &str, path: &str, now: i64) -> Result<()> {
         self.gate()?;
         self.inner.note_yield_release(room, owner, path, now)

@@ -418,7 +418,8 @@ bug.
   store could not be created, the model API returned an outage error for a whole run, the harness crashed, a provider
   rate-limit stopped a run for reasons unrelated to the agents' work, or an arm text version mismatch. The run is kept with
   `valid: false` and a written reason in `notes`, and rerun once with the same seed and a new run id that cites the
-  invalid one. A run is never marked invalid because its result is bad or surprising. The report states the count of
+  invalid one (`rerun.py RECORD --reason TEXT` prints that command; run.py takes `--supersedes RUN_ID --rerun-reason TEXT` and
+  writes them to the record's `supersedes` and `notes`, #1399). A run is never marked invalid because its result is bad or surprising. The report states the count of
   invalid runs per arm, and an arm with more than 20 percent invalid is flagged.
 - A run in which an agent touched a path outside its own directories (the post-run scan, section 11) is invalid with the
   hits in `notes` and in the record's `isolation` object; it is rerun like any invalid run.

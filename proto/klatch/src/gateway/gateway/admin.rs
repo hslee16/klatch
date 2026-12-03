@@ -3,7 +3,7 @@
 //! a record of each act.
 
 use super::*;
-use crate::store::NewAudit;
+use crate::store::{NewAudit, NewMessage};
 
 impl<S: Store> Gateway<S> {
     /// One administrative act: ask the guard, do it, and keep a record. Who may administer is decided by the
@@ -81,6 +81,69 @@ impl<S: Store> Gateway<S> {
                 "removed from {} room(s), {released} claim(s) released",
                 rooms.len()
             ))
+        })
+    }
+
+    /// Let go of the one live claim on exactly `path` in `room`, whoever holds it (#1725), through the store's own
+    /// release, so the holder's other claims stay. Refused when no live claim is on that path. The audit row names the
+    /// room, the path and the holder, never the claim's reason.
+    pub fn admin_release_claim(&self, who: &Principal, room: &str, path: &str) -> Result<()> {
+        check_room(room)?;
+        check_release_path(path)?;
+        let path = crate::domain::canonical_claim_path(path);
+        self.administer(who, ("release-claim", &format!("{room}/{path}")), |now| {
+            let held = self
+                .store
+                .claims(room, now)?
+                .into_iter()
+                .find(|c| c.path == path)
+                .ok_or_else(|| {
+                    Error::NotFound(format!(
+                        "no live claim on {} in {}",
+                        shown(&path),
+                        shown(room)
+                    ))
+                })?;
+            self.store.release_at(room, &held.owner, &path, now)?;
+            Ok(format!("held by {}", shown(&held.owner)))
+        })
+    }
+
+    /// End exactly ask `n` of `room` as the human's close (#1725): the standard `closed #N unresolved` word, posted as
+    /// the human (`HUMAN_CLOSER`), so the board, `klatch asks` and the usage statistics read it through the one close
+    /// fold (`close_counts`), a `review:` ask included. Refused when `n` is not an open ask of the room. The audit row
+    /// names the room, the number and the asker, never the ask's text.
+    pub fn admin_close_ask(&self, who: &Principal, room: &str, n: i64) -> Result<()> {
+        check_room(room)?;
+        if n < 1 {
+            return Err(Error::Invalid("an ask number is 1 or more".into()));
+        }
+        self.administer(who, ("close-ask", &format!("{room}/{n}")), |now| {
+            let ask = self
+                .store
+                .open_asks(room, now)?
+                .into_iter()
+                .find(|a| a.seq == n)
+                .ok_or_else(|| {
+                    Error::NotFound(format!("#{n} is not an open ask in {}", shown(room)))
+                })?;
+            let label = self.room_label(room)?;
+            let body = format!("closed #{n} unresolved");
+            let message = NewMessage::new(
+                (room, crate::domain::HUMAN_CLOSER),
+                crate::domain::Attribution::Unattributed,
+                &label,
+                &body,
+            );
+            let posted = self.store.post_as(&message, now)?;
+            // a post marks its sender present; the human is no member of the room (nobody could reach it, and it
+            // would count as one that never read), so the row the post made goes again. Only a row: no claim, no
+            // cursor and no block belongs to the reserved name.
+            self.store
+                .remove_member(room, crate::domain::HUMAN_CLOSER, now)?;
+            self.notifier
+                .posted(room, posted.seq, crate::domain::HUMAN_CLOSER);
+            Ok(format!("asker {}", shown(&ask.sender)))
         })
     }
 

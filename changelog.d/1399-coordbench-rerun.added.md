@@ -1,0 +1,1 @@
+- coordbench: `run.py --supersedes RUN_ID --rerun-reason TEXT` records a rerun of an invalid run (the id in `supersedes`, the reason in `notes`), and `experiments/coordbench/rerun.py RECORD --reason TEXT` prints that command with the same seed and a new suite id; it refuses a valid run, a blank reason and a run already rerun (#1399).

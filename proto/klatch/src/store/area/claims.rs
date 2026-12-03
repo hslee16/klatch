@@ -130,6 +130,12 @@ pub trait ClaimStore {
         Ok(Vec::new())
     }
 
+    /// The members waiting on a live claim in the room now (#1725): each refused attempt still inside the wait window,
+    /// once per live claim that blocks it, ordered by member, path and holder. Read only. The default knows none.
+    fn claim_waits(&self, _room: &str, _now: i64) -> Result<Vec<crate::domain::ClaimWait>> {
+        Ok(Vec::new())
+    }
+
     /// Remember, before `owner` releases `path`, that it let go of a claim inside the window after it was a party to a
     /// claim deadlock (#909). The default remembers nothing.
     fn note_yield_release(&self, _room: &str, _owner: &str, _path: &str, _now: i64) -> Result<()> {

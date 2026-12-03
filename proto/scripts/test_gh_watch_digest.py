@@ -5,6 +5,7 @@ python3 -I proto/scripts/test_gh_watch.py (this file alone also runs). Shared fi
 receiver and feed modules live in gh_watch_testlib.py."""
 import ast
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -139,9 +140,14 @@ LOADED_BANNED_IMPORTS = {"subprocess", "socket", "http", "urllib", "requests", "
 LOADED_BANNED_WORDS = ("os.system", "os.popen", "eval(", "exec(", "shell=True", "importlib")
 
 
+# A banned-string scan, not URL sanitization: the host may sit anywhere in a string (a URL, a bare host, a prose
+# mention) and every position must be flagged, so an exact hostname comparison would weaken this guard.
+GITHUB_API_HOST = re.compile(r"api\.github\.com")
+
+
 def _looks_like_github_call(text):
     v = text.strip()
-    return v == "gh" or v.startswith("gh ") or "api.github.com" in v
+    return v == "gh" or v.startswith("gh ") or GITHUB_API_HOST.search(v) is not None
 
 
 def _loaded_module_findings(src):
@@ -152,6 +158,17 @@ def _loaded_module_findings(src):
     texts = [node.value for node in nodes if isinstance(node, ast.Constant) and isinstance(node.value, str)]
     return (sorted(imported & LOADED_BANNED_IMPORTS) + [v for v in texts if _looks_like_github_call(v)]
             + [w for w in LOADED_BANNED_WORDS if w in src])
+
+
+class LooksLikeGithubCallTests(unittest.TestCase):
+    def test_flags_the_host_at_any_position(self):
+        for v in ("https://api.github.com/repos", "https://evil.example/api.github.com",
+                  "https://api.github.com.evil.example", "api.github.com", "gh pr list", "gh"):
+            self.assertTrue(_looks_like_github_call(v), v)
+
+    def test_ignores_other_strings(self):
+        for v in ("https://example.com", "ghost", "apixgithubxcom"):
+            self.assertFalse(_looks_like_github_call(v), v)
 
 
 class SourceTests(unittest.TestCase):

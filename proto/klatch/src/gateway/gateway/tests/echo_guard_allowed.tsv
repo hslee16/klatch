@@ -244,3 +244,4 @@ keys/linux.rs	put	"<push_str>"	self.attrs(name)	the argument vector of the secre
 init/mod.rs	run	"--ensure-receivers: {e}; nothing was written"	e	the error of Ensure::resolved, which wraps every operator-typed path or argument in shown() (ensure_receivers.rs); a local CLI echo
 ensure_receivers.rs	run	"refused: {e}"	e	the error of resolve or check_arg, which wrap every operator-typed word in shown() (escaped, capped); one fixed status line a hook prints
 ensure_receivers.rs	run	"{PREFIX} {what}"	what	the line helper: a fixed prefix plus text built from fixed words and shown() values; the one status line
+gateway/gateway/admin.rs	admin_close_ask	"#{n} is not an open ask in {}"	n	an integer (checked to be 1 or more), formatted as digits; it carries no text of a caller

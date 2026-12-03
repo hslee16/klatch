@@ -182,6 +182,52 @@ impl Drop for Server {
     }
 }
 
+/// The largest reply body a test parses; the server's own answers are far smaller.
+const MAX_REPLY_BYTES: usize = 256 * 1024;
+
+/// The members a JSON-RPC 2.0 reply from `/mcp` may carry; any other member is a failure, not ignored.
+const RPC_MEMBERS: [&str; 4] = ["jsonrpc", "id", "result", "error"];
+
+/// Parse a JSON-RPC reply body: refuse one above `MAX_REPLY_BYTES` before parsing, deserialize into a JSON object (not an
+/// array or a scalar), and check the fixed shape (version `2.0`, an `id`, only the known members). Hands back the whole
+/// message as a `Value` for the tests to index.
+fn parse_reply(body: &str) -> Result<Value, String> {
+    if body.len() > MAX_REPLY_BYTES {
+        return Err(format!("reply of {} bytes is over the bound", body.len()));
+    }
+    let obj: serde_json::Map<String, Value> =
+        serde_json::from_str(body).map_err(|e| format!("{body:?}: {e}"))?;
+    if let Some(k) = obj.keys().find(|k| !RPC_MEMBERS.contains(&k.as_str())) {
+        return Err(format!("unknown member {k:?}"));
+    }
+    if obj.get("jsonrpc") != Some(&json!("2.0")) {
+        return Err(format!("jsonrpc is {:?}, not 2.0", obj.get("jsonrpc")));
+    }
+    if !obj.contains_key("id") {
+        return Err("no id".to_string());
+    }
+    Ok(Value::Object(obj))
+}
+
+#[test]
+fn parse_reply_accepts_a_json_rpc_reply_and_rejects_the_rest() {
+    let v = parse_reply(r#"{"jsonrpc":"2.0","id":4,"result":{}}"#).unwrap();
+    assert_eq!(v["id"], 4);
+    let v = parse_reply(r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"x"}}"#)
+        .unwrap();
+    assert_eq!(v["error"]["code"], -32700);
+    assert_eq!(v["id"], Value::Null);
+    assert!(parse_reply("{not json").is_err());
+    assert!(parse_reply("").is_err());
+    assert!(parse_reply(r#"{"jsonrpc":"2.0","id":1,"extra":true}"#).is_err());
+    assert!(parse_reply(r#"{"jsonrpc":"1.0","id":1,"result":{}}"#).is_err());
+    let big = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"result":"{}"}}"#,
+        "a".repeat(MAX_REPLY_BYTES)
+    );
+    assert!(parse_reply(&big).unwrap_err().contains("over the bound"));
+}
+
 /// One whole HTTP exchange: status, headers (names lower-cased) and body.
 struct Reply {
     status: u16,
@@ -452,7 +498,7 @@ fn rpc(who: Who, id: u64, method: &str, params: Value) -> Value {
         "{:?}",
         r.headers
     );
-    serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{:?}: {e}", r.body))
+    parse_reply(&r.body).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn call(who: Who, tool: &str, args: Value) -> Value {
@@ -640,7 +686,7 @@ fn bad_json_a_batch_and_an_unknown_method_get_json_rpc_errors() {
     let s = Server::started(&dir, &[]);
     let r = mcp_post((s.addr, "w-1", &token), &[], b"{not json");
     assert_eq!(r.status, 400);
-    let v: Value = serde_json::from_str(&r.body).unwrap();
+    let v = parse_reply(&r.body).unwrap();
     assert_eq!(v["error"]["code"], -32700, "{v}");
     assert_eq!(v["id"], Value::Null);
     // batches are gone from the 2025-06-18 revision
@@ -650,7 +696,7 @@ fn bad_json_a_batch_and_an_unknown_method_get_json_rpc_errors() {
         br#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#,
     );
     assert_eq!(r.status, 400);
-    let v: Value = serde_json::from_str(&r.body).unwrap();
+    let v = parse_reply(&r.body).unwrap();
     assert_eq!(v["error"]["code"], -32600, "{v}");
     let r = mcp_post((s.addr, "w-1", &token), &[], b"");
     assert_eq!(r.status, 400);
@@ -661,7 +707,7 @@ fn bad_json_a_batch_and_an_unknown_method_get_json_rpc_errors() {
     let pretty = "{\n \"jsonrpc\": \"2.0\",\n \"id\": 4,\n \"method\": \"ping\"\n}\n";
     let r = mcp_post((s.addr, "w-1", &token), &[], pretty.as_bytes());
     assert_eq!(r.status, 200, "{}", r.body);
-    assert_eq!(serde_json::from_str::<Value>(&r.body).unwrap()["id"], 4);
+    assert_eq!(parse_reply(&r.body).unwrap()["id"], 4);
 }
 
 #[test]

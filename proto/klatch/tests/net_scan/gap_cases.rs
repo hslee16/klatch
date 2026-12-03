@@ -62,6 +62,18 @@ pub const GAP_EVASIONS: &[(&str, &str)] = &[
         concat!("const FLAGS: &str = \"--cfg", " test\";\n"),
     ),
     ("naked_asm", "fn f() { core::arch::naked_asm!(\"ret\"); }\n"),
+    (
+        "a #[path] inside an inline mod (rustc resolves it against the mod's directory)",
+        "mod outer { #[path = \"../main.rs\"] mod inner; }\n",
+    ),
+    (
+        "a #[path] added by cfg_attr inside an inline mod",
+        "mod outer { #[cfg_attr(all(), path = \"../main.rs\")] mod inner; }\n",
+    ),
+    (
+        "a #[path] inside nested inline mods",
+        "mod a { fn f() {} mod b { #[path = \"../main.rs\"] mod c; } }\n",
+    ),
 ];
 
 /// The libc names the first lists missed (#1787 6): more resolvers, a file-to-socket copy, a resolver state and a program
@@ -113,6 +125,10 @@ pub const GAP_CLEAN: &[(&str, &str)] = &[
     (
         "an include of a string literal",
         "const T: &str = include_str!(concat!(env!(\"OUT_DIR\"), \"/t.txt\"));\n",
+    ),
+    (
+        "an inline mod beside a #[path] mod and after one",
+        "mod a { fn f() {} }\n#[path = \"../main.rs\"] mod b;\nmod c { fn g() {} }\n",
     ),
     (
         "a cfg_attr that adds a derive",

@@ -102,6 +102,49 @@ pub(super) fn path_waited_for(
 }
 
 impl SqliteStore {
+    /// The waits standing at `now`, read only (#1725): each refused claim within the window, once for every live
+    /// claim of another member that overlaps it in a colliding scope. A wait whose blockers are all gone is not listed.
+    pub(super) fn standing_claim_waits(
+        &self,
+        room: &str,
+        now: i64,
+    ) -> Result<Vec<crate::domain::ClaimWait>> {
+        let waits: Vec<(Wait, i64)> = self.rows(
+            "SELECT member,path,scope,ts FROM claim_waits WHERE room=?1 AND ts>=?2 ORDER BY member,path",
+            params![room, now - WAIT_WINDOW_SECS],
+            |r| {
+                Ok((
+                    Wait {
+                        member: r.get(0)?,
+                        path: r.get(1)?,
+                        scope: r.get(2)?,
+                    },
+                    r.get(3)?,
+                ))
+            },
+        )?;
+        let mut held = self.live_claims(room)?;
+        held.retain(|h| h.expires > now);
+        held.sort_by(|a, b| (&a.owner, &a.path).cmp(&(&b.owner, &b.path)));
+        let mut out = Vec::new();
+        for (w, ts) in &waits {
+            for h in held.iter().filter(|h| {
+                h.owner != w.member
+                    && claim_overlaps(&h.path, &w.path)
+                    && scopes_collide(&h.scope, &w.scope)
+            }) {
+                out.push(crate::domain::ClaimWait {
+                    member: w.member.clone(),
+                    path: w.path.clone(),
+                    holder: h.owner.clone(),
+                    claim: h.path.clone(),
+                    waiting_secs: (now - ts).max(0),
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// The cycles of waits standing at `now`, read only (#271): a wait (a refused claim within the window) whose
     /// blocking holder waits, directly or through others, for something the waiter holds is on a cycle. Waiters and
     /// holders joined by such an edge form one cycle's member set; each set is sorted, and the sets are sorted.

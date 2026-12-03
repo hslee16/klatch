@@ -123,6 +123,8 @@ mod tests_fold;
 #[cfg(test)]
 mod tests_fold_data;
 #[cfg(test)]
+mod tests_miss;
+#[cfg(test)]
 mod tests_precedence;
 #[cfg(test)]
 #[path = "tests_review.rs"]

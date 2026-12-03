@@ -182,6 +182,19 @@ impl Client {
         }))
     }
 
+    /// Who waits on a live claim in a room (#1725): one entry per refused claim still inside the wait window and per
+    /// live claim that blocks it, names, paths and seconds only.
+    pub fn claim_waiters(&mut self, room: &str) -> Result<Vec<ClaimWaiter>> {
+        let r = self.request("claim_waiters", json!({"room": room}))?;
+        Ok(array_of(&r["waiters"], |w| ClaimWaiter {
+            member: str_of(&w["member"]),
+            path: str_of(&w["path"]),
+            holder: str_of(&w["holder"]),
+            claim: str_of(&w["claim"]),
+            waiting_secs: w["waiting_secs"].as_i64().unwrap_or(0),
+        }))
+    }
+
     /// The stuck cases of a room as events (`stale_ask`, `nobody_capable`, `ask_cycle`, `claim_deadlock`, `long_exchange`, `dead_holder`, `possible_overwrite`, `lapsed_claim`): each a JSON
     /// object with a `kind`, a stable `key`, and ids, member names and numbers, never message text.
     pub fn stuck(&mut self, room: &str) -> Result<Vec<Value>> {

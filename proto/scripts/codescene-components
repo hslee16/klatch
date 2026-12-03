@@ -3,11 +3,18 @@
 
 The one source of truth is .codescene/components.json (the REST API payload shape: a list of {name, patterns}).
 
-  codescene-components csv     print the CSV for the UI import (no header; name,glob; one line per glob)
+  codescene-components csv     print the CSV for the UI import (no header; name,glob; one line per glob). The CSV import
+                               exists only in the on-prem Enterprise manual; CodeScene Cloud has no CSV import or export
+                               (enter the components in its Architectural Component Editor by hand)
   codescene-components json    print the API payload (--leading-slash prefixes every pattern with /)
+  --root-prefix DIR            (csv, json, apply) put DIR/ before every pattern: CodeScene names files with the
+                               repository root as the first path segment (klatch/proto/...), so patterns must begin
+                               with it; default empty
   codescene-components check   verify the exact partition against `git ls-files` (exit 1 and name the offending files)
   codescene-components apply   GET the current components, show the diff, and with --yes PUT the new ones (the PUT
-                               REPLACES all components); the human runs this, an agent never does
+                               REPLACES all components); the human runs this, an agent never does. UNVERIFIED: the
+                               documented PUT /v2/projects/{id}/components returned 404 on a real Cloud account while the
+                               GET of the same path returned 200 (#1542), so it may be refused for Cloud accounts
 
 Overlap rule assumed: CodeScene's behaviour for a file that matches two components is not documented, so the check
 refuses any overlap. A "source file" is *.rs, *.py, *.ts, *.sh or an extensionless file that starts with a shebang; every
@@ -137,9 +144,15 @@ def check(root, components):
     return problems, counts
 
 
-def payload(components, leading_slash):
+def prefixed(pattern, root_prefix):
+    pattern = pattern.lstrip("/")
+    root_prefix = (root_prefix or "").strip("/")
+    return root_prefix + "/" + pattern if root_prefix else pattern
+
+
+def payload(components, leading_slash, root_prefix=""):
     pre = "/" if leading_slash else ""
-    return [{"name": c["name"], "patterns": [pre + p.lstrip("/") for p in c["patterns"]]} for c in components]
+    return [{"name": c["name"], "patterns": [pre + prefixed(p, root_prefix) for p in c["patterns"]]} for c in components]
 
 
 def cmd_csv(args):
@@ -149,13 +162,16 @@ def cmd_csv(args):
             for what, v in (("name", c["name"]), ("glob", p)):
                 if "," in v or "\n" in v or '"' in v:
                     raise Fail("refusing a comma, quote or newline in a component %s: %r" % (what, v), 2)
-            lines.append("%s,%s" % (c["name"], p))
+            glob = prefixed(p, args.root_prefix) if args.root_prefix else p
+            if "," in glob or "\n" in glob or '"' in glob:
+                raise Fail("refusing a comma, quote or newline in a component glob: %r" % glob, 2)
+            lines.append("%s,%s" % (c["name"], glob))
     sys.stdout.write("".join(l + "\n" for l in lines))
     return 0
 
 
 def cmd_json(args):
-    json.dump(payload(load_components(args.components), args.leading_slash), sys.stdout, indent=2)
+    json.dump(payload(load_components(args.components), args.leading_slash, args.root_prefix), sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
 
@@ -221,7 +237,11 @@ def request(method, url, token, loopback, body=None):
         msgs = {
             401: "401 unauthorized: the token was not accepted (create a new API token in the CodeScene UI; the cs OAuth login is not a token)",
             403: "403 forbidden: the token has no permission for this project or this call (it needs rights to edit the project)",
-            404: "404 not found: no such project id (list yours with GET /v2/projects) or this base URL has no such endpoint",
+            404: ("404 not found: no such project id (list yours with GET /v2/projects) or this base URL has no such endpoint"
+                  if method == "GET" else
+                  "404 not found: the endpoint refused the PUT method or path (a GET of the same project may still work, "
+                  "so the project id is probably right); the components PUT may be disabled for this account or plan "
+                  "(unverified on CodeScene Cloud, #1542); ask CodeScene support or enter the components in the UI editor"),
             422: "422 rejected: CodeScene did not accept the components (check the glob format, try the other --leading-slash setting)",
         }
         raise Fail("%s %s: %s%s" % (method, urllib.parse.urlparse(url).path,
@@ -277,7 +297,7 @@ def cmd_apply(args):
         for p in problems:
             print("FAIL  " + p, file=sys.stderr)
         raise Fail("refusing to apply: the components are not an exact partition of this tree (run: check)")
-    new = payload(comps, args.leading_slash)
+    new = payload(comps, args.leading_slash, args.root_prefix)
     base, loopback = check_base_url(args.base_url)
     pid = urllib.parse.quote(str(args.project_id), safe="")
     comp_url = "%s/v2/projects/%s/components" % (base, pid)
@@ -323,11 +343,20 @@ def main(argv):
         p.add_argument("--root", default=DEFAULT_ROOT, help="repository root (default: this checkout)")
         p.add_argument("--components", default=None, help="components file (default: ROOT/.codescene/components.json)")
 
-    p = sub.add_parser("csv", help="CSV for the UI import")
+    def root_prefix(p):
+        p.add_argument("--root-prefix", default="", help="repository root name CodeScene puts first in every path "
+                       "(for example klatch); prefixed to every pattern; default empty")
+
+    p = sub.add_parser("csv", help="CSV for the UI import (on-prem Enterprise only; CodeScene Cloud has no CSV import)",
+                       description="Print the components as CSV. The CSV import exists only in the on-prem Enterprise "
+                       "manual; CodeScene Cloud has no CSV import or export, enter the components in its Architectural "
+                       "Component Editor by hand.")
     common(p)
+    root_prefix(p)
     p.set_defaults(fn=cmd_csv)
     p = sub.add_parser("json", help="the API payload")
     common(p)
+    root_prefix(p)
     p.add_argument("--leading-slash", action="store_true", help="prefix every pattern with /")
     p.set_defaults(fn=cmd_json)
     p = sub.add_parser("check", help="verify the exact partition")
@@ -336,6 +365,7 @@ def main(argv):
     p.set_defaults(fn=cmd_check)
     p = sub.add_parser("apply", help="PUT the components to CodeScene (the human runs this)")
     common(p)
+    root_prefix(p)
     p.add_argument("--project-id", required=True)
     p.add_argument("--base-url", default="https://api.codescene.io")
     p.add_argument("--leading-slash", action="store_true")

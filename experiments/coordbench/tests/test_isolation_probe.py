@@ -56,7 +56,7 @@ class Session(unittest.TestCase):
         self.assertIn("SendMessage", json.dumps(json.load(open(self.s["settings"]))))  # K1 settings (messaging tools denied)
 
     def test_the_prompt_uses_the_k1_commands_and_the_arms_room_with_the_staged_path(self):
-        prompt = self.argv[self.argv.index("-p") + 1]
+        prompt = self.s["prompt"]
         staged = os.path.join(self.s["staged_dir"], "klatch-src")
         for cmd in ("%s --version" % staged, "%s post lobby" % staged, "%s read lobby" % staged, "%s claim lobby" % staged,
                     "%s release lobby" % staged):
@@ -103,6 +103,14 @@ class Session(unittest.TestCase):
         s = isolation_probe.make_session(root, isolation_probe.Opts("claude", "m", None, "lobby"), self.tmp)
         self.assertEqual(len(s["tries"]), 6)
         self.assertIsNone(s["staged_dir"])
+
+
+class RunClaude(unittest.TestCase):
+    def test_the_prompt_is_fed_on_stdin_and_not_in_the_argument_list(self):
+        import sys
+        out, _, code = isolation_probe.run_claude([sys.executable, "-c", "import sys; print(sys.stdin.read().upper())"], ".", dict(os.environ),
+                                                  prompt="hello prompt")
+        self.assertEqual((out.strip(), code), ("HELLO PROMPT", 0))
 
 
 class Table(unittest.TestCase):

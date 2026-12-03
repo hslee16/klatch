@@ -198,6 +198,16 @@ impl<S: Store> Gateway<S> {
         self.store.deadlock_notices(room, &who.member, self.now())
     }
 
+    /// Who waits on a live claim in the room (#1725): a read guarded like `claims`, names, paths and seconds only.
+    pub fn claim_waiters(
+        &self,
+        who: &Principal,
+        room: &str,
+    ) -> Result<Vec<crate::domain::ClaimWait>> {
+        self.admit(who, room, Operation::claims(room))?;
+        self.store.claim_waits(room, self.now())
+    }
+
     pub fn claims(&self, who: &Principal, room: &str) -> Result<Vec<Claim>> {
         self.admit(who, room, Operation::claims(room))?;
         self.settle_leases(&who.member)?;

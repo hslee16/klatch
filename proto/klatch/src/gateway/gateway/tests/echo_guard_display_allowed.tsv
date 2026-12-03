@@ -1,0 +1,3 @@
+# file (relative to proto/)	function	format string (Debug form)	reason. See echo_guard/display_path.rs for what an entry may hold.
+klatch/src/codex/hooks.rs	judge	"{}:{}:{n}:{m}"	a lookup key matched against Codex's own trust record, never printed; it must stay the raw path
+klatch/src/codex/hooks.rs	project_finding	"{}:"	a key prefix matched against Codex's own trust record, never printed; it must stay the raw path

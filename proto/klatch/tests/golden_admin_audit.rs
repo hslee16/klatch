@@ -23,6 +23,8 @@ fn acts(h: &Home) -> Vec<(Vec<String>, Vec<String>)> {
     let f = |n: &str| h.0.join(n).to_string_lossy().into_owned();
     let t = |a: &[&str], typed: &[&str]| (owned(a), owned(typed));
     vec![
+        t(&["release-claim", "r", "src/a.rs"], &[]),
+        t(&["close-ask", "r", "1"], &[]),
         t(&["lease-cap", "100"], &[]),
         t(&["lease-grace", "60"], &[]),
         t(&["crossing-cap", "5"], &[]),
@@ -78,6 +80,13 @@ fn every_act_writes_a_row_of_names_outcomes_and_counts_and_never_a_secret() {
     let h = Home::new();
     h.set_passphrase();
     assert!(h.run("m", &["join", "r"]).status.success());
+    // a live claim and an open ask for `release-claim` and `close-ask` to act on
+    assert!(h.run("m", &["claim", "r", "src/a.rs"]).status.success());
+    assert!(
+        h.run("m", &["post", "r", "seeking: golden"])
+            .status
+            .success()
+    );
     let mut s = Sheet::new(Scrub::new().path(&h.0, "<HOME>").binary());
     for (args, typed) in acts(&h) {
         let typed: Vec<&str> = typed.iter().map(String::as_str).collect();
