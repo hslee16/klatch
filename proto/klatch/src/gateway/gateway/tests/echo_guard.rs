@@ -16,11 +16,13 @@
 //! The pieces: `lex` (the tokenizer), `tokens` (groups, pieces, test items), `items` (functions, parameters, lets),
 //! `rules` (what is safe, format strings, the sink names), `sinks` (where error text is made in a file), `scan` (the
 //! echoes of one file), `allowlist` (the safe sites and the files read) and `cases` (the self-test sources).
+//! `display_path` is a second, separate scan over `klatch` and `klatch-server` for a `.display()` in a message (#1806).
 
 mod allowlist;
 mod cases;
 mod cfg_test_modules;
 mod cli_file;
+mod display_path;
 mod exempt;
 mod fn_names;
 mod followups;
