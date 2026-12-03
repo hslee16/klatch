@@ -19,7 +19,7 @@ impl<S: Store> Gateway<S> {
         who: &Principal,
         room: &str,
         shown: &[Message],
-    ) -> Result<Option<(String, usize)>> {
+    ) -> Result<Option<(String, usize, crate::domain::DmTrigger)>> {
         use crate::domain::DM_NUDGE_WINDOW as WINDOW;
         if shown.is_empty() || self.store.members(room)?.len() < 3 {
             return Ok(None);
@@ -32,13 +32,13 @@ impl<S: Store> Gateway<S> {
             .map(|m| (m.seq, m.sender.as_str(), m.body.as_str()))
             .collect();
         let seqs: Vec<i64> = shown.iter().map(|m| m.seq).collect();
-        let Some((peer, len)) = crate::domain::dm_nudge(&who.member, &pairs, &seqs) else {
+        let Some((peer, len, trigger)) = crate::domain::dm_nudge(&who.member, &pairs, &seqs) else {
             return Ok(None);
         };
         if self.dm_pair(&dm_room(&who.member, &peer))?.is_some() {
             return Ok(None);
         }
-        Ok(Some((peer, len)))
+        Ok(Some((peer, len, trigger)))
     }
 
     /// The long exchange standing in `room` as a stuck-case event for the mediator (#1191): the same newest run of

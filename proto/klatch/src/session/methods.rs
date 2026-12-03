@@ -261,6 +261,10 @@ fn member_json(m: &MemberInfo) -> Value {
     }
     // #1410: display only; present on every member, so a consumer that does not know it sees what it always saw
     v["evidence"] = json!(m.evidence.word());
+    // #1561: additive and display only, absent when no registry record names the member's harness
+    if let Some(harness) = &m.harness_shown {
+        v["harness"] = json!(harness);
+    }
     if let Some(place) = &m.place {
         place_json(&mut v, place);
     }

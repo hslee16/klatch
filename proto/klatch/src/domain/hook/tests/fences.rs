@@ -58,7 +58,7 @@ fn hostile_digest() -> RoomDigest {
         }],
         unowned_prs: vec![crate::domain::OpenPr::new(5, evil, evil, 0)],
         dm_peer: Some("bob".into()),
-        move_to_dm: Some(("bob".into(), 4)),
+        move_to_dm: Some(("bob".into(), 4, crate::domain::DmTrigger::CrossingExchange)),
     }
 }
 

@@ -231,6 +231,43 @@ fn who_over_the_wire_carries_each_members_evidence_level_as_data() {
 }
 
 #[test]
+fn who_over_the_wire_carries_the_harness_only_when_a_record_names_one() {
+    // #1561 item 2: an additive key, display only; absent for a member with no record
+    struct Records;
+    impl crate::gateway::HarnessRecords for Records {
+        fn harness_of(&self, session: &str) -> Option<&'static str> {
+            (session == "sess-alice").then_some("codex")
+        }
+    }
+    let g = gateway().with_harness_records(Records);
+    run(
+        &g,
+        &alice(),
+        &[req("j", "post", json!({"room":"r","body":"x"}))],
+    );
+    run(
+        &g,
+        &bob(),
+        &[req("j", "post", json!({"room":"r","body":"y"}))],
+    );
+    g.note_session(&alice(), "sess-alice").unwrap();
+    g.note_session(&bob(), "sess-bob").unwrap();
+    let f = run(&g, &bob(), &[req("w", "who", json!({"room":"r"}))]);
+    let members = response(&f, "w").1.unwrap()["members"].clone();
+    let of = |name: &str| {
+        members
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(of("alice")["harness"], "codex");
+    assert!(of("bob").get("harness").is_none(), "absent, not null");
+}
+
+#[test]
 fn claims_conflict_release_and_list_over_the_wire() {
     let g = gateway();
     let f = run(

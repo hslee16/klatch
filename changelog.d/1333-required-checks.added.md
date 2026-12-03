@@ -1,0 +1,1 @@
+- gh-watch receiver: a `required-checks.txt` in the watcher state dir (one check name per line, mode 0600, read at start) makes a failed check or workflow that is not listed an INFO instead of an ALERT; listed ones stay ALERT, and an absent or empty file keeps alerting on everything. A bad file fails closed to alerting on everything and says so in `gh-watch.log` (#1333, limit 2).

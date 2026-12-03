@@ -152,6 +152,7 @@ impl MemberStore for MinimalStore {
                     mode: None,
                     advisory: false,
                     evidence: Default::default(),
+                    harness_shown: None,
                 })
                 .collect()
         }))

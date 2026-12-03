@@ -49,8 +49,8 @@ pub struct RoomDigest {
     pub dm_peer: Option<String>,
     /// A long exchange in this shared room between the member and one peer (#1190): the peer and how many messages
     /// the two have exchanged. Shown once, when the Nth message of the exchange reaches the member. A name and a
-    /// count, never text.
-    pub move_to_dm: Option<(String, usize)>,
+    /// count and the rule that fired, never text.
+    pub move_to_dm: Option<(String, usize, crate::domain::DmTrigger)>,
 }
 
 /// The JSON a hook prints so Claude Code hands `text` to the model as additional context for `event`.

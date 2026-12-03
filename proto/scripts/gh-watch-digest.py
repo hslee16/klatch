@@ -53,6 +53,12 @@ class State:
 
     def __init__(self):
         self.drafts = collections.OrderedDict()
+        # the required check names (#1333, limit 2), cleaned as the payload's names are; None means every failed check
+        # is an alert (no list configured, or a list that could not be trusted)
+        self.required = None
+
+    def is_required(self, name):
+        return self.required is None or name in self.required
 
     def set_draft(self, number, draft):
         if draft:
@@ -149,10 +155,12 @@ def _run(ev):
     what = "check" if event == "check_run" else "workflow"
     branch = get(obj, "check_suite", "head_branch") if event == "check_run" else obj.get("head_branch")
     concl = clean(obj.get("conclusion"))
+    # a failed check that is not in the configured required list is context (INFO), not an alert
+    sev, note = ("ALERT", "") if state.is_required(name) else ("INFO", " (not required)")
     if branch == main:
-        return [("ALERT", "%s %s %s on %s at %s: main is red" % (what, name, concl, clean(main),
-                                                                   short(obj.get("head_sha"))))]
-    return [("ALERT", "%s %s %s on PR #%d (%s)" % (what, name, concl, n, clean(branch)))
+        return [(sev, "%s %s %s on %s at %s: main is red%s" % (what, name, concl, clean(main),
+                                                                short(obj.get("head_sha")), note))]
+    return [(sev, "%s %s %s on PR #%d (%s)%s" % (what, name, concl, n, clean(branch), note))
             for n in pr_numbers(obj.get("pull_requests")) if not state.is_draft(n)]
 
 

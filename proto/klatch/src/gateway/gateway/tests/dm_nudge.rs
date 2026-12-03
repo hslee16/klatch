@@ -18,12 +18,19 @@ fn lobby_with(turns: &[&Principal]) -> Gateway<SpyStore> {
     g
 }
 
-fn nudge_for(g: &Gateway<SpyStore>, who: &Principal) -> Option<(String, usize)> {
+fn trigger_nudge_for(
+    g: &Gateway<SpyStore>,
+    who: &Principal,
+) -> Option<(String, usize, crate::domain::DmTrigger)> {
     let d = g.digest(who).unwrap();
     d.rooms
         .into_iter()
         .find(|r| r.room == "lobby")
         .and_then(|r| r.move_to_dm)
+}
+
+fn nudge_for(g: &Gateway<SpyStore>, who: &Principal) -> Option<(String, usize)> {
+    trigger_nudge_for(g, who).map(|(peer, n, _)| (peer, n))
 }
 
 #[test]
@@ -120,7 +127,7 @@ fn the_nudge_line_holds_names_a_count_and_the_room_never_message_text() {
     assert_eq!(
         own,
         vec![
-            "  klatch: you and bob exchanged 4 messages in lobby. Do this now: klatch dm bob \"<text>\" (send your next message there, not in lobby)"
+            "  klatch: you and bob exchanged 4 messages in lobby. Do this now: klatch dm bob \"<text>\" (send your next message there, not in lobby) [trigger=crossing_exchange]"
         ],
         "{out}"
     );
@@ -222,6 +229,36 @@ fn a_second_need_info_round_nudges_the_recipient_once() {
         .unwrap();
     // five messages from the pair is also the first long-exchange crossing, a different trigger than the round
     assert_eq!(nudge_for(&g, &a), Some(("bob".into(), 5)));
+}
+
+#[test]
+fn the_digest_nudge_carries_the_rule_that_fired_it() {
+    use crate::domain::DmTrigger::{ClarificationRound, CrossingExchange};
+    let (a, b) = (alice(), bob());
+    let g = open();
+    for p in [alice(), bob(), carol()] {
+        g.join(&p, "lobby").unwrap();
+    }
+    g.post(&b, "lobby", "need-info #4: which court?").unwrap();
+    g.post(&a, "lobby", "info #4: the high court").unwrap();
+    g.post(&b, "lobby", "need-info #4: which year?").unwrap();
+    assert_eq!(
+        trigger_nudge_for(&g, &a),
+        Some(("bob".into(), 3, ClarificationRound))
+    );
+    // the real loop of #1255 with a seeking line first: the 4-message rule answers before the round rule
+    let g = open();
+    for p in [alice(), bob(), carol()] {
+        g.join(&p, "lobby").unwrap();
+    }
+    g.post(&a, "lobby", "seeking: a helper").unwrap();
+    g.post(&b, "lobby", "need-info #1: which court?").unwrap();
+    g.post(&a, "lobby", "info #1: the high court").unwrap();
+    g.post(&b, "lobby", "need-info #1: which year?").unwrap();
+    assert_eq!(
+        trigger_nudge_for(&g, &a),
+        Some(("bob".into(), 4, CrossingExchange))
+    );
 }
 
 #[test]

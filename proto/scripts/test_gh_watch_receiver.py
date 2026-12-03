@@ -541,6 +541,79 @@ class ReceiverTests(unittest.TestCase):
                 if os.path.exists(os.path.join(self.out, name)):
                     os.unlink(os.path.join(self.out, name))
 
+    # The required check list (#1333, limit 2): required-checks.txt in the out dir, read at start.
+
+    def req_file(self):
+        return os.path.join(self.out, "required-checks.txt")
+
+    def write_req(self, content, mode=0o600):
+        os.makedirs(self.out, mode=0o700, exist_ok=True)
+        with open(self.req_file(), "w", encoding="utf-8") as f:
+            f.write(content)
+        os.chmod(self.req_file(), mode)
+
+    def test_loader_reads_names_and_skips_comments_and_blanks(self):
+        self.write_req("# the only required check\n\ntest (ubuntu-latest)  \n  lint\n# x\n")
+        names, problem = ghw.load_required(self.req_file())
+        self.assertEqual(names, frozenset(["test (ubuntu-latest)", "lint"]))
+        self.assertIsNone(problem)
+
+    def test_loader_absent_or_empty_means_alert_on_everything_without_a_problem(self):
+        self.assertEqual(ghw.load_required(self.req_file()), (None, None))
+        for content in ("", "\n\n", "# only comments\n"):
+            self.write_req(content)
+            self.assertEqual(ghw.load_required(self.req_file()), (None, None), repr(content))
+
+    def test_loader_fails_closed_on_a_bad_file(self):
+        self.write_req("lint\n", mode=0o644)
+        names, problem = ghw.load_required(self.req_file())
+        self.assertIsNone(names)
+        self.assertIn("0600", problem)
+        with open(self.req_file(), "wb") as f:
+            f.write(b"\xff\xfe\x00bad")
+        os.chmod(self.req_file(), 0o600)
+        self.assertIsNone(ghw.load_required(self.req_file())[0])
+        self.assertTrue(ghw.load_required(self.req_file())[1])
+        self.write_req("x" * (ghw.REQUIRED_MAX_BYTES + 1))
+        self.assertTrue(ghw.load_required(self.req_file())[1])
+        os.unlink(self.req_file())
+        os.mkdir(self.req_file())
+        self.assertTrue(ghw.load_required(self.req_file())[1], "a directory is not a regular file")
+
+    def test_loader_refuses_a_symlink(self):
+        os.makedirs(self.out, mode=0o700, exist_ok=True)
+        target = os.path.join(self.t, "elsewhere")
+        with open(target, "w", encoding="utf-8") as f:
+            f.write("lint\n")
+        os.chmod(target, 0o600)
+        os.symlink(target, self.req_file())
+        names, problem = ghw.load_required(self.req_file())
+        self.assertIsNone(names)
+        self.assertTrue(problem)
+
+    def test_receiver_reports_a_failed_optional_check_as_info(self):
+        self.write_req("# required\ntest (ubuntu-latest)\n")
+        _, port = self.start()
+        self.post(port, "check_run", check_run(branch="main", name="lint"), delivery="r1")
+        self.assertEqual(self.alerts(), [])
+        self.assertEqual(len([ln for ln in self.log() if "INFO" in ln and "lint" in ln]), 1)
+        self.post(port, "check_run", check_run(branch="main", name="test (ubuntu-latest)"), delivery="r2")
+        self.assertEqual(len(self.alerts()), 1)
+
+    def test_receiver_fails_closed_and_says_so_on_a_bad_list(self):
+        self.write_req("test (ubuntu-latest)\n", mode=0o666)
+        _, port = self.start()
+        self.post(port, "check_run", check_run(branch="main", name="lint"), delivery="r1")
+        alerts = self.alerts()
+        self.assertEqual(len(alerts), 2, alerts)
+        self.assertTrue(any("required-checks.txt" in ln for ln in alerts))
+
+    def test_receiver_without_a_list_alerts_as_before_and_writes_no_line_about_it(self):
+        _, port = self.start()
+        self.post(port, "check_run", check_run(branch="main", name="lint"), delivery="r1")
+        self.assertEqual(len(self.alerts()), 1)
+        self.assertEqual([ln for ln in self.log() if "required-checks" in ln], [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

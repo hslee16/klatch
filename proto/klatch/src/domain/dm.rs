@@ -126,12 +126,42 @@ pub fn clarification_round(me: &str, rows: &[Row], shown: &[i64]) -> Option<(Str
     None
 }
 
+/// Which rule produced a dm nudge (#2123): the 4-message rule answers first, so a clarification loop whose pair already
+/// sent 4 messages is named `crossing_exchange`. The word is the stable marker the nudge line ends with, so a run's
+/// stream says which rule fired.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DmTrigger {
+    /// `crossing_exchange`: a long two-member exchange.
+    CrossingExchange,
+    /// `clarification_round`: the second need-info round of one ask.
+    ClarificationRound,
+}
+
+impl DmTrigger {
+    /// The marker word: a fixed lower-case name, never message text.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::CrossingExchange => "crossing_exchange",
+            Self::ClarificationRound => "clarification_round",
+        }
+    }
+}
+
 /// Whether `me` is to be shown the dm nudge for the messages handed to it: a long two-member exchange
 /// (`crossing_exchange`) or the second need-info round of one ask (`clarification_round`), from a room's newest
-/// messages as `(seq, sender, body)`. One answer, so a handover that carries both prints one line.
-pub fn dm_nudge(me: &str, rows: &[(i64, &str, &str)], shown: &[i64]) -> Option<(String, usize)> {
+/// messages as `(seq, sender, body)`: the peer, the count and the rule that fired. One answer, so a handover that
+/// carries both prints one line.
+pub fn dm_nudge(
+    me: &str,
+    rows: &[(i64, &str, &str)],
+    shown: &[i64],
+) -> Option<(String, usize, DmTrigger)> {
     let pairs: Vec<(i64, &str)> = rows.iter().map(|r| (r.0, r.1)).collect();
-    crossing_exchange(me, &pairs, shown).or_else(|| clarification_round(me, rows, shown))
+    crossing_exchange(me, &pairs, shown)
+        .map(|(p, n)| (p, n, DmTrigger::CrossingExchange))
+        .or_else(|| {
+            clarification_round(me, rows, shown).map(|(p, n)| (p, n, DmTrigger::ClarificationRound))
+        })
 }
 
 /// The line that names the reply command on a message from a dm peer: the same words in the hook digest, `wait` and
@@ -140,10 +170,12 @@ pub fn dm_reply_hint(peer: &str) -> String {
     format!("dm from {peer}: reply with klatch dm {peer} \"<text>\"")
 }
 
-/// The line that suggests moving a long two-member exchange to a dm: validated names, a count and a room.
-pub fn move_to_dm_nudge(peer: &str, n: usize, room: &str) -> String {
+/// The line that suggests moving a long two-member exchange to a dm: validated names, a count, a room and the marker
+/// word of the rule that fired (#2123), so a run's stream shows which rule it was.
+pub fn move_to_dm_nudge(peer: &str, n: usize, room: &str, trigger: DmTrigger) -> String {
+    let word = trigger.word();
     format!(
-        "klatch: you and {peer} exchanged {n} messages in {room}. Do this now: klatch dm {peer} \"<text>\" (send your next message there, not in {room})"
+        "klatch: you and {peer} exchanged {n} messages in {room}. Do this now: klatch dm {peer} \"<text>\" (send your next message there, not in {room}) [trigger={word}]"
     )
 }
 
@@ -368,21 +400,47 @@ mod tests {
         ]);
         assert_eq!(
             dm_nudge("alpha", &rows, &[3]),
-            Some(("helper".to_string(), 3))
+            Some(("helper".to_string(), 3, DmTrigger::ClarificationRound))
         );
         let long = talk(&[("ann", "a"), ("bo", "b"), ("ann", "c"), ("bo", "d")]);
-        assert_eq!(dm_nudge("ann", &long, &[4]), Some(("bo".to_string(), 4)));
+        assert_eq!(
+            dm_nudge("ann", &long, &[4]),
+            Some(("bo".to_string(), 4, DmTrigger::CrossingExchange))
+        );
         assert_eq!(dm_nudge("ann", &long, &[]), None);
     }
 
     #[test]
     fn the_nudge_is_an_imperative_with_the_exact_command() {
-        let line = move_to_dm_nudge("bob", 4, "lobby");
+        let line = move_to_dm_nudge("bob", 4, "lobby", DmTrigger::CrossingExchange);
         assert_eq!(
             line,
-            "klatch: you and bob exchanged 4 messages in lobby. Do this now: klatch dm bob \"<text>\" (send your next message there, not in lobby)"
+            "klatch: you and bob exchanged 4 messages in lobby. Do this now: klatch dm bob \"<text>\" (send your next message there, not in lobby) [trigger=crossing_exchange]"
         );
         assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn the_line_ends_with_a_marker_word_naming_the_trigger_that_fired_it() {
+        let line = move_to_dm_nudge("bob", 3, "lobby", DmTrigger::ClarificationRound);
+        assert!(line.ends_with(" [trigger=clarification_round]"), "{line}");
+        assert!(line.starts_with("klatch: you and bob exchanged 3 messages in lobby. "));
+        assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn four_messages_that_include_a_second_round_name_the_four_message_trigger() {
+        // the real loop of #1255: a seeking line first, so the 4-message rule answers before the round rule
+        let rows = talk(&[
+            ("alpha", "seeking: a helper"),
+            ("helper", "need-info #1: which court?"),
+            ("alpha", "info #1: the high court"),
+            ("helper", "need-info #1: which year?"),
+        ]);
+        assert_eq!(
+            dm_nudge("alpha", &rows, &[4]),
+            Some(("helper".to_string(), 4, DmTrigger::CrossingExchange))
+        );
     }
 
     #[test]

@@ -84,10 +84,10 @@ fn render_dm_help(d: &RoomDigest, out: &mut String) {
     if let Some(peer) = &d.dm_peer {
         out.push_str(&format!("  {}\n", crate::domain::dm_reply_hint(peer)));
     }
-    if let Some((peer, n)) = &d.move_to_dm {
+    if let Some((peer, n, trigger)) = &d.move_to_dm {
         out.push_str(&format!(
             "  {}\n",
-            crate::domain::move_to_dm_nudge(peer, *n, &d.room)
+            crate::domain::move_to_dm_nudge(peer, *n, &d.room, *trigger)
         ));
     }
 }
