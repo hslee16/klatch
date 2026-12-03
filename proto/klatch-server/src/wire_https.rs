@@ -255,6 +255,10 @@ pub fn run(opts: &Options) -> Result<()> {
     };
     loopback::check_mutual_tls_addr(&opts.listen, policy)?;
     let (config, crl_due) = tls::build_config_at(&opts.files, roots, crate::tls_crl::Stage::Start)?;
+    // a notice only (#1641): the server starts whatever the directories are
+    for alert in crate::tls_dirs::parent_dir_alerts(&opts.files) {
+        eprintln!("{alert}");
+    }
     let gateway: SharedGateway = klatch::member::spawn_shared_gateway()
         .context("the server cannot open the store, so it does not start")?;
     let listener = loopback::bind_mutual_tls(&opts.listen, policy)?;
@@ -322,6 +326,10 @@ fn watched_serve(stop: &AtomicBool, watch: impl FnOnce() + Send, serve: impl FnO
     std::thread::scope(|scope| {
         scope.spawn(watch);
         serve();
+        // #1641 (2): this store is reached only when `serve` returns by itself, which `serve_concurrent` does only if
+        // `set_nonblocking` fails on the listener; no test can make that happen, and a seam or a signature change for a
+        // path like that costs more than the failure is worth. The test below pins the watcher's end with a closure
+        // that returns at once. The owner may still choose a seam (see the ticket).
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
     });
 }

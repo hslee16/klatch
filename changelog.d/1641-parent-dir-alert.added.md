@@ -1,0 +1,1 @@
+- `klatch-server https` prints an `ALERT` line at start for each TLS file (certificate, key, client CA, CRL, intermediates) whose directory is writable by group or other without the sticky bit, because such a file can be swapped by a rename. A notice only: the server still starts and accepts exactly what it did (#1641).
