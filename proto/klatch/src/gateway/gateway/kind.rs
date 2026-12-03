@@ -117,6 +117,23 @@ impl<S: Store> Gateway<S> {
         Ok(())
     }
 
+    /// Fill in the harness each member listed runs in (#1561 item 2), computed now from the registry record of the
+    /// member's session: no column, nothing stored. A member with no session, no record, or a record the source does
+    /// not believe shows `None`. The word is fixed per registry (never a record's text) and is for display only:
+    /// nothing in the gateway, the admin acts or the launcher reads it, and it is no authorization input.
+    pub(super) fn with_harness_shown(&self, members: &mut [MemberInfo]) -> Result<()> {
+        let Some(source) = &self.harness_records else {
+            return Ok(());
+        };
+        for m in members {
+            m.harness_shown = match self.store.session_of_member(&m.name)? {
+                Some(session) => source.harness_of(&session).map(String::from),
+                None => None,
+            };
+        }
+        Ok(())
+    }
+
     /// The one overlay that marks flagged senders on what a reader is returned (#990, #878): `read`, `wait` and the
     /// hook digest pass their messages through here. A message is marked when its sender holds the room's advisory
     /// policy key, so the mark comes from the gateway's record and never from the message, and a stored message is

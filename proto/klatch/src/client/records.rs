@@ -67,6 +67,9 @@ pub struct Member {
     /// The identity evidence level klatch holds for the member (#1410): `unverified`, `evidenced` or `credentialed`.
     /// `None` from a server that predates it. Display only; it grants nothing.
     pub evidence: Option<String>,
+    /// The harness a registry record says the member's session runs in (#1561), for example `claude-code` or
+    /// `codex`. `None` when no record names one, and from a server that predates it. Display only; it grants nothing.
+    pub harness: Option<String>,
 }
 
 /// A live claim as `claims` lists it.

@@ -175,6 +175,9 @@ fn settle_member(store: SqliteStore, caller: Caller, who: &Who) -> Result<Member
     if let Some(home) = std::env::var_os("HOME") {
         gateway = gateway.with_leases(SysLeaseSource::under_home(std::path::Path::new(&home)));
     }
+    if let Some(records) = codex_harness::harness_records() {
+        gateway = gateway.with_harness_records(records);
+    }
     let gateway = Rc::new(gateway);
     if let Some(kind) = scope::declared_kind(who.member_kind.as_deref()) {
         scope::declare_member_kind(&gateway, &caller.principal, &kind)?;
@@ -210,6 +213,9 @@ pub fn spawn_shared_gateway() -> Result<crate::gateway::SharedGateway> {
             if let Some(home) = std::env::var_os("HOME") {
                 gateway =
                     gateway.with_leases(SysLeaseSource::under_home(std::path::Path::new(&home)));
+            }
+            if let Some(records) = codex_harness::harness_records() {
+                gateway = gateway.with_harness_records(records);
             }
             Ok(gateway)
         },

@@ -60,6 +60,7 @@ fn member(name: &str, status: Option<&str>) -> BoardMember {
         place: None,
         advisory: false,
         evidence: Default::default(),
+        harness_shown: None,
     }
 }
 

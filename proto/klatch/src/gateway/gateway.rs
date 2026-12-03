@@ -43,8 +43,10 @@ mod history;
 pub use history::{History, HistoryRange};
 mod facilitator;
 mod forwarded_note;
+mod harness_shown;
 mod integrator;
 mod kind;
+pub use harness_shown::HarnessRecords;
 mod librarian;
 mod policy;
 mod reviewer;
@@ -104,6 +106,8 @@ pub struct Gateway<S: Store> {
     for_members: bool,
     /// Where the lease rules learn whether a holder is alive (#304); none means claims keep only their TTL.
     leases: Option<Box<dyn LeaseSource>>,
+    /// Where the harness shown by `who` and the board is read from (#1561), display only; none shows nothing.
+    harness_records: Option<Box<dyn harness_shown::HarnessRecords>>,
 }
 
 impl<S: Store> Gateway<S> {
@@ -120,6 +124,7 @@ impl<S: Store> Gateway<S> {
             notifier: Box::new(crate::gateway::NoNotifier),
             for_members: false,
             leases: None,
+            harness_records: None,
         }
     }
 
