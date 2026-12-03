@@ -50,13 +50,11 @@ CONT = {
     "git_conflicts": (lambda r: r["metrics"].get("git_conflicts"), False),
     "coordination_context_tokens": (lambda r: r["metrics"].get("coordination_context_tokens"), False),
     "idle_turns": (lambda r: r["metrics"].get("idle_turns"), False),
-    # S7's tested primary (#1529): units completed per dollar; absent without spend (fake agents), never zero by default
-    "units_per_usd": (lambda r: _per_usd(r), True),
     "human_interventions": (lambda r: r["metrics"].get("human_interventions"), False),
 }
 
 
-def _per_usd(r):
+def _per_usd(r):  # units completed per dollar; absent without spend (fake agents), never zero by default
     units, usd = r["metrics"].get("units_completed"), r["spend"].get("usd")
     ok = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
     return units / usd if ok(units) and ok(usd) and usd > 0 else None
@@ -81,8 +79,11 @@ CONT.update({
     "members_posted_never_read": (_store("members_posted_never_read"), False),
     "hook_bytes_injected": (_store("hook_bytes_injected"), None),
 })
-TESTED = ("units_completed", "cost_usd", "turns", "wall_s", "tokens", "messages", "coordination_context_tokens",
-          "units_per_usd")
+TESTED = ("units_completed", "cost_usd", "turns", "wall_s", "tokens", "messages", "coordination_context_tokens")
+# Tested only for a scenario whose own declared primary it is (S7, #1529, #1670), so the pre-registered Holm family grows only
+# by those tests; every other scenario's tests and tables are exactly what they were. (getter, higher is better)
+PRIMARY_ONLY = {"units_per_usd": (lambda r: _per_usd(r), True)}
+CHOICES = sorted(set(CONT) | set(PRIMARY_ONLY))
 COMPARED = ("units_completed", "cost_usd", "turns", "wall_s")
 REQUIRED = ("run_id", "scenario", "arm", "metrics", "spend", "turns", "tokens")
 
@@ -128,8 +129,9 @@ def _is_number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def _metric_values(valid):
-    return {name: [float(v) for v in (get(r) for r in valid) if _is_number(v)] for name, (get, _) in CONT.items()}
+def _metric_values(valid, extra=()):
+    metrics = dict(CONT, **{m: PRIMARY_ONLY[m] for m in extra if m in PRIMARY_ONLY})
+    return {name: [float(v) for v in (get(r) for r in valid) if _is_number(v)] for name, (get, _) in metrics.items()}
 
 
 def _outcome_counts(valid):
@@ -139,12 +141,12 @@ def _outcome_counts(valid):
     return outcomes
 
 
-def cell_of(runs, all_runs):
+def cell_of(runs, all_runs, extra=()):
     valid = [r for r in runs if r.get("valid", True)]
     invalid = len(runs) - len(valid)
     n = len(valid)
     k = sum(1 for r in valid if is_complete(r))
-    values = _metric_values(valid)
+    values = _metric_values(valid, extra)
     lo, hi = stats.wilson(k, n)
     cell = {
         "n": n, "n_invalid": invalid, "invalid_flag": bool(runs) and invalid / len(runs) > INVALID_FLAG_SHARE,
@@ -213,7 +215,7 @@ def _pair_tests(runs, pair, cells, opts):
     cx, cy = cells[ax], cells[ay]
     expl = _is_small(cx, cy)
     tests = [_completion_test(ax, ay, cx, cy)]
-    for m in TESTED:
+    for m in TESTED + ((opts.primary,) if opts.primary in PRIMARY_ONLY else ()):
         x, y = cx["values"][m], cy["values"][m]
         if not x or not y:
             continue
@@ -271,8 +273,8 @@ def analyse(records, primary=None, seed=DEFAULT_SEED, resamples=DEFAULT_RESAMPLE
     total = 0
     for sc in sorted(by):
         arms = sorted(by[sc])
-        cells = {a: cell_of(by[sc][a], records) for a in arms}
         named = primary or primary_of(sc) or DEFAULT_PRIMARY
+        cells = {a: cell_of(by[sc][a], records, (named,)) for a in arms}
         tests = _scenario_tests(by[sc], arms, cells, Opts(named, seed, resamples))
         total += len(tests)
         primary_tests += [t for t in tests if t["primary"]]
@@ -594,7 +596,7 @@ def _parse(argv):
     p.add_argument("--baseline", help="a previous results directory to compare with")
     p.add_argument("--out", help="the report file (default RESULTS_DIR/REPORT.md)")
     p.add_argument("--json", help="also write the analysis as JSON to this file")
-    p.add_argument("--primary", choices=sorted(CONT),
+    p.add_argument("--primary", choices=CHOICES,
                    help="one primary metric for every scenario (default: the one each scenario file names)")
     p.add_argument("--seed", type=int, default=DEFAULT_SEED, help="bootstrap seed")
     p.add_argument("--resamples", type=int, default=DEFAULT_RESAMPLES)

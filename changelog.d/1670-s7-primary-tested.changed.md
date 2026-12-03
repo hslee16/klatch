@@ -1,1 +1,1 @@
-- coordbench report: a scenario file that names no primary, or an undefined one, now stops the report with the scenario named, and `units_per_usd` is a tested metric so S7 has a continuous primary test (#1670).
+- coordbench report: a scenario file that names no primary, or an undefined one, now stops the report with the scenario named, and `units_per_usd` is tested only for a scenario whose own declared primary it is (S7), so the Holm family grows only by S7's `units_per_usd` tests and every other scenario's tests and report are unchanged (#1670).

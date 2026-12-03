@@ -59,7 +59,30 @@ class PerScenario(unittest.TestCase):
 
 
 class UnitsPerUsd(unittest.TestCase):
-    """S7 (#1529, owner decision 2026-12-03): units_per_usd is a tested continuous metric, so it can be the primary test."""
+    """S7 (#1529, owner decision 2026-12-03): units_per_usd is tested only for a scenario whose own primary it is."""
+
+    def test_a_scenario_that_does_not_name_it_gets_exactly_the_tests_it_had_before(self):
+        an = report.analyse(runs("alpha") + runs("s7x"), resamples=50, primary_of={"alpha": "cost_usd", "s7x": "units_per_usd"}.get)
+        alpha = [t["metric"] for t in an["scenarios"]["alpha"]["tests"]]
+        s7 = [t["metric"] for t in an["scenarios"]["s7x"]["tests"]]
+        self.assertEqual(alpha, ["completion"] + list(report.TESTED))
+        self.assertNotIn("units_per_usd", alpha)
+        self.assertNotIn("units_per_usd", an["scenarios"]["alpha"]["arms"]["B0"]["metrics"])
+        self.assertEqual(s7, ["completion"] + list(report.TESTED) + ["units_per_usd"])
+
+    def test_with_the_shipped_scenario_files_only_s7_gains_the_test(self):
+        scns = ("chain", "history", "injection", "onefile", "recovery", "scale", "specialists", "tallykit")
+        recs = [r for s in scns for r in runs(s)]
+        an = report.analyse(recs, resamples=50)
+        for s in scns:
+            has = any(t["metric"] == "units_per_usd" for t in an["scenarios"][s]["tests"])
+            self.assertEqual(has, s == "scale", s)  # scale is S7 (scenarios/s7.json declares units_per_usd)
+
+    def test_the_holm_family_grows_only_by_the_scenario_that_names_it(self):
+        base = report.analyse(runs("alpha") + runs("s7x"), resamples=50, primary_of={"alpha": "cost_usd", "s7x": "cost_usd"}.get)
+        an = report.analyse(runs("alpha") + runs("s7x"), resamples=50, primary_of={"alpha": "cost_usd", "s7x": "units_per_usd"}.get)
+        self.assertEqual(an["tests_made"], base["tests_made"] + 1)
+        self.assertEqual(an["primary_tests_made"], base["primary_tests_made"])
 
     def test_units_per_usd_is_a_tested_primary_when_the_scenario_names_it(self):
         an = report.analyse(runs("s7x"), resamples=50, primary_of={"s7x": "units_per_usd"}.get)
@@ -68,9 +91,9 @@ class UnitsPerUsd(unittest.TestCase):
 
     def test_the_value_is_units_over_spend_and_absent_without_spend(self):
         rec = make_record(scenario="s7x", cost=0.5, units=(3, 3))
-        self.assertAlmostEqual(report.CONT["units_per_usd"][0](rec), 6.0)
+        self.assertAlmostEqual(report.PRIMARY_ONLY["units_per_usd"][0](rec), 6.0)
         free = make_record(scenario="s7x", cost=0.0, units=(3, 3))
-        self.assertIsNone(report.CONT["units_per_usd"][0](free))
+        self.assertIsNone(report.PRIMARY_ONLY["units_per_usd"][0](free))
 
     def test_explicit_primary_can_name_it(self):
         an = report.analyse(runs("alpha"), primary="units_per_usd", resamples=50)

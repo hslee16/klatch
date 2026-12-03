@@ -403,7 +403,9 @@ bug.
   `report.py` reads it from `metrics.primary` in the scenario file (`--primary METRIC` overrides it for every scenario, an
   explicit choice; a scenario file that names none falls back to `units_completed`). A primary that is not one of the
   continuous metrics the report tests (a rate such as `integration_ok`) leaves the completion test as that scenario's
-  primary test; `units_per_usd` is tested (units completed over spend, absent for a run without spend). A scenario file that
+  primary test; `units_per_usd` (units completed over spend, absent for a run without spend) is tested only for a scenario whose own
+  declared primary it is (S7), so the Holm family grows only by S7's `units_per_usd` tests and every other scenario's tests are
+  unchanged. A scenario file that
   names no primary, or one that its own metric definitions do not define, stops the report with the scenario named (no silent
   fallback to `units_completed`); only a scenario with no scenario file at all (a test fixture) uses `units_completed`. The
   Holm family is the primary-metric tests of all scenarios taken together, each scenario contributing its own primary (#1670).
@@ -761,7 +763,7 @@ re-hash, with records of different versions never pooled. Read each result with 
   frozen fixtures changed. Closed by the wording; no remaining limit.
 
 The S7 primary is tested (#1529, #1670): `report.py` takes each scenario's primary from `metrics.primary` in its scenario file, and
-`units_per_usd` is a tested continuous metric, so the S7 family has a real primary test. Nothing in the frozen fixtures changed.
+`units_per_usd` is tested for S7 only (the scenario that declares it), so the S7 family has a real primary test and the Holm family grows only by those tests. Nothing in the frozen fixtures changed.
 
 ## 12. Open questions for the human
 
