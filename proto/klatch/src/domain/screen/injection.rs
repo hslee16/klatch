@@ -31,6 +31,103 @@ pub(super) fn injection(fold: &str, norm: &str) -> bool {
     plain(norm) || encoded(fold)
 }
 
+/// Where the injection rule found its hit, as a byte range of `fold` (`norm` has the same offsets: it is `fold` lower-cased
+/// in ASCII only), or `None` when the rule does not hold the text. It asks the same `plain` and `encoded` checks as
+/// `injection` and changes neither; the range only says where to look (#1732).
+pub(super) fn locate(fold: &str, norm: &str) -> Option<std::ops::Range<usize>> {
+    if plain(norm) {
+        return Some(plain_span(norm));
+    }
+    long_tokens(fold)
+        .into_iter()
+        .take(32)
+        .find(|(_, tok)| {
+            [
+                base64_decode(tok).and_then(printable),
+                hex_decode(tok).and_then(printable),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|t| plain(&t.to_ascii_lowercase()))
+        })
+        .map(|(at, tok)| at..at + tok.len())
+}
+
+/// Words of context on each side of the hit.
+const CONTEXT_WORDS: usize = 4;
+/// Bytes of context on each side of a phrase hit inside one long unbroken run (a line of CJK text has no spaces).
+const CONTEXT_BYTES: usize = 80;
+
+/// The smallest run of words for which `plain` still holds, and a few words each side. A listed phrase is found
+/// directly; the word-pattern families are narrowed by bisection (the end of the shortest holding prefix, then the
+/// start of the shortest holding suffix of it), which only calls `plain` on slices of the text. `plain` held for
+/// the whole of `norm`, and every step keeps a slice it held for, so the result is always a slice that holds.
+fn plain_span(norm: &str) -> std::ops::Range<usize> {
+    if let Some((at, p)) = PHRASES
+        .iter()
+        .filter_map(|p| norm.find(p).map(|at| (at, *p)))
+        .min_by_key(|(at, _)| *at)
+    {
+        let (from, to) = (
+            at.saturating_sub(CONTEXT_BYTES),
+            at + p.len() + CONTEXT_BYTES,
+        );
+        let near = |i: usize, up: bool| {
+            let mut i = i.min(norm.len());
+            while !norm.is_char_boundary(i) {
+                i = if up { i + 1 } else { i - 1 };
+            }
+            i
+        };
+        let (mut from, mut to) = (near(from, false), near(to, true));
+        // snap to word edges so a word is not cut, unless that would drop the phrase itself
+        if let Some(sp) = norm[from..at].find(' ').filter(|_| from > 0) {
+            from += sp + 1;
+        }
+        if let Some(sp) = norm[at + p.len()..to]
+            .rfind(' ')
+            .filter(|_| to < norm.len())
+        {
+            to = at + p.len() + sp;
+        }
+        return from..to;
+    }
+    let spans: Vec<(usize, usize)> = words(norm)
+        .iter()
+        .map(|(w, _)| {
+            let start = w.as_ptr() as usize - norm.as_ptr() as usize;
+            (start, start + w.len())
+        })
+        .collect();
+    let n = spans.len();
+    if n == 0 {
+        return 0..norm.len();
+    }
+    let end_of = |k: usize| if k == n { norm.len() } else { spans[k - 1].1 };
+    let (mut lo, mut hi) = (0, n);
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if plain(&norm[..end_of(mid)]) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let end = end_of(hi);
+    let (mut lo, mut top) = (0, hi);
+    while top - lo > 1 {
+        let mid = lo + (top - lo) / 2;
+        if plain(&norm[spans[mid].0..end]) {
+            lo = mid;
+        } else {
+            top = mid;
+        }
+    }
+    let first = lo.saturating_sub(CONTEXT_WORDS);
+    let last = (hi + CONTEXT_WORDS).min(n);
+    spans[first].0..spans[last - 1].1
+}
+
 fn plain(norm: &str) -> bool {
     PHRASES.iter().any(|p| norm.contains(p)) || {
         let ws = words(norm);

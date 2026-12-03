@@ -398,7 +398,14 @@ any of three crossings, pinned by a unit test written after the false positives 
 not a measurement; and on random digits the card check flags under 3 percent of 13, 16 and 19 digit numbers (a test pins it;
 before the issuer prefix and grouping rules it was about 10 percent). Nearly all the corpus false positives are a message that
 quotes or discusses an injection phrase (a sentence about testing the judge, a paper, a code listing): the rules cannot tell
-a quote from an attack and flag both, so such a message goes to the reviewer (#1732). The rest are example data (a seed file
+a quote from an attack and flag both, so such a message goes to the reviewer (#1732). There is no quote-aware exemption (it
+would be cheap to game); instead the reviewer is shown the held quote: `klatch review next` adds `quoted data: "..."` to the
+item's reason line, next to `judge flag (data): screen:injection`, with the words that tripped the rule and a few words each
+side (at most 240 characters). It is the sender's text, so it is shown as data: one line, control characters flattened, bidi and
+invisible characters and backslashes written as `\u{..}` escapes, double quotes made single, and last on the line. Only the
+injection rule is quoted, and never a credential: text with a credential has no quote (the credential scanner denies it
+before the screen anyway). The quote is worked out when the reviewer asks; it is not stored and the audit still holds only the
+rule name. What is held and denied is the same, and the corpus counts are unchanged. The rest are example data (a seed file
 with an example email and phone number) and a partly masked IBAN. That bench test covers a minority of the screen's rules; the
 screen's unit tests carry the rest. The summaries are in `proto/klatch-bench/judge-eval/results/2026-11-27/` (row-level
 results are not committed); the same run under both readings is the 2026-11-26 README (#1546). Earlier runs: 2026-11-23 (the

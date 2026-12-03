@@ -12,6 +12,23 @@ use crate::store::QueuedReview;
 
 const REVIEWER: &str = "reviewer";
 
+/// The most characters of a held quote a reviewer is shown, after escaping.
+const QUOTE_MAX: usize = 240;
+
+/// The quote of the words the injection rule held, for the reviewer beside the rule name (#1732), when the item's flag
+/// names that rule. It is the sender's text, so it is shown as DATA: one line, control characters flattened, bidi and
+/// invisible characters and backslashes written as `\u{..}` escapes, double quotes made single so the quote cannot
+/// close early or start a field of its own, capped, and last in the reason so nothing follows it. No credential is
+/// ever quoted (`injection_excerpt` gives none for text that has one). Other rules are not quoted.
+fn held_quote(flag: &str, text: &str) -> Option<String> {
+    if !flag.contains("screen:injection") {
+        return None;
+    }
+    let excerpt = crate::domain::injection_excerpt(text)?;
+    let shown = crate::domain::safe_clip(&excerpt.replace('"', "'"), QUOTE_MAX);
+    Some(format!("quoted data: \"{shown}\""))
+}
+
 impl<S: Store> Gateway<S> {
     /// Give a member the reviewer role, or take it away.
     pub fn admin_set_reviewer(&self, who: &Principal, member: &str, on: bool) -> Result<()> {
@@ -52,6 +69,9 @@ impl<S: Store> Gateway<S> {
                     if !q.detail.is_empty() {
                         // why a judge flagged it (the rules, or the hosted judge): plain data, not an instruction to the reviewer
                         item.reason = format!("{}; judge flag (data): {}", item.reason, q.detail);
+                        if let Some(quote) = held_quote(&q.detail, &item.text) {
+                            item.reason = format!("{}; {quote}", item.reason);
+                        }
                     }
                     return Ok(Some(item));
                 }
