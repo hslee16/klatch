@@ -31,8 +31,13 @@ fn trusted(who: &str) -> bool {
     who == "ivy" || who == "admin"
 }
 
+/// `carol` holds a live credential: her `merged:` word confirms, and nothing else of hers counts (#2034).
+fn credentialed(who: &str) -> bool {
+    who == "carol"
+}
+
 fn queue(entries: &[(&str, &str)]) -> Vec<QueueEntry> {
-    merge_queue(&log(entries), &trusted)
+    merge_queue(&log(entries), &trusted, &credentialed)
 }
 
 fn states(q: &[QueueEntry]) -> Vec<(u64, QueueState, Option<usize>)> {
@@ -131,13 +136,78 @@ fn a_state_word_from_a_plain_member_is_ignored() {
 }
 
 #[test]
-fn a_merged_word_from_a_plain_member_ends_the_pr_and_so_removes_it_from_the_queue() {
+fn a_merged_word_from_a_plain_member_is_a_claim_and_the_pr_keeps_its_place_and_state() {
     let q = queue(&[
         ("alice", "ready: #7"),
         ("alice", "ready: #8"),
         ("bob", "merged: #7"),
     ]);
-    assert_eq!(states(&q), [(8, Waiting, Some(1))]);
+    assert_eq!(states(&q), [(7, Waiting, Some(1)), (8, Waiting, Some(2))]);
+    assert_eq!(q[0].merged_claim.as_deref(), Some("bob"));
+    assert_eq!(q[1].merged_claim, None);
+    assert_eq!(
+        q[0].line(100),
+        "1. #7 waiting (ready by alice 0m ago; merged claimed by bob, not confirmed)"
+    );
+    assert!(!q[1].line(100).contains("claimed"));
+}
+
+#[test]
+fn a_confirming_word_after_a_claim_ends_it_from_the_integrator_the_human_or_a_credentialed_member()
+{
+    for who in ["ivy", "admin", "carol"] {
+        let q = queue(&[
+            ("alice", "ready: #7"),
+            ("bob", "merged: #7"),
+            (who, "merged: #7"),
+        ]);
+        assert_eq!(states(&q), [(7, Merged, None)], "{who}");
+        assert_eq!(q[0].line(130), "#7 merged (0m ago)");
+    }
+}
+
+#[test]
+fn a_credentialed_members_other_state_words_still_do_nothing() {
+    // mutation guard: the confirmation right is for merged: only
+    let q = queue(&[
+        ("alice", "ready: #7"),
+        ("carol", "integrating: #7"),
+        ("carol", "checking: #7"),
+        ("carol", "dropped: #7 closed"),
+    ]);
+    assert_eq!(states(&q), [(7, Waiting, Some(1))]);
+    let q = queue(&[
+        ("alice", "ready: #7"),
+        ("carol", "merged: #7"),
+        ("carol", "reverted: #7"),
+    ]);
+    assert_eq!(states(&q), [(7, Merged, None)]);
+}
+
+#[test]
+fn a_claim_on_an_ended_pr_is_ignored_and_a_dropped_pr_enqueued_again_starts_clean() {
+    let q = queue(&[
+        ("alice", "ready: #7"),
+        ("ivy", "dropped: #7 conflict"),
+        ("bob", "merged: #7"),
+    ]);
+    assert_eq!(q[0].merged_claim, None);
+    let q = queue(&[
+        ("alice", "ready: #7"),
+        ("bob", "merged: #7"),
+        ("ivy", "dropped: #7 conflict"),
+        ("alice", "ready: #7"),
+    ]);
+    assert_eq!(q[0].merged_claim, None);
+    assert_eq!(q[0].state, Waiting);
+}
+
+#[test]
+fn the_claimant_is_escaped_like_other_member_text() {
+    let q = queue(&[("alice", "ready: #7"), ("bo\nb\u{1b}[31m", "merged: #7")]);
+    let line = q[0].line(100);
+    assert!(!line.contains('\n') && !line.contains('\u{1b}'), "{line:?}");
+    assert!(line.contains("merged claimed by"), "{line}");
 }
 
 #[test]
@@ -241,7 +311,7 @@ fn the_fold_does_not_depend_on_the_order_the_store_returned_the_messages_in() {
     ]);
     m.reverse();
     assert_eq!(
-        states(&merge_queue(&m, &trusted)),
+        states(&merge_queue(&m, &trusted, &credentialed)),
         [(7, Integrating, Some(1)), (8, Waiting, Some(2))]
     );
 }

@@ -6,8 +6,9 @@
 //! Who may post what. `ready:` is any member's, for any PR (a PR number is a name, not a verified PR, as item 84
 //! says, and a reviewer or the owner may well be the one who says it is ready; the integrator checks the facts).
 //! The state words are an integrator's or the human's (`admin`): the caller names who that is, and a state word from
-//! anyone else is ignored. `merged:` keeps its item 84 meaning for everyone: it ends the PR, so from a plain member it
-//! drops the PR from the queue silently, and only from an integrator does it show as `merged`.
+//! anyone else is ignored. `merged:` ends the PR only from a sender that confirms it (an integrator, the human or a
+//! credentialed member, #2034); from anyone else it is a claim: the PR keeps its place and state and its line says
+//! "merged claimed by NAME, not confirmed" until a confirming word follows.
 
 use crate::domain::hook::clip;
 use crate::domain::parked::span;
@@ -130,6 +131,8 @@ pub struct QueueEntry {
     pub position: Option<usize>,
     /// The member holding a live claim on `pr:N`, if any (set by the reader).
     pub owner: Option<String>,
+    /// The member who said `merged: #N` without being one that confirms it, while the PR is still in the queue (#2034).
+    pub merged_claim: Option<String>,
     seq: i64,
 }
 
@@ -146,8 +149,13 @@ impl QueueEntry {
             .as_deref()
             .map(|o| format!(", owner {}", flat(o)))
             .unwrap_or_default();
+        let claim = self
+            .merged_claim
+            .as_deref()
+            .map(|c| format!("; {}", claim_text(c)))
+            .unwrap_or_default();
         let ready = format!(
-            "ready by {} {} ago{owner}",
+            "ready by {} {} ago{owner}{claim}",
             flat(&self.enqueued_by),
             span(now - self.ts)
         );
@@ -170,6 +178,11 @@ impl QueueEntry {
     }
 }
 
+/// What the board says of a `merged:` word from a sender that does not confirm it; the name is escaped like any member text.
+pub fn claim_text(claimant: &str) -> String {
+    format!("merged claimed by {}, not confirmed", flat(claimant))
+}
+
 /// The word `body` is, with the PR number it names and the text after the number.
 fn parsed(body: &str) -> Option<(&'static str, u64, &str)> {
     QUEUE_WORDS.iter().find_map(|p| {
@@ -190,18 +203,21 @@ fn apply_ready(entries: &mut Vec<QueueEntry>, number: u64, m: &Message) {
     }
 }
 
-/// A state word as posted: the word, the text after the PR number, and whether the sender is trusted.
+/// A state word as posted: the word, the text after the PR number, whether the sender is trusted (an integrator or the
+/// human) and whether the sender may confirm a `merged:` word (trusted, or a credentialed member).
 struct StateWord<'a> {
     word: &'a str,
     rest: &'a str,
     vouched: bool,
+    confirms: bool,
 }
 
 /// The state a state word moves entry `e` to, when it does.
 fn next_state(w: &StateWord, e: &QueueEntry) -> Option<QueueState> {
     match w.word {
-        MERGED_PREFIX => (!matches!(e.state, QueueState::Merged | QueueState::Reverted))
-            .then_some(QueueState::Merged),
+        MERGED_PREFIX => (w.confirms
+            && !matches!(e.state, QueueState::Merged | QueueState::Reverted))
+        .then_some(QueueState::Merged),
         REVERTED_PREFIX => {
             (w.vouched && e.state == QueueState::Merged).then_some(QueueState::Reverted)
         }
@@ -221,13 +237,15 @@ fn active_move(w: &StateWord) -> Option<QueueState> {
 }
 
 /// One state word of message `m` about entry `i`.
-fn apply_state(entries: &mut Vec<QueueEntry>, i: usize, w: &StateWord, m: &Message) {
-    if w.word == MERGED_PREFIX && !w.vouched {
-        // item 84: anyone may say a PR is over, which takes it out of the queue without a claim of success
-        entries.remove(i);
+fn apply_state(entries: &mut [QueueEntry], i: usize, w: &StateWord, m: &Message) {
+    let e = &mut entries[i];
+    if w.word == MERGED_PREFIX && !w.confirms {
+        // #2034: a merged word from a sender that does not confirm it is a claim; the PR keeps its place and state
+        if e.state.is_active() && e.merged_claim.is_none() {
+            e.merged_claim = Some(m.sender.clone());
+        }
         return;
     }
-    let e = &mut entries[i];
     if let Some(s) = next_state(w, e).filter(|s| *s != e.state) {
         e.state = s;
         e.changed = m.ts;
@@ -250,8 +268,13 @@ fn arranged(entries: Vec<QueueEntry>) -> Vec<QueueEntry> {
 
 /// The queue in `messages`: active entries in the order they were enqueued with their positions, then the last
 /// `QUEUE_ENDED_SHOWN` ended ones, newest first. `trusted` says which senders may post the state words (the integrator
-/// role and the human). The owner is left unset.
-pub fn merge_queue(messages: &[Message], trusted: &dyn Fn(&str) -> bool) -> Vec<QueueEntry> {
+/// role and the human); `confirms` says which other senders' `merged:` word also ends a PR (credentialed members,
+/// #2034). The owner is left unset.
+pub fn merge_queue(
+    messages: &[Message],
+    trusted: &dyn Fn(&str) -> bool,
+    confirms: &dyn Fn(&str) -> bool,
+) -> Vec<QueueEntry> {
     let mut ordered: Vec<&Message> = messages.iter().collect();
     ordered.sort_by_key(|m| m.seq);
     let mut entries: Vec<QueueEntry> = Vec::new();
@@ -263,6 +286,7 @@ pub fn merge_queue(messages: &[Message], trusted: &dyn Fn(&str) -> bool) -> Vec<
             apply_ready(&mut entries, number, m);
         } else if let Some(i) = entries.iter().position(|e| e.number == number) {
             let vouched = trusted(&m.sender);
+            let confirms = vouched || confirms(&m.sender);
             apply_state(
                 &mut entries,
                 i,
@@ -270,6 +294,7 @@ pub fn merge_queue(messages: &[Message], trusted: &dyn Fn(&str) -> bool) -> Vec<
                     word,
                     rest,
                     vouched,
+                    confirms,
                 },
                 m,
             );
@@ -357,6 +382,7 @@ fn enqueued(number: u64, m: &Message) -> QueueEntry {
         changed: m.ts,
         position: None,
         owner: None,
+        merged_claim: None,
         seq: m.seq,
     }
 }

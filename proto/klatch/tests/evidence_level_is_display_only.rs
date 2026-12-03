@@ -2,6 +2,12 @@
 //! nothing else. Identity evidence (who is this session) stays strictly separate from admin authority (the passphrase,
 //! #1271), so no admin act, launcher act, rule or refusal may name the level.
 //!
+//! One narrow exception (#2034, owner decision 2026-12-03): the board classifies a lobby `merged: #N` word as
+//! confirmed or as a claim by whether its sender is `credentialed`. That is the display of a lobby word, not an admin
+//! or launcher act, and it goes through the single function `is_credentialed` in the gateway's evidence overlay
+//! (`gateway/gateway/kind.rs`). The files that may call it are listed in `MERGED_CONFIRMERS`; they never name the
+//! level itself, so the first test below still holds for them, and the admin and launcher sources may not call it.
+//!
 //! This reads the non-test source and fails when a file outside the display and wire allowlist names `EvidenceLevel`
 //! or reads the level (`.evidence.word()`, `with_evidence`). A later change that wants to gate on the level has to change this list on purpose.
 
@@ -30,6 +36,24 @@ const ALLOWED: &[(&str, &str)] = &[
     (
         "store/sqlite/api/members.rs",
         "a store builds a member with no evidence",
+    ),
+];
+
+/// The only callers of `is_credentialed`, and why. Paths are relative to `src/`. This is the explicit, narrow allowance
+/// of #2034: who may confirm a `merged:` word on the board. Nothing here grants a right; the word only ends a PR on
+/// the board display instead of showing it as a claim.
+const MERGED_CONFIRMERS: &[(&str, &str)] = &[
+    (
+        "gateway/gateway/kind.rs",
+        "defines it, from the same overlay that fills the level",
+    ),
+    (
+        "gateway/gateway/board/queue.rs",
+        "queue: a credentialed member's merged: word shows the PR as merged (item 184)",
+    ),
+    (
+        "gateway/gateway/board/prs.rs",
+        "open PRs: a credentialed member's merged: word ends the PR (item 84)",
     ),
 ];
 
@@ -117,6 +141,73 @@ fn the_admin_and_launcher_sources_never_name_the_level() {
         assert!(
             !text.contains("EvidenceLevel") && !text.to_lowercase().contains("evidence_level"),
             "{rel} names the evidence level"
+        );
+    }
+}
+
+fn relative(src: &Path, file: &Path) -> String {
+    file.strip_prefix(src)
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+#[test]
+fn only_the_board_merged_word_readers_call_is_credentialed() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rs_files(&src, &mut files);
+    let mut offenders = Vec::new();
+    let mut seen = Vec::new();
+    for file in files {
+        let rel = relative(&src, &file);
+        if is_test_file(&rel) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        if !non_test_part(&text).contains("is_credentialed") {
+            continue;
+        }
+        seen.push(rel.clone());
+        if !MERGED_CONFIRMERS.iter().any(|(allowed, _)| *allowed == rel) {
+            offenders.push(rel);
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "these files read the credentialed level but are not the board's merged-word readers (#2034): {offenders:?}"
+    );
+    // the allowance is used as listed: a stale entry would be a loophole waiting to be filled
+    for (allowed, _) in MERGED_CONFIRMERS {
+        assert!(
+            seen.iter().any(|s| s == allowed),
+            "{allowed} is on the merged-word allowance but does not call is_credentialed"
+        );
+    }
+}
+
+#[test]
+fn the_admin_and_launcher_sources_never_call_is_credentialed() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rs_files(&src, &mut files);
+    for file in files {
+        let rel = relative(&src, &file);
+        let admin_or_launcher = rel.starts_with("admin/")
+            || rel.starts_with("keys/")
+            || rel.starts_with("roles")
+            || rel == "worker.rs"
+            || rel == "run.rs"
+            || rel.starts_with("gateway/gateway/workers")
+            || rel.starts_with("gateway/gateway/roles")
+            || rel.starts_with("gateway/gateway/admin");
+        if !admin_or_launcher {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            !text.contains("is_credentialed"),
+            "{rel} reads the credentialed level"
         );
     }
 }
