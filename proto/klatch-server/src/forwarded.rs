@@ -56,7 +56,15 @@ fn slot(name: &str) -> Option<usize> {
 
 /// One more, stopping at the top instead of wrapping to zero.
 fn sat_inc(c: &AtomicU64, store: Ordering) {
-    let _ = c.try_update(store, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
+    // A compare-exchange loop: `try_update` needs Rust 1.95 and `fetch_update` is deprecated in its favour, and the
+    // crates declare an older minimum (#2149).
+    let mut seen = c.load(Ordering::Relaxed);
+    while seen != u64::MAX {
+        match c.compare_exchange_weak(seen, seen + 1, store, Ordering::Relaxed) {
+            Ok(_) => return,
+            Err(now) => seen = now,
+        }
+    }
 }
 
 impl Ignored {
