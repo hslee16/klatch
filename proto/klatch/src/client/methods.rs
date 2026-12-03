@@ -167,6 +167,7 @@ impl Client {
             directory: opt_str(&m["directory"]),
             scope_differs: m["scope_differs"].as_bool().unwrap_or(false),
             mode: opt_str(&m["mode"]),
+            evidence: opt_str(&m["evidence"]),
         }))
     }
 

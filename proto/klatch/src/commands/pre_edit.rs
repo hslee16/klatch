@@ -17,15 +17,34 @@ use klatch::domain::{
 /// blocking hook reads it); each claim is also given where its path really is, so a symlink cannot hide it.
 fn others_claims(t: &dyn Transport, me: &str, cwd: &str) -> Result<Vec<Held>> {
     let root = super::checkpoint::repo_root(cwd);
+    let rooms = t.rooms()?;
+    Ok(held_in_rooms(
+        &rooms,
+        &|room| Ok(t.claims(room)?),
+        me,
+        cwd,
+        &root,
+    ))
+}
+
+/// The claims other than `me`'s in each of `rooms`, given where they really are. `lookup` is the per-room claims call:
+/// a room whose lookup fails (one this member may not read) has no claims it may be told of, so it is skipped and the
+/// other rooms are still reported. The warning stays fail-open: this never errors and never panics.
+fn held_in_rooms(
+    rooms: &[String],
+    lookup: &dyn Fn(&str) -> Result<Vec<Claim>>,
+    me: &str,
+    cwd: &str,
+    root: &str,
+) -> Vec<Held> {
     let mut held = Vec::new();
-    for room in t.rooms()? {
-        // a room this member may not read has no claims it may be told of
-        let Ok(claims) = t.claims(&room) else {
+    for room in rooms {
+        let Ok(claims) = lookup(room) else {
             continue;
         };
         for claim in claims.into_iter().filter(|c| c.owner != me) {
             let base = if claim.reason == PASSIVE_REASON {
-                root.as_str()
+                root
             } else {
                 cwd
             };
@@ -42,7 +61,7 @@ fn others_claims(t: &dyn Transport, me: &str, cwd: &str) -> Result<Vec<Held>> {
             }
         }
     }
-    Ok(held)
+    held
 }
 
 /// The spellings of each path the call names: as written (cleaned) and where it really is (symlinks, a file that does
@@ -142,6 +161,53 @@ mod tests {
             stdin: Some(&input),
         };
         assert!(pre_edit(&ctx, true).is_err());
+    }
+
+    fn claim(path: &str, owner: &str, reason: &str) -> Claim {
+        Claim {
+            path: path.into(),
+            owner: owner.into(),
+            reason: reason.into(),
+            expires: 2000,
+            scope: String::new(),
+        }
+    }
+
+    /// #1727 item 2: only the claims call fails, so the rooms and scope calls cannot mask a swallowed error.
+    #[test]
+    fn a_room_whose_claims_lookup_fails_is_skipped_and_the_other_rooms_are_still_reported() {
+        let rooms = vec!["locked".to_string(), "open".to_string()];
+        let lookup = |room: &str| -> Result<Vec<Claim>> {
+            if room == "locked" {
+                anyhow::bail!("not a member of locked")
+            }
+            Ok(vec![claim("/w/src/a.rs", "bob", "refactor")])
+        };
+        let held = held_in_rooms(&rooms, &lookup, "alice", "/w", "/w");
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].room, "open");
+        assert_eq!(held[0].claim.owner, "bob");
+    }
+
+    #[test]
+    fn every_claims_lookup_failing_is_an_empty_list_and_never_a_panic_or_an_error() {
+        let rooms = vec!["a".to_string(), "b".to_string()];
+        let lookup = |_: &str| -> Result<Vec<Claim>> { anyhow::bail!("store unreadable") };
+        assert!(held_in_rooms(&rooms, &lookup, "alice", "/w", "/w").is_empty());
+    }
+
+    #[test]
+    fn my_own_claims_are_left_out_and_a_passive_claim_is_read_from_the_root() {
+        let rooms = vec!["lobby".to_string()];
+        let lookup = |_: &str| -> Result<Vec<Claim>> {
+            Ok(vec![
+                claim("/w/mine.rs", "alice", "refactor"),
+                claim("src/p.rs", "bob", PASSIVE_REASON),
+            ])
+        };
+        let held = held_in_rooms(&rooms, &lookup, "alice", "/elsewhere", "/w");
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].claim.path, "/w/src/p.rs");
     }
 
     /// Review of #1802: the pre-edit step takes a passive claim by the same rules, so a hostile file name is not stored.

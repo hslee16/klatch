@@ -334,6 +334,8 @@ fn a_member_declares_its_scope_its_kind_and_its_status() {
     assert_eq!(code_of(a.set_kind(Some("session"))), "invalid");
     a.set_status("r", "done").unwrap();
     assert_eq!(a.who("r").unwrap()[0].status.as_deref(), Some("done"));
+    // #1410: the evidence level is on every member (display only)
+    assert!(a.who("r").unwrap()[0].evidence.is_some());
     assert_eq!(code_of(a.set_status("r", "")), "invalid");
     a.unsubscribe("r").unwrap();
 }

@@ -1,0 +1,1 @@
+- Documented the coordbench harness known limits (review M1 to M8) and the S7 primary wording in experiments/coordbench/SPEC.md and scenarios/s7.json; no code, check, fixture or metric version changed (#1526, #1529).

@@ -40,6 +40,7 @@
   "agents_note": "agents, units and shared_files are generated per size by fixtures/scale/gen.py (scenario_map) and merged in by run.py; they are empty here on purpose.",
   "metrics": {
     "primary": "units_per_usd",
+    "primary_note": "units_per_usd is the tested primary (owner decision 2026-12-03, #1529). The per-member coordination context tokens curve over team size (coordination_context_tokens_per_member, the scale.py table) is the headline descriptive result, with no significance claim. report.py uses one global --primary option, not this value (known gap, SPEC section 11.1).",
     "secondary": ["coordination_context_tokens_per_member", "tickets_per_agent_minute", "messages_per_agent", "read_context_tokens_per_member", "hook_digest_bytes_per_member", "max_coord_result_chars", "units_per_agent_turn", "units_completed", "git_conflicts", "overwrites", "duplicate_work", "wall_s", "units_per_usd_ratio"],
     "definitions": {
       "units_completed": "Modules that pass the hidden oracle checks on the final main (0 to M, M = 2 x agents: 16 or 32). The checker's unit checks; a ticket is complete when both of its modules count (tickets_completed).",

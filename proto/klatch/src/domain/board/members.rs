@@ -37,6 +37,8 @@ pub struct BoardMember {
     pub place: Option<MemberPlace>,
     /// Admitted in flag mode of a room-require (#878), so its harness lacks a capability the room asked for.
     pub advisory: bool,
+    /// How much identity evidence klatch holds for the member (#1410); display only.
+    pub evidence: crate::domain::EvidenceLevel,
 }
 
 /// The last component of a directory path, at most 40 characters, or `None` when there is none (the root, empty).
@@ -128,6 +130,7 @@ fn who_line(m: &MemberInfo, now: Now) -> String {
         m.mode.as_deref().map_or("unknown".into(), flat),
         crate::domain::wake_path(m.mode.as_deref()).word()
     ));
+    out.push_str(&format!("\tevidence: {}", m.evidence.word()));
     out
 }
 
@@ -195,9 +198,10 @@ pub(super) fn render(board: &Board, now: Now, out: &mut String) {
             ""
         };
         out.push_str(&format!(
-            "  {} last seen {}s ago{parent}{kind}{place}{status}{parked}{advisory}\n",
+            "  {} last seen {}s ago{parent}{kind}{place}{status}{parked}{advisory}, evidence: {}\n",
             flat(&m.name),
-            now.since(m.last_seen)
+            now.since(m.last_seen),
+            m.evidence.word()
         ));
     }
     more(out, board.members.len(), "members");

@@ -86,6 +86,41 @@ class Rule(unittest.TestCase):
         self.assertEqual({k: r[k] for k in ("tools_present", "listagents_named_peer", "messages_sent", "messages_delivered")},
                          {"tools_present": True, "listagents_named_peer": True, "messages_sent": 1, "messages_delivered": 1})
 
+    def test_a_delivered_sendmessage_without_any_listagents_verifies_messaging(self):
+        r = self.two(sender('{"success":true,"message":"Sent to b"}', 21.0), [(0.0, init())])
+        self.assertEqual(r["status"], "verified")
+        self.assertIsNone(r["reason"])
+        self.assertIs(r["listagents_named_peer"], False)
+        self.assertEqual((r["messages_sent"], r["messages_delivered"], r["listagents_calls"]), (1, 1, 0))
+
+    def test_a_delivered_sendmessage_outweighs_an_empty_listagents_result(self):
+        r = self.two(lister(NONE, 30.0) + sender("Delivered to b.", 31.0, 2), [(0.0, init())])
+        self.assertEqual(r["status"], "verified")
+
+    def test_a_sendmessage_that_was_not_delivered_is_no_evidence(self):
+        bad = '{"success":false,"message":"No agent named \'b\' is reachable."}'
+        for text in (bad, "Not sent: b is busy", "Failed to send to uds:/x"):
+            r = self.two(sender(text, 30.0), [(0.0, init())])
+            self.assertNotEqual(r["status"], "verified", text)
+        self.assertEqual(self.two(sender("Not sent: b is busy", 30.0), [(0.0, init())])["status"], "unknown")
+        self.assertEqual(self.two(sender(bad, 30.0), [(0.0, init())])["status"], "failed")
+
+    def test_a_sendmessage_that_errored_is_no_evidence(self):
+        err = ev(type="user", message={"content": [{"type": "tool_result", "tool_use_id": "S1", "is_error": True,
+                                                    "content": '{"success":true,"message":"Sent"}'}]})
+        lines = [(0.0, init()), (29.0, asst("s1", [tool("S1", "SendMessage", to="b", message="x")])), (30.0, err)]
+        r = self.two(lines, [(0.0, init())])
+        self.assertEqual(r["status"], "unknown")
+
+    def test_a_delivered_send_cannot_hide_a_missing_tool(self):
+        tools = [t for t in TOOLS if t != "ListAgents"]
+        r = self.two([(0.0, init(tools))] + sender("Delivered to b.", 21.0), [(0.0, init(tools))])
+        self.assertEqual(r["status"], "failed")
+
+    def test_one_agent_with_a_delivered_send_is_still_unknown(self):
+        r = judge({"a": session("a", [(0.0, init())] + sender("Delivered to b.", 21.0))}, {"a": (0.0, 100.0)})
+        self.assertEqual(r["status"], "unknown")
+
     def test_an_init_event_without_listagents_or_without_sendmessage_fails_the_run(self):
         for missing in ("ListAgents", "SendMessage"):
             tools = [t for t in TOOLS if t != missing]
