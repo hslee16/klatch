@@ -17,8 +17,9 @@ cat > "$shim/cargo" <<'SH'
 #!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 case "$1" in
+  # LC_ALL=C: rustfmt orders by bytes; a locale sort (en_US.UTF-8) puts mod ssh_key before mod ssh and the sorted case fails
   fmt) f="$(pwd)/klatch/src/gateway/mod.rs"
-       [ -f "$f" ] && sort "$f" > "$f.tmp" && mv "$f.tmp" "$f"; exit 0 ;;
+       [ -f "$f" ] && LC_ALL=C sort "$f" > "$f.tmp" && mv "$f.tmp" "$f"; exit 0 ;;
   check) [ -n "$FAKE_CHECK_FAIL" ] && { echo "fake compile error"; exit 1; }; exit 0 ;;
 esac
 exit 0
