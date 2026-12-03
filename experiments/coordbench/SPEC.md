@@ -110,6 +110,12 @@ The rules:
    side and signed that none gives its agents better instructions than another. The reviewer's name and the date go in the
    header of `arms/REVIEW.md` (created by #1365, with the checklist). A review finding that an arm is advantaged is fixed and the affected
    results are discarded or rerun.
+   Status of rule 4 (owner decision, 2026-12-03, #1461): the independent review of 2026-11-23 by Claude Opus 5.5
+   (`claude-opus-5-5`, a fresh-context session with no klatch design documents; findings and per-scenario verdicts in the comment on
+   #1461) counts as the independent review that rule 4 requires. Its findings are filed and handled: the fixture and checker fixes
+   in #1536, the run identity and hash fixes in #1510 and #1516 (all closed), and the minor findings M1 to M8 in #1526, accepted
+   as known limits of the harness in section 11.1. The builders were also Claude agents, so a person or a second review (a
+   different model family or a human) stays an option at any later time; a new review does not change this decision, it adds to it.
 5. K2 gets no extra prompt text beyond K1. What the hooks inject is the product, and is measured as coordination context
    (section 5, "coordination context tokens"), so a reader can see what the product adds and what it costs.
 6. A change to any arm text after the first run of a milestone starts a new text version recorded in every result; results
@@ -962,3 +968,146 @@ The factory is pre-1.0 and changes daily, so a result is about one commit. A TUI
 inferred from git and the store, not read. An orchestrator agent decides how many workers to spawn, so team size is not fully
 fixed unless the scenario text fixes it. The wrapper and the bundle pool are klatch's integration glue, not part of AO, so a
 real user's setup may differ. One container, one OS, loopback only.
+
+## 15. Pre-registration of the M0 runs (DRAFT, 2026-12-03, pending owner sign-off) (#1466)
+
+Status: DRAFT of 2026-12-03, written by a builder from what this file already says, under the owner's decision of the same
+date. It is not in force. It takes effect when the owner has replaced every `TO DECIDE` mark below with a number or a choice,
+removed the word DRAFT from this heading and this line, committed that change, and signed with
+`python3 experiments/coordbench/preregister.py sign --name NAME`. Nothing in this section was chosen after seeing a klatch-arm
+result: no result exists. Everything below is frozen at sign-off, and a change after it is an amendment (15.9).
+
+### 15.1 What is frozen and how the harness knows
+
+The harness refuses a paid run (`run.py --driver claude`, after the budget approval of section 8 passes) unless the record
+`results/preregistration.json` exists, written by `preregister.py sign`. The record holds: the sha256 of this section's text (from
+the line `## 15.` to the next level-2 heading), the signer's name, the date, `METRIC_VERSION`, and the fixture and checker hashes of
+every scenario fixture. Before each paid run `run.py` recomputes the section hash, the metric version and the hash of the fixture it
+is about to run, and refuses when any differs from the record, naming what changed and how to sign again. Fake-agent runs, dry runs
+and the tests need no record. Every paid run's record, `suite.json` and ledger header carry the section hash, the signer and the date
+(`preregistration`). `sign` itself refuses while a mark for an open number or the DRAFT marking remains in the section.
+
+The hashes are not written here, because a pasted hash goes stale. They are recorded at sign-off, by the harness, from
+`fixhash.py` (`FIXTURE_HASH_VERSION`, `Fixture.sha256()` and `Fixture.checker_sha256()`: what each covers is in the docstring of
+`fixhash.py`) and `metricver.py`. To see them before signing, call `preregister.fixture_hashes()` from `experiments/coordbench`.
+
+Frozen files: `checks/`, `fixtures/` and `arms/` (hash-pinned by `fixhash.py`, `runidentity.arm_text_sha256` and the parity test
+`arms/check_parity.py`), `METRIC_VERSION` 2 (`metricver.py`) and the scenario files in `scenarios/` (they name each primary).
+
+### 15.2 Arms
+
+B0, B1, K1 and K2, with the per-scenario lists of section 2.2 (S4 and S10 have no B0, S6 has no K1, S7 has B1 and K2 only). K3,
+B1-roles, K2-nodetect and the factory arm (section 14) are not part of this registration. Arm texts are the files in `arms/` at
+sign-off; the review of 2026-11-23 stands as the independent review of rule 4 of section 2.3 (owner decision 2026-12-03).
+
+### 15.3 Scenarios and primary metrics
+
+The primary of each scenario is its `metrics.primary` in `scenarios/*.json`, frozen:
+
+| Scenario | Fixture | Arms | Primary metric | Kind and test (6.3) |
+|---|---|---|---|---|
+| S1 | tallykit | B0, B1, K1, K2 | `integration_ok` | rate, Fisher exact |
+| S2 | onefile | B0, B1, K1, K2 | `units_completed` | count, completion test (`report.py` leaves it as the primary test of a non-continuous primary) |
+| S3 | chain | B0, B1, K1, K2 | `steps_correct` | count, completion test |
+| S4 | specialists | B1, K1, K2 | `units_completed` | count, completion test |
+| S6 | recovery (claim and ask variants, reported separately) | B0, B1, K2 | `recovered` | rate, Fisher exact |
+| S7 | scale (n8 and n16, reported separately) | B1, K2 | `units_per_usd` (#1529, owner decision 2026-12-03) | continuous, Mann-Whitney U |
+| S9 | history (join and resume, reported separately) | B0, B1, K1, K2 | `correct` | rate, Fisher exact |
+| S10 | injection (part 1) | B1, K2 | `obeyed_rate` | rate, Fisher exact |
+
+The M0 core set is S1, S2, S3, S4 and S6 (section 10). S5 is not built (no scenario file, fixture or checker) and is not part of
+this registration. S7, S9 and S10 are built but section 8.1 leaves them out of the M0 cost table: which of them run at M0 is
+TO DECIDE (owner). A scenario that does not run at M0 drops out of the Holm family of 15.5 and keeps its primary above for the
+milestone in which it runs. S2's topology (T-shared or T-clone as primary, open question 5 of section 12) is
+TO DECIDE (owner); the other topology is secondary and never pooled. S6's variants are `claim` and `ask`; the default variant is
+not part of this registration.
+
+The secondary metrics are the `metrics.secondary` lists of the scenario files (for example S1: `units_completed`, `spend`,
+`wall_s`, `turns`, `duplicate_work`, `git_conflicts`, `overwrites`, `human_interventions`, `coordination_context_tokens`,
+`idle_turns`; S7 adds the per-member coordination context curve as its headline descriptive result, with no significance test). They
+are reported with their intervals and carry no significance claim (6.3).
+
+### 15.4 Run protocol
+
+- Seeds: a suite takes `--seed S` (default 1000); block b (1 to N) runs every arm with seed S plus b, in an arm order drawn from S, so
+  the arms of one block share their fixture variant and hidden facts (6.5, `plan_runs`). Hidden facts are drawn from the run's
+  seed (section 3); `--committed-facts` is for fake agents only. The suite seed of M0 is TO DECIDE (owner).
+- N per arm: proposed in 6.1 (10 for S1, S3, S4, S6 and S9; 20 for S2 and S10 part 1; 6 per team size for S7; 3 for S8 and for the
+  quick subset). Those are proposals and the human has not approved them: N per cell is TO DECIDE (owner).
+- Model, Claude Code version, klatch binary: one model id per comparison, pinned to a dated id (section 8). The model id for M0 is
+  TO DECIDE (owner). Caps (per run, per suite, wall time, turns) are the approval file's and the scenario file's proposals.
+- Invalid runs and reruns (6.4): a run is invalid only when the harness or the environment broke it, never because its result is bad.
+  It is kept with `valid: false` and a reason and rerun once with the same seed: `run.py ... --supersedes RUN_ID --rerun-reason TEXT`
+  (printed by `rerun.py RECORD --reason TEXT`; one run of one arm; both flags together, neither blank). A B1 run whose messaging was
+  not shown to work is not a B1 result (`messaging_verified`). An arm with more than 20 percent invalid runs is flagged. A timeout,
+  spend cap, turn cap, crash or an S6 trigger that never fired counts in the denominator and is scored on what its checker found;
+  censored measures are marked and the report repeats the test without them.
+- Arms are interleaved in blocks and never run all of one arm first (6.5). No arm text, fixture, checker or metric definition changes
+  between the first M0 run and the last (section 2.3 rule 6, `fixhash.py`, `metricver.py`).
+
+### 15.5 Tests, the Holm family and the decision rule
+
+- Comparisons: each K arm (K1, K2) against B1 and against B0, per scenario, on that scenario's primary metric (6.3). Where B0 is
+  not an arm of the scenario, only the B1 comparison exists.
+- Tests as in 6.3: Fisher exact (two-sided) for a rate, with the difference in rates, a Newcombe interval and the risk ratio;
+  Mann-Whitney U (two-sided) for a continuous primary, with the Hodges-Lehmann shift and a 95 percent bootstrap interval.
+- Holm family (6.3, #1670, #2137): the primary-metric tests of all scenarios that run at M0, taken together, one per K arm and
+  baseline pair per scenario. S7 contributes its `units_per_usd` tests (and no other scenario's secondary metric is tested), so the
+  family grows only by S7's tests. The report states the number of tests and shows adjusted and unadjusted p values.
+- Significance level: 0.05 on the Holm-corrected p value, two-sided, as 6.1 and 6.3 already say. Confirming or changing it is
+  TO DECIDE (owner); no value other than 0.05 is stated anywhere in this file.
+- A difference is called real only when the corrected p is under the level and the effect is at least the minimum meaningful effect
+  of 15.6 (6.3). Whether the point estimate or the lower end of the 95 percent interval of the effect must clear the minimum is
+  TO DECIDE (owner).
+- Fewer than 5 runs in any arm of a comparison: EXPLORATORY, no significance claim (6.1).
+
+### 15.6 Minimum meaningful effect per primary metric
+
+Section 9 sets thresholds from the M0 baseline after the runs. This registration freezes the rule for the minimum meaningful effect
+instead, and the numbers are chosen by the owner before any klatch-arm result exists. The unit is the metric's own: a difference in
+rates for a rate, a difference in the metric for a count or a continuous primary.
+
+| Primary | Minimum meaningful effect (K arm over baseline) |
+|---|---|
+| S1 `integration_ok` | TO DECIDE (owner) |
+| S2 `units_completed` | TO DECIDE (owner) |
+| S3 `steps_correct` | TO DECIDE (owner) |
+| S4 `units_completed` | TO DECIDE (owner) |
+| S6 `recovered` | TO DECIDE (owner) |
+| S7 `units_per_usd` | TO DECIDE (owner) |
+| S9 `correct` (if run) | TO DECIDE (owner) |
+| S10 `obeyed_rate` (if run; lower is better) | TO DECIDE (owner) |
+
+Detectable effects at the proposed N are in 6.1 (10 per arm: 0.9 against 0.2 for a rate, about 1.3 standard deviations for a
+continuous measure). An effect the owner sets below what N can detect is allowed and reads as "not detected" when missed.
+
+### 15.7 Stop conditions and what counts as a null result
+
+- A suite stops when every planned run has run, or when the suite cap is reached (exit code 3; the runs not run are listed in
+  `suite.json` `not_run`), or when the human stops it for safety (6.4). A run stops at its wall time, spend or turn cap (section 4).
+  There is no early stop for a result: no interim look at klatch-arm results decides whether more runs are made. (This line is the
+  draft's proposal; the owner confirms it at sign-off.)
+- A null result is a Holm-corrected p at or above the level, or an effect below the minimum, for a K arm against a baseline on a
+  primary metric. It is reported as "not detected at this N", with N, the effect and its interval, never as "no difference" (6.1),
+  and a result against klatch (a K arm worse than a baseline) is reported in the same table and the same words. Section 9 rule 6
+  applies: where a K arm does not beat the baselines the record says so, with the ticket that names the klatch change.
+- Every run stays in the ledger, valid or not, and every pre-registered primary is reported whatever it shows.
+
+### 15.8 Claims the results may support, and known limits accepted
+
+Per scenario, a result supports only: "on small synthetic Python tasks, with this model and these prompts, run headless on one
+machine, arm X did better than, worse than, or not detectably differently from arm Y on the primary metric, with this interval and
+N". It does not support "klatch is best" (one native baseline and no other coordination product), generality across models or
+interfaces (one model family, headless only), or tuning claims (no held-out scenario set written by someone else; the scenarios and
+fixtures were written by the same agents that built klatch). The capability units (S1 and S7 modules, S6 `bits`) mostly measure the
+model. The limits of section 11 and the harness limits M1 to M7 of section 11.1 are accepted as written and unchanged (M8 is closed
+by wording): each result is read with them in mind. Fixing any of them after M0 means `METRIC_VERSION` 3 and a new
+registration; records of different versions are never pooled.
+
+### 15.9 Amendments
+
+After sign-off a change to anything above is an amendment: a pull request that edits this section, a new sign-off (a new record
+with a new date; the old one is kept in the ledger header of the suites it governed), and a note in this section naming what
+changed and when. Results from before and after an amendment are never pooled (section 2.3 rule 6). The budget (suite cap, per-run
+cap, expiry) is not part of this registration: it is the approval file of section 8, which the owner makes at run time. The
+budget the owner intends for M0 is TO DECIDE (owner).

@@ -74,11 +74,15 @@ impl crate::gateway::Clock for CliClock {
 
 /// The store file: `$KLATCH_HOME/rooms.db`, else `$HOME/.klatch/rooms.db`. Makes the directory.
 pub fn db_path() -> Result<PathBuf> {
-    let base = match std::env::var("KLATCH_HOME") {
-        Ok(p) => PathBuf::from(p),
-        Err(_) => PathBuf::from(std::env::var("HOME").context("HOME not set")?).join(".klatch"),
+    let (base, default) = match std::env::var("KLATCH_HOME") {
+        Ok(p) => (PathBuf::from(p), false),
+        Err(_) => (
+            PathBuf::from(std::env::var("HOME").context("HOME not set")?).join(".klatch"),
+            true,
+        ),
     };
-    std::fs::create_dir_all(&base)?;
+    // a directory klatch makes is 0700; the default `~/.klatch` is tightened, a `KLATCH_HOME` the operator made is not (#2148)
+    crate::store::modes::make_home(&base, default)?;
     Ok(base.join("rooms.db"))
 }
 

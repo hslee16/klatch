@@ -8,6 +8,7 @@ pub mod encrypt;
 pub(crate) mod ids;
 #[cfg(test)]
 mod minimal_store;
+pub mod modes;
 mod sqlcipher_init;
 mod sqlite;
 pub(crate) use sqlcipher_init::sqlcipher_ready;

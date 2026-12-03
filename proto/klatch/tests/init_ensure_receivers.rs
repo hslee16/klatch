@@ -136,7 +136,8 @@ fn no_ensure_receivers_removes_both_entries_and_uninstall_removes_them_too() {
     s.init(&with(&["--ensure-receivers", p.to_str().unwrap()]), "");
     let o = s.init(&["--scope", "project", "--yes", "--uninstall"], "");
     assert!(o.status.success(), "{}", text(&o));
-    let after = std::fs::read_to_string(s.project_settings()).unwrap();
+    // init made the file and only klatch's entries were in it, so uninstall deletes it (#2147)
+    let after = std::fs::read_to_string(s.project_settings()).unwrap_or_default();
     assert!(!after.contains("ensure-receivers"), "{after}");
 }
 

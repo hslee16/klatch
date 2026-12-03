@@ -186,6 +186,8 @@ impl SqliteStore {
 
     pub(super) fn try_open(path: &Path, key: &Key, busy: Duration) -> Result<Self> {
         crate::store::sqlcipher_ready();
+        // the file is made 0600 before SQLite makes it, so it and its sidecar files are never open to others (#2148)
+        crate::store::modes::precreate_private(path);
         let conn = Connection::open(path).map_err(be)?;
         Self::unlock(&conn, key)?;
         conn.busy_timeout(busy).map_err(be)?;
@@ -196,7 +198,10 @@ impl SqliteStore {
         // sorting and indexing spill to memory, never to a temporary file (R37)
         conn.pragma_update(None, "temp_store", "MEMORY")
             .map_err(be)?;
-        Self::init(conn)
+        let store = Self::init(conn)?;
+        // a store made by an older klatch has world-readable files; the files klatch owns are tightened on open
+        crate::store::modes::tighten_store_files(path);
+        Ok(store)
     }
 
     /// Apply the key and check it: this must be the first thing done on a connection. Refuses a build that has no
