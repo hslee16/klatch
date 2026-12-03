@@ -289,6 +289,7 @@ pub fn lexer_cases() -> Vec<(
 /// `item_cases` run here too, so every test binary that includes the scanner runs them (#1841).
 pub fn check_lexer_cases() {
     super::item_cases::check_item_cases();
+    check_unterminated_raw_strings();
     for (what, src, want_ids, want_strs) in lexer_cases() {
         let got: Vec<String> = ids(src).into_iter().map(|(_, s)| s).collect();
         assert_eq!(got, want_ids, "identifiers of {what}: {src}");
@@ -303,4 +304,23 @@ pub fn check_lexer_cases() {
         let got2: Vec<String> = ids(&stripped).into_iter().map(|(_, s)| s).collect();
         assert_eq!(got2, want_ids, "identifiers of the stripped {what}: {src}");
     }
+}
+
+/// Many unterminated raw string openers must not make the lexer quadratic (#1787 item 9): each `r#"` used to search the
+/// rest of the source for a closer that is not there. The bound is far above the linear time and far below the quadratic.
+pub fn check_unterminated_raw_strings() {
+    let src = "r#\"".repeat(30_000);
+    let start = std::time::Instant::now();
+    let toks = super::lex::tokenize(&src);
+    let stripped = strip_comments(&src);
+    let took = start.elapsed();
+    assert!(
+        took < std::time::Duration::from_secs(2),
+        "30000 unterminated raw strings took {took:?}"
+    );
+    assert_eq!(stripped, src, "strip_comments keeps unterminated openers");
+    assert!(!toks.is_empty());
+    // an opener with fewer hashes than one that found no closer is still searched (here its closer is the second `"#`)
+    let mixed = "r#\"b\"# r#\"c\"# r###\" x";
+    assert_eq!(strings(mixed), vec!["b", "c", " x"]);
 }
