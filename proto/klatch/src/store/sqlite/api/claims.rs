@@ -109,6 +109,10 @@ impl ClaimStore for SqliteStore {
         self.standing_wait_cycles(room, now)
     }
 
+    fn claim_waits(&self, room: &str, now: i64) -> Result<Vec<crate::domain::ClaimWait>> {
+        self.standing_claim_waits(room, now)
+    }
+
     fn note_yield_release(&self, room: &str, owner: &str, path: &str, now: i64) -> Result<()> {
         self.do_note_yield_release(ClaimKey { room, owner, path }, now)
     }

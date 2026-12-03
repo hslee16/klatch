@@ -43,6 +43,10 @@ fn a_member_below_the_room_label_is_refused_everywhere_in_it() {
             Box::new(|| g.claim(&bob(), "vault", &ClaimSpec::new("p", 10, "")).err()),
         ),
         ("claims", Box::new(|| g.claims(&bob(), "vault").err())),
+        (
+            "claim_waiters",
+            Box::new(|| g.claim_waiters(&bob(), "vault").err()),
+        ),
         ("board", Box::new(|| g.board(&bob(), "vault").err())),
     ];
     for (name, attempt) in attempts {

@@ -189,6 +189,29 @@ fn a_shared_claim_is_listed_with_scope_star_and_an_exclusive_one_is_not() {
     );
 }
 
+#[test]
+fn a_refused_claim_shows_as_a_waiter_on_the_holder_and_a_release_ends_it() {
+    let h = home();
+    let mut a = connect(&h, "alice");
+    let mut b = connect(&h, "bob");
+    assert!(b.claim_waiters("r").unwrap().is_empty());
+    a.claim(ClaimRequest::new("r", "src/a.rs")).unwrap();
+    assert!(b.claim(ClaimRequest::new("r", "src/a.rs")).is_err());
+    let w = a.claim_waiters("r").unwrap();
+    assert_eq!(w.len(), 1);
+    assert_eq!(
+        (
+            w[0].member.as_str(),
+            w[0].holder.as_str(),
+            w[0].path.as_str()
+        ),
+        ("bob", "alice", "src/a.rs")
+    );
+    assert_eq!(w[0].claim, "src/a.rs");
+    a.release("r", "src/a.rs", None).unwrap();
+    assert!(a.claim_waiters("r").unwrap().is_empty());
+}
+
 /// A store with a crossing waiting: `vault` is private (alice and the reviewer `rev` are cleared to it), `open` is
 /// public, and alice has asked for her message to be copied from the one into the other. Returns the message's seq.
 fn crossing_waiting(h: &Home) -> i64 {

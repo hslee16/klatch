@@ -344,6 +344,11 @@ export class Client {
     return (await this.request("claims", { room })).claims;
   }
 
+  /** Who waits on a live claim in a room (#1725): `[{ member, path, holder, claim, waiting_secs }]`, one per refused claim still inside the 120 second wait window and per live claim that blocks it. Names, paths and seconds only, never a reason. */
+  async claimWaiters(room: string): Promise<Record<string, any>[]> {
+    return (await this.request("claim_waiters", { room })).waiters;
+  }
+
   /** Whether `member` could answer open ask `ask` in `room` now (#671): `{ member, ask, could, blockers: [{ rule, reason }] }`. A read only; asking about a member other than yourself is an admin act. Rule words and names only, never the ask's text. */
   async couldAnswer(room: string, member: string, ask: number): Promise<Record<string, any>> {
     return await this.request("could_answer", { room, member, ask });

@@ -30,6 +30,8 @@ pub trait Claims {
     /// `ask:` claim) (#242).
     fn claim_ttl(&self, room: &str, path: &str, requested: Option<i64>) -> Result<i64>;
     fn claims(&self, room: &str) -> Result<Vec<Claim>>;
+    /// Who waits on a live claim in a room: names, paths and seconds only (#1725).
+    fn claim_waiters(&self, room: &str) -> Result<Vec<crate::domain::ClaimWait>>;
 }
 
 impl<S: Store> Claims for Direct<S> {
@@ -65,6 +67,9 @@ impl<S: Store> Claims for Direct<S> {
     fn claims(&self, room: &str) -> Result<Vec<Claim>> {
         self.gateway.claims(&self.principal, room)
     }
+    fn claim_waiters(&self, room: &str) -> Result<Vec<crate::domain::ClaimWait>> {
+        self.gateway.claim_waiters(&self.principal, room)
+    }
 }
 
 impl Claims for SharedTransport {
@@ -78,6 +83,7 @@ impl Claims for SharedTransport {
         anchor_done(anchor: &str) -> Result<usize>;
         claim_ttl(room: &str, path: &str, requested: Option<i64>) -> Result<i64>;
         claims(room: &str) -> Result<Vec<crate::domain::Claim>>;
+        claim_waiters(room: &str) -> Result<Vec<crate::domain::ClaimWait>>;
     }
 
     fn claim(&self, room: &str, spec: &ClaimSpec) -> Result<()> {

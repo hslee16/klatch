@@ -8,7 +8,7 @@
 
 use super::*;
 use clap::{Subcommand, ValueEnum};
-use route::{Passphrase, Route, RoutingState};
+use route::{GateAct, Route, RoutingState};
 use std::io::{BufRead, Write};
 
 mod acts;
@@ -25,6 +25,8 @@ mod stats;
 mod command_tests;
 #[cfg(test)]
 mod path_echo_tests;
+#[cfg(test)]
+mod secret_flow_tests;
 
 /// Who may create rooms and invite (#188).
 #[derive(Clone, Copy, ValueEnum)]
@@ -466,11 +468,11 @@ pub fn run(cmd: AdminCmd) -> Result<()> {
     }
     match route {
         // the two acts that cannot ask for the passphrase: there is none yet, or it is forgotten
-        Route::Passphrase(Passphrase::Init) => prove::init_passphrase(&db),
-        Route::Passphrase(Passphrase::Reset) => prove::reset_passphrase(&db),
+        Route::Gate(GateAct::Init) => prove::init_passphrase(&db),
+        Route::Gate(GateAct::Reset) => prove::reset_passphrase(&db),
         // the shell reads its commands from standard input, so that must itself be a terminal: a pipe, even with a
         // terminal shared with a person, is refused before anyone is asked for anything
-        Route::Passphrase(Passphrase::Shell) => {
+        Route::Gate(GateAct::Shell) => {
             shell::need_a_terminal()?;
             let (_store, _proof) = prove::open_and_require_for(&db, SHELL_APPROVAL)?;
             shell::run()
@@ -512,10 +514,10 @@ fn run_proved(
     let (store, proof) = prove::open_and_require_for(db, what)?;
     confirm(typed_target, what)?;
     match route {
-        Route::Passphrase(Passphrase::Window { secs, off }) => {
+        Route::Gate(GateAct::Window { secs, off }) => {
             prove::unlock_window(&store, &proof, secs, off)
         }
-        Route::Passphrase(_) => unreachable!("handled above"),
+        Route::Gate(_) => unreachable!("handled above"),
         Route::Keystore(k) => keys::key_command(db, &proof, k),
         Route::Gateway(act) => {
             let gateway = Rc::new(Gateway::new(store, CliClock, RequireHuman::new(AllowAll)));

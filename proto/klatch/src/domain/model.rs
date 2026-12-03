@@ -113,6 +113,22 @@ pub struct MemberPlace {
     pub scope_differs: bool,
 }
 
+/// One member waiting on one live claim: a refused claim attempt still inside the wait window, joined to the claim
+/// that blocks it (#1725). Names, paths and seconds only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimWait {
+    /// The member that was refused.
+    pub member: String,
+    /// The path it asked for.
+    pub path: String,
+    /// The member that holds the blocking claim.
+    pub holder: String,
+    /// The path of the blocking claim (it may be wider than `path`).
+    pub claim: String,
+    /// Seconds since the member's latest refused attempt.
+    pub waiting_secs: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Claim {
     pub path: String,

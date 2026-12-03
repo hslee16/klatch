@@ -76,6 +76,19 @@ pub struct ClaimInfo {
     pub scope: Option<String>,
 }
 
+/// A member waiting on a live claim, as `claim_waiters` lists it (#1725).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimWaiter {
+    pub member: String,
+    /// The path the member asked for.
+    pub path: String,
+    /// The member that holds the blocking claim.
+    pub holder: String,
+    /// The path of the blocking claim.
+    pub claim: String,
+    pub waiting_secs: i64,
+}
+
 /// An item in the reviewer's queue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewItem {
