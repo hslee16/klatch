@@ -55,6 +55,17 @@ fn rooms(t: &dyn Transport, act: RoomAct) -> Result<()> {
             t.admin_plant_canary(&room)?;
             println!("a canary is planted in {room}; a copy of it anywhere else pauses that room");
         }
+        RoomAct::ReleaseClaim { room, path } => {
+            t.admin_release_claim(&room, &path)?;
+            println!(
+                "the claim on {} in {room} is released; its holder keeps its other claims",
+                klatch::domain::shown(&path)
+            );
+        }
+        RoomAct::CloseAsk { room, n } => {
+            t.admin_close_ask(&room, n)?;
+            println!("ask #{n} in {room} is closed by you (closed #{n} unresolved)");
+        }
         RoomAct::CanaryRetire { room } => {
             t.admin_retire_canary(&room)?;
             println!("the canary of {room} is retired");

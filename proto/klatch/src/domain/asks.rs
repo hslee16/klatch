@@ -488,11 +488,16 @@ pub fn is_review_ask(text: &str) -> bool {
     t.starts_with("review:")
 }
 
+/// The name the human's own close is posted under (#1725): the reserved name `admin`, which no member can take, so a
+/// close under it is the human's and nobody else's.
+pub const HUMAN_CLOSER: &str = "admin";
+
 /// Whether `closer` ending an ask by a close word counts: the asker for every class but `review:`, any other member
-/// for it. The one rule for the board (`open_asks`, `latest_close`) and the usage statistics (#2043); `ask_text` may
-/// be only the start of the ask, for the class is read from its first words.
+/// for it, and the human (`HUMAN_CLOSER`, from `klatch admin close-ask`) for every class. The one rule for the board
+/// (`open_asks`, `latest_close`) and the usage statistics (#2043); `ask_text` may be only the start of the ask, for
+/// the class is read from its first words.
 pub fn close_counts(asker: &str, ask_text: &str, closer: &str) -> bool {
-    (closer == asker) != is_review_ask(ask_text)
+    closer == HUMAN_CLOSER || (closer == asker) != is_review_ask(ask_text)
 }
 
 /// The note for a post of `body` by `me` when it is the asker's close of its own open review ask: the close leaves

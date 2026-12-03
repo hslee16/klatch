@@ -13,6 +13,10 @@ pub trait Admin {
     fn admin_pause(&self, paused: bool) -> Result<()>;
     fn admin_remove_member(&self, room: &str, member: &str) -> Result<()>;
     fn admin_allow_member(&self, room: &str, member: &str) -> Result<()>;
+    /// Let go of the one live claim on `path` in `room`, whoever holds it (#1725).
+    fn admin_release_claim(&self, room: &str, path: &str) -> Result<()>;
+    /// End ask `n` of `room` as the human's close (#1725), through the one close fold.
+    fn admin_close_ask(&self, room: &str, n: i64) -> Result<()>;
     fn admin_audit(&self, limit: usize) -> Result<Vec<crate::domain::AuditRecord>>;
     /// The latest acts without the operational `forwarded-ignored` note and the count of those left out (`only: None`),
     /// or only the rows of one action (#1490).
@@ -44,6 +48,13 @@ impl<S: Store> Admin for Direct<S> {
         self.gateway
             .admin_allow_member(&self.principal, room, member)
     }
+    fn admin_release_claim(&self, room: &str, path: &str) -> Result<()> {
+        self.gateway
+            .admin_release_claim(&self.principal, room, path)
+    }
+    fn admin_close_ask(&self, room: &str, n: i64) -> Result<()> {
+        self.gateway.admin_close_ask(&self.principal, room, n)
+    }
     fn admin_audit(&self, limit: usize) -> Result<Vec<crate::domain::AuditRecord>> {
         self.gateway.admin_audit(&self.principal, limit)
     }
@@ -74,6 +85,8 @@ impl Admin for SharedTransport {
         admin_pause(paused: bool) -> Result<()>;
         admin_remove_member(room: &str, member: &str) -> Result<()>;
         admin_allow_member(room: &str, member: &str) -> Result<()>;
+        admin_release_claim(room: &str, path: &str) -> Result<()>;
+        admin_close_ask(room: &str, n: i64) -> Result<()>;
         admin_audit(limit: usize) -> Result<Vec<crate::domain::AuditRecord>>;
         admin_audit_page(limit: usize, only: Option<&str>) -> Result<crate::store::AuditPage>;
         admin_run_create(run: &str) -> Result<()>;

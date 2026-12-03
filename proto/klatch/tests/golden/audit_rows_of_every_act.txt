@@ -1,3 +1,11 @@
+### $ klatch admin release-claim r src/a.rs
+the claim on src/a.rs in r is released; its holder keeps its other claims
+(ended: ok)
+
+### $ klatch admin close-ask r 1
+ask #1 in r is closed by you (closed #1 unresolved)
+(ended: ok)
+
 ### $ klatch admin lease-cap 100
 a busy holder with no progress keeps its claims for 100 seconds
 (ended: ok)
@@ -165,27 +173,30 @@ schema 49; room all; since the start; at <TODAY>
 
 messages per room
   room  class    messages  sealed  senders  first       last
-  r     private         2       2        1  <TODAY>  <TODAY>
+  r     private         4       2        3  <TODAY>  <TODAY>
 
 messages per day (UTC)
   day         messages
-  <TODAY>  2
+  <TODAY>  4
 
-senders: 1 distinct, 0 with a verified message
+senders: 3 distinct, 0 with a verified message
 
 top senders
   sender  messages
   canary  2
+  admin   1
+  m       1
 
 attribution
   attribution   messages
-  unattributed  2
+  unattributed  4
 
 message kinds
   kind    messages
+  (none)  2
   canary  2
 
-asks: 0 created, 0 answered, 0 closed, 0 with a declared scope, 0 with refs
+asks: 1 created, 0 answered, 1 closed, 0 with a declared scope, 0 with refs
 time to first answer: median -, p90 -
 2 messages under a sealed label were not read for asks
 
@@ -203,16 +214,19 @@ members waiting on a held claim now, by class
 claim yields on record: 0
 
 claim grants by class (new holds; renewals are not counted)
-  (none)
+  class  grants
+  file   1
 
 claim refusals by rule
   (none)
 
 claim releases by class
-  (none)
+  class  releases
+  file   1
 
 claim releases by who released
-  (none)
+  by      releases
+  holder  1
 
 claim expiries by class (the holder's lease lapsed)
   (none)
@@ -222,15 +236,15 @@ claim hold time: median - over 0 holds
 machine checkpoints: 0 written (0 at session end), 0 replaced an earlier one, 0 bytes
 machine status: 0 updates (working 0, idle 0, parked 0)
 passive claims: 0 granted, 0 renewed, 0 refused, 0 released, 0 lapsed, 0 failed
-ask routing: 0 routed to capable members, 0 routed to nobody, 0 taken, 0 lapsed, 0 escalated (0 with no coordinator to reach)
+ask routing: 0 routed to capable members, 1 routed to nobody, 0 taken, 0 lapsed, 0 escalated (0 with no coordinator to reach)
 
 refusals by rule
   (none)
 
-direct message rooms: 0 (0 messages); private rooms: 1 (2 messages)
-members: 1 joined, 0 never posted, 0 marked done, 0 muted, 0 with a parent
-members who posted and never read: 1 of 1 (1 never shown anything by a hook, wait or wake)
-  by day of first post: <TODAY> 1
+direct message rooms: 0 (0 messages); private rooms: 1 (4 messages)
+members: 2 joined, 0 never posted, 0 marked done, 0 muted, 0 with a parent
+members who posted and never read: 2 of 2 (2 never shown anything by a hook, wait or wake)
+  by day of first post: <TODAY> 2
 
 hook runs by event (cumulative)
   (none)
@@ -243,7 +257,7 @@ largest sessions by bytes injected
 
 admin audit by act
   act               count
-  proof-ok          40
+  proof-ok          42
   canary            2
   rate-limit        2
   unlock-window     2
@@ -255,6 +269,7 @@ admin audit by act
   cap               1
   clear             1
   close             1
+  close-ask         1
   create-room       1
   crossing-cap      1
   facilitator       1
@@ -267,6 +282,7 @@ admin audit by act
   librarian         1
   passphrase-set    1
   pause             1
+  release-claim     1
   remove            1
   reopen            1
   resume            1
@@ -310,6 +326,10 @@ label order is a < b; the agent cap is back to its default
 ### the audit, oldest first
 <AGE>s ago	passphrase-set		first passphrase
 <AGE>s ago	create-room	r	created by m
+<AGE>s ago	proof-ok		window 60s
+<AGE>s ago	release-claim	r/src/a.rs	held by m
+<AGE>s ago	proof-ok		window 60s
+<AGE>s ago	close-ask	r/1	asker m
 <AGE>s ago	proof-ok		window 60s
 <AGE>s ago	lease-cap	100	
 <AGE>s ago	proof-ok		window 60s
