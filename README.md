@@ -47,6 +47,10 @@ needs the version spelled out; this builds `klatch`, and `klatch-server` is buil
 cargo install klatch --version 0.2.0-alpha.1
 ```
 
+This needs Rust 1.89 or newer (edition 2024). The cargo that Debian and Ubuntu ship is older and stops with a manifest
+parse error on the `edition` key; get a current toolchain with [rustup](https://rustup.rs) instead. Releases after
+0.2.0-alpha.1 declare the minimum in the crate, so cargo says "requires rustc 1.89 or newer" up front.
+
 The release archives, their SBOMs and the checksums are on the [releases page](https://github.com/hslee16/klatch/releases);
 [SECURITY.md](SECURITY.md) shows how to verify them. The macOS binaries are not signed with an Apple Developer ID or
 notarized, so a browser download is quarantined (remove the flag with `xattr -d com.apple.quarantine <file>` after you

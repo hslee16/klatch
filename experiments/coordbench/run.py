@@ -45,6 +45,7 @@ from runenv import GuardError, commit_of, git, guard_paths, inside, kill_group, 
 from runexec import RunExecution, RunSpot
 from runprompt import TASK_BOARD, build_prompt  # noqa: F401
 import metricver
+import preregister
 import runidentity
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -129,7 +130,7 @@ class Suite:
         return {
             "schema": schema.SCHEMA_VERSION, "run_id": run_id, "milestone": a.suite_id, "scenario": self.fx.name,
             "topology": self.fx.topology, "arm": arm, "arm_text_version": a.arm_text_version,
-            "metric_version": metricver.METRIC_VERSION,
+            "metric_version": metricver.METRIC_VERSION, "preregistration": a.prereg,
             **runidentity.identity(a, self.fx, arm, seed), "seed": seed, "valid": True,
             "supersedes": a.supersedes.strip() if a.supersedes else None,
             "models": {"agent": a.model or self.driver.name, "roles": a.roles_model if roles_mod.is_role_arm(arm) else None,
@@ -171,7 +172,7 @@ class Suite:
         meta = {"suite_id": a.suite_id, "fixture": self.fx.name, "arms": a.arm_list, "runs_per_arm": a.runs,
                 "seed": a.seed, "driver": self.driver.name, "model": a.model,
                 "caps": {"per_run_usd": a.max_run_usd, "suite_usd": a.max_suite_usd, "wall_s": a.wall_s},
-                "budget_approved_in": a.budget_approved_in, "budget_approval": a.approval, "planned": len(self.plan), "executed": self.executed,
+                "budget_approved_in": a.budget_approved_in, "budget_approval": a.approval, "preregistration": a.prereg, "planned": len(self.plan), "executed": self.executed,
                 "spent_usd": round(self.spent, 6), "cap_hit": self.cap_hit, "not_run": list(not_run),
                 "started": started, "ended": ended}
         os.makedirs(self.results_root, exist_ok=True)
@@ -222,6 +223,9 @@ class Suite:
                        ("%s, approved by %s on %s, scope: %s" % (a.budget_approved_in, a.approval["approved_by"],
                                                                 a.approval["approved_on"], a.approval["scope"]))
                        if a.approval else (a.budget_approved_in or "none (fake agents only)")))
+            if a.prereg:
+                f.write("# suite %s pre-registration: section 15 sha256 %s, signed by %s on %s\n" % (
+                    a.suite_id, a.prereg["section_sha256"], a.prereg["signed_by"], a.prereg["signed_on"]))
         self.write_meta(started)
         not_run = []
         for i, (block, arm) in enumerate(self.plan):
@@ -304,6 +308,10 @@ def _claude_driver(a, fx):
         a.max_run_usd, a.max_suite_usd = resolve_caps(a)
     except approval_mod.ApprovalError as e:
         return None, str(e)
+    why = preregister.problem(a.preregistration, fixture=fx)  # after the budget: a paid run needs both (#1466)
+    if why:
+        return None, why
+    a.prereg = preregister.identity(a.preregistration)
     return drivers.ClaudeDriver(a.claude_bin, a.model, a.max_turns, a.max_run_usd / len(fx.agents), a.klatch_bin), None
 
 

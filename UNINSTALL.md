@@ -20,7 +20,9 @@ klatch init --uninstall --scope both
 It shows a diff and asks before writing each file (`--yes` skips the question). It removes only the hook entries klatch
 wrote (the session, prompt, tool, session end, `--enforce` and `--wake` hooks) and leaves every other hook and every
 other setting as it was; an event that held only klatch's entries disappears, and a hook that merely mentions klatch is
-not touched. Running it again says there is nothing to remove, and `klatch init` puts the hooks back.
+not touched. A settings file that holds nothing else once klatch's hooks are out (exactly `{}`, which is what `init`
+leaves when it created the file) is deleted, so no empty file stays behind; a file with any other setting is kept.
+Running it again says there is nothing to remove, and `klatch init` puts the hooks back.
 
 Sessions that are already open keep the hooks they started with until they end.
 
