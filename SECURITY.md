@@ -200,13 +200,18 @@ Supported versions: the newest release only, the current practice and not a poli
   **Pre-handshake limits (#1493).** A connection that has not finished the handshake takes no place among the
   sessions: the handshake pool and the session cap (`--max-connections`, counted after the handshake) are separate, so
   silent sockets cannot take the place of a client that has a certificate. One source address (an IPv4 /32, an IPv6 /64;
-  an IPv4-mapped IPv6 address counts as its IPv4 address) may have `--handshakes-per-source` handshakes in progress
+  an IPv4-mapped IPv6 address counts as its IPv4 address; a NAT64 address under 64:ff9b::/96 counts as the IPv4
+  address it carries, as a source of its own kind, so clients behind one gateway do not share one share; a link-local
+  fe80::/64 peer is counted without its scope id, so link-local peers on different interfaces share one source, a known
+  limit that is left as it is because link-local serving is not the exposed deployment (#1632)) may have `--handshakes-per-source` handshakes in progress
   (default 2, at most `--max-handshakes`); a newcomer over that share is closed without a byte, unless the source's own
   oldest handshake is at least half the deadline old, which then gives way. The per-source table holds one entry per
   handshake in progress, so it is never larger than the pool, and an entry goes when its handshake ends (completes,
   fails, times out, resets or is evicted). A peer that trickles a byte at a time is cut by the deadline (the deadline is
   checked on every read, which it was not before #1493). Refusals are logged as one line with a count and no address, at
-  most every ten seconds. **What this protects, and what it does not.** It protects OTHER sources and the sessions that
+  most every ten seconds; at most 32 refusals are in progress at once (a refusal whose log line is blocked holds a place),
+  and a refused peer past that is closed with no log line and not counted, which never touches a session or the
+  session cap (#1632). **What this protects, and what it does not.** It protects OTHER sources and the sessions that
   are already open: silent sockets take no session place, and one address cannot fill the pool alone. It does NOT protect
   a client that shares an address with the attacker (a NAT, a shared host, a shared IPv6 /64): about two connections per
   second from that address keep its share full, and that client can be locked out cheaply. Measured on the real binary,
