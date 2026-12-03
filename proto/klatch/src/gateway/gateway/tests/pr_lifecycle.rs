@@ -58,11 +58,11 @@ fn a_digest_that_is_not_a_session_start_does_not_repeat_the_obligation() {
 }
 
 #[test]
-fn releasing_the_claim_with_a_merged_note_ends_the_pr() {
+fn releasing_the_claim_with_a_merged_note_from_the_human_ends_the_pr() {
     let (g, _t) = setup();
     g.post(&alice(), "r", "pr: #7 add the thing").unwrap();
-    claim_pr(&g, &alice(), 7);
-    g.release_with_note(&alice(), ("r", "pr:7"), "merged into main")
+    claim_pr(&g, &admin(), 7);
+    g.release_with_note(&admin(), ("r", "pr:7"), "merged into main")
         .unwrap();
     assert!(g.board(&bob(), "r").unwrap().prs.is_empty());
     let d = g.digest_with(&bob(), true).unwrap();
