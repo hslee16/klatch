@@ -21,15 +21,9 @@ fn klatch_home() -> Option<PathBuf> {
     }
 }
 
-/// The records `who` and the board read the harness of a member from (#1561 item 2): the Claude Code registry under
-/// `$HOME` and the Codex registry under klatch's home. `None` when there is no home (nothing is shown). Display only.
-pub(super) fn harness_records() -> Option<crate::gateway::FsHarnessRecords> {
-    let home = std::env::var_os("HOME")?;
-    Some(crate::gateway::FsHarnessRecords::new(
-        PathBuf::from(home).join(".claude").join("sessions"),
-        codex_registry_dir(&klatch_home()?),
-        this_uid(),
-    ))
+/// The Codex registry directory under klatch's home, for the display-only harness records (#1561).
+pub(super) fn codex_dir() -> Option<PathBuf> {
+    Some(codex_registry_dir(&klatch_home()?))
 }
 
 /// The SessionStart hook's extra step runs here, before anything joins. The harness a join from this caller is judged by when it runs in a Codex session, else `None` (a Claude Code

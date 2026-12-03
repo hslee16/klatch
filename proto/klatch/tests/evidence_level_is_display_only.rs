@@ -46,8 +46,14 @@ const HARNESS_ALLOWED: &[(&str, &str)] = &[
         "copies the harness to the board member",
     ),
     ("session/methods.rs", "the who wire answer"),
-    ("member/codex_harness.rs", "builds the real source"),
-    ("member/mod.rs", "gives the gateways the source"),
+    (
+        "member/mod.rs",
+        "builds the real source and gives it to the gateways",
+    ),
+    (
+        "store/conformance/members.rs",
+        "the store conformance builds a member with no harness",
+    ),
     (
         "store/minimal_store.rs",
         "a store builds a member with no harness",
