@@ -53,6 +53,32 @@ fn the_subject_is_read_not_the_issuer_with_or_without_a_version() {
     assert_eq!(subject_of(&cert(b"x", b"", true)), None);
 }
 
+/// Characterisation (#1648): the leniencies documented on `subject_of` are today's behaviour. Not a statement that they
+/// are right; a change that tightens them should change this test on purpose.
+#[test]
+fn a_version_value_and_the_elements_after_the_subject_are_not_read() {
+    // a version element whose content is not an INTEGER in {0, 1, 2}
+    let c = cert(b"i", b"s", true);
+    let (_, body, _) = tlv(&c).unwrap();
+    let (_, tbs, outer_rest) = tlv(body).unwrap();
+    let (_, version, after_version) = tlv(tbs).unwrap();
+    assert_eq!(version, &el(0x02, &[2])[..], "the fixture's version element");
+    let rebuild = |version_content: &[u8], tail: &[u8]| {
+        let mut t = el(0xa0, version_content);
+        t.extend(after_version);
+        t.extend(tail);
+        let mut b = el(SEQ, &t);
+        b.extend(outer_rest);
+        el(SEQ, &b)
+    };
+    assert_eq!(subject_of(&rebuild(&el(0x02, &[99]), &[])), Some(&b"s"[..]));
+    assert_eq!(subject_of(&rebuild(&el(0x04, b"junk"), &[])), Some(&b"s"[..]));
+    assert_eq!(subject_of(&rebuild(&[], &[])), Some(&b"s"[..]));
+    // anything after the subject element is accepted (the fixture already ends with an empty SEQUENCE; add more)
+    let tail = [el(0x04, b"junk"), el(0x01, &[0xff])].concat();
+    assert_eq!(subject_of(&rebuild(&el(0x02, &[2]), &tail)), Some(&b"s"[..]));
+}
+
 #[test]
 fn a_certificate_cut_short_has_no_subject_at_any_length() {
     let whole = cert(b"issuer", b"subject", true);
