@@ -5,6 +5,12 @@ use super::rows::message_from_row;
 use crate::domain::{Error, Message, Result};
 use crate::store::PolicyStore;
 
+/// The text a read yields in place of a sealed text when the reader holds no key for `label`. One producer, so an
+/// importer can recognise exactly this text and refuse it (#1580).
+pub(super) fn sealed_note(label: &str) -> String {
+    format!("[sealed: this {label} message needs the {label} key, which you do not hold]")
+}
+
 impl SqliteStore {
     /// What binds a sealed body to its message: moved to another message or label it no longer opens.
     pub(super) fn sealed_context(id: &str, label: &str, field: &str) -> String {
@@ -48,11 +54,7 @@ impl SqliteStore {
             .borrow()
             .get(label)
             .and_then(|k| crate::keys::reveal_text(k, ctx.as_bytes(), &text).ok())
-            .unwrap_or_else(|| {
-                format!(
-                    "[sealed: this {label} message needs the {label} key, which you do not hold]"
-                )
-            })
+            .unwrap_or_else(|| sealed_note(label))
     }
 
     /// A message row, with a sealed body opened if this principal holds the label's key and replaced by a note if not.
