@@ -62,7 +62,11 @@ fn a_version_value_and_the_elements_after_the_subject_are_not_read() {
     let (_, body, _) = tlv(&c).unwrap();
     let (_, tbs, outer_rest) = tlv(body).unwrap();
     let (_, version, after_version) = tlv(tbs).unwrap();
-    assert_eq!(version, &el(0x02, &[2])[..], "the fixture's version element");
+    assert_eq!(
+        version,
+        &el(0x02, &[2])[..],
+        "the fixture's version element"
+    );
     let rebuild = |version_content: &[u8], tail: &[u8]| {
         let mut t = el(0xa0, version_content);
         t.extend(after_version);
@@ -72,11 +76,17 @@ fn a_version_value_and_the_elements_after_the_subject_are_not_read() {
         el(SEQ, &b)
     };
     assert_eq!(subject_of(&rebuild(&el(0x02, &[99]), &[])), Some(&b"s"[..]));
-    assert_eq!(subject_of(&rebuild(&el(0x04, b"junk"), &[])), Some(&b"s"[..]));
+    assert_eq!(
+        subject_of(&rebuild(&el(0x04, b"junk"), &[])),
+        Some(&b"s"[..])
+    );
     assert_eq!(subject_of(&rebuild(&[], &[])), Some(&b"s"[..]));
     // anything after the subject element is accepted (the fixture already ends with an empty SEQUENCE; add more)
     let tail = [el(0x04, b"junk"), el(0x01, &[0xff])].concat();
-    assert_eq!(subject_of(&rebuild(&el(0x02, &[2]), &tail)), Some(&b"s"[..]));
+    assert_eq!(
+        subject_of(&rebuild(&el(0x02, &[2]), &tail)),
+        Some(&b"s"[..])
+    );
 }
 
 #[test]
