@@ -78,6 +78,39 @@ class DigestTests(unittest.TestCase):
         self.d("pull_request", pr(7, "ready_for_review", draft=False), st)
         self.assertEqual(len(self.d("check_run", check_run("failure", "alee/x", prs=[7]), st)), 1)
 
+    def required_state(self, *names):
+        st = ghw.State()
+        st.required = frozenset(names)
+        return st
+
+    def test_failed_check_not_in_the_required_list_is_info(self):
+        st = self.required_state("test (ubuntu-latest)")
+        (sev, text), = self.d("check_run", check_run("failure", "main", name="lint"), st)
+        self.assertEqual(sev, "INFO")
+        self.assertIn("lint", text)
+        self.assertIn("not required", text)
+        (sev, text), = self.d("check_run", check_run("failure", "alee/x", prs=[7], name="lint"), st)
+        self.assertEqual(sev, "INFO")
+        self.assertIn("#7", text)
+        (sev, _), = self.d("workflow_run", workflow_run("failure", "main", name="Docs"), st)
+        self.assertEqual(sev, "INFO")
+
+    def test_failed_check_in_the_required_list_stays_alert(self):
+        st = self.required_state("test (ubuntu-latest)")
+        (sev, _), = self.d("check_run", check_run("failure", "main", name="test (ubuntu-latest)"), st)
+        self.assertEqual(sev, "ALERT")
+        (sev, _), = self.d("check_run", check_run("timed_out", "alee/x", prs=[7], name="test (ubuntu-latest)"), st)
+        self.assertEqual(sev, "ALERT")
+
+    def test_no_required_list_alerts_on_every_failed_check(self):
+        (sev, _), = self.d("check_run", check_run("failure", "main", name="lint"), ghw.State())
+        self.assertEqual(sev, "ALERT")
+
+    def test_a_draft_stays_silent_with_a_required_list(self):
+        st = self.required_state("lint")
+        self.d("pull_request", pr(7, "converted_to_draft", draft=True), st)
+        self.assertEqual(self.d("check_run", check_run("failure", "alee/x", prs=[7], name="lint"), st), [])
+
     def test_check_run_failure_on_a_branch_without_pr_is_silent(self):
         self.assertEqual(self.d("check_run", check_run("failure", "scratch")), [])
 

@@ -9,7 +9,8 @@ receiver and forwarder up is launchd (`proto/scripts/gh-watch install-launchd` p
 run; an agent never installs them). When the receiver is down and nothing is installed, `proto/scripts/gh-watch ensure` is the
 `nohup` fallback. Then arm a Monitor on
 `tail -F <state dir>/gh-watch.log | grep --line-buffered -E 'ALERT|INFO'` and re-arm it when it expires (30 minutes). ALERT
-lines are what you report. Keep the slow poll as the backstop. `ensure` starts only the receiver. Only the human starts the
+lines are what you report (with `<state dir>/required-checks.txt` present, a failed check not listed in it is INFO; PR-SWEEP.md,
+"Required checks"). Keep the slow poll as the backstop. `ensure` starts only the receiver. Only the human starts the
 forwarder (`gh webhook forward`), or an agent when the human explicitly asked for it in that session. Stop the forwarder with
 `launchctl bootout gui/$(id -u)/dev.klatch.gh-watch-forwarder` (SIGTERM, the clean exit that removes its webhook), never
 `kill -9`: a killed forwarder leaves a stale webhook and the next one fails (`gh-watch status` exit 5, then the human runs
