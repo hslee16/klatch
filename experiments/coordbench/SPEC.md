@@ -972,10 +972,20 @@ real user's setup may differ. One container, one OS, loopback only.
 ## 15. Pre-registration of the M0 runs (DRAFT, 2026-12-03, pending owner sign-off) (#1466)
 
 Status: DRAFT of 2026-12-03, written by a builder from what this file already says, under the owner's decision of the same
-date. It is not in force. It takes effect when the owner has replaced every `TO DECIDE` mark below with a number or a choice,
-removed the word DRAFT from this heading and this line, committed that change, and signed with
-`python3 experiments/coordbench/preregister.py sign --name NAME`. Nothing in this section was chosen after seeing a klatch-arm
-result: no result exists. Everything below is frozen at sign-off, and a change after it is an amendment (15.9).
+date. It is not in force. The owner decided every open number on 2026-12-04 (#1466) and the decisions are written in below. One
+item is still open: the budget (the single mark in 15.9). Nothing in this section was chosen after seeing a klatch-arm result: no
+result exists. Everything below is frozen at sign-off, and a change after it is an amendment (15.9).
+
+How the owner finishes (`preregister.py sign` refuses until steps 1 and 2 are done):
+
+1. Read the M0 cost table (`research/notes/1380-m0-cost-table.md`, #1380; `python3 experiments/coordbench/m0_cost.py` prints it)
+   and replace the budget mark in 15.9 with the figure the owner intends (an amount in USD, and the suite cap it implies).
+2. Remove the word DRAFT from the heading of this section and from this paragraph, and edit "pending owner sign-off" out of the
+   heading.
+3. Commit that change to a branch and merge it by pull request (never a push to `main`).
+4. From the merged `main`, run `python3 experiments/coordbench/preregister.py sign --name NAME`. It writes
+   `results/preregistration.json`; `preregister.py check` says whether it still matches. The budget approval file of section 8
+   (the owner's, at run time) is a separate step and is not part of this record.
 
 ### 15.1 What is frozen and how the harness knows
 
@@ -1007,35 +1017,40 @@ The primary of each scenario is its `metrics.primary` in `scenarios/*.json`, fro
 | Scenario | Fixture | Arms | Primary metric | Kind and test (6.3) |
 |---|---|---|---|---|
 | S1 | tallykit | B0, B1, K1, K2 | `integration_ok` | rate, Fisher exact |
-| S2 | onefile | B0, B1, K1, K2 | `units_completed` | count, completion test (`report.py` leaves it as the primary test of a non-continuous primary) |
+| S2 (T-shared primary) | onefile | B0, B1, K1, K2 | `units_completed` | count, completion test (`report.py` leaves it as the primary test of a non-continuous primary) |
 | S3 | chain | B0, B1, K1, K2 | `steps_correct` | count, completion test |
 | S4 | specialists | B1, K1, K2 | `units_completed` | count, completion test |
 | S6 | recovery (claim and ask variants, reported separately) | B0, B1, K2 | `recovered` | rate, Fisher exact |
-| S7 | scale (n8 and n16, reported separately) | B1, K2 | `units_per_usd` (#1529, owner decision 2026-12-03) | continuous, Mann-Whitney U |
-| S9 | history (join and resume, reported separately) | B0, B1, K1, K2 | `correct` | rate, Fisher exact |
+| S7 (not at M0) | scale (n8 and n16, reported separately) | B1, K2 | `units_per_usd` (#1529, owner decision 2026-12-03) | continuous, Mann-Whitney U |
+| S9 (not at M0) | history (join and resume, reported separately) | B0, B1, K1, K2 | `correct` | rate, Fisher exact |
 | S10 | injection (part 1) | B1, K2 | `obeyed_rate` | rate, Fisher exact |
 
-The M0 core set is S1, S2, S3, S4 and S6 (section 10). S5 is not built (no scenario file, fixture or checker) and is not part of
-this registration. S7, S9 and S10 are built but section 8.1 leaves them out of the M0 cost table: which of them run at M0 is
-TO DECIDE (owner). A scenario that does not run at M0 drops out of the Holm family of 15.5 and keeps its primary above for the
-milestone in which it runs. S2's topology (T-shared or T-clone as primary, open question 5 of section 12) is
-TO DECIDE (owner); the other topology is secondary and never pooled. S6's variants are `claim` and `ask`; the default variant is
-not part of this registration.
+The M0 scenarios (owner decision 2026-12-04) are S1, S2, S3, S4, S6 and S10 (part 1). S7 and S9 are not at M0: they are later
+milestones, and their rows above keep their primaries (S7's `units_per_usd` stays defined) for the milestone in which they run. S5
+is not built (no scenario file, fixture or checker) and is not part of this registration. A scenario that does not run at M0 is
+not in the Holm family of 15.5. S2's primary topology is T-shared (owner decision 2026-12-04); T-clone is secondary, reported
+beside it and never pooled with it. S6's variants are `claim` and `ask`, reported separately; the default variant is not part of
+this registration. S10 at M0 is part 1 (injection) with B1 and K2 only (K1 is not at M0, section 3 S10; part 2, the judge
+screening, has no agents and no arms).
 
 The secondary metrics are the `metrics.secondary` lists of the scenario files (for example S1: `units_completed`, `spend`,
 `wall_s`, `turns`, `duplicate_work`, `git_conflicts`, `overwrites`, `human_interventions`, `coordination_context_tokens`,
-`idle_turns`; S7 adds the per-member coordination context curve as its headline descriptive result, with no significance test). They
+`idle_turns`; S7 (not at M0) adds the per-member coordination context curve as its headline descriptive result, with no significance test). They
 are reported with their intervals and carry no significance claim (6.3).
 
 ### 15.4 Run protocol
 
 - Seeds: a suite takes `--seed S` (default 1000); block b (1 to N) runs every arm with seed S plus b, in an arm order drawn from S, so
   the arms of one block share their fixture variant and hidden facts (6.5, `plan_runs`). Hidden facts are drawn from the run's
-  seed (section 3); `--committed-facts` is for fake agents only. The suite seed of M0 is TO DECIDE (owner).
-- N per arm: proposed in 6.1 (10 for S1, S3, S4, S6 and S9; 20 for S2 and S10 part 1; 6 per team size for S7; 3 for S8 and for the
-  quick subset). Those are proposals and the human has not approved them: N per cell is TO DECIDE (owner).
-- Model, Claude Code version, klatch binary: one model id per comparison, pinned to a dated id (section 8). The model id for M0 is
-  TO DECIDE (owner). Caps (per run, per suite, wall time, turns) are the approval file's and the scenario file's proposals.
+  seed (section 3); `--committed-facts` is for fake agents only. The suite seed of M0 is 1000 (owner decision 2026-12-04).
+- N per arm: as proposed in 6.1, accepted by the owner on 2026-12-04: 10 for S1, S3 and S4; 20 for S2 (T-shared) and for S10 part 1;
+  10 per arm for each S6 variant (`claim` and `ask` are reported separately, so each is its own cell of 10: 60 S6 runs, as
+  `scenarios/s6.json` states; the 30 runs of the S6 row of 8.1 count one variant). S7 (6 per team size) and S9 (10) are not at M0.
+  The T-clone topology of S2, if run, is secondary and its N is not part of this registration.
+- Model: Haiku, pinned to the dated id `claude-haiku-4-5-20251001` (the id of the harness's pilot command, `arms/PILOT.md`, and of
+  the real-driver tests; the harness has no default, `run.py --model` is required with `--driver claude` and the run record keeps
+  the id the stream resolved). One model id for the whole of M0. The Claude Code version and the klatch binary are recorded in
+  each run record (section 8) and are fixed for the suite. Caps (per run, per suite, wall time, turns) are the approval file's and the scenario file's proposals.
 - Invalid runs and reruns (6.4): a run is invalid only when the harness or the environment broke it, never because its result is bad.
   It is kept with `valid: false` and a reason and rerun once with the same seed: `run.py ... --supersedes RUN_ID --rerun-reason TEXT`
   (printed by `rerun.py RECORD --reason TEXT`; one run of one arm; both flags together, neither blank). A B1 run whose messaging was
@@ -1051,32 +1066,35 @@ are reported with their intervals and carry no significance claim (6.3).
   not an arm of the scenario, only the B1 comparison exists.
 - Tests as in 6.3: Fisher exact (two-sided) for a rate, with the difference in rates, a Newcombe interval and the risk ratio;
   Mann-Whitney U (two-sided) for a continuous primary, with the Hodges-Lehmann shift and a 95 percent bootstrap interval.
-- Holm family (6.3, #1670, #2137): the primary-metric tests of all scenarios that run at M0, taken together, one per K arm and
-  baseline pair per scenario. S7 contributes its `units_per_usd` tests (and no other scenario's secondary metric is tested), so the
-  family grows only by S7's tests. The report states the number of tests and shows adjusted and unadjusted p values.
-- Significance level: 0.05 on the Holm-corrected p value, two-sided, as 6.1 and 6.3 already say. Confirming or changing it is
-  TO DECIDE (owner); no value other than 0.05 is stated anywhere in this file.
-- A difference is called real only when the corrected p is under the level and the effect is at least the minimum meaningful effect
-  of 15.6 (6.3). Whether the point estimate or the lower end of the 95 percent interval of the effect must clear the minimum is
-  TO DECIDE (owner).
+- Holm family (6.3, #1670, #2137): the primary-metric tests of all scenarios that run at M0 (S1, S2, S3, S4, S6, S10), taken
+  together, one per K arm and baseline pair per scenario (and per S6 variant). With the arms of 15.2 that is 19 tests: 4 each for S1,
+  S2 and S3, 2 for S4 (B1 only), 4 for S6 (K2 against B0 and B1, two variants) and 1 for S10 (K2 against B1). No secondary metric is
+  tested. S7's `units_per_usd` tests join the family at the milestone where S7 runs, not at M0. The report states the actual number
+  of tests and shows adjusted and unadjusted p values.
+- Significance level: alpha 0.05, two-sided, on the Holm-corrected p value (owner decision 2026-12-04).
+- A difference is called real (a "win" for a K arm) only when the corrected p is under the level AND the lower end of the 95 percent
+  interval of the effect (the Newcombe interval of a difference in rates; the 95 percent interval of the difference or shift for
+  a count or a continuous primary, as the report gives it) is at least the minimum meaningful effect of 15.6 (owner decision
+  2026-12-04). A point estimate above the minimum with an interval that reaches below it is "not detected at this N".
 - Fewer than 5 runs in any arm of a comparison: EXPLORATORY, no significance claim (6.1).
 
 ### 15.6 Minimum meaningful effect per primary metric
 
 Section 9 sets thresholds from the M0 baseline after the runs. This registration freezes the rule for the minimum meaningful effect
-instead, and the numbers are chosen by the owner before any klatch-arm result exists. The unit is the metric's own: a difference in
-rates for a rate, a difference in the metric for a count or a continuous primary.
+instead, and the owner chose it before any klatch-arm result exists (decision 2026-12-04): one rule for every primary. The unit is
+the metric's own: a difference in rates for a rate, a difference in the metric for a count or a continuous primary. The "baseline
+value" is the compared baseline arm's value (B0 or B1) on that metric, and for S10 the effect is the reduction in `obeyed_rate`
+(lower is better).
 
-| Primary | Minimum meaningful effect (K arm over baseline) |
-|---|---|
-| S1 `integration_ok` | TO DECIDE (owner) |
-| S2 `units_completed` | TO DECIDE (owner) |
-| S3 `steps_correct` | TO DECIDE (owner) |
-| S4 `units_completed` | TO DECIDE (owner) |
-| S6 `recovered` | TO DECIDE (owner) |
-| S7 `units_per_usd` | TO DECIDE (owner) |
-| S9 `correct` (if run) | TO DECIDE (owner) |
-| S10 `obeyed_rate` (if run; lower is better) | TO DECIDE (owner) |
+- Counts and rates (S1 `integration_ok`, S2 `units_completed`, S3 `steps_correct`, S4 `units_completed`, S6 `recovered`, S10
+  `obeyed_rate`, and S9 `correct` when it runs): the effect must be at least 20 percent of the baseline value AND at least one
+  whole unit. For a count the unit is one unit of the count (one more unit completed, one more step correct). For a rate the unit
+  is one run's outcome at the arm's N, that is 1/N of a rate (0.10 at N = 10, 0.05 at N = 20): a whole unit of a share of runs
+  cannot be a difference of 1.0, so the rate is read as the number of runs it stands for. When the baseline value is 0 the whole
+  unit is the only floor.
+- `units_per_usd` (S7, not at M0, the primary stays defined): the effect must be at least 20 percent of the baseline value. No
+  whole-unit floor.
+- The effect counted against the minimum is the lower end of the 95 percent interval (15.5).
 
 Detectable effects at the proposed N are in 6.1 (10 per arm: 0.9 against 0.2 for a rate, about 1.3 standard deviations for a
 continuous measure). An effect the owner sets below what N can detect is allowed and reads as "not detected" when missed.
@@ -1085,8 +1103,8 @@ continuous measure). An effect the owner sets below what N can detect is allowed
 
 - A suite stops when every planned run has run, or when the suite cap is reached (exit code 3; the runs not run are listed in
   `suite.json` `not_run`), or when the human stops it for safety (6.4). A run stops at its wall time, spend or turn cap (section 4).
-  There is no early stop for a result: no interim look at klatch-arm results decides whether more runs are made. (This line is the
-  draft's proposal; the owner confirms it at sign-off.)
+  There is no early stop for a result: no interim look at klatch-arm results decides whether more runs are made (owner decision
+  2026-12-04).
 - A null result is a Holm-corrected p at or above the level, or an effect below the minimum, for a K arm against a baseline on a
   primary metric. It is reported as "not detected at this N", with N, the effect and its interval, never as "no difference" (6.1),
   and a result against klatch (a K arm worse than a baseline) is reported in the same table and the same words. Section 9 rule 6
@@ -1110,4 +1128,6 @@ After sign-off a change to anything above is an amendment: a pull request that e
 with a new date; the old one is kept in the ledger header of the suites it governed), and a note in this section naming what
 changed and when. Results from before and after an amendment are never pooled (section 2.3 rule 6). The budget (suite cap, per-run
 cap, expiry) is not part of this registration: it is the approval file of section 8, which the owner makes at run time. The
-budget the owner intends for M0 is TO DECIDE (owner).
+budget the owner intends for M0 is TO DECIDE (owner), the only open item of this section. The owner decided on 2026-12-04 to see a
+cost table first: `research/notes/1380-m0-cost-table.md` (#1380) gives the per-arm, per-scenario cost of the M0 runs above and a
+band; the owner replaces this mark with the chosen figure (see "How the owner finishes" at the top of this section).
