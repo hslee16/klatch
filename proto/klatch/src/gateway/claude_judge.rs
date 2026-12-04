@@ -268,7 +268,10 @@ impl Session {
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
         if !valid_model(&config.model) {
-            return Err(format!("bad model name {:?}", config.model));
+            return Err(format!(
+                "bad model name {:?}, the recommended model is {}",
+                config.model, RECOMMENDED_HOSTED_MODEL
+            ));
         }
         if !(config.budget_usd.is_finite() && config.budget_usd > 0.0) {
             return Err("the budget per call must be above zero".into());
