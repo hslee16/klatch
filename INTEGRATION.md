@@ -461,6 +461,45 @@ a missing file, any other text or a negative number leaves the fixed charge),
 and a process with `ASKSUP_ACTIVE=1` refuses to run the supervisor. A signal stops the supervisor and the helpers it
 started. Nothing checks yet that a scope covers what the ask names; see the design item 159.
 
+## 10. Checking klatch against a real Codex (the owner's one live check)
+
+Four open tickets wait on one observation of a real Codex with a login: #883 (the live check of the Codex adapter), #782
+(does `codex exec` run klatch's hooks once trusted), #341 (a Codex session joins with a stable member) and #1561 items 1
+and 4 (the real process name and tree behind `CODEX_PROGRAM`, and capabilities for a verified Codex). klatch never runs
+Codex, so a person does, with `proto/scripts/codex-live-check`. It makes a throwaway `CODEX_HOME` and klatch home in a temp
+directory, runs `klatch init --codex --yes` against them, adds a recording hook beside klatch's hooks, and prints the
+commands. It never runs a model, never copies your login, uses no network, and refuses a directory that is or is inside the
+real `~/.codex` or `~/.klatch`. The recording hook writes, for each `SessionStart` and `UserPromptSubmit`: the ancestors of
+the hook (pid, parent, the exact `ps -o comm=` name, the command line), the `CODEX_*` variables, whether `KLATCH_HOME`
+reached the hook, and the keys, `session_id` and `source` of the hook's standard input (never the prompt).
+
+1. `proto/scripts/codex-live-check prepare` (it prints the kit directory and the steps below with the paths filled in).
+2. `KIT/run codex login` once, into the throwaway home (skip it if a login is not needed there).
+3. `KIT/run codex`, type `/hooks`, review and trust the klatch hooks and the recorder, then `/quit`.
+4. One trivial session per mode, each a single model call: `KIT/run codex exec 'reply with the single word ok'`; then
+   `KIT/run codex` (type `hi`, wait, `/quit`); then `KIT/run codex exec resume --last 'reply ok again'`; optionally
+   `KIT/run codex fork --last` and an app-server session.
+5. `proto/scripts/codex-live-check collect KIT` gathers only the recorded hook files, the registry record(s), the output of
+   `klatch who lobby`, the Codex and klatch versions with the shape of the `codex` file, and `hooks.json` into `KIT/attach`,
+   with your home directory, the kit path and token-like strings redacted (a UUID is kept), and prints each file. Attach the
+   directory's files, and only those; the login, the key files and the store are never collected.
+
+What each part tells us:
+
+- **#1561 item 1 and #883**: the ancestor lines of a `recorded-hook-*.txt`. If the nearest process named exactly `codex` is
+  above the hook, `CODEX_PROGRAM` is right and the registry record plus `who` showing `codex` prove the walk. If the names are
+  `node` and a platform binary, or the hook sits under a shell, `CODEX_PROGRAM` or the walk must change; the files give the
+  names and the tree for exec, interactive, resume and fork. A missing `registry-*.json` with recorded hooks present means the
+  guess was wrong (the join stays at the generic floor, which is the safe result).
+- **#782**: a `recorded-hook-SessionStart-*` from the `codex exec` run means exec runs trusted synchronous hooks; none from exec
+  but some from the interactive run means exec skips them, and interactive use is the supported path. No file at all after
+  trusting means the trust step did not take.
+- **#341 and #884**: `session_id` in the file equals `CODEX_THREAD_ID`; the same id after `exec resume`; one `registry-*.json`
+  with that id; `klatch-who-lobby.txt` listing the member as `codex` (the harness column).
+- **#883 and #1561 item 4**: this kit answers identity and process questions only. Context injection, wake, pre-action
+  enforcement, permission mode and the pull path (the per-claim checklist of #64) are not exercised, and no capability is
+  granted for Codex until the owner decides on #884.
+
 ## Where to go next
 
 - [PROTOCOL.md](PROTOCOL.md): every frame, method, error code and refusal rule.
