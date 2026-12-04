@@ -106,6 +106,7 @@ class Sink:
     post_min: object
     feed_room: object = None
     feed_rate: object = None
+    identity_file: object = None  # a verified member's bundle file (#1337): the post command's environment only
 
     def __post_init__(self):
         os.makedirs(self.out_dir, mode=0o700, exist_ok=True)
@@ -142,7 +143,18 @@ class Sink:
         """The only program this file runs: `klatch ARGS` as the member (or `member`, the claim holder), with the
         caller's KLATCH_HOME. Returns (returncode, stderr text); (-1, "") when it could not run at all."""
         env = dict(os.environ)
-        env["KLATCH_NAME"] = member or self.member
+        env.pop(CLAIM.IDENTITY_ENV, None)
+        env.pop("KLATCH_IDENTITY_FILE", None)  # a stray one never meets a typed name, and ours is set below only
+        if self.identity_file:
+            # a verified member (#1337): the bundle names the member, so no typed name goes with it (klatch refuses both)
+            env.pop("KLATCH_NAME", None)
+            problem = CLAIM.check_identity_file(self.identity_file)  # again at each use: the file may have changed
+            if problem:
+                self._identity_problem(problem)
+                return -1, ""
+            env["KLATCH_IDENTITY_FILE"] = self.identity_file
+        else:
+            env["KLATCH_NAME"] = member or self.member
         try:
             r = subprocess.run([self.klatch_bin] + list(args), env=env, timeout=15, check=False,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -151,6 +163,12 @@ class Sink:
             sys.stderr.flush()
             return -1, ""
         return r.returncode, r.stderr.decode("utf-8", "replace")
+
+    def _identity_problem(self, problem):
+        """One ALERT per distinct refusal (fixed text, no path), nothing posted."""
+        if problem != getattr(self, "_told", None):
+            self._told = problem
+            self.log("ALERT", "identity file refused, posting nothing: %s" % problem)
 
     def post(self, line):
         self.klatch(["post", self.room, line])
@@ -392,6 +410,9 @@ def build_parser():
     ap.add_argument("--max-body", type=int, default=DEFAULT_MAX_BODY, help="largest accepted body in bytes")
     ap.add_argument("--klatch-bin", help="installed klatch binary used to post each note (optional)")
     ap.add_argument("--as-member", help="member name the posts are made as (needs --klatch-bin)")
+    ap.add_argument("--identity-file", help="a credential bundle file (mode 0600, outside any git repository, not under "
+                    "~/.claude) the posts are made with instead of --as-member (needs --klatch-bin; also read from "
+                    "$%s, which the receiver then removes from its own environment)" % CLAIM.IDENTITY_ENV)
     ap.add_argument("--room", help="room the posts go to (needs --klatch-bin)")
     ap.add_argument("--feed-room", help="room that gets PR opened, ready, merged, checks failed and main red as marked "
                     "data lines (needs --klatch-bin; documented name: %s; never the lobby)" % FEED.FEED_ROOM)
@@ -419,13 +440,30 @@ def _plain(name):
     return bool(name) and PLAIN_NAME.fullmatch(name) is not None
 
 
-def _check_member_room(a):
-    if a.klatch_bin:
-        if not (_plain(a.as_member) and _plain(a.room)):
-            return "--klatch-bin needs --as-member and --room (plain names)"
-    elif a.as_member or a.room:
-        return "--as-member and --room need --klatch-bin"
+def _member_named(a):
+    return bool(a.identity_file) or _plain(a.as_member)
+
+
+def _without_klatch_bin(a):
+    if any((a.as_member, a.room, a.identity_file)):
+        return "--as-member, --identity-file and --room need --klatch-bin"
     return None
+
+
+def _with_klatch_bin(a):
+    if not (_plain(a.room) and _member_named(a)):
+        return "--klatch-bin needs --room and one of --as-member or --identity-file (plain names)"
+    return None
+
+
+def _check_member_room(a):
+    if a.identity_file and a.as_member:
+        return "--identity-file and --as-member are mutually exclusive (a verified member is named by its bundle)"
+    return _with_klatch_bin(a) if a.klatch_bin else _without_klatch_bin(a)
+
+
+def _check_identity(a):
+    return CLAIM.check_identity_file(a.identity_file) if a.identity_file else None
 
 
 def _check_feed(a):
@@ -460,7 +498,7 @@ def _check_claim_timing(a):
     return None
 
 
-ARG_CHECKS = (_check_out_dir, _check_member_room, _check_feed, _check_max_body, _check_klatch_home, _check_claim_timing)
+ARG_CHECKS = (_check_out_dir, _check_member_room, _check_identity, _check_feed, _check_max_body, _check_klatch_home, _check_claim_timing)
 
 
 def check_args(a):
@@ -508,7 +546,7 @@ class Receiver:
             return None
         # one holder name per receiver (the pid), so a second receiver with the same --as-member is a different
         # holder and is refused, and one receiver's stop never releases the other's claim
-        holder = holder_name(a.as_member, os.getpid())
+        holder = holder_name(a.as_member, os.getpid()) if a.as_member else None  # a bundle names its own holder
         self.keeper = ClaimKeeper(lambda args: self.sink.klatch(args, holder), claim_clock, a.room, ttl=a.claim_ttl,
                                   interval=a.claim_renew, log=self.sink.log, on_fatal=self.on_fatal)
         if self.keeper.acquire() != "refused":
@@ -554,7 +592,10 @@ class Receiver:
 
 def serve(a, ip, secret):
     family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
-    sink = Sink(a.out_dir, a.klatch_bin, a.as_member, a.room, a.post_min, a.feed_room, a.feed_rate)
+    sink = Sink(a.out_dir, a.klatch_bin, a.as_member, a.room, a.post_min, a.feed_room, a.feed_rate, a.identity_file)
+    if a.identity_file:
+        sink.log("INFO", "posting as the member in the identity file; before trusting the feed run klatch who for the "
+                 "room with that file in KLATCH_IDENTITY_FILE and check the member shows as credentialed")
     try:
         server = Server(((a.bind, a.port), family), (secret, a.max_body), sink,
                         (os.path.join(a.out_dir, DRAFTS_FILE), os.path.join(a.out_dir, REQUIRED_FILE)))
@@ -566,6 +607,11 @@ def serve(a, ip, secret):
 
 def main(argv):
     a = build_parser().parse_args(argv)
+    # the plist or unit hands the path in the environment; it is taken out at once so the receiver's own environment (and
+    # anything it ever starts other than the post, which gets it set explicitly) never carries it
+    from_env = os.environ.pop(CLAIM.IDENTITY_ENV, None)
+    os.environ.pop("KLATCH_IDENTITY_FILE", None)
+    a.identity_file = a.identity_file or from_env or None
     ip, secret, err = check_args(a)
     if err:
         sys.stderr.write("gh-watch: %s\n" % err)
