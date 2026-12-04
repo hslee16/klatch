@@ -137,18 +137,25 @@ def default_config(arm):
 def validate(cfg):
     """The list of errors in a config; empty when it can be pre-registered."""
     arm = cfg.get("arm")
+    return (_arm_errors(cfg, arm) + _required_errors(cfg) + _ao_errors(cfg.get("ao") or {}) + _workers_errors(cfg, arm)
+            + _switch_errors(cfg.get("switches") or {}) + _egress_errors(cfg.get("egress_allow") or []))
+
+
+def _arm_errors(cfg, arm):
     errors = []
     if arm not in ARMS:
         errors.append("arm %r is not one of %s" % (arm, ", ".join(ARMS)))
     if cfg.get("scenario") not in SCENARIOS:
         errors.append("scenario %r is not one of %s" % (cfg.get("scenario"), ", ".join(sorted(SCENARIOS))))
-    errors += ["%s is required" % key for key in ("model", "agent_cli_version") if not str(cfg.get(key) or "").strip()]
-    errors += _ao_errors(cfg.get("ao") or {})
-    errors += _workers_errors(cfg, arm)
-    errors += _switch_errors(cfg.get("switches") or {})
-    errors += ["egress host %s is not approved (only %s)" % (h, ", ".join(EGRESS_ALLOW))
-               for h in cfg.get("egress_allow") or [] if h not in EGRESS_ALLOW]
     return errors
+
+
+def _required_errors(cfg):
+    return ["%s is required" % key for key in ("model", "agent_cli_version") if not str(cfg.get(key) or "").strip()]
+
+
+def _egress_errors(hosts):
+    return ["egress host %s is not approved (only %s)" % (h, ", ".join(EGRESS_ALLOW)) for h in hosts if h not in EGRESS_ALLOW]
 
 
 def _ao_errors(ao):
@@ -279,15 +286,9 @@ def _reaper_step(name):
                 note="the only step that holds the key directory; acts on the run's own store (#1267)")
 
 
-def plan(cfg, run_dir, out_dir):
-    """The steps of one run as data. Nothing here runs anything."""
-    arm, tag = cfg["arm"], _tag(run_dir)
-    net, proxy, name = network_name(cfg, run_dir), proxy_name(cfg, run_dir), container_name(cfg, run_dir)
-    out_net = "smoke-out-" + tag
-    klatch = arm != "O0"
-    image = cfg.get("image") or (KLATCH_IMAGE if klatch else PLAIN_IMAGE)
-    ex = ["docker", "exec", name]
-    steps = [
+def _egress_steps(cfg, net, out_net, proxy):
+    """The internal network and the allowlisting proxy, the only way out."""
+    return [
         Step("network", ["docker", "network", "create", "--internal", net], then=[["docker", "network", "create", out_net]],
              note="an internal network has no route out; the proxy is the only way"),
         Step("proxy", ["docker", "run", "-d", "--name", proxy, "--network", out_net, "--cap-drop", "ALL", PROXY_IMAGE],
@@ -297,22 +298,35 @@ def plan(cfg, run_dir, out_dir):
              then=[["docker", "network", "connect", net, proxy]],
              note="HTTPS CONNECT on 443 to the allowlisted hosts only; the price-table fetch and downloads.claude.ai are refused"),
     ]
-    if klatch:
-        pool = "klatch-fa-pool-" + tag
-        steps.append(Step("pool-check", ["docker", "run", "--rm", "--network", "none", "-v", pool + ":/pool", image, "sh", "-c",
-                                         'n=$(ls /pool/*.bundle 2>/dev/null | wc -l); [ "$n" -ge %d ] || exit 3' % cfg["pool_size"]],
-                          note="a person issued the bundles (agents never issue credentials); too few stops the run before it starts"))
+
+
+def _pool_check_step(cfg, tag, image):
+    pool = "klatch-fa-pool-" + tag
+    return Step("pool-check", ["docker", "run", "--rm", "--network", "none", "-v", pool + ":/pool", image, "sh", "-c",
+                               'n=$(ls /pool/*.bundle 2>/dev/null | wc -l); [ "$n" -ge %d ] || exit 3' % cfg["pool_size"]],
+                note="a person issued the bundles (agents never issue credentials); too few stops the run before it starts")
+
+
+def _container_step(cfg, run_dir, out_dir, where):
+    """The container: the kill switches in its environment, only the output directory (and for klatch arms the pool and
+    home volumes) mounted. `where` is (name, internal network, tag, image)."""
+    name, net, tag, image = where
     env = _container_env(cfg, run_dir)
     argv = ["docker", "run", "-d", "--name", name, "--init", "--network", net]
     for e in env:
         argv += ["-e", e]
     argv += ["-v", "%s:/out" % out_dir]
-    if klatch:
+    if cfg["arm"] != "O0":
         argv += ["-v", "klatch-fa-pool-%s:/pool" % tag, "-v", "klatch-fa-home-%s:/home/node/.klatch" % tag]
     argv += [image, "sleep", "infinity"]
-    steps.append(Step("container", argv, env_args=env,
-                      note="the kill switches are in the container environment, so every later exec (the daemon) inherits them"))
-    steps.append(Step("fixture", ex + ["sh", "-c", FIXTURE_SH], note="a bare local origin cloned from the fixture; no push, no GitHub"))
+    return Step("container", argv, env_args=env,
+                note="the kill switches are in the container environment, so every later exec (the daemon) inherits them")
+
+
+def _session_steps(cfg, name):
+    """From the fixture to the checker poll: what runs inside the container (the reaper for the klatch arms)."""
+    arm, ex = cfg["arm"], ["docker", "exec", name]
+    steps = [Step("fixture", ex + ["sh", "-c", FIXTURE_SH], note="a bare local origin cloned from the fixture; no push, no GitHub")]
     if arm == "OK":
         steps.append(Step("hooks", ex + ["/opt/smoke/klatch", "init", "--scope", "user", "--yes"],
                           note="user scope: ao session kill deletes a worktree and loses a project-scope install"))
@@ -323,13 +337,34 @@ def plan(cfg, run_dir, out_dir):
                                      "--mode", "tui", "--permission", "auto", "--prompt",
                                      cfg.get("arm_texts", {}).get("orchestrator") or orchestrator_text(cfg)],
                       note="the scenario text is the only human input"))
-    if klatch:
+    if arm != "O0":
         steps.append(_reaper_step(name))
     steps.append(Step("poll-checker", ex + ["ao", "session", "ls", "--json"],
                       note="every 60 s: the session list, and the hidden checker on a clone of the origin copied out of the container"))
-    teardown_before = [["docker", "cp", name + ":/home/node/reaper/reaper.log", out_dir]] if klatch else []
-    steps.append(Step("teardown", ["docker", "rm", "-f", name], before=teardown_before,
-                      then=[["docker", "rm", "-f", proxy], ["docker", "network", "rm", net, out_net]]))
+    return steps
+
+
+def _teardown_step(cfg, out_dir, names):
+    """`names` is (container, proxy, internal network, outbound network)."""
+    name, proxy, net, out_net = names
+    before = [["docker", "cp", name + ":/home/node/reaper/reaper.log", out_dir]] if cfg["arm"] != "O0" else []
+    return Step("teardown", ["docker", "rm", "-f", name], before=before,
+                then=[["docker", "rm", "-f", proxy], ["docker", "network", "rm", net, out_net]])
+
+
+def plan(cfg, run_dir, out_dir):
+    """The steps of one run as data. Nothing here runs anything."""
+    arm, tag = cfg["arm"], _tag(run_dir)
+    net, proxy, name = network_name(cfg, run_dir), proxy_name(cfg, run_dir), container_name(cfg, run_dir)
+    out_net = "smoke-out-" + tag
+    klatch = arm != "O0"
+    image = cfg.get("image") or (KLATCH_IMAGE if klatch else PLAIN_IMAGE)
+    steps = _egress_steps(cfg, net, out_net, proxy)
+    if klatch:
+        steps.append(_pool_check_step(cfg, tag, image))
+    steps.append(_container_step(cfg, run_dir, out_dir, (name, net, tag, image)))
+    steps += _session_steps(cfg, name)
+    steps.append(_teardown_step(cfg, out_dir, (name, proxy, net, out_net)))
     return steps
 
 
@@ -349,11 +384,17 @@ def build_record(p, h, run_id, dry_run, outcome, wall_s, checker, egress_seen, i
 
 
 def validate_record(rec):
+    return _missing_keys(rec) + _record_value_errors(rec) + _cost_errors(rec.get("cost") or {})
+
+
+def _missing_keys(rec):
+    keys = ("kind", "pooled", "run_id", "arm", "scenario", "preregistration", "preregistration_sha256", "outcome",
+            "wall_s", "checker", "egress", "interventions", "cost")
+    return ["missing %s" % key for key in keys if key not in rec]
+
+
+def _record_value_errors(rec):
     errors = []
-    for key in ("kind", "pooled", "run_id", "arm", "scenario", "preregistration", "preregistration_sha256", "outcome",
-                "wall_s", "checker", "egress", "interventions", "cost"):
-        if key not in rec:
-            errors.append("missing %s" % key)
     if rec.get("kind") != "factory-local":
         errors.append("kind must be factory-local")
     if rec.get("pooled") is not False:
@@ -362,7 +403,7 @@ def validate_record(rec):
         errors.append("preregistration_sha256 must be a sha256")
     if rec.get("outcome") not in OUTCOMES:
         errors.append("outcome must be one of %s" % ", ".join(OUTCOMES))
-    return errors + _cost_errors(rec.get("cost") or {})
+    return errors
 
 
 def _cost_errors(cost):
