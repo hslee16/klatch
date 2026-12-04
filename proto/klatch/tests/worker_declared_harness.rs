@@ -47,14 +47,17 @@ fn a_declared_harness_is_shown_labelled_declared_by_who_and_the_board() {
             .to_string()
     };
     assert!(
-        line("w-1").contains("declared harness: claude-code"),
+        line("w-1").contains("harness declared by credential: claude-code"),
         "{who}"
     );
     assert!(!line("w-1").contains("\tharness:"), "{who}");
     assert!(line("w-1").contains("evidence: credentialed"), "{who}");
     assert!(!line("w-2").contains("declared"), "{who}");
     let board = text(&h.worker(&b, &["board", "r"]));
-    assert!(board.contains("declared harness: claude-code"), "{board}");
+    assert!(
+        board.contains("harness declared by credential: claude-code"),
+        "{board}"
+    );
 }
 
 #[test]
@@ -120,5 +123,9 @@ fn a_batch_declares_the_same_harness_for_each_worker() {
             .success()
     );
     let who = text(&h.worker(&b1, &["who", "r"]));
-    assert_eq!(who.matches("declared harness: codex").count(), 2, "{who}");
+    assert_eq!(
+        who.matches("harness declared by credential: codex").count(),
+        2,
+        "{who}"
+    );
 }

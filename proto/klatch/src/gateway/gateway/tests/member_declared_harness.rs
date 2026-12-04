@@ -253,3 +253,98 @@ fn the_audit_of_an_issue_records_the_declared_word_only_from_the_vocabulary() {
         .unwrap();
     assert!(!row.detail.contains("declared-harness"), "{}", row.detail);
 }
+
+// #1003 (owner decision 2026-12-04): the declaration a credential carries (#880) is shown for a member that arrives over
+// ssh too, not only for a local worker. Same row, same overlay, still the launcher's word and still display only.
+
+use crate::gateway::{Identity, PeerEvidence, SshKeyIdentity};
+
+fn ssh_member(g: &Gateway<SpyStore>, label: &str) -> Principal {
+    SshKeyIdentity::new(&g.store)
+        .resolve(&PeerEvidence::SshForcedKey {
+            label: label.into(),
+        })
+        .unwrap()
+}
+
+#[test]
+fn an_ssh_member_whose_credential_declares_a_harness_shows_it_as_declared() {
+    let g = lobby();
+    g.admin_set_ssh_key(&admin(), "laptop", "bob", true)
+        .unwrap();
+    issue(&g, "bob", Some(DeclaredHarness::ClaudeCode));
+    let who = ssh_member(&g, "laptop");
+    assert_eq!(who.member, "bob");
+    g.join(&who, "lobby").unwrap();
+    assert_eq!(declared_in_who(&g, "bob").as_deref(), Some("claude-code"));
+    assert_eq!(declared_on_board(&g, "bob").as_deref(), Some("claude-code"));
+    // the registry harness is untouched by it
+    let bob = g
+        .who(&alice(), "lobby")
+        .unwrap()
+        .into_iter()
+        .find(|m| m.name == "bob")
+        .unwrap();
+    assert_eq!(bob.harness_shown, None);
+}
+
+#[test]
+fn an_ssh_member_with_no_declaration_stays_the_generic_floor() {
+    let g = lobby();
+    g.admin_set_ssh_key(&admin(), "laptop", "bob", true)
+        .unwrap();
+    // no credential at all, and a credential that declares none
+    g.join(&ssh_member(&g, "laptop"), "lobby").unwrap();
+    assert_eq!(declared_in_who(&g, "bob"), None);
+    issue(&g, "bob", None);
+    assert_eq!(declared_in_who(&g, "bob"), None);
+    assert_eq!(declared_on_board(&g, "bob"), None);
+}
+
+#[test]
+fn an_ssh_member_cannot_borrow_a_declaration_without_a_live_credential() {
+    // a policy row for the mapped member but no credential behind it: the overlay believes nothing
+    let g = lobby();
+    g.admin_set_ssh_key(&admin(), "laptop", "bob", true)
+        .unwrap();
+    g.store
+        .policy_set("declared-harness:bob", Some("codex"), 1)
+        .unwrap();
+    g.join(&ssh_member(&g, "laptop"), "lobby").unwrap();
+    assert_eq!(declared_in_who(&g, "bob"), None);
+}
+
+#[test]
+fn a_declaration_never_raises_what_an_ssh_member_may_do() {
+    let g = open();
+    g.admin_set_room_require(&admin(), "r", Some("refuse:pre-action-enforcement"))
+        .unwrap();
+    g.admin_set_ssh_key(&admin(), "laptop", "bob", true)
+        .unwrap();
+    issue(&g, "bob", Some(DeclaredHarness::ClaudeCode));
+    assert_eq!(
+        rule_of(g.join(&ssh_member(&g, "laptop"), "r").unwrap_err()),
+        "harness-capability",
+        "a declared harness is not a capability, ssh or not"
+    );
+    // and what the member may do elsewhere is what the same member without a declaration may do
+    let plain = open();
+    plain
+        .admin_set_ssh_key(&admin(), "laptop", "bob", true)
+        .unwrap();
+    plain
+        .admin_issue_credential(&admin(), &spec("bob"))
+        .unwrap();
+    let outcomes = |g: &Gateway<SpyStore>| {
+        let w = ssh_member(g, "laptop");
+        g.join(&w, "lobby").unwrap();
+        vec![
+            g.post(&w, "lobby", "hello").is_ok(),
+            g.claim(&w, "lobby", &ClaimSpec::new("p", 10, "work"))
+                .is_ok(),
+            g.admin_set_room_require(&w, "lobby", Some("flag:wake"))
+                .is_ok(),
+        ]
+    };
+    assert_eq!(outcomes(&g), outcomes(&plain));
+}

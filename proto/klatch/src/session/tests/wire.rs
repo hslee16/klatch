@@ -304,6 +304,12 @@ fn who_over_the_wire_carries_the_declared_harness_beside_harness_and_evidence_an
             .clone()
     };
     assert_eq!(of("alice")["declared_harness"], "codex");
+    assert_eq!(
+        of("alice")["declared_by"],
+        "credential",
+        "labelled as declared by the credential, never verified"
+    );
+    assert!(of("bob").get("declared_by").is_none(), "absent, not null");
     assert!(
         of("alice").get("harness").is_none(),
         "not the registry harness"

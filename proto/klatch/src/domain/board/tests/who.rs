@@ -473,7 +473,7 @@ fn who_and_the_board_label_a_declared_harness_and_show_nothing_when_none() {
             .to_string()
     };
     assert!(
-        line("alice").contains("\tdeclared harness: claude-code\t"),
+        line("alice").contains("\tharness declared by credential: claude-code\t"),
         "{who}"
     );
     assert!(
@@ -509,7 +509,7 @@ fn who_and_the_board_label_a_declared_harness_and_show_nothing_when_none() {
             .to_string()
     };
     assert!(
-        l("alice").contains(", declared harness: codex, evidence:"),
+        l("alice").contains(", harness declared by credential: codex, evidence:"),
         "{out}"
     );
     assert!(!l("alice").contains(", harness:"), "{out}");

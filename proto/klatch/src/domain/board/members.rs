@@ -154,7 +154,7 @@ fn who_line(m: &MemberInfo, now: Now) -> String {
     }
     // #880: the launcher's word, never shown as the plain `harness:` label
     if let Some(declared) = harness_text(m.declared_harness.as_deref()) {
-        out.push_str(&format!("\tdeclared harness: {declared}"));
+        out.push_str(&format!("\tharness declared by credential: {declared}"));
     }
     out.push_str(&format!("\tevidence: {}", m.evidence.word()));
     out
@@ -227,7 +227,7 @@ pub(super) fn render(board: &Board, now: Now, out: &mut String) {
             .map(|h| format!(", harness: {h}"))
             .unwrap_or_default();
         let declared = harness_text(m.declared_harness.as_deref())
-            .map(|h| format!(", declared harness: {h}"))
+            .map(|h| format!(", harness declared by credential: {h}"))
             .unwrap_or_default();
         out.push_str(&format!(
             "  {} last seen {}s ago{parent}{kind}{place}{status}{parked}{advisory}{harness}{declared}, evidence: {}\n",
