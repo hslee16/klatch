@@ -190,13 +190,14 @@ impl<S: Store> Gateway<S> {
     }
 
     fn check_grant_rules(&self, who: &Principal, grant: Grant) -> Result<()> {
+        let Grant { room, label, .. } = grant;
         let chain = self.chain()?;
-        self.check_is_grantor(who, grant.room)?;
+        self.check_is_grantor(who, room)?;
         check_grantee_and_top(who, grant, &chain)?;
-        self.check_grantable(grant.label)?;
-        let room_label = self.room_label(grant.room)?;
+        self.check_grantable(label)?;
+        let room_label = self.room_label(room)?;
         check_room_label(grant, &chain, &room_label)?;
-        self.check_own_clearance(who, grant.label, &chain)?;
+        self.check_own_clearance(who, label, &chain)?;
         self.check_sealed_key(grant, &chain, &room_label)
     }
 
