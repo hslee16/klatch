@@ -17,6 +17,8 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
   `results/preregistration.json` (section hash, name, date, metric version, fixture and checker hashes) and refuses while a number is
   still `TO DECIDE`. `run.py --driver claude` refuses a paid run without a record that still matches (`--preregistration FILE`
   names another path); fake runs need none. `preregister.py check` says whether the record still matches.
+- `m0_cost.py`: prints the M0 cost table (per arm and scenario, central and band, from the real per-run costs on record and the SPEC 8.1
+  estimates; #1380). Arithmetic only, no spend.
 - `rerun.py RECORD --reason TEXT`: prints the run.py command that reruns one invalid run (same seed, new suite id, `--supersedes` and `--rerun-reason`; #1399). It starts nothing.
 - `run.py`: runs one scenario against one or more arms, N times each (see Usage).
   The run itself is split over `runexec.py` (one run: origin, clones, agent processes, watch loop, record), `runmetrics.py` and `runroles.py` (its metrics and role support), `runprompt.py`, `runcli.py` and `runenv.py` (prompt, arguments and caps, guards and git); `run.py` keeps the CLI and the suite loop (#1455).
