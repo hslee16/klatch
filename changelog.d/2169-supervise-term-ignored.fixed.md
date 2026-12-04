@@ -1,0 +1,2 @@
+- `gh-watch-supervise` (loop mode) now stops on TERM even when it was started with TERM ignored (inherited from a parent); it re-execs itself with TERM reset, or warns when perl is missing (#2169).
+- The local gate kills a release or shell check that runs longer than `GATE_CHECK_TIMEOUT_SECS` (default 600 seconds) and fails naming it, instead of stalling (#2169).

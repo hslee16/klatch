@@ -64,6 +64,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 usage() { sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; echo; echo "Usage: gh-watch-supervise [--once] --klatch-bin PATH --as-member NAME --room NAME [--out-dir DIR] [--port N] [--secret-file FILE]"; }
 die() { echo "gh-watch-supervise: $*" >&2; exit "${2:-1}"; }
 
+orig_args=("$@") # the option parsing below shifts them away; the TERM re-exec (#2169) needs them
 stopping=0 # set by the INT, TERM and HUP trap of the loop: a stop in progress is not a failure to report
 once=0 out_dir="${GH_WATCH_DIR:-${XDG_STATE_HOME:-${HOME:?}/.local/state}/klatch-gh-watch}" port=8787 secret_file=""
 klatch_bin="" member="" room="" post_min="" claim_ttl="" claim_renew="" no_claim=0 feed_room="" feed_rate=""
@@ -392,6 +393,15 @@ if [ "$once" -eq 1 ]; then
   tick; exit $?
 fi
 
+# #2169: a TERM that was ignored when this shell started (a parent that ran `trap '' TERM`, a harness) is inherited, and bash
+# can neither trap nor reset it: the loop below would never see its stop signal and sleep for ever. Re-exec once with TERM
+# back at its default (perl, as detached() does); without perl say so on stderr and run on, stoppable only with kill -9.
+if [ "$(sh -c 'kill -TERM $$ 2> /dev/null; echo ignored')" = ignored ]; then
+  if [ -z "${GHWS_TERM_RESET:-}" ] && command -v perl > /dev/null 2>&1; then
+    GHWS_TERM_RESET=1 exec perl -e '$SIG{TERM} = "DEFAULT"; exec @ARGV or exit 127' -- "$BASH" "$0" "${orig_args[@]}"
+  fi
+  echo "gh-watch-supervise: warning: SIGTERM is ignored in this shell and could not be reset (no perl); stop it with kill -9 (#2169)" >&2
+fi
 take_lock || die "another supervisor is running on $state (pid $(readlink "$lock" 2> /dev/null))"
 trap release_lock EXIT
 trap 'stopping=1' INT TERM HUP
