@@ -12,6 +12,7 @@ tied to the stream by the abbreviated commit id git prints in the tool result of
 does not show it, by the position of the commit among the agent's `git commit` calls); the turns and tokens used up to and
 including the turn of that call are the cost of getting to it. No correct commit: null.
 """
+import bisect
 import io
 import json
 import os
@@ -102,29 +103,36 @@ def has_git_verb(cmd, verbs):
     words = [(m.start(), m.end()) for m in _WORDS.finditer(cmd)]
     if not words:
         return False
+    ok = _verb_reachable(cmd, words, verbs)
+    starts = [w[0] for w in words]
+    # the first word after git (git itself is followed by whitespace, so the next word starts after the match); the
+    # entry past the last word says no
+    return any(ok[bisect.bisect_left(starts, m.end())] for m in _GIT_WORD.finditer(cmd))
+
+
+def _verb_reachable(cmd, words, verbs):
+    """ok[i]: from word i a group (flag and optional value) or the verb can follow to a verb. The entries past the last
+    word are False, so a flag at the end of the command leads nowhere."""
     verb = re.compile("(?:%s)\\b" % "|".join(verbs))
     n = len(words)
-    ends = len(cmd)
-    ok = [False] * (n + 2)  # ok[i]: from word i a group or the verb can follow to a verb; the words past the end say no
+    ok = [False] * (n + 2)
     for i in range(n - 1, -1, -1):
         s, e = words[i]
         if verb.match(cmd, s, e):
             ok[i] = True
-        elif e - s >= 2 and cmd[s] == "-" and e < ends:
-            ok[i] = ok[i + 1] or (i + 1 < n and words[i + 1][1] < ends and ok[i + 2])
-    starts = [w[0] for w in words]
-    for m in _GIT_WORD.finditer(cmd):
-        # the first word after git (git itself is followed by whitespace, so the next word starts after the match)
-        lo, hi = 0, n
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if starts[mid] < m.end():
-                lo = mid + 1
-            else:
-                hi = mid
-        if lo < n and ok[lo]:
-            return True
-    return False
+        elif _is_flag(cmd, s, e):
+            ok[i] = ok[i + 1] or _value_then_ok(cmd, words, ok, i + 1)
+    return ok
+
+
+def _is_flag(cmd, s, e):
+    """A flag word: `-` and at least one more character, with whitespace after it."""
+    return e - s >= 2 and cmd[s] == "-" and e < len(cmd)
+
+
+def _value_then_ok(cmd, words, ok, j):
+    """Whether word j is a value (any word with whitespace after it) and the word after it reaches a verb."""
+    return j < len(words) and words[j][1] < len(cmd) and ok[j + 1]
 
 
 BOARD_READER = r"\b(cat|head|tail|sed|less|more|grep|rg|awk|bat)\b"
