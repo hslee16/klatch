@@ -38,7 +38,7 @@ pub enum JudgeCmd {
         max_passes: Option<u64>,
         /// Opt in to a hosted judge: a Claude model (`sonnet`, `opus`, `haiku` or a model id) reached through your own
         /// `claude` binary. OFF unless given, and needs --hosted-ceiling. Enabling it SENDS ROOM TEXT to an outside
-        /// service. For our own rooms and evaluation; not a product default.
+        /// service. For our own rooms and evaluation; not a product default. Recommended model: `claude-opus-5-5`.
         #[arg(long, value_name = "MODEL", requires = "hosted_ceiling")]
         hosted_judge: Option<String>,
         /// With --hosted-judge: only text posted strictly below this label is ever sent (anything at or above it, or
@@ -202,17 +202,22 @@ mod tests {
         assert!(parses(&[]));
         assert!(parses(&[
             "--hosted-judge",
-            "sonnet",
+            "claude-opus-5-5",
             "--hosted-ceiling",
             "private"
         ]));
-        assert!(!parses(&["--hosted-judge", "sonnet"]));
+        assert!(!parses(&["--hosted-judge", "claude-opus-5-5"]));
         assert!(!parses(&["--hosted-ceiling", "private"]));
     }
 
     #[test]
     fn the_confidence_band_needs_the_hosted_judge_and_stays_between_zero_and_one() {
-        let hosted = ["--hosted-judge", "sonnet", "--hosted-ceiling", "private"];
+        let hosted = [
+            "--hosted-judge",
+            "claude-opus-5-5",
+            "--hosted-ceiling",
+            "private",
+        ];
         let with = |band: &'static str| [&hosted[..], &["--hosted-confidence-band", band]].concat();
         assert!(parses(&with("0.8")));
         assert!(parses(&with("0")));
@@ -237,7 +242,7 @@ mod tests {
         let scratch = Scratch::new().unwrap();
         let dir = scratch.0.clone();
         let cfg = |ceiling: &str| ClaudeConfig {
-            model: "sonnet".into(),
+            model: "claude-opus-5-5".into(),
             program: "claude".into(),
             budget_usd: 0.25,
             ceiling: ceiling.into(),

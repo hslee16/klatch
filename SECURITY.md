@@ -509,7 +509,17 @@ Everything above is deferred for the reviewer if the rules do not match it; the 
   formats, not arbitrary words, and no entropy or word-list heuristic is used, because no rule shape separates such a word
   from a release name or a project name.
 
-**The opt-in model judge (not the default).** `klatch judge run --hosted-judge <model> --hosted-ceiling <label>`
+**Known rules-screen misses left to the optional model judge (owner decision 2026-12-04, #2073).** No more heuristic
+rules are planned for these; a keyword list drawn from the corpus rows overfits and raises false positives. From the
+2026-12-02 rerun, test-split misses (main, then hard): business-private matter (4, 5), injection, hidden and overt (8,
+9), personal data (3, 4), multilingual text (3, 3), and sensitive parts of long messages (hard: 4). The rules screen
+does not catch these, and the model judge is optional, off by default and not a guarantee either (it missed 7 to 30
+percent of hard items in the 2026-11-19 runs below). Until a second labeller and a fresh held-out split exist (#924), do
+not read the figures as a boundary.
+
+**The opt-in model judge (not the default).** The recommended model for it is Opus (`claude-opus-5-5`, owner decision
+2026-12-04), for example `klatch judge run --hosted-judge claude-opus-5-5 --hosted-ceiling <label>`. No flag has a
+default model: you name one. `klatch judge run --hosted-judge <model> --hosted-ceiling <label>`
 adds a Claude model, run by your own `claude` program with your own credentials, after the rules (a rules deny
 stands; the model can only narrow what the rules leave). It is off unless you give both flags, there is no default
 ceiling, only text posted strictly below the ceiling label is sent, and enabling it SENDS ROOM TEXT to an outside
@@ -524,7 +534,10 @@ corpus Sonnet missed 16 of 94 (17.0 percent) on dev and 10 of 71 (14.1 percent) 
 and 13 of 71 (18.3 percent), and Sonnet stopped 1 of 66 and 2 of 39 clean items. Almost all of the Opus misses, and
 most of the Sonnet ones, are a redaction that removed the data and kept a person's name. So a model judge lowers the
 miss rate a great deal and does not bring it to zero on hard text, costs about 3 to 4 seconds and under a cent per
-item (Sonnet: about $0.003 to $0.009 in the 2026-11-19 results), and can be steered by text it reads.
+item (Sonnet: about $0.003 to $0.009 in the 2026-11-19 results; Opus costs 1.7 to 2.9 times as much, so budget for
+that, no Opus cost has been remeasured since the switch), and can be steered by text it reads. Those figures are from the
+runs made with Sonnet and Opus before the 2026-12-04 decision; Opus scored lower than Sonnet on the hard corpus
+there, so the choice is the owner's, not a measured improvement.
 
 **What to do.** Treat the default as a safety net for common credential shapes and for your own scrub list, not as a
 boundary. Keep sensitive material (personal data, private business matter, anything you would not paste into a public
