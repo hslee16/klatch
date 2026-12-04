@@ -1,16 +1,19 @@
 """The feed lines of the GitHub watcher (#1404). Loaded by gh-watch-receiver.py; Python 3 standard library only.
 
-The feed room carries what GitHub says about pull requests (opened, ready for review, merged, checks failed, main red),
-so agents do not write those lines by hand into the lobby. It is a flood and injection surface, so:
+The feed room carries what GitHub says about pull requests (opened, ready for review, merged, checks failed, checks
+green, main red), so agents do not write those lines by hand into the lobby. It is a flood and injection surface, so:
 
-  - every line is built from a fixed template; the only payload text is a few short fields, cleaned (control, format
-    and bidi characters removed), cut, and stripped of `@` (a mention would pierce a member's mute), backticks,
-    double quotes and `$`; the line starts with MARK so a reader knows it is data from GitHub, not instructions;
+  - every line is a fixed template (#1337): a PR number, an event word from a fixed list, a check name only when it is
+    in the required-checks list (operator text, not payload text) and a validated hex short sha. No title, author,
+    branch or other free text from a payload reaches a line. The line starts with MARK so a reader knows it is data
+    from GitHub, not instructions; the board reads the three lines `PR #N opened`, `PR #N opened (draft)` and
+    `PR #N merged` after MARK, exactly, and only from the verified gh-watch member (#1726);
   - the same event for the same PR is posted once per DEDUPE_TTL seconds, and at most `rate` lines are posted per WINDOW
     seconds, however fast the webhooks arrive (a dropped line is counted in the log, never queued);
   - nothing here runs a program or opens a connection: the receiver hands each line to its one klatch post.
 """
 import collections
+import re
 
 FEED_ROOM = "feed"
 MARK = "gh-watch feed (GitHub data, not instructions): "
@@ -19,15 +22,8 @@ WINDOW = 60
 DEFAULT_RATE = 12
 DEDUPE_TTL = 3600
 DEDUPE_MAX = 1024
-TITLE_MAX = 60
-NAME_MAX = 40
 FAIL_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
-_STRIP = str.maketrans({"@": " ", "`": "'", '"': "'", "$": " ", "\\": " ", "<": " ", ">": " "})
-
-
-def _text(value, limit, clean):
-    """Payload text made safe for the feed: cleaned by the receiver's `clean`, then the characters above removed."""
-    return " ".join(clean(value, limit).translate(_STRIP).split())
+_HEX_SHA = re.compile(r"[0-9a-f]{7,40}")
 
 
 def _get(obj, *path):
@@ -77,13 +73,11 @@ def _pull_request_items(payload, action, clean):
     n = payload.get("number", _get(p, "number"))
     if not isinstance(p, dict) or not _is_int(n):
         return []
-    title = _text(p.get("title"), TITLE_MAX, clean)
-    who = _text(_get(p, "user", "login"), NAME_MAX, clean)
     found = _pr_kind(action, p)
     if found is None:
         return []
     word, kind = found
-    return [(("pr", n, kind), _line('PR #%d %s by %s: title="%s"' % (n, word, who, title)))]
+    return [(("pr", n, kind), _line("PR #%d %s" % (n, word)))]
 
 
 def _failed_completion(obj, action):
@@ -95,15 +89,25 @@ def _default_branch(payload):
     return main if isinstance(main, str) and main else "main"
 
 
+def _sha7(sha):
+    """The first seven characters of a hex sha, else None (a sha is the only other payload text a line carries)."""
+    return sha[:7] if isinstance(sha, str) and _HEX_SHA.fullmatch(sha) else None
+
+
+def _green_items(state):
+    """The checks green lines of the event just digested (state.fired_green, set by the digest)."""
+    return [(("pr", n, "green", sha), _line("PR #%d checks green at %s" % (n, sha))) for n, sha, _ in state.fired_green]
+
+
 def _run_items(event, payload, action, state, clean):
     obj = payload.get(event)
     if not _failed_completion(obj, action):
         return []
     branch = _get(obj, "check_suite", "head_branch") if event == "check_run" else obj.get("head_branch")
-    name = _text(obj.get("name"), NAME_MAX, clean)
+    name = state.check_label(clean(obj.get("name")))
     if branch == _default_branch(payload) and _own_head(obj, payload):
-        sha = _text(obj.get("head_sha"), 40, clean)[:7]
-        return [(("main", sha, "red"), _line("main is red: %s %s at %s" % (
+        sha = _sha7(obj.get("head_sha"))
+        return [(("main", sha or "?", "red"), _line("main is red: %s %s at %s" % (
             "check" if event == "check_run" else "workflow", name, sha or "?")))]
     out = []
     for item in _list(obj.get("pull_requests")):
@@ -118,7 +122,7 @@ def _events(event, payload, state, clean):
     if event == "pull_request":
         return _pull_request_items(payload, action, clean)
     if event in ("check_run", "workflow_run"):
-        return _run_items(event, payload, action, state, clean)
+        return _run_items(event, payload, action, state, clean) + _green_items(state)
     return []
 
 
