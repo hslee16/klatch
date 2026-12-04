@@ -23,7 +23,13 @@
 
 use super::policy::known_label;
 use super::*;
+use crate::domain::LabelChain;
 use crate::store::NewAudit;
+
+/// The frozen pre-refactor grant path, the differential oracle of `tests/grantor_diff.rs` (#1441).
+#[cfg(test)]
+#[path = "grantor_legacy.rs"]
+mod legacy;
 
 const GRANTOR: &str = "grantor:";
 const GRANT: &str = "room-clear:";
@@ -34,6 +40,49 @@ struct Grant<'a> {
     room: &'a str,
     member: &'a str,
     label: &'a str,
+}
+
+fn refuse(rule: &str, reason: String) -> Error {
+    Error::Refused {
+        rule: rule.into(),
+        reason,
+    }
+}
+
+/// Rules `self-grant` and `top-level`: the grantee is not the grantor, and the label is not the top of the chain.
+fn check_grantee_and_top(who: &Principal, grant: Grant, chain: &LabelChain) -> Result<()> {
+    if grant.member == who.member {
+        return Err(refuse(
+            "self-grant",
+            "a grantor cannot grant clearance to itself".into(),
+        ));
+    }
+    if grant.label == chain.highest() {
+        return Err(refuse(
+            "top-level",
+            format!(
+                "{label} is the top level; no one is granted it",
+                label = shown(grant.label)
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Rule `room-label`: the label is no higher than the room's label.
+fn check_room_label(grant: Grant, chain: &LabelChain, room_label: &str) -> Result<()> {
+    if chain.dominates(room_label, grant.label) {
+        return Ok(());
+    }
+    Err(refuse(
+        "room-label",
+        format!(
+            "room {room} is labelled {room_label}; a grant there cannot be {label}",
+            room = shown(grant.room),
+            label = shown(grant.label),
+            room_label = shown(room_label)
+        ),
+    ))
 }
 
 impl<S: Store> Gateway<S> {
@@ -141,83 +190,69 @@ impl<S: Store> Gateway<S> {
     }
 
     fn check_grant_rules(&self, who: &Principal, grant: Grant) -> Result<()> {
-        let Grant {
-            room,
-            member,
-            label,
-        } = grant;
-        let refuse = |rule: &str, reason: String| Error::Refused {
-            rule: rule.into(),
-            reason,
-        };
         let chain = self.chain()?;
-        if self.room_grantor(room)?.as_deref() != Some(who.member.as_str()) {
-            return Err(refuse(
-                "grantor",
-                format!(
-                    "{} is not the grantor of room {room}; the person at the terminal names one (klatch admin grantor)",
-                    shown(&who.member),
-                    room = shown(room)
-                ),
-            ));
+        self.check_is_grantor(who, grant.room)?;
+        check_grantee_and_top(who, grant, &chain)?;
+        self.check_grantable(grant.label)?;
+        let room_label = self.room_label(grant.room)?;
+        check_room_label(grant, &chain, &room_label)?;
+        self.check_own_clearance(who, grant.label, &chain)?;
+        self.check_sealed_key(grant, &chain, &room_label)
+    }
+
+    /// Rule `grantor`: the caller is the room's grantor now.
+    fn check_is_grantor(&self, who: &Principal, room: &str) -> Result<()> {
+        if self.room_grantor(room)?.as_deref() == Some(who.member.as_str()) {
+            return Ok(());
         }
-        if member == who.member {
-            return Err(refuse(
-                "self-grant",
-                "a grantor cannot grant clearance to itself".into(),
-            ));
-        }
-        if label == chain.highest() {
-            return Err(refuse(
-                "top-level",
-                format!(
-                    "{label} is the top level; no one is granted it",
-                    label = shown(label)
-                ),
-            ));
-        }
-        self.check_grantable(label)?;
-        let room_label = self.room_label(room)?;
-        if !chain.dominates(&room_label, label) {
-            return Err(refuse(
-                "room-label",
-                format!(
-                    "room {room} is labelled {room_label}; a grant there cannot be {label}",
-                    room = shown(room),
-                    label = shown(label),
-                    room_label = shown(room_label)
-                ),
-            ));
-        }
+        Err(refuse(
+            "grantor",
+            format!(
+                "{} is not the grantor of room {room}; the person at the terminal names one (klatch admin grantor)",
+                shown(&who.member),
+                room = shown(room)
+            ),
+        ))
+    }
+
+    /// Rule `own-clearance`: the label is no higher than the grantor's own global clearance.
+    fn check_own_clearance(&self, who: &Principal, label: &str, chain: &LabelChain) -> Result<()> {
         let own = self.clearance_of(&who.member)?;
-        if !chain.dominates(&own, label) {
-            return Err(refuse(
-                "own-clearance",
-                format!(
-                    "you hold {own}; you cannot grant {label}",
-                    label = shown(label),
-                    own = shown(own)
-                ),
-            ));
+        if chain.dominates(&own, label) {
+            return Ok(());
         }
-        // a room grant never hands out a label key (#896): the keys a process holds follow the global clearance, so a
-        // grantee without it would pass the room check and then fail closed on every read, and is refused here instead
-        if self.sealed_labels()?.contains(&room_label) {
-            let theirs = self.clearance_of(member)?;
-            if !chain.dominates(&theirs, &room_label) {
-                return Err(refuse(
-                    "sealed-key",
-                    format!(
-                        "room {room} is labelled {room_label}, which is sealed, and {member} holds {theirs} globally; a room grant never carries a label key, so {member} could not read it. Raise {member}'s clearance first (klatch admin clear {member} {room_label}), or leave this room ungranted",
-                        room = shown(room),
-                        member = shown(member),
-                        theirs = shown(theirs),
-                        room_label = shown(room_label)
-                    ),
-                ));
-            }
+        Err(refuse(
+            "own-clearance",
+            format!(
+                "you hold {own}; you cannot grant {label}",
+                label = shown(label),
+                own = shown(own)
+            ),
+        ))
+    }
+
+    /// Rule `sealed-key`: a room grant never hands out a label key (#896): the keys a process holds follow the global
+    /// clearance, so a grantee without it would pass the room check and then fail closed on every read, and is refused
+    /// here instead.
+    fn check_sealed_key(&self, grant: Grant, chain: &LabelChain, room_label: &str) -> Result<()> {
+        let Grant { room, member, .. } = grant;
+        if !self.sealed_labels()?.iter().any(|l| l == room_label) {
+            return Ok(());
         }
-        Ok(())
+        let theirs = self.clearance_of(member)?;
+        if chain.dominates(&theirs, room_label) {
+            return Ok(());
+        }
+        Err(refuse(
+            "sealed-key",
+            format!(
+                "room {room} is labelled {room_label}, which is sealed, and {member} holds {theirs} globally; a room grant never carries a label key, so {member} could not read it. Raise {member}'s clearance first (klatch admin clear {member} {room_label}), or leave this room ungranted",
+                room = shown(room),
+                member = shown(member),
+                theirs = shown(theirs),
+                room_label = shown(room_label)
+            ),
+        ))
     }
 
     /// Only the human: name `member` the grantor of `room` (replacing any other), or with `on` false take the role
