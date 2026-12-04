@@ -16,6 +16,8 @@ impl<S: Store> Gateway<S> {
         Option<crate::domain::Halt>,
     )> {
         let words = self.store.words(room, &crate::domain::QUEUE_WORDS)?;
+        // a verified gh-watch `PR #N merged` line is GitHub's word that the PR merged (#1726)
+        let words = self.with_feed(room, words)?;
         let claims = self.store.claims(room, now)?;
         let merge_holder = claims
             .iter()

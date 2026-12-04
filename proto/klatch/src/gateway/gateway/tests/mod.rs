@@ -37,6 +37,7 @@ mod dm_nudge;
 mod echo_guard;
 mod error_name_echo;
 mod facilitator;
+mod feed_fold;
 mod floors;
 mod forwarded_note;
 mod guarding;

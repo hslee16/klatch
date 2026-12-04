@@ -17,6 +17,8 @@ impl<S: Store> Gateway<S> {
     /// anyone else the note is a claim: the PR stays open and the board says who claimed it.
     pub(super) fn open_prs_of(&self, room: &str, now: i64) -> Result<Vec<crate::domain::OpenPr>> {
         let words = self.store.words(room, &crate::domain::PR_WORDS)?;
+        // verified gh-watch lines from the feed room state the facts GitHub owns (#1726)
+        let words = self.with_feed(room, words)?;
         // a `merged:` word ends a PR only from the human, an integrator or a credentialed member (#2034); the sender's
         // standing is read now, once per sender, like a role
         let mut confirming: Vec<String> = Vec::new();

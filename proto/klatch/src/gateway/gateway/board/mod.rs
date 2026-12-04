@@ -11,6 +11,7 @@ use super::*;
 mod asks;
 mod could_answer;
 mod digest;
+mod feed;
 mod members;
 mod offers;
 mod prs;
