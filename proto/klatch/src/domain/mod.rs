@@ -23,6 +23,10 @@ mod declared_harness;
 mod dm;
 mod error;
 mod evidence;
+mod feed_fold;
+pub use feed_fold::{
+    FEED_MARK, FEED_SENDER, FEED_TITLE, FeedFact, fed_words, feed_fact, interleave,
+};
 mod hook;
 mod hosted_judge;
 mod invisible;

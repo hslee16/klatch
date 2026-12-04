@@ -7,6 +7,9 @@
 //! or launcher act, and it goes through the single function `is_credentialed` in the gateway's evidence overlay
 //! (`gateway/gateway/kind.rs`). The files that may call it are listed in `MERGED_CONFIRMERS`; they never name the
 //! level itself, so the first test below still holds for them, and the admin and launcher sources may not call it.
+//! #1726 adds one file to the list, `board/feed.rs`: it asks the same function whether the member named `gh-watch` holds
+//! a live credential before the board reads that member's feed-room lines (a PR opened, a PR merged) as GitHub's word.
+//! That too is board display; nothing there grants a right, and the admin and launcher sources still may not call it.
 //!
 //! This reads the non-test source and fails when a file outside the display and wire allowlist names `EvidenceLevel`
 //! or reads the level (`.evidence.word()`, `with_evidence`). A later change that wants to gate on the level has to change this list on purpose.
@@ -111,6 +114,10 @@ const MERGED_CONFIRMERS: &[(&str, &str)] = &[
     (
         "gateway/gateway/board/prs.rs",
         "open PRs: a credentialed member's merged: word ends the PR (item 84)",
+    ),
+    (
+        "gateway/gateway/board/feed.rs",
+        "feed fold (#1726): a feed line states a GitHub fact on the board only from the member gh-watch while it holds a live credential; display only",
     ),
 ];
 
