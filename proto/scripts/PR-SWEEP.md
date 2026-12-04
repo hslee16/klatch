@@ -113,7 +113,7 @@ tail -F ~/.local/state/klatch-gh-watch/gh-watch.log
 
 Stop the receiver with `kill -9 PID` (the pid is in `gh-watch.pid` in the state dir); with the watcher claim on (below), `kill -TERM` of the `serve` wrapper is the clean stop that releases it, and `kill -9` leaves it to lapse. `proto/scripts/gh-watch selftest` runs the fixture tests; they use hand-written payloads and a receiver on an ephemeral loopback port.
 
-To also post each note to a klatch room, add `--klatch-bin /path/to/klatch --as-member NAME --room ROOM` (optionally `--post-min ALERT`). The post is `KLATCH_NAME=NAME klatch post ROOM LINE` with whatever `KLATCH_HOME` the caller has, so start it with the isolated factory store's home (FACTORY.md), never the live store.
+To also post each note to a klatch room, add `--klatch-bin /path/to/klatch --as-member NAME --room ROOM` (optionally `--post-min ALERT`). The post is `KLATCH_NAME=NAME klatch post ROOM LINE` with whatever `KLATCH_HOME` the caller has, so start it with the isolated factory store's home (FACTORY.md), never the live store. The steps for making that sender a verified member (a human-issued credential for `gh-watch`, #1337) are in DOGFOOD.md section 10; `proto/scripts/status-room-plan` prints them. The wiring above still posts as a typed name until that is built.
 
 ### The watcher claim (#1338)
 
