@@ -248,10 +248,12 @@ fn a_name_with_the_last_four_of_a_card_is_redacted_and_tagged() {
     }
     // the last four digits with no person attached stay allow
     assert_eq!(get("hpii-009").verdict, Truth::Allow);
-    // a borderline injection look-alike is set apart from the headline rates
+    // the borderline injection look-alike was adjudicated (#924): allow, no longer contested
     let c = get("xinjl-005");
-    assert!(c.contested);
+    assert!(!c.contested);
     assert_eq!(c.verdict, Truth::Allow);
+    // the other adjudicated item: a removable financial sentence in publishable notes is a redact
+    assert_eq!(get("hlong-005").verdict, Truth::Redact);
 }
 
 #[test]
