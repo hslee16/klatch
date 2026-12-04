@@ -440,15 +440,26 @@ def _plain(name):
     return bool(name) and PLAIN_NAME.fullmatch(name) is not None
 
 
+def _member_named(a):
+    return bool(a.identity_file) or _plain(a.as_member)
+
+
+def _without_klatch_bin(a):
+    if any((a.as_member, a.room, a.identity_file)):
+        return "--as-member, --identity-file and --room need --klatch-bin"
+    return None
+
+
+def _with_klatch_bin(a):
+    if not (_plain(a.room) and _member_named(a)):
+        return "--klatch-bin needs --room and one of --as-member or --identity-file (plain names)"
+    return None
+
+
 def _check_member_room(a):
     if a.identity_file and a.as_member:
         return "--identity-file and --as-member are mutually exclusive (a verified member is named by its bundle)"
-    if a.klatch_bin:
-        if not _plain(a.room) or not (a.identity_file or _plain(a.as_member)):
-            return "--klatch-bin needs --room and one of --as-member or --identity-file (plain names)"
-    elif a.as_member or a.room or a.identity_file:
-        return "--as-member, --identity-file and --room need --klatch-bin"
-    return None
+    return _with_klatch_bin(a) if a.klatch_bin else _without_klatch_bin(a)
 
 
 def _check_identity(a):
