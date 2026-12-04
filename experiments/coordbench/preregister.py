@@ -64,30 +64,39 @@ def open_items(text):
     return text.count(OPEN_MARK)
 
 
-def fixture_hashes(scenarios_dir=None, fixtures_dir=None, checks_dir=None):
-    """{fixture name: {sha256, checker_sha256}} for every scenario file's fixture and each of its variants (fixhash.py)."""
+def _scenario_names(scn):
+    """The variants a scenario file lists, behind the base one (None)."""
+    variants = scn.get("variants")
+    return [None] + (list(variants) if variants else [])
+
+
+def _scenario_hashes(path, fixtures_dir, checks_dir):
+    """{fixture name: hashes} for one scenario file: its fixture and each variant that exists."""
     import fixture as fixture_mod
-    scenarios_dir = scenarios_dir or os.path.join(HERE, "scenarios")
+    with open(path) as f:
+        scn = json.load(f)
     out = {}
-    for name in sorted(os.listdir(scenarios_dir)):
-        if not name.endswith(".json"):
+    for variant in _scenario_names(scn):
+        try:
+            fx = fixture_mod.Fixture(scn["fixture"], fixtures_dir, checks_dir, variant=variant)
+        except fixture_mod.FixtureError:
             continue
-        with open(os.path.join(scenarios_dir, name)) as f:
-            scn = json.load(f)
-        variants = scn.get("variants")
-        for variant in [None] + (list(variants) if variants else []):
-            try:
-                fx = fixture_mod.Fixture(scn["fixture"], fixtures_dir, checks_dir, variant=variant)
-            except fixture_mod.FixtureError:
-                continue
-            out[fx.name] = {"sha256": fx.sha256(), "checker_sha256": fx.checker_sha256()}
+        out[fx.name] = {"sha256": fx.sha256(), "checker_sha256": fx.checker_sha256()}
     return out
 
 
-def sign(spec_path, out_path, name, on=None, fixtures=None):
-    """Write the record. Raises PreregError (nothing written) for a blank name, a bad date, or a section that is still open."""
-    if not isinstance(name, str) or not name.strip():
-        raise PreregError("pre-registration: --name must be the owner's name (non-empty)")
+def fixture_hashes(scenarios_dir=None, fixtures_dir=None, checks_dir=None):
+    """{fixture name: {sha256, checker_sha256}} for every scenario file's fixture and each of its variants (fixhash.py)."""
+    scenarios_dir = scenarios_dir or os.path.join(HERE, "scenarios")
+    out = {}
+    for name in sorted(os.listdir(scenarios_dir)):
+        if name.endswith(".json"):
+            out.update(_scenario_hashes(os.path.join(scenarios_dir, name), fixtures_dir, checks_dir))
+    return out
+
+
+def _signing_date(on):
+    """The sign-off date as given, or today's; PreregError unless it is YYYY-MM-DD."""
     on = on or datetime.date.today().isoformat()
     try:
         if len(on) != 10:
@@ -95,13 +104,26 @@ def sign(spec_path, out_path, name, on=None, fixtures=None):
         datetime.date.fromisoformat(on)
     except ValueError:
         raise PreregError("pre-registration: the date must be YYYY-MM-DD, got %r" % (on,))
-    text = section_text(spec_path)
+    return on
+
+
+def _refuse_open_section(text):
+    """PreregError while the section still has numbers to decide or a DRAFT marking."""
     n = open_items(text)
     if n:
         raise PreregError("pre-registration: SPEC section 15 still has %d number(s) marked %s; fill them in, remove the DRAFT "
                           "marking, commit, then sign" % (n, OPEN_MARK))
     if re.search(r"\bDRAFT\b", text):
         raise PreregError("pre-registration: SPEC section 15 is still marked DRAFT; the owner removes the marking when signing off")
+
+
+def sign(spec_path, out_path, name, on=None, fixtures=None):
+    """Write the record. Raises PreregError (nothing written) for a blank name, a bad date, or a section that is still open."""
+    if not isinstance(name, str) or not name.strip():
+        raise PreregError("pre-registration: --name must be the owner's name (non-empty)")
+    on = _signing_date(on)
+    text = section_text(spec_path)
+    _refuse_open_section(text)
     rec = {"schema": SCHEMA, "section_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "signed_by": name.strip(),
            "signed_on": on, "metric_version": metricver.METRIC_VERSION,
            "fixtures": fixtures if fixtures is not None else fixture_hashes()}
@@ -112,19 +134,38 @@ def sign(spec_path, out_path, name, on=None, fixtures=None):
     return rec
 
 
-def load(path):
-    """The record, or a PreregError naming what to do."""
+def _read_record(path):
+    """The parsed JSON of the record, or the PreregError for a missing or unparseable file."""
     try:
         with open(path) as f:
-            rec = json.load(f)
+            return json.load(f)
     except OSError:
         raise PreregError("no pre-registration record at %s; the owner signs SPEC section 15 first: %s" % (path, SIGN_HINT))
     except ValueError as e:
         raise PreregError("the pre-registration record %s is not valid JSON (%s); the owner signs again: %s" % (path, e, SIGN_HINT))
+
+
+def load(path):
+    """The record, or a PreregError naming what to do."""
+    rec = _read_record(path)
     missing = [k for k in FIELDS if not isinstance(rec, dict) or k not in rec]
     if missing:
         raise PreregError("the pre-registration record %s lacks %s; the owner signs again: %s" % (path, ", ".join(missing), SIGN_HINT))
     return rec
+
+
+def _fixture_problem(rec, who, fixture):
+    """Why the fixture about to run no longer matches what the record pinned for its name, or None."""
+    pinned = (rec.get("fixtures") or {}).get(fixture.name)
+    if not pinned:
+        return None
+    if fixture.sha256() != pinned.get("sha256"):
+        return "pre-registration: the fixture %s changed after sign-off (%s); the owner signs again: %s" % (
+            fixture.name, who, SIGN_HINT)
+    if fixture.checker_sha256() != pinned.get("checker_sha256"):
+        return "pre-registration: the checker of fixture %s changed after sign-off (%s); the owner signs again: %s" % (
+            fixture.name, who, SIGN_HINT)
+    return None
 
 
 def problem(path, spec_path=None, fixture=None):
@@ -143,16 +184,7 @@ def problem(path, spec_path=None, fixture=None):
     if rec["metric_version"] != metricver.METRIC_VERSION:
         return ("pre-registration: the metric version is now %s, the record (%s) froze %s; the owner signs again: %s"
                 % (metricver.METRIC_VERSION, who, rec["metric_version"], SIGN_HINT))
-    if fixture is not None:
-        pinned = (rec.get("fixtures") or {}).get(fixture.name)
-        if pinned:
-            if fixture.sha256() != pinned.get("sha256"):
-                return "pre-registration: the fixture %s changed after sign-off (%s); the owner signs again: %s" % (
-                    fixture.name, who, SIGN_HINT)
-            if fixture.checker_sha256() != pinned.get("checker_sha256"):
-                return "pre-registration: the checker of fixture %s changed after sign-off (%s); the owner signs again: %s" % (
-                    fixture.name, who, SIGN_HINT)
-    return None
+    return None if fixture is None else _fixture_problem(rec, who, fixture)
 
 
 def identity(path):
