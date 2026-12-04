@@ -224,11 +224,17 @@ pub fn safe_line(s: &str) -> String {
 /// The characters of `safe_line(s)` as pieces: a character, or the whole `\u{..}` escape of a hidden one or a
 /// backslash.
 pub fn safe_pieces(s: &str) -> Vec<String> {
+    escaped_pieces(s, |c| hidden_format(c) || c == '\\')
+}
+
+/// The characters of `flat(s)` as pieces: a character, or its `\u{..}` escape when `escapes` says so or the confusable
+/// rule does (`escapes` is asked first, and the rule's run of marks is only advanced for a character it did not take).
+fn escaped_pieces(s: &str, escapes: impl Fn(char) -> bool) -> Vec<String> {
     let mut marks = 0;
     flat(s)
         .chars()
         .map(|c| {
-            if hidden_format(c) || c == '\\' || confusable_escape(c, &mut marks) {
+            if escapes(c) || confusable_escape(c, &mut marks) {
                 format!("\\u{{{:x}}}", c as u32)
             } else {
                 c.to_string()
@@ -253,17 +259,7 @@ fn body_keeps(c: char) -> bool {
 /// stay readable (a typed `\u{202e}` is therefore not told apart from an escape; claim paths, where that matters, use
 /// `safe_line`). Display only: the stored message and the wire keep every character.
 pub fn body_flat(s: &str) -> String {
-    let mut marks = 0;
-    flat(s)
-        .chars()
-        .map(|c| {
-            if (hidden_format(c) && !body_keeps(c)) || confusable_escape(c, &mut marks) {
-                format!("\\u{{{:x}}}", c as u32)
-            } else {
-                c.to_string()
-            }
-        })
-        .collect()
+    escaped_pieces(s, |c| hidden_format(c) && !body_keeps(c)).concat()
 }
 
 /// The marker that ends a cut `safe_clip` text (#1876). It starts with a bare backslash, which an escaped body never
