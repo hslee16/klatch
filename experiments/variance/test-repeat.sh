@@ -140,4 +140,7 @@ chmod +x "$work/extra.sh"
 out="$(python3 "$repeat" --runs 2 -- "$work/extra.sh" 2>&1)"
 case "$out" in *"adoption"*"mean 1.00"*"dm_messages"*"mean 8.00"*"reply_latency_s"*"mean 2.50"*) ok "adoption and message counts are reported";; *) bad "extra metrics: $out";; esac
 
+# the differential test against the frozen pre-refactor copy (#1441); -B keeps bytecode out of the tree
+if python3 -B "$here/test_repeat_oracle.py" > "$work/oracle.out" 2>&1; then ok "repeat.py matches its frozen pre-refactor copy"; else bad "oracle: $(tail -20 "$work/oracle.out")"; fi
+
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; else echo "$fails failed"; exit 1; fi
