@@ -132,10 +132,11 @@ class Sink:
             return False
         return severity == "ALERT" or self.post_min == "INFO"
 
-    def emit(self, severity, text):
+    def emit(self, severity, text, post_text=None):
+        """The log gets `text`; the room gets `post_text` (the fixed template, #1337), which defaults to `text`."""
         self.log(severity, text)
         if self._posted(severity):
-            self.post("%s %s" % (severity, text))
+            self.post("%s %s" % (severity, text if post_text is None else post_text))
 
     def klatch(self, args, member=None):
         """The only program this file runs: `klatch ARGS` as the member (or `member`, the claim holder), with the
@@ -314,10 +315,10 @@ class Handler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, ValueError):
             return 400, "bad json"
         remember(srv.seen, delivery)
-        notes = digest(event, payload, srv.state)
+        notes = DIGEST.digest_notes(event, payload, srv.state)
         srv.save_drafts_if_changed()
-        for severity, text in notes:
-            srv.sink.emit(severity, text)
+        for severity, text, fixed in notes:
+            srv.sink.emit(severity, text, fixed)
         srv.sink.feed_event(event, payload, srv.state)
         return 200, "ok"
 
