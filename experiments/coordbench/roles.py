@@ -91,6 +91,26 @@ def worker_text(arms_dir, arm):
     return secs["worker"]
 
 
+def _members(a, cfg):
+    """The role members: the command line over the scenario file over both roles; an unknown role is refused."""
+    given = getattr(a, "roles", None)
+    members = [m for m in given.split(",") if m] if given else list(cfg.get("members") or ROLES)
+    for m in members:
+        if m not in ROLES:
+            raise ValueError("unknown role %r (the roles are %s)" % (m, ", ".join(ROLES)))
+    return members
+
+
+def _per_role_usd(a, cfg, n_members, n_workers):
+    """The spend cap of one role member: the command line, the scenario file, else an even share of the run's cap."""
+    per = getattr(a, "role_usd", None)
+    if per is None:
+        per = cfg.get("per_role_usd")
+    if per is None:
+        per = a.max_run_usd / float(n_workers + n_members)
+    return per
+
+
 def resolve(a, scn, arm, n_workers):
     """The role settings of one run, from the command line over the scenario file over the defaults; None for an arm
     without roles. The scenario file's `roles` object: arms, members, model, per_role_usd, grace_s, max_restarts."""
@@ -99,16 +119,8 @@ def resolve(a, scn, arm, n_workers):
     cfg = (scn or {}).get("roles") or {}
     if cfg.get("arms") is not None and arm not in cfg["arms"]:
         return None
-    given = getattr(a, "roles", None)
-    members = [m for m in given.split(",") if m] if given else list(cfg.get("members") or ROLES)
-    for m in members:
-        if m not in ROLES:
-            raise ValueError("unknown role %r (the roles are %s)" % (m, ", ".join(ROLES)))
-    per = getattr(a, "role_usd", None)
-    if per is None:
-        per = cfg.get("per_role_usd")
-    if per is None:
-        per = a.max_run_usd / float(n_workers + len(members))
+    members = _members(a, cfg)
+    per = _per_role_usd(a, cfg, len(members), n_workers)
     grace = getattr(a, "roles_grace_s", None)
     if grace is None:
         grace = cfg.get("grace_s", DEFAULT_GRACE_S)
@@ -121,10 +133,8 @@ def resolve(a, scn, arm, n_workers):
 # the admin seam -----------------------------------------------------------------------------------------------
 
 
-def run_on_pty(argv, typed, env, cwd, timeout=60):
-    """Run argv on a pseudo-terminal of its own, which is also its controlling terminal (so /dev/tty opens), and type one
-    line from `typed` each time the output ends in a prompt (`: ` or `> `), after the prompt. Returns (exit code, the
-    terminal text). The typed lines are not echoed by the terminal (a passphrase prompt turns echo off)."""
+def _spawn_on_pty(argv, env, cwd):
+    """Fork argv onto a pseudo-terminal of its own, which is also its controlling terminal: (pid, master fd)."""
     pid, fd = pty.fork()
     if pid == 0:  # the child: its own session, the slave as its terminal
         try:
@@ -132,24 +142,43 @@ def run_on_pty(argv, typed, env, cwd, timeout=60):
             os.execve(argv[0], argv, env)
         finally:
             os._exit(127)
+    return pid, fd
+
+
+def _at_prompt(text, answered):
+    """Whether the output ends in a prompt (`: ` or `> `) that has not been answered yet."""
+    return text.endswith((": ", "> ")) and len(text) > answered
+
+
+def _read_and_answer(fd, typed, deadline):
+    """Read the terminal until it closes or the deadline, typing the next line of `typed` after each new prompt."""
     text, nxt, answered = "", 0, 0
-    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([fd], [], [], 0.2)
+        if not ready:
+            continue
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:  # the child closed the terminal
+            break
+        if not chunk:
+            break
+        text += chunk.decode("utf-8", "replace").replace("\r", "")
+        if nxt < len(typed) and _at_prompt(text, answered):
+            os.write(fd, (typed[nxt] + "\n").encode())
+            nxt += 1
+            answered = len(text)
+    return text
+
+
+def run_on_pty(argv, typed, env, cwd, timeout=60):
+    """Run argv on a pseudo-terminal of its own, which is also its controlling terminal (so /dev/tty opens), and type one
+    line from `typed` each time the output ends in a prompt (`: ` or `> `), after the prompt. Returns (exit code, the
+    terminal text). The typed lines are not echoed by the terminal (a passphrase prompt turns echo off)."""
+    pid, fd = _spawn_on_pty(argv, env, cwd)
+    text = ""
     try:
-        while time.monotonic() < deadline:
-            ready, _, _ = select.select([fd], [], [], 0.2)
-            if not ready:
-                continue
-            try:
-                chunk = os.read(fd, 4096)
-            except OSError:  # the child closed the terminal
-                break
-            if not chunk:
-                break
-            text += chunk.decode("utf-8", "replace").replace("\r", "")
-            if text.endswith((": ", "> ")) and len(text) > answered and nxt < len(typed):
-                os.write(fd, (typed[nxt] + "\n").encode())
-                nxt += 1
-                answered = len(text)
+        text = _read_and_answer(fd, typed, time.monotonic() + timeout)
     finally:
         os.close(fd)
     try:
