@@ -445,4 +445,18 @@ if log_has 'waiting for the watch:gh claim to lapse' && ! log_has 'another holde
 newworld; pid_dead; two_claims other.1 other.2; tick
 if log_has 'held by another holder'; then ok "(control) no held line matches: the first held line is the fallback, another holder"; else bad "fallback: $(log)"; fi
 
+# a verified member (#1337): --identity-file instead of --as-member; the holder is the credential's name, so any holder counts
+iargs=(--out-dir "$od" --port 18787 --klatch-bin "$bin/klatch" --identity-file "$work/identity-bundle" --room factory-status)
+newworld; pid_dead; claim_none; printf 'lapsed_claim room factory-status claim watch:gh holder gh-watch-verified lapsed 20s\n' > "$fake/stuck.txt"
+"$sup" --once "${iargs[@]}" > "$fake/out" 2>&1
+ea="$(grep '^gh-watch ensure' "$fake/calls.log")"
+if grep -q -- "--identity-file $work/identity-bundle" <<< "$ea" && ! grep -q -- '--as-member' <<< "$ea"; then ok "identity mode: ensure gets --identity-file and no --as-member"; else bad "identity ensure args: $ea"; fi
+if ! grep -q -- 'identity-bundle' "$od/gh-watch.log"; then ok "identity mode: the path is never written to the supervisor log"; else bad "path in log: $(log)"; fi
+newworld; pid_alive; claim_by gh-watch-verified 60; "$sup" --once "${iargs[@]}" > "$fake/out" 2>&1
+if [ -e "$st/held" ] && ! log_has ALERT; then ok "identity mode: a held claim by the credential's name is the receiver's (healthy)"; else bad "identity claim read: $(ls "$st") $(log)"; fi
+newworld; rc=0; "$sup" --once "${iargs[@]}" --as-member ghwatch > "$fake/out" 2>&1 || rc=$?
+if [ "$rc" -eq 1 ] && grep -q 'mutually exclusive' "$fake/out"; then ok "--identity-file with --as-member is refused"; else bad "both options rc=$rc $(cat "$fake/out")"; fi
+newworld; rc=0; "$sup" --once --out-dir "$od" --klatch-bin "$bin/klatch" --identity-file 'relative/path' --room factory-status > "$fake/out" 2>&1 || rc=$?
+if [ "$rc" -eq 1 ]; then ok "a relative --identity-file is refused"; else bad "relative identity rc=$rc"; fi
+
 if [ "$fails" -eq 0 ]; then echo "all gh-watch-supervise tests passed"; else echo "$fails FAILED"; exit 1; fi

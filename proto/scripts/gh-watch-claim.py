@@ -7,6 +7,7 @@ keeper is handed the receiver's one klatch call as `run`.
 """
 import dataclasses
 import os
+import stat
 import threading
 import time
 
@@ -165,6 +166,49 @@ def claim_home_ok(env):
         return False
     parts = os.path.abspath(home).split(os.sep) + real.split(os.sep)
     return ".klatch" not in [c.casefold() for c in parts]
+
+
+IDENTITY_ENV = "GH_WATCH_IDENTITY_FILE"  # how a plist or unit hands the path to the receiver (it never reaches a child)
+
+
+def _in_git_repo(real_path):
+    """Whether any directory above the file holds a `.git` (a directory, or a file as in a worktree)."""
+    here = os.path.dirname(real_path)
+    while True:
+        if os.path.lexists(os.path.join(here, ".git")):
+            return True
+        parent = os.path.dirname(here)
+        if parent == here:
+            return False
+        here = parent
+
+
+def check_identity_file(path):
+    """None when `path` is a usable identity bundle file, else a fixed-text refusal (never containing the path, which is
+    kept out of every log). Usable: an absolute path with no control character, a regular file (not a symlink), mode
+    exactly 0600, owned by this user, outside any git repository and not under ~/.claude (where an agent could read
+    it). The content is never read here."""
+    if not path or not os.path.isabs(path) or any(ord(c) < 32 or ord(c) == 127 for c in path):
+        return "the identity file must be an absolute path without control characters"
+    try:
+        st = os.lstat(path)
+    except OSError as e:
+        return "cannot read the identity file: %s" % e.strerror
+    if stat.S_ISLNK(st.st_mode):
+        return "the identity file is a symlink; give the real path"
+    if not stat.S_ISREG(st.st_mode):
+        return "the identity file is not a regular file"
+    if stat.S_IMODE(st.st_mode) != 0o600:
+        return "the identity file must be mode 0600; run: chmod 600 FILE"
+    if st.st_uid != os.getuid():
+        return "the identity file is not owned by this user"
+    real = os.path.realpath(path)
+    claude = os.path.realpath(os.path.expanduser("~/.claude")).casefold()
+    if _inside(real.casefold(), claude) or ".claude" in [c.casefold() for c in real.split(os.sep)]:
+        return "the identity file must not be under ~/.claude (an agent reads that tree)"
+    if _in_git_repo(real):
+        return "the identity file must be outside any git repository"
+    return None
 
 
 def holder_name(member, pid):
