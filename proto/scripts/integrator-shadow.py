@@ -40,28 +40,28 @@ SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def decision(action, pr=None, reason=None, t=0, pos=None):
-    return {"t": t, "action": action, "pr": pr, "reason": reason, "pos": pos}
+def _render_hold(d):
+    return "would: hold queue main-red" if d["pr"] is None else "would: hold #%d %s" % (d["pr"], d["reason"])
+
+
+# action -> the template of its line. Each takes the decision dict; a word outside the table is a bug (ValueError).
+_TEMPLATES = {
+    "queue": lambda d: "would: queue #%d position %d" % (d["pr"], d["pos"]),
+    "claim": lambda d: "would: claim merge:main",
+    "release": lambda d: "would: release merge:main",
+    "merge": lambda d: "would: merge #%d" % d["pr"],
+    "hold": _render_hold,
+    "revert": lambda d: "would: revert #%d main-red" % d["pr"],
+    "resume": lambda d: "would: resume queue",
+}
 
 
 def render(d):
     """The one line posted for a decision: a fixed template made of integers and a word from a fixed list."""
-    a, pr = d["action"], d["pr"]
-    if a == "queue":
-        return "would: queue #%d position %d" % (pr, d["pos"])
-    if a == "claim":
-        return "would: claim merge:main"
-    if a == "release":
-        return "would: release merge:main"
-    if a == "merge":
-        return "would: merge #%d" % pr
-    if a == "hold":
-        return "would: hold queue main-red" if pr is None else "would: hold #%d %s" % (pr, d["reason"])
-    if a == "revert":
-        return "would: revert #%d main-red" % pr
-    if a == "resume":
-        return "would: resume queue"
-    raise ValueError(a)
+    template = _TEMPLATES.get(d["action"])
+    if template is None:
+        raise ValueError(d["action"])
+    return template(d)
 
 
 class Shadow:
@@ -82,7 +82,7 @@ class Shadow:
         self.now = 0
 
     def _say(self, action, pr=None, reason=None, pos=None):
-        d = decision(action, pr, reason, self.now, pos)
+        d = {"t": self.now, "action": action, "pr": pr, "reason": reason, "pos": pos}
         self.out.append(d)
         return d
 
@@ -92,9 +92,20 @@ class Shadow:
         getattr(self, "_" + e["kind"], lambda e: None)(e)
         return self.out
 
+    def _known(self, n):
+        """Already queued, being merged, or merged: a PR the dry run has seen through."""
+        return n in self.queue or n == self.merging or n in self.merged
+
+    def _forget(self, n):
+        """Take a PR out of the queue and out of the merging slot (it merged, closed or conflicted)."""
+        if n in self.queue:
+            self.queue.remove(n)
+        if n == self.merging:
+            self.merging = None
+
     def _ready(self, e):
         n = e["pr"]
-        if n in self.queue or n == self.merging or n in self.merged:
+        if self._known(n):
             return
         self.queue.append(n)
         self._say("queue", n, pos=len(self.queue))
@@ -146,21 +157,13 @@ class Shadow:
             self._pump()
 
     def _closed(self, e):
-        n = e["pr"]
-        if n in self.queue:
-            self.queue.remove(n)
-        if n == self.merging:
-            self.merging = None
+        self._forget(e["pr"])
         self._pump()
 
     def _merged(self, e):
         n = e["pr"]
-        if n in self.queue:
-            self.queue.remove(n)
-        if n == self.merging:
-            self.merging = None
-        reverted = e.get("revert_of")
-        if reverted is None:
+        self._forget(n)
+        if e.get("revert_of") is None:
             self.merged.append(n)
         elif self.red is not None:
             self.red = None
@@ -189,7 +192,11 @@ _CONFLICT = re.compile(r"^PR #(\d{1,9}) conflicts with ")
 _PR_RED = re.compile(r"^(?:check|workflow) .+ (?:failure|timed_out|startup_failure) on PR #(\d{1,9}) \(\S*\)$")
 _GREEN = re.compile(r"^required checks green on PR #(\d{1,9}) at ([0-9a-f]{7}) \(\d{1,4} required\)$")
 _UPDATED = re.compile(r"^PR #(\d{1,9}) updated \(new push\) by ")
-_MAIN_RED =re.compile(r"^(?:check|workflow) .+ (?:failure|timed_out|startup_failure) on \S+ at ([0-9a-f?]{1,40}): main is red$")
+_MAIN_RED = re.compile(r"^(?:check|workflow) .+ (?:failure|timed_out|startup_failure) on \S+ at ([0-9a-f?]{1,40}): main is red$")
+
+
+# the lines that name one PR and nothing else: (pattern, event kind), tried in this order
+_PR_KINDS = ((_CONFLICT, "conflict"), (_PR_RED, "checks_failed"), (_UPDATED, "updated"))
 
 
 def _epoch(m):
@@ -212,22 +219,16 @@ def parse_watch_line(line):
     if not m:
         return None
     t, text = _epoch(m), m.group(7)
-    for rx, build in ((_PR_WORD, _pr_event),):
+    found = _PR_WORD.match(text)
+    if found:
+        return _pr_event(found, t)
+    for rx, kind in _PR_KINDS:
         found = rx.match(text)
         if found:
-            return build(found, t)
+            return {"kind": kind, "pr": int(found.group(1)), "t": t}
     found = _GREEN.match(text)
     if found:
         return {"kind": "green", "pr": int(found.group(1)), "sha": found.group(2), "t": t}
-    found = _UPDATED.match(text)
-    if found:
-        return {"kind": "updated", "pr": int(found.group(1)), "t": t}
-    found = _CONFLICT.match(text)
-    if found:
-        return {"kind": "conflict", "pr": int(found.group(1)), "t": t}
-    found = _PR_RED.match(text)
-    if found:
-        return {"kind": "checks_failed", "pr": int(found.group(1)), "t": t}
     found = _MAIN_RED.match(text)
     if found:
         return {"kind": "main_red", "pr": None, "sha": found.group(1), "t": t}
@@ -274,29 +275,46 @@ def compare(decisions, actual):
     """Decisions (dicts with action, pr, t, reason) against what happened (events from the watcher log)."""
     merged_at = {e["pr"]: e["t"] for e in actual if e["kind"] == "merged" and e.get("revert_of") is None}
     closed = {e["pr"] for e in actual if e["kind"] == "closed" and e["pr"] not in merged_at}
-    decided = {d["pr"] for d in decisions if d["pr"] is not None and d["action"] in ("merge", "hold")}
-    rows, tally = [], {"agree": 0, "disagree": 0, "pending": 0}
-    for pr in sorted(decided | set(merged_at)):
-        verdict, text = _pr_row(pr, decisions, merged_at, closed)
+    rows = _merge_rows(decisions, merged_at, closed) + _revert_rows(decisions, actual)
+    tally = {"agree": 0, "disagree": 0, "pending": 0}
+    for _pr, verdict, _text in rows:
         tally[verdict] += 1
-        rows.append((pr, verdict, text))
-    would = {d["pr"] for d in decisions if d["action"] == "revert"}
-    did = {e["revert_of"] for e in actual if e["kind"] in ("revert_opened", "merged") and e.get("revert_of")}
-    for pr in sorted(would | did):
-        verdict = "agree" if pr in would and pr in did else "disagree"
-        text = ("would revert, reverted" if verdict == "agree" else
-                "would revert, none seen" if pr in would else "reverted, no decision")
-        tally[verdict] += 1
-        rows.append((pr, verdict, "revert: " + text))
-    both = [d["pr"] for d in decisions if d["action"] == "merge" and d["pr"] in merged_at]
-    seen, would_order = set(), []
-    for pr in both:
-        if pr not in seen:
-            seen.add(pr)
-            would_order.append(pr)
+    would_order = _would_order(decisions, merged_at)
     real_order = sorted(would_order, key=lambda p: merged_at[p])
     return {"rows": rows, "agree": tally["agree"], "disagree": tally["disagree"], "pending": tally["pending"],
             "order_same": would_order == real_order, "order_n": len(would_order)}
+
+
+def _merge_rows(decisions, merged_at, closed):
+    """(pr, verdict, text) for every PR the dry run decided on or that really merged, in PR order."""
+    decided = {d["pr"] for d in decisions if d["pr"] is not None and d["action"] in ("merge", "hold")}
+    rows = []
+    for pr in sorted(decided | set(merged_at)):
+        verdict, text = _pr_row(pr, decisions, merged_at, closed)
+        rows.append((pr, verdict, text))
+    return rows
+
+
+def _revert_rows(decisions, actual):
+    would = {d["pr"] for d in decisions if d["action"] == "revert"}
+    did = {e["revert_of"] for e in actual if e["kind"] in ("revert_opened", "merged") and e.get("revert_of")}
+    rows = []
+    for pr in sorted(would | did):
+        if pr in would and pr in did:
+            verdict, text = "agree", "would revert, reverted"
+        else:
+            verdict, text = "disagree", "would revert, none seen" if pr in would else "reverted, no decision"
+        rows.append((pr, verdict, "revert: " + text))
+    return rows
+
+
+def _would_order(decisions, merged_at):
+    """The PRs the dry run would merge and that really merged, in the dry run's order, each once."""
+    order = []
+    for d in decisions:
+        if d["action"] == "merge" and d["pr"] in merged_at and d["pr"] not in order:
+            order.append(d["pr"])
+    return order
 
 
 def report(r):
@@ -328,8 +346,14 @@ def board_queue(klatch, room):
                            stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return []
+    return queue_numbers(r.stdout.decode("utf-8", "replace"))
+
+
+def queue_numbers(text):
+    """The PR numbers of the rows under a `queue (` heading, in order: a row is indented and shaped like the board's
+    queue line; the section ends at the first line that starts with anything but a space (a blank line stays in it)."""
     inq, out = False, []
-    for line in r.stdout.decode("utf-8", "replace").splitlines():
+    for line in text.splitlines():
         if line.startswith("queue ("):
             inq = True
         elif inq and line[:1] not in (" ", ""):
@@ -446,7 +470,7 @@ def build_parser():
     r.add_argument("--print-only", action="store_true", help="print the decisions, post nothing")
     r.add_argument("--require-green", action="store_true", help="merge a queued PR only after the watcher's "
                    "`required checks green` line for it (needs a required-checks list in the receiver, #1333)")
-    r.add_argument("--poll",type=float, default=5.0, help="seconds between passes")
+    r.add_argument("--poll", type=float, default=5.0, help="seconds between passes")
     sub.choices["compare"].add_argument("--since", type=int, default=None, help="ignore real events before this epoch")
     return ap
 
