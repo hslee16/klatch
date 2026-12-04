@@ -177,7 +177,7 @@ fn the_committed_contested_and_name_labels_are_as_documented() {
         .filter(|i| i.contested)
         .map(|i| i.id.as_str())
         .collect();
-    assert_eq!(contested, ["short-007", "short-008"]);
+    assert_eq!(contested, ["short-007"]);
     for id in contested {
         assert!(by(id).rationale.contains("contested"), "{id}");
     }
