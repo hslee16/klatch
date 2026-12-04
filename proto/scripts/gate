@@ -215,32 +215,20 @@ check() {
   rm -f "$out"
   return "$rc"
 }
+# The cheap release checks come from release/cheap-checks.list, the list CI runs too (#2185), each through the watchdog above.
+# A line is a command and its arguments, split on spaces on purpose.
+cheap_release_checks() {
+  local line
+  while IFS= read -r line; do
+    # shellcheck disable=SC2086
+    check $line || return 1
+  done < <(release/run-cheap-checks.sh --list)
+}
 repo_checks() {
   cargo build -p klatch --locked --manifest-path "$proto/Cargo.toml" > /dev/null 2>&1 || true
-  check release/check-timeouts.sh \
-    && check release/check-versions.sh \
-    && check release/test-check-versions.sh \
-    && check release/test-package-archive.sh \
+  cheap_release_checks \
     && check bash -c 'cd clients/python && python3 -m unittest discover' \
     && check python3 -m unittest discover -s clients/recipes -p 'test_*.py' \
-    && check release/changelog-fragments.sh check \
-    && check release/test-changelog-fragments.sh \
-    && check release/design-fragments.sh check \
-    && check release/test-design-fragments.sh \
-    && check release/research-fragments.sh check \
-    && check release/test-research-fragments.sh \
-    && check release/test-renumber-refs.sh \
-    && check release/test-rehearse-assemble.sh \
-    && check release/test-release-notes.sh \
-    && check release/test-bump-formula.sh \
-    && check release/test-compare-formula.sh \
-    && check release/test-tag-checks.sh \
-    && check release/test-rollback-rehearsal.sh \
-    && check release/test-verify-published.sh \
-    && check release/check-union-duplicates.sh \
-    && check release/test-check-union-duplicates.sh \
-    && check release/check-sigpipe.sh \
-    && check release/test-check-sigpipe.sh \
     && check proto/scripts/test-team.sh \
     && check proto/scripts/test-sweep.sh \
     && check proto/scripts/test-gh-watch.sh \

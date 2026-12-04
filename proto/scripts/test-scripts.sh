@@ -204,6 +204,9 @@ echo STDERR-LINE >&2
 exit 3
 SH
 printf '#!/bin/sh\necho SHOULD-NOT-RUN >> "%s/ran"\nexit 0\n' "$work" > "$d/release/test-check-versions.sh"
+# the gate takes the release checks from release/cheap-checks.list through the shared runner (#2185)
+cp "$here/../../release/run-cheap-checks.sh" "$d/release/run-cheap-checks.sh"
+printf 'release/check-timeouts.sh\nrelease/check-versions.sh\nrelease/test-check-versions.sh\n' > "$d/release/cheap-checks.list"
 chmod +x "$d/proto/scripts/shuttle" "$d"/release/*.sh
 rm -f "$work/ran" "$work/gate.log"
 FAKE_LOG="$work/log"; : > "$FAKE_LOG"
@@ -223,6 +226,8 @@ w="$work/slow"; mkdir -p "$w/proto/scripts" "$w/release"; cp "$gate" "$w/proto/s
 printf '#!/bin/sh\nexit 0\n' > "$w/proto/scripts/shuttle"
 printf '#!/bin/sh\necho SLOW-START\n/bin/sleep 271 &\nwait\n' > "$w/release/check-timeouts.sh"
 printf '#!/bin/sh\necho SHOULD-NOT-RUN >> "%s/ran-slow"\nexit 0\n' "$work" > "$w/release/check-versions.sh"
+cp "$here/../../release/run-cheap-checks.sh" "$w/release/run-cheap-checks.sh"
+printf 'release/check-timeouts.sh\nrelease/check-versions.sh\n' > "$w/release/cheap-checks.list"
 chmod +x "$w/proto/scripts/shuttle" "$w"/release/*.sh
 rm -f "$work/ran-slow"
 FAKE_LOG="$work/log"; : > "$FAKE_LOG"
