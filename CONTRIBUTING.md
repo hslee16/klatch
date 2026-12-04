@@ -25,6 +25,7 @@ Claude Code channel, see `proto/klatch-server/README.md`; not published).
 | Linux portability (glibc needs, musl static builds) | Actions, Linux portability, Run workflow; switch it on for pull requests at v1.0 |
 | Linux key custody (the Secret Service against a real gnome-keyring, the headless fallbacks, key latency) | `proto/linux-keys/run.sh` (Docker; `--bench` adds latency), or Actions, Linux keys, Run workflow; run it after changing `proto/klatch/src/keys`, `member/custody.rs` or `proto/linux-keys` |
 | mutation survivors of `keys::linux` (`src/keys/linux.rs` is not compiled on macOS; cargo-mutants on an ubuntu runner, #1602) | Actions, Linux mutants, Run workflow, or `gh workflow run linux-mutants.yml` (input `file`, default `src/keys/linux.rs`); the artifact `linux-mutants-out` holds `mutants.out` (`missed.txt` lists the survivors) and a builder then pins each one with a test |
+| the declared minimum Rust (builds and compiles the tests with exactly the `rust-version` of `proto/Cargo.toml`, #2176) | Actions, Min Rust, Run workflow, or `gh workflow run min-rust.yml`; on failure raise `rust-version` in `Cargo.toml`, the README and `proto/klatch/tests/rust_version.rs` together |
 | release dry run (every build a release does, nothing published) | Actions, Release dry run, Run workflow |
 | fuzzing | `cargo +nightly fuzz run decode` in `proto/klatch` |
 

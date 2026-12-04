@@ -1,0 +1,68 @@
+name: Min Rust
+
+# Builds klatch with exactly the Rust version the workspace declares as its minimum (rust-version in proto/Cargo.toml,
+# #2149, #2151), because nothing else does: CI uses stable, and clippy's incompatible_msrv only covers std APIs, not
+# language features or dependency features (#2176). Run by hand; it is not on pull requests, has no schedule and no push
+# trigger (CI stays light). Run it before a release (RELEASING.md) and after a change that may raise the minimum.
+#   gh workflow run min-rust.yml
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  min-rust:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: proto
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Read the declared minimum Rust
+        id: msrv
+        run: |
+          # the one copy lives in [workspace.package] of proto/Cargo.toml; do not repeat the number here
+          v=$(awk -F'"' '/^rust-version[ ]*=/ { print $2; exit }' Cargo.toml)
+          case "$v" in
+            [0-9]*.[0-9]*) ;;
+            *) echo "could not read rust-version from proto/Cargo.toml (got: '$v')" >&2; exit 2 ;;
+          esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Declared minimum Rust: $v"
+
+      - name: Install that toolchain
+        env:
+          V: ${{ steps.msrv.outputs.version }}
+        run: |
+          rustup toolchain install "$V" --profile minimal
+          cargo "+$V" --version
+          rustc "+$V" --version
+
+      - name: Build the workspace
+        env:
+          V: ${{ steps.msrv.outputs.version }}
+        run: cargo "+$V" build --locked --workspace
+
+      - name: Compile the tests
+        env:
+          V: ${{ steps.msrv.outputs.version }}
+        run: cargo "+$V" test --no-run --locked --workspace
+
+      - name: Say what a failure means
+        if: failure()
+        env:
+          V: ${{ steps.msrv.outputs.version }}
+        run: |
+          {
+            echo '### Min Rust failed'
+            echo "klatch does not build with Rust $V, the rust-version it declares. If the error is a compiler or"
+            echo "dependency requirement (a feature or crate that needs a newer Rust), the build needs a newer Rust:"
+            echo "raise rust-version in proto/Cargo.toml, the README and the rust_version test"
+            echo "(proto/klatch/tests/rust_version.rs) together. If it is a code error, fix the code instead."
+          } | tee -a "$GITHUB_STEP_SUMMARY" >&2
