@@ -142,6 +142,67 @@ class ParseTests(unittest.TestCase):
     def test_timestamp_becomes_epoch(self):
         self.assertEqual(self.parse("INFO PR #1 merged by a: t (b)")["t"], 1796292000)
 
+    def test_green_and_new_push(self):
+        e = self.parse("INFO required checks green on PR #12 at 0123abc (2 required)")
+        self.assertEqual((e["kind"], e["pr"], e["sha"]), ("green", 12, "0123abc"))
+        e = self.parse("INFO PR #12 updated (new push) by alice: Add a thing (alee/12-thing)")
+        self.assertEqual((e["kind"], e["pr"]), ("updated", 12))
+
+    def test_a_title_cannot_forge_a_green_or_a_push(self):
+        self.assertIsNone(self.parse("INFO PR #5 opened by x: required checks green on PR #9 at 0123abc (1 required) (b)"))
+        e = self.parse("INFO PR #5 merged by x: required checks green on PR #9 at 0123abc (1 required) (b)")
+        self.assertEqual((e["kind"], e["pr"]), ("merged", 5))
+        self.assertIsNone(self.parse("INFO issue #5 opened by x: PR #9 updated (new push) by y: t (b)"))
+        self.assertIsNone(self.parse("INFO required checks green on PR #9 at not-hex (1 required)"))
+        self.assertIsNone(self.parse("INFO required checks green on PR #9 at 0123abc (1 required) extra"))
+
+
+class GateTests(unittest.TestCase):
+    """With --require-green the dry run merges a queued PR only after the watcher wrote its green line (#1337)."""
+
+    def gated(self, events):
+        sh = S.Shadow(require_green=True)
+        out = []
+        for e in events:
+            out.extend(sh.feed(e))
+        return lines(out), sh
+
+    def test_default_is_unchanged_ready_is_the_stand_in_for_green(self):
+        out, _ = run_events([ev("ready", 7)])
+        self.assertIn("would: merge #7", lines(out))
+
+    def test_a_ready_pr_waits_for_green_then_merges(self):
+        out, _ = self.gated([ev("ready", 7)])
+        self.assertEqual(out, ["would: queue #7 position 1"])
+        out, _ = self.gated([ev("ready", 7), ev("green", 7, sha="0123abc")])
+        self.assertEqual(out, ["would: queue #7 position 1", "would: claim merge:main", "would: merge #7"])
+
+    def test_green_before_ready_is_remembered(self):
+        out, _ = self.gated([ev("green", 7, sha="0123abc"), ev("ready", 7)])
+        self.assertEqual(out[-1], "would: merge #7")
+
+    def test_a_new_push_takes_the_green_away(self):
+        out, _ = self.gated([ev("green", 7, sha="0123abc"), ev("updated", 7), ev("ready", 7)])
+        self.assertNotIn("would: merge #7", out)
+        out, _ = self.gated([ev("green", 7, sha="0123abc"), ev("updated", 7), ev("green", 7, sha="def4567"),
+                             ev("ready", 7)])
+        self.assertEqual(out[-1], "would: merge #7")
+
+    def test_the_first_green_pr_in_ready_order_goes_first(self):
+        out, _ = self.gated([ev("ready", 7), ev("ready", 8), ev("green", 8, sha="0123abc")])
+        self.assertIn("would: merge #8", out)
+        self.assertNotIn("would: merge #7", out)
+
+    def test_an_empty_queue_with_no_green_holds_no_claim(self):
+        out, _ = self.gated([ev("ready", 7), ev("green", 7, sha="0123abc"), ev("merged", 7)])
+        self.assertEqual(out[-1], "would: release merge:main")
+
+    def test_the_gate_is_a_command_line_flag_off_by_default(self):
+        self.assertFalse(S.Shadow().require_green)
+        a = S.build_parser().parse_args(["run"])
+        self.assertFalse(a.require_green)
+        self.assertTrue(S.build_parser().parse_args(["run", "--require-green"]).require_green)
+
 
 def dec(action, pr=None, t=0, **kw):
     d = {"t": t, "action": action, "pr": pr}

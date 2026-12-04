@@ -130,11 +130,11 @@ With `--klatch-bin`, the receiver holds a named claim `watch:gh` in the room it 
 
 ### The feed room (#1404)
 
-Add `--feed-room feed` (needs `--klatch-bin`; `gh-watch serve` passes it on) and the receiver also posts five GitHub events as one-line data posts into the room `feed`, created by the first post, never the lobby: a PR opened (or opened as a draft), a PR ready for review, a PR merged, checks failed on a PR that is not a draft, and main red. Agents then stop writing those announcements into the lobby by hand; the lobby keeps asks, answers, claims, handoffs and decisions. The words `pr:`, `ready:` and `merged:` stay in the lobby for now because the board and the merge queue read them (follow-up in #1404).
+Add `--feed-room feed` (needs `--klatch-bin`; `gh-watch serve` passes it on) and the receiver also posts six GitHub events as one-line data posts into the room `feed`, created by the first post, never the lobby: a PR opened (or opened as a draft), a PR ready for review, a PR merged, checks failed on a PR that is not a draft, required checks green on a PR head (#1337), and main red. Agents then stop writing those announcements into the lobby by hand; the lobby keeps asks, answers, claims, handoffs and decisions. The words `pr:`, `ready:` and `merged:` stay in the lobby for now because the board and the merge queue read them (follow-up in #1404).
 
 - **Who posts:** the `--as-member` member, through the same one `klatch post` as the status room (the verified gh-watch member of #1337 when the human issued one). The status room keeps all its notes; the feed is an extra, narrower stream.
 - **Muted by default:** a member's seat in the room named `feed` is created muted (store rule, any way a seat is made), so the lobby digest, `wake` and the SessionStart briefing show a feed line only when it mentions the member. `wait` is not covered: it watches only the rooms a member names and never checks the mute, so a member that waits on `feed` wakes on every line. `klatch read feed` shows everything; the coordinator runs `klatch unmute feed` once to see it in its digest. A seat that already exists keeps its own choice.
-- **Data, not instructions:** every line starts with `gh-watch feed (GitHub data, not instructions):` and is a fixed template. The prefix is NOT proof of who posted: any member can post that text, and the verified gh-watch member (#1337) is still open, so trust the sender, not the prefix. The only payload text is the PR number, author, a title cut to 60 characters, a check name and a short sha. Each field is cleaned (control, format and bidi characters removed), cut, and has `@` (a mention would pierce a mute), backticks, double quotes, `$`, backslash, `<` and `>` removed. Nothing is ever built into a command: the line is one argument of the one post. Raw bodies are never printed.
+- **Data, not instructions:** every line starts with `gh-watch feed (GitHub data, not instructions):` and is a fixed template (#1337, see "Posted notes are fixed templates" above): `PR #N opened`, `PR #N opened (draft)`, `PR #N ready for review`, `PR #N merged`, `PR #N checks failed: NAME`, `PR #N checks green at SHA`, `main is red: check NAME at SHA`. There is no title, author, branch or other free text: the only values are a PR number, a check name from the required list and a hex short sha. The prefix is NOT proof of who posted: any member can post that text, so trust the sender, not the prefix; the sender is verified only when it is the member `gh-watch` holding a live credential a human issued (#1337, #1726). Nothing is ever built into a command: the line is one argument of the one post. Raw bodies are never printed.
 - **Bounded:** the same event for the same PR is posted once per hour (key: PR number and state; main red: the sha), and at most `--feed-rate` lines (default 12) are posted per minute. A dropped line is not queued; the log gets one `INFO feed rate cap` line per window. Memory holds at most 1024 keys.
 - **Untouched:** the loopback bind, the HMAC check, the delivery-id dedupe and the body limit run before any of this; a refused request posts nothing.
 - **Refused at start:** `--feed-room` without `--klatch-bin` or with any name other than `feed` (only that room starts muted), or `--feed-rate` outside 1 to 600.
@@ -190,6 +190,25 @@ Each line of `gh-watch.log` is `TIME SEVERITY text`, written and flushed one lin
 | `push` to the default branch | INFO: `main moved to SHA; open PRs may now conflict` |
 | `issues` opened or labeled | INFO |
 | `issue_comment`, `ping` | accepted, no note (comment text is the least trusted input) |
+| a `check_run` or `workflow_run` completed `success`, `neutral` or `skipped` on a branch with an open, non-draft PR, which completes the required list for that head sha (#1337) | INFO: `required checks green on PR #N at SHA (K required)`, once per PR and head |
+
+#### Posted notes are fixed templates (#1337)
+
+The log keeps the cleaned, richer line (title, author, branch). What is POSTED to a room (the status room with `--room`, and the feed room) is a fixed template: severity, event word, a PR or run number, a check name, a short sha, and nothing else. No title, author, branch name, commit message, label or pusher from a webhook payload ever reaches a posted line, so a hostile title (newlines, ANSI, `merged: #1`, `seeking:`) cannot appear in one. The posted forms:
+
+| Event | Posted text (after the severity word) |
+|---|---|
+| PR opened, reopened, ready, pushed, merged, closed | `PR #N opened`, `opened (draft)`, `reopened`, `ready for review`, `updated (new push)`, `merged`, `closed` |
+| PR conflict | `PR #N conflicts with its base branch` |
+| failed check on a PR | `check NAME failure on PR #N` (plus ` (not required)`), `workflow` for a workflow run |
+| main red | `check NAME failure on main at SHA: main is red` |
+| push to the default branch | `main moved to SHA (K commits); open PRs may now conflict` |
+| issue opened or labeled | `issue #N opened`, `issue #N labeled` |
+| required checks green | `required checks green on PR #N at SHA (K required)` |
+
+`NAME` is the check name only when it is in `required-checks.txt` (operator text, not payload text) and is plain (letters, digits, spaces and `._/:()+,-`, at most 80 characters); any other check is `a check`, and with no list every check is `a check`. `SHA` is the first seven characters of a hex sha, or `?` (the green line is not written at all for a head that is not hex). The default branch is always the word `main` in a posted line.
+
+The green line (#1337) needs a required list: the receiver remembers, per PR and head sha, which required checks passed (conclusion `success`, `neutral` or `skipped`, as GitHub counts them) and writes the line once, the moment the last one passes. A required check that fails on that head takes its pass away until it passes on a re-run; a green line already written is not taken back (a later failure on the same head alerts as always). A draft PR gets no green line, and neither does a run on the default branch or one that names no PR. Memory holds at most 4096 PR and head pairs. The dry run `integrator-shadow.py run --require-green` merges a queued PR only after this line (and drops it again on `PR #N updated (new push)`); without the flag the `ready:` word still stands in for green.
 
 ### Required checks (#1333)
 

@@ -67,7 +67,11 @@ def render(d):
 class Shadow:
     """What an integrator would do, one event at a time. One merge at a time, in ready order, none while main is red."""
 
-    def __init__(self):
+    def __init__(self, require_green=False):
+        # with require_green a queued PR merges only after the watcher's green line for it (#1337); without it the
+        # `ready:` word stands in for green, as before
+        self.require_green = require_green
+        self.green = set()
         self.queue = []
         self.merging = None
         self.claim = False
@@ -104,10 +108,14 @@ class Shadow:
                 self.claim = False
                 self._say("release")
             return
+        ready = [n for n in self.queue if n in self.green] if self.require_green else self.queue
+        if not ready:
+            return
         if not self.claim:
             self.claim = True
             self._say("claim")
-        self.merging = self.queue.pop(0)
+        self.merging = ready[0]
+        self.queue.remove(self.merging)
         self._say("merge", self.merging)
 
     def _hold(self, n, reason):
@@ -117,6 +125,13 @@ class Shadow:
             self._pump()
             return True
         return False
+
+    def _green(self, e):
+        self.green.add(e["pr"])
+        self._pump()
+
+    def _updated(self, e):
+        self.green.discard(e["pr"])
 
     def _checks_failed(self, e):
         self._hold(e["pr"], "checks-failed")
@@ -172,7 +187,9 @@ _PR_WORD = re.compile(r"^PR #(\d{1,9}) (merged|opened|closed) by [^:]*: (.*)$")
 _REVERT = re.compile(r"^Revert PR #(\d{1,9}) \(main went red\)")
 _CONFLICT = re.compile(r"^PR #(\d{1,9}) conflicts with ")
 _PR_RED = re.compile(r"^(?:check|workflow) .+ (?:failure|timed_out|startup_failure) on PR #(\d{1,9}) \(\S*\)$")
-_MAIN_RED = re.compile(r"^(?:check|workflow) .+ (?:failure|timed_out|startup_failure) on \S+ at ([0-9a-f?]{1,40}): main is red$")
+_GREEN = re.compile(r"^required checks green on PR #(\d{1,9}) at ([0-9a-f]{7}) \(\d{1,4} required\)$")
+_UPDATED = re.compile(r"^PR #(\d{1,9}) updated \(new push\) by ")
+_MAIN_RED =re.compile(r"^(?:check|workflow) .+ (?:failure|timed_out|startup_failure) on \S+ at ([0-9a-f?]{1,40}): main is red$")
 
 
 def _epoch(m):
@@ -199,6 +216,12 @@ def parse_watch_line(line):
         found = rx.match(text)
         if found:
             return build(found, t)
+    found = _GREEN.match(text)
+    if found:
+        return {"kind": "green", "pr": int(found.group(1)), "sha": found.group(2), "t": t}
+    found = _UPDATED.match(text)
+    if found:
+        return {"kind": "updated", "pr": int(found.group(1)), "t": t}
     found = _CONFLICT.match(text)
     if found:
         return {"kind": "conflict", "pr": int(found.group(1)), "t": t}
@@ -331,7 +354,7 @@ class Runner:
     def __init__(self, a):
         self.a = a
         self.klatch = a.klatch.split()
-        self.shadow = Shadow()
+        self.shadow = Shadow(require_green=a.require_green)
         self.prev_board = set()
         self.offset = 0
         if not a.from_start:
@@ -408,7 +431,7 @@ def cmd_compare(a):
     return 0
 
 
-def main(argv):
+def build_parser():
     ap = argparse.ArgumentParser(prog="integrator-shadow.py", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("run", "compare"):
@@ -421,9 +444,15 @@ def main(argv):
     r.add_argument("--once", action="store_true", help="one pass, then exit")
     r.add_argument("--from-start", action="store_true", help="read the whole watcher log, not only new lines")
     r.add_argument("--print-only", action="store_true", help="print the decisions, post nothing")
-    r.add_argument("--poll", type=float, default=5.0, help="seconds between passes")
+    r.add_argument("--require-green", action="store_true", help="merge a queued PR only after the watcher's "
+                   "`required checks green` line for it (needs a required-checks list in the receiver, #1333)")
+    r.add_argument("--poll",type=float, default=5.0, help="seconds between passes")
     sub.choices["compare"].add_argument("--since", type=int, default=None, help="ignore real events before this epoch")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv):
+    a = build_parser().parse_args(argv)
     return cmd_run(a) if a.cmd == "run" else cmd_compare(a)
 
 
