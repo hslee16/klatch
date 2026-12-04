@@ -10,6 +10,11 @@ use crate::domain::{ReviewItem, Verdict};
 use crate::gateway::judge::{PendingPages, load_item, record};
 use crate::store::QueuedReview;
 
+/// The frozen pre-refactor reviewer view, the differential oracle of `tests/reviewer_diff.rs` (#1441).
+#[cfg(test)]
+#[path = "reviewer_legacy.rs"]
+mod legacy;
+
 const REVIEWER: &str = "reviewer";
 
 /// The most characters of a held quote a reviewer is shown, after escaping.
@@ -27,6 +32,19 @@ fn held_quote(flag: &str, text: &str) -> Option<String> {
     let excerpt = crate::domain::injection_excerpt(text)?;
     let shown = crate::domain::safe_clip(&excerpt.replace('"', "'"), QUOTE_MAX);
     Some(format!("quoted data: \"{shown}\""))
+}
+
+/// The item's reason with why a judge flagged it (the rules, or the hosted judge) appended: plain data, not an
+/// instruction to the reviewer, and the held quote last when the flag names the injection rule. An empty flag adds nothing.
+fn flagged_reason(reason: &str, flag: &str, text: &str) -> String {
+    if flag.is_empty() {
+        return reason.to_string();
+    }
+    let flagged = format!("{reason}; judge flag (data): {flag}");
+    match held_quote(flag, text) {
+        Some(quote) => format!("{flagged}; {quote}"),
+        None => flagged,
+    }
 }
 
 impl<S: Store> Gateway<S> {
@@ -57,27 +75,31 @@ impl<S: Store> Gateway<S> {
         let mut pages = PendingPages::new();
         while let Some(page) = pages.next(&self.store)? {
             for q in page {
-                if self.check_clearance(who, &q.room).is_err() || !self.may_see_target(who, &q) {
+                if !self.readable_by(who, &q) {
                     continue;
                 }
-                if let Some(mut item) = load_item(&self.store, &q)? {
-                    if !q.to_room.is_empty() {
-                        // the label a release would use is the target's current one, not the one at queue time
-                        // (#1767); the reviewer already passed clearance on this room, so showing it leaks nothing
-                        item.to_label = self.room_label(&q.to_room)?;
-                    }
-                    if !q.detail.is_empty() {
-                        // why a judge flagged it (the rules, or the hosted judge): plain data, not an instruction to the reviewer
-                        item.reason = format!("{}; judge flag (data): {}", item.reason, q.detail);
-                        if let Some(quote) = held_quote(&q.detail, &item.text) {
-                            item.reason = format!("{}; {quote}", item.reason);
-                        }
-                    }
-                    return Ok(Some(item));
+                if let Some(item) = load_item(&self.store, &q)? {
+                    return self.shown_item(&q, item).map(Some);
                 }
             }
         }
         Ok(None)
+    }
+
+    /// Whether the reviewer may read the item at all: its room and its target room (if any) are within clearance.
+    fn readable_by(&self, who: &Principal, q: &QueuedReview) -> bool {
+        self.check_clearance(who, &q.room).is_ok() && self.may_see_target(who, q)
+    }
+
+    /// The item as the reviewer reads it: the target's current label and the judge's flag appended to the reason.
+    fn shown_item(&self, q: &QueuedReview, mut item: ReviewItem) -> Result<ReviewItem> {
+        if !q.to_room.is_empty() {
+            // the label a release would use is the target's current one, not the one at queue time
+            // (#1767); the reviewer already passed clearance on this room, so showing it leaks nothing
+            item.to_label = self.room_label(&q.to_room)?;
+        }
+        item.reason = flagged_reason(&item.reason, &q.detail, &item.text);
+        Ok(item)
     }
 
     /// Whether the reviewer may be told where an item would be released: a plain item has no target room, and a
