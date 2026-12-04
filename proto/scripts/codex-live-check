@@ -145,13 +145,13 @@ cmd_prepare() {
   write_recorder "$kit"
   merge_hooks "$kit" || die "could not add the recording hook (python3 needed)"
   {
-    echo "klatch: $("$KLATCH_BIN_RESOLVED" --version 2>&1 | head -1)"
+    echo "klatch: $("$KLATCH_BIN_RESOLVED" --version 2>&1 | sed -n 1p)"
     if command -v codex > /dev/null 2>&1; then
       echo "codex path: $(command -v codex)"
       echo "codex realpath: $(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$(command -v codex)" 2>&1)"
-      echo "codex file: $(file -b "$(command -v codex)" 2>&1 | head -1)"
-      echo "codex first line: $(head -c 80 "$(command -v codex)" 2> /dev/null | head -1 | tr -c '[:print:]' '?')"
-      echo "codex --version: $(codex --version 2>&1 | head -1)"
+      echo "codex file: $(file -b "$(command -v codex)" 2>&1 | sed -n 1p)"
+      echo "codex first line: $(head -c 80 "$(command -v codex)" 2> /dev/null | sed -n 1p | tr -c '[:print:]' '?')"
+      echo "codex --version: $(codex --version 2>&1 | sed -n 1p)"
     else
       echo "codex: not on the PATH"
     fi
