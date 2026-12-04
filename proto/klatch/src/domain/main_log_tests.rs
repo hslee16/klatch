@@ -393,7 +393,7 @@ fn fuzz_line(r: &mut Rng) -> String {
         "\r",
         "\u{fffd}",
     ]);
-    let filler = if r.next() % 16 == 0 {
+    let filler = if r.next().is_multiple_of(16) {
         "z".repeat(MAIN_LOG_LINE_MAX)
     } else {
         String::new()
@@ -409,9 +409,13 @@ fn the_parser_agrees_with_the_frozen_pre_refactor_parser_on_seeded_logs() {
         let mut bytes = Vec::new();
         for _ in 0..n {
             bytes.extend_from_slice(fuzz_line(&mut r).as_bytes());
-            bytes.push(if r.next() % 11 == 0 { b' ' } else { b'\n' });
+            bytes.push(if r.next().is_multiple_of(11) {
+                b' '
+            } else {
+                b'\n'
+            });
         }
-        if r.next() % 9 == 0 {
+        if r.next().is_multiple_of(9) {
             bytes.push(0xff);
         }
         for truncated in [false, true] {
