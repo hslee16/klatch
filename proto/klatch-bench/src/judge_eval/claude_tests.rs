@@ -69,7 +69,7 @@ fn workdir() -> crate::test_dir::TestDir {
 
 fn config() -> ClaudeConfig {
     ClaudeConfig {
-        model: "sonnet".into(),
+        model: "claude-opus-5-5".into(),
         program: "claude".into(),
         budget_usd: 0.25,
         scrub_terms: vec!["orca-build-07".into()],
@@ -120,7 +120,7 @@ fn the_session_loads_no_setting_source_no_tools_no_mcp_and_disables_every_hook()
         "no user, project or local settings"
     );
     assert_eq!(arg("--tools"), "");
-    assert_eq!(arg("--model"), "sonnet");
+    assert_eq!(arg("--model"), "claude-opus-5-5");
     assert_eq!(arg("--output-format"), "json");
     assert!(inv.args.contains(&"--strict-mcp-config".to_string()));
     assert!(inv.args.contains(&"--disable-slash-commands".to_string()));
@@ -284,7 +284,7 @@ fn the_claude_judge_is_a_production_judge_too() {
     let j = judge(&r);
     let as_judge: &dyn klatch::domain::Judge = &*j;
     assert_eq!(as_judge.judge(&review("public", TEXT)), Verdict::Allow);
-    assert_eq!(EvalJudge::name(&*j), "claude:sonnet");
+    assert_eq!(EvalJudge::name(&*j), "claude:claude-opus-5-5");
 }
 
 #[test]

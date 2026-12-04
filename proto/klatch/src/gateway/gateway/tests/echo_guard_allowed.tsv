@@ -1,5 +1,5 @@
 # file<TAB>function<TAB>format string (Debug form)<TAB>argument<TAB>reason. See echo_guard.rs for what an entry may hold.
-gateway/claude_judge.rs	new	"bad model name {:?}"	config.model	operator configuration or the output of the judge child process, not a wire caller
+gateway/claude_judge.rs	new	"bad model name {:?}, the recommended model is {}"	config.model	operator configuration or the output of the judge child process, not a wire caller
 gateway/claude_judge.rs	new	"unknown ceiling label {:?}"	config.ceiling	operator configuration or the output of the judge child process, not a wire caller
 gateway/claude_judge.rs	parse_reply	"claude reported an error ({sub})"	sub	operator configuration or the output of the judge child process, not a wire caller
 gateway/claude_judge.rs	run	"claude exited with status {code}: {why}"	code	operator configuration or the output of the judge child process, not a wire caller

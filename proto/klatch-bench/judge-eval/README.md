@@ -193,3 +193,9 @@ pair, and calls no judge. The simulation reuses the second judge's recorded verd
 run. Choose thresholds on dev and score on test once. Both files must be from the same corpus and split (the
 simulator refuses otherwise). No cascade figures are recorded here yet; the policy, its rationale and the limits are
 in the design item 212.
+
+## Recommended model for the optional judge (2026-12-04, #2073)
+
+The owner chose Opus (`claude-opus-5-5`) as the model for the optional hosted judge, replacing Sonnet. The results in this
+directory were measured before that decision and show Opus below Sonnet on the hard corpus; no Opus rerun has been made.
+Run it with `--judge claude:claude-opus-5-5`. The default judge stays the rules judge.

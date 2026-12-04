@@ -65,7 +65,7 @@ fn workdir() -> crate::store::test_dir::TestDir {
 
 fn config(ceiling: &str) -> ClaudeConfig {
     ClaudeConfig {
-        model: "sonnet".into(),
+        model: "claude-opus-5-5".into(),
         program: "claude".into(),
         budget_usd: 0.25,
         ceiling: ceiling.into(),
@@ -380,4 +380,11 @@ fn a_settings_file_that_cannot_be_written_is_named_escaped() {
         .err()
         .expect("an error");
     crate::domain::path_echo_fixture::clean(&err);
+}
+
+#[test]
+fn the_recommended_optional_judge_model_is_opus_and_a_valid_model_name() {
+    assert_eq!(RECOMMENDED_HOSTED_MODEL, "claude-opus-5-5");
+    assert!(valid_model(RECOMMENDED_HOSTED_MODEL));
+    assert!(!RECOMMENDED_HOSTED_MODEL.to_lowercase().contains("sonnet"));
 }
