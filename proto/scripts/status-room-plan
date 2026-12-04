@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+# status-room-plan (#1388, #1337): print the human's steps for making the dogfood status room VERIFIED, after checking
+# the preconditions. It PRINTS; it never runs klatch, issues or reads a credential, touches a store, opens a network
+# connection or creates a directory. The human runs the printed commands in their own terminal (`klatch worker issue`
+# refuses inside a coding-agent session by design). The runbook is DOGFOOD.md, "Verified status room (runbook)".
+#
+#   proto/scripts/status-room-plan [options]
+#
+# Options (all optional):
+#   --klatch-bin PATH         absolute path of the klatch binary (default ~/.local/share/klatch/klatch)
+#   --status-home DIR         the isolated status store, KLATCH_HOME (default ~/.klatch-status); never ~/.klatch
+#   --identity-dir DIR        where the two identity files (bundles) live (default ~/.config/klatch-status/identities);
+#                             outside every git checkout, never under ~/.claude or ~/.klatch, mode 0700 once it exists
+#   --coordinator-member NAME the coordinator's member name (default coordinator)
+#   --gh-watch-member NAME    the gh-watch receiver's member name (default gh-watch)
+#   --room ROOM               the status room (default lobby, in the isolated store)
+#   --ttl SECONDS             idle timeout of the coordinator's credential (default 14400)
+#   --max-life SECONDS        hard life of the coordinator's credential (default 86400)
+#   --repo DIR                a checkout the identity files must stay out of (default: the checkout holding this script)
+#
+# Exit: 0 the steps are printed; 2 a precondition failed (one stderr line per problem, no steps printed).
+set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+home_dir="${HOME:-}"
+[ -n "$home_dir" ] || { echo "status-room-plan: HOME is not set" >&2; exit 2; }
+
+klatch_bin="$home_dir/.local/share/klatch/klatch"
+status_home="$home_dir/.klatch-status"
+identity_dir="$home_dir/.config/klatch-status/identities"
+coordinator="coordinator"
+ghwatch="gh-watch"
+room="lobby"
+ttl=14400
+max_life=86400
+repo="$(cd "$here/../.." && pwd -P)"
+
+problems=()
+problem() { problems+=("$1"); }
+usage_die() { echo "status-room-plan: $1" >&2; exit 2; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --klatch-bin | --status-home | --identity-dir | --coordinator-member | --gh-watch-member | --room | --ttl | --max-life | --repo)
+      [ $# -ge 2 ] || usage_die "$1 needs a value"
+      case "$1" in
+        --klatch-bin) klatch_bin="$2" ;;
+        --status-home) status_home="$2" ;;
+        --identity-dir) identity_dir="$2" ;;
+        --coordinator-member) coordinator="$2" ;;
+        --gh-watch-member) ghwatch="$2" ;;
+        --room) room="$2" ;;
+        --ttl) ttl="$2" ;;
+        --max-life) max_life="$2" ;;
+        --repo) repo="$2" ;;
+      esac
+      shift 2
+      ;;
+    -h | --help)
+      sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *) usage_die "unknown option $1 (see --help)" ;;
+  esac
+done
+
+# resolve_loose PATH: the absolute path with every symlink of its existing part resolved; the missing tail is kept as typed
+resolve_loose() {
+  local p="$1" tail="" base
+  while [ ! -e "$p" ] && [ "$p" != "/" ]; do
+    base="$(basename "$p")"
+    tail="/$base$tail"
+    p="$(dirname "$p")"
+  done
+  if [ -d "$p" ]; then p="$(cd "$p" && pwd -P)"; else p="$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")"; fi
+  [ "$p" = "/" ] && p=""
+  printf '%s%s\n' "$p" "$tail"
+}
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+# inside A B: A is B or below it
+inside() { case "$1/" in "$2"/*) return 0 ;; *) return 1 ;; esac; }
+mode_of() { stat -f '%Lp' "$1" 2> /dev/null || stat -c '%a' "$1" 2> /dev/null; }
+# in_git_checkout PATH: the nearest existing ancestor is inside a git work tree
+in_git_checkout() {
+  local p="$1"
+  while [ ! -d "$p" ] && [ "$p" != "/" ]; do p="$(dirname "$p")"; done
+  git -C "$p" rev-parse --show-toplevel > /dev/null 2>&1
+}
+has_klatch_component() {
+  local c
+  c="$(lower "$1")"
+  case "/$c/" in */.klatch/*) return 0 ;; esac
+  return 1
+}
+plain_name() { grep -Eq '^[A-Za-z0-9._-]{1,40}$' <<< "$1"; }
+whole() { grep -Eq '^[0-9]+$' <<< "$1"; }
+
+real_home="$(resolve_loose "$home_dir")"
+# --- the binary
+case "$klatch_bin" in /*) ;; *) problem "--klatch-bin must be an absolute path: $klatch_bin" ;; esac
+if [ ! -f "$klatch_bin" ] || [ ! -x "$klatch_bin" ]; then problem "klatch binary missing or not executable: $klatch_bin"; fi
+
+# --- the repo to keep identity files out of
+case "$repo" in /*) repo="$(resolve_loose "$repo")" ;; *) problem "--repo must be an absolute path: $repo" ;; esac
+
+# --- the isolated status store
+case "$status_home" in
+  /*)
+    real_status="$(resolve_loose "$status_home")"
+    if has_klatch_component "$real_status" || has_klatch_component "$status_home"; then problem "the status store must not be ~/.klatch or have a .klatch component (the live store): $status_home"; fi
+    if inside "$real_status" "$real_home/.claude"; then problem "the status store must not be under ~/.claude: $status_home"; fi
+    if in_git_checkout "$real_status" || inside "$real_status" "$repo"; then problem "the status store must be outside every git checkout: $status_home"; fi
+    ;;
+  *) problem "--status-home must be an absolute path: $status_home" ;;
+esac
+
+# --- the identity directory
+case "$identity_dir" in
+  /*)
+    real_ids="$(resolve_loose "$identity_dir")"
+    if has_klatch_component "$real_ids" || has_klatch_component "$identity_dir"; then problem "identity files must not live in ~/.klatch or a .klatch directory: $identity_dir"; fi
+    if inside "$real_ids" "$real_home/.claude"; then problem "identity files must not live under ~/.claude: $identity_dir"; fi
+    if in_git_checkout "$real_ids" || inside "$real_ids" "$repo"; then problem "identity files must be outside every git checkout: $identity_dir"; fi
+    if [ -d "$real_ids" ]; then
+      m="$(mode_of "$real_ids")"
+      [ "$m" = "700" ] || problem "the identity directory must be mode 700, it is ${m:-unknown}: chmod 700 $identity_dir"
+    elif [ -e "$real_ids" ]; then
+      problem "the identity directory path is not a directory: $identity_dir"
+    fi
+    ;;
+  *) problem "--identity-dir must be an absolute path: $identity_dir" ;;
+esac
+
+# --- names, numbers
+plain_name "$coordinator" || problem "bad coordinator member name (1 to 40 of A-Za-z0-9._-): '$coordinator'"
+plain_name "$ghwatch" || problem "bad gh-watch member name (1 to 40 of A-Za-z0-9._-): '$ghwatch'"
+[ "$coordinator" != "$ghwatch" ] || problem "the coordinator and gh-watch must be two different members: $coordinator"
+plain_name "$room" || problem "bad room name (1 to 40 of A-Za-z0-9._-): '$room'"
+if whole "$ttl" && [ "$ttl" -ge 1 ] && [ "$ttl" -le 2592000 ]; then :; else problem "--ttl must be 1 to 2592000 seconds: $ttl"; fi
+if whole "$max_life" && [ "$max_life" -ge 1 ] && [ "$max_life" -le 2592000 ]; then :; else problem "--max-life must be 1 to 2592000 seconds (30 days): $max_life"; fi
+
+# --- existing bundles must be private; an existing one is never issued again (issue never replaces a file)
+cb="$identity_dir/$coordinator.bundle"
+gb="$identity_dir/$ghwatch.bundle"
+have_c=0
+have_g=0
+if [ -n "${real_ids:-}" ] && [ -d "$real_ids" ]; then
+  for pair in "c:$cb" "g:$gb"; do
+    f="${pair#*:}"
+    if [ -e "$f" ]; then
+      m="$(mode_of "$f")"
+      [ "$m" = "600" ] || problem "an existing identity file must be mode 600, it is ${m:-unknown}: chmod 600 $f"
+      [ "${pair%%:*}" = c ] && have_c=1 || have_g=1
+    fi
+  done
+fi
+
+if [ "${#problems[@]}" -gt 0 ]; then
+  for p in "${problems[@]}"; do echo "status-room-plan: $p" >&2; done
+  exit 2
+fi
+
+k="$(printf '%q' "$klatch_bin")"
+sh_home="$(printf '%q' "$status_home")"
+sh_ids="$(printf '%q' "$identity_dir")"
+sh_cb="$(printf '%q' "$cb")"
+sh_gb="$(printf '%q' "$gb")"
+sh_room="$(printf '%q' "$room")"
+
+cat <<EOF
+# Verified status room: the steps for YOU, in YOUR OWN terminal (never inside a coding-agent session).
+# Printed by status-room-plan; nothing here was run. Room: $room. Isolated store: $status_home.
+# Each launcher command asks for the admin passphrase you typed at setup (SECURITY.md): type it yourself.
+
+# 1. The private places (the store, then the identity directory: mode 700, outside every repo, never ~/.claude)
+mkdir -p $sh_home $sh_ids
+chmod 700 $sh_home $sh_ids
+
+# 2. Issue the coordinator (a coding session). Lowest clearance that works: public reads and posts the room,
+#    and nothing above it. Idle timeout $ttl s, renewed on use, hard life $max_life s, then issue again.
+EOF
+if [ "$have_c" = 1 ]; then
+  echo "# already issued: $cb exists (mode 600). Skip. To replace it, rotate (step 8); issue never overwrites a file."
+else
+  echo "KLATCH_HOME=$sh_home $k worker issue $coordinator --clearance public --ttl $ttl --max-life $max_life --parent human --out $sh_cb"
+fi
+cat <<EOF
+
+# 3. Issue gh-watch (a service). Same clearance. A receiver that sits quiet for a day must not lapse, so the idle
+#    timeout is 86400 s (each post renews it); the hard life is 7 days, so rotate weekly (step 8).
+EOF
+if [ "$have_g" = 1 ]; then
+  echo "# already issued: $gb exists (mode 600). Skip. To replace it, rotate (step 8)."
+else
+  echo "KLATCH_HOME=$sh_home $k worker issue $ghwatch --clearance public --ttl 86400 --max-life 604800 --member-kind service --parent human --out $sh_gb"
+fi
+cat <<EOF
+
+# 4. Check what was written: both files mode 600 (the first column must read -rw-------), the directory drwx------
+ls -ld $sh_ids
+ls -l $sh_cb $sh_gb
+
+# 5. The coordinator session: start Claude Code with the identity file PATH (never its contents) and no typed name.
+#    A typed name on top of a bundle is refused. Hooks, klatch commands and coordinator-check then all run as the member.
+env -u KLATCH_NAME -u KLATCH_DISCOVER KLATCH_HOME=$sh_home KLATCH_IDENTITY_FILE=$sh_cb claude
+
+# 6. The gh-watch receiver (the wiring that exists today; it still posts as a TYPED name, unverified, see the runbook).
+#    The durable receiver prints its plists; you save them under ~/Library/LaunchAgents and run the printed commands:
+$(printf '%q' "$here/gh-watch") install-launchd --klatch-bin $k --klatch-home $sh_home --as-member $ghwatch --room $sh_room
+#    The verified post waits for the build in #1337: the receiver must hand the bundle PATH to klatch as
+#    KLATCH_IDENTITY_FILE=$gb and stop setting KLATCH_NAME. Until then do not put the path in a plist by hand.
+
+# 7. Verify. The member's evidence level must read "credentialed" in the isolated store.
+#    gh-watch shows up in who after its first post; to see it now, post one fixed line as the member yourself:
+KLATCH_HOME=$sh_home KLATCH_IDENTITY_FILE=$sh_gb $k post $sh_room "gh-watch: credential check"
+KLATCH_HOME=$sh_home KLATCH_IDENTITY_FILE=$sh_cb $k post $sh_room "coordinator: credential check"
+KLATCH_HOME=$sh_home $k who $sh_room --all
+#    expect for $coordinator and $ghwatch:   ...   evidence: credentialed
+KLATCH_HOME=$sh_home $k board $sh_room
+KLATCH_HOME=$sh_home $k worker list
+
+# 8. Revoke and rotate (the token stops working at once; issue never replaces a file, so remove the old one first):
+KLATCH_HOME=$sh_home $k worker revoke $ghwatch
+rm -f $sh_gb
+#    then repeat step 3. For the coordinator, the same three commands:
+KLATCH_HOME=$sh_home $k worker revoke $coordinator
+rm -f $sh_cb
+#    then repeat step 2.
+
+# 9. If an identity file leaks (shown in a log, pasted, committed, copied off the machine): revoke that member NOW
+#    (step 8), delete the file, check $k worker list and the room for posts you did not make, issue it again, and
+#    if it reached a repository or a remote, treat the bundle as public and rotate the other member too.
+
+# Never, in an agent session (coordinator, builder, subagent):
+#   - run klatch worker issue, revoke or any klatch admin command, or ask anyone to paste a bundle into a prompt;
+#   - read, cat, copy, print, log, commit or post an identity file, or put its contents anywhere (a path is enough);
+#   - touch ~/.klatch or point KLATCH_HOME at it; the status room is the isolated store only;
+#   - store an identity file in a repository, in ~/.claude, in a tasks file, a plist or a shell history line as contents;
+#   - set KLATCH_NAME while KLATCH_IDENTITY_FILE is set, or act as the other member (coordinator never posts as gh-watch);
+#   - start the gh-watch forwarder, install launchd units or clean webhooks unless you asked for that in the same session.
+EOF
+exit 0

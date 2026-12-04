@@ -99,16 +99,17 @@ def _green_items(state):
     return [(("pr", n, "green", sha), _line("PR #%d checks green at %s" % (n, sha))) for n, sha, _ in state.fired_green]
 
 
-def _run_items(event, payload, action, state, clean):
-    obj = payload.get(event)
-    if not _failed_completion(obj, action):
-        return []
-    branch = _get(obj, "check_suite", "head_branch") if event == "check_run" else obj.get("head_branch")
-    name = state.check_label(clean(obj.get("name")))
-    if branch == _default_branch(payload) and _own_head(obj, payload):
-        sha = _sha7(obj.get("head_sha"))
-        return [(("main", sha or "?", "red"), _line("main is red: %s %s at %s" % (
-            "check" if event == "check_run" else "workflow", name, sha or "?")))]
+def _head_branch(event, obj):
+    return _get(obj, "check_suite", "head_branch") if event == "check_run" else obj.get("head_branch")
+
+
+def _main_red_items(event, obj, name):
+    sha = _sha7(obj.get("head_sha"))
+    return [(("main", sha or "?", "red"), _line("main is red: %s %s at %s" % (
+        "check" if event == "check_run" else "workflow", name, sha or "?")))]
+
+
+def _pr_check_items(obj, state, name):
     out = []
     for item in _list(obj.get("pull_requests")):
         n = item.get("number") if isinstance(item, dict) else None
@@ -117,12 +118,23 @@ def _run_items(event, payload, action, state, clean):
     return out
 
 
+def _run_items(event, payload, state, clean):
+    """The failure lines of a check_run or workflow_run that completed failed: main red when it ran on the default
+    branch of this repository, else one line per non-draft PR it names."""
+    obj = payload.get(event)
+    if not _failed_completion(obj, payload.get("action")):
+        return []
+    name = state.check_label(clean(obj.get("name")))
+    if _head_branch(event, obj) == _default_branch(payload) and _own_head(obj, payload):
+        return _main_red_items(event, obj, name)
+    return _pr_check_items(obj, state, name)
+
+
 def _events(event, payload, state, clean):
-    action = payload.get("action")
     if event == "pull_request":
-        return _pull_request_items(payload, action, clean)
+        return _pull_request_items(payload, payload.get("action"), clean)
     if event in ("check_run", "workflow_run"):
-        return _run_items(event, payload, action, state, clean) + _green_items(state)
+        return _run_items(event, payload, state, clean) + _green_items(state)
     return []
 
 
@@ -140,12 +152,13 @@ def _own_head(obj, payload):
 
 def _differs(head, repo):
     """True when `head` is a repository mapping that names a different repository than `repo`."""
-    if not isinstance(head, dict):
-        return False
-    for field in ("full_name", "id"):
-        if head.get(field) is not None and repo.get(field) is not None and head[field] != repo[field]:
-            return True
-    return False
+    return isinstance(head, dict) and any(_field_differs(head, repo, field) for field in ("full_name", "id"))
+
+
+def _field_differs(head, repo, field):
+    """True when both mappings carry `field` and the values differ."""
+    mine, theirs = head.get(field), repo.get(field)
+    return mine is not None and theirs is not None and mine != theirs
 
 
 class Feed:
@@ -158,8 +171,11 @@ class Feed:
         self.seen = collections.OrderedDict()  # key -> time it was posted
         self.window_start, self.count, self.dropped, self.failed = None, 0, 0, False
 
+    def _window_over(self, now):
+        return now - self.window_start >= WINDOW or now < self.window_start
+
     def _in_window(self, now):
-        if self.window_start is None or now - self.window_start >= WINDOW or now < self.window_start:
+        if self.window_start is None or self._window_over(now):
             self.window_start, self.count, self.dropped, self.failed = now, 0, 0, False
         return self.count < self.rate
 

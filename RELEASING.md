@@ -43,7 +43,8 @@ tag, so a mismatch stops the release before anything is published.
 
 ## 2. Merge, tag, approve
 
-1. CI green, merge to `main`.
+1. CI green, merge to `main`. Before tagging, run the manual `Min Rust` workflow (`gh workflow run min-rust.yml`): it
+   builds with the declared `rust-version` (#2176), which nothing else does.
 2. Create a GitHub **pre-release** (while every version is a pre-release) with the tag `v<PyPI spelling>`, from `main`.
    The release body is the output of `release/release-notes.sh <version> > notes.md` (the scope sentence, the macOS
    quarantine note, the supported platforms, the known limits from SECURITY.md "What is not protected" and the open rows
