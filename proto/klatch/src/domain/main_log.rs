@@ -70,11 +70,17 @@ fn split_stamp(line: &str) -> Option<(&str, &str)> {
     shaped.then(|| (&line[..20], &line[21..]))
 }
 
+/// One to nine ASCII digits.
+fn is_pr_number(digits: &str) -> bool {
+    let sized = !digits.is_empty() && digits.len() <= 9;
+    sized && digits.bytes().all(|c| c.is_ascii_digit())
+}
+
 /// `PR #N merged by WHO: TITLE (BRANCH)`, the receiver's INFO line for a merged pull request.
 fn merge_of(ts: &str, text: &str) -> Option<Merge> {
     let rest = text.strip_prefix("PR #")?;
     let (digits, rest) = rest.split_once(" merged by ")?;
-    if digits.is_empty() || digits.len() > 9 || !digits.bytes().all(|c| c.is_ascii_digit()) {
+    if !is_pr_number(digits) {
         return None;
     }
     let (who, title) = rest.split_once(": ")?;
@@ -105,40 +111,59 @@ pub fn parse_main_log(bytes: &[u8], truncated: bool) -> MainLog {
     let mut merges: VecDeque<Merge> = VecDeque::new();
     let lines = text.split_terminator('\n').skip(usize::from(truncated));
     for line in lines {
-        let recognised = (line.len() <= MAIN_LOG_LINE_MAX)
-            .then(|| split_stamp(line))
-            .flatten()
-            .and_then(|(ts, rest)| {
-                if let Some(text) = rest.strip_prefix("INFO ") {
-                    if let Some(m) = merge_of(ts, text) {
-                        merges.push_back(m);
-                        if merges.len() > MAIN_MERGES {
-                            merges.pop_front();
-                        }
-                        return Some(());
-                    }
-                    let moved = text.contains(" moved to ")
-                        && text.contains(" commits, pushed by ")
-                        && text.ends_with("; open PRs may now conflict");
-                    if moved {
-                        log.main = Some(MainEvent::Moved(ts.to_string()));
-                        return Some(());
-                    }
-                } else if let Some(text) = rest.strip_prefix("ALERT ") {
-                    let shape = text.starts_with("check ") || text.starts_with("workflow ");
-                    if shape && text.ends_with(": main is red") {
-                        log.main = Some(MainEvent::Red(ts.to_string()));
-                        return Some(());
-                    }
+        match classify(line) {
+            Some(Line::Merge(m)) => {
+                merges.push_back(m);
+                if merges.len() > MAIN_MERGES {
+                    merges.pop_front();
                 }
-                None
-            });
-        if recognised.is_none() {
-            log.unrecognised += 1;
+            }
+            Some(Line::Main(event)) => log.main = Some(event),
+            None => log.unrecognised += 1,
         }
     }
     log.merges = merges.into_iter().rev().collect();
     log
+}
+
+/// A line the receiver writes, once recognised.
+enum Line {
+    Merge(Merge),
+    Main(MainEvent),
+}
+
+/// Recognise one line: a timestamp, then an INFO or ALERT text in one of the receiver's shapes. `None` is a line it
+/// does not recognise.
+fn classify(line: &str) -> Option<Line> {
+    if line.len() > MAIN_LOG_LINE_MAX {
+        return None;
+    }
+    let (ts, rest) = split_stamp(line)?;
+    if let Some(text) = rest.strip_prefix("INFO ") {
+        info_line(ts, text)
+    } else if let Some(text) = rest.strip_prefix("ALERT ") {
+        alert_line(ts, text)
+    } else {
+        None
+    }
+}
+
+/// An INFO text: a merged pull request, or a push to main.
+fn info_line(ts: &str, text: &str) -> Option<Line> {
+    if let Some(m) = merge_of(ts, text) {
+        return Some(Line::Merge(m));
+    }
+    let moved = text.contains(" moved to ")
+        && text.contains(" commits, pushed by ")
+        && text.ends_with("; open PRs may now conflict");
+    moved.then(|| Line::Main(MainEvent::Moved(ts.to_string())))
+}
+
+/// An ALERT text: only a failed check or workflow on main makes main red.
+fn alert_line(ts: &str, text: &str) -> Option<Line> {
+    let shape = text.starts_with("check ") || text.starts_with("workflow ");
+    let red = shape && text.ends_with(": main is red");
+    red.then(|| Line::Main(MainEvent::Red(ts.to_string())))
 }
 
 /// The section, labelled as data from the named file. `path` is what the human typed; it is escaped like every field.
