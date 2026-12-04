@@ -58,7 +58,7 @@ kit="$work/kit"
 if run prepare "$kit" > "$work/prep.out" 2>&1; then ok "prepare succeeds"; else bad "prepare: $(cat "$work/prep.out")"; fi
 for d in codex-home klatch-home keys rec project home; do [ -d "$kit/$d" ] || bad "no $d in the kit"; done
 if grep -q "init --codex --yes" "$work/log" && grep -q "HOME=$work/kit/home CODEX_HOME=$work/kit/codex-home KLATCH_HOME=$work/kit/klatch-home KLATCH_KEY_DIR=$work/kit/keys" "$work/log"; then ok "klatch init --codex ran with every directory inside the kit"; else bad "init environment: $(cat "$work/log")"; fi
-if grep -c "init" "$work/log" | grep -qx 1 && ! grep -q "$fakehome/.codex\|$fakehome/.klatch" "$work/log"; then ok "no klatch call names the real ~/.codex or ~/.klatch"; else bad "klatch touched live state: $(cat "$work/log")"; fi
+if [ "$(grep -c "init" "$work/log")" = 1 ] && ! grep -q "$fakehome/.codex\|$fakehome/.klatch" "$work/log"; then ok "no klatch call names the real ~/.codex or ~/.klatch"; else bad "klatch touched live state: $(cat "$work/log")"; fi
 if ! grep -q "MODEL CALL" "$work/log" && grep -q "^codex --version" "$work/log" && [ "$(grep -c '^codex ' "$work/log")" = 1 ]; then ok "codex is only asked for --version, never run on a prompt"; else bad "codex calls: $(grep '^codex' "$work/log")"; fi
 if python3 -I - "$kit" <<'PY'
 import json, sys
@@ -85,7 +85,7 @@ ln -sf /bin/sh "$work/codex"
 printf '%s' "$payload" > "$work/payload.json"
 env CODEX_THREAD_ID=11111111-2222-3333-4444-555555555555 CODEX_OTHER=abc KLATCH_HOME="$kit/klatch-home" OPENAI_API_KEY=sk-live-should-never-be-recorded-123456 \
   "$work/codex" -c "sh -c '$kit/recorder.sh SessionStart' < '$work/payload.json'" > /dev/null 2>&1
-rec="$(find "$kit/rec" -name "SessionStart-*.txt" | head -1)"
+rec="$(find "$kit/rec" -name "SessionStart-*.txt" | sed -n 1p)"
 if [ -n "$rec" ]; then ok "the recorder wrote a file for the hook"; else bad "recorder wrote nothing"; fi
 if grep -q "CODEX_THREAD_ID=11111111-2222-3333-4444-555555555555" "$rec" && grep -q "session_id=11111111-2222-3333-4444-555555555555" "$rec" && grep -q "source=startup" "$rec" && grep -q "keys=cwd,hook_event_name,secret_field,session_id,source" "$rec"; then ok "it records CODEX_THREAD_ID, the stdin session id and source, and the stdin keys"; else bad "recorder content: $(cat "$rec")"; fi
 if grep -Eq "^[0-9]+ [0-9]+ [0-9]+ .*codex \|" "$rec" && grep -q "klatch_home_set=yes" "$rec"; then ok "it records the exact comm= name of the codex ancestor and that KLATCH_HOME reached the hook"; else bad "ancestors: $(cat "$rec")"; fi

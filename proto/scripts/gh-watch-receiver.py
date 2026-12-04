@@ -233,6 +233,28 @@ REQUIRED_MAX_BYTES = 64 * 1024
 REQUIRED_MAX_NAMES = 500
 
 
+def _required_file_problem(st):
+    """The fixed-text reason the stat of the required check list cannot be trusted, else None."""
+    if not stat.S_ISREG(st.st_mode):
+        return "it is not a regular file"
+    if st.st_mode & 0o077:
+        return "it must be mode 0600 (no group or world access); run: chmod 600 FILE"
+    if st.st_uid != os.getuid():
+        return "it is not owned by this user"
+    if st.st_size > REQUIRED_MAX_BYTES:
+        return "it is larger than %d bytes" % REQUIRED_MAX_BYTES
+    return None
+
+
+def _read_required_lines(path):
+    """(lines, None) of the required check list, or (None, the fixed-text reason it could not be read)."""
+    try:
+        with open(path, "rb") as f:
+            return f.read(REQUIRED_MAX_BYTES + 1).decode("utf-8").splitlines(), None
+    except (OSError, UnicodeDecodeError) as e:
+        return None, "cannot read it: %s" % (e.strerror if isinstance(e, OSError) else "not UTF-8 text")
+
+
 def load_required(path):
     """(names, problem) for the required check list (#1333, limit 2) at `path`: one check name per line, blank lines and
     lines starting with # skipped. `names` is a frozenset of names cleaned as the digest cleans a payload's, or None
@@ -245,19 +267,17 @@ def load_required(path):
         return None, None
     except OSError as e:
         return None, "cannot read it: %s" % e.strerror
-    if not stat.S_ISREG(st.st_mode):
-        return None, "it is not a regular file"
-    if st.st_mode & 0o077:
-        return None, "it must be mode 0600 (no group or world access); run: chmod 600 FILE"
-    if st.st_uid != os.getuid():
-        return None, "it is not owned by this user"
-    if st.st_size > REQUIRED_MAX_BYTES:
-        return None, "it is larger than %d bytes" % REQUIRED_MAX_BYTES
-    try:
-        with open(path, "rb") as f:
-            lines = f.read(REQUIRED_MAX_BYTES + 1).decode("utf-8").splitlines()
-    except (OSError, UnicodeDecodeError) as e:
-        return None, "cannot read it: %s" % (e.strerror if isinstance(e, OSError) else "not UTF-8 text")
+    problem = _required_file_problem(st)
+    if problem:
+        return None, problem
+    lines, problem = _read_required_lines(path)
+    if problem:
+        return None, problem
+    return _required_names(lines)
+
+
+def _required_names(lines):
+    """(names, problem) of the check names in `lines`: comments and blank lines skipped, cleaned, none listed is None."""
     names = frozenset(clean(ln.strip()) for ln in lines if ln.strip() and not ln.lstrip().startswith("#"))
     if len(names) > REQUIRED_MAX_NAMES:
         return None, "it lists more than %d names" % REQUIRED_MAX_NAMES
@@ -342,29 +362,41 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(HTTPServer):
-    def __init__(self, listen, secret, sink, max_body, drafts_path=None, required_path=None):
-        """`listen` is (address, socket family); `drafts_path` is where the draft memory is kept (none: memory only);
+    def __init__(self, listen, auth, sink, paths=(None, None)):
+        """`listen` is (address, socket family); `auth` is (webhook secret, largest accepted body); `paths` is
+        (drafts_path, required_path): `drafts_path` is where the draft memory is kept (none: memory only);
         `required_path` is the required check list read once now (none: alert on every failed check)."""
         addr, self.address_family = listen
         super().__init__(addr, Handler)
-        self.secret, self.sink, self.max_body = secret, sink, max_body
+        self.secret, self.max_body = auth
+        self.sink = sink
         self.seen = collections.OrderedDict()
         self.state = State()
-        self.drafts_path = drafts_path
-        if drafts_path:
-            for n in load_drafts(drafts_path):
+        self.drafts_path, required_path = paths
+        self._restore_drafts()
+        self._restore_required(required_path)
+
+    def _restore_drafts(self):
+        if self.drafts_path:
+            for n in load_drafts(self.drafts_path):
                 self.state.set_draft(n, True)
         self.saved_drafts = list(self.state.drafts)
-        if required_path:
-            self.state.required, problem = load_required(required_path)
-            if problem:
-                sink.log("ALERT", "%s unusable, alerting on every failed check: %s" % (REQUIRED_FILE, problem))
-            elif self.state.required:
-                sink.log("INFO", "%s read: %d required check names" % (REQUIRED_FILE, len(self.state.required)))
+
+    def _restore_required(self, required_path):
+        if not required_path:
+            return
+        self.state.required, problem = load_required(required_path)
+        if problem:
+            self.sink.log("ALERT", "%s unusable, alerting on every failed check: %s" % (REQUIRED_FILE, problem))
+        elif self.state.required:
+            self.sink.log("INFO", "%s read: %d required check names" % (REQUIRED_FILE, len(self.state.required)))
+
+    def _drafts_changed(self, now):
+        return bool(self.drafts_path) and now != self.saved_drafts
 
     def save_drafts_if_changed(self):
         now = list(self.state.drafts)
-        if self.drafts_path and now != self.saved_drafts and save_drafts(self.drafts_path, now):
+        if self._drafts_changed(now) and save_drafts(self.drafts_path, now):
             self.saved_drafts = now
 
 
@@ -554,8 +586,8 @@ def serve(a, ip, secret):
         sink.log("INFO", "posting as the member in the identity file; before trusting the feed run klatch who for the "
                  "room with that file in KLATCH_IDENTITY_FILE and check the member shows as credentialed")
     try:
-        server = Server(((a.bind, a.port), family), secret, sink, a.max_body,
-                        os.path.join(a.out_dir, DRAFTS_FILE), os.path.join(a.out_dir, REQUIRED_FILE))
+        server = Server(((a.bind, a.port), family), (secret, a.max_body), sink,
+                        (os.path.join(a.out_dir, DRAFTS_FILE), os.path.join(a.out_dir, REQUIRED_FILE)))
     except OSError as e:
         sys.stderr.write("gh-watch: cannot listen: %s\n" % e.strerror)
         return 2

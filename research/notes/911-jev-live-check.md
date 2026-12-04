@@ -15,7 +15,7 @@ is now opt-in (`KLATCH_JEV_LIVE_BURST`) so a run does not hammer the API.
 Spend: about 40 small requests in three runs, under 45,000 input tokens in total, far below the 1 USD cap (the replies
 carry token counts but no price, so the dollar figure is bounded by the token count at any plausible rate, not read).
 
-## Results by checklist item
+### Results by checklist item
 
 - Models list (`GET /v1/models`): 200, two entries. DIFFERENT from the adapter: `release_date` is an RFC 3339 timestamp
   (`2026-10-22T02:00:00+00:00`), not `YYYY-MM-DD`. The strict parser refused the real listing, so `list_models` and
@@ -47,7 +47,7 @@ carry token counts but no price, so the dollar figure is bounded by the token co
 - Confidence threshold: the judge question on a made-up message answered with confidence above 0.8 (the configured
   threshold); the value itself is not recorded. A sensible threshold needs the labelled eval (#922, #923), not this check.
 
-## Differences from the adapter's assumptions
+### Differences from the adapter's assumptions
 
 1. `release_date` of a model is an RFC 3339 timestamp (fixed in `jev/models.rs`, test first).
 2. The bad-key live call in the test had no label gate and was refused locally (a test bug, fixed; the 401 on
@@ -55,7 +55,7 @@ carry token counts but no price, so the dollar figure is bounded by the token co
 
 Everything else in the answer shapes (choice, noul, score, box, usage) and the error shapes seen matched.
 
-## Not observed
+### Not observed
 
 429 and 529 bodies and retry hints; a null box confidence; API-side image rejects; score against the weighted average;
 what a 413 or 415 body looks like.
