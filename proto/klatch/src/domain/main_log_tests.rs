@@ -237,3 +237,222 @@ fn the_file_name_is_escaped_too() {
     let out = render_main("a\u{1b}[2J\u{202E}b", &parse(""));
     no_control_or_bidi(&out);
 }
+
+/// A frozen copy of the parser as it was before the health refactor (#1441), kept as a differential oracle: the
+/// refactored `parse_main_log` must give the same `MainLog` for any bytes.
+mod frozen {
+    use super::super::*;
+
+    fn split_stamp(line: &str) -> Option<(&str, &str)> {
+        let b = line.as_bytes();
+        if b.len() < 21 || b[20] != b' ' {
+            return None;
+        }
+        let digits = [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18];
+        let marks = [
+            (4, b'-'),
+            (7, b'-'),
+            (10, b'T'),
+            (13, b':'),
+            (16, b':'),
+            (19, b'Z'),
+        ];
+        let shaped =
+            digits.iter().all(|&i| b[i].is_ascii_digit()) && marks.iter().all(|&(i, c)| b[i] == c);
+        shaped.then(|| (&line[..20], &line[21..]))
+    }
+
+    fn merge_of(ts: &str, text: &str) -> Option<Merge> {
+        let rest = text.strip_prefix("PR #")?;
+        let (digits, rest) = rest.split_once(" merged by ")?;
+        if digits.is_empty() || digits.len() > 9 || !digits.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let (who, title) = rest.split_once(": ")?;
+        if who.is_empty() {
+            return None;
+        }
+        let title = match title.rsplit_once(" (") {
+            Some((t, branch)) if branch.ends_with(')') => t,
+            _ => title,
+        };
+        Some(Merge {
+            number: digits.parse().ok()?,
+            who: name(who),
+            ts: ts.to_string(),
+            title: title.to_string(),
+        })
+    }
+
+    pub fn parse_main_log(bytes: &[u8], truncated: bool) -> MainLog {
+        let text = String::from_utf8_lossy(bytes);
+        let mut log = MainLog {
+            truncated,
+            ..Default::default()
+        };
+        let mut merges: VecDeque<Merge> = VecDeque::new();
+        let lines = text.split_terminator('\n').skip(usize::from(truncated));
+        for line in lines {
+            let recognised = (line.len() <= MAIN_LOG_LINE_MAX)
+                .then(|| split_stamp(line))
+                .flatten()
+                .and_then(|(ts, rest)| {
+                    if let Some(text) = rest.strip_prefix("INFO ") {
+                        if let Some(m) = merge_of(ts, text) {
+                            merges.push_back(m);
+                            if merges.len() > MAIN_MERGES {
+                                merges.pop_front();
+                            }
+                            return Some(());
+                        }
+                        let moved = text.contains(" moved to ")
+                            && text.contains(" commits, pushed by ")
+                            && text.ends_with("; open PRs may now conflict");
+                        if moved {
+                            log.main = Some(MainEvent::Moved(ts.to_string()));
+                            return Some(());
+                        }
+                    } else if let Some(text) = rest.strip_prefix("ALERT ") {
+                        let shape = text.starts_with("check ") || text.starts_with("workflow ");
+                        if shape && text.ends_with(": main is red") {
+                            log.main = Some(MainEvent::Red(ts.to_string()));
+                            return Some(());
+                        }
+                    }
+                    None
+                });
+            if recognised.is_none() {
+                log.unrecognised += 1;
+            }
+        }
+        log.merges = merges.into_iter().rev().collect();
+        log
+    }
+}
+
+/// A small seeded generator (xorshift64*), so the differential run is the same on every machine.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+        items[(self.next() % items.len() as u64) as usize]
+    }
+}
+
+fn fuzz_line(r: &mut Rng) -> String {
+    let stamp = r.pick(&[
+        "2026-12-03T10:00:00Z",
+        "2026-12-03T10:00:01Z",
+        "2026-12-03T10:00:00Z",
+        "2026-12-03 10:00:00Z",
+        "2026-12-03T10:00:0xZ",
+        "2026-12-03T10:00:00",
+        "x",
+        "",
+    ]);
+    let level = r.pick(&[
+        "INFO ", "INFO ", "ALERT ", "ALERT ", "INFO", "WARN ", "info ", "",
+    ]);
+    let head = r.pick(&[
+        "PR #7 merged by ",
+        "PR #12 merged by ",
+        "PR #123456789 merged by ",
+        "PR #1234567890 merged by ",
+        "PR # merged by ",
+        "PR #x1 merged by ",
+        "PR #",
+        "main moved to abc",
+        "check ",
+        "workflow ",
+        "other ",
+    ]);
+    let who = r.pick(&["alice", "", "b\u{1b}[2J", "c\u{202E}d", "e: f"]);
+    let mid = r.pick(&[
+        ": ",
+        ": fix thing (alee/branch)",
+        ": fix (a) (b)",
+        ": no branch",
+        ": t (open",
+        " 3 commits, pushed by bob",
+        ": main is red",
+        "",
+    ]);
+    let tail = r.pick(&[
+        "",
+        "; open PRs may now conflict",
+        ": main is red",
+        " moved to x",
+        " commits, pushed by y",
+        " (br)",
+        "\r",
+        "\u{fffd}",
+    ]);
+    let filler = if r.next() % 16 == 0 {
+        "z".repeat(MAIN_LOG_LINE_MAX)
+    } else {
+        String::new()
+    };
+    format!("{stamp} {level}{head}{who}{mid}{tail}{filler}")
+}
+
+#[test]
+fn the_parser_agrees_with_the_frozen_pre_refactor_parser_on_seeded_logs() {
+    let mut r = Rng(0x9E37_79B9_7F4A_7C15);
+    for round in 0..4000 {
+        let n = (r.next() % 12) as usize;
+        let mut bytes = Vec::new();
+        for _ in 0..n {
+            bytes.extend_from_slice(fuzz_line(&mut r).as_bytes());
+            bytes.push(if r.next() % 11 == 0 { b' ' } else { b'\n' });
+        }
+        if r.next() % 9 == 0 {
+            bytes.push(0xff);
+        }
+        for truncated in [false, true] {
+            assert_eq!(
+                parse_main_log(&bytes, truncated),
+                frozen::parse_main_log(&bytes, truncated),
+                "round {round}, truncated {truncated}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_seeded_logs_reach_every_kind_of_line() {
+    let mut r = Rng(0x9E37_79B9_7F4A_7C15);
+    let (mut merges, mut moved, mut red, mut other) = (0, 0, 0, 0);
+    for _ in 0..20_000 {
+        let l = frozen::parse_main_log(fuzz_line(&mut r).as_bytes(), false);
+        merges += l.merges.len();
+        moved += usize::from(matches!(l.main, Some(MainEvent::Moved(_))));
+        red += usize::from(matches!(l.main, Some(MainEvent::Red(_))));
+        other += l.unrecognised;
+    }
+    assert!(
+        merges > 0 && moved > 0 && red > 0 && other > 0,
+        "{merges} {moved} {red} {other}"
+    );
+}
+
+#[test]
+fn merge_numbers_titles_and_record_boundaries_keep_their_shape() {
+    let two = format!("{TS} INFO PR #1 merged by a: t (b)\r{TS} INFO PR #2 merged by a: u (b)\n");
+    let log = parse(&two);
+    assert_eq!(log.merges.len(), 1);
+    assert_eq!(log.merges[0].number, 1);
+    let nine = format!("{TS} INFO PR #123456789 merged by a: t (b)\n");
+    assert_eq!(parse(&nine).merges[0].number, 123_456_789);
+    let ten = format!("{TS} INFO PR #1234567890 merged by a: t (b)\n");
+    assert_eq!(parse(&ten).unrecognised, 1);
+    let nobranch = format!("{TS} INFO PR #3 merged by a: no branch here\n");
+    assert_eq!(parse(&nobranch).merges[0].title, "no branch here");
+    let open = format!("{TS} INFO PR #3 merged by a: t (open\n");
+    assert_eq!(parse(&open).merges[0].title, "t (open");
+}
