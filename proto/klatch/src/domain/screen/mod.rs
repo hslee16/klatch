@@ -118,6 +118,8 @@ fn outward_rule(fold: &str, norm: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod benign;
 #[cfg(test)]
+mod injection_diff_tests;
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
 #[cfg(test)]
