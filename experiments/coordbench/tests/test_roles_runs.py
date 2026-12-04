@@ -8,9 +8,10 @@ import json
 import os
 from unittest import mock
 
+from helpers import BENCH  # first: puts the bench directory on sys.path, which python -I does not have
+
 import roles
 import scale
-from helpers import BENCH
 from roles_support import CLAIM_MERGE, JOIN, RoleBase, TRIVIAL_TEST, s6_team, s7_roles_tweak, trivial_team
 from test_run_fake import NEEDS_BIN, read_json, files_under
 from test_s1_scenario import steps as s1_steps

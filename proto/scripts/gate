@@ -16,9 +16,10 @@
 # The Hegel seed is taken from the commit you are on, so a failure repeats exactly and each commit tries different
 # cases. Set HEGEL_SEED yourself to use another. `proto/scripts/install-git-hook` makes a pre-push hook that runs this
 # (opt in; never installed by default). Set GATE_LOG=<file> to append the full output of each release and shell check (#1081).
+# A release or shell check that runs longer than GATE_CHECK_TIMEOUT_SECS (default 600) is killed and fails the gate, naming it (#2169).
 set -uo pipefail
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/gate [--long] [--allow-dirty]"; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/gate [--long] [--allow-dirty]"; }
 long=0
 allow_dirty=0
 for arg in "$@"; do
@@ -29,6 +30,10 @@ for arg in "$@"; do
     *) echo "gate: unknown option $arg" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+# the per-check time limit (#2169, see check() below), validated before anything runs
+check_timeout="${GATE_CHECK_TIMEOUT_SECS:-600}"
+case "$check_timeout" in '' | *[!0-9]* | 0) echo "gate: GATE_CHECK_TIMEOUT_SECS must be a whole number of seconds, 1 or more" >&2; exit 2 ;; esac
 
 # #1596: SIGHUP ignored on entry (a gate started under nohup) is inherited by every child and bash cannot reset it, which once
 # hung two gates for about an hour in a test that waits for a signal. Say so first; the tests that need it work around it.
@@ -165,14 +170,44 @@ step "shuttle smoke (200 schedules)" no   "$root" proto/scripts/shuttle smoke
 # passes (the step stays as quiet as before), and when it fails the command line and the last 40 lines of its stdout and
 # stderr are printed, so a failure that does not repeat still says which command it was. With GATE_LOG set to a file path,
 # every check's command line, full output and exit status are appended to that file (off by default).
+#
+# Watchdog (#2169): a check that runs longer than GATE_CHECK_TIMEOUT_SECS (default 600, whole seconds) is killed with its
+# whole process tree and FAILS the gate, naming the command, with exit status 124. A script test that stalled once held a
+# gate for 1 hour 21 minutes and another run for 17 hours; a stalled check now costs at most the bound.
+# descendants_of PID: the pids of every descendant, children before grandchildren (collected first, killed after, so a
+# parent cannot start another child between the listing and the kill)
+descendants_of() {
+  local c
+  for c in $(pgrep -P "$1" 2> /dev/null); do echo "$c"; descendants_of "$c"; done
+}
+# kill_tree PID: kill -9 PID and everything below it
+kill_tree() {
+  local all p
+  all="$(descendants_of "$1")"
+  kill -9 "$1" 2> /dev/null
+  for p in $all; do kill -9 "$p" 2> /dev/null; done
+}
 check() {
-  local out rc=0
+  local out rc=0 cp wd gate_pid=$$
   out="$(mktemp "${TMPDIR:-/tmp}/klatch-gate-check.XXXXXX")"
-  "$@" > "$out" 2>&1 || rc=$?
+  "$@" > "$out" 2>&1 &
+  cp=$!
+  # the watchdog acts only while the gate itself is alive (a killed gate must not leave a timer that kills a reused pid)
+  ( /bin/sleep "$check_timeout"; kill -0 "$gate_pid" 2> /dev/null || exit 0; : > "$out.timeout"; kill_tree "$cp" ) > /dev/null 2>&1 &
+  wd=$!
+  wait "$cp" 2> /dev/null || rc=$?
+  kill_tree "$wd" # kills the watchdog before its sleep ends, so the timer never fires
+  wait "$wd" 2> /dev/null
+  if [ -e "$out.timeout" ]; then
+    rm -f "$out.timeout"; rc=124
+    printf 'check TIMED OUT after %s s and was killed (GATE_CHECK_TIMEOUT_SECS): %s\n' "$check_timeout" "$*"
+    echo "----- last 40 lines of its stdout and stderr before the kill -----"
+    tail -n 40 "$out"
+  fi
   if [ -n "${GATE_LOG:-}" ]; then
     { printf '### %s\n' "$*"; cat "$out"; printf '### exit status %d\n' "$rc"; } >> "$GATE_LOG" 2> /dev/null || true
   fi
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
     printf 'check failed (exit status %d): %s\n' "$rc" "$*"
     echo "----- last 40 lines of its stdout and stderr -----"
     tail -n 40 "$out"
@@ -215,6 +250,7 @@ repo_checks() {
     && check proto/scripts/test-ask-supervisor.sh \
     && check proto/scripts/test-coordinator-check.sh \
     && check proto/scripts/test-status-room-plan.sh \
+    && check proto/scripts/test-codex-live-check.sh \
     && check proto/scripts/test-gh-watch-supervise.sh \
     && check proto/scripts/test-merge-union.sh \
     && check proto/scripts/test-fmt-after-merge.sh \
@@ -226,7 +262,7 @@ repo_checks() {
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/check-integration-examples.sh \
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/launcher-demo.sh \
     && { ! command -v actionlint > /dev/null 2>&1 || check actionlint; } \
-    && { ! command -v shellcheck > /dev/null 2>&1 || check shellcheck install/*.sh release/*.sh clients/recipes/*.sh experiments/gates/check-binary.sh experiments/gates/test-check-binary.sh experiments/variance/test-repeat.sh experiments/dm-adoption/run.sh experiments/dm-adoption/test-dm-adoption.sh proto/scripts/gate proto/scripts/install-git-hook proto/scripts/test-scripts.sh proto/scripts/team proto/scripts/test-team.sh proto/scripts/pr-sweep proto/scripts/test-sweep.sh proto/scripts/gh-watch proto/scripts/test-gh-watch.sh proto/scripts/test-codescene-components.sh proto/scripts/test-merge-union.sh proto/scripts/authz-audit proto/scripts/fmt-after-merge proto/scripts/test-fmt-after-merge.sh proto/scripts/quint-check proto/scripts/shuttle proto/scripts/integrator proto/scripts/test-integrator.sh proto/scripts/test-integrator-shadow.sh proto/scripts/ask-supervisor proto/scripts/test-ask-supervisor.sh proto/scripts/gh-watch-supervise proto/scripts/test-gh-watch-supervise.sh proto/scripts/test-coordinator-check.sh proto/scripts/status-room-plan proto/scripts/test-status-room-plan.sh; }
+    && { ! command -v shellcheck > /dev/null 2>&1 || check shellcheck install/*.sh release/*.sh clients/recipes/*.sh experiments/gates/check-binary.sh experiments/gates/test-check-binary.sh experiments/variance/test-repeat.sh experiments/dm-adoption/run.sh experiments/dm-adoption/test-dm-adoption.sh proto/scripts/gate proto/scripts/install-git-hook proto/scripts/test-scripts.sh proto/scripts/team proto/scripts/test-team.sh proto/scripts/pr-sweep proto/scripts/test-sweep.sh proto/scripts/gh-watch proto/scripts/test-gh-watch.sh proto/scripts/test-codescene-components.sh proto/scripts/test-merge-union.sh proto/scripts/authz-audit proto/scripts/fmt-after-merge proto/scripts/test-fmt-after-merge.sh proto/scripts/quint-check proto/scripts/shuttle proto/scripts/integrator proto/scripts/test-integrator.sh proto/scripts/test-integrator-shadow.sh proto/scripts/ask-supervisor proto/scripts/test-ask-supervisor.sh proto/scripts/gh-watch-supervise proto/scripts/test-gh-watch-supervise.sh proto/scripts/test-coordinator-check.sh proto/scripts/codex-live-check proto/scripts/test-codex-live-check.sh proto/scripts/status-room-plan proto/scripts/test-status-room-plan.sh; }
 }
 step "release and shell checks"     no    "$root" repo_checks
 

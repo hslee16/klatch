@@ -137,7 +137,8 @@ fn uninstalling_names_each_file_escaped() {
     clean(&out);
     let (out, r) = run_in(&un, &project, None, "");
     r.unwrap();
-    assert!(out.contains("wrote"), "{out}");
+    // init made the file and only klatch's hooks were in it, so uninstall deletes it (#2147)
+    assert!(out.contains("deleted"), "{out}");
     clean(&out);
 }
 

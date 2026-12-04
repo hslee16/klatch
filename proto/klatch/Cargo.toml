@@ -3,6 +3,7 @@ name = "klatch"
 description = "A substrate for agent rooms: claims, asks, offers, a board and a durable encrypted log, as a command line, a wire protocol and a Rust client"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 keywords.workspace = true

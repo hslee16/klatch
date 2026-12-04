@@ -113,28 +113,56 @@ def _is_hex(v, n):
     return isinstance(v, str) and len(v) == n and all(c in "0123456789abcdef" for c in v)
 
 
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _is_str_or_none(v):
+    return v is None or isinstance(v, str)
+
+
+def _is_hex_or_none(v):
+    return v is None or _is_hex(v, 64)
+
+
+def _fixture_identity_errors(fx):
+    """#1531: only a fixture with seeded hidden facts has seed and facts_sha256; a record made before has neither."""
+    if not isinstance(fx, dict):
+        return []
+    errs = []
+    seed = fx.get("seed")
+    if seed is not None and not _is_int(seed):
+        errs.append("fixture.seed is not an integer or null")
+    if not _is_hex_or_none(fx.get("facts_sha256")):
+        errs.append("fixture.facts_sha256 is not a sha256 or null")
+    return errs
+
+
+def _klatch_identity_errors(k):
+    if not isinstance(k, dict):
+        return []
+    return ["klatch.%s is not a string or null" % key for key in ("version_output", "bench_commit") if not _is_str_or_none(k.get(key))]
+
+
+def _is_hex_map(v):
+    return isinstance(v, dict) and all(_is_hex(x, 64) for x in v.values())
+
+
+def _prompt_hash_errors(ps):
+    if ps is None or _is_hex_map(ps):
+        return []
+    return ["prompt_sha256 is not null or an object of sha256 values"]
+
+
 def _identity_errors(rec):
     """The run identity fields added after schema 1 (#1530, #1547) are optional (a record made before has none), but when
     present they must have their shape: arm_text_sha256 a sha256 or null, prompt_sha256 null or {agent: sha256}, klatch.version_output
     a string or null, klatch.bench_commit a string or null, fixture.seed an integer or null and fixture.facts_sha256 a sha256 or null (#1531)."""
     errs = []
-    if "arm_text_sha256" in rec and rec["arm_text_sha256"] is not None and not _is_hex(rec["arm_text_sha256"], 64):
+    if not _is_hex_or_none(rec.get("arm_text_sha256")):
         errs.append("arm_text_sha256 is not a sha256 or null")
-    ps = rec.get("prompt_sha256")
-    if ps is not None and not (isinstance(ps, dict) and all(_is_hex(v, 64) for v in ps.values())):
-        errs.append("prompt_sha256 is not null or an object of sha256 values")
-    fx = rec.get("fixture")
-    if isinstance(fx, dict):  # #1531: only a fixture with seeded hidden facts has them; a record made before has neither
-        seed = fx.get("seed")
-        if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
-            errs.append("fixture.seed is not an integer or null")
-        if fx.get("facts_sha256") is not None and not _is_hex(fx["facts_sha256"], 64):
-            errs.append("fixture.facts_sha256 is not a sha256 or null")
-    k = rec.get("klatch")
-    if isinstance(k, dict):
-        errs += ["klatch.%s is not a string or null" % key for key in ("version_output", "bench_commit")
-                 if k.get(key) is not None and not isinstance(k[key], str)]
-    return errs
+    return (errs + _prompt_hash_errors(rec.get("prompt_sha256")) + _fixture_identity_errors(rec.get("fixture"))
+            + _klatch_identity_errors(rec.get("klatch")))
 
 
 def validate_record(rec):

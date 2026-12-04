@@ -13,6 +13,10 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
 - `arms/`: the agent prompts for each arm (B0, B1, B1-roles, K1, K2, K3), `check_parity.py` (lengths, outline, shared prompt,
   no klatch words in B arms), `REVIEW.md` (the checklist for a reviewer who did not write them) and `PILOT.md` (the pilot
   plan). Proposed by #1365, unused until the human reviews them; the klatch arms must not get a better prompt than the baselines.
+- `preregister.py sign --name NAME`: the owner's sign-off of SPEC section 15, the pre-registration of the M0 runs (#1466). It writes
+  `results/preregistration.json` (section hash, name, date, metric version, fixture and checker hashes) and refuses while a number is
+  still `TO DECIDE`. `run.py --driver claude` refuses a paid run without a record that still matches (`--preregistration FILE`
+  names another path); fake runs need none. `preregister.py check` says whether the record still matches.
 - `rerun.py RECORD --reason TEXT`: prints the run.py command that reruns one invalid run (same seed, new suite id, `--supersedes` and `--rerun-reason`; #1399). It starts nothing.
 - `run.py`: runs one scenario against one or more arms, N times each (see Usage).
   The run itself is split over `runexec.py` (one run: origin, clones, agent processes, watch loop, record), `runmetrics.py` and `runroles.py` (its metrics and role support), `runprompt.py`, `runcli.py` and `runenv.py` (prompt, arguments and caps, guards and git); `run.py` keeps the CLI and the suite loop (#1455).
