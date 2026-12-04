@@ -53,7 +53,7 @@ pub enum WorkerCmd {
         parent: Option<String>,
         /// The harness you start this local worker in (claude-code or codex), recorded with the credential and
         /// shown by who and the board labelled `declared`. Your word, not evidence: it grants no capability, no wake
-        /// and no authority. Local workers only; a remote member stays the generic floor
+        /// and no authority. Shown for an ssh or HTTP member whose credential carries it too; a member with none stays the generic floor
         #[arg(long, value_parser = parse_harness)]
         harness: Option<DeclaredHarness>,
         /// Where to write one worker's bundle
