@@ -69,6 +69,30 @@ def _div(a, b):
     return None if a is None or not b else a / b
 
 
+def _store_members(sm, rec, n):
+    """K3 and B1-roles (#1421): the store counted every member's hooks, the role members and replacements too, so its figure is
+    divided by all the members the store saw; every other per-member figure counts the workers only (their streams)."""
+    if (sm.get("store") or {}).get("hook_bytes_injected") is None:
+        return n
+    roles = rec.get("roles") or {}
+    return n + len(roles.get("members") or {}) + len(roles.get("replacements") or {})
+
+def _hook_bytes(sm, sc):
+    store = (sm.get("store") or {}).get("hook_bytes_injected")
+    return store if store is not None else sc.get("hook_bytes_injected")
+
+
+def _context_per_member(sc, m, n):
+    """The per-member context figures (tokens are characters over 4)."""
+    return {
+        "read_context_tokens_per_member": _div(sc.get("read_context_chars"), 4 * n),
+        "coordination_context_tokens_per_member": _div(m.get("coordination_context_tokens"), n),
+        "hook_chars_per_member": _div(sc.get("hook_context_chars"), n),
+        "inbound_tokens_per_member": _div(sc.get("inbound_context_chars"), 4 * n),
+        "schema_tokens_per_member": _div(sc.get("schema_context_chars"), 4 * n),
+    }
+
+
 def derive(rec):
     """The scaling figures of one record, or None when the record has no scenario_metrics.scale. Every figure is None when
     its inputs are missing (never zero by default)."""
@@ -82,22 +106,11 @@ def derive(rec):
     turns = (rec.get("turns") or {}).get("total")
     usd = (rec.get("spend") or {}).get("usd")
     wall = rec.get("wall_s")
-    store = (sm.get("store") or {}).get("hook_bytes_injected")
-    hook_bytes = store if store is not None else sc.get("hook_bytes_injected")
-    # K3 and B1-roles (#1421): the store counted every member's hooks, the role members and replacements too, so its figure is
-    # divided by all the members the store saw; every other per-member figure counts the workers only (their streams)
-    roles = rec.get("roles") or {}
-    store_members = n + len(roles.get("members") or {}) + len(roles.get("replacements") or {}) if store is not None else n
     tickets = sm.get("tickets_completed")
-    return {
-        "agents": n,
-        "messages_per_agent": _div(m.get("messages"), n),
-        "read_context_tokens_per_member": _div(sc.get("read_context_chars"), 4 * n),
-        "coordination_context_tokens_per_member": _div(m.get("coordination_context_tokens"), n),
-        "hook_chars_per_member": _div(sc.get("hook_context_chars"), n),
-        "inbound_tokens_per_member": _div(sc.get("inbound_context_chars"), 4 * n),
-        "schema_tokens_per_member": _div(sc.get("schema_context_chars"), 4 * n),
-        "hook_digest_bytes_per_member": _div(hook_bytes, store_members),
+    out = {"agents": n, "messages_per_agent": _div(m.get("messages"), n)}
+    out.update(_context_per_member(sc, m, n))
+    out.update({
+        "hook_digest_bytes_per_member": _div(_hook_bytes(sm, sc), _store_members(sm, rec, n)),
         "max_coord_result_chars": sc.get("max_coord_result_chars"),
         "units_completed": units,
         "units_per_agent": _div(units, n),
@@ -110,7 +123,8 @@ def derive(rec):
         "overwrites": m.get("overwrites"),
         "duplicate_work": m.get("duplicate_work"),
         "wall_s": wall,
-    }
+    })
+    return out
 
 
 def _median(values):
@@ -120,12 +134,9 @@ def _median(values):
     return stats.summary(vals)["median"]
 
 
-def scaling(records):
-    """The scaling table over the sizes found in the records, or None when no scenario `<name>-n<N>` has a scale record.
-    {"sizes": [8, 16], "arms": {arm: {"rows": [{"metric", "label", "values": {"8": v, "16": v}, "n": {...}, "ratio"}],
-    "units_per_usd": {"values", "ratio", "verdict"} (with two sizes or more)}}}. Invalid runs are left out; the ratio is the
-    median at the largest size over the median at the next one down (8 to 16 for the scenario's two sizes)."""
-    cells = {}  # (arm, size) -> list of derived dicts
+def _cells(records):
+    """(arm, size) -> list of derived dicts, for the valid runs of a scenario named <name>-n<N>."""
+    cells = {}
     for r in records:
         if not r.get("valid", True):
             continue
@@ -133,36 +144,88 @@ def scaling(records):
         if d is None or not SIZE_SCENARIO.match(r.get("scenario", "")):
             continue
         cells.setdefault((r["arm"], d["agents"]), []).append(d)
+    return cells
+
+
+def _rows(arm, sizes, cells):
+    rows = []
+    for metric, label in METRICS:
+        values = {str(n): _median([d[metric] for d in cells.get((arm, n), [])]) for n in sizes}
+        counts = {str(n): len(cells.get((arm, n), [])) for n in sizes}
+        ratio = None
+        if len(sizes) > 1:
+            lo, hi = values[str(sizes[-2])], values[str(sizes[-1])]
+            ratio = _div(hi, lo)
+        rows.append({"metric": metric, "label": label, "values": values, "n": counts, "ratio": ratio})
+    return rows
+
+
+def _verdict(ratio):
+    if ratio is None:
+        return NOT_COMPUTED
+    return STOPPED if ratio < 1 else STILL_HELPS
+
+
+def _arm_entry(arm, sizes, cells):
+    rows = _rows(arm, sizes, cells)
+    entry = {"rows": rows}
+    if len(sizes) > 1:
+        row = next(r for r in rows if r["metric"] == "units_per_usd")
+        ratio = row["ratio"]
+        entry["units_per_usd"] = {"values": row["values"], "ratio": ratio, "verdict": _verdict(ratio)}
+    return entry
+
+
+def scaling(records):
+    """The scaling table over the sizes found in the records, or None when no scenario `<name>-n<N>` has a scale record.
+    {"sizes": [8, 16], "arms": {arm: {"rows": [{"metric", "label", "values": {"8": v, "16": v}, "n": {...}, "ratio"}],
+    "units_per_usd": {"values", "ratio", "verdict"} (with two sizes or more)}}}. Invalid runs are left out; the ratio is the
+    median at the largest size over the median at the next one down (8 to 16 for the scenario's two sizes)."""
+    cells = _cells(records)
     if not cells:
         return None
     sizes = sorted({n for _, n in cells})
     out = {"sizes": sizes, "arms": {}, "ratio_between": [sizes[-2], sizes[-1]] if len(sizes) > 1 else None}
     for arm in sorted({a for a, _ in cells}):
-        rows = []
-        for metric, label in METRICS:
-            values = {str(n): _median([d[metric] for d in cells.get((arm, n), [])]) for n in sizes}
-            counts = {str(n): len(cells.get((arm, n), [])) for n in sizes}
-            ratio = None
-            if len(sizes) > 1:
-                lo, hi = values[str(sizes[-2])], values[str(sizes[-1])]
-                ratio = _div(hi, lo)
-            rows.append({"metric": metric, "label": label, "values": values, "n": counts, "ratio": ratio})
-        entry = {"rows": rows}
-        if len(sizes) > 1:
-            row = next(r for r in rows if r["metric"] == "units_per_usd")
-            ratio = row["ratio"]
-            entry["units_per_usd"] = {"values": row["values"], "ratio": ratio,
-                                      "verdict": NOT_COMPUTED if ratio is None else (STOPPED if ratio < 1 else STILL_HELPS)}
-        out["arms"][arm] = entry
+        out["arms"][arm] = _arm_entry(arm, sizes, cells)
     return out
 
 
 def _f(x):
     if x is None:
         return "n/a"
-    if isinstance(x, float) and x.is_integer() and abs(x) < 1e9:
+    if _whole(x):
         return "%d" % x
     return "%.3g" % x if abs(x) >= 1000 else "%.3f" % x
+
+
+def _whole(x):
+    return isinstance(x, float) and x.is_integer() and abs(x) < 1e9
+
+
+def _arm_table(entry, sizes):
+    head = ["Metric"] + ["N=%d" % n for n in sizes]
+    if len(sizes) > 1:
+        head.append("Ratio %d over %d" % (sizes[-1], sizes[-2]))
+    head.append("Runs per size")
+    lines = ["| " + " | ".join(head) + " |", "|" + "|".join("---" for _ in head) + "|"]
+    for r in entry["rows"]:
+        row = [r["metric"]] + [_f(r["values"][str(n)]) for n in sizes]
+        if len(sizes) > 1:
+            row.append(_f(r["ratio"]))
+        row.append("/".join(str(r["n"][str(n)]) for n in sizes))
+        lines.append("| " + " | ".join(str(c) for c in row) + " |")
+    lines.append("")
+    return lines
+
+
+def _render_arm(arm, entry, sizes):
+    lines = ["### Arm %s" % arm, ""] + _arm_table(entry, sizes)
+    if "units_per_usd" in entry:
+        u = entry["units_per_usd"]
+        lines.append("Units per dollar, %d to %d agents: ratio %s. %s." % (sizes[-2], sizes[-1], _f(u["ratio"]), u["verdict"]))
+        lines.append("")
+    return lines
 
 
 def render(sc):
@@ -176,26 +239,7 @@ def render(sc):
              "Tokens are characters over 4.")
     L.append("")
     for arm, entry in sc["arms"].items():
-        L += ["### Arm %s" % arm, ""]
-        head = ["Metric"] + ["N=%d" % n for n in sizes]
-        if len(sizes) > 1:
-            head.append("Ratio %d over %d" % (sizes[-1], sizes[-2]))
-        head.append("Runs per size")
-        rows = []
-        for r in entry["rows"]:
-            row = [r["metric"]] + [_f(r["values"][str(n)]) for n in sizes]
-            if len(sizes) > 1:
-                row.append(_f(r["ratio"]))
-            row.append("/".join(str(r["n"][str(n)]) for n in sizes))
-            rows.append(row)
-        L.append("| " + " | ".join(head) + " |")
-        L.append("|" + "|".join("---" for _ in head) + "|")
-        L += ["| " + " | ".join(str(c) for c in row) + " |" for row in rows]
-        L.append("")
-        if "units_per_usd" in entry:
-            u = entry["units_per_usd"]
-            L.append("Units per dollar, %d to %d agents: ratio %s. %s." % (sizes[-2], sizes[-1], _f(u["ratio"]), u["verdict"]))
-            L.append("")
+        L += _render_arm(arm, entry, sizes)
     L.append("Role arms (K3, B1-roles, #1421): cost, and so units per dollar, is the team total including the integrator and "
              "supervisor (and any replacement); turns, messages and the per-member context figures count the workers only; the "
              "store's hook bytes are divided by every member the store saw, the role members included.")
