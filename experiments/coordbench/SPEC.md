@@ -265,8 +265,8 @@ on; the others are secondary.
 - Failure modes: coordination overhead dominates; agents wait on each other; the room floods; a member gives up.
 - Primary (owner decision 2026-12-03, #1529): `units_per_usd` is the tested primary, the single headline scalar the scaling
   verdict and any significance test are built on (units completed per dollar, the cost-normalised form of throughput per
-  agent; the ratio of its median at 16 agents over 8 is the point where adding agents stops helping), as `metrics.primary` of
-  `scenarios/s7.json`. The headline descriptive result is the per-member coordination context tokens curve over team size
+  agent; the ratio of its median at 16 agents over 8 is the point where adding agents stops helping), as the
+  `metrics.primary` of `scenarios/s7.json`. The headline descriptive result is the per-member coordination context tokens curve over team size
   (`coordination_context_tokens_per_member`, the table in `scale.py`, 4 from S1, 8, 16), with no significance claim made on it.
   `tickets_per_agent_minute` (throughput per agent), messages, conflicts and the other columns are secondary and reported with it.
   The 88 KB `wait` output seen in the lobby is reported as the largest single coordination tool result in a run.
