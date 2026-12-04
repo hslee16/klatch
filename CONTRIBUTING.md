@@ -158,7 +158,13 @@ experiments/coordbench/run_tests.py --all`, about ten minutes, run it when you c
 different cases; when a Hegel step fails the gate prints the exact `HEGEL_SEED=... cargo test` command to replay it.
 
 It is stricter than CI on purpose, because CI stays light (see above): CI runs the cheap subset on every pull request
-and does not call this script. To run the gate automatically before every push, opt in with
+and does not call this script. The cheap repository checks (the release number, the changelog, design and research fragment
+checks, the sigpipe and timeout guards, the release script tests; pure shell or python, no build, no network, about two
+minutes together) are ONE list, `release/cheap-checks.list`, that both the gate and the `test-clients` job run through
+`release/run-cheap-checks.sh` (#2185), so a pull request that turns the gate red on one of them turns CI red; before that
+CI ran only some, and two red gates merged green. A new `release/check-*.sh` or `release/test-*.sh` goes in that list, or
+in `release/cheap-checks.gate-only` with the reason CI cannot run it; `release/check-cheap-checks.sh` fails otherwise.
+To run the gate automatically before every push, opt in with
 `proto/scripts/install-git-hook` (it writes a pre-push hook, never touches a hook it did not write, and
 `--uninstall` removes it; `git push --no-verify` skips it). Nothing installs the hook for you.
 `proto/scripts/test-scripts.sh` tests the gate and the installer themselves.

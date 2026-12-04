@@ -1,0 +1,1 @@
+- CI runs the cheap repository checks the gate runs (research and design fragments, sigpipe, release script tests) from one shared list, release/cheap-checks.list (#2185).

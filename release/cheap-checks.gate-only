@@ -1,0 +1,5 @@
+# release/check-*.sh and release/test-*.sh scripts that are NOT in release/cheap-checks.list, each with the reason (#2185).
+# Format: `<path> @@ <reason>`. `#` lines and blank lines are skipped. An entry without a reason is an error.
+release/check-archive.sh @@ needs a built release archive as its argument; the release workflow runs it, and test-package-archive.sh covers it with fixtures
+release/check-package-contents.sh @@ needs a built wheel or npm tarball as its argument; the release workflow runs it, and test-check-package-contents.sh covers it with fixtures
+release/check-packaged-server.sh @@ needs a built klatch-server binary as its argument; the release workflow runs it, and test-package-archive.sh covers it
