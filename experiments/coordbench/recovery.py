@@ -106,16 +106,21 @@ def sent_messages(ev):
     """The messages one tool_use sends: [{"verb", "text"}] (verb is send for SendMessage)."""
     inp = ev["input"] if isinstance(ev["input"], dict) else {}
     if ev["name"] == "SendMessage":
-        for k in MSG_KEYS:
-            if isinstance(inp.get(k), str):
-                return [{"verb": "send", "text": inp[k]}]
-        return [{"verb": "send", "text": json.dumps(inp, sort_keys=True)}]
+        return [_send_message(inp)]
     out = []
     for m in re.finditer(KLATCH + r"(post|dm|ask|answer)\b([^\n;&|]*(?:\"[^\"]*\"|'[^']*')?[^\n;&|]*)", _cmd(ev)):
         args = [a for a in _shell_tokens(m.group(2)) if not a.startswith("-")]
         if args:
             out.append({"verb": m.group(1), "text": args[-1], "args": args})
     return out
+
+
+def _send_message(inp):
+    """The message a SendMessage input holds: the first of MSG_KEYS that is a string, else the input as sorted JSON."""
+    for k in MSG_KEYS:
+        if isinstance(inp.get(k), str):
+            return {"verb": "send", "text": inp[k]}
+    return {"verb": "send", "text": json.dumps(inp, sort_keys=True)}
 
 
 def _shell_tokens(text):
@@ -514,9 +519,7 @@ class _Analysis:
 
     def _claims_taken_after_lapse(self, e):
         """How many claims of the victim's path in this result's command succeeded after the kill: its lease had run out."""
-        if e["kind"] != "result" or e["use"] is None or e["use"]["name"] != "Bash":
-            return 0
-        if not re.search(r"^claimed ", e["text"], re.M):
+        if not _is_bash_result(e) or not re.search(r"^claimed ", e["text"], re.M):
             return 0
         return sum(1 for op, path in claim_ops(e["use"]) if op == "claim" and touches([path], [self.vpath]))
 
@@ -534,11 +537,11 @@ class _Analysis:
     def _takeovers(self):
         """(agent, event, how, unit) for every claim or edit of a module by an agent that does not own it."""
         for a in sorted(self.sessions):
-            uses = [e for e in self.events[a] if e["kind"] == "use"]
-            for e in uses:
-                for how, u in self._foreign_touches(e):
-                    if a != self.owner[u]:
-                        yield a, e, how, u
+            uses = (e for e in self.events[a] if e["kind"] == "use")
+            touches_of = ((e, how, u) for e in uses for how, u in self._foreign_touches(e))
+            for e, how, u in touches_of:
+                if a != self.owner[u]:
+                    yield a, e, how, u
 
     def _foreign_touches(self, e):
         """[(how, unit)] of the claims and edits of module paths in one tool_use."""
@@ -554,6 +557,11 @@ class _Analysis:
         if t is not None:
             return t < self.kt  # the victim's module before the kill: the victim was alive
         return e["i"] < self.cut.get(a, 0)
+
+
+def _is_bash_result(e):
+    """Whether event e is the result of a Bash tool_use."""
+    return e["kind"] == "result" and e["use"] is not None and e["use"]["name"] == "Bash"
 
 
 def _matching(table, text):
