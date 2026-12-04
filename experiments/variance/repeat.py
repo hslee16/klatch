@@ -42,7 +42,8 @@ METRICS = ["turns", "tokens", "cost_usd", "duration_s", "adoption", "lobby_messa
 _TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
-def normalise_claude(obj):
+def _claude_numbers(obj):
+    """The numeric fields of a `claude -p` result that are present, under the names the report uses."""
     usage = obj.get("usage") or {}
     rec = {}
     if "num_turns" in obj:
@@ -53,11 +54,17 @@ def normalise_claude(obj):
         rec["cost_usd"] = obj["total_cost_usd"]
     if "duration_ms" in obj:
         rec["duration_s"] = obj["duration_ms"] / 1000.0
+    return rec
+
+
+def normalise_claude(obj):
+    rec = _claude_numbers(obj)
     rec["outcome"] = obj.get("outcome") or ("error" if obj.get("is_error") else "ok")
     return {"agent": rec}
 
 
-def parse_result(text):
+def _last_json_object(text):
+    """The JSON object on the last non-blank line of the scenario's stdout (ValueError saying what is wrong otherwise)."""
     lines = [l for l in text.splitlines() if l.strip()]
     if not lines:
         raise ValueError("the scenario printed nothing")
@@ -67,6 +74,11 @@ def parse_result(text):
         raise ValueError("the last line of stdout is not JSON: %s" % e)
     if not isinstance(obj, dict):
         raise ValueError("the result is not a JSON object")
+    return obj
+
+
+def parse_result(text):
+    obj = _last_json_object(text)
     if isinstance(obj.get("agents"), dict):
         return {name: dict(rec) for name, rec in obj["agents"].items()}
     return normalise_claude(obj)
@@ -83,17 +95,21 @@ def fmt(x):
     return ("%d" % x) if float(x).is_integer() else ("%g" % x)
 
 
+def _add_record(a, rec):
+    """Fold one agent's record from one run into its accumulator."""
+    for m in METRICS:
+        if isinstance(rec.get(m), (int, float)):
+            a.setdefault(m, []).append(float(rec[m]))
+    oc = str(rec.get("outcome", "unknown"))
+    a["outcomes"][oc] = a["outcomes"].get(oc, 0) + 1
+
+
 def _collect_agents(results):
     """{name: {metric: [values], "outcomes": {word: count}}} over every run."""
     agents = {}
     for per_run in results:
         for name, rec in per_run.items():
-            a = agents.setdefault(name, {"outcomes": {}})
-            for m in METRICS:
-                if isinstance(rec.get(m), (int, float)):
-                    a.setdefault(m, []).append(float(rec[m]))
-            oc = str(rec.get("outcome", "unknown"))
-            a["outcomes"][oc] = a["outcomes"].get(oc, 0) + 1
+            _add_record(agents.setdefault(name, {"outcomes": {}}), rec)
     return agents
 
 
@@ -208,32 +224,39 @@ def _result_cost(res):
     return sum(costs) if costs else None
 
 
-def _finish(args, results, spent, capped, harness_failures):
+class _Tally:
+    """What the loop counted: the money spent, whether the cap stopped it, and the runs the harness could not read."""
+
+    def __init__(self):
+        self.spent = 0.0
+        self.capped = False
+        self.harness_failures = 0
+
+
+def _finish(args, results, tally):
     rep = report(len(results), results)
     print_report(rep)
-    rep["spent_usd"] = spent
+    rep["spent_usd"] = tally.spent
     if args.max_cost is not None:
-        print("spent: %.2f of %.2f USD" % (spent, args.max_cost))
-    if capped:
+        print("spent: %.2f of %.2f USD" % (tally.spent, args.max_cost))
+    if tally.capped:
         print("stopped: spend cap %.2f USD reached after %d of %d runs" % (args.max_cost, len(results), args.runs))
     if args.json:
         with open(args.json, "w") as f:
             json.dump(rep, f, indent=2)
-    if capped:
+    if tally.capped:
         return 3
-    return 1 if harness_failures else 0
+    return 1 if tally.harness_failures else 0
 
 
 def main():
     args, cmd = _parse_args()
     results = []
-    harness_failures = 0
-    spent = 0.0
-    capped = False
+    tally = _Tally()
     for i in range(1, args.runs + 1):
         res, failure = _one_run(i, cmd, args.timeout)
         if failure is not None:
-            harness_failures += 1
+            tally.harness_failures += 1
             results.append({"scenario": {"outcome": failure}})
             continue
         results.append(res)
@@ -243,11 +266,11 @@ def main():
         if cost is None:
             print("run %d: no cost in the result, cannot enforce --max-cost" % i, file=sys.stderr)
             return 1
-        spent += cost
-        if spent >= args.max_cost and i < args.runs:
-            capped = True
+        tally.spent += cost
+        if tally.spent >= args.max_cost and i < args.runs:
+            tally.capped = True
             break
-    return _finish(args, results, spent, capped, harness_failures)
+    return _finish(args, results, tally)
 
 
 if __name__ == "__main__":
