@@ -147,6 +147,42 @@ impl SecretService {
         }
     }
 
+    /// After a silent `clear` on an unlocked collection: is the item really gone? A missing item and a provider that
+    /// refuses to delete (KeePassXC 2.7.10 exits 1 silently and keeps the item, #2220) look the same, so the service's
+    /// `SearchItems` is asked over D-Bus; a match left in either the unlocked or the locked list is a failed revoke.
+    /// When `busctl` is missing or its answer is not understood the state is unknown and the clear stays a success, as
+    /// before, so this only ever turns a false success into an error.
+    fn require_gone(&self, name: &str) -> Result<(), Error> {
+        let args = [
+            "--user",
+            "call",
+            "org.freedesktop.secrets",
+            "/org/freedesktop/secrets",
+            "org.freedesktop.Secret.Service",
+            "SearchItems",
+            "a{ss}",
+            "2",
+            "service",
+            &self.service,
+            "name",
+            name,
+        ];
+        let Ok(out) = self.run_program(Tool::Busctl, &args, None) else {
+            return Ok(());
+        };
+        if out.status.success()
+            && let Some(left) = search_matches(&String::from_utf8_lossy(&out.stdout))
+            && left > 0
+        {
+            return Err(Error::Store(
+                "the secret service refused to delete the key: `secret-tool clear` exited silently and the \
+                 item is still there, so the key was not revoked"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Run `program` with `input` on standard input (never a terminal) and wait at most the limit for it.
     fn run_program(
         &self,
@@ -194,6 +230,24 @@ impl SecretService {
         }
         child.wait_with_output().map_err(fail)
     }
+}
+
+/// How many items a `SearchItems` reply from `busctl` lists, unlocked and locked together: the reply prints as
+/// `aoao 1 "/path" 0` (a count, that many paths, then the same for the locked list). `None` when it is not that shape.
+fn search_matches(text: &str) -> Option<usize> {
+    let mut words = text.split_whitespace();
+    if words.next()? != "aoao" {
+        return None;
+    }
+    let mut total = 0;
+    for _ in 0..2 {
+        let n: usize = words.next()?.parse().ok()?;
+        for _ in 0..n {
+            words.next()?;
+        }
+        total += n;
+    }
+    Some(total)
 }
 
 /// What the command said on standard error, flattened to one line for a message (it never holds the secret).
@@ -279,7 +333,10 @@ impl KeySource for SecretService {
         // is just as silent and the key is still there, so a revoke must not report success (#561)
         match said(&out) {
             _ if out.status.success() => Ok(()),
-            m if m.is_empty() => self.require_readable(),
+            m if m.is_empty() => {
+                self.require_readable()?;
+                self.require_gone(name)
+            }
             m => Err(Error::Store(format!("secret-tool: {m}"))),
         }
     }
@@ -538,6 +595,44 @@ mod tests {
         assert!(matches!(svc.delete("store-a"), Err(Error::Locked(_))));
         let (svc2, _dir2) = with_fake_bus("echo 'b false'");
         svc2.delete("store-a").unwrap();
+    }
+
+    /// A `busctl` for an unlocked collection whose `SearchItems` answers `found` (what it printed for KeePassXC, #2220).
+    fn unlocked_with_search(found: &str) -> (SecretService, crate::store::test_dir::TestDir) {
+        with_fake_bus(&format!(
+            "case \"$*\" in *SearchItems*) echo '{found}';; *) echo 'b false';; esac"
+        ))
+    }
+
+    #[test]
+    fn a_clear_that_exits_silently_while_the_item_is_still_there_is_an_error_not_success() {
+        // KeePassXC 2.7.10 (measured, #2220): `secret-tool clear` of an existing item exits 1 with no output and the
+        // item stays, which looks exactly like clearing a missing one
+        let (svc, _dir) =
+            unlocked_with_search("aoao 1 \"/org/freedesktop/secrets/collection/k/1\" 0");
+        let got = svc.delete("store-a");
+        assert!(
+            matches!(&got, Err(Error::Store(m)) if m.contains("still")),
+            "{got:?}"
+        );
+        // a match that sits in a locked collection counts too
+        let (svc, _dir) =
+            unlocked_with_search("aoao 0 1 \"/org/freedesktop/secrets/collection/k/1\"");
+        assert!(matches!(svc.delete("store-a"), Err(Error::Store(_))));
+    }
+
+    #[test]
+    fn a_clear_that_exits_silently_with_nothing_left_is_a_missing_item_and_fine() {
+        let (svc, _dir) = unlocked_with_search("aoao 0 0");
+        svc.delete("store-a").unwrap();
+    }
+
+    #[test]
+    fn a_clear_whose_leftover_cannot_be_read_stays_a_quiet_success_as_before() {
+        for found in ["something else", ""] {
+            let (svc, _dir) = unlocked_with_search(found);
+            svc.delete("store-a").unwrap();
+        }
     }
 
     #[test]
