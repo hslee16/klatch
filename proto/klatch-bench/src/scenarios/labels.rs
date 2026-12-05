@@ -120,7 +120,7 @@ pub(super) fn scrub_and_dm() -> Scenario {
 fn scrub_and_direct_messages(w: &World) -> Res {
     w.set_clock(T0);
     check(
-        w.admin(&["scrub-add", "hosts", "quokka.internal"], "").ok,
+        w.admin(&["scrub-add", "hosts"], "quokka.internal").ok,
         "scrub-add failed",
     )?;
     let refused = w.refused("alice", &["post", "town", "ssh to QUOKKA.internal"])?;

@@ -320,10 +320,37 @@ impl Prompt for TtyPrompt {
 /// either way (the typed confirmation needs it), checked before standard input is read. The text of a refusal never
 /// holds what was read.
 pub fn read_recovery_code() -> Result<Zeroizing<String>, ProofError> {
+    read_private_line(
+        "recovery code (typed, not shown)",
+        "no recovery code was read from standard input; give it as one line on standard input (`klatch admin recover < code-file`) or run the command in a terminal and type it when asked",
+        ProofError::Wrong,
+    )
+}
+
+/// The scrub term for `admin scrub-add` (#2269): private text, never an argument, read the way the recovery code is (a
+/// terminal asks with echo off; a pipe or a file gives one line). The text of a refusal never holds what was read.
+pub fn read_scrub_term() -> Result<Zeroizing<String>, ProofError> {
+    read_private_line(
+        "scrub term (typed, not shown)",
+        "no scrub term was read from standard input; give it as one line on standard input (`klatch admin scrub-add NAME < term-file`) or run the command in a terminal and type it when asked",
+        ProofError::Rejected(format!(
+            "the scrub term is longer than {MAX_LINE} characters; nothing was changed"
+        )),
+    )
+}
+
+/// One private line: standard input when it is a terminal (asked with echo off), else one line of a pipe or a file.
+/// A terminal must exist either way, checked before standard input is read. `none_read` is the refusal when the line
+/// is empty and `too_long` the one when it runs past `MAX_LINE`; neither holds what was read.
+fn read_private_line(
+    label: &str,
+    none_read: &str,
+    too_long: ProofError,
+) -> Result<Zeroizing<String>, ProofError> {
     open_tty()?;
     // SAFETY: isatty only inspects the descriptor.
     if unsafe { libc::isatty(0) } == 1 {
-        return TtyPrompt.secret("recovery code (typed, not shown)");
+        return TtyPrompt.secret(label);
     }
     let mut line = Zeroizing::new(Vec::<u8>::with_capacity(MAX_LINE));
     let mut overflow = false;
@@ -347,12 +374,10 @@ pub fn read_recovery_code() -> Result<Zeroizing<String>, ProofError> {
         line.pop();
     }
     if line.is_empty() {
-        return Err(ProofError::Rejected(
-            "no recovery code was read from standard input; give it as one line on standard input (`klatch admin recover < code-file`) or run the command in a terminal and type it when asked".into(),
-        ));
+        return Err(ProofError::Rejected(none_read.into()));
     }
     if overflow {
-        return Err(ProofError::Wrong);
+        return Err(too_long);
     }
     let text = String::from_utf8(std::mem::take(&mut *line)).map_err(|_| ProofError::Wrong)?;
     Ok(Zeroizing::new(text))

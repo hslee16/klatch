@@ -6,6 +6,17 @@ use super::*;
 use crate::domain::{LabelChain, NEXT_STEP, RefusalRecord};
 use crate::store::NewRefusal;
 
+/// Why two labels cannot both be sealed: their keys could not be told apart in the key store (#2253). The names are
+/// valid label names, shown escaped all the same.
+fn key_name_conflict(label: &str, other: &str) -> String {
+    format!(
+        "labels {} and {} cannot both have a key of their own: their key names collide (labels that differ only in \
+         characters a key name folds, such as . and _, or where one is the other plus -next); rename one of them",
+        shown(label),
+        shown(other)
+    )
+}
+
 impl<S: Store> Gateway<S> {
     /// The label order: the default four levels unless the administrator set a chain.
     pub(super) fn chain(&self) -> Result<LabelChain> {
@@ -201,6 +212,9 @@ impl<S: Store> Gateway<S> {
                 label = shown(label)
             )));
         }
+        if let Some(other) = crate::keys::label_key_conflict(chain.names(), label) {
+            return Err(Error::Invalid(key_name_conflict(label, other)));
+        }
         Ok(())
     }
 
@@ -285,6 +299,12 @@ impl<S: Store> Gateway<S> {
     /// one lacks refuses everyone until it is set again.
     pub fn admin_set_label_chain(&self, who: &Principal, names: &[&str]) -> Result<()> {
         let chain = LabelChain::new(names).map_err(Error::Invalid)?;
+        // labels whose keys could not be told apart would each need a key of their own once sealed (#2253)
+        for label in names {
+            if let Some(other) = crate::keys::label_key_conflict(names, label) {
+                return Err(Error::Invalid(key_name_conflict(label, other)));
+            }
+        }
         self.administer(who, ("chain", &chain.to_text()), |now| {
             self.store
                 .policy_set("chain", Some(&chain.to_text()), now)?;
