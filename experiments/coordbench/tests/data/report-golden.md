@@ -56,7 +56,7 @@ All compared cells:
 | trivial | K2 | turns | 22 | 22 | 0 | 7/7 | 1.0000 |  |
 | trivial | K2 | wall_s | 96.50 | 96 | -0.50 | 7/7 | 1.0000 |  |
 
-Tests made: 40 (primary-metric tests 10, Holm-corrected across the whole report, the primary metric each scenario's file names, plus the completion rate). Bootstrap: 400 resamples, seed 20261122.
+Tests made: 40 (primary-metric tests 5, Holm-corrected across the whole report, the primary metric each scenario's file names, plus the completion rate). Bootstrap: 400 resamples, seed 20261122.
 
 ## Scenario onefile
 
@@ -97,7 +97,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | Pair | Metric | Test | N | p | p Holm | Effect | Reading |
 |---|---|---|---|---|---|---|---|
 | K2 vs B0 | completion | Fisher exact | 3/6 | 1.0000 | 1.0000 | diff 0 [-0.52, 0.46], risk ratio 1 | EXPLORATORY, no claim |
-| K2 vs B0 | units_completed | Mann-Whitney U (normal-ties) | 3/6 | 1.0000 | 1.0000 | shift 0 [-1, 1] | EXPLORATORY, no claim |
+| K2 vs B0 | units_completed | Mann-Whitney U (normal-ties) | 3/6 | 1.0000 | n/a | shift 0 [-1, 1] | EXPLORATORY, no claim |
 | K2 vs B0 | cost_usd | Mann-Whitney U (exact) | 3/6 | 0.5476 | n/a | shift 0.020 [-0.030, 0.070] | EXPLORATORY, no claim |
 | K2 vs B0 | turns | Mann-Whitney U (normal-ties) | 3/6 | 0.2956 | n/a | shift 1.500 [-1, 4] | EXPLORATORY, no claim |
 | K2 vs B0 | wall_s | Mann-Whitney U (exact) | 3/6 | 1.0000 | n/a | shift -0.500 [-13, 12]; p without censored 1.0000 | EXPLORATORY, no claim |
@@ -166,7 +166,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | Pair | Metric | Test | N | p | p Holm | Effect | Reading |
 |---|---|---|---|---|---|---|---|
 | K1 vs B0 | completion | Fisher exact | 6/7 | 1.0000 | 1.0000 | diff 0.10 [-0.36, 0.49], risk ratio 1.17 | not significant |
-| K1 vs B0 | units_completed | Mann-Whitney U (normal-ties) | 6/7 | 0.7998 | 1.0000 | shift 0 [-1, 1] | not significant |
+| K1 vs B0 | units_completed | Mann-Whitney U (normal-ties) | 6/7 | 0.7998 | n/a | shift 0 [-1, 1] | no claim (not primary) |
 | K1 vs B0 | cost_usd | Mann-Whitney U (normal-ties) | 6/7 | 0.0080 | n/a | shift 0.090 [0.030, 0.160] | no claim (not primary) |
 | K1 vs B0 | turns | Mann-Whitney U (normal-ties) | 6/7 | 0.0042 | n/a | shift 5.500 [2.500, 9] | no claim (not primary) |
 | K1 vs B0 | wall_s | Mann-Whitney U (exact) | 6/7 | 0.1375 | n/a | shift 11.500 [-3.500, 29]; p without censored 0.1375 | no claim (not primary) |
@@ -174,7 +174,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | K1 vs B0 | messages | Mann-Whitney U (normal-ties) | 6/7 | 0.0217 | n/a | shift 3.500 [0.500, 7] | no claim (not primary) |
 | K1 vs B0 | coordination_context_tokens | Mann-Whitney U (normal-ties) | 6/7 | 1.0000 | n/a | shift 0 [0, 0] | no claim (not primary) |
 | K1 vs B1 | completion | Fisher exact | 6/7 | 1.0000 | 1.0000 | diff -0.05 [-0.47, 0.38], risk ratio 0.93 | not significant |
-| K1 vs B1 | units_completed | Mann-Whitney U (normal-ties) | 6/7 | 0.9290 | 1.0000 | shift 0 [-1, 1] | not significant |
+| K1 vs B1 | units_completed | Mann-Whitney U (normal-ties) | 6/7 | 0.9290 | n/a | shift 0 [-1, 1] | no claim (not primary) |
 | K1 vs B1 | cost_usd | Mann-Whitney U (exact) | 6/7 | 0.1375 | n/a | shift 0.040 [-0.020, 0.110]; p without censored 0.0931 | no claim (not primary) |
 | K1 vs B1 | turns | Mann-Whitney U (normal-ties) | 6/7 | 0.0726 | n/a | shift 2.500 [-0.500, 6] | no claim (not primary) |
 | K1 vs B1 | wall_s | Mann-Whitney U (exact) | 6/7 | 0.4452 | n/a | shift 4.500 [-10.500, 22]; p without censored 0.3095 | no claim (not primary) |
@@ -182,7 +182,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | K1 vs B1 | messages | Mann-Whitney U (normal-ties) | 6/7 | 0.2498 | n/a | shift 1.500 [-1.500, 5] | no claim (not primary) |
 | K1 vs B1 | coordination_context_tokens | Mann-Whitney U (normal-ties) | 6/7 | 1.0000 | n/a | shift 0 [0, 0] | no claim (not primary) |
 | K2 vs B0 | completion | Fisher exact | 7/7 | 1.0000 | 1.0000 | diff 0 [-0.42, 0.42], risk ratio 1 | not significant |
-| K2 vs B0 | units_completed | Mann-Whitney U (normal-ties) | 7/7 | 1.0000 | 1.0000 | shift 0 [-1, 1] | not significant |
+| K2 vs B0 | units_completed | Mann-Whitney U (normal-ties) | 7/7 | 1.0000 | n/a | shift 0 [-1, 1] | no claim (not primary) |
 | K2 vs B0 | cost_usd | Mann-Whitney U (exact) | 7/7 | 0.0006 | n/a | shift 0.150 [0.090, 0.210] | no claim (not primary) |
 | K2 vs B0 | turns | Mann-Whitney U (exact) | 7/7 | 0.0006 | n/a | shift 9 [6, 12] | no claim (not primary) |
 | K2 vs B0 | wall_s | Mann-Whitney U (exact) | 7/7 | 0.0041 | n/a | shift 21 [6, 36]; p without censored 0.0041 | no claim (not primary) |
@@ -190,7 +190,7 @@ Tests, each K arm against each B arm. The shift is the first arm minus the secon
 | K2 vs B0 | messages | Mann-Whitney U (normal-ties) | 7/7 | 0.0026 | n/a | shift 6 [3, 9] | no claim (not primary) |
 | K2 vs B0 | coordination_context_tokens | Mann-Whitney U (normal-ties) | 7/7 | 1.0000 | n/a | shift 0 [0, 0] | no claim (not primary) |
 | K2 vs B1 | completion | Fisher exact | 7/7 | 1.0000 | 1.0000 | diff -0.14 [-0.52, 0.30], risk ratio 0.80 | not significant |
-| K2 vs B1 | units_completed | Mann-Whitney U (normal-ties) | 7/7 | 0.6450 | 1.0000 | shift 0 [-1, 1] | not significant |
+| K2 vs B1 | units_completed | Mann-Whitney U (normal-ties) | 7/7 | 0.6450 | n/a | shift 0 [-1, 1] | no claim (not primary) |
 | K2 vs B1 | cost_usd | Mann-Whitney U (normal-ties) | 7/7 | 0.0048 | n/a | shift 0.100 [0.040, 0.160]; p without censored 0.0066 | no claim (not primary) |
 | K2 vs B1 | turns | Mann-Whitney U (normal-ties) | 7/7 | 0.0026 | n/a | shift 6 [3, 9] | no claim (not primary) |
 | K2 vs B1 | wall_s | Mann-Whitney U (exact) | 7/7 | 0.0728 | n/a | shift 14 [-1, 29]; p without censored 0.0513 | no claim (not primary) |
