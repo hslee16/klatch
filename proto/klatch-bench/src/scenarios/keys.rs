@@ -142,10 +142,10 @@ fn lost_key(w: &World) -> Res {
         "a new key was made over an existing store",
     )?;
     // a wrong code is refused and changes nothing; the right one restores the key
-    let wrong = w.admin_keyless(&["recover", "KLATCH-AAAA-AAAA"], "recover");
+    let wrong = w.admin_keyless_typing(&["recover"], &["KLATCH-AAAA-AAAA", "recover"]);
     check(!wrong.ok, "a wrong code was accepted")?;
     check(key_files(w).is_empty(), "a wrong code put a key in place")?;
-    let right = w.admin_keyless(&["recover", &code_line], "recover");
+    let right = w.admin_keyless_typing(&["recover"], &[&code_line, "recover"]);
     check(right.ok, format!("recover failed: {}", right.stderr))?;
     has(
         &w.ok("bob", &["read", "vault"])?,
@@ -323,14 +323,17 @@ fn sealed_label(w: &World) -> Res {
     )?;
     // the key comes back from its recovery code, and a code for another key does not
     check(
-        !w.admin(
-            &["recover", "--label", "private", "KLATCH-AAAA-AAAA"],
-            "recover",
+        !w.admin_typing(
+            &["recover", "--label", "private"],
+            &["recover", "KLATCH-AAAA-AAAA"],
         )
         .ok,
         "a wrong code was accepted",
     )?;
-    let back = w.admin(&["recover", "--label", "private", &label_code], "recover");
+    let back = w.admin_typing(
+        &["recover", "--label", "private"],
+        &["recover", &label_code],
+    );
     check(back.ok, format!("recover failed: {}", back.stderr))?;
     check(
         std::fs::read(&keyfile).map_err(|e| e.to_string())? == saved,

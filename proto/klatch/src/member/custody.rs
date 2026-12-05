@@ -105,7 +105,7 @@ fn make_key_under_lock(db: &Path, kh: &KeyHome) -> Result<(Key, bool, Option<std
     }
     if has_data(db) && !is_plaintext(db) {
         bail!(
-            "the store's key is missing from the {}; `klatch admin recover <recovery code>` restores it",
+            "the store's key is missing from the {}; `klatch admin recover` restores it (it asks for the recovery code)",
             kh.source.describe()
         );
     }

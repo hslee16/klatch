@@ -90,6 +90,25 @@ impl World {
         Run::from_terminal(ok, &text, text.clone())
     }
 
+    /// As `admin_keyless`, for a command that asks for more than one line (`recover` asks for the recovery code, which
+    /// is never an argument, #2246, and then the confirmation): `lines` are typed one per prompt.
+    pub fn admin_keyless_typing(&self, args: &[&str], lines: &[&str]) -> Run {
+        let c = self.command("admin", &admin_argv(args));
+        let (ok, text) = run_on_pty(c, lines.iter().map(|l| l.to_string()).collect());
+        Run::from_terminal(ok, &text, text.clone())
+    }
+
+    /// As `admin`, with `lines` typed after the passphrase, one per prompt (`recover --label` asks for the
+    /// confirmation and then the recovery code).
+    pub fn admin_typing(&self, args: &[&str], lines: &[&str]) -> Run {
+        self.set_passphrase();
+        let c = self.command("admin", &admin_argv(args));
+        let mut typed = vec![PASS.to_string()];
+        typed.extend(lines.iter().map(|l| l.to_string()));
+        let (ok, text) = run_on_pty(c, typed);
+        Run::from_terminal(ok, &text, String::new())
+    }
+
     /// Start `klatch admin <args>` at a pseudo-terminal without waiting, for scenarios that run several at once. The
     /// passphrase and the confirmation line are typed when it asks.
     pub fn spawn_admin(&self, args: &[&str]) -> std::io::Result<TtyChild> {

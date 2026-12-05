@@ -92,9 +92,13 @@ Supported versions: the newest release only, the current practice and not a poli
   `klatch admin reset-passphrase` takes the store's recovery code (`klatch admin recovery` shows it; keep it) and sets
   a new one; whoever holds that code can already restore the key and read the store, so it gives them nothing more.
   The verifier lives in the encrypted store, so when the key is lost (or the store file is) it cannot be read:
-  `klatch admin recover` (the store key) and `klatch admin restore` are then approved by the recovery code (given
-  as the argument for `recover`, and it must open the store file; typed for `restore`) and the typed confirmation
-  instead of the passphrase, and the command says so. `recover` counts only when the code opens an existing encrypted store file (no store, an empty or a plaintext one is refused), and the `restore` prompt names the backup file. Whoever holds the code can already do both. These attempts have no failure limit (#1281).
+  `klatch admin recover` (the store key) and `klatch admin restore` are then approved by the recovery code (typed
+  for both, with echo off at a terminal; `recover` also takes it as one line on standard input, for a script, and the
+  code must open the store file) and the typed confirmation
+  instead of the passphrase, and the command says so. The recovery code is never an argument (#2246): a command line
+  is readable by every local user with `ps` and kept in shell history, so `recover` given a code as an argument
+  refuses before anything is asked and without repeating what was given, and says to type it or pipe it. No admin
+  command takes key material or a passphrase as an argument (`restore` takes only the backup file's path; `scrub-add` still takes its terms as arguments, #2269). `recover` counts only when the code opens an existing encrypted store file (no store, an empty or a plaintext one is refused), and the `restore` prompt names the backup file. Whoever holds the code can already do both. These attempts have no failure limit (#1281).
   Upgrading an existing install: until a passphrase is set every admin, launcher and keystore command refuses and
   says to run `klatch admin init-passphrase`; run it once, right after upgrading, in a terminal of your own. The old
   terminal and process-tree check is gone, not kept as a fallback.

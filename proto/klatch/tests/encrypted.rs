@@ -200,7 +200,7 @@ fn the_key_commands_need_a_real_terminal_like_every_admin_command() {
     h.ok("alice", &["join", "r"]);
     for args in [
         vec!["admin", "recovery"],
-        vec!["admin", "recover", "KLATCH-AAAA"],
+        vec!["admin", "recover"],
         vec!["admin", "rotate-key"],
     ] {
         let err = h.fail("alice", &args);

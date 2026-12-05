@@ -151,6 +151,7 @@ fn a_recovery_code_given_as_an_argument_is_never_shown_in_the_prompt() {
     h.set_passphrase();
     let mut s = sheet(&h);
     for args in [
+        owned(&["recover"]),
         owned(&["recover", code]),
         owned(&["--as-member", "bob", "recover", code]),
         owned(&["recover", "--label", "private", "--", code]),
