@@ -29,14 +29,24 @@ OAUTH_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # from `claude setup-token`; authen
 BILLING_MODES = ("api", "subscription")
 
 
+def billing_mode_for(api_set, oauth_set):
+    """The billing constant for two booleans (an API key is set, the OAuth token is set): "api" wins when both are."""
+    if api_set:
+        return BILLING_MODES[0]
+    if oauth_set:
+        return BILLING_MODES[1]
+    return None
+
+
 def billing_mode(env):
     """How the claude driver would be billed from env (names only, values are never read out): "api" when an API key is set
     (it wins when both are), "subscription" when only the OAuth token is, else None."""
-    if env.get(API_KEY_ENV):
-        return "api"
-    if env.get(OAUTH_TOKEN_ENV):
-        return "subscription"
-    return None
+    return billing_mode_for(bool(env.get(API_KEY_ENV)), bool(env.get(OAUTH_TOKEN_ENV)))
+
+
+def declared_billing(value):
+    """The billing constant a declared value names (a lookup, so the result is one of the two constants), else None."""
+    return {m: m for m in BILLING_MODES}.get(value) if isinstance(value, str) else None
 
 
 def parse_claude_version(text):

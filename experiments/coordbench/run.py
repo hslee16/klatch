@@ -303,8 +303,7 @@ class Suite:
         a = self.args
         if not a.approval:
             return a.budget_approved_in or "none (fake agents only)"
-        return "%s, approved by %s on %s, scope: %s" % (a.budget_approved_in, a.approval["approved_by"],
-                                                       a.approval["approved_on"], a.approval["scope"])
+        return os.path.basename(a.budget_approved_in)  # the file name only: the approval's own text stays in that file
 
     def _write_ledger_header(self, started):
         a = self.args
@@ -450,15 +449,19 @@ def _klatch_bin_problem(a):
 
 
 def billing_problem(declared, env):
-    """Why the environment does not fit the billing mode the approval declares (or None): names only, never a value."""
+    """Why the environment does not fit the billing mode the approval declares (or None): names only, never a value.
+    The message is built from literals and the two billing constants; neither the env nor the approval is formatted in."""
     actual = drivers.billing_mode(env)
+    want = drivers.declared_billing(declared)
     if actual is None:
-        return ("no model credential in the environment: set ANTHROPIC_API_KEY (billing mode api) or "
-                "CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` (billing mode subscription)"
-                + ("; the approval declares billing_mode %s" % declared if declared else ""))
-    if declared and declared != actual:
-        return ("the approval declares billing_mode %s but the environment gives %s (an API key set means api, only "
-                "CLAUDE_CODE_OAUTH_TOKEN set means subscription)" % (declared, actual))
+        msg = ("no model credential in the environment: set ANTHROPIC_API_KEY (billing mode api) or "
+               "CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` (billing mode subscription)")
+        if want is not None:
+            msg += "; the approval declares billing_mode " + want
+        return msg
+    if want is not None and want != actual:
+        return ("the approval declares billing_mode " + want + " but the environment gives " + actual
+                + " (an API key set means api, only CLAUDE_CODE_OAUTH_TOKEN set means subscription)")
     return None
 
 

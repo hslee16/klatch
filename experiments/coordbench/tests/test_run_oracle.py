@@ -7,6 +7,7 @@ import io
 import json
 import os
 import random
+import re
 import shutil
 import tempfile
 import types
@@ -143,7 +144,10 @@ class SuiteOracleTests(unittest.TestCase):
             for n in names:
                 p = os.path.join(d, n)
                 with open(p) as f:
-                    files[os.path.relpath(p, root)] = f.read().replace(root, "ROOT")
+                    text = f.read().replace(root, "ROOT")
+                    # the frozen run.py wrote the approval's own text into the ledger header; run.py now names the file only
+                    text = re.sub(r"budget approval: (\S+/)?([^/\s,]+), approved by [^\n]*?, scope: [^\n]*", r"budget approval: \2", text)
+                    files[os.path.relpath(p, root)] = text
         return code, out.getvalue().replace(root, "ROOT"), files, (suite.executed, suite.spent, suite.failed, suite.cap_hit,
                                              suite.commit, suite.bench_commit, suite.driver_version)
 
