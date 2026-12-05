@@ -62,7 +62,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
         ),
         MessagingCmd::Who { room, all } => who(t, room.as_deref(), ctx.now, all)?,
         MessagingCmd::Status { room, status } => {
-            t.set_status(&room, &status.join(" "))?;
+            t.set_status(&room, &text_words(&status)?)?;
             println!("status set");
         }
         MessagingCmd::Mute { room } => mute(t, &room, true)?,
@@ -175,7 +175,7 @@ pub(super) fn dm(
     body: &[String],
     label: Option<&str>,
 ) -> Result<()> {
-    let (room, _) = t.dm(member, &body.join(" "), label)?;
+    let (room, _) = t.dm(member, &text_words(body)?, label)?;
     println!(
         "sent to {member} in room {room} (queued; `klatch read {room}` shows the thread). To wait for the reply: `klatch wait {room}`"
     );
@@ -203,7 +203,7 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
         handoff,
         ..
     } = *args;
-    let body = args.body.join(" ");
+    let body = text_words(args.body)?;
     match handoff {
         Some((kind, payload)) => t.post_handoff(
             (room, &body, label),
@@ -243,7 +243,7 @@ pub(super) fn ask(
     text: &[String],
     (scope, refs): (Option<&str>, &[klatch::domain::AskRef]),
 ) -> Result<()> {
-    let text = text.join(" ");
+    let text = text_words(text)?;
     let text = text.trim();
     let text = text
         .strip_prefix(klatch::domain::ASK_PREFIX)
@@ -295,7 +295,7 @@ pub(super) fn ask_to(ctx: &Ctx, to: &str, text: &[String]) -> Result<()> {
     if to == ctx.me {
         bail!("you cannot ask yourself: klatch ask --to MEMBER <what you need>");
     }
-    let text = text.join(" ");
+    let text = text_words(text)?;
     let text = text.trim();
     let text = text
         .strip_prefix(klatch::domain::ASK_PREFIX)
@@ -343,7 +343,7 @@ fn resolve_answer_room(me: &str, room: &str) -> Result<String> {
 /// gateway call the command of that name makes, so each meets the guard. A claim held by someone else is a result,
 /// not a failure: nothing is posted and nothing of theirs is touched. The claim is released after a failed post too.
 pub(super) fn answer(ctx: &Ctx, room: &str, n: i64, text: &[String]) -> Result<()> {
-    let text = text.join(" ");
+    let text = text_words(text)?;
     if text.trim().is_empty() {
         bail!(
             "an answer needs text: klatch answer {} {n} <your answer>",
