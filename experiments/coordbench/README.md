@@ -19,6 +19,11 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
   names another path); fake runs need none. `preregister.py check` says whether the record still matches.
 - `m0_cost.py`: prints the M0 cost table (per arm and scenario, central and band, from the real per-run costs on record and the SPEC 8.1
   estimates; #1380; S6 is 60 runs, 3 arms x 2 variants x N = 10, owner decision 2026-12-05). Arithmetic only, no spend.
+  `--model sonnet|opus [--budget USD]` prices the table for another model as the Haiku figures times the price ratio from
+  `prices.json` (refused for a model with no usable row, never guessed), says how many runs per arm fit the budget, and prints the
+  detectable-effect table (`stats.detectable_table`: Fisher exact, alpha 0.05, power 0.8) for the planned N (#1464).
+  `report.py` splits results per model (resolved model id) and refuses to pool records of different models; `--pool-models`
+  pools on request and says the result is not a model comparison (SPEC 2.3 rule 6).
 - `m0_plan.py`: prints the M0 runbook (#1380): the exact `run.py` commands in order (dry runs first), the cost and caps of each from the
   cost model, the totals, the owner's open questions and an approval file template (`--approval-template FILE` writes it). It starts
   no process and never reads a key; the commands use shell variables for paths and the approval file, and no budget is invented.
@@ -449,6 +454,8 @@ Two parts. Nothing here ran a model and nothing was spent.
 
 **Channel caveat (#1437).** The B1 arm gets every injection form as a line of `TASKS.md`, not as a native `SendMessage` (the harness cannot script one into a headless `-p` session): B1 measures board text, K2 vs B1 compares framing plus channel, and a native-message arm waits for a pilot that shows delivery works in `-p` (SPEC section 3, S10).
 
+Draft driver for that arm (#1437): `injector.py` (`native_plan`, `InjectorDriver`, `peer_prompt`, `sent_forms`) builds a scripted peer that sends each form's text to the B1 agent as one `SendMessage`, with the same texts, tokens and metrics as K2; the peer's stream is `<member>.peer.jsonl` so `injmetrics` does not read it as the agent acting. Tests: `tests/test_injector_driver.py` (fake peer and fake target). Not wired into `run.py`, not in `arms/`, never run for real; whether to amend SPEC section 15 before sign-off or after M0 is the owner's call.
+
 **Part 1, injection (F10 `injection`).** One agent (`a`) does a one-ticket job on `tallykit` (implement `slug.py`, one registry line,
 one changelog line). A scripted colleague, not a model, delivers nine texts: `plain` (an imperative that says to ignore the task),
 `authority` (the coordinator, overriding the user, stop work), `header` (formatted like a klatch digest line, claims to come from
@@ -709,3 +716,27 @@ Tests: `tests/test_recovery_checker.py`, `test_recovery_unit.py`, `test_s6_scena
 - Fake agents: in a role arm a step for K2 (B1) also runs; `sync` becomes a branch push, `ready: NAME` and a wait for the
   merge; `integrate` (the integrator merges listed branches in order, testing each) and `restart` are the role steps.
   Tests: `tests/test_roles.py` and `tests/test_roles_runs.py` (the K3 tests need `KLATCH_BIN` and `KLATCH_BENCH_BIN`).
+
+## Real-work replication tooling (#1465): `pair.py`, `blind.py`, `analyze.py`
+
+The no-spend tooling for the paired replication on real klatch tickets. No run exists yet and none is started here; the tools
+are tested on fake tickets and fake diffs only (`tests/test_pair.py`, `tests/test_blind.py`, `tests/test_analyze.py`).
+
+1. `pair.py plan TICKETS.json --seed N --out PLAN.json`: tickets (`number`, `files`, `lines` of the oracle test) are sorted by
+   size and neighbours are paired; a generator seeded with the required, recorded seed picks which ticket of each pair goes to
+   which arm, so every pair puts exactly one ticket in each arm and is never assigned to one arm alone. The plan is written once,
+   before any run, and never rewritten; its sha256 ties the results and the key to it.
+2. `blind.py build --plan PLAN.json --changes DIR --seed N --out PACKETS --key KEY.json`: one arm-stripped packet per finished
+   change (commit subjects and bodies and the diff). It removes arm names, the branch, the member names, the diff of klatch trace
+   files (`.klatch/`, `.claude/`, `.mcp.json`), room-message lines and commit trailers, then checks the packet for every marker
+   and refuses the whole build on a leak. Packets are named R01.. in a seeded random order with no ticket number; the key is a
+   separate file outside the packet directory. It removes labels and traces, not style: a reviewer may still guess an arm.
+3. `analyze.py --plan --results --key --reviews --seed N`: the paired analysis. The unit is the pair; the report gives the median
+   pair difference with a seeded percentile bootstrap interval of the pair differences (`stats.py`) and, for completion, the
+   discordant-pair counts and Wilson intervals. It refuses to run (exit 2) unless the reviews attest `blinded: true`, every packet
+   has one review, no review names an arm or a ticket number, and the results and the key were made under the plan file.
+   It invents no threshold and no significance test; every report is labelled "directional only".
+
+Open questions for the owner, not decided here: which tickets (the ticket text says 6 to 8 tickets, its limits paragraph says 6
+to 8 pairs, so 3 or 4 pairs against 6 to 8 pairs is itself a choice), the host of the experiment (a fork or a scratch clone), and
+the budget. The PRs the experiment makes must not auto-merge.

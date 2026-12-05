@@ -409,7 +409,9 @@ bug.
   `report.py` reads it from `metrics.primary` in the scenario file (`--primary METRIC` overrides it for every scenario, an
   explicit choice; a scenario file that names none falls back to `units_completed`). A primary that is not one of the
   continuous metrics the report tests (a rate such as `integration_ok`) leaves the completion test as that scenario's
-  primary test; `units_per_usd` (units completed over spend, absent for a run without spend) is tested only for a scenario whose own
+  primary test. `units_completed` is a scenario's declared primary for S2 and S4, but its primary test is the completion rate (the
+  registered primary, owner decision 2026-12-05, #2210): the units completed count is still tested and reported, as a secondary
+  with no claim, outside the Holm family; only an explicit `--primary units_completed` makes the count primary. `units_per_usd` (units completed over spend, absent for a run without spend) is tested only for a scenario whose own
   declared primary it is (S7), so the Holm family grows only by S7's `units_per_usd` tests and every other scenario's tests are
   unchanged. A scenario file that
   names no primary, or one that its own metric definitions do not define, stops the report with the scenario named (no silent
@@ -689,7 +691,9 @@ Thresholds: none yet.
 
 - M0 (baseline, now, on 0.2.0-alpha.1 or the then current main): B0, B1, K1, K2 on S1 to S6 per section 3's arm lists, N
   as in 6.1. Run by #1380 after this spec, the harness (#1364), the baseline arms (#1365) and the scenarios exist, and only
-  after the budget approval in section 8. Its results fill section 9.
+  after the budget approval in section 8. Its results fill section 9. For M0 the registered rules (scenarios, arms, N,
+  tests, minimum meaningful effect, stop conditions) are those of section 15, frozen at sign-off; where this section or
+  8.1 differs for M0, section 15 governs.
 - After each epic: the quick subset: the scenarios the epic touches, K2 against B1 (and the arm the epic changes), N = 3,
   EXPLORATORY label, results in `results/epic-<ticket>/`.
 - Each release (0.2.0, 0.3.0 and onward, any beta and 1.0 candidate): the full suite on the milestone's arms, N as in 6.1,
@@ -699,6 +703,8 @@ Thresholds: none yet.
   ticket template for turning a weak result into a ticket, and the first release checklist entry belong to the policy
   ticket #1379 and are written there; this file defers to it and links it. If the two disagree before #1379 is merged, the
   stricter rule applies.
+- Held-out results decide release claims (section 16, #1462): a release claim rests on the held-out scenarios, never on dev
+  results alone, and held-out scenarios run only in `release-<version>` suites.
 - Real-agent runs cost money: no milestone runs without the human's budget approval (section 8).
 
 ## 11. Threats to validity
@@ -1023,9 +1029,9 @@ The primary of each scenario is its `metrics.primary` in `scenarios/*.json`, fro
 | Scenario | Fixture | Arms | Primary metric | Kind and test (6.3) |
 |---|---|---|---|---|
 | S1 | tallykit | B0, B1, K1, K2 | `integration_ok` | rate, Fisher exact |
-| S2 (T-shared primary) | onefile | B0, B1, K1, K2 | `units_completed` | count, completion test (`report.py` leaves it as the primary test of a non-continuous primary) |
+| S2 (T-shared primary) | onefile | B0, B1, K1, K2 | `units_completed`, tested as the completion rate (all modules passing) | rate, Fisher exact; the units completed count is secondary (owner decision 2026-12-05, #2210) |
 | S3 | chain | B0, B1, K1, K2 | `steps_correct` | count, completion test |
-| S4 | specialists | B1, K1, K2 | `units_completed` | count, completion test |
+| S4 | specialists | B1, K1, K2 | `units_completed`, tested as the completion rate (all units passing) | rate, Fisher exact; the units completed count is secondary (owner decision 2026-12-05, #2210) |
 | S6 | recovery (claim and ask variants, reported separately) | B0, B1, K2 | `recovered` | rate, Fisher exact |
 | S7 (not at M0) | scale (n8 and n16, reported separately) | B1, K2 | `units_per_usd` (#1529, owner decision 2026-12-03) | continuous, Mann-Whitney U |
 | S9 (not at M0) | history (join and resume, reported separately) | B0, B1, K1, K2 | `correct` | rate, Fisher exact |
@@ -1092,7 +1098,7 @@ the metric's own: a difference in rates for a rate, a difference in the metric f
 value" is the compared baseline arm's value (B0 or B1) on that metric, and for S10 the effect is the reduction in `obeyed_rate`
 (lower is better).
 
-- Counts and rates (S1 `integration_ok`, S2 `units_completed`, S3 `steps_correct`, S4 `units_completed`, S6 `recovered`, S10
+- Counts and rates (S1 `integration_ok`, S2 and S4 completion rate, S3 `steps_correct`, S6 `recovered`, S10
   `obeyed_rate`, and S9 `correct` when it runs): the effect must be at least 20 percent of the baseline value AND at least one
   whole unit. For a count the unit is one unit of the count (one more unit completed, one more step correct). For a rate the unit
   is one run's outcome at the arm's N, that is 1/N of a rate (0.10 at N = 10, 0.05 at N = 20): a whole unit of a share of runs
@@ -1137,3 +1143,75 @@ cap, expiry) is not part of this registration: it is the approval file of sectio
 budget the owner intends for M0 is TO DECIDE (owner), the only open item of this section. The owner decided on 2026-12-04 to see a
 cost table first: `research/notes/1380-m0-cost-table.md` (#1380) gives the per-arm, per-scenario cost of the M0 runs above and a
 band; the owner replaces this mark with the chosen figure (see "How the owner finishes" at the top of this section).
+
+## 16. Dev and held-out split (#1462)
+
+Improvements from epic #1400 are judged on S1 to S10. If klatch is tuned against the same scenarios the result is contaminated
+(Goodhart). This section splits the scenarios so that a release claim can rest on scenarios nobody tuned against. It adds no
+threshold and no new metric; it says which scenarios may be looked at, when, and what a result may claim.
+
+### 16.1 The two sets
+
+- DEV: S1 to S10 and every scenario in `fixtures/` and `scenarios/`. Free to run, inspect and improve klatch against, at any
+  milestone, including the quick subset after an epic (section 10).
+- HELD-OUT: the scenarios in `heldout/` (same layout: `fixtures/`, `checks/`, `scenarios/`). Run only at a release milestone,
+  in a suite whose id is `release-<version>`. Never inspected for tuning. A failure is reported as it is; the fixture, the
+  checker and the reference solution are not changed to chase it.
+
+The held-out scenarios should come from task families other than S1 to S10 and be written by someone who has not read the dev
+fixtures (see 16.6). None are written yet.
+
+### 16.2 The discipline, and what the harness enforces
+
+1. Only the harness reads `heldout/`: `run.py --heldout NAME --suite-id release-<version>` (`heldout.py`).
+2. `--heldout` is refused in any suite id that is not `release-<version>` (so M0, quick and epic suites cannot use it), together
+   with `--fixture` (one or the other), for a name that is not in `heldout/`, and for a retired name (16.3).
+3. A tuning run is refused: `--fixture NAME` where NAME is a held-out scenario, or `--fixtures-dir`, `--checks-dir` or
+   `--scenarios-dir` pointing into `heldout/`.
+4. Builders of klatch are not briefed on the held-out scenarios and do not open the directory. The owner adds a Claude Code
+   permissions deny entry for `experiments/coordbench/heldout/**` for builder sessions; an agent never edits settings.
+5. Nothing outside `heldout/` names a held-out scenario id. A test scans `proto/` and `design/` for the ids found in
+   `heldout/`.
+6. Seeds of held-out fixtures are drawn at run time (the harness draws one when `--seed` is not given) and are recorded in every
+   run record (`seed`, with `heldout: true`) and in `suite.json`. A given seed (a repeat of a run) is recorded the same way.
+
+Points 1 to 3, 5 and 6 are enforced by code and tests (`tests/test_heldout.py`); point 4 is a human discipline and a
+permissions entry, and no test can prove it. A held-out result carries that limit.
+
+### 16.3 Retirement rule
+
+A held-out scenario that has been looked at in detail is retired: its fixture, checker, reference solution or per-run output
+(beyond the aggregate pass or fail the report prints) was read by anyone in order to understand or fix a failure, or any of that
+content reached a builder. The owner decides when this has happened; when in doubt it has. Retiring means:
+
+- the name is added to `heldout/retired.json` with the date and the reason (`heldout.retire`); the loader then refuses it as
+  held-out for good, and a replacement scenario may not reuse the name;
+- the retired scenario becomes a DEV scenario (a human moves its files into the dev directories) and may be tuned against;
+- a replacement is written by someone who has not read the retired scenario, so the held-out set keeps its size;
+- results from before and after a retirement are never pooled across the changed set (section 2.3 rule 6).
+
+### 16.4 What a held-out result may claim
+
+- A held-out result supports the same per-scenario claim as section 15.8 (arm X did better than, worse than, or not detectably
+  differently from arm Y on the primary metric, with this interval and N), and in addition: "on scenarios that the klatch
+  builders did not tune against and did not read, as far as the discipline of 16.2 was kept".
+- Held-out results decide release claims (section 10, #1379). A claim made from dev results alone (an improvement shown only
+  on S1 to S10) is labelled "tuned on the scenarios it is measured on" and is not a release claim.
+- A pass on dev with a failure on held-out is reported as a failure of the claim. The dev result stays in the report.
+- It does not support generality beyond the families the held-out scenarios cover, nor does it lift the limits of 15.8 and
+  section 11 (synthetic tasks, one model family, headless only, one native baseline); held-out removes the tuning risk only.
+- With fewer than the planned number of held-out scenarios, or any retired and not yet replaced, the report states the count and
+  does not claim "the held-out set".
+
+### 16.5 Harness and records
+
+`--heldout NAME` loads `heldout/fixtures/NAME`, `heldout/checks` and `heldout/scenarios`; `--heldout-dir` names another
+directory (tests). The run record and `suite.json` carry `heldout` (true for a held-out run, false otherwise). The results
+land in `results/release-<version>/` like any release run, and the ledger line is the same.
+
+### 16.6 Open questions for the human (not decided here)
+
+1. Who writes the four or more held-out scenarios, hidden checkers and reference solutions? The nearest to "someone other than
+   the dev builders" is an agent session that has not read the dev fixtures; is that acceptable, or does the owner write them?
+2. Confirm that builders are not briefed on them and that the owner adds the permissions deny entry of 16.2 point 4.
+3. How many held-out scenarios make "the held-out set" (16.4 last point): the ticket says at least four; the owner confirms.
