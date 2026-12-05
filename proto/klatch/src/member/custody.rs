@@ -343,6 +343,14 @@ fn rotate_key_in(db: &Path, kh: &KeyHome) -> Result<Key> {
     store.rekey(&new)?;
     kh.source.put(&kh.name, &new)?;
     kh.source.delete(&next_name(&kh.name))?;
+    // An install that predates the key file may still hold the old key in its older keystore (the login Keychain). The
+    // rotation is done and must not be undone by a stuck keystore, so a failure is said, not returned (#2250).
+    if kh.source.retire_older_copies(&kh.name).is_err() {
+        eprintln!(
+            "klatch: the store is under the new key, but the old key could not be removed from the older keystore: delete the login Keychain item (service klatch, account {}) by hand",
+            kh.name
+        );
+    }
     Ok(new)
 }
 
