@@ -8,7 +8,7 @@
 //! not isolate a hostile worker (that needs a separate OS user or a daemon).
 
 use crate::domain::shown_path;
-use crate::keys::{Error, KEY_LEN, Key, KeySource, label_key_name};
+use crate::keys::{Error, KEY_LEN, Key, KeySource, label_key_name, push_hex, read_secret};
 use data_encoding::BASE32_NOPAD;
 use sha2::{Digest, Sha256};
 use std::io::Write;
@@ -18,6 +18,9 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 const TOKEN_PREFIX: &str = "KLATCH-CRED-";
+
+/// The most a bundle file may hold (room for thousands of labels); a larger file is not one of ours.
+const BUNDLE_MAX: usize = 1 << 20;
 
 /// A bearer credential: 32 random bytes. The gateway keeps only its hash.
 pub struct Token(Zeroizing<[u8; KEY_LEN]>);
@@ -36,14 +39,28 @@ impl Token {
     }
 
     pub fn to_text(&self) -> Zeroizing<String> {
-        Zeroizing::new(format!("{TOKEN_PREFIX}{}", BASE32_NOPAD.encode(&*self.0)))
+        let mut s = Zeroizing::new(String::with_capacity(TOKEN_PREFIX.len() + 60));
+        self.push_text(&mut s);
+        s
+    }
+
+    /// Append the token's text to `out` (a wiped buffer with room, so nothing is copied through a plain String).
+    fn push_text(&self, out: &mut String) {
+        out.push_str(TOKEN_PREFIX);
+        BASE32_NOPAD.encode_append(&*self.0, out);
     }
 
     pub fn parse(text: &str) -> Option<Self> {
         let body = text.trim().strip_prefix(TOKEN_PREFIX)?;
-        let bytes = BASE32_NOPAD.decode(body.as_bytes()).ok()?;
-        let arr: [u8; KEY_LEN] = bytes.as_slice().try_into().ok()?;
-        Some(Self(Zeroizing::new(arr)))
+        let room = BASE32_NOPAD.decode_len(body.len()).ok()?;
+        let mut bytes = Zeroizing::new(vec![0u8; room]);
+        let n = BASE32_NOPAD.decode_mut(body.as_bytes(), &mut bytes).ok()?;
+        let mut arr = Zeroizing::new([0u8; KEY_LEN]);
+        if n != KEY_LEN {
+            return None;
+        }
+        arr.copy_from_slice(&bytes[..n]);
+        Some(Self(arr))
     }
 
     /// Whether this token is the one whose hash is `stored`, compared in constant time.
@@ -71,23 +88,15 @@ pub struct Bundle {
     pub label_keys: Vec<(String, Key)>,
 }
 
-fn hex(key: &Key) -> Zeroizing<String> {
-    let mut s = Zeroizing::new(String::with_capacity(KEY_LEN * 2));
-    for b in key.expose() {
-        s.push_str(&format!("{b:02x}"));
-    }
-    s
-}
-
 fn unhex(s: &str) -> Option<Key> {
     if s.len() != KEY_LEN * 2 {
         return None;
     }
-    let mut out = [0u8; KEY_LEN];
+    let mut out = Zeroizing::new([0u8; KEY_LEN]);
     for (i, o) in out.iter_mut().enumerate() {
         *o = u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok()?;
     }
-    Some(Key::from_bytes(out))
+    Key::from_slice(&*out)
 }
 
 fn bad(msg: impl Into<String>) -> Error {
@@ -97,13 +106,31 @@ fn bad(msg: impl Into<String>) -> Error {
 impl Bundle {
     /// Write the bundle to `path`, readable only by its owner from the first byte, refusing to replace a file.
     pub fn write(&self, path: &Path) -> Result<(), Error> {
-        let mut text = Zeroizing::new(String::new());
-        text.push_str("klatch-bundle 1\n");
-        text.push_str(&format!("member {}\n", self.member));
-        text.push_str(&format!("token {}\n", self.token.to_text().as_str()));
-        text.push_str(&format!("store {}\n", hex(&self.store_key).as_str()));
+        // every secret line is pushed piece by piece into one buffer sized up front: a formatting macro would leave
+        // each line in a plain String, and growing the buffer would leave its first part behind (#2248)
+        let size = 64
+            + self.member.len()
+            + (TOKEN_PREFIX.len() + 60)
+            + self
+                .label_keys
+                .iter()
+                .map(|(l, _)| 8 + l.len() + KEY_LEN * 2)
+                .sum::<usize>()
+            + KEY_LEN * 2;
+        let mut text = Zeroizing::new(String::with_capacity(size));
+        text.push_str("klatch-bundle 1\nmember ");
+        text.push_str(&self.member);
+        text.push_str("\ntoken ");
+        self.token.push_text(&mut text);
+        text.push_str("\nstore ");
+        push_hex(&mut text, self.store_key.expose());
+        text.push('\n');
         for (label, key) in &self.label_keys {
-            text.push_str(&format!("label {label} {}\n", hex(key).as_str()));
+            text.push_str("label ");
+            text.push_str(label);
+            text.push(' ');
+            push_hex(&mut text, key.expose());
+            text.push('\n');
         }
         std::fs::OpenOptions::new()
             .write(true)
@@ -124,7 +151,13 @@ impl Bundle {
                 meta.mode() & 0o777
             )));
         }
-        let text = Zeroizing::new(std::fs::read_to_string(path).map_err(|e| at(path, &e))?);
+        let raw = std::fs::File::open(path)
+            .and_then(|mut f| read_secret(&mut f, BUNDLE_MAX))
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::InvalidData => bad("the key bundle is too large to be one"),
+                _ => at(path, &e),
+            })?;
+        let text = std::str::from_utf8(&raw).map_err(|_| bad("the key bundle is not text"))?;
         let mut lines = text.lines();
         if lines.next() != Some("klatch-bundle 1") {
             return Err(bad(
