@@ -180,8 +180,15 @@ def test_continuous(metric, x, y, ax, ay, primary, exploratory, seed, resamples,
     return t
 
 
-Opts = collections.namedtuple("Opts", "primary seed resamples")
+Opts = collections.namedtuple("Opts", "primary seed resamples explicit", defaults=(False,))
 DEFAULT_PRIMARY = "units_completed"  # for a scenario whose file names none
+
+
+def _count_is_secondary(metric, opts):
+    """True for units_completed when it is a scenario's declared (or fallback) primary rather than the --primary choice: the
+    registered primary test of S2 and S4 is the completion rate (SPEC 15.5, owner decision 2026-12-05, #2210), so the units
+    completed count is still tested and reported but is not primary, not in the Holm family and not flagged primary."""
+    return metric == "units_completed" and not opts.explicit
 
 
 def _is_small(cx, cy):
@@ -219,7 +226,8 @@ def _pair_tests(runs, pair, cells, opts):
         x, y = cx["values"][m], cy["values"][m]
         if not x or not y:
             continue
-        tc = test_continuous(m, x, y, ax, ay, m == opts.primary, expl, opts.seed, opts.resamples)
+        tc = test_continuous(m, x, y, ax, ay, m == opts.primary and not _count_is_secondary(m, opts), expl, opts.seed,
+                             opts.resamples)
         if m == "wall_s":
             tc["p_without_censored"] = _p_without_censored(runs[ax], runs[ay])
         elif m == "cost_usd" and (cx["censored"] or cy["censored"]):
@@ -275,7 +283,7 @@ def analyse(records, primary=None, seed=DEFAULT_SEED, resamples=DEFAULT_RESAMPLE
         arms = sorted(by[sc])
         named = primary or primary_of(sc) or DEFAULT_PRIMARY
         cells = {a: cell_of(by[sc][a], records, (named,)) for a in arms}
-        tests = _scenario_tests(by[sc], arms, cells, Opts(named, seed, resamples))
+        tests = _scenario_tests(by[sc], arms, cells, Opts(named, seed, resamples, bool(primary)))
         total += len(tests)
         primary_tests += [t for t in tests if t["primary"]]
         out["scenarios"][sc] = dict(_scenario_entry(cells, tests), primary_metric=named)
