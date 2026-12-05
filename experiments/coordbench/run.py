@@ -133,7 +133,7 @@ class Suite:
         return rec
 
     def _mode(self):
-        return getattr(self.args, "billing_mode", None)
+        return getattr(self.args, "spend_route", None)
 
     def _billing(self):
         """The record's billing object for a real driver (never the credential): a subscription run's cost is an estimate
@@ -484,7 +484,7 @@ def _claude_driver(a, fx):
     why = route_problem((a.approval or {}).get("billing_mode"), os.environ)
     if why:
         return None, why
-    a.billing_mode = drivers.spend_route(os.environ)
+    a.spend_route = drivers.spend_route(os.environ)
     a.prereg = preregister.identity(a.preregistration)
     return drivers.ClaudeDriver(a.claude_bin, a.model, a.max_turns, a.max_run_usd / len(fx.agents), a.klatch_bin), None
 
