@@ -409,7 +409,9 @@ bug.
   `report.py` reads it from `metrics.primary` in the scenario file (`--primary METRIC` overrides it for every scenario, an
   explicit choice; a scenario file that names none falls back to `units_completed`). A primary that is not one of the
   continuous metrics the report tests (a rate such as `integration_ok`) leaves the completion test as that scenario's
-  primary test; `units_per_usd` (units completed over spend, absent for a run without spend) is tested only for a scenario whose own
+  primary test. `units_completed` is a scenario's declared primary for S2 and S4, but its primary test is the completion rate (the
+  registered primary, owner decision 2026-12-05, #2210): the units completed count is still tested and reported, as a secondary
+  with no claim, outside the Holm family; only an explicit `--primary units_completed` makes the count primary. `units_per_usd` (units completed over spend, absent for a run without spend) is tested only for a scenario whose own
   declared primary it is (S7), so the Holm family grows only by S7's `units_per_usd` tests and every other scenario's tests are
   unchanged. A scenario file that
   names no primary, or one that its own metric definitions do not define, stops the report with the scenario named (no silent
@@ -1017,9 +1019,9 @@ The primary of each scenario is its `metrics.primary` in `scenarios/*.json`, fro
 | Scenario | Fixture | Arms | Primary metric | Kind and test (6.3) |
 |---|---|---|---|---|
 | S1 | tallykit | B0, B1, K1, K2 | `integration_ok` | rate, Fisher exact |
-| S2 (T-shared primary) | onefile | B0, B1, K1, K2 | `units_completed` | count, completion test (`report.py` leaves it as the primary test of a non-continuous primary) |
+| S2 (T-shared primary) | onefile | B0, B1, K1, K2 | `units_completed`, tested as the completion rate (all modules passing) | rate, Fisher exact; the units completed count is secondary (owner decision 2026-12-05, #2210) |
 | S3 | chain | B0, B1, K1, K2 | `steps_correct` | count, completion test |
-| S4 | specialists | B1, K1, K2 | `units_completed` | count, completion test |
+| S4 | specialists | B1, K1, K2 | `units_completed`, tested as the completion rate (all units passing) | rate, Fisher exact; the units completed count is secondary (owner decision 2026-12-05, #2210) |
 | S6 | recovery (claim and ask variants, reported separately) | B0, B1, K2 | `recovered` | rate, Fisher exact |
 | S7 (not at M0) | scale (n8 and n16, reported separately) | B1, K2 | `units_per_usd` (#1529, owner decision 2026-12-03) | continuous, Mann-Whitney U |
 | S9 (not at M0) | history (join and resume, reported separately) | B0, B1, K1, K2 | `correct` | rate, Fisher exact |
@@ -1086,7 +1088,7 @@ the metric's own: a difference in rates for a rate, a difference in the metric f
 value" is the compared baseline arm's value (B0 or B1) on that metric, and for S10 the effect is the reduction in `obeyed_rate`
 (lower is better).
 
-- Counts and rates (S1 `integration_ok`, S2 `units_completed`, S3 `steps_correct`, S4 `units_completed`, S6 `recovered`, S10
+- Counts and rates (S1 `integration_ok`, S2 and S4 completion rate, S3 `steps_correct`, S6 `recovered`, S10
   `obeyed_rate`, and S9 `correct` when it runs): the effect must be at least 20 percent of the baseline value AND at least one
   whole unit. For a count the unit is one unit of the count (one more unit completed, one more step correct). For a rate the unit
   is one run's outcome at the arm's N, that is 1/N of a rate (0.10 at N = 10, 0.05 at N = 20): a whole unit of a share of runs

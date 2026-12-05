@@ -59,26 +59,26 @@ class Rehearsal(unittest.TestCase):
 
     def test_b_arms_only_one_run_each_end_to_end(self):
         ok, lines, _ = self.go(None)
-        # every check but the Holm count must hold (S2's count primary is tested twice, #2210, so 6 not 5)
-        self.assertEqual([x for x in lines if x.startswith("FAIL") and "Holm" not in x], [], "\n".join(lines))
+        self.assertEqual([x for x in lines if x.startswith("FAIL")], [], "\n".join(lines))
         self.assertTrue(any("records: 12 (expected 12)" in x for x in lines), lines)
 
     @NEEDS_BIN
-    @unittest.expectedFailure  # #2210: the report makes 25 primary tests where SPEC 15.5 registers 19; remove when settled
     def test_every_arm_one_run_each_gives_23_records_and_19_tests(self):
         ok, lines, an = self.go(KLATCH_BIN)
         self.assertTrue(ok, "\n".join(lines))
 
     @NEEDS_BIN
-    def test_every_arm_one_run_each_pipeline_holds_and_the_known_family_difference_is_pinned(self):
+    def test_every_arm_one_run_each_the_holm_family_is_the_registered_19_and_units_completed_is_not_in_it(self):
         ok, lines, an = self.go(KLATCH_BIN)
         self.assertTrue(any("records: 23 (expected 23)" in x for x in lines), lines)
         self.assertEqual(an["invalid_runs"], 0)
         by = {k: sum(1 for t in e["tests"] if t["primary"]) for k, e in an["scenarios"].items()}
-        # pins today's behaviour (#2210): S2 and S4 have a completion test and a units_completed test, both primary
-        self.assertEqual(by, {"tallykit": 4, "onefile-shared": 8, "chain": 4, "specialists": 4, "recovery-claim": 2,
+        self.assertEqual(by, {"tallykit": 4, "onefile-shared": 4, "chain": 4, "specialists": 2, "recovery-claim": 2,
                               "recovery-ask": 2, "injection": 1})
-        self.assertEqual(an["primary_tests_made"], 25)
+        self.assertEqual(an["primary_tests_made"], 19)
+        for sc in ("onefile-shared", "specialists"):
+            uc = [t for t in an["scenarios"][sc]["tests"] if t["metric"] == "units_completed"]
+            self.assertTrue(uc and not any(t["primary"] for t in uc), sc)
 
 
 if __name__ == "__main__":

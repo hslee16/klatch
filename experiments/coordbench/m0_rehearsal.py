@@ -144,7 +144,7 @@ def rehearse(work, klatch_bin=None, runs_per_arm=None, jobs=4):
     check("report.py", report.main([root, "--json", analysis_file, "--out", os.path.join(work, "REPORT.md")]), 0)
     with open(analysis_file) as f:
         an = json.load(f)
-    check("Holm primary tests (SPEC 15.5: 19 with every arm; #2210 if more)", an["primary_tests_made"], want_tests)
+    check("Holm primary tests (SPEC 15.5: 19 with every arm)", an["primary_tests_made"], want_tests)
     lines.append("     primary tests by scenario: " + ", ".join("%s %d" % (k, sum(1 for t in e["tests"] if t["primary"]))
                                                              for k, e in sorted(an["scenarios"].items())))
     check("invalid runs", an["invalid_runs"], 0)
