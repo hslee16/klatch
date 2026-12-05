@@ -30,16 +30,26 @@ RUN = "python3 experiments/coordbench/run.py"
 SCENARIOS = (("S1", (None,)), ("S2", ("shared",)), ("S3", (None,)), ("S4", (None,)), ("S6", ("claim", "ask")), ("S10", (None,)))
 BASELINES, KLATCH_ARMS = ("B0", "B1"), ("K1", "K2")
 QUESTIONS = (
-    "TO DECIDE (owner), SPEC 15.9: the budget figure and the caps it implies. The cost table gives about 197 USD central, band about "
-    "88 to 371 USD (173 USD central if S6 ran one variant only).",
+    "TO DECIDE (owner), SPEC 15.9: the budget figure and the caps it implies. SPEC section 15 is the M0 scope (owner decision "
+    "2026-12-05; SPEC 8.1 is superseded for M0, S5 is not in M0). The cost table (m0_cost.py, computed when this text is printed) "
+    "gives {runs} runs, central {central:.2f} USD, band {low:.2f} to {high:.2f} USD on Haiku ({central_s6_once:.2f} USD central if "
+    "S6 ran one variant only).",
     "Decided 2026-12-05 (#1380): in 15.6 a rate's 'one whole unit' is 1/N of a rate (0.10 at N = 10, 0.05 at N = 20), and S6 is "
-    "N = 10 per arm per variant, 60 runs (the SPEC 8.1 table counts 60).",
+    "N = 10 per arm per variant, 60 runs (SPEC 15.4 and the historical 8.1 table both count 60).",
     "Run B1 once first (the #1365 pilot)? B1 has never run: S1 B1 is derived from the other three arms and every other B1 cell is "
     "a planning figure (%d of the 20 cells have no real run).",
     "TO DECIDE (owner), after the pilot: the cap over the whole M0 (`plan_budget_usd` in the approval file, `--max-plan-usd` on "
     "every command). Each run.py call still enforces its own suite cap and starts its own count at 0, so the %d commands below "
     "are bound together only by the plan spend file; a number is not proposed here.",
 )
+
+
+def budget_question_figures():
+    """The figures of question 1, all from `m0_cost` (the central and band of SPEC section 15's 290 runs); none is typed here."""
+    t = m0_cost.totals()
+    s6 = [r for r in m0_cost.rows() if r["scenario"] == "S6"][0]["central"]
+    return {"runs": t["runs"], "central": t["central"], "low": t["low"], "high": t["high"],
+            "central_s6_once": t["central"] - s6 / 2}
 
 
 def _scenario(scn):
@@ -145,7 +155,9 @@ def render():
          "Model %s, suite id %s, seed %d. Costs are from `m0_cost.py` (real runs where there are any, SPEC 8.1 planning figures "
          "elsewhere); the suite caps are 1.25 times the planning figure of the call (SPEC 8.1) and the per-run caps are the scenario "
          "files'. Both are proposals the owner may change." % (MODEL, SUITE_ID, SEED), "", "## Questions for the owner", ""]
-    L += ["%d. %s" % (i, q % (len(cs) if "commands" in q else len(m0_cost.cells_without_real_data())) if "%d" in q else q) for i, q in enumerate(QUESTIONS, 1)]
+    figures = budget_question_figures()
+    qs = [QUESTIONS[0].format(**figures)] + list(QUESTIONS[1:])
+    L += ["%d. %s" % (i, q % (len(cs) if "commands" in q else len(m0_cost.cells_without_real_data())) if "%d" in q else q) for i, q in enumerate(qs, 1)]
     L += ["", "## The plan", ""] + _table(cs)
     L += ["", "%d runs in %d commands; Holm family of %d primary tests (%s). Note: each run.py call enforces its own suite cap (the "
           "caps above sum to %.2f USD; the central estimate is %.2f USD). One cap spans them all: `--max-plan-usd` with the plan "
