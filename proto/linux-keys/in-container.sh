@@ -39,7 +39,10 @@ fi
 
 cd /src/proto
 cargo test -q --locked -p klatch --lib keys::
-cargo test -q --locked -p klatch --test encrypted --test linux_headless
+if [ "${KLATCH_KEYS_KEYRING_ONLY:-0}" != 1 ]; then
+  # skipped under emulation, where the passphrase hashing in these takes over half an hour
+  cargo test -q --locked -p klatch --test encrypted --test linux_headless
+fi
 if [ "$variant" = bus ]; then
   cargo test -q --locked -p klatch --test linux_keyring -- --ignored
 fi

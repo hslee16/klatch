@@ -11,7 +11,8 @@
 #   keepassxc  KeePassXC as the Secret Service provider, the same way (#563). Not part of `all`.
 #   all    the four first variants, in that order (default)
 #   KLATCH_KEYS_PLATFORM=linux/amd64 runs every image under that platform (emulated on an arm64 host, with its own
-#          cache volumes); the output says what the container reports as its machine.
+#          cache volumes). KLATCH_KEYS_KEYRING_ONLY=1 skips the encrypted and linux_headless suites, which take over
+#          half an hour under emulation and do not touch the keyring.
 #   --bench  also measure key fetch and hook latency (#384) and print the numbers
 #   clean    remove the images and cache volumes this made
 #
@@ -36,7 +37,7 @@ for arg in "$@"; do
       exit 0
       ;;
     -h | --help)
-      sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -66,6 +67,7 @@ run_in() { # image, then the in-container arguments
     -v "$root:/src:ro" \
     -v "$target_vol:/home/tester/target" \
     -v "$registry_vol:/home/tester/.cargo/registry" \
+    -e KLATCH_KEYS_KEYRING_ONLY="${KLATCH_KEYS_KEYRING_ONLY:-0}" \
     "klatch-linux-keys:$image$suffix" "$@"
 }
 build_image() {
