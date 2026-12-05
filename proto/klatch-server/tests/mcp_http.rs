@@ -61,6 +61,11 @@ impl Drop for Dir {
 
 /// Issue a credential for `member` in the store of `dir` (this process reads the environment: the caller holds ENV).
 fn issue_credential(dir: &Dir, member: &str) -> String {
+    issue_credential_for(dir, member, 3600)
+}
+
+/// [`issue_credential`] with a life of `ttl` seconds (also the idle timeout).
+fn issue_credential_for(dir: &Dir, member: &str, ttl: i64) -> String {
     unsafe {
         std::env::set_var("KLATCH_HOME", dir.home());
         std::env::set_var("KLATCH_KEY_DIR", dir.home().join("keys"));
@@ -73,7 +78,7 @@ fn issue_credential(dir: &Dir, member: &str) -> String {
     let spec = klatch::gateway::CredentialSpec {
         member,
         clearance: "public",
-        ttl: 3600,
+        ttl,
         max_life: None,
         parent: None,
     };
@@ -904,4 +909,185 @@ fn sigterm_stops_the_server_promptly_in_the_middle_of_a_wait() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// replay of a captured request (#2267)
+//
+// What replay means here: the listener is plain TCP on loopback and the only proof on a request is the bearer
+// credential in its headers. A captured request is therefore the credential: resending the identical bytes works
+// exactly as long as the credential does, and not a moment longer. There is no nonce, so while the credential is live
+// the resent request is taken again (pinned below as a fact, not as a defence).
+
+/// The bytes of one request, as a recording of the wire would hold them.
+fn capture(target: (&str, &str), headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
+    let (method, path) = target;
+    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n");
+    for (n, v) in headers {
+        head.push_str(&format!("{n}: {v}\r\n"));
+    }
+    head.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+    let mut bytes = head.into_bytes();
+    bytes.extend_from_slice(body);
+    bytes
+}
+
+/// Send recorded bytes on a new connection, unchanged, and read the whole reply.
+fn replay(addr: SocketAddr, bytes: &[u8]) -> Reply {
+    let mut s = TcpStream::connect(addr).expect("connect");
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let _ = s.write_all(bytes);
+    let mut r = BufReader::new(s);
+    let (status, headers) = read_head(&mut r);
+    let mut body = String::new();
+    let _ = r.read_to_string(&mut body);
+    Reply {
+        status,
+        headers,
+        body,
+    }
+}
+
+fn revoke(member: &str) {
+    let store = klatch::member::custody::open_store(&klatch::member::db_path().unwrap()).unwrap();
+    let gateway =
+        klatch::gateway::Gateway::new(store, klatch::member::CliClock, klatch::gateway::AllowAll);
+    gateway
+        .admin_revoke_credential(&klatch::domain::Principal::unattributed("launcher"), member)
+        .unwrap();
+}
+
+/// A recorded `klatch_post` of `body` by `member`, as bytes.
+fn recorded_post(member: &str, token: &str, body: &str) -> Vec<u8> {
+    let b = bearer(token);
+    let rpc = json!({"jsonrpc":"2.0","id":9,"method":"tools/call",
+        "params":{"name":"klatch_post","arguments":{"room":"lobby","body":body}}})
+    .to_string();
+    capture(
+        ("POST", MCP),
+        &[
+            ("X-Klatch-Member", member),
+            ("Authorization", b.as_str()),
+            ("Content-Type", "application/json"),
+            ("Accept", "application/json, text/event-stream"),
+        ],
+        rpc.as_bytes(),
+    )
+}
+
+/// The bodies of `lobby` as a live member sees them.
+fn lobby_bodies(who: Who) -> String {
+    call(who, "klatch_history", json!({"room": "lobby", "last": 50}))["structuredContent"]
+        .to_string()
+}
+
+#[test]
+fn a_recorded_post_resent_after_its_credential_is_revoked_is_refused_and_posts_nothing() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Dir::new();
+    let t1 = issue_credential(&dir, "w-1");
+    let t2 = issue_credential(&dir, "w-2");
+    let s = Server::started(&dir, &[]);
+    for (m, t) in [("w-1", &t1), ("w-2", &t2)] {
+        assert_eq!(
+            call((s.addr, m, t), "klatch_join", json!({"room": "lobby"}))["isError"],
+            false
+        );
+    }
+    let bytes = recorded_post("w-1", &t1, "the original");
+    let first = replay(s.addr, &bytes);
+    assert_eq!(first.status, 200, "{}", first.body);
+    assert!(lobby_bodies((s.addr, "w-2", &t2)).contains("the original"));
+    revoke("w-1");
+    let again = replay(s.addr, &bytes);
+    assert_eq!((again.status, again.body.as_str()), (401, "unauthorized"));
+    // exactly one copy of the original is in the room: the replay added none
+    assert_eq!(
+        lobby_bodies((s.addr, "w-2", &t2))
+            .matches("the original")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_recorded_post_resent_after_its_credential_expired_is_refused_and_posts_nothing() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Dir::new();
+    let t1 = issue_credential_for(&dir, "w-1", 3);
+    let t2 = issue_credential(&dir, "w-2");
+    let s = Server::started(&dir, &[]);
+    for (m, t) in [("w-1", &t1), ("w-2", &t2)] {
+        assert_eq!(
+            call((s.addr, m, t), "klatch_join", json!({"room": "lobby"}))["isError"],
+            false
+        );
+    }
+    let bytes = recorded_post("w-1", &t1, "before it expired");
+    assert_eq!(replay(s.addr, &bytes).status, 200);
+    // the idle time of 3 s is counted from that last use
+    std::thread::sleep(Duration::from_millis(3600));
+    let again = replay(s.addr, &bytes);
+    assert_eq!((again.status, again.body.as_str()), (401, "unauthorized"));
+    assert_eq!(
+        lobby_bodies((s.addr, "w-2", &t2))
+            .matches("before it expired")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_recorded_request_resent_while_its_credential_is_live_is_answered_again_and_only_the_flood_rule_stops_a_post()
+ {
+    // FACTS, not a defence: a request carries no nonce or signature, so a bearer credential is all it proves. A
+    // recorded read is answered again as often as it is sent. A recorded post is refused when sent again inside the
+    // 60 s identical-repeat window, but that is the flood rule of `check_budget` (a one-character change passes, and
+    // the window ends); it is not replay protection (SECURITY.md, Replay).
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Dir::new();
+    let t1 = issue_credential(&dir, "w-1");
+    let t2 = issue_credential(&dir, "w-2");
+    let s = Server::started(&dir, &[]);
+    for (m, t) in [("w-1", &t1), ("w-2", &t2)] {
+        assert_eq!(
+            call((s.addr, m, t), "klatch_join", json!({"room": "lobby"}))["isError"],
+            false
+        );
+    }
+    let b = bearer(&t1);
+    let read = capture(
+        ("POST", MCP),
+        &[
+            ("X-Klatch-Member", "w-1"),
+            ("Authorization", b.as_str()),
+            ("Content-Type", "application/json"),
+            ("Accept", "application/json, text/event-stream"),
+        ],
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"klatch_history","arguments":{"room":"lobby","last":5}}})
+        .to_string()
+        .as_bytes(),
+    );
+    for _ in 0..2 {
+        let r = replay(s.addr, &read);
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert!(!r.body.contains("\"isError\":true"), "{}", r.body);
+    }
+    let post = recorded_post("w-1", &t1, "said once");
+    assert!(!replay(s.addr, &post).body.contains("\"isError\":true"));
+    let second = replay(s.addr, &post);
+    assert!(
+        second.body.contains("same as your message"),
+        "{}",
+        second.body
+    );
+    assert_eq!(
+        lobby_bodies((s.addr, "w-2", &t2))
+            .matches("said once")
+            .count(),
+        1
+    );
+    let changed = recorded_post("w-1", &t1, "said once!");
+    assert!(!replay(s.addr, &changed).body.contains("\"isError\":true"));
 }

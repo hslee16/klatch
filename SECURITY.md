@@ -118,6 +118,22 @@ Supported versions: the newest release only, the current practice and not a poli
     through ssh or mutual TLS (`clients/recipes/behind-a-tunnel.md`) is unsupported and unprotected.
 - **Human proof for administration.** Admin, launcher and keystore acts ask for the admin passphrase typed at the terminal
   (#1233); the bullet "Administering, launching and the keystore" above says how it works and what it does not stop.
+- **Replay (#2267).** A credential is a bearer token and there is no per-request nonce or signature on the local
+  transports, so a recorded request is as good as the credential and no better. What is tested: a recorded request or
+  exchange sent again after its credential was revoked or expired is refused and does nothing, on loopback HTTP
+  (`tests/mcp_http.rs`), the Unix socket (`tests/client_socket.rs`, the `identify` fails and the connection closes before
+  anything after it is read) and stdio (`klatch/tests/replay_stdio.rs`); request lines carry no credential, so fed to a
+  process of another identity they act as that identity, never as the worker; a recorded mutual TLS session sent again
+  to the listener completes no handshake and posts nothing, and the listener keeps no session cache and sends no tickets,
+  so resumption and 0-RTT early data never happen, for TLS 1.3 and 1.2 (`klatch-server/tests/tls_replay.rs`); the admin
+  passphrase is not a transferable proof (it is typed at a terminal, the unlock window lives in one process's memory,
+  a passphrase from a pipe, argument or environment is never read, and an unlock does not survive a change of
+  passphrase; see the tests named in `research/security-review-pack.md`). **Not refused:** while its credential is live a
+  recorded request is accepted again, with nothing to bind it to one use; an identical post inside 60 seconds is
+  stopped only by the flood rule, which is not replay protection (#2289). **Not covered by any test:** replay on
+  WebSocket and server-sent event streams, replay of a forwarded (ssh) session, a replay inside a live TLS connection by
+  someone who already holds the session keys, and replay of the admin unlock window within one `klatch admin shell`
+  (any admin command runs under one proof there, by design). The GitHub webhook intake has its own replay tests.
 - **In code.** Every public gateway operation is listed and a test fails if one reaches the store without asking the
   guard. Dependencies are checked for licence, advisories and sources, and a list of weak or home-grown crypto crates
   is refused.
