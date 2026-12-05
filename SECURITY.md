@@ -23,7 +23,7 @@ Supported versions: the newest release only, the current practice and not a poli
   changed, and `klatch doctor` warns while others can read the directory or a file, with the `chmod` commands.
 - **Keys.** On macOS the key is in a file readable only by you (the Keychain asks for a password whenever a program it
   has not seen reads an item, and an unsigned build is a new program each time, #480; an older login Keychain item is
-  read once, within 5 seconds, to migrate an install that predates 2026-11-14, and never written again). On Linux it is
+  read once, within 5 seconds, to migrate an install that predates 2026-11-14, never written again, and deleted when you run `klatch admin rotate-key` so a revoked key does not stay there; if the Keychain cannot be asked, klatch says which item to remove by hand, #2250). On Linux it is
   in the Secret Service where there is one, or in a file readable only by you (unattended workers, and machines without
   a keystore). On Linux, what was tested (in containers, Debian 12, aarch64, `proto/linux-keys/run.sh`): GNOME Keyring
   through `secret-tool` on a session bus works, including replacing and deleting a key, and the key never appears on a
@@ -98,7 +98,7 @@ Supported versions: the newest release only, the current practice and not a poli
   instead of the passphrase, and the command says so. The recovery code is never an argument (#2246): a command line
   is readable by every local user with `ps` and kept in shell history, so `recover` given a code as an argument
   refuses before anything is asked and without repeating what was given, and says to type it or pipe it. No admin
-  command takes key material or a passphrase as an argument (`restore` takes only the backup file's path; `scrub-add` still takes its terms as arguments, #2269). `recover` counts only when the code opens an existing encrypted store file (no store, an empty or a plaintext one is refused), and the `restore` prompt names the backup file. Whoever holds the code can already do both. These attempts have no failure limit (#1281).
+  command takes key material or a passphrase as an argument (`restore` takes only the backup file's path; `scrub-add` still takes its terms as arguments, #2269). `recover` counts only when the code opens an existing encrypted store file (no store, an empty or a plaintext one is refused), and the `restore` prompt names the backup file. Whoever holds the code can already do both. These attempts have the same failure limit as the passphrase, kept in a file beside the store (`<store>.recovery-fails`, #1281): three are free, then 30 seconds, doubling, up to 15 minutes, charged before the code is checked.
   Upgrading an existing install: until a passphrase is set every admin, launcher and keystore command refuses and
   says to run `klatch admin init-passphrase`; run it once, right after upgrading, in a terminal of your own. The old
   terminal and process-tree check is gone, not kept as a fallback.
@@ -310,6 +310,8 @@ Supported versions: the newest release only, the current practice and not a poli
   and a member's status are stored as plain text (inside the encrypted store, but readable by every principal that
   can read the board, `who` and the hook digest, whatever label it holds), so they must not carry secrets. A reason
   is meant to be a path or a ticket number (#378).
+- **Ask references are not sealed either.** An ask's references (`--ref`) are stored in the clear too: the snippet and the value of a reference are plain text inside the encrypted store, even in a sealed room (#2262). Keep secrets out of them.
+- **Text given as an argument is visible to `ps`.** Message text and other text given as a command argument is readable by every local user with `ps` while the command runs and stays in shell history; only key material and passphrases are kept off the command line (the recovery code and the passphrases are typed, #2246). Put nothing in an argument that other users of the machine must not read (#2262).
 - **Copies made before a label key rotated.** `klatch admin rotate-label-key` moves the live store and the archive
   files to the new key. A backup (`klatch admin backup`) or an archive copied elsewhere before the rotation keeps the
   old key's text, so a leaked old label key still opens those copies; remove them if that matters. Workers launched

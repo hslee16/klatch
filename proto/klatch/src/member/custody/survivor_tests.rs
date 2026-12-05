@@ -322,3 +322,92 @@ fn child_label_keys() {
     let ring = label_ring(&db, &["private".to_string(), "secret".to_string()]).unwrap();
     assert_eq!(ring.labels(), vec!["private", "secret"]);
 }
+
+/// A handle on an in-memory keystore that a test keeps, so it can look inside what a `FileFirst` was given as the
+/// older keystore of an install that predates the key file (the login Keychain on macOS). Never the real Keychain.
+struct SharedOlder(std::rc::Rc<crate::keys::MemoryKeys>);
+
+impl KeySource for SharedOlder {
+    fn get(&self, name: &str) -> Result<Option<Key>, crate::keys::Error> {
+        self.0.get(name)
+    }
+    fn put(&self, name: &str, key: &Key) -> Result<(), crate::keys::Error> {
+        self.0.put(name, key)
+    }
+    fn delete(&self, name: &str) -> Result<(), crate::keys::Error> {
+        self.0.delete(name)
+    }
+    fn describe(&self) -> &'static str {
+        "older keystore"
+    }
+}
+
+/// A key file home over `older`, as `default_source` makes on macOS.
+fn file_first_home(d: &Path, older: &std::rc::Rc<crate::keys::MemoryKeys>) -> KeyHome {
+    KeyHome {
+        source: Box::new(crate::keys::FileFirst::new(
+            FileKeys::new(&d.join("keys")),
+            Box::new(SharedOlder(older.clone())),
+        )),
+        name: NAME.into(),
+        warning: None,
+    }
+}
+
+#[test]
+fn rotating_removes_the_old_key_from_the_older_keystore_of_an_install_that_predates_the_key_file() {
+    let d = scratch("rot-older");
+    let db = d.join("klatch.db");
+    let older = std::rc::Rc::new(crate::keys::MemoryKeys::default());
+    // an install from before the key file: the store key is only in the older keystore
+    let old = Key::generate().unwrap();
+    older.put(NAME, &old).unwrap();
+    let kh = file_first_home(&d, &older);
+    drop(open_store_in(&db, &kh).unwrap());
+    assert!(same(&kh.source.get(NAME).unwrap().unwrap(), &old));
+    let new = rotate_key_in(&db, &kh).unwrap();
+    assert!(!same(&new, &old));
+    assert!(
+        older.get(NAME).unwrap().is_none(),
+        "the revoked key is still in the older keystore"
+    );
+    // so it cannot come back: with the key file gone, nothing answers for the store key
+    std::fs::remove_dir_all(d.join("keys")).unwrap();
+    assert!(kh.source.get(NAME).unwrap().is_none());
+}
+
+/// An older keystore that is stuck: it cannot be asked to remove anything.
+struct StuckOlder;
+
+impl KeySource for StuckOlder {
+    fn get(&self, _name: &str) -> Result<Option<Key>, crate::keys::Error> {
+        Ok(None)
+    }
+    fn put(&self, _name: &str, _key: &Key) -> Result<(), crate::keys::Error> {
+        Ok(())
+    }
+    fn delete(&self, _name: &str) -> Result<(), crate::keys::Error> {
+        Err(crate::keys::Error::Store("keychain: timed out".into()))
+    }
+    fn describe(&self) -> &'static str {
+        "stuck"
+    }
+}
+
+#[test]
+fn a_stuck_older_keystore_does_not_undo_a_rotation_that_has_happened() {
+    let d = scratch("rot-stuck");
+    let db = d.join("klatch.db");
+    let kh = KeyHome {
+        source: Box::new(crate::keys::FileFirst::new(
+            FileKeys::new(&d.join("keys")),
+            Box::new(StuckOlder),
+        )),
+        name: NAME.into(),
+        warning: None,
+    };
+    drop(open_store_in(&db, &kh).unwrap());
+    let new = rotate_key_in(&db, &kh).unwrap();
+    assert!(same(&kh.source.get(NAME).unwrap().unwrap(), &new));
+    drop(open_store_in(&db, &kh).unwrap());
+}
