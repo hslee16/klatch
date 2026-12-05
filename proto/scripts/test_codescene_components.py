@@ -113,6 +113,54 @@ class PartitionCheck(unittest.TestCase):
         self.assertFalse(m.glob_match("src/a/**", "src/ab/c.rs"))
 
 
+class FileListCheck(unittest.TestCase):
+    """check --file-list FILE --root-prefix PREFIX: offline partition check against a saved analysis file list (#1542)."""
+
+    def listing(self, lines):
+        d = tempfile.mkdtemp(prefix="cs-list-test.")
+        path = os.path.join(d, "files.txt")
+        with open(path, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        return path
+
+    def test_prefixed_list_that_is_a_partition_passes(self):
+        root, c = make_repo(GOOD_FILES, GOOD)
+        lst = self.listing(["klatch/src/a/x.rs", "klatch/src/b/y.py", "klatch/tools/t.sh", ""])
+        r = run("check", "--root", root, "--components", c, "--file-list", lst, "--root-prefix", "klatch")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_unmatched_file_is_reported_even_without_a_source_suffix(self):
+        root, c = make_repo(GOOD_FILES, GOOD)
+        lst = self.listing(["klatch/src/a/x.rs", "klatch/src/b/y.py", "klatch/tools/t.sh",
+                            "klatch/proto/THIRD-PARTY-LICENSES.txt"])
+        r = run("check", "--root", root, "--components", c, "--file-list", lst, "--root-prefix", "klatch/")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("klatch/proto/THIRD-PARTY-LICENSES.txt", r.stderr)
+        self.assertIn("in no component", r.stderr)
+
+    def test_doubly_matched_file_is_reported(self):
+        comps = GOOD + [{"name": "c", "patterns": ["src/a/x.rs"]}]
+        root, c = make_repo(GOOD_FILES, comps)
+        lst = self.listing(["klatch/src/a/x.rs", "klatch/src/b/y.py", "klatch/tools/t.sh"])
+        r = run("check", "--root", root, "--components", c, "--file-list", lst, "--root-prefix", "klatch")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("more than one", r.stderr)
+        self.assertIn("klatch/src/a/x.rs", r.stderr)
+
+    def test_list_without_the_prefix_matches_nothing(self):
+        root, c = make_repo(GOOD_FILES, GOOD)
+        lst = self.listing(["src/a/x.rs", "src/b/y.py", "tools/t.sh"])
+        r = run("check", "--root", root, "--components", c, "--file-list", lst, "--root-prefix", "klatch")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("src/a/x.rs", r.stderr)
+
+    def test_missing_list_file_is_a_clean_error(self):
+        root, c = make_repo(GOOD_FILES, GOOD)
+        r = run("check", "--root", root, "--components", c, "--file-list", "/nonexistent/list.txt")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+
 class Formats(unittest.TestCase):
     def test_csv_has_no_header_two_columns_one_line_per_glob(self):
         root, c = make_repo(GOOD_FILES, GOOD)
@@ -338,6 +386,9 @@ class Apply(unittest.TestCase):
         self.assertIn("refused the put", text)
         self.assertNotIn("no such project", text)
         self.assertIn("get of the same project", text)
+        self.assertIn("may not exist for this account", text)
+        self.assertIn("ui", text)
+        self.assertIn("#1542", text)
 
     def test_404_on_get_still_names_the_project_id(self):
         self.srv.force_status = {"GET": 404}
