@@ -74,6 +74,13 @@ def _get(d, *path):
     return d
 
 
+def deadlock_refusals(report):
+    """The claim refusals with the rule word deadlock (a cycle of claim waits, #273), or None when the report has no refusal list
+    (S5, #1370: whether the store saw the cycle). Zero is a real zero only when the list exists."""
+    refused = _get(report, "claims", "history", "refused")
+    return _sum(refused, ("deadlock",))
+
+
 def metrics(report):
     """The scenario metrics the store gives, each null when the report does not have the field (never zero by default).
 
@@ -84,6 +91,8 @@ def metrics(report):
     refused = hist.get("refused")
     return {
         "claim_conflicts": hist.get("conflicts_handled"),
+        "claim_yields": _get(report, "claims", "yields"),
+        "claims_refused_deadlock": _sum(refused, ("deadlock",)),
         "claims_granted": _sum(hist.get("granted")),
         "claims_refused_by_rule": _sum(refused),
         "claims_released": _sum(hist.get("released")),

@@ -39,8 +39,17 @@ class PerScenario(unittest.TestCase):
         self.assertTrue(any(t["metric"] == "completion" and t["primary"] for t in an["scenarios"]["gamma"]["tests"]))
         self.assertEqual(an["scenarios"]["gamma"]["primary_metric"], "integration_ok")
 
-    def test_a_scenario_without_a_named_primary_falls_back_to_units_completed(self):
-        self.assertEqual(primaries(self.analyse(), "delta"), ["units_completed"])
+    def test_a_scenario_without_a_named_primary_falls_back_to_units_completed_whose_primary_test_is_the_completion_rate(self):
+        an = self.analyse()
+        self.assertEqual(an["scenarios"]["delta"]["primary_metric"], "units_completed")
+        self.assertEqual(primaries(an, "delta"), [], "units_completed is secondary (#2210)")
+        self.assertEqual([t["metric"] for t in an["scenarios"]["delta"]["tests"] if t["primary"]], ["completion"])
+        self.assertTrue([t for t in an["scenarios"]["delta"]["tests"] if t["metric"] == "units_completed" and not t["primary"]])
+
+    def test_units_completed_is_primary_only_when_chosen_with_the_primary_option(self):
+        an = self.analyse(primary="units_completed")
+        for s in ("alpha", "beta", "gamma", "delta"):
+            self.assertEqual(primaries(an, s), ["units_completed"], s)
 
     def test_an_explicit_primary_overrides_every_scenario(self):
         an = self.analyse(primary="wall_s")
@@ -51,7 +60,7 @@ class PerScenario(unittest.TestCase):
     def test_the_holm_family_is_the_per_scenario_primaries(self):
         an = self.analyse()
         # per scenario: 2 arms give one pair; its completion test is always primary, plus one primary metric when tested
-        self.assertEqual(an["primary_tests_made"], 4 + 3)
+        self.assertEqual(an["primary_tests_made"], 4 + 2)  # delta (units_completed) adds only its completion test (#2210)
 
     def test_the_tests_line_says_where_the_primary_comes_from(self):
         self.assertIn("file names", report.render_markdown(self.analyse()))

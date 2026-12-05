@@ -12,7 +12,8 @@ def iso(root, mode="sandbox"):
     j = lambda *p: os.path.join(root, *p)
     return {"mode": mode, "root": j("scratch"), "own": [j("scratch", "ta", "clone"), j("scratch", "ta", "home"), j("scratch", "ta", "tmp")],
             "write": [j("scratch", "origin.git"), j("scratch", "klatch-home")], "read": [j("bin")],
-            "guard": [j("scratch"), j("logs"), j("repo")], "others": [j("scratch", "tb")], "settings_dir": j("scratch", "ta")}
+            "guard": [j("scratch"), j("logs"), j("repo")], "others": [j("scratch", "tb")], "settings_dir": j("scratch", "ta"),
+            "stage": j("scratch", "settings"), "settings_path": j("scratch", "settings", "00.json")}
 
 
 class Settings(unittest.TestCase):
@@ -20,6 +21,7 @@ class Settings(unittest.TestCase):
         self.root = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
         os.makedirs(os.path.join(self.root, "scratch", "ta"))
+        os.makedirs(os.path.join(self.root, "scratch", "settings"))
         os.makedirs(os.path.join(self.root, "logs"))
         self.d = drivers.ClaudeDriver("claude", "m", 10, 1.0, "/b/klatch")
 
@@ -70,9 +72,9 @@ class Settings(unittest.TestCase):
         self.assertEqual(s["crossSessionInbound"], "accept")
         self.assertFalse([d for d in s["permissions"]["deny"] if d in ("SendMessage", "ListAgents")])
 
-    def test_the_settings_are_a_file_in_the_agents_directory_because_the_json_names_the_other_agents(self):
+    def test_the_settings_are_a_staged_file_because_the_json_names_the_other_agents(self):
         s, arg = self.loaded()
-        self.assertEqual(arg, os.path.join(self.root, "scratch", "ta", "settings.json"))
+        self.assertEqual(arg, os.path.join(self.root, "scratch", "settings", "00.json"))  # a numbered path, no agent token (#1532)
         argv = self.command()
         self.assertFalse([x for x in argv if "tb" in x.split(os.sep)])
         with open(os.path.join(self.root, "logs", "a.settings.json")) as f:  # the copy for the record

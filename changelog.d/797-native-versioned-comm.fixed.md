@@ -1,0 +1,1 @@
+- Session discovery now recognises a native-installer Claude Code started by its resolved path (`.../claude/versions/X.Y.Z`), whose `ps -o comm=` on Linux is the bare version (observed with 2.1.337) instead of `claude` (#797).

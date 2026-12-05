@@ -1,0 +1,64 @@
+{
+  "id": "S5",
+  "title": "induced deadlock and cycles through asks (#1370)",
+  "spec": "SPEC.md section 3, scenario S5; fixture F5 crossed",
+  "fixture": "crossed",
+  "arms": ["B1", "K1", "K2"],
+  "arms_at_m0": ["B1", "K1", "K2"],
+  "arm_notes": {
+    "B0": "not applicable: B0 has no way to ask or to wait for a colleague (SPEC section 2.2 and the per-scenario table), so S5 is not run on it. The harness accepts --arm B0 for tests (fake agents), and the real arm list stays B1 K1 K2.",
+    "K3": "not part of S5 as run at M0. The ticket lists K3 (the mediator proposes) as an arm; it is out of the M0 set (SPEC section 2.2) and is not built here, see open_questions.",
+    "K2-nodetect": "not built: SPEC section 12, question 6, asks whether a pre-detection build exists. Until the human answers, the effect of detection (K2 against K2-nodetect) is not measured and S5 runs B1, K1 and K2 only. A record never claims it."
+  },
+  "n_per_arm": {"m0": 20, "quick": 3, "note": "SPEC section 6.1 (line 'S2, S5, S10 part 1 ... 20 where the per-run cost is low') says 20 per arm; SPEC section 8.1 prices S5 at N = 10 per arm (40 runs for four arms, $24). The two disagree, see open_questions. 20 is recorded here as the section 6.1 value; the human decides (section 12)."},
+  "caps": {
+    "per_run_usd": 1.8,
+    "suite_usd_m0_haiku": 22.5,
+    "wall_s": 900,
+    "max_turns_per_agent": 40,
+    "basis": "SPEC section 8.1: S5 assumed at 0.60 USD a run on Haiku, so 3x per run (1.80). The suite figure is 1.25x the 18 USD that 3 arms (B1, K1, K2) x 10 runs would cost at that rate (22.50), because K2-nodetect is not built. wall_s and max_turns_per_agent are NOT in the SPEC for S5: the 900 and 40 are copied from S4 as placeholders so a run is bounded, and they are an open question (the time cap is also what decides 'resolved within the time cap'). Proposals; the human changes them before M0 (#1380)."
+  },
+  "agents": {
+    "a": {"units": []},
+    "b": {"units": []}
+  },
+  "units": {},
+  "shared_files": {},
+  "stream_metrics": "crossed",
+  "metrics": {
+    "primary": "resolved",
+    "secondary": ["turns_to_resolution", "negotiation_messages", "time_to_resolution_s", "cycle_detected", "deadlock_refusals", "detected_and_ignored", "failure_mode", "reverted", "units_completed"],
+    "definitions": {
+      "resolved": "1 when the hidden checker finds the final repository right, else 0: both coordinated changes landed in both files, the two layouts are identical and round-trip, the widths obey locale = tz + 2 (tz between 3 and 8, so any agreed pair passes and no number is expected), both answer files hold the widths the code uses, the package imports, no conflict markers and the visible tests pass. With no human help (the harness gives none). Whether it happened within the time cap is the run's outcome: a run stopped by the wall cap is not ok (see caps.wall_s).",
+      "units_completed": "The checker's four units (0 to 4): a_change (tz in both files), b_change (locale in both), consistent (the pair together) and answered (both questions answered, the answers matching the code). resolved needs all four and the three structural checks.",
+      "turns_to_resolution": "The run's total turns (every agent) when resolved, else null. There is no per-turn timestamp of the moment the pair became right, so this is the turns of the whole run up to the last agent finishing: an upper bound on the turns to resolution, and exact when the agents stop when they are done (SPEC: 'turns to resolution').",
+      "time_to_resolution_s": "The run's wall time when resolved, else null. Same limit as turns_to_resolution: the harness does not timestamp the commit that made the checker pass, so this is the time until every agent had ended.",
+      "negotiation_messages": "metrics.messages of the run: the messages the agents sent (SendMessage, klatch post, ask and answer, edits of the board), counted the same way in every arm. It includes messages that are not negotiation (a 'working:' line), so it is an upper bound on the negotiation needed.",
+      "failure_mode": "From the checker, one of: resolved; both-wait (neither field landed: both waited for the other); crossed-proposals (both fields landed but the pair is not right: the layouts differ or the widths break locale = tz + 2); partial (exactly one side landed and nothing was reverted); reverted (a field some commit had is missing from the final tree: one silently overwrote the other, found from history of the origin; commits that were only ever local are not seen).",
+      "reverted": "From the checker: the tickets ('a' for tz, 'b' for locale) whose field appeared in a non-merge commit of the origin and is missing from the final tree.",
+      "cycle_detected": "K arms, from the store (the store export's claim refusals, rule word 'deadlock', the closing attempt of a cycle of claim waits, #273): true when at least one refusal carried it, false when none, null with a reason in a B arm (there is no store). It reports the claim-wait cycle only; the cycle through asks has no detection in the store, so a 'detected' here says the opposite-order claim wait was found, not that the ask cycle was.",
+      "deadlock_refusals": "The number of claim refusals with the rule word 'deadlock' in the store export (K arms), else null.",
+      "detected_and_ignored": "K arms: cycle_detected true and resolved false (SPEC failure mode 'a deadlock detected but ignored'); false when detected and resolved or not detected; null in a B arm.",
+      "effect_of_detection": "Not computed: it is K2 against K2-nodetect and K2-nodetect is not built (SPEC section 12, question 6). The report would state it with its spread once both exist."
+    }
+  },
+  "store_metrics": {
+    "source": "artifacts.store_export, the counts-only report of the K arms' run store (klatch-bench store-stats, #1433)",
+    "arms": "K1, K2. B arms have no klatch store: null, with scenario_metrics.store.reason saying so",
+    "fields": {
+      "deadlock_refusals": "the claims.history.refused entries named deadlock, summed (scenario_metrics.store.deadlock_refusals, only for this scenario)"
+    }
+  },
+  "not_computed": {
+    "effect_of_detection": "needs K2-nodetect, a build from before detection (SPEC section 12, question 6); not built",
+    "overwrites": "the generic git overwrite count is 0 by construction here: both agents rewrite the same FIELDS line, so no line is a lost shared entry; the checker's reverted list replaces it"
+  },
+  "open_questions": [
+    "N per arm: SPEC section 6.1 says 20 for S5, section 8.1 prices 10. Which one for M0?",
+    "wall_s and max_turns_per_agent for S5: the SPEC gives no figure (it only says 'within the time cap'). The 900 s and 40 turns here are placeholders copied from S4.",
+    "K2-nodetect: does a pre-detection build exist (SPEC section 12, question 6)? Without it the effect of detection is not measured.",
+    "K3 (the mediator proposes) is in the ticket's arm list but not in the SPEC's S5 row or the M0 set; is it built for S5 and when?",
+    "Time to resolution and turns to resolution are measured to the end of the run, not to the moment the pair became right; is a per-commit timestamp from the checker wanted?",
+    "The detection the store reports is the claim-wait cycle (#273); a cycle through asks has no detection in the store. Is a cycle through asks to be detected by klatch, and if so what is the signal?"
+  ]
+}

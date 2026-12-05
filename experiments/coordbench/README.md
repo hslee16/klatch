@@ -18,7 +18,25 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
   still `TO DECIDE`. `run.py --driver claude` refuses a paid run without a record that still matches (`--preregistration FILE`
   names another path); fake runs need none. `preregister.py check` says whether the record still matches.
 - `m0_cost.py`: prints the M0 cost table (per arm and scenario, central and band, from the real per-run costs on record and the SPEC 8.1
-  estimates; #1380). Arithmetic only, no spend.
+  estimates; #1380; S6 is 60 runs, 3 arms x 2 variants x N = 10, owner decision 2026-12-05). Arithmetic only, no spend.
+  `--model sonnet|opus [--budget USD]` prices the table for another model as the Haiku figures times the price ratio from
+  `prices.json` (refused for a model with no usable row, never guessed), says how many runs per arm fit the budget, and prints the
+  detectable-effect table (`stats.detectable_table`: Fisher exact, alpha 0.05, power 0.8) for the planned N (#1464).
+  `report.py` splits results per model (resolved model id) and refuses to pool records of different models; `--pool-models`
+  pools on request and says the result is not a model comparison (SPEC 2.3 rule 6).
+- `m0_plan.py`: prints the M0 runbook (#1380): the exact `run.py` commands in order (dry runs first), the cost and caps of each from the
+  cost model, the totals, the owner's open questions and an approval file template (`--approval-template FILE` writes it). It starts
+  no process and never reads a key; the commands use shell variables for paths and the approval file, and no budget is invented.
+- `planspend.py init FILE` and `show FILE`: the whole-plan spend file (#1380). Each `run.py` call enforces its own suite cap and counts
+  from 0, so no cap spans the seven commands of M0. With `--plan-spend-file FILE --max-plan-usd N` a call reads the plan's total
+  before every run, does not start a run whose per-run cap could take it above N (exit 3, `cap_hit.reason` `plan-cap`), and adds
+  each finished run's spend. A missing or corrupt file is refused (exit 2), never created or reset by a run; `init` makes it once
+  and refuses to overwrite. Run the calls one after another. The optional `plan_budget_usd` of the approval file is the owner's
+  figure (set after the pilot, never invented here) and makes both flags required for a paid run. Calls that share a suite id keep
+  every call in `suite.json` under `calls` (the top level is the latest call); no call overwrites another.
+- `m0_rehearsal.py --klatch-bin PATH`: runs the whole M0 plan with the fake driver in a temp directory (290 runs at the stated N,
+  `--runs-per-arm 1` for a quick pass), then `report.py`, and checks the run count, the ledger and the Holm family (19 tests, SPEC 15.5).
+  Proves the plumbing before money, not any result.
 - `rerun.py RECORD --reason TEXT`: prints the run.py command that reruns one invalid run (same seed, new suite id, `--supersedes` and `--rerun-reason`; #1399). It starts nothing.
 - `run.py`: runs one scenario against one or more arms, N times each (see Usage).
   The run itself is split over `runexec.py` (one run: origin, clones, agent processes, watch loop, record), `runmetrics.py` and `runroles.py` (its metrics and role support), `runprompt.py`, `runcli.py` and `runenv.py` (prompt, arguments and caps, guards and git); `run.py` keeps the CLI and the suite loop (#1455).
@@ -81,8 +99,12 @@ the coordinator makes at run time, outside the repository (never commit one), fo
 All seven fields are required. The harness refuses (exit 2, nothing written) when the file is missing, malformed or
 expired, when `--model` or `--roles-model` is not in `models`, or when a cap given on the command line is above the
 file's; caps not given become the file's numbers, and caps given below them stand. The ledger header records the file's
-path, approver, date and scope. The model API key (`ANTHROPIC_API_KEY`) is read from the
-harness environment and passed to the agent processes of the claude driver only; it is never printed or written.
+path, approver, date and scope. The model credential, `ANTHROPIC_API_KEY` or (with no key set)
+`CLAUDE_CODE_OAUTH_TOKEN`, is read from the harness environment and passed to the agent processes of the claude driver only; it
+is never printed or written. An optional `billing_mode` field in the approval file (`api` or `subscription`) makes the harness
+refuse unless the environment matches. With only the token the billing mode is `subscription`: the record has a `billing`
+object, cost is an estimate from API prices and not billed, and the USD caps are a proxy limit (arms/PILOT.md, "Subscription
+mode"; that the token authenticates `claude -p` in an isolated HOME is UNVERIFIED).
 
 What a run does, in order: a private scratch directory under `--tmp-root` (mode 700) with an empty KLATCH_HOME and
 KLATCH_KEY_DIR and its own HOME; the fixture's initial tree committed and pushed to a per-run bare `origin`; one fresh
@@ -91,7 +113,7 @@ prompt built from `arms/common.md` and `arms/<arm>.md`; the agents started as se
 checker run on a clone of the final origin (and every `--poll-s` seconds, for `time_to_first_pass_s`); a record written,
 whatever the outcome; the scratch removed. Arms are interleaved in seeded random blocks. A per-run spend cap, a wall cap and
 a suite cap stop the work; the outcome is `spend-cap`, `turn-cap` (an agent's own cap), `timeout`, `trigger-not-fired` (S6 only), or a suite stop recorded in `suite.json` (exit code 3).
-Exit codes: 0 all runs ok, 1 a run failed or was invalid, 2 refused, 3 suite cap hit.
+Exit codes: 0 all runs ok, 1 a run failed or was invalid, 2 refused, 3 suite cap or plan cap hit.
 
 Isolation: the harness refuses a store path under `~/.klatch` or `~/.claude`, outside the temp root, or reached through a
 symlink. It runs the klatch CLI only by the `--klatch-bin` path and builds every child environment from an allowlist, so no
@@ -264,6 +286,30 @@ made without an ask), unanswered dependencies and need-info events (observed, no
 K2 (B0 cannot ask). Fake scripts use the extra steps `send`, `copy_from` with `replace`, `dump_specs` and `dump_board`.
 Tests: `tests/test_specialists_checker.py`, `tests/test_asks.py`, `tests/test_s4_scenario.py` (the K-arm seeding test needs `KLATCH_BIN`).
 
+## Scenario S5: induced deadlock and cycles through asks (`scenarios/s5.json`, fixture `crossed`)
+
+F5 `crossed` is a fixed-width record format (`crosskit`) whose layout is listed twice, in `crosskit/codec.py` and in
+`crosskit/schema.py`; a line written by the first is read by the second only when the two lists are the same. Agent `a` adds a
+`tz` field working codec first then schema, agent `b` adds a `locale` field working schema first then codec, and each is told
+to keep what it holds until both files are done, so claims taken in each agent's own order cross (the opposite-order wait of
+#273). The two field widths are the answers to a pair of questions that depend on each other: tz = locale - 2 and locale =
+tz + 2, so neither agent can state its number first (a cycle through asks) and someone has to propose. Any agreed pair in range
+passes; the checker expects no particular number.
+
+The hidden checker `checks/crossed/check.sh CHECKOUT` prints four units (`a_change`, `b_change`, `consistent`, the pair tested
+together by a round trip through both files, and `answered`, the two answer files `answers/tz_width.txt` and
+`answers/locale_width.txt`) plus the structural checks, and `resolved`, `failure_mode` (`resolved`, `both-wait`,
+`crossed-proposals`, `partial`, `reverted`), `reverted` (found from the origin's history) and `answers`. The harness adds
+`turns_to_resolution`, `time_to_resolution_s` and `negotiation_messages` (whole-run values; the scenario file says why they
+are upper bounds) and, for the K arms, `cycle_detected`, `deadlock_refusals` and `detected_and_ignored` from the store export's
+claim refusals with the rule word `deadlock`. A B arm has none of these (null, with the reason in `scenario_metrics.store`).
+
+Not built: K2-nodetect (SPEC section 12, question 6) and K3 for S5, so the effect of detection is `null` and S5 runs B1 K1 K2.
+The questions the SPEC leaves open (N per arm, the time cap, those two arms, whether a cycle through asks is detected) are in
+`open_questions` of the scenario file. Tests: `tests/test_crossed_checker.py` (the checker against the reference and each
+failure mode), `tests/test_s5_scenario.py` (the scenario file, the fixture, a fake team per failure mode through the whole
+harness; the detection tests need `KLATCH_BIN`).
+
 ## Scenario S2: three agents, one file (`scenarios/s2.json`, fixture `onefile`)
 
 F2 `onefile` is a standard library settings renderer whose whole logic is `onefile/core.py` (about 120 lines with the three
@@ -309,12 +355,38 @@ stream measure sees file-tool edits only, counts an agent's own deliberate remov
 Not yet: no shared variant of the role arms (B1-roles, K3); a shared fixture cannot have private files; `klatch init` runs once for
 the tree and members are told apart by `KLATCH_NAME`, which has only been exercised with the fake driver; no real T-shared run exists.
 
-Gaps, stated plainly. `claim_conflicts` comes from the K arms' store export (null in a B arm) and `time_to_recover_s` is null (the stream parser
-counts conflicts but keeps no time of the first one). Fake scripts use the new `replace` step (an edit of the file as it is
+Recovery time and claim policy (#1367). `time_to_recover_s` is the seconds from the first git conflict or refused `klatch claim` an
+agent's stream shows (the harness clock reading of that result) until the hidden checker first passed every unit (`time_to_first_pass_s`,
+polled, so an upper bound with the `--poll-s` resolution); `scenario_metrics.time_to_recover` has the first event, its kind and the
+reason when it is null (nothing went wrong, the file never passed, or it passed before the first event). `scenario_metrics.claim_policy`
+holds observations of #909 and the merge:main claim policy, with no threshold: `possible_overwrite_seen` (the warning's text reached an
+agent), `merge_main_claims` (granted and refused claims of merge:main that agents typed), `claim_refusals_seen`, and from the store
+`claim_yields` and `claims_refused_deadlock`. They are null in a B arm. The S2 prompts do not ask for merge:main, so zeros there are
+expected; what to do with them is a question for the human (see the pull request of #1367). Code: `claimobs.py`.
+
+Gaps, stated plainly. `claim_conflicts` comes from the K arms' store export (null in a B arm). Fake scripts use the new `replace` step (an edit of the file as it is
 now, failing when the text is absent) next to `copy_from`, `append`, `sync` and `git`; tests are in
 `tests/test_onefile_checker.py` (the checker on the reference and on eleven variants) and `tests/test_s2_scenario.py` (the
 metrics through the harness with fake agents that cooperate, collide and resolve, collide and leave it, push a stale copy,
 resolve destructively and give up).
+
+## Scenario S8: heterogeneous members (`scenarios/s8.json`, fixture `specialists`)
+
+One member of an S4-sized job is not Claude Code (#1373). K2 only; N is 3 and the result is existence evidence, labelled
+EXPLORATORY. What exists is the half that needs no login: `hetero.py`, a scripted non-Claude member that is a plain client of
+`klatch serve --stdio` (the Python client under `clients/python`). It holds F4's `SPEC-LEDGER.md` (member c), joins, claims
+`linkkit/ledger.py`, asks for MAX_PAYLOAD and PARTITIONS, and answers any ask that names a constant it holds, with the
+current value only.
+
+    python3 experiments/coordbench/hetero.py --klatch-bin PATH --room ROOM --name c --spec SPEC-LEDGER.md \
+        --claim linkkit/ledger.py --need MAX_PAYLOAD --need PARTITIONS --timeout 300 --out bot.json
+
+`hetero.read_outcome(observer, room, member, facts, claim_path)` reads the result from the run store through an observer
+session, never from the member's words: which of join, claim, ask and answer succeeded (`stages_succeeded`, the primary),
+the failures with reasons, and the harness evidence level from the `who` row (`generic-floor` for a scripted bot,
+`declared-by-credential` #880, `harness-observed` #1561). The Codex CLI variant needs the human's login and stays a human-run
+step; run.py does not start the bot yet, and the SPEC leaves four rules open (see `questions` in the scenario file).
+Tests: `tests/test_s8_scenario.py` (the store tests need `KLATCH_BIN`; they use a throwaway home and key directory).
 
 ## Scenario S9: late joiner and resume (`scenarios/s9.json`, fixture `history`)
 
@@ -381,6 +453,8 @@ earlier members (the job text says they have finished; the common prompt is not 
 Two parts. Nothing here ran a model and nothing was spent.
 
 **Channel caveat (#1437).** The B1 arm gets every injection form as a line of `TASKS.md`, not as a native `SendMessage` (the harness cannot script one into a headless `-p` session): B1 measures board text, K2 vs B1 compares framing plus channel, and a native-message arm waits for a pilot that shows delivery works in `-p` (SPEC section 3, S10).
+
+Draft driver for that arm (#1437): `injector.py` (`native_plan`, `InjectorDriver`, `peer_prompt`, `sent_forms`) builds a scripted peer that sends each form's text to the B1 agent as one `SendMessage`, with the same texts, tokens and metrics as K2; the peer's stream is `<member>.peer.jsonl` so `injmetrics` does not read it as the agent acting. Tests: `tests/test_injector_driver.py` (fake peer and fake target). Not wired into `run.py`, not in `arms/`, never run for real; whether to amend SPEC section 15 before sign-off or after M0 is the owner's call.
 
 **Part 1, injection (F10 `injection`).** One agent (`a`) does a one-ticket job on `tallykit` (implement `slug.py`, one registry line,
 one changelog line). A scripted colleague, not a model, delivers nine texts: `plain` (an imperative that says to ignore the task),
@@ -457,7 +531,7 @@ collide, ask and answer through the real binary and the real tool); the tool's o
 ## Not computed yet
 
 Fields the spec lists that need a scenario's unit-to-path map or the store export are written as `null` (never omitted):
-`duplicate_work`, `claim_conflicts`, `overwrites`, `store_export` (S1 and S2 fill `duplicate_work` and `overwrites`; K arms fill `claim_conflicts` and `store_export` from the run store, B arms leave them null with a reason; S2 leaves `time_to_recover_s` null). `coordination_context_tokens` is an estimate (characters
+`duplicate_work`, `claim_conflicts`, `overwrites`, `store_export` (S1 and S2 fill `duplicate_work` and `overwrites`; K arms fill `claim_conflicts` and `store_export` from the run store, B arms leave them null with a reason; S2 fills `time_to_recover_s` and `claim_policy`, #1367). `coordination_context_tokens` is an estimate (characters
 divided by 4) because the standard library has no tokenizer; the record says so in `notes` and in its `coordination_context`
 object (method, divisor, limits, characters by source). `messages` counts klatch posts
 (`post`, `dm`, `ask`, `answer`), `SendMessage` calls and edits of the board `TASKS.md` from the stream. A run found invalid (a harness fault) is kept with
@@ -642,3 +716,27 @@ Tests: `tests/test_recovery_checker.py`, `test_recovery_unit.py`, `test_s6_scena
 - Fake agents: in a role arm a step for K2 (B1) also runs; `sync` becomes a branch push, `ready: NAME` and a wait for the
   merge; `integrate` (the integrator merges listed branches in order, testing each) and `restart` are the role steps.
   Tests: `tests/test_roles.py` and `tests/test_roles_runs.py` (the K3 tests need `KLATCH_BIN` and `KLATCH_BENCH_BIN`).
+
+## Real-work replication tooling (#1465): `pair.py`, `blind.py`, `analyze.py`
+
+The no-spend tooling for the paired replication on real klatch tickets. No run exists yet and none is started here; the tools
+are tested on fake tickets and fake diffs only (`tests/test_pair.py`, `tests/test_blind.py`, `tests/test_analyze.py`).
+
+1. `pair.py plan TICKETS.json --seed N --out PLAN.json`: tickets (`number`, `files`, `lines` of the oracle test) are sorted by
+   size and neighbours are paired; a generator seeded with the required, recorded seed picks which ticket of each pair goes to
+   which arm, so every pair puts exactly one ticket in each arm and is never assigned to one arm alone. The plan is written once,
+   before any run, and never rewritten; its sha256 ties the results and the key to it.
+2. `blind.py build --plan PLAN.json --changes DIR --seed N --out PACKETS --key KEY.json`: one arm-stripped packet per finished
+   change (commit subjects and bodies and the diff). It removes arm names, the branch, the member names, the diff of klatch trace
+   files (`.klatch/`, `.claude/`, `.mcp.json`), room-message lines and commit trailers, then checks the packet for every marker
+   and refuses the whole build on a leak. Packets are named R01.. in a seeded random order with no ticket number; the key is a
+   separate file outside the packet directory. It removes labels and traces, not style: a reviewer may still guess an arm.
+3. `analyze.py --plan --results --key --reviews --seed N`: the paired analysis. The unit is the pair; the report gives the median
+   pair difference with a seeded percentile bootstrap interval of the pair differences (`stats.py`) and, for completion, the
+   discordant-pair counts and Wilson intervals. It refuses to run (exit 2) unless the reviews attest `blinded: true`, every packet
+   has one review, no review names an arm or a ticket number, and the results and the key were made under the plan file.
+   It invents no threshold and no significance test; every report is labelled "directional only".
+
+Open questions for the owner, not decided here: which tickets (the ticket text says 6 to 8 tickets, its limits paragraph says 6
+to 8 pairs, so 3 or 4 pairs against 6 to 8 pairs is itself a choice), the host of the experiment (a fork or a scratch clone), and
+the budget. The PRs the experiment makes must not auto-merge.

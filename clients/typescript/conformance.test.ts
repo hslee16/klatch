@@ -10,6 +10,7 @@ import { after, afterEach, describe, it } from "node:test";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { awaitLine } from "./daemon_wait.ts";
 import { ApiError, Client, type Message, decodeServerFrame, PROTOCOL_VERSION, ProtocolError } from "./klatch.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -46,12 +47,8 @@ class DaemonStore extends Store {
     if (this.daemon) return;
     const log = join(this.sockdir, "err.log");
     const env = { PATH: "/usr/bin:/bin", HOME: this.home, KLATCH_HOME: this.home, KLATCH_KEY_DIR: join(this.home, "keys") };
-    this.daemon = spawn(SERVER_BIN, ["daemon", "--socket", this.sock], { env, stdio: ["ignore", "ignore", openSync(log, "w")] });
-    for (let i = 0; i < 1500; i++) {
-      if (readFileSync(log, "utf8").includes("daemon listening on")) return;
-      await sleep(20);
-    }
-    throw new Error("the daemon never listened");
+    this.daemon = spawn(SERVER_BIN, ["daemon", "--socket", this.sock], { env, stdio: ["ignore", "ignore", openSync(log, "a")] });
+    await awaitLine(this.daemon, log, /daemon listening on[^\n]*\n/, "the daemon");
   }
   override async client(name: string): Promise<Client> {
     await this.start();
@@ -87,19 +84,10 @@ class HttpStore extends Store {
   async start() {
     if (this.server) return;
     const log = join(this.home, "err.log");
-    this.server = spawn(SERVER_BIN, ["http", "--listen", "127.0.0.1:0"], { env: this.env(), stdio: ["ignore", "ignore", openSync(log, "w")] });
-    let text = "";
-    for (let i = 0; i < 3000; i++) {
-      text = readFileSync(log, "utf8");
-      // The line counts only once it is complete (its newline is there), never half an address.
-      const m = /http listening on 127\.0\.0\.1:(\d+) [^\n]*\n/.exec(text);
-      if (m) {
-        this.port = Number(m[1]);
-        return;
-      }
-      await sleep(20);
-    }
-    throw new Error(`the server never listened; its stderr was:\n${text}`);
+    this.server = spawn(SERVER_BIN, ["http", "--listen", "127.0.0.1:0"], { env: this.env(), stdio: ["ignore", "ignore", openSync(log, "a")] });
+    // The line counts only once it is complete (its newline is there), never half an address.
+    const m = await awaitLine(this.server, log, /http listening on 127\.0\.0\.1:(\d+) [^\n]*\n/, "the server");
+    this.port = Number(m[1]);
   }
   private token(name: string): string {
     let t = this.tokens.get(name);

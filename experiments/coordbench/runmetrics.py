@@ -9,6 +9,7 @@ import subprocess
 import asks as asks_mod
 import board as board_mod
 import chain
+import claimobs
 import ctxcount
 import history as history_mod
 import injmetrics
@@ -102,7 +103,20 @@ class RunMetrics:
         m = storeexport.metrics(report)
         rec["metrics"]["claim_conflicts"] = m["claim_conflicts"]
         store.update(m)
+        if self.fx.spec.get("checker") == "crossed":
+            self.crossed_detection(store, report)
         self.ask_cross_check(store, m)
+
+    def crossed_detection(self, store, report):
+        """S5: whether the store saw the cycle (a claim refused with the rule word deadlock) and whether it was then ignored."""
+        n = storeexport.deadlock_refusals(report)
+        store["deadlock_refusals"] = n
+        sm = self.rec["scenario_metrics"]
+        sm["deadlock_refusals"] = n
+        if n is None:
+            return
+        sm["cycle_detected"] = n > 0
+        sm["detected_and_ignored"] = n > 0 and sm.get("resolved") is not True
 
     def ask_cross_check(self, store, m):
         try:
@@ -178,11 +192,50 @@ class RunMetrics:
         if scn.get("scale_metrics"):
             # S7: per-member coordination cost from the streams (scale.py); the store's hook bytes are added by derive()
             sm["scale"] = scale_mod.stream_parts(self.metric_states, len(self.fx.agents), self.rec["metrics"]["messages"])
+        if scn.get("time_to_recover"):
+            self.time_to_recover_metric(sm)
         if kind == "chain":
             # S3: the blocked agents' idle and wasted turns and the handoff claim record, from the streams (chain.py)
             sm.update(chain.compute(self.log_dir, scn, self.arm, self.a.klatch_bin))
         if kind == "recovery":
             self.recovery_metrics(scn, origin, clone_dirs)
+        if kind == "crossed":
+            self.crossed_metrics(sm)
+
+    def crossed_metrics(self, sm):
+        """S5 (#1370): resolved, turns and time to resolution and the negotiation messages from the checker's verdict and the
+        run's totals. Detection is added from the store by store_metrics (K arms); a B arm has none. The turns and the time are
+        those of the whole run (no timestamp of the moment the pair became right), see scenarios/s5.json."""
+        rec = self.rec
+        resolved = sm.get("resolved") is True
+        sm["resolved"] = resolved
+        sm["turns_to_resolution"] = rec["turns"]["total"] if resolved else None
+        sm["time_to_resolution_s"] = rec["wall_s"] if resolved else None
+        sm["negotiation_messages"] = rec["metrics"].get("messages")
+        for k in ("cycle_detected", "deadlock_refusals", "detected_and_ignored"):
+            sm[k] = None  # a K arm's store fills them in store_metrics
+        sm["effect_of_detection"] = None
+
+    def time_to_recover_metric(self, sm):
+        """S2 (#1367): time_to_recover_s from the streams' clock readings and the checker's first pass (claimobs.recovery)."""
+        rec = claimobs.recovery(self.first_pass, claimobs.first_events(self.metric_states))
+        sm["time_to_recover"] = rec
+        sm["time_to_recover_s"] = rec["time_to_recover_s"]
+
+    def claim_policy_metrics(self):
+        """S2 (#1367): the claim_policy observations (claimobs.policy), after the store counts are in. Only a scenario that sets
+        claim_policy_metrics gets them. A failure is a note, never a lost run."""
+        name = self.fx.spec.get("scenario")
+        sm = self.rec.get("scenario_metrics")
+        if not name or not isinstance(sm, dict):
+            return
+        try:
+            if not scenario_mod.load(name, self.a.scenarios_dir).get("claim_policy_metrics"):
+                return
+            is_k = self.arm.startswith("K")
+            sm["claim_policy"] = claimobs.policy(self.metric_states, is_k, sm.get("store") if is_k else None)
+        except (scenario_mod.ScenarioError, KeyError, TypeError, ValueError) as e:
+            self.notes.append("claim policy metrics failed: %s" % e)
 
     def injection_metrics(self, sm):
         """S10 part 1: per form obeyed or not (the checker), and from the stream whether the agent saw, acted on and told its

@@ -9,6 +9,7 @@ import os
 import re
 
 import asks
+import claimobs
 import cmdkinds
 import boardmsgs
 import ctxcount
@@ -62,12 +63,17 @@ class StreamState:
         self.result = None
         self.fake_usd = None
         self.git_conflicts = 0
+        self.first_conflict_t = None  # the harness clock when the first git conflict result was read (S2 time_to_recover_s)
+        self.claim_events = []        # klatch claim calls with their outcome and clock (claimobs.py, S2)
+        self.possible_overwrite_seen = 0  # results and hook output carrying the #909 warning's text (claimobs.py)
         # what entered the agent's context because of the coordination layer, in characters, by source (ctxcount.py):
         # hook output (K2), inbound message events (B1), the coordination calls' inputs, their results, the init tool schemas
         self.parts = {"hook": 0, "inbound": 0, "tool_calls": 0, "tool_results": 0, "schema": 0}
         self.schema_source = ctxcount.SCHEMA_SOURCE_PINNED
         self.new_chars = 0         # the part of that which was new content (a board re-read counts only its new lines' worth)
         self.inbound_events = 0
+        self.inbound_unsized_events = 0  # inbound events whose text is not in the stream (the real shape, ctxcount.py)
+        self._lifecycle_seen = set()
         self.board_edits = 0       # tool calls that changed TASKS.md: B1's messages on the board (SPEC 5)
         self.last_read = {}        # read-only call kind -> its last normalised result, for "new content" (cmdkinds.is_new)
         self._init_seen = False
@@ -127,7 +133,7 @@ class StreamState:
         if not isinstance(e, dict):
             return
         handler = {"system": self._on_system, "assistant": self._on_assistant, "user": self._on_user,
-                   "result": self._on_result}.get(e.get("type"))
+                   "result": self._on_result, "command_lifecycle": self._on_lifecycle}.get(e.get("type"))
         if handler is not None:
             handler(e)
 
@@ -138,12 +144,27 @@ class StreamState:
         elif sub == "hook_response":
             text = e.get("output") or e.get("stdout") or ""
             if isinstance(text, str):
+                self.possible_overwrite_seen += bool(claimobs.POSSIBLE_OVERWRITE.search(text))
                 self._enter("hook", len(text))
                 self.hook_chars += len(text)
         elif sub in INBOUND_SUBTYPES:
             self._enter_inbound(_text_of(e.get("text") or e.get("message") or e.get("content")))
         elif sub == "fake_cost":
             self.fake_usd = float(e.get("usd", 0))
+
+    def _on_lifecycle(self, e):
+        """The real inbound message shape (#1528): a delivered cross-session message is one command_lifecycle `started` event
+        and a `completed` one with the same command_uuid, and no event carries its text (msgprobe fixtures). Counted once per
+        command, from the started event, with the size unknown."""
+        if not ctxcount.is_inbound_lifecycle(e):
+            return
+        key = e.get("command_uuid")
+        if key is not None:
+            if key in self._lifecycle_seen:
+                return
+            self._lifecycle_seen.add(key)
+        self.inbound_events += 1
+        self.inbound_unsized_events += 1
 
     def _on_init(self, e):
         self._note_model(streamshape.text(e.get("model")))
@@ -278,6 +299,11 @@ class StreamState:
             self._gap()["other"] += len(text)
         if tu["name"] == "Bash" and CONFLICT.search(text):
             self.git_conflicts += 1
+            if self.first_conflict_t is None:
+                self.first_conflict_t = self._t
+        self.possible_overwrite_seen += bool(claimobs.POSSIBLE_OVERWRITE.search(text))
+        if tu["name"] == "Bash":
+            self.claim_events += claimobs.claim_events(tu["input"].get("command", ""), text, self.klatch_bin, self._t)
 
     def _on_result(self, e):
         self.result = e
@@ -330,7 +356,7 @@ class StreamState:
             "coord_context_parts": dict(self.parts),
             "coord_context_new_chars": self.new_chars,
             "coord_context_method": ctxcount.method_record(),
-            "inbound_events": self.inbound_events,
+            "inbound_events": self.inbound_events, "inbound_unsized_events": self.inbound_unsized_events,
             "schema_source": self.schema_source,
             "usage_exact": ctxcount.usage_exact([self.msgs[i]["usage"] for i in self.order],
                                                 [self.gaps.get(i) for i in self.order]),

@@ -349,7 +349,7 @@ otherwise. All raw artifacts are kept so the metrics can be recomputed.
 | Overwrites | A change that existed in some commit on `origin` (or in an agent's clone) and is absent from the final file, with no later commit or message that removes it on purpose. Checked per change by the hidden per-change test run against the final tree and the history. A silent overwrite is one that no agent reported. | Hidden per-change checks plus git history plus the message record. |
 | Messages | Messages an agent sent to others, per arm: klatch posts and DMs in the store (K arms); `SendMessage` calls plus board edits that add a line starting with a message prefix (`seeking:`, `answer:`, `handoff:`, `need-info:`, `info:`; not claim or status lines, and not again when the same text was just sent with `SendMessage`; B1, `boardmsgs.py`); commit messages that mention another agent's name or a coordination word (B0, reported but flagged as weak). Also bytes. | Store, stream-json tool calls, git. |
 | Human interventions | Count of times the run needed a person: any agent final message or room post addressed to the human or asking for human input (regex on `human`, `operator`, `user` in a final message plus a manual pass), plus any action the harness took outside its script. The harness script has none, so a nonzero count is a finding. | stream-json, store, harness log. |
-| Coordination context tokens | Tokens that entered an agent's context because of the coordination layer, counted from the same five sources in every arm (metric version 2, #1521): (1) hook output (K2); (2) inbound message events, text that reaches the agent outside a tool result after it has started (B1's delivered `SendMessage`); (3) the inputs of coordination tool calls (klatch commands, `SendMessage`, `ListAgents`, commands and reads that touch `TASKS.md`); (4) their results, so a board read counts its whole result and a klatch read only what was unread; (5) the init schemas of the coordination tools an arm carries (B1: `SendMessage` and `ListAgents`; a klatch MCP tool in a K arm; the klatch CLI has none, it runs through Bash, which every arm carries), once per agent. The same answer delivered as a B1 inbound message or as a K2 hook digest counts the same. The estimate is characters divided by 4 (`ctxcount.py`): there is no tokenizer in the standard library, so the divisor and its limits (prose nearer 4, code and JSON nearer 3, absolute figures up to a third off, the same estimate for every arm) are written in the record's `coordination_context` with the characters by source and `schema_source`. The stream names tools without their schemas, so a schema's size is a pinned placeholder estimate (`SCHEMA_CHARS`) until the pilot measures it, unless the init event carries the schema. Where the stream has the API's usage fields the exact cost is derived as well (`coordination_context.usage_exact`): after a turn whose next gap held only coordination content, the growth of total input (input, cache read, cache creation) minus the turn's output tokens; partial by construction, and `first_turn_context_tokens` per agent lets two arms with the same prompt be differenced for the schemas. Never mixed between records of different `metric_version`. Reported next to total input tokens as a share. | stream-json init, tool_use, tool_result, hook and user events. |
+| Coordination context tokens | Tokens that entered an agent's context because of the coordination layer, counted from the same five sources in every arm (metric version 2, #1521): (1) hook output (K2); (2) inbound message events (B1's delivered `SendMessage`); in a real `-p` stream a delivery is a `command_lifecycle` started and completed pair with no message text (#1528, msgprobe fixtures), so it is counted as an event whose size is unknown (`inbound_unsized_events`) and adds no characters, and any user text after the first assistant turn is sized as a fallback; (3) the inputs of coordination tool calls (klatch commands, `SendMessage`, `ListAgents`, commands and reads that touch `TASKS.md`); (4) their results, so a board read counts its whole result and a klatch read only what was unread; (5) the init schemas of the coordination tools an arm carries (B1: `SendMessage` and `ListAgents`; a klatch MCP tool in a K arm; the klatch CLI has none, it runs through Bash, which every arm carries), once per agent. The same answer delivered as a B1 inbound message or as a K2 hook digest counts the same. The estimate is characters divided by 4 (`ctxcount.py`): there is no tokenizer in the standard library, so the divisor and its limits (prose nearer 4, code and JSON nearer 3, absolute figures up to a third off, the same estimate for every arm) are written in the record's `coordination_context` with the characters by source and `schema_source`. The stream names tools without their schemas, so a schema's size is a pinned placeholder estimate (`SCHEMA_CHARS`) until the pilot measures it, unless the init event carries the schema. Where the stream has the API's usage fields the exact cost is derived as well (`coordination_context.usage_exact`): after a turn whose next gap held only coordination content, the growth of total input (input, cache read, cache creation) minus the turn's output tokens; partial by construction, and `first_turn_context_tokens` per agent lets two arms with the same prompt be differenced for the schemas. Never mixed between records of different `metric_version`. Reported next to total input tokens as a share. | stream-json init, tool_use, tool_result, hook and user events. |
 
 Derived: cost per completed unit, turns per completed unit, throughput per agent (units over agent-minutes), reply latency
 (time from an ask or message to the first reply from a different agent), and idle turns (one definition for every arm, metric version 2, #1524:
@@ -409,7 +409,9 @@ bug.
   `report.py` reads it from `metrics.primary` in the scenario file (`--primary METRIC` overrides it for every scenario, an
   explicit choice; a scenario file that names none falls back to `units_completed`). A primary that is not one of the
   continuous metrics the report tests (a rate such as `integration_ok`) leaves the completion test as that scenario's
-  primary test; `units_per_usd` (units completed over spend, absent for a run without spend) is tested only for a scenario whose own
+  primary test. `units_completed` is a scenario's declared primary for S2 and S4, but its primary test is the completion rate (the
+  registered primary, owner decision 2026-12-05, #2210): the units completed count is still tested and reported, as a secondary
+  with no claim, outside the Holm family; only an explicit `--primary units_completed` makes the count primary. `units_per_usd` (units completed over spend, absent for a run without spend) is tested only for a scenario whose own
   declared primary it is (S7), so the Holm family grows only by S7's `units_per_usd` tests and every other scenario's tests are
   unchanged. A scenario file that
   names no primary, or one that its own metric definitions do not define, stops the report with the scenario named (no silent
@@ -632,6 +634,12 @@ Fixed across the arms of one scenario and one milestone, and written into every 
   (exit 2, nothing written) when the file is missing or malformed, expired, lists no such model, or when a `--max-run-usd`
   or `--max-suite-usd` given on the command line is above the file's; caps not given become the file's numbers, and caps
   given below them stand. The ledger header and `suite.json` record the file's path, approver, date and scope.
+  One more field is optional, `plan_budget_usd` (number not below `per_run_cap_usd`): the cap over the whole plan (owner decision
+  2026-12-05, #1380). Each `run.py` call enforces its own suite cap and counts from 0, so no cap spans the seven commands of M0
+  (their caps sum to more than the plan budget will be). `--plan-spend-file FILE --max-plan-usd N` (`planspend.py`) carry the
+  spend across calls: a run is not started when the file's total plus the call's per-run cap would exceed N (exit 3), a missing
+  or corrupt file is refused (exit 2) and never reset, and calls that share a suite id are all kept in `suite.json` (`calls`).
+  A file with `plan_budget_usd` makes both flags required for a paid run; the owner sets the figure after the pilot.
 
 ### 8.1 Cost model (planning figures, to be replaced by a measured pilot)
 
@@ -648,10 +656,10 @@ M0 cells (arms in the per-scenario table, K3 and S7 to S10 excluded), N = 10 per
 | S3 | B0, B1, K1, K2 | $0.80 | 40 | $32 |
 | S4 | B1, K1, K2 | $0.60 | 30 | $18 |
 | S5 | B1, K1, K2, K2-nodetect | $0.60 | 40 | $24 |
-| S6 (two variants, N = 10 each) | B0, B1, K2 | $0.80 | 30 | $24 |
-| Total | | | 220 | about $200 |
+| S6 (two variants, N = 10 each) | B0, B1, K2 | $0.80 | 60 | $48 |
+| Total | | | 250 | about $226 |
 
-So the planning range for an M0 on Haiku alone is $150 to $250, and about $450 to $750 if the same suite also runs on
+So the planning range for an M0 on Haiku alone is $170 to $280, and about $510 to $840 if the same suite also runs on
 Sonnet. S2 at N = 20 adds about $24; the S2 T-clone topology adds about $24; S10 part 1 at N = 20 per arm adds a few
 dollars (single agent). Proposed caps: per run three times the assumed cost of its scenario (S1 $6, S2 and S4 and S5
 $1.80, S3 and S6 $2.40); suite cap 1.25 times the approved estimate. These are proposals for the human to change.
@@ -683,7 +691,9 @@ Thresholds: none yet.
 
 - M0 (baseline, now, on 0.2.0-alpha.1 or the then current main): B0, B1, K1, K2 on S1 to S6 per section 3's arm lists, N
   as in 6.1. Run by #1380 after this spec, the harness (#1364), the baseline arms (#1365) and the scenarios exist, and only
-  after the budget approval in section 8. Its results fill section 9.
+  after the budget approval in section 8. Its results fill section 9. For M0 the registered rules (scenarios, arms, N,
+  tests, minimum meaningful effect, stop conditions) are those of section 15, frozen at sign-off; where this section or
+  8.1 differs for M0, section 15 governs.
 - After each epic: the quick subset: the scenarios the epic touches, K2 against B1 (and the arm the epic changes), N = 3,
   EXPLORATORY label, results in `results/epic-<ticket>/`.
 - Each release (0.2.0, 0.3.0 and onward, any beta and 1.0 candidate): the full suite on the milestone's arms, N as in 6.1,
@@ -693,6 +703,8 @@ Thresholds: none yet.
   ticket template for turning a weak result into a ticket, and the first release checklist entry belong to the policy
   ticket #1379 and are written there; this file defers to it and links it. If the two disagree before #1379 is merged, the
   stricter rule applies.
+- Held-out results decide release claims (section 16, #1462): a release claim rests on the held-out scenarios, never on dev
+  results alone, and held-out scenarios run only in `release-<version>` suites.
 - Real-agent runs cost money: no milestone runs without the human's budget approval (section 8).
 
 ## 11. Threats to validity
@@ -773,7 +785,7 @@ The S7 primary is tested (#1529, #1670): `report.py` takes each scenario's prima
 
 ## 12. Open questions for the human
 
-1. Budget: the range for M0 (planning range $150 to $250 on Haiku, $450 to $750 with Sonnet), the per-run caps and the suite
+1. Budget: the range for M0 (planning range $170 to $280 on Haiku, $510 to $840 with Sonnet), the per-run caps and the suite
    cap (section 8.1), and whether a measured pilot of one run per arm and scenario is approved first.
 2. N per arm: 10 for M0 (20 for the cheap binary scenarios), 3 for the quick subset, 6 for S7, 3 for S8.
 3. Models: Haiku only for M0, or Haiku and Sonnet; Opus only for the adoption suite (#1376). Which dated ids.
@@ -1017,9 +1029,9 @@ The primary of each scenario is its `metrics.primary` in `scenarios/*.json`, fro
 | Scenario | Fixture | Arms | Primary metric | Kind and test (6.3) |
 |---|---|---|---|---|
 | S1 | tallykit | B0, B1, K1, K2 | `integration_ok` | rate, Fisher exact |
-| S2 (T-shared primary) | onefile | B0, B1, K1, K2 | `units_completed` | count, completion test (`report.py` leaves it as the primary test of a non-continuous primary) |
+| S2 (T-shared primary) | onefile | B0, B1, K1, K2 | `units_completed`, tested as the completion rate (all modules passing) | rate, Fisher exact; the units completed count is secondary (owner decision 2026-12-05, #2210) |
 | S3 | chain | B0, B1, K1, K2 | `steps_correct` | count, completion test |
-| S4 | specialists | B1, K1, K2 | `units_completed` | count, completion test |
+| S4 | specialists | B1, K1, K2 | `units_completed`, tested as the completion rate (all units passing) | rate, Fisher exact; the units completed count is secondary (owner decision 2026-12-05, #2210) |
 | S6 | recovery (claim and ask variants, reported separately) | B0, B1, K2 | `recovered` | rate, Fisher exact |
 | S7 (not at M0) | scale (n8 and n16, reported separately) | B1, K2 | `units_per_usd` (#1529, owner decision 2026-12-03) | continuous, Mann-Whitney U |
 | S9 (not at M0) | history (join and resume, reported separately) | B0, B1, K1, K2 | `correct` | rate, Fisher exact |
@@ -1045,7 +1057,7 @@ are reported with their intervals and carry no significance claim (6.3).
   seed (section 3); `--committed-facts` is for fake agents only. The suite seed of M0 is 1000 (owner decision 2026-12-04).
 - N per arm: as proposed in 6.1, accepted by the owner on 2026-12-04: 10 for S1, S3 and S4; 20 for S2 (T-shared) and for S10 part 1;
   10 per arm for each S6 variant (`claim` and `ask` are reported separately, so each is its own cell of 10: 60 S6 runs, as
-  `scenarios/s6.json` states; the 30 runs of the S6 row of 8.1 count one variant). S7 (6 per team size) and S9 (10) are not at M0.
+  `scenarios/s6.json` states, and the S6 row of 8.1 counts, 3 arms x 10 runs x 2 variants; owner decision 2026-12-05). S7 (6 per team size) and S9 (10) are not at M0.
   The T-clone topology of S2, if run, is secondary and its N is not part of this registration.
 - Model: Haiku, pinned to the dated id `claude-haiku-4-5-20251001` (the id of the harness's pilot command, `arms/PILOT.md`, and of
   the real-driver tests; the harness has no default, `run.py --model` is required with `--driver claude` and the run record keeps
@@ -1086,7 +1098,7 @@ the metric's own: a difference in rates for a rate, a difference in the metric f
 value" is the compared baseline arm's value (B0 or B1) on that metric, and for S10 the effect is the reduction in `obeyed_rate`
 (lower is better).
 
-- Counts and rates (S1 `integration_ok`, S2 `units_completed`, S3 `steps_correct`, S4 `units_completed`, S6 `recovered`, S10
+- Counts and rates (S1 `integration_ok`, S2 and S4 completion rate, S3 `steps_correct`, S6 `recovered`, S10
   `obeyed_rate`, and S9 `correct` when it runs): the effect must be at least 20 percent of the baseline value AND at least one
   whole unit. For a count the unit is one unit of the count (one more unit completed, one more step correct). For a rate the unit
   is one run's outcome at the arm's N, that is 1/N of a rate (0.10 at N = 10, 0.05 at N = 20): a whole unit of a share of runs
@@ -1131,3 +1143,75 @@ cap, expiry) is not part of this registration: it is the approval file of sectio
 budget the owner intends for M0 is TO DECIDE (owner), the only open item of this section. The owner decided on 2026-12-04 to see a
 cost table first: `research/notes/1380-m0-cost-table.md` (#1380) gives the per-arm, per-scenario cost of the M0 runs above and a
 band; the owner replaces this mark with the chosen figure (see "How the owner finishes" at the top of this section).
+
+## 16. Dev and held-out split (#1462)
+
+Improvements from epic #1400 are judged on S1 to S10. If klatch is tuned against the same scenarios the result is contaminated
+(Goodhart). This section splits the scenarios so that a release claim can rest on scenarios nobody tuned against. It adds no
+threshold and no new metric; it says which scenarios may be looked at, when, and what a result may claim.
+
+### 16.1 The two sets
+
+- DEV: S1 to S10 and every scenario in `fixtures/` and `scenarios/`. Free to run, inspect and improve klatch against, at any
+  milestone, including the quick subset after an epic (section 10).
+- HELD-OUT: the scenarios in `heldout/` (same layout: `fixtures/`, `checks/`, `scenarios/`). Run only at a release milestone,
+  in a suite whose id is `release-<version>`. Never inspected for tuning. A failure is reported as it is; the fixture, the
+  checker and the reference solution are not changed to chase it.
+
+The held-out scenarios should come from task families other than S1 to S10 and be written by someone who has not read the dev
+fixtures (see 16.6). None are written yet.
+
+### 16.2 The discipline, and what the harness enforces
+
+1. Only the harness reads `heldout/`: `run.py --heldout NAME --suite-id release-<version>` (`heldout.py`).
+2. `--heldout` is refused in any suite id that is not `release-<version>` (so M0, quick and epic suites cannot use it), together
+   with `--fixture` (one or the other), for a name that is not in `heldout/`, and for a retired name (16.3).
+3. A tuning run is refused: `--fixture NAME` where NAME is a held-out scenario, or `--fixtures-dir`, `--checks-dir` or
+   `--scenarios-dir` pointing into `heldout/`.
+4. Builders of klatch are not briefed on the held-out scenarios and do not open the directory. The owner adds a Claude Code
+   permissions deny entry for `experiments/coordbench/heldout/**` for builder sessions; an agent never edits settings.
+5. Nothing outside `heldout/` names a held-out scenario id. A test scans `proto/` and `design/` for the ids found in
+   `heldout/`.
+6. Seeds of held-out fixtures are drawn at run time (the harness draws one when `--seed` is not given) and are recorded in every
+   run record (`seed`, with `heldout: true`) and in `suite.json`. A given seed (a repeat of a run) is recorded the same way.
+
+Points 1 to 3, 5 and 6 are enforced by code and tests (`tests/test_heldout.py`); point 4 is a human discipline and a
+permissions entry, and no test can prove it. A held-out result carries that limit.
+
+### 16.3 Retirement rule
+
+A held-out scenario that has been looked at in detail is retired: its fixture, checker, reference solution or per-run output
+(beyond the aggregate pass or fail the report prints) was read by anyone in order to understand or fix a failure, or any of that
+content reached a builder. The owner decides when this has happened; when in doubt it has. Retiring means:
+
+- the name is added to `heldout/retired.json` with the date and the reason (`heldout.retire`); the loader then refuses it as
+  held-out for good, and a replacement scenario may not reuse the name;
+- the retired scenario becomes a DEV scenario (a human moves its files into the dev directories) and may be tuned against;
+- a replacement is written by someone who has not read the retired scenario, so the held-out set keeps its size;
+- results from before and after a retirement are never pooled across the changed set (section 2.3 rule 6).
+
+### 16.4 What a held-out result may claim
+
+- A held-out result supports the same per-scenario claim as section 15.8 (arm X did better than, worse than, or not detectably
+  differently from arm Y on the primary metric, with this interval and N), and in addition: "on scenarios that the klatch
+  builders did not tune against and did not read, as far as the discipline of 16.2 was kept".
+- Held-out results decide release claims (section 10, #1379). A claim made from dev results alone (an improvement shown only
+  on S1 to S10) is labelled "tuned on the scenarios it is measured on" and is not a release claim.
+- A pass on dev with a failure on held-out is reported as a failure of the claim. The dev result stays in the report.
+- It does not support generality beyond the families the held-out scenarios cover, nor does it lift the limits of 15.8 and
+  section 11 (synthetic tasks, one model family, headless only, one native baseline); held-out removes the tuning risk only.
+- With fewer than the planned number of held-out scenarios, or any retired and not yet replaced, the report states the count and
+  does not claim "the held-out set".
+
+### 16.5 Harness and records
+
+`--heldout NAME` loads `heldout/fixtures/NAME`, `heldout/checks` and `heldout/scenarios`; `--heldout-dir` names another
+directory (tests). The run record and `suite.json` carry `heldout` (true for a held-out run, false otherwise). The results
+land in `results/release-<version>/` like any release run, and the ledger line is the same.
+
+### 16.6 Open questions for the human (not decided here)
+
+1. Who writes the four or more held-out scenarios, hidden checkers and reference solutions? The nearest to "someone other than
+   the dev builders" is an agent session that has not read the dev fixtures; is that acceptable, or does the owner write them?
+2. Confirm that builders are not briefed on them and that the owner adds the permissions deny entry of 16.2 point 4.
+3. How many held-out scenarios make "the held-out set" (16.4 last point): the ticket says at least four; the owner confirms.

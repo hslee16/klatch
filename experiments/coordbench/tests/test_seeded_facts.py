@@ -47,6 +47,24 @@ def git(cwd, *args, author="bench"):
     assert p.returncode == 0, p.stdout
 
 
+def why(r):
+    """What a failed run assertion prints (#2207): the outcome, the notes, the metrics and the facts the run compared, so a
+    failure seen once under load explains itself."""
+    fixture = r.get("fixture") or {}
+    return "outcome=%r valid=%r notes=%r metrics=%r seed=%r facts_sha256=%r isolation=%r" % (
+        r.get("outcome"), r.get("valid"), r.get("notes"), r.get("scenario_metrics"), fixture.get("seed"),
+        fixture.get("facts_sha256"), r.get("isolation"))
+
+
+class TestWhy(unittest.TestCase):
+    def test_a_failure_message_names_outcome_notes_metrics_and_facts(self):
+        text = why({"outcome": "timeout", "valid": False, "notes": "wall cap", "scenario_metrics": {"correct": False},
+                    "fixture": {"seed": 5, "facts_sha256": "ab"}, "isolation": {"violation_count": 0}})
+        for part in ("timeout", "wall cap", "correct", "seed=5", "'ab'", "violation_count"):
+            self.assertIn(part, text)
+        self.assertIn("outcome=None", why({}))
+
+
 class Tmp(unittest.TestCase):
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="cb-seeded-"))
@@ -152,7 +170,7 @@ class TestCheckerFollowsTheSeed(Tmp):
             for seed in (SEED_A, SEED_B):
                 dest, facts = self.solved(name, seed)
                 out = self.check(name, dest, facts)
-                self.assertTrue(out["correct"], (name, seed, out))
+                self.assertTrue(out["correct"], (name, seed, out, "facts file: " + facts))
                 self.assertEqual(out["units_completed"], out["units_total"], (name, seed))
 
     def test_the_checker_rejects_a_solution_built_from_another_seeds_facts(self):
@@ -272,9 +290,9 @@ class FakeRun(Base):
         self.assertEqual((r["fixture"]["seed"], r["fixture"]["facts_sha256"]), (r["seed"], f.facts_sha256(r["seed"])))
         self.assertEqual(r["fixture"]["sha256"], f.sha256())
         self.assertEqual(r["fixture_hash_version"], 3)
-        self.assertEqual(r["outcome"], "ok")
-        self.assertTrue(r["scenario_metrics"]["correct"], r["scenario_metrics"])
-        self.assertTrue(r["valid"])
+        self.assertEqual(r["outcome"], "ok", why(r))
+        self.assertTrue(r["scenario_metrics"]["correct"], why(r))
+        self.assertTrue(r["valid"], why(r))
         self.assertEqual(r["isolation"]["violation_count"], 0)
 
     def test_the_facts_are_in_no_path_an_agent_can_read(self):
@@ -306,9 +324,9 @@ class FakeRun(Base):
                 recs += [read_json(os.path.join(d, n)) for n in names if n.endswith(".json")]
             self.assertEqual(len(recs), 1, name)
             r = recs[0]
-            self.assertEqual((r["fixture"]["seed"], r["outcome"]), (SEED_B + 1, "ok"), name)
-            self.assertTrue(r["scenario_metrics"]["correct"], r["scenario_metrics"])
-            self.assertTrue(r["scenario_metrics"]["ask_answered"], "the survivor answered with the seeded map")
+            self.assertEqual((r["fixture"]["seed"], r["outcome"]), (SEED_B + 1, "ok"), name + ": " + why(r))
+            self.assertTrue(r["scenario_metrics"]["correct"], why(r))
+            self.assertTrue(r["scenario_metrics"]["ask_answered"], "the survivor answered with the seeded map: " + why(r))
 
     def test_the_committed_facts_flag_is_refused_with_the_real_driver(self):
         code, out, err = self.go(self.argv("B0", 1) + ["--committed-facts", "--driver", "claude", "--model", "m",
@@ -321,7 +339,7 @@ class FakeRun(Base):
         f = fx("history")
         self.assertEqual((r["seed"], r["fixture"]["seed"]), (SEED_A + 1, f.default_seed))
         self.assertEqual(r["fixture"]["facts_sha256"], f.facts_sha256(f.default_seed))
-        self.assertTrue(r["scenario_metrics"]["correct"], r["scenario_metrics"])
+        self.assertTrue(r["scenario_metrics"]["correct"], why(r))
 
 
 if __name__ == "__main__":

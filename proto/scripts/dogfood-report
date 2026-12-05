@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""dogfood-report: the DOGFOOD.md section 6 table from a counts-only `klatch admin stats --json` export (#1378).
+
+Usage: dogfood-report STATS.json   (use - to read standard input)
+
+The human exports the JSON in their own terminal (CONTRIBUTING.md, "klatch admin stats"); this script only reads that
+file. It starts no process, uses no network and never looks for a store or a home directory of klatch.
+
+Output: one table of the section 6 counters, then a line starting with ZERO for every counter that is zero, each ending
+with "reason needed" (ticket #1378 allows a reason instead of a count). A row the stats JSON cannot give is printed as
+"not in the stats JSON" instead of a guess.
+
+Exit codes: 0 no zero counter; 3 at least one zero counter (the table is still printed); 2 the input was refused (a
+message on standard error, nothing on standard output).
+
+No raw text is printed. The input is checked against the known shape: an unknown top-level key, a wrong type or a
+negative counter refuses the whole file, and the message names the key, never a value. A name taken from a
+{"name", "count"} pair (a claim class, a refusal rule) is printed only when it is 1 to 32 characters of a-z, 0-9, dot,
+underscore or hyphen, and as "(unsafe name)" otherwise. Python standard library only.
+"""
+import json
+import re
+import sys
+
+SAFE = re.compile(r"^[a-z0-9._-]{1,32}$")
+
+TOP_KEYS = {
+    "schema", "room", "since", "at", "rooms", "days", "room_days", "senders", "attribution", "kinds", "asks", "claims",
+    "machine_checkpoints", "machine_status", "passive_claims", "ask_routing", "refusals", "members", "hooks",
+    "hook_bytes", "hook_bytes_max", "sessions_top_bytes", "audit", "credentials",
+}
+REQUIRED = [
+    "schema", "asks", "claims", "rooms", "senders", "attribution", "members", "hooks", "hook_bytes_max", "refusals",
+]
+
+
+class Refused(Exception):
+    pass
+
+
+def is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def need_obj(parent, key, path):
+    if key not in parent:
+        raise Refused(f'missing "{path}"')
+    if not isinstance(parent[key], dict):
+        raise Refused(f"{path} must be a JSON object")
+    return parent[key]
+
+
+def need_count(parent, key, path):
+    if key not in parent:
+        raise Refused(f'missing "{path}"')
+    v = parent[key]
+    if not is_int(v):
+        raise Refused(f"{path} must be an integer")
+    if v < 0:
+        raise Refused(f"{path} must not be negative")
+    return v
+
+
+def opt_secs(parent, key, path):
+    v = parent.get(key)
+    if v is None:
+        return None
+    if not is_int(v) or v < 0:
+        raise Refused(f"{path} must be a non-negative integer or null")
+    return v
+
+
+def need_pairs(parent, key, path):
+    """A list of {"name": str, "count": int} as a list of (safe name, count)."""
+    if key not in parent:
+        raise Refused(f'missing "{path}"')
+    lst = parent[key]
+    if not isinstance(lst, list):
+        raise Refused(f"{path} must be a list")
+    out = []
+    for i, e in enumerate(lst):
+        if not isinstance(e, dict) or not isinstance(e.get("name"), str) or not is_int(e.get("count")) or e["count"] < 0:
+            raise Refused(f"{path}[{i}] must be an object with a text name and a non-negative integer count")
+        name = e["name"] if SAFE.match(e["name"]) else "(unsafe name)"
+        out.append((name, e["count"], e["name"]))
+    return out
+
+
+def load(arg):
+    try:
+        raw = sys.stdin.read() if arg == "-" else open(arg, encoding="utf-8").read()
+    except (OSError, UnicodeDecodeError) as e:
+        raise Refused(f"cannot read {'standard input' if arg == '-' else 'the file'} ({type(e).__name__})")
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise Refused("input is not valid JSON")
+    if not isinstance(data, dict):
+        raise Refused("input must be a JSON object, the output of `klatch admin stats --json`")
+    return data
+
+
+def parse(d):
+    unknown = sorted(k for k in d if k not in TOP_KEYS)
+    if unknown:
+        shown = ", ".join(k if SAFE.match(k) else "(unsafe key)" for k in unknown[:5])
+        raise Refused(f"unknown top-level key: {shown} (this report accepts counts only, never message text)")
+    for k in REQUIRED:
+        if k not in d:
+            raise Refused(f'missing "{k}"')
+    s = {}
+    asks = need_obj(d, "asks", "asks")
+    for k in ("created", "answered", "closed"):
+        s["asks_" + k] = need_count(asks, k, "asks." + k)
+    s["first_median"] = opt_secs(asks, "first_answer_median_secs", "asks.first_answer_median_secs")
+    s["first_p90"] = opt_secs(asks, "first_answer_p90_secs", "asks.first_answer_p90_secs")
+
+    claims = need_obj(d, "claims", "claims")
+    hist = need_obj(claims, "history", "claims.history")
+    s["granted"] = need_pairs(hist, "granted", "claims.history.granted")
+    s["refused"] = need_pairs(hist, "refused", "claims.history.refused")
+    s["conflicts"] = need_count(hist, "conflicts_handled", "claims.history.conflicts_handled")
+    s["conflict_wait"] = opt_secs(hist, "conflict_wait_median_secs", "claims.history.conflict_wait_median_secs")
+
+    rooms = d["rooms"]
+    if not isinstance(rooms, list):
+        raise Refused("rooms must be a list")
+    dm = []
+    for i, r in enumerate(rooms):
+        if not isinstance(r, dict) or not isinstance(r.get("class"), str) or not is_int(r.get("messages")) or r["messages"] < 0:
+            raise Refused(f"rooms[{i}] must be an object with a class and a non-negative integer messages")
+        if r["class"] == "dm":
+            dm.append(r["messages"])
+    s["dm_rooms"] = len(dm)
+    s["dm_active"] = sum(1 for m in dm if m >= 2)
+
+    senders = need_obj(d, "senders", "senders")
+    s["senders"] = need_count(senders, "distinct", "senders.distinct")
+    s["senders_verified"] = need_count(senders, "verified", "senders.verified")
+    attribution = need_pairs(d, "attribution", "attribution")
+    s["messages"] = sum(c for _, c, _ in attribution)
+    s["verified_msgs"] = sum(c for n, c, _ in attribution if n == "verified")
+
+    members = need_obj(d, "members", "members")
+    for k in ("joined", "never_posted", "posted", "posted_never_read"):
+        s["m_" + k] = need_count(members, k, "members." + k)
+
+    hooks = need_pairs(d, "hooks", "hooks")
+    s["hook_runs"] = sum(c for _, c, _ in hooks)
+    hmax = need_pairs(d, "hook_bytes_max", "hook_bytes_max")
+    s["hook_max"] = max((c for _, c, _ in hmax), default=0)
+    return s
+
+
+def pct(n, d):
+    return "n/a" if d == 0 else f"{round(100 * n / d)}%"
+
+
+def secs(v):
+    return "none" if v is None else f"{v}s"
+
+
+def by_name(pairs):
+    return ", ".join(f"{n} {c}" for n, c, _ in pairs if c) or "none"
+
+
+NA = "not in the stats JSON"
+
+
+def render(s):
+    rows = []
+    zeros = []
+
+    def row(claim, counter, value, zero_name=None, zero=False):
+        rows.append((claim, counter, value))
+        if zero_name and zero:
+            zeros.append(zero_name)
+
+    row("members ask", "asks created", str(s["asks_created"]), "asks created", s["asks_created"] == 0)
+    row("", "members who asked", NA)
+    row("members answer", "asks answered", f'{s["asks_answered"]} ({pct(s["asks_answered"], s["asks_created"])} of created)',
+        "asks answered", s["asks_answered"] == 0)
+    row("", "asks closed", f'{s["asks_closed"]} ({pct(s["asks_closed"], s["asks_created"])} of created)',
+        "asks closed", s["asks_closed"] == 0)
+    row("", "closed ok / closed unresolved / abandoned", NA)
+    row("answers are timely", "time to first answer", f'median {secs(s["first_median"])}, p90 {secs(s["first_p90"])} (max: {NA})')
+    granted = sum(c for _, c, _ in s["granted"])
+    refused = sum(c for _, c, _ in s["refused"])
+    row("claims are real", "claim grants (by class)", f"{granted} ({by_name(s['granted'])})", "claim grants", granted == 0)
+    row("", "claim refusals (by rule)", f"{refused} ({by_name(s['refused'])})", "claim refusals", refused == 0)
+    row("", "claim conflicts handled (refused, then granted)", f'{s["conflicts"]}, median wait {secs(s["conflict_wait"])}',
+        "claim conflicts handled", s["conflicts"] == 0)
+    row("pairwise work moves", "DM rooms", str(s["dm_rooms"]), "DM rooms", s["dm_rooms"] == 0)
+    row("", "DM rooms with at least 2 messages (each way: " + NA + ")", str(s["dm_active"]))
+    row("identity is real", "verified share of messages", f'{pct(s["verified_msgs"], s["messages"])} ({s["verified_msgs"]} of {s["messages"]})',
+        "verified messages", s["verified_msgs"] == 0)
+    row("", "senders with a verified message", f'{s["senders_verified"]} of {s["senders"]}')
+    row("the lobby is not only a board", "announcement share of lobby messages", NA)
+    row("membership is live", "members joined", str(s["m_joined"]), "members joined", s["m_joined"] == 0)
+    row("", "joined and never posted", str(s["m_never_posted"]))
+    row("", "posted messages never read by anyone", f'{s["m_posted_never_read"]} of {s["m_posted"]} members who posted')
+    row("cost of the channel", "hook runs", str(s["hook_runs"]), "hook runs", s["hook_runs"] == 0)
+    row("", "largest hook digest", f'{s["hook_max"]} bytes (max wait output: {NA})')
+
+    w1 = max(len(r[0]) for r in rows)
+    w2 = max(len(r[1]) for r in rows)
+    out = [f'{"claim".ljust(w1)}  {"counter".ljust(w2)}  reads as', f'{"-" * w1}  {"-" * w2}  --------']
+    out += [f"{a.ljust(w1)}  {b.ljust(w2)}  {c}" for a, b, c in rows]
+    out.append("")
+    if zeros:
+        out.append(f"{len(zeros)} zero counter(s). Each needs a one-line reason in the report (ticket #1378):")
+        out += [f"ZERO: {z}: reason needed" for z in zeros]
+    else:
+        out.append("No counter is zero.")
+    return "\n".join(out) + "\n", len(zeros)
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] in ("-h", "--help"):
+        print("usage: dogfood-report STATS.json   (- reads standard input)", file=sys.stderr)
+        return 2
+    try:
+        text, nz = render(parse(load(argv[1])))
+    except Refused as e:
+        print(f"dogfood-report: refused: {e}", file=sys.stderr)
+        return 2
+    sys.stdout.write(text)
+    return 3 if nz else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

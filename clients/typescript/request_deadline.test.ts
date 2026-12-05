@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { awaitLine } from "./daemon_wait.ts";
 import * as klatch from "./klatch.ts";
 import { ApiError, Client, ProtocolError } from "./klatch.ts";
 
@@ -58,13 +59,9 @@ class Store {
   /** Start the server and wait for its listening line; what follows the pattern's group, or "". */
   private async listen(args: string[], pattern: RegExp): Promise<string> {
     const log = join(this.sockdir, "err.log");
-    this.server = spawn(SERVER_BIN, args, { env: this.env(), stdio: ["ignore", "ignore", openSync(log, "w")] });
-    for (let i = 0; i < 3000; i++) {
-      const m = pattern.exec(readFileSync(log, "utf8"));
-      if (m) return m[1] ?? "";
-      await sleep(20);
-    }
-    throw new Error("the server never listened");
+    this.server = spawn(SERVER_BIN, args, { env: this.env(), stdio: ["ignore", "ignore", openSync(log, "a")] });
+    const m = await awaitLine(this.server, log, pattern, "the server");
+    return m[1] ?? "";
   }
   async client(name: string): Promise<Client> {
     const c = await this.connect(name);

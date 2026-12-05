@@ -24,6 +24,19 @@ GIT_TOOLS = ["Bash(git:*)", "Bash(python3:*)"]
 FILE_TOOLS = ["Read", "Edit", "Write", "Glob", "Grep"]
 READ_TOOLS = ["Read", "Glob", "Grep"]
 MESSAGING_ARMS = ("B1", "B1-roles")
+API_KEY_ENV = "ANTHROPIC_API_KEY"
+OAUTH_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # from `claude setup-token`; authenticates against a Claude subscription
+BILLING_MODES = ("api", "subscription")
+
+
+def billing_mode(env):
+    """How the claude driver would be billed from env (names only, values are never read out): "api" when an API key is set
+    (it wins when both are), "subscription" when only the OAuth token is, else None."""
+    if env.get(API_KEY_ENV):
+        return "api"
+    if env.get(OAUTH_TOKEN_ENV):
+        return "subscription"
+    return None
 
 
 def parse_claude_version(text):
@@ -91,7 +104,14 @@ class FakeDriver(Driver):
 class ClaudeDriver(Driver):
     name = "claude"
     prompt_on_stdin = True  # `ps -ww` shows every argument of every agent of the user; the prompt names the agent's paths (#1532)
-    passthrough = ("ANTHROPIC_API_KEY",)
+    passthrough = (API_KEY_ENV, OAUTH_TOKEN_ENV)
+
+    def agent_env(self, base, scratch, agent=None):
+        """As the base class, but one credential only: with an API key set the token is not passed (the key is what bills)."""
+        env = super().agent_env(base, scratch, agent)
+        if billing_mode(base) == "api":
+            env.pop(OAUTH_TOKEN_ENV, None)
+        return env
 
     def __init__(self, claude_bin, model, max_turns, per_agent_usd, klatch_bin=None):
         self.claude_bin = claude_bin
@@ -132,14 +152,16 @@ class ClaudeDriver(Driver):
         return settings
 
     def settings_arg(self, name, arm, isolation, out_dir):
-        """The value of --settings: the JSON itself, or (with the sandbox) the path of a file in the agent's own directory,
-        because the JSON names the other agents' directories and an argument is visible to every process of the user. A copy
-        goes to the log directory."""
+        """The value of --settings: the JSON itself, or (with the sandbox) the path of a file, because the JSON names the other
+        agents' directories and an argument is visible to every process of the user (`ps -ww`, /proc). The file is staged at a
+        numbered path in a staging directory (isolation["settings_path"], #1532), so the argument holds no agent token; the
+        sandbox denies the agent that directory. A copy goes to the log directory."""
         settings = self.settings_for(arm, isolation)
         text = json.dumps(settings, sort_keys=True)
         if "sandbox" not in settings:
             return text
-        path = os.path.join(isolation["settings_dir"], "settings.json")
+        path = isolation.get("settings_path") or os.path.join(isolation["settings_dir"], "settings.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         for p in (path, os.path.join(out_dir, "%s.settings.json" % name)):
             with open(p, "w") as f:
                 f.write(text + "\n")

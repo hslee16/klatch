@@ -237,6 +237,7 @@ repo_checks() {
     && check proto/scripts/test-integrator-shadow.sh \
     && check proto/scripts/test-ask-supervisor.sh \
     && check proto/scripts/test-coordinator-check.sh \
+    && check proto/scripts/test-dogfood-report.sh \
     && check proto/scripts/test-status-room-plan.sh \
     && check proto/scripts/test-codex-live-check.sh \
     && check proto/scripts/test-gh-watch-supervise.sh \
@@ -250,7 +251,7 @@ repo_checks() {
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/check-integration-examples.sh \
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/launcher-demo.sh \
     && { ! command -v actionlint > /dev/null 2>&1 || check actionlint; } \
-    && { ! command -v shellcheck > /dev/null 2>&1 || check shellcheck install/*.sh release/*.sh clients/recipes/*.sh experiments/gates/check-binary.sh experiments/gates/test-check-binary.sh experiments/variance/test-repeat.sh experiments/dm-adoption/run.sh experiments/dm-adoption/test-dm-adoption.sh proto/scripts/gate proto/scripts/install-git-hook proto/scripts/test-scripts.sh proto/scripts/team proto/scripts/test-team.sh proto/scripts/pr-sweep proto/scripts/test-sweep.sh proto/scripts/gh-watch proto/scripts/test-gh-watch.sh proto/scripts/test-codescene-components.sh proto/scripts/test-merge-union.sh proto/scripts/authz-audit proto/scripts/fmt-after-merge proto/scripts/test-fmt-after-merge.sh proto/scripts/quint-check proto/scripts/shuttle proto/scripts/integrator proto/scripts/test-integrator.sh proto/scripts/test-integrator-shadow.sh proto/scripts/ask-supervisor proto/scripts/test-ask-supervisor.sh proto/scripts/gh-watch-supervise proto/scripts/test-gh-watch-supervise.sh proto/scripts/test-coordinator-check.sh proto/scripts/codex-live-check proto/scripts/test-codex-live-check.sh proto/scripts/status-room-plan proto/scripts/test-status-room-plan.sh; }
+    && { ! command -v shellcheck > /dev/null 2>&1 || check shellcheck install/*.sh release/*.sh clients/recipes/*.sh experiments/gates/check-binary.sh experiments/gates/test-check-binary.sh experiments/variance/test-repeat.sh experiments/dm-adoption/run.sh experiments/dm-adoption/test-dm-adoption.sh proto/scripts/gate proto/scripts/install-git-hook proto/scripts/test-scripts.sh proto/scripts/team proto/scripts/test-team.sh proto/scripts/pr-sweep proto/scripts/test-sweep.sh proto/scripts/gh-watch proto/scripts/test-gh-watch.sh proto/scripts/test-codescene-components.sh proto/scripts/test-merge-union.sh proto/scripts/authz-audit proto/scripts/fmt-after-merge proto/scripts/test-fmt-after-merge.sh proto/scripts/quint-check proto/scripts/shuttle proto/scripts/integrator proto/scripts/test-integrator.sh proto/scripts/test-integrator-shadow.sh proto/scripts/ask-supervisor proto/scripts/test-ask-supervisor.sh proto/scripts/gh-watch-supervise proto/scripts/test-gh-watch-supervise.sh proto/scripts/test-coordinator-check.sh proto/scripts/test-dogfood-report.sh proto/scripts/codex-live-check proto/scripts/test-codex-live-check.sh proto/scripts/status-room-plan proto/scripts/test-status-room-plan.sh; }
 }
 step "release and shell checks"     no    "$root" repo_checks
 
@@ -276,7 +277,7 @@ step "crates.io dry run"            no    "$proto" cargo publish "${publish_args
 if command -v node > /dev/null 2>&1 && command -v npm > /dev/null 2>&1; then
   # the same commands as the CI step; npm ci needs the network
   ts_tests() {
-    (cd "$root/clients/typescript" && KLATCH_BIN="$proto/target/debug/klatch" node --experimental-strip-types --test conformance.test.ts http.test.ts) \
+    (cd "$root/clients/typescript" && KLATCH_BIN="$proto/target/debug/klatch" node --experimental-strip-types --test conformance.test.ts http.test.ts daemon_wait.test.ts) \
       && (cd "$root/clients/typescript" && npm ci --ignore-scripts && node --experimental-strip-types --test package.test.ts)
   }
   step "TypeScript client tests"    no    "$root" ts_tests

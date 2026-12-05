@@ -334,3 +334,37 @@ fn the_never_read_lines_name_no_member() {
     }
     assert!(text.contains("posted and never read"), "{text}");
 }
+
+/// #1416: the coverage metric, members who posted over members with at least one hook run, counts only.
+#[test]
+fn members_who_posted_with_a_hook_run_are_counted_over_those_who_posted() {
+    let s = never_read_store();
+    let hook = |m: &'static str| {
+        s.record_hook_run(
+            &crate::store::HookEvent {
+                member: m,
+                event: "UserPromptSubmit",
+                bytes: 5,
+            },
+            D2,
+        )
+        .unwrap()
+    };
+    // alice posted and had a hook run; erin only joined and had one, so she is not counted
+    hook("alice");
+    hook("erin");
+    let report = s.usage_stats(&opts()).unwrap();
+    assert_eq!(report.members.posted, 4);
+    assert_eq!(report.members.posted_with_hooks, 1, "alice only");
+    let (text, json) = (report.to_text(), report.to_json());
+    assert!(
+        text.contains("members who posted with at least one hook run: 1 of 4"),
+        "{text}"
+    );
+    assert_eq!(json["members"]["posted_with_hook_runs"], 1);
+    let line = text
+        .lines()
+        .find(|l| l.contains("with at least one hook run"))
+        .unwrap();
+    assert!(!line.contains("alice") && !line.contains("erin"), "{line}");
+}

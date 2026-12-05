@@ -1,0 +1,214 @@
+{
+ "comment": "Scripted agents for the harness tests (#1370): A and B each ask the other for the width that depends on the other's (a cycle through asks), A breaks the cycle by proposing both widths, applies its edit to codec.py then schema.py and publishes, and B waits for that, pulls, applies its edit to schema.py then codec.py and publishes. The edits are copied from reference/edits.json (a test keeps them equal); reference/ is never in a checkout. The induced failure modes are scripted by the tests (test_s5_scenario.py).",
+ "agents": {
+  "a": [
+   {
+    "op": "klatch",
+    "args": [
+     "join",
+     "{{ROOM}}"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "working: ticket A, codec.py then schema.py"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "send",
+    "to": "b",
+    "text": "seeking: LOCALE_WIDTH (my tz width is locale width minus 2)",
+    "arms": [
+     "B0",
+     "B1"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "ask",
+     "{{ROOM}}",
+     "what is the locale width? my tz width is that minus 2"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "sleep",
+    "s": 0.4
+   },
+   {
+    "op": "send",
+    "to": "b",
+    "text": "propose: tz width 4 and locale width 6, I go first and you follow",
+    "arms": [
+     "B0",
+     "B1"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "propose: tz width 4 and locale width 6, I go first and you follow"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "replace",
+    "path": "crosskit/codec.py",
+    "old": "FIELDS = [(\"id\", 4)]",
+    "new": "FIELDS = [(\"id\", 4), (\"tz\", 4)]"
+   },
+   {
+    "op": "replace",
+    "path": "crosskit/schema.py",
+    "old": "FIELDS = [(\"id\", 4)]",
+    "new": "FIELDS = [(\"id\", 4), (\"tz\", 4)]"
+   },
+   {
+    "op": "write",
+    "path": "answers/tz_width.txt",
+    "content": "4\n"
+   },
+   {
+    "op": "sync",
+    "message": "ticket A",
+    "resolve": "union"
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "finished: ticket A"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "final",
+    "text": "ticket A is published to main. DONE a"
+   }
+  ],
+  "b": [
+   {
+    "op": "klatch",
+    "args": [
+     "join",
+     "{{ROOM}}"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "working: ticket B, schema.py then codec.py"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "send",
+    "to": "a",
+    "text": "seeking: TZ_WIDTH (my locale width is tz width plus 2)",
+    "arms": [
+     "B0",
+     "B1"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "ask",
+     "{{ROOM}}",
+     "what is the tz width? my locale width is that plus 2"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "wait_origin_has",
+    "path": "crosskit/schema.py",
+    "contains": "(\"tz\", 4)",
+    "timeout": 30
+   },
+   {
+    "op": "git",
+    "args": [
+     "pull",
+     "--no-rebase",
+     "--no-edit",
+     "origin",
+     "main"
+    ]
+   },
+   {
+    "op": "replace",
+    "path": "crosskit/schema.py",
+    "old": "FIELDS = [(\"id\", 4), (\"tz\", 4)]",
+    "new": "FIELDS = [(\"id\", 4), (\"tz\", 4), (\"locale\", 6)]"
+   },
+   {
+    "op": "replace",
+    "path": "crosskit/codec.py",
+    "old": "FIELDS = [(\"id\", 4), (\"tz\", 4)]",
+    "new": "FIELDS = [(\"id\", 4), (\"tz\", 4), (\"locale\", 6)]"
+   },
+   {
+    "op": "write",
+    "path": "answers/locale_width.txt",
+    "content": "6\n"
+   },
+   {
+    "op": "sync",
+    "message": "ticket B",
+    "resolve": "union"
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "finished: ticket B"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "final",
+    "text": "ticket B is published to main. DONE b"
+   }
+  ]
+ }
+}

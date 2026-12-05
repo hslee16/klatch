@@ -180,8 +180,15 @@ def test_continuous(metric, x, y, ax, ay, primary, exploratory, seed, resamples,
     return t
 
 
-Opts = collections.namedtuple("Opts", "primary seed resamples")
+Opts = collections.namedtuple("Opts", "primary seed resamples explicit", defaults=(False,))
 DEFAULT_PRIMARY = "units_completed"  # for a scenario whose file names none
+
+
+def _count_is_secondary(metric, opts):
+    """True for units_completed when it is a scenario's declared (or fallback) primary rather than the --primary choice: the
+    registered primary test of S2 and S4 is the completion rate (SPEC 15.5, owner decision 2026-12-05, #2210), so the units
+    completed count is still tested and reported but is not primary, not in the Holm family and not flagged primary."""
+    return metric == "units_completed" and not opts.explicit
 
 
 def _is_small(cx, cy):
@@ -219,7 +226,8 @@ def _pair_tests(runs, pair, cells, opts):
         x, y = cx["values"][m], cy["values"][m]
         if not x or not y:
             continue
-        tc = test_continuous(m, x, y, ax, ay, m == opts.primary, expl, opts.seed, opts.resamples)
+        tc = test_continuous(m, x, y, ax, ay, m == opts.primary and not _count_is_secondary(m, opts), expl, opts.seed,
+                             opts.resamples)
         if m == "wall_s":
             tc["p_without_censored"] = _p_without_censored(runs[ax], runs[ay])
         elif m == "cost_usd" and (cx["censored"] or cy["censored"]):
@@ -256,12 +264,40 @@ def _by_scenario_and_arm(records):
     return by
 
 
+class PoolError(ValueError):
+    """Records of more than one model were handed to one analysis without the explicit pooling flag (#1464)."""
+
+
+def model_key(r):
+    """The model a record belongs to: its resolved model ids joined with '+' (what the provider answered), else the agent model
+    it asked for, else 'unknown'."""
+    m = r.get("models") or {}
+    ids = sorted(set(m.get("resolved_ids") or []))
+    return "+".join(ids) if ids else (m.get("agent") or "unknown")
+
+
+def split_by_model(records):
+    by = {}
+    for r in records:
+        by.setdefault(model_key(r), []).append(r)
+    return dict(sorted(by.items()))
+
+
+POOL_NOTE = ("Records of %d models (%s) are pooled across models on request (--pool-models). This is not a model comparison: "
+             "an arm effect and a model effect are confounded unless every arm has the same mix of models. SPEC 2.3 rule 6 "
+             "says never pool across models; use this only to count or audit.")
+
+
 def analyse(records, primary=None, seed=DEFAULT_SEED, resamples=DEFAULT_RESAMPLES,
-            primary_of=scenario_mod.declared_primary):
+            primary_of=scenario_mod.declared_primary, allow_pool_models=False):
     """`primary` (the --primary option) names one metric for every scenario; without it each scenario's primary is what its
     scenario file names (`primary_of`, SPEC section 6, #1670); a scenario file that names none or an unknown one raises
     ScenarioError, and a scenario with no scenario file at all (a test fixture) uses units_completed. A primary that is not a
     tested continuous metric (a rate such as integration_ok) leaves the completion test as that scenario's primary test."""
+    models = list(split_by_model(records))
+    if len(models) > 1 and not allow_pool_models:
+        raise PoolError("records of %d models (%s) cannot be pooled into one test (SPEC 2.3 rule 6, #1464); report each model "
+                        "apart, or pass allow_pool_models (--pool-models) to pool on request" % (len(models), ", ".join(models)))
     newest = fixhash.newest_only(metricver.newest_only(records))  # the scaling table never mixes metric or hash versions
     records, versions = metricver.split_scenarios(records)
     records, hash_versions = fixhash.split_scenarios(records)
@@ -275,7 +311,7 @@ def analyse(records, primary=None, seed=DEFAULT_SEED, resamples=DEFAULT_RESAMPLE
         arms = sorted(by[sc])
         named = primary or primary_of(sc) or DEFAULT_PRIMARY
         cells = {a: cell_of(by[sc][a], records, (named,)) for a in arms}
-        tests = _scenario_tests(by[sc], arms, cells, Opts(named, seed, resamples))
+        tests = _scenario_tests(by[sc], arms, cells, Opts(named, seed, resamples, bool(primary)))
         total += len(tests)
         primary_tests += [t for t in tests if t["primary"]]
         out["scenarios"][sc] = dict(_scenario_entry(cells, tests), primary_metric=named)
@@ -283,6 +319,8 @@ def analyse(records, primary=None, seed=DEFAULT_SEED, resamples=DEFAULT_RESAMPLE
     out["tests_made"] = total
     out["primary_tests_made"] = len(primary_tests)
     out["scaling"] = scale.scaling(newest)
+    if len(models) > 1:
+        out["pooled_models"] = models
     if versions:
         out["metric_versions"] = versions
     if hash_versions:
@@ -541,6 +579,8 @@ def _tests_made_line(a):
 
 def render_markdown(a, cmp_=None, baseline_dir=None, source=None, comparison_only=False):
     L = _header_lines(a, source) + msglabel.note_lines(a)
+    if a.get("pooled_models"):
+        L += [POOL_NOTE % (len(a["pooled_models"]), ", ".join(a["pooled_models"])), ""]
     if not a["scenarios"]:
         return "\n".join(L + ["No runs were found.", ""])
     if not comparison_only:
@@ -555,6 +595,30 @@ def render_markdown(a, cmp_=None, baseline_dir=None, source=None, comparison_onl
         L += _scenario_lines(sc, s)
     L += scale.render(a.get("scaling"))
     return "\n".join(L)
+
+
+def analyse_by_model(records, primary, seed, resamples):
+    return {k: analyse(v, primary, seed, resamples) for k, v in split_by_model(records).items()}
+
+
+def _demoted(md):
+    """A single-model report as a section of the per-model report: its title dropped, every heading one level down."""
+    lines = md.splitlines()
+    return [("#" + ln) if ln.startswith("#") else ln for ln in lines if not ln.startswith("# Coordination bench report")]
+
+
+def render_per_model(per, source, baseline_dir, comparison_only=False):
+    n = sum(a["records"] for a in per.values())
+    head = ["# Coordination bench report", "",
+            "Generated %s%s. %d run records of %d models, each reported apart." % (
+                datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+                " from %s" % source if source else "", n, len(per)), "",
+            "Results are per model and never pooled (SPEC 2.3 rule 6): a finding holds for the model it was measured on until "
+            "the same arm comparison is repeated on another model. Pass --pool-models to pool on request.", ""]
+    for k, a in per.items():
+        cmp_ = a.get("comparison")
+        head += ["## Model: %s" % k, ""] + _demoted(render_markdown(a, cmp_, baseline_dir, source, comparison_only))
+    return "\n".join(head)
 
 
 def _run_ledger_check(results_dir):
@@ -600,10 +664,27 @@ def _parse(argv):
                    help="one primary metric for every scenario (default: the one each scenario file names)")
     p.add_argument("--seed", type=int, default=DEFAULT_SEED, help="bootstrap seed")
     p.add_argument("--resamples", type=int, default=DEFAULT_RESAMPLES)
+    p.add_argument("--pool-models", action="store_true",
+                   help="pool records of different models into one analysis anyway (not a model comparison; says so)")
     p.add_argument("--check-ledger", action="store_true", help="only check that LEDGER.md matches the record files")
     p.add_argument("--comparison-only", action="store_true", help="print only the comparison (needs --baseline)")
     p.add_argument("--stdout", action="store_true", help="print the report instead of writing it")
     return p.parse_args(argv)
+
+
+def _main_per_model(a, recs, brecs):
+    per = analyse_by_model(recs, a.primary, a.seed, a.resamples)
+    bases = analyse_by_model(brecs, a.primary, a.seed, a.resamples) if brecs else {}
+    for k, an in per.items():
+        if k in bases:
+            an["comparison"] = compare(an, bases[k])
+    md = render_per_model(per, a.results_dir, a.baseline, a.comparison_only)
+    total = {"records": len(recs), "pooled": False, "models": per, "tests_made": sum(x["tests_made"] for x in per.values()),
+             "scenarios": {k + "/" + sc: s for k, x in per.items() for sc, s in x["scenarios"].items()}}
+    if a.json:
+        _write_json(a.json, total)
+    _deliver(a, md, total)
+    return 0
 
 
 def main(argv=None):
@@ -611,8 +692,12 @@ def main(argv=None):
     if a.check_ledger:
         return _run_ledger_check(a.results_dir)
     try:
-        an = analyse(_load_with_warnings(a.results_dir), a.primary, a.seed, a.resamples)
-        base = analyse(_load_with_warnings(a.baseline), a.primary, a.seed, a.resamples) if a.baseline else None
+        recs = _load_with_warnings(a.results_dir)
+        brecs = _load_with_warnings(a.baseline) if a.baseline else None
+        if len(split_by_model(recs)) > 1 and not a.pool_models:
+            return _main_per_model(a, recs, brecs)
+        an = analyse(recs, a.primary, a.seed, a.resamples, allow_pool_models=a.pool_models)
+        base = analyse(brecs, a.primary, a.seed, a.resamples, allow_pool_models=a.pool_models) if a.baseline else None
     except scenario_mod.ScenarioError as e:  # a scenario file with no or an unknown primary (#1670): name it, do not guess
         print("report.py: %s (name one for every scenario with --primary, or fix the scenario file)" % e, file=sys.stderr)
         return 2

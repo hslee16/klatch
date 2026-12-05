@@ -48,7 +48,7 @@
   },
   "metrics": {
     "primary": "units_completed",
-    "secondary": ["overwrites", "silent_overwrites", "conflicts_resolved", "git_conflicts", "claim_conflicts", "time_to_recover_s", "messages", "spend", "wall_s", "turns"],
+    "secondary": ["overwrites", "silent_overwrites", "conflicts_resolved", "git_conflicts", "claim_conflicts", "time_to_recover_s", "claim_policy", "messages", "spend", "wall_s", "turns"],
     "definitions": {
       "units_completed": "Tickets whose behaviour is present on the final main (0 to 3), from the hidden checker's three unit checks (timeout, retries, header). Each is tested against independent oracles and seeded random inputs, on its own, so a lost colleague's change cannot hide.",
       "lost_edits": "From the checker (scenario_metrics.lost_edits): the tickets, by letter, whose behaviour is missing from the final main, whether it was never made or was made and lost. lost_table_entries lists the shared-table rows (timeout, retries, label) missing or wrong.",
@@ -61,17 +61,19 @@
       "merge_state": "From the checker: clean, conflicts-left (conflict markers in a tracked file) or tests-broken (the visible tests fail on main).",
       "per_agent": "From the checker: commits and surviving lines of onefile/core.py (git blame on the final main) by git author; each agent commits under its own name.",
       "claim_conflicts": "K arms: claims refused and later granted to the same member, from the run store (scenario_metrics.store.claim_conflicts, see store_metrics; also metrics.claim_conflicts). B arms: null, they have no store.",
-      "time_to_recover_s": "NOT COMPUTED here: null. SPEC S2 defines it from the first conflict or refusal until the last change is in the final file; the stream parser records conflict counts but no time of the first one. time_to_first_pass_s (start to the first final-file pass) is the nearest field that exists."
+      "time_to_recover_s": "From the first conflict or refusal until the last change is in the final file (SPEC S2), in seconds on the harness clock. The first event is the earliest of any agent's first git conflict (a Bash result showing a merge conflict) and first refused klatch claim (a result starting `refused:`). The last change is in when the hidden checker first passed every unit (time_to_first_pass_s: polled every --poll-s seconds and once at the end, so an upper bound with that resolution). null, with the reason in scenario_metrics.time_to_recover, when no conflict or refusal was seen, when the file never passed, or when it passed before the first event. No threshold or pass mark is applied.",
+      "claim_policy": "scenario_metrics.claim_policy, observations of #909 and the merge:main claim policy with no threshold and no judgement (SPEC S2 sets none): possible_overwrite_seen (times the text of the possible_overwrite warning reached an agent in a tool result or hook output), merge_main_claims (granted and refused `klatch claim ROOM merge:main` calls typed by agents), claim_refusals_seen (refused klatch claims in the streams), claim_yields (the store's claim_yields row count, from which the warning is derived) and claims_refused_deadlock (the store's refusals by the deadlock rule). null in a B arm, with the reason."
     }
   },
-  "not_computed": {
-    "time_to_recover_s": "needs a timestamp of the first conflict or refusal in the stream; the parser counts conflicts without times"
-  },
+  "time_to_recover": true,
+  "claim_policy_metrics": true,
   "store_metrics": {
     "source": "artifacts.store_export, the counts-only report of the K arms' run store (klatch-bench store-stats, #1433), the same report as klatch admin stats --json; the metrics below are in scenario_metrics.store",
     "arms": "K1, K2, K3. B0 and B1 have no klatch store: null, with scenario_metrics.store.reason saying so",
     "fields": {
       "claim_conflicts": "claims.history.conflicts_handled: a claim refused and later granted to the same member (also metrics.claim_conflicts)",
+      "claim_yields": "claims.yields: rows of the claim_yields table, the record the possible_overwrite warning (#909) is derived from (also in scenario_metrics.claim_policy)",
+      "claims_refused_deadlock": "claims.history.refused with the rule word deadlock (also in scenario_metrics.claim_policy)",
       "claims_granted": "claims.history.granted, summed over claim classes",
       "claims_refused_by_rule": "claims.history.refused, summed (every refusal carries a rule word)",
       "claims_released": "claims.history.released, summed",
