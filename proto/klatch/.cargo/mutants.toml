@@ -11,7 +11,7 @@ exclude_globs = [
     "**/src/shuttle_tests.rs",
     "**/src/store/conformance/**",
     "**/src/gateway/test_support.rs",
-    "**/src/store/memory_spike.rs",
+    "**/src/store/minimal_store.rs",
 ]
 # Time limits: a mutant that makes the code loop forever must not hold a run. The test limit is a multiple of the
 # unmutated run time (floor 60 s); the build limit is generous because the first build of a copy compiles SQLCipher.

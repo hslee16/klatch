@@ -27,7 +27,9 @@ class FeedEventTests(unittest.TestCase):
         self.assertIn("PR #7 ready for review", t)
         (k, t), = self.ev("pull_request", pr(action="closed", state="closed", merged=True))
         self.assertIn("PR #7 merged", t)
-        (k, t), = self.ev("check_run", check_run("failure", "alee/x", prs=[7], name="unit"))
+        st = ghw.State()
+        st.required = frozenset({"unit"})
+        (k, t), = self.ev("check_run", check_run("failure", "alee/x", prs=[7], name="unit"), st)
         self.assertIn("PR #7 checks failed", t)
         self.assertIn("unit", t)
         (k, t), = self.ev("check_run", check_run("failure", "main"))
@@ -82,11 +84,9 @@ class FeedEventTests(unittest.TestCase):
             (k, t), = self.ev("pull_request", pr(title="a%sb" % ch, user={"login": "u%sv" % ch}))
             self.assertNotIn(ch, t[len(ghfeed.MARK):], repr(ch))
 
-    def test_the_title_is_cut_at_sixty_characters(self):
-        (k, t), = self.ev("pull_request", pr(title="t" * 500))
-        title = t.split('title="', 1)[1].rsplit('"', 1)[0]
-        self.assertEqual(len(title), 60)
-        self.assertEqual(ghfeed.TITLE_MAX, 60)
+    def test_no_title_or_author_is_in_a_line(self):
+        (k, t), = self.ev("pull_request", pr(title="t" * 500, user={"login": "u" * 500}))
+        self.assertEqual(t, ghfeed.MARK + "PR #7 opened")
 
     def test_a_failing_workflow_from_a_fork_is_not_main_red(self):
         p = workflow_run("failure", "main")
@@ -102,10 +102,6 @@ class FeedEventTests(unittest.TestCase):
         p["repository"] = dict(REPO, id=1)
         p["check_run"]["pull_requests"][0]["head"] = {"repo": {"id": 2}}
         self.assertEqual([t for _, t in self.ev("check_run", p) if "main is red" in t], [])
-
-    def test_title_cannot_close_its_quotes(self):
-        (k, t), = self.ev("pull_request", pr(title='a" b'))
-        self.assertEqual(t.count('"'), 2)
 
     def test_garbage_payloads_do_not_raise(self):
         for payload in (None, [], {}, {"action": "opened"}, {"pull_request": 3}, {"check_run": []}):

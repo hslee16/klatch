@@ -52,6 +52,38 @@ fn is_id_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// The ASCII letter or digit that `c` normalises to, or `c` itself (#1790 item 9). rustc reads an identifier in NFC, so
+/// `SOC\u{212A}_STREAM` (U+212A KELVIN SIGN, canonically the capital K) is `SOCK_STREAM` to it, and a match on the raw
+/// characters misses it. The scanner has no normalisation table, and over-folding is the safe side (a lookalike that is
+/// a different identifier to rustc only makes a finding more likely), so this also folds the compatibility lookalikes of
+/// ASCII (NFKC): fullwidth forms, the long s, circled letters and the mathematical alphanumerics.
+fn fold_lookalike(c: char) -> char {
+    let cp = c as u32;
+    let from = |base: u32, ascii: u8, n: u32| {
+        char::from(ascii + u8::try_from((cp - base) % n).unwrap_or(0))
+    };
+    match cp {
+        0x212A => 'K',
+        0x017F => 's',
+        0xFF21..=0xFF3A => from(0xFF21, b'A', 26),
+        0xFF41..=0xFF5A => from(0xFF41, b'a', 26),
+        0xFF10..=0xFF19 => from(0xFF10, b'0', 10),
+        0x24B6..=0x24CF => from(0x24B6, b'A', 26),
+        0x24D0..=0x24E9 => from(0x24D0, b'a', 26),
+        // bold, italic, script, fraktur, double-struck, sans, monospace: thirteen runs of A-Z then a-z
+        0x1D400..=0x1D6A3 => {
+            let i = (cp - 0x1D400) % 52;
+            if i < 26 {
+                char::from(b'A' + i as u8)
+            } else {
+                char::from(b'a' + (i - 26) as u8)
+            }
+        }
+        0x1D7CE..=0x1D7FF => from(0x1D7CE, b'0', 10),
+        _ => c,
+    }
+}
+
 /// Whether the two characters at `i` are `a` then `b`.
 fn pair_at(c: &[char], i: usize, a: char, b: char) -> bool {
     c.get(i) == Some(&a) && c.get(i + 1) == Some(&b)
@@ -130,10 +162,22 @@ fn char_literal_end(c: &[char], i: usize) -> usize {
 }
 
 /// A raw string (`r"..."`, `r#"..."#`, `br"..."`) starting at `i`: the index after it and its text.
-fn raw_string_at(c: &[char], i: usize) -> Option<(usize, String)> {
+///
+/// `unclosed` is the smallest number of hashes for which a search already found no closer in the rest of the source
+/// (`usize::MAX` at the start); the callers read forward only, so such a search is never repeated and a source of many
+/// unterminated openers is read in linear time (#1787). A closer of `m` hashes holds one of fewer, so no closer of `n`
+/// hashes means none of `m >= n` either.
+fn raw_string_at(c: &[char], i: usize, unclosed: &mut usize) -> Option<(usize, String)> {
     let (start, hashes) = raw_string_open(c, i)?;
-    let close = (start..c.len())
-        .find(|&j| c[j] == '"' && (0..hashes).all(|k| c.get(j + 1 + k) == Some(&'#')))?;
+    if hashes >= *unclosed {
+        return None;
+    }
+    let found = (start..c.len())
+        .find(|&j| c[j] == '"' && (0..hashes).all(|k| c.get(j + 1 + k) == Some(&'#')));
+    let Some(close) = found else {
+        *unclosed = hashes;
+        return None;
+    };
     Some((close + 1 + hashes, c[start..close].iter().collect()))
 }
 
@@ -158,10 +202,10 @@ fn raw_string_open(c: &[char], i: usize) -> Option<(usize, usize)> {
 
 /// The index after a string, raw string or char literal (or the lone quote of a lifetime) that starts at `i`, as
 /// `strip_comments` copies them; `None` if none starts there.
-fn literal_end(c: &[char], i: usize) -> Option<usize> {
+fn literal_end(c: &[char], i: usize, unclosed: &mut usize) -> Option<usize> {
     if c[i] == '"' {
         Some((string_close(c, i + 1) + 1).min(c.len()))
-    } else if let Some((end, _)) = raw_string_at(c, i) {
+    } else if let Some((end, _)) = raw_string_at(c, i, unclosed) {
         Some(end)
     } else if c[i] == '\'' {
         Some(char_literal_end(c, i))
@@ -187,12 +231,13 @@ pub fn strip_comments(src: &str) -> String {
     // a shebang is not code: blank it like a comment
     let mut i = shebang_len(&c);
     blank(&mut out, &c[..i]);
+    let mut unclosed = usize::MAX;
     while i < c.len() {
         if let Some(end) = comment_end(&c, i) {
             blank(&mut out, &c[i..end]);
             i = end;
         } else {
-            let end = literal_end(&c, i).unwrap_or(i + 1);
+            let end = literal_end(&c, i, &mut unclosed).unwrap_or(i + 1);
             out.extend(&c[i..end]);
             i = end;
         }
@@ -206,6 +251,8 @@ struct Lexer {
     i: usize,
     line: usize,
     out: Vec<Tok>,
+    /// See `raw_string_at`.
+    unclosed: usize,
 }
 
 impl Lexer {
@@ -260,7 +307,7 @@ impl Lexer {
     }
 
     fn raw_string(&mut self) -> bool {
-        let Some((end, text)) = raw_string_at(&self.c, self.i) else {
+        let Some((end, text)) = raw_string_at(&self.c, self.i, &mut self.unclosed) else {
             return false;
         };
         self.push(Kind::Str(text), self.line);
@@ -332,7 +379,11 @@ impl Lexer {
         if raw {
             end = id_end(&self.c, from);
         }
-        let word = self.c[from..end].iter().collect();
+        let word = self.c[from..end]
+            .iter()
+            .copied()
+            .map(fold_lookalike)
+            .collect();
         self.push(Kind::Id(word), self.line);
         if let Some(last) = self.out.last_mut() {
             last.raw = raw;
@@ -368,6 +419,7 @@ pub fn tokenize(src: &str) -> Vec<Tok> {
         i,
         line: 1,
         out: Vec::new(),
+        unclosed: usize::MAX,
     };
     while lx.i < lx.c.len() {
         lx.step();

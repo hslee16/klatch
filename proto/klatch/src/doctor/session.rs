@@ -25,22 +25,26 @@ pub(super) fn check_codex(r: &mut Report, home: Option<&Path>, project_dir: &Pat
 /// A version below the floor is a warning (the wake hook is off, the rest works); no `claude` on the path is a plain
 /// ok line; an answer that is no version is a warning that turns nothing off.
 pub(super) fn check_harness(r: &mut Report) {
-    use klatch::harness::{Support, probe_claude_version, wake_support};
-    let answer = probe_claude_version();
-    let support = wake_support(answer.as_deref());
-    match (&support, answer) {
+    use klatch::harness::{ClaudeProbe, Support, probe_claude, wake_support_of};
+    let probe = probe_claude();
+    let support = wake_support_of(&probe);
+    match (&support, &probe) {
         (Support::Supported(_), _) => r.add(Status::Ok, format!("harness: {}", support.say()), None),
         (Support::Unsupported(_), _) => r.add(
             Status::Warn,
             format!("harness: {}", support.say()),
             Some("upgrade Claude Code (the wake hook turns itself on again once the version is high enough)"),
         ),
-        (Support::Unknown(_), None) => r.add(
+        // no answer at all: nothing to check, and the line says which kind of no answer it was (#1866, #1878)
+        (Support::Unknown(_), ClaudeProbe::Missing | ClaudeProbe::Silent | ClaudeProbe::Broken(_)) => r.add(
             Status::Ok,
-            "harness: claude is not on the PATH or did not answer `claude --version` (nothing to check; the wake hook is left as it is)",
+            format!(
+                "harness: {} (nothing to check; the wake hook is left as it is)",
+                probe.why_not().unwrap_or_default()
+            ),
             None,
         ),
-        (Support::Unknown(_), Some(_)) => r.add(
+        (Support::Unknown(_), ClaudeProbe::Answered(_)) => r.add(
             Status::Warn,
             format!("harness: {}", support.say()),
             Some("run `claude --version` yourself; klatch reads the first x.y.z in its answer"),
@@ -50,10 +54,6 @@ pub(super) fn check_harness(r: &mut Report) {
 
 /// The process table (#1629): where no `ps` is at a fixed place (NixOS, Guix) every identity check fails closed, and this
 /// says so in one fixed line. Nothing is said when there is one.
-pub(super) fn check_process_table(r: &mut Report) {
-    check_process_table_in(r, &klatch::harness::PS_CANDIDATES);
-}
-
 /// `check_process_table` for these candidate places of `ps` (a seam: a test names places that have none).
 pub(super) fn check_process_table_in(r: &mut Report, candidates: &[&str]) {
     report_process_table(r, klatch::harness::process_table_notice_in(candidates));

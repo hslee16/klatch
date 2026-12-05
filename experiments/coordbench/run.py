@@ -45,6 +45,7 @@ from runenv import GuardError, commit_of, git, guard_paths, inside, kill_group, 
 from runexec import RunExecution, RunSpot
 from runprompt import TASK_BOARD, build_prompt  # noqa: F401
 import metricver
+import preregister
 import runidentity
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -85,6 +86,8 @@ class Suite:
         marker = isolation.live_marker(self.logs_root, tok)
         rec = self.skeleton(run_id, arm, seed, started)
         notes, final = [], os.path.join(self.logs_root, run_id)
+        if rec["supersedes"]:
+            notes.append("rerun of %s: %s" % (rec["supersedes"], self.args.rerun_reason.strip()))
         published = False
         try:
             try:
@@ -127,9 +130,9 @@ class Suite:
         return {
             "schema": schema.SCHEMA_VERSION, "run_id": run_id, "milestone": a.suite_id, "scenario": self.fx.name,
             "topology": self.fx.topology, "arm": arm, "arm_text_version": a.arm_text_version,
-            "metric_version": metricver.METRIC_VERSION,
+            "metric_version": metricver.METRIC_VERSION, "preregistration": a.prereg,
             **runidentity.identity(a, self.fx, arm, seed), "seed": seed, "valid": True,
-            "supersedes": None,
+            "supersedes": a.supersedes.strip() if a.supersedes else None,
             "models": {"agent": a.model or self.driver.name, "roles": a.roles_model if roles_mod.is_role_arm(arm) else None,
                        "resolved_ids": []},
             "claude_code_version": self.driver_version, "klatch": {"commit": self.commit, "binary_sha256": sha,
@@ -169,7 +172,7 @@ class Suite:
         meta = {"suite_id": a.suite_id, "fixture": self.fx.name, "arms": a.arm_list, "runs_per_arm": a.runs,
                 "seed": a.seed, "driver": self.driver.name, "model": a.model,
                 "caps": {"per_run_usd": a.max_run_usd, "suite_usd": a.max_suite_usd, "wall_s": a.wall_s},
-                "budget_approved_in": a.budget_approved_in, "budget_approval": a.approval, "planned": len(self.plan), "executed": self.executed,
+                "budget_approved_in": a.budget_approved_in, "budget_approval": a.approval, "preregistration": a.prereg, "planned": len(self.plan), "executed": self.executed,
                 "spent_usd": round(self.spent, 6), "cap_hit": self.cap_hit, "not_run": list(not_run),
                 "started": started, "ended": ended}
         os.makedirs(self.results_root, exist_ok=True)
@@ -205,50 +208,87 @@ class Suite:
 
     def go_hidden(self):
         a = self.args
+        self._probe_binary()
+        self.commit = a.klatch_commit  # only what the caller says: the bench repository's HEAD is not the binary's commit (#1547)
+        self.bench_commit = commit_of(HERE)
+        self.driver_version = self.driver.version()
+        started = now_iso()
+        self._write_ledger_header(started)
+        self.write_meta(started)
+        not_run = []
+        for block, arm in self.plan:
+            if self._capped(arm, block):
+                not_run.append(self._label(arm, block))
+                continue
+            self._run_planned(arm, block)
+        self.write_meta(started, now_iso(), not_run)
+        print("done: %d of %d runs, %.4f USD, results in %s" % (self.executed, len(self.plan), self.spent, self.results_root))
+        return 3 if self.cap_hit else (1 if self.failed else 0)
+
+    def _probe_binary(self):
+        a = self.args
         probe_home = tempfile.mkdtemp(prefix="cb-probe-", dir=self.tmp_root)
         try:
             self.klatch_facts = klatch_facts(a.klatch_bin, minimal_env(os.environ, probe_home))
         finally:
             shutil.rmtree(probe_home, ignore_errors=True)
-        self.commit = a.klatch_commit  # only what the caller says: the bench repository's HEAD is not the binary's commit (#1547)
-        self.bench_commit = commit_of(HERE)
-        self.driver_version = self.driver.version()
-        started = now_iso()
+
+    def _approval_text(self):
+        a = self.args
+        if not a.approval:
+            return a.budget_approved_in or "none (fake agents only)"
+        return "%s, approved by %s on %s, scope: %s" % (a.budget_approved_in, a.approval["approved_by"],
+                                                       a.approval["approved_on"], a.approval["scope"])
+
+    def _write_ledger_header(self, started):
+        a = self.args
         with open(os.path.join(a.results_dir, "LEDGER.md"), "a") as f:
             f.write("# suite %s started %s, driver %s, caps per run %.2f suite %.2f USD, budget approval: %s\n"
-                    % (a.suite_id, started, self.driver.name, a.max_run_usd, a.max_suite_usd,
-                       ("%s, approved by %s on %s, scope: %s" % (a.budget_approved_in, a.approval["approved_by"],
-                                                                a.approval["approved_on"], a.approval["scope"]))
-                       if a.approval else (a.budget_approved_in or "none (fake agents only)")))
-        self.write_meta(started)
-        not_run = []
-        for i, (block, arm) in enumerate(self.plan):
-            if self.cap_hit:
-                not_run.append("%s-%s-r%02d" % (self.fx.name, arm, block))
-                continue
-            if self.spent + a.max_run_usd > a.max_suite_usd:
-                self.cap_hit = {"reason": "suite-cap", "spent_usd": round(self.spent, 6),
-                                "suite_usd": a.max_suite_usd, "before_run": "%s-%s-r%02d" % (self.fx.name, arm, block)}
-                print("suite spend cap: %.2f of %.2f USD spent; the next run could cost %.2f, stopping"
-                      % (self.spent, a.max_suite_usd, a.max_run_usd))
-                not_run.append("%s-%s-r%02d" % (self.fx.name, arm, block))
-                continue
-            run_id = "%s-%s-%s-r%02d" % (a.suite_id, self.fx.name.lower(), arm.lower(), block)
-            rec = self.run_one(arm, block, a.seed + block, run_id)
-            self.write_record(rec)
-            self.executed += 1
-            self.spent += rec["spend"]["usd"]
-            if rec["outcome"] != "ok" or not rec["valid"]:
-                self.failed = True
-            print("%s: %s, units %d/%d, %.4f USD, %.1f s%s" % (
-                run_id, rec["outcome"], rec["metrics"]["units_completed"], rec["metrics"]["units_total"],
-                rec["spend"]["usd"], rec["wall_s"], "" if rec["valid"] else " (INVALID: %s)" % rec["notes"]))
-            if rec["outcome"] != "ok" and rec["valid"] and rec["notes"]:
-                print("%s: why: %s" % (run_id, rec["notes"]))  # a crash's reason, not only the summary line (#1639)
-            sys.stdout.flush()
-        self.write_meta(started, now_iso(), not_run)
-        print("done: %d of %d runs, %.4f USD, results in %s" % (self.executed, len(self.plan), self.spent, self.results_root))
-        return 3 if self.cap_hit else (1 if self.failed else 0)
+                    % (a.suite_id, started, self.driver.name, a.max_run_usd, a.max_suite_usd, self._approval_text()))
+            if a.prereg:
+                f.write("# suite %s pre-registration: section 15 sha256 %s, signed by %s on %s\n" % (
+                    a.suite_id, a.prereg["section_sha256"], a.prereg["signed_by"], a.prereg["signed_on"]))
+
+    def _label(self, arm, block):
+        return "%s-%s-r%02d" % (self.fx.name, arm, block)
+
+    def _capped(self, arm, block):
+        """True when this planned run is not run: a suite cap was hit before it, or the next run could cross the cap now."""
+        a = self.args
+        if not self.cap_hit and self.spent + a.max_run_usd > a.max_suite_usd:
+            self.cap_hit = {"reason": "suite-cap", "spent_usd": round(self.spent, 6),
+                            "suite_usd": a.max_suite_usd, "before_run": self._label(arm, block)}
+            print("suite spend cap: %.2f of %.2f USD spent; the next run could cost %.2f, stopping"
+                  % (self.spent, a.max_suite_usd, a.max_run_usd))
+        return bool(self.cap_hit)
+
+    def _run_planned(self, arm, block):
+        a = self.args
+        run_id = "%s-%s-%s-r%02d" % (a.suite_id, self.fx.name.lower(), arm.lower(), block)
+        rec = self.run_one(arm, block, a.seed + block, run_id)
+        self.write_record(rec)
+        self.executed += 1
+        self.spent += rec["spend"]["usd"]
+        if _not_ok(rec):
+            self.failed = True
+        print("%s: %s, units %d/%d, %.4f USD, %.1f s%s" % (
+            run_id, rec["outcome"], rec["metrics"]["units_completed"], rec["metrics"]["units_total"],
+            rec["spend"]["usd"], rec["wall_s"], "" if rec["valid"] else " (INVALID: %s)" % rec["notes"]))
+        why = _crash_reason(rec)
+        if why:
+            print("%s: why: %s" % (run_id, why))  # a crash's reason, not only the summary line (#1639)
+        sys.stdout.flush()
+
+
+def _not_ok(rec):
+    """True when the run did not end ok or was not valid (the suite then exits 1)."""
+    return rec["outcome"] != "ok" or not rec["valid"]
+
+
+def _crash_reason(rec):
+    """The notes of a valid run that did not end ok (a crash), else an empty value; an invalid run says why in its summary."""
+    crashed = rec["outcome"] != "ok" and rec["valid"]
+    return rec["notes"] if crashed else ""
 
 
 def _absolute(path):
@@ -276,9 +316,30 @@ def _usage_problem(a):
     """Why the arguments are refused (exit 2), or None."""
     if a.runs < 1 or not a.arm_list:
         return "need at least one arm and one run"
+    return _rerun_problem(a) or _missing_arm_problem(a) or _klatch_bin_problem(a)
+
+
+def _filled(text):
+    return bool((text or "").strip())
+
+
+def _rerun_problem(a):
+    """Why --supersedes and --rerun-reason are refused (they go together and mean one run of one arm), or None."""
+    if a.supersedes is None and a.rerun_reason is None:
+        return None
+    if not _filled(a.supersedes) or not _filled(a.rerun_reason):
+        return "--supersedes and --rerun-reason go together, and neither may be blank (a rerun records why the run was invalid)"
+    if a.runs != 1 or len(a.arm_list) != 1:
+        return "a rerun is one run of one arm: --runs 1 and a single --arm"
+    return None
+
+
+def _missing_arm_problem(a):
     missing = [arm for arm in a.arm_list if not os.path.exists(os.path.join(a.arms_dir, arm + ".md"))]
-    if missing:
-        return "no arm prompt %s.md in %s" % (missing[0], a.arms_dir)
+    return "no arm prompt %s.md in %s" % (missing[0], a.arms_dir) if missing else None
+
+
+def _klatch_bin_problem(a):
     if _needs_klatch_bin(a):
         return "the K arms need --klatch-bin (the absolute path of the klatch binary)"
     return None
@@ -297,6 +358,10 @@ def _claude_driver(a, fx):
         a.max_run_usd, a.max_suite_usd = resolve_caps(a)
     except approval_mod.ApprovalError as e:
         return None, str(e)
+    why = preregister.problem(a.preregistration, fixture=fx)  # after the budget: a paid run needs both (#1466)
+    if why:
+        return None, why
+    a.prereg = preregister.identity(a.preregistration)
     return drivers.ClaudeDriver(a.claude_bin, a.model, a.max_turns, a.max_run_usd / len(fx.agents), a.klatch_bin), None
 
 

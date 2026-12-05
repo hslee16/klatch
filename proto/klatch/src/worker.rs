@@ -6,6 +6,7 @@
 
 use super::*;
 use clap::Subcommand;
+use klatch::domain::DeclaredHarness;
 use klatch::gateway::CredentialSpec;
 use std::path::PathBuf;
 
@@ -15,6 +16,17 @@ fn bundle_written(member: &str, path: &std::path::Path, ttl: i64, cap: i64) -> S
         "wrote the key bundle for {member} to {} (idle timeout {ttl}s, renewed on use, at most {cap}s from now)",
         klatch::domain::shown_path(path)
     )
+}
+
+/// The `--harness` word: exactly one of the closed vocabulary, never echoed back when it is not (a hostile value
+/// must not reach the terminal), and the error names the choices.
+fn parse_harness(word: &str) -> Result<DeclaredHarness, String> {
+    DeclaredHarness::parse(word).ok_or_else(|| {
+        format!(
+            "the harness is one of: {} (exact, lower case)",
+            DeclaredHarness::WORDS.join(", ")
+        )
+    })
 }
 
 #[derive(Subcommand)]
@@ -39,6 +51,11 @@ pub enum WorkerCmd {
         /// The member that launched the worker, recorded in the audit
         #[arg(long)]
         parent: Option<String>,
+        /// The harness you start this local worker in (claude-code or codex), recorded with the credential and
+        /// shown by who and the board labelled `declared`. Your word, not evidence: it grants no capability, no wake
+        /// and no authority. Shown for an ssh or HTTP member whose credential carries it too; a member with none stays the generic floor
+        #[arg(long, value_parser = parse_harness)]
+        harness: Option<DeclaredHarness>,
         /// Where to write one worker's bundle
         #[arg(long, requires = "member", conflicts_with = "out_dir")]
         out: Option<PathBuf>,
@@ -93,6 +110,7 @@ fn issue_all(
     (gateway, launcher, db): (&Gateway<SqliteStore>, &Principal, &std::path::Path),
     plan: &[(String, PathBuf)],
     (clearance, ttl, parent, max_life): (&str, i64, Option<&str>, Option<i64>),
+    declared: Option<DeclaredHarness>,
 ) -> Result<Vec<(String, PathBuf)>> {
     if let Some(dir) = plan
         .first()
@@ -107,6 +125,7 @@ fn issue_all(
             (gateway, launcher, db),
             (member, path),
             (clearance, ttl, parent, max_life),
+            declared,
         ) {
             for (m, p) in &done {
                 let _ = std::fs::remove_file(p);
@@ -123,6 +142,7 @@ fn issue_one(
     (gateway, launcher, db): (&Gateway<SqliteStore>, &Principal, &std::path::Path),
     (member, out): (&str, &std::path::Path),
     (clearance, ttl, parent, max_life): (&str, i64, Option<&str>, Option<i64>),
+    declared: Option<DeclaredHarness>,
 ) -> Result<()> {
     let spec = CredentialSpec {
         member,
@@ -131,7 +151,7 @@ fn issue_one(
         max_life,
         parent,
     };
-    let token = gateway.admin_issue_credential(launcher, &spec)?;
+    let token = gateway.admin_issue_credential_declaring(launcher, &spec, declared)?;
     let written = (|| -> Result<()> {
         let store_key = custody::current_key(db)?
             .ok_or_else(|| anyhow::anyhow!("this store has no key to hand a worker"))?;
@@ -179,6 +199,7 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
             ttl,
             max_life,
             parent,
+            harness,
             out,
             count,
             prefix,
@@ -189,6 +210,7 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
                 (&gateway, &launcher, &db),
                 &plan,
                 (&clearance, ttl, parent.as_deref(), max_life),
+                harness,
             )?;
             let cap = max_life.unwrap_or(klatch::gateway::DEFAULT_CREDENTIAL_MAX_LIFE_SECS);
             for (member, path) in &issued {

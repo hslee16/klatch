@@ -52,6 +52,9 @@ fn no_age_is_printed_negative_when_the_reader_clock_is_behind() {
             kind: None,
             place: None,
             advisory: false,
+            evidence: Default::default(),
+            harness_shown: None,
+            declared_harness: None,
         }],
         ..Default::default()
     };
@@ -86,6 +89,9 @@ fn a_child_session_is_shown_with_its_parent_in_who_and_on_the_board() {
             kind: None,
             place: None,
             advisory: false,
+            evidence: Default::default(),
+            harness_shown: None,
+            declared_harness: None,
         }],
         ..Default::default()
     };
@@ -117,6 +123,9 @@ fn a_members_kind_is_shown_in_who_and_on_the_board_and_a_member_without_one_show
             kind: Some(crate::domain::MemberKind::Service),
             place: None,
             advisory: false,
+            evidence: Default::default(),
+            harness_shown: None,
+            declared_harness: None,
         }],
         ..Default::default()
     };
@@ -307,4 +316,240 @@ fn who_marks_a_declared_scope_that_differs_from_the_derived_repository() {
         scope_differs: false,
     });
     assert!(!render_who(&[same], 1000, true).contains("scope!=repo"));
+}
+
+#[test]
+fn who_and_the_board_show_each_members_evidence_level() {
+    use crate::domain::EvidenceLevel;
+    let mut a = peer("alice", 990, None);
+    a.evidence = EvidenceLevel::Credentialed;
+    let mut b = peer("bob", 990, None);
+    b.evidence = EvidenceLevel::Evidenced;
+    let c = peer("carol", 990, None);
+    let who = render_who(&[a, b, c], 1000, false);
+    let line = |name: &str| {
+        who.lines()
+            .find(|l| l.starts_with(name))
+            .unwrap()
+            .to_string()
+    };
+    assert!(line("alice").ends_with("\tevidence: credentialed"), "{who}");
+    assert!(line("bob").ends_with("\tevidence: evidenced"), "{who}");
+    assert!(line("carol").ends_with("\tevidence: unverified"), "{who}");
+
+    let member = |name: &str, evidence| BoardMember {
+        status_ts: 0,
+        name: name.into(),
+        last_seen: 990,
+        status: None,
+        parent: None,
+        parked: None,
+        kind: None,
+        place: None,
+        advisory: false,
+        evidence,
+        harness_shown: None,
+        declared_harness: None,
+    };
+    let board = Board {
+        room: "lobby".into(),
+        members: vec![
+            member("alice", EvidenceLevel::Credentialed),
+            member("bob", EvidenceLevel::Evidenced),
+            member("carol", EvidenceLevel::Unverified),
+        ],
+        ..Default::default()
+    };
+    let out = render_board(&board, 1000);
+    for (name, word) in [
+        ("alice", "credentialed"),
+        ("bob", "evidenced"),
+        ("carol", "unverified"),
+    ] {
+        let l = out
+            .lines()
+            .find(|l| l.trim_start().starts_with(name))
+            .unwrap();
+        assert!(l.ends_with(&format!(", evidence: {word}")), "{out}");
+    }
+}
+
+#[test]
+fn who_and_the_board_show_the_harness_when_known_and_nothing_when_not() {
+    let mut a = peer("alice", 990, None);
+    a.harness_shown = Some("claude-code".into());
+    let b = peer("bob", 990, None);
+    let who = render_who(&[a, b], 1000, false);
+    let line = |name: &str| {
+        who.lines()
+            .find(|l| l.starts_with(name))
+            .unwrap()
+            .to_string()
+    };
+    assert!(line("alice").contains("\tharness: claude-code\t"), "{who}");
+    assert!(
+        !line("bob").contains("harness"),
+        "blank when unknown: {who}"
+    );
+
+    let member = |name: &str, harness: Option<&str>| BoardMember {
+        status_ts: 0,
+        name: name.into(),
+        last_seen: 990,
+        status: None,
+        parent: None,
+        parked: None,
+        kind: None,
+        place: None,
+        advisory: false,
+        evidence: Default::default(),
+        harness_shown: harness.map(String::from),
+        declared_harness: None,
+    };
+    let board = Board {
+        room: "lobby".into(),
+        members: vec![member("alice", Some("codex")), member("bob", None)],
+        ..Default::default()
+    };
+    let out = render_board(&board, 1000);
+    let l = |name: &str| {
+        out.lines()
+            .find(|l| l.trim_start().starts_with(name))
+            .unwrap()
+            .to_string()
+    };
+    assert!(l("alice").contains(", harness: codex, evidence:"), "{out}");
+    assert!(!l("bob").contains("harness"), "{out}");
+}
+
+#[test]
+fn a_hostile_harness_text_is_flattened_and_bounded_on_who_and_the_board() {
+    // the gateway only ever supplies a fixed word; this holds the display to its own rule if that ever changes
+    let evil = format!("codex\u{1b}[31m\r\n\u{7}forged\tcolumn{}", "x".repeat(5000));
+    let mut a = peer("alice", 990, None);
+    a.harness_shown = Some(evil.clone());
+    let who = render_who(&[a], 1000, false);
+    assert_eq!(who.lines().count(), 1, "one line: {who:?}");
+    assert!(!who.contains('\u{1b}') && !who.contains('\u{7}') && !who.contains('\r'));
+    assert!(who.len() < 1000, "bounded: {}", who.len());
+
+    let board = Board {
+        room: "lobby".into(),
+        members: vec![BoardMember {
+            status_ts: 0,
+            name: "alice".into(),
+            last_seen: 990,
+            status: None,
+            parent: None,
+            parked: None,
+            kind: None,
+            place: None,
+            advisory: false,
+            evidence: Default::default(),
+            harness_shown: Some(evil),
+            declared_harness: None,
+        }],
+        ..Default::default()
+    };
+    let out = render_board(&board, 1000);
+    assert!(!out.contains('\u{1b}') && !out.contains('\u{7}') && !out.contains('\r'));
+    let line = out
+        .lines()
+        .find(|l| l.trim_start().starts_with("alice"))
+        .unwrap();
+    assert!(line.len() < 1000, "bounded: {}", line.len());
+}
+
+#[test]
+fn who_and_the_board_label_a_declared_harness_and_show_nothing_when_none() {
+    let mut a = peer("alice", 990, None);
+    a.declared_harness = Some("claude-code".into());
+    let b = peer("bob", 990, None);
+    let who = render_who(&[a, b], 1000, false);
+    let line = |name: &str| {
+        who.lines()
+            .find(|l| l.starts_with(name))
+            .unwrap()
+            .to_string()
+    };
+    assert!(
+        line("alice").contains("\tharness declared by credential: claude-code\t"),
+        "{who}"
+    );
+    assert!(
+        !line("alice").contains("\tharness:"),
+        "never the plain label: {who}"
+    );
+    assert!(!line("bob").contains("declared"), "{who}");
+
+    let member = |name: &str, declared: Option<&str>| BoardMember {
+        status_ts: 0,
+        name: name.into(),
+        last_seen: 990,
+        status: None,
+        parent: None,
+        parked: None,
+        kind: None,
+        place: None,
+        advisory: false,
+        evidence: Default::default(),
+        harness_shown: None,
+        declared_harness: declared.map(String::from),
+    };
+    let board = Board {
+        room: "lobby".into(),
+        members: vec![member("alice", Some("codex")), member("bob", None)],
+        ..Default::default()
+    };
+    let out = render_board(&board, 1000);
+    let l = |name: &str| {
+        out.lines()
+            .find(|l| l.trim_start().starts_with(name))
+            .unwrap()
+            .to_string()
+    };
+    assert!(
+        l("alice").contains(", harness declared by credential: codex, evidence:"),
+        "{out}"
+    );
+    assert!(!l("alice").contains(", harness:"), "{out}");
+    assert!(!l("bob").contains("declared"), "{out}");
+}
+
+#[test]
+fn a_hostile_declared_harness_text_is_flattened_and_bounded_on_who_and_the_board() {
+    // the gateway only supplies a word of the closed vocabulary; the display holds its own rule anyway
+    let evil = format!("codex\u{1b}[31m\r\n\u{7}forged\tcolumn{}", "x".repeat(5000));
+    let mut a = peer("alice", 990, None);
+    a.declared_harness = Some(evil.clone());
+    let who = render_who(&[a], 1000, false);
+    assert_eq!(who.lines().count(), 1, "one line: {who:?}");
+    assert!(!who.contains('\u{1b}') && !who.contains('\u{7}') && !who.contains('\r'));
+    assert!(who.len() < 1000, "bounded: {}", who.len());
+
+    let board = Board {
+        room: "lobby".into(),
+        members: vec![BoardMember {
+            status_ts: 0,
+            name: "alice".into(),
+            last_seen: 990,
+            status: None,
+            parent: None,
+            parked: None,
+            kind: None,
+            place: None,
+            advisory: false,
+            evidence: Default::default(),
+            harness_shown: None,
+            declared_harness: Some(evil),
+        }],
+        ..Default::default()
+    };
+    let out = render_board(&board, 1000);
+    assert!(!out.contains('\u{1b}') && !out.contains('\u{7}') && !out.contains('\r'));
+    let line = out
+        .lines()
+        .find(|l| l.trim_start().starts_with("alice"))
+        .unwrap();
+    assert!(line.len() < 1000, "bounded: {}", line.len());
 }

@@ -93,12 +93,20 @@ def parse_args(argv):
     p.add_argument("--stagger-s", type=float, default=0.0, help="launch stagger of agents, drawn from the seed")
     p.add_argument("--budget-approved-in", metavar="FILE", help="the budget approval file (JSON, outside the repository; "
                    "see approval.py and README.md); required with --driver claude")
+    p.add_argument("--preregistration", metavar="FILE", help="the pre-registration record the owner signed (preregister.py sign, "
+                   "SPEC section 15, #1466); required with --driver claude, default results-dir/preregistration.json")
+    p.add_argument("--supersedes", metavar="RUN_ID", help="rerun of an invalid run (SPEC 7.2, #1399): the id of the invalid run this "
+                   "run replaces, written to the record's supersedes; needs --rerun-reason and one run of one arm "
+                   "(rerun.py prints the whole command)")
+    p.add_argument("--rerun-reason", help="why the run being superseded was invalid; kept in the record's notes")
     p.add_argument("--dry-run", action="store_true", help="print the plan and the cost range; run nothing, write nothing")
     a = p.parse_args(argv)
     a.cli_run_cap, a.cli_suite_cap = a.max_run_usd, a.max_suite_usd  # None when not given on the command line
     a.max_run_usd = DEFAULT_RUN_USD if a.max_run_usd is None else a.max_run_usd
     a.max_suite_usd = DEFAULT_SUITE_USD if a.max_suite_usd is None else a.max_suite_usd
     a.approval = None
+    a.prereg = None  # the signed record's identity, set by run.py when a paid run passes the pre-registration guard
+    a.preregistration = a.preregistration or os.path.join(a.results_dir, "preregistration.json")
     return a
 
 

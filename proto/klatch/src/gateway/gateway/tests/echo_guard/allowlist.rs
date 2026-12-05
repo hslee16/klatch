@@ -63,6 +63,7 @@ const SCANNED_FILES: &[&str] = &[
     "clap_safe.rs",
     "client.rs",
     "codex.rs",
+    "ensure_receivers.rs",
     "init_codex.rs",
     "lib.rs",
     "sync.rs",
@@ -119,7 +120,7 @@ pub(super) fn unlisted_and_stale_top_entries() -> (Vec<String>, Vec<&'static str
 }
 
 /// The directories under a scanned one that hold no production source.
-const SKIPPED_DIRS: &[&str] = &["tests", "test_support", "conformance", "memory_spike"];
+const SKIPPED_DIRS: &[&str] = &["tests", "test_support", "conformance", "minimal_store"];
 
 pub(super) fn is_test_file(p: &Path) -> bool {
     let stem = p.file_stem().unwrap().to_string_lossy();

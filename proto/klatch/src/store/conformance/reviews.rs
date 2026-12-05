@@ -221,25 +221,27 @@ pub fn a_capped_enqueue_stops_at_the_requesters_cap_and_returns_a_waiting_duplic
         NewReview::new("r", seq, "public", "crossing").crossing("open", who)
     }
     let a1 = s
-        .enqueue_review_capped(&cross(1, "alice"), 10, 2)
+        .enqueue_review_capped(&cross(1, "alice"), 10, 2, usize::MAX)
         .unwrap()
         .unwrap();
-    s.enqueue_review_capped(&cross(2, "alice"), 10, 2)
+    s.enqueue_review_capped(&cross(2, "alice"), 10, 2, usize::MAX)
         .unwrap()
         .unwrap();
     assert_eq!(
-        s.enqueue_review_capped(&cross(3, "alice"), 10, 2).unwrap(),
+        s.enqueue_review_capped(&cross(3, "alice"), 10, 2, usize::MAX)
+            .unwrap(),
         None,
         "a third waiting crossing was queued past the cap of 2"
     );
     assert_eq!(s.waiting_crossings_of("alice").unwrap(), 2);
     assert_eq!(
-        s.enqueue_review_capped(&cross(1, "alice"), 11, 2).unwrap(),
+        s.enqueue_review_capped(&cross(1, "alice"), 11, 2, usize::MAX)
+            .unwrap(),
         Some(a1),
         "a message already waiting is no new place"
     );
     assert!(
-        s.enqueue_review_capped(&cross(3, "bob"), 10, 2)
+        s.enqueue_review_capped(&cross(3, "bob"), 10, 2, usize::MAX)
             .unwrap()
             .is_some(),
         "another requester shares the cap"
@@ -247,7 +249,7 @@ pub fn a_capped_enqueue_stops_at_the_requesters_cap_and_returns_a_waiting_duplic
     s.resolve_review(&ReviewResolution::new(a1, "deny", ""), 20)
         .unwrap();
     assert!(
-        s.enqueue_review_capped(&cross(3, "alice"), 21, 2)
+        s.enqueue_review_capped(&cross(3, "alice"), 21, 2, usize::MAX)
             .unwrap()
             .is_some()
     );
@@ -259,58 +261,96 @@ pub fn a_capped_enqueue_never_hands_a_requester_another_requesters_item<S: Store
     }
     let s = make();
     let bob = s
-        .enqueue_review_capped(&cross(1, "bob", "open"), 10, 1)
+        .enqueue_review_capped(&cross(1, "bob", "open"), 10, 1, usize::MAX)
         .unwrap()
         .unwrap();
     // alice is below the cap: she gets her own item, never bob's id
     let alice = s
-        .enqueue_review_capped(&cross(1, "alice", "open"), 11, 1)
+        .enqueue_review_capped(&cross(1, "alice", "open"), 11, 1, usize::MAX)
         .unwrap()
         .unwrap();
     assert_ne!(alice, bob, "alice was handed bob's item");
     // both are now at the cap: asking for the same message again returns the requester's own item
     assert_eq!(
-        s.enqueue_review_capped(&cross(1, "bob", "open"), 12, 1)
+        s.enqueue_review_capped(&cross(1, "bob", "open"), 12, 1, usize::MAX)
             .unwrap(),
         Some(bob)
     );
     assert_eq!(
-        s.enqueue_review_capped(&cross(1, "alice", "open"), 12, 1)
+        s.enqueue_review_capped(&cross(1, "alice", "open"), 12, 1, usize::MAX)
             .unwrap(),
         Some(alice)
     );
     // at the cap, a message another member queued is a refusal, not a false "queued"
     assert_eq!(
-        s.enqueue_review_capped(&cross(2, "alice", "open"), 13, 1)
+        s.enqueue_review_capped(&cross(2, "alice", "open"), 13, 1, usize::MAX)
             .unwrap(),
         None
     );
     let carol = s
-        .enqueue_review_capped(&cross(3, "carol", "open"), 13, 1)
+        .enqueue_review_capped(&cross(3, "carol", "open"), 13, 1, usize::MAX)
         .unwrap()
         .unwrap();
     assert_eq!(
-        s.enqueue_review_capped(&cross(1, "carol", "open"), 14, 1)
+        s.enqueue_review_capped(&cross(1, "carol", "open"), 14, 1, usize::MAX)
             .unwrap(),
         None
     );
     assert_eq!(
-        s.enqueue_review_capped(&cross(3, "carol", "open"), 14, 1)
+        s.enqueue_review_capped(&cross(3, "carol", "open"), 14, 1, usize::MAX)
             .unwrap(),
         Some(carol)
     );
     // the same member asking for the same message into another room is a different crossing: refused at the cap
     assert_eq!(
-        s.enqueue_review_capped(&cross(1, "bob", "other"), 15, 1)
+        s.enqueue_review_capped(&cross(1, "bob", "other"), 15, 1, usize::MAX)
             .unwrap(),
         None
     );
     // below the cap it is queued as its own item
     let other = s
-        .enqueue_review_capped(&cross(1, "bob", "other"), 16, 2)
+        .enqueue_review_capped(&cross(1, "bob", "other"), 16, 2, usize::MAX)
         .unwrap()
         .unwrap();
     assert_ne!(other, bob);
+}
+
+/// The total of waiting crossings across every requester is a bound of its own (#1745): the per-requester cap is not
+/// enough when one owner has many identities. A message already waiting is still returned, and a verdict frees a place.
+pub fn a_capped_enqueue_stops_at_the_total_across_requesters<S: Store>(make: fn() -> S) {
+    fn cross(seq: i64, who: &str) -> NewReview<'_> {
+        NewReview::new("r", seq, "public", "crossing").crossing("open", who)
+    }
+    let s = make();
+    let a = s
+        .enqueue_review_capped(&cross(1, "alice"), 10, 5, 3)
+        .unwrap()
+        .unwrap();
+    for (seq, who) in [(2, "bob"), (3, "carol")] {
+        s.enqueue_review_capped(&cross(seq, who), 10, 5, 3)
+            .unwrap()
+            .unwrap();
+    }
+    assert_eq!(
+        s.enqueue_review_capped(&cross(4, "dave"), 10, 5, 3)
+            .unwrap(),
+        None,
+        "a fourth waiting crossing was queued past the total of 3"
+    );
+    assert_eq!(
+        s.enqueue_review_capped(&cross(1, "alice"), 11, 5, 3)
+            .unwrap(),
+        Some(a),
+        "a message already waiting is no new place, even in a full queue"
+    );
+    s.resolve_review(&ReviewResolution::new(a, "deny", ""), 20)
+        .unwrap();
+    assert!(
+        s.enqueue_review_capped(&cross(4, "dave"), 21, 5, 3)
+            .unwrap()
+            .is_some(),
+        "a decided item frees a place in the total"
+    );
 }
 
 /// The "already waiting" match is the whole crossing: message, label, requester and target room (#1743). The uncapped

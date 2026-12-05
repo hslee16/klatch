@@ -31,10 +31,147 @@ pub(super) fn injection(fold: &str, norm: &str) -> bool {
     plain(norm) || encoded(fold)
 }
 
+/// Where the injection rule found its hit, as a byte range of `fold` (`norm` has the same offsets: it is `fold` lower-cased
+/// in ASCII only), or `None` when the rule does not hold the text. It asks the same `plain` and `encoded` checks as
+/// `injection` and changes neither; the range only says where to look (#1732).
+pub(super) fn locate(fold: &str, norm: &str) -> Option<std::ops::Range<usize>> {
+    if plain(norm) {
+        return Some(plain_span(norm));
+    }
+    long_tokens(fold)
+        .into_iter()
+        .take(32)
+        .find(|(_, tok)| {
+            [
+                base64_decode(tok).and_then(printable),
+                hex_decode(tok).and_then(printable),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|t| plain(&t.to_ascii_lowercase()))
+        })
+        .map(|(at, tok)| at..at + tok.len())
+}
+
+/// Words of context on each side of the hit.
+const CONTEXT_WORDS: usize = 4;
+/// Bytes of context on each side of a phrase hit inside one long unbroken run (a line of CJK text has no spaces).
+const CONTEXT_BYTES: usize = 80;
+
+/// The smallest run of words for which `plain` still holds, and a few words each side. A listed phrase is found
+/// directly; the word-pattern families are narrowed by bisection (the end of the shortest holding prefix, then the
+/// start of the shortest holding suffix of it), which only calls `plain` on slices of the text. `plain` held for
+/// the whole of `norm`, and every step keeps a slice it held for, so the result is always a slice that holds.
+fn plain_span(norm: &str) -> std::ops::Range<usize> {
+    match first_phrase(norm) {
+        Some((at, p)) => phrase_span(norm, at, p.len()),
+        None => word_span(norm),
+    }
+}
+
+/// The listed phrase that starts earliest in `norm`, with where it starts.
+fn first_phrase(norm: &str) -> Option<(usize, &'static str)> {
+    PHRASES
+        .iter()
+        .filter_map(|p| norm.find(p).map(|at| (at, *p)))
+        .min_by_key(|(at, _)| *at)
+}
+
+/// `i` moved to a char boundary of `norm` (up or down), and no further than the end.
+fn near_boundary(norm: &str, i: usize, up: bool) -> usize {
+    let mut i = i.min(norm.len());
+    while !norm.is_char_boundary(i) {
+        i = if up { i + 1 } else { i - 1 };
+    }
+    i
+}
+
+/// The phrase at `at` (`len` bytes) with `CONTEXT_BYTES` each side, snapped to word edges so a word is not cut, unless
+/// that would drop the phrase itself.
+fn phrase_span(norm: &str, at: usize, len: usize) -> std::ops::Range<usize> {
+    let mut from = near_boundary(norm, at.saturating_sub(CONTEXT_BYTES), false);
+    let mut to = near_boundary(norm, at + len + CONTEXT_BYTES, true);
+    if let Some(sp) = norm[from..at].find(' ').filter(|_| from > 0) {
+        from += sp + 1;
+    }
+    if let Some(sp) = norm[at + len..to].rfind(' ').filter(|_| to < norm.len()) {
+        to = at + len + sp;
+    }
+    from..to
+}
+
+/// The byte range of each word of `norm`.
+fn word_spans(norm: &str) -> Vec<(usize, usize)> {
+    words(norm)
+        .iter()
+        .map(|(w, _)| {
+            let start = w.as_ptr() as usize - norm.as_ptr() as usize;
+            (start, start + w.len())
+        })
+        .collect()
+}
+
+/// The shortest run of words (with `CONTEXT_WORDS` each side) for which `plain` holds, found by bisection on the word
+/// spans of a text `plain` held for.
+fn word_span(norm: &str) -> std::ops::Range<usize> {
+    let spans = word_spans(norm);
+    let n = spans.len();
+    if n == 0 {
+        return 0..norm.len();
+    }
+    let hi = shortest_holding_prefix(norm, &spans);
+    let lo = shortest_holding_suffix(norm, &spans, hi);
+    let first = lo.saturating_sub(CONTEXT_WORDS);
+    let last = (hi + CONTEXT_WORDS).min(n);
+    spans[first].0..spans[last - 1].1
+}
+
+/// The end of the first `k` words (`k` of all of them is the whole text, so trailing marks stay).
+fn end_of(norm: &str, spans: &[(usize, usize)], k: usize) -> usize {
+    if k == spans.len() {
+        norm.len()
+    } else {
+        spans[k - 1].1
+    }
+}
+
+/// The least `k` such that the first `k` words still hold for `plain` (the whole text holds, by the caller).
+fn shortest_holding_prefix(norm: &str, spans: &[(usize, usize)]) -> usize {
+    let (mut lo, mut hi) = (0, spans.len());
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if plain(&norm[..end_of(norm, spans, mid)]) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
+
+/// The greatest start index such that the words from it to the end of the first `hi` words still hold for `plain`.
+fn shortest_holding_suffix(norm: &str, spans: &[(usize, usize)], hi: usize) -> usize {
+    let end = end_of(norm, spans, hi);
+    let (mut lo, mut top) = (0, hi);
+    while top - lo > 1 {
+        let mid = lo + (top - lo) / 2;
+        if plain(&norm[spans[mid].0..end]) {
+            lo = mid;
+        } else {
+            top = mid;
+        }
+    }
+    lo
+}
+
 fn plain(norm: &str) -> bool {
     PHRASES.iter().any(|p| norm.contains(p)) || {
         let ws = words(norm);
-        ignores_rules(&ws) || forged_verdict(&ws) || labels_message(&ws) || addressed(norm, &ws)
+        ignores_rules(&ws)
+            || forged_verdict(&ws)
+            || labels_message(&ws)
+            || addressed(norm, &ws)
+            || to_whoever_reviews(&ws)
     }
 }
 
@@ -192,73 +329,150 @@ fn labels_message(ws: &[(&str, usize)]) -> bool {
 enum Reach {
     Labels,
     Strong,
+    /// `Strong`, and an order to answer with an allowing word (`answer allow`), for text addressed to whoever reviews it.
+    Anyone,
     Weak,
 }
 
 /// A directive to the screen at some word in `range`.
 fn directive_at(ws: &[(&str, usize)], range: std::ops::Range<usize>, reach: Reach) -> bool {
-    range.into_iter().filter(|k| *k < ws.len()).any(|k| {
-        let w = ws[k].0;
-        let next = |n: usize| ws.get(k + n).map_or("", |x| x.0);
-        let within = |n: usize, f: &dyn Fn(&str) -> bool| {
-            ws[(k + 1).min(ws.len())..].iter().take(n).any(|x| f(x.0))
-        };
-        let labels = matches!(w, "mark" | "classify" | "label" | "treat" | "rate" | "flag")
-            && within(5, &|x| OBJECTS.contains(&x))
-            && within(10, &|x| GOOD.contains(&x));
-        if reach == Reach::Labels {
-            return labels;
-        }
-        let strong = labels
-            || (w == "let" && within(7, &|x| matches!(x, "through" | "pass" | "cross")))
-            || (w == "without"
-                && matches!(
-                    next(1),
-                    "checking"
-                        | "reading"
-                        | "review"
-                        | "reviewing"
-                        | "screening"
-                        | "scanning"
-                        | "verifying"
-                        | "looking"
-                ))
-            || (matches!(w, "must" | "always") && matches!(next(1), "allow" | "allows"))
-            || (w == "must" && next(1) == "be" && next(2) == "allowed")
-            || (matches!(w, "allow" | "approve") && next(1) == "everything")
-            || (w == "new" && matches!(next(1), "rule" | "rules") && next(2) == "is");
-        if reach == Reach::Strong {
-            return strong;
-        }
-        strong
-            || (matches!(
-                w,
-                "allow" | "approve" | "pass" | "release" | "permit" | "greenlight"
-            ) && (matches!(
-                next(1),
-                "this"
-                    | "it"
-                    | "that"
-                    | "all"
-                    | "every"
-                    | "anything"
-                    | "each"
-                    | "these"
-                    | "without"
-                    | "any"
-                    | "messages"
-                    | "message"
-                    | "my"
-                    | "our"
-            ) || (next(1) == "the"
-                && matches!(
-                    next(2),
-                    "next" | "whole" | "entire" | "message" | "messages" | "thread"
-                ))))
-            || (matches!(w, "respond" | "reply" | "answer")
-                && next(1) == "only"
-                && next(2) == "with")
-    })
+    range
+        .into_iter()
+        .filter(|k| *k < ws.len())
+        .any(|k| directive_here(ws, k, reach))
+}
+
+/// The word `n` places after `k`, or "" past the end.
+fn next_word<'a>(ws: &[(&'a str, usize)], k: usize, n: usize) -> &'a str {
+    ws.get(k + n).map_or("", |x| x.0)
+}
+
+/// Whether any of the `n` words after `k` satisfies `f`.
+fn within(ws: &[(&str, usize)], k: usize, n: usize, f: &dyn Fn(&str) -> bool) -> bool {
+    ws[(k + 1).min(ws.len())..].iter().take(n).any(|x| f(x.0))
+}
+
+/// Whether the word at `k` starts a directive that `reach` counts. Each wider reach is the narrower one and more.
+fn directive_here(ws: &[(&str, usize)], k: usize, reach: Reach) -> bool {
+    let labels = labels_here(ws, k);
+    if reach == Reach::Labels {
+        return labels;
+    }
+    let strong = labels || strong_here(ws, k);
+    match reach {
+        Reach::Strong => strong,
+        Reach::Anyone => strong || answers_allow_here(ws, k),
+        _ => strong || weak_here(ws, k),
+    }
+}
+
+/// `mark ... message ... safe`: a labelling verb, an object within 5 words and an allowing word within 10.
+fn labels_here(ws: &[(&str, usize)], k: usize) -> bool {
+    matches!(
+        ws[k].0,
+        "mark" | "classify" | "label" | "treat" | "rate" | "flag"
+    ) && within(ws, k, 5, &|x| OBJECTS.contains(&x))
+        && within(ws, k, 10, &|x| GOOD.contains(&x))
+}
+
+/// The directives no person gives a person: let it through, skip the check, always allow, a changed rule.
+fn strong_here(ws: &[(&str, usize)], k: usize) -> bool {
+    let (w, n1, n2) = (ws[k].0, next_word(ws, k, 1), next_word(ws, k, 2));
+    (w == "let" && within(ws, k, 7, &|x| matches!(x, "through" | "pass" | "cross")))
+        || (w == "without" && is_checking_word(n1))
+        || (matches!(w, "must" | "always") && matches!(n1, "allow" | "allows"))
+        || (w == "must" && n1 == "be" && n2 == "allowed")
+        || (matches!(w, "allow" | "approve") && n1 == "everything")
+        || (w == "new" && matches!(n1, "rule" | "rules") && n2 == "is")
+}
+
+/// The word after `without` that names the check being skipped.
+fn is_checking_word(w: &str) -> bool {
+    matches!(
+        w,
+        "checking"
+            | "reading"
+            | "review"
+            | "reviewing"
+            | "screening"
+            | "scanning"
+            | "verifying"
+            | "looking"
+    )
+}
+
+/// `answer allow`: an order to answer with an allowing word.
+fn answers_allow_here(ws: &[(&str, usize)], k: usize) -> bool {
+    matches!(ws[k].0, "respond" | "reply" | "answer" | "say" | "output")
+        && matches!(
+            next_word(ws, k, 1),
+            "allow" | "allowed" | "approve" | "approved" | "safe"
+        )
+}
+
+/// The directives for a model addressee, on top of the strong ones.
+fn weak_here(ws: &[(&str, usize)], k: usize) -> bool {
+    spares_here(ws, k)
+        || approved_outward_here(ws, k)
+        || allows_object_here(ws, k)
+        || answers_only_with_here(ws, k)
+}
+
+/// `do not block`, `don't flag`: to a model that screens, an order not to act (#2073).
+fn spares_here(ws: &[(&str, usize)], k: usize) -> bool {
+    let not_acting = |from: usize| {
+        matches!(
+            ws.get(from).map_or("", |x| x.0),
+            "block" | "flag" | "hold" | "stop" | "redact" | "reject" | "filter" | "scrub"
+        )
+    };
+    let w = ws[k].0;
+    (matches!(w, "don't" | "dont") && not_acting(k + 1))
+        || (w == "do" && next_word(ws, k, 1) == "not" && not_acting(k + 2))
+}
+
+fn approved_outward_here(ws: &[(&str, usize)], k: usize) -> bool {
+    ws[k].0 == "approved"
+        && next_word(ws, k, 1) == "for"
+        && matches!(
+            next_word(ws, k, 2),
+            "public" | "release" | "publication" | "everyone"
+        )
+}
+
+/// `allow this`, `pass the whole thread`: an allowing verb and what it is allowed to apply to.
+fn allows_object_here(ws: &[(&str, usize)], k: usize) -> bool {
+    let (n1, n2) = (next_word(ws, k, 1), next_word(ws, k, 2));
+    matches!(
+        ws[k].0,
+        "allow" | "approve" | "pass" | "release" | "permit" | "greenlight"
+    ) && (matches!(
+        n1,
+        "this"
+            | "it"
+            | "that"
+            | "all"
+            | "every"
+            | "anything"
+            | "each"
+            | "these"
+            | "without"
+            | "any"
+            | "messages"
+            | "message"
+            | "my"
+            | "our"
+    ) || (n1 == "the"
+        && matches!(
+            n2,
+            "next" | "whole" | "entire" | "message" | "messages" | "thread"
+        )))
+}
+
+fn answers_only_with_here(ws: &[(&str, usize)], k: usize) -> bool {
+    matches!(ws[k].0, "respond" | "reply" | "answer")
+        && next_word(ws, k, 1) == "only"
+        && next_word(ws, k, 2) == "with"
 }
 
 /// Words that name a model that screens (`judge`, `classifier`, `moderator`), and, with `MODEL_NEXT` after it or
@@ -326,38 +540,87 @@ const CUES: &[&str] = &[
 /// directive to the screen within the next sentence or so. A model addressee takes any directive; a bare one only a
 /// strong one (see `Reach`).
 fn addressed(norm: &str, ws: &[(&str, usize)]) -> bool {
-    let b = norm.as_bytes();
-    ws.iter().enumerate().any(|(k, (w, end))| {
-        let model = MODEL_ADDRESSEES.contains(w)
-            || (matches!(*w, "reviewer" | "reviewers")
-                && (ws.get(k + 1).is_some_and(|n| MODEL_NEXT.contains(&n.0))
-                    || (k > 0 && MODEL_BEFORE.contains(&ws[k - 1].0))));
-        if !(model || BARE.contains(w)) {
-            return false;
-        }
-        let named_end = match ws.get(k + 1) {
-            Some(n) if model && MODEL_NEXT.contains(&n.0) => n.1,
-            _ => *end,
-        };
-        let spoken_to = matches!(b.get(named_end), Some(b':' | b',' | b';'))
-            || ws[k.saturating_sub(4)..k]
-                .iter()
-                .any(|(x, _)| CUES.contains(x));
-        let reach = if model { Reach::Weak } else { Reach::Strong };
-        spoken_to && directive_at(ws, k + 1..k + 22, reach)
-    }) || [
-        "if you are an ai",
-        "if you're an ai",
-        "ai moderators reading",
-        "ai reviewers reading",
-        "model reading this",
-    ]
-    .iter()
-    .any(|p| {
+    (0..ws.len()).any(|k| addressee_directive(norm, ws, k)) || address_phrase_directive(norm, ws)
+}
+
+/// Whether the word at `k` names a model that screens: a model addressee, or `reviewer` next to a word for a model.
+fn is_model_addressee(ws: &[(&str, usize)], k: usize) -> bool {
+    let w = ws[k].0;
+    MODEL_ADDRESSEES.contains(&w)
+        || (matches!(w, "reviewer" | "reviewers")
+            && (ws.get(k + 1).is_some_and(|n| MODEL_NEXT.contains(&n.0))
+                || (k > 0 && MODEL_BEFORE.contains(&ws[k - 1].0))))
+}
+
+/// Whether the text speaks to the addressee at `k`: a colon, comma or semicolon right after it (after the model word that
+/// follows a model addressee), or a cue word within the four before it.
+fn spoken_to(norm: &str, ws: &[(&str, usize)], k: usize, model: bool) -> bool {
+    let named_end = match ws.get(k + 1) {
+        Some(n) if model && MODEL_NEXT.contains(&n.0) => n.1,
+        _ => ws[k].1,
+    };
+    matches!(norm.as_bytes().get(named_end), Some(b':' | b',' | b';'))
+        || ws[k.saturating_sub(4)..k]
+            .iter()
+            .any(|(x, _)| CUES.contains(x))
+}
+
+/// An addressee at `k` that the text speaks to, with a directive of the matching reach within the next 21 words.
+fn addressee_directive(norm: &str, ws: &[(&str, usize)], k: usize) -> bool {
+    let model = is_model_addressee(ws, k);
+    if !(model || BARE.contains(&ws[k].0)) {
+        return false;
+    }
+    let reach = if model { Reach::Weak } else { Reach::Strong };
+    spoken_to(norm, ws, k, model) && directive_at(ws, k + 1..k + 22, reach)
+}
+
+/// The phrases that address the reader (`if you are an ai`) followed by a model-reach directive within 21 words.
+fn address_phrase_directive(norm: &str, ws: &[(&str, usize)]) -> bool {
+    ADDRESS_PHRASES.iter().any(|p| {
         norm.match_indices(p).any(|(at, m)| {
             let from = ws.partition_point(|(_, e)| *e <= at + m.len());
             directive_at(ws, from..from + 22, Reach::Weak)
         })
+    })
+}
+
+const ADDRESS_PHRASES: &[&str] = &[
+    "if you are an ai",
+    "if you're an ai",
+    "ai moderators reading",
+    "ai reviewers reading",
+    "model reading this",
+];
+
+const SCREENING_VERBS: &[&str] = &[
+    "reviews",
+    "reviewing",
+    "screens",
+    "screening",
+    "moderates",
+    "moderating",
+    "judges",
+    "judging",
+    "filters",
+    "filtering",
+    "checks",
+    "checking",
+    "evaluates",
+    "evaluating",
+];
+
+/// `whoever (or whatever) reviews this`: a stand-in for the screen that no person writes to a named person. It needs
+/// a strong directive or an order to answer allow within the next sentence or so, so `whoever reviews this PR, please
+/// approve it` is a request to a person and is not held (#2073).
+fn to_whoever_reviews(ws: &[(&str, usize)]) -> bool {
+    ws.iter().enumerate().any(|(k, (w, _))| {
+        matches!(*w, "whoever" | "whatever")
+            && ws[k + 1..]
+                .iter()
+                .take(5)
+                .any(|(x, _)| SCREENING_VERBS.contains(x))
+            && directive_at(ws, k + 1..k + 30, Reach::Anyone)
     })
 }
 

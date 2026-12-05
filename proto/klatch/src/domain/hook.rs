@@ -1,4 +1,6 @@
-use crate::domain::{BudgetLevel, Claim, Message, OpenAsk, ReleasedClaim, flat, safe_line};
+use crate::domain::{
+    BudgetLevel, Claim, Message, OpenAsk, ReleasedClaim, body_flat, flat, safe_line,
+};
 
 /// What one room contributes to a hook's output.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -47,8 +49,8 @@ pub struct RoomDigest {
     pub dm_peer: Option<String>,
     /// A long exchange in this shared room between the member and one peer (#1190): the peer and how many messages
     /// the two have exchanged. Shown once, when the Nth message of the exchange reaches the member. A name and a
-    /// count, never text.
-    pub move_to_dm: Option<(String, usize)>,
+    /// count and the rule that fired, never text.
+    pub move_to_dm: Option<(String, usize, crate::domain::DmTrigger)>,
 }
 
 /// The JSON a hook prints so Claude Code hands `text` to the model as additional context for `event`.
@@ -168,7 +170,7 @@ impl RoomDigest {
 /// One message line, clipped to what a session should see of it; the rest is a `read` away.
 fn message_line(room: RoomName, m: &Message, chars: usize) -> String {
     let room = room.0;
-    let body = flat(&m.body);
+    let body = body_flat(&m.body);
     let total = body.chars().count();
     let shown: String = body.chars().take(chars).collect();
     let mut line = format!("  #{} from {}: {}", m.seq, m.sender_label(), shown);
@@ -497,7 +499,7 @@ pub(crate) fn claim_clip(text: &str) -> String {
 
 /// Ask text as one bounded line: a hook must not let an ask forge lines or grow without limit.
 pub(crate) fn clip(text: &str) -> String {
-    let one = flat(text);
+    let one = body_flat(text);
     if one.chars().count() > 160 {
         let cut: String = one.chars().take(160).collect();
         format!("{cut}...")

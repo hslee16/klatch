@@ -3,7 +3,8 @@
 
 use super::{LIVE, has, one, rows};
 use crate::domain::{
-    AskCounts, StatsOptions, answer_target, closed_target, is_ask, median_and_p90, vocab,
+    AskCounts, StatsOptions, answer_target, close_counts, closed_target, is_ask, median_and_p90,
+    reopen_target, still_ended, vocab,
 };
 use crate::domain::{Counts, Result};
 use rusqlite::Connection;
@@ -31,7 +32,7 @@ fn ask_words(conn: &Connection, o: &StatsOptions) -> Result<Vec<AskWord>> {
         &format!(
             "SELECT room,seq,sender,ts,label,substr(body,1,{ASK_PREFIX_CHARS}) FROM messages \
              WHERE kind IS NOT 'archived' AND (?1 IS NULL OR room=?1) AND ?2>=0 \
-             AND (body LIKE 'seeking:%' OR body LIKE 'answer to #%' OR body LIKE 'closed #%') ORDER BY room,seq"
+             AND (body LIKE 'seeking:%' OR body LIKE 'answer to #%' OR body LIKE 'closed #%' OR body LIKE 'reopen #%') ORDER BY room,seq"
         ),
         o,
         |r| {
@@ -47,57 +48,81 @@ fn ask_words(conn: &Connection, o: &StatsOptions) -> Result<Vec<AskWord>> {
     )
 }
 
-/// The asks created in the window, each with its asker and its time.
-fn created_asks(
-    words: &[AskWord],
-    sealed: &HashSet<String>,
-    since: i64,
-) -> HashMap<AskKey, (String, i64)> {
+/// An ask created in the window: its asker, its time and its first words (the class is read from them).
+type Created = HashMap<AskKey, (String, i64, String)>;
+
+/// The asks created in the window, each with its asker, its time and its first words.
+fn created_asks(words: &[AskWord], sealed: &HashSet<String>, since: i64) -> Created {
     words
         .iter()
         .filter(|w| !sealed.contains(&w.label) && is_ask(&w.text) && w.ts >= since)
-        .map(|w| ((w.room.clone(), w.seq), (w.sender.clone(), w.ts)))
+        .map(|w| {
+            (
+                (w.room.clone(), w.seq),
+                (w.sender.clone(), w.ts, w.text.clone()),
+            )
+        })
         .collect()
 }
 
 /// The ask this message answers, and the seconds from the ask to it, when someone other than the asker answers later.
-fn answer_delay(w: &AskWord, created: &HashMap<AskKey, (String, i64)>) -> Option<(AskKey, i64)> {
+fn answer_delay(w: &AskWord, created: &Created) -> Option<(AskKey, i64)> {
     let n = answer_target(&w.text)?;
-    let (asker, at) = created.get(&(w.room.clone(), n))?;
+    let (asker, at, _) = created.get(&(w.room.clone(), n))?;
     let by_someone_else = w.sender != *asker && w.seq > n;
     by_someone_else.then(|| ((w.room.clone(), n), (w.ts - *at).max(0)))
 }
 
-/// The ask this message closes, when that ask was created in the window.
-fn closed_ask(w: &AskWord, created: &HashMap<AskKey, (String, i64)>) -> Option<AskKey> {
+/// The ask this message closes, when that ask was created in the window and the close counts by the same rule as on
+/// the board: a `review:` ask only from a member other than the asker, every other class only from the asker (#2043).
+fn closed_ask(w: &AskWord, created: &Created) -> Option<AskKey> {
     let key = (w.room.clone(), closed_target(&w.text)?);
-    created.contains_key(&key).then_some(key)
+    let (asker, _, ask_text) = created.get(&key)?;
+    close_counts(asker, ask_text, &w.sender).then_some(key)
 }
 
-/// Seconds to the first answer by ask, and the set of asks closed.
+/// The ask this message reopens, when that ask was created in the window and the reopen is the asker's own: only the
+/// asker's `reopen #N:` counts, as on the board (#2048).
+fn reopened_ask(w: &AskWord, created: &Created) -> Option<AskKey> {
+    let key = (w.room.clone(), reopen_target(&w.text)?);
+    let (asker, _, _) = created.get(&key)?;
+    (w.sender == *asker).then_some(key)
+}
+
+/// Seconds to the first answer by ask, and the set of asks closed and not reopened since.
 fn answers_and_closes(
     words: &[AskWord],
     sealed: &HashSet<String>,
-    created: &HashMap<AskKey, (String, i64)>,
+    created: &Created,
 ) -> (HashMap<AskKey, i64>, HashSet<AskKey>) {
     let mut first: HashMap<AskKey, i64> = HashMap::new();
-    let mut closed: HashSet<AskKey> = HashSet::new();
+    let mut latest_close: HashMap<AskKey, i64> = HashMap::new();
+    let mut latest_reopen: HashMap<AskKey, i64> = HashMap::new();
     for w in words.iter().filter(|w| !sealed.contains(&w.label)) {
         if let Some((key, secs)) = answer_delay(w, created) {
             let e = first.entry(key).or_insert(i64::MAX);
             *e = (*e).min(secs);
         }
-        closed.extend(closed_ask(w, created));
+        if let Some(key) = closed_ask(w, created) {
+            let e = latest_close.entry(key).or_insert(w.seq);
+            *e = (*e).max(w.seq);
+        }
+        if let Some(key) = reopened_ask(w, created) {
+            let e = latest_reopen.entry(key).or_insert(w.seq);
+            *e = (*e).max(w.seq);
+        }
     }
+    // closed unless the asker reopened after the latest close, by the board's own rule
+    let closed = latest_close
+        .iter()
+        .filter(|(key, close)| still_ended(Some(**close), latest_reopen.get(*key).copied()))
+        .map(|(key, _)| key.clone())
+        .collect();
     (first, closed)
 }
 
 /// How many created asks declared a scope.
-fn with_scope(
-    conn: &Connection,
-    o: &StatsOptions,
-    created: &HashMap<AskKey, (String, i64)>,
-) -> Result<i64> {
+fn with_scope(conn: &Connection, o: &StatsOptions, created: &Created) -> Result<i64> {
     if !has(conn, "ask_scopes")? {
         return Ok(0);
     }
@@ -111,11 +136,7 @@ fn with_scope(
 }
 
 /// How many created asks carry refs, and the refs by kind.
-fn with_refs(
-    conn: &Connection,
-    o: &StatsOptions,
-    created: &HashMap<AskKey, (String, i64)>,
-) -> Result<(i64, Counts)> {
+fn with_refs(conn: &Connection, o: &StatsOptions, created: &Created) -> Result<(i64, Counts)> {
     if !has(conn, "ask_refs")? {
         return Ok((0, Vec::new()));
     }

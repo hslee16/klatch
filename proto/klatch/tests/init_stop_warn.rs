@@ -52,11 +52,10 @@ fn stop_warn_flags_post_tool_use_and_session_end_adds_the_stop_hook_and_nothing_
     for event in ["SessionStart", "UserPromptSubmit"] {
         assert_eq!(has_flag(&v, event, "--stop-warn"), vec![false], "{event}");
     }
-    // no other consent is given by it, and no SubagentStop hook is registered
+    // no other consent is given by it
     for flag in ["--checkpoint", "--machine-status", "--passive-claims"] {
         assert_eq!(has_flag(&v, "PostToolUse", flag), vec![false], "{flag}");
     }
-    assert!(v["hooks"].get("SubagentStop").is_none());
 }
 
 #[test]
@@ -209,5 +208,165 @@ fn a_huge_list_prints_the_same_capped_count_as_a_huge_number() {
     let exact = r#","background_tasks":9999,"session_crons":9998"#;
     assert!(
         stop(&h, true, exact).contains("9999 background task(s) (other 9999) and 9998 cron(s)")
+    );
+}
+
+fn sub_entries(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    v["hooks"]["SubagentStop"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[test]
+fn stop_warn_adds_one_subagent_stop_entry_of_its_own_carrying_only_the_flag() {
+    let s = Setup::new();
+    s.init(&ARGS, "");
+    assert!(
+        Setup::read(&s.project_settings())["hooks"]
+            .get("SubagentStop")
+            .is_none()
+    );
+    s.init(
+        &with(&["--machine-status", "--checkpoint", "--stop-warn"]),
+        "",
+    );
+    let v = Setup::read(&s.project_settings());
+    let entries = sub_entries(&v);
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert!(entries[0].get("matcher").is_none(), "{entries:?}");
+    let cmd = &cmds(&v, "SubagentStop");
+    assert_eq!(cmd.len(), 1, "{cmd:?}");
+    assert!(
+        cmd[0].ends_with("--discover hook --event SubagentStop --stop-warn"),
+        "{cmd:?}"
+    );
+    assert_eq!(entries[0]["hooks"][0]["timeout"], 30);
+}
+
+#[test]
+fn the_subagent_stop_entry_follows_the_consent_on_rerun_off_other_hooks_and_uninstall() {
+    let s = Setup::new();
+    std::fs::create_dir_all(s.project().join(".claude")).unwrap();
+    std::fs::write(
+        s.project_settings(),
+        r#"{"hooks":{"SubagentStop":[{"hooks":[{"type":"command","command":"/usr/bin/mine"}]}]}}"#,
+    )
+    .unwrap();
+    s.init(&with(&["--stop-warn"]), "");
+    let before = std::fs::read(s.project_settings()).unwrap();
+    let o = s.init(&ARGS, "");
+    assert!(out(&o).contains("already up to date"), "{}", out(&o));
+    assert_eq!(std::fs::read(s.project_settings()).unwrap(), before);
+    assert_eq!(
+        cmds(&Setup::read(&s.project_settings()), "SubagentStop").len(),
+        2
+    );
+    s.init(&with(&["--no-stop-warn"]), "");
+    let v = Setup::read(&s.project_settings());
+    assert_eq!(cmds(&v, "SubagentStop"), vec!["/usr/bin/mine".to_string()]);
+    s.init(&with(&["--stop-warn"]), "");
+    s.init(&with(&["--uninstall"]), "");
+    let v = Setup::read(&s.project_settings());
+    assert_eq!(cmds(&v, "SubagentStop"), vec!["/usr/bin/mine".to_string()]);
+}
+
+#[test]
+fn consent_switches_the_subagent_stop_entry_and_it_is_never_left_alone_in_a_settings_file() {
+    let s = Setup::new();
+    s.init(&ARGS, "");
+    s.klatch(
+        "consent",
+        &["stop-warn", "on", "--scope", "project", "--yes"],
+        "",
+    );
+    assert_eq!(sub_entries(&Setup::read(&s.project_settings())).len(), 1);
+    s.klatch(
+        "consent",
+        &["stop-warn", "off", "--scope", "project", "--yes"],
+        "",
+    );
+    assert!(
+        Setup::read(&s.project_settings())["hooks"]
+            .get("SubagentStop")
+            .is_none()
+    );
+}
+
+fn sub_stop(h: &Home, flag: bool, extra: &str) -> String {
+    let proj = h.0.join("proj");
+    std::fs::create_dir_all(proj.join(".git")).unwrap();
+    let payload = format!(
+        r#"{{"session_id":"s-alice","hook_event_name":"SubagentStop","agent_id":"sub-1","cwd":"{}"{extra}}}"#,
+        proj.display()
+    );
+    let mut args = vec!["hook", "--event", "SubagentStop"];
+    if flag {
+        args.push("--stop-warn");
+    }
+    let o = hook_with_payload(h, Some("alice"), &payload, &args);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    out(&o)
+}
+
+#[test]
+fn a_subagent_stop_with_the_flag_warns_once_and_without_it_or_without_tasks_prints_nothing() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    let running =
+        r#","background_tasks":[{"type":"shell","command":"SECRET-CMD"}],"session_crons":[]"#;
+    let text = sub_stop(&h, true, running);
+    assert!(
+        text.contains("systemMessage") && text.contains("subagent") && text.contains("shell 1"),
+        "{text}"
+    );
+    assert!(!text.contains("SECRET"), "{text}");
+    assert_eq!(text.lines().count(), 1, "{text}");
+    assert_eq!(sub_stop(&h, false, running), "");
+    assert_eq!(sub_stop(&h, true, ""), "");
+    assert_eq!(
+        sub_stop(&h, true, r#","background_tasks":[],"session_crons":[]"#),
+        ""
+    );
+}
+
+fn without_post_tool_use(s: &Setup) {
+    s.init(&ARGS, "");
+    let mut v = Setup::read(&s.project_settings());
+    v["hooks"].as_object_mut().unwrap().remove("PostToolUse");
+    std::fs::write(
+        s.project_settings(),
+        serde_json::to_string_pretty(&v).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn consent_stop_warn_on_without_a_klatch_post_tool_use_entry_says_so_and_changes_nothing() {
+    let s = Setup::new();
+    without_post_tool_use(&s);
+    let before = std::fs::read(s.project_settings()).unwrap();
+    let o = s.klatch(
+        "consent",
+        &["stop-warn", "on", "--scope", "project", "--yes"],
+        "",
+    );
+    let text = format!("{}{}", out(&o), String::from_utf8_lossy(&o.stderr));
+    assert!(!o.status.success(), "{text}");
+    assert!(text.contains("PostToolUse"), "{text}");
+    assert_eq!(std::fs::read(s.project_settings()).unwrap(), before);
+}
+
+#[test]
+fn init_stop_warn_never_succeeds_while_installing_nothing() {
+    let s = Setup::new();
+    without_post_tool_use(&s);
+    let o = s.init(&with(&["--stop-warn"]), "");
+    let v = Setup::read(&s.project_settings());
+    let landed = has_flag(&v, "PostToolUse", "--stop-warn") == vec![true];
+    let text = format!("{}{}", out(&o), String::from_utf8_lossy(&o.stderr));
+    assert!(
+        landed || (!o.status.success() && text.contains("PostToolUse")),
+        "{text}"
     );
 }

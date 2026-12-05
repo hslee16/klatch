@@ -583,6 +583,15 @@ fn a_whitespace_mark_between_path_segments_hides_no_socket_call() {
     assert_token_flagged_in("src/wire_http.rs", corpus::WHITESPACE_MARKS);
 }
 
+/// A `Cargo.toml` that points the build script or a target at a `.rs` file the guard does not read is refused (#1790
+/// item 6): the planted cases are refused, naming the key and the path, and this crate's own manifest passes.
+#[test]
+fn a_manifest_key_that_names_an_unscanned_source_file_is_refused() {
+    net_scan::check_manifest_cases(Path::new(env!("CARGO_TARGET_TMPDIR")));
+    let found = net_scan::manifest_problems(Path::new(env!("CARGO_MANIFEST_DIR")));
+    assert!(found.is_empty(), "{found:?}");
+}
+
 /// Source that is not valid Rust (an attribute never closed) is a finding, not a panic of the scanner.
 #[test]
 fn an_attribute_that_is_never_closed_is_a_finding_not_a_panic() {

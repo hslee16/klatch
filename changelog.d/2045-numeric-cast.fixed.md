@@ -1,0 +1,1 @@
+- The echo guard no longer flags a cast to a numeric primitive (`(n as u64).to_string()`) as an echo of the casted name; a cast to `&str` still is (#2045).

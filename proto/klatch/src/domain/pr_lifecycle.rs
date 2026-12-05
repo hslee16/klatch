@@ -3,6 +3,10 @@
 //! PR is open, and `merged: #N` (or releasing the claim with a note that starts with `merged`) says it is over. An
 //! open PR with no live `pr:N` claim is an obligation nobody holds. Nothing is stored and nothing is read from the
 //! hosting service: the member says what happened, the log keeps it, and the claim table says who holds it now.
+//!
+//! `merged: #N` ends the PR only from a sender that confirms it (an integrator, the human or a credentialed member,
+//! #2034). From anyone else it is a claim: the PR stays open and its line says "merged claimed by NAME, not confirmed".
+//! A release note that says merged follows the same rule, applied by the gateway to the releaser (#2118).
 
 use crate::domain::hook::clip;
 use crate::domain::parked::span;
@@ -27,6 +31,8 @@ pub struct OpenPr {
     pub ts: i64,
     /// The member holding a live claim on `pr:N`, if any.
     pub holder: Option<String>,
+    /// The member who said `merged: #N` without being one that confirms it (#2034); the PR stays open meanwhile.
+    pub merged_claim: Option<String>,
 }
 
 impl OpenPr {
@@ -38,6 +44,7 @@ impl OpenPr {
             title: title.into(),
             ts,
             holder: None,
+            merged_claim: None,
         }
     }
 
@@ -57,7 +64,12 @@ impl OpenPr {
                 flat(&self.opener)
             ),
         };
-        format!("#{} ({state}): {title}", self.number)
+        let claim = self
+            .merged_claim
+            .as_deref()
+            .map(|c| format!("; {}", crate::domain::claim_text(c)))
+            .unwrap_or_default();
+        format!("#{} ({state}{claim}): {title}", self.number)
     }
 
     /// The line a digest shows for an unowned PR: what it is and what to do about it.
@@ -91,8 +103,9 @@ pub fn is_merged_note(note: &str) -> bool {
     note.trim_start().to_lowercase().starts_with("merged")
 }
 
-/// The pull requests in `messages` that were opened and not ended, oldest first. The holder is left unset.
-pub fn open_prs(messages: &[Message]) -> Vec<OpenPr> {
+/// The pull requests in `messages` that were opened and not ended, oldest first. `confirms` says which senders' `merged:`
+/// word ends a PR; from anyone else it is only recorded on the PR as a claim (#2034). The holder is left unset.
+pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&str) -> bool) -> Vec<OpenPr> {
     let mut ordered: Vec<&Message> = messages.iter().collect();
     ordered.sort_by_key(|m| m.seq);
     let mut prs: Vec<OpenPr> = Vec::new();
@@ -102,7 +115,11 @@ pub fn open_prs(messages: &[Message]) -> Vec<OpenPr> {
                 prs.push(OpenPr::new(number, &m.sender, title, m.ts));
             }
         } else if let Some((number, _)) = m.body.strip_prefix(MERGED_PREFIX).and_then(number_of) {
-            prs.retain(|p| p.number != number);
+            if confirms(&m.sender) {
+                prs.retain(|p| p.number != number);
+            } else if let Some(p) = prs.iter_mut().find(|p| p.number == number) {
+                p.merged_claim.get_or_insert_with(|| m.sender.clone());
+            }
         }
     }
     prs
@@ -112,6 +129,16 @@ pub fn open_prs(messages: &[Message]) -> Vec<OpenPr> {
 mod tests {
     use super::*;
     use crate::domain::Attribution;
+
+    /// The senders that confirm a `merged:` word in these tests: the integrator `ivy` and the human.
+    fn confirms(who: &str) -> bool {
+        who == "ivy" || who == "admin"
+    }
+
+    /// `open_prs` with the confirming senders above (this shadows the glob import on purpose).
+    fn open_prs(messages: &[Message]) -> Vec<OpenPr> {
+        super::open_prs(messages, &confirms)
+    }
 
     fn msg(seq: i64, sender: &str, body: &str, ts: i64) -> Message {
         Message {
@@ -175,14 +202,59 @@ mod tests {
     }
 
     #[test]
-    fn a_merged_word_from_anyone_ends_the_pr() {
+    fn a_merged_word_from_a_confirming_sender_ends_the_pr() {
+        for who in ["ivy", "admin"] {
+            let prs = open_prs(&log(&[
+                ("alice", "pr: #7 one"),
+                ("alice", "pr: #8 two"),
+                (who, "merged: #7"),
+            ]));
+            assert_eq!(prs.len(), 1, "{who}");
+            assert_eq!(prs[0].number, 8);
+        }
+    }
+
+    #[test]
+    fn a_merged_word_from_anyone_else_is_a_claim_that_leaves_the_pr_open_until_a_confirming_word() {
         let prs = open_prs(&log(&[
             ("alice", "pr: #7 one"),
             ("alice", "pr: #8 two"),
             ("bob", "merged: #7"),
+            ("carol", "merged: #7"),
+            ("bob", "merged: #9"),
         ]));
-        assert_eq!(prs.len(), 1);
-        assert_eq!(prs[0].number, 8);
+        assert_eq!(prs.len(), 2);
+        // the first claimant is kept, a claim for a PR that is not open changes nothing, and #8 has none
+        assert_eq!(prs[0].merged_claim.as_deref(), Some("bob"));
+        assert_eq!(prs[1].merged_claim, None);
+        assert_eq!(
+            prs[0].line(100),
+            "#7 (open without an owner for 0m, opened by alice; merged claimed by bob, not confirmed): one"
+        );
+        assert!(!prs[1].line(100).contains("claimed"));
+        let prs = open_prs(&log(&[
+            ("alice", "pr: #7 one"),
+            ("bob", "merged: #7"),
+            ("ivy", "merged: #7"),
+        ]));
+        assert!(prs.is_empty());
+    }
+
+    #[test]
+    fn a_claim_never_outlives_a_reopened_pr_and_the_claimant_is_escaped() {
+        let prs = open_prs(&log(&[
+            ("alice", "pr: #7 one"),
+            ("bob", "merged: #7"),
+            ("ivy", "merged: #7"),
+            ("alice", "pr: #7 again"),
+        ]));
+        assert_eq!(prs[0].merged_claim, None);
+        let prs = open_prs(&log(&[
+            ("alice", "pr: #7 one"),
+            ("bo\nb\u{1b}[1m", "merged: #7"),
+        ]));
+        let line = prs[0].line(100);
+        assert!(!line.contains('\n') && !line.contains('\u{1b}'), "{line:?}");
     }
 
     #[test]
@@ -190,7 +262,7 @@ mod tests {
         let prs = open_prs(&log(&[
             ("alice", "pr: #7 one"),
             ("bob", "pr: #7 one again"),
-            ("bob", "merged: #7"),
+            ("ivy", "merged: #7"),
             ("carol", "pr: #7 reopened"),
         ]));
         assert_eq!(prs.len(), 1);

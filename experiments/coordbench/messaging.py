@@ -7,8 +7,10 @@ messaging. So the harness reads the run's own streams and judges, per run, one o
             agent of the run had started, a ListAgents result named no teammate (or a SendMessage said `No agent named ...`)
             while another agent's stream shows it still running, and no ListAgents result of the run ever named a teammate.
             The run is INVALID, with the reason in its notes.
-  verified  some ListAgents result named a teammate. This means the teammate was found and a message could be accepted for it;
-            it does not mean a message was read.
+  verified  some ListAgents result named a teammate, or (#1544) some SendMessage result was delivered (`success` true, no error
+            flag), which proves the peer was reachable even when the run never called ListAgents. This means the teammate was
+            found and a message accepted for it; it does not mean a message was read. A send that errored or was not delivered
+            is no evidence.
   unknown   neither: no such evidence (the first ListAgents of a real agent comes 3.6 to 4 s after it starts, so one that
             runs before every agent has been up for SETTLE_S is no test; agents that finished before the others had settled;
             fewer than two agents; streams without times). The run stays valid and is NOT evidence of working messaging:
@@ -186,7 +188,7 @@ def judge(arm, sessions, alive):
         return dict(out, status="failed", reason=tools_reason)
     if len(team) < 2:
         return dict(out, status="unknown", reason="fewer than two agents")
-    if out["listagents_named_peer"]:
+    if out["listagents_named_peer"] or out["messages_delivered"] > 0:  # a delivered send proves the peer was reachable (#1544)
         return dict(out, status="verified", reason=None)
     why = _failure_reason(sessions, alive, rows)
     if why:

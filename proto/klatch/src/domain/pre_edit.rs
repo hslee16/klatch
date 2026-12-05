@@ -7,7 +7,7 @@
 //! ever built from text that needed no change, so it is a command whose arguments are exactly what it shows.
 
 use crate::domain::toolguard::mine_or_unrelated;
-use crate::domain::{Asker, Held, PassiveRefusal, overlaps};
+use crate::domain::{Asker, Held, PassiveRefusal, claim_overlaps};
 
 /// The most holder names one line spells out; the rest are a count.
 const NAMES_SHOWN: usize = 3;
@@ -17,7 +17,11 @@ fn plain_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-')
 }
 
-/// `s` as a hook line may show it: cut to `n` characters (a cut is marked `...`), every character outside the plain
+/// The mark of a cut text (#1917). The plain alphabet has no bracket, so a shown text never spells it by itself; a bare
+/// `...` would be mistakable for an uncut path that really ends in dots.
+pub(crate) const CUT: &str = "[cut]";
+
+/// `s` as a hook line may show it: cut to `n` characters (a cut is marked `[cut]`), every character outside the plain
 /// alphabet replaced by `?`. The flag says the text came through unchanged, which is what a command needs.
 fn shown(s: &str, n: usize) -> (String, bool) {
     let mut same = true;
@@ -34,7 +38,7 @@ fn shown(s: &str, n: usize) -> (String, bool) {
         })
         .collect();
     if s.chars().count() > n {
-        text.push_str("...");
+        text.push_str(CUT);
         same = false;
     }
     (text, same)
@@ -91,7 +95,7 @@ pub fn pre_edit_warning(targets: &[Vec<String>], held: &[Held], who: &Asker) -> 
             let holders: Vec<&Held> = live
                 .iter()
                 .copied()
-                .filter(|h| spellings.iter().any(|t| overlaps(&h.claim.path, t)))
+                .filter(|h| spellings.iter().any(|t| claim_overlaps(&h.claim.path, t)))
                 .collect();
             (!holders.is_empty()).then(|| (&spellings[0], holders))
         })
@@ -355,5 +359,26 @@ mod tests {
             );
         }
         assert_eq!(ask_command("", "src/a.rs", "bob"), None);
+    }
+
+    #[test]
+    fn a_cut_text_is_marked_cut_and_an_uncut_path_ending_in_dots_is_not() {
+        // a real path may end in dots (the plain alphabet allows `.`), so `...` cannot mean a cut
+        assert_eq!(shown("a...", 40), ("a...".to_string(), true));
+        let (cut, same) = shown("abcdefghij", 4);
+        assert_eq!((cut.as_str(), same), ("abcd[cut]", false));
+        assert_ne!(clip("a...", 4), clip("a....", 4));
+        assert_eq!(clip("a....", 4), "a...[cut]");
+        assert_eq!(clip("a...", 4), "a...");
+    }
+
+    #[test]
+    fn the_cut_mark_cannot_come_from_a_path_because_brackets_are_not_plain() {
+        // the plain alphabet is letters, digits and `. _ / -`: no bracket survives, so `[cut]` in a shown text is always
+        // the mark, never a path that happens to spell it
+        let (text, same) = shown("a[cut]b", 40);
+        assert_eq!((text.as_str(), same), ("a?cut?b", false));
+        assert!(!text.contains("[cut]"));
+        assert!(!"[]".chars().any(plain_char));
     }
 }

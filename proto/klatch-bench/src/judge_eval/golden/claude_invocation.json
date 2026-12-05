@@ -3,7 +3,7 @@
   "args": [
     "-p",
     "--model",
-    "sonnet",
+    "claude-opus-5-5",
     "--settings",
     "<WORKDIR>/settings.json",
     "--setting-sources",

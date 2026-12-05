@@ -128,6 +128,17 @@ impl MemberStore for SpyStore {
         self.inner.set_status(at, status, now)
     }
 
+    fn note_due(
+        &self,
+        at: Seat,
+        kind: crate::store::NoteKind,
+        fp: i64,
+        force: bool,
+    ) -> Result<bool> {
+        self.gate()?;
+        self.inner.note_due(at, kind, fp, force)
+    }
+
     fn clear_done(&self, at: Seat, now: i64) -> Result<()> {
         self.gate()?;
         self.inner.clear_done(at, now)

@@ -97,6 +97,19 @@ pub struct MemberInfo {
     /// room asked for, so its reliability is advisory. For display only, never authority. The store leaves it
     /// `false`; the gateway fills it.
     pub advisory: bool,
+    /// How much identity evidence klatch holds for the member (#1410), for display only: never read by a rule, a
+    /// refusal, a warning or an admin act. The store leaves it `Unverified`; the gateway fills it.
+    pub evidence: crate::domain::EvidenceLevel,
+    /// The harness the member's session runs in (`claude-code`, `codex`), read at display time from the registry
+    /// record of its session (#1561 item 2): never stored, `None` when there is no record. A fixed word, for display
+    /// only; never read by a rule, a refusal, a role, a key or an admin act. The store leaves it `None`; the
+    /// gateway fills it.
+    pub harness_shown: Option<String>,
+    /// The harness the launcher declared for a local worker when it issued the credential (#880), a word of the closed
+    /// closed vocabulary, shown labelled `declared`. The launcher's word, not evidence: nobody verified it
+    /// in the running process. `None` for a member with no live credential or none declared. Display only; never
+    /// read by a rule, a refusal, a role, a key or an admin act. The store leaves it `None`; the gateway fills it.
+    pub declared_harness: Option<String>,
 }
 
 /// What a reader of `who` or the board may learn of where a member works: the derived repository id and the last
@@ -111,6 +124,22 @@ pub struct MemberPlace {
     /// The member's declared scope names a repository (`git:...`) other than the derived one (#894). The declared
     /// scope still wins; this only makes the difference visible, as one fixed word. Never a path or a name.
     pub scope_differs: bool,
+}
+
+/// One member waiting on one live claim: a refused claim attempt still inside the wait window, joined to the claim
+/// that blocks it (#1725). Names, paths and seconds only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimWait {
+    /// The member that was refused.
+    pub member: String,
+    /// The path it asked for.
+    pub path: String,
+    /// The member that holds the blocking claim.
+    pub holder: String,
+    /// The path of the blocking claim (it may be wider than `path`).
+    pub claim: String,
+    /// Seconds since the member's latest refused attempt.
+    pub waiting_secs: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

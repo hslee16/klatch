@@ -125,6 +125,36 @@ pub const HIDDEN_RANGES: &[(u32, u32)] = &[
     (0xe0000, 0xe0fff),
 ];
 
+/// A character that looks like a path separator but is not one (#1804): division slash, fraction slash, fullwidth
+/// solidus, big solidus, Kangxi radical slash, fullwidth reverse solidus, and the combining short and long solidus
+/// overlays (a letter plus an overlay draws a slash). Display only: claims stay advisory and exact-matched, so a
+/// look-alike is a different path and every display writes it as a `\u{..}` escape. U+1D23A is not here: by name it
+/// is Greek instrumental notation symbol-47, not a slash.
+pub fn confusable_slash(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x2215 | 0x2044 | 0xff0f | 0x29f8 | 0x2f03 | 0xff3c | 0x337 | 0x338
+    )
+}
+
+/// The most combining marks (U+0300 to U+036F) one base character shows (#1804): one accent is normal, two cover
+/// real text (Vietnamese), a stack of more is how a slash or a blank is faked or text is smeared.
+const MAX_MARKS: usize = 2;
+
+/// Whether `c` is escaped by the confusable rule, given how many combining marks of the current run were shown.
+/// `marks` is updated: it counts a run of shown marks and restarts on any other character.
+fn confusable_escape(c: char, marks: &mut usize) -> bool {
+    if confusable_slash(c) {
+        return true;
+    }
+    if ('\u{300}'..='\u{36f}').contains(&c) {
+        *marks += 1;
+        return *marks > MAX_MARKS;
+    }
+    *marks = 0;
+    false
+}
+
 /// A character that is a control character or `hidden_format`.
 pub fn unshowable(c: char) -> bool {
     c.is_control() || hidden_format(c)
@@ -141,7 +171,46 @@ pub const CLAIM_ALLOWED_HIDDEN: [char; 5] =
 /// in `CLAIM_ALLOWED_HIDDEN` (bidi controls, tags, zero width space, word joiner, fillers, other spaces and the rest).
 /// The gateway and passive claims refuse these; displays escape every `hidden_format` character, allowed or not.
 pub fn claim_refused(c: char) -> bool {
-    c.is_control() || (hidden_format(c) && !CLAIM_ALLOWED_HIDDEN.contains(&c))
+    c.is_control() || (hidden_format(c) && !claim_invisible(c) && c != '\u{3000}')
+}
+
+/// An invisible character a claim path or reason may hold: the five `CLAIM_ALLOWED_HIDDEN` and the ideographic variation
+/// selectors U+E0100..U+E01EF (they pick a glyph of a Japanese name, #1872). Nothing on screen tells a path with one
+/// from the path without, so `claim_key` drops them before two paths are compared.
+fn claim_invisible(c: char) -> bool {
+    CLAIM_ALLOWED_HIDDEN.contains(&c) || ('\u{e0100}'..='\u{e01ef}').contains(&c)
+}
+
+/// The form of a claim path that two paths are compared in (#1872): without the `claim_invisible` characters, so
+/// `src/a.rs<NBSP>` and `src<ZWJ>/a.rs` are `src/a.rs`. The comparison is the only place that does this: a stored key
+/// keeps its raw characters (no migration), and an older row is compared by this form like a new one. An ASCII path
+/// comes back as it is, without a copy.
+pub fn claim_key(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.is_ascii() || !s.chars().any(claim_invisible) {
+        return s.into();
+    }
+    s.chars()
+        .filter(|&c| !claim_invisible(c))
+        .collect::<String>()
+        .into()
+}
+
+/// Whether `p` is a reserved scope name (the merge claim, a work item name such as `ticket:602` or `pr:7`, `ask:<N>`)
+/// once its invisible characters are dropped, and holds some. Such a name gains nothing from an invisible character
+/// and would look like the real one (#1872), so the gateway refuses it.
+pub fn reserved_with_invisible(p: &str) -> bool {
+    let key = claim_key(p);
+    key != p
+        && (crate::domain::is_merge_claim(&key)
+            || crate::domain::work_item_name(&key).is_some()
+            || key.trim().starts_with("ask:"))
+}
+
+/// Whether `p` starts or ends with a space of any kind (a plain space, a no-break space, U+3000, a tab). `src/a.rs   `
+/// looks the same as `src/a.rs` (#1872).
+pub fn edge_space(p: &str) -> bool {
+    p.chars().next().is_some_and(char::is_whitespace)
+        || p.chars().next_back().is_some_and(char::is_whitespace)
 }
 
 /// `flat`, and every `hidden_format` character and the backslash written as a `\u{..}` escape: text from another member
@@ -155,16 +224,42 @@ pub fn safe_line(s: &str) -> String {
 /// The characters of `safe_line(s)` as pieces: a character, or the whole `\u{..}` escape of a hidden one or a
 /// backslash.
 pub fn safe_pieces(s: &str) -> Vec<String> {
+    escaped_pieces(s, |c| hidden_format(c) || c == '\\')
+}
+
+/// The characters of `flat(s)` as pieces: a character, or its `\u{..}` escape when `escapes` says so or the confusable
+/// rule does (`escapes` is asked first, and the rule's run of marks is only advanced for a character it did not take).
+fn escaped_pieces(s: &str, escapes: impl Fn(char) -> bool) -> Vec<String> {
+    let mut marks = 0;
     flat(s)
         .chars()
         .map(|c| {
-            if hidden_format(c) || c == '\\' {
+            if escapes(c) || confusable_escape(c, &mut marks) {
                 format!("\\u{{{:x}}}", c as u32)
             } else {
                 c.to_string()
             }
         })
         .collect()
+}
+
+/// Whether a body may keep `c` as it is on a terminal (#1803): the five `CLAIM_ALLOWED_HIDDEN` characters (ZWNJ, ZWJ
+/// and VS16 that emoji and Persian or Indic text need, the no-break spaces) and the spaces other than the plain one
+/// (ogham, en and em, medium mathematical, ideographic: Japanese input types U+3000). None of them reorders text.
+fn body_keeps(c: char) -> bool {
+    CLAIM_ALLOWED_HIDDEN.contains(&c)
+        || matches!(c as u32, 0x1680 | 0x2000..=0x200a | 0x205f | 0x3000)
+}
+
+/// `flat`, and the characters that reorder or hide text written as `\u{..}` escapes: message-derived text (a body, an
+/// ask, an offer, a payload) shown on a terminal or to a model (#1803). Bidi controls, embeddings, overrides and
+/// isolates, the zero width space, word joiner, byte order mark, soft hyphen, fillers, tags, variation selectors but
+/// VS16, and the rest of `hidden_format` are escaped; letters of every script, emoji sequences (ZWJ, VS16), Persian
+/// ZWNJ and the spaces are shown as they are. Unlike `safe_line` it leaves a backslash alone, so code and Windows paths
+/// stay readable (a typed `\u{202e}` is therefore not told apart from an escape; claim paths, where that matters, use
+/// `safe_line`). Display only: the stored message and the wire keep every character.
+pub fn body_flat(s: &str) -> String {
+    escaped_pieces(s, |c| hidden_format(c) && !body_keeps(c)).concat()
 }
 
 /// The marker that ends a cut `safe_clip` text (#1876). It starts with a bare backslash, which an escaped body never
@@ -209,7 +304,8 @@ fn trim_slashes(p: &str) -> &str {
     if n == 0 { "/" } else { &p[..n] }
 }
 
-/// a overlaps b if either is a path-component prefix of the other.
+/// a overlaps b if either is a path-component prefix of the other. Byte-level and exact: the Kani proofs of #404 cover
+/// this function. Claim paths are compared with `claim_overlaps`.
 pub fn overlaps(a: &str, b: &str) -> bool {
     let (a, b) = (trim_slashes(a), trim_slashes(b));
     // `y` is under `x` when it continues with a `/` right after `x`; the root's prefix is the empty string
@@ -218,6 +314,14 @@ pub fn overlaps(a: &str, b: &str) -> bool {
         x == y || (y.starts_with(x) && y.as_bytes().get(x.len()) == Some(&b'/'))
     };
     pre(a, b) || pre(b, a)
+}
+
+/// `overlaps` on two claim paths (#1872): the invisible characters a claim may hold are not compared (`claim_key`), so
+/// `src/a.rs<NBSP>` overlaps `src/a.rs`. An ASCII path is not copied. Every claim conflict check, wait chain, guard and
+/// route goes through this; `overlaps` itself stays the plain function the Kani proofs cover, and `claim_key` is the
+/// identity on ASCII, so the two agree there (a unit test pins it).
+pub fn claim_overlaps(a: &str, b: &str) -> bool {
+    overlaps(&claim_key(a), &claim_key(b))
 }
 
 /// The marker that ends a refusal audit target cut to `MAX_AUDIT_TARGET` (#1755).
@@ -301,3 +405,11 @@ pub(crate) fn short_strings(pieces: &[&str]) -> Vec<String> {
 #[cfg(test)]
 #[path = "text_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "text_body_tests.rs"]
+mod body_tests;
+
+#[cfg(test)]
+#[path = "text_confusable_tests.rs"]
+mod confusable_tests;

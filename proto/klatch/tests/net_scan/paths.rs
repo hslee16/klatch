@@ -13,6 +13,8 @@ pub struct PathUse {
     pub alias: Option<String>,
     /// Whether the path stands in a `use` or `extern crate` statement.
     pub import: bool,
+    /// Whether the `use` statement it stands in is `pub` (a re-export another file may name).
+    pub public: bool,
 }
 
 /// Whether `segs` starts with the segments of `prefix`.
@@ -28,6 +30,7 @@ fn import(segs: Vec<String>, line: usize, glob: bool, alias: Option<String>) -> 
         glob,
         alias,
         import: true,
+        public: false,
     }
 }
 
@@ -138,31 +141,45 @@ pub fn paths(t: &[Tok]) -> Vec<PathUse> {
 /// the index to read on from.
 fn path_at(t: &[Tok], k: usize, out: &mut Vec<PathUse>) -> usize {
     match id(t, k) {
-        Some("use") if k == 0 || !is_p(t, k - 1, '.') => {
-            let end = next_p(t, k, ';').unwrap_or(t.len());
-            use_tree(&t[..end], k + 1, &[], out);
-            end
-        }
+        Some("use") if k == 0 || !is_p(t, k - 1, '.') => use_at(t, k, out),
         Some("extern") if id(t, k + 1) == Some("crate") => {
             out.extend(extern_crate(t, k));
             k + 3
         }
-        Some(first) if !continues_path(t, k) => {
-            // an inline path: `a :: b :: c`, not the tail of a longer one
-            let (segs, after) = inline_segs(t, k, first);
-            if segs.len() > 1 {
-                out.push(PathUse {
-                    segs,
-                    line: t[k].line,
-                    glob: false,
-                    alias: None,
-                    import: false,
-                });
-            }
-            after
-        }
+        Some(first) if !continues_path(t, k) => inline_path_at(t, k, first, out),
         _ => k + 1,
     }
+}
+
+/// The imports of the `use` statement at `k`, marked `public` when it is a `pub` one (a re-export). Returns the index of
+/// its end.
+fn use_at(t: &[Tok], k: usize, out: &mut Vec<PathUse>) -> usize {
+    let end = next_p(t, k, ';').unwrap_or(t.len());
+    let before = out.len();
+    use_tree(&t[..end], k + 1, &[], out);
+    let public = k > 0 && (id(t, k - 1) == Some("pub") || is_p(t, k - 1, ')'));
+    out[before..].iter_mut().for_each(|p| p.public = public);
+    end
+}
+
+/// The inline path `a :: b :: c` that starts at `k` with `first` (not the tail of a longer one), if it has two segments. A
+/// crate or module name a macro fills in reads as `$name`. Returns the index after it.
+fn inline_path_at(t: &[Tok], k: usize, first: &str, out: &mut Vec<PathUse>) -> usize {
+    let (mut segs, after) = inline_segs(t, k, first);
+    if segs.len() > 1 {
+        if k > 0 && is_p(t, k - 1, '$') {
+            segs[0] = format!("${first}");
+        }
+        out.push(PathUse {
+            segs,
+            line: t[k].line,
+            glob: false,
+            alias: None,
+            import: false,
+            public: false,
+        });
+    }
+    after
 }
 
 /// The index of `method` when the type name at `k` (also written `<T>`) is followed by `::method`.

@@ -57,19 +57,27 @@ class Tracker:
         self._exited_since = {}
         self._reported = set()
 
+    def _note_status(self, s, now):
+        sid = s["id"]
+        if s.get("status") == "exited":
+            self._exited_since.setdefault(sid, now)
+        else:
+            self._exited_since.pop(sid, None)
+
+    def _is_done(self, s, now):
+        sid = s["id"]
+        if s.get("isTerminated"):
+            return True
+        return sid in self._exited_since and now - self._exited_since[sid] >= self.grace_s
+
     def finished(self, sessions, now):
         out = []
         for s in sessions:
             if s.get("role", "worker") != "worker":
                 continue
-            sid, item = s["id"], item_of(s)
-            if s.get("status") == "exited":
-                self._exited_since.setdefault(sid, now)
-            else:
-                self._exited_since.pop(sid, None)
-            done = bool(s.get("isTerminated")) or (
-                sid in self._exited_since and now - self._exited_since[sid] >= self.grace_s)
-            if done and item not in self._reported:
+            item = item_of(s)
+            self._note_status(s, now)
+            if self._is_done(s, now) and item not in self._reported:
                 self._reported.add(item)
                 out.append(item)
         return out
@@ -80,9 +88,7 @@ def _inside(path, root):
     return os.path.commonpath([path, root]) == root
 
 
-def check_environment(root, env, done_dir, log, private_home):
-    """Refuse (Refused) unless every place this script writes or acts on belongs to the run."""
-    home = env.get("KLATCH_HOME")
+def _check_store(home, env, root, private_home):
     if not home:
         raise Refused("KLATCH_HOME is not set: the reaper acts only on a run's own store")
     if env.get("KLATCH_IDENTITY_FILE"):
@@ -94,6 +100,11 @@ def check_environment(root, env, done_dir, log, private_home):
         raise Refused("the key directory %s is outside the run root %s" % (key_dir, root))
     if not private_home and os.path.realpath(home) == os.path.realpath(os.path.expanduser("~/.klatch")):
         raise Refused("the store is the user's own ~/.klatch; inside a run's container pass --private-home")
+
+
+def check_environment(root, env, done_dir, log, private_home):
+    """Refuse (Refused) unless every place this script writes or acts on belongs to the run."""
+    _check_store(env.get("KLATCH_HOME"), env, root, private_home)
     for what, path in (("marker directory", done_dir), ("log", log)):
         if not _inside(os.path.dirname(os.path.abspath(path)) if what == "log" else path, root):
             raise Refused("the %s %s is outside the run root %s" % (what, path, root))
@@ -142,6 +153,24 @@ class Reaper:
         except (ValueError, KeyError, TypeError):
             return None, "ao session ls gave no readable JSON"
 
+    def _mark_finished(self, items):
+        os.makedirs(self.done_dir, mode=0o700, exist_ok=True)
+        for item in items:
+            open(os.path.join(self.done_dir, anchor_file_name(item)), "w").close()
+            self.pending.add(item)
+
+    def _reap_pending(self, out):
+        ok, why = self.seam.ensure()
+        if not ok:
+            self.dropped = True
+            out["event"] = "reaper dropped: %s; claims wait for their lease" % why
+            return
+        ok, why = self.seam.reap(self.done_dir)
+        if ok:
+            self.pending.clear()
+        else:
+            out["error"] = why.replace("klatch anchor reap failed", "reap failed")
+
     def poll_once(self, now):
         out = {"t": now}
         sessions, err = self._ao_sessions()
@@ -154,21 +183,9 @@ class Reaper:
         out["live"] = sum(1 for s in workers if not s.get("isTerminated") and s.get("status") != "exited")
         out["finished"] = self.tracker.finished(sessions, now)
         if out["finished"]:
-            os.makedirs(self.done_dir, mode=0o700, exist_ok=True)
-            for item in out["finished"]:
-                open(os.path.join(self.done_dir, anchor_file_name(item)), "w").close()
-                self.pending.add(item)
+            self._mark_finished(out["finished"])
         if self.pending and not self.dropped:
-            ok, why = self.seam.ensure()
-            if not ok:
-                self.dropped = True
-                out["event"] = "reaper dropped: %s; claims wait for their lease" % why
-            else:
-                ok, why = self.seam.reap(self.done_dir)
-                if ok:
-                    self.pending.clear()
-                else:
-                    out["error"] = why.replace("klatch anchor reap failed", "reap failed")
+            self._reap_pending(out)
         self._write(out)
         return out
 

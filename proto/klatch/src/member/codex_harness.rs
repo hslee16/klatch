@@ -21,6 +21,11 @@ fn klatch_home() -> Option<PathBuf> {
     }
 }
 
+/// The Codex registry directory under klatch's home, for the display-only harness records (#1561).
+pub(super) fn codex_dir() -> Option<PathBuf> {
+    Some(codex_registry_dir(&klatch_home()?))
+}
+
 /// The SessionStart hook's extra step runs here, before anything joins. The harness a join from this caller is judged by when it runs in a Codex session, else `None` (a Claude Code
 /// session, a typed name and a key bundle keep the harness they had). It has the levels of the generic floor whatever
 /// the walk finds; the walk, run on the first time the name is asked for, only decides whether the join is shown as

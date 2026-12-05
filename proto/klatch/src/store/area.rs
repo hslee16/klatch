@@ -30,7 +30,7 @@ pub use crate::domain::{MAX_AUDIT_TARGET, TRUNCATED};
 pub use asks::AskStore;
 pub use claims::ClaimStore;
 pub use credentials::CredentialStore;
-pub use members::MemberStore;
+pub use members::{MemberStore, NoteKind};
 pub use messages::{MessageStore, Shown};
 pub use policy::{Census, PolicyStore, audit_target, is_proof_key, normalize_key};
 pub use reviews::ReviewStore;

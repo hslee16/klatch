@@ -56,6 +56,7 @@
       "proto/klatch/src/client.rs",
       "proto/klatch/src/codex.rs",
       "proto/klatch/src/consent.rs",
+      "proto/klatch/src/ensure_receivers.rs",
       "proto/klatch/src/init/**",
       "proto/klatch/src/init_codex.rs",
       "proto/klatch/src/judge.rs",
@@ -118,8 +119,8 @@
       "experiments/headless/**",
       "experiments/hegel-bench/**",
       "experiments/identity/**",
-      "experiments/turso-spike/**",
-      "experiments/variance/**"
+      "experiments/variance/**",
+      "experiments/factory-smoke/**"
     ]
   },
   {

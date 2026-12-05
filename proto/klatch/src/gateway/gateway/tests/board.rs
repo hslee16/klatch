@@ -161,7 +161,7 @@ fn an_open_pr_deep_in_a_busy_room_stays_on_the_board_and_in_the_digest_backlog()
         .unwrap();
     bury(&g, "r");
     g.store
-        .post(Seat::new("r", "alice"), "merged: #8", 900)
+        .post(Seat::new("r", "admin"), "merged: #8", 900)
         .unwrap();
     g.store
         .post(Seat::new("r", "alice"), "pr: #9 late pr", 950)

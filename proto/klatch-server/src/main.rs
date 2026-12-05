@@ -14,6 +14,10 @@ mod der;
 #[cfg(test)]
 mod der_cert_tests;
 #[cfg(test)]
+mod der_diff_tests;
+#[cfg(test)]
+mod der_legacy;
+#[cfg(test)]
 mod der_tests;
 mod forwarded;
 mod forwarded_report;
@@ -32,6 +36,7 @@ mod tls_bridge;
 mod tls_crl;
 #[cfg(test)]
 mod tls_crl_tests;
+mod tls_dirs;
 mod tls_limits;
 mod tls_reload;
 mod webhook;

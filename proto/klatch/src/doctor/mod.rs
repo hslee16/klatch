@@ -74,9 +74,30 @@ pub fn run(
     exe: &Path,
     out: &mut dyn Write,
 ) -> std::io::Result<bool> {
+    run_with(
+        project_dir,
+        home,
+        exe,
+        &klatch::harness::PS_CANDIDATES,
+        true,
+        out,
+    )
+}
+
+/// `run` for these candidate places of `ps` (a seam: a test names places that have none, #1656), and with the probes of
+/// this process's own session and of the real registry left out when `this_machine` is false (a test must not read them).
+fn run_with(
+    project_dir: &Path,
+    home: Option<&Path>,
+    exe: &Path,
+    ps_candidates: &[&str],
+    this_machine: bool,
+    out: &mut dyn Write,
+) -> std::io::Result<bool> {
     let mut r = Report { lines: Vec::new() };
     r.add(Status::Ok, binary_line(exe), None);
     store::check_store(&mut r, home);
+    store::check_store_modes(&mut r, home);
     store::check_archives(&mut r, home);
     store::check_growth(&mut r, home);
     store::check_proof_failures(&mut r, home);
@@ -85,10 +106,12 @@ pub fn run(
     store::check_passphrase(&mut r, home);
     session::check_codex(&mut r, home, project_dir);
     session::check_harness(&mut r);
-    session::check_process_table(&mut r);
+    session::check_process_table_in(&mut r, ps_candidates);
     hooks::check_hooks(&mut r, project_dir, home, exe);
-    session::check_session(&mut r);
-    session::check_registry(&mut r);
+    if this_machine {
+        session::check_session(&mut r);
+        session::check_registry(&mut r);
+    }
     Ok(r.print(out)? == 0)
 }
 
@@ -203,6 +226,54 @@ mod tests {
         assert_eq!(missing.len(), 1);
         assert!(missing[0].0 == Status::Warn);
         assert_eq!(missing[0].1, klatch::harness::NO_PROCESS_TABLE);
-        assert!(lines(&klatch::harness::PS_CANDIDATES).is_empty());
+        let exe = std::env::current_exe().unwrap();
+        assert!(lines(&[exe.to_str().unwrap()]).is_empty());
+    }
+
+    fn report_of(candidates: &[&str]) -> String {
+        let dir = crate::test_dir::TestDir::new("registry-hardening-doctor");
+        let mut out = Vec::new();
+        super::run_with(
+            &dir,
+            Some(&dir),
+            std::path::Path::new("/nonexistent/klatch"),
+            candidates,
+            false,
+            &mut out,
+        )
+        .unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    /// #1656: the doctor report carries the missing-ps warning when no `ps` is at a candidate place, and not otherwise,
+    /// so a doctor that does not call the process table check turns this red.
+    #[test]
+    fn the_doctor_report_says_so_when_there_is_no_ps_and_is_quiet_when_there_is_one() {
+        let missing = report_of(&["/nonexistent/ps"]);
+        assert!(
+            missing.contains(klatch::harness::NO_PROCESS_TABLE),
+            "{missing}"
+        );
+        // any regular executable at an absolute path is a `ps` for the check (this test binary: no `ps` at a fixed
+        // place is needed, so it holds on NixOS too)
+        let exe = std::env::current_exe().unwrap();
+        let present = report_of(&[exe.to_str().unwrap()]);
+        assert!(
+            !present.contains(klatch::harness::NO_PROCESS_TABLE),
+            "{present}"
+        );
+    }
+
+    /// `run` is `run_with` over the production candidate list (`run` also reads the real registry, which a test must
+    /// not), so only that delegation is pinned by the text of `run`. #1692 mutant M7 (the doctor skipping the process
+    /// table check) is killed by behaviour: `run_with` is the whole of `run` apart from the candidate list, and the test
+    /// above turns red when `run_with` does not call `check_process_table_in`; a `run` that passed other candidates is
+    /// what this text pin catches.
+    #[test]
+    fn run_uses_the_production_ps_candidates() {
+        let source = include_str!("mod.rs");
+        let run = source.split("pub fn run(").nth(1).unwrap();
+        let body = run.split("\n}\n").next().unwrap();
+        assert!(body.contains("&klatch::harness::PS_CANDIDATES"));
     }
 }

@@ -22,6 +22,14 @@ Error: this needs the admin passphrase, typed at a real terminal; run it yoursel
 Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
 (ended: refused)
 
+### $ klatch admin release-claim r src/a.rs
+Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
+(ended: refused)
+
+### $ klatch admin close-ask r 1
+Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
+(ended: refused)
+
 ### $ klatch admin label r private
 Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
 (ended: refused)
@@ -79,6 +87,10 @@ Error: this needs the admin passphrase, typed at a real terminal; run it yoursel
 (ended: refused)
 
 ### $ klatch admin lease-grace 60
+Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
+(ended: refused)
+
+### $ klatch admin crossing-cap 5
 Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
 (ended: refused)
 

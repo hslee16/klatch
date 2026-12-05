@@ -1,23 +1,37 @@
 //! The rules of `no_telemetry.rs`: where the sources are, which file may name which socket type, and which crates and
-//! downloads are refused. The tests that hold the crate to these rules are in `no_telemetry.rs` and `rule_tests` (the
-//! manifest, installer and dependency-tree tests, kept out of the test file for its line cap). `allowed` holds the
+//! downloads are refused. The tests that hold the crate to these rules are split by responsibility (#1441): `scan_tests`
+//! (what the network scan flags), `source_tests` (which files are read), `allowance_tests` (the exact-line allowances and
+//! the socket declarations), `program_tests` (the program starts), `repo_tests` (the real manifest, tree and documents)
+//! and `rule_tests` (the manifest, installer and dependency-tree rules on planted text). They run as
+//! `telemetry_guard::<module>::<test>` in the `no_telemetry` test binary. `allowed` holds the
 //! exact-line network allowances and the OS-level scan, `programs` the program starts, `features` the features that keep
 //! the client connects out of every default build, `installer` the installer's urls, and `corpus` the planted inputs.
 
+#[cfg(test)]
+mod allowance_tests;
 pub mod allowed;
+pub mod cfg_flag;
 pub mod corpus;
 pub mod deps;
 pub mod features;
 pub mod fetch_lines;
+#[cfg(test)]
+mod gap_tests;
 #[cfg(test)]
 mod hole_tests;
 pub mod holes;
 pub mod installer;
 pub mod installer_calls;
 pub mod pipes;
+#[cfg(test)]
+mod program_tests;
 pub mod programs;
 #[cfg(test)]
+mod repo_tests;
+#[cfg(test)]
 mod rule_tests;
+#[cfg(test)]
+mod scan_tests;
 #[cfg(test)]
 mod shapes_1892;
 #[cfg(test)]
@@ -28,6 +42,12 @@ mod shapes_1899;
 mod shapes_1911;
 mod shapes_1926;
 pub mod shell;
+#[cfg(test)]
+mod shell_tests;
+#[cfg(test)]
+mod source_tests;
+#[cfg(test)]
+mod survivors_2065;
 
 use std::path::{Path, PathBuf};
 
@@ -39,6 +59,12 @@ pub use features::{
 };
 pub use installer::installer_url_problems;
 pub use pipes::pipes_a_download_into_a_shell;
+
+/// A parent that declares nothing (a throwaway source has no parent).
+#[cfg(test)]
+pub fn never(_: &str) -> Option<String> {
+    None
+}
 
 pub fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -140,8 +166,12 @@ pub fn listed_and_test_only(
 /// Test-only modules that may open a loopback socket: the unit tests of the optional real Jev transport (`jev-http`,
 /// #871) start a server on 127.0.0.1 inside the test and talk to it, so the transport can be tested without leaving the
 /// machine. Exact paths, and each must be declared `#[cfg(test)] mod name;` in its parent so it is never part of a
-/// shipped binary. The transport itself (`src/jev/http.rs`) names no socket type and is not exempt.
-pub const TEST_ONLY_LOOPBACK_SERVERS: &[&str] = &["src/jev/http/tests.rs"];
+/// shipped binary. The transport itself (`src/jev/http.rs`) names no socket type and is not exempt. The second entry is the
+/// stand-in server of the Rust HTTP client's differential tests (#1441): it listens on 127.0.0.1 inside the test, so the
+/// reader and the post retry can be driven by scripted replies; the client itself (`src/client/http.rs`) still listens for
+/// nothing.
+pub const TEST_ONLY_LOOPBACK_SERVERS: &[&str] =
+    &["src/jev/http/tests.rs", "src/client/http/stream_tests.rs"];
 
 pub fn may_open_loopback_socket(rel: &str) -> bool {
     listed_and_test_only(rel, TEST_ONLY_LOOPBACK_SERVERS, &parent_text)

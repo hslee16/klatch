@@ -27,5 +27,20 @@ fn lease_admin(w: &World) -> Res {
         )?;
         check(w.admin(&[act, "--off"], "").ok, "lifting failed")?;
     }
+    // The crossing cap (#1739): 1 to 10000 waiting crossings per member.
+    check(
+        w.admin(&["crossing-cap", "5"], "").ok,
+        "crossing cap failed",
+    )?;
+    check(!w.admin(&["crossing-cap", "0"], "").ok, "zero cap accepted")?;
+    check(
+        !w.admin(&["crossing-cap", "10001"], "").ok,
+        "a cap past the bound was accepted",
+    )?;
+    check(!w.admin(&["crossing-cap"], "").ok, "no value accepted")?;
+    check(
+        w.admin(&["crossing-cap", "--off"], "").ok,
+        "lifting the crossing cap failed",
+    )?;
     Ok(vec![])
 }

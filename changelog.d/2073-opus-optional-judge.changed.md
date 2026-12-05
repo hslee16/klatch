@@ -1,0 +1,1 @@
+- The optional hosted model judge is now recommended to run on Opus (`claude-opus-5-5`) instead of Sonnet (owner decision 2026-12-04, #2073). It stays off by default and has no default model flag value; docs list the rules-screen misses left to it.

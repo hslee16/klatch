@@ -7,7 +7,7 @@
 //! lines are text for the human to copy; nothing here runs them, and a name or room that is not in the plain alphabet
 //! gets no command at all, so no copied line can carry a shell word another agent chose.
 
-use crate::domain::{Board, Claim, StuckEvent, secs_between, valid_name};
+use crate::domain::{Board, Claim, ClaimWait, StuckEvent, secs_between, valid_name};
 
 /// The longest a line may be, in characters.
 pub const SUMMARY_LINE: usize = 100;
@@ -21,6 +21,7 @@ pub const SUMMARY_ROOMS: usize = 4;
 const MEMBER_ROWS: usize = 6;
 const ASK_ROWS: usize = 4;
 const CLAIM_ROWS: usize = 5;
+const WAITER_ROWS: usize = 4;
 const STUCK_ROWS: usize = 4;
 const STATUS_CHARS: usize = 60;
 const PATH_CHARS: usize = 48;
@@ -30,11 +31,13 @@ pub struct SummaryRoom {
     pub room: String,
     pub board: Board,
     pub claims: Vec<Claim>,
+    /// Who waits on a live claim (#1725): names, paths and seconds only.
+    pub waiters: Vec<ClaimWait>,
     pub stuck: Vec<StuckEvent>,
 }
 
 /// A name in the plain alphabet (letters, digits, dot, dash, underscore), at most 40 characters; anything else is `?`.
-fn name(s: &str) -> String {
+pub(super) fn name(s: &str) -> String {
     s.chars()
         .take(40)
         .map(|c| {
@@ -49,7 +52,7 @@ fn name(s: &str) -> String {
 
 /// Text with control characters as spaces and bidirectional and zero-width characters written as `\u{..}` escapes
 /// (not dropped: two different paths must not look alike), cut to `max` characters without splitting an escape.
-fn plain(s: &str, max: usize) -> String {
+pub(super) fn plain(s: &str, max: usize) -> String {
     cut(crate::domain::safe_pieces(s), max)
 }
 
@@ -105,7 +108,7 @@ fn escape_len(s: &str) -> Option<usize> {
 }
 
 /// One row, clipped to the line cap.
-fn row(text: String) -> String {
+pub(super) fn row(text: String) -> String {
     format!("  {}\n", cut(row_pieces(&text), SUMMARY_LINE - 2))
 }
 
@@ -198,6 +201,26 @@ fn render_room(r: &SummaryRoom, now: i64) -> String {
         rows,
         CLAIM_ROWS,
     );
+    let rows = r
+        .waiters
+        .iter()
+        .map(|w| {
+            format!(
+                "{} waits on {} for {}  (claim {})  {}s",
+                name(&w.member),
+                name(&w.holder),
+                plain(&w.path, PATH_CHARS),
+                plain(&w.claim, PATH_CHARS),
+                w.waiting_secs
+            )
+        })
+        .collect();
+    section(
+        &mut out,
+        &format!("waiters ({})", r.waiters.len()),
+        rows,
+        WAITER_ROWS,
+    );
     let rows = r.stuck.iter().map(StuckEvent::line).collect();
     section(
         &mut out,
@@ -206,6 +229,16 @@ fn render_room(r: &SummaryRoom, now: i64) -> String {
         STUCK_ROWS,
     );
     out
+}
+
+/// Whether a claim path is safe to copy into a command line: plain characters only, so no shell or terminal sequence
+/// can ride in it (#1725). A path outside this is not printed at all.
+fn plain_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 200
+        && path
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/-:@+=,".contains(c))
 }
 
 /// One intervention: its explanation on a line of its own, then the command alone on the next, so every command line is
@@ -222,11 +255,23 @@ fn interventions(rooms: &[SummaryRoom], now: i64) -> String {
     );
     let mut steps = 0;
     for r in rooms.iter().filter(|r| valid_name(&r.room)) {
-        if let Some(c) = r
-            .claims
-            .iter()
-            .find(|c| c.expires > now && valid_name(&c.owner))
-        {
+        let live = || {
+            r.claims
+                .iter()
+                .filter(|c| c.expires > now && valid_name(&c.owner))
+        };
+        // the narrow act when a live claim's path is safe to print, else the member's removal (#1725)
+        if let Some(c) = live().find(|c| plain_path(&c.path)) {
+            step(
+                &mut out,
+                &format!(
+                    "release the claim on {} in {} ({} keeps its other claims and stays in the room)",
+                    c.path, r.room, c.owner
+                ),
+                &format!("klatch admin release-claim -- {} {}", r.room, c.path),
+            );
+            steps += 1;
+        } else if let Some(c) = live().next() {
             step(
                 &mut out,
                 &format!(
@@ -247,13 +292,10 @@ fn interventions(rooms: &[SummaryRoom], now: i64) -> String {
             step(
                 &mut out,
                 &format!(
-                    "close the oldest ask in {} by answering it (posts as you)",
+                    "close the oldest ask in {} as the human (it posts only a close word, `closed #N unresolved`; a review ask too)",
                     r.room
                 ),
-                &format!(
-                    "klatch answer -- {} {} \"closed by the human\"",
-                    r.room, a.seq
-                ),
+                &format!("klatch admin close-ask -- {} {}", r.room, a.seq),
             );
             steps += 1;
         }

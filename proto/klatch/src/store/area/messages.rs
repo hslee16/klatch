@@ -85,7 +85,9 @@ pub trait MessageStore {
     /// Every message of the room whose body starts with one of `prefixes` (exactly, case included), oldest first,
     /// at any depth in the log. The boards fold words (tasks, pull requests) that can be older than any window a
     /// `tail` reads, so they ask for the words alone. No cursor and no presence side effects. The default pages
-    /// through `tail`; a store with an index or a query overrides it.
+    /// through `tail`; a store with an index or a query overrides it. The prefix is matched on the text the caller
+    /// would read, so a sealed body counts for a caller that holds its label's key and never for one that does not
+    /// (#2124).
     fn words(&self, room: &str, prefixes: &[&str]) -> Result<Vec<Message>> {
         let mut found = Vec::new();
         if prefixes.is_empty() {

@@ -204,6 +204,9 @@ echo STDERR-LINE >&2
 exit 3
 SH
 printf '#!/bin/sh\necho SHOULD-NOT-RUN >> "%s/ran"\nexit 0\n' "$work" > "$d/release/test-check-versions.sh"
+# the gate takes the release checks from release/cheap-checks.list through the shared runner (#2185)
+cp "$here/../../release/run-cheap-checks.sh" "$d/release/run-cheap-checks.sh"
+printf 'release/check-timeouts.sh\nrelease/check-versions.sh\nrelease/test-check-versions.sh\n' > "$d/release/cheap-checks.list"
 chmod +x "$d/proto/scripts/shuttle" "$d"/release/*.sh
 rm -f "$work/ran" "$work/gate.log"
 FAKE_LOG="$work/log"; : > "$FAKE_LOG"
@@ -216,6 +219,29 @@ if grep -q "^### release/check-timeouts.sh" "$work/gate.log" && grep -q "TIMEOUT
 rm -f "$work/gate.log"
 env -u GATE_LOG PATH="$shim:$PATH" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="" GIT_CEILING_DIRECTORIES="$work" "$d/proto/scripts/gate" > "$work/out" 2>&1
 if [ ! -e "$work/gate.log" ] && ! grep -q "TIMEOUTS-OUT" "$work/out"; then ok "without GATE_LOG nothing extra is written (#1081)"; else bad "no GATE_LOG: $(cat "$work/out")"; fi
+
+# ---- the per-check watchdog (#2169): a stalled script test is killed and fails the gate, naming it, instead of stalling it
+# a fake slow script test: it starts a child and waits for it for 271 s; the limit is 2 s
+w="$work/slow"; mkdir -p "$w/proto/scripts" "$w/release"; cp "$gate" "$w/proto/scripts/gate"
+printf '#!/bin/sh\nexit 0\n' > "$w/proto/scripts/shuttle"
+printf '#!/bin/sh\necho SLOW-START\n/bin/sleep 271 &\nwait\n' > "$w/release/check-timeouts.sh"
+printf '#!/bin/sh\necho SHOULD-NOT-RUN >> "%s/ran-slow"\nexit 0\n' "$work" > "$w/release/check-versions.sh"
+cp "$here/../../release/run-cheap-checks.sh" "$w/release/run-cheap-checks.sh"
+printf 'release/check-timeouts.sh\nrelease/check-versions.sh\n' > "$w/release/cheap-checks.list"
+chmod +x "$w/proto/scripts/shuttle" "$w"/release/*.sh
+rm -f "$work/ran-slow"
+FAKE_LOG="$work/log"; : > "$FAKE_LOG"
+t0=$SECONDS
+env PATH="$shim:$PATH" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="" GIT_CEILING_DIRECTORIES="$work" GATE_CHECK_TIMEOUT_SECS=2 "$w/proto/scripts/gate" > "$work/out" 2>&1
+rc=$?; took=$((SECONDS - t0))
+if [ "$rc" -ne 0 ] && grep -q "FAILED at step 11: release and shell checks" "$work/out" && ! grep -q "GATE PASSED" "$work/out" && [ "$took" -lt 60 ]; then ok "a check that outlives GATE_CHECK_TIMEOUT_SECS fails the gate at its step, in seconds, not after the stall (#2169)"; else bad "watchdog rc=$rc took=${took}s: $(tail -n 20 "$work/out")"; fi
+if grep -q "check TIMED OUT after 2 s" "$work/out" && grep -q "release/check-timeouts.sh" "$work/out" && grep -q "SLOW-START" "$work/out"; then ok "the timeout names the check and shows its output so far (#2169)"; else bad "timeout message: $(cat "$work/out")"; fi
+if [ ! -e "$work/ran-slow" ]; then ok "the check after a timed out one does not run (the gate stops at the first failure)"; else bad "gate went on after a timeout"; fi
+if ! pgrep -f '/bin/sleep 271' > /dev/null 2>&1; then ok "the timed out check's whole process tree is killed (no orphaned child)"; else bad "orphaned sleep 271 (the tree kill missed a child)"; fi
+: > "$FAKE_LOG"
+env PATH="$shim:$PATH" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="" GIT_CEILING_DIRECTORIES="$work" GATE_CHECK_TIMEOUT_SECS=soon "$w/proto/scripts/gate" > "$work/out" 2>&1
+rc=$?
+if [ "$rc" -eq 2 ] && grep -q "GATE_CHECK_TIMEOUT_SECS must be a whole number" "$work/out" && [ ! -s "$FAKE_LOG" ]; then ok "a GATE_CHECK_TIMEOUT_SECS that is not a number is refused before anything runs (#2169)"; else bad "bad timeout value rc=$rc: $(cat "$work/out")"; fi
 
 # ---- the pre-push hook installer, in a throwaway repository -------------------------------------------------------
 t="$work/repo"; mkdir -p "$t/proto/scripts"; git -C "$t" init -q

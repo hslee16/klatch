@@ -5,7 +5,7 @@
 pub(crate) const ALLOWED: [char; 5] = ['\u{200c}', '\u{200d}', '\u{fe0f}', '\u{a0}', '\u{202f}'];
 
 /// Legitimate paths A refused and B accepts, each with the invisible character it carries.
-pub(crate) const ACCEPTED: [(&str, char); 6] = [
+pub(crate) const ACCEPTED: [(&str, char); 8] = [
     // Persian "I want": ZWNJ between the two parts of the word
     (
         "notes/\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}.md",
@@ -27,6 +27,10 @@ pub(crate) const ACCEPTED: [(&str, char); 6] = [
     ("docs/10\u{a0}km.md", '\u{a0}'),
     // Devanagari with ZWJ (a half form)
     ("src/\u{915}\u{94d}\u{200d}\u{937}.rs", '\u{200d}'),
+    // a Japanese input method types U+3000 for a space (#1872)
+    ("notes/\u{65e5}\u{672c}\u{3000}\u{8a9e}.md", '\u{3000}'),
+    // an ideographic variation selector picks a glyph of a Japanese name (#1872)
+    ("notes/\u{845b}\u{e0100}\u{57ce}.md", '\u{e0100}'),
 ];
 
 /// Characters B still refuses: every bidi control, tags, zero width space, word joiner, the byte order mark, soft
@@ -75,7 +79,6 @@ pub(crate) const REFUSED: &[char] = &[
     '\u{200a}',
     '\u{2028}',
     '\u{2029}',
-    '\u{3000}',
     '\u{1680}',
     '\u{205f}',
     '\u{fff0}',

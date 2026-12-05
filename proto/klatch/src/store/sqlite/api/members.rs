@@ -4,6 +4,7 @@ use super::super::machine_checkpoint::{CheckpointWrite, StatusWrite};
 use super::super::{SqliteStore, be};
 use crate::domain::{HookRun, MemberAttrs, MemberInfo, Parked, Result};
 use crate::store::MemberStore;
+use crate::store::NoteKind;
 use crate::store::{HookEvent, Seat};
 use rusqlite::params;
 
@@ -83,6 +84,30 @@ impl MemberStore for SqliteStore {
             params![repository],
             |r| r.get(0),
         )
+    }
+
+    fn note_due(&self, at: Seat, kind: NoteKind, fp: i64, force: bool) -> Result<bool> {
+        // the column names are fixed here, never taken from a caller
+        let (read, write) = match kind {
+            NoteKind::Asks => (
+                "SELECT notes_fp FROM members WHERE room=?1 AND name=?2",
+                "UPDATE members SET notes_fp=?3 WHERE room=?1 AND name=?2",
+            ),
+            NoteKind::Refused => (
+                "SELECT refused_fp FROM members WHERE room=?1 AND name=?2",
+                "UPDATE members SET refused_fp=?3 WHERE room=?1 AND name=?2",
+            ),
+        };
+        let last: Option<i64> =
+            self.optional(read, params![at.room, at.member], |r| r.get::<_, i64>(0))?;
+        let Some(last) = last else {
+            // not a member row: nothing is remembered, so nothing can repeat
+            return Ok(fp != 0);
+        };
+        if last != fp {
+            self.exec(write, params![at.room, at.member, fp])?;
+        }
+        Ok(fp != 0 && (force || last != fp))
     }
 
     fn set_status(&self, at: Seat, status: &str, now: i64) -> Result<()> {
@@ -234,6 +259,7 @@ impl MemberStore for SqliteStore {
                     place: None,
                     mode: None,
                     advisory: false,
+                    evidence: Default::default(), harness_shown: None, declared_harness: None,
                 })
             },
         )

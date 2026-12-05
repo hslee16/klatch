@@ -9,6 +9,9 @@ mod clock;
 mod gateway;
 pub(crate) use gateway::CANARY_KIND;
 mod guard;
+mod harness_records;
+#[cfg(test)]
+mod harness_records_tests;
 mod identity;
 mod judge;
 mod listener;
@@ -20,6 +23,8 @@ mod shared;
 mod shared_fairness_tests;
 #[cfg(test)]
 mod shared_forwarded_tests;
+#[cfg(test)]
+mod shared_posting_tests;
 #[cfg(test)]
 mod shared_session_tests;
 #[cfg(test)]
@@ -39,11 +44,12 @@ pub use clock::{Clock, FixedClock, SystemClock};
 pub use gateway::{
     AnchorAdapter, Archive, ClaimSpec, CredentialInfo, CredentialSpec, DEFAULT_CAP_SECS,
     DEFAULT_CREDENTIAL_MAX_LIFE_SECS, DEFAULT_EXTEND_SECS, DEFAULT_GRACE_SECS, DeliveryView,
-    Digest, Gateway, Handoff, History, HistoryRange, LeaseAction, LeasePolicy, LeaseSource,
-    MAX_CREDENTIAL_TTL_SECS, Observed, RateLimitEntry, Refused, RunInfo, check_credential,
-    invite_text, lease_action, run_prefix, valid_run_id,
+    Digest, Gateway, Handoff, HarnessRecords, History, HistoryRange, LeaseAction, LeasePolicy,
+    LeaseSource, MAX_CREDENTIAL_TTL_SECS, Observed, RateLimitEntry, Refused, RunInfo,
+    check_credential, invite_text, lease_action, run_prefix, valid_run_id,
 };
 pub use guard::{AllowAll, ForbidFloors, Guard, Operation, RequireHuman};
+pub use harness_records::FsHarnessRecords;
 pub use identity::{DeclaredName, FixedIdentity, Identity, LocalIdentity, PeerEvidence, Secret};
 pub use judge::{DRAIN_LIMIT, Drained, drain, rules_judge};
 pub use listener::{Connection, Connector, EvidenceTable, Listener};

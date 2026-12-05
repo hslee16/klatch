@@ -24,6 +24,8 @@ Claude Code channel, see `proto/klatch-server/README.md`; not published).
 | bench history and drift (outside the repo; see the design item 209) | `klatch-bench --record` after a run, then `klatch-bench --trend` (flags a metric over 1.5x baseline in each of the last 5 runs) |
 | Linux portability (glibc needs, musl static builds) | Actions, Linux portability, Run workflow; switch it on for pull requests at v1.0 |
 | Linux key custody (the Secret Service against a real gnome-keyring, the headless fallbacks, key latency) | `proto/linux-keys/run.sh` (Docker; `--bench` adds latency), or Actions, Linux keys, Run workflow; run it after changing `proto/klatch/src/keys`, `member/custody.rs` or `proto/linux-keys` |
+| mutation survivors of `keys::linux` (`src/keys/linux.rs` is not compiled on macOS; cargo-mutants on an ubuntu runner, #1602) | Actions, Linux mutants, Run workflow, or `gh workflow run linux-mutants.yml` (input `file`, default `src/keys/linux.rs`); the artifact `linux-mutants-out` holds `mutants.out` (`missed.txt` lists the survivors) and a builder then pins each one with a test |
+| the declared minimum Rust (builds and compiles the tests with exactly the `rust-version` of `proto/Cargo.toml`, #2176) | Actions, Min Rust, Run workflow, or `gh workflow run min-rust.yml`; on failure raise `rust-version` in `Cargo.toml`, the README and `proto/klatch/tests/rust_version.rs` together |
 | release dry run (every build a release does, nothing published) | Actions, Release dry run, Run workflow |
 | fuzzing | `cargo +nightly fuzz run decode` in `proto/klatch` |
 
@@ -156,7 +158,13 @@ experiments/coordbench/run_tests.py --all`, about ten minutes, run it when you c
 different cases; when a Hegel step fails the gate prints the exact `HEGEL_SEED=... cargo test` command to replay it.
 
 It is stricter than CI on purpose, because CI stays light (see above): CI runs the cheap subset on every pull request
-and does not call this script. To run the gate automatically before every push, opt in with
+and does not call this script. The cheap repository checks (the release number, the changelog, design and research fragment
+checks, the sigpipe and timeout guards, the release script tests; pure shell or python, no build, no network, about two
+minutes together) are ONE list, `release/cheap-checks.list`, that both the gate and the `test-clients` job run through
+`release/run-cheap-checks.sh` (#2185), so a pull request that turns the gate red on one of them turns CI red; before that
+CI ran only some, and two red gates merged green. A new `release/check-*.sh` or `release/test-*.sh` goes in that list, or
+in `release/cheap-checks.gate-only` with the reason CI cannot run it; `release/check-cheap-checks.sh` fails otherwise.
+To run the gate automatically before every push, opt in with
 `proto/scripts/install-git-hook` (it writes a pre-push hook, never touches a hook it did not write, and
 `--uninstall` removes it; `git push --no-verify` skips it). Nothing installs the hook for you.
 `proto/scripts/test-scripts.sh` tests the gate and the installer themselves.
@@ -213,6 +221,8 @@ The CodeScene Refactoring Targets tab needs architectural components before it c
 1. Create an API token in the CodeScene UI (the `cs` OAuth login is not a token) and find the project id with `curl -H "Authorization: Bearer $CODESCENE_TOKEN" https://api.codescene.io/v2/projects`.
 2. Run `CODESCENE_TOKEN=... proto/scripts/codescene-components apply --project-id ID --yes --run-analysis` (add `--leading-slash` if `apply` notes that the existing patterns have one; `--dry-run` shows what would be sent; `--token-file FILE` reads a mode-0600 file instead). Without `--yes` it only prints the existing components and the difference, because the PUT replaces every existing component.
 3. Or paste the output of `proto/scripts/codescene-components csv` into the UI components import (two columns, no header).
+
+Status (#1542): `apply` is unverified. On a real CodeScene Cloud account the documented PUT returned 404 (even for an empty list) while the GET of the same path returned 200, so the PUT may be refused for Cloud accounts; ask CodeScene support whether it is enabled. The CSV import in step 3 exists only in the on-prem Enterprise manual; CodeScene Cloud has no CSV import or export, only the Architectural Component Editor (enter the patterns by hand). CodeScene names files with the repository root as the first path segment (`klatch/proto/...`), so add `--root-prefix klatch` to `csv`, `json` and `apply`; the default prefix is empty.
 
 When the analysis has run, compare the Refactoring Targets view with the inventory in #1441.
 

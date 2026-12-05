@@ -8,7 +8,7 @@
 
 use super::*;
 use clap::{Subcommand, ValueEnum};
-use route::{Passphrase, Route, RoutingState};
+use route::{GateAct, Route, RoutingState};
 use std::io::{BufRead, Write};
 
 mod acts;
@@ -25,6 +25,8 @@ mod stats;
 mod command_tests;
 #[cfg(test)]
 mod path_echo_tests;
+#[cfg(test)]
+mod secret_flow_tests;
 
 /// Who may create rooms and invite (#188).
 #[derive(Clone, Copy, ValueEnum)]
@@ -56,6 +58,17 @@ pub enum AdminCmd {
         /// Every room, not one
         #[arg(long)]
         all_rooms: bool,
+    },
+    /// Let go of the one live claim on PATH in ROOM, whoever holds it, and nothing else: the holder keeps its other
+    /// claims and stays in the room; refused when no live claim is on that path. A name that starts with a dash goes
+    /// after `--`
+    ReleaseClaim { room: String, path: String },
+    /// End ask number N in ROOM as the human's close, so the board and `klatch asks` show it closed (a `review:` ask
+    /// too); refused when N is not an open ask. It posts `closed #N unresolved` as the human and nothing else
+    CloseAsk {
+        room: String,
+        #[arg(value_parser = clap::value_parser!(i64).range(1..))]
+        n: i64,
     },
     /// Lift a removal
     Allow {
@@ -169,6 +182,13 @@ pub enum AdminCmd {
         #[arg(long)]
         off: bool,
     },
+    /// How many crossings one member may have waiting for a verdict (1 to 10000), for example `crossing-cap 50`;
+    /// `crossing-cap --off` puts back the default of 20
+    CrossingCap {
+        cap: Option<i64>,
+        #[arg(long)]
+        off: bool,
+    },
     /// How long an ask may sit with no claim in ROOM before its asker is told, in seconds (10 to 3600), for example
     /// `room-stale lobby 120`; `room-stale lobby --off` puts back the default of 60 seconds
     RoomStale {
@@ -186,8 +206,12 @@ pub enum AdminCmd {
         off: bool,
     },
     /// Switch ask routing (#1407) in ROOM `on`, `off` or `default` (on), for example `room-ask-routing lobby off`. Off
-    /// stops the gateway addressing new asks of that room to members; it takes effect on the next ask
-    RoomAskRouting { room: String, state: RoutingState },
+    /// stops the gateway addressing new asks of that room to members; it takes effect on the next ask. With no value it
+    /// reads the switch back (`room-ask-routing lobby`) and changes nothing
+    RoomAskRouting {
+        room: String,
+        state: Option<RoutingState>,
+    },
     /// Require harness capabilities of ROOM as MODE:CAPABILITY[,CAPABILITY...] with MODE refuse (a member whose harness
     /// lacks one cannot join) or flag (it joins and the gap is recorded), for example
     /// `room-require lobby refuse:pre-action-enforcement,wake`; `room-require lobby --off` lifts it. Only `native`
@@ -444,11 +468,11 @@ pub fn run(cmd: AdminCmd) -> Result<()> {
     }
     match route {
         // the two acts that cannot ask for the passphrase: there is none yet, or it is forgotten
-        Route::Passphrase(Passphrase::Init) => prove::init_passphrase(&db),
-        Route::Passphrase(Passphrase::Reset) => prove::reset_passphrase(&db),
+        Route::Gate(GateAct::Init) => prove::init_passphrase(&db),
+        Route::Gate(GateAct::Reset) => prove::reset_passphrase(&db),
         // the shell reads its commands from standard input, so that must itself be a terminal: a pipe, even with a
         // terminal shared with a person, is refused before anyone is asked for anything
-        Route::Passphrase(Passphrase::Shell) => {
+        Route::Gate(GateAct::Shell) => {
             shell::need_a_terminal()?;
             let (_store, _proof) = prove::open_and_require_for(&db, SHELL_APPROVAL)?;
             shell::run()
@@ -490,10 +514,10 @@ fn run_proved(
     let (store, proof) = prove::open_and_require_for(db, what)?;
     confirm(typed_target, what)?;
     match route {
-        Route::Passphrase(Passphrase::Window { secs, off }) => {
+        Route::Gate(GateAct::Window { secs, off }) => {
             prove::unlock_window(&store, &proof, secs, off)
         }
-        Route::Passphrase(_) => unreachable!("handled above"),
+        Route::Gate(_) => unreachable!("handled above"),
         Route::Keystore(k) => keys::key_command(db, &proof, k),
         Route::Gateway(act) => {
             let gateway = Rc::new(Gateway::new(store, CliClock, RequireHuman::new(AllowAll)));

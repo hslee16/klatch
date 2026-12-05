@@ -1,0 +1,1 @@
+- The scrub floor now folds negative circled (U+1F150), negative squared (U+1F170) and regional indicator (U+1F1E6) letters to ASCII, and the 26 Lisu letters that confusables.txt (Unicode 18.0.0) maps to one ASCII letter, so a listed term written in them is refused. Other Lisu letters are left as they are (#1829).

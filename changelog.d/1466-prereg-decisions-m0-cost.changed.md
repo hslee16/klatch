@@ -1,0 +1,1 @@
+- coordbench: SPEC section 15 records the owner's pre-registration decisions of 2026-12-04 (minimum effect, alpha and Holm, N, seed, model, M0 scenarios, S2 topology); only the budget stays open (#1466). `m0_cost.py` prints the M0 cost table (#1380). No spend.

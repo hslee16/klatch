@@ -15,6 +15,7 @@ import time
 import unittest
 
 import klatch_client as kc
+from daemon_wait import await_line, open_log
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.environ.get("KLATCH_BIN") or os.path.join(HERE, "..", "..", "proto", "target", "debug", "klatch")
@@ -54,18 +55,16 @@ class DaemonStore(Store):
         super().__init__()
         self.sockdir = tempfile.mkdtemp(prefix="kc-", dir="/tmp")  # a socket path is limited to about 100 bytes
         self.sock = os.path.join(self.sockdir, "d.sock")
-        self.log = open(os.path.join(self.sockdir, "err.log"), "w+")
+        self.log = open_log(os.path.join(self.sockdir, "err.log"))
         env = {"PATH": "/usr/bin:/bin", "HOME": self.home, "KLATCH_HOME": self.home, "KLATCH_KEY_DIR": os.path.join(self.home, "keys")}
         self.daemon = subprocess.Popen(
             [SERVER_BIN, "daemon", "--socket", self.sock], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.log
         )
-        until = time.monotonic() + 30
-        while time.monotonic() < until:
-            self.log.seek(0)
-            if "daemon listening on" in self.log.read():
-                return
-            time.sleep(0.02)
-        raise RuntimeError("the daemon never listened")
+        try:
+            await_line(self.daemon, self.log, r"daemon listening on [^\n]*\n", "the daemon")
+        except RuntimeError:
+            self.close()  # the daemon is already gone or killed; this removes its directories
+            raise
 
     def client(self, name):
         c = kc.Client.connect_socket(self.sock, name=name)
@@ -97,26 +96,17 @@ class HttpStore(Store):
         super().__init__()
         self.keys = os.path.join(self.home, "keys")
         self.tokens = {}
-        self.log = tempfile.TemporaryFile("w+")
+        self.log = open_log()
         env = {"PATH": "/usr/bin:/bin", "HOME": self.home, "KLATCH_HOME": self.home, "KLATCH_KEY_DIR": self.keys}
         self.server = subprocess.Popen(
             [SERVER_BIN, "http", "--listen", "127.0.0.1:0"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.log
         )
         self.port = None
-        until = time.monotonic() + 60
-        text = ""
-        while self.port is None and time.monotonic() < until:
-            self.log.seek(0)
-            text = self.log.read()
-            # The line counts only once it is complete (its newline is there), never half an address.
-            m = re.search(r"http listening on 127\.0\.0\.1:(\d+) [^\n]*\n", text)
-            if m:
-                self.port = int(m.group(1))
-            else:
-                time.sleep(0.02)
-        if self.port is None:
+        try:
+            self.port = int(await_line(self.server, self.log, r"http listening on 127\.0\.0\.1:(\d+) [^\n]*\n", "the server").group(1))
+        except RuntimeError:
             self.close()
-            raise RuntimeError("the server never listened; its stderr was:\n" + text)
+            raise
 
     def token(self, name):
         if name not in self.tokens:
@@ -276,6 +266,21 @@ class Conformance(unittest.TestCase):
         b2.subscribe("r", from_seq=4)
         resumed = b2.collect(until_caught_up=True)
         self.assertEqual([m["seq"] for m in resumed["messages"]], [5])
+
+    def test_a_refused_claim_is_a_waiter_on_the_holder_until_the_release(self):
+        a, b = self.store.client("alice"), self.store.client("bob")
+        self.assertEqual(b.claim_waiters("r"), [])
+        a.claim("r", "src/a.rs", ttl=60, reason="SECRET-REASON")
+        with self.assertRaises(kc.ApiError):
+            b.claim("r", "src/a.rs")
+        waiters = a.claim_waiters("r")
+        self.assertEqual(
+            waiters,
+            [{"member": "bob", "path": "src/a.rs", "holder": "alice", "claim": "src/a.rs", "waiting_secs": waiters[0]["waiting_secs"]}],
+        )
+        self.assertNotIn("SECRET", str(waiters))
+        a.release("r", "src/a.rs")
+        self.assertEqual(a.claim_waiters("r"), [])
 
     def test_a_second_claim_conflicts_names_the_holder_and_a_release_frees_the_path(self):
         a, b = self.store.client("alice"), self.store.client("bob")

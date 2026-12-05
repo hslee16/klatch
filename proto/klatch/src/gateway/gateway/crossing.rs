@@ -16,6 +16,10 @@ pub type Applied = (i64, &'static str);
 /// How many crossings one member may have waiting for a verdict at once (#1736). Raisable or lowerable by the human
 /// through the policy key `crossing:cap` (`admin_set_crossing_cap`).
 pub(super) const DEFAULT_CROSSING_CAP: usize = 20;
+/// How many crossings may wait in all, whoever asked (#1745). A fixed bound, not a setting: the per-member cap alone
+/// leaves the queue bounded only by the number of identities, and this is the fail-closed ceiling over them (default
+/// per-member cap 20 times 50 members). Its refusal is the same rule, `crossing-cap`, with no message text.
+pub(super) const TOTAL_CROSSING_CAP: usize = 1000;
 /// The most the cap may be set to.
 const MAX_CROSSING_CAP: usize = 10_000;
 /// A member is told of the cap in the refusal record once a minute.
@@ -65,9 +69,16 @@ impl<S: Store> Gateway<S> {
         // counted and queued in one store transaction, so concurrent processes of one member cannot both take the
         // last place
         let cap = self.crossing_cap()?;
-        match self.store.enqueue_review_capped(&new, self.now(), cap)? {
+        match self
+            .store
+            .enqueue_review_capped(&new, self.now(), cap, TOTAL_CROSSING_CAP)?
+        {
             Some(id) => Ok(id),
-            None => Err(self.crossing_cap_refusal(who, from, cap)),
+            None => {
+                // only the wording depends on which bound stopped it; both fail closed the same way
+                let own = self.store.waiting_crossings_of(&who.member)? >= cap;
+                Err(self.crossing_cap_refusal(who, from, cap, own))
+            }
         }
     }
 
@@ -102,12 +113,19 @@ impl<S: Store> Gateway<S> {
     /// text. It is kept as a refusal record (not a safety rule, so it does not trip the breaker), at most one row a
     /// minute per member however many requests are refused, so a loop of requests cannot grow the table; every
     /// request is still refused.
-    fn crossing_cap_refusal(&self, who: &Principal, from: &str, cap: usize) -> Error {
+    fn crossing_cap_refusal(&self, who: &Principal, from: &str, cap: usize, own: bool) -> Error {
+        let reason = if own {
+            format!(
+                "you already have {cap} crossings waiting for a verdict, the most allowed; {NEXT_STEP}wait for a verdict on one (klatch crossings), then ask again"
+            )
+        } else {
+            format!(
+                "the queue already holds {TOTAL_CROSSING_CAP} crossings waiting for a verdict, the most allowed in all; {NEXT_STEP}wait until the reviewer has decided some, then ask again"
+            )
+        };
         let e = Error::Refused {
             rule: "crossing-cap".into(),
-            reason: format!(
-                "you already have {cap} crossings waiting for a verdict, the most allowed; {NEXT_STEP}wait for a verdict on one (klatch crossings), then ask again"
-            ),
+            reason,
         };
         self.note_refusal_unless_recent(who, (from, "crossing"), &e, CAP_REFUSAL_WINDOW_SECS);
         e

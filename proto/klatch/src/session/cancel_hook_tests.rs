@@ -436,3 +436,41 @@ fn an_acp_cancel_ends_a_prompt_blocked_in_the_backend_while_the_owner_is_still_h
     served.join().unwrap().unwrap();
     assert_eq!(backend.in_flight(), 0);
 }
+
+// Mutants of the review of #1658 that no test above turned red (#1661 item 2).
+
+#[test]
+fn a_second_look_with_a_live_id_is_not_cancellable_and_a_cancel_reaches_only_the_holder() {
+    // Two looks with one id in flight on one handle: the first holds the id, the second is simply not cancellable. A
+    // cancel of the id must end the first and leave the second waiting; an `enter` that overwrote the entry would
+    // cancel the second instead and leave the first running.
+    let (gw, _db) = shared("cancel-dup-id");
+    let backend = Arc::new(gw.session_backend());
+    let owner = HeldOwner::hold(&gw);
+    let first = start_look(&backend, "d");
+    wait_in_flight(&backend, 1);
+    let second = start_look(&backend, "d");
+    // The second look's entry attempt leaves no mark (it is not registered), so give it time to have made it.
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(backend.in_flight(), 1, "a duplicate id added an entry");
+    assert!(backend.canceller().cancel("d"));
+    assert!(
+        is_cancelled(&first.recv_timeout(PROMPT).expect("the holder hung")),
+        "the cancel did not reach the look that holds the id"
+    );
+    assert!(
+        second.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the cancel reached the second look, which does not hold the id"
+    );
+    // The holder is gone and the second never registered: nothing is left to cancel.
+    assert_eq!(backend.in_flight(), 0);
+    assert!(!backend.canceller().cancel("d"));
+    owner.release();
+    assert!(matches!(
+        second
+            .recv_timeout(WAIT)
+            .expect("the second look never ended"),
+        Outcome::Done(_)
+    ));
+    assert_eq!(backend.in_flight(), 0);
+}

@@ -112,8 +112,8 @@ pub mod fixtures {
     pub const DOCS_BOX: &str = r#"{"model":"jev-1.14.0","answers":{"mug":{"type":"box","box":{"top":0.25,"bottom":0.82,"left":0.44,"right":0.84},"confidence":0.92}},"usage":{"input_tokens":290,"output_tokens":21}}"#;
     /// DOCS shape: a box reply whose confidence is null (the model gave none).
     pub const DOCS_BOX_NULL_CONFIDENCE: &str = r#"{"model":"jev-1.14.0","answers":{"mug":{"type":"box","box":{"top":0.2,"bottom":0.66,"left":0.19,"right":0.68},"confidence":null}},"usage":{"input_tokens":285,"output_tokens":20}}"#;
-    /// LIVE shape: `GET /v1/models` (it lists only the two aliases).
-    pub const LIVE_MODELS: &str = r#"{"models":[{"name":"jev-latest","description":"General-purpose system one model.","release_date":"2026-09-15"},{"name":"jev-preview","description":"The most recent release, official or not.","release_date":"2026-10-14"}]}"#;
+    /// LIVE shape: `GET /v1/models` (it lists only the two aliases; `release_date` is an RFC 3339 timestamp, seen 2026-12-03, #911).
+    pub const LIVE_MODELS: &str = r#"{"models":[{"name":"jev-latest","description":"General-purpose system one model.","release_date":"2026-10-22T02:00:00+00:00"},{"name":"jev-preview","description":"The most recent release, official or not.","release_date":"2026-10-14T20:14:00+00:00"}]}"#;
     /// LIVE: 401 for a bad or missing key (403 was also seen).
     pub const ERR_AUTH: &str =
         r#"{"detail":{"error_type":"authentication_error","message":"Invalid API key."}}"#;

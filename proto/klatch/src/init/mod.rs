@@ -45,6 +45,9 @@ pub struct Options {
     pub pre_edit_warn: Switch,
     /// The first-edit passive claim (#1458): the same entry also claims the path before the edit (needs passive claims).
     pub pre_edit_claims: Switch,
+    /// The ensure-receivers hook (#1341): SessionStart and Stop entries that run a configured command for local
+    /// receivers (never the forwarder). Opt in with a command, opt out, or leave as is.
+    pub ensure_receivers: Ensure,
     /// Remove every hook klatch wrote instead of installing (#436); nothing else in the settings is touched.
     pub uninstall: bool,
     /// Install into Codex's hooks.json instead of Claude Code's settings (#782).
@@ -80,6 +83,7 @@ struct Choices {
     stop_warn: Switch,
     pre_edit_warn: Switch,
     pre_edit_claims: Switch,
+    ensure: Ensure,
 }
 
 /// A settings file and what it would become.
@@ -202,6 +206,7 @@ impl Io<'_> {
             stop_warn: options.stop_warn,
             pre_edit_warn: options.pre_edit_warn,
             pre_edit_claims: options.pre_edit_claims,
+            ensure: options.ensure_receivers.clone(),
         })
     }
 }
@@ -267,6 +272,7 @@ fn plan(label: &'static str, path: PathBuf, bin: &str, choices: &Choices) -> any
     drop_orphan_pre_edit_claims(&mut merged, bin).map_err(refuse)?;
     set_pre_edit_warn(&mut merged, bin, choices.pre_edit_warn).map_err(refuse)?;
     set_pre_edit_claims(&mut merged, bin, choices.pre_edit_claims).map_err(refuse)?;
+    set_ensure_receivers(&mut merged, bin, &choices.ensure).map_err(refuse)?;
     Ok(Plan {
         label,
         path,
@@ -350,6 +356,7 @@ fn strip_klatch(list: &mut Vec<Value>) -> bool {
     let had_entries = !list.is_empty();
     sync_owned(list, "", false, is_ours);
     sync_owned(list, "", false, is_wake);
+    sync_owned(list, "", false, is_ensure);
     had_entries && list.is_empty()
 }
 
@@ -398,6 +405,7 @@ pub(crate) fn remove_from(
             continue;
         };
         writeln!(io.out, "{} ({label}):", shown_path(&path))?;
+        let empty = is_empty_object(&new);
         let (old, new) = (
             serde_json::to_string_pretty(&old)?,
             serde_json::to_string_pretty(&new)?,
@@ -412,11 +420,37 @@ pub(crate) fn remove_from(
             writeln!(io.out, "skipped {}", shown_path(&path))?;
             continue;
         }
-        write_settings(&path, &new, io)?;
+        if empty && !is_symlink(&path) {
+            delete_empty_settings(&path, io)?;
+        } else {
+            write_settings(&path, &new, io)?;
+        }
     }
     writeln!(
         io.out,
         "Your rooms, messages and keys are not touched; see UNINSTALL.md to remove them."
+    )?;
+    Ok(())
+}
+
+/// Whether removing klatch's hooks left a file with no key at all (#2147): nothing of the user's is in it.
+fn is_empty_object(v: &Value) -> bool {
+    v.as_object().is_some_and(serde_json::Map::is_empty)
+}
+
+fn is_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// Delete a settings file whose only content was klatch's hooks. `init` does not record which files it created, so
+/// the rule is on the result: exactly `{}`. A file with any other key is written back without klatch's entries, never
+/// deleted. A symlinked file is not deleted, so a dotfile manager's link keeps pointing at something.
+fn delete_empty_settings(path: &Path, io: &mut Io) -> anyhow::Result<()> {
+    std::fs::remove_file(path).with_context(|| format!("deleting {}", shown_path(path)))?;
+    writeln!(
+        io.out,
+        "deleted {} (nothing else was in it)",
+        shown_path(path)
     )?;
     Ok(())
 }
@@ -433,7 +467,12 @@ pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()
         .bin
         .to_str()
         .context("the path of this binary is not valid text")?;
-    let choices = io.choose(options)?;
+    let mut choices = io.choose(options)?;
+    // the command is checked (and a link resolved) before anything is read or written
+    choices.ensure = choices
+        .ensure
+        .resolved(places.project_dir, places.bin)
+        .map_err(|e| anyhow::anyhow!("--ensure-receivers: {e}; nothing was written"))?;
     // Read and merge everything first: a file that cannot be read stops the whole run before anything is written.
     let plans = targets(choices.scope, places)?
         .into_iter()
@@ -465,6 +504,7 @@ pub(crate) fn next_steps(klatch_home: Option<&std::ffi::OsStr>, home: Option<&Pa
 
 mod atomic;
 mod diff;
+mod ensure;
 mod flags;
 mod hooks;
 mod optional;
@@ -474,6 +514,7 @@ mod pre_edit;
 #[cfg(test)]
 mod tests;
 pub use diff::*;
+pub use ensure::*;
 pub use flags::*;
 pub use hooks::*;
 pub use optional::*;

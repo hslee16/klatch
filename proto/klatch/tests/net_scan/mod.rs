@@ -23,7 +23,8 @@
 //! `cargo:rustc-cfg=test`, a symbol resolved at run time through a table, or a descriptor inherited from the parent. The
 //! real boundary is elsewhere: the dependency-tree tests (no networking crate in the tree, none in `Cargo.lock` outside the
 //! optional `jev-http` feature), review of every allowlist line (exact file, exact line, a reason), and the code review of
-//! what the tree does let in. A new evasion found is a ticket and, if cheap, a self-test here (#1787).
+//! what the tree does let in. A new evasion found is a ticket and, if cheap, a self-test here (#1787). The accepted limits
+//! are listed in SECURITY.md, "Known limits of the source guards".
 #![allow(dead_code)]
 //
 // The scanner is split by concern: `lex` (the tokenizer and the token helpers), `paths` (use trees, inline paths, type
@@ -33,12 +34,15 @@
 // includes the scanner uses a different part of it, so a re-export one binary does not use is allowed.
 
 mod cases;
+mod gap_cases;
 mod gated;
 mod gated_cases;
 mod item_cases;
 mod items;
 mod lex;
 mod lexer_cases;
+mod manifest;
+mod manifest_cases;
 mod paths;
 mod rules;
 
@@ -57,6 +61,10 @@ pub use lex::{
 };
 #[allow(unused_imports)]
 pub use lexer_cases::{check_lexer_cases, lexer_cases};
+#[allow(unused_imports)]
+pub use manifest::manifest_problems;
+#[allow(unused_imports)]
+pub use manifest_cases::check_manifest_cases;
 #[allow(unused_imports)]
 pub use paths::{PathUse, assoc_calls, assoc_calls_aliased, path_uses, paths, type_aliases};
 #[allow(unused_imports)]

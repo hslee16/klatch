@@ -39,6 +39,8 @@ pub enum Setting {
     PreEditWarn(bool),
     /// The first-edit passive claim (#1458).
     PreEditClaims(bool),
+    /// The ensure-receivers hooks (#1341): only off here, on needs a command (`klatch init --ensure-receivers`).
+    EnsureReceivers(bool),
 }
 
 /// Every consent as it stands in one settings value.
@@ -55,6 +57,8 @@ pub struct State {
     pub stop_warn: bool,
     pub pre_edit_warn: bool,
     pub pre_edit_claims: bool,
+    /// The command the ensure-receivers hooks run (#1341), none when they are not installed.
+    pub ensure_receivers: Option<String>,
     /// The program klatch's hooks run, kept as it is when a consent changes.
     bin: String,
 }
@@ -69,9 +73,10 @@ const LEGEND: &str = "What each one changes (only klatch's own hook entries in t
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
+  ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
 A change takes effect at the next session; one already running keeps the hooks it started with.
 ";
 
@@ -106,6 +111,7 @@ pub fn read_state(settings: &Value) -> Option<State> {
         stop_warn: stop_flags(&found).3,
         pre_edit_warn: init::pre_edit_state(settings).0,
         pre_edit_claims: init::pre_edit_state(settings).1,
+        ensure_receivers: init::ensure_state(settings),
         bin: init::hook_program(first).to_string(),
     })
 }
@@ -145,6 +151,10 @@ impl State {
             format!("stop-warn: {}", on_off(self.stop_warn)),
             format!("pre-edit-warn: {}", on_off(self.pre_edit_warn)),
             format!("pre-edit-claims: {}", on_off(self.pre_edit_claims)),
+            format!(
+                "ensure-receivers: {}",
+                self.ensure_receivers.as_deref().unwrap_or("off")
+            ),
         ]
     }
 }
@@ -171,8 +181,13 @@ impl Setting {
             "stop-warn" => switch().map(Self::StopWarn),
             "pre-edit-warn" => switch().map(Self::PreEditWarn),
             "pre-edit-claims" => switch().map(Self::PreEditClaims),
+            "ensure-receivers" if value == "on" => Err(
+                "ensure-receivers cannot be switched on here (it needs a command): run `klatch init --ensure-receivers PATH`"
+                    .to_string(),
+            ),
+            "ensure-receivers" => switch().map(Self::EnsureReceivers),
             other => Err(format!(
-                "unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn or pre-edit-claims"
+                "unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims or ensure-receivers"
             )),
         }
     }
@@ -227,6 +242,9 @@ pub fn apply(settings: &mut Value, setting: &Setting) -> Result<(), String> {
         Setting::StopWarn(on) => init::set_stop_warn(&mut next, bin, switch_of(*on))?,
         Setting::PreEditWarn(on) => init::set_pre_edit_warn(&mut next, bin, switch_of(*on))?,
         Setting::PreEditClaims(on) => init::set_pre_edit_claims(&mut next, bin, switch_of(*on))?,
+        Setting::EnsureReceivers(_) => {
+            init::set_ensure_receivers(&mut next, bin, &init::Ensure::Off)?
+        }
     }
     *settings = next;
     Ok(())

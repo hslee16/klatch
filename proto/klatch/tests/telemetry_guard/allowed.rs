@@ -2,7 +2,7 @@
 
 use super::programs::TEST_ONLY_SPAWNERS;
 use super::{
-    SOCKETS, TEST_ONLY_LOOPBACK_SERVERS, declared_under_cfg_test, manifest,
+    CLIENT_CONNECTS, SOCKETS, TEST_ONLY_LOOPBACK_SERVERS, declared_under_cfg_test, manifest,
     may_connect_unix_socket, module_name, socket_allowed,
 };
 use crate::net_scan;
@@ -87,6 +87,7 @@ pub fn protected_files() -> Vec<&'static str> {
         .map(|a| a.file)
         .chain(TEST_ONLY_SPAWNERS.iter().copied())
         .chain(TEST_ONLY_LOOPBACK_SERVERS.iter().copied())
+        .chain(CLIENT_CONNECTS.iter().map(|c| c.file))
         .collect()
 }
 

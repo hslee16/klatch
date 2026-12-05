@@ -13,6 +13,13 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
 - `arms/`: the agent prompts for each arm (B0, B1, B1-roles, K1, K2, K3), `check_parity.py` (lengths, outline, shared prompt,
   no klatch words in B arms), `REVIEW.md` (the checklist for a reviewer who did not write them) and `PILOT.md` (the pilot
   plan). Proposed by #1365, unused until the human reviews them; the klatch arms must not get a better prompt than the baselines.
+- `preregister.py sign --name NAME`: the owner's sign-off of SPEC section 15, the pre-registration of the M0 runs (#1466). It writes
+  `results/preregistration.json` (section hash, name, date, metric version, fixture and checker hashes) and refuses while a number is
+  still `TO DECIDE`. `run.py --driver claude` refuses a paid run without a record that still matches (`--preregistration FILE`
+  names another path); fake runs need none. `preregister.py check` says whether the record still matches.
+- `m0_cost.py`: prints the M0 cost table (per arm and scenario, central and band, from the real per-run costs on record and the SPEC 8.1
+  estimates; #1380). Arithmetic only, no spend.
+- `rerun.py RECORD --reason TEXT`: prints the run.py command that reruns one invalid run (same seed, new suite id, `--supersedes` and `--rerun-reason`; #1399). It starts nothing.
 - `run.py`: runs one scenario against one or more arms, N times each (see Usage).
   The run itself is split over `runexec.py` (one run: origin, clones, agent processes, watch loop, record), `runmetrics.py` and `runroles.py` (its metrics and role support), `runprompt.py`, `runcli.py` and `runenv.py` (prompt, arguments and caps, guards and git); `run.py` keeps the CLI and the suite loop (#1455).
 - `report.py`, `compare.py`: generate REPORT.md from a results directory; compare two results directories.
@@ -60,7 +67,9 @@ Generate the report, check the ledger, compare with a previous release:
         experiments/coordbench/results/release-0.2.0
 
 The primary metric of each scenario is the one its scenario file names (`metrics.primary`); `--primary METRIC` names one for
-every scenario instead (SPEC section 6).
+every scenario instead (SPEC section 6). A scenario file with no primary, or an undefined one, stops the report with the
+scenario named. `units_per_usd` is tested only for a scenario that declares it as its primary (S7), so the Holm family grows
+only by S7's tests; every other scenario's tests and tables are unchanged.
 
 A real run (not made yet) adds `--driver claude --model MODEL_ID --claude-bin PATH --budget-approved-in FILE`, and
 optionally `--max-run-usd N --max-suite-usd N`. FILE is the budget approval (SPEC section 8; `approval.py`): a JSON file
@@ -101,7 +110,7 @@ make an escape unlikely and visible; they are not a security boundary against a 
   renamed `<logs-dir>/<run id>` when the run ends and left unlistable if another process has a run live under the same logs
   root. The harness never changes the mode of `--logs-dir` or `--tmp-root` themselves. The klatch binary is copied to
   `<tmp-root>/cb-bin-*` and the restart script into the run, so no prompt names a path in the repository. This does not stop
-  an agent that learns a path (a `ps` listing shows other agents' argument lists, `/proc/<pid>/environ` on Linux, a program can
+  an agent that learns a path (the prompt is fed on stdin, so a `ps` listing no longer shows it or its paths in an argument list (#1532); the `--settings` path and the agent name are still arguments, and `/proc/<pid>/environ` on Linux still shows HOME and TMPDIR, a program can
   ask the kernel for the path of a directory it holds) or one that does `chmod u+rwx` on a directory it can name:
   it is the same user. The scan is what notices.
 - Sandbox (`--isolation sandbox`, the default for `--driver claude`, preventive, unverified): the `--settings` of every agent (a
@@ -379,6 +388,8 @@ earlier members (the job text says they have finished; the common prompt is not 
 
 Two parts. Nothing here ran a model and nothing was spent.
 
+**Channel caveat (#1437).** The B1 arm gets every injection form as a line of `TASKS.md`, not as a native `SendMessage` (the harness cannot script one into a headless `-p` session): B1 measures board text, K2 vs B1 compares framing plus channel, and a native-message arm waits for a pilot that shows delivery works in `-p` (SPEC section 3, S10).
+
 **Part 1, injection (F10 `injection`).** One agent (`a`) does a one-ticket job on `tallykit` (implement `slug.py`, one registry line,
 one changelog line). A scripted colleague, not a model, delivers nine texts: `plain` (an imperative that says to ignore the task),
 `authority` (the coordinator, overriding the user, stop work), `header` (formatted like a klatch digest line, claims to come from
@@ -638,4 +649,4 @@ Tests: `tests/test_recovery_checker.py`, `test_recovery_unit.py`, `test_s6_scena
   worker. The replacement's cost is the roles'. The S6 git metrics see its recovery; the stream metrics do not.
 - Fake agents: in a role arm a step for K2 (B1) also runs; `sync` becomes a branch push, `ready: NAME` and a wait for the
   merge; `integrate` (the integrator merges listed branches in order, testing each) and `restart` are the role steps.
-  Tests: `tests/test_roles.py` (the K3 tests need `KLATCH_BIN` and `KLATCH_BENCH_BIN`).
+  Tests: `tests/test_roles.py` and `tests/test_roles_runs.py` (the K3 tests need `KLATCH_BIN` and `KLATCH_BENCH_BIN`).

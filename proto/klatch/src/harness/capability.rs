@@ -3,7 +3,8 @@
 //! flag, `asyncRewake`, which a Claude Code too old to have it ignores. A probe that says the harness is too old
 //! turns the watcher off and `klatch doctor` says why; a probe that cannot tell (no `claude` on the path, an answer
 //! that is not a version) turns nothing off, since "unknown" is never "unsupported" (the rule of the liveness probe).
-//! Nothing is written and no environment is read.
+//! Nothing is written. No environment is read, except that a debug build with `KLATCH_TEST_SEAMS` set reads the probe's
+//! time limit (`KLATCH_TEST_PROBE_PATIENCE_MS`), so a test fixes the limit instead of racing the production one (#1866).
 
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -24,6 +25,47 @@ pub const ASYNC_REWAKE_FLOOR: Version = Version(2, 1, 319);
 
 /// How long `claude --version` may take.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// The variable that sets the probe's time limit in milliseconds, read only by a build with debug assertions and only
+/// with `KLATCH_TEST_SEAMS` set as well (the rule of the other test seams): a release build never reads it. A test that
+/// needs the probe to answer sets it long, so a loaded machine cannot turn a present `claude` into "no answer" (#1866,
+/// #1878); a test of the "no answer in time" branch sets it tiny and uses a slow `claude`, so the branch is forced
+/// instead of waited for.
+#[cfg(debug_assertions)]
+pub const PATIENCE_VAR: &str = "KLATCH_TEST_PROBE_PATIENCE_MS";
+
+/// `PATIENCE`, or the limit the test seam names: `ms` counts when `seams` is set and `ms` is a whole number of
+/// milliseconds above zero.
+#[cfg(any(debug_assertions, test))]
+fn patience_from(ms: Option<std::ffi::OsString>, seams: Option<std::ffi::OsString>) -> Duration {
+    seams
+        .and(ms)
+        .and_then(|v| v.to_str().and_then(|t| t.parse::<u64>().ok()))
+        .filter(|ms| *ms > 0)
+        .map_or(PATIENCE, Duration::from_millis)
+}
+
+#[cfg(debug_assertions)]
+fn patience() -> Duration {
+    patience_from(
+        std::env::var_os(PATIENCE_VAR),
+        std::env::var_os(crate::harness::ps_snapshot::SEAMS_VAR),
+    )
+}
+
+#[cfg(not(debug_assertions))]
+fn patience() -> Duration {
+    PATIENCE
+}
+
+/// A limit in words: whole seconds, or milliseconds below one second.
+fn said(limit: Duration) -> String {
+    if limit.as_millis() >= 1000 && limit.subsec_millis() == 0 {
+        format!("{} seconds", limit.as_secs())
+    } else {
+        format!("{} ms", limit.as_millis())
+    }
+}
 
 /// The first version-looking word of `text` (`2.1.325 (Claude Code)` gives 2.1.325): three dot separated numbers, the
 /// last one may carry a suffix such as `-beta`.
@@ -85,25 +127,104 @@ pub fn wake_support(answer: Option<&str>) -> Support {
     }
 }
 
+/// What running `claude --version` came to. Each way of not getting an answer is told apart, so a refusal or a doctor
+/// line says which one it was: a harness that is missing, one that is stuck or slow, and one that could not be run
+/// (the machine out of processes or descriptors, a permission) are different problems, and #1866 and #1878 could not
+/// be told apart from "claude is not there" when they happened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClaudeProbe {
+    /// It ran and exited cleanly; this is what it printed.
+    Answered(String),
+    /// No `claude` on the path.
+    Missing,
+    /// It did not answer within the limit.
+    Silent,
+    /// It was found but did not run to a clean exit: the reason (the error from the system, or the exit status).
+    Broken(String),
+}
+
+impl ClaudeProbe {
+    /// The printed answer, when there was one.
+    pub fn answer(&self) -> Option<&str> {
+        match self {
+            ClaudeProbe::Answered(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// One phrase for why there is no answer (for the lines that name it); `None` when there is one.
+    pub fn why_not(&self) -> Option<String> {
+        match self {
+            ClaudeProbe::Answered(_) => None,
+            ClaudeProbe::Missing => Some("claude is not on the PATH".into()),
+            ClaudeProbe::Silent => Some(format!(
+                "claude --version did not answer within {}",
+                said(patience())
+            )),
+            ClaudeProbe::Broken(why) => Some(format!("claude --version could not be run ({why})")),
+        }
+    }
+}
+
 /// Run `claude --version` (no login, no model call, no write) with a time limit. `None` when `claude` is not on the
 /// path, did not answer in time or failed to run.
 pub fn probe_claude_version() -> Option<String> {
-    crate::sync::within(PATIENCE, || {
-        Command::new("claude")
+    probe_claude().answer().map(str::to_string)
+}
+
+/// `probe_claude_version`, with the reason when there is no answer.
+pub fn probe_claude() -> ClaudeProbe {
+    crate::sync::within(patience(), version_of).unwrap_or(ClaudeProbe::Silent)
+}
+
+/// How long `version_of` keeps trying while the program is busy (ETXTBSY), and the pause between tries. Shorter than
+/// `PATIENCE`, so a program that stays busy gives up before the probe's own limit does.
+const BUSY_LIMIT: Duration = Duration::from_secs(3);
+const BUSY_PAUSE: Duration = Duration::from_millis(10);
+
+/// Run `claude --version` and say what came of it. A `claude` that is "busy" (ETXTBSY, `ExecutableFileBusy`: some
+/// process holds the file open for writing, as a sibling's fork does for an instant after a script is written, or an
+/// updater does while it replaces `claude`; Linux does this, macOS does not) is tried again for up to `BUSY_LIMIT`:
+/// that state passes on its own, and giving up on it read a harness that was there as unknown. Any other failure to run
+/// is reported at once, with its reason.
+fn version_of() -> ClaudeProbe {
+    let started = std::time::Instant::now();
+    loop {
+        let run = Command::new("claude")
             .arg("--version")
             .stdin(Stdio::null())
             .stderr(Stdio::null())
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-    })
-    .flatten()
+            .output();
+        return match run {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && started.elapsed() < BUSY_LIMIT =>
+            {
+                std::thread::sleep(BUSY_PAUSE);
+                continue;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => ClaudeProbe::Missing,
+            Err(e) => ClaudeProbe::Broken(e.to_string()),
+            Ok(o) if o.status.success() => {
+                ClaudeProbe::Answered(String::from_utf8_lossy(&o.stdout).into_owned())
+            }
+            Ok(o) => ClaudeProbe::Broken(format!("it exited with {}", o.status)),
+        };
+    }
+}
+
+/// What a probe says about the wake watcher: `wake_support` for an answer, and for no answer an `Unknown` that names
+/// why there is none.
+pub fn wake_support_of(probe: &ClaudeProbe) -> Support {
+    match probe.why_not() {
+        None => wake_support(probe.answer()),
+        Some(why) => Support::Unknown(why),
+    }
 }
 
 /// The wake watcher's support on this machine: the probe, then its reading.
 pub fn wake_support_here() -> Support {
-    wake_support(probe_claude_version().as_deref())
+    wake_support_of(&probe_claude())
 }
 
 #[cfg(test)]
@@ -146,6 +267,53 @@ mod tests {
         assert!(matches!(wake_support(Some("garbage")), Support::Unknown(_)));
         assert!(wake_support(None).wake_enabled());
         assert!(wake_support(Some("garbage")).wake_enabled());
+    }
+
+    #[test]
+    fn a_probe_with_no_answer_says_why_and_leaves_the_hook_on() {
+        for (probe, words) in [
+            (ClaudeProbe::Missing, "not on the PATH"),
+            (ClaudeProbe::Silent, "did not answer within 5 seconds"),
+            (
+                ClaudeProbe::Broken("Resource temporarily unavailable".into()),
+                "Resource temporarily unavailable",
+            ),
+        ] {
+            let support = wake_support_of(&probe);
+            assert!(matches!(support, Support::Unknown(_)), "{probe:?}");
+            assert!(support.wake_enabled());
+            assert!(support.say().contains(words), "{}", support.say());
+        }
+        assert_eq!(
+            wake_support_of(&ClaudeProbe::Answered("2.1.325 (Claude Code)".into())),
+            Support::Supported(Version(2, 1, 325))
+        );
+        assert!(matches!(
+            wake_support_of(&ClaudeProbe::Answered("no version".into())),
+            Support::Unknown(_)
+        ));
+    }
+
+    /// #1866, #1878: the probe's limit is the production five seconds unless the test seam names another, and the seam
+    /// needs both variables.
+    #[test]
+    fn the_probe_limit_is_five_seconds_unless_the_test_seam_names_one() {
+        use std::ffi::OsString;
+        let v = |t: &str| Some(OsString::from(t));
+        assert_eq!(patience_from(None, None), PATIENCE);
+        assert_eq!(patience_from(v("100"), None), PATIENCE, "no seams, no seam");
+        assert_eq!(patience_from(None, v("1")), PATIENCE);
+        assert_eq!(patience_from(v("100"), v("1")), Duration::from_millis(100));
+        for bad in ["0", "-3", "soon", ""] {
+            assert_eq!(patience_from(v(bad), v("1")), PATIENCE, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_limit_is_said_in_seconds_or_milliseconds() {
+        assert_eq!(said(Duration::from_secs(5)), "5 seconds");
+        assert_eq!(said(Duration::from_millis(150)), "150 ms");
+        assert_eq!(said(Duration::from_millis(1500)), "1500 ms");
     }
 
     #[test]

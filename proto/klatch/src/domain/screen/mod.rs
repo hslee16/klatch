@@ -14,6 +14,7 @@
 //! confidentiality phrases).
 
 mod digits;
+mod excerpt;
 mod floor;
 mod folding;
 mod injection;
@@ -23,6 +24,7 @@ mod outward;
 mod pii;
 mod scrub;
 
+pub use excerpt::injection_excerpt;
 pub(crate) use floor::FloorText;
 use folding::fold;
 use outward::{confidential, internal_host};
@@ -116,12 +118,18 @@ fn outward_rule(fold: &str, norm: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod benign;
 #[cfg(test)]
+mod injection_diff_tests;
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+mod tests_excerpt;
 #[cfg(test)]
 mod tests_fold;
 #[cfg(test)]
 mod tests_fold_data;
+#[cfg(test)]
+mod tests_miss;
 #[cfg(test)]
 mod tests_precedence;
 #[cfg(test)]

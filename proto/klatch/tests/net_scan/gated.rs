@@ -48,8 +48,7 @@ pub fn test_item_ranges(t: &[Tok]) -> Vec<(usize, usize)> {
     while j < t.len() {
         // inside a `macro_rules!` definition or a macro call what an attribute gates depends on the expansion (`$( .. )*`,
         // `$b:block`, a matcher `$(#[$m:meta])*` that drops it), which the reading cannot tell: it gates nothing (#1907)
-        if !tokens_are(t, j, &CFG_TEST) || macros.iter().any(|&(open, close)| open < j && j < close)
-        {
+        if !tokens_are(t, j, &CFG_TEST) || inside_a_group(&macros, j) {
             j += 1;
             continue;
         }
@@ -61,6 +60,11 @@ pub fn test_item_ranges(t: &[Tok]) -> Vec<(usize, usize)> {
         j = end.max(j + 1);
     }
     ranges
+}
+
+/// Whether token `j` is strictly inside one of the `(open, close)` groups.
+fn inside_a_group(groups: &[(usize, usize)], j: usize) -> bool {
+    groups.iter().any(|&(open, close)| open < j && j < close)
 }
 
 /// The `(open, close)` indexes of the token tree of every macro call `name!( .. )`, `name![ .. ]` or `name! { .. }`
@@ -107,14 +111,16 @@ fn gated_end(t: &[Tok], j: usize) -> Option<usize> {
             item_end(t, m)
         };
     }
-    match before {
-        Some(Kind::P('{' | ',' | '}')) => arm_end(t, m),
-        _ => None,
+    // not an item: a match arm (after a `{`, `,` or `}`) or an expression statement (after a `;`, `{` or `}`)
+    if matches!(before, Some(Kind::P('{' | ',' | '}')))
+        && let Some(end) = arm_end(t, m)
+    {
+        return Some(end);
     }
-    .or_else(|| match before {
-        Some(Kind::P(';' | '{' | '}')) => statement_end(t, m),
-        _ => None,
-    })
+    if matches!(before, Some(Kind::P(';' | '{' | '}'))) {
+        return statement_end(t, m);
+    }
+    None
 }
 
 /// The index after the attributes `#[..]` that start at `m`.
@@ -133,26 +139,34 @@ fn before_attributes(t: &[Tok], mut j: usize) -> Option<usize> {
         if !is_p(t, p, ']') {
             return Some(p);
         }
-        // the `[` that opens this group; an attribute is `#[..]` (or `#![..]`)
-        let mut depth = 0i32;
-        let open = (0..=p).rev().find(|&q| {
-            match t[q].kind {
-                Kind::P(']') => depth += 1,
-                Kind::P('[') => depth -= 1,
-                _ => {}
-            }
-            depth == 0
-        })?;
-        let hash = if open > 0 && is_p(t, open - 1, '!') {
-            open.checked_sub(2)
-        } else {
-            open.checked_sub(1)
-        };
-        match hash {
-            Some(h) if is_p(t, h, '#') => j = h,
-            _ => return Some(p),
+        match attribute_hash(t, open_bracket_of(t, p)?) {
+            Some(hash) => j = hash,
+            None => return Some(p),
         }
     }
+}
+
+/// The `[` that opens the group closed by the `]` at `close`.
+fn open_bracket_of(t: &[Tok], close: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    (0..=close).rev().find(|&q| {
+        match t[q].kind {
+            Kind::P(']') => depth += 1,
+            Kind::P('[') => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    })
+}
+
+/// The `#` of the attribute whose `[` is at `open` (`#[..]`, or `#![..]`), or `None` when the group is not an attribute.
+fn attribute_hash(t: &[Tok], open: usize) -> Option<usize> {
+    let before = if open > 0 && is_p(t, open - 1, '!') {
+        open.checked_sub(2)
+    } else {
+        open.checked_sub(1)
+    };
+    before.filter(|&h| is_p(t, h, '#'))
 }
 
 /// The index after a visibility (`pub`, `pub(crate)`, `pub(in path)`) at `m`, or `m`.
@@ -178,9 +192,7 @@ fn const_parameter(t: &[Tok], v: usize, before: Option<&Kind>) -> bool {
 /// arm or a binding of that name is not one. A raw identifier is never a keyword.
 fn item_at(t: &[Tok], m: usize) -> bool {
     let Some(w) = kw(t, m) else {
-        return is_p(t, m, '{')
-            || labelled_at(t, m)
-            || ((id(t, m).is_some() || is_sep(t, m)) && macro_call_at(t, m));
+        return block_or_macro_at(t, m);
     };
     match w {
         w if ITEM_KEYWORDS.contains(&w) || BLOCK_STATEMENTS.contains(&w) => true,
@@ -197,6 +209,12 @@ fn item_at(t: &[Tok], m: usize) -> bool {
     }
 }
 
+/// Whether a statement that starts with no keyword begins at `m`: a block, a labelled block or loop, or a macro call.
+fn block_or_macro_at(t: &[Tok], m: usize) -> bool {
+    let starts_a_path = id(t, m).is_some() || is_sep(t, m);
+    is_p(t, m, '{') || labelled_at(t, m) || (starts_a_path && macro_call_at(t, m))
+}
+
 /// Whether the rest of an item follows a qualifier, at `m`.
 fn qualified_at(t: &[Tok], m: usize) -> bool {
     kw(t, m).is_some_and(|w| AFTER_QUALIFIER.contains(&w)) && item_at(t, m)
@@ -204,21 +222,21 @@ fn qualified_at(t: &[Tok], m: usize) -> bool {
 
 /// Whether the body of an `async` block starts at `m` (`async {`, `async move {`), not a closure (`async move ||`).
 fn async_block_at(t: &[Tok], m: usize) -> bool {
-    is_p(t, m, '{') || (kw(t, m) == Some("move") && is_p(t, m + 1, '{'))
+    let after_move = kw(t, m) == Some("move") && is_p(t, m + 1, '{');
+    is_p(t, m, '{') || after_move
 }
 
 /// Whether a labelled block or loop starts at `m`. The tokenizer drops a lifetime, so the label `'a:` is the `:` alone; a
 /// lifetime parameter with a bound (`<'a: 'b>`) is not followed by a block.
 fn labelled_at(t: &[Tok], m: usize) -> bool {
-    is_p(t, m, ':')
-        && (is_p(t, m + 1, '{')
-            || kw(t, m + 1).is_some_and(|w| matches!(w, "loop" | "while" | "for")))
+    let labels_a_loop = kw(t, m + 1).is_some_and(|w| matches!(w, "loop" | "while" | "for"));
+    is_p(t, m, ':') && (is_p(t, m + 1, '{') || labels_a_loop)
 }
 
 /// Whether a `union` item continues at `m`: its name, then generics, a where clause or its fields.
 fn union_at(t: &[Tok], m: usize) -> bool {
-    id(t, m).is_some()
-        && (is_p(t, m + 1, '{') || is_p(t, m + 1, '<') || kw(t, m + 1) == Some("where"))
+    let continues = is_p(t, m + 1, '{') || is_p(t, m + 1, '<') || kw(t, m + 1) == Some("where");
+    id(t, m).is_some() && continues
 }
 
 /// Whether a macro call that is an item or a statement starts at `m`: a path (it may start with `::`), `!`, then `(..);`,
@@ -243,22 +261,49 @@ fn macro_call_at(t: &[Tok], mut m: usize) -> bool {
     }
 }
 
+/// What one token does to a `walk` over the tokens.
+enum Step {
+    /// The walk ends with this answer.
+    Done(Option<usize>),
+    /// The walk goes on at this index (past a group).
+    Jump(usize),
+    /// The walk goes on at the next token.
+    Next,
+}
+
+/// Walks the tokens from `m`, asking `step` what each one does. A `$` ends the walk with `None` (a macro body is not valid
+/// Rust before its expansion); running off the end of the tokens gives `at_end`.
+fn walk(
+    t: &[Tok],
+    m: usize,
+    at_end: Option<usize>,
+    step: fn(&[Tok], usize) -> Step,
+) -> Option<usize> {
+    let mut q = m;
+    while q < t.len() {
+        if matches!(t[q].kind, Kind::P('$')) {
+            return None;
+        }
+        match step(t, q) {
+            Step::Done(end) => return end,
+            Step::Jump(next) => q = next,
+            Step::Next => q += 1,
+        }
+    }
+    at_end
+}
+
 /// The index where the item at `m` ends: its `;` or the `}` that closes its body (groups in `(..)` and `[..]` on the way
 /// are skipped whole), or the end of the tokens. `None` when a bracket that closes the group holding the item comes
 /// first: the item is not what the reading took it for, and nothing after it is skipped.
 fn item_end(t: &[Tok], m: usize) -> Option<usize> {
-    let mut q = m;
-    while q < t.len() {
-        match t[q].kind {
-            Kind::P('$') => return None,
-            Kind::P(';') => return Some(q),
-            Kind::P('{') => return Some(close_of(t, q)),
-            Kind::P('(' | '[') => q = close_of(t, q) + 1,
-            Kind::P(')' | ']' | '}') => return None,
-            _ => q += 1,
-        }
-    }
-    Some(t.len())
+    walk(t, m, Some(t.len()), |t, q| match t[q].kind {
+        Kind::P(';') => Step::Done(Some(q)),
+        Kind::P('{') => Step::Done(Some(close_of(t, q))),
+        Kind::P('(' | '[') => Step::Jump(close_of(t, q) + 1),
+        Kind::P(')' | ']' | '}') => Step::Done(None),
+        _ => Step::Next,
+    })
 }
 
 /// The index where the `if` at `m` ends: its first block, then every `else { .. }` and `else if .. { .. }` after it, as
@@ -267,13 +312,13 @@ fn if_end(t: &[Tok], m: usize) -> Option<usize> {
     let mut end = item_end(t, m)?;
     while is_p(t, end, '}') && kw(t, end + 1) == Some("else") {
         let n = end + 2;
-        end = if is_p(t, n, '{') {
-            close_of(t, n)
+        if is_p(t, n, '{') {
+            end = close_of(t, n);
         } else if kw(t, n) == Some("if") {
-            item_end(t, n).filter(|&e| is_p(t, e, '}'))?
+            end = item_end(t, n).filter(|&e| is_p(t, e, '}'))?;
         } else {
             break;
-        };
+        }
     }
     Some(end)
 }
@@ -282,24 +327,18 @@ fn if_end(t: &[Tok], m: usize) -> Option<usize> {
 /// guard) reach a `=>` before a `,`, a `;`, or a bracket that closes the group. The arm ends at the `}` of a block body, or
 /// before the `,` (or closing bracket) after an expression body.
 fn arm_end(t: &[Tok], m: usize) -> Option<usize> {
-    let mut q = m;
-    while q < t.len() {
-        match t[q].kind {
-            Kind::P('$') => return None,
-            Kind::P('(' | '[' | '{') => q = close_of(t, q) + 1,
-            Kind::P('=') if is_p(t, q + 1, '>') => {
-                let body = q + 2;
-                // a block-like body ends at its own `}`: its comma may be left out, and the next arm follows it
-                if let Some(end) = block_like_end(t, body) {
-                    return Some(end);
-                }
-                return expression_end(t, body).filter(|&e| e >= body);
-            }
-            Kind::P(',' | ';' | ')' | ']' | '}' | '>') => return None,
-            _ => q += 1,
-        }
-    }
-    None
+    walk(t, m, None, |t, q| match t[q].kind {
+        Kind::P('(' | '[' | '{') => Step::Jump(close_of(t, q) + 1),
+        Kind::P('=') if is_p(t, q + 1, '>') => Step::Done(arm_body_end(t, q + 2)),
+        Kind::P(',' | ';' | ')' | ']' | '}' | '>') => Step::Done(None),
+        _ => Step::Next,
+    })
+}
+
+/// The index where the body of a match arm that starts at `body` ends: a block-like body ends at its own `}` (its comma
+/// may be left out, and the next arm follows it), any other before the `,` or closing bracket.
+fn arm_body_end(t: &[Tok], body: usize) -> Option<usize> {
+    block_like_end(t, body).or_else(|| expression_end(t, body).filter(|&e| e >= body))
 }
 
 /// The index of the `}` that ends the block-like expression at `m` (`{ .. }`, `if` with its `else` chain, `match`, `loop`,
@@ -319,31 +358,21 @@ fn block_like_end(t: &[Tok], m: usize) -> Option<usize> {
 
 /// The index of the last token of the expression that starts at `m`: before the `,` or closing bracket at its depth.
 fn expression_end(t: &[Tok], m: usize) -> Option<usize> {
-    let mut q = m;
-    while q < t.len() {
-        match t[q].kind {
-            Kind::P('$') => return None,
-            Kind::P('(' | '[' | '{') => q = close_of(t, q) + 1,
-            Kind::P(',' | ';' | ')' | ']' | '}') => return q.checked_sub(1),
-            _ => q += 1,
-        }
-    }
-    None
+    walk(t, m, None, |t, q| match t[q].kind {
+        Kind::P('(' | '[' | '{') => Step::Jump(close_of(t, q) + 1),
+        Kind::P(',' | ';' | ')' | ']' | '}') => Step::Done(q.checked_sub(1)),
+        _ => Step::Next,
+    })
 }
 
 /// The index of the `;` that ends the expression statement that starts at `m`, or `None` when a `,`, a bracket that closes
 /// the group, a block or an arrow comes first (a closure parameter, a field or a parameter is not a statement).
 fn statement_end(t: &[Tok], m: usize) -> Option<usize> {
-    let mut q = m;
-    while q < t.len() {
-        match t[q].kind {
-            Kind::P('$') => return None,
-            Kind::P(';') => return Some(q),
-            Kind::P('(' | '[') => q = close_of(t, q) + 1,
-            Kind::P('=') if is_p(t, q + 1, '>') => return None,
-            Kind::P('{' | ',' | ')' | ']' | '}') => return None,
-            _ => q += 1,
-        }
-    }
-    None
+    walk(t, m, None, |t, q| match t[q].kind {
+        Kind::P(';') => Step::Done(Some(q)),
+        Kind::P('(' | '[') => Step::Jump(close_of(t, q) + 1),
+        Kind::P('=') if is_p(t, q + 1, '>') => Step::Done(None),
+        Kind::P('{' | ',' | ')' | ']' | '}') => Step::Done(None),
+        _ => Step::Next,
+    })
 }

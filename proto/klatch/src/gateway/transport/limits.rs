@@ -17,12 +17,16 @@ pub trait Limits {
     /// The lease cap and the grace period, in seconds, or with `None` back to the default (#537).
     fn admin_set_lease_cap(&self, secs: Option<i64>) -> Result<()>;
     fn admin_set_lease_grace(&self, secs: Option<i64>) -> Result<()>;
+    /// How many crossings one member may have waiting, or with `None` back to the default (#1739).
+    fn admin_set_crossing_cap(&self, cap: Option<usize>) -> Result<()>;
     /// A room's stale-ask threshold and its default `ask:` claim lease, in seconds, or with `None` back to the
     /// built-in value (#242).
     fn admin_set_room_stale(&self, room: &str, secs: Option<i64>) -> Result<()>;
     fn admin_set_room_ask_lease(&self, room: &str, secs: Option<i64>) -> Result<()>;
     /// Switch ask routing in a room on, off, or with `None` back to the default (on) (#1460).
     fn admin_set_room_ask_routing(&self, room: &str, state: Option<bool>) -> Result<()>;
+    /// Whether ask routing is on in a room, the read side of the switch above (#1716).
+    fn admin_room_ask_routing(&self, room: &str) -> Result<bool>;
     /// Require harness capabilities of a room as `refuse:CAPS` or `flag:CAPS`, or with `None` lift it (#61).
     fn admin_set_room_require(&self, room: &str, spec: Option<&str>) -> Result<()>;
 }
@@ -44,6 +48,9 @@ impl<S: Store> Limits for Direct<S> {
     fn admin_set_lease_grace(&self, secs: Option<i64>) -> Result<()> {
         self.gateway.admin_set_lease_grace(&self.principal, secs)
     }
+    fn admin_set_crossing_cap(&self, cap: Option<usize>) -> Result<()> {
+        self.gateway.admin_set_crossing_cap(&self.principal, cap)
+    }
     fn admin_set_room_stale(&self, room: &str, secs: Option<i64>) -> Result<()> {
         self.gateway
             .admin_set_room_stale(&self.principal, room, secs)
@@ -55,6 +62,9 @@ impl<S: Store> Limits for Direct<S> {
     fn admin_set_room_ask_routing(&self, room: &str, state: Option<bool>) -> Result<()> {
         self.gateway
             .admin_set_room_ask_routing(&self.principal, room, state)
+    }
+    fn admin_room_ask_routing(&self, room: &str) -> Result<bool> {
+        self.gateway.admin_room_ask_routing(&self.principal, room)
     }
     fn admin_set_room_require(&self, room: &str, spec: Option<&str>) -> Result<()> {
         self.gateway
@@ -69,9 +79,11 @@ impl Limits for SharedTransport {
         admin_rate_limits() -> Result<Vec<crate::gateway::RateLimitEntry>>;
         admin_set_lease_cap(secs: Option<i64>) -> Result<()>;
         admin_set_lease_grace(secs: Option<i64>) -> Result<()>;
+        admin_set_crossing_cap(cap: Option<usize>) -> Result<()>;
         admin_set_room_stale(room: &str, secs: Option<i64>) -> Result<()>;
         admin_set_room_ask_lease(room: &str, secs: Option<i64>) -> Result<()>;
         admin_set_room_ask_routing(room: &str, state: Option<bool>) -> Result<()>;
+        admin_room_ask_routing(room: &str) -> Result<bool>;
         admin_set_room_require(room: &str, spec: Option<&str>) -> Result<()>;
     }
 }

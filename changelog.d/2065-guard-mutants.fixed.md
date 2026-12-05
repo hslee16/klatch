@@ -1,0 +1,1 @@
+- Planted cases for the guard behaviour that hand mutants of the echo guard scanner (`scan.rs`), the pipe-into-a-shell rule (`pipes.rs`), the fetch-line rules (`fetch_lines.rs`) and the manifest reader (`deps.rs`) left untested: each now fails when its code is removed, except three mutants that change no behaviour (#2065).

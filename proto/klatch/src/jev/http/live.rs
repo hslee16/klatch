@@ -187,12 +187,21 @@ fn jev_live_all() {
     live_images(&c, &in_state);
     live_base64_image(&in_state);
     live_bad_key_and_model();
-    live_burst();
+    live_shapes();
+    // A burst is what could trip a 429; it is opt-in so a run does not hammer the API (#918).
+    if std::env::var_os("KLATCH_JEV_LIVE_BURST").is_some() {
+        live_burst();
+    }
     record(&done_line(&report_path()));
 }
 
 /// The model list, and the key check through it.
 fn live_models(c: &JevClient<HttpTransport>) {
+    shape_call(
+        "models",
+        &ApiKey::from_env().unwrap(),
+        &JevRequest::models(),
+    );
     let models = c.list_models();
     record(&format!("models: {}", outcome(&models)));
     if let Ok(m) = &models {
@@ -361,6 +370,7 @@ fn live_base64_image(in_state: &Entry) {
 /// A bad key and an unknown model.
 fn live_bad_key_and_model() {
     let bad = JevClient::new(HttpTransport::new(), JevConfig::new(MODEL, 0.8).unwrap())
+        .with_gate(gate())
         .with_key_source(Box::new(|| Some("not-a-real-key".to_string())));
     let r = bad.list_models();
     record(&format!("bad key (models): {}", outcome(&r)));
@@ -467,4 +477,165 @@ fn transport_outcome(r: Result<String, JevTransportError>) -> String {
             outcome::<()>(&Err(e))
         }
     }
+}
+
+// ---- the shapes of the real replies (#918) ----
+
+/// The structure of a JSON value with every string and number replaced by its type, so a reply can be recorded without
+/// any text from it. Object keys are kept in the order the API sent them. The `usage` object keeps its numbers (token
+/// counts), the only values recorded.
+fn structure(v: &serde_json::Value, in_usage: bool) -> String {
+    use serde_json::Value;
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(_) => "bool".into(),
+        Value::Number(n) => {
+            if in_usage {
+                n.to_string()
+            } else {
+                "num".into()
+            }
+        }
+        Value::String(_) => "str".into(),
+        Value::Array(a) => format!(
+            "[{}]",
+            a.iter()
+                .map(|x| structure(x, in_usage))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        Value::Object(o) => format!(
+            "{{{}}}",
+            o.iter()
+                .map(|(k, x)| match (k.as_str(), x) {
+                    // public listing fields: recorded as they are, the one place a string is kept
+                    ("name" | "release_date", serde_json::Value::String(t)) => format!("{k}:{t:?}"),
+                    _ => format!("{k}:{}", structure(x, in_usage || k == "usage")),
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+    }
+}
+
+/// Send one request through the pinned transport and record the structure of the reply (or of a kept 400, 401 or 403
+/// body), whether the key text appears in it, and the retry hint shapes. Never the text of a reply.
+fn shape_call(label: &str, key: &ApiKey, request: &JevRequest) {
+    let (kind, body, hints) = match HttpTransport::new().send(key, request) {
+        Ok(b) => ("200".to_string(), b, String::new()),
+        Err(JevTransportError::Network) => {
+            record(&format!("shape {label}: no answer"));
+            return;
+        }
+        Err(JevTransportError::Status {
+            status,
+            body,
+            headers,
+        }) => (
+            status.to_string(),
+            body,
+            format!(
+                " retry-after {} retry-after-ms {}",
+                shape(headers.retry_after.as_deref()),
+                shape(headers.retry_after_ms.as_deref())
+            ),
+        ),
+    };
+    let echoed = body.contains(key.expose());
+    let st = match serde_json::from_str::<serde_json::Value>(&body) {
+        Ok(v) => structure(&v, false),
+        Err(_) => format!("<not JSON, {} bytes>", body.len()),
+    };
+    record(&format!(
+        "shape {label}: status={kind}{hints} key echoed={echoed} body {st}"
+    ));
+}
+
+fn prepared(state: &Entry, qs: &[Question]) -> JevRequest {
+    JevRequest::system_one(&build_request(MODEL, state, qs, &gate(), &Default::default()).unwrap())
+}
+
+/// The raw shapes of: choice, noul, score, box, an image in state, usage, a kept error body, and the token cost of
+/// non-Latin text (4,000 characters, to scale to the 40,000 default bound).
+fn live_shapes() {
+    let key = ApiKey::from_env().unwrap();
+    shape_call("choice", &key, &prepared(&text(), &[judge_question()]));
+    shape_call(
+        "noul",
+        &key,
+        &prepared(
+            &text(),
+            &[Question::noul(
+                "billing",
+                "Is the message in the state about billing?",
+            )],
+        ),
+    );
+    shape_call(
+        "score",
+        &key,
+        &prepared(
+            &text(),
+            &[Question::score(
+                "urgency",
+                "How urgent is the message in the state?",
+                &[
+                    "Can wait",
+                    "Needs attention this week",
+                    "Needs attention today",
+                ],
+            )],
+        ),
+    );
+    let in_state = picture_state();
+    shape_call(
+        "box",
+        &key,
+        &prepared(
+            &in_state,
+            &[Question::locate(
+                "square",
+                "Where is the red square in `picture`?",
+            )],
+        ),
+    );
+    shape_call(
+        "image-in-state noul",
+        &key,
+        &prepared(
+            &in_state,
+            &[Question::noul(
+                "square",
+                "Is there a red square in `picture`?",
+            )],
+        ),
+    );
+    let latin = Entry::text("public", &"hello ".repeat(666));
+    let cjk = Entry::text("public", &"\u{4f1a}\u{8bae}\u{65f6}\u{95f4}".repeat(1000));
+    let q = Question::noul("billing", "Is the message in the state about billing?");
+    shape_call(
+        "latin 3996 chars",
+        &key,
+        &prepared(&latin, std::slice::from_ref(&q)),
+    );
+    shape_call(
+        "cjk 4000 chars",
+        &key,
+        &prepared(&cjk, std::slice::from_ref(&q)),
+    );
+    // a deliberately bad request: a model that does not exist (400, a kept body)
+    let mut bad = prepared(&text(), std::slice::from_ref(&q));
+    bad.body = bad.body.map(|b| b.replace(MODEL, "jev-9.9.9"));
+    shape_call("unknown model", &key, &bad);
+    // a deliberately malformed request: no questions (422, body not kept)
+    let empty = JevRequest {
+        method: Method::Post,
+        path: "/v1/systemone",
+        images: false,
+        body: Some(format!(
+            "{{\"model\":\"{MODEL}\",\"state\":\"x\",\"questions\":{{}}}}"
+        )),
+        files: vec![],
+    };
+    shape_call("empty questions", &key, &empty);
 }

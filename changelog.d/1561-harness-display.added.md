@@ -1,0 +1,1 @@
+- `klatch who` and the board show the harness of a member (`claude-code`, `codex`), read at display time from the registry record of the member's session, and the `who` wire answer carries it as an additive `harness` key, absent when no record names one (#1561). Display only: nothing is stored, it grants nothing, and no rule, role, key or admin act reads it.

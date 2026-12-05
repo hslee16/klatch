@@ -1,0 +1,1 @@
+- A `merged: #N` word from a member who is not credentialed, the integrator or the human no longer ends the pull request: the board shows it as "merged claimed by NAME, not confirmed", keeps the PR in open PRs and in the merge queue, and a later confirming word ends it (#2034, changes DESIGN items 84 and 184).

@@ -58,6 +58,110 @@ class PerScenario(unittest.TestCase):
         self.assertIn("`wall_s`", report.render_markdown(self.analyse(primary="wall_s")))
 
 
+class UnitsPerUsd(unittest.TestCase):
+    """S7 (#1529, owner decision 2026-12-03): units_per_usd is tested only for a scenario whose own primary it is."""
+
+    def test_a_scenario_that_does_not_name_it_gets_exactly_the_tests_it_had_before(self):
+        an = report.analyse(runs("alpha") + runs("s7x"), resamples=50, primary_of={"alpha": "cost_usd", "s7x": "units_per_usd"}.get)
+        alpha = [t["metric"] for t in an["scenarios"]["alpha"]["tests"]]
+        s7 = [t["metric"] for t in an["scenarios"]["s7x"]["tests"]]
+        self.assertEqual(alpha, ["completion"] + list(report.TESTED))
+        self.assertNotIn("units_per_usd", alpha)
+        self.assertNotIn("units_per_usd", an["scenarios"]["alpha"]["arms"]["B0"]["metrics"])
+        self.assertEqual(s7, ["completion"] + list(report.TESTED) + ["units_per_usd"])
+
+    def test_with_the_shipped_scenario_files_only_s7_gains_the_test(self):
+        scns = ("chain", "history", "injection", "onefile", "recovery", "scale", "specialists", "tallykit")
+        recs = [r for s in scns for r in runs(s)]
+        an = report.analyse(recs, resamples=50)
+        for s in scns:
+            has = any(t["metric"] == "units_per_usd" for t in an["scenarios"][s]["tests"])
+            self.assertEqual(has, s == "scale", s)  # scale is S7 (scenarios/s7.json declares units_per_usd)
+
+    def test_the_holm_family_grows_only_by_the_scenario_that_names_it(self):
+        base = report.analyse(runs("alpha") + runs("s7x"), resamples=50, primary_of={"alpha": "cost_usd", "s7x": "cost_usd"}.get)
+        an = report.analyse(runs("alpha") + runs("s7x"), resamples=50, primary_of={"alpha": "cost_usd", "s7x": "units_per_usd"}.get)
+        self.assertEqual(an["tests_made"], base["tests_made"] + 1)
+        self.assertEqual(an["primary_tests_made"], base["primary_tests_made"])
+
+    def test_units_per_usd_is_a_tested_primary_when_the_scenario_names_it(self):
+        an = report.analyse(runs("s7x"), resamples=50, primary_of={"s7x": "units_per_usd"}.get)
+        self.assertEqual(primaries(an, "s7x"), ["units_per_usd"])
+        self.assertEqual(an["primary_tests_made"], 2)
+
+    def test_the_value_is_units_over_spend_and_absent_without_spend(self):
+        rec = make_record(scenario="s7x", cost=0.5, units=(3, 3))
+        self.assertAlmostEqual(report.PRIMARY_ONLY["units_per_usd"][0](rec), 6.0)
+        free = make_record(scenario="s7x", cost=0.0, units=(3, 3))
+        self.assertIsNone(report.PRIMARY_ONLY["units_per_usd"][0](free))
+
+    def test_explicit_primary_can_name_it(self):
+        an = report.analyse(runs("alpha"), primary="units_per_usd", resamples=50)
+        self.assertEqual(primaries(an, "alpha"), ["units_per_usd"])
+
+
+class LoudFailures(unittest.TestCase):
+    def files(self, primary, definitions=None):
+        import json, os, tempfile
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "fx", "zed"))
+        os.makedirs(os.path.join(d, "sc"))
+        json.dump({"scenario": "zed"}, open(os.path.join(d, "fx", "zed", "fixture.json"), "w"))
+        m = {"definitions": definitions if definitions is not None else {"real_metric": "x"}}
+        if primary is not None:
+            m["primary"] = primary
+        json.dump({"metrics": m}, open(os.path.join(d, "sc", "zed.json"), "w"))
+        return os.path.join(d, "sc"), os.path.join(d, "fx")
+
+    def test_a_scenario_file_without_a_primary_fails_naming_the_scenario(self):
+        sc, fx = self.files(None)
+        with self.assertRaises(scenario.ScenarioError) as cm:
+            scenario.declared_primary("zed", sc, fx)
+        self.assertIn("zed", str(cm.exception))
+
+    def test_an_unknown_primary_fails_naming_the_scenario_and_metric(self):
+        sc, fx = self.files("bogus")
+        with self.assertRaises(scenario.ScenarioError) as cm:
+            scenario.declared_primary("zed-variant", sc, fx)
+        self.assertIn("zed", str(cm.exception))
+        self.assertIn("bogus", str(cm.exception))
+
+    def test_a_defined_primary_is_returned(self):
+        sc, fx = self.files("real_metric")
+        self.assertEqual(scenario.declared_primary("zed", sc, fx), "real_metric")
+
+    def test_no_scenario_file_is_not_an_error_but_is_marked_as_the_default(self):
+        self.assertIsNone(scenario.declared_primary("trivial"))
+
+    def test_analyse_does_not_fall_back_when_the_declared_primary_is_bad(self):
+        def bad(name):
+            raise scenario.ScenarioError("scenario %s: bad primary" % name)
+        with self.assertRaises(scenario.ScenarioError) as cm:
+            report.analyse(runs("alpha"), resamples=50, primary_of=bad)
+        self.assertIn("alpha", str(cm.exception))
+
+    def test_explicit_primary_skips_the_declared_check(self):
+        def bad(name):
+            raise scenario.ScenarioError("never called")
+        report.analyse(runs("alpha"), primary="turns", resamples=50, primary_of=bad)
+
+    def test_every_shipped_scenario_declares_a_valid_primary(self):
+        for scn, want in (("onefile", "units_completed"), ("tallykit", "integration_ok")):
+            self.assertEqual(scenario.declared_primary(scn), want)
+
+
+class Cli(unittest.TestCase):
+    def test_a_bad_declared_primary_exits_2_with_the_scenario_named(self):
+        import contextlib, io, tempfile
+        from unittest import mock
+        err = io.StringIO()
+        with mock.patch.object(report, "analyse", side_effect=scenario.ScenarioError("scenario zed: no primary")), \
+                contextlib.redirect_stderr(err), tempfile.TemporaryDirectory() as d:
+            self.assertEqual(report.main([d, "--stdout"]), 2)
+        self.assertIn("scenario zed", err.getvalue())
+        self.assertIn("--primary", err.getvalue())
+
+
 class FromTheFiles(unittest.TestCase):
     def test_the_shipped_scenario_files_name_the_primaries(self):
         self.assertEqual(scenario.primary_metric("onefile"), "units_completed")
@@ -67,6 +171,9 @@ class FromTheFiles(unittest.TestCase):
     def test_a_variant_and_a_metric_version_label_find_their_fixture(self):
         self.assertEqual(scenario.primary_metric("onefile-shared"), "units_completed")
         self.assertEqual(scenario.primary_metric("tallykit [metric v1]"), "integration_ok")
+
+    def test_the_s7_fixture_names_units_per_usd(self):
+        self.assertEqual(scenario.declared_primary("scale"), "units_per_usd")
 
     def test_a_fixture_without_a_scenario_file_has_none(self):
         self.assertIsNone(scenario.primary_metric("trivial"))

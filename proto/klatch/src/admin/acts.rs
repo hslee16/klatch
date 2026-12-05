@@ -55,6 +55,17 @@ fn rooms(t: &dyn Transport, act: RoomAct) -> Result<()> {
             t.admin_plant_canary(&room)?;
             println!("a canary is planted in {room}; a copy of it anywhere else pauses that room");
         }
+        RoomAct::ReleaseClaim { room, path } => {
+            t.admin_release_claim(&room, &path)?;
+            println!(
+                "the claim on {} in {room} is released; its holder keeps its other claims",
+                klatch::domain::shown(&path)
+            );
+        }
+        RoomAct::CloseAsk { room, n } => {
+            t.admin_close_ask(&room, n)?;
+            println!("ask #{n} in {room} is closed by you (closed #{n} unresolved)");
+        }
         RoomAct::CanaryRetire { room } => {
             t.admin_retire_canary(&room)?;
             println!("the canary of {room} is retired");
@@ -220,7 +231,11 @@ fn room_ask_lease(t: &dyn Transport, room: &str, (secs, off): (Option<i64>, bool
     Ok(())
 }
 
-fn room_ask_routing(t: &dyn Transport, room: &str, state: RoutingState) -> Result<()> {
+fn room_ask_routing(t: &dyn Transport, room: &str, state: Option<RoutingState>) -> Result<()> {
+    let Some(state) = state else {
+        println!("{}", routing_line(room, t.admin_room_ask_routing(room)?));
+        return Ok(());
+    };
     t.admin_set_room_ask_routing(room, state.as_option())?;
     let said = match state {
         RoutingState::On => "asks are routed to the members that could take them",
@@ -229,6 +244,16 @@ fn room_ask_routing(t: &dyn Transport, room: &str, state: RoutingState) -> Resul
     };
     println!("{}: {said}", flat(room));
     Ok(())
+}
+
+/// What `room-ask-routing ROOM` prints: one line saying whether asks of the room are routed.
+fn routing_line(room: &str, on: bool) -> String {
+    let said = if on {
+        "asks are routed (the default is on)"
+    } else {
+        "asks are not routed (a new ask is addressed to nobody)"
+    };
+    format!("{}: {said}", flat(room))
 }
 
 fn room_require(t: &dyn Transport, room: &str, (spec, off): (Option<String>, bool)) -> Result<()> {
@@ -323,6 +348,19 @@ fn policy(t: &dyn Transport, act: PolicyAct) -> Result<()> {
                 None => println!("the lease grace is back to its default"),
             }
         }
+        PolicyAct::CrossingCap { cap, off } => {
+            let cap = secs_or_off(cap, off, "crossing-cap")?
+                .map(|n| {
+                    usize::try_from(n)
+                        .map_err(|_| anyhow::anyhow!("the crossing cap is 1 to 10000"))
+                })
+                .transpose()?;
+            t.admin_set_crossing_cap(cap)?;
+            match cap {
+                Some(n) => println!("a member may have {n} crossings waiting for a verdict"),
+                None => println!("the crossing cap is back to its default"),
+            }
+        }
         PolicyAct::RoomStale { room, secs, off } => room_stale(t, &room, (secs, off))?,
         PolicyAct::RoomAskLease { room, secs, off } => room_ask_lease(t, &room, (secs, off))?,
         PolicyAct::RoomAskRouting { room, state } => room_ask_routing(t, &room, state)?,
@@ -389,6 +427,29 @@ mod tests {
                 "global\t30 posts in 60 seconds",
                 "member alice\t2 posts in 10 seconds"
             ]
+        );
+    }
+
+    /// #1716: `room-ask-routing ROOM` with no value reads the switch back and changes and audits nothing.
+    #[test]
+    fn room_ask_routing_without_a_value_reads_and_changes_nothing() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let g = Rc::new(Gateway::new(store, SystemClock, AllowAll));
+        let t = Direct::new(g, Principal::verified("human"));
+        assert!(t.admin_room_ask_routing("r").unwrap());
+        room_ask_routing(&t, "r", Some(RoutingState::Off)).unwrap();
+        let rows = t.admin_audit(1000).unwrap().len();
+        assert!(!t.admin_room_ask_routing("r").unwrap());
+        room_ask_routing(&t, "r", None).unwrap();
+        assert_eq!(t.admin_audit(1000).unwrap().len(), rows);
+        assert!(!t.admin_room_ask_routing("r").unwrap());
+        assert_eq!(
+            routing_line("r", false),
+            "r: asks are not routed (a new ask is addressed to nobody)"
+        );
+        assert_eq!(
+            routing_line("r", true),
+            "r: asks are routed (the default is on)"
         );
     }
 

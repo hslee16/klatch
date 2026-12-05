@@ -2,7 +2,7 @@
 //! blocked; a shell command that only mentions one gets a warning, because a shell can touch anything. This is a
 //! guardrail and not a boundary: a claim is advisory to every other route into the file.
 
-use crate::domain::{Claim, overlaps, scopes_collide};
+use crate::domain::{Claim, claim_overlaps, scopes_collide};
 
 /// The tools that write a file named in their input.
 pub const EDIT_TOOLS: [&str; 5] = ["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"];
@@ -158,7 +158,9 @@ pub fn judge_tool(call: &ToolCall, who: &Asker, held: &[Held]) -> ToolVerdict {
     if EDIT_TOOLS.contains(&call.tool) {
         for target in call.targets {
             let t = clean_path(target, call.cwd);
-            if let Some(h) = live().find(|h| overlaps(&clean_path(&h.claim.path, call.cwd), &t)) {
+            if let Some(h) =
+                live().find(|h| claim_overlaps(&clean_path(&h.claim.path, call.cwd), &t))
+            {
                 return ToolVerdict::Block(format!(
                     "klatch: {}. Do not edit it. Ask the holder in the room, or wait for the claim to be released or to lapse.",
                     describe(h, who.now)

@@ -95,6 +95,87 @@ impl<S: Store> Gateway<S> {
         Ok(())
     }
 
+    /// Fill in how much identity evidence klatch holds for each member listed (#1410): a live credential a human
+    /// issued (`credentialed`), else a session record (`evidenced`), else none (`unverified`). Both are read from what
+    /// the store already keeps, nothing is collected here, and the result is for display only: nothing in the
+    /// gateway, the admin acts or the launcher reads the level.
+    pub(super) fn with_evidence(&self, members: &mut [MemberInfo]) -> Result<()> {
+        for m in members {
+            m.evidence = self.evidence_of(&m.name)?;
+        }
+        Ok(())
+    }
+
+    /// Fill in the harness each member listed runs in (#1561 item 2), computed now from the registry record of the
+    /// member's session: no column, nothing stored. A member with no session, no record, or a record the source does
+    /// not believe shows `None`. The word is fixed per registry (never a record's text) and is for display only:
+    /// nothing in the gateway, the admin acts or the launcher reads it, and it is no authorization input.
+    pub(super) fn with_harness_shown(&self, members: &mut [MemberInfo]) -> Result<()> {
+        let Some(source) = &self.harness_records else {
+            return Ok(());
+        };
+        for m in members {
+            m.harness_shown = match self.store.session_of_member(&m.name)? {
+                Some(session) => source.harness_of(&session).map(String::from),
+                None => None,
+            };
+        }
+        Ok(())
+    }
+
+    /// Fill in the harness a launcher declared for each member listed (#880), read from the policy row written with
+    /// the member's credential. Believed only while that credential is live, and only as a word of the closed
+    /// `DeclaredHarness` vocabulary (anything else shows nothing), so a forged row or a hostile value never reaches a
+    /// display. The launcher's word, not evidence; display only: nothing in the gateway, the admin acts or the
+    /// launcher reads it, and it is no authorization input.
+    pub(super) fn with_declared_harness(&self, members: &mut [MemberInfo]) -> Result<()> {
+        for m in members {
+            m.declared_harness = self.declared_harness_of(&m.name)?;
+        }
+        Ok(())
+    }
+
+    fn declared_harness_of(&self, name: &str) -> Result<Option<String>> {
+        let live = self
+            .store
+            .credential(name)?
+            .is_some_and(|c| !c.revoked && self.now() < c.expires);
+        if !live {
+            return Ok(None);
+        }
+        let row = self.store.policy_get(&format!(
+            "{}{name}",
+            super::workers::DECLARED_HARNESS_PREFIX
+        ))?;
+        Ok(row
+            .as_deref()
+            .and_then(crate::domain::DeclaredHarness::parse)
+            .map(|h| h.word().to_string()))
+    }
+
+    /// The evidence level of one member, from what the store already keeps.
+    fn evidence_of(&self, name: &str) -> Result<crate::domain::EvidenceLevel> {
+        let live_credential = self
+            .store
+            .credential(name)?
+            .is_some_and(|c| !c.revoked && self.now() < c.expires);
+        Ok(if live_credential {
+            crate::domain::EvidenceLevel::Credentialed
+        } else if self.store.session_of_member(name)?.is_some() {
+            crate::domain::EvidenceLevel::Evidenced
+        } else {
+            crate::domain::EvidenceLevel::Unverified
+        })
+    }
+
+    /// Whether `name` holds a live credential a human issued (#2034). The one reader of the level that is not a
+    /// display of the level itself: the board uses it to tell a confirmed `merged:` word from a claim. It is read when
+    /// the board is built, so a credential revoked or expired later stops counting. Never an admin or launcher act:
+    /// `tests/evidence_level_is_display_only.rs` lists the only files that may call it.
+    pub(super) fn is_credentialed(&self, name: &str) -> Result<bool> {
+        Ok(self.evidence_of(name)? == crate::domain::EvidenceLevel::Credentialed)
+    }
+
     /// The one overlay that marks flagged senders on what a reader is returned (#990, #878): `read`, `wait` and the
     /// hook digest pass their messages through here. A message is marked when its sender holds the room's advisory
     /// policy key, so the mark comes from the gateway's record and never from the message, and a stored message is

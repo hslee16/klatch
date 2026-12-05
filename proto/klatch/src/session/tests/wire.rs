@@ -217,6 +217,111 @@ fn who_lists_members_with_last_seen() {
 }
 
 #[test]
+fn who_over_the_wire_carries_each_members_evidence_level_as_data() {
+    // #1410: an additive key, display only; a member with no evidence says so
+    let g = gateway();
+    run(
+        &g,
+        &alice(),
+        &[req("j", "post", json!({"room":"r","body":"x"}))],
+    );
+    let f = run(&g, &bob(), &[req("w", "who", json!({"room":"r"}))]);
+    let members = response(&f, "w").1.unwrap()["members"].clone();
+    assert_eq!(members[0]["evidence"], "unverified");
+}
+
+#[test]
+fn who_over_the_wire_carries_the_harness_only_when_a_record_names_one() {
+    // #1561 item 2: an additive key, display only; absent for a member with no record
+    struct Records;
+    impl crate::gateway::HarnessRecords for Records {
+        fn harness_of(&self, session: &str) -> Option<&'static str> {
+            (session == "sess-alice").then_some("codex")
+        }
+    }
+    let g = gateway().with_harness_records(Records);
+    run(
+        &g,
+        &alice(),
+        &[req("j", "post", json!({"room":"r","body":"x"}))],
+    );
+    run(
+        &g,
+        &bob(),
+        &[req("j", "post", json!({"room":"r","body":"y"}))],
+    );
+    g.note_session(&alice(), "sess-alice").unwrap();
+    g.note_session(&bob(), "sess-bob").unwrap();
+    let f = run(&g, &bob(), &[req("w", "who", json!({"room":"r"}))]);
+    let members = response(&f, "w").1.unwrap()["members"].clone();
+    let of = |name: &str| {
+        members
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(of("alice")["harness"], "codex");
+    assert!(of("bob").get("harness").is_none(), "absent, not null");
+}
+
+#[test]
+fn who_over_the_wire_carries_the_declared_harness_beside_harness_and_evidence_and_absent_otherwise()
+{
+    // #880: additive, the launcher's word, never the registry `harness`, never a change to `evidence`
+    let g = gateway();
+    for who in [alice(), bob()] {
+        run(
+            &g,
+            &who,
+            &[req("j", "post", json!({"room":"r","body":"x"}))],
+        );
+    }
+    let spec = crate::gateway::CredentialSpec {
+        member: "alice",
+        clearance: "internal",
+        ttl: 600,
+        max_life: None,
+        parent: None,
+    };
+    g.admin_issue_credential_declaring(
+        &Principal::unattributed("admin"),
+        &spec,
+        Some(crate::domain::DeclaredHarness::Codex),
+    )
+    .unwrap();
+    let f = run(&g, &bob(), &[req("w", "who", json!({"room":"r"}))]);
+    let members = response(&f, "w").1.unwrap()["members"].clone();
+    let of = |name: &str| {
+        members
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(of("alice")["declared_harness"], "codex");
+    assert_eq!(
+        of("alice")["declared_by"],
+        "credential",
+        "labelled as declared by the credential, never verified"
+    );
+    assert!(of("bob").get("declared_by").is_none(), "absent, not null");
+    assert!(
+        of("alice").get("harness").is_none(),
+        "not the registry harness"
+    );
+    assert_eq!(of("alice")["evidence"], "credentialed");
+    assert!(
+        of("bob").get("declared_harness").is_none(),
+        "absent, not null"
+    );
+}
+
+#[test]
 fn claims_conflict_release_and_list_over_the_wire() {
     let g = gateway();
     let f = run(

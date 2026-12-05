@@ -12,6 +12,7 @@ tied to the stream by the abbreviated commit id git prints in the tool result of
 does not show it, by the position of the commit among the agent's `git commit` calls); the turns and tokens used up to and
 including the turn of that call are the cost of getting to it. No correct commit: null.
 """
+import bisect
 import io
 import json
 import os
@@ -84,12 +85,61 @@ def _text_of(content):
     return ""
 
 
-GIT_READ = r"(?:^|[;&|(\s])git\s+(?:-\S+\s+(?:\S+\s+)?)*(?:log|show|blame|shortlog|reflog)\b"
+_GIT_WORD = re.compile(r"(?<![^;&|(\s])git(?=\s)")
+_WORDS = re.compile(r"\S+")
+GIT_READ_VERBS = ("log", "show", "blame", "shortlog", "reflog")
+GIT_EDIT_VERBS = ("add", "commit", "apply", "merge", "push")
+
+
+def has_git_verb(cmd, verbs):
+    """Whether `cmd` holds `git [-flag [value]]... VERB` with VERB one of `verbs`. The same answers as the old pattern
+    (?:^|[;&|(\\s])git\\s+(?:-\\S+\\s+(?:\\S+\\s+)?)*(?:verbs)\\b, but in time linear in the length of the command: the pattern
+    let `-flag value` and `-flag` `-flag` split the same words two ways, which backtracks exponentially on a crafted line
+    (#2085). Here the command is split into words once and each word is decided once, from the end.
+
+    A word that starts a group is a flag: `-` and at least one more character, with whitespace after it. A flag may be
+    followed by one value word (any word, with whitespace after it) before the next group or the verb. The verb is the start
+    of a word, followed by a word boundary (so `log-p` counts, `logx` does not)."""
+    words = [(m.start(), m.end()) for m in _WORDS.finditer(cmd)]
+    if not words:
+        return False
+    ok = _verb_reachable(cmd, words, verbs)
+    starts = [w[0] for w in words]
+    # the first word after git (git itself is followed by whitespace, so the next word starts after the match); the
+    # entry past the last word says no
+    return any(ok[bisect.bisect_left(starts, m.end())] for m in _GIT_WORD.finditer(cmd))
+
+
+def _verb_reachable(cmd, words, verbs):
+    """ok[i]: from word i a group (flag and optional value) or the verb can follow to a verb. The entries past the last
+    word are False, so a flag at the end of the command leads nowhere."""
+    verb = re.compile("(?:%s)\\b" % "|".join(verbs))
+    n = len(words)
+    ok = [False] * (n + 2)
+    for i in range(n - 1, -1, -1):
+        s, e = words[i]
+        if verb.match(cmd, s, e):
+            ok[i] = True
+        elif _is_flag(cmd, s, e):
+            ok[i] = ok[i + 1] or _value_then_ok(cmd, words, ok, i + 1)
+    return ok
+
+
+def _is_flag(cmd, s, e):
+    """A flag word: `-` and at least one more character, with whitespace after it."""
+    return e - s >= 2 and cmd[s] == "-" and e < len(cmd)
+
+
+def _value_then_ok(cmd, words, ok, j):
+    """Whether word j is a value (any word with whitespace after it) and the word after it reaches a verb."""
+    return j < len(words) and words[j][1] < len(cmd) and ok[j + 1]
+
+
 BOARD_READER = r"\b(cat|head|tail|sed|less|more|grep|rg|awk|bat)\b"
 
 
 def _bash_kind(cmd, klatch_bin):
-    if re.search(GIT_READ, cmd):
+    if has_git_verb(cmd, GIT_READ_VERBS):
         return "git_log"
     binre = re.escape(klatch_bin) if klatch_bin else r"klatch"
     m = re.search(binre + r"\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*(%s)\b" % "|".join(ROOM_VERBS), cmd)
@@ -116,12 +166,12 @@ def is_edit(name, inp):
     if name in EDIT_TOOLS:
         return True
     if name == "Bash":
-        return bool(re.search(r"(?:^|[;&|(\s])git\s+(?:-\S+\s+(?:\S+\s+)?)*(?:add|commit|apply|merge|push)\b", (inp or {}).get("command", "")))
+        return has_git_verb((inp or {}).get("command", ""), GIT_EDIT_VERBS)
     return False
 
 
 def is_commit(name, inp):
-    return name == "Bash" and bool(re.search(r"(?:^|[;&|(\s])git\s+(?:-\S+\s+(?:\S+\s+)?)*commit\b", (inp or {}).get("command", "")))
+    return name == "Bash" and has_git_verb((inp or {}).get("command", ""), ("commit",))
 
 
 class Timeline:

@@ -22,8 +22,8 @@ fn it_shows_who_is_doing_what_the_asks_the_claims_and_the_commands_to_step_in() 
             "bob unclaimed",
             "src/lib.rs",
             "to intervene",
-            "klatch admin remove --room=lobby -- alice",
-            "klatch answer -- lobby ",
+            "klatch admin release-claim -- lobby src/lib.rs",
+            "klatch admin close-ask -- lobby 2",
             "klatch admin pause",
         ],
     );
@@ -137,6 +137,7 @@ fn every_printed_command_parses_even_for_hostile_names() {
             expires: now + 100,
             scope: String::new(),
         }],
+        waiters: vec![],
         stuck: vec![],
     };
     let h = Home::new();

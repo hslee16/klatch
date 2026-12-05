@@ -3,6 +3,15 @@
 use crate::domain::{HookRun, MachineCheckpoint, MemberAttrs, MemberInfo, Parked, Result, Trail};
 use crate::store::{HookEvent, Seat};
 
+/// The notes the hook prints once per change (#1417).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteKind {
+    /// The derived stop-waiting and ask-cycle notes of a room.
+    Asks,
+    /// The note that a room is refused (paused, clearance).
+    Refused,
+}
+
 pub trait MemberStore {
     fn members(&self, room: &str) -> Result<Vec<MemberInfo>>;
 
@@ -52,6 +61,14 @@ pub trait MemberStore {
     /// `done`, leaving any other status alone. The default does nothing.
     fn clear_done(&self, _at: Seat, _now: i64) -> Result<()> {
         Ok(())
+    }
+
+    /// Whether a standing note should be printed to the member now (#1417): `kind` is `asks` or `refused`, `fp` a
+    /// nonzero fingerprint of the note's stable text, or 0 when no note stands. Prints (true) when the fingerprint is
+    /// not the one last printed or `force` is set (a session start), and remembers it; 0 clears the memory, so the
+    /// note prints again if it comes back. A number is stored, never text. The default always prints.
+    fn note_due(&self, _at: Seat, _kind: NoteKind, _fp: i64, _force: bool) -> Result<bool> {
+        Ok(true)
     }
 
     /// The scope a member declared or was given, if any. The default knows none.

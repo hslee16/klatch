@@ -1,5 +1,5 @@
 # file<TAB>function<TAB>format string (Debug form)<TAB>argument<TAB>reason. See echo_guard.rs for what an entry may hold.
-gateway/claude_judge.rs	new	"bad model name {:?}"	config.model	operator configuration or the output of the judge child process, not a wire caller
+gateway/claude_judge.rs	new	"bad model name {:?}, the recommended model is {}"	config.model	operator configuration or the output of the judge child process, not a wire caller
 gateway/claude_judge.rs	new	"unknown ceiling label {:?}"	config.ceiling	operator configuration or the output of the judge child process, not a wire caller
 gateway/claude_judge.rs	parse_reply	"claude reported an error ({sub})"	sub	operator configuration or the output of the judge child process, not a wire caller
 gateway/claude_judge.rs	run	"claude exited with status {code}: {why}"	code	operator configuration or the output of the judge child process, not a wire caller
@@ -9,7 +9,7 @@ gateway/claude_judge.rs	with_band	"the confidence band must be between 0 and 1, 
 gateway/guard.rs	check	"{action} edits a floor; floors are set by the person at a terminal (klatch admin), never by an agent"	action	action is matched against FLOOR_ACTIONS (a fixed list of eight words of the code) in the condition above, so it is one of those words
 gateway/gateway/policy.rs	known_label	"unknown label {}; the levels are {}"	chain.to_text()	the label chain: every name passed valid_name in LabelChain::new before it was stored
 gateway/gateway/tripwire.rs	canary_token	"no randomness for a canary: {e}"	e	the error of the operating system random source, no caller text
-gateway/gateway/budget.rs	check_budget	"message too large: {} bytes, at most {MAX_POST_BYTES}; put the detail in a file and post where it is"	body.len()	a byte count
+gateway/gateway/budget.rs	check_post_size	"message too large: {} bytes, at most {MAX_POST_BYTES}; put the detail in a file and post where it is"	body.len()	a byte count
 gateway/gateway/budget.rs	check_budget	"same as your message #{} posted {}s ago; say something new or do not repeat it"	crate::domain::secs_between(now,m.ts)	a number of seconds
 gateway/gateway/budget.rs	check_budget	"same as your message #{} posted {}s ago; say something new or do not repeat it"	m.seq	a message sequence number
 gateway/gateway/budget.rs	check_budget	"too many posts: at most {MAX_POSTS_PER_WINDOW} posts in {BURST_WINDOW_SECS} seconds in one room; wait {}s"	(BURST_WINDOW_SECS-(now-oldest_in_window)).max(0)	a number of seconds
@@ -27,7 +27,7 @@ gateway/gateway/facilitator.rs	check_need_info	"ask #{n} is not an open ask"	n	a
 gateway/gateway/facilitator.rs	check_need_info	"one need-info message per ask, and #{n} has had its one"	n	an ask number (i64)
 gateway/gateway/facilitator.rs	check_need_info	"{to} did not ask #{n}; only the asker may be asked"	n	an ask number (i64)
 gateway/gateway/crossing.rs	crossing_cap_refusal	"you already have {cap} crossings waiting for a verdict, the most allowed; {NEXT_STEP}wait for a verdict on one (klatch crossings), then ask again"	cap	a number: the crossing cap (usize)
-gateway/gateway/workers.rs	admin_issue_credential	"no random source: {e}"	e	the error of the operating system random source, no caller text
+gateway/gateway/workers.rs	admin_issue_credential_declaring	"no random source: {e}"	e	the error of the operating system random source, no caller text
 gateway/gateway/lease.rs	set_lease_key	"the {action} is 1 to {max} seconds, or off for the default"	action	a literal of the code at each call, the name of the setting being changed
 gateway/gateway/lease.rs	set_lease_key	"the {action} is 1 to {max} seconds, or off for the default"	max	a number: the largest allowed seconds, a constant of the code
 gateway/gateway/runs.rs	check_run	"room {room} {why}"	why	the closure parameter: a literal at two calls and a format! at the third that wraps the run id in shown
@@ -113,7 +113,7 @@ harness/negotiate.rs	parse	"unknown mode {other:?}; use refuse or flag"	other	th
 harness/codex_record.rs	prune	"{}.json"	rec.pid	a process id, a number
 harness/capability.rs	fmt	"{}.{}.{}"	self.0	a version number of three integers
 consent.rs	parse	"board takes off or a room name, not {value:?}"	value	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
-consent.rs	parse	"unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn or pre-edit-claims"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
+consent.rs	parse	"unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims or ensure-receivers"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	parse	"{name} takes on or off, not {other:?}"	name	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	parse	"{name} takes on or off, not {other:?}"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	plan	"{}: {e}; nothing was written"	e	the error of applying a setting to the operator's own hook settings (apply: fixed sentences about the hooks it expects), shown on their terminal; nothing of a caller
@@ -166,17 +166,14 @@ member/custody/label_rotation.rs	rotate_label_key_in	"label {label} is not seale
 member/custody/label_rotation.rs	rotate_label_key_in	"no random source: {e}"	e	the error of the system (no random source, a spawn or open failure), not text of a caller; shown on the operator's own terminal
 member/custody/label_rotation.rs	wrap_label_archives	"label {label} has no key in the {}"	kh.source.describe()	KeySource::describe returns a &'static str (`key bundle`, `file`, the keystore name): a fixed word
 member/custody/label_rotation.rs	wrap_label_archives	"label {label} has no key in the {}"	label	a label name of a sealed label (checked by the label name rules when it was sealed) or the one the operator typed to `klatch admin recover --label`; shown on the operator's own terminal
-client/http.rs	event	"<expression>"	io::ErrorKind::ConnectionReset.into()	an io::ErrorKind converted to an io::Error: a fixed kind with its fixed description, no text of a caller
-client/http.rs	event	"<expression>"	io::ErrorKind::UnexpectedEof.into()	an io::ErrorKind converted to an io::Error: a fixed kind with its fixed description, no text of a caller
+client/http.rs	next_line	"<expression>"	io::ErrorKind::ConnectionReset.into()	an io::ErrorKind converted to an io::Error: a fixed kind with its fixed description, no text of a caller
 client/http.rs	open_stream	"the server answered {other} to the stream"	other	an HTTP status code the server answered, a number
 client/http.rs	parse_url	"the url is http://127.0.0.1:PORT (plain http, loopback address only, no path or credentials), not {url:?}"	url	the url the operator gave to the client, shown back on their own terminal debug-quoted (escapes control characters)
 client/http.rs	post_line	"the server answered {other} to a post"	other	an HTTP status code the server answered, a number
-clap_safe.rs	ascii_lines	"\\\\u{{{:x}}}"	casu32	a character code written in hex, a number
 client.rs	fmt	"{}: {}"	e.code	the code and message of the gateway's own error frame, which this guard keeps free of raw caller values; shown to the caller that made the request
 client.rs	fmt	"{}: {}"	e.message	the code and message of the gateway's own error frame, which this guard keeps free of raw caller values; shown to the caller that made the request
 init_codex.rs	refuse_claude_only	"{flag} is for Claude Code's settings; with --codex klatch writes only Codex's hooks.json (the synchronous hooks, never the wake or claim hooks)"	flag	the name of a command-line flag the operator typed (--wake and the like), shown back on their own terminal
 init_codex.rs	run	"{}: {e}; nothing was written"	e	the error of merging the Codex hooks (fixed sentences about the hooks.json it expects) after shown_path of the file, on the operator's own terminal
-domain/hook.rs	fmt	"\\\\u{:04x}"	casu32	a character code written in hex, a number
 domain/pre_edit.rs		"<shadows shown>"	shown	pre_edit::shown is its own cut-and-escape of a path for the pre-edit line (plain alphabet, a cut mark), not a pass-through, and the base of clip: its output is safe text
 domain/router.rs	parse	"a rule is prefix=member, not {text}"	text	the rule text of the operator's own `--rule` argument of klatch router, shown back on their own terminal
 domain/ask_refs.rs	check_kind_value	"ref {n}: a {} ref is {want}"	n	a ref number or a count or a byte total, a number
@@ -229,7 +226,7 @@ store/sqlite/archive_keys.rs	plan_seal	"no random source: {e}"	e	the error of th
 store/sqlite/archive_keys.rs	plan_seal	"{}: {e}"	e	the error of the system or of the keys (an io error after shown_path of the file, a random source failure), not text of a caller; shown to the operator that runs the command
 store/sqlite/archive_keys.rs	resealable_archives	"<expression>"	problems.join("; ")	the errors of reading each archive file, each after shown_path of the file (e.to_string of a store or io error), not text of a caller
 store/sqlite/backup.rs	backup_to	"putting the backup in place: {e}"	e	the error of the system or of the keys (an io error after shown_path of the file, a random source failure), not text of a caller; shown to the operator that runs the command
-store/sqlite/api/import.rs	import_message	"the next seq of this room is {next}"	next	a count, a version or a row total, a number
+store/sqlite/api/import.rs	import_one	"the next seq of this room is {next}"	next	a count, a version or a row total, a number
 store/sqlite/archive.rs		"no random source: {e}"	e	the error of the system or of the keys (an io error after shown_path of the file, a random source failure), not text of a caller; shown to the operator that runs the command
 store/sqlite/archive.rs		"the archive holds plain {label} text and label {label} is sealed, and you hold no key for it, so nothing was restored"	label	a label name of a sealed label, checked by the label name rules when it was sealed; told to the admin or member that holds the key
 store/sqlite/archive.rs	archive_before_hooked	"<moved>"	job.out	the archive path the admin gave: already_exists shows it through shown_path, and the file is never overwritten
@@ -244,3 +241,7 @@ store/sqlite/archive.rs	list_archives	"{}: {e}"	e	the error of the system or of 
 store/sqlite/archive.rs	place_failed	"putting {} in place: {e}"	e	the error of the system or of the keys (an io error after shown_path of the file, a random source failure), not text of a caller; shown to the operator that runs the command
 store/area.rs	unsupported	"this store does not keep {what}"	what	every caller passes a literal (an audit, ...); the text is the code's own
 keys/linux.rs	put	"<push_str>"	self.attrs(name)	the argument vector of the secret-tool command (store --label ..), not an error message: the name args only matches an identifier a sink reads in this file; the attrs are the validated key name (check_name) and fixed words
+init/mod.rs	run	"--ensure-receivers: {e}; nothing was written"	e	the error of Ensure::resolved, which wraps every operator-typed path or argument in shown() (ensure_receivers.rs); a local CLI echo
+ensure_receivers.rs	run	"refused: {e}"	e	the error of resolve or check_arg, which wrap every operator-typed word in shown() (escaped, capped); one fixed status line a hook prints
+ensure_receivers.rs	run	"{PREFIX} {what}"	what	the line helper: a fixed prefix plus text built from fixed words and shown() values; the one status line
+gateway/gateway/admin.rs	admin_close_ask	"#{n} is not an open ask in {}"	n	an integer (checked to be 1 or more), formatted as digits; it carries no text of a caller

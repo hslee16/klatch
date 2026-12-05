@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 
 use super::gated::in_test_item;
 use super::lex::{
-    Tok, close_checked, id, is_p, kind_text, next_p, str_at, tokenize, tokens_are, type_item_at,
+    Tok, close_checked, close_of, id, is_p, kind_text, next_p, str_at, tokenize, tokens_are,
+    type_item_at,
 };
-use super::paths::assoc_method_at;
+use super::paths::{assoc_method_at, paths};
 
 /// The string at `k` when it is the only argument, closed by the `)` after it.
 fn literal_arg(t: &[Tok], k: usize) -> Option<String> {
@@ -26,24 +27,83 @@ fn attr_path_at(t: &[Tok], k: usize) -> Option<String> {
         .flatten()
 }
 
-/// The file an `include!("...")` at `k` (the `include`) names.
+/// What an `include!(..)` at `k` (the `include`) names: the file when its argument is a string literal, and
+/// `include!(non-literal)` otherwise (`include!(concat!(env!("CARGO_MANIFEST_DIR"), ..))` builds a path the scan cannot
+/// read; it reads as a target that is not a Rust file, which the callers refuse).
 fn include_at(t: &[Tok], k: usize) -> Option<String> {
     let is_include = id(t, k) == Some("include") && is_p(t, k + 1, '!') && is_p(t, k + 2, '(');
-    is_include
-        .then(|| str_at(t, k + 3).map(str::to_string))
-        .flatten()
+    if !is_include {
+        return None;
+    }
+    Some(str_at(t, k + 3).map_or_else(|| "include!(non-literal)".to_string(), str::to_string))
 }
 
-/// The files a `#[path = "..."]` attribute or an `include!("...")` names, as written, with the line.
+/// The file a `path = "..."` inside the `cfg_attr(..)` whose `cfg_attr` is at `k` names, with its line (a `#[path]` the
+/// attribute adds when its condition holds).
+fn cfg_attr_paths_at(t: &[Tok], k: usize) -> Vec<(usize, String)> {
+    if id(t, k) != Some("cfg_attr") || !is_p(t, k + 1, '(') {
+        return Vec::new();
+    }
+    let close = close_of(t, k + 1);
+    (k + 2..close)
+        .filter(|&j| id(t, j) == Some("path") && is_p(t, j + 1, '=') && !is_p(t, j - 1, '.'))
+        .filter_map(|j| str_at(t, j + 2).map(|s| (t[j].line, s.to_string())))
+        .collect()
+}
+
+/// The files a `#[path = "..."]` attribute (also one `cfg_attr` adds) or an `include!("...")` names, as written, with the
+/// line.
+///
+/// A `#[path]` (also one `cfg_attr` adds) inside an inline `mod name { .. }` is reported as `INLINE_MOD_PATH` instead of its
+/// target: rustc resolves it against the directory of that mod, which this scan does not track, so it fails closed (#1787).
 pub fn path_targets(src: &str) -> Vec<(usize, String)> {
     let t = tokenize(src);
     let mut out = Vec::new();
+    let inline = inside_inline_mod(&t);
     for k in 0..t.len() {
         for s in [attr_path_at(&t, k), include_at(&t, k)]
             .into_iter()
             .flatten()
         {
+            // an include! is read against the file, not the mod, so only a #[path] changes
+            let s = if id(&t, k) == Some("path") && inline[k] {
+                INLINE_MOD_PATH.to_string()
+            } else {
+                s
+            };
             out.push((t[k].line, s));
+        }
+        for (line, s) in cfg_attr_paths_at(&t, k) {
+            out.push((
+                line,
+                if inline[k] {
+                    INLINE_MOD_PATH.to_string()
+                } else {
+                    s
+                },
+            ));
+        }
+    }
+    out
+}
+
+/// What `path_targets` reports for a `#[path]` inside an inline mod. It is not a Rust file name, so the callers refuse it.
+pub const INLINE_MOD_PATH: &str = "a #[path] inside an inline mod";
+
+/// For each token, whether it stands between the braces of an inline `mod name { .. }`.
+fn inside_inline_mod(t: &[Tok]) -> Vec<bool> {
+    let mut braces: Vec<bool> = Vec::new();
+    let mut open_mods = 0usize;
+    let mut out = Vec::with_capacity(t.len());
+    for k in 0..t.len() {
+        out.push(open_mods > 0);
+        if is_p(t, k, '{') {
+            let is_mod =
+                id(t, k.wrapping_sub(1)).is_some() && id(t, k.wrapping_sub(2)) == Some("mod");
+            braces.push(is_mod);
+            open_mods += usize::from(is_mod);
+        } else if is_p(t, k, '}') && braces.pop() == Some(true) {
+            open_mods -= 1;
         }
     }
     out
@@ -261,12 +321,45 @@ fn command_type_at(t: &[Tok], k: usize) -> Option<CommandUse> {
         })
 }
 
+/// An `impl .. for .. Command ..` at `k` (the `impl`): a trait implemented for `Command` can make a starter
+/// (`Command::mk("curl")`) that no `Command::new(` names.
+fn command_impl_at(t: &[Tok], k: usize) -> Option<CommandUse> {
+    if id(t, k) != Some("impl") {
+        return None;
+    }
+    let end = (k..t.len()).find(|&j| is_p(t, j, '{') || is_p(t, j, ';'))?;
+    let for_at = (k..end).find(|&j| id(t, j) == Some("for"))?;
+    let tr = (k + 1..for_at).rev().find_map(|j| id(t, j)).unwrap_or("?");
+    (for_at..end)
+        .any(|j| id(t, j) == Some("Command"))
+        .then(|| CommandUse::Indirect {
+            line: t[k].line,
+            what: format!("a trait {tr} implemented for Command"),
+        })
+}
+
+/// Every `use Command as Name;` (an import of the name already in scope: `std::process::Command as Name` is reported by
+/// `findings`, and `clap::Command as Name` is another type): the type under another name hides it from every check of
+/// `Command::new`.
+fn command_aliases(t: &[Tok]) -> Vec<CommandUse> {
+    paths(t)
+        .into_iter()
+        .filter(|p| p.import && p.alias.is_some() && p.segs == ["Command"])
+        .map(|p| CommandUse::Indirect {
+            line: p.line,
+            what: "Command under another name".to_string(),
+        })
+        .collect()
+}
+
 /// Every place the source starts, or could start, a program through `Command` (by identifier, not by text).
 pub fn command_uses(src: &str) -> Vec<CommandUse> {
     let t = tokenize(src);
     let mut out: Vec<CommandUse> = (0..t.len()).filter_map(|k| command_use_at(&t, k)).collect();
-    // a `type X = ... Command ...;`
+    // a `type X = ... Command ...;`, an `impl .. for Command`, a `use .. Command as X;`
     out.extend((0..t.len()).filter_map(|k| command_type_at(&t, k)));
+    out.extend((0..t.len()).filter_map(|k| command_impl_at(&t, k)));
+    out.extend(command_aliases(&t));
     out
 }
 
@@ -295,14 +388,14 @@ fn is_build_output(root: &Path, p: &Path) -> bool {
             .any(|n| p == root.join("fuzz").join(n))
 }
 
-/// The crate's own Rust sources to scan, by the rule of the guards: everything under `src`, `tests` and `fuzz`, and
+/// The crate's own Rust sources to scan, by the rule of the guards: everything under `src`, `tests`, `fuzz`, `examples` and `benches`, and
 /// `build.rs`. Only the build output is skipped, and only where cargo puts it: `<root>/target`, and the cargo-fuzz
 /// directories `<root>/fuzz/{target,corpus,artifacts}`. A directory of that name anywhere else (under `src`, say) is
 /// ordinary source and is read.
 pub fn crate_sources(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     let skip = |p: &Path| is_build_output(root, p);
     let mut files = Vec::new();
-    for d in ["src", "tests", "fuzz"] {
+    for d in ["src", "tests", "fuzz", "examples", "benches"] {
         walk(&root.join(d), &skip, &mut files);
     }
     if root.join("build.rs").is_file() {

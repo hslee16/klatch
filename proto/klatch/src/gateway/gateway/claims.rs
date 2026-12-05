@@ -16,8 +16,21 @@ impl<S: Store> Gateway<S> {
         check_room(room)?;
         check_path(path)?;
         // a work item name is compared in one form, so `Design-Item:66 ` and `design-item:66` are one claim (#632)
+        if crate::domain::reserved_with_invisible(path) {
+            return Err(Error::Invalid(
+                "bad claim path: a reserved name (merge:, ticket:, pr:, ask: and the like) takes no invisible characters"
+                    .into(),
+            ));
+        }
         let path = crate::domain::canonical_claim_path(path);
         let path = path.as_str();
+        // a work item name is trimmed above; any other path with a space at an end looks like the path without it (#1872)
+        if crate::domain::edge_space(path) {
+            return Err(Error::Invalid(
+                "bad claim path: a leading or trailing space looks like the path without it; remove it"
+                    .into(),
+            ));
+        }
         check_reason(reason)?;
         if let Some(a) = anchor
             && !valid_anchor(a)
@@ -136,13 +149,15 @@ impl<S: Store> Gateway<S> {
         check_release_path(path)?;
         let path = crate::domain::canonical_claim_path(path);
         let path = path.as_str();
-        self.refuse_text(who, (room, "release"), note)?;
-        let note = crate::domain::flat(note);
-        if note.chars().count() > 300 {
+        // the size comes first so the scrub floor never reads more than a note may hold (#1825)
+        let flat_note = crate::domain::flat(note);
+        if flat_note.chars().count() > 300 {
             return Err(Error::Invalid(
                 "a release note is at most 300 characters".into(),
             ));
         }
+        self.refuse_text(who, (room, "release"), note)?;
+        let note = flat_note;
         self.authorize(who, &Operation::release(room, path))?;
         self.store
             .note_yield_release(room, &who.member, path, self.now())?;
@@ -181,6 +196,16 @@ impl<S: Store> Gateway<S> {
     ) -> Result<Vec<crate::domain::CycleNotice>> {
         self.admit(who, room, Operation::claims(room))?;
         self.store.deadlock_notices(room, &who.member, self.now())
+    }
+
+    /// Who waits on a live claim in the room (#1725): a read guarded like `claims`, names, paths and seconds only.
+    pub fn claim_waiters(
+        &self,
+        who: &Principal,
+        room: &str,
+    ) -> Result<Vec<crate::domain::ClaimWait>> {
+        self.admit(who, room, Operation::claims(room))?;
+        self.store.claim_waits(room, self.now())
     }
 
     pub fn claims(&self, who: &Principal, room: &str) -> Result<Vec<Claim>> {

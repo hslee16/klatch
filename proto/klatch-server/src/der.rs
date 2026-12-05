@@ -16,26 +16,39 @@
 /// `None`. Nothing recurses and nothing allocates, so no input makes this slow or large.
 pub fn tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     let (&tag, rest) = input.split_first()?;
-    if tag & 0x1f == 0x1f {
+    if is_high_tag_number(tag) {
         return None;
     }
     let (&first, rest) = rest.split_first()?;
-    let (len, rest) = if first < 0x80 {
-        (usize::from(first), rest)
-    } else {
-        let n = usize::from(first & 0x7f);
-        if n == 0 || n > 4 || rest.len() < n || rest[0] == 0 {
-            return None;
-        }
-        let len = rest[..n]
-            .iter()
-            .fold(0usize, |a, b| (a << 8) | usize::from(*b));
-        if len < 0x80 {
-            return None;
-        }
-        (len, &rest[n..])
-    };
+    let (len, rest) = read_length(first, rest)?;
     (len <= rest.len()).then(|| (tag, &rest[..len], &rest[len..]))
+}
+
+/// A tag whose low five bits are all set announces a multi-byte tag number, which this reader never accepts.
+fn is_high_tag_number(tag: u8) -> bool {
+    tag & 0x1f == 0x1f
+}
+
+/// The length starting at `first` (the byte after the tag) and the bytes after the length octets. Short form below 0x80;
+/// long form of one to four octets, no leading zero octet, and never a value the short form could hold.
+fn read_length(first: u8, rest: &[u8]) -> Option<(usize, &[u8])> {
+    if first < 0x80 {
+        return Some((usize::from(first), rest));
+    }
+    let n = usize::from(first & 0x7f);
+    if !is_acceptable_long_form(n, rest) {
+        return None;
+    }
+    let len = rest[..n]
+        .iter()
+        .fold(0usize, |a, b| (a << 8) | usize::from(*b));
+    (len >= 0x80).then_some((len, &rest[n..]))
+}
+
+/// `n` length octets (not indefinite, at most four) that are all present, the first not a zero.
+fn is_acceptable_long_form(n: usize, rest: &[u8]) -> bool {
+    let is_supported_count = (1..=4).contains(&n);
+    is_supported_count && rest.len() >= n && rest[0] != 0
 }
 
 const SEQUENCE: u8 = 0x30;
@@ -51,19 +64,30 @@ const EXTENSIONS: u8 = 0xa0;
 fn after_issuer(crl: &[u8]) -> Option<(&[u8], &[u8])> {
     let (list_tag, list, after) = tlv(crl)?;
     let (tbs_tag, tbs, _) = tlv(list)?;
-    if list_tag != SEQUENCE || tbs_tag != SEQUENCE || !after.is_empty() {
+    if !is_sequence_pair(list_tag, tbs_tag) || !after.is_empty() {
         return None;
     }
-    let (mut tag, _, mut rest) = tlv(tbs)?;
-    if tag == INTEGER {
-        // the optional version; the signature algorithm is the element after it
-        (tag, _, rest) = tlv(rest)?;
-    }
+    let (tag, rest) = skip_optional(tbs, INTEGER)?;
     if tag != SEQUENCE {
         return None;
     }
     let (issuer_tag, issuer, rest) = tlv(rest)?;
     (issuer_tag == SEQUENCE).then_some((issuer, rest))
+}
+
+fn is_sequence_pair(a: u8, b: u8) -> bool {
+    a == SEQUENCE && b == SEQUENCE
+}
+
+/// Reads one element of `input`; if its tag is `optional` it is skipped and the next element is read instead. Returns
+/// the tag of the element that was finally read and the bytes after it.
+fn skip_optional(input: &[u8], optional: u8) -> Option<(u8, &[u8])> {
+    let (tag, _, rest) = tlv(input)?;
+    if tag == optional {
+        let (tag, _, rest) = tlv(rest)?;
+        return Some((tag, rest));
+    }
+    Some((tag, rest))
 }
 
 /// The issuer name (its DER content) of a CRL.
@@ -90,16 +114,20 @@ pub fn next_update_of(crl: &[u8]) -> Result<i64, TimeError> {
     checked_time(tag, this_update)?;
     let Some((tag, content, _)) = tlv(rest) else {
         // nothing follows thisUpdate (no revocations, no nextUpdate, no extensions), or junk does
-        return Err(if rest.is_empty() {
-            TimeError::MissingNextUpdate
-        } else {
-            TimeError::Unreadable
-        });
+        return Err(missing_or_unreadable(rest));
     };
     match tag {
         UTC_TIME | GENERALIZED_TIME => checked_time(tag, content),
         SEQUENCE | EXTENSIONS => Err(TimeError::MissingNextUpdate),
         _ => Err(TimeError::Unreadable),
+    }
+}
+
+fn missing_or_unreadable(rest: &[u8]) -> TimeError {
+    if rest.is_empty() {
+        TimeError::MissingNextUpdate
+    } else {
+        TimeError::Unreadable
     }
 }
 
@@ -114,12 +142,8 @@ fn checked_time(tag: u8, content: &[u8]) -> Result<i64, TimeError> {
 /// The value of a `UTCTime` (tag 0x17) or `GeneralizedTime` (tag 0x18) in seconds since the Unix epoch (negative before
 /// 1970), under the strict rules of the module doc; `None` for anything else.
 pub fn time_to_unix(tag: u8, content: &[u8]) -> Option<i64> {
-    let (year_digits, rest) = match (tag, content.len()) {
-        (UTC_TIME, 13) => (2, content),
-        (GENERALIZED_TIME, 15) => (4, content),
-        _ => return None,
-    };
-    let (&last, digits) = rest.split_last()?;
+    let year_digits = year_digit_count(tag, content.len())?;
+    let (&last, digits) = content.split_last()?;
     if last != b'Z' || !digits.iter().all(u8::is_ascii_digit) {
         return None;
     }
@@ -128,35 +152,85 @@ pub fn time_to_unix(tag: u8, content: &[u8]) -> Option<i64> {
             .iter()
             .fold(0i64, |a, b| a * 10 + i64::from(b - b'0'))
     };
-    let yy = num(0, year_digits);
-    let year = match (tag, yy) {
+    let at = year_digits;
+    let date = Date {
+        year: full_year(tag, num(0, year_digits)),
+        month: num(at, 2),
+        day: num(at + 2, 2),
+    };
+    let clock = Clock {
+        hour: num(at + 4, 2),
+        minute: num(at + 6, 2),
+        second: num(at + 8, 2),
+    };
+    if !date.is_valid() || !clock.is_valid() {
+        return None;
+    }
+    Some(date.days_since_epoch() * 86_400 + clock.seconds())
+}
+
+/// Digits in the year of a time of this tag and exact content length; `None` when either is not allowed.
+fn year_digit_count(tag: u8, len: usize) -> Option<usize> {
+    match (tag, len) {
+        (UTC_TIME, 13) => Some(2),
+        (GENERALIZED_TIME, 15) => Some(4),
+        _ => None,
+    }
+}
+
+/// A `UTCTime` year of 50 or more is 19YY and below 50 is 20YY; a `GeneralizedTime` year is as written.
+fn full_year(tag: u8, yy: i64) -> i64 {
+    match (tag, yy) {
         (UTC_TIME, 50..) => 1900 + yy,
         (UTC_TIME, _) => 2000 + yy,
         _ => yy,
-    };
-    let at = year_digits;
-    let (month, day, hour, minute, second) = (
-        num(at, 2),
-        num(at + 2, 2),
-        num(at + 4, 2),
-        num(at + 6, 2),
-        num(at + 8, 2),
-    );
-    if !(1..=12).contains(&month)
-        || day < 1
-        || day > days_in_month(year, month)
-        || hour > 23
-        || minute > 59
-        || second > 59
-    {
-        return None;
     }
-    Some(days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second)
+}
+
+/// A calendar date as read from a time string, not yet checked.
+struct Date {
+    year: i64,
+    month: i64,
+    day: i64,
+}
+
+impl Date {
+    fn is_valid(&self) -> bool {
+        (1..=12).contains(&self.month)
+            && self.day >= 1
+            && self.day <= days_in_month(self.year, self.month)
+    }
+
+    fn days_since_epoch(&self) -> i64 {
+        days_from_civil(self.year, self.month, self.day)
+    }
+}
+
+/// A time of day as read from a time string, not yet checked.
+struct Clock {
+    hour: i64,
+    minute: i64,
+    second: i64,
+}
+
+impl Clock {
+    /// Hour under 24, minute under 60 and second under 60 (no leap second).
+    fn is_valid(&self) -> bool {
+        self.hour <= 23 && self.minute <= 59 && self.second <= 59
+    }
+
+    fn seconds(&self) -> i64 {
+        self.hour * 3600 + self.minute * 60 + self.second
+    }
+}
+
+fn is_leap_year(year: i64) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
 fn days_in_month(year: i64, month: i64) -> i64 {
     match month {
-        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 if is_leap_year(year) => 29,
         2 => 28,
         4 | 6 | 9 | 11 => 30,
         _ => 31,
@@ -185,6 +259,14 @@ const BIT_STRING: u8 = 0x03;
 /// is not where X.509 puts its fields, with anything after it, or with a length that is not definite and minimal.
 /// It reads the NAME only: it never checks a signature, a validity or a key usage, because a name match is not a trust
 /// decision (the certificates this is read from are never trust anchors).
+///
+/// Two leniencies are deliberate (#1648, owner may still choose to tighten them): the CONTENT of the `[0]` version
+/// element is not read (any well formed `[0]` element is skipped, so a version outside {0, 1, 2} is accepted), and the
+/// elements after the subject are not read here (the key info is checked by [`subject_and_key_of`], the rest of
+/// `tbsCertificate` is not checked at all). Both are accepted because the file only decides which CRL issuer names pass
+/// the start check; it grants no trust, and a certificate with a bad version or tail is no more dangerous than a valid
+/// one. Requiring a well formed rest would refuse a file that is accepted today. Pinned by
+/// `a_version_value_and_the_elements_after_the_subject_are_not_read` in `der_cert_tests.rs`.
 #[cfg(test)]
 pub fn subject_of(cert: &[u8]) -> Option<&[u8]> {
     let (subject, _) = subject_and_after(cert)?;
@@ -211,26 +293,32 @@ fn subject_and_after(cert: &[u8]) -> Option<(&[u8], &[u8])> {
     if tag != SEQUENCE {
         return None;
     }
-    let (tag, _, outer_rest) = tlv(outer_rest)?;
-    let (sig_tag, _, outer_rest) = tlv(outer_rest)?;
-    if tag != SEQUENCE || sig_tag != BIT_STRING || !outer_rest.is_empty() {
-        return None;
-    }
-    let (mut tag, _, mut rest) = tlv(tbs)?;
-    if tag == VERSION {
-        (tag, _, rest) = tlv(rest)?;
-    }
+    check_certificate_trailer(outer_rest)?;
+    let (tag, rest) = skip_optional(tbs, VERSION)?;
     if tag != INTEGER {
         return None;
     }
     // signature, issuer and validity: three SEQUENCEs, then the subject
-    for _ in 0..3 {
+    let rest = skip_sequences(rest, 3)?;
+    let (tag, subject, after) = tlv(rest)?;
+    (tag == SEQUENCE && !subject.is_empty()).then_some((subject, after))
+}
+
+/// After `tbsCertificate`: the signature algorithm SEQUENCE and the signature BIT STRING, and nothing else.
+fn check_certificate_trailer(outer_rest: &[u8]) -> Option<()> {
+    let (tag, _, outer_rest) = tlv(outer_rest)?;
+    let (sig_tag, _, outer_rest) = tlv(outer_rest)?;
+    (tag == SEQUENCE && sig_tag == BIT_STRING && outer_rest.is_empty()).then_some(())
+}
+
+/// Skips `count` elements, each of which must be a SEQUENCE.
+fn skip_sequences(mut rest: &[u8], count: usize) -> Option<&[u8]> {
+    for _ in 0..count {
         let (tag, _, next) = tlv(rest)?;
         if tag != SEQUENCE {
             return None;
         }
         rest = next;
     }
-    let (tag, subject, after) = tlv(rest)?;
-    (tag == SEQUENCE && !subject.is_empty()).then_some((subject, after))
+    Some(rest)
 }

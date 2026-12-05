@@ -108,6 +108,11 @@ session budget, digests get shorter (300 then 160 characters a line and a compac
 messages a room), then only a count and the exact `klatch read ROOM --peek` command to read more. An addressed message
 (a mention, `@all`, any message in a direct message room) and the member's own asks and claim changes are never dropped
 for the budget. Notes on rooms the guard refuses are printed at the session start and at a prompt, not at every tool call.
+A standing note is printed once per change (#1417): the derived stop-waiting and ask-cycle notes of a room, and the
+note that a room is refused, print when they first hold or their text changes, and again at a session start; a hook that
+runs while the same note still holds prints nothing for it. The store keeps one number per member, room and kind (a
+fingerprint, never a word of the note, and ignoring the minutes an ask has waited); a note that clears and comes back is
+a change. `wait` and `read` still say what they say each time they run.
 
 **The hook digest and `wait` or `read` (#1211).** The hook leaves the read cursor alone by design, so `klatch wait` or `klatch read` hands a message the hook digest already showed again, with its text; only the dm nudge line can repeat, once in the hook digest and once in `wait` or `read` for the same crossing message.
 
@@ -212,9 +217,30 @@ Claude Code behaviour that shapes this, read on 2026-11-22 from the Claude Code 
   rides on `PostToolUse` and `SessionEnd` as the record of the consent) prints one `systemMessage` line for the human
   when a turn ends with `background_tasks` or `session_crons` still listed: how many remain, the task kinds (shell,
   monitor, agent, other) and a reminder to stop them or start one wait only. Counts and kinds only; no task text is
-  echoed, nothing is stopped. A user whose only Stop consent is this one gains klatch's Stop hook, which keeps its usual record of background counts and liveness. It is expected to reach the human only, per the PreToolUse measurement; the Stop channel is unverified (#1593). The entry shape is
-  not verified in the repo (#1593), so a kind that is not recognised counts as other; `SubagentStop` is not covered
-  (#1594).
+  echoed, nothing is stopped. A background task that is the recommended `klatch wait` (a shell or monitor task whose `command` is one plain `klatch wait ...` invocation, matched structurally; a compound or unparseable command does not count) is not counted, so a lone wait draws no warning (#1600). A user whose only Stop consent is this one gains klatch's Stop hook, which keeps its usual record of background counts and liveness. It is expected to reach the human only, per the PreToolUse measurement; the Stop channel is unverified (#1593). The entry shape is
+  not verified in the repo (#1593), so a kind that is not recognised counts as other; A `SubagentStop` entry of its own
+  (`hook --event SubagentStop --stop-warn`, nothing else recorded) prints the same line when a subagent ends (#1594).
+  The consent lives on klatch's `PostToolUse` command, so `klatch consent stop-warn on` (and any other consent flag) in
+  a settings file with no klatch `PostToolUse` hook now refuses, naming that, and changes nothing (#1600); `klatch init`
+  adds the hooks first. The warning still fires when the only task is the recommended `klatch wait`: telling it apart
+  needs the real entry fields, which wait on the probe in #1593.
+
+- Ensure receivers (opt in, `klatch init --ensure-receivers PATH [--ensure-arg ARG ...]`, #1341). Adds a `SessionStart`
+  and a `Stop` entry of its own, each running `klatch ensure-receivers run --event EVENT -- PATH ARGS` with a 30 second
+  timeout, so a coordinating session finds its local receivers up (for example `--ensure-receivers
+  /path/to/proto/scripts/gh-watch --ensure-arg ensure`: `gh-watch ensure` starts only the receiver). The hook runs that
+  one command as an argv list (never a shell string), kills it after 25 seconds at the latest, discards everything it
+  prints, and prints exactly one fixed line: `klatch: ensure-receivers: ok`, `failed (exit N)`, `timed out after Ns`,
+  `could not start the command` or `refused: REASON`; it exits 0 whatever happened, so it never fails a session. PATH
+  must be absolute, made of plain characters (letters, digits and `/ _ . - + : @ % , = ~`), a regular file, and inside
+  the repository (the nearest `.git` above the project) or the directory of the klatch binary after resolving links, so
+  a link that leaves them is refused; `init` stores the resolved path and the hook checks it again at every run. A
+  user-scope entry therefore works in the repository it names and is refused elsewhere. A command or argument that
+  names the forwarder (any word containing `forward`) is refused: the forwarder needs your `admin:repo_hook` token and
+  a hook never starts it. The klatch binary opens no socket and reads no credential for this; the command is yours.
+  A plain `init` re-run keeps the entries and the same flag again leaves the settings byte for byte as they were;
+  `--no-ensure-receivers`, `klatch consent ensure-receivers off` and `init --uninstall` remove them (other tools' hooks
+  stay); `consent` cannot switch it on (it needs a command). Not for Codex. Off by default.
 
 ## 4. Post
 
@@ -434,6 +460,45 @@ a missing file, any other text or a negative number leaves the fixed charge),
 `ASKSUP_OFF_FILE` exists nothing new is started. A helper never starts a helper: an ask posted by a candidate is skipped,
 and a process with `ASKSUP_ACTIVE=1` refuses to run the supervisor. A signal stops the supervisor and the helpers it
 started. Nothing checks yet that a scope covers what the ask names; see the design item 159.
+
+## 10. Checking klatch against a real Codex (the owner's one live check)
+
+Four open tickets wait on one observation of a real Codex with a login: #883 (the live check of the Codex adapter), #782
+(does `codex exec` run klatch's hooks once trusted), #341 (a Codex session joins with a stable member) and #1561 items 1
+and 4 (the real process name and tree behind `CODEX_PROGRAM`, and capabilities for a verified Codex). klatch never runs
+Codex, so a person does, with `proto/scripts/codex-live-check`. It makes a throwaway `CODEX_HOME` and klatch home in a temp
+directory, runs `klatch init --codex --yes` against them, adds a recording hook beside klatch's hooks, and prints the
+commands. It never runs a model, never copies your login, uses no network, and refuses a directory that is or is inside the
+real `~/.codex` or `~/.klatch`. The recording hook writes, for each `SessionStart` and `UserPromptSubmit`: the ancestors of
+the hook (pid, parent, the exact `ps -o comm=` name, the command line), the `CODEX_*` variables, whether `KLATCH_HOME`
+reached the hook, and the keys, `session_id` and `source` of the hook's standard input (never the prompt).
+
+1. `proto/scripts/codex-live-check prepare` (it prints the kit directory and the steps below with the paths filled in).
+2. `KIT/run codex login` once, into the throwaway home (skip it if a login is not needed there).
+3. `KIT/run codex`, type `/hooks`, review and trust the klatch hooks and the recorder, then `/quit`.
+4. One trivial session per mode, each a single model call: `KIT/run codex exec 'reply with the single word ok'`; then
+   `KIT/run codex` (type `hi`, wait, `/quit`); then `KIT/run codex exec resume --last 'reply ok again'`; optionally
+   `KIT/run codex fork --last` and an app-server session.
+5. `proto/scripts/codex-live-check collect KIT` gathers only the recorded hook files, the registry record(s), the output of
+   `klatch who lobby`, the Codex and klatch versions with the shape of the `codex` file, and `hooks.json` into `KIT/attach`,
+   with your home directory, the kit path and token-like strings redacted (a UUID is kept), and prints each file. Attach the
+   directory's files, and only those; the login, the key files and the store are never collected.
+
+What each part tells us:
+
+- **#1561 item 1 and #883**: the ancestor lines of a `recorded-hook-*.txt`. If the nearest process named exactly `codex` is
+  above the hook, `CODEX_PROGRAM` is right and the registry record plus `who` showing `codex` prove the walk. If the names are
+  `node` and a platform binary, or the hook sits under a shell, `CODEX_PROGRAM` or the walk must change; the files give the
+  names and the tree for exec, interactive, resume and fork. A missing `registry-*.json` with recorded hooks present means the
+  guess was wrong (the join stays at the generic floor, which is the safe result).
+- **#782**: a `recorded-hook-SessionStart-*` from the `codex exec` run means exec runs trusted synchronous hooks; none from exec
+  but some from the interactive run means exec skips them, and interactive use is the supported path. No file at all after
+  trusting means the trust step did not take.
+- **#341 and #884**: `session_id` in the file equals `CODEX_THREAD_ID`; the same id after `exec resume`; one `registry-*.json`
+  with that id; `klatch-who-lobby.txt` listing the member as `codex` (the harness column).
+- **#883 and #1561 item 4**: this kit answers identity and process questions only. Context injection, wake, pre-action
+  enforcement, permission mode and the pull path (the per-claim checklist of #64) are not exercised, and no capability is
+  granted for Codex until the owner decides on #884.
 
 ## Where to go next
 

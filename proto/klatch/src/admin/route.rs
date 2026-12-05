@@ -13,10 +13,10 @@ pub(super) enum Route {
     /// Acts on the key or the store file, so needs the keystore as well.
     Keystore(Keystore),
     /// The passphrase itself and the shell that holds its unlock window (#1233).
-    Passphrase(Passphrase),
+    Gate(GateAct),
 }
 
-pub(super) enum Passphrase {
+pub(super) enum GateAct {
     /// Set or change it: asks for the old one itself, so it is the one act that runs before a proof.
     Init,
     /// Reset it with the recovery code: also before a proof, because the passphrase is what is forgotten.
@@ -50,6 +50,8 @@ pub(super) enum RoomAct {
     Label { room: String, label: String },
     Canary { room: String },
     CanaryRetire { room: String },
+    ReleaseClaim { room: String, path: String },
+    CloseAsk { room: String, n: i64 },
 }
 
 pub(super) enum MemberAct {
@@ -115,6 +117,10 @@ pub(super) enum PolicyAct {
         secs: Option<i64>,
         off: bool,
     },
+    CrossingCap {
+        cap: Option<i64>,
+        off: bool,
+    },
     RoomStale {
         room: String,
         secs: Option<i64>,
@@ -127,7 +133,8 @@ pub(super) enum PolicyAct {
     },
     RoomAskRouting {
         room: String,
-        state: RoutingState,
+        /// `None` reads the switch back (#1716).
+        state: Option<RoutingState>,
     },
     RoomRequire {
         room: String,
@@ -213,6 +220,8 @@ impl From<AdminCmd> for Route {
             C::Resume => Route::room(RoomAct::Resume),
             C::Close { room } => Route::room(RoomAct::Close { room }),
             C::Reopen { room } => Route::room(RoomAct::Reopen { room }),
+            C::ReleaseClaim { room, path } => Route::room(RoomAct::ReleaseClaim { room, path }),
+            C::CloseAsk { room, n } => Route::room(RoomAct::CloseAsk { room, n }),
             C::Label { room, label } => Route::room(RoomAct::Label { room, label }),
             C::Canary { room } => Route::room(RoomAct::Canary { room }),
             C::CanaryRetire { room } => Route::room(RoomAct::CanaryRetire { room }),
@@ -273,6 +282,7 @@ impl From<AdminCmd> for Route {
             }),
             C::LeaseCap { secs, off } => Route::policy(PolicyAct::LeaseCap { secs, off }),
             C::LeaseGrace { secs, off } => Route::policy(PolicyAct::LeaseGrace { secs, off }),
+            C::CrossingCap { cap, off } => Route::policy(PolicyAct::CrossingCap { cap, off }),
             C::RoomStale { room, secs, off } => {
                 Route::policy(PolicyAct::RoomStale { room, secs, off })
             }
@@ -290,10 +300,10 @@ impl From<AdminCmd> for Route {
             C::ScrubAdd { name, term } => Route::scrub(ScrubAct::Add { name, term }),
             C::ScrubRemove { name } => Route::scrub(ScrubAct::Remove { name }),
             C::ScrubList => Route::scrub(ScrubAct::List),
-            C::InitPassphrase => Route::Passphrase(Passphrase::Init),
-            C::ResetPassphrase => Route::Passphrase(Passphrase::Reset),
-            C::UnlockWindow { secs, off } => Route::Passphrase(Passphrase::Window { secs, off }),
-            C::Shell => Route::Passphrase(Passphrase::Shell),
+            C::InitPassphrase => Route::Gate(GateAct::Init),
+            C::ResetPassphrase => Route::Gate(GateAct::Reset),
+            C::UnlockWindow { secs, off } => Route::Gate(GateAct::Window { secs, off }),
+            C::Shell => Route::Gate(GateAct::Shell),
             C::Refusals { limit } => Route::listing(ListingAct::Refusals { limit }),
             C::Audit { limit, action } => Route::listing(ListingAct::Audit {
                 limit,
@@ -393,7 +403,7 @@ mod tests {
             Route::Gateway(Act::Listing(_)) => "listing",
             Route::Keystore(Keystore::Key(_)) => "key",
             Route::Keystore(Keystore::Archive(_)) => "archive",
-            Route::Passphrase(_) => "passphrase",
+            Route::Gate(_) => "passphrase",
         }
     }
 
@@ -462,6 +472,44 @@ mod tests {
     }
 
     #[test]
+    fn release_claim_and_close_ask_parse_after_a_double_dash_and_route_to_the_room_family() {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Cli {
+            #[command(subcommand)]
+            cmd: AdminCmd,
+        }
+        let c = Cli::try_parse_from(["x", "release-claim", "--", "lobby", "src/x.rs"]).unwrap();
+        assert_eq!(family(c.cmd), "room");
+        match Cli::try_parse_from(["x", "release-claim", "--", "-r", "-p"])
+            .unwrap()
+            .cmd
+        {
+            AdminCmd::ReleaseClaim { room, path } => {
+                assert_eq!((room.as_str(), path.as_str()), ("-r", "-p"))
+            }
+            _ => panic!("not release-claim"),
+        }
+        let c = Cli::try_parse_from(["x", "close-ask", "--", "lobby", "7"]).unwrap();
+        match &c.cmd {
+            AdminCmd::CloseAsk { room, n } => assert_eq!((room.as_str(), *n), ("lobby", 7)),
+            _ => panic!("not close-ask"),
+        }
+        assert_eq!(family(c.cmd), "room");
+        for bad in [
+            &["release-claim", "lobby"][..],
+            &["release-claim", "lobby", "a", "b"],
+            &["close-ask", "lobby"],
+            &["close-ask", "lobby", "x"],
+            &["close-ask", "lobby", "0"],
+            &["close-ask", "lobby", "-1"],
+        ] {
+            let argv = std::iter::once("x").chain(bad.iter().copied());
+            assert!(Cli::try_parse_from(argv).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn room_ask_routing_takes_only_three_words_and_routes_as_policy() {
         use clap::Parser;
         #[derive(Parser)]
@@ -474,7 +522,7 @@ mod tests {
             match c.cmd {
                 AdminCmd::RoomAskRouting { room, state } => {
                     assert_eq!(room, "lobby");
-                    assert_eq!(state.as_option(), expect);
+                    assert_eq!(state.unwrap().as_option(), expect);
                 }
                 _ => panic!("not room-ask-routing"),
             }
@@ -485,6 +533,14 @@ mod tests {
                 "{bad:?}"
             );
         }
-        assert!(Cli::try_parse_from(["x", "room-ask-routing", "lobby"]).is_err());
+        // no value is the read (#1716)
+        let c = Cli::try_parse_from(["x", "room-ask-routing", "lobby"]).unwrap();
+        match c.cmd {
+            AdminCmd::RoomAskRouting { room, state } => {
+                assert_eq!(room, "lobby");
+                assert!(state.is_none());
+            }
+            _ => panic!("not room-ask-routing"),
+        }
     }
 }

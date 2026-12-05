@@ -1,0 +1,1 @@
+- The size check of a post (32 KiB) and of a release note (300 characters) now runs before the scrub floor, so the floor never reads or folds more than a post may hold (it read up to the transport cap, about 1 MiB, before). An oversize text that also holds a listed term is now refused for its size, not for the term (#1825).

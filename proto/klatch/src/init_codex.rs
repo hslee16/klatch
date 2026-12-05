@@ -40,6 +40,10 @@ fn refuse_claude_only(options: &Options) -> anyhow::Result<()> {
             options.pre_edit_claims != init::Switch::Keep,
             "--pre-edit-claims",
         ),
+        (
+            options.ensure_receivers != init::Ensure::Keep,
+            "--ensure-receivers",
+        ),
     ];
     if let Some((_, flag)) = claude_only.iter().find(|(set, _)| *set) {
         bail!(

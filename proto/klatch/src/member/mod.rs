@@ -29,6 +29,17 @@ pub use identity::{Caller, discover_session, peer_runs_claude_code, registry_and
 /// The time klatch acts on. A test build (`--features test-clock`) takes it from `KLATCH_NOW` (unix seconds) when
 /// that is set, so time-dependent behaviour can be tested end to end; a real build has no such seam and ignores
 /// the variable (DESIGN section 26.5).
+/// The records `who` and the board read the harness of a member from (#1561 item 2): the Claude Code registry under
+/// `$HOME` and the Codex registry under klatch's home. `None` when there is no home (nothing is shown). Display only.
+fn harness_records() -> Option<crate::gateway::FsHarnessRecords> {
+    let home = std::env::var_os("HOME")?;
+    Some(crate::gateway::FsHarnessRecords::new(
+        PathBuf::from(home).join(".claude").join("sessions"),
+        codex_harness::codex_dir()?,
+        crate::harness::this_uid(),
+    ))
+}
+
 pub fn now() -> i64 {
     // `KLATCH_NOW_FILE` names a file holding the time, read at every call, so a test can move the clock of a process
     // that is already running (#1051); it wins over `KLATCH_NOW`.
@@ -63,11 +74,15 @@ impl crate::gateway::Clock for CliClock {
 
 /// The store file: `$KLATCH_HOME/rooms.db`, else `$HOME/.klatch/rooms.db`. Makes the directory.
 pub fn db_path() -> Result<PathBuf> {
-    let base = match std::env::var("KLATCH_HOME") {
-        Ok(p) => PathBuf::from(p),
-        Err(_) => PathBuf::from(std::env::var("HOME").context("HOME not set")?).join(".klatch"),
+    let (base, default) = match std::env::var("KLATCH_HOME") {
+        Ok(p) => (PathBuf::from(p), false),
+        Err(_) => (
+            PathBuf::from(std::env::var("HOME").context("HOME not set")?).join(".klatch"),
+            true,
+        ),
     };
-    std::fs::create_dir_all(&base)?;
+    // a directory klatch makes is 0700; the default `~/.klatch` is tightened, a `KLATCH_HOME` the operator made is not (#2148)
+    crate::store::modes::make_home(&base, default)?;
     Ok(base.join("rooms.db"))
 }
 
@@ -175,6 +190,9 @@ fn settle_member(store: SqliteStore, caller: Caller, who: &Who) -> Result<Member
     if let Some(home) = std::env::var_os("HOME") {
         gateway = gateway.with_leases(SysLeaseSource::under_home(std::path::Path::new(&home)));
     }
+    if let Some(records) = harness_records() {
+        gateway = gateway.with_harness_records(records);
+    }
     let gateway = Rc::new(gateway);
     if let Some(kind) = scope::declared_kind(who.member_kind.as_deref()) {
         scope::declare_member_kind(&gateway, &caller.principal, &kind)?;
@@ -210,6 +228,9 @@ pub fn spawn_shared_gateway() -> Result<crate::gateway::SharedGateway> {
             if let Some(home) = std::env::var_os("HOME") {
                 gateway =
                     gateway.with_leases(SysLeaseSource::under_home(std::path::Path::new(&home)));
+            }
+            if let Some(records) = harness_records() {
+                gateway = gateway.with_harness_records(records);
             }
             Ok(gateway)
         },

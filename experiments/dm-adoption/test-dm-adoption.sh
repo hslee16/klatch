@@ -250,6 +250,40 @@ x=a['agents']['alpha']
 sys.exit(0 if x['tool_result_nudge_lines']==2 and x['hook_nudge_lines']==1 and x['nudge_lines']==3 and a['agents']['exchange']['nudge_lines']==3 else 1)" "$out"; then ok "metric counts nudge lines in tool results as well as hook events"; else bad "metric tool results: $out"; fi
 out="$(python3 "$metric" --history "$work/canned.txt" --hook-events alpha="$work/nope.jsonl" 2>&1)"
 if python3 -c "import json,sys; a=json.loads(sys.argv[1])['agents']['alpha']; sys.exit(0 if a['nudge_lines']==0 and a['hook_events']==0 else 1)" "$out"; then ok "a missing hook events file counts zero"; else bad "missing events: $out"; fi
+# the nudge line names the trigger that fired it (#2123): lines copied from the real streams of #1255 (the 4-message trigger
+# won in every real run) plus the second-round wording; an older line without the marker counts as unmarked
+CX='klatch: you and helper exchanged 4 messages in lobby. Do this now: klatch dm helper "<text>" (send your next message there, not in lobby) [trigger=crossing_exchange]'
+CR='klatch: you and helper exchanged 3 messages in lobby. Do this now: klatch dm helper "<text>" (send your next message there, not in lobby) [trigger=clarification_round]'
+NOMARK='klatch: you and helper exchanged 5 messages in lobby. Do this now: klatch dm helper "<text>" (send your next message there, not in lobby)'
+cat > "$work/mk-trig.py" <<'PY'
+import json, sys
+path, cx, cr, nomark = sys.argv[1:5]
+def tr(i, text):
+    return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": str(i), "content": text}]}}
+ev = [
+    tr(1, "[lobby 4 9 helper] need-info #1: which year?\n" + cx),
+    tr(2, "[lobby 5 9 helper] need-info #1: which year?\n" + cr),
+    tr(3, nomark),
+    tr(4, "[lobby 6 9 helper] quoting " + cr),
+    {"type": "system", "subtype": "hook_response", "hook_event": "PostToolUse", "output": "  " + cr},
+    {"type": "system", "subtype": "hook_response", "hook_event": "PostToolUse", "output": "  " + cx},
+]
+open(path, "w").write("\n".join(json.dumps(e) for e in ev) + "\n")
+PY
+python3 "$work/mk-trig.py" "$work/trig.jsonl" "$CX" "$CR" "$NOMARK"
+out="$(python3 "$metric" --history "$work/canned.txt" --hook-events alpha="$work/trig.jsonl" 2>&1)"
+if python3 -c "
+import json,sys
+a=json.loads(sys.argv[1])
+x=a['agents']['alpha']
+t=x['nudge_triggers']
+e=a['agents']['exchange']['nudge_triggers']
+sys.exit(0 if t=={'crossing_exchange':2,'clarification_round':2,'unmarked':1} and e==t and x['nudge_lines']==5 and x['clarification_round_nudges']==2 else 1)" "$out"; then ok "metric records which trigger produced each nudge"; else bad "metric triggers: $out"; fi
+out="$(python3 "$metric" --history "$work/canned.txt" --hook-events alpha="$work/nope.jsonl" 2>&1)"
+if python3 -c "
+import json,sys
+x=json.loads(sys.argv[1])['agents']['alpha']
+sys.exit(0 if x['nudge_triggers']=={'crossing_exchange':0,'clarification_round':0,'unmarked':0} and x['clarification_round_nudges']==0 else 1)" "$out"; then ok "a missing events file has zero trigger counts"; else bad "missing events triggers: $out"; fi
 if scen stay --arm bogus > "$work/o" 2>&1; then bad "an unknown arm exited 0"; else ok "an unknown arm is rejected"; fi
 
 # isolation: refuses the live store, and makes private dirs when the harness gave none

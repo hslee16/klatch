@@ -570,7 +570,7 @@ fn the_recovery_code_resets_the_passphrase_and_a_wrong_code_is_charged_like_a_wr
     );
     assert_eq!(
         s.policy_get(limit::KEY).unwrap().as_deref(),
-        Some("ttys001/s1=1,1")
+        Some("tty/s1=1,1")
     );
     // spacing and case do not matter; the new passphrase is asked twice
     reset(
@@ -648,7 +648,7 @@ fn attempts_made_at_once_from_many_processes_are_each_charged() {
     let s = SqliteStore::open(&path, &key).unwrap();
     assert_eq!(
         s.policy_get(limit::KEY).unwrap().as_deref(),
-        Some("ttys001/s1=3,500")
+        Some("tty/s1=3,500")
     );
 }
 
@@ -892,14 +892,14 @@ fn old_terminals_are_pruned_and_the_table_stays_small() {
     }
     let row = s.policy_get(limit::KEY).unwrap().unwrap();
     assert_eq!(row.split(';').count(), 64, "capped, newest kept");
-    assert!(row.contains("pts99/s99=1,1099") && !row.contains("pts0/s0="));
+    assert!(row.contains("tty/s99=1,1099") && !row.contains("tty/s0="));
     // a terminal idle for a week is forgotten the next time anyone fails
     limit::charge(&s, "late/s1", 1099 + 8 * 24 * 3600)
         .unwrap()
         .unwrap();
     assert_eq!(
         s.policy_get(limit::KEY).unwrap().as_deref(),
-        Some(format!("late/s1=1,{}", 1099 + 8 * 24 * 3600).as_str())
+        Some(format!("tty/s1=1,{}", 1099 + 8 * 24 * 3600).as_str())
     );
 }
 

@@ -58,11 +58,11 @@ fn a_digest_that_is_not_a_session_start_does_not_repeat_the_obligation() {
 }
 
 #[test]
-fn releasing_the_claim_with_a_merged_note_ends_the_pr() {
+fn releasing_the_claim_with_a_merged_note_from_the_human_ends_the_pr() {
     let (g, _t) = setup();
     g.post(&alice(), "r", "pr: #7 add the thing").unwrap();
-    claim_pr(&g, &alice(), 7);
-    g.release_with_note(&alice(), ("r", "pr:7"), "merged into main")
+    claim_pr(&g, &admin(), 7);
+    g.release_with_note(&admin(), ("r", "pr:7"), "merged into main")
         .unwrap();
     assert!(g.board(&bob(), "r").unwrap().prs.is_empty());
     let d = g.digest_with(&bob(), true).unwrap();
@@ -80,12 +80,15 @@ fn a_release_without_a_merged_note_leaves_the_pr_an_obligation() {
 }
 
 #[test]
-fn a_merged_post_ends_the_pr_even_when_the_claim_lapsed() {
+fn a_confirming_merged_post_ends_the_pr_even_when_the_claim_lapsed() {
     let (g, t) = setup();
     g.post(&alice(), "r", "pr: #7 add the thing").unwrap();
     claim_pr(&g, &alice(), 7);
     t.set(5_000);
+    // bob is plain, so his word is only a claim (#2034); the human's word confirms
     g.post(&bob(), "r", "merged: #7").unwrap();
+    assert_eq!(g.board(&alice(), "r").unwrap().prs.len(), 1);
+    g.post(&admin(), "r", "merged: #7").unwrap();
     assert!(g.board(&alice(), "r").unwrap().prs.is_empty());
 }
 

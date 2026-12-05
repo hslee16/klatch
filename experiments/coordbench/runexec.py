@@ -256,8 +256,15 @@ class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
         errf = open(self.log_path(key, "err"), "wb")
         if a.stagger_s and session_no == 1:
             time.sleep(self.rng.uniform(0, a.stagger_s))
-        self.procs[key] = subprocess.Popen(argv, cwd=self.clones[name], env=env, stdin=subprocess.DEVNULL, stdout=logf,
-                                           stderr=errf, start_new_session=True)
+        # the prompt names the agent's paths, so a real agent gets it on stdin (from its prompt log, which is already
+        # written) and not in argv, where every process of the user can read it (#1532)
+        stdin = open(self.log_path(key, "prompt"), "rb") if self.driver.prompt_on_stdin else subprocess.DEVNULL
+        try:
+            self.procs[key] = subprocess.Popen(argv, cwd=self.clones[name], env=env, stdin=stdin, stdout=logf,
+                                               stderr=errf, start_new_session=True)
+        finally:
+            if stdin is not subprocess.DEVNULL:
+                stdin.close()
         logf.close()
         errf.close()
         self.states[key] = streams.StreamState(klatch_bin=a.klatch_bin)

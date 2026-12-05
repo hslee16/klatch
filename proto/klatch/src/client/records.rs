@@ -64,6 +64,16 @@ pub struct Member {
     pub scope_differs: bool,
     /// The permission mode the member last reported (#677), if any hook has.
     pub mode: Option<String>,
+    /// The identity evidence level klatch holds for the member (#1410): `unverified`, `evidenced` or `credentialed`.
+    /// `None` from a server that predates it. Display only; it grants nothing.
+    pub evidence: Option<String>,
+    /// The harness a registry record says the member's session runs in (#1561), for example `claude-code` or
+    /// `codex`. `None` when no record names one, and from a server that predates it. Display only; it grants nothing.
+    pub harness: Option<String>,
+    /// The harness the launcher declared for a local worker when it issued the credential (#880), for example
+    /// `claude-code` or `codex`. The launcher's word, not evidence and not the `harness` above. `None` when none was
+    /// declared, and from a server that predates it. Display only; it grants nothing.
+    pub declared_harness: Option<String>,
 }
 
 /// A live claim as `claims` lists it.
@@ -74,6 +84,19 @@ pub struct ClaimInfo {
     pub reason: String,
     pub expires: i64,
     pub scope: Option<String>,
+}
+
+/// A member waiting on a live claim, as `claim_waiters` lists it (#1725).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimWaiter {
+    pub member: String,
+    /// The path the member asked for.
+    pub path: String,
+    /// The member that holds the blocking claim.
+    pub holder: String,
+    /// The path of the blocking claim.
+    pub claim: String,
+    pub waiting_secs: i64,
 }
 
 /// An item in the reviewer's queue.

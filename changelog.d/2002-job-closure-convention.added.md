@@ -1,0 +1,1 @@
+- FACTORY.md: a "Factory conventions" section fixes the handoff kinds `job.closed` (outcomes pr, duplicate, already-fixed, no-repro, declined) and `proof` (references, not raw output) with example payloads, and says the tracker keeps the reason after `run end`; pinned by a doc test and Rust tests, a credential in a payload is refused (#2002, #2003). No wire change.

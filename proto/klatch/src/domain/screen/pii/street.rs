@@ -16,6 +16,8 @@ const STREET_SUFFIX: &[&str] = &[
 ];
 const STREET_PREFIX: &[&str] = &["calle", "rua", "rue", "avenida", "paseo"];
 
+const CONNECTORS: &[&str] = &["de", "del", "da", "das", "do", "dos", "la", "las", "los"];
+
 const NOT_A_HOUSE_NUMBER: &[&str] = &[
     "step", "steps", "line", "lines", "page", "pages", "item", "section", "chapter", "part",
     "phase", "round", "version", "v", "no", "number", "row", "rows", "top", "last", "first",
@@ -79,10 +81,20 @@ impl Words<'_> {
         if !(STREET_PREFIX.contains(&word(self.toks[k])) && capitalised(self.orig[k])) {
             return false;
         }
-        let number = |x: usize| x > k + 1 && is_number(self.toks[x]);
-        self.after(k)
-            .find(|x| number(*x) || !self.named(*x))
-            .is_some_and(number)
+        // A lower-case connector (`Rua das Flores 18`, `Calle de Alcala 12`) is part of the street name, but the
+        // house number still needs a capitalised name word before it (#2073).
+        let mut named = false;
+        for x in self.after(k) {
+            if is_number(self.toks[x]) {
+                return named;
+            }
+            if self.named(x) {
+                named = true;
+            } else if !CONNECTORS.contains(&word(self.toks[x])) {
+                return false;
+            }
+        }
+        false
     }
 }
 

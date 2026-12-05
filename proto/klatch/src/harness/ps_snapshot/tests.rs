@@ -71,6 +71,17 @@ fn fake_ps(d: &std::path::Path, body: &str) -> PsAt {
     }
 }
 
+/// A `ps` that prints the table and exits at once, leaving a descendant that holds the output pipe open for as long as the
+/// directory `d` exists (it checks every 50 ms, so it ends by itself soon after the test drops its directory: no sleeper is
+/// left behind, #1692).
+fn holder_script(d: &std::path::Path) -> String {
+    format!(
+        "(while [ -d '{dir}' ]; do sleep 0.05; done) &\ncat '{table}'\nexit 0\n",
+        dir = d.display(),
+        table = d.join("t").display()
+    )
+}
+
 fn printing_table(d: &std::path::Path) -> PsAt {
     fs_write(&d.join("table.txt"), TABLE);
     let counter = d.join("calls");
@@ -414,10 +425,7 @@ fn a_program_that_leaves_a_child_holding_the_pipe_does_not_defeat_the_timeout() 
     let d = dir("forker");
     fs_write(&d.join("t"), TABLE);
     // prints a good table and exits at once, but leaves a sleeper that holds the output pipe open
-    let mut ps = fake_ps(
-        &d,
-        &format!("sleep 3 &\ncat '{}'\nexit 0\n", d.join("t").display()),
-    );
+    let mut ps = fake_ps(&d, &holder_script(&d));
     ps.limits.timeout = Duration::from_millis(300);
     let started = Instant::now();
     let got = within_seconds(move || ps.lookup(10));
@@ -438,10 +446,7 @@ fn runs_that_leave_a_child_holding_the_pipe_cannot_grow_the_reader_threads_witho
     static LIVE: AtomicUsize = AtomicUsize::new(0);
     let d = dir("leak");
     fs_write(&d.join("t"), TABLE);
-    let ps = fake_ps(
-        &d,
-        &format!("sleep 3 &\ncat '{}'\nexit 0\n", d.join("t").display()),
-    );
+    let ps = fake_ps(&d, &holder_script(&d));
     let limits = Limits {
         timeout: Duration::from_millis(20),
         cap: 1 << 20,
@@ -453,7 +458,7 @@ fn runs_that_leave_a_child_holding_the_pipe_cannot_grow_the_reader_threads_witho
         assert_eq!(got, None, "output that never ended is not a table");
         assert!(LIVE.load(Ordering::SeqCst) <= 3);
     }
-    // The reader of each run that was let in is held for the 3 s its sleeper keeps the pipe open, so after 12 runs exactly the
+    // The reader of each run that was let in is held while its holder keeps the pipe open, so after 12 runs exactly the
     // bound of them hold a slot and the other nine were refused at the bound. This reads the count, not how long a run took
     // (a refusal that took 15 ms or more on a busy machine was once read as "no run was refused", #1834).
     assert_eq!(
@@ -461,6 +466,37 @@ fn runs_that_leave_a_child_holding_the_pipe_cannot_grow_the_reader_threads_witho
         3,
         "the first three runs hold their reader slots and no more were let in"
     );
+}
+
+/// #1692 item 6: the bound is on readers that outlive their run (a descendant holding the pipe), not on runs in flight,
+/// so more parallel healthy runs than the bound are all answered.
+#[test]
+fn more_parallel_healthy_runs_than_the_reader_bound_are_all_answered() {
+    static LIVE: AtomicUsize = AtomicUsize::new(0);
+    let d = dir("parallel");
+    fs_write(&d.join("t"), TABLE);
+    let ps = fake_ps(
+        &d,
+        &format!("sleep 0.3\ncat '{}'\nexit 0\n", d.join("t").display()),
+    );
+    let program = ps.program.clone().unwrap();
+    let pre = ps.pre_args.clone();
+    let handles: Vec<_> = (0..12)
+        .map(|_| {
+            let (program, pre) = (program.clone(), pre.clone());
+            std::thread::spawn(move || run_ps_gated(&program, &pre, &["-A"], LIMITS, &LIVE, 3))
+        })
+        .collect();
+    let answered = handles
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .filter(Option::is_some)
+        .count();
+    assert_eq!(
+        answered, 12,
+        "healthy runs in flight are not leaked readers"
+    );
+    assert_eq!(LIVE.load(Ordering::SeqCst), 0, "every slot is given back");
 }
 
 #[test]
@@ -519,4 +555,55 @@ fn the_missing_process_table_is_one_fixed_line_and_a_present_one_says_nothing() 
     assert_eq!(no_process_table_notice(&PS_CANDIDATES), None);
     assert!(!NO_PROCESS_TABLE.contains('\n') && !NO_PROCESS_TABLE.contains('\u{2014}'));
     assert!(NO_PROCESS_TABLE.contains("/bin/ps") && NO_PROCESS_TABLE.contains("/usr/bin/ps"));
+}
+
+/// #1692 item 5 (mutant M6): `run_ps` itself waits for the reader at least `HAND_OVER` past the deadline. `ps` prints the
+/// table and exits about 50 ms before the 1 s deadline, but a child holds the pipe until 70 ms after `ps` is gone: the reader
+/// ends after the deadline, within the 100 ms hand-over. `recv_output` alone is pinned above; this pins the call in
+/// `run_ps`. It is a timing test, so a run that a busy machine spoiled is tried again (the mutant fails every time).
+#[test]
+fn run_ps_gives_a_ps_that_exited_cleanly_the_hand_over_to_finish_its_output() {
+    let d = dir("hand-over-run");
+    fs_write(&d.join("t"), TABLE);
+    let ps = fake_ps(
+        &d,
+        &format!(
+            "(while kill -0 $$ 2>/dev/null; do sleep 0.01; done; sleep 0.07) &\ncat '{}'\nsleep 0.95\nexit 0\n",
+            d.join("t").display()
+        ),
+    );
+    let limits = Limits {
+        timeout: Duration::from_secs(1),
+        cap: 1 << 20,
+    };
+    let program = ps.program.as_deref().unwrap();
+    let got = (0..5)
+        .find_map(|_| run_ps(program, &ps.pre_args, &["-A"], limits))
+        .expect("no run of five was given the hand-over");
+    assert_eq!(got, TABLE);
+}
+
+/// #1692 item 5 (mutant M5): `run_ps` is bounded by `MAX_LIVE_READERS` (the gated tests pick their own bound, so a `run_ps`
+/// passing `usize::MAX` survived). The test takes every slot of the process-wide `LIVE_READERS` for the length of one call
+/// and gives them back at once (also on a panic). A refused run returns before it starts anything, so the window is a few
+/// microseconds and spawns no child; the mutant is not refused, starts the fake `ps` and gets a table.
+#[test]
+fn run_ps_refuses_a_run_when_the_production_reader_slots_are_all_taken() {
+    struct Taken(usize);
+    impl Drop for Taken {
+        fn drop(&mut self) {
+            LIVE_READERS.fetch_sub(self.0, Ordering::SeqCst);
+        }
+    }
+    assert_eq!(MAX_LIVE_READERS, 16);
+    let d = dir("production-bound");
+    fs_write(&d.join("t"), TABLE);
+    let ps = fake_ps(&d, &format!("cat '{}'\n", d.join("t").display()));
+    let program = ps.program.as_deref().unwrap();
+    let got = {
+        let _taken = Taken(MAX_LIVE_READERS);
+        LIVE_READERS.fetch_add(MAX_LIVE_READERS, Ordering::SeqCst);
+        run_ps(program, &ps.pre_args, &["-A"], LIMITS)
+    };
+    assert_eq!(got, None, "a run at the bound must be refused");
 }

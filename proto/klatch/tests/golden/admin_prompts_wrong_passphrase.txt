@@ -28,6 +28,16 @@ admin passphrase to approve `admin allow m --room r [store <HOME>/rooms.db]`:
 Error: wrong passphrase; nothing was done
 (ended: refused)
 
+### $ klatch admin release-claim r src/a.rs
+admin passphrase to approve `admin release-claim r src/a.rs [store <HOME>/rooms.db]`: 
+Error: wrong passphrase; nothing was done
+(ended: refused)
+
+### $ klatch admin close-ask r 1
+admin passphrase to approve `admin close-ask r 1 [store <HOME>/rooms.db]`: 
+Error: wrong passphrase; nothing was done
+(ended: refused)
+
 ### $ klatch admin label r private
 admin passphrase to approve `admin label r private [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
@@ -100,6 +110,11 @@ Error: wrong passphrase; nothing was done
 
 ### $ klatch admin lease-grace 60
 admin passphrase to approve `admin lease-grace 60 [store <HOME>/rooms.db]`: 
+Error: wrong passphrase; nothing was done
+(ended: refused)
+
+### $ klatch admin crossing-cap 5
+admin passphrase to approve `admin crossing-cap 5 [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
 (ended: refused)
 

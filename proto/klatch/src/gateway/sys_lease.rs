@@ -187,6 +187,26 @@ mod tests {
     }
 
     #[test]
+    fn a_record_the_harness_removed_at_exit_is_not_a_verdict() {
+        // #1314: Claude Code removes `<pid>.json` when a session exits (seen on a live registry: only running pids
+        // keep a record). So a session that ended without running SessionEnd (a background session the daemon
+        // stopped) reads as "not in the registry", the same answer as another machine, a bot or a harness with no
+        // such registry. That is `None`, never `Gone`, so its claims keep their TTL: nothing here can tell an ended
+        // Claude Code session from one that was never probeable. Before that changes, a member bound to a Claude
+        // Code session must be told apart first.
+        let h = home("removed");
+        record_for_this_process(&h, "sess-2");
+        let src = SysLeaseSource::under_home(&h);
+        assert_eq!(
+            src.observe("m", "sess-2", 5_000).unwrap().verdict,
+            Verdict::Gone
+        );
+        std::fs::remove_file(h.join(format!(".claude/sessions/{}.json", std::process::id())))
+            .unwrap();
+        assert!(src.observe("m", "sess-2", 5_000).is_none());
+    }
+
+    #[test]
     fn a_registered_process_that_is_not_the_harness_reads_as_gone() {
         // the real path end to end: registry file, ps identity (this test binary is not named claude), verdict
         let h = home("gone");

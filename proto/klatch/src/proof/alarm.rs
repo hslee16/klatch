@@ -113,25 +113,54 @@ pub(super) fn backfilled<S: PolicyStore + ?Sized>(
     times: &[i64],
     now: i64,
 ) {
-    // `times` holds at most CEILING stamps, so a window that starts below CEILING ends below twice that: exact
-    let cap = 2 * CEILING;
-    let write = |s: &S| -> crate::domain::Result<()> {
-        let before = s.audit_census(&query(now, cap)).map(|c| c.0).ok();
-        for at in times {
-            s.record_audit(&NewAudit::new(FAILED, target, text), *at)?;
-        }
-        if let Some(before) = before
-            && before < CEILING
-            && let Ok((n, terminals)) = s.audit_census(&query(now, cap))
-            && n >= CEILING
-        {
-            s.record_audit(&NewAudit::new(ACTION, "alarm", &detail(n, terminals)), now)?;
-        }
-        Ok(())
+    let job = Backfill {
+        target,
+        text,
+        times,
+        now,
     };
-    if store.atomically(&mut || write(store)).is_err() {
+    if store.atomically(&mut || job.write(store)).is_err() {
         for at in times {
             let _ = store.record_audit(&NewAudit::new(FAILED, target, text), *at);
         }
+    }
+}
+
+/// One settlement of earlier failures: the rows to write and the moment the window ends.
+struct Backfill<'a> {
+    target: &'a str,
+    text: &'a str,
+    times: &'a [i64],
+    now: i64,
+}
+
+impl Backfill<'_> {
+    /// The census as the doctor reads it at `now`. `times` holds at most CEILING stamps, so a window that starts below
+    /// CEILING ends below twice that: exact.
+    fn census<S: PolicyStore + ?Sized>(&self, s: &S) -> crate::domain::Result<(u64, u64)> {
+        s.audit_census(&query(self.now, 2 * CEILING))
+    }
+
+    /// The rows, then the alarm row when the window went from below `CEILING` to `CEILING` or more across them.
+    fn write<S: PolicyStore + ?Sized>(&self, s: &S) -> crate::domain::Result<()> {
+        let before = self.census(s).map(|c| c.0).ok();
+        for at in self.times {
+            s.record_audit(&NewAudit::new(FAILED, self.target, self.text), *at)?;
+        }
+        if let Some((n, terminals)) = self.crossing(s, before) {
+            s.record_audit(
+                &NewAudit::new(ACTION, "alarm", &detail(n, terminals)),
+                self.now,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The count and terminals after the rows, when the window was readable and below `CEILING` before and is at or above
+    /// it now. The second census is read only when the first one said "below".
+    fn crossing<S: PolicyStore + ?Sized>(&self, s: &S, before: Option<u64>) -> Option<(u64, u64)> {
+        before.filter(|b| *b < CEILING)?;
+        let (n, terminals) = self.census(s).ok()?;
+        (n >= CEILING).then_some((n, terminals))
     }
 }

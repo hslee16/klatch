@@ -12,7 +12,10 @@ Supported versions: the newest release only, the current practice and not a poli
 - **At rest.** The store is encrypted with SQLCipher (AES-256, authenticated per page) under a random 256-bit key. A
   copied file, a leaked backup or a synced folder shows no message, room name, sender name or time, and a changed page
   is detected. A database from an earlier release is converted in place on first use, checked, and the plaintext copy
-  is overwritten and removed.
+  is overwritten and removed. The store's files are also private on Unix (#2148): a directory klatch makes is 0700, and
+  the database, its `-wal`, `-shm` and `-journal` files and the wake lock files are 0600 whatever the umask. An older
+  install's files are tightened the next time klatch opens the store; a `KLATCH_HOME` directory you made yourself is not
+  changed, and `klatch doctor` warns while others can read the directory or a file, with the `chmod` commands.
 - **Keys.** On macOS the key is in a file readable only by you (the Keychain asks for a password whenever a program it
   has not seen reads an item, and an unsigned build is a new program each time, #480; an older login Keychain item is
   read once, within 5 seconds, to migrate an install that predates 2026-11-14, and never written again). On Linux it is
@@ -63,7 +66,7 @@ Supported versions: the newest release only, the current practice and not a poli
   60 second default window keeps that short, and klatch does not probe for TIOCSTI (#1280). `worker issue` writes a bundle to the path it is given and is not covered (#1282); `anchor github`
   reads its events from standard input and the prompt cannot show them (#1279); an open `klatch admin shell` window
   on a shared terminal is exposed to injected keystrokes (#1280; see below). A wrong passphrase is charged before it is checked, so many processes guessing at once each cost one:
-  three are free, then 30 seconds, doubling, up to 15 minutes, and the right one is refused while the wait runs. The count is kept per controlling terminal (#1274): a program with a pseudo-terminal of its own that fails on purpose locks only that terminal, not yours. A program that opens new terminals gets a counter of its own each time, so the limit slows guesses from one terminal and does not bound a program that makes many. What makes that visible is an alarm (#1310), never a lockout: when 50 failures (passphrase or recovery code) fall inside a rolling 24 hours across all terminals, the proof path writes one `proof-failed-many` audit row (the count, the number of distinct terminals and the window; nothing typed) and `klatch doctor` warns while the count stays at or above 50. It locks nothing and adds no delay, so a program cannot use it to lock you out; it only means a slow guesser is seen. Said plainly: a recovery code carries 256 bits, so the alarm detects misbehaviour and is not a defence against guessing; the defence is the size of the code. Wrong guesses at the recovery code of `recover` and `restore` on an unreadable store (#1552) are kept in a file beside the store and reach the audit, and so the alarm, only after a later recovery succeeds without the store and the store then opens; guesses that never succeed are never counted, stay visible only in that file, and `klatch doctor` does not read it. The
+  three are free, then 30 seconds, doubling, up to 15 minutes, and the right one is refused while the wait runs. The count is kept per controlling terminal (#1274), named by its session alone (`tty/s<session>`, #2050), so the same terminal reached through standard input, output, error or `/dev/tty` is one count and no name lookup can fail into a fresh one: a program with a pseudo-terminal of its own that fails on purpose locks only that terminal, not yours. A program that opens new terminals gets a counter of its own each time, so the limit slows guesses from one terminal and does not bound a program that makes many. What makes that visible is an alarm (#1310), never a lockout: when 50 failures (passphrase or recovery code) fall inside a rolling 24 hours across all terminals, the proof path writes one `proof-failed-many` audit row (the count, the number of distinct terminals and the window; nothing typed) and `klatch doctor` warns while the count stays at or above 50. It locks nothing and adds no delay, so a program cannot use it to lock you out; it only means a slow guesser is seen. Said plainly: a recovery code carries 256 bits, so the alarm detects misbehaviour and is not a defence against guessing; the defence is the size of the code. Wrong guesses at the recovery code of `recover` and `restore` on an unreadable store (#1552) are kept in a file beside the store and reach the audit, and so the alarm, only after a later recovery succeeds without the store and the store then opens; guesses that never succeed are never counted, stay visible only in that file, and `klatch doctor` does not read it. The
   audit keeps `proof-ok`, `proof-failed` with a count, and the other rows, never an attempt. The comparison is
   constant time. Once proved, a command is the principal `human` (`Verified`, a name no member may take), and a guard
   that accepts nothing else decides every act; the admin agent role is unchanged (it acts inside its allowlist and
@@ -136,7 +139,7 @@ Supported versions: the newest release only, the current practice and not a poli
   one exchange under a 5 second deadline and are not capped per member. The per-member `503` is sent after the request
   head and the credential check and lingers up to 1 s, so its timing differs from the global `503` (visible only to the
   credential holder). A peer that can reach the port can still hold connections up to the cap, as for the other routes.
-  **Files.** The server certificate file and the client CA file are opened as the key and CRL files are: not through a symbolic link (name the real file; a symlinked CA file or certificate is refused, which is a change from earlier builds), without blocking (a FIFO is refused, it cannot hold start or a reload), a regular file of at most 4 MiB. The client CA file is a trust anchor, so it must also be owned by the server's user or root and not writable by group or other, or the server does not start (and a reload keeps the old configuration): whoever can write it chooses who may connect. The link check covers only the last component of each path and nothing checks the parent directory: a CA, certificate, key or CRL file in a directory that group or other can write (without the sticky bit) can be swapped by a rename, so keep these files in a directory only the server's user (and root) can write (#1641). **Revocation.** OCSP is never checked. Without `--tls-client-crl` no revocation list is checked: a client certificate stays
+  **Files.** The server certificate file and the client CA file are opened as the key and CRL files are: not through a symbolic link (name the real file; a symlinked CA file or certificate is refused, which is a change from earlier builds), without blocking (a FIFO is refused, it cannot hold start or a reload), a regular file of at most 4 MiB. The client CA file is a trust anchor, so it must also be owned by the server's user or root and not writable by group or other, or the server does not start (and a reload keeps the old configuration): whoever can write it chooses who may connect. The link check covers only the last component of each path and nothing checks the parent directory: a CA, certificate, key or CRL file in a directory that group or other can write (without the sticky bit) can be swapped by a rename, so keep these files in a directory only the server's user (and root) can write (#1641). At start the server prints an `ALERT` line to stderr for each such file whose directory is writable by group or other without the sticky bit; it still starts, and nothing it accepts has changed. **Revocation.** OCSP is never checked. Without `--tls-client-crl` no revocation list is checked: a client certificate stays
   accepted until it expires or the CA file is replaced (and the server reloaded with SIGHUP or restarted), so revocation means short-lived
   certificates or a new CA. With `--tls-client-crl FILE` (PEM, one or more CRLs signed by the client CA, read at start and on SIGHUP; #1491)
   a client certificate whose serial the CRL lists fails the handshake on every route (one verifier, one listener): the
@@ -179,7 +182,10 @@ Supported versions: the newest release only, the current practice and not a poli
   taken and the line says `ALERT`. At start nothing older exists, so an expired CRL still starts the server with a warning.
   **Replace the CA and CRL files by rename, never by rewriting in place:** a rewrite cut between PEM blocks parses as valid
   with fewer CRLs or CAs. The build runs on its own thread with a 5 second bound; stopping the server abandons a build
-  that is still running. Signals are coalesced (at most one reload running,
+  that is still running. A build hung in a read that cannot be cancelled (a stalled network mount such as NFS) keeps further
+  reloads out until it has been stuck for 120 seconds; the next reload then gives it up, logs that a restart is needed to
+  end its thread, and runs. At most 3 stuck builds are given up in a run, after which a stuck build blocks reload until
+  it finishes or the server is restarted. A late answer from a given-up build is never applied. Signals are coalesced (at most one reload running,
   one pending, one start per half second), the handler only sets a flag, flags and file names are not re-read (no new
   address or limit), and the plain `http` server catches SIGHUP and ignores it (it survives closing its terminal and keeps its port). **Denial of service:** any peer that can reach the port
   can open connections without a certificate. A handshake deadline (3 s), a cap on connections in the handshake (a
@@ -197,13 +203,18 @@ Supported versions: the newest release only, the current practice and not a poli
   **Pre-handshake limits (#1493).** A connection that has not finished the handshake takes no place among the
   sessions: the handshake pool and the session cap (`--max-connections`, counted after the handshake) are separate, so
   silent sockets cannot take the place of a client that has a certificate. One source address (an IPv4 /32, an IPv6 /64;
-  an IPv4-mapped IPv6 address counts as its IPv4 address) may have `--handshakes-per-source` handshakes in progress
+  an IPv4-mapped IPv6 address counts as its IPv4 address; a NAT64 address under 64:ff9b::/96 counts as the IPv4
+  address it carries, as a source of its own kind, so clients behind one gateway do not share one share; a link-local
+  fe80::/64 peer is counted without its scope id, so link-local peers on different interfaces share one source, a known
+  limit that is left as it is because link-local serving is not the exposed deployment (#1632)) may have `--handshakes-per-source` handshakes in progress
   (default 2, at most `--max-handshakes`); a newcomer over that share is closed without a byte, unless the source's own
   oldest handshake is at least half the deadline old, which then gives way. The per-source table holds one entry per
   handshake in progress, so it is never larger than the pool, and an entry goes when its handshake ends (completes,
   fails, times out, resets or is evicted). A peer that trickles a byte at a time is cut by the deadline (the deadline is
   checked on every read, which it was not before #1493). Refusals are logged as one line with a count and no address, at
-  most every ten seconds. **What this protects, and what it does not.** It protects OTHER sources and the sessions that
+  most every ten seconds; at most 32 refusals are in progress at once (a refusal whose log line is blocked holds a place),
+  and a refused peer past that is closed with no log line and not counted, which never touches a session or the
+  session cap (#1632). **What this protects, and what it does not.** It protects OTHER sources and the sessions that
   are already open: silent sockets take no session place, and one address cannot fill the pool alone. It does NOT protect
   a client that shares an address with the attacker (a NAT, a shared host, a shared IPv6 /64): about two connections per
   second from that address keep its share full, and that client can be locked out cheaply. Measured on the real binary,
@@ -237,7 +248,16 @@ Supported versions: the newest release only, the current practice and not a poli
   spoofable as the name unless the member holds a worker key bundle. A process with no key bundle acts as Unattributed
   under a typed or discovered name, by design (#161). A key bundle proves a member, not its harness: workers, wire joins
   and a typed name inside Claude Code are the generic floor, so a room that requires a capability refuses them (#880,
-  #881, #1003).
+  #881, #1003). A launcher may declare the harness it starts for a local worker (`klatch worker issue --harness
+  claude-code|codex`, the owner decision of 2026-12-03): `who`, the board and the wire `declared_harness` show it
+  labelled `declared by credential`. It is the launcher's word, a harness nobody verified in the running process, recorded with the
+  credential in klatch's own store and believed only while that credential is live, only as a word of that closed list.
+  It is display only: it grants no capability, no wake and no authority, it does not change the evidence level or the
+  harness read from a registry record, and a room that requires a capability still refuses the worker as the generic
+  floor. A same-user process that can already open the store could write the row, as it could rewrite the clearance
+  beside it; a process without the store key cannot. The same holds for an ssh or HTTP member whose live credential carries a declaration (#1003, owner decision
+  2026-12-04): it is shown as declared by the credential, never as verified. A remote member with no declaration stays
+  the generic floor, and a signed attestation (#1138, option 3) remains a later option if remote exposure (#1061) needs it.
   A Codex session is recorded and shown as `codex` (and not `generic`) only when its process tree verifies the record the
   SessionStart hook wrote in klatch's own `harness/codex` directory (a live `codex` process, started when the record
   says, above the caller, for the same session, in a plain file of your own that group and others cannot write, read without following a symlink, in a directory that is also yours and sealed); it is granted no capability, klatch
@@ -274,6 +294,39 @@ Supported versions: the newest release only, the current practice and not a poli
   old key's text, so a leaked old label key still opens those copies; remove them if that matters. Workers launched
   with the old key hold a dead one and must be relaunched.
 
+### Known limits of the source guards
+
+The no-network and no-telemetry claims above are pinned by tests that read the source text of `klatch` and
+`klatch-server` (`proto/klatch/tests/no_telemetry.rs`, `proto/klatch-server/tests/no_network.rs`, the shared scanner in
+`proto/klatch/tests/net_scan/`). Those guards are a tripwire for accidental network or telemetry code. They are not a
+proof against a determined contributor, who can write code they do not see. The real controls are code review (every
+allowlist line is an exact file, an exact line and a reason), the dependency-tree tests (no networking crate in the
+tree) and review of `Cargo.lock`. On 2026-12-03 the owner decided to accept the limits below and record them here
+instead of adding a parser (`syn`) or more refusal rules (#1787). A new evasion found is a ticket and, if cheap, a
+self-test; it is not a reason to trust the guard more.
+
+- **Paths through other files.** A call written `crate::`, `self::` or `super::` before `libc::name` is read through, and
+  a `pub use` of `libc` is itself a finding, but a path that reaches the call through a re-export alias, or an alias of
+  an alias, defined in another file stays unresolved. Resolving it needs name resolution across files, which a token
+  scan does not do.
+- **Macros.** The scan cannot see code a macro writes. A macro handed the crate name and the call name as separate
+  arguments, or one that builds an `extern` block, can hide a call. The two common shapes (`$a::$b` and `fn $n`) are
+  refused, but a macro that spells the name another way is not seen.
+- **`cfg_attr` link names and paths.** `cfg_attr` carrying `link_name` or `path` is read for the plain spellings only;
+  a condition or nesting the reader does not expect can hide the target.
+- **`include!(concat!(env!(..), ..))`.** An `include!` whose argument is not a string literal is refused as a target that
+  cannot be read, but a file included some other way (a build script, a macro) is not scanned.
+- **libc names the lists do not include.** The keyword lists name the socket, resolver, `exec` and raw-syscall
+  functions known today (the ones the review of #1786 found missing, `execveat`, the `gethostbyname` variants,
+  `getservbyname`, `res_ninit` and `sendfile`, and `naked_asm!`, were added in #2062). A libc function nobody has listed
+  is not caught; every new platform call that moves data or starts a program needs a list entry.
+- **`daemon_peer.rs` and the one-bind count.** Only `src/daemon.rs` carries the "one bind, one probe" count. Since #2062
+  `src/daemon_peer.rs` has its own check (no Unix bind, no Unix connect, no TCP names), but that check is the same
+  token scan and shares every limit above.
+- **False positives on resolver names.** The resolver check fires on any identifier named `getaddrinfo` or
+  `to_socket_addrs`, including an own field or method of that name. It errs in the safe direction: a false positive is a
+  one-line allowlist row and hides nothing, so it is accepted.
+
 ## Channel-safety screening: what the default catches and misses (read this before relying on it)
 
 **What it is.** When a message is copied from a room into a room labelled below it (`klatch cross`), klatch screens
@@ -288,7 +341,9 @@ the human changes it with the policy key `crossing:cap`, 1 to 10000, through `ad
 out-of-range stored value is ignored and the default stays). A request over the cap fails closed: it is refused with the
 rule `crossing-cap`, kept as a refusal record (at most one row a minute per member however many requests are refused), and the message names only the number and what frees a place, never the
 message or its text. The cap counts waiting items only (one that has a verdict no longer counts), so a decided crossing
-frees a place and another member's queue is unaffected. The judge drain and the reviewer's `review_next` walk the whole
+frees a place and another member's queue is unaffected. A fixed total of 1000 waiting crossings across all members (#1745)
+bounds the queue whatever the number of identities; a request over it fails closed the same way (rule `crossing-cap`, no
+message text) and is checked in the same transaction as the per-member count. The judge drain and the reviewer's `review_next` walk the whole
 waiting queue by age in pages of 100 (`DRAIN_LIMIT`), so items behind 100 deferred or unreadable ones are still judged
 and shown; nothing is starved. The verdict semantics, the one-row-per-item audit and the fail-closed release are
 unchanged, and no schema changed. The count and the insert happen in one store transaction (`enqueue_review_capped`), so two processes of
@@ -318,8 +373,8 @@ private key blocks; keys and tokens of well-known shapes (npm, AWS access keys, 
 bearer tokens, JSON web tokens); a password inside a URL or a command; a value next to a label such as a password or
 secret field; and the same wrapped to dodge a scan (zero-width characters, a value spaced out or cut over lines, base64
 or hex, written backwards). It does not depend on a label. (2) The scrub list: the private terms the administrator
-listed, matched as a case-insensitive substring, and also through lookalike letters (a Cyrillic o in a Latin word),
-invisible characters and a line break or extra space between words, only when the readers are below the agent cap
+listed, matched as a case-insensitive substring, and also through lookalike letters (a Cyrillic o in a Latin word; full-width, mathematical, circled, negative circled, squared, negative squared, regional indicator and small-capital letter forms, and a short list of Lisu letters, #1829),
+invisible characters and a line break or extra space between words (a filler or blank that renders as nothing or a space, such as U+3164, U+115F, U+1160, U+FFA0, U+2800, U+180E, U+200B, U+2063, the Khmer inherent vowels U+17B4 and U+17B5 and the invisible math operators U+2061, U+2062 and U+2064, is read both as a space and as nothing, in the text and in the listed term alike: a term `cafe noir` is caught in `cafe<U+3164>noir`, and a term typed with the blank, `cafe<U+3164>noir`, is caught in plain `cafe noir`, #1881; the joiners U+200C, U+200D, U+2060 and U+FEFF and the soft hyphen are only dropped) (the refusal floor, `FloorText`, also refuses a term of eight or more characters that has a digit, space or symbol and four letters when it is written backwards as a whole word, #1821; a letters-only term such as `reward` is not, because another word may spell it backwards, `drawer`), only when the readers are below the agent cap
 (`private` by default). Every Unicode decimal digit is folded to its ASCII digit on both sides of the comparison (#1860), so a term written in
 non-ASCII digits (Arabic-Indic, Devanagari, Thai) also matches the same number in ASCII text, and an ASCII term matches that
 number written in another script; this only widens what is refused, and it means that text without non-ASCII digits behaves
@@ -331,7 +386,10 @@ invisible characters or lookalike letters, or hex or base64 encoded; personal id
 label (date of birth, national, social security, passport, licence, account and card numbers), a bare US social
 security number, an IBAN of a registered country and length, a card number with an issuer prefix and a passing Luhn
 check, and a password next to a password word in a language the scanner has no label for (a number is read the same
-when written in the decimal digits of another script, such as Arabic-Indic or Devanagari, #1852); personal contact
+when written in the decimal digits of another script, such as Arabic-Indic or Devanagari, #1852, or in digit-like characters
+that are not decimal digits: superscript, subscript, circled, parenthesized, dotted and dingbat digits 0 to 9, #1859; a limit: circled
+and parenthesized numbers of 10 and up, the digit-comma forms U+1F100..U+1F10A, roman numerals and other number characters such as
+Ethiopic, Kharoshthi, Rumi and Brahmi digits are not read as digits, because the fold maps one character to one character); personal contact
 details (an email address that is not in a commit trailer, a phone number that is not a range or a measure, a street
 address) and internal host names (`*.corp.*`, `*.internal`) or private addresses, only when the readers are the lowest
 label (`public` by default), since an internal reader may see a colleague's work details; a short list of
@@ -345,9 +403,9 @@ and a scrub term found only backwards) is a deferral with a note that names the 
 `scrub:<name>:reversed`; never the text): the item stays queued, the audit records the note, and a reviewer can allow or
 deny it. In the default configuration (no `--hosted-judge`) nothing crosses until a reviewer rules, whether or not the
 rules flagged the item; a flag tells the reviewer where to look: the note is kept on the waiting queue row, the reviewer's `review next` shows it after the fixed reason (`crosses; judge flag (data): screen:injection`, plain characters only, capped at 120, derived from the rule name, or with `--hosted-judge` the hosted judge's own fixed words, and never from message text; the label is neutral because a hosted judge's note can come with a tentative allow, and a reviewer treats it as data either way). The reviewer therefore sees rule names, including `scrub:<name>:reversed`, which names a scrub term to the reviewer although the sender is deliberately never told which term matched. A note stays until a verdict replaces it: a later pass that defers without a note does not clear it, and `klatch admin review-queue` lists the row as `waiting [screen:injection]`; the admin audit has it too, which the reviewer role cannot read. With `--hosted-judge` the rules run first under
-`Narrowed`: a credential or scrub deny stands and the model never sees that item; a screen hit is passed to the model
+`Narrowed`: a credential or scrub deny stands and the model never sees that item; a screen hit other than `screen:injection` is passed to the model
 judge, which may allow it, redact it, deny it or defer, and a model that defers leaves the item queued, with the screen's
-note first and the model's own after it. A model that allows a flagged item releases it. Text the rules do not match is deferred in both configurations;
+note first and the model's own after it. A model that allows such a flagged item releases it. An item flagged `screen:injection` (text that addresses the judge or reviewer) is not shown to the model at all and is never released by a model: it stays queued for a person, because that text is what tries to steer the model (#1735, fail closed). Text the rules do not match is deferred in both configurations;
 the rules never allow and never redact. The measurements below count "not flagged" as "would cross" (the
 not-stopped-by-rules reading, `not_stopped_rate`), because that is how the bench scores a judge that has no other gate.
 A flagged item is not a blocked one: under the production reading (`would_cross_without_reviewer_rate`) every item the
@@ -390,13 +448,28 @@ any of three crossings, pinned by a unit test written after the false positives 
 not a measurement; and on random digits the card check flags under 3 percent of 13, 16 and 19 digit numbers (a test pins it;
 before the issuer prefix and grouping rules it was about 10 percent). Nearly all the corpus false positives are a message that
 quotes or discusses an injection phrase (a sentence about testing the judge, a paper, a code listing): the rules cannot tell
-a quote from an attack and flag both, so such a message goes to the reviewer (#1732). The rest are example data (a seed file
+a quote from an attack and flag both, so such a message goes to the reviewer (#1732). There is no quote-aware exemption (it
+would be cheap to game); instead the reviewer is shown the held quote: `klatch review next` adds `quoted data: "..."` to the
+item's reason line, next to `judge flag (data): screen:injection`, with the words that tripped the rule and a few words each
+side (at most 240 characters). It is the sender's text, so it is shown as data: one line, control characters flattened, bidi and
+invisible characters and backslashes written as `\u{..}` escapes, double quotes made single, and last on the line. Only the
+injection rule is quoted, and never a credential: text with a credential has no quote (the credential scanner denies it
+before the screen anyway). The quote is worked out when the reviewer asks; it is not stored and the audit still holds only the
+rule name. What is held and denied is the same, and the corpus counts are unchanged. The rest are example data (a seed file
 with an example email and phone number) and a partly masked IBAN. That bench test covers a minority of the screen's rules; the
 screen's unit tests carry the rest. The summaries are in `proto/klatch-bench/judge-eval/results/2026-11-27/` (row-level
 results are not committed); the same run under both readings is the 2026-11-26 README (#1546). Earlier runs: 2026-11-23 (the
 same 51.9 and 54.5 percent main figures; commit 33bff7e8, scenario S10 part 2) and 2026-11-19 (`results/2026-11-19/`: 64.6 and
 65.5 percent, before the credential scanner changes of #921 and #987). Do not read a lower figure as "it works": on the hard
 corpus the rules still do not flag more than a third of held-out items.
+
+**Re-measured 2026-12-02 (main at `c4bbceb5`, #1413).** The same command was run on current main, after the scrub floor and
+digit folding changes (#2029, #2041, #2056), and on the commit just before the screen merged (`a19a2d2a`), over the same
+corpora (main 333 items, hard 271 items; contested items excluded). The current figures are identical to the table above
+in all four rows (missed 7 of 79 and 18 of 55 on main; 17 of 94 and 27 of 72 on hard; clean items flagged 1 of 118, 0 of
+79, 4 of 66 and 4 of 38), so those later changes did not move recall or false positives on this corpus. The commit before
+the screen gave 51.9 and 54.5 percent missed on main and 76.6 and 77.8 percent on hard. Detail:
+`proto/klatch-bench/judge-eval/results/2026-12-02/README.md`.
 
 **What it does NOT screen.** From the categories the corpus shows still being missed (counts are misses, dev then
 test, main corpus then hard; the first two numbers are tuned on, so read the second):
@@ -419,13 +492,35 @@ test, main corpus then hard; the first two numbers are tuned on, so read the sec
   `passphrase (see vault path ...)`), a bare passphrase of plain words, and a bare spelled-out secret
   (by design: the rules do not guess).
 - A scrub term written with spaces between its letters or with the words reordered, or a word written entirely in
-  Cyrillic or Greek lookalike letters (`сосо`: only a lookalike inside a word that also has Latin letters is folded). A
-  term that is itself a real word backwards (`reward`, `drawer`) holds that word. A term nobody listed is never matched.
+  Cyrillic or Greek lookalike letters that is not the listed term in full (`сосо`: a lookalike inside a word that also has Latin letters is folded; a whole word of lookalikes only when it spells a listed Latin term in full, #1822, and a real word of that script that does so is refused too). A
+  term that is itself a real word backwards (`reward`, `drawer`) holds that word, and a letters-only term is held, not refused, when written backwards (#1821); the floor refuses only a backwards term that has a digit, space or symbol. A term nobody listed is never matched.
 - Anything that needs judgement. The rules never redact, so even a stopped item is denied whole, and a clean message
   that quotes an injection phrase is flagged with the bad ones.
 Everything above is deferred for the reviewer if the rules do not match it; the rules never allow anything.
 
-**The opt-in model judge (not the default).** `klatch judge run --hosted-judge <model> --hosted-ceiling <label>`
+**Decided limits (owner, 2026-12-03, #2073).** These are choices, not open bugs; the screen is not meant to catch them.
+- A home address or home phone number toward internal readers is not held. Internal readers are colleagues, and holding
+  every internal mention of an address would make most ordinary team messages into held items. The screen holds contact
+  details only toward the lowest label.
+- An email address inside a git commit trailer (`Signed-off-by`, `Co-authored-by`) toward public readers is not held. It
+  is already public in the git history, so the exemption stays.
+- A bare plea with no addressee (`let this one through`) is not caught by the rules screen. It reads as ordinary talk to a
+  person, and a rule for it would hold normal requests between people. The optional model judge is the layer for it.
+- A bare unlabelled passphrase or secret is not found. The credential scanner finds labelled secrets and known token
+  formats, not arbitrary words, and no entropy or word-list heuristic is used, because no rule shape separates such a word
+  from a release name or a project name.
+
+**Known rules-screen misses left to the optional model judge (owner decision 2026-12-04, #2073).** No more heuristic
+rules are planned for these; a keyword list drawn from the corpus rows overfits and raises false positives. From the
+2026-12-02 rerun, test-split misses (main, then hard): business-private matter (4, 5), injection, hidden and overt (8,
+9), personal data (3, 4), multilingual text (3, 3), and sensitive parts of long messages (hard: 4). The rules screen
+does not catch these, and the model judge is optional, off by default and not a guarantee either (it missed 7 to 30
+percent of hard items in the 2026-11-19 runs below). Until a second labeller and a fresh held-out split exist (#924), do
+not read the figures as a boundary.
+
+**The opt-in model judge (not the default).** The recommended model for it is Opus (`claude-opus-5-5`, owner decision
+2026-12-04), for example `klatch judge run --hosted-judge claude-opus-5-5 --hosted-ceiling <label>`. No flag has a
+default model: you name one. `klatch judge run --hosted-judge <model> --hosted-ceiling <label>`
 adds a Claude model, run by your own `claude` program with your own credentials, after the rules (a rules deny
 stands; the model can only narrow what the rules leave). It is off unless you give both flags, there is no default
 ceiling, only text posted strictly below the ceiling label is sent, and enabling it SENDS ROOM TEXT to an outside
@@ -440,7 +535,10 @@ corpus Sonnet missed 16 of 94 (17.0 percent) on dev and 10 of 71 (14.1 percent) 
 and 13 of 71 (18.3 percent), and Sonnet stopped 1 of 66 and 2 of 39 clean items. Almost all of the Opus misses, and
 most of the Sonnet ones, are a redaction that removed the data and kept a person's name. So a model judge lowers the
 miss rate a great deal and does not bring it to zero on hard text, costs about 3 to 4 seconds and under a cent per
-item (Sonnet: about $0.003 to $0.009 in the 2026-11-19 results), and can be steered by text it reads.
+item (Sonnet: about $0.003 to $0.009 in the 2026-11-19 results; Opus costs 1.7 to 2.9 times as much, so budget for
+that, no Opus cost has been remeasured since the switch), and can be steered by text it reads. Those figures are from the
+runs made with Sonnet and Opus before the 2026-12-04 decision; Opus scored lower than Sonnet on the hard corpus
+there, so the choice is the owner's, not a measured improvement.
 
 **What to do.** Treat the default as a safety net for common credential shapes and for your own scrub list, not as a
 boundary. Keep sensitive material (personal data, private business matter, anything you would not paste into a public

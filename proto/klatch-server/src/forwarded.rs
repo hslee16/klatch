@@ -56,7 +56,15 @@ fn slot(name: &str) -> Option<usize> {
 
 /// One more, stopping at the top instead of wrapping to zero.
 fn sat_inc(c: &AtomicU64, store: Ordering) {
-    let _ = c.try_update(store, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
+    // A compare-exchange loop: `try_update` needs Rust 1.95 and `fetch_update` is deprecated in its favour, and the
+    // crates declare an older minimum (#2149).
+    let mut seen = c.load(Ordering::Relaxed);
+    while seen != u64::MAX {
+        match c.compare_exchange_weak(seen, seen + 1, store, Ordering::Relaxed) {
+            Ok(_) => return,
+            Err(now) => seen = now,
+        }
+    }
 }
 
 impl Ignored {
@@ -130,8 +138,8 @@ impl Counts {
     /// not be (a request half counted at the first reading has its names in the difference and itself in the one
     /// after), so a name is held to the request difference; what is held back stays unflushed (`plus` moves the baseline by
     /// what a row held, not to the reading) and goes into a later row only once requests arrive without it. Where every
-    /// request carries the name (behind a proxy) a backlog never drains, so the rows are a lower bound for a name over a
-    /// whole run; only the shutdown summary (`Ignored::summary`) has the true total.
+    /// request carries the name (behind a proxy) a backlog never drains while the server runs; the row at shutdown
+    /// reports what is left (`remainder`), so the rows of a run add up to its total.
     pub(crate) fn since(&self, earlier: &Counts) -> Counts {
         let requests = self.requests.saturating_sub(earlier.requests);
         Counts {
@@ -142,6 +150,22 @@ impl Counts {
                     .min(requests)
             }),
         }
+    }
+
+    /// What is left after `earlier` once no request is mid-count (at shutdown, when every connection is done): the same
+    /// difference as `since` but with no name held to the requests, so a name held back by an earlier row (#1702) is
+    /// reported here as the remainder, and the rows of a run add up to the whole-run total. A row of only names
+    /// (`requests=0 forwarded=1`) is a remainder of requests that earlier rows already counted.
+    pub(crate) fn remainder(&self, earlier: &Counts) -> Counts {
+        Counts {
+            requests: self.requests.saturating_sub(earlier.requests),
+            by_name: std::array::from_fn(|i| self.by_name[i].saturating_sub(earlier.by_name[i])),
+        }
+    }
+
+    /// Nothing counted, under any name either.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.is_zero() && self.by_name.iter().all(|n| *n == 0)
     }
 
     /// These counts and `more` added together (saturating): the baseline after a row of `more` was kept.

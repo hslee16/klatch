@@ -188,12 +188,12 @@ fn dm_nudge_line(
         .map(|m| (m.seq, m.sender.as_str(), m.body.as_str()))
         .collect();
     let seqs: Vec<i64> = handed.iter().map(|m| m.seq).collect();
-    let (peer, n) = dm_nudge(me, &rows, &seqs)?;
+    let (peer, n, trigger) = dm_nudge(me, &rows, &seqs)?;
     // a dm between the two that already exists makes the nudge pointless
     if t.who(&dm_room(me, &peer)).is_ok() {
         return None;
     }
-    Some(move_to_dm_nudge(&peer, n, room))
+    Some(move_to_dm_nudge(&peer, n, room, trigger))
 }
 
 /// How many recent messages a waiting helper reads to find the asks it answered (#226).
@@ -442,7 +442,7 @@ pub(super) fn wake_lock(me: &str) -> Result<WakeLock> {
         path: dir.join(format!("wake-{me}.lock")),
         token: format!("{}-{nanos}", std::process::id()),
     };
-    std::fs::write(&lock.path, &lock.token)?;
+    klatch::store::modes::write_private(&lock.path, &lock.token)?;
     Ok(lock)
 }
 

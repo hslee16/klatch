@@ -21,6 +21,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import klatch_client as kc
+from daemon_wait import await_line, open_log
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER_BIN = os.environ.get("KLATCH_SERVER_BIN") or os.path.join(HERE, "..", "..", "proto", "target", "debug", "klatch-server")
@@ -410,24 +411,13 @@ class RealServer(unittest.TestCase):
     @unittest.skipUnless(os.path.exists(SERVER_BIN), "klatch-server is not built")
     def test_a_credential_the_store_does_not_know_is_identity_refused(self):
         home = tempfile.mkdtemp(prefix="klatch-http-")
-        log = tempfile.TemporaryFile("w+")
+        log = open_log()
         env = {"PATH": "/usr/bin:/bin", "HOME": home, "KLATCH_HOME": home, "KLATCH_KEY_DIR": os.path.join(home, "keys")}
         proc = subprocess.Popen([SERVER_BIN, "http", "--listen", "127.0.0.1:0"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
         self.addCleanup(shutil.rmtree, home, True)
         self.addCleanup(proc.wait)
         self.addCleanup(proc.send_signal, signal.SIGKILL)
-        port = None
-        until = time.monotonic() + 60
-        text = ""
-        while port is None and time.monotonic() < until:
-            log.seek(0)
-            text = log.read()
-            m = re.search(r"http listening on 127\.0\.0\.1:(\d+) [^\n]*\n", text)
-            if m:
-                port = int(m.group(1))
-            else:
-                time.sleep(0.02)
-        self.assertIsNotNone(port, "the server never listened; its stderr was:\n" + text)
+        port = int(await_line(proc, log, r"http listening on 127\.0\.0\.1:(\d+) [^\n]*\n", "the server").group(1))
         with self.assertRaises(kc.ApiError) as ctx:
             kc.Client.connect_http(f"http://127.0.0.1:{port}", member="w-1", token="not-a-live-token", connect_timeout=10)
         self.assertEqual(ctx.exception.code, "identity.refused")

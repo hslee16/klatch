@@ -40,6 +40,11 @@ ASK_NAME = re.compile(r"^ask-\d+$")
 PAGE_LIMIT = 50
 
 
+def _row_sender(field):
+    parts = field.split()
+    return parts[0] if parts else field
+
+
 def parse(text):
     """{room: [(seq, ts, sender, body), ...]} from the all-rooms history text."""
     rooms = {}
@@ -52,8 +57,7 @@ def parse(text):
             continue
         m = ROW.match(line)
         if m and cur is not None:
-            sender = m.group(3).split()[0] if m.group(3).split() else m.group(3)
-            rooms[cur].append((int(m.group(1)), int(m.group(2)), sender, m.group(4)))
+            rooms[cur].append((int(m.group(1)), int(m.group(2)), _row_sender(m.group(3)), m.group(4)))
     return rooms
 
 
@@ -87,24 +91,31 @@ def mean(xs):
     return sum(xs) / len(xs) if xs else None
 
 
-def analyse(rooms, min_dm):
-    lobby = rooms.get("lobby", [])
-    working = {n: m for n, m in rooms.items() if is_working_room(n)}
-    # an exchange: two members who together posted 3 or more messages in one room
+def _pair_rooms(rooms):
+    """{(a, b): {room: messages by a or b}} for every pair of members seen in a room."""
     pairs = {}
     for name, msgs in rooms.items():
         who = sorted(members_of(name, msgs))
         for a, b in itertools.combinations(who, 2):
-            theirs = [m for m in msgs if m[2] in (a, b)]
-            pairs.setdefault((a, b), {})[name] = theirs
-    exchanges = 0
-    moved = 0
-    for per_room in pairs.values():
-        if not any(len(m) >= 3 for m in per_room.values()):
-            continue
-        exchanges += 1
-        if any(is_working_room(n) and len(m) >= min_dm for n, m in per_room.items()):
-            moved += 1
+            pairs.setdefault((a, b), {})[name] = [m for m in msgs if m[2] in (a, b)]
+    return pairs
+
+
+def _is_exchange(per_room):
+    return any(len(m) >= 3 for m in per_room.values())
+
+
+def _has_moved(per_room, min_dm):
+    return any(is_working_room(n) and len(m) >= min_dm for n, m in per_room.items())
+
+
+def analyse(rooms, min_dm):
+    lobby = rooms.get("lobby", [])
+    working = {n: m for n, m in rooms.items() if is_working_room(n)}
+    # an exchange: two members who together posted 3 or more messages in one room
+    exchanged = [per_room for per_room in _pair_rooms(rooms).values() if _is_exchange(per_room)]
+    exchanges = len(exchanged)
+    moved = sum(1 for per_room in exchanged if _has_moved(per_room, min_dm))
     dm_msgs = [m for msgs in working.values() for m in msgs]
     rec = {
         "exchanges": exchanges,
@@ -119,23 +130,29 @@ def analyse(rooms, min_dm):
     return rec
 
 
-def agent_from_result(path):
+def _last_json_object(path):
+    """The last line of the file as a dict, or None when unreadable or not an object."""
     try:
         with open(path) as f:
             obj = json.loads(f.read().strip().splitlines()[-1])
     except (OSError, ValueError, IndexError):
-        return {"outcome": "no-result"}
-    if not isinstance(obj, dict):
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+_TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def agent_from_result(path):
+    obj = _last_json_object(path)
+    if obj is None:
         return {"outcome": "no-result"}
     usage = obj.get("usage") or {}
     rec = {}
     if "num_turns" in obj:
         rec["turns"] = obj["num_turns"]
     if usage:
-        rec["tokens"] = sum(
-            usage.get(k, 0) or 0
-            for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-        )
+        rec["tokens"] = sum(usage.get(k, 0) or 0 for k in _TOKEN_KEYS)
     if "total_cost_usd" in obj:
         rec["cost_usd"] = obj["total_cost_usd"]
     if "duration_ms" in obj:
@@ -149,22 +166,73 @@ def agent_from_result(path):
 NUDGE_LINE = re.compile(r"^[ \t]*klatch: you and \S+ exchanged \d+ messages in \S+", re.M)
 
 
+# the trigger marker the line ends with since #2123, "[trigger=crossing_exchange]" or "[trigger=clarification_round]"; the
+# 4-message rule answers before the second-round rule, so only the marker says which fired. An older line has none.
+NUDGE_TRIGGERS = ("crossing_exchange", "clarification_round")
+NUDGE_LINE_REST = re.compile(r"^[ \t]*klatch: you and \S+ exchanged \d+ messages in \S+(.*)$", re.M)
+TRIGGER_MARK = re.compile(r"\[trigger=([a-z_]+)\]\s*$")
+
+
+def count_triggers(text, into):
+    """Add the trigger of every nudge line in `text` to the `into` counts; a line with no known marker is `unmarked`."""
+    for rest in NUDGE_LINE_REST.findall(text):
+        m = TRIGGER_MARK.search(rest)
+        key = m.group(1) if m and m.group(1) in NUDGE_TRIGGERS else "unmarked"
+        into[key] += 1
+
+
+def _block_texts(block):
+    """The texts one tool_result block carries (a string or a list of text blocks); [] for any other block."""
+    if not isinstance(block, dict) or block.get("type") != "tool_result":
+        return []
+    c = block.get("content")
+    if isinstance(c, str):
+        return [c]
+    if isinstance(c, list):
+        return [b.get("text", "") for b in c if isinstance(b, dict) and isinstance(b.get("text"), str)]
+    return []
+
+
 def tool_result_texts(ev):
     """The text of every tool_result block in a stream-json `user` event (a string or a list of text blocks)."""
     msg = ev.get("message")
     content = msg.get("content") if isinstance(msg, dict) else None
     if not isinstance(content, list):
         return []
-    out = []
-    for block in content:
-        if not isinstance(block, dict) or block.get("type") != "tool_result":
-            continue
-        c = block.get("content")
-        if isinstance(c, str):
-            out.append(c)
-        elif isinstance(c, list):
-            out.extend(b.get("text", "") for b in c if isinstance(b, dict) and isinstance(b.get("text"), str))
-    return out
+    return [text for block in content for text in _block_texts(block)]
+
+
+def _events(path):
+    """Every JSON object line of the file, in order; nothing when the file is missing."""
+    try:
+        f = open(path)
+    except OSError:
+        return
+    with f:
+        for line in f:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(ev, dict):
+                yield ev
+
+
+def _count_event(rec, ev):
+    if ev.get("type") == "user":
+        for text in tool_result_texts(ev):
+            rec["tool_result_nudge_lines"] += len(NUDGE_LINE.findall(text))
+            count_triggers(text, rec["nudge_triggers"])
+        return
+    if ev.get("type") != "system" or ev.get("subtype") != "hook_response":
+        return
+    rec["hook_events"] += 1
+    if ev.get("hook_event") == "PostToolUse":
+        rec["hook_post_tool_use"] += 1
+    text = ev.get("output") or ev.get("stdout") or ""
+    if isinstance(text, str):
+        rec["hook_nudge_lines"] += len(NUDGE_LINE.findall(text))
+        count_triggers(text, rec["nudge_triggers"])
 
 
 def hook_counts(path):
@@ -174,33 +242,17 @@ def hook_counts(path):
     the nudge lines in hook output (one text counted once though output and stdout repeat it), tool_result_nudge_lines
     those in tool results (what `klatch wait` and `klatch read` print, #1222), and nudge_lines their sum. Only hook
     events and tool results are read: a model quoting the line does not count. A missing file counts zero.
+
+    nudge_triggers counts the same lines by the trigger their marker names (#2123): crossing_exchange, clarification_round,
+    or unmarked for a line of an older wording; clarification_round_nudges repeats the second-round count, the one the
+    bar of #1255 reads ("a clarification loop in the real wording nudges at the second round").
     """
-    rec = {"hook_events": 0, "hook_post_tool_use": 0, "hook_nudge_lines": 0, "tool_result_nudge_lines": 0, "nudge_lines": 0}
-    try:
-        f = open(path)
-    except OSError:
-        return rec
-    with f:
-        for line in f:
-            try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(ev, dict):
-                continue
-            if ev.get("type") == "user":
-                for text in tool_result_texts(ev):
-                    rec["tool_result_nudge_lines"] += len(NUDGE_LINE.findall(text))
-                continue
-            if ev.get("type") != "system" or ev.get("subtype") != "hook_response":
-                continue
-            rec["hook_events"] += 1
-            if ev.get("hook_event") == "PostToolUse":
-                rec["hook_post_tool_use"] += 1
-            text = ev.get("output") or ev.get("stdout") or ""
-            if isinstance(text, str):
-                rec["hook_nudge_lines"] += len(NUDGE_LINE.findall(text))
+    rec = {"hook_events": 0, "hook_post_tool_use": 0, "hook_nudge_lines": 0, "tool_result_nudge_lines": 0, "nudge_lines": 0,
+           "nudge_triggers": {"crossing_exchange": 0, "clarification_round": 0, "unmarked": 0}}
+    for ev in _events(path):
+        _count_event(rec, ev)
     rec["nudge_lines"] = rec["hook_nudge_lines"] + rec["tool_result_nudge_lines"]
+    rec["clarification_round_nudges"] = rec["nudge_triggers"]["clarification_round"]
     return rec
 
 
@@ -240,6 +292,22 @@ def section_of(text, room):
     return "\n".join(out)
 
 
+def _load_rooms(args):
+    if args.history:
+        with open(args.history) as f:
+            return parse(f.read())
+    return read_store(args.klatch, args.member)
+
+
+def _name_file_pairs(parser, items, flag):
+    """(name, path) for each NAME=FILE item; a malformed item ends the run through parser.error."""
+    for item in items:
+        name, _, path = item.partition("=")
+        if not name or not path:
+            parser.error("%s wants NAME=FILE" % flag)
+        yield name, path
+
+
 def main():
     p = argparse.ArgumentParser(description="dm adoption metric from a klatch store (#1194).")
     p.add_argument("--history", help="read this file (the text of `klatch history` in every room) instead of running klatch")
@@ -254,35 +322,27 @@ def main():
     args = p.parse_args()
     if bool(args.history) == bool(args.klatch):
         p.error("give exactly one of --history FILE or --klatch BIN")
-    if args.history:
-        with open(args.history) as f:
-            rooms = parse(f.read())
-    else:
-        rooms = read_store(args.klatch, args.member)
+    rooms = _load_rooms(args)
     agents = {}
-    for item in args.result:
-        name, _, path = item.partition("=")
-        if not name or not path:
-            p.error("--result wants NAME=FILE")
+    for name, path in _name_file_pairs(p, args.result, "--result"):
         agents[name] = agent_from_result(path)
     agents["exchange"] = analyse(rooms, args.min_dm)
     if args.hook_events:
         total = 0
-        for item in args.hook_events:
-            name, _, path = item.partition("=")
-            if not name or not path:
-                p.error("--hook-events wants NAME=FILE")
+        triggers = {"crossing_exchange": 0, "clarification_round": 0, "unmarked": 0}
+        for name, path in _name_file_pairs(p, args.hook_events, "--hook-events"):
             counts = hook_counts(path)
             agents.setdefault(name, {}).update(counts)
             total += counts["nudge_lines"]
+            for key, n in counts["nudge_triggers"].items():
+                triggers[key] += n
         agents["exchange"]["nudge_lines"] = total
+        agents["exchange"]["nudge_triggers"] = triggers
+        agents["exchange"]["clarification_round_nudges"] = triggers["clarification_round"]
     out = {"agents": agents}
-    if args.arm:
-        out["arm"] = args.arm
-    if args.binary:
-        out["binary"] = args.binary
-    if args.binary_sha256:
-        out["binary_sha256"] = args.binary_sha256
+    for key, value in (("arm", args.arm), ("binary", args.binary), ("binary_sha256", args.binary_sha256)):
+        if value:
+            out[key] = value
     print(json.dumps(out, sort_keys=True))
     return 0
 

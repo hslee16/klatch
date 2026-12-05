@@ -115,6 +115,42 @@ pub(super) fn sync_stop(settings: &mut Value, bin: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The SubagentStop entry that carries the stop warning (#1594): klatch's own, never another tool's.
+pub(super) fn is_subagent_stop(hook: &Value) -> bool {
+    is_ours(hook)
+        && hook
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|c| c.contains(" hook --event SubagentStop"))
+}
+
+/// Make the SubagentStop entry match the stop warning the PostToolUse hook carries (#1594): one entry of its own
+/// running `hook --event SubagentStop --stop-warn` with no matcher, or none when the consent is off. It carries no
+/// other consent, because a subagent ending is not the end of the parent's turn (no record, status, checkpoint or
+/// claim release). Every other SubagentStop hook is left as it was.
+pub(super) fn sync_subagent_stop(settings: &mut Value, bin: &str) -> Result<(), String> {
+    let on = post_tool_use_flags(settings)?.3;
+    if !on && event_absent(settings, "SubagentStop") {
+        return Ok(());
+    }
+    let cmd = with_flags(
+        &hook_command(bin, "SubagentStop", None, true)?,
+        (false, false, false, true),
+    );
+    let entry = json!({"type": "command", "command": cmd, "timeout": HOOK_TIMEOUT_SECS});
+    let hooks = hooks_of(settings)?;
+    let list = event_list(hooks, "SubagentStop")?;
+    if !sync_owned(list, &cmd, on, is_subagent_stop) && on {
+        list.push(json!({"hooks": [entry]}));
+    } else if on {
+        refresh_owned(list, is_subagent_stop, &entry);
+    }
+    if list.is_empty() {
+        hooks.remove("SubagentStop");
+    }
+    Ok(())
+}
+
 /// The consents the PostToolUse hook carries, none when it has no entry.
 pub(super) fn post_tool_use_flags(settings: &mut Value) -> Result<Flags, String> {
     if event_absent(settings, "PostToolUse") {
@@ -124,6 +160,18 @@ pub(super) fn post_tool_use_flags(settings: &mut Value) -> Result<Flags, String>
         hooks_of(settings)?,
         "PostToolUse",
     )?))
+}
+
+/// Whether the settings hold at least one klatch command under PostToolUse (the entry the consent flags live on).
+fn has_our_post_tool_use(settings: &Value) -> bool {
+    settings
+        .pointer("/hooks/PostToolUse")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.get("hooks").and_then(Value::as_array))
+        .flatten()
+        .any(is_ours)
 }
 
 /// Put one consent flag on, or take it off, every klatch command of `event` in the settings.
@@ -198,10 +246,19 @@ pub(super) fn set_flag(
         return Ok(());
     }
     let on = how == Switch::On;
+    if on && !has_our_post_tool_use(settings) {
+        // The flags ride on klatch's PostToolUse command (the Stop hooks copy them from it), so with none there the
+        // consent would install nothing and still report success (#1600).
+        return Err(
+            "there is no klatch PostToolUse hook in this file, so this consent would install nothing; run `klatch init` to add the hooks first"
+                .to_string(),
+        );
+    }
     for event in ["PostToolUse", "SessionEnd"] {
         flag_event(settings, event, flag, on)?;
     }
-    sync_stop(settings, bin)
+    sync_stop(settings, bin)?;
+    sync_subagent_stop(settings, bin)
 }
 
 /// What to do with an optional hook: add it, remove it, or leave things as they are (update an entry already there,

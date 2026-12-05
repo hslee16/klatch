@@ -14,7 +14,48 @@ pub(super) fn all() -> Vec<Scenario> {
             layer: "fault",
             run: admin_controls,
         },
+        Scenario {
+            name: "the_human_releases_one_claim_and_closes_one_ask_and_nothing_else",
+            origin: "#1725",
+            layer: "fault",
+            run: release_one_claim_and_close_one_ask,
+        },
     ]
+}
+
+/// `admin release-claim` lets go of one claim of a holder with two; `admin close-ask` ends one of two asks; a missing
+/// claim and an ask that is not open are refused (#1725).
+fn release_one_claim_and_close_one_ask(w: &World) -> Res {
+    w.set_clock(T0);
+    w.ok("alice", &["join", "r"])?;
+    w.ok("mallory", &["claim", "r", "a.rs"])?;
+    w.ok("mallory", &["claim", "r", "b.rs"])?;
+    w.ok("alice", &["post", "r", "seeking: first-ask"])?;
+    w.ok("mallory", &["post", "r", "seeking: second-ask"])?;
+    check(
+        w.admin(&["release-claim", "r", "a.rs"], "").ok,
+        "release-claim failed",
+    )?;
+    let claims = w.ok("alice", &["claims", "r"])?;
+    lacks(&claims, "a.rs", "the released claim is gone")?;
+    has(&claims, "b.rs", "the holder keeps its other claim")?;
+    check(
+        !w.admin(&["release-claim", "r", "a.rs"], "").ok,
+        "a claim that is not there was released",
+    )?;
+    check(w.admin(&["close-ask", "r", "1"], "").ok, "close-ask failed")?;
+    let asks = w.ok("alice", &["asks", "r"])?;
+    lacks(&asks, "first-ask", "the closed ask is off the board")?;
+    has(&asks, "second-ask", "the other ask stays open")?;
+    check(
+        !w.admin(&["close-ask", "r", "1"], "").ok,
+        "an ask that is not open was closed",
+    )?;
+    check(
+        !w.admin(&["close-ask", "r", "0"], "").ok,
+        "ask number 0 was accepted",
+    )?;
+    Ok(vec![])
 }
 
 fn receiver_budget(w: &World) -> Res {

@@ -7,8 +7,11 @@ pub mod conformance;
 pub mod encrypt;
 pub(crate) mod ids;
 #[cfg(test)]
-mod memory_spike;
+mod minimal_store;
+pub mod modes;
+mod sqlcipher_init;
 mod sqlite;
+pub(crate) use sqlcipher_init::sqlcipher_ready;
 #[cfg(test)]
 pub(crate) mod test_dir;
 #[cfg(test)]
@@ -18,8 +21,8 @@ mod features;
 pub use area::Census;
 pub use area::ImportStore;
 pub use area::{
-    AskStore, ClaimStore, CredentialStore, MemberStore, MessageStore, PolicyStore, ReviewStore,
-    RoomStore, Shown,
+    AskStore, ClaimStore, CredentialStore, MemberStore, MessageStore, NoteKind, PolicyStore,
+    ReviewStore, RoomStore, Shown,
 };
 pub use features::{Feature, Features, require_features};
 /// Every area trait in one place, for code that holds a concrete store and calls its methods (a trait's methods need the trait in scope).

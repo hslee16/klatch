@@ -106,6 +106,7 @@ class Sink:
     post_min: object
     feed_room: object = None
     feed_rate: object = None
+    identity_file: object = None  # a verified member's bundle file (#1337): the post command's environment only
 
     def __post_init__(self):
         os.makedirs(self.out_dir, mode=0o700, exist_ok=True)
@@ -132,16 +133,28 @@ class Sink:
             return False
         return severity == "ALERT" or self.post_min == "INFO"
 
-    def emit(self, severity, text):
+    def emit(self, severity, text, post_text=None):
+        """The log gets `text`; the room gets `post_text` (the fixed template, #1337), which defaults to `text`."""
         self.log(severity, text)
         if self._posted(severity):
-            self.post("%s %s" % (severity, text))
+            self.post("%s %s" % (severity, text if post_text is None else post_text))
 
     def klatch(self, args, member=None):
         """The only program this file runs: `klatch ARGS` as the member (or `member`, the claim holder), with the
         caller's KLATCH_HOME. Returns (returncode, stderr text); (-1, "") when it could not run at all."""
         env = dict(os.environ)
-        env["KLATCH_NAME"] = member or self.member
+        env.pop(CLAIM.IDENTITY_ENV, None)
+        env.pop("KLATCH_IDENTITY_FILE", None)  # a stray one never meets a typed name, and ours is set below only
+        if self.identity_file:
+            # a verified member (#1337): the bundle names the member, so no typed name goes with it (klatch refuses both)
+            env.pop("KLATCH_NAME", None)
+            problem = CLAIM.check_identity_file(self.identity_file)  # again at each use: the file may have changed
+            if problem:
+                self._identity_problem(problem)
+                return -1, ""
+            env["KLATCH_IDENTITY_FILE"] = self.identity_file
+        else:
+            env["KLATCH_NAME"] = member or self.member
         try:
             r = subprocess.run([self.klatch_bin] + list(args), env=env, timeout=15, check=False,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -150,6 +163,12 @@ class Sink:
             sys.stderr.flush()
             return -1, ""
         return r.returncode, r.stderr.decode("utf-8", "replace")
+
+    def _identity_problem(self, problem):
+        """One ALERT per distinct refusal (fixed text, no path), nothing posted."""
+        if problem != getattr(self, "_told", None):
+            self._told = problem
+            self.log("ALERT", "identity file refused, posting nothing: %s" % problem)
 
     def post(self, line):
         self.klatch(["post", self.room, line])
@@ -170,6 +189,99 @@ def remember(seen, delivery):
     seen[delivery] = True
     while len(seen) > SEEN_MAX:
         seen.popitem(last=False)
+
+
+DRAFTS_FILE = "drafts.json"
+
+
+def load_drafts(path):
+    """The remembered draft PR numbers from `path` (#1333): [] when the file is missing, unreadable, not JSON or not the
+    expected shape; anything in it that is not a plain integer is dropped. A damaged file never stops the receiver."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    items = data.get("drafts") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return []
+    return [n for n in items if isinstance(n, int) and not isinstance(n, bool)][-SEEN_MAX:]
+
+
+def save_drafts(path, numbers):
+    """Write the draft numbers atomically (temp file in the same directory, mode 0600, then rename). False when it could
+    not be written: the memory is a convenience, so a failed write is not an error for the receiver."""
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"drafts": list(numbers)}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+
+
+REQUIRED_FILE = "required-checks.txt"
+REQUIRED_MAX_BYTES = 64 * 1024
+REQUIRED_MAX_NAMES = 500
+
+
+def _required_file_problem(st):
+    """The fixed-text reason the stat of the required check list cannot be trusted, else None."""
+    if not stat.S_ISREG(st.st_mode):
+        return "it is not a regular file"
+    if st.st_mode & 0o077:
+        return "it must be mode 0600 (no group or world access); run: chmod 600 FILE"
+    if st.st_uid != os.getuid():
+        return "it is not owned by this user"
+    if st.st_size > REQUIRED_MAX_BYTES:
+        return "it is larger than %d bytes" % REQUIRED_MAX_BYTES
+    return None
+
+
+def _read_required_lines(path):
+    """(lines, None) of the required check list, or (None, the fixed-text reason it could not be read)."""
+    try:
+        with open(path, "rb") as f:
+            return f.read(REQUIRED_MAX_BYTES + 1).decode("utf-8").splitlines(), None
+    except (OSError, UnicodeDecodeError) as e:
+        return None, "cannot read it: %s" % (e.strerror if isinstance(e, OSError) else "not UTF-8 text")
+
+
+def load_required(path):
+    """(names, problem) for the required check list (#1333, limit 2) at `path`: one check name per line, blank lines and
+    lines starting with # skipped. `names` is a frozenset of names cleaned as the digest cleans a payload's, or None
+    when every failed check should alert: the file is absent or lists nothing (problem None, today's behaviour), or it
+    cannot be trusted (problem is a fixed-text reason: not a regular file or a symlink, not owned by this user, group or
+    world accessible, too large, too many names, not UTF-8, unreadable). Fails closed: never fewer alerts than before."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None, None
+    except OSError as e:
+        return None, "cannot read it: %s" % e.strerror
+    problem = _required_file_problem(st)
+    if problem:
+        return None, problem
+    lines, problem = _read_required_lines(path)
+    if problem:
+        return None, problem
+    return _required_names(lines)
+
+
+def _required_names(lines):
+    """(names, problem) of the check names in `lines`: comments and blank lines skipped, cleaned, none listed is None."""
+    names = frozenset(clean(ln.strip()) for ln in lines if ln.strip() and not ln.lstrip().startswith("#"))
+    if len(names) > REQUIRED_MAX_NAMES:
+        return None, "it lists more than %d names" % REQUIRED_MAX_NAMES
+    return (names or None), None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -241,20 +353,51 @@ class Handler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, ValueError):
             return 400, "bad json"
         remember(srv.seen, delivery)
-        for severity, text in digest(event, payload, srv.state):
-            srv.sink.emit(severity, text)
+        notes = DIGEST.digest_notes(event, payload, srv.state)
+        srv.save_drafts_if_changed()
+        for severity, text, fixed in notes:
+            srv.sink.emit(severity, text, fixed)
         srv.sink.feed_event(event, payload, srv.state)
         return 200, "ok"
 
 
 class Server(HTTPServer):
-    def __init__(self, listen, secret, sink, max_body):
-        """`listen` is (address, socket family)."""
+    def __init__(self, listen, auth, sink, paths=(None, None)):
+        """`listen` is (address, socket family); `auth` is (webhook secret, largest accepted body); `paths` is
+        (drafts_path, required_path): `drafts_path` is where the draft memory is kept (none: memory only);
+        `required_path` is the required check list read once now (none: alert on every failed check)."""
         addr, self.address_family = listen
         super().__init__(addr, Handler)
-        self.secret, self.sink, self.max_body = secret, sink, max_body
+        self.secret, self.max_body = auth
+        self.sink = sink
         self.seen = collections.OrderedDict()
         self.state = State()
+        self.drafts_path, required_path = paths
+        self._restore_drafts()
+        self._restore_required(required_path)
+
+    def _restore_drafts(self):
+        if self.drafts_path:
+            for n in load_drafts(self.drafts_path):
+                self.state.set_draft(n, True)
+        self.saved_drafts = list(self.state.drafts)
+
+    def _restore_required(self, required_path):
+        if not required_path:
+            return
+        self.state.required, problem = load_required(required_path)
+        if problem:
+            self.sink.log("ALERT", "%s unusable, alerting on every failed check: %s" % (REQUIRED_FILE, problem))
+        elif self.state.required:
+            self.sink.log("INFO", "%s read: %d required check names" % (REQUIRED_FILE, len(self.state.required)))
+
+    def _drafts_changed(self, now):
+        return bool(self.drafts_path) and now != self.saved_drafts
+
+    def save_drafts_if_changed(self):
+        now = list(self.state.drafts)
+        if self._drafts_changed(now) and save_drafts(self.drafts_path, now):
+            self.saved_drafts = now
 
 
 def build_parser():
@@ -267,6 +410,9 @@ def build_parser():
     ap.add_argument("--max-body", type=int, default=DEFAULT_MAX_BODY, help="largest accepted body in bytes")
     ap.add_argument("--klatch-bin", help="installed klatch binary used to post each note (optional)")
     ap.add_argument("--as-member", help="member name the posts are made as (needs --klatch-bin)")
+    ap.add_argument("--identity-file", help="a credential bundle file (mode 0600, outside any git repository, not under "
+                    "~/.claude) the posts are made with instead of --as-member (needs --klatch-bin; also read from "
+                    "$%s, which the receiver then removes from its own environment)" % CLAIM.IDENTITY_ENV)
     ap.add_argument("--room", help="room the posts go to (needs --klatch-bin)")
     ap.add_argument("--feed-room", help="room that gets PR opened, ready, merged, checks failed and main red as marked "
                     "data lines (needs --klatch-bin; documented name: %s; never the lobby)" % FEED.FEED_ROOM)
@@ -294,13 +440,30 @@ def _plain(name):
     return bool(name) and PLAIN_NAME.fullmatch(name) is not None
 
 
-def _check_member_room(a):
-    if a.klatch_bin:
-        if not (_plain(a.as_member) and _plain(a.room)):
-            return "--klatch-bin needs --as-member and --room (plain names)"
-    elif a.as_member or a.room:
-        return "--as-member and --room need --klatch-bin"
+def _member_named(a):
+    return bool(a.identity_file) or _plain(a.as_member)
+
+
+def _without_klatch_bin(a):
+    if any((a.as_member, a.room, a.identity_file)):
+        return "--as-member, --identity-file and --room need --klatch-bin"
     return None
+
+
+def _with_klatch_bin(a):
+    if not (_plain(a.room) and _member_named(a)):
+        return "--klatch-bin needs --room and one of --as-member or --identity-file (plain names)"
+    return None
+
+
+def _check_member_room(a):
+    if a.identity_file and a.as_member:
+        return "--identity-file and --as-member are mutually exclusive (a verified member is named by its bundle)"
+    return _with_klatch_bin(a) if a.klatch_bin else _without_klatch_bin(a)
+
+
+def _check_identity(a):
+    return CLAIM.check_identity_file(a.identity_file) if a.identity_file else None
 
 
 def _check_feed(a):
@@ -335,7 +498,7 @@ def _check_claim_timing(a):
     return None
 
 
-ARG_CHECKS = (_check_out_dir, _check_member_room, _check_feed, _check_max_body, _check_klatch_home, _check_claim_timing)
+ARG_CHECKS = (_check_out_dir, _check_member_room, _check_identity, _check_feed, _check_max_body, _check_klatch_home, _check_claim_timing)
 
 
 def check_args(a):
@@ -383,7 +546,7 @@ class Receiver:
             return None
         # one holder name per receiver (the pid), so a second receiver with the same --as-member is a different
         # holder and is refused, and one receiver's stop never releases the other's claim
-        holder = holder_name(a.as_member, os.getpid())
+        holder = holder_name(a.as_member, os.getpid()) if a.as_member else None  # a bundle names its own holder
         self.keeper = ClaimKeeper(lambda args: self.sink.klatch(args, holder), claim_clock, a.room, ttl=a.claim_ttl,
                                   interval=a.claim_renew, log=self.sink.log, on_fatal=self.on_fatal)
         if self.keeper.acquire() != "refused":
@@ -429,9 +592,13 @@ class Receiver:
 
 def serve(a, ip, secret):
     family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
-    sink = Sink(a.out_dir, a.klatch_bin, a.as_member, a.room, a.post_min, a.feed_room, a.feed_rate)
+    sink = Sink(a.out_dir, a.klatch_bin, a.as_member, a.room, a.post_min, a.feed_room, a.feed_rate, a.identity_file)
+    if a.identity_file:
+        sink.log("INFO", "posting as the member in the identity file; before trusting the feed run klatch who for the "
+                 "room with that file in KLATCH_IDENTITY_FILE and check the member shows as credentialed")
     try:
-        server = Server(((a.bind, a.port), family), secret, sink, a.max_body)
+        server = Server(((a.bind, a.port), family), (secret, a.max_body), sink,
+                        (os.path.join(a.out_dir, DRAFTS_FILE), os.path.join(a.out_dir, REQUIRED_FILE)))
     except OSError as e:
         sys.stderr.write("gh-watch: cannot listen: %s\n" % e.strerror)
         return 2
@@ -440,6 +607,11 @@ def serve(a, ip, secret):
 
 def main(argv):
     a = build_parser().parse_args(argv)
+    # the plist or unit hands the path in the environment; it is taken out at once so the receiver's own environment (and
+    # anything it ever starts other than the post, which gets it set explicitly) never carries it
+    from_env = os.environ.pop(CLAIM.IDENTITY_ENV, None)
+    os.environ.pop("KLATCH_IDENTITY_FILE", None)
+    a.identity_file = a.identity_file or from_env or None
     ip, secret, err = check_args(a)
     if err:
         sys.stderr.write("gh-watch: %s\n" % err)

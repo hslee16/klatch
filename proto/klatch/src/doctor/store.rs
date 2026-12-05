@@ -158,6 +158,51 @@ pub(super) fn check_store(r: &mut Report, home: Option<&Path>) {
     report_key(r, &db, &key_place(warning.is_some()), found);
 }
 
+/// Who can read the store directory and its files (#2148): the store is encrypted, but its sizes and activity times are
+/// not, and the key file beside it is private. A warning with the exact commands when group or others have access.
+/// Reads metadata only and changes nothing; klatch itself tightens the files it owns the next time it opens the store.
+pub(super) fn check_store_modes(r: &mut Report, home: Option<&Path>) {
+    if !cfg!(unix) {
+        return;
+    }
+    let Some(db) = store_path(home).filter(|d| d.exists()) else {
+        return;
+    };
+    let open = klatch::store::modes::too_open(&db);
+    if open.is_empty() {
+        r.add(
+            Status::Ok,
+            "store permissions: only you can read the store directory and its files",
+            None,
+        );
+        return;
+    }
+    let dir = db.parent();
+    let shown: Vec<String> = open
+        .iter()
+        .map(|(p, m)| format!("{} ({m:o})", shown_path(p)))
+        .collect();
+    let fix: Vec<String> = open
+        .iter()
+        .map(|(p, _)| {
+            let m = if Some(p.as_path()) == dir {
+                "700"
+            } else {
+                "600"
+            };
+            format!("chmod {m} {}", shown_path(p))
+        })
+        .collect();
+    r.add(
+        Status::Warn,
+        format!(
+            "store permissions: other users can read {}; the store is encrypted, but its sizes and activity times are visible",
+            shown.join(", ")
+        ),
+        Some(&fix.join("; ")),
+    );
+}
+
 /// The store line for an encrypted store: its key is in `place`, is not there, or could not be read.
 pub(super) fn report_key(r: &mut Report, db: &Path, place: &str, found: Result<KeyState, String>) {
     match found {

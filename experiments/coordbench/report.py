@@ -34,7 +34,8 @@ DEFAULT_SEED = 20261122
 DEFAULT_RESAMPLES = 10000
 MIN_N = 5
 INVALID_FLAG_SHARE = 0.2
-CENSORING_OUTCOMES = ("timeout",)
+# a run that ended on a cap is truncated: its wall time, time to first pass and spend are lower bounds (#1613)
+CENSORING_OUTCOMES = ("timeout", "spend-cap", "turn-cap")
 
 # name -> (getter, higher_is_better)
 CONT = {
@@ -51,6 +52,12 @@ CONT = {
     "idle_turns": (lambda r: r["metrics"].get("idle_turns"), False),
     "human_interventions": (lambda r: r["metrics"].get("human_interventions"), False),
 }
+
+
+def _per_usd(r):  # units completed per dollar; absent without spend (fake agents), never zero by default
+    units, usd = r["metrics"].get("units_completed"), r["spend"].get("usd")
+    ok = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    return units / usd if ok(units) and ok(usd) and usd > 0 else None
 
 
 def _store(name):
@@ -73,6 +80,10 @@ CONT.update({
     "hook_bytes_injected": (_store("hook_bytes_injected"), None),
 })
 TESTED = ("units_completed", "cost_usd", "turns", "wall_s", "tokens", "messages", "coordination_context_tokens")
+# Tested only for a scenario whose own declared primary it is (S7, #1529, #1670), so the pre-registered Holm family grows only
+# by those tests; every other scenario's tests and tables are exactly what they were. (getter, higher is better)
+PRIMARY_ONLY = {"units_per_usd": (lambda r: _per_usd(r), True)}
+CHOICES = sorted(set(CONT) | set(PRIMARY_ONLY))
 COMPARED = ("units_completed", "cost_usd", "turns", "wall_s")
 REQUIRED = ("run_id", "scenario", "arm", "metrics", "spend", "turns", "tokens")
 
@@ -118,8 +129,9 @@ def _is_number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def _metric_values(valid):
-    return {name: [float(v) for v in (get(r) for r in valid) if _is_number(v)] for name, (get, _) in CONT.items()}
+def _metric_values(valid, extra=()):
+    metrics = dict(CONT, **{m: PRIMARY_ONLY[m] for m in extra if m in PRIMARY_ONLY})
+    return {name: [float(v) for v in (get(r) for r in valid) if _is_number(v)] for name, (get, _) in metrics.items()}
 
 
 def _outcome_counts(valid):
@@ -129,17 +141,18 @@ def _outcome_counts(valid):
     return outcomes
 
 
-def cell_of(runs, all_runs):
+def cell_of(runs, all_runs, extra=()):
     valid = [r for r in runs if r.get("valid", True)]
     invalid = len(runs) - len(valid)
     n = len(valid)
     k = sum(1 for r in valid if is_complete(r))
-    values = _metric_values(valid)
+    values = _metric_values(valid, extra)
     lo, hi = stats.wilson(k, n)
     cell = {
         "n": n, "n_invalid": invalid, "invalid_flag": bool(runs) and invalid / len(runs) > INVALID_FLAG_SHARE,
         "completed": k, "completion_rate": (k / n) if n else None, "wilson": [lo, hi], "outcomes": _outcome_counts(valid),
         "censored_wall": sum(1 for r in valid if r["outcome"] in CENSORING_OUTCOMES),
+        "censored": sum(1 for r in valid if r["outcome"] in CENSORING_OUTCOMES),
         "metrics": {name: stats.summary(v) for name, v in values.items()}, "values": values,
         "valid_runs": [{"outcome": r["outcome"], "wall_s": r.get("wall_s"), "complete": is_complete(r)} for r in valid],
     }
@@ -185,13 +198,14 @@ def _completion_test(ax, ay, cx, cy):
             "significant": False}
 
 
-def _uncensored_walls(runs):
-    return [float(r["wall_s"]) for r in runs if r.get("valid", True) and r["outcome"] not in CENSORING_OUTCOMES
-            and isinstance(r.get("wall_s"), (int, float))]
+def _uncensored(runs, getter):
+    vals = [(r, getter(r)) for r in runs if r.get("valid", True) and r["outcome"] not in CENSORING_OUTCOMES]
+    return [float(v) for _, v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
 
 
-def _p_without_censored(runs_x, runs_y):
-    xs, ys = _uncensored_walls(runs_x), _uncensored_walls(runs_y)
+def _p_without_censored(runs_x, runs_y, metric="wall_s"):
+    getter = CONT[metric][0]
+    xs, ys = _uncensored(runs_x, getter), _uncensored(runs_y, getter)
     return stats.mann_whitney(ys, xs)["p"] if xs and ys else None
 
 
@@ -201,13 +215,15 @@ def _pair_tests(runs, pair, cells, opts):
     cx, cy = cells[ax], cells[ay]
     expl = _is_small(cx, cy)
     tests = [_completion_test(ax, ay, cx, cy)]
-    for m in TESTED:
+    for m in TESTED + ((opts.primary,) if opts.primary in PRIMARY_ONLY else ()):
         x, y = cx["values"][m], cy["values"][m]
         if not x or not y:
             continue
         tc = test_continuous(m, x, y, ax, ay, m == opts.primary, expl, opts.seed, opts.resamples)
         if m == "wall_s":
             tc["p_without_censored"] = _p_without_censored(runs[ax], runs[ay])
+        elif m == "cost_usd" and (cx["censored"] or cy["censored"]):
+            tc["p_without_censored"] = _p_without_censored(runs[ax], runs[ay], m)
         tests.append(tc)
     return tests
 
@@ -241,9 +257,10 @@ def _by_scenario_and_arm(records):
 
 
 def analyse(records, primary=None, seed=DEFAULT_SEED, resamples=DEFAULT_RESAMPLES,
-            primary_of=scenario_mod.primary_metric):
+            primary_of=scenario_mod.declared_primary):
     """`primary` (the --primary option) names one metric for every scenario; without it each scenario's primary is what its
-    scenario file names (`primary_of`, SPEC section 6, #1670), units_completed when it names none. A primary that is not a
+    scenario file names (`primary_of`, SPEC section 6, #1670); a scenario file that names none or an unknown one raises
+    ScenarioError, and a scenario with no scenario file at all (a test fixture) uses units_completed. A primary that is not a
     tested continuous metric (a rate such as integration_ok) leaves the completion test as that scenario's primary test."""
     newest = fixhash.newest_only(metricver.newest_only(records))  # the scaling table never mixes metric or hash versions
     records, versions = metricver.split_scenarios(records)
@@ -256,8 +273,8 @@ def analyse(records, primary=None, seed=DEFAULT_SEED, resamples=DEFAULT_RESAMPLE
     total = 0
     for sc in sorted(by):
         arms = sorted(by[sc])
-        cells = {a: cell_of(by[sc][a], records) for a in arms}
         named = primary or primary_of(sc) or DEFAULT_PRIMARY
+        cells = {a: cell_of(by[sc][a], records, (named,)) for a in arms}
         tests = _scenario_tests(by[sc], arms, cells, Opts(named, seed, resamples))
         total += len(tests)
         primary_tests += [t for t in tests if t["primary"]]
@@ -466,7 +483,7 @@ def _effect_text(t):
     if t["method"] == "Fisher exact":
         return "diff %s %s, risk ratio %s" % (f(t["diff"]), iv(t["diff_ci"]), f(t["rr"]))
     eff = "shift %s %s" % (f(t["shift"], 3), iv(t["shift_ci"], 3))
-    if t["metric"] == "wall_s" and t["p_without_censored"] is not None:
+    if t["metric"] in ("wall_s", "cost_usd") and t["p_without_censored"] is not None:
         eff += "; p without censored %s" % pf(t["p_without_censored"])
     return eff
 
@@ -579,7 +596,7 @@ def _parse(argv):
     p.add_argument("--baseline", help="a previous results directory to compare with")
     p.add_argument("--out", help="the report file (default RESULTS_DIR/REPORT.md)")
     p.add_argument("--json", help="also write the analysis as JSON to this file")
-    p.add_argument("--primary", choices=sorted(CONT),
+    p.add_argument("--primary", choices=CHOICES,
                    help="one primary metric for every scenario (default: the one each scenario file names)")
     p.add_argument("--seed", type=int, default=DEFAULT_SEED, help="bootstrap seed")
     p.add_argument("--resamples", type=int, default=DEFAULT_RESAMPLES)
@@ -593,10 +610,15 @@ def main(argv=None):
     a = _parse(argv)
     if a.check_ledger:
         return _run_ledger_check(a.results_dir)
-    an = analyse(_load_with_warnings(a.results_dir), a.primary, a.seed, a.resamples)
+    try:
+        an = analyse(_load_with_warnings(a.results_dir), a.primary, a.seed, a.resamples)
+        base = analyse(_load_with_warnings(a.baseline), a.primary, a.seed, a.resamples) if a.baseline else None
+    except scenario_mod.ScenarioError as e:  # a scenario file with no or an unknown primary (#1670): name it, do not guess
+        print("report.py: %s (name one for every scenario with --primary, or fix the scenario file)" % e, file=sys.stderr)
+        return 2
     cmp_ = None
-    if a.baseline:
-        cmp_ = compare(an, analyse(_load_with_warnings(a.baseline), a.primary, a.seed, a.resamples))
+    if base:
+        cmp_ = compare(an, base)
         an["comparison"] = cmp_
     md = render_markdown(an, cmp_, a.baseline, a.results_dir, comparison_only=a.comparison_only)
     if a.json:

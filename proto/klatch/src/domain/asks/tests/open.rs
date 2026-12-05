@@ -111,3 +111,96 @@ fn a_malformed_outcome_is_not_parsed() {
         assert_eq!(parse_outcome(text), None, "{text:?}");
     }
 }
+
+#[test]
+fn the_asker_closing_a_review_ask_leaves_it_open_but_someone_elses_close_ends_it() {
+    for body in ["closed #1", "closed #1 ok", "closed #1 unresolved"] {
+        let own = [
+            msg(1, "asker", "seeking: review: PR #7", 5),
+            msg(2, "asker", body, 9),
+        ];
+        assert_eq!(open_asks(&own, &[]).len(), 1, "{body}");
+        let other = [
+            msg(1, "asker", "seeking: review: PR #7", 5),
+            msg(2, "human", body, 9),
+        ];
+        assert!(open_asks(&other, &[]).is_empty(), "{body}");
+    }
+}
+
+#[test]
+fn other_classes_keep_asker_closes_and_ignore_a_strangers_close() {
+    for class in [
+        "decision: A or B?",
+        "overlap: x.rs",
+        "interface: f",
+        "plain",
+    ] {
+        let text = format!("seeking: {class}");
+        let own = [
+            msg(1, "asker", &text, 5),
+            msg(2, "asker", "closed #1 ok", 9),
+        ];
+        assert!(open_asks(&own, &[]).is_empty(), "{class}");
+        let other = [
+            msg(1, "asker", &text, 5),
+            msg(2, "human", "closed #1 ok", 9),
+        ];
+        assert_eq!(open_asks(&other, &[]).len(), 1, "{class}");
+    }
+}
+
+#[test]
+fn a_review_ask_is_still_ended_by_an_answer_and_reopened_by_its_asker() {
+    let m = [
+        msg(1, "asker", "seeking: review: PR #7", 5),
+        msg(2, "human", "answer to #1: looks good", 6),
+    ];
+    assert!(open_asks(&m, &[]).is_empty());
+    let m = [
+        msg(1, "asker", "seeking: review: PR #7", 5),
+        msg(2, "human", "closed #1 ok", 6),
+        msg(3, "asker", "reopen #1: pushed a fix", 7),
+    ];
+    assert_eq!(open_asks(&m, &[]).len(), 1);
+}
+
+#[test]
+fn review_close_note_names_only_an_asker_closing_its_own_open_review_ask() {
+    let ask = |seq, who: &str, text: &str| OpenAsk {
+        seq,
+        sender: who.into(),
+        text: text.into(),
+        ..OpenAsk::default()
+    };
+    let open = [
+        ask(1, "w", "seeking: review: PR #7"),
+        ask(2, "w", "seeking: decision: A?"),
+    ];
+    assert!(review_close_note(&open, "w", "closed #1 ok").is_some());
+    assert!(review_close_note(&open, "w", "closed #1").is_some());
+    assert!(review_close_note(&open, "human", "closed #1 ok").is_none());
+    assert!(review_close_note(&open, "w", "closed #2 ok").is_none());
+    assert!(review_close_note(&open, "w", "closed #9 ok").is_none());
+    assert!(review_close_note(&open, "w", "hello").is_none());
+}
+
+#[test]
+fn the_human_admin_closes_an_ask_of_every_class_and_no_other_member_closes_a_plain_one() {
+    // the human is the reserved name `admin`, which no member can take: its close counts for every class, the
+    // one fold the board and the usage statistics share
+    for text in [
+        "seeking: help",
+        "seeking: review: PR #7",
+        "seeking: decision: A?",
+    ] {
+        let m = [
+            msg(1, "asker", text, 5),
+            msg(2, "admin", "closed #1 unresolved", 9),
+        ];
+        assert!(open_asks(&m, &[]).is_empty(), "{text}");
+        assert!(close_counts("asker", text, "admin"), "{text}");
+        assert_eq!(latest_close(&m, &m[0]), Some(CloseOutcome::Unresolved));
+    }
+    assert!(!close_counts("asker", "seeking: help", "other"));
+}

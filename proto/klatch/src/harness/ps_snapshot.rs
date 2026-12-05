@@ -64,7 +64,7 @@ pub(crate) fn run_ps(
     run_ps_gated(program, pre, args, limits, &LIVE_READERS, MAX_LIVE_READERS)
 }
 
-/// Reader threads that have not finished (one per run, ending when the pipe closes). A descendant of `ps` that holds the
+/// Reader threads that outlived their run (one per run, ending when the pipe closes). A descendant of `ps` that holds the
 /// pipe open keeps its reader, and its descriptor, alive, so the count is bounded (#1662).
 static LIVE_READERS: AtomicUsize = AtomicUsize::new(0);
 
@@ -91,11 +91,11 @@ pub(crate) fn run_ps_gated(
     live: &'static AtomicUsize,
     max_live: usize,
 ) -> Option<String> {
-    if live.fetch_add(1, Ordering::SeqCst) >= max_live {
-        live.fetch_sub(1, Ordering::SeqCst);
+    if live.load(Ordering::SeqCst) >= max_live {
         return None;
     }
-    let slot = Slot(live);
+    let slot = Slot::new(live);
+    let _run = RunGuard(slot.clone());
     let mut child = Command::new(program)
         .args(pre)
         .args(args)
@@ -110,9 +110,10 @@ pub(crate) fn run_ps_gated(
     let stdout = child.stdout.take()?;
     let cap = limits.cap;
     let (sender, receiver) = std::sync::mpsc::channel();
+    slot.reader_starts();
     // detached: when a descendant of `ps` keeps the pipe open past the deadline the thread is left to end with it
     std::thread::spawn(move || {
-        let _slot = slot;
+        let _reader = ReaderGuard(slot);
         let mut out = Vec::new();
         // one byte past the cap tells an overflow from an exact fit; dropping the pipe then ends the child (SIGPIPE)
         let _ = stdout.take(cap as u64 + 1).read_to_end(&mut out);
@@ -139,12 +140,53 @@ pub(crate) fn run_ps_gated(
     String::from_utf8(out).ok()
 }
 
-/// One of the live reader slots, given back when dropped (the reader thread ends, or the run never started one).
-struct Slot(&'static AtomicUsize);
+/// One run's reader slot. The count `live` holds only readers that outlive their run (a descendant of `ps` keeps the
+/// pipe open): a reader still working for a run in flight is not counted, so parallel healthy runs are never refused
+/// (#1692). `(run_done, reader_done)` decides who gives the slot, under one lock so neither side misses the other.
+#[derive(Clone)]
+struct Slot(std::sync::Arc<(&'static AtomicUsize, std::sync::Mutex<(bool, bool)>)>);
 
-impl Drop for Slot {
+impl Slot {
+    fn new(live: &'static AtomicUsize) -> Self {
+        Slot(std::sync::Arc::new((
+            live,
+            std::sync::Mutex::new((false, true)),
+        )))
+    }
+}
+
+impl Slot {
+    /// A reader thread now exists (before this, a run that fails to start leaves nothing to count).
+    fn reader_starts(&self) {
+        self.0.1.lock().unwrap_or_else(|e| e.into_inner()).1 = false;
+    }
+}
+
+/// Dropped when the run returns: a reader that is still alive is now a leaked one and takes a slot.
+struct RunGuard(Slot);
+
+impl Drop for RunGuard {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        let (live, state) = &*(self.0).0;
+        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+        st.0 = true;
+        if !st.1 {
+            live.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Dropped when the reader thread ends: if its run already returned it held a slot, which is given back.
+struct ReaderGuard(Slot);
+
+impl Drop for ReaderGuard {
+    fn drop(&mut self) {
+        let (live, state) = &*(self.0).0;
+        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+        st.1 = true;
+        if st.0 {
+            live.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -198,6 +240,10 @@ impl ProcessTable for Snapshot {
 
     fn start_ticks(&self, pid: u32) -> Option<u64> {
         crate::harness::proc_stat::read_start_ticks(pid)
+    }
+
+    fn pids(&self) -> Option<std::collections::HashSet<u32>> {
+        self.0.as_ref().map(|t| t.keys().copied().collect())
     }
 }
 

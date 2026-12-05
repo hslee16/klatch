@@ -268,6 +268,42 @@ const LEXER_CASES: &[LexerCase] = &[
         &["xr", "tail"],
         &["\\\" // "],
     ),
+    (
+        "a Kelvin sign, which rustc reads as a capital K (#1790)",
+        "libc::SOC\u{212A}_STREAM",
+        &["libc", "SOCK_STREAM"],
+        &[],
+    ),
+    (
+        "a fullwidth letter",
+        "libc::SOC\u{FF2B}_STREAM",
+        &["libc", "SOCK_STREAM"],
+        &[],
+    ),
+    (
+        "a mathematical bold letter and a circled letter",
+        "libc::SOC\u{1D40A}_STREAM libc::SOC\u{24C0}_DGRAM",
+        &["libc", "SOCK_STREAM", "libc", "SOCK_DGRAM"],
+        &[],
+    ),
+    (
+        "a long s and a mathematical digit",
+        "\u{17F}ocket x\u{1D7CF}",
+        &["socket", "x1"],
+        &[],
+    ),
+    (
+        "a Kelvin sign in a raw identifier",
+        "r#SOC\u{212A}_STREAM",
+        &["SOCK_STREAM"],
+        &[],
+    ),
+    (
+        "a Kelvin sign in a string is not an identifier and is left alone",
+        "\"SOC\u{212A}\"",
+        &[],
+        &["SOC\u{212A}"],
+    ),
 ];
 
 /// Lexer edge cases with what rustc reads in them: `(what, source, identifiers, strings)`. Every string and char literal
@@ -289,6 +325,8 @@ pub fn lexer_cases() -> Vec<(
 /// `item_cases` run here too, so every test binary that includes the scanner runs them (#1841).
 pub fn check_lexer_cases() {
     super::item_cases::check_item_cases();
+    check_unterminated_raw_strings();
+    check_lookalike_findings();
     for (what, src, want_ids, want_strs) in lexer_cases() {
         let got: Vec<String> = ids(src).into_iter().map(|(_, s)| s).collect();
         assert_eq!(got, want_ids, "identifiers of {what}: {src}");
@@ -303,4 +341,39 @@ pub fn check_lexer_cases() {
         let got2: Vec<String> = ids(&stripped).into_iter().map(|(_, s)| s).collect();
         assert_eq!(got2, want_ids, "identifiers of the stripped {what}: {src}");
     }
+}
+
+/// A name spelled with a Unicode lookalike of an ASCII letter is the same finding as the ASCII spelling (#1790 item 9):
+/// U+212A KELVIN SIGN is the capital K to rustc, so `SOC\u{212A}_STREAM` is `SOCK_STREAM`.
+pub fn check_lookalike_findings() {
+    let ascii = super::rules::findings("fn f() { let _ = libc::SOCK_STREAM; }");
+    assert!(!ascii.is_empty(), "the plain spelling is not a finding");
+    for lookalike in ['\u{212A}', '\u{FF2B}', '\u{1D40A}', '\u{1D4A6}', '\u{24C0}'] {
+        let src = format!("fn f() {{ let _ = libc::SOC{lookalike}_STREAM; }}");
+        assert_eq!(
+            super::rules::findings(&src).len(),
+            ascii.len(),
+            "U+{:04X} hides SOCK_STREAM",
+            lookalike as u32
+        );
+    }
+}
+
+/// Many unterminated raw string openers must not make the lexer quadratic (#1787 item 9): each `r#"` used to search the
+/// rest of the source for a closer that is not there. The bound is far above the linear time and far below the quadratic.
+pub fn check_unterminated_raw_strings() {
+    let src = "r#\"".repeat(30_000);
+    let start = std::time::Instant::now();
+    let toks = super::lex::tokenize(&src);
+    let stripped = strip_comments(&src);
+    let took = start.elapsed();
+    assert!(
+        took < std::time::Duration::from_secs(2),
+        "30000 unterminated raw strings took {took:?}"
+    );
+    assert_eq!(stripped, src, "strip_comments keeps unterminated openers");
+    assert!(!toks.is_empty());
+    // an opener with fewer hashes than one that found no closer is still searched (here its closer is the second `"#`)
+    let mixed = "r#\"b\"# r#\"c\"# r###\" x";
+    assert_eq!(strings(mixed), vec!["b", "c", " x"]);
 }

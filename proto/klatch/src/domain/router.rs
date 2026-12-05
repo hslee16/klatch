@@ -13,7 +13,7 @@
 //! left alone: nothing is guessed from words.
 
 use crate::domain::{
-    Claim, MEMBER_ACTIVE_SECS, MemberInfo, OpenAsk, OutcomeKind, norm, overlaps, valid_name,
+    Claim, MEMBER_ACTIVE_SECS, MemberInfo, OpenAsk, OutcomeKind, claim_overlaps, norm, valid_name,
 };
 
 /// The most members one ask brings into its room.
@@ -148,11 +148,11 @@ fn works_on(view: &View, n: &str, topic: &str) -> bool {
     view.claims
         .iter()
         .filter(|c| is_live(view, c))
-        .any(|c| c.owner == n && overlaps(&c.path, topic))
+        .any(|c| c.owner == n && claim_overlaps(&c.path, topic))
         || view
             .rules
             .iter()
-            .any(|r| r.member == n && overlaps(&r.prefix, topic))
+            .any(|r| r.member == n && claim_overlaps(&r.prefix, topic))
 }
 
 /// The members to invite for `topic`: present, not the asker or the router, not declined as cannot, and working on the
@@ -226,6 +226,9 @@ mod tests {
             place: None,
             mode: None,
             advisory: false,
+            evidence: Default::default(),
+            harness_shown: None,
+            declared_harness: None,
         }
     }
 

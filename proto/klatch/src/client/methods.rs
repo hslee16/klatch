@@ -167,6 +167,9 @@ impl Client {
             directory: opt_str(&m["directory"]),
             scope_differs: m["scope_differs"].as_bool().unwrap_or(false),
             mode: opt_str(&m["mode"]),
+            evidence: opt_str(&m["evidence"]),
+            harness: opt_str(&m["harness"]),
+            declared_harness: opt_str(&m["declared_harness"]),
         }))
     }
 
@@ -179,6 +182,19 @@ impl Client {
             reason: str_of(&c["reason"]),
             expires: c["expires"].as_i64().unwrap_or(0),
             scope: opt_str(&c["scope"]),
+        }))
+    }
+
+    /// Who waits on a live claim in a room (#1725): one entry per refused claim still inside the wait window and per
+    /// live claim that blocks it, names, paths and seconds only.
+    pub fn claim_waiters(&mut self, room: &str) -> Result<Vec<ClaimWaiter>> {
+        let r = self.request("claim_waiters", json!({"room": room}))?;
+        Ok(array_of(&r["waiters"], |w| ClaimWaiter {
+            member: str_of(&w["member"]),
+            path: str_of(&w["path"]),
+            holder: str_of(&w["holder"]),
+            claim: str_of(&w["claim"]),
+            waiting_secs: w["waiting_secs"].as_i64().unwrap_or(0),
         }))
     }
 

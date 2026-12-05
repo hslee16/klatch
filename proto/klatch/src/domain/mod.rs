@@ -19,8 +19,14 @@ mod convention_words;
 mod could_answer;
 mod credentials;
 mod cycle_notice;
+mod declared_harness;
 mod dm;
 mod error;
+mod evidence;
+mod feed_fold;
+pub use feed_fold::{
+    FEED_MARK, FEED_SENDER, FEED_TITLE, FeedFact, fed_words, feed_fact, interleave,
+};
 mod hook;
 mod hosted_judge;
 mod invisible;
@@ -46,8 +52,9 @@ mod merge_queue;
 pub use merge_queue::{
     CHECKING_PREFIX, DROPPED_PREFIX, DropReason, HALTED_PREFIX, Halt, HaltReason,
     INTEGRATING_PREFIX, QUEUE_ENDED_SHOWN, QUEUE_WORDS, QueueEntry, QueueState, READY_PREFIX,
-    REVERTED_PREFIX, merge_halt, merge_queue,
+    REVERTED_PREFIX, claim_text, merge_halt, merge_queue,
 };
+mod main_log;
 mod model;
 mod model_bin;
 pub(crate) mod parked;
@@ -84,12 +91,14 @@ pub use ask_routing::{
 pub use asker_gone::{Served, exited_asker_notes, gone_asker_notes, served_by};
 pub use asks::{
     ASK_LEASE_DEFAULT_SECS, ASK_LEASE_MAX_SECS, ASK_PREFIX, ASK_WORDS, AskRoom, CLAIM_DEFAULT_SECS,
-    CLAIM_MAX_SECS, Clarification, CloseOutcome, MovedDm, NO_CAPABLE_AFTER, OpenAsk, Outcome,
-    OutcomeKind, ROOM_ACTIVE_SECS, STALE_AFTER_SECS, answer_target, claim_ttl, close_outcome,
-    closed_target, is_ask, latest_close, moved_target, open_asks, parse_clarification,
-    parse_outcome, reopen_target,
+    CLAIM_MAX_SECS, Clarification, CloseOutcome, HUMAN_CLOSER, MovedDm, NO_CAPABLE_AFTER, OpenAsk,
+    Outcome, OutcomeKind, ROOM_ACTIVE_SECS, STALE_AFTER_SECS, answer_target, claim_ttl,
+    close_counts, close_outcome, closed_target, is_ask, latest_close, moved_target, open_asks,
+    parse_clarification, parse_outcome, reopen_target, review_close_note, still_ended,
 };
-pub use asks_notes::{AsksView, NOTES_PER_KIND, SERVED_WINDOW, derived_asks_notes};
+pub use asks_notes::{
+    AsksView, NOTES_PER_KIND, SERVED_WINDOW, derived_asks_notes, notes_fingerprint,
+};
 pub use board::{
     BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS,
     MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, STATUS_PREFIX, WITHDRAW_PREFIX,
@@ -125,12 +134,14 @@ pub use convention_words::{CONVENTION_WORDS, ConventionWord};
 pub use could_answer::{Blocker, CouldAnswer};
 pub use credentials::credential_kind;
 pub use cycle_notice::CycleNotice;
+pub use declared_harness::DeclaredHarness;
 pub use dm::{
-    DM_NUDGE_MESSAGES, DM_NUDGE_THRESHOLDS, DM_NUDGE_WINDOW, DM_PREFIX, clarification_round,
-    crossing_exchange, dm_nudge, dm_peer_in_room, dm_reply_hint, dm_room, exchange_run,
-    move_to_dm_nudge,
+    DM_NUDGE_MESSAGES, DM_NUDGE_THRESHOLDS, DM_NUDGE_WINDOW, DM_PREFIX, DmTrigger,
+    clarification_round, crossing_exchange, dm_nudge, dm_peer_in_room, dm_reply_hint, dm_room,
+    exchange_run, move_to_dm_nudge,
 };
 pub use error::{Error, NEXT_STEP, Result};
+pub use evidence::EvidenceLevel;
 pub use hook::{
     RoomDigest, cut_lines_to_fit, hook_context_json, hook_output_json, outside_view_line,
     printed_len, refused_lines_within, render_hook, render_hook_at, render_hook_within,
@@ -142,9 +153,10 @@ pub use kind::{KIND_KEY, MemberKind};
 #[cfg(kani)]
 pub(crate) use labels::{ChainError, check_chain, default_cap_in, dominates_in, min_in};
 pub use labels::{DEFAULT_LABELS, LabelChain};
+pub use main_log::{MAIN_LOG_MAX_BYTES, MAIN_MERGES, MainLog, parse_main_log, render_main};
 pub use mediator::{MAX_PROPOSALS, Proposal, View as MediatorView, plan as plan_proposals};
 pub use model::{
-    Attribution, AuditRecord, Claim, ClaimChanges, CrossingStatus, HookRun, MemberInfo,
+    Attribution, AuditRecord, Claim, ClaimChanges, ClaimWait, CrossingStatus, HookRun, MemberInfo,
     MemberPlace, Message, Posted, Principal, RefusalRecord, ReleaseNote, ReleasedClaim,
 };
 pub use priority::{Importance, REORDERED_NOTE, is_reordered, order_by_importance};
@@ -161,7 +173,7 @@ pub use scope::{
     valid_scope, work_item_name,
 };
 pub(crate) use screen::FloorText;
-pub use screen::{MAX_SCREEN_BYTES, Screened, screen};
+pub use screen::{MAX_SCREEN_BYTES, Screened, injection_excerpt, screen};
 pub use session_budget::{BudgetLevel, PROMPT_BUDGET_BYTES, SESSION_BUDGET_BYTES};
 pub use stuck::{
     LAPSE_RECORD_CAP, LAPSE_TOTAL_CAP, LAPSED_CLAIM_MAX, LAPSED_WINDOW_SECS, StuckEvent,
@@ -182,8 +194,9 @@ pub use model_bin::{model_bin, model_bin_here};
 pub(crate) use text::safe_name_bytes;
 pub use text::{
     CLAIM_ALLOWED_HIDDEN, MAX_AUDIT_TARGET, MAX_PAYLOAD_BYTES, RESERVED_NAMES, TRUNCATED,
-    claim_refused, flat, hidden_format, is_reserved_name, mentions, norm, overlaps, safe_clip,
-    safe_line, safe_pieces, secs_between, shown, shown_path, unshowable, valid_kind, valid_name,
+    body_flat, claim_key, claim_overlaps, claim_refused, edge_space, flat, hidden_format,
+    is_reserved_name, mentions, norm, overlaps, reserved_with_invisible, safe_clip, safe_line,
+    safe_pieces, secs_between, shown, shown_path, unshowable, valid_kind, valid_name,
 };
 #[cfg(kani)]
 pub(crate) use toolguard::clean_bytes;

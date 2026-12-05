@@ -56,10 +56,11 @@ jobs:
           cargo build -p klatch --no-default-features --locked
       - name: The package is publishable to crates.io (dry run, nothing is uploaded)
         run: cargo publish --dry-run --locked -p klatch
-      - name: Tests that need the test-clock build (a panic never prints what it carried; a used credential outliving its idle timeout)
+      - name: Tests that need the test-clock build (a panic never prints what it carried; a used credential outliving its idle timeout; the admin audit golden, #2120)
         run: |
           cargo test -p klatch --features test-clock --test no_plaintext --locked
           cargo test -p klatch --features test-clock --test worker --locked -- a_credential_that_is_used_outlives_its_idle_timeout_up_to_its_cap
+          cargo test -p klatch --features test-clock --test golden_admin_audit --locked
 
   # The second job (#1349): the client suites and the repository checks, in parallel with `test` so the critical path is the
   # longer of the two. It builds the klatch binary on its own (a distinct cache key, so the two jobs do not fight over one
@@ -97,18 +98,11 @@ jobs:
       - name: The installer (install/install.sh) against a fake release, no network
         working-directory: .
         run: sh install/test-install.sh
-      - name: One release number everywhere (and the check itself notices drift)
+      # The cheap repository checks, the same list the gate runs (release/cheap-checks.list, #2185): the release number, the
+      # changelog, design and research fragments, the sigpipe and timeout guards and the release script tests.
+      - name: The cheap repository checks (one list shared with the gate)
         working-directory: .
-        run: |
-          release/check-versions.sh
-          release/check-timeouts.sh
-          release/test-check-versions.sh
-          release/test-package-archive.sh
-          release/test-tag-checks.sh
-          release/test-compare-formula.sh
-          release/test-check-package-contents.sh
-          release/changelog-fragments.sh check
-          release/test-changelog-fragments.sh
+        run: release/run-cheap-checks.sh
       # The workflows are code too: this checks their expressions, their job graph and the shell inside them.
       - name: Install actionlint (pinned release, checksum verified)
         if: runner.os == 'Linux'

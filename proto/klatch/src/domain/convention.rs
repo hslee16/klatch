@@ -25,7 +25,7 @@ pub fn convention_in(bin: &str, room: &str) -> String {
       {bin} --discover release {room} ask:<N>\n\
       {bin} --discover wait {room} --timeout 60\n\
       {bin} --discover status {room} done\n\
-  - Ask: first {bin} --discover find {room} \"<need>\" for an earlier answer; else {bin} --discover ask {room} \"<class>: <need>\" (posts \"seeking:\"). Class:\n    decision: (A or B?), review: (PR #12), overlap: (editing x.rs), interface: (what f returns). The human's decisions go to the coordinator as decision: asks.\n  - Close the ask with \"closed #N ok\" or \"closed #N unresolved\"; if the answer failed, \"reopen #N: <why>\". After 5 minutes stop waiting, carry on with what does not depend on it, tell your user what you are blocked on; re-ask at most once.\n\
+  - Ask: first {bin} --discover find {room} \"<need>\" for an earlier answer; else {bin} --discover ask {room} \"<class>: <need>\" (posts \"seeking:\"). Class:\n    decision: (A or B?), review: (PR #12), overlap: (editing x.rs), interface: (what f returns). The human's decisions go to the coordinator as decision: asks.\n  - Close the ask with \"closed #N ok\" or \"closed #N unresolved\" (a review: ask stays open until another member closes it); if the answer failed, \"reopen #N: <why>\". After 5 minutes stop waiting, carry on with what does not depend on it, tell your user what you are blocked on; re-ask at most once.\n\
   - Answer: {bin} --discover answer {room} N \"<answer>\" claims, posts and releases. To work longer, claim ask:<N> first, renew it every minute (a claim lasts 90 seconds), release it if you stop, then post \"answer to #N: <answer>\".\n\
   - Need more from the asker: post \"need-info #N: <question>\"; the asker answers \"info #N: <details>\". From the second round, or for anything private: {bin} --discover dm <member> \"<text>\" (private), post \"moved #N: dm with <member>\" in {room}, and wait with {bin} --discover wait dm:<member> --timeout 60.\n\
   - Cannot finish: \"partial #N: <what is done>\", \"declined #N busy: <why>\" (not now) or \"declined #N cannot: <why>\"; then release the claim. Never leave a claimed ask unanswered.\n\
@@ -116,20 +116,23 @@ mod tests {
             assert!(t.contains(w), "missing {w}: {t}");
         }
         assert!(t.len() < 3100, "{} bytes", t.len());
-        let opened = crate::domain::open_prs(&[crate::domain::Message {
-            id: "id1".into(),
-            seq: 1,
-            sender: "a".into(),
-            attribution: crate::domain::Attribution::Unattributed,
-            label: "public".into(),
-            body: "pr: #12 a title".into(),
-            ts: 1,
-            kind: None,
-            payload: None,
-            advisory: false,
-            scope: None,
-            refs: Vec::new(),
-        }]);
+        let opened = crate::domain::open_prs(
+            &[crate::domain::Message {
+                id: "id1".into(),
+                seq: 1,
+                sender: "a".into(),
+                attribution: crate::domain::Attribution::Unattributed,
+                label: "public".into(),
+                body: "pr: #12 a title".into(),
+                ts: 1,
+                kind: None,
+                payload: None,
+                advisory: false,
+                scope: None,
+                refs: Vec::new(),
+            }],
+            &|_| false,
+        );
         assert_eq!(opened.len(), 1);
         assert!(crate::domain::is_merged_note("merged"));
         assert!("merged: #12".starts_with(crate::domain::MERGED_PREFIX));
