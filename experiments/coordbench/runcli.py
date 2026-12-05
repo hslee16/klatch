@@ -6,6 +6,7 @@ import os
 import tempfile
 
 import approval as approval_mod
+import planspend
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ARMS = "B0,B1,K1,K2"
@@ -85,6 +86,11 @@ def parse_args(argv):
                    "the file's cap)" % DEFAULT_RUN_USD)
     p.add_argument("--max-suite-usd", type=float, default=None, help="suite spend cap (default %g; with an approval file "
                    "the file's budget)" % DEFAULT_SUITE_USD)
+    p.add_argument("--plan-spend-file", metavar="FILE", help="the whole-plan spend file (planspend.py init makes it, outside the "
+                   "repository; #1380): the running total of every call of one plan; needs --max-plan-usd")
+    p.add_argument("--max-plan-usd", type=float, help="cap over the whole plan: a run is not started when the total in "
+                   "--plan-spend-file plus its per-run cap would exceed it (exit 3); with an approval file that has "
+                   "plan_budget_usd, at most that")
     p.add_argument("--wall-s", type=float, default=1800)
     p.add_argument("--max-turns", type=int, default=60, help="turn cap per agent")
     p.add_argument("--poll-s", type=float, default=60.0, help="how often the hidden checker is polled while agents run")
@@ -101,6 +107,7 @@ def parse_args(argv):
     p.add_argument("--rerun-reason", help="why the run being superseded was invalid; kept in the record's notes")
     p.add_argument("--dry-run", action="store_true", help="print the plan and the cost range; run nothing, write nothing")
     a = p.parse_args(argv)
+    a.cli_plan_cap = a.max_plan_usd
     a.cli_run_cap, a.cli_suite_cap = a.max_run_usd, a.max_suite_usd  # None when not given on the command line
     a.max_run_usd = DEFAULT_RUN_USD if a.max_run_usd is None else a.max_run_usd
     a.max_suite_usd = DEFAULT_SUITE_USD if a.max_suite_usd is None else a.max_suite_usd
@@ -115,9 +122,21 @@ def resolve_caps(a):
     """(per-run cap, suite cap) in USD. A real run takes them from the approval file (validated here, see approval.py;
     ApprovalError when it refuses); a fake run from the command line or the defaults."""
     if a.driver == "claude":
-        a.approval = approval_mod.load(a.budget_approved_in, a.model, a.roles_model, a.cli_run_cap, a.cli_suite_cap)
+        a.approval = approval_mod.load(a.budget_approved_in, a.model, a.roles_model, a.cli_run_cap, a.cli_suite_cap,
+                                       plan_cap=a.cli_plan_cap)
+        a.max_plan_usd = a.approval["plan_usd"]
         return a.approval["per_run_usd"], a.approval["suite_usd"]
     return a.max_run_usd, a.max_suite_usd
+
+
+def _plan_spent_text(a):
+    """What the plan spend file says, for the dry run (read only; a missing or corrupt file is named, not refused here)."""
+    if not a.plan_spend_file:
+        return ""
+    try:
+        return ", %.2f USD spent so far" % planspend.load(a.plan_spend_file)["spent_usd"]
+    except planspend.PlanSpendError as e:
+        return ", a real run would be refused: %s" % e
 
 
 def dry_run(a, fx, plan):
@@ -127,6 +146,8 @@ def dry_run(a, fx, plan):
     print("arms %s, %d blocks, %d runs, %d agents per run" % (",".join(a.arm_list), a.runs, len(plan), len(fx.agents)))
     print("caps: per run %.2f USD, suite %.2f USD, wall %d s, %d turns per agent" % (
         a.max_run_usd, a.max_suite_usd, a.wall_s, a.max_turns))
+    if a.max_plan_usd is not None:
+        print("plan cap: %.2f USD over every call of the plan%s" % (a.max_plan_usd, _plan_spent_text(a)))
     for b in range(1, a.runs + 1):
         print("  block %d: %s" % (b, " ".join(arm for blk, arm in plan if blk == b)))
     if est is None:

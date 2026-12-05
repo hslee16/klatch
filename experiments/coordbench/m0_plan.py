@@ -32,13 +32,13 @@ BASELINES, KLATCH_ARMS = ("B0", "B1"), ("K1", "K2")
 QUESTIONS = (
     "TO DECIDE (owner), SPEC 15.9: the budget figure and the caps it implies. The cost table gives about 197 USD central, band about "
     "88 to 371 USD (173 USD central if S6 ran one variant only).",
-    "To confirm (#1466): in 15.6 a rate's 'one whole unit' is 1/N of a rate (0.10 at N = 10, 0.05 at N = 20).",
-    "To confirm (#1466): S6 is N = 10 per arm per variant, 60 runs (the 30 runs of the SPEC 8.1 row count one variant).",
+    "Decided 2026-12-05 (#1380): in 15.6 a rate's 'one whole unit' is 1/N of a rate (0.10 at N = 10, 0.05 at N = 20), and S6 is "
+    "N = 10 per arm per variant, 60 runs (the SPEC 8.1 table counts 60).",
     "Run B1 once first (the #1365 pilot)? B1 has never run: S1 B1 is derived from the other three arms and every other B1 cell is "
     "a planning figure (%d of the 20 cells have no real run).",
-    "Each run.py call enforces its own suite cap and starts its spend count at 0, so no cap spans the %d commands below; the "
-    "approval file's suite_budget_usd is the ceiling of any one call's cap. Say whether the owner wants a cap over the whole M0 "
-    "(a harness change) or accepts the sum of the command caps.",
+    "TO DECIDE (owner), after the pilot: the cap over the whole M0 (`plan_budget_usd` in the approval file, `--max-plan-usd` on "
+    "every command). Each run.py call still enforces its own suite cap and starts its own count at 0, so the %d commands below "
+    "are bound together only by the plan spend file; a number is not proposed here.",
 )
 
 
@@ -70,7 +70,8 @@ def _command(scn, variant):
              "--model", MODEL, "--claude-bin", "$CLAUDE_BIN", "--klatch-bin", "$KLATCH_BIN", "--klatch-commit", "$KLATCH_COMMIT",
              "--logs-dir", "$LOGS_DIR", "--max-run-usd", "%g" % caps["per_run_usd"], "--max-suite-usd", "%g" % suite_cap,
              "--max-turns", str(caps["max_turns_per_agent"]), "--wall-s", str(caps["wall_s"]),
-             "--arm-text-version", ARM_TEXT_VERSION, "--budget-approved-in", "$APPROVAL_FILE"]
+             "--arm-text-version", ARM_TEXT_VERSION, "--budget-approved-in", "$APPROVAL_FILE",
+             "--plan-spend-file", "$PLAN_SPEND_FILE", "--max-plan-usd", "$MAX_PLAN_USD"]
     record = spec["fixture"] + ("-" + variant if variant else "")
     return {"scenario": scn, "fixture": spec["fixture"], "variant": variant, "record_scenario": record, "arms": arms,
             "n_per_arm": n, "runs": runs, "cells": cells, "per_run_cap_usd": float("%g" % caps["per_run_usd"]),
@@ -112,6 +113,8 @@ def approval_template():
         "approved_on": "<FILL: YYYY-MM-DD, not in the future>",
         "suite_budget_usd": "<FILL: USD, the figure the owner picks (SPEC 15.9); the ceiling of any one run.py call's suite cap>",
         "per_run_cap_usd": "<FILL: USD, not above the budget; the ceiling of any one run's cap>",
+        "plan_budget_usd": "<FILL: USD, the cap over the whole M0 (all seven commands together), not below per_run_cap_usd; the owner "
+                           "sets it after the pilot; run.py then needs --plan-spend-file (planspend.py init)>",
         "scope": "M0 baseline of SPEC section 15: S1, S2 (T-shared), S3, S4, S6 (claim and ask), S10 part 1, arms B0, B1, K1, K2 as listed, "
                  "Haiku, suite m0 (#1380)",
         "models": [MODEL],
@@ -120,7 +123,8 @@ def approval_template():
 
 
 def approval_template_text():
-    assert tuple(approval_template()) == approval.FIELDS
+    assert set(approval_template()) == set(approval.FIELDS + approval.OPTIONAL)
+    assert tuple(k for k in approval_template() if k in approval.FIELDS) == approval.FIELDS
     return json.dumps(approval_template(), indent=2) + "\n"
 
 
@@ -144,13 +148,16 @@ def render():
     L += ["%d. %s" % (i, q % (len(cs) if "commands" in q else len(m0_cost.cells_without_real_data())) if "%d" in q else q) for i, q in enumerate(QUESTIONS, 1)]
     L += ["", "## The plan", ""] + _table(cs)
     L += ["", "%d runs in %d commands; Holm family of %d primary tests (%s). Note: each run.py call enforces its own suite cap (the "
-          "caps above sum to %.2f USD; the central estimate is %.2f USD)." % (
+          "caps above sum to %.2f USD; the central estimate is %.2f USD). One cap spans them all: `--max-plan-usd` with the plan "
+          "spend file (`planspend.py`), the figure of `plan_budget_usd` in the approval file." % (
               t["runs"], len(cs), sum(fam.values()), ", ".join("%s %d" % kv for kv in fam.items()), sum_of_suite_caps(), t["central"])]
     L += ["", "## Before the first command", "",
           "    # set once, in the shell that runs the commands (the API key stays in the environment, never in a file here)",
           "    # export ANTHROPIC_API_KEY=...  CLAUDE_BIN=$(command -v claude)  KLATCH_BIN=/absolute/path/to/klatch",
           "    # export KLATCH_COMMIT=...  LOGS_DIR=/some/dir/outside/the/repository  APPROVAL_FILE=/some/path/outside/the/repository.json",
-          "    python3 experiments/coordbench/preregister.py check", "",
+          "    # export PLAN_SPEND_FILE=/some/path/outside/the/repository.json  MAX_PLAN_USD=<the plan budget the owner set>",
+          "    python3 experiments/coordbench/preregister.py check",
+          "    python3 experiments/coordbench/planspend.py init \"$PLAN_SPEND_FILE\"   # once; refuses to overwrite, a run never resets it", "",
           "Write the approval file (SPEC section 8) from the template below: the owner fills it in at run time and it is never committed.",
           "", "## Dry runs (print the plan and the estimate, start nothing)", ""]
     L += ["    " + RUN + " " + " ".join(quote(x) for x in c["dry_argv"]) for c in cs]
@@ -161,7 +168,8 @@ def render():
     L += ["", "## After the last command", "",
           "    python3 experiments/coordbench/report.py experiments/coordbench/results/%s --check-ledger" % SUITE_ID,
           "    python3 experiments/coordbench/report.py experiments/coordbench/results/%s" % SUITE_ID,
-          "", "A run that was invalid is rerun once with `rerun.py` (SPEC 15.4). Exit code 3 of a command means its suite cap was reached.",
+          "", "A run that was invalid is rerun once with `rerun.py` (SPEC 15.4; pass it the plan flags too). Exit code 3 of a command means its "
+          "suite cap or the plan cap was reached; `planspend.py show \"$PLAN_SPEND_FILE\"` prints the plan total.",
           "", "## Approval file template (`--approval-template FILE` writes it)", ""]
     L += ["    " + x for x in approval_template_text().splitlines()]
     return "\n".join(L) + "\n"

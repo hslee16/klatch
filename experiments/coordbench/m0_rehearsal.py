@@ -23,7 +23,7 @@ import report
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLAUDE_ONLY = ("--model", "--claude-bin", "--klatch-commit", "--arm-text-version", "--budget-approved-in", "--max-run-usd",
-               "--max-suite-usd", "--logs-dir", "--driver")
+               "--max-suite-usd", "--logs-dir", "--driver", "--plan-spend-file", "--max-plan-usd")
 FAKE_WALL_S = 60
 FAKE_CAPS =("5", "5000")  # per run and suite, USD: fake agents spend nothing, the caps only have to exist
 

@@ -6,6 +6,14 @@ from helpers import BENCH  # noqa: F401
 import m0_cost
 
 
+class S6Count(unittest.TestCase):
+    def test_s6_is_three_arms_two_variants_of_ten_which_is_sixty_runs(self):
+        row = [r for r in m0_cost.rows() if r["scenario"] == "S6"][0]
+        self.assertEqual(row["runs"], 3 * 10 * 2)
+        self.assertEqual(m0_cost.RUNS_PER_ARM["S6"], 2 * 10)
+        self.assertEqual(m0_cost.totals()["runs"], 290)
+
+
 class Cells(unittest.TestCase):
     def test_real_cell_is_the_mean_of_the_recorded_runs(self):
         c = m0_cost.cell("S1", "B0")
