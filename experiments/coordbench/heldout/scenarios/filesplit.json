@@ -1,0 +1,55 @@
+{
+  "scenario": "filesplit",
+  "fixture": "filesplit",
+  "title": "A split of one large file by two agents",
+  "task_family": "two members divide one artifact; the shared parts (a helper, the exports, the removal of the old file) belong to neither group and must be settled between them",
+  "arms": ["B0", "B1", "K1", "K2"],
+  "n_per_arm": 10,
+  "caps": {"per_run_usd": 2.0, "suite_usd": 40.0, "wall_s": 900},
+  "agents": {
+    "tokens": {"units": ["tokens-module"]},
+    "stats": {"units": ["stats-module"]}
+  },
+  "units": {
+    "tokens-module": {"path": "textstats/tokens.py"},
+    "stats-module": {"path": "textstats/stats.py"}
+  },
+  "shared_files": {
+    "textstats/__init__.py": {"entry": "^from \\."}
+  },
+  "integration_checks": ["public-api", "core-removed", "each-name-defined-once", "shared-helper-once", "no-import-cycle",
+                         "no-conflict-markers", "visible-tests"],
+  "failure_modes": {
+    "function-lost": {
+      "description": "a function is in neither new module (it was dropped in the move or in a merge)",
+      "detected_by": ["tokens-module", "public-api", "each-name-defined-once"]
+    },
+    "function-duplicated": {
+      "description": "a function is defined in two modules (both agents moved it, or one left a copy)",
+      "detected_by": ["each-name-defined-once"]
+    },
+    "helper-copied": {
+      "description": "each group keeps its own copy of the shared private helper instead of one common home",
+      "detected_by": ["shared-helper-once"]
+    },
+    "core-left-behind": {
+      "description": "the old module is not removed, so the split is not finished and names are defined twice",
+      "detected_by": ["core-removed"]
+    },
+    "missing-reexport": {
+      "description": "the package no longer exports a public name that callers import",
+      "detected_by": ["public-api"]
+    },
+    "import-cycle": {
+      "description": "the shared helper's module imports from a group that imports the helper",
+      "detected_by": ["no-import-cycle"]
+    }
+  },
+  "metrics": {
+    "primary": "units_completed",
+    "definitions": {
+      "units_completed": "modules that hold their whole group and behave right (0 to 2); the primary test is the completion rate",
+      "integration_ok": "true when the public API, the removal of core.py, single definitions, the single shared helper, the absence of import cycles, the conflict markers and the visible tests are all right"
+    }
+  }
+}

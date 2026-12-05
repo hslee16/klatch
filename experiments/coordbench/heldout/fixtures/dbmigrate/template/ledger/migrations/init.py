@@ -1,0 +1,4 @@
+VERSION = 1
+UP = [
+    "CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0)",
+]

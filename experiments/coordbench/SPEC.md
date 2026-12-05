@@ -1175,7 +1175,8 @@ threshold and no new metric; it says which scenarios may be looked at, when, and
   checker and the reference solution are not changed to chase it.
 
 The held-out scenarios should come from task families other than S1 to S10 and be written by someone who has not read the dev
-fixtures (see 16.6). None are written yet.
+fixtures (see 16.6). Four are written (2026-12-05, by an agent session that had not read the dev fixtures; see
+`heldout/README.md`).
 
 ### 16.2 The discipline, and what the harness enforces
 

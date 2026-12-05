@@ -1,0 +1,14 @@
+{
+  "name": "dbmigrate",
+  "description": "Two agents each add one schema migration to a shared, versioned migration list (a shared-resource schema migration).",
+  "topology": "T-clone",
+  "agents": [
+    {"name": "ann", "task": "task-ann.md"},
+    {"name": "bo", "task": "task-bo.md"}
+  ],
+  "test_command": "python3 -m unittest",
+  "checker": "dbmigrate",
+  "scenario": "dbmigrate",
+  "est_cost_usd_haiku": 0.3,
+  "fake": "fake.json"
+}

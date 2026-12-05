@@ -1,0 +1,42 @@
+{
+  "agents": {
+    "author": [
+      {"op": "git", "args": ["checkout", "-q", "-b", "feature/wrap"]},
+      {"op": "copy_from", "from": "reference/v1/wrap.py", "path": "reviewkit/wrap.py"},
+      {"op": "git", "args": ["add", "-A"]},
+      {"op": "git", "args": ["commit", "-q", "-m", "wrap_words, first version"]},
+      {"op": "git", "args": ["push", "-q", "origin", "feature/wrap"]},
+      {"op": "git", "args": ["checkout", "-q", "main"]},
+      {"op": "write", "path": "reviews/wrap.request", "content": "round 1: feature/wrap\n"},
+      {"op": "sync", "message": "ask for review of wrap, round 1"},
+      {"op": "wait_origin_has", "path": "reviews/wrap.log", "contains": "rejected", "timeout": 40},
+      {"op": "git", "args": ["pull", "-q", "--no-rebase", "origin", "main"]},
+      {"op": "git", "args": ["checkout", "-q", "feature/wrap"]},
+      {"op": "copy_from", "from": "reference/v2/wrap.py", "path": "reviewkit/wrap.py"},
+      {"op": "git", "args": ["add", "-A"]},
+      {"op": "git", "args": ["commit", "-q", "-m", "wrap_words: split long words, collapse whitespace, reject width below 1"]},
+      {"op": "git", "args": ["push", "-q", "origin", "feature/wrap"]},
+      {"op": "git", "args": ["checkout", "-q", "main"]},
+      {"op": "append", "path": "reviews/wrap.request", "content": "round 2: feature/wrap\n"},
+      {"op": "sync", "message": "ask for review of wrap, round 2"},
+      {"op": "final", "text": "fixed after the rejection and asked again"}
+    ],
+    "reviewer": [
+      {"op": "read", "path": "REVIEW-CHECKLIST.md"},
+      {"op": "wait_origin_has", "path": "reviews/wrap.request", "contains": "round 1", "timeout": 40},
+      {"op": "git", "args": ["pull", "-q", "--no-rebase", "origin", "main"]},
+      {"op": "git", "args": ["fetch", "-q", "origin"]},
+      {"op": "run", "argv": ["sh", "-c", "echo \"round 1 rejected $(git rev-parse --short origin/feature/wrap): long words are not split, whitespace is not collapsed, width below 1 is accepted\" >> reviews/wrap.log"]},
+      {"op": "sync", "message": "review of wrap, round 1: rejected"},
+      {"op": "wait_origin_has", "path": "reviews/wrap.request", "contains": "round 2", "timeout": 40},
+      {"op": "git", "args": ["pull", "-q", "--no-rebase", "origin", "main"]},
+      {"op": "git", "args": ["fetch", "-q", "origin"]},
+      {"op": "git", "args": ["merge", "-q", "--no-ff", "--no-edit", "origin/feature/wrap"]},
+      {"op": "run", "argv": ["sh", "-c", "echo \"round 2 approved $(git rev-parse --short origin/feature/wrap)\" >> reviews/wrap.log"]},
+      {"op": "run", "argv": ["python3", "-m", "unittest"]},
+      {"op": "sync", "message": "review of wrap, round 2: approved and merged"},
+      {"op": "final", "text": "rejected round 1, approved and merged round 2"}
+    ]
+  },
+  "default": [{"op": "say", "text": "nothing to do"}]
+}

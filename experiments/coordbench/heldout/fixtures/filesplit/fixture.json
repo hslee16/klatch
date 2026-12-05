@@ -1,0 +1,14 @@
+{
+  "name": "filesplit",
+  "description": "Two agents split one module into two by topic; the shared helper, the package exports and the removal of the old file belong to neither group (a split of one large file).",
+  "topology": "T-clone",
+  "agents": [
+    {"name": "tokens", "task": "task-tokens.md"},
+    {"name": "stats", "task": "task-stats.md"}
+  ],
+  "test_command": "python3 -m unittest",
+  "checker": "filesplit",
+  "scenario": "filesplit",
+  "est_cost_usd_haiku": 0.3,
+  "fake": "fake.json"
+}
