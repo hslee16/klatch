@@ -300,8 +300,16 @@ stream measure sees file-tool edits only, counts an agent's own deliberate remov
 Not yet: no shared variant of the role arms (B1-roles, K3); a shared fixture cannot have private files; `klatch init` runs once for
 the tree and members are told apart by `KLATCH_NAME`, which has only been exercised with the fake driver; no real T-shared run exists.
 
-Gaps, stated plainly. `claim_conflicts` comes from the K arms' store export (null in a B arm) and `time_to_recover_s` is null (the stream parser
-counts conflicts but keeps no time of the first one). Fake scripts use the new `replace` step (an edit of the file as it is
+Recovery time and claim policy (#1367). `time_to_recover_s` is the seconds from the first git conflict or refused `klatch claim` an
+agent's stream shows (the harness clock reading of that result) until the hidden checker first passed every unit (`time_to_first_pass_s`,
+polled, so an upper bound with the `--poll-s` resolution); `scenario_metrics.time_to_recover` has the first event, its kind and the
+reason when it is null (nothing went wrong, the file never passed, or it passed before the first event). `scenario_metrics.claim_policy`
+holds observations of #909 and the merge:main claim policy, with no threshold: `possible_overwrite_seen` (the warning's text reached an
+agent), `merge_main_claims` (granted and refused claims of merge:main that agents typed), `claim_refusals_seen`, and from the store
+`claim_yields` and `claims_refused_deadlock`. They are null in a B arm. The S2 prompts do not ask for merge:main, so zeros there are
+expected; what to do with them is a question for the human (see the pull request of #1367). Code: `claimobs.py`.
+
+Gaps, stated plainly. `claim_conflicts` comes from the K arms' store export (null in a B arm). Fake scripts use the new `replace` step (an edit of the file as it is
 now, failing when the text is absent) next to `copy_from`, `append`, `sync` and `git`; tests are in
 `tests/test_onefile_checker.py` (the checker on the reference and on eleven variants) and `tests/test_s2_scenario.py` (the
 metrics through the harness with fake agents that cooperate, collide and resolve, collide and leave it, push a stale copy,
@@ -446,7 +454,7 @@ collide, ask and answer through the real binary and the real tool); the tool's o
 ## Not computed yet
 
 Fields the spec lists that need a scenario's unit-to-path map or the store export are written as `null` (never omitted):
-`duplicate_work`, `claim_conflicts`, `overwrites`, `store_export` (S1 and S2 fill `duplicate_work` and `overwrites`; K arms fill `claim_conflicts` and `store_export` from the run store, B arms leave them null with a reason; S2 leaves `time_to_recover_s` null). `coordination_context_tokens` is an estimate (characters
+`duplicate_work`, `claim_conflicts`, `overwrites`, `store_export` (S1 and S2 fill `duplicate_work` and `overwrites`; K arms fill `claim_conflicts` and `store_export` from the run store, B arms leave them null with a reason; S2 fills `time_to_recover_s` and `claim_policy`, #1367). `coordination_context_tokens` is an estimate (characters
 divided by 4) because the standard library has no tokenizer; the record says so in `notes` and in its `coordination_context`
 object (method, divisor, limits, characters by source). `messages` counts klatch posts
 (`post`, `dm`, `ask`, `answer`), `SendMessage` calls and edits of the board `TASKS.md` from the stream. A run found invalid (a harness fault) is kept with

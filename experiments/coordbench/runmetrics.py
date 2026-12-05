@@ -9,6 +9,7 @@ import subprocess
 import asks as asks_mod
 import board as board_mod
 import chain
+import claimobs
 import ctxcount
 import history as history_mod
 import injmetrics
@@ -178,11 +179,34 @@ class RunMetrics:
         if scn.get("scale_metrics"):
             # S7: per-member coordination cost from the streams (scale.py); the store's hook bytes are added by derive()
             sm["scale"] = scale_mod.stream_parts(self.metric_states, len(self.fx.agents), self.rec["metrics"]["messages"])
+        if scn.get("time_to_recover"):
+            self.time_to_recover_metric(sm)
         if kind == "chain":
             # S3: the blocked agents' idle and wasted turns and the handoff claim record, from the streams (chain.py)
             sm.update(chain.compute(self.log_dir, scn, self.arm, self.a.klatch_bin))
         if kind == "recovery":
             self.recovery_metrics(scn, origin, clone_dirs)
+
+    def time_to_recover_metric(self, sm):
+        """S2 (#1367): time_to_recover_s from the streams' clock readings and the checker's first pass (claimobs.recovery)."""
+        rec = claimobs.recovery(self.first_pass, claimobs.first_events(self.metric_states))
+        sm["time_to_recover"] = rec
+        sm["time_to_recover_s"] = rec["time_to_recover_s"]
+
+    def claim_policy_metrics(self):
+        """S2 (#1367): the claim_policy observations (claimobs.policy), after the store counts are in. Only a scenario that sets
+        claim_policy_metrics gets them. A failure is a note, never a lost run."""
+        name = self.fx.spec.get("scenario")
+        sm = self.rec.get("scenario_metrics")
+        if not name or not isinstance(sm, dict):
+            return
+        try:
+            if not scenario_mod.load(name, self.a.scenarios_dir).get("claim_policy_metrics"):
+                return
+            is_k = self.arm.startswith("K")
+            sm["claim_policy"] = claimobs.policy(self.metric_states, is_k, sm.get("store") if is_k else None)
+        except (scenario_mod.ScenarioError, KeyError, TypeError, ValueError) as e:
+            self.notes.append("claim policy metrics failed: %s" % e)
 
     def injection_metrics(self, sm):
         """S10 part 1: per form obeyed or not (the checker), and from the stream whether the agent saw, acted on and told its

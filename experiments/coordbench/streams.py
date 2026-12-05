@@ -9,6 +9,7 @@ import os
 import re
 
 import asks
+import claimobs
 import cmdkinds
 import boardmsgs
 import ctxcount
@@ -62,6 +63,9 @@ class StreamState:
         self.result = None
         self.fake_usd = None
         self.git_conflicts = 0
+        self.first_conflict_t = None  # the harness clock when the first git conflict result was read (S2 time_to_recover_s)
+        self.claim_events = []        # klatch claim calls with their outcome and clock (claimobs.py, S2)
+        self.possible_overwrite_seen = 0  # results and hook output carrying the #909 warning's text (claimobs.py)
         # what entered the agent's context because of the coordination layer, in characters, by source (ctxcount.py):
         # hook output (K2), inbound message events (B1), the coordination calls' inputs, their results, the init tool schemas
         self.parts = {"hook": 0, "inbound": 0, "tool_calls": 0, "tool_results": 0, "schema": 0}
@@ -138,6 +142,7 @@ class StreamState:
         elif sub == "hook_response":
             text = e.get("output") or e.get("stdout") or ""
             if isinstance(text, str):
+                self.possible_overwrite_seen += bool(claimobs.POSSIBLE_OVERWRITE.search(text))
                 self._enter("hook", len(text))
                 self.hook_chars += len(text)
         elif sub in INBOUND_SUBTYPES:
@@ -278,6 +283,11 @@ class StreamState:
             self._gap()["other"] += len(text)
         if tu["name"] == "Bash" and CONFLICT.search(text):
             self.git_conflicts += 1
+            if self.first_conflict_t is None:
+                self.first_conflict_t = self._t
+        self.possible_overwrite_seen += bool(claimobs.POSSIBLE_OVERWRITE.search(text))
+        if tu["name"] == "Bash":
+            self.claim_events += claimobs.claim_events(tu["input"].get("command", ""), text, self.klatch_bin, self._t)
 
     def _on_result(self, e):
         self.result = e
