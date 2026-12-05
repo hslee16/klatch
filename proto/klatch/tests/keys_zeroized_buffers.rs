@@ -38,7 +38,15 @@ fn hex_is_not_built_one_formatted_string_per_byte() {
 
 #[test]
 fn the_secret_service_reply_is_not_decoded_into_a_plain_string() {
-    banned("linux.rs", &["from_utf8_lossy(&out.stdout)"]);
+    // only the reply of `lookup` holds the key; the other uses of stdout in this file read busctl answers
+    let code = production("linux.rs");
+    let imp = &code[code.find("impl KeySource for SecretService").expect("impl")..];
+    let get = &imp[..imp.find("fn put").expect("put")];
+    assert!(
+        !get.contains("from_utf8_lossy"),
+        "SecretService::get decodes the reply into a plain String"
+    );
+    assert!(get.contains("Zeroizing::new(out.stdout)"));
 }
 
 #[test]

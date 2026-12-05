@@ -106,8 +106,8 @@ fn bad(msg: impl Into<String>) -> Error {
 impl Bundle {
     /// Write the bundle to `path`, readable only by its owner from the first byte, refusing to replace a file.
     pub fn write(&self, path: &Path) -> Result<(), Error> {
-        // every secret line is pushed piece by piece into one buffer sized up front: `format!` would leave each line
-        // in a plain String, and growing the buffer would leave its first part behind (#2248)
+        // every secret line is pushed piece by piece into one buffer sized up front: a formatting macro would leave
+        // each line in a plain String, and growing the buffer would leave its first part behind (#2248)
         let size = 64
             + self.member.len()
             + (TOKEN_PREFIX.len() + 60)
