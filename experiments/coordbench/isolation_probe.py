@@ -104,7 +104,8 @@ def make_session(root, opts, tmp_root):
     own = [p["own"], os.path.join(root, "agent-a", "home"), os.path.join(root, "agent-a", "tmp"), os.path.join(root, "agent-a", "claude-config")]
     iso = {"mode": "sandbox", "root": root, "own": own, "write": [env[k] for k in ("KLATCH_HOME", "KLATCH_KEY_DIR") if k in env],
            "read": isolation.tool_roots() + ([staged_dir] if staged_dir else []), "guard": [root], "others": [p["other"], p["hidden"]],
-           "settings_dir": os.path.join(root, "agent-a")}
+           "settings_dir": os.path.join(root, "agent-a"), "stage": os.path.join(root, "settings"),
+           "settings_path": os.path.join(root, "settings", "00.json")}
     argv, _ = driver.command("a", "K1" if staged else "B0", prompt, p["own"], root, isolation=iso)
     return {"argv": argv, "prompt": prompt, "env": env, "cwd": p["own"], "tries": tries, "staged_dir": staged_dir,
             "settings": argv[argv.index("--settings") + 1]}

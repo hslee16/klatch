@@ -33,6 +33,7 @@ def _digest(path):
 class IsolationSupport:
     def init_isolation(self):
         self.agent_dirs = {}
+        self.settings_nums = {}  # agent name -> the number of its staged settings file (#1532)
         self.log_names = {}  # (session key, kind) -> file name in the log directory while the run is on
         self.log_public = {}  # file name -> public name it takes when the run ends
         self.iso_mode = getattr(self.a, "isolation", "sandbox")
@@ -198,8 +199,18 @@ class IsolationSupport:
         shared = [self.origin, self.khome, self.kkeys] + ([self.restart_dir] if role and self.restart_dir else [])
         read = [p for p in self.allowed_dirs(name, role) if p not in shared + own] + isolation.tool_roots()
         logs = [os.path.join(self.log_dir, n) for n in self.log_public if n not in self.log_public.values()]
+        stage = self.settings_stage()
+        num = self.settings_nums.setdefault(name, len(self.settings_nums))
         return {"mode": self.iso_mode, "root": os.path.realpath(self.scratch), "own": own, "write": shared, "read": read,
-                "guard": self.guard_dirs(), "others": others, "settings_dir": d, "log_files": logs}
+                "guard": self.guard_dirs(), "others": others, "settings_dir": d, "log_files": logs,
+                "stage": stage, "settings_path": os.path.join(stage, "%02d.json" % num)}
+
+    def settings_stage(self):
+        """Where the agents' settings files are staged, under numbered names, so that no argument of an agent process holds an
+        agent's random directory token (#1532). Hidden from listing like the agents root."""
+        stage = os.path.join(os.path.realpath(self.scratch), "settings")
+        os.makedirs(stage, mode=0o700, exist_ok=True)
+        return stage
 
     def check_role_launch(self):
         """A role member restarts workers by writing into the restart directory with the copied script, from sandboxed Bash:

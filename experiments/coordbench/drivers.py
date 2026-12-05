@@ -152,14 +152,16 @@ class ClaudeDriver(Driver):
         return settings
 
     def settings_arg(self, name, arm, isolation, out_dir):
-        """The value of --settings: the JSON itself, or (with the sandbox) the path of a file in the agent's own directory,
-        because the JSON names the other agents' directories and an argument is visible to every process of the user. A copy
-        goes to the log directory."""
+        """The value of --settings: the JSON itself, or (with the sandbox) the path of a file, because the JSON names the other
+        agents' directories and an argument is visible to every process of the user (`ps -ww`, /proc). The file is staged at a
+        numbered path in a staging directory (isolation["settings_path"], #1532), so the argument holds no agent token; the
+        sandbox denies the agent that directory. A copy goes to the log directory."""
         settings = self.settings_for(arm, isolation)
         text = json.dumps(settings, sort_keys=True)
         if "sandbox" not in settings:
             return text
-        path = os.path.join(isolation["settings_dir"], "settings.json")
+        path = isolation.get("settings_path") or os.path.join(isolation["settings_dir"], "settings.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         for p in (path, os.path.join(out_dir, "%s.settings.json" % name)):
             with open(p, "w") as f:
                 f.write(text + "\n")
