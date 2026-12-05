@@ -347,8 +347,7 @@ fn rotate_key_in(db: &Path, kh: &KeyHome) -> Result<Key> {
     // rotation is done and must not be undone by a stuck keystore, so a failure is said, not returned (#2250).
     if kh.source.retire_older_copies(&kh.name).is_err() {
         eprintln!(
-            "klatch: the store is under the new key, but the old key could not be removed from the older keystore; \
-             remove the login Keychain item with service `klatch` and account `{}` by hand, or the old key stays readable there",
+            "klatch: the store is under the new key, but the old key could not be removed from the older keystore: delete the login Keychain item (service klatch, account {}) by hand",
             kh.name
         );
     }
