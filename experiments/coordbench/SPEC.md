@@ -701,6 +701,8 @@ Thresholds: none yet.
   ticket template for turning a weak result into a ticket, and the first release checklist entry belong to the policy
   ticket #1379 and are written there; this file defers to it and links it. If the two disagree before #1379 is merged, the
   stricter rule applies.
+- Held-out results decide release claims (section 16, #1462): a release claim rests on the held-out scenarios, never on dev
+  results alone, and held-out scenarios run only in `release-<version>` suites.
 - Real-agent runs cost money: no milestone runs without the human's budget approval (section 8).
 
 ## 11. Threats to validity
@@ -1139,3 +1141,75 @@ cap, expiry) is not part of this registration: it is the approval file of sectio
 budget the owner intends for M0 is TO DECIDE (owner), the only open item of this section. The owner decided on 2026-12-04 to see a
 cost table first: `research/notes/1380-m0-cost-table.md` (#1380) gives the per-arm, per-scenario cost of the M0 runs above and a
 band; the owner replaces this mark with the chosen figure (see "How the owner finishes" at the top of this section).
+
+## 16. Dev and held-out split (#1462)
+
+Improvements from epic #1400 are judged on S1 to S10. If klatch is tuned against the same scenarios the result is contaminated
+(Goodhart). This section splits the scenarios so that a release claim can rest on scenarios nobody tuned against. It adds no
+threshold and no new metric; it says which scenarios may be looked at, when, and what a result may claim.
+
+### 16.1 The two sets
+
+- DEV: S1 to S10 and every scenario in `fixtures/` and `scenarios/`. Free to run, inspect and improve klatch against, at any
+  milestone, including the quick subset after an epic (section 10).
+- HELD-OUT: the scenarios in `heldout/` (same layout: `fixtures/`, `checks/`, `scenarios/`). Run only at a release milestone,
+  in a suite whose id is `release-<version>`. Never inspected for tuning. A failure is reported as it is; the fixture, the
+  checker and the reference solution are not changed to chase it.
+
+The held-out scenarios should come from task families other than S1 to S10 and be written by someone who has not read the dev
+fixtures (see 16.6). None are written yet.
+
+### 16.2 The discipline, and what the harness enforces
+
+1. Only the harness reads `heldout/`: `run.py --heldout NAME --suite-id release-<version>` (`heldout.py`).
+2. `--heldout` is refused in any suite id that is not `release-<version>` (so M0, quick and epic suites cannot use it), together
+   with `--fixture` (one or the other), for a name that is not in `heldout/`, and for a retired name (16.3).
+3. A tuning run is refused: `--fixture NAME` where NAME is a held-out scenario, or `--fixtures-dir`, `--checks-dir` or
+   `--scenarios-dir` pointing into `heldout/`.
+4. Builders of klatch are not briefed on the held-out scenarios and do not open the directory. The owner adds a Claude Code
+   permissions deny entry for `experiments/coordbench/heldout/**` for builder sessions; an agent never edits settings.
+5. Nothing outside `heldout/` names a held-out scenario id. A test scans `proto/` and `design/` for the ids found in
+   `heldout/`.
+6. Seeds of held-out fixtures are drawn at run time (the harness draws one when `--seed` is not given) and are recorded in every
+   run record (`seed`, with `heldout: true`) and in `suite.json`. A given seed (a repeat of a run) is recorded the same way.
+
+Points 1 to 3, 5 and 6 are enforced by code and tests (`tests/test_heldout.py`); point 4 is a human discipline and a
+permissions entry, and no test can prove it. A held-out result carries that limit.
+
+### 16.3 Retirement rule
+
+A held-out scenario that has been looked at in detail is retired: its fixture, checker, reference solution or per-run output
+(beyond the aggregate pass or fail the report prints) was read by anyone in order to understand or fix a failure, or any of that
+content reached a builder. The owner decides when this has happened; when in doubt it has. Retiring means:
+
+- the name is added to `heldout/retired.json` with the date and the reason (`heldout.retire`); the loader then refuses it as
+  held-out for good, and a replacement scenario may not reuse the name;
+- the retired scenario becomes a DEV scenario (a human moves its files into the dev directories) and may be tuned against;
+- a replacement is written by someone who has not read the retired scenario, so the held-out set keeps its size;
+- results from before and after a retirement are never pooled across the changed set (section 2.3 rule 6).
+
+### 16.4 What a held-out result may claim
+
+- A held-out result supports the same per-scenario claim as section 15.8 (arm X did better than, worse than, or not detectably
+  differently from arm Y on the primary metric, with this interval and N), and in addition: "on scenarios that the klatch
+  builders did not tune against and did not read, as far as the discipline of 16.2 was kept".
+- Held-out results decide release claims (section 10, #1379). A claim made from dev results alone (an improvement shown only
+  on S1 to S10) is labelled "tuned on the scenarios it is measured on" and is not a release claim.
+- A pass on dev with a failure on held-out is reported as a failure of the claim. The dev result stays in the report.
+- It does not support generality beyond the families the held-out scenarios cover, nor does it lift the limits of 15.8 and
+  section 11 (synthetic tasks, one model family, headless only, one native baseline); held-out removes the tuning risk only.
+- With fewer than the planned number of held-out scenarios, or any retired and not yet replaced, the report states the count and
+  does not claim "the held-out set".
+
+### 16.5 Harness and records
+
+`--heldout NAME` loads `heldout/fixtures/NAME`, `heldout/checks` and `heldout/scenarios`; `--heldout-dir` names another
+directory (tests). The run record and `suite.json` carry `heldout` (true for a held-out run, false otherwise). The results
+land in `results/release-<version>/` like any release run, and the ledger line is the same.
+
+### 16.6 Open questions for the human (not decided here)
+
+1. Who writes the four or more held-out scenarios, hidden checkers and reference solutions? The nearest to "someone other than
+   the dev builders" is an agent session that has not read the dev fixtures; is that acceptable, or does the owner write them?
+2. Confirm that builders are not briefed on them and that the owner adds the permissions deny entry of 16.2 point 4.
+3. How many held-out scenarios make "the held-out set" (16.4 last point): the ticket says at least four; the owner confirms.
