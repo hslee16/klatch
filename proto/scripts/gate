@@ -276,7 +276,7 @@ step "crates.io dry run"            no    "$proto" cargo publish "${publish_args
 if command -v node > /dev/null 2>&1 && command -v npm > /dev/null 2>&1; then
   # the same commands as the CI step; npm ci needs the network
   ts_tests() {
-    (cd "$root/clients/typescript" && KLATCH_BIN="$proto/target/debug/klatch" node --experimental-strip-types --test conformance.test.ts http.test.ts) \
+    (cd "$root/clients/typescript" && KLATCH_BIN="$proto/target/debug/klatch" node --experimental-strip-types --test conformance.test.ts http.test.ts daemon_wait.test.ts) \
       && (cd "$root/clients/typescript" && npm ci --ignore-scripts && node --experimental-strip-types --test package.test.ts)
   }
   step "TypeScript client tests"    no    "$root" ts_tests

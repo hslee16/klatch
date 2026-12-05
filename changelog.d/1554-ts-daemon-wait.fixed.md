@@ -1,0 +1,1 @@
+- The TypeScript client tests now say why a server they started did not come up: the exit status or the deadline, and the tail of its stderr (bounded), through a shared clients/typescript/daemon_wait.ts, as the Python tests already do (#1554).
