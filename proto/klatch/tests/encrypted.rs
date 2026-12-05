@@ -74,17 +74,84 @@ fn the_key_never_appears_in_any_output() {
     );
 }
 
+fn run_migrating(h: &Home, who: &str, args: &[&str]) -> std::process::Output {
+    let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_klatch"));
+    c.env_remove("KLATCH_IDENTITY_FILE")
+        .env("KLATCH_HOME", &h.0)
+        .env("KLATCH_KEY_DIR", h.0.join("keys"))
+        .env("KLATCH_NAME", who)
+        .env("KLATCH_MIGRATE_PLAINTEXT", "1")
+        .args(args);
+    c.output().unwrap()
+}
+
 #[test]
-fn a_plaintext_database_from_an_earlier_release_is_converted_on_first_use() {
+fn a_plaintext_database_with_no_consent_is_refused_untouched_and_no_key_is_made() {
+    // the #2245 attack: a plaintext file put where the store belongs was adopted silently under the real key
     let h = Home::new();
     std::fs::write(h.0.join("rooms.db"), FIXTURE_V2).unwrap();
-    let out = h.ok("carol", &["read", "core", "--peek"]);
-    assert!(out.contains("hello from v2"), "{out}");
-    let data = bytes_of_everything(&h.0);
+    let err = h.fail("carol", &["read", "core", "--peek"]);
     assert!(
-        !has(&data, "hello from v2"),
-        "the old content is still readable on disk"
+        err.contains("KLATCH_MIGRATE_PLAINTEXT"),
+        "the refusal does not say how to migrate on purpose: {err}"
     );
+    assert_eq!(
+        std::fs::read(h.0.join("rooms.db")).unwrap(),
+        FIXTURE_V2,
+        "the planted file was changed"
+    );
+    assert!(
+        key_files(&h).is_empty(),
+        "a key was made for a planted file"
+    );
+    assert_eq!(bytes_of_everything(&h.0), FIXTURE_V2, "something was added");
+}
+
+#[test]
+fn a_planted_plaintext_file_over_an_existing_key_is_refused_as_a_replaced_store() {
+    let h = Home::new();
+    h.ok("alice", &["post", "r", "kept"]);
+    std::fs::write(h.0.join("rooms.db"), FIXTURE_V2).unwrap();
+    let err = h.fail("alice", &["read", "r"]);
+    assert!(err.contains("KLATCH_MIGRATE_PLAINTEXT"), "{err}");
+    assert!(err.contains("replaced"), "{err}");
+    assert_eq!(std::fs::read(h.0.join("rooms.db")).unwrap(), FIXTURE_V2);
+}
+
+#[test]
+fn a_plaintext_database_from_an_earlier_release_is_converted_with_consent_after_a_backup() {
+    let h = Home::new();
+    std::fs::write(h.0.join("rooms.db"), FIXTURE_V2).unwrap();
+    let o = run_migrating(&h, "carol", &["read", "core", "--peek"]);
+    let (out, err) = (
+        String::from_utf8_lossy(&o.stdout).into_owned(),
+        String::from_utf8_lossy(&o.stderr).into_owned(),
+    );
+    assert!(o.status.success(), "{err}");
+    assert!(out.contains("hello from v2"), "{out}");
+    // a visible notice, even with no terminal
+    assert!(err.contains("converting"), "no notice: {err}");
+    let backups: Vec<_> = std::fs::read_dir(&h.0)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().contains("plaintext-backup"))
+        .collect();
+    assert_eq!(backups.len(), 1, "{backups:?}");
+    assert_eq!(std::fs::read(&backups[0]).unwrap(), FIXTURE_V2);
+    assert_eq!(
+        std::fs::metadata(&backups[0]).unwrap().mode() & 0o777,
+        0o600
+    );
+    assert!(err.contains(&*backups[0].file_name().unwrap().to_string_lossy()));
+    assert!(
+        !std::fs::read(h.0.join("rooms.db"))
+            .unwrap()
+            .starts_with(b"SQLite format 3"),
+        "the store is still plaintext"
+    );
+    // the next command needs no consent
+    let again = h.ok("carol", &["read", "core", "--peek"]);
+    assert!(again.contains("hello from v2"), "{again}");
     let names: Vec<String> = std::fs::read_dir(&h.0)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

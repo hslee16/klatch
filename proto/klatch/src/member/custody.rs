@@ -116,13 +116,87 @@ fn make_key_under_lock(db: &Path, kh: &KeyHome) -> Result<(Key, bool, Option<std
     Ok((key, true, keep))
 }
 
+/// The environment variable that consents to converting a plaintext database found at the store path (#2245).
+const MIGRATE_ENV: &str = "KLATCH_MIGRATE_PLAINTEXT";
+
+fn migrating() -> bool {
+    std::env::var_os(MIGRATE_ENV).is_some_and(|v| v == "1")
+}
+
+/// A plaintext database at the store path is never adopted silently: anyone who can write the file (a synced folder,
+/// a restored backup, another account) could plant forged rooms, policy or audit rows that klatch would then encrypt
+/// under the real key and trust (#2245). Converting an old prototype store is a deliberate act: set
+/// `KLATCH_MIGRATE_PLAINTEXT=1` for one command. A key that already exists for this store means an encrypted store
+/// was here, so a plaintext file now is a replacement, and the message says so. An old store from before encryption
+/// has no key yet, so the two shapes differ only in the wording; both need the consent.
+fn refuse_unconsented_plaintext(db: &Path, kh: &KeyHome) -> Result<()> {
+    if migrating() || !has_data(db) || !is_plaintext(db) {
+        return Ok(());
+    }
+    let replaced = kh.source.get(&kh.name).ok().flatten().is_some();
+    if replaced {
+        bail!(
+            "refusing to use the store: this store has an encryption key, so an encrypted store was here and the file has been replaced by a plaintext database; nothing was changed and no key was made. If you mean to adopt it, run one command with {MIGRATE_ENV}=1 (klatch keeps a backup next to it and says so); otherwise check who wrote that file"
+        )
+    }
+    bail!(
+        "refusing to use the store: the file is a plaintext database, not an encrypted klatch store; nothing was changed and no key was made. If this is an old klatch store you mean to upgrade, run one command with {MIGRATE_ENV}=1 (klatch keeps a backup next to it and says so); otherwise check who wrote that file"
+    )
+}
+
+/// Before a consented conversion: copy the plaintext file next to the store (never over an earlier copy, mode 0600)
+/// and tell the user, on stderr and with no terminal needed, what is about to happen and where the backup is.
+fn backup_before_migration(db: &Path) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut copy = None;
+    for n in 0..100u32 {
+        let mut name = db.as_os_str().to_owned();
+        name.push(format!(".plaintext-backup-{stamp}-{n}"));
+        let path = PathBuf::from(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(f) => {
+                copy = Some((f, path));
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => bail!(
+                "could not make the backup before converting the store: {}",
+                crate::domain::shown(e.to_string())
+            ),
+        }
+    }
+    let Some((mut f, path)) = copy else {
+        bail!("could not choose a backup name before converting the store");
+    };
+    f.write_all(&std::fs::read(db)?)?;
+    f.sync_all()?;
+    eprintln!(
+        "klatch: converting the plaintext database at the store path to an encrypted store ({MIGRATE_ENV}=1). The plaintext original is kept as {}, readable by you only; check the store, then delete it",
+        crate::domain::shown_path(&path)
+    );
+    Ok(())
+}
+
 fn open_store_in(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
+    refuse_unconsented_plaintext(db, kh)?;
     let (key, created, guard) = match kh.source.get(&kh.name)? {
         Some(k) => (k, false, None),
         None => make_key_under_lock(db, kh)?,
     };
     // `ensure_encrypted` locks the directory itself, and there is nothing to convert in a store made just now
     if guard.is_none() {
+        if has_data(db) && is_plaintext(db) {
+            backup_before_migration(db)?;
+        }
         ensure_encrypted(db, &key)?;
     }
     // A key rotation holds the directory lock from its first step to its last (#629), so the key is read again and the
