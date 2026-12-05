@@ -27,8 +27,10 @@ pub const KEYCHAIN_READ_LIMIT_SECS: u64 = 5;
 
 pub use bundle::{Bundle, BundleKeys, Token};
 pub use file::FileKeys;
+pub(crate) use key::{
+    Fault, fault_of, is_symlink_refusal, open_secret_file, push_hex, read_secret,
+};
 pub use key::{KEY_LEN, Key};
-pub(crate) use key::{push_hex, read_secret};
 pub use labels::{LabelKeys, label_key_conflict, label_key_name};
 pub use recovery::{RecoveryError, recovery_code, restore};
 #[cfg(kani)]
