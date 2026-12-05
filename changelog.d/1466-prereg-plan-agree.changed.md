@@ -1,0 +1,1 @@
+- SPEC section 10 now says that for M0 the registered rules are those of section 15, and a new test (`test_prereg_plan_agree.py`) parses section 15 (scenarios, arms, runs per arm, Holm family of 19) and checks it equals what `m0_cost.py` and `m0_plan.py` plan, so the registration and the cost table cannot drift apart (#1466).

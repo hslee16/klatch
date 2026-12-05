@@ -689,7 +689,9 @@ Thresholds: none yet.
 
 - M0 (baseline, now, on 0.2.0-alpha.1 or the then current main): B0, B1, K1, K2 on S1 to S6 per section 3's arm lists, N
   as in 6.1. Run by #1380 after this spec, the harness (#1364), the baseline arms (#1365) and the scenarios exist, and only
-  after the budget approval in section 8. Its results fill section 9.
+  after the budget approval in section 8. Its results fill section 9. For M0 the registered rules (scenarios, arms, N,
+  tests, minimum meaningful effect, stop conditions) are those of section 15, frozen at sign-off; where this section or
+  8.1 differs for M0, section 15 governs.
 - After each epic: the quick subset: the scenarios the epic touches, K2 against B1 (and the arm the epic changes), N = 3,
   EXPLORATORY label, results in `results/epic-<ticket>/`.
 - Each release (0.2.0, 0.3.0 and onward, any beta and 1.0 candidate): the full suite on the milestone's arms, N as in 6.1,
