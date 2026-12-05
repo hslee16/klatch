@@ -55,6 +55,56 @@ pub(crate) fn push_hex(out: &mut String, bytes: &[u8]) {
     }
 }
 
+/// Open `path` to read key material from: never through a symbolic link, and without blocking (a FIFO with no writer
+/// would hold the program), close-on-exec. Everything about the file is then judged on this descriptor with
+/// `fault_of`, so the file that was checked is the file that is read (#2252).
+pub(crate) fn open_secret_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+}
+
+/// Whether `e`, from `open_secret_file`, is the refusal to follow a symbolic link.
+pub(crate) fn is_symlink_refusal(e: &std::io::Error) -> bool {
+    e.raw_os_error() == Some(libc::ELOOP)
+}
+
+/// What is wrong with a file that holds key material.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    /// A FIFO, a device, a directory: anything but a regular file.
+    NotRegular,
+    /// Owned by another user, who could have written whatever it holds.
+    NotOurs,
+    /// Readable (or writable) by group or other, with this mode: no longer secret.
+    Loose(u32),
+}
+
+/// The fault of a file with these properties, `None` when it is a regular file owned by `euid` that no one else can
+/// reach. Pure, so a test can try an owner it could not create.
+pub(crate) fn fault(is_file: bool, uid: u32, mode: u32, euid: u32) -> Option<Fault> {
+    if !is_file {
+        Some(Fault::NotRegular)
+    } else if uid != euid {
+        Some(Fault::NotOurs)
+    } else if mode & 0o077 != 0 {
+        Some(Fault::Loose(mode & 0o777))
+    } else {
+        None
+    }
+}
+
+/// `fault` of the file behind an open descriptor, for the user running this process.
+pub(crate) fn fault_of(file: &std::fs::File) -> std::io::Result<Option<Fault>> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = file.metadata()?;
+    // SAFETY: geteuid has no preconditions and cannot fail
+    let euid = unsafe { libc::geteuid() };
+    Ok(fault(meta.is_file(), meta.uid(), meta.mode(), euid))
+}
+
 /// Read at most `cap` bytes of secret material from `r` into a buffer that is wiped when dropped. The buffer is sized
 /// once up front, so growing it never leaves an unwiped copy of the first part behind (what `std::fs::read` does).
 /// More than `cap` bytes is an error, not a truncation.
@@ -135,6 +185,29 @@ mod tests {
         for len in [0, 1, KEY_LEN - 1, KEY_LEN + 1] {
             assert!(Key::from_slice(&vec![3u8; len]).is_none(), "{len}");
         }
+    }
+
+    #[test]
+    fn a_key_file_is_judged_on_kind_then_owner_then_mode() {
+        let me = 501;
+        assert_eq!(fault(true, me, 0o600, me), None);
+        assert_eq!(fault(true, me, 0o400, me), None);
+        // not a regular file, whatever else is true of it
+        assert_eq!(fault(false, me, 0o600, me), Some(Fault::NotRegular));
+        assert_eq!(fault(false, 0, 0o777, me), Some(Fault::NotRegular));
+        // another owner, even with a private mode (root included: it could have written the file)
+        assert_eq!(fault(true, me + 1, 0o600, me), Some(Fault::NotOurs));
+        assert_eq!(fault(true, 0, 0o600, me), Some(Fault::NotOurs));
+        // any group or other bit
+        for mode in [0o640, 0o604, 0o660, 0o606, 0o644, 0o666, 0o610, 0o601] {
+            assert_eq!(
+                fault(true, me, mode, me),
+                Some(Fault::Loose(mode)),
+                "{mode:o}"
+            );
+        }
+        // the file-type bits of a raw st_mode are not part of the reported mode
+        assert_eq!(fault(true, me, 0o100644, me), Some(Fault::Loose(0o644)));
     }
 
     #[test]

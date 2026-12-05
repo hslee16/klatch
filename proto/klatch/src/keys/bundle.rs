@@ -8,11 +8,14 @@
 //! not isolate a hostile worker (that needs a separate OS user or a daemon).
 
 use crate::domain::shown_path;
-use crate::keys::{Error, KEY_LEN, Key, KeySource, label_key_name, push_hex, read_secret};
+use crate::keys::{
+    Error, Fault, KEY_LEN, Key, KeySource, fault_of, is_symlink_refusal, label_key_name,
+    open_secret_file, push_hex, read_secret,
+};
 use data_encoding::BASE32_NOPAD;
 use sha2::{Digest, Sha256};
 use std::io::Write;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -143,20 +146,40 @@ impl Bundle {
 
     /// Read a bundle. A file other users can read is refused, and so is anything not exactly the format.
     pub fn read(path: &Path) -> Result<Self, Error> {
-        let meta = std::fs::metadata(path).map_err(|e| at(path, &e))?;
-        if meta.mode() & 0o077 != 0 {
-            return Err(bad(format!(
-                "{} is readable by other users (mode {:o}); a key bundle must be chmod 600",
-                shown_path(path),
-                meta.mode() & 0o777
-            )));
+        // opened once, never through a symbolic link and without blocking; judged on the descriptor, not the path, so
+        // what is checked is what is read (#2252)
+        let mut file = open_secret_file(path).map_err(|e| {
+            if is_symlink_refusal(&e) {
+                bad(format!(
+                    "{} is a symbolic link; a key bundle must be the file itself",
+                    shown_path(path)
+                ))
+            } else {
+                at(path, &e)
+            }
+        })?;
+        match fault_of(&file).map_err(|e| at(path, &e))? {
+            Some(Fault::NotRegular) => {
+                return Err(bad(format!("{} is not a regular file", shown_path(path))));
+            }
+            Some(Fault::NotOurs) => {
+                return Err(bad(format!(
+                    "{} is not owned by the user running klatch",
+                    shown_path(path)
+                )));
+            }
+            Some(Fault::Loose(mode)) => {
+                return Err(bad(format!(
+                    "{} is readable by other users (mode {mode:o}); a key bundle must be chmod 600",
+                    shown_path(path)
+                )));
+            }
+            None => {}
         }
-        let raw = std::fs::File::open(path)
-            .and_then(|mut f| read_secret(&mut f, BUNDLE_MAX))
-            .map_err(|e| match e.kind() {
-                std::io::ErrorKind::InvalidData => bad("the key bundle is too large to be one"),
-                _ => at(path, &e),
-            })?;
+        let raw = read_secret(&mut file, BUNDLE_MAX).map_err(|e| match e.kind() {
+            std::io::ErrorKind::InvalidData => bad("the key bundle is too large to be one"),
+            _ => at(path, &e),
+        })?;
         let text = std::str::from_utf8(&raw).map_err(|_| bad("the key bundle is not text"))?;
         let mut lines = text.lines();
         if lines.next() != Some("klatch-bundle 1") {
@@ -249,7 +272,7 @@ impl KeySource for BundleKeys {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     fn dir(tag: &str) -> crate::store::test_dir::TestDir {
         crate::store::test_dir::TestDir::new(&format!("bundle-{tag}"))
@@ -449,5 +472,48 @@ mod tests {
         assert!(src.get("store-other").unwrap().is_none());
         assert!(src.put("store-abc", &Key::from_bytes([9; 32])).is_err());
         assert!(src.delete("store-abc").is_err());
+    }
+
+    #[test]
+    fn a_bundle_that_is_a_symbolic_link_is_refused_even_when_it_points_at_a_good_bundle() {
+        let d = dir("symlink");
+        let real = d.join("real");
+        sample().write(&real).unwrap();
+        let link = d.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let err = Bundle::read(&link)
+            .err()
+            .expect("a link was read")
+            .to_string();
+        assert!(err.contains("symbolic link"), "{err}");
+        // the file itself still reads
+        assert!(Bundle::read(&real).is_ok());
+    }
+
+    #[test]
+    fn a_dangling_link_in_place_of_a_bundle_says_link_not_missing() {
+        let d = dir("dangling");
+        let link = d.join("link");
+        std::os::unix::fs::symlink(d.join("nowhere"), &link).unwrap();
+        let err = Bundle::read(&link).err().expect("read").to_string();
+        assert!(err.contains("symbolic link"), "{err}");
+    }
+
+    #[test]
+    fn a_fifo_in_place_of_a_bundle_is_refused_and_never_blocks() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = dir("fifo");
+        let path = d.join("fifo");
+        let c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(Bundle::read(&path).err().map(|e| e.to_string()));
+        });
+        let err = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the read did not return: it blocked")
+            .expect("a fifo was read");
+        assert!(err.contains("not a regular file"), "{err}");
     }
 }

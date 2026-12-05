@@ -42,7 +42,8 @@ pub(crate) enum MessagingCmd {
         #[arg(long)]
         label: Option<String>,
     },
-    /// Post a message to a room
+    /// Post a message to a room. Give `-` as the text to read it from stdin, so private text is not a process
+    /// argument (visible to `ps`)
     #[command(display_order = 2)]
     Post {
         room: String,
@@ -187,7 +188,7 @@ pub(crate) enum MessagingCmd {
         /// `all` or `scope`; omit to show the current view
         view: Option<String>,
     },
-    /// Set your status in a room (for example "done"), shown by who and the board
+    /// Set your status in a room (for example "done"), shown by who and the board. `-` reads the text from stdin
     #[command(display_order = 29)]
     Status { room: String, status: Vec<String> },
 }
