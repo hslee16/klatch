@@ -107,9 +107,13 @@ impl SecretService {
             return Ok(());
         };
         if !out.status.success() {
-            // the text differs by daemon: gnome-keyring says "Object does not exist at path", others "Unknown object"
+            // the text differs by daemon: gnome-keyring says "Object does not exist at path", others "Unknown object",
+            // ksecretd (KWallet) and KeePassXC say "No such object path" (#563)
             let text = said(&out);
-            return if text.contains("Unknown object") || text.contains("does not exist") {
+            return if text.contains("Unknown object")
+                || text.contains("does not exist")
+                || text.contains("No such object path")
+            {
                 Err(Error::Locked(
                     "the keyring has no default collection (no login keyring was created or unlocked); \
                      unlock or create it, then try again. klatch made no new key"
@@ -385,6 +389,10 @@ mod tests {
     /// What gnome-keyring's own bus answers (seen in the container, #561).
     const GONE_GNOME: &str = "echo \"Failed to get property Locked on interface org.freedesktop.Secret.Collection: Object does not exist at path \u{201c}/org/freedesktop/secrets/collection/login\u{201d}\" >&2; exit 1";
 
+    /// What ksecretd (KWallet) and KeePassXC answer when no wallet or exposed database exists, seen in the containers
+    /// (#563): the default alias is simply not on the bus.
+    const GONE_KDE_KEEPASS: &str = "echo \"Failed to get property Locked on interface org.freedesktop.Secret.Collection: No such object path '/org/freedesktop/secrets/aliases/default'\" >&2; exit 1";
+
     const GONE: &str = "echo \"Failed to get property Locked: Unknown object '/org/freedesktop/secrets/aliases/default'.\" >&2; exit 1";
 
     #[test]
@@ -415,6 +423,17 @@ mod tests {
             matches!(&got, Err(Error::Locked(m)) if m.contains("no default collection")),
             "{got:?}"
         );
+    }
+
+    #[test]
+    fn kwallet_and_keepassxc_wording_for_a_missing_collection_is_a_locked_error_too() {
+        let (svc, _dir) = with_fake_bus(GONE_KDE_KEEPASS);
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Locked(m)) if m.contains("no default collection")),
+            "{got:?}"
+        );
+        assert!(matches!(svc.delete("store-a"), Err(Error::Locked(_))));
     }
 
     #[test]

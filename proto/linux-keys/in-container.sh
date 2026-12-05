@@ -4,6 +4,13 @@ set -euo pipefail
 variant="$1"
 bench="${2:-0}"
 
+if [ "$variant" = build ]; then
+  # only the test binaries, for the provider images that have no toolchain (run.sh kwallet, keepassxc)
+  cd /src/proto
+  cargo test -q --locked -p klatch --no-run --test linux_locked --test linux_keyring
+  exit 0
+fi
+
 if { [ "$variant" = bus ] || [ "$variant" = locked ]; } && [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
   # A private session bus for this run only; the login collection is made and unlocked with a throwaway password,
   # which is what a desktop login does with the user's password.

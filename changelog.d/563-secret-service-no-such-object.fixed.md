@@ -1,0 +1,1 @@
+- A KWallet or KeePassXC Secret Service with no default collection now reads as locked, not as no key, when klatch reads or revokes a key on Linux (#563).

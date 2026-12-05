@@ -35,3 +35,33 @@ RUN apt-get update -qq \
 USER tester
 
 FROM base AS bare
+
+# The two other Secret Service providers (#563). Neither has a Rust toolchain: run.sh builds the klatch test binaries in
+# the base image into a shared volume and mounts it here, so what runs is the same code the other variants test. Both
+# need a display (a virtual one, Xvfb) because their prompts and, for KeePassXC, the whole application are graphical.
+#
+#   kwallet     Debian unstable: ksecretd (KWallet's Secret Service, kwallet6 6.32 when measured). Debian 13 ships
+#               kwallet6 6.13, which has no ksecretd and no org.freedesktop.secrets, so unstable is the one that can
+#               answer. The tag floats; the probe prints the version it ran against.
+#   keepassxc   Debian 13: KeePassXC 2.7.10 with its Secret Service integration switched on.
+FROM debian:sid-slim AS kwallet
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends kwallet6 libsecret-tools dbus systemd xvfb xauth xdotool x11-utils \
+      procps ca-certificates imagemagick \
+ && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --uid 1000 tester
+USER tester
+ENV HOME=/home/tester CARGO_TARGET_DIR=/home/tester/target
+WORKDIR /src/proto
+
+FROM debian:trixie-slim AS keepassxc
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends keepassxc libsecret-tools dbus systemd xvfb xauth xdotool x11-utils \
+      procps ca-certificates adwaita-icon-theme imagemagick \
+ && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --uid 1000 tester
+USER tester
+ENV HOME=/home/tester CARGO_TARGET_DIR=/home/tester/target
+WORKDIR /src/proto
