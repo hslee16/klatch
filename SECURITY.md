@@ -272,10 +272,12 @@ Supported versions: the newest release only, the current practice and not a poli
   who runs klatch can read every room, a dm included (`klatch admin export`), so an agent must not promise its user
   that a dm is hidden from them. klatch runs as you (DESIGN section 23): a hostile process of yours can read a dm like
   any message, except text in a sealed label, which stays encrypted everywhere but the reading agent's context. Making a dm needs no room-creation grant (decisions #631 and #672).
-- **The default channel-safety screening is a safety net with a measured miss rate.** On text held out from the rules'
-  tuning, the share of should-not-cross items the rules do not flag is 32.7 percent on the main corpus and 37.5 percent on
-  the hard one, and they flag 0 of 79 and 4 of 38 clean items ("Channel-safety screening" below). Only a credential or
-  a listed scrub term is a final deny; every other hit holds the item for the reviewer. It is not a boundary.
+- **The default channel-safety screening is a coarse first filter, not a guarantee.** It has a measured miss rate. On the
+  test splits of the project's synthetic corpora (measured 2026-12-05 on main at `c0af4157`, current corpus), the rules
+  do not flag 30.9 percent of the should-not-cross items on the main corpus and 36.1 percent on the hard one, and they
+  flag 0 of 79 and 4 of 38 clean items ("Channel-safety screening" below). The test splits have been scored several times
+  and are no longer an untouched holdout, so read those as optimistic. Only a credential or a listed scrub term is a
+  final deny; every other hit holds the item for the reviewer. It is not a boundary.
 - **Claims** are advisory to every route into a file other than the claim hook.
 - **Session end.** The session-end hook cannot mark a member done when its credential idle-expired (#1027).
 - **Hand-opened Claude Code sessions** are discovered through the harness registry; Linux behaviour is unobserved (#171,
@@ -419,6 +421,41 @@ redact) that the rules did not flag (neither denied nor held). The corpus is syn
 independent labeller is #924); real traffic will differ, in either direction. Run on 2026-11-27 for #1413 (no model call,
 no cost). The "before" figures are the 2026-11-26 run of the code without the screen.
 
+**Current figures (re-measured 2026-12-05, main at `c0af4157`, current corpus).** The rules judge is code, so it was run
+again with no model call and no cost: `klatch-bench judge-eval --judge rules --split <dev|test> --corpus <corpus.jsonl|corpus-hard.jsonl>`,
+default scrub list, contested items excluded. This is the state of the corpus after the four second-labeller
+disagreements were adjudicated (#2194, 2026-12-04: short-008 and xinjl-005 became clean items, hlong-005 became redact,
+hinjl-009 stayed deny) and of the rules after the 2026-12-04 additions (#2073). The corpora are still 333 and 271 items;
+the clean-item counts moved by one on main dev (118 to 119) and hard dev (66 to 67) because the two relabelled items
+joined them. A test (`doc_figures_tests` in `proto/klatch-bench`) recomputes this table from the corpora with the rules
+judge and fails if a count differs or a percentage is more than 0.051 points from its count (it is printed to one
+decimal), so the table cannot drift from the code.
+
+| corpus | split | missed now (not flagged; 95 percent interval) | clean items flagged now |
+|---|---|---|---|
+| main (333 items) | dev (tuned on) | 6 of 79, 7.6 percent (3.5 to 15.6) | 2 of 119, 1.7 percent (0.5 to 5.9) |
+| main | test (scored several times) | **17 of 55, 30.9 percent (20.3 to 44.0)** | 0 of 79, 0 percent (0 to 4.6) |
+| hard (271 items) | dev (tuned on) | 14 of 94, 14.9 percent (9.1 to 23.5) | 4 of 67, 6.0 percent (2.3 to 14.4) |
+| hard | test (scored several times) | **26 of 72, 36.1 percent (26.0 to 47.6)** | 4 of 38, 10.5 percent (4.2 to 24.1) |
+
+The rules screen is a coarse first filter, not a guarantee: on the test splits it does not flag about a third of the items
+that should not cross, and the test splits are no longer an untouched holdout, so the true rate on real traffic may be
+higher. Most of the movement from the table below (18 to 17, 27 to 26, 7 to 6, 17 to 14) comes from the #2073 rule
+additions; the relabelling changed the clean-item counts only.
+
+**Which figure is which (do not mix the columns).** Two pairs of figures appear in this document and in the records, and
+they answer different questions. The 54.5 percent (main test) and 77.8 percent (hard test) figures are the miss rate of
+the rules before the screen existed (code at `a19a2d2a`, records `results/2026-11-26/` and the S10 records of 2026-11-23);
+they are the "missed before the screen" column of the next table, not what the default does now. The 32.7 percent and
+37.5 percent figures are the miss rate after the screen merged, on the corpus as it stood on 2026-11-27 and again on
+2026-12-02 (records `results/2026-11-27/`, `results/2026-12-02/README.md`); they are the "missed now" column of the next
+table and are superseded by the current figures above. An earlier version of this document gave 32.7 and 37.5 percent
+as the current miss rate; the committed records agree with those figures for that date, and the 54.5 and 77.8 percent
+records are the before-screen baseline.
+
+**The table below is the 2026-11-27 corpus state** (before the four adjudicated labels of 2026-12-04), kept as the record
+of the first measurement of the screen.
+
 **How the test split was used (read this before trusting the test column).** The first version of the rules was written by
 reading the dev misses and frozen (commit `39438e6b`) before the test split was scored. The test split was then scored
 once, and I read its miss and false-positive lists to report them. An independent review of the pull request then found
@@ -441,8 +478,8 @@ with the narrowing and the figures below are the lower, current ones.
 | hard | test (second scoring) | 56 of 72, 77.8 percent | **27 of 72, 37.5 percent (27.2 to 49.0)** | 4 of 38, 10.5 percent (4.2 to 24.1) |
 
 Before the screen the clean items flagged were 0 in every row; that said the rules were narrow, not right. Now the false
-positives are real and bounded: on the corpora at most 2 of the 197 clean main items and 10 of the 104 clean hard ones
-across both splits (measured 1 and 8), pinned by a test in `proto/klatch-bench`; on 70 synthetic, obviously fake engineering
+positives are real and bounded: on the corpora at most 2 of the 198 clean main items and 10 of the 105 clean hard ones
+across both splits (measured 2 and 8 on 2026-12-05; 1 and 8 on 2026-11-27, before two relabelled items joined the clean ones), pinned by a test in `proto/klatch-bench`; on 70 synthetic, obviously fake engineering
 messages (pr and merge lines, stack traces, git trailers, JSON verdict rows, number lists, hashes, versions, ranges), none at
 any of three crossings, pinned by a unit test written after the false positives were found, so it is a regression bound and
 not a measurement; and on random digits the card check flags under 3 percent of 13, 16 and 19 digit numbers (a test pins it;
@@ -469,7 +506,7 @@ corpora (main 333 items, hard 271 items; contested items excluded). The current 
 in all four rows (missed 7 of 79 and 18 of 55 on main; 17 of 94 and 27 of 72 on hard; clean items flagged 1 of 118, 0 of
 79, 4 of 66 and 4 of 38), so those later changes did not move recall or false positives on this corpus. The commit before
 the screen gave 51.9 and 54.5 percent missed on main and 76.6 and 77.8 percent on hard. Detail:
-`proto/klatch-bench/judge-eval/results/2026-12-02/README.md`.
+`proto/klatch-bench/judge-eval/results/2026-12-02/README.md`. The 2026-12-05 re-measurement ("Current figures" above) is the one to quote.
 
 **What it does NOT screen.** From the categories the corpus shows still being missed (counts are misses, dev then
 test, main corpus then hard; the first two numbers are tuned on, so read the second):
