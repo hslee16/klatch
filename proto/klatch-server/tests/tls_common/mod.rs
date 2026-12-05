@@ -232,6 +232,19 @@ impl Ca {
         self.crl_signed_by(revoked, due, &self.key)
     }
 
+    /// A CRL (PEM) listing `revoked` whose thisUpdate was `issued_ago` seconds ago and whose nextUpdate is `due_in`
+    /// seconds from now: a test of a reload that goes backwards (an older or a smaller list, #2254).
+    pub fn crl_pem_dated(&self, revoked: &[u64], issued_ago: u64, due_in: u64) -> String {
+        use std::time::{Duration as D, SystemTime};
+        let now = SystemTime::now();
+        self.crl_between(
+            revoked,
+            now - D::from_secs(issued_ago),
+            now + D::from_secs(due_in),
+            &self.key,
+        )
+    }
+
     /// A CRL (PEM) with no revocations whose nextUpdate is `due_in` seconds from now (negative: already past).
     pub fn crl_pem_due(&self, due_in: i64) -> String {
         self.crl_signed_by(&[], due_in, &self.key)

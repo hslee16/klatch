@@ -35,6 +35,8 @@ mod tls_admit;
 mod tls_bridge;
 mod tls_crl;
 #[cfg(test)]
+mod tls_crl_rollback_tests;
+#[cfg(test)]
 mod tls_crl_tests;
 mod tls_dirs;
 mod tls_limits;

@@ -63,11 +63,20 @@ impl<T> Current<T> {
     }
 }
 
+/// What the CRLs in force say, kept between reloads: the earliest `nextUpdate` (a stale file is refused while this is in
+/// date) and what each issuer's CRL says (an older or smaller file is refused, #2254).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InForce {
+    pub due: Option<i64>,
+    pub states: Vec<crate::tls_crl::CrlState>,
+}
+
 /// The kinds of failure a log line may name: fixed words, nothing from the files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     CaFile,
     CrlFile,
+    CrlRollback,
     IntermediatesFile,
     KeyFile,
     Certificate,
@@ -83,6 +92,7 @@ impl Kind {
         match self {
             Kind::CaFile => "client CA file",
             Kind::CrlFile => "client CRL file",
+            Kind::CrlRollback => "client CRL file goes backwards",
             Kind::IntermediatesFile => "client intermediates file",
             Kind::KeyFile => "server key file",
             Kind::Certificate => "server certificate",
@@ -136,6 +146,8 @@ fn classify(error: &anyhow::Error, files: &TlsFiles) -> Kind {
     }
     if text.contains("do not fit together") {
         Kind::NoFit
+    } else if text.contains("client CRL file") && text.contains(" goes backwards: ") {
+        Kind::CrlRollback
     } else if text.contains("client CRL file") {
         Kind::CrlFile
     } else if text.contains("client intermediates file") {
@@ -151,12 +163,13 @@ fn classify(error: &anyhow::Error, files: &TlsFiles) -> Kind {
     }
 }
 
-/// What a build of the new configuration gives: the configuration and the earliest `nextUpdate` of its CRLs.
-type Built = (SharedConfig, Option<i64>);
+/// What a build of the new configuration gives: the configuration and what its CRLs say.
+type Built = (SharedConfig, InForce);
 
 /// The new configuration for the files and flags of start, or why not: every check of start, nothing swapped. A CRL file
-/// that has expired is refused while the CRLs in force (`in_force_due`) have not.
-fn build(opts: &Options, in_force_due: Option<i64>) -> Result<Built> {
+/// that has expired is refused while the CRLs in force have not, and a CRL file that goes backwards from them (older,
+/// smaller, or missing an issuer) is refused (#2254).
+fn build(opts: &Options, in_force: &InForce) -> Result<Built> {
     let roots = tls::client_roots(&opts.files.client_ca)?;
     if roots.is_empty() {
         bail!(
@@ -164,7 +177,16 @@ fn build(opts: &Options, in_force_due: Option<i64>) -> Result<Built> {
             shown_path(&opts.files.client_ca)
         );
     }
-    tls::build_config_at(&opts.files, roots, Stage::Reload { in_force_due })
+    let (config, due, states) = tls::build_config_states(
+        &opts.files,
+        roots,
+        Stage::Reload {
+            in_force_due: in_force.due,
+        },
+        // without a CRL file at start there is nothing in force to go back from
+        (!in_force.states.is_empty()).then_some(in_force.states.as_slice()),
+    )?;
+    Ok((config, InForce { due, states }))
 }
 
 /// Held by the build thread: when it ends, however it ends, it clears the flag of ITS build (a build that was abandoned
@@ -320,34 +342,34 @@ fn reload_once(
     current: &Current<tls::Config>,
     slot: &mut Slot,
     stop: &AtomicBool,
-    in_force_due: &mut Option<i64>,
+    in_force: &mut InForce,
 ) -> Option<String> {
     let owned = opts.clone();
-    let due = *in_force_due;
+    let seen = in_force.clone();
     let limits = Limits {
         deadline: DEADLINE,
         abandon_after: ABANDON_AFTER,
         max_abandoned: MAX_ABANDONED,
     };
     reload_with(
-        move || build(&owned, due).map_err(|e| classify(&e, &owned.files)),
+        move || build(&owned, &seen).map_err(|e| classify(&e, &owned.files)),
         &success_line(&opts.files),
         current,
         slot,
         stop,
-        in_force_due,
+        in_force,
         &limits,
     )
 }
 
 /// [`reload_once`] with the build, the success line and the bounds given (so the bounds can be tested).
-fn reload_with<T: Send + Sync + 'static>(
-    run: impl FnOnce() -> Result<(Arc<T>, Option<i64>), Kind> + Send + 'static,
+fn reload_with<T: Send + Sync + 'static, D: Send + 'static>(
+    run: impl FnOnce() -> Result<(Arc<T>, D), Kind> + Send + 'static,
     ok_line: &str,
     current: &Current<T>,
     slot: &mut Slot,
     stop: &AtomicBool,
-    in_force_due: &mut Option<i64>,
+    in_force: &mut D,
     limits: &Limits,
 ) -> Option<String> {
     let (gave_up, guard) = match slot.claim(limits.abandon_after, limits.max_abandoned) {
@@ -368,9 +390,9 @@ fn reload_with<T: Send + Sync + 'static>(
         return Some(failure_line(Kind::Other));
     }
     let line = match wait_for(&rx, stop, limits.deadline) {
-        Wait::Got(Ok((config, next_due))) => {
+        Wait::Got(Ok((config, next))) => {
             current.swap(config);
-            *in_force_due = next_due;
+            *in_force = next;
             ok_line.to_string()
         }
         Wait::Got(Err(kind)) => failure_line(kind),
@@ -385,15 +407,23 @@ fn reload_with<T: Send + Sync + 'static>(
     })
 }
 
+/// The ALERT line that goes with a failed reload (#2254): the files on disk are not in force, and the old configuration,
+/// the old CRL included, still is. `None` for any other line.
+fn alert_for(line: &str) -> Option<String> {
+    line.contains("https: reload failed: ").then(|| {
+        "klatch-server: https: ALERT: a TLS reload failed, so the files on disk are NOT in force: the previous TLS configuration, and the previous client CRL, still is. Fix the file and send SIGHUP again, or restart the server".to_string()
+    })
+}
+
 /// Watch `flag` (set by SIGHUP) until `stop`: each time it is set, and at least [`SPACING`] after the last start, reload
-/// and print the line. Runs on its own thread, never on the accept loop's. `in_force_due` is the earliest `nextUpdate`
-/// of the CRLs the server started with.
+/// and print the line (and an ALERT line when the reload failed). Runs on its own thread, never on the accept loop's.
+/// `in_force` is what the CRLs the server started with say.
 pub fn watch(
     stop: &AtomicBool,
     flag: &AtomicBool,
     opts: &Options,
     current: &Current<tls::Config>,
-    mut in_force_due: Option<i64>,
+    mut in_force: InForce,
 ) {
     let mut slot = Slot::new();
     let mut last: Option<Instant> = None;
@@ -403,8 +433,11 @@ pub fn watch(
         // taking the flag clears it: signals that arrive during the reload set it again, and are one pending reload
         if due && flag.swap(false, Ordering::SeqCst) {
             last = Some(Instant::now());
-            if let Some(line) = reload_once(opts, current, &mut slot, stop, &mut in_force_due) {
+            if let Some(line) = reload_once(opts, current, &mut slot, stop, &mut in_force) {
                 eprintln!("{line}");
+                if let Some(alert) = alert_for(&line) {
+                    eprintln!("{alert}");
+                }
             }
         }
     }
