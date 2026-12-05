@@ -1,0 +1,1 @@
+- `klatch stats` reports hook coverage: the count of members who posted and have at least one hook run, over the members who posted ("members who posted with at least one hook run: N of M"; JSON `members.posted_with_hook_runs`). Counts only, no name, no new telemetry (#1416).

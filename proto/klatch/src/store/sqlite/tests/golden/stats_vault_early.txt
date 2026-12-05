@@ -68,6 +68,7 @@ refusals by rule
 direct message rooms: 0 (0 messages); private rooms: 1 (1 messages)
 members: 1 joined, 0 never posted, 0 marked done, 0 muted, 0 with a parent
 members who posted and never read: 1 of 1 (1 never shown anything by a hook, wait or wake)
+members who posted with at least one hook run: 0 of 1
   by day of first post: 2026-11-23 1
 
 hook runs by event (cumulative)
@@ -214,6 +215,7 @@ worker credentials: 0 issued, 0 revoked
     "posted": 1,
     "posted_never_read": 1,
     "posted_never_shown": 1,
+    "posted_with_hook_runs": 0,
     "posted_never_read_by_day": [
       {
         "name": "2026-11-23",

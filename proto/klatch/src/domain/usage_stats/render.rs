@@ -257,6 +257,13 @@ fn text_members(s: &UsageStats, o: &mut String) {
             m.never_read, m.posted, m.never_shown
         ),
     );
+    put(
+        o,
+        format_args!(
+            "members who posted with at least one hook run: {} of {}\n",
+            m.posted_with_hooks, m.posted
+        ),
+    );
     if !m.never_read_days.is_empty() {
         let days: Vec<String> = m
             .never_read_days
@@ -433,6 +440,7 @@ fn json_members(s: &UsageStats) -> Value {
         "with_parent": m.with_parent,
         "posted": m.posted, "posted_never_read": m.never_read,
         "posted_never_shown": m.never_shown,
+        "posted_with_hook_runs": m.posted_with_hooks,
         "posted_never_read_by_day": pairs(&m.never_read_days),
     })
 }
