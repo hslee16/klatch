@@ -90,7 +90,29 @@ pub fn this_pid_domain() -> &'static str {
 /// `ps -o comm=` prints `claude bg-spare` or `claude bg-pty-host`: a bare `claude` followed by a space and the
 /// title is the harness too (#1313). A path or another program name followed by words is not.
 pub fn is_claude_code(command: &str) -> bool {
-    command.rsplit('/').next() == Some("claude") || command.starts_with("claude ")
+    command.rsplit('/').next() == Some("claude")
+        || command.starts_with("claude ")
+        || is_native_versioned_name(command)
+}
+
+/// The native installer's binary is `.../claude/versions/<semver>` and `claude` is a link to it. Started by the resolved
+/// path, `comm` is the bare version on Linux (no directory) and the full path on macOS. A bare version is accepted as is;
+/// with a directory it must sit in `claude/versions` (#797).
+fn is_native_versioned_name(command: &str) -> bool {
+    let semver = |s: &str| {
+        let (core, pre) = s.split_once('-').unwrap_or((s, "x"));
+        let parts: Vec<&str> = core.split('.').collect();
+        parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            && !pre.is_empty()
+            && !pre.contains(char::is_whitespace)
+    };
+    match command.rsplit_once('/') {
+        None => semver(command),
+        Some((dir, name)) => semver(name) && dir.ends_with("/claude/versions"),
+    }
 }
 
 #[cfg(test)]
@@ -304,6 +326,23 @@ mod tests {
         assert!(!is_claude_code("claude-helper"));
         assert!(!is_claude_code("notclaude"));
         assert!(!is_claude_code(""));
+    }
+
+    #[test]
+    fn a_native_copy_started_by_its_versioned_path_is_the_harness() {
+        // The native installer links `~/.local/bin/claude` to `~/.local/share/claude/versions/<semver>`. Started by the
+        // link, `comm` is `claude`; started by the resolved path, procps on Linux printed `2.1.337` (observed
+        // 2026-12-05, Claude Code 2.1.337, research note for #797) and macOS prints that path.
+        assert!(is_claude_code("2.1.337"));
+        assert!(is_claude_code(
+            "/home/u/.local/share/claude/versions/2.1.337"
+        ));
+        assert!(is_claude_code("2.1.337-beta.1"));
+        assert!(!is_claude_code("2.1"));
+        assert!(!is_claude_code("2.1.x"));
+        assert!(!is_claude_code("/usr/bin/2.1.337"));
+        assert!(!is_claude_code("/tmp/versions/2.1.337"));
+        assert!(!is_claude_code("2.1.337 extra"));
     }
 
     #[test]
