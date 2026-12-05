@@ -4,6 +4,7 @@
 use crate::keys::{KEY_LEN, Key};
 use data_encoding::BASE32_NOPAD;
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 const PREFIX: &str = "KLATCH";
 
@@ -62,8 +63,8 @@ pub(crate) fn unframe_with(
 
 /// The recovery code of `key`: `KLATCH-XXXX-XXXX-...`.
 pub fn recovery_code(key: &Key) -> String {
-    let bytes = frame_with(key.expose(), check);
-    let text = BASE32_NOPAD.encode(&bytes);
+    let bytes = Zeroizing::new(frame_with(key.expose(), check));
+    let text = Zeroizing::new(BASE32_NOPAD.encode(&*bytes));
     let groups: Vec<&str> = text
         .as_bytes()
         .chunks(4)
@@ -74,18 +75,24 @@ pub fn recovery_code(key: &Key) -> String {
 
 /// The key a recovery code stands for. Case, spaces and dashes are ignored.
 pub fn restore(code: &str) -> Result<Key, RecoveryError> {
-    let cleaned: String = code
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '-')
-        .collect::<String>()
-        .to_ascii_uppercase();
+    // the typed code is the key in text: the cleaned copy and the decoded bytes are wiped buffers (#2248), built with
+    // room for the whole code so they never grow (growing leaves the old copy behind)
+    let mut cleaned = Zeroizing::new(String::with_capacity(code.len()));
+    for c in code.chars().filter(|c| !c.is_whitespace() && *c != '-') {
+        cleaned.push(c.to_ascii_uppercase());
+    }
     let body = cleaned
         .strip_prefix(PREFIX)
         .ok_or(RecoveryError::Malformed)?;
-    let bytes = BASE32_NOPAD
-        .decode(body.as_bytes())
+    let room = BASE32_NOPAD
+        .decode_len(body.len())
         .map_err(|_| RecoveryError::Malformed)?;
-    unframe_with(&bytes, check).map(Key::from_bytes)
+    let mut bytes = Zeroizing::new(vec![0u8; room]);
+    let n = BASE32_NOPAD
+        .decode_mut(body.as_bytes(), &mut bytes)
+        .map_err(|_| RecoveryError::Malformed)?;
+    let key = Zeroizing::new(unframe_with(&bytes[..n], check)?);
+    Key::from_slice(&*key).ok_or(RecoveryError::Malformed)
 }
 
 #[cfg(test)]
@@ -164,6 +171,8 @@ mod tests {
             "KLATCH-AAAA",
             "OTHER-AAAA-AAAA",
             "KLATCH-1111-1111",
+            "KLATCH-\u{e9}\u{e9}\u{e9}\u{e9}-\u{1F511}",
+            "KLATCH-AAAAA",
         ] {
             assert!(restore(bad).is_err(), "{bad:?}");
         }

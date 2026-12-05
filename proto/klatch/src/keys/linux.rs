@@ -6,10 +6,11 @@
 //! with no display) fails instead of waiting for someone who is not there (#383).
 
 use crate::keys::source::check_name;
-use crate::keys::{Error, KEY_LEN, Key, KeySource};
+use crate::keys::{Error, KEY_LEN, Key, KeySource, hex_secret};
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
 
 /// How long one `secret-tool` call may take. A healthy call is a few milliseconds; this only ends a hang.
 const CALL_LIMIT: Duration = Duration::from_secs(10);
@@ -258,20 +259,21 @@ fn said(out: &Output) -> String {
         .join(" ")
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+/// The key as hex, in a buffer wiped when dropped (#2248).
+fn hex(bytes: &[u8]) -> Zeroizing<String> {
+    hex_secret(bytes)
 }
 
-fn unhex(s: &str) -> Option<[u8; KEY_LEN]> {
+fn unhex(s: &str) -> Option<Key> {
     let s = s.trim();
     if s.len() != KEY_LEN * 2 {
         return None;
     }
-    let mut out = [0u8; KEY_LEN];
+    let mut out = Zeroizing::new([0u8; KEY_LEN]);
     for (i, o) in out.iter_mut().enumerate() {
         *o = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
     }
-    Some(out)
+    Key::from_slice(&*out)
 }
 
 impl KeySource for SecretService {
@@ -305,8 +307,12 @@ impl KeySource for SecretService {
                 crate::domain::shown(name)
             )));
         }
-        unhex(&String::from_utf8_lossy(&out.stdout))
-            .map(|b| Some(Key::from_bytes(b)))
+        // the reply is the key in hex: held in a wiped buffer and read in place, never copied into a plain String
+        let stdout = Zeroizing::new(out.stdout);
+        std::str::from_utf8(&stdout)
+            .ok()
+            .and_then(unhex)
+            .map(Some)
             .ok_or_else(|| {
                 Error::Bad(format!(
                     "secret service item {name} is not a {KEY_LEN}-byte key"
@@ -367,10 +373,10 @@ mod tests {
     #[test]
     fn the_hex_form_round_trips_and_rejects_anything_else() {
         let b = [0xAB; KEY_LEN];
-        assert_eq!(unhex(&hex(&b)), Some(b));
-        assert_eq!(unhex(&format!("{}\n", hex(&b))), Some(b));
-        assert_eq!(unhex("abcd"), None);
-        assert_eq!(unhex(&"zz".repeat(KEY_LEN)), None);
+        assert!(unhex(&hex(&b)).unwrap() == Key::from_bytes(b));
+        assert!(unhex(&format!("{}\n", hex(&b).as_str())).unwrap() == Key::from_bytes(b));
+        assert!(unhex("abcd").is_none());
+        assert!(unhex(&"zz".repeat(KEY_LEN)).is_none());
     }
 
     /// What every stand-in tool runs: it reads the body of the test that made it from the file beside the link it was
@@ -644,7 +650,7 @@ mod tests {
 
     #[test]
     fn a_key_found_is_returned_without_asking_whether_the_keyring_is_locked() {
-        let body = format!("echo {}", hex(&[7; KEY_LEN]));
+        let body = format!("echo {}", hex(&[7; KEY_LEN]).as_str());
         let (svc, dir) = with_fake(&body, CALL_LIMIT);
         install_busctl(&dir, "touch \"$0.ran\"");
         assert_eq!(svc.get("store-a").unwrap().unwrap().expose(), &[7; KEY_LEN]);
@@ -713,7 +719,7 @@ mod tests {
 
     #[test]
     fn detecting_and_the_first_read_of_the_key_cost_one_call_not_two() {
-        let (path, dir) = counting(&format!("echo {}", hex(&[5; KEY_LEN])));
+        let (path, dir) = counting(&format!("echo {}", hex(&[5; KEY_LEN]).as_str()));
         let svc = detect_fake(path).unwrap();
         assert_eq!(calls(&dir), 1, "detect alone");
         assert_eq!(svc.get("store-a").unwrap().unwrap().expose(), &[5; KEY_LEN]);
@@ -738,7 +744,7 @@ mod tests {
 
     #[test]
     fn the_read_made_while_detecting_serves_only_the_key_name_it_asked_for() {
-        let (path, dir) = counting(&format!("echo {}", hex(&[5; KEY_LEN])));
+        let (path, dir) = counting(&format!("echo {}", hex(&[5; KEY_LEN]).as_str()));
         let svc = detect_fake(path).unwrap();
         svc.get("store-b").unwrap();
         assert_eq!(calls(&dir), 2);

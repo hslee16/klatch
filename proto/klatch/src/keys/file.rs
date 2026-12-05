@@ -3,7 +3,7 @@
 
 use crate::domain::shown_path;
 use crate::keys::source::check_name;
-use crate::keys::{Error, KEY_LEN, Key, KeySource};
+use crate::keys::{Error, KEY_LEN, Key, KeySource, read_secret};
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -54,11 +54,19 @@ impl KeySource for FileKeys {
                 meta.mode() & 0o777
             )));
         }
-        let bytes = std::fs::read(&path).map_err(|e| at(&path, &e))?;
-        let arr: [u8; KEY_LEN] = bytes.as_slice().try_into().map_err(|_| {
-            Error::Bad(format!("{} is not a {KEY_LEN}-byte key", shown_path(&path)))
-        })?;
-        Ok(Some(Key::from_bytes(arr)))
+        // read into a buffer sized once and wiped on drop, then copied straight into the key's own wiped array (#2248)
+        let bytes = std::fs::File::open(&path)
+            .and_then(|mut f| read_secret(&mut f, KEY_LEN))
+            .map_err(|e| match e.kind() {
+                // longer than a key: the same refusal as one that is shorter
+                std::io::ErrorKind::InvalidData => {
+                    Error::Bad(format!("{} is not a {KEY_LEN}-byte key", shown_path(&path)))
+                }
+                _ => at(&path, &e),
+            })?;
+        Key::from_slice(&bytes)
+            .map(Some)
+            .ok_or_else(|| Error::Bad(format!("{} is not a {KEY_LEN}-byte key", shown_path(&path))))
     }
 
     fn put(&self, name: &str, key: &Key) -> Result<(), Error> {
