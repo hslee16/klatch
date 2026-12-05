@@ -25,8 +25,18 @@ Supported versions: the newest release only, the current practice and not a poli
   command line; with no session bus, or an address that points nowhere, klatch keeps the key in a file in a 0700
   directory with mode 0600 and warns (`klatch doctor` shows the warning); a locked keyring with no display to unlock it
   fails within seconds with a reason and writes no key file, and so does a bus with no login collection (both read as a
-  locked-keyring error, never as "no key"). Not tested: KWallet, KeePassXC, x86_64, a graphical unlock
-  prompt (#563). The key is never put in the environment, on a command
+  locked-keyring error, never as "no key"). KWallet (`ksecretd`) and KeePassXC 2.7.10 were also run in
+  containers (arm64, and x86_64 under emulation) with scripted clicks on their dialogs (#563). **Known limit, KeePassXC:**
+  with KeePassXC as the Secret Service provider and an unlocked database with a group exposed, KeePassXC raises an
+  Access Request dialog on every read of the key. A headless hook cannot answer it, so klatch waits about 10 seconds
+  and then falls back to the key file. A locked database fails closed with the locked-keyring error and no key file
+  (fixed in PR #2236; before it, the 10 second hang fell back to a key file). Recommended: use GNOME Keyring or
+  KWallet, or approve Allow All for klatch in KeePassXC (measured: "Allow All & Future" with Remember ticked let one
+  read pass, but the next `secret-tool` process asked again, so this may not remove the prompt; a setting that turns
+  the dialog off was not found). Measured in a Docker container with the dialogs driven by a script, on arm64 and
+  emulated x86_64 (on x86_64 the script's click on Allow All did not land, so that row is not verified there). Not
+  verified: a real desktop with a person answering, other KeePassXC versions, where the key went after the fallback
+  (#2219, #563). The key is never put in the environment, on a command
   line, in a log or in a crash report, and it is wiped from memory when dropped. A recovery code
   (`klatch admin recovery`) restores it; with neither the keystore entry nor the code the data is gone.
 - **Administering, launching and the keystore (the admin passphrase, #1233).** Every `klatch admin` command, every

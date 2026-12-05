@@ -72,8 +72,11 @@ Also known:
   the screen. The opt-in model judge is better and sends room text to an outside service. SECURITY.md has the numbers
   and sources (#1413).
 - macOS binaries are not signed or notarized; browser downloads are quarantined (`xattr -d com.apple.quarantine`).
-- Linux key custody: GNOME Keyring was tested only on Debian 12 aarch64; KWallet, KeePassXC, x86_64 and graphical unlock
-  are not tested (#563); a locked keyring may read as "no key" (#561).
+- Linux key custody: GNOME Keyring was tested on Debian 12 aarch64; KWallet and KeePassXC only in containers with scripted
+  clicks; a graphical unlock by a person is not verified (#563). With KeePassXC as the Secret Service provider and an
+  unlocked, exposed database, every key read raises an Access Request dialog that headless hooks cannot answer, so klatch
+  waits about 10 seconds and falls back to the key file; a locked database fails closed (#2219). Use GNOME Keyring or
+  KWallet, or approve Allow All for klatch in KeePassXC.
 - A process with no key bundle acts as Unattributed under a typed or discovered name, by design (#161).
 - A key bundle proves a member, not its harness: workers, wire joins and a typed name inside Claude Code are the generic
   floor, so a capability-requiring room refuses them (#880, #881, #1003).
