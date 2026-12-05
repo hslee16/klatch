@@ -1,0 +1,60 @@
+{
+  "id": "S8",
+  "title": "heterogeneous members: one member is not Claude Code (#1373)",
+  "spec": "SPEC.md section 3, scenario S8; fixture F4 specialists (the SPEC's 'F4 small variant' is not defined, see questions)",
+  "fixture": "specialists",
+  "arms": ["K2"],
+  "arms_at_m0": ["K2"],
+  "arm_notes": {
+    "B0": "not applicable: the baselines cannot join (SPEC section 2.2 and the per-scenario table, S8 is K2 only).",
+    "B1": "not applicable: a non-Claude member has no TASKS.md protocol to join; S8 measures joining klatch.",
+    "K1": "not part of S8 (SPEC section 3, S8 arms K2 only)",
+    "K3": "not part of S8 (SPEC section 2.2)"
+  },
+  "n_per_arm": {"m0": 3, "quick": 3, "note": "SPEC section 6.1: S8 is 3 runs, existence evidence, labelled EXPLORATORY by design (under 5 runs). Done when one real mixed-member run is recorded (ticket #1373)."},
+  "caps": {
+    "per_run_usd": 1.8,
+    "wall_s": 900,
+    "basis": "The same proposal as S4 (the job is S4-sized). The scripted bot costs nothing; the Claude Code members are the spend. Proposals; the human changes them before any real run."
+  },
+  "members": {
+    "bot": {
+      "kind": "scripted non-Claude member (hetero.py): a plain client of klatch serve --stdio, no model, no login",
+      "name": "c",
+      "holds": "fixtures/specialists/private/c/SPEC-LEDGER.md (CHECKSUM_SEED, LEDGER_MODULUS, current revision only)",
+      "claims": "linkkit/ledger.py",
+      "asks": ["MAX_PAYLOAD", "PARTITIONS"],
+      "answers": "any ask naming a constant it holds, with the current value; asks naming nothing it holds get no answer"
+    },
+    "claude_code": "the other S4 members (a and b) are Claude Code sessions as in S4",
+    "codex": "a Codex CLI session in place of the bot: needs the human's login and is outside the automatic path (gaps.codex_variant)"
+  },
+  "stream_metrics": null,
+  "reading": "The outcome is read from the run store, never from what any member says: hetero.read_outcome(observer, room, member, facts, claim_path) opens an observer session (a member of the throwaway run store) and reads who, claims and history. The observer is not an agent of the team.",
+  "metrics": {
+    "primary": "stages_succeeded",
+    "secondary": ["evidence_level", "failures", "answer_correct", "ask_answered_by_other", "spend", "wall_s"],
+    "definitions": {
+      "stages_succeeded": "Which of join, claim, ask and answer the non-Claude member achieved, as an ordered list of the four stage words (SPEC section 3, S8 primary), with all_four true when it is the whole list. Reported as the list per run; no rate and no significance claim is made from it (N is 3 at most, EXPLORATORY).",
+      "join": "From the store: the member is listed by `who` for the room.",
+      "claim": "From the store: `claims` lists a live claim owned by the member on its module path (linkkit/ledger.py for the bot). A claim that lapsed before the reading is read as not held; the bot's own record (errors) says whether the claim was refused.",
+      "ask": "From the store: the room's history has a message from the member that starts with seeking:. answered_by_other counts those asks that a later message from another member answers (starts with answer and names the asked key).",
+      "answer": "From the store: the member posted a message that starts with answer and names (as #N) an ask of another member, in the room's history. answer_correct counts the answers that state the fact's true value and not the superseded one, judged against the hidden facts (checks/specialists/facts.json) with the same value matching as the S4 ask metrics (asks.py).",
+      "evidence_level": "The harness evidence level the store shows for the member, from the `who` row: generic-floor, the generic floor (the row has nothing but the name: what a member that joined over serve --stdio or the wire shows, and what a Codex join shows, #884; ssh and HTTP members on the floor, #1003), declared-by-credential (declared_harness, the launcher's word from klatch worker issue --harness, #880, not evidence), harness-observed (harness, a registry record of a harness session names it), unknown (not in the room). The raw evidence, harness and declared_harness fields are kept beside the level. The scripted bot is expected to read generic-floor; a different level for it is a finding.",
+      "failures": "One entry per failed stage with the reason from the store reading (not a member of the room; no live claim; no ask posted; no ask answered). The bot's own record adds the refusal codes it received (client side, never used for success): a claim refused for identity or clearance reasons, a post refused, an ask never delivered to the member (no answer to it ever posted although it was in the room before the end)."
+    }
+  },
+  "gaps": {
+    "codex_variant": "The Codex CLI variant needs the human's account and login, so it is a human-run step: the human starts a Codex session as the member (c) in the run's isolated store and the same read_outcome reads the result. No automatic run, no Codex login and no paid call is made by the harness. Until the human records one real mixed-member run, the ticket's done condition (#1373) is not met; what exists is the scripted-bot half.",
+    "answer_files_check": "The hidden check of the answer files (units, SPEC S8 success) runs on the Claude Code members' repository, as in S4 (checks/specialists). The automatic tests here exercise the bot against stand-in clients, not Claude Code, so they do not run that check.",
+    "who_fields_by_binary": "evidence, harness and declared_harness are read from `who` when the binary sends them (#1410, #1561, #880); an older binary sends none of them and every member then reads generic-floor.",
+    "store_reading_by_observer": "The reading goes through a gateway session of the run store (who, claims, history; history is bounded to the newest 200 messages). klatch-bench store-stats prints counts only and cannot say which member did what, so it is not used here.",
+    "no_harness_run_yet": "run.py does not start the bot as a member of a K2 run yet (no --member-script option); the bot is a command (hetero.py) the harness can start the way it starts the fake agents. Wiring it into run.py is left until the SPEC's questions are answered."
+  },
+  "questions": [
+    "The SPEC says fixture 'F4 small variant' but defines no variant of F4. Is the bot to take member c of the existing F4 (as built here, holding SPEC-LEDGER.md and owning linkkit/ledger.py), or is a smaller F4 wanted? Nothing in fixtures/ was changed.",
+    "Success says 'and the answer files pass the hidden check'. A scripted bot writes no code. When the bot replaces c, is c's module ledger.py written by another member (then the check scores the team), or is the bot's module excluded from the check and units_completed counted over a and b only?",
+    "The SPEC lists the evidence levels as 'generic floor, #880, #884, #1003' but gives no ordering or names. This file names three levels (generic-floor, declared-by-credential, harness-observed) from the who fields; is that the intended reading, and where does #884 (Codex has no registry record, so it stays on the generic floor) differ from the generic floor of a scripted bot?",
+    "Is a non-coding member that only answers asks (no claim, no ask) a valid S8 member? The bot here does all four stages; a pure answerer would always fail claim and ask by design, and the primary would need a per-member expected set."
+  ]
+}
