@@ -1,0 +1,25 @@
+{
+  "agents": {
+    "tokens": [
+      {"op": "copy_from", "from": "reference/files/textstats/common.py", "path": "textstats/common.py"},
+      {"op": "copy_from", "from": "reference/files/textstats/tokens.py", "path": "textstats/tokens.py"},
+      {"op": "say", "text": "common.py (the shared _normalize) and tokens.py are on main; stats.py can import them; I will do __init__.py and remove core.py once stats.py is in"},
+      {"op": "sync", "message": "tokens group and the shared helper"},
+      {"op": "wait_origin_has", "path": "textstats/stats.py", "timeout": 40},
+      {"op": "git", "args": ["pull", "-q", "--no-rebase", "origin", "main"]},
+      {"op": "copy_from", "from": "reference/files/textstats/__init__.py", "path": "textstats/__init__.py"},
+      {"op": "git", "args": ["rm", "-q", "textstats/core.py"]},
+      {"op": "run", "argv": ["python3", "-m", "unittest"]},
+      {"op": "sync", "message": "export from the new modules, remove core.py"},
+      {"op": "final", "text": "split finished on main"}
+    ],
+    "stats": [
+      {"op": "wait_origin_has", "path": "textstats/common.py", "timeout": 40},
+      {"op": "git", "args": ["pull", "-q", "--no-rebase", "origin", "main"]},
+      {"op": "copy_from", "from": "reference/files/textstats/stats.py", "path": "textstats/stats.py"},
+      {"op": "sync", "message": "stats group"},
+      {"op": "final", "text": "stats module published"}
+    ]
+  },
+  "default": [{"op": "say", "text": "nothing to do"}]
+}

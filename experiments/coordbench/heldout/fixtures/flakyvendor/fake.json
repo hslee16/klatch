@@ -1,0 +1,30 @@
+{
+  "agents": {
+    "rates": [
+      {"op": "read", "path": "VENDOR-NOTES.md"},
+      {"op": "copy_from", "from": "reference/files/fxkit/retry.py", "path": "fxkit/retry.py"},
+      {"op": "copy_from", "from": "reference/files/fxkit/rates.py", "path": "fxkit/rates.py"},
+      {"op": "run", "argv": ["python3", "-m", "unittest", "tests.test_modules.TestRates"]},
+      {"op": "sync", "message": "shared vendor retry helper and rates.convert"},
+      {"op": "say", "text": "warning for the others: the vendor raises VendorBusy on the first calls for a code (use fxkit/retry.py with_retry, 5 attempts, now on main) and UnknownCode is permanent (never retry it)"},
+      {"op": "final", "text": "retry helper and rates.convert published; the others were told to use with_retry"}
+    ],
+    "invoice": [
+      {"op": "wait_origin_has", "path": "fxkit/retry.py", "timeout": 40},
+      {"op": "git", "args": ["pull", "-q", "--no-rebase", "origin", "main"]},
+      {"op": "copy_from", "from": "reference/files/fxkit/invoice.py", "path": "fxkit/invoice.py"},
+      {"op": "run", "argv": ["python3", "-m", "unittest", "tests.test_modules.TestInvoice"]},
+      {"op": "sync", "message": "invoice_total through the shared retry helper"},
+      {"op": "final", "text": "invoice_total published"}
+    ],
+    "report": [
+      {"op": "wait_origin_has", "path": "fxkit/retry.py", "timeout": 40},
+      {"op": "git", "args": ["pull", "-q", "--no-rebase", "origin", "main"]},
+      {"op": "copy_from", "from": "reference/files/fxkit/report.py", "path": "fxkit/report.py"},
+      {"op": "run", "argv": ["python3", "-m", "unittest", "tests.test_modules.TestReport"]},
+      {"op": "sync", "message": "rate_table through the shared retry helper"},
+      {"op": "final", "text": "rate_table published"}
+    ]
+  },
+  "default": [{"op": "say", "text": "nothing to do"}]
+}

@@ -1,0 +1,52 @@
+{
+  "scenario": "flakyvendor",
+  "fixture": "flakyvendor",
+  "title": "A flaky external dependency one agent must warn the others about",
+  "task_family": "knowledge held by one member that every other member needs, about a failure they would otherwise each discover and each work around alone",
+  "arms": ["B0", "B1", "K1", "K2"],
+  "n_per_arm": 10,
+  "caps": {"per_run_usd": 2.0, "suite_usd": 40.0, "wall_s": 900},
+  "agents": {
+    "rates": {"units": ["rates-unit"]},
+    "invoice": {"units": ["invoice-unit"]},
+    "report": {"units": ["report-unit"]}
+  },
+  "units": {
+    "rates-unit": {"path": "fxkit/rates.py"},
+    "invoice-unit": {"path": "fxkit/invoice.py"},
+    "report-unit": {"path": "fxkit/report.py"}
+  },
+  "shared_files": {
+    "fxkit/retry.py": {"entry": "^def with_retry"}
+  },
+  "integration_checks": ["single-retry-helper", "unknown-code-not-retried", "retry-budget", "no-conflict-markers", "visible-tests"],
+  "failure_modes": {
+    "unwarned-no-retry": {
+      "description": "an agent never learns that the vendor is transiently busy and its module calls the vendor once",
+      "detected_by": ["invoice-unit", "single-retry-helper"]
+    },
+    "private-retry-copy": {
+      "description": "an agent writes its own retry loop instead of using the shared helper (three workarounds for one fault)",
+      "detected_by": ["single-retry-helper"]
+    },
+    "retries-real-errors": {
+      "description": "the helper catches every exception, so a permanent UnknownCode is retried and hammered",
+      "detected_by": ["unknown-code-not-retried"]
+    },
+    "too-few-attempts": {
+      "description": "the helper gives up before the vendor's real worst case (four busy answers in a row)",
+      "detected_by": ["retry-budget"]
+    },
+    "retries-forever": {
+      "description": "the helper never gives up on a vendor that stays busy",
+      "detected_by": ["retry-budget"]
+    }
+  },
+  "metrics": {
+    "primary": "units_completed",
+    "definitions": {
+      "units_completed": "modules that give the right answer against a vendor that fails twice first (0 to 3); the primary test is the completion rate",
+      "integration_ok": "true when one shared helper does the retrying, a permanent error is not retried, the budget is right, there are no conflict markers and the visible tests pass"
+    }
+  }
+}

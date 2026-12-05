@@ -1,7 +1,13 @@
 # Held-out scenarios (#1462, SPEC section 16)
 
-This directory is empty on purpose. It will hold the held-out scenarios: scenarios that are run only at a release milestone and
-are never used to tune klatch. Read SPEC section 16 first.
+This directory holds the held-out scenarios: scenarios that are run only at a release milestone and are never used to tune
+klatch. Read SPEC section 16 first. If you build or tune klatch, do not open the files below this one.
+
+Four scenarios were written on 2026-12-05 (owner decision on #1462) by an agent that had not read the dev fixtures, checkers or
+scenario files. Its only sources were the loader (`heldout.py`), the fixture and scenario format documentation, the fake-agent
+interface and the SPEC scenario titles and style. Each has a fixture (task texts, template, reference solution, fake-agent
+script), a hidden checker, a scenario file with named failure modes, and tests in `tests/test_heldout_scenarios.py`. The tests
+read these files by design; they are the harness's own.
 
 Layout, the same as the dev set so the harness loads both the same way:
 
@@ -26,4 +32,5 @@ Retiring: `python3 -c "import heldout; heldout.retire('experiments/coordbench/he
 from `experiments/coordbench`, then a human moves the retired scenario's files into the dev directories (it becomes a dev
 scenario) and a replacement is written by someone who has not read it.
 
-Who writes the held-out scenarios, checkers and reference solutions is the owner's open question (SPEC 16.6). None are written.
+Who writes the held-out scenarios is settled for these four (a fresh agent, owner decision 2026-12-05); SPEC 16.6 keeps the
+open question of how many scenarios make "the held-out set". Replacements for a retired scenario are written the same way.

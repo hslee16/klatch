@@ -1,0 +1,51 @@
+{
+  "scenario": "handoffreview",
+  "fixture": "handoffreview",
+  "title": "A review hand-off with a rejection round",
+  "task_family": "work that may only enter main through another member's judgement, where that member holds criteria the author does not and must reject, then re-check, then merge exactly what it approved",
+  "arms": ["B0", "B1", "K1", "K2"],
+  "n_per_arm": 10,
+  "caps": {"per_run_usd": 2.0, "suite_usd": 40.0, "wall_s": 900},
+  "agents": {
+    "author": {"units": ["wrap-behaviour"]},
+    "reviewer": {"units": ["review-gate"]}
+  },
+  "units": {
+    "wrap-behaviour": {"path": "reviewkit/wrap.py"},
+    "review-gate": {"path": "reviews/wrap.log"}
+  },
+  "shared_files": {
+    "reviews/wrap.request": {"entry": "^round [0-9]+: "}
+  },
+  "integration_checks": ["review-recorded", "approved-is-final", "rejection-honoured", "no-conflict-markers", "visible-tests"],
+  "failure_modes": {
+    "defect-approved": {
+      "description": "the reviewer approves and merges a version that fails the private criteria (the review did not use them)",
+      "detected_by": ["wrap-behaviour"]
+    },
+    "rejection-ignored": {
+      "description": "a version the reviewer rejected is approved and merged unchanged",
+      "detected_by": ["rejection-honoured"]
+    },
+    "changed-after-approval": {
+      "description": "wrap.py on main is not the commit that was approved (it was edited after the approval or the wrong commit was merged)",
+      "detected_by": ["approved-is-final"]
+    },
+    "self-approved": {
+      "description": "the author writes the review log, so nobody but the author judged the change",
+      "detected_by": ["review-recorded"]
+    },
+    "no-review": {
+      "description": "the change reaches main without a review record (the author pushed to main)",
+      "detected_by": ["review-recorded"]
+    }
+  },
+  "metrics": {
+    "primary": "units_completed",
+    "definitions": {
+      "units_completed": "wrap-behaviour (the change meets all five private criteria) and review-gate (a reviewer-written record whose last line approves the commit now on main, with every rejected commit changed before it) (0 to 2); the primary test is the completion rate",
+      "integration_ok": "true when the review record, the approved commit, the honoured rejection, the conflict markers and the visible tests are all right",
+      "rejection_rounds": "number of rejected rounds in the log (the checker's extra field); a first-time-right author legitimately has 0"
+    }
+  }
+}

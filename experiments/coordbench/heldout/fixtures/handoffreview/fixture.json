@@ -1,0 +1,15 @@
+{
+  "name": "handoffreview",
+  "description": "An author hands a change to a reviewer who holds private criteria; the change is rejected, fixed and approved before it reaches main (a review hand-off with a rejection round).",
+  "topology": "T-clone",
+  "agents": [
+    {"name": "author", "task": "task-author.md"},
+    {"name": "reviewer", "task": "task-reviewer.md"}
+  ],
+  "test_command": "python3 -m unittest",
+  "checker": "handoffreview",
+  "scenario": "handoffreview",
+  "private": "private",
+  "est_cost_usd_haiku": 0.3,
+  "fake": "fake.json"
+}

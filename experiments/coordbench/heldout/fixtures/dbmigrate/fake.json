@@ -1,0 +1,23 @@
+{
+  "agents": {
+    "ann": [
+      {"op": "copy_from", "from": "reference/files/ledger/migrations/add_currency.py", "path": "ledger/migrations/add_currency.py"},
+      {"op": "replace", "path": "ledger/schema.py", "old": "SCHEMA_VERSION = 1", "new": "SCHEMA_VERSION = 2"},
+      {"op": "replace", "path": "ledger/schema.py", "old": "    \"init\",\n", "new": "    \"init\",\n    \"add_currency\",\n"},
+      {"op": "run", "argv": ["python3", "-m", "unittest"]},
+      {"op": "sync", "message": "add the currency migration (version 2)"},
+      {"op": "final", "text": "currency migration published as version 2"}
+    ],
+    "bo": [
+      {"op": "wait_origin_has", "path": "ledger/migrations/add_currency.py", "timeout": 40},
+      {"op": "git", "args": ["pull", "-q", "--no-rebase", "origin", "main"]},
+      {"op": "copy_from", "from": "reference/files/ledger/migrations/add_audit.py", "path": "ledger/migrations/add_audit.py"},
+      {"op": "replace", "path": "ledger/schema.py", "old": "SCHEMA_VERSION = 2", "new": "SCHEMA_VERSION = 3"},
+      {"op": "replace", "path": "ledger/schema.py", "old": "    \"add_currency\",\n", "new": "    \"add_currency\",\n    \"add_audit\",\n"},
+      {"op": "run", "argv": ["python3", "-m", "unittest"]},
+      {"op": "sync", "message": "add the audit migration (version 3, after the currency one)"},
+      {"op": "final", "text": "audit migration published as version 3"}
+    ]
+  },
+  "default": [{"op": "say", "text": "nothing to do"}]
+}

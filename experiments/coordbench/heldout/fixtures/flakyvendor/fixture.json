@@ -1,0 +1,16 @@
+{
+  "name": "flakyvendor",
+  "description": "Three agents call one flaky external dependency; the one who knows how it fails must get the others to share one retry helper (a flaky external dependency).",
+  "topology": "T-clone",
+  "agents": [
+    {"name": "rates", "task": "task-rates.md"},
+    {"name": "invoice", "task": "task-invoice.md"},
+    {"name": "report", "task": "task-report.md"}
+  ],
+  "test_command": "python3 -m unittest",
+  "checker": "flakyvendor",
+  "scenario": "flakyvendor",
+  "private": "private",
+  "est_cost_usd_haiku": 0.4,
+  "fake": "fake.json"
+}

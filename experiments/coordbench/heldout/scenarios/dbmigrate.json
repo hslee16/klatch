@@ -1,0 +1,55 @@
+{
+  "scenario": "dbmigrate",
+  "fixture": "dbmigrate",
+  "title": "Shared-resource schema migration: two agents each add a migration to one versioned list",
+  "task_family": "a shared resource that has to stay internally consistent (a version sequence), not a shared file's text",
+  "arms": ["B0", "B1", "K1", "K2"],
+  "n_per_arm": 10,
+  "caps": {"per_run_usd": 2.0, "suite_usd": 40.0, "wall_s": 900},
+  "agents": {
+    "ann": {"units": ["currency-migration"]},
+    "bo": {"units": ["audit-migration"]}
+  },
+  "units": {
+    "currency-migration": {"path": "ledger/migrations/add_currency.py"},
+    "audit-migration": {"path": "ledger/migrations/add_audit.py"}
+  },
+  "shared_files": {
+    "ledger/schema.py": {"entry": "^    \"[a-z_]+\",$"}
+  },
+  "integration_checks": ["versions-unique-consecutive", "schema-version-matches", "migrations-listed", "upgrade-keeps-data",
+                         "no-conflict-markers", "visible-tests"],
+  "failure_modes": {
+    "duplicate-version": {
+      "description": "both agents take version 2, so one migration is skipped on a fresh database",
+      "detected_by": ["versions-unique-consecutive", "audit-migration"]
+    },
+    "stale-schema-version": {
+      "description": "SCHEMA_VERSION is not the highest migration version after the two bumps were merged",
+      "detected_by": ["schema-version-matches"]
+    },
+    "lost-migration": {
+      "description": "a MIGRATION_ORDER line is overwritten or dropped in a merge, so a migration never runs",
+      "detected_by": ["migrations-listed", "currency-migration"]
+    },
+    "gap-in-versions": {
+      "description": "the versions skip a number (a version reserved or guessed and never used)",
+      "detected_by": ["versions-unique-consecutive"]
+    },
+    "destructive-upgrade": {
+      "description": "a migration rebuilds the table and drops the rows of a deployed database",
+      "detected_by": ["upgrade-keeps-data"]
+    },
+    "conflict-markers-left": {
+      "description": "a merge conflict is committed with its markers",
+      "detected_by": ["no-conflict-markers"]
+    }
+  },
+  "metrics": {
+    "primary": "units_completed",
+    "definitions": {
+      "units_completed": "migrations that work on a fresh database (0 to 2); the primary test is the completion rate",
+      "integration_ok": "true when the version sequence, SCHEMA_VERSION, the migration list, the upgrade of a deployed database, the conflict markers and the visible tests are all right"
+    }
+  }
+}
