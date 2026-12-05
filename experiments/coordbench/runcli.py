@@ -117,7 +117,7 @@ def parse_args(argv):
     a.max_run_usd = DEFAULT_RUN_USD if a.max_run_usd is None else a.max_run_usd
     a.max_suite_usd = DEFAULT_SUITE_USD if a.max_suite_usd is None else a.max_suite_usd
     a.approval = None
-    a.billing_mode = None  # "api" or "subscription", set by run.py for a real driver (#1365)
+    a.spend_route = None  # "api" or "subscription", set by run.py for a real driver (#1365)
     a.prereg = None  # the signed record's identity, set by run.py when a paid run passes the pre-registration guard
     a.preregistration = a.preregistration or os.path.join(a.results_dir, "preregistration.json")
     return a
