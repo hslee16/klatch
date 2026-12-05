@@ -259,6 +259,12 @@ def _holds(root, dirs):
     return any(_contains(_real(root), _real(d)) for d in dirs)
 
 
+def stage_dirs(iso):
+    """The directory the settings files are staged in (#1532): the claude process reads its own at startup, outside the
+    sandbox; no tool call of an agent may read any of them (each names the other agents' directories)."""
+    return [iso["stage"]] if iso.get("stage") else []
+
+
 def _file_deny(iso):
     """Read and Edit deny rules for the file tools. They cannot be denied a directory that holds the agent's own (a deny beats
     the allow of the clone inside it): not the scratch root, and not a user root that contains the run. They get the explicit
@@ -266,13 +272,13 @@ def _file_deny(iso):
     the random names do the rest."""
     mine = list(iso.get("own", [])) + list(iso.get("write", [])) + list(iso.get("read", []))
     roots = [r for r in user_roots() if not _holds(r, mine)]
-    dirs = [g for g in iso.get("guard", []) if g != iso.get("root")] + list(iso.get("others", [])) + roots
+    dirs = [g for g in iso.get("guard", []) if g != iso.get("root")] + list(iso.get("others", [])) + stage_dirs(iso) + roots
     return ["%s(%s%s)" % (tool, _slash(p), suffix) for p in dirs for tool in ("Read", "Edit") for suffix in ("", "/**")]
 
 
 def _filesystem(iso):
     own, write = list(iso.get("own", [])), list(iso.get("write", []))
-    return {"denyRead": [_slash(p) for p in list(iso.get("guard", [])) + list(user_roots())],
+    return {"denyRead": [_slash(p) for p in list(iso.get("guard", [])) + stage_dirs(iso) + list(user_roots())],
             "allowRead": [_slash(p) for p in own + write + list(iso.get("read", []))],
             "allowWrite": [_slash(p) for p in own + write]}
 
