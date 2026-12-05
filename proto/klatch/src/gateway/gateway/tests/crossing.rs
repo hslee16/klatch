@@ -784,3 +784,57 @@ fn a_hidden_source_room_is_refused_as_a_missing_item_too() {
         assert!(!hidden.contains(leak), "{leak} leaked: {hidden}");
     }
 }
+
+/// #2256: a redaction that starts with the prefix of sealed text cannot be posted into an unsealed room (the store
+/// refuses it, so stored text is never mistaken for sealed text). That must block that one crossing, never stall the
+/// release of every later item.
+#[test]
+fn a_crossing_whose_text_looks_sealed_is_blocked_and_never_stalls_the_items_after_it() {
+    let (g, _) = world();
+    g.post(&alice(), "vault", "the second plan").unwrap();
+    let first = g.request_crossing(&alice(), "vault", 1, "open").unwrap();
+    let second = g.request_crossing(&alice(), "vault", 2, "open").unwrap();
+    // the reviewer's redaction looks sealed; whatever the verdict call answers, the queue must not be stuck behind it
+    let _ = g.review_verdict(
+        &rev(),
+        first,
+        &Verdict::Redact("klatch-sealed:1:AAAAAAAA".into()),
+    );
+    let _ = g.review_verdict(&rev(), second, &Verdict::Allow);
+    assert_eq!(
+        bob_sees(&g),
+        vec!["the second plan"],
+        "the later item was held up by the one that looks sealed"
+    );
+    // running the release again neither fails nor posts the sealed-looking text
+    assert!(g.release_crossings(&judge()).unwrap().is_empty());
+    let log = g.admin_audit(&admin(), 20).unwrap();
+    assert!(
+        log.iter()
+            .any(|l| l.action == "crossing" && l.detail.contains("blocked")),
+        "the item that looks sealed is recorded as blocked: {log:?}"
+    );
+    assert!(
+        !format!("{log:?}").contains("klatch-sealed"),
+        "the audit holds text"
+    );
+}
+
+/// #2256: the requester of the blocked crossing is told it was blocked, in the category words, never the text.
+#[test]
+fn the_requester_of_a_sealed_looking_crossing_is_told_it_was_blocked() {
+    let (g, _) = world();
+    let id = g.request_crossing(&alice(), "vault", 1, "open").unwrap();
+    let _ = g.review_verdict(
+        &rev(),
+        id,
+        &Verdict::Redact("klatch-sealed:1:AAAAAAAA".into()),
+    );
+    let status = g.my_crossings(&alice(), 10).unwrap();
+    let mine = status.iter().find(|s| s.id == id).expect("listed");
+    assert!(
+        format!("{mine:?}").to_lowercase().contains("blocked"),
+        "{mine:?}"
+    );
+    assert!(!format!("{mine:?}").contains("klatch-sealed"), "{mine:?}");
+}
