@@ -7,12 +7,16 @@ This script makes no run by itself and has no default that spends money: it chec
 arms/PILOT.md, "B1 on S4", and hands it to run.py, which applies its own guards (the budget approval again, and the signed
 pre-registration of SPEC section 15). FILE is the budget approval of approval.py (approved_by, approved_on, suite_budget_usd,
 per_run_cap_usd, scope, models, expires_on; the human writes it at run time, outside the repository, and it is never committed)
-plus three fields that bind it to this pilot and to the owner's condition of 2026-12-04 (ticket #1365):
+plus four fields that bind it to this pilot and to the owner's condition of 2026-12-04 (ticket #1365):
 
   pilot_id                   must be exactly PILOT_ID, so an approval made for another pilot or suite cannot start this one
   other_sessions_closed_by   who closed the owner's other interactive Claude sessions (non-empty text)
   other_sessions_closed_on   the day they were closed, YYYY-MM-DD, and it must be today: a confirmation from an earlier day
                              is stale and the launch is refused
+  billing_mode               "api" or "subscription" (#1365): how the agents are billed. It must match the environment (an
+                             ANTHROPIC_API_KEY set means api; only CLAUDE_CODE_OAUTH_TOKEN, from `claude setup-token`, means
+                             subscription) or the launch is refused. Only names are looked at, a value is never printed. The
+                             USD caps stay as a proxy limit in subscription mode, where cost is an estimate, not billed
 
 The caps are the file's (no --max-run-usd or --max-suite-usd is passed, so run.py takes the approval's numbers); the wall and
 turn caps are the scenario file's (scenarios/s4.json, caps). Nothing here chooses a budget or a threshold. Exit codes: 0 the run
@@ -25,6 +29,7 @@ import subprocess
 import sys
 
 import approval
+import drivers
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PILOT_ID = "b1-on-s4-1365"
@@ -58,9 +63,21 @@ def _sessions_closed_today(d, today):
                       "day of the run, so the owner confirms again" % (day, today))
 
 
-def check(path, model, today=None):
+def _billing_mode(d, env):
+    mode = d.get("billing_mode")
+    if mode not in drivers.BILLING_MODES:
+        raise Refused("pilot approval: billing_mode must be \"api\" or \"subscription\" (how the agents are billed, "
+                      "arms/PILOT.md), the file has %r" % (mode,))
+    actual = drivers.billing_mode(env)
+    if actual != mode:
+        raise Refused("pilot approval: billing_mode is %s but the environment gives %s (api needs ANTHROPIC_API_KEY; "
+                      "subscription needs CLAUDE_CODE_OAUTH_TOKEN and no API key)" % (mode, actual or "no credential"))
+
+
+def check(path, model, today=None, env=None):
     """The approval's fields as a dict, or Refused (a sentence that says what to do)."""
     today = today or datetime.date.today()
+    env = os.environ if env is None else env
     try:
         approval.load(path, model, None, None, None, today=today)
     except approval.ApprovalError as e:
@@ -72,6 +89,7 @@ def check(path, model, today=None):
                       % (PILOT_ID, d.get("pilot_id")))
     _text(d, "other_sessions_closed_by")
     _sessions_closed_today(d, today)
+    _billing_mode(d, env)
     return d
 
 
@@ -94,7 +112,7 @@ def build_command(d, model, approval_path, logs_dir, claude_bin, arm_text_versio
     return argv
 
 
-def main(argv=None, runner=None, today=None):
+def main(argv=None, runner=None, today=None, env=None):
     ap = argparse.ArgumentParser(description="launch the B1 pilot on S4 (#1365); refuses without the human's approval file")
     ap.add_argument("--pilot-approval", metavar="FILE", help="the approval file the human made (see this file's docstring)")
     ap.add_argument("--model", required=True, help="the agent model id; it must be listed in the approval's models")
@@ -107,7 +125,7 @@ def main(argv=None, runner=None, today=None):
     try:
         if not a.pilot_approval:
             raise Refused("the B1 pilot spends money: --pilot-approval FILE (the approval the human made, arms/PILOT.md) is required")
-        d = check(a.pilot_approval, a.model, today)
+        d = check(a.pilot_approval, a.model, today, env)
     except Refused as e:
         print("pilot_b1.py: refused: %s" % e, file=sys.stderr)
         return 2

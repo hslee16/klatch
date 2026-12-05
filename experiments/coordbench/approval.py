@@ -9,6 +9,8 @@ ever committed. The file is a single object with these fields, all required:
   per_run_cap_usd    the most one run may spend, a number above 0 and not above suite_budget_usd
   scope              one sentence naming the suite or pilot the approval is for (non-empty text)
   models             the model ids that may be run (non-empty list of text); the agent model and the roles model
+  billing_mode       optional: "api" or "subscription" (how the agents are billed, #1365); when present run.py refuses unless
+                     the environment matches it (ANTHROPIC_API_KEY for api, only CLAUDE_CODE_OAUTH_TOKEN for subscription)
   expires_on         the last day the approval is valid, YYYY-MM-DD, not before approved_on
 
 load() raises ApprovalError (the harness exits 2) for a missing or malformed file, an expired file, a model that is not
@@ -124,6 +126,10 @@ def load(path, model, roles_model, run_cap, suite_cap, today=None):
     _check_expiry(expires, today)
     _check_models(models, (("agent model", model), ("roles model", roles_model)))
     _check_cli_caps(run_cap, suite_cap, per_run, suite)
+    if "billing_mode" in d:
+        if d["billing_mode"] not in ("api", "subscription"):
+            raise ApprovalError("budget approval: billing_mode must be \"api\" or \"subscription\"")
+        out["billing_mode"] = d["billing_mode"]
     out.update(approved_on=str(approved), expires_on=str(expires), models=list(models), suite_budget_usd=suite,
                per_run_cap_usd=per_run, per_run_usd=_effective(per_run, run_cap), suite_usd=_effective(suite, suite_cap))
     return out
