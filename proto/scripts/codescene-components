@@ -10,7 +10,7 @@ The one source of truth is .codescene/components.json (the REST API payload shap
   --root-prefix DIR            (csv, json, apply) put DIR/ before every pattern: CodeScene names files with the
                                repository root as the first path segment (klatch/proto/...), so patterns must begin
                                with it; default empty
-  codescene-components check   verify the exact partition against `git ls-files` (exit 1 and name the offending files)
+  codescene-components check   (--file-list FILE --root-prefix DIR: offline, against a saved analysis file list) verify the exact partition against `git ls-files` (exit 1 and name the offending files)
   codescene-components apply   GET the current components, show the diff, and with --yes PUT the new ones (the PUT
                                REPLACES all components); the human runs this, an agent never does. UNVERIFIED: the
                                documented PUT /v2/projects/{id}/components returned 404 on a real Cloud account while the
@@ -103,10 +103,24 @@ def is_source(root, rel):
         return False
 
 
-def check(root, components):
-    """Returns (problems, per-component source file counts)."""
-    files = tracked_files(root)
-    sources = [f for f in files if is_source(root, f)]
+def read_file_list(path):
+    """Repo-relative (or analysis-relative) paths, one per line; blank lines are skipped."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [ln.strip() for ln in f if ln.strip()]
+    except (OSError, UnicodeDecodeError) as e:
+        raise Fail("cannot read the file list %s: %s" % (path, e), 2)
+
+
+def check(root, components, files=None, root_prefix=""):
+    """Returns (problems, per-component source file counts). With `files` (a saved analysis file list) every listed
+    file must be in exactly one component, and each pattern is matched with root_prefix before it, as CodeScene sees it."""
+    if files is None:
+        files = tracked_files(root)
+        sources = [f for f in files if is_source(root, f)]
+    else:
+        files = list(dict.fromkeys(files))
+        sources = list(files)
     problems, counts = [], {}
     seen_names = set()
     regexes = []
@@ -116,7 +130,7 @@ def check(root, components):
         seen_names.add(c["name"])
         if not c["patterns"]:
             problems.append("empty component (no patterns): %s" % c["name"])
-        regexes.append((c, [(p, glob_regex(p.lstrip("/"))) for p in c["patterns"]]))
+        regexes.append((c, [(p, glob_regex(prefixed(p.lstrip("/"), root_prefix))) for p in c["patterns"]]))
     owners = {f: [] for f in files}
     for c, pats in regexes:
         matched_any = False
@@ -178,7 +192,8 @@ def cmd_json(args):
 
 def cmd_check(args):
     comps = load_components(args.components)
-    problems, counts = check(args.root, comps)
+    files = read_file_list(args.file_list) if args.file_list else None
+    problems, counts = check(args.root, comps, files, args.root_prefix)
     if problems:
         for p in problems:
             print("FAIL  " + p, file=sys.stderr)
@@ -239,9 +254,10 @@ def request(method, url, token, loopback, body=None):
             403: "403 forbidden: the token has no permission for this project or this call (it needs rights to edit the project)",
             404: ("404 not found: no such project id (list yours with GET /v2/projects) or this base URL has no such endpoint"
                   if method == "GET" else
-                  "404 not found: the endpoint refused the PUT method or path (a GET of the same project may still work, "
-                  "so the project id is probably right); the components PUT may be disabled for this account or plan "
-                  "(unverified on CodeScene Cloud, #1542); ask CodeScene support or enter the components in the UI editor"),
+                  "404 not found: the route returned 404 (a GET of the same project may still work, so the project id is "
+                  "probably right); the endpoint refused the PUT method or path and the route may not exist for this account "
+                  "or plan (unverified on CodeScene Cloud, see #1542); enter the components in the UI editor instead "
+                  "(Architectural Component Editor) or ask CodeScene support"),
             422: "422 rejected: CodeScene did not accept the components (check the glob format, try the other --leading-slash setting)",
         }
         raise Fail("%s %s: %s%s" % (method, urllib.parse.urlparse(url).path,
@@ -361,6 +377,9 @@ def main(argv):
     p.set_defaults(fn=cmd_json)
     p = sub.add_parser("check", help="verify the exact partition")
     common(p)
+    root_prefix(p)
+    p.add_argument("--file-list", default=None, help="check against this list of paths (one per line, as in a saved "
+                   "CodeScene analysis, with --root-prefix) instead of git ls-files; every listed file must be in exactly one component")
     p.add_argument("-v", "--verbose", action="store_true", help="print the source file count per component")
     p.set_defaults(fn=cmd_check)
     p = sub.add_parser("apply", help="PUT the components to CodeScene (the human runs this)")
