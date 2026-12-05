@@ -228,7 +228,14 @@ impl KeySource for SecretService {
             };
         }
         if out.stdout.is_empty() {
-            return Ok(None);
+            // exit 0 means the item exists; a missing item exits 1 (measured on gnome-keyring, KWallet and KeePassXC).
+            // An empty secret is an item whose secret was lost (KWallet killed with SIGKILL, #2221), not a missing key,
+            // so it is refused: "no key" would let a command make a second key for an existing store.
+            return Err(Error::Bad(format!(
+                "secret service item {} exists but its secret is empty (the keyring lost it, for example after a \
+                 crash); restore the key from its recovery code, or remove the item, then try again",
+                crate::domain::shown(name)
+            )));
         }
         unhex(&String::from_utf8_lossy(&out.stdout))
             .map(|b| Some(Key::from_bytes(b)))
@@ -578,6 +585,21 @@ mod tests {
         let (svc, _dir) = with_fake("echo 'Cannot connect' >&2; exit 1", CALL_LIMIT);
         assert!(matches!(svc.get("store-a"), Err(Error::Store(_))));
         assert!(matches!(svc.delete("store-a"), Err(Error::Store(_))));
+    }
+
+    #[test]
+    fn an_item_that_exists_with_an_empty_secret_is_a_bad_key_not_no_key() {
+        // KWallet killed with SIGKILL keeps the item and loses its secret (measured, #2221): `lookup` exits 0 and
+        // prints nothing. Reading that as "no key" would let a command make a second key for an existing store.
+        let (svc, _dir) = with_fake("exit 0", CALL_LIMIT);
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Bad(m)) if m.contains("empty") && m.contains("store-a")),
+            "{got:?}"
+        );
+        // a hit that is not empty but is not a key stays the error it was
+        let (svc, _dir) = with_fake("echo abcd", CALL_LIMIT);
+        assert!(matches!(svc.get("store-a"), Err(Error::Bad(_))));
     }
 
     #[test]
