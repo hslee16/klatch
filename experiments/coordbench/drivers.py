@@ -26,27 +26,27 @@ READ_TOOLS = ["Read", "Glob", "Grep"]
 MESSAGING_ARMS = ("B1", "B1-roles")
 API_KEY_ENV = "ANTHROPIC_API_KEY"
 OAUTH_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # from `claude setup-token`; authenticates against a Claude subscription
-BILLING_MODES = ("api", "subscription")
+SPEND_ROUTES = ("api", "subscription")
 
 
-def billing_mode_for(api_set, oauth_set):
+def spend_route_for(api_set, oauth_set):
     """The billing constant for two booleans (an API key is set, the OAuth token is set): "api" wins when both are."""
     if api_set:
-        return BILLING_MODES[0]
+        return SPEND_ROUTES[0]
     if oauth_set:
-        return BILLING_MODES[1]
+        return SPEND_ROUTES[1]
     return None
 
 
-def billing_mode(env):
+def spend_route(env):
     """How the claude driver would be billed from env (names only, values are never read out): "api" when an API key is set
     (it wins when both are), "subscription" when only the OAuth token is, else None."""
-    return billing_mode_for(bool(env.get(API_KEY_ENV)), bool(env.get(OAUTH_TOKEN_ENV)))
+    return spend_route_for(bool(env.get(API_KEY_ENV)), bool(env.get(OAUTH_TOKEN_ENV)))
 
 
-def declared_billing(value):
+def declared_spend_route(value):
     """The billing constant a declared value names (a lookup, so the result is one of the two constants), else None."""
-    return {m: m for m in BILLING_MODES}.get(value) if isinstance(value, str) else None
+    return {m: m for m in SPEND_ROUTES}.get(value) if isinstance(value, str) else None
 
 
 def parse_claude_version(text):
@@ -119,7 +119,7 @@ class ClaudeDriver(Driver):
     def agent_env(self, base, scratch, agent=None):
         """As the base class, but one credential only: with an API key set the token is not passed (the key is what bills)."""
         env = super().agent_env(base, scratch, agent)
-        if billing_mode(base) == "api":
+        if spend_route(base) == "api":
             env.pop(OAUTH_TOKEN_ENV, None)
         return env
 

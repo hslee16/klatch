@@ -63,12 +63,12 @@ def _sessions_closed_today(d, today):
                       "day of the run, so the owner confirms again" % (day, today))
 
 
-def _billing_mode(d, env):
+def _check_spend_route(d, env):
     mode = d.get("billing_mode")
-    if mode not in drivers.BILLING_MODES:
+    if mode not in drivers.SPEND_ROUTES:
         raise Refused("pilot approval: billing_mode must be \"api\" or \"subscription\" (how the agents are billed, "
                       "arms/PILOT.md), the file has %r" % (mode,))
-    actual = drivers.billing_mode(env)
+    actual = drivers.spend_route(env)
     if actual != mode:
         raise Refused("pilot approval: billing_mode is %s but the environment gives %s (api needs ANTHROPIC_API_KEY; "
                       "subscription needs CLAUDE_CODE_OAUTH_TOKEN and no API key)" % (mode, actual or "no credential"))
@@ -89,7 +89,7 @@ def check(path, model, today=None, env=None):
                       % (PILOT_ID, d.get("pilot_id")))
     _text(d, "other_sessions_closed_by")
     _sessions_closed_today(d, today)
-    _billing_mode(d, env)
+    _check_spend_route(d, env)
     return d
 
 

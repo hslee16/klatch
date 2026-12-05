@@ -25,17 +25,17 @@ ARMS = ("B0", "B1", "B1-roles", "K1", "K2", "K3")
 
 class Mode(unittest.TestCase):
     def test_api_key_means_api_billing(self):
-        self.assertEqual(drivers.billing_mode({"ANTHROPIC_API_KEY": KEY}), "api")
+        self.assertEqual(drivers.spend_route({"ANTHROPIC_API_KEY": KEY}), "api")
 
     def test_token_alone_means_subscription_billing(self):
-        self.assertEqual(drivers.billing_mode({"CLAUDE_CODE_OAUTH_TOKEN": TOKEN}), "subscription")
+        self.assertEqual(drivers.spend_route({"CLAUDE_CODE_OAUTH_TOKEN": TOKEN}), "subscription")
 
     def test_the_key_wins_when_both_are_set(self):
-        self.assertEqual(drivers.billing_mode({"ANTHROPIC_API_KEY": KEY, "CLAUDE_CODE_OAUTH_TOKEN": TOKEN}), "api")
+        self.assertEqual(drivers.spend_route({"ANTHROPIC_API_KEY": KEY, "CLAUDE_CODE_OAUTH_TOKEN": TOKEN}), "api")
 
     def test_neither_or_empty_means_none(self):
-        self.assertIsNone(drivers.billing_mode({}))
-        self.assertIsNone(drivers.billing_mode({"ANTHROPIC_API_KEY": "", "CLAUDE_CODE_OAUTH_TOKEN": ""}))
+        self.assertIsNone(drivers.spend_route({}))
+        self.assertIsNone(drivers.spend_route({"ANTHROPIC_API_KEY": "", "CLAUDE_CODE_OAUTH_TOKEN": ""}))
 
 
 class Passthrough(unittest.TestCase):
@@ -128,18 +128,18 @@ class Refusal(unittest.TestCase):
     def test_a_declared_mode_that_does_not_match_the_environment_refuses(self):
         for declared, env in (("api", {"CLAUDE_CODE_OAUTH_TOKEN": TOKEN}), ("subscription", {"ANTHROPIC_API_KEY": KEY}),
                               ("api", {}), ("subscription", {})):
-            why = run.billing_problem(declared, env)
+            why = run.route_problem(declared, env)
             self.assertIn(declared, why)
             self.assertNotIn(TOKEN, why)
             self.assertNotIn(KEY, why)
 
     def test_a_matching_or_undeclared_mode_is_fine(self):
-        self.assertIsNone(run.billing_problem("api", {"ANTHROPIC_API_KEY": KEY}))
-        self.assertIsNone(run.billing_problem("subscription", {"CLAUDE_CODE_OAUTH_TOKEN": TOKEN}))
-        self.assertIsNone(run.billing_problem(None, {"CLAUDE_CODE_OAUTH_TOKEN": TOKEN}))
+        self.assertIsNone(run.route_problem("api", {"ANTHROPIC_API_KEY": KEY}))
+        self.assertIsNone(run.route_problem("subscription", {"CLAUDE_CODE_OAUTH_TOKEN": TOKEN}))
+        self.assertIsNone(run.route_problem(None, {"CLAUDE_CODE_OAUTH_TOKEN": TOKEN}))
 
     def test_no_credential_at_all_refuses_even_when_undeclared(self):
-        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", run.billing_problem(None, {}))
+        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", run.route_problem(None, {}))
 
 
 class NoLeak(Base):
