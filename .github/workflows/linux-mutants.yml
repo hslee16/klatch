@@ -13,6 +13,11 @@ name: Linux mutants
 # src/keys/linux.rs; so the globs start with **/ (measured on Linux with cargo-mutants 25.3.1: `--file src/keys/linux.rs`
 # lists 0 mutants, `--file '**/src/keys/linux.rs'` lists 65). The first run (2026-12-05) listed nothing and was green; the
 # list step now fails the job when the count is zero.
+# Each mutant runs only `cargo test --lib keys::` (the unit tests that see keys::linux; tests/linux_keyring.rs and
+# tests/linux_locked.rs are ignored without a session bus, so they would add nothing). The whole suite takes about 9
+# minutes per mutant, which is 10 hours or more for the 82 mutants; the scoped run took 41 minutes in a Linux container.
+# cargo-mutants reads .cargo/mutants.toml from the WORKSPACE root (proto/), not from proto/klatch, so the settings file is
+# passed with --config; without it the exclude globs and time limits were silently not applied.
 on:
   workflow_dispatch:
     inputs:
@@ -20,6 +25,10 @@ on:
         description: Source glob to mutate, matched from the workspace root, so start it with **/ (default is the keys::linux module)
         type: string
         default: '**/src/keys/linux.rs'
+      tests:
+        description: 'Test name filter for each mutant (default keys:: runs the 127 key tests in about 6 s; empty runs the whole suite, about 9 min per mutant)'
+        type: string
+        default: 'keys::'
 
 permissions:
   contents: read
@@ -30,7 +39,8 @@ env:
 jobs:
   mutants:
     runs-on: ubuntu-22.04
-    timeout-minutes: 180
+    # 65 mutants of keys::linux took over 180 minutes (run 47541833802 was cancelled at 42 of 65); the hosted maximum is 360
+    timeout-minutes: 350
     defaults:
       run:
         working-directory: proto/klatch
@@ -47,6 +57,7 @@ jobs:
       - name: Check the file input
         env:
           FILE: ${{ inputs.file }}
+          TESTS: ${{ inputs.tests }}
         run: |
           # the value is only ever used as a quoted argument, and must name a source file or glob under src
           case "$FILE" in
@@ -55,12 +66,13 @@ jobs:
           esac
           case "$FILE" in *[!A-Za-z0-9_./*-]*) echo "file has a character outside A-Za-z0-9_./*-: $FILE" >&2; exit 2 ;; esac
           case "$FILE" in *..*) echo "file must not contain .." >&2; exit 2 ;; esac
+          case "$TESTS" in *[!A-Za-z0-9_:]*) echo "tests has a character outside A-Za-z0-9_: : $TESTS" >&2; exit 2 ;; esac
 
       - name: List the mutants
         env:
           FILE: ${{ inputs.file }}
         run: |
-          cargo mutants --list --file "$FILE" > "$RUNNER_TEMP/list.txt"
+          cargo mutants --list --config .cargo/mutants.toml --file "$FILE" > "$RUNNER_TEMP/list.txt"
           n="$(wc -l < "$RUNNER_TEMP/list.txt" | tr -d ' ')"
           head -n 5 "$RUNNER_TEMP/list.txt"
           echo "listed mutants: $n"
@@ -72,6 +84,7 @@ jobs:
       - name: Run cargo-mutants
         env:
           FILE: ${{ inputs.file }}
+          TESTS: ${{ inputs.tests }}
           # a scratch key directory, so no run can reach a real key store; a short TMPDIR, because the mutants runner
           # refuses a long one (unix socket path limit, #778)
           KLATCH_KEY_DIR: ${{ runner.temp }}/keys
@@ -80,7 +93,10 @@ jobs:
           mkdir -p "$KLATCH_KEY_DIR" "$TMPDIR"
           # exit 2 (survivors) and 3 (timeouts) are the result, not a failure; 1 is a usage error, 4 a baseline failure
           rc=0
-          cargo mutants --in-place --no-shuffle --file "$FILE" -o "$RUNNER_TEMP/out" || rc=$?
+          # --lib limits every cargo call to the library (the build too); the filter after -- goes to cargo test.
+          # $TESTS is left unquoted on purpose (empty means no filter); the check step allows only A-Za-z0-9_: in it
+          # shellcheck disable=SC2086
+          cargo mutants --in-place --no-shuffle --config .cargo/mutants.toml --file "$FILE" -o "$RUNNER_TEMP/out" -C --lib -- $TESTS || rc=$?
           echo "cargo-mutants exit code $rc"
           case "$rc" in 0 | 2 | 3) exit 0 ;; *) exit "$rc" ;; esac
 
@@ -90,6 +106,10 @@ jobs:
           out="$RUNNER_TEMP/out/mutants.out"
           {
             echo '### Linux mutants'
+            echo "listed: $(wc -l < "$RUNNER_TEMP/list.txt" 2> /dev/null | tr -d ' ')"
+            echo
+            echo 'If caught + missed + unviable + timeout is below listed, the run was cut short: its survivors are incomplete.'
+            echo
             if [ -d "$out" ]; then
               for f in caught missed unviable timeout; do
                 printf '%s: %s\n\n' "$f" "$(wc -l < "$out/$f.txt" 2> /dev/null || echo 0)"

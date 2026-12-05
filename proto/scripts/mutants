@@ -78,7 +78,7 @@ list_modules() {
   for m in $modules; do
     globs=()
     for g in $(module_files "$m"); do globs+=(-f "**/$g"); done
-    n="$(cd "$repo/proto/klatch" && cargo mutants --list "${globs[@]}" 2> /dev/null | grep -c '^klatch/src')"
+    n="$(cd "$repo/proto/klatch" && cargo mutants --list --config .cargo/mutants.toml "${globs[@]}" 2> /dev/null | grep -c '^klatch/src')"
     printf '%-14s %4s mutants   %s\n' "$m" "$n" "$(module_files "$m")"
   done
 }
@@ -160,7 +160,7 @@ for m in "${run[@]}"; do
   # a private short temp directory per module (#683): the tests' scratch directories and sockets land here, and it is removed
   # when the module ends, so nothing a killed or mutated test left behind outlives the module
   mtmp="$(mktemp -d "$tmp_root/klm.XXXXXX")" || exit 2
-  (cd "$tree/proto/klatch" && TMPDIR="$mtmp" cargo mutants --in-place --no-shuffle ${iter[@]+"${iter[@]}"} ${extra[@]+"${extra[@]}"} "${globs[@]}" -o "$out" > "$out/run.log" 2>&1)
+  (cd "$tree/proto/klatch" && TMPDIR="$mtmp" cargo mutants --in-place --no-shuffle --config .cargo/mutants.toml ${iter[@]+"${iter[@]}"} ${extra[@]+"${extra[@]}"} "${globs[@]}" -o "$out" > "$out/run.log" 2>&1)
   rc=$?
   rm -rf "$mtmp"
   # exit 0 all caught, 2 some missed, 3 some timed out; anything else is a run that did not happen
