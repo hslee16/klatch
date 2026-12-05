@@ -716,3 +716,27 @@ Tests: `tests/test_recovery_checker.py`, `test_recovery_unit.py`, `test_s6_scena
 - Fake agents: in a role arm a step for K2 (B1) also runs; `sync` becomes a branch push, `ready: NAME` and a wait for the
   merge; `integrate` (the integrator merges listed branches in order, testing each) and `restart` are the role steps.
   Tests: `tests/test_roles.py` and `tests/test_roles_runs.py` (the K3 tests need `KLATCH_BIN` and `KLATCH_BENCH_BIN`).
+
+## Real-work replication tooling (#1465): `pair.py`, `blind.py`, `analyze.py`
+
+The no-spend tooling for the paired replication on real klatch tickets. No run exists yet and none is started here; the tools
+are tested on fake tickets and fake diffs only (`tests/test_pair.py`, `tests/test_blind.py`, `tests/test_analyze.py`).
+
+1. `pair.py plan TICKETS.json --seed N --out PLAN.json`: tickets (`number`, `files`, `lines` of the oracle test) are sorted by
+   size and neighbours are paired; a generator seeded with the required, recorded seed picks which ticket of each pair goes to
+   which arm, so every pair puts exactly one ticket in each arm and is never assigned to one arm alone. The plan is written once,
+   before any run, and never rewritten; its sha256 ties the results and the key to it.
+2. `blind.py build --plan PLAN.json --changes DIR --seed N --out PACKETS --key KEY.json`: one arm-stripped packet per finished
+   change (commit subjects and bodies and the diff). It removes arm names, the branch, the member names, the diff of klatch trace
+   files (`.klatch/`, `.claude/`, `.mcp.json`), room-message lines and commit trailers, then checks the packet for every marker
+   and refuses the whole build on a leak. Packets are named R01.. in a seeded random order with no ticket number; the key is a
+   separate file outside the packet directory. It removes labels and traces, not style: a reviewer may still guess an arm.
+3. `analyze.py --plan --results --key --reviews --seed N`: the paired analysis. The unit is the pair; the report gives the median
+   pair difference with a seeded percentile bootstrap interval of the pair differences (`stats.py`) and, for completion, the
+   discordant-pair counts and Wilson intervals. It refuses to run (exit 2) unless the reviews attest `blinded: true`, every packet
+   has one review, no review names an arm or a ticket number, and the results and the key were made under the plan file.
+   It invents no threshold and no significance test; every report is labelled "directional only".
+
+Open questions for the owner, not decided here: which tickets (the ticket text says 6 to 8 tickets, its limits paragraph says 6
+to 8 pairs, so 3 or 4 pairs against 6 to 8 pairs is itself a choice), the host of the experiment (a fork or a scratch clone), and
+the budget. The PRs the experiment makes must not auto-merge.
