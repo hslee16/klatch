@@ -40,6 +40,10 @@ pub use source::{
     Error, KeySource, MemoryKeys, create, default_source, open_or_create, store_key_name,
 };
 
+// The macOS key source, built on every system under test so rotation can be tested against a stand-in older keystore.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use source::FileFirst;
+
 #[cfg(target_os = "macos")]
 pub use macos::Keychain;
 

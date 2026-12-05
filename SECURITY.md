@@ -23,7 +23,7 @@ Supported versions: the newest release only, the current practice and not a poli
   changed, and `klatch doctor` warns while others can read the directory or a file, with the `chmod` commands.
 - **Keys.** On macOS the key is in a file readable only by you (the Keychain asks for a password whenever a program it
   has not seen reads an item, and an unsigned build is a new program each time, #480; an older login Keychain item is
-  read once, within 5 seconds, to migrate an install that predates 2026-11-14, and never written again). On Linux it is
+  read once, within 5 seconds, to migrate an install that predates 2026-11-14, never written again, and deleted when you run `klatch admin rotate-key` so a revoked key does not stay there; if the Keychain cannot be asked, klatch says which item to remove by hand, #2250). On Linux it is
   in the Secret Service where there is one, or in a file readable only by you (unattended workers, and machines without
   a keystore). On Linux, what was tested (in containers, Debian 12, aarch64, `proto/linux-keys/run.sh`): GNOME Keyring
   through `secret-tool` on a session bus works, including replacing and deleting a key, and the key never appears on a
