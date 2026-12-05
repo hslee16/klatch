@@ -1,0 +1,1 @@
+- `klatch review next` now prints the queued message body on one line with control characters shown as spaces and bidi, zero-width and tag characters as escapes, so a sender can no longer change the reviewer's terminal title, clear the screen or forge a `review N` header line with the message text (#2257). `read` and `history` already escaped bodies.

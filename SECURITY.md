@@ -390,7 +390,7 @@ another, or redacted differently, and each verdict applies to its own item only 
 against the item's own label, so two items of one message differ only in the room and the requester. The reviewer's
 `review next` and `review_next` show the item's target room (plain characters `A-Za-z0-9._-` only, capped at 40, as
 data) so the reviewer can tell such items apart and knows where a verdict releases the text; a plain (non-crossing)
-item shows no target room. The requester's name is not shown to the reviewer or to a judge: the reviewer needs the place
+item shows no target room. The text of the item is another member's message, so `review next` prints it as `read` prints a body (#2257): on one line, every control character (an escape sequence, a bell, a carriage return, a line break) as a space and every bidi, zero-width or tag character as a `\u{..}` escape, so a message cannot change the reviewer's terminal title, clear the screen or start a line that looks like the review header; the stored text and the verdict are unchanged. The requester's name is not shown to the reviewer or to a judge: the reviewer needs the place
 a verdict crosses to, not the person who asked, and a name would invite a ruling based on who asked (the human's
 `klatch admin review-queue` lists both). The target room must pass the same clearance check as the source: an item
 whose target room the reviewer cannot read is skipped like one whose text it cannot read, its room name is never shown,
