@@ -14,6 +14,10 @@ use std::time::{Duration, Instant};
 /// How long one `secret-tool` call may take. A healthy call is a few milliseconds; this only ends a hang.
 const CALL_LIMIT: Duration = Duration::from_secs(10);
 
+/// What the error of a call that was ended at the limit says, so a hang can be told from other failures (the same
+/// words as the message in `run_program`, which is written out there for the echo guard; a test holds them together).
+const HUNG: &str = "did not answer within";
+
 /// The service name every klatch key is stored under.
 const SERVICE: &str = "klatch";
 
@@ -84,8 +88,18 @@ impl SecretService {
     }
 
     /// Run `secret-tool` with `input` on standard input (never a terminal) and wait at most the limit for it.
+    ///
+    /// A call that hangs may be a provider blocked on a dialog behind a locked or unexposed collection (KeePassXC does
+    /// this, #2219), and the bus still answers the `Locked` property then. So after a hang the state is asked, and a
+    /// locked or missing collection is reported as locked, as a silent miss would be (#561); otherwise a hang would
+    /// read as "no service" and the caller would fall back to a key file behind a locked keyring. A hang with the
+    /// collection unlocked (a prompt waiting for a person) stays the "did not answer" failure.
     fn run(&self, args: &[&str], input: Option<&[u8]>) -> Result<Output, Error> {
-        self.run_program(Tool::SecretTool, args, input)
+        let got = self.run_program(Tool::SecretTool, args, input);
+        if matches!(&got, Err(Error::Store(m)) if m.contains(HUNG)) {
+            self.require_readable()?;
+        }
+        got
     }
 
     /// What a silent failure of `secret-tool` hides. A lookup or a clear that finds nothing, and one that cannot
@@ -434,6 +448,73 @@ mod tests {
             "{got:?}"
         );
         assert!(matches!(svc.delete("store-a"), Err(Error::Locked(_))));
+    }
+
+    /// The limit for the tests of a call that hangs: long enough for a stand-in `busctl` to start on a loaded machine
+    /// (#1489), short enough that a hang costs seconds, not the production ten.
+    const HANG_LIMIT: Duration = Duration::from_secs(2);
+
+    /// A `secret-tool` that never answers and a `busctl` that says `bus_body`: KeePassXC with its database open but
+    /// locked, or not exposed, blocks every call on a prompt while the bus still answers the `Locked` property (#2219).
+    fn hanging_with_bus(bus_body: &str) -> (SecretService, crate::store::test_dir::TestDir) {
+        let (svc, dir) = with_fake("sleep 60", HANG_LIMIT);
+        install_busctl(&dir, bus_body);
+        (svc, dir)
+    }
+
+    #[test]
+    fn a_call_that_hangs_on_a_locked_keyring_is_a_locked_error_not_a_service_that_does_not_answer()
+    {
+        // Measured against KeePassXC 2.7.10 (#2219): `Locked` is `b true` and every secret-tool call blocks. A hang
+        // that was reported as "did not answer" made `detect` return none and the key source fell back to a key
+        // file, the fallback #561 says a locked keyring must never get.
+        let (svc, _dir) = hanging_with_bus("echo 'b true'");
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Locked(m)) if m.contains("locked") && m.contains("no new key")),
+            "{got:?}"
+        );
+        let key = Key::from_bytes([1; KEY_LEN]);
+        assert!(matches!(svc.put("store-a", &key), Err(Error::Locked(_))));
+        assert!(matches!(svc.delete("store-a"), Err(Error::Locked(_))));
+    }
+
+    #[test]
+    fn a_call_that_hangs_with_no_default_collection_is_a_locked_error_too() {
+        // KeePassXC with the database unlocked but no group exposed (measured, #2219): no alias, and the same hang
+        let (svc, _dir) = hanging_with_bus(GONE_KDE_KEEPASS);
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Locked(m)) if m.contains("no default collection")),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn a_hang_on_a_locked_keyring_is_a_service_that_answers_so_there_is_no_key_file_fallback() {
+        let (path, dir) = fake("sleep 60");
+        install_busctl(&dir, "echo 'b true'");
+        let svc = SecretService {
+            service: "klatch-unit".into(),
+            path: Some(path),
+            limit: HANG_LIMIT,
+            prefetched: Default::default(),
+        }
+        .probe("store-a");
+        let svc = svc.expect("a locked keyring is a service that is there; detect must keep it");
+        assert!(matches!(svc.get("store-a"), Err(Error::Locked(_))));
+    }
+
+    #[test]
+    fn a_hang_on_an_unlocked_keyring_stays_a_failure_to_answer() {
+        // an unlocked collection that still blocks is a prompt waiting for a person (KeePassXC's Access Request,
+        // #2219); nothing says locked, so it stays the "did not answer" error it was
+        let (svc, _dir) = hanging_with_bus("echo 'b false'");
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Store(m)) if m.contains("did not answer")),
+            "{got:?}"
+        );
     }
 
     #[test]
