@@ -233,8 +233,14 @@ pub enum AdminCmd {
     /// `admin label` plants a new one
     CanaryRetire { room: String },
     /// Refuse posts, claim reasons, release notes and statuses that contain a private term, in rooms below the
-    /// agent cap; matching ignores case and a refusal never repeats the term
-    ScrubAdd { name: String, term: Vec<String> },
+    /// agent cap; matching ignores case and a refusal never repeats the term. The term is typed when asked (echo
+    /// off) or read as one line from standard input; it is never an argument
+    ScrubAdd {
+        name: String,
+        /// Refused: the term is typed at the prompt or given on standard input, never as an argument (#2269)
+        #[arg(hide = true)]
+        term: Vec<String>,
+    },
     /// Stop refusing a scrub rule
     ScrubRemove { name: String },
     /// Show the scrub rules and their terms
@@ -460,6 +466,14 @@ pub fn run(cmd: AdminCmd) -> Result<()> {
     {
         bail!(
             "the recovery code is the store key, so it is not taken as an argument (a command line is readable by every local user with `ps` and is kept in shell history); nothing was asked or done. Run `klatch admin recover` with no code and type it when asked, or give it as one line on standard input (`klatch admin recover < code-file`)"
+        );
+    }
+    // before anything is asked or opened; never repeats what was given (#2269)
+    if let AdminCmd::ScrubAdd { term, .. } = &cmd
+        && !term.is_empty()
+    {
+        bail!(
+            "a scrub term is private text, so it is not taken as an argument (a command line is readable by every local user with `ps` and is kept in shell history); nothing was asked or done. Run `klatch admin scrub-add NAME` with no term and type it when asked, or give it as one line on standard input (`klatch admin scrub-add NAME < term-file`)"
         );
     }
     let typed_target = confirmation(&cmd);

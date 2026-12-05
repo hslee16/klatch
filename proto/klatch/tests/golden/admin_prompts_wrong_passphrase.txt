@@ -158,8 +158,8 @@ admin passphrase to approve `admin canary-retire r [store <HOME>/rooms.db]`:
 Error: wrong passphrase; nothing was done
 (ended: refused)
 
-### $ klatch admin scrub-add n quokka
-admin passphrase to approve `admin scrub-add n quokka [store <HOME>/rooms.db]`: 
+### $ klatch admin scrub-add n
+admin passphrase to approve `admin scrub-add n [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
 (ended: refused)
 

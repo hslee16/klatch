@@ -35,12 +35,6 @@ admin passphrase to approve `admin close two words [store <HOME>/rooms.db]`:
 Error: wrong passphrase; nothing was done
 (ended: refused)
 
-### forty words are cut at a word
-$ klatch admin scrub-add w00-padding w01-padding w02-padding w03-padding w04-padding w05-padding w06-padding w07-padding w08-padding w09-padding w10-padding w11-padding w12-padding w13-padding w14-padding w15-padding w16-padding w17-padding w18-padding w19-padding w20-padding w21-padding w22-padding w23-padding w24-padding w25-padding w26-padding w27-padding w28-padding w29-padding w30-padding w31-padding w32-padding w33-padding w34-padding w35-padding w36-padding w37-padding w38-padding w39-padding
-admin passphrase to approve `admin scrub-add w00-padding w01-padding w02-padding w03-padding w04-padding w05-padding w06-padding w07-padding w08-padding w09-padding w10-padding w11-padding w12-padding w13-padding w14-padding ...(+25 more words) [store <HOME>/rooms.db]`: 
-Error: wrong passphrase; nothing was done
-(ended: refused)
-
 ### text before the family word
 $ klatch admin --as-member bob close lobby
 admin passphrase to approve `admin --as-member bob close lobby [store <HOME>/rooms.db]`: 

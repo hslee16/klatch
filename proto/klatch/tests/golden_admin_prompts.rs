@@ -70,9 +70,6 @@ fn the_prompt_shows_arguments_cleaned_and_cut_to_head_and_tail() {
     h.set_passphrase();
     let mut s = sheet(&h);
     let word = |n: usize| -> String { (0..n).map(|i| char::from(b'a' + (i % 26) as u8)).collect() };
-    let many: Vec<String> = std::iter::once("scrub-add".to_string())
-        .chain((0..40).map(|i| format!("w{i:02}-padding")))
-        .collect();
     let cases: Vec<(&str, Vec<String>)> = vec![
         (
             "escape, bidi override, zero width, CRLF and a fake prompt in an argument",
@@ -101,7 +98,6 @@ fn the_prompt_shows_arguments_cleaned_and_cut_to_head_and_tail() {
             "a space inside a word is kept",
             owned(&["close", "two words"]),
         ),
-        ("forty words are cut at a word", many),
         (
             "text before the family word",
             owned(&["--as-member", "bob", "close", "lobby"]),
