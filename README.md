@@ -81,7 +81,11 @@ when a session bus and that command are there, and otherwise in a file readable 
 what a server or an ssh login gets. On macOS the key is in a file readable only by you (an old login Keychain item is
 read once to migrate an install that predates 2026-11-14, see SECURITY.md). Tested in containers against GNOME Keyring
 on Debian 12 (aarch64) and on boxes with no bus (`proto/linux-keys/run.sh`); KWallet, KeePassXC, x86_64 and a graphical
-unlock are not tested (#563), and a locked keyring may read as "no key" (#561).
+unlock are not tested (#563). KWallet was run in a container (ksecretd) and behaves like GNOME Keyring. KeePassXC as the
+Secret Service provider is a known limit: with an unlocked, exposed database it raises an Access Request dialog on every
+key read, which a headless hook cannot answer, so klatch waits about 10 seconds and then falls back to the key file; a
+locked database fails closed with no key file (#2219, #2236). Use GNOME Keyring or KWallet, or approve Allow All for
+klatch in KeePassXC (see SECURITY.md, Keys).
 
 ## Quickstart
 
@@ -187,8 +191,11 @@ unprotected. An outside review is a hard gate for an unmarked release (`DESIGN.m
 - Claim text (a reason, a release note, a status) is not sealed: put no secrets there. Backups and archives made before
   `rotate-label-key` keep the old key's text.
 - Claims are advisory to every route other than the claim hook.
-- Linux key custody beyond GNOME Keyring on Debian 12 aarch64 is untested (#563); a locked keyring may read as "no key"
-  (#561). Hand-opened Claude Code sessions are found through the harness registry and Linux behaviour is unobserved (#171,
+- Linux key custody: with KeePassXC as the Secret Service provider and an unlocked, exposed database, every key read
+  raises an Access Request dialog that headless hooks cannot answer, so klatch waits about 10 seconds and falls back to
+  the key file (a locked database fails closed, no key file). Use GNOME Keyring or KWallet, or approve Allow All for
+  klatch in KeePassXC. Measured only in a Docker container with scripted clicks (arm64 and emulated x86_64); a real
+  desktop with a person answering is not verified (#2219, #563). Hand-opened Claude Code sessions are found through the harness registry and Linux behaviour is unobserved (#171,
   #797). The session-end hook cannot mark a member done when its credential idle-expired (#1027).
 - Loopback HTTP and MCP are plaintext TCP on 127.0.0.1 or ::1, defended only by the bearer credential.
 - Also open: #1146, #1182, #1042, #543. Admin, launcher and keystore commands ask for the admin passphrase, typed at a
