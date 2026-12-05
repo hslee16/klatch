@@ -246,16 +246,28 @@ in the file of that row. The document test checks each name is defined in its fi
 ### Replay
 
 Be precise about what exists. A credential is a bearer token: it can be replayed by anyone who holds it until it
-expires or is revoked, by design, and the tests above pin expiry and revocation. No test is named for replay of a
-captured wire exchange, and there is no per-message nonce or signature on the local transports. Replay tests that do
-exist:
+expires or is revoked, by design, and there is no per-message nonce or signature on the local transports (ticket #2289
+records the decision). #2267 added tests that resend a recorded request or exchange, per transport and proof. Replay
+tests that exist:
 
 | File | Tests | Basis |
 |---|---|---|
+| `proto/klatch-server/tests/mcp_http.rs` | `a_recorded_post_resent_after_its_credential_is_revoked_is_refused_and_posts_nothing`, `a_recorded_post_resent_after_its_credential_expired_is_refused_and_posts_nothing`, `a_recorded_request_resent_while_its_credential_is_live_is_answered_again_and_only_the_flood_rule_stops_a_post` | read in code |
+| `proto/klatch-server/tests/client_socket.rs` | `a_recorded_exchange_replayed_after_its_credential_is_revoked_is_refused_and_posts_nothing`, `a_recorded_exchange_replayed_after_its_credential_expired_is_refused_and_posts_nothing`, `a_recorded_exchange_replayed_while_its_credential_is_live_is_accepted_again` | read in code |
+| `proto/klatch/tests/replay_stdio.rs` | `a_recording_fed_to_a_process_with_a_revoked_bundle_is_refused_and_posts_nothing`, `a_recording_fed_to_a_process_with_an_expired_bundle_is_refused_and_posts_nothing`, `a_recording_fed_to_a_process_of_another_identity_acts_as_that_identity_never_as_the_worker`, `a_recording_fed_to_a_process_with_a_live_bundle_is_taken_again_a_fact_and_not_a_defence` | read in code |
+| `proto/klatch-server/tests/tls_replay.rs` | `a_recorded_mutual_tls_session_sent_again_to_the_listener_does_nothing`, `a_client_that_would_resume_or_send_early_data_still_gets_a_full_handshake` | read in code |
+| `proto/klatch/src/proof/tests.rs` | `another_process_does_not_share_the_unlock`, `an_unlock_earned_before_a_change_of_passphrase_is_void` | read in code |
+| `proto/klatch/tests/admin_proof.rs` | `the_passphrase_in_the_environment_an_argument_or_a_pipe_is_never_read`, `three_wrong_passphrases_lock_even_the_right_one_out_for_a_while` | read in code |
+| `proto/klatch/tests/admin_proof_passphrase.rs` | `the_shell_asks_once_and_a_second_process_still_asks`, `changing_the_passphrase_needs_the_old_one_and_then_only_the_new_one_works` | read in code |
 | `proto/klatch-server/src/webhook_intake_tests.rs` | `a_replayed_signed_body_with_a_fresh_delivery_id_is_dropped`, `the_same_body_under_another_event_name_is_not_a_replay`, `an_unsigned_repeat_does_not_poison_the_delivery_cache` | read in code |
 | `proto/klatch/tests/model_replay.rs` | `model_traces_replay_against_the_real_gateway` | read in code |
 
-The second row replays model traces of the claim protocol against the real gateway; it is a model-conformance test,
+Not refused, and said so in SECURITY.md: a recorded request while its credential is live is accepted again (an identical
+post inside 60 seconds is stopped only by the flood rule, which is not replay protection). Not covered by any test:
+replay on WebSocket and event streams, on a forwarded ssh session, inside a live TLS connection by a holder of its keys,
+and of the unlock window within one `klatch admin shell`.
+
+The last row replays model traces of the claim protocol against the real gateway; it is a model-conformance test,
 not an attacker replay test, and is listed so the reviewer does not mistake the word.
 
 ### Fuzzing, properties and bounded proofs

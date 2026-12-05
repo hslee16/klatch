@@ -128,6 +128,11 @@ fn api(e: Error) -> klatch::client::ApiError {
 
 /// Issue a credential for `member` in the store of `h` (the caller holds ENV).
 fn issue_credential(h: &Home, member: &str) -> String {
+    issue_credential_for(h, member, 3600)
+}
+
+/// [`issue_credential`] with a life of `ttl` seconds (also the idle timeout).
+fn issue_credential_for(h: &Home, member: &str, ttl: i64) -> String {
     let store_home = h.dir.join("h");
     unsafe {
         std::env::set_var("KLATCH_HOME", &store_home);
@@ -141,7 +146,7 @@ fn issue_credential(h: &Home, member: &str) -> String {
     let spec = klatch::gateway::CredentialSpec {
         member,
         clearance: "public",
-        ttl: 3600,
+        ttl,
         max_life: None,
         parent: None,
     };
@@ -243,4 +248,120 @@ fn the_daemon_ending_the_session_is_a_session_error_not_a_hang() {
     h.stop();
     let e = a.post(PostRequest::new("r", "y")).unwrap_err();
     assert!(matches!(e, Error::Session(_)), "{e}");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// replay of a captured exchange (#2267)
+//
+// The socket proves a credential once, in the `identify` request that opens a connection; the requests after it carry
+// nothing. A captured exchange is that `identify` plus the requests after it, so replaying it on a new connection is
+// refused exactly when the credential is: the `identify` fails and the connection is closed before anything after it
+// is read. (A typed name or no identity proves nothing, so its replay needs no test: it never had authority.)
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+
+/// The lines of a recorded exchange: `identify` as the member, then one post.
+fn recorded_exchange(member: &str, token: &str, body: &str) -> Vec<u8> {
+    let identify = serde_json::json!({"v":1,"type":"request","id":"i1","method":"identify",
+        "params":{"member":member,"token":token}});
+    let post = serde_json::json!({"v":1,"type":"request","id":"p1","method":"post",
+        "params":{"room":"r","body":body}});
+    format!("{identify}\n{post}\n").into_bytes()
+}
+
+/// Send recorded bytes on a new connection, unchanged, and read every line the daemon answers until it closes.
+fn replay_on(sock: &std::path::Path, bytes: &[u8]) -> Vec<serde_json::Value> {
+    let mut s = UnixStream::connect(sock).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let _ = s.write_all(bytes);
+    let _ = s.shutdown(std::net::Shutdown::Write);
+    BufReader::new(s)
+        .lines()
+        .map_while(Result::ok)
+        .filter_map(|l| serde_json::from_str(&l).ok())
+        .collect()
+}
+
+fn answer<'a>(frames: &'a [serde_json::Value], id: &str) -> Option<&'a serde_json::Value> {
+    frames.iter().find(|f| f["id"] == id)
+}
+
+fn bodies_of(h: &Home) -> Vec<String> {
+    let mut b = connect(h, "bob");
+    b.history("r", Some(50), None)
+        .unwrap()
+        .messages
+        .into_iter()
+        .map(|m| m.body)
+        .collect()
+}
+
+#[test]
+fn a_recorded_exchange_replayed_after_its_credential_is_revoked_is_refused_and_posts_nothing() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let h = home();
+    let token = issue_credential(&h, "w-1");
+    let sock = h.socket();
+    let bytes = recorded_exchange("w-1", &token, "the original");
+    let first = replay_on(&sock, &bytes);
+    assert_eq!(answer(&first, "i1").unwrap()["ok"], true, "{first:?}");
+    assert_eq!(answer(&first, "p1").unwrap()["ok"], true, "{first:?}");
+    let store = klatch::member::custody::open_store(&klatch::member::db_path().unwrap()).unwrap();
+    let gateway =
+        klatch::gateway::Gateway::new(store, klatch::member::CliClock, klatch::gateway::AllowAll);
+    gateway
+        .admin_revoke_credential(&klatch::domain::Principal::unattributed("launcher"), "w-1")
+        .unwrap();
+    drop(gateway);
+    let again = replay_on(&sock, &bytes);
+    assert_eq!(answer(&again, "i1").unwrap()["ok"], false, "{again:?}");
+    assert_eq!(
+        answer(&again, "i1").unwrap()["error"]["code"],
+        "identity.refused"
+    );
+    assert!(answer(&again, "p1").is_none(), "{again:?}");
+    assert!(!format!("{again:?}").contains(&token));
+    assert_eq!(bodies_of(&h), vec!["the original".to_string()]);
+}
+
+#[test]
+fn a_recorded_exchange_replayed_after_its_credential_expired_is_refused_and_posts_nothing() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let h = home();
+    let token = issue_credential_for(&h, "w-1", 3);
+    let sock = h.socket();
+    let bytes = recorded_exchange("w-1", &token, "before it expired");
+    let first = replay_on(&sock, &bytes);
+    assert_eq!(answer(&first, "p1").unwrap()["ok"], true, "{first:?}");
+    // the idle time of 3 s is counted from that last use
+    std::thread::sleep(Duration::from_millis(3600));
+    let again = replay_on(&sock, &bytes);
+    assert_eq!(answer(&again, "i1").unwrap()["ok"], false, "{again:?}");
+    assert!(answer(&again, "p1").is_none(), "{again:?}");
+    assert_eq!(bodies_of(&h), vec!["before it expired".to_string()]);
+}
+
+#[test]
+fn a_recorded_exchange_replayed_while_its_credential_is_live_is_accepted_again() {
+    // A FACT, not a defence: the `identify` carries no nonce, so a bearer credential recorded off the socket opens
+    // a new connection while it lives. The same body again inside 60 s is stopped only by the flood rule (SECURITY.md).
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let h = home();
+    let token = issue_credential(&h, "w-1");
+    let sock = h.socket();
+    let bytes = recorded_exchange("w-1", &token, "said once");
+    let first = replay_on(&sock, &bytes);
+    let second = replay_on(&sock, &bytes);
+    for frames in [&first, &second] {
+        assert_eq!(answer(frames, "i1").unwrap()["ok"], true, "{frames:?}");
+        assert_eq!(
+            answer(frames, "i1").unwrap()["result"]["attribution"],
+            "verified",
+            "{frames:?}"
+        );
+    }
+    assert_eq!(answer(&first, "p1").unwrap()["ok"], true);
+    assert_eq!(answer(&second, "p1").unwrap()["ok"], false);
+    assert_eq!(bodies_of(&h), vec!["said once".to_string()]);
 }
