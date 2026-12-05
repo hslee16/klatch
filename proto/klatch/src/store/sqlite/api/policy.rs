@@ -8,6 +8,15 @@ use crate::store::area::{audit_target, is_proof_key, normalize_key};
 use crate::store::{NewAudit, NewRefusal};
 use rusqlite::{Row, params};
 
+/// The most refusal rows kept in one window (#2255): a flood past it is counted in the audit summary of the minute and
+/// never stored, so one unauthenticated client cannot grow the table without bound.
+pub(in crate::store::sqlite) const MAX_REFUSAL_ROWS: usize = 1_000;
+/// The window of [`MAX_REFUSAL_ROWS`], in seconds.
+pub(in crate::store::sqlite) const REFUSAL_WINDOW_SECS: i64 = 60;
+/// The most characters of each stored field of a refusal (member, room, operation, rule): a member name is at most 40
+/// bytes, so only text that is not a name is cut (#2255).
+pub(in crate::store::sqlite) const MAX_REFUSAL_CHARS: usize = 80;
+
 impl PolicyStore for SqliteStore {
     fn record_audit(&self, entry: &NewAudit, now: i64) -> Result<()> {
         let NewAudit {
@@ -149,10 +158,30 @@ impl PolicyStore for SqliteStore {
             operation,
             rule,
         } = *entry;
-        self.write(
-            "INSERT INTO refusals(ts,member,room,operation,rule) VALUES(?1,?2,?3,?4,?5)",
-            params![now, member, room, operation, rule],
-        )
+        // one statement under the write lock: the look at how many rows the window holds and the insert cannot be
+        // separated. The row that is MAX_REFUSAL_ROWS from the newest is older than the window exactly when the window
+        // holds fewer than that many (by the primary key, so no scan of the table)
+        let kept = self.immediate(|| {
+            self.exec(
+                "INSERT INTO refusals(ts,member,room,operation,rule)
+                 SELECT ?1,?2,?3,?4,?5
+                 WHERE COALESCE((SELECT ts FROM refusals ORDER BY id DESC LIMIT 1 OFFSET ?6), -9223372036854775807) < ?7",
+                params![
+                    now,
+                    clip(member),
+                    clip(room),
+                    clip(operation),
+                    clip(rule),
+                    (MAX_REFUSAL_ROWS - 1) as i64,
+                    now - REFUSAL_WINDOW_SECS
+                ],
+            )
+        })?;
+        if kept == 0 {
+            // counted in the audit summary of the minute, never stored (#2255)
+            self.note_throttled(now);
+        }
+        Ok(())
     }
 
     fn record_refusal_unless_recent(
@@ -336,4 +365,11 @@ impl SqliteStore {
         }
         same > 0 || (!is_real_key(key) && in_family as u64 >= FAMILY_CAP)
     }
+}
+
+/// `text` cut to [`MAX_REFUSAL_CHARS`] characters, on a character boundary.
+fn clip(text: &str) -> &str {
+    text.char_indices()
+        .nth(MAX_REFUSAL_CHARS)
+        .map_or(text, |(at, _)| &text[..at])
 }

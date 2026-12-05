@@ -310,3 +310,30 @@ fn a_refused_expiry_is_recorded_under_the_credential_rule_which_the_breaker_does
     let fresh = g.admin_issue_credential(&admin(), &spec("w-1"));
     assert!(fresh.is_ok(), "{fresh:?}");
 }
+
+/// #2255: an unauthenticated loopback client can send any text as the member name with a well formed token header.
+/// Each such call is a refusal, and the record of refusals does not grow without bound nor keep the text whole.
+#[test]
+fn a_flood_of_credential_failures_for_made_up_member_names_keeps_a_bounded_record_of_clipped_text()
+{
+    let (g, _t) = timed();
+    let token = crate::keys::Token::generate().unwrap();
+    let long = format!("{}\u{202e}", "n".repeat(5_000));
+    for i in 0..1_300 {
+        let name = format!("{long}{i}");
+        assert_eq!(
+            rule_of(g.verify_credential(&name, &token).unwrap_err()),
+            "credential"
+        );
+    }
+    let rows = g.admin_refusals(&admin(), 100_000).unwrap();
+    assert!(rows.len() <= 1_000, "{} rows kept", rows.len());
+    assert!(rows.iter().all(|r| r.member.chars().count() <= 80));
+    let log = g.admin_audit(&admin(), 1_000).unwrap();
+    assert!(
+        log.iter()
+            .any(|a| a.action == "policy-refusals-throttled"
+                && a.detail.ends_with("refusals throttled")),
+        "the flood is counted in the audit"
+    );
+}
