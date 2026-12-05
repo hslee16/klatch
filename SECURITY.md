@@ -316,6 +316,12 @@ Supported versions: the newest release only, the current practice and not a poli
   files to the new key. A backup (`klatch admin backup`) or an archive copied elsewhere before the rotation keeps the
   old key's text, so a leaked old label key still opens those copies; remove them if that matters. Workers launched
   with the old key hold a dead one and must be relaunched.
+- **Label names that share a key name.** A label's key is kept under a name made from the label, with characters
+  outside letters, digits, `-` and `_` folded to `_`, so `a.b` and `a_b` would share one key, and rotating a label
+  keeps its new key under `<name>-next`, which is the key name of a label called `<name>-next`. klatch refuses to seal
+  or rotate such labels and refuses a label order that holds such a pair (#2253). A store that already sealed both
+  labels of a pair before this check has one key for both; renaming a label is a change of the label order and does not
+  move texts already sealed.
 
 ### Known limits of the source guards
 
