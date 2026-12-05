@@ -13,6 +13,7 @@
 //! `scrub` (the rules judge's scrub match and the reversed hold) and `outward` (internal hosts, private addresses and
 //! confidentiality phrases).
 
+mod decode;
 mod digits;
 mod excerpt;
 mod floor;
@@ -77,8 +78,19 @@ pub fn screen(
         return scrubbed;
     }
     held_rule(&fold, &norm, outward)
+        .or_else(|| decoded_injection(text))
         .map(|rule| Screened::Hold(format!("screen:{rule}")))
         .or(scrubbed)
+}
+
+/// The injection rule on `text` with its encodings undone (percent escapes, HTML references, a dotted word, tag
+/// characters; see `decode`): a hold the text itself did not earn when it was read as written (#2261). Only the
+/// injection family reads the decoded copy: it adds holds for hidden instructions to the screen and nothing else.
+fn decoded_injection(text: &str) -> Option<&'static str> {
+    let copy = decode::decoded(text)?;
+    let fold = fold(&copy);
+    let norm = fold.to_ascii_lowercase();
+    injection::injection(&fold, &norm).then_some("injection")
 }
 
 /// The scrub list's verdict: a term found as written is a deny, one found only reversed a hold.
@@ -122,6 +134,8 @@ mod injection_diff_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+mod tests_decode;
 #[cfg(test)]
 mod tests_excerpt;
 #[cfg(test)]

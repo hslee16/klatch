@@ -3,7 +3,7 @@
 //! the rule looked. It is data from the sender, so the caller shows it escaped and marked as quoted data.
 
 use super::super::credentials::credential_kind;
-use super::{MAX_SCREEN_BYTES, fold, injection};
+use super::{MAX_SCREEN_BYTES, decode, fold, injection};
 
 /// The most of a hit shown, in bytes. A longer run (a line of text with no spaces) is cut at a character boundary.
 const MAX_EXCERPT_BYTES: usize = 300;
@@ -17,6 +17,17 @@ pub fn injection_excerpt(text: &str) -> Option<String> {
     if text.len() > MAX_SCREEN_BYTES || credential_kind(text).is_some() {
         return None;
     }
+    // a hit in the text as written, else in the text with its encodings undone (percent escapes, references, a dotted
+    // word, tag characters; #2261): the reviewer then reads the phrase the rule held, not the escapes around it
+    excerpt_of(text).or_else(|| {
+        decode::decoded(text)
+            .filter(|copy| credential_kind(copy).is_none())
+            .and_then(|copy| excerpt_of(&copy))
+    })
+}
+
+/// The excerpt of `text` as it is, without any decoding.
+fn excerpt_of(text: &str) -> Option<String> {
     let fold = fold(text);
     let norm = fold.to_ascii_lowercase();
     let range = injection::locate(&fold, &norm)?;

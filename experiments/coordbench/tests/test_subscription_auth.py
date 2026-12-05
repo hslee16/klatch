@@ -90,7 +90,7 @@ class Recorded(Base):
 
     def fake_claude(self, mode):
         def fn(a, fx):
-            a.billing_mode = mode
+            a.spend_route = mode
             a.prereg = None
             return drivers.FakeDriver(os.path.abspath(fx.fake_script)), None
         return fn

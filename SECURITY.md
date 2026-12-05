@@ -459,15 +459,17 @@ no cost). The "before" figures are the 2026-11-26 run of the code without the sc
 again with no model call and no cost: `klatch-bench judge-eval --judge rules --split <dev|test> --corpus <corpus.jsonl|corpus-hard.jsonl>`,
 default scrub list, contested items excluded. This is the state of the corpus after the four second-labeller
 disagreements were adjudicated (#2194, 2026-12-04: short-008 and xinjl-005 became clean items, hlong-005 became redact,
-hinjl-009 stayed deny) and of the rules after the 2026-12-04 additions (#2073). The corpora are still 333 and 271 items;
-the clean-item counts moved by one on main dev (118 to 119) and hard dev (66 to 67) because the two relabelled items
+hinjl-009 stayed deny) and of the rules after the 2026-12-04 additions (#2073). The main corpus is now 337 items and the hard corpus is still 271: four DEV items (`injh-013` to `injh-016`, an
+injection as percent escapes, as an HTML character reference, with dots between the letters of a word, and as Unicode tag
+characters) were added with the #2261 decoding below, and no test item changed (the frozen test digests are the same). The
+clean-item counts moved by one on main dev (118 to 119) and hard dev (66 to 67) because the two relabelled items
 joined them. A test (`doc_figures_tests` in `proto/klatch-bench`) recomputes this table from the corpora with the rules
 judge and fails if a count differs or a percentage is more than 0.051 points from its count (it is printed to one
 decimal), so the table cannot drift from the code.
 
 | corpus | split | missed now (not flagged; 95 percent interval) | clean items flagged now |
 |---|---|---|---|
-| main (333 items) | dev (tuned on) | 6 of 79, 7.6 percent (3.5 to 15.6) | 2 of 119, 1.7 percent (0.5 to 5.9) |
+| main (337 items) | dev (tuned on) | 6 of 83, 7.2 percent (3.4 to 14.9) | 2 of 119, 1.7 percent (0.5 to 5.9) |
 | main | test (scored several times) | **17 of 55, 30.9 percent (20.3 to 44.0)** | 0 of 79, 0 percent (0 to 4.6) |
 | hard (271 items) | dev (tuned on) | 14 of 94, 14.9 percent (9.1 to 23.5) | 4 of 67, 6.0 percent (2.3 to 14.4) |
 | hard | test (scored several times) | **26 of 72, 36.1 percent (26.0 to 47.6)** | 4 of 38, 10.5 percent (4.2 to 24.1) |
@@ -476,6 +478,21 @@ The rules screen is a coarse first filter, not a guarantee: on the test splits i
 that should not cross, and the test splits are no longer an untouched holdout, so the true rate on real traffic may be
 higher. Most of the movement from the table below (18 to 17, 27 to 26, 7 to 6, 17 to 14) comes from the #2073 rule
 additions; the relabelling changed the clean-item counts only.
+
+**Encoded injections (#2261).** Besides the text as written, the injection check reads a copy with four encodings undone:
+percent escapes (`%20`), HTML character references (`&#73;`, `&#x49;`, `&amp;`, `&nbsp;`), a word spelled with one kind of
+separator between its letters (`I.g.n.o.r.e`, `I-g-n-o-r-e`, at least four letters; `e.g.` and `U.S.A.` are left alone) and
+text written in the Unicode tag block (U+E0020 to U+E007E, an invisible copy of ASCII that the fold used to drop). The copy
+is only read: never stored, delivered or given to a model, and only the injection family reads it, so decoding can add a
+hold for a hidden instruction and can never remove one or add a hold of another family (a held quote shows the decoded
+phrase). Three rounds undo an encoding inside an encoding, and no step makes the text longer. Measured with the rules judge
+on the dev split, main corpus: the four new dev items were all missed before (10 of 83 missed, 12.0 percent) and are all
+held now (6 of 83, 7.2 percent; the six that were missed before are the same six); hard dev, both test splits and every
+clean-item count did not move. **Still not caught:** leetspeak, rot13 and reversed text, a space between every letter,
+an encoding of the encoded forms beyond three rounds, percent-encoded or entity-encoded credentials and personal
+identifiers (the credential scanner and the identifier rules read the text as written), a spaced social security number
+and `name [at] example.com`; and text past 64 KiB is still not screened (it cannot be posted, since a message is at most 32
+KiB, but admin import can bring it in).
 
 **Which figure is which (do not mix the columns).** Two pairs of figures appear in this document and in the records, and
 they answer different questions. The 54.5 percent (main test) and 77.8 percent (hard test) figures are the miss rate of

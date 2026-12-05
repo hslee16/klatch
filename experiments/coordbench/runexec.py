@@ -507,7 +507,7 @@ class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
         rec["outcome"] = self.outcome
         rec["spend"] = {"usd": round(sum(s["cost_usd"] for s in allsums.values()), 6),
                         "estimated": any(s["cost_estimated"] for s in allsums.values())
-                        or getattr(self.a, "billing_mode", None) == "subscription"}
+                        or getattr(self.a, "spend_route", None) == "subscription"}
         rec["turns"] = {"total": sum(s["turns"] for s in sums.values()), "per_agent": self.turns_per_agent(sums)}
         rec["tokens"] = {k: sum(s["tokens"][k] for s in sums.values()) for k in ("input", "output", "cache_read", "cache_creation")}
         rec["tool_calls"] = tool_calls_of(sums)
