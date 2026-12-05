@@ -142,7 +142,7 @@ Error: no admin passphrase is set; run `klatch admin init-passphrase` at a termi
 Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
 (ended: refused)
 
-### $ klatch admin recover KLATCH-AAAA
+### $ klatch admin recover
 Error: no admin passphrase is set; run `klatch admin init-passphrase` at a terminal of your own
 (ended: refused)
 

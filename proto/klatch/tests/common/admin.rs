@@ -50,7 +50,7 @@ pub fn admin_table(h: &Home) -> Vec<(&'static str, Vec<String>)> {
         ("scrub-remove", s(&["scrub-remove", "n"])),
         ("scrub-list", s(&["scrub-list"])),
         ("recovery", s(&["recovery"])),
-        ("recover", s(&["recover", "KLATCH-AAAA"])),
+        ("recover", s(&["recover"])),
         ("seal-label", s(&["seal-label", "private"])),
         ("rotate-key", s(&["rotate-key"])),
         ("rotate-label-key", s(&["rotate-label-key", "private"])),

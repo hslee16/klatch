@@ -242,8 +242,11 @@ pub enum AdminCmd {
     /// Show the recovery code of this store's encryption key (audited). Keep it somewhere safe: with it the key can
     /// be restored, and without both it and the keystore entry the data is gone
     Recovery,
-    /// Restore this store's key from its recovery code, when the keystore entry is missing
+    /// Restore this store's key from its recovery code, when the keystore entry is missing. The code is typed when
+    /// asked (echo off) or read as one line from standard input; it is never an argument
     Recover {
+        /// Refused: the recovery code is typed at the prompt or given on standard input, never as an argument (#2246)
+        #[arg(hide = true)]
         code: Vec<String>,
         /// The code is for this sealed label's key, not the store's
         #[arg(long)]
@@ -451,6 +454,14 @@ fn prints_stored_text(route: &Route) -> bool {
 }
 
 pub fn run(cmd: AdminCmd) -> Result<()> {
+    // before anything is asked or opened; never repeats what was given (#2246)
+    if let AdminCmd::Recover { code, .. } = &cmd
+        && !code.is_empty()
+    {
+        bail!(
+            "the recovery code is the store key, so it is not taken as an argument (a command line is readable by every local user with `ps` and is kept in shell history); nothing was asked or done. Run `klatch admin recover` with no code and type it when asked, or give it as one line on standard input (`klatch admin recover < code-file`)"
+        );
+    }
     let typed_target = confirmation(&cmd);
     // What the passphrase approves. A recovery code is hidden by what the command PARSED as, never by looking at the
     // words: whatever flags or `--` sit before it, and a room or member named `recover` under another command shows.
@@ -493,6 +504,10 @@ fn run_store_less(
     typed_target: Option<String>,
     what: &str,
 ) -> Result<()> {
+    let mut k = k;
+    if let route::Keystore::Key(route::KeyAct::Recover { code, .. }) = &mut k {
+        *code = Some(klatch::proof::read_recovery_code().map_err(anyhow::Error::from)?);
+    }
     let proof = prove::recovery_proof(db, &k)?;
     confirm(typed_target, what)?;
     let done = keys::key_command(db, &proof, k);

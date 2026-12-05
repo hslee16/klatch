@@ -126,16 +126,16 @@ fn recovery_codes_reset_recover_and_show_only_after_a_typed_confirmation() {
     // the key is gone from the keystore: the store cannot be read, so the recovery code approves
     std::fs::remove_dir_all(h.0.join("keys")).unwrap();
     std::fs::create_dir(h.0.join("keys")).unwrap();
-    let r = run_on_pty(admin_cmd(&h, &["recover", FAKE]), &["recover"]);
+    let r = run_on_pty(admin_cmd(&h, &["recover"]), &[FAKE, "recover"]);
     s.block("recover: a wrong code", r.ok(), &r.text);
-    let args = owned(&["recover", &code]);
-    let r = run_on_pty(klatch_in(&h, &args), &["nope"]);
+    let args = owned(&["recover"]);
+    let r = run_on_pty(klatch_in(&h, &args), &[&code, "nope"]);
     s.block(
         "recover: the right code, the confirmation not typed",
         r.ok(),
         &r.text.replace(&code, "<code>"),
     );
-    let r = run_on_pty(klatch_in(&h, &args), &["recover"]);
+    let r = run_on_pty(klatch_in(&h, &args), &[&code, "recover"]);
     s.block(
         "recover: the right code and the typed confirmation",
         r.ok(),
