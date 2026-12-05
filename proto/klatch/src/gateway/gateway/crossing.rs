@@ -191,7 +191,14 @@ impl<S: Store> Gateway<S> {
             &text,
         )
         .with_handoff(CROSSED_KIND, &source);
-        let posted = self.store.post_as(&message, self.now())?;
+        let posted = match self.store.post_as(&message, self.now()) {
+            Ok(posted) => posted,
+            // text the store refuses as invalid (it starts with the prefix of sealed text, which an unsealed room never
+            // keeps as a plain body) can never be posted: this item is blocked and recorded, so it is not tried again
+            // and the items after it still release (#2256). Any other error (the store itself failing) still stops the run.
+            Err(Error::Invalid(_)) => return Ok(blocked("sealed-text")),
+            Err(e) => return Err(e),
+        };
         self.notifier.posted(&q.to_room, posted.seq, &q.requester);
         Ok(RELEASED.into())
     }
@@ -303,6 +310,10 @@ fn status_of(q: &QueuedReview) -> (&'static str, &'static str) {
             "the text carries a planted marker that must not leave its room (canary)",
         ),
         (_, _, Some("gone")) => ("blocked", "the message is no longer there to copy (gone)"),
+        (_, _, Some("sealed-text")) => (
+            "blocked",
+            "the text starts with the marker of sealed text, which a room that is not sealed cannot keep (sealed-text); reword it and ask again",
+        ),
         (_, _, Some(_)) => (
             "blocked",
             "a safety rule stopped the text when it was released (floor); reword it and ask again",
