@@ -72,6 +72,8 @@ class StreamState:
         self.schema_source = ctxcount.SCHEMA_SOURCE_PINNED
         self.new_chars = 0         # the part of that which was new content (a board re-read counts only its new lines' worth)
         self.inbound_events = 0
+        self.inbound_unsized_events = 0  # inbound events whose text is not in the stream (the real shape, ctxcount.py)
+        self._lifecycle_seen = set()
         self.board_edits = 0       # tool calls that changed TASKS.md: B1's messages on the board (SPEC 5)
         self.last_read = {}        # read-only call kind -> its last normalised result, for "new content" (cmdkinds.is_new)
         self._init_seen = False
@@ -131,7 +133,7 @@ class StreamState:
         if not isinstance(e, dict):
             return
         handler = {"system": self._on_system, "assistant": self._on_assistant, "user": self._on_user,
-                   "result": self._on_result}.get(e.get("type"))
+                   "result": self._on_result, "command_lifecycle": self._on_lifecycle}.get(e.get("type"))
         if handler is not None:
             handler(e)
 
@@ -149,6 +151,20 @@ class StreamState:
             self._enter_inbound(_text_of(e.get("text") or e.get("message") or e.get("content")))
         elif sub == "fake_cost":
             self.fake_usd = float(e.get("usd", 0))
+
+    def _on_lifecycle(self, e):
+        """The real inbound message shape (#1528): a delivered cross-session message is one command_lifecycle `started` event
+        and a `completed` one with the same command_uuid, and no event carries its text (msgprobe fixtures). Counted once per
+        command, from the started event, with the size unknown."""
+        if not ctxcount.is_inbound_lifecycle(e):
+            return
+        key = e.get("command_uuid")
+        if key is not None:
+            if key in self._lifecycle_seen:
+                return
+            self._lifecycle_seen.add(key)
+        self.inbound_events += 1
+        self.inbound_unsized_events += 1
 
     def _on_init(self, e):
         self._note_model(streamshape.text(e.get("model")))
@@ -340,7 +356,7 @@ class StreamState:
             "coord_context_parts": dict(self.parts),
             "coord_context_new_chars": self.new_chars,
             "coord_context_method": ctxcount.method_record(),
-            "inbound_events": self.inbound_events,
+            "inbound_events": self.inbound_events, "inbound_unsized_events": self.inbound_unsized_events,
             "schema_source": self.schema_source,
             "usage_exact": ctxcount.usage_exact([self.msgs[i]["usage"] for i in self.order],
                                                 [self.gaps.get(i) for i in self.order]),
