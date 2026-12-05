@@ -84,7 +84,7 @@ on Debian 12 (aarch64) and on boxes with no bus (`proto/linux-keys/run.sh`); KWa
 unlock are not tested (#563). KWallet was run in a container (ksecretd) and behaves like GNOME Keyring. KeePassXC as the
 Secret Service provider is a known limit: with an unlocked, exposed database it raises an Access Request dialog on every
 key read, which a headless hook cannot answer, so klatch waits about 10 seconds and then falls back to the key file; a
-locked database fails closed with no key file (#2219, #2236). Use GNOME Keyring or KWallet, or approve Allow All for
+locked database fails closed with no key file (#561, #2219, #2236). Use GNOME Keyring or KWallet, or approve Allow All for
 klatch in KeePassXC (see SECURITY.md, Keys).
 
 ## Quickstart
