@@ -1,6 +1,6 @@
 //! Message content and keys never reach logs, crash output or temporary files, are never echoed back, and leave no
 //! plaintext in the store directory (#163, R37). What this does NOT test, and SECURITY.md says: text given as a command
-//! argument is readable with `ps` while the command runs (#2262). A marker is planted in text, failures are injected, and every output and temp file is searched.
+//! argument is readable with `ps` while the command runs (#2262); the stdin route (a lone `-` as the text, #2247) keeps it out of the arguments, pinned by tests/text_from_stdin.rs. A marker is planted in text, failures are injected, and every output and temp file is searched.
 mod common;
 
 use common::*;
