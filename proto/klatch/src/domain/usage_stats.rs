@@ -145,6 +145,8 @@ pub struct MemberCounts {
     pub never_read: i64,
     /// Of those, the names that were also never shown anything: no hook digest, wait or wake either.
     pub never_shown: i64,
+    /// Of the `posted` names, those with at least one hook run recorded: the hook coverage metric (#1416). A count, never a name.
+    pub posted_with_hooks: i64,
     /// The `never_read` names by the UTC day of their first post, oldest first. Counts only, never a name.
     pub never_read_days: Counts,
 }

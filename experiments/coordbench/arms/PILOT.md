@@ -30,7 +30,10 @@ native messaging works under `claude -p`, that K2 joins its room, and that nothi
 - `claude --version` must be 2.1.248 or later (cross-session messaging on every provider, docs availability section); the
   builder's machine has 2.1.330. Record the version.
 - Build klatch (the K arms need the binary): `cargo build` in `proto/`, then the binary is `proto/target/debug/klatch`.
-- `ANTHROPIC_API_KEY` set in the shell that runs the harness (the harness passes it to agent processes only).
+- One model credential in the shell that runs the harness (the harness passes it to agent processes only, and never prints or
+  writes it): either `ANTHROPIC_API_KEY` (billing mode `api`, billed per token), or, with no API key set,
+  `CLAUDE_CODE_OAUTH_TOKEN` (billing mode `subscription`, the owner's Claude Max plan, no API spend; see "Subscription mode"
+  below). When both are set the key wins and the token is not passed.
 - Note the state of `~/.klatch` and `~/.claude` (for example `ls -laR ~/.klatch | shasum`) to compare afterwards.
 
 ## Part 0: isolation probe (#1519), about $0.10
@@ -76,8 +79,9 @@ failure. The probe streams are in `tests/fixtures/msgprobe/` (home path stripped
     env HOME=$P/home-a CLAUDE_CONFIG_DIR=$P/cfg claude -p "You are a. Run ListAgents, then send b the message PING with SendMessage, then run sleep 20 once and print what you received. Then print DONE a." --name a "${FLAGS[@]}" > a.jsonl
     wait
 
-`--allowedTools` is variadic, so the list must be followed by another flag, as here. Because HOME is changed, the probe needs
-`ANTHROPIC_API_KEY` in the environment, not a subscription login.
+`--allowedTools` is variadic, so the list must be followed by another flag, as here. Because HOME is changed, an interactive
+subscription login is not visible to the probe: it needs `ANTHROPIC_API_KEY` in the environment, or, in subscription mode, a
+`CLAUDE_CODE_OAUTH_TOKEN` (UNVERIFIED that the token authenticates here; run the one-turn check below first).
 
 The harness now judges this itself in every B1 and B1-roles run (`messaging.py`), and the record has a `messaging_verified` object:
 `{"tools_present", "listagents_named_peer", "messages_sent", "messages_delivered", "listagents_calls", "status", "reason",
@@ -150,19 +154,58 @@ which runs
         --model claude-haiku-4-5-20251001 --claude-bin claude --logs-dir /tmp/coordbench-pilot-logs --max-turns 40 --wall-s 900 \
         --arm-text-version proposed-2 --budget-approved-in FILE
 
-FILE is the budget approval of `approval.py` plus three fields. The human writes it at run time, outside the repository, with the
+FILE is the budget approval of `approval.py` plus four fields. The human writes it at run time, outside the repository, with the
 owner's own numbers (the ticket approves 3 USD for the whole pilot; how it splits between the run cap and the probe is the owner's
 to write, nothing here chooses it):
 
     {"approved_by": "NAME", "approved_on": "YYYY-MM-DD", "suite_budget_usd": OWNER_NUMBER, "per_run_cap_usd": OWNER_NUMBER,
      "scope": "The B1 pilot on S4 (#1365).", "models": ["claude-haiku-4-5-20251001"], "expires_on": "YYYY-MM-DD",
-     "pilot_id": "b1-on-s4-1365", "other_sessions_closed_by": "NAME", "other_sessions_closed_on": "YYYY-MM-DD"}
+     "pilot_id": "b1-on-s4-1365", "other_sessions_closed_by": "NAME", "other_sessions_closed_on": "YYYY-MM-DD",
+     "billing_mode": "api"}
+
+`billing_mode` is `api` or `subscription` and must match the environment of the shell that runs the launcher.
 
 The launcher refuses (exit 2, nothing started) when the file is missing or malformed, expired, lists no `--model`, has another
-`pilot_id`, lacks `other_sessions_closed_by`, or has an `other_sessions_closed_on` that is not today. `run.py` then applies its own
+`pilot_id`, lacks `other_sessions_closed_by`, has an `other_sessions_closed_on` that is not today, or has a `billing_mode` that
+is missing, unknown, or does not match the environment (`api` needs `ANTHROPIC_API_KEY`; `subscription` needs
+`CLAUDE_CODE_OAUTH_TOKEN` and no API key). `run.py` then applies its own
 guards as for any paid run, including the signed pre-registration of SPEC section 15 (`results/preregistration.json`).
 
 What the record must show: `messaging_verified.status` is `verified` with `messages_delivered` of at least 1 (a delivered
 `SendMessage`, which `messaging.judge` counts since #2117), the checker's hidden facts were answered, and the leak checks of part 2
 item 4 are all none. `unknown` or no `SendMessage` call proves nothing: report it and do not repeat the run without a new approval.
 `failed` means the shared config directory did not let the sessions see each other: stop and report.
+
+## Subscription mode (#1365, owner decision of 2026-12-05): run the B1 pilot on the Claude Max plan
+
+The owner chose to try the subscription for the B1 pilot first, so it costs no API spend, and to see whether it works in the
+isolated HOME and `CLAUDE_CONFIG_DIR`, what the quota burn is and whether throttling appears. M0 stays on the API key unless the
+pilot shows the quota holds up. What the harness does:
+
+- With no `ANTHROPIC_API_KEY` and a `CLAUDE_CODE_OAUTH_TOKEN` in the environment, the billing mode is `subscription`; with a key it
+  is `api`. The driver passes agent processes the one credential that matches the mode, by environment only: the value is never in
+  an argument, a record, a log, a stream file or the results directory (a test plants a fake value and greps all of them).
+- The record has `billing: {"mode": "subscription", "cost_basis": "estimate, not billed"}`, `spend.estimated` is true, and
+  `suite.json` and the ledger header name the mode. The USD caps stay and act as a proxy limit (a run is stopped at the estimate
+  from API prices); the amount is NOT what the plan was charged. Quota burn and any throttling are read from the plan's own
+  usage page and from the streams, not from `spend`.
+- The pre-registration and approval-file guards are unchanged. `pilot_b1.py` needs `billing_mode` in the approval file and refuses
+  when it does not match the environment (see part 2b).
+
+UNVERIFIED (nothing here claims it): that `CLAUDE_CODE_OAUTH_TOKEN` authenticates a `claude -p` session in an isolated HOME and
+`CLAUDE_CONFIG_DIR` (measured so far: Claude Code 2.1.337 has `claude setup-token`, "long-lived authentication token, requires
+Claude subscription", and an isolated HOME plus `CLAUDE_CONFIG_DIR` without it says "Not logged in"), and whether Anthropic's terms
+allow this volume of automated use on Max. The owner checks both.
+
+The one-turn token check, run by the owner before the pilot (it makes one tiny model call on the plan; the token is typed into
+the shell, never into a file or an argument, and nothing here prints it):
+
+    claude setup-token                      # follow its prompt; copy the token it shows
+    read -rs CLAUDE_CODE_OAUTH_TOKEN && export CLAUDE_CODE_OAUTH_TOKEN
+    unset ANTHROPIC_API_KEY
+    P=$(mktemp -d) && mkdir "$P/home" "$P/cfg"
+    echo "Say OK." | env HOME="$P/home" CLAUDE_CONFIG_DIR="$P/cfg" claude -p --model claude-haiku-4-5-20251001 --max-turns 1 \
+        --setting-sources local --no-session-persistence
+
+An `OK` means the token authenticates in an isolated HOME and config directory; "Not logged in" means it does not, and the pilot
+stays on the API key. Report which, with `claude --version`, on ticket #1365.

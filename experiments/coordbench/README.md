@@ -94,8 +94,12 @@ the coordinator makes at run time, outside the repository (never commit one), fo
 All seven fields are required. The harness refuses (exit 2, nothing written) when the file is missing, malformed or
 expired, when `--model` or `--roles-model` is not in `models`, or when a cap given on the command line is above the
 file's; caps not given become the file's numbers, and caps given below them stand. The ledger header records the file's
-path, approver, date and scope. The model API key (`ANTHROPIC_API_KEY`) is read from the
-harness environment and passed to the agent processes of the claude driver only; it is never printed or written.
+path, approver, date and scope. The model credential, `ANTHROPIC_API_KEY` or (with no key set)
+`CLAUDE_CODE_OAUTH_TOKEN`, is read from the harness environment and passed to the agent processes of the claude driver only; it
+is never printed or written. An optional `billing_mode` field in the approval file (`api` or `subscription`) makes the harness
+refuse unless the environment matches. With only the token the billing mode is `subscription`: the record has a `billing`
+object, cost is an estimate from API prices and not billed, and the USD caps are a proxy limit (arms/PILOT.md, "Subscription
+mode"; that the token authenticates `claude -p` in an isolated HOME is UNVERIFIED).
 
 What a run does, in order: a private scratch directory under `--tmp-root` (mode 700) with an empty KLATCH_HOME and
 KLATCH_KEY_DIR and its own HOME; the fixture's initial tree committed and pushed to a per-run bare `origin`; one fresh

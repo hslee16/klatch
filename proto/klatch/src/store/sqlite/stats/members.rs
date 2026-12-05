@@ -14,14 +14,22 @@ struct Poster {
     read: i64,
     shown: i64,
     first: i64,
+    hooked: bool,
 }
 
 fn posters(conn: &Connection, o: &StatsOptions) -> Result<Vec<Poster>> {
+    // a store from before the hook table has no hook runs (#1416)
+    let hooked = if has(conn, "hook_runs")? {
+        "EXISTS (SELECT 1 FROM hook_runs h WHERE h.member=members.name AND h.last_ts>=?2)"
+    } else {
+        "0"
+    };
     rows(
         conn,
         &format!(
             "SELECT MAX(COALESCE(last_seq,0)), MAX(MAX(hook_seq,wait_seq,wake_seq)), \
-             (SELECT MIN(ts) FROM messages m WHERE m.sender=members.name AND m.kind IS NOT 'archived' AND (?1 IS NULL OR m.room=?1)) AS first \
+             (SELECT MIN(ts) FROM messages m WHERE m.sender=members.name AND m.kind IS NOT 'archived' AND (?1 IS NULL OR m.room=?1)) AS first, \
+             MAX({hooked}) \
              FROM members WHERE {POP} GROUP BY name HAVING first IS NOT NULL"
         ),
         o,
@@ -30,6 +38,7 @@ fn posters(conn: &Connection, o: &StatsOptions) -> Result<Vec<Poster>> {
                 read: r.get(0)?,
                 shown: r.get(1)?,
                 first: r.get(2)?,
+                hooked: r.get::<_, i64>(3)? != 0,
             })
         },
     )
@@ -73,6 +82,7 @@ pub(super) fn members(conn: &Connection, o: &StatsOptions) -> Result<MemberCount
     let by_day = never_read_by_day(&posters);
     Ok(MemberCounts {
         posted: count_of(posters.iter()),
+        posted_with_hooks: count_of(posters.iter().filter(|p| p.hooked)),
         never_read: by_day.values().sum(),
         never_shown: count_of(posters.iter().filter(|p| p.read == 0 && p.shown == 0)),
         never_read_days: by_day.into_iter().collect(),

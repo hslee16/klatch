@@ -130,6 +130,17 @@ class Suite:
                                                  "logs root; chmod u+rx %s when it is over" % final) if x)
         return rec
 
+    def _mode(self):
+        return getattr(self.args, "billing_mode", None)
+
+    def _billing(self):
+        """The record's billing object for a real driver (never the credential): a subscription run's cost is an estimate
+        from API prices, not an amount billed (#1365). A fake driver run has none."""
+        mode = self._mode()
+        if not mode:
+            return {}
+        return {"billing": {"mode": mode, "cost_basis": "billed" if mode == "api" else "estimate, not billed"}}
+
     def skeleton(self, run_id, arm, seed, started):
         a = self.args
         sha, schema_no, version_output = self.klatch_facts
@@ -145,6 +156,7 @@ class Suite:
                                                                     "store_schema": schema_no, "version_output": version_output,
                                                                     "bench_commit": self.bench_commit},
             "temperature": "default",
+            **self._billing(),
             "caps": {"per_run_usd": a.max_run_usd, "suite_usd": a.max_suite_usd, "wall_s": a.wall_s,
                      "max_turns_per_agent": a.max_turns},
             "start": started, "end": None, "wall_s": None, "time_to_first_pass_s": None, "outcome": "error",
@@ -184,6 +196,8 @@ class Suite:
         plan = getattr(a, "plan_ledger", None)
         if plan:
             meta["plan_cap"] = {"max_usd": plan.max_usd, "spend_file": plan.path}
+        if self._mode():
+            meta["billing_mode"] = self._mode()
         os.makedirs(self.results_root, exist_ok=True)
         fd = os.open(self.results_root, os.O_RDONLY)  # one writer at a time, also for calls running side by side
         try:
@@ -291,9 +305,10 @@ class Suite:
         a = self.args
         with open(os.path.join(a.results_dir, "LEDGER.md"), "a") as f:
             plan = getattr(a, "plan_ledger", None)
-            f.write("# suite %s started %s, driver %s, caps per run %.2f suite %.2f USD%s, budget approval: %s\n"
-                    % (a.suite_id, started, self.driver.name, a.max_run_usd, a.max_suite_usd,
-                       ", plan cap %.2f USD (spend file %s)" % (plan.max_usd, plan.path) if plan else "", self._approval_text()))
+            f.write("# suite %s started %s, driver %s%s, caps per run %.2f suite %.2f USD%s, budget approval: %s\n"
+                    % (a.suite_id, started, self.driver.name, ", billing %s" % self._mode() if self._mode() else "", a.max_run_usd,
+                       a.max_suite_usd, ", plan cap %.2f USD (spend file %s)" % (plan.max_usd, plan.path) if plan else "",
+                       self._approval_text()))
             if a.prereg:
                 f.write("# suite %s pre-registration: section 15 sha256 %s, signed by %s on %s\n" % (
                     a.suite_id, a.prereg["section_sha256"], a.prereg["signed_by"], a.prereg["signed_on"]))
@@ -429,6 +444,19 @@ def _klatch_bin_problem(a):
     return None
 
 
+def billing_problem(declared, env):
+    """Why the environment does not fit the billing mode the approval declares (or None): names only, never a value."""
+    actual = drivers.billing_mode(env)
+    if actual is None:
+        return ("no model credential in the environment: set ANTHROPIC_API_KEY (billing mode api) or "
+                "CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` (billing mode subscription)"
+                + ("; the approval declares billing_mode %s" % declared if declared else ""))
+    if declared and declared != actual:
+        return ("the approval declares billing_mode %s but the environment gives %s (an API key set means api, only "
+                "CLAUDE_CODE_OAUTH_TOKEN set means subscription)" % (declared, actual))
+    return None
+
+
 def _claude_driver(a, fx):
     """(the real driver, None), or (None, why it is refused): real agents cost money and need the human's approval."""
     if not a.budget_approved_in:
@@ -445,6 +473,10 @@ def _claude_driver(a, fx):
     why = preregister.problem(a.preregistration, fixture=fx)  # after the budget: a paid run needs both (#1466)
     if why:
         return None, why
+    why = billing_problem((a.approval or {}).get("billing_mode"), os.environ)
+    if why:
+        return None, why
+    a.billing_mode = drivers.billing_mode(os.environ)
     a.prereg = preregister.identity(a.preregistration)
     return drivers.ClaudeDriver(a.claude_bin, a.model, a.max_turns, a.max_run_usd / len(fx.agents), a.klatch_bin), None
 
