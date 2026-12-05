@@ -91,6 +91,8 @@ def metrics(report):
     refused = hist.get("refused")
     return {
         "claim_conflicts": hist.get("conflicts_handled"),
+        "claim_yields": _get(report, "claims", "yields"),
+        "claims_refused_deadlock": _sum(refused, ("deadlock",)),
         "claims_granted": _sum(hist.get("granted")),
         "claims_refused_by_rule": _sum(refused),
         "claims_released": _sum(hist.get("released")),

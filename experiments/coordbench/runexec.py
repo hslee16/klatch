@@ -548,3 +548,4 @@ class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
         rec["artifacts"] = {"streams": log_dir, "store_export": None,
                             "checker_report": os.path.join(log_dir, "check.json"), "stream_sha256": shas}
         self.store_metrics()
+        self.claim_policy_metrics()
