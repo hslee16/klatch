@@ -252,8 +252,16 @@ fn a_recovery_code_is_hidden_whatever_sits_before_the_subcommand_and_a_room_name
             "{args:?} showed the code:\n{}",
             r.text
         );
-        assert!(r.text.contains("admin recover"), "{args:?}: {}", r.text);
+        // refused before any prompt (#2246), saying how to pass the code now
+        assert!(!r.ok(), "{args:?}: {}", r.text);
+        assert_has(&r.text, &["standard input"]);
+        assert_lacks(&r.text, &["admin passphrase to approve"]);
     }
+    // with no code in the arguments the prompt still hides what the command parsed as
+    let h = Home::new();
+    h.set_passphrase();
+    let r = run_on_pty(admin_cmd(&h, &["recover"]), &[WRONG]);
+    assert_has(&r.text, &["admin recover <code hidden>"]);
     // under another command the word is just a name
     let h = Home::new();
     h.set_passphrase();

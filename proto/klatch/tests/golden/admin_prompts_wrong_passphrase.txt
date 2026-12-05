@@ -178,7 +178,7 @@ admin passphrase to approve `admin recovery [store <HOME>/rooms.db]`:
 Error: wrong passphrase; nothing was done
 (ended: refused)
 
-### $ klatch admin recover KLATCH-AAAA
+### $ klatch admin recover
 admin passphrase to approve `admin recover <code hidden> [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
 (ended: refused)

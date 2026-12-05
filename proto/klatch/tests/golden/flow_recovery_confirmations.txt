@@ -20,17 +20,20 @@ Error: not confirmed; nothing was changed
 (ended: refused)
 
 ### recover: a wrong code
+recovery code (typed, not shown): 
 the store cannot be read, so the admin passphrase cannot be checked; this act is approved by the recovery code and the typed confirmation instead
 Error: that is not a klatch recovery code
 (ended: refused)
 
 ### recover: the right code, the confirmation not typed
+recovery code (typed, not shown): 
 the store cannot be read, so the admin passphrase cannot be checked; this act is approved by the recovery code and the typed confirmation instead
 type recover to confirm `admin recover <code hidden>`: nope
 Error: not confirmed; nothing was changed
 (ended: refused)
 
 ### recover: the right code and the typed confirmation
+recovery code (typed, not shown): 
 the store cannot be read, so the admin passphrase cannot be checked; this act is approved by the recovery code and the typed confirmation instead
 type recover to confirm `admin recover <code hidden>`: recover
 the key is back in place

@@ -1,16 +1,18 @@
-### $ klatch admin recover <code>
+### $ klatch admin recover
 admin passphrase to approve `admin recover <code hidden> [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
+(ended: refused)
+
+### $ klatch admin recover <code>
+Error: the recovery code is the store key, so it is not taken as an argument (a command line is readable by every local user with `ps` and is kept in shell history); nothing was asked or done. Run `klatch admin recover` with no code and type it when asked, or give it as one line on standard input (`klatch admin recover < code-file`)
 (ended: refused)
 
 ### $ klatch admin --as-member bob recover <code>
-admin passphrase to approve `admin recover <code hidden> [store <HOME>/rooms.db]`: 
-Error: wrong passphrase; nothing was done
+Error: the recovery code is the store key, so it is not taken as an argument (a command line is readable by every local user with `ps` and is kept in shell history); nothing was asked or done. Run `klatch admin recover` with no code and type it when asked, or give it as one line on standard input (`klatch admin recover < code-file`)
 (ended: refused)
 
 ### $ klatch admin recover --label private -- <code>
-admin passphrase to approve `admin recover <code hidden> [store <HOME>/rooms.db]`: 
-Error: wrong passphrase; nothing was done
+Error: the recovery code is the store key, so it is not taken as an argument (a command line is readable by every local user with `ps` and is kept in shell history); nothing was asked or done. Run `klatch admin recover` with no code and type it when asked, or give it as one line on standard input (`klatch admin recover < code-file`)
 (ended: refused)
 
 ### $ klatch admin close recover

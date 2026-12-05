@@ -66,7 +66,7 @@ pub(super) fn rotate_label_key_in(
     let name = label_key_name(&kh.name, label);
     let old = kh.source.get(&name)?.ok_or_else(|| {
         anyhow::anyhow!(
-            "label {label} has no key in the {}; `klatch admin recover --label {label} <recovery code>` puts it back",
+            "label {label} has no key in the {}; `klatch admin recover --label {label}` puts it back (it asks for the recovery code)",
             kh.source.describe()
         )
     })?;
