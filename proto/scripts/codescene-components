@@ -7,33 +7,26 @@ The one source of truth is .codescene/components.json (the REST API payload shap
                                exists only in the on-prem Enterprise manual; CodeScene Cloud has no CSV import or export
                                (enter the components in its Architectural Component Editor by hand)
   codescene-components json    print the API payload (--leading-slash prefixes every pattern with /)
-  --root-prefix DIR            (csv, json, apply) put DIR/ before every pattern: CodeScene names files with the
+  --root-prefix DIR            (csv, json) put DIR/ before every pattern: CodeScene names files with the
                                repository root as the first path segment (klatch/proto/...), so patterns must begin
                                with it; default empty
   codescene-components check   (--file-list FILE --root-prefix DIR: offline, against a saved analysis file list) verify the exact partition against `git ls-files` (exit 1 and name the offending files)
-  codescene-components apply   GET the current components, show the diff, and with --yes PUT the new ones (the PUT
-                               REPLACES all components); the human runs this, an agent never does. UNVERIFIED: the
-                               documented PUT /v2/projects/{id}/components returned 404 on a real Cloud account while the
-                               GET of the same path returned 200 (#1542), so it may be refused for Cloud accounts
+
+There is no apply subcommand: the Cloud components PUT returned 404 even for an empty list (#1542), so components are
+entered through the UI editor (Architectural Component Editor). .codescene/components.json is the source (`json` and `csv`
+print the patterns to type or paste) and `check` verifies offline that it is an exact partition.
 
 Overlap rule assumed: CodeScene's behaviour for a file that matches two components is not documented, so the check
 refuses any overlap. A "source file" is *.rs, *.py, *.ts, *.sh or an extensionless file that starts with a shebang; every
 one must be in exactly one component. Any tracked file in two components is refused too. Glob semantics used by the check:
 ** matches anything including /, * matches anything except /, ? one character except /.
-
-The token is read ONLY from the environment variable CODESCENE_TOKEN or from a mode-0600 file given by --token-file. It is
-never an argument and is never printed (the Authorization header is shown as redacted in --dry-run).
 """
 import argparse
 import json
 import os
 import re
-import stat
 import subprocess
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -207,150 +200,6 @@ def cmd_check(args):
     return 0
 
 
-# ---- apply ----
-
-def read_token(token_file):
-    if token_file:
-        try:
-            mode = stat.S_IMODE(os.stat(token_file).st_mode)
-        except OSError as e:
-            raise Fail("cannot read the token file: %s" % e, 2)
-        if mode & 0o077:
-            raise Fail("refusing the token file %s: mode is %o and it must be 0600 (group and world must have no access); "
-                       "run chmod 600 on it" % (token_file, mode), 2)
-        with open(token_file) as f:
-            tok = f.read().strip()
-    else:
-        tok = os.environ.get("CODESCENE_TOKEN", "").strip()
-    if not tok:
-        raise Fail("no token: set the environment variable CODESCENE_TOKEN or pass --token-file FILE (mode 0600); "
-                   "a token is never taken from an argument", 2)
-    return tok
-
-
-def check_base_url(url):
-    p = urllib.parse.urlparse(url)
-    loopback = p.hostname in ("127.0.0.1", "localhost", "::1")
-    if p.scheme != "https" and not (p.scheme == "http" and loopback):
-        raise Fail("refusing %s: the token is only sent over https (plain http only to a loopback host)" % url, 2)
-    return url.rstrip("/"), loopback
-
-
-def request(method, url, token, loopback, body=None):
-    headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode()
-        headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, method=method, headers=headers)
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({})) if loopback else urllib.request.build_opener()
-    try:
-        with opener.open(req, timeout=60) as resp:
-            raw = resp.read()
-    except urllib.error.HTTPError as e:
-        detail = e.read(500).decode("utf-8", "replace").strip()
-        msgs = {
-            401: "401 unauthorized: the token was not accepted (create a new API token in the CodeScene UI; the cs OAuth login is not a token)",
-            403: "403 forbidden: the token has no permission for this project or this call (it needs rights to edit the project)",
-            404: ("404 not found: no such project id (list yours with GET /v2/projects) or this base URL has no such endpoint"
-                  if method == "GET" else
-                  "404 not found: the route returned 404 (a GET of the same project may still work, so the project id is "
-                  "probably right); the endpoint refused the PUT method or path and the route may not exist for this account "
-                  "or plan (unverified on CodeScene Cloud, see #1542); enter the components in the UI editor instead "
-                  "(Architectural Component Editor) or ask CodeScene support"),
-            422: "422 rejected: CodeScene did not accept the components (check the glob format, try the other --leading-slash setting)",
-        }
-        raise Fail("%s %s: %s%s" % (method, urllib.parse.urlparse(url).path,
-                                   msgs.get(e.code, "HTTP %d" % e.code), (" [server said: %s]" % detail) if detail else ""))
-    except urllib.error.URLError as e:
-        raise Fail("%s %s failed: %s" % (method, url, e.reason))
-    if not raw:
-        return None
-    try:
-        return json.loads(raw)
-    except ValueError:
-        return None
-
-
-def existing_list(resp):
-    if isinstance(resp, dict):
-        resp = resp.get("components", resp.get("data", []))
-    out = []
-    for c in resp if isinstance(resp, list) else []:
-        if isinstance(c, dict):
-            out.append({"name": c.get("name"), "patterns": c.get("patterns", c.get("globs", []))})
-    return out
-
-
-def show(title, comps):
-    print(title)
-    if not comps:
-        print("  (none)")
-    for c in comps:
-        print("  %s" % c["name"])
-        for p in c["patterns"] or []:
-            print("    %s" % p)
-
-
-def diff(old, new):
-    o = {c["name"]: c["patterns"] for c in old}
-    n = {c["name"]: c["patterns"] for c in new}
-    lines = []
-    for name in sorted(set(o) | set(n)):
-        if name not in n:
-            lines.append("  - removed:  %s" % name)
-        elif name not in o:
-            lines.append("  + added:    %s (%d patterns)" % (name, len(n[name])))
-        elif o[name] != n[name]:
-            lines.append("  ~ changed:  %s (patterns differ)" % name)
-    return lines or ["  (no differences)"]
-
-
-def cmd_apply(args):
-    comps = load_components(args.components)
-    problems, _ = check(args.root, comps)
-    if problems:
-        for p in problems:
-            print("FAIL  " + p, file=sys.stderr)
-        raise Fail("refusing to apply: the components are not an exact partition of this tree (run: check)")
-    new = payload(comps, args.leading_slash, args.root_prefix)
-    base, loopback = check_base_url(args.base_url)
-    pid = urllib.parse.quote(str(args.project_id), safe="")
-    comp_url = "%s/v2/projects/%s/components" % (base, pid)
-    if args.dry_run:
-        print("dry run: nothing is sent. It would send:")
-        print("  GET  %s" % comp_url)
-        print("  PUT  %s   (replaces ALL current components)" % comp_url)
-        print("  Authorization: Bearer <redacted>")
-        print("  body: %d components, %d patterns, leading slash: %s"
-              % (len(new), sum(len(c["patterns"]) for c in new), "yes" if args.leading_slash else "no"))
-        print(json.dumps(new, indent=2))
-        if args.run_analysis:
-            print("  POST %s/v2/projects/%s/run-analysis" % (base, pid))
-        return 0
-    token = read_token(args.token_file)
-    old = existing_list(request("GET", comp_url, token, loopback))
-    show("Existing components in CodeScene (names and patterns):", old)
-    old_patterns = [p for c in old for p in (c["patterns"] or [])]
-    if old_patterns:
-        slash = sum(1 for p in old_patterns if p.startswith("/"))
-        if slash == len(old_patterns) and not args.leading_slash:
-            print("note: every existing pattern has a leading slash; consider --leading-slash", file=sys.stderr)
-        if slash == 0 and args.leading_slash:
-            print("note: no existing pattern has a leading slash; consider dropping --leading-slash", file=sys.stderr)
-    print("\nDifference to the new definitions (%d components):" % len(new))
-    print("\n".join(diff(old, new)))
-    if not args.yes:
-        print("\nNot applied. The PUT REPLACES every existing component; re-run with --yes to do it.", file=sys.stderr)
-        return 1
-    request("PUT", comp_url, token, loopback, new)
-    print("\napplied: %d components" % len(new))
-    if args.run_analysis:
-        request("POST", "%s/v2/projects/%s/run-analysis" % (base, pid), token, loopback)
-        print("analysis started")
-    return 0
-
-
 def main(argv):
     ap = argparse.ArgumentParser(prog="codescene-components", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -382,17 +231,6 @@ def main(argv):
                    "CodeScene analysis, with --root-prefix) instead of git ls-files; every listed file must be in exactly one component")
     p.add_argument("-v", "--verbose", action="store_true", help="print the source file count per component")
     p.set_defaults(fn=cmd_check)
-    p = sub.add_parser("apply", help="PUT the components to CodeScene (the human runs this)")
-    common(p)
-    root_prefix(p)
-    p.add_argument("--project-id", required=True)
-    p.add_argument("--base-url", default="https://api.codescene.io")
-    p.add_argument("--leading-slash", action="store_true")
-    p.add_argument("--run-analysis", action="store_true", help="start a new analysis after the PUT")
-    p.add_argument("--token-file", help="file holding the token, mode 0600 (else the CODESCENE_TOKEN variable)")
-    p.add_argument("--yes", action="store_true", help="really PUT (it replaces all existing components)")
-    p.add_argument("--dry-run", action="store_true", help="print what would be sent, token redacted; sends nothing")
-    p.set_defaults(fn=cmd_apply)
     args = ap.parse_args(argv)
     args.root = os.path.abspath(args.root)
     if args.components is None:

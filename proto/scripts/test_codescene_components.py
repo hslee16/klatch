@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
 """Tests for proto/scripts/codescene-components (#1457). Standard library only. No test calls CodeScene or any external
-host: `apply` talks to a fake HTTP server on 127.0.0.1 with an ephemeral port, started and stopped by the test."""
-import http.server
+host."""
 import importlib.machinery
 import importlib.util
 import json
 import os
-import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SCRIPT = os.path.join(HERE, "codescene-components")
-TOKEN = "tok-SECRET-0123456789"
 
 
 def load_module():
@@ -226,198 +222,24 @@ class Formats(unittest.TestCase):
             self.assertIn(want, names)
 
 
-class FakeCodeScene(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *a):  # the Authorization header must never be logged, so nothing is
-        pass
+class NoApply(unittest.TestCase):
+    """#1542: the Cloud components PUT returned 404 even for an empty list, so there is no apply subcommand."""
 
-    def _reply(self, code, body):
-        data = json.dumps(body).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+    def test_apply_is_not_a_subcommand(self):
+        r = run("apply", "--project-id", "42", "--dry-run")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("invalid choice", r.stderr)
 
-    def _handle(self):
-        srv = self.server
-        n = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(n).decode() if n else ""
-        srv.requests.append({"method": self.command, "path": self.path, "auth": self.headers.get("Authorization"),
-                             "body": body})
-        if self.headers.get("Authorization") != "Bearer " + TOKEN:
-            return self._reply(401, {"message": "bad token"})
-        if srv.force_status.get(self.command):
-            return self._reply(srv.force_status[self.command], {"message": "forced"})
-        if self.command == "GET":
-            return self._reply(200, srv.existing)
-        return self._reply(200, {"ok": True})
+    def test_help_does_not_offer_apply_or_a_token(self):
+        for args in (("--help",), ("check", "--help")):
+            r = run(*args)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            out = r.stdout.lower()
+            self.assertNotIn("apply", out)
+            self.assertNotIn("codescene_token", out)
 
-    do_GET = do_PUT = do_POST = _handle
-
-
-class Apply(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.srv = http.server.HTTPServer(("127.0.0.1", 0), FakeCodeScene)  # bound and listening on return
-        cls.url = "http://127.0.0.1:%d" % cls.srv.server_address[1]
-        cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
-        cls.thread.start()
-        cls.root, cls.cpath = make_repo(GOOD_FILES, GOOD)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.srv.shutdown()
-        cls.srv.server_close()
-        cls.thread.join(timeout=10)
-
-    def setUp(self):
-        self.srv.requests = []
-        self.srv.force_status = {}
-        self.srv.existing = [{"name": "old", "patterns": ["/old/**"]}]
-
-    def apply(self, *args, token=TOKEN, env_extra=None):
-        env = clean_env(**({"CODESCENE_TOKEN": token} if token else {}), **(env_extra or {}))
-        return run("apply", "--root", self.root, "--components", self.cpath, "--base-url", self.url, "--project-id", "42",
-                   *args, env=env)
-
-    def assert_no_token(self, r):
-        self.assertNotIn(TOKEN, r.stdout + r.stderr)
-        self.assertNotIn("Bearer " + TOKEN, r.stdout + r.stderr)
-
-    def test_without_yes_it_shows_existing_and_diff_and_does_not_put(self):
-        r = self.apply()
-        self.assertNotEqual(r.returncode, 0)
-        self.assertEqual([q["method"] for q in self.srv.requests], ["GET"])
-        self.assertEqual(self.srv.requests[0]["path"], "/v2/projects/42/components")
-        out = r.stdout + r.stderr
-        self.assertIn("old", out)
-        self.assertIn("/old/**", out)
-        self.assertIn("--yes", out)
-        self.assert_no_token(r)
-
-    def test_with_yes_it_puts_the_payload(self):
-        r = self.apply("--yes")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual([q["method"] for q in self.srv.requests], ["GET", "PUT"])
-        put = self.srv.requests[1]
-        self.assertEqual(put["path"], "/v2/projects/42/components")
-        self.assertEqual(put["auth"], "Bearer " + TOKEN)
-        self.assertEqual(json.loads(put["body"]), GOOD)
-        self.assert_no_token(r)
-
-    def test_leading_slash_flag_changes_the_body(self):
-        r = self.apply("--yes", "--leading-slash")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(json.loads(self.srv.requests[1]["body"])[0]["patterns"], ["/src/a/**"])
-
-    def test_run_analysis_posts_after_the_put(self):
-        r = self.apply("--yes", "--run-analysis")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual([q["method"] for q in self.srv.requests], ["GET", "PUT", "POST"])
-        self.assertEqual(self.srv.requests[2]["path"], "/v2/projects/42/run-analysis")
-
-    def test_dry_run_sends_nothing_and_redacts_the_token(self):
-        r = self.apply("--dry-run", "--yes")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.srv.requests, [])
-        self.assertIn("PUT", r.stdout)
-        self.assertIn("redacted", r.stdout)
-        self.assert_no_token(r)
-
-    def test_dry_run_needs_no_token(self):
-        r = self.apply("--dry-run", token=None)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.srv.requests, [])
-
-    def test_token_from_a_0600_file_works(self):
-        d = tempfile.mkdtemp(prefix="cs-token.")
-        p = os.path.join(d, "token")
-        with open(p, "w") as f:
-            f.write(TOKEN + "\n")
-        os.chmod(p, 0o600)
-        r = self.apply("--yes", "--token-file", p, token=None)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.srv.requests[1]["auth"], "Bearer " + TOKEN)
-        self.assert_no_token(r)
-
-    def test_token_from_a_loose_file_is_refused(self):
-        d = tempfile.mkdtemp(prefix="cs-token.")
-        for mode in (0o640, 0o604, 0o644):
-            p = os.path.join(d, "token%o" % mode)
-            with open(p, "w") as f:
-                f.write(TOKEN + "\n")
-            os.chmod(p, mode)
-            r = self.apply("--yes", "--token-file", p, token=None)
-            self.assertNotEqual(r.returncode, 0)
-            self.assertEqual(self.srv.requests, [])
-            self.assertIn("0600", r.stderr)
-            self.assert_no_token(r)
-
-    def test_no_token_is_an_error(self):
-        r = self.apply("--yes", token=None)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertEqual(self.srv.requests, [])
-        self.assertIn("CODESCENE_TOKEN", r.stderr)
-
-    def test_there_is_no_token_argument(self):
-        r = self.apply("--yes", "--token", TOKEN, token=None)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertEqual(self.srv.requests, [])
-
-    def test_plain_http_to_a_non_loopback_host_is_refused(self):
-        env = clean_env(CODESCENE_TOKEN=TOKEN)
-        r = run("apply", "--root", self.root, "--components", self.cpath, "--base-url", "http://example.invalid",
-                "--project-id", "42", "--yes", env=env)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("https", r.stderr)
-
-    def test_root_prefix_reaches_the_put_body(self):
-        r = self.apply("--yes", "--root-prefix", "klatch")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        put = [q for q in self.srv.requests if q["method"] == "PUT"][0]
-        self.assertEqual(json.loads(put["body"])[0]["patterns"], ["klatch/src/a/**"])
-
-    def test_404_on_put_blames_the_endpoint_not_the_project(self):
-        self.srv.force_status = {"PUT": 404}
-        r = self.apply("--yes")
-        text = (r.stdout + r.stderr).lower()
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("404", text)
-        self.assertIn("refused the put", text)
-        self.assertNotIn("no such project", text)
-        self.assertIn("get of the same project", text)
-        self.assertIn("may not exist for this account", text)
-        self.assertIn("ui", text)
-        self.assertIn("#1542", text)
-
-    def test_404_on_get_still_names_the_project_id(self):
-        self.srv.force_status = {"GET": 404}
-        r = self.apply("--yes")
-        self.assertIn("no such project", (r.stdout + r.stderr).lower())
-
-    def test_error_statuses_have_clear_messages(self):
-        for code, word in ((401, "token"), (403, "permission"), (404, "project"), (422, "rejected")):
-            self.srv.requests = []
-            self.srv.force_status = {"GET": code}
-            r = self.apply("--yes")
-            self.assertNotEqual(r.returncode, 0, code)
-            self.assertIn(word, (r.stdout + r.stderr).lower(), code)
-            self.assertIn(str(code), r.stdout + r.stderr)
-            self.assert_no_token(r)
-            self.assertEqual([q["method"] for q in self.srv.requests], ["GET"])
-
-    def test_put_error_is_reported(self):
-        self.srv.force_status = {"PUT": 422}
-        r = self.apply("--yes")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("422", r.stdout + r.stderr)
-        self.assertIn("rejected", (r.stdout + r.stderr).lower())
-
-    def test_wrong_token_gives_401_message(self):
-        r = self.apply("--yes", token="wrong-token-value")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("401", r.stdout + r.stderr)
-        self.assertNotIn("wrong-token-value", r.stdout + r.stderr)
+    def test_module_docstring_does_not_offer_apply(self):
+        self.assertNotIn("codescene-components apply", load_module().__doc__)
 
 
 if __name__ == "__main__":
