@@ -43,7 +43,7 @@ Supported versions: the newest release only, the current practice and not a poli
   verified: a real desktop with a person answering, other KeePassXC versions, where the key went after the fallback
   (#2219, #563). The key is never put in the environment, on a command
   line, in a log or in a crash report, and it is wiped from memory when dropped. A recovery code
-  (`klatch admin recovery`) restores it; with neither the keystore entry nor the code the data is gone.
+  (`klatch admin recovery`) restores it; with neither the keystore entry nor the code the data is gone. A key file is only ever made in an absolute directory: `$XDG_STATE_HOME/klatch/keys` when that is an absolute path (an empty or relative value is ignored), else `$HOME/.local/state/klatch/keys`; with neither, klatch refuses and says why instead of using the current directory (#2251).
 - **Administering, launching and the keystore (the admin passphrase, #1233).** Every `klatch admin` command, every
   launcher command (`worker`, `anchor`, `run`, `judge`) and every act on the key or the store file (`recovery`,
   `recover`, `seal-label`, `rotate-key`, `rotate-label-key`, `backup`, `restore`, `export`, the archive commands) asks

@@ -28,6 +28,11 @@ fn same(a: &Key, b: &Key) -> bool {
 
 /// Run the test `name` of this module in a child process whose environment is exactly the one given.
 fn in_child(name: &str, dir: &Path, extra: &[(&str, &str)]) {
+    in_child_without(name, dir, extra, &[]);
+}
+
+/// Like `in_child`, with the variables in `unset` removed from the environment after the defaults and `extra`.
+fn in_child_without(name: &str, dir: &Path, extra: &[(&str, &str)], unset: &[&str]) {
     let mut cmd = Command::new(std::env::current_exe().unwrap());
     cmd.args([
         "--exact",
@@ -35,12 +40,17 @@ fn in_child(name: &str, dir: &Path, extra: &[(&str, &str)]) {
         "--test-threads=1",
     ])
     .env_clear()
+    // the working directory is the scratch one, so a file made in "the current directory" is found there
+    .current_dir(dir)
     .env("KLATCH_SURVIVOR_DIR", dir)
     .env("KLATCH_KEY_DIR", dir.join("keys"))
     .env("HOME", dir.join("home"))
     .env("TMPDIR", std::env::temp_dir());
     for (k, v) in extra {
         cmd.env(k, v);
+    }
+    for k in unset {
+        cmd.env_remove(k);
     }
     let out = cmd.output().unwrap();
     let text = format!(
@@ -239,11 +249,74 @@ fn state_dir_follows_xdg_state_home_then_home_and_never_the_working_directory() 
 }
 
 #[test]
+fn an_empty_or_relative_xdg_state_home_is_ignored_and_home_decides() {
+    // the XDG rule: a value that is empty or not an absolute path is ignored. Used as it was, the key file went to
+    // `<working directory>/klatch/keys`, a different place for every hook and perhaps a repository (#2251)
+    let d = scratch("state-dir-xdg-bad");
+    let expect = d.join("home").join(".local/state/klatch/keys");
+    for xdg in ["", "relative/state", ".", "~/state"] {
+        in_child(
+            "child_state_dir",
+            &d,
+            &[
+                ("XDG_STATE_HOME", xdg),
+                ("KLATCH_EXPECT_STATE", expect.to_str().unwrap()),
+            ],
+        );
+    }
+}
+
+#[test]
+fn with_no_absolute_base_there_is_no_state_dir_and_never_the_working_directory() {
+    let d = scratch("state-dir-none");
+    for home in [Some(""), Some("relative/home"), Some("."), None] {
+        for xdg in [None, Some(""), Some("relative/state")] {
+            let mut extra = Vec::new();
+            // as a user gets it: no KLATCH_KEY_DIR, which these children otherwise always have
+            let mut unset = vec!["KLATCH_KEY_DIR"];
+            match home {
+                Some(h) => extra.push(("HOME", h)),
+                None => unset.push("HOME"),
+            }
+            match xdg {
+                Some(x) => extra.push(("XDG_STATE_HOME", x)),
+                None => unset.push("XDG_STATE_HOME"),
+            }
+            in_child_without("child_state_dir_refused", &d, &extra, &unset);
+        }
+    }
+}
+
+#[test]
+fn child_state_dir_refused() {
+    let Some(_) = child_dir() else { return };
+    let why = state_dir().expect_err("a state directory was found with no absolute base");
+    assert!(
+        why.contains("no place for the key file") && why.contains("KLATCH_KEY_DIR"),
+        "{why}"
+    );
+    // end to end, with no keystore consulted: every call says why and nothing is made in the working directory (the
+    // child's PATH is empty, so no `secret-tool` can answer on Linux either; macOS never reaches the Keychain)
+    let child_dir = child_dir().unwrap();
+    let db = child_dir.join("klatch.db");
+    let kh = key_home(&db);
+    let err = kh.source.get(&kh.name).unwrap_err().to_string();
+    assert!(err.contains("no place for the key file"), "{err}");
+    let put = kh.source.put(&kh.name, &Key::generate().unwrap());
+    assert!(put.is_err());
+    let cwd = std::env::current_dir().unwrap();
+    assert!(
+        !cwd.join("klatch").exists(),
+        "a key directory was made in {cwd:?}"
+    );
+}
+
+#[test]
 fn child_state_dir() {
     let Some(_) = child_dir() else { return };
     let expect = PathBuf::from(std::env::var_os("KLATCH_EXPECT_STATE").unwrap());
-    assert_eq!(state_dir(), expect);
-    assert!(state_dir().is_absolute());
+    assert_eq!(state_dir().unwrap(), expect);
+    assert!(state_dir().unwrap().is_absolute());
 }
 
 #[test]

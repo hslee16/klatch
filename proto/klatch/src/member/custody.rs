@@ -17,13 +17,24 @@ pub struct KeyHome {
 }
 
 /// A directory for key files when there is no keystore: `$XDG_STATE_HOME/klatch/keys`, else
-/// `$HOME/.local/state/klatch/keys`. Never beside the data.
-fn state_dir() -> PathBuf {
+/// `$HOME/.local/state/klatch/keys`. Never beside the data, and never a relative path: a relative directory is the
+/// working directory of whoever runs klatch (a repository, a synced folder, a different place for every hook), so a
+/// key file would land there (#2251). By the XDG rule an `XDG_STATE_HOME` that is empty or not absolute is ignored;
+/// when `HOME` is no better there is no place for the key, and the text of the error says so.
+fn state_dir() -> Result<PathBuf, &'static str> {
+    let absolute = |v: std::ffi::OsString| Some(PathBuf::from(v)).filter(|p| p.is_absolute());
     let base = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("klatch").join("keys")
+        .and_then(absolute)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .and_then(absolute)
+                .map(|h| h.join(".local/state"))
+        })
+        .ok_or(
+            "there is no place for the key file: neither XDG_STATE_HOME nor HOME is an absolute path, and a key file \
+             must not be made in the current directory; set HOME, or set KLATCH_KEY_DIR to an absolute directory",
+        )?;
+    Ok(base.join("klatch").join("keys"))
 }
 
 /// The key source for the store at `db`. `KLATCH_KEY_DIR` names a directory of key files: how an unattended worker
@@ -36,7 +47,7 @@ pub fn key_home(db: &Path) -> KeyHome {
     if let Some(path) = std::env::var_os("KLATCH_IDENTITY_FILE") {
         let source: Box<dyn KeySource> = match crate::keys::Bundle::read(Path::new(&path)) {
             Ok(bundle) => Box::new(bundle.into_source(&name)),
-            Err(e) => Box::new(BrokenKeys(e.to_string())),
+            Err(e) => Box::new(BrokenKeys(e.to_string(), "key bundle")),
         };
         return KeyHome {
             source,
@@ -51,7 +62,26 @@ pub fn key_home(db: &Path) -> KeyHome {
             warning: None,
         };
     }
-    let (source, warning) = crate::keys::default_source(&state_dir(), &name);
+    let dir = match state_dir() {
+        Ok(dir) => dir,
+        Err(why) => {
+            // the Linux keyring needs no directory, so it still answers; anything that would write a key file refuses
+            #[cfg(target_os = "linux")]
+            if let Some(s) = crate::keys::SecretService::detect(&name) {
+                return KeyHome {
+                    source: Box::new(s),
+                    name,
+                    warning: None,
+                };
+            }
+            return KeyHome {
+                source: Box::new(BrokenKeys(why.to_string(), "key file")),
+                name,
+                warning: None,
+            };
+        }
+    };
+    let (source, warning) = crate::keys::default_source(&dir, &name);
     KeyHome {
         source,
         name,
@@ -59,8 +89,9 @@ pub fn key_home(db: &Path) -> KeyHome {
     }
 }
 
-/// What stands in for the key source when the key bundle cannot be used: every call says why.
-struct BrokenKeys(String);
+/// What stands in for the key source when it cannot be used (the key bundle is unreadable, there is no place for a
+/// key file): every call says why. The second field is what `describe` answers.
+struct BrokenKeys(String, &'static str);
 
 impl KeySource for BrokenKeys {
     fn get(&self, _name: &str) -> Result<Option<Key>, crate::keys::Error> {
@@ -73,7 +104,7 @@ impl KeySource for BrokenKeys {
         Err(crate::keys::Error::Bad(self.0.clone()))
     }
     fn describe(&self) -> &'static str {
-        "key bundle"
+        self.1
     }
 }
 
