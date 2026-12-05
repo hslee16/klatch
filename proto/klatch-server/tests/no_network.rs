@@ -319,7 +319,7 @@ fn every_network_allowance_matches_its_real_lines() {
 fn the_network_allowance_covers_only_its_own_lines() {
     assert_eq!(
         NET_ALLOWED.len(),
-        14,
+        15,
         "a new allowance needs a review and this number changed"
     );
     NET_ALLOWED.iter().for_each(assert_allowance_is_exact);
