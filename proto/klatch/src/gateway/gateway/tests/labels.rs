@@ -380,3 +380,62 @@ fn a_first_seen_repository_session_holds_the_lowest_clearance_and_cannot_read_ab
     g.join(&newcomer, "open").unwrap();
     assert!(g.post(&newcomer, "open", "hello").is_ok());
 }
+
+/// A gateway whose label chain is `names`, set straight in the store: how an existing store looks, whatever the
+/// chain command accepts today.
+fn with_chain(names: &[&str]) -> Gateway<SpyStore> {
+    let g = open();
+    let text = crate::domain::LabelChain::new(names).unwrap().to_text();
+    g.store.policy_set("chain", Some(&text), 0).unwrap();
+    g
+}
+
+#[test]
+fn two_labels_that_would_share_a_key_name_cannot_be_sealed_or_rotated() {
+    // `.` and `_` both fold to `_` in a key name, so `a.b` and `a_b` would share one key (#2253)
+    let g = with_chain(&["low", "a.b", "a_b", "high"]);
+    for label in ["a.b", "a_b"] {
+        let err = g.check_sealable(label).unwrap_err().to_string();
+        assert!(
+            err.contains("a.b") && err.contains("a_b") && err.contains("key"),
+            "{label}: {err}"
+        );
+    }
+    // a label of its own key name is unaffected
+    assert!(g.check_sealable("high").is_ok());
+}
+
+#[test]
+fn a_label_named_like_another_labels_rotation_name_cannot_be_sealed_or_rotated() {
+    // rotating `secret` keeps the new key under `<its key name>-next`, which is `secret-next`'s own key name
+    let g = with_chain(&["low", "secret", "secret-next", "high"]);
+    for label in ["secret", "secret-next"] {
+        let err = g.check_sealable(label).unwrap_err().to_string();
+        assert!(
+            err.contains("secret") && err.contains("secret-next") && err.contains("key"),
+            "{label}: {err}"
+        );
+    }
+    assert!(g.check_sealable("high").is_ok());
+}
+
+#[test]
+fn the_chain_command_refuses_labels_whose_keys_would_collide_and_stores_nothing() {
+    let g = open();
+    for names in [
+        vec!["low", "a.b", "a_b", "high"],
+        vec!["low", "x", "x-next", "high"],
+    ] {
+        let err = g
+            .admin_set_label_chain(&admin(), &names)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("key"), "{names:?}: {err}");
+        assert_eq!(g.store.policy_get("chain").unwrap(), None, "{names:?}");
+    }
+    // distinct names are fine, `-` and `.` and `_` included
+    assert!(
+        g.admin_set_label_chain(&admin(), &["low", "a.b", "a-b", "a_c", "high"])
+            .is_ok()
+    );
+}
