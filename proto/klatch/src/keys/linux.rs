@@ -219,7 +219,7 @@ impl SecretService {
         drop(stdin);
         let start = Instant::now();
         while child.try_wait().map_err(fail)?.is_none() {
-            if start.elapsed() > self.limit {
+            if over_limit(start.elapsed(), self.limit) {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(Error::Store(format!(
@@ -231,6 +231,12 @@ impl SecretService {
         }
         child.wait_with_output().map_err(fail)
     }
+}
+
+/// Has a call run past its limit? Strictly past: a call that ends exactly at the limit has not hung. A function of its
+/// own so a test can pin the boundary, which a real clock never lands on.
+fn over_limit(elapsed: Duration, limit: Duration) -> bool {
+    elapsed > limit
 }
 
 /// How many items a `SearchItems` reply from `busctl` lists, unlocked and locked together: the reply prints as
@@ -911,5 +917,195 @@ mod tests {
         assert_eq!(run(&d2, "secret-tool"), (Some(2), String::new()));
         assert_eq!(run(&d1, "busctl"), (Some(0), "b false\n".into()));
         assert_eq!(run(&d2, "busctl"), (Some(0), "b true\n".into()));
+    }
+
+    // The survivors of the mutation run on this module (#1602, workflow run 47565632814), each pinned below.
+
+    #[test]
+    fn each_program_is_started_under_its_own_name() {
+        assert_eq!(Tool::SecretTool.name(), "secret-tool");
+        assert_eq!(Tool::Busctl.name(), "busctl");
+    }
+
+    #[test]
+    fn an_error_names_the_program_that_failed() {
+        // a PATH with neither program on it: the start fails and the message leads with the program's name
+        let dir = crate::store::test_dir::TestDir::new("empty-path");
+        let svc = SecretService {
+            service: "klatch-unit".into(),
+            path: Some(dir.as_os_str().to_os_string()),
+            limit: CALL_LIMIT,
+            prefetched: Default::default(),
+        };
+        for (tool, name) in [(Tool::SecretTool, "secret-tool"), (Tool::Busctl, "busctl")] {
+            let got = svc.run_program(tool, &[], None);
+            assert!(
+                matches!(&got, Err(Error::Store(m)) if m.starts_with(&format!("{name}: "))),
+                "{name}: {got:?}"
+            );
+        }
+        // and a call ended at the limit says which program hung, in full
+        for (tool, name) in [(Tool::SecretTool, "secret-tool"), (Tool::Busctl, "busctl")] {
+            let (svc, dir) = with_fake("sleep 30", Duration::from_millis(300));
+            install_busctl(&dir, "sleep 30");
+            let got = svc.run_program(tool, &[], None);
+            let want = format!(
+                "{name} did not answer within 1 seconds; the keyring may be waiting for a dialog"
+            );
+            assert!(
+                matches!(&got, Err(Error::Store(m)) if *m == want),
+                "{got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_call_is_over_its_limit_only_strictly_past_it() {
+        let limit = Duration::from_secs(10);
+        let one = Duration::from_nanos(1);
+        assert!(!over_limit(Duration::ZERO, limit));
+        assert!(!over_limit(limit - one, limit));
+        assert!(
+            !over_limit(limit, limit),
+            "exactly at the limit is not a hang"
+        );
+        assert!(over_limit(limit + one, limit));
+        assert!(!over_limit(Duration::ZERO, Duration::ZERO));
+        assert!(over_limit(one, Duration::ZERO));
+    }
+
+    #[test]
+    fn every_byte_value_survives_the_hex_form_in_either_case() {
+        // the high nibble is shifted into place and the low one added to it: no digit pair may bleed into the other
+        let all: Vec<u8> = (0..=255u8).collect();
+        for chunk in all.chunks(KEY_LEN) {
+            let mut b = [0u8; KEY_LEN];
+            b[..chunk.len()].copy_from_slice(chunk);
+            let lower = hex(&b);
+            assert_eq!(unhex(lower.as_bytes()).unwrap().expose(), &b);
+            assert_eq!(unhex(lower.to_uppercase().as_bytes()).unwrap().expose(), &b);
+        }
+        // bytes whose nibbles share set bits, and both orders of one pair
+        let mut b = [0u8; KEY_LEN];
+        b[..6].copy_from_slice(&[0xff, 0x7f, 0xf7, 0x1f, 0xf1, 0x3c]);
+        assert_eq!(unhex(hex(&b).as_bytes()).unwrap().expose(), &b);
+    }
+
+    #[test]
+    fn the_attributes_of_an_item_are_the_service_and_the_key_name() {
+        let (svc, _dir) = with_fake("exit 1", CALL_LIMIT);
+        assert_eq!(
+            svc.attrs("store-a"),
+            ["service", "klatch-unit", "name", "store-a"]
+        );
+        // and they are what secret-tool is given, for a read, a store and a clear alike
+        let (svc, dir) = with_fake(
+            "echo \"$*\" >> \"$(dirname \"$0\")/args\"\nexit 1",
+            CALL_LIMIT,
+        );
+        let _ = svc.get("store-a");
+        let _ = svc.put("store-b", &Key::from_bytes([1; KEY_LEN]));
+        let _ = svc.delete("store-c");
+        let args = std::fs::read_to_string(dir.join("args")).unwrap();
+        assert_eq!(
+            args.lines().collect::<Vec<_>>(),
+            [
+                "lookup service klatch-unit name store-a",
+                "store --label klatch key service klatch-unit name store-b",
+                "clear service klatch-unit name store-c",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_source_describes_itself_as_the_secret_service() {
+        let (svc, _dir) = with_fake("exit 1", CALL_LIMIT);
+        assert_eq!(svc.describe(), "secret-service");
+    }
+
+    #[test]
+    fn a_clear_that_succeeds_is_a_success_whatever_else_is_said_or_found() {
+        // exit 0 says the item is gone: noise on standard error does not turn that into a failure
+        let (svc, _dir) = with_fake("echo 'warning: something' >&2; exit 0", CALL_LIMIT);
+        svc.delete("store-a").unwrap();
+        // and a success is not second-guessed: a keyring that reads as locked, or still lists the item, is never asked
+        for bus in [
+            "echo 'b true'",
+            "case \"$*\" in *SearchItems*) echo 'aoao 1 \"/x\" 0';; *) echo 'b true';; esac",
+        ] {
+            let (svc, dir) = with_fake("exit 0", CALL_LIMIT);
+            install_busctl(&dir, &format!("touch \"$0.ran\"\n{bus}"));
+            svc.delete("store-a").unwrap();
+            assert!(!dir.join("busctl.ran").exists(), "{bus}");
+        }
+    }
+
+    /// Runs only inside the child that `detect_reads_the_bus_and_the_path_of_the_process` starts, which gives it a
+    /// `PATH` with a stand-in `secret-tool` first and a bus address (or none). Alone it does nothing.
+    #[test]
+    #[ignore = "started by detect_reads_the_bus_and_the_path_of_the_process with an environment of its own"]
+    fn detect_child() {
+        let Some(dir) = std::env::var_os("KLATCH_DETECT_CHILD") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+            assert!(SecretService::detect("store-a").is_none());
+            assert!(SecretService::detect_in("other", "store-a").is_none());
+            assert!(!dir.join("args").exists(), "no bus, so no call at all");
+            return;
+        }
+        let svc = SecretService::detect("store-a").expect("a stand-in that answers is a service");
+        assert_eq!(svc.service, "klatch");
+        assert_eq!(svc.get("store-a").unwrap().unwrap().expose(), &[9; KEY_LEN]);
+        let svc = SecretService::detect_in("other", "store-a").expect("detect_in finds it too");
+        assert_eq!(svc.service, "other");
+        assert_eq!(svc.get("store-a").unwrap().unwrap().expose(), &[9; KEY_LEN]);
+        let args = std::fs::read_to_string(dir.join("args")).unwrap();
+        assert_eq!(
+            args.lines().collect::<Vec<_>>(),
+            [
+                "lookup service klatch name store-a",
+                "lookup service other name store-a"
+            ]
+        );
+    }
+
+    /// `detect` and `detect_in` read the process's own bus address and `PATH`, which a test cannot change in this
+    /// process without racing the others, so a child of this test binary runs `detect_child` with an environment made
+    /// for it. Both the answer of a service that is there and the refusal when there is no bus are pinned.
+    #[test]
+    fn detect_reads_the_bus_and_the_path_of_the_process() {
+        for bus in [true, false] {
+            let body = format!(
+                "echo \"$*\" >> \"$(dirname \"$0\")/args\"\necho {}",
+                hex(&[9; KEY_LEN]).as_str()
+            );
+            let (path, dir) = fake(&body);
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "--exact",
+                    "keys::linux::tests::detect_child",
+                    "--ignored",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env("KLATCH_DETECT_CHILD", &*dir)
+                .env("PATH", path);
+            if bus {
+                child.env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
+            } else {
+                child.env_remove("DBUS_SESSION_BUS_ADDRESS");
+            }
+            let out = child.output().unwrap();
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(out.status.success(), "bus {bus}: {text}");
+            assert!(text.contains("1 passed"), "the child did not run: {text}");
+        }
     }
 }
