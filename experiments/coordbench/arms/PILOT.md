@@ -19,9 +19,14 @@ native messaging works under `claude -p`, that K2 joins its room, and that nothi
 
 ## Before you start
 
-- Your other interactive Claude Code sessions need not be closed: the probe of 2026-11-23 (below) showed that `ListAgents`
-  lists only the sessions that share the probe's config directory, never the user's other sessions. Run nothing else with
-  `claude` that shares the pilot's config directory.
+- Close your other interactive Claude Code sessions before the B1 pilot (the owner's condition of 2026-12-04, #1365), and tell
+  the coordinator when. The measurement and the rule are different things: the probe of 2026-11-23 (below) showed that
+  `ListAgents` lists only the sessions that share the probe's config directory, never the user's other sessions, so the
+  closing is not needed for the pilot to work; it is a human-set precaution so that nothing but the pilot can reach, or be
+  reached by, a B1 agent, and it holds regardless of that measurement. The launcher of part 2b enforces it as a recorded
+  confirmation in the approval file (`other_sessions_closed_by`, and `other_sessions_closed_on`, which must be the day of the
+  run). It cannot see your sessions; the file is your word. Run nothing else with `claude` that shares the pilot's config
+  directory.
 - `claude --version` must be 2.1.248 or later (cross-session messaging on every provider, docs availability section); the
   builder's machine has 2.1.330. Record the version.
 - Build klatch (the K arms need the binary): `cargo build` in `proto/`, then the binary is `proto/target/debug/klatch`.
@@ -124,3 +129,40 @@ Look for, in `experiments/coordbench/results/pilot-1365/` and `/tmp/coordbench-p
 
 If any B1 messaging check fails, B1 is not yet the fair baseline: the fallback in SPEC section 3 (board file plus a shared
 append-only message file, limitation recorded in every B1 result) applies, and the B1 text needs a change. Tell the builder.
+
+## Part 2b: B1 on S4 (#1365), the pilot that exercises messaging
+
+The trivial fixture's two tasks are independent, so no agent has a reason to call `SendMessage` (part 1b). S4 (fixture
+`specialists`, three agents, each holds facts the others need) forces asks, so a B1 run of it is the proof that native messaging
+delivers under `-p`. Owner approval of 2026-12-04: a pilot up to 3 USD for this run plus the part 1 probe, Haiku. Nothing runs
+before the owner has closed the other interactive sessions and said so.
+
+The launcher is `pilot_b1.py`. It makes no run unless the human made the pilot approval file, and it then starts the one
+`run.py` command below (it passes no `--max-run-usd` or `--max-suite-usd`, so the caps are the file's; `--wall-s` and
+`--max-turns` come from `scenarios/s4.json`):
+
+    python3 experiments/coordbench/pilot_b1.py --pilot-approval FILE --model claude-haiku-4-5-20251001 --dry-run
+    python3 experiments/coordbench/pilot_b1.py --pilot-approval FILE --model claude-haiku-4-5-20251001
+
+which runs
+
+    python3 experiments/coordbench/run.py --fixture specialists --suite-id pilot-b1-s4-1365 --arm B1 --runs 1 --driver claude \
+        --model claude-haiku-4-5-20251001 --claude-bin claude --logs-dir /tmp/coordbench-pilot-logs --max-turns 40 --wall-s 900 \
+        --arm-text-version proposed-2 --budget-approved-in FILE
+
+FILE is the budget approval of `approval.py` plus three fields. The human writes it at run time, outside the repository, with the
+owner's own numbers (the ticket approves 3 USD for the whole pilot; how it splits between the run cap and the probe is the owner's
+to write, nothing here chooses it):
+
+    {"approved_by": "NAME", "approved_on": "YYYY-MM-DD", "suite_budget_usd": OWNER_NUMBER, "per_run_cap_usd": OWNER_NUMBER,
+     "scope": "The B1 pilot on S4 (#1365).", "models": ["claude-haiku-4-5-20251001"], "expires_on": "YYYY-MM-DD",
+     "pilot_id": "b1-on-s4-1365", "other_sessions_closed_by": "NAME", "other_sessions_closed_on": "YYYY-MM-DD"}
+
+The launcher refuses (exit 2, nothing started) when the file is missing or malformed, expired, lists no `--model`, has another
+`pilot_id`, lacks `other_sessions_closed_by`, or has an `other_sessions_closed_on` that is not today. `run.py` then applies its own
+guards as for any paid run, including the signed pre-registration of SPEC section 15 (`results/preregistration.json`).
+
+What the record must show: `messaging_verified.status` is `verified` with `messages_delivered` of at least 1 (a delivered
+`SendMessage`, which `messaging.judge` counts since #2117), the checker's hidden facts were answered, and the leak checks of part 2
+item 4 are all none. `unknown` or no `SendMessage` call proves nothing: report it and do not repeat the run without a new approval.
+`failed` means the shared config directory did not let the sessions see each other: stop and report.
