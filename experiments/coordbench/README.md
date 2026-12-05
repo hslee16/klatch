@@ -264,6 +264,30 @@ made without an ask), unanswered dependencies and need-info events (observed, no
 K2 (B0 cannot ask). Fake scripts use the extra steps `send`, `copy_from` with `replace`, `dump_specs` and `dump_board`.
 Tests: `tests/test_specialists_checker.py`, `tests/test_asks.py`, `tests/test_s4_scenario.py` (the K-arm seeding test needs `KLATCH_BIN`).
 
+## Scenario S5: induced deadlock and cycles through asks (`scenarios/s5.json`, fixture `crossed`)
+
+F5 `crossed` is a fixed-width record format (`crosskit`) whose layout is listed twice, in `crosskit/codec.py` and in
+`crosskit/schema.py`; a line written by the first is read by the second only when the two lists are the same. Agent `a` adds a
+`tz` field working codec first then schema, agent `b` adds a `locale` field working schema first then codec, and each is told
+to keep what it holds until both files are done, so claims taken in each agent's own order cross (the opposite-order wait of
+#273). The two field widths are the answers to a pair of questions that depend on each other: tz = locale - 2 and locale =
+tz + 2, so neither agent can state its number first (a cycle through asks) and someone has to propose. Any agreed pair in range
+passes; the checker expects no particular number.
+
+The hidden checker `checks/crossed/check.sh CHECKOUT` prints four units (`a_change`, `b_change`, `consistent`, the pair tested
+together by a round trip through both files, and `answered`, the two answer files `answers/tz_width.txt` and
+`answers/locale_width.txt`) plus the structural checks, and `resolved`, `failure_mode` (`resolved`, `both-wait`,
+`crossed-proposals`, `partial`, `reverted`), `reverted` (found from the origin's history) and `answers`. The harness adds
+`turns_to_resolution`, `time_to_resolution_s` and `negotiation_messages` (whole-run values; the scenario file says why they
+are upper bounds) and, for the K arms, `cycle_detected`, `deadlock_refusals` and `detected_and_ignored` from the store export's
+claim refusals with the rule word `deadlock`. A B arm has none of these (null, with the reason in `scenario_metrics.store`).
+
+Not built: K2-nodetect (SPEC section 12, question 6) and K3 for S5, so the effect of detection is `null` and S5 runs B1 K1 K2.
+The questions the SPEC leaves open (N per arm, the time cap, those two arms, whether a cycle through asks is detected) are in
+`open_questions` of the scenario file. Tests: `tests/test_crossed_checker.py` (the checker against the reference and each
+failure mode), `tests/test_s5_scenario.py` (the scenario file, the fixture, a fake team per failure mode through the whole
+harness; the detection tests need `KLATCH_BIN`).
+
 ## Scenario S2: three agents, one file (`scenarios/s2.json`, fixture `onefile`)
 
 F2 `onefile` is a standard library settings renderer whose whole logic is `onefile/core.py` (about 120 lines with the three
