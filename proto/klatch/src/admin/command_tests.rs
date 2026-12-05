@@ -453,10 +453,9 @@ fn recover_puts_the_key_back_from_its_code_and_audits_it() {
     };
     let key = Key::generate().unwrap();
     let code = klatch::keys::recovery_code(&key);
-    let words: Vec<String> = code.split(' ').map(String::from).collect();
     assert!(custody::current_key(&e.db()).unwrap().is_none());
     e.key_cmd(KeyAct::Recover {
-        code: words,
+        code: Some(zeroize::Zeroizing::new(code.clone())),
         label: None,
     })
     .unwrap();
@@ -471,9 +470,8 @@ fn recover_with_a_label_puts_back_that_labels_key_only() {
     };
     let key = Key::generate().unwrap();
     let code = klatch::keys::recovery_code(&key);
-    let words: Vec<String> = code.split(' ').map(String::from).collect();
     e.key_cmd(KeyAct::Recover {
-        code: words,
+        code: Some(zeroize::Zeroizing::new(code.clone())),
         label: Some("private".into()),
     })
     .unwrap();
@@ -492,7 +490,7 @@ fn recover_refuses_a_bad_code_and_changes_nothing() {
         return;
     };
     let err = e.key_cmd(KeyAct::Recover {
-        code: vec!["nonsense".into()],
+        code: Some(zeroize::Zeroizing::new("nonsense".into())),
         label: None,
     });
     assert!(err.is_err());

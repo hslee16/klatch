@@ -103,6 +103,26 @@ fn command_lines() -> String {
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
 
+/// `cmd` with its standard input a pipe that carries `code` after `delay` seconds, so the process is alive and waiting
+/// on standard input while the sampler looks at it (the code travels in the environment of the wrapper, never argv).
+fn with_delayed_stdin(cmd: std::process::Command, code: &str, delay: u32) -> std::process::Command {
+    let mut sh = std::process::Command::new("sh");
+    sh.arg("-c")
+        .arg(format!(
+            "(sleep {delay}; printf '%s\\n' \"$PLANTED_CODE\") | \"$0\" \"$@\""
+        ))
+        .arg(cmd.get_program())
+        .args(cmd.get_args());
+    for (k, v) in cmd.get_envs() {
+        match v {
+            Some(v) => sh.env(k, v),
+            None => sh.env_remove(k),
+        };
+    }
+    sh.env("PLANTED_CODE", code);
+    sh
+}
+
 #[test]
 fn the_argv_of_the_running_process_never_holds_the_code() {
     let (h, code) = home_with_lost_key();
@@ -115,14 +135,18 @@ fn the_argv_of_the_running_process_never_holds_the_code() {
                     if line.contains(&code) {
                         leaked = true;
                     }
-                    if line.contains("admin recover") {
+                    if line.contains("klatch") && line.contains("admin recover") {
                         saw = true;
                     }
                 }
             }
             (leaked, saw)
         });
-        let r = run_on_pty_piped(admin_cmd(&h, &["recover"]), &["recover"], &code);
+        // the process waits a full second for its standard input, so it is there to be seen
+        let r = run_on_pty(
+            with_delayed_stdin(admin_cmd(&h, &["recover"]), &code, 2),
+            &["recover"],
+        );
         stop.store(true, Ordering::Relaxed);
         assert!(r.ok(), "{}", r.text);
         sampler.join().unwrap()
