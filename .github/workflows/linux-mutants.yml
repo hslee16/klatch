@@ -8,14 +8,18 @@ name: Linux mutants
 # uploaded as the artifact linux-mutants-out and the survivors are listed in the job summary; a later builder pins each
 # survivor with a test. Settings: proto/klatch/.cargo/mutants.toml, the same file proto/scripts/mutants uses on a laptop.
 #   gh workflow run linux-mutants.yml
-#   gh workflow run linux-mutants.yml -f file='src/keys/*.rs'
+#   gh workflow run linux-mutants.yml -f file='**/src/keys/*.rs'
+# The file glob is matched against paths relative to the workspace root (proto/), which are klatch/src/keys/linux.rs, not
+# src/keys/linux.rs; so the globs start with **/ (measured on Linux with cargo-mutants 25.3.1: `--file src/keys/linux.rs`
+# lists 0 mutants, `--file '**/src/keys/linux.rs'` lists 65). The first run (2026-12-05) listed nothing and was green; the
+# list step now fails the job when the count is zero.
 on:
   workflow_dispatch:
     inputs:
       file:
-        description: Source file or glob to mutate, relative to proto/klatch (default is the keys::linux module)
+        description: Source glob to mutate, matched from the workspace root, so start it with **/ (default is the keys::linux module)
         type: string
-        default: src/keys/linux.rs
+        default: '**/src/keys/linux.rs'
 
 permissions:
   contents: read
@@ -46,8 +50,8 @@ jobs:
         run: |
           # the value is only ever used as a quoted argument, and must name a source file or glob under src
           case "$FILE" in
-            src/*.rs) ;;
-            *) echo "file must be a .rs path or glob under src/, got: $FILE" >&2; exit 2 ;;
+            src/*.rs | '**/src/'*.rs) ;;
+            *) echo "file must be a .rs path or glob under src/ (start it with **/ to match from the workspace root), got: $FILE" >&2; exit 2 ;;
           esac
           case "$FILE" in *[!A-Za-z0-9_./*-]*) echo "file has a character outside A-Za-z0-9_./*-: $FILE" >&2; exit 2 ;; esac
           case "$FILE" in *..*) echo "file must not contain .." >&2; exit 2 ;; esac
@@ -55,7 +59,15 @@ jobs:
       - name: List the mutants
         env:
           FILE: ${{ inputs.file }}
-        run: cargo mutants --list --file "$FILE" | tail -n 5
+        run: |
+          cargo mutants --list --file "$FILE" > "$RUNNER_TEMP/list.txt"
+          n="$(wc -l < "$RUNNER_TEMP/list.txt" | tr -d ' ')"
+          head -n 5 "$RUNNER_TEMP/list.txt"
+          echo "listed mutants: $n"
+          if [ "$n" -eq 0 ]; then
+            echo "::error::No mutants were listed for file glob '$FILE'. cargo-mutants matches --file against paths relative to the workspace root (klatch/src/...), so the glob must start with **/ (for example **/src/keys/linux.rs). Failing instead of passing with nothing run." >&2
+            exit 1
+          fi
 
       - name: Run cargo-mutants
         env:

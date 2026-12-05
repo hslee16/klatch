@@ -91,7 +91,9 @@ while [ $# -gt 0 ]; do
     -h | --help) usage; exit 0 ;;
     --list) command -v cargo-mutants > /dev/null 2>&1 || { echo "mutants: cargo-mutants is not installed (see the header)" >&2; exit 2; }; list_modules; exit 0 ;;
     --summary) want_summary=1 ;;
-    --file) shift; only="${1:?--file needs a glob}" ;;
+    --file) shift; only="${1:?--file needs a glob}"
+      # cargo-mutants matches from the workspace root (klatch/src/...), so a bare src/... glob lists nothing (#1602)
+      case "$only" in '**/'*) ;; *) only="**/$only" ;; esac ;;
     -*) echo "mutants: unknown option $1" >&2; usage >&2; exit 2 ;;
     *) module_files "$1" > /dev/null || { echo "mutants: unknown module $1 (one of: $modules)" >&2; exit 2; }; run+=("$1") ;;
   esac
@@ -163,6 +165,8 @@ for m in "${run[@]}"; do
   rm -rf "$mtmp"
   # exit 0 all caught, 2 some missed, 3 some timed out; anything else is a run that did not happen
   case $rc in 0 | 2 | 3) ;; *) echo "mutants: module $m failed to run (exit $rc), see $out/run.log" >&2; failed=1 ;; esac
+  # cargo-mutants exits 0 when nothing matched the filters; that is a run that did not happen (#1602)
+  if grep -q 'No mutants found' "$out/run.log" 2> /dev/null; then echo "mutants: module $m listed no mutants (no file matched), see $out/run.log" >&2; failed=1; fi
   summary_of "$m"
 done
 exit $failed
