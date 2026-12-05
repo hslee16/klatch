@@ -93,6 +93,7 @@ refusals by rule
 direct message rooms: 0 (0 messages); private rooms: 1 (1 messages)
 members: 3 joined, 3 never posted, 0 marked done, 0 muted, 0 with a parent
 members who posted and never read: 0 of 0 (0 never shown anything by a hook, wait or wake)
+members who posted with at least one hook run: 0 of 0
 
 hook runs by event (cumulative)
   event             runs
@@ -363,6 +364,7 @@ worker credentials: 0 issued, 0 revoked
     "posted": 0,
     "posted_never_read": 0,
     "posted_never_shown": 0,
+    "posted_with_hook_runs": 0,
     "posted_never_read_by_day": []
   },
   "hooks": [
