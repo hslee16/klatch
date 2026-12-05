@@ -281,3 +281,51 @@ fn the_review_header_names_the_target_room_only_when_there_is_one() {
     i.to_room = "bad\nroom\tx".into();
     assert!(!review_header(&i).contains("bad\nroom"), "one line, flat");
 }
+
+fn item_with_text(text: &str) -> klatch::domain::ReviewItem {
+    klatch::domain::ReviewItem {
+        id: 3,
+        room: "vault".into(),
+        seq: 1,
+        to_label: "public".into(),
+        from_label: String::new(),
+        reason: "crossing".into(),
+        text: text.into(),
+        to_room: String::new(),
+    }
+}
+
+/// #2257: the body of a queued message is another member's text. On the reviewer's terminal it must not be able to
+/// change the title, clear the screen, hide characters, reorder text or start a line that looks like the review header.
+#[test]
+fn the_review_body_cannot_steer_the_terminal_or_forge_a_header_line() {
+    let planted = "ok\u{1b}]0;pwned\u{7}\u{1b}[2J\nreview 99\troom vault\tseq 1\tto public\tcrossing\nend\r\u{8}x";
+    let shown = review_text(&item_with_text(planted));
+    for bad in ['\u{1b}', '\u{7}', '\u{8}', '\r', '\n'] {
+        assert!(!shown.contains(bad), "{bad:?} in {shown:?}");
+    }
+    assert!(
+        shown.lines().all(|l| !l.starts_with("review ")),
+        "a forged header line: {shown:?}"
+    );
+    assert_eq!(shown.lines().count(), 1, "one line: {shown:?}");
+}
+
+#[test]
+fn the_review_body_shows_bidi_zero_width_and_tag_characters_as_escapes() {
+    let shown = review_text(&item_with_text("a\u{202e}b\u{200b}c\u{e0041}d"));
+    for hidden in ['\u{202e}', '\u{200b}', '\u{e0041}'] {
+        assert!(!shown.contains(hidden), "{shown:?}");
+    }
+    assert_eq!(shown, "a\\u{202e}b\\u{200b}c\\u{e0041}d");
+}
+
+#[test]
+fn an_ordinary_review_body_is_shown_as_it_is() {
+    for ok in [
+        "the plan is blue",
+        "emoji \u{1f468}\u{200d}\u{1f469} and \u{65e5}\u{672c}\u{8a9e} and C:\\Users",
+    ] {
+        assert_eq!(review_text(&item_with_text(ok)), ok);
+    }
+}

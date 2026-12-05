@@ -175,13 +175,21 @@ fn review_header(i: &klatch::domain::ReviewItem) -> String {
     )
 }
 
+/// The text of a review item as it is shown on the reviewer's terminal (#2257). It is another member's text, up to 32 KiB:
+/// shown as  shows a body, on one line (so no line of it can pass for the review header), with every control
+/// character (an escape sequence, a bell, a carriage return) as a space and every character that hides or reorders text
+/// (bidi controls, zero width and tag characters) as a \u{..} escape.
+fn review_text(i: &klatch::domain::ReviewItem) -> String {
+    klatch::domain::body_flat(&i.text)
+}
+
 pub(crate) fn review(t: &dyn Transport, cmd: ReviewCmd) -> Result<()> {
     match cmd {
         ReviewCmd::Next => match t.review_next()? {
             None => println!("no review waiting"),
             Some(i) => {
                 println!("{}", review_header(&i));
-                println!("{}", i.text);
+                println!("{}", review_text(&i));
             }
         },
         ReviewCmd::Verdict { id, verdict } => {
