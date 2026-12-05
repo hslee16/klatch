@@ -8,7 +8,8 @@ here starts a process. Which calls are read-only and what is new content is in c
    Where the stream carries the API's usage fields the exact cost is derived from them as well (usage_exact).
 2. The coordination tool schemas an arm carries. The stream-json `init` event names the tools, it does not carry their schemas,
    so the size of a schema is a pinned estimate (SCHEMA_CHARS) unless the init event carries the schema itself.
-3. Inbound messages: text that reaches an agent outside a tool result after it has started."""
+3. Inbound messages: a delivered message is a command_lifecycle started/completed pair in the stream with no text (#1528), so it
+   is counted as an event with unknown size; text that reaches an agent outside a tool result is sized where a stream has it."""
 import json
 
 import cmdkinds
@@ -73,10 +74,20 @@ def text_of(content):
     return ""
 
 
+def is_inbound_lifecycle(e):
+    """Whether an event is the start of an inbound message, the REAL recorded shape (#1528; claude 2.1.331 -p streams, the
+    msgprobe fixtures): a `command_lifecycle` event with state "started" (a `completed` event with the same command_uuid
+    follows). The message text is not in the stream, so the event is counted and its size is unknown: it adds an inbound event
+    but no characters (the record's `inbound_unsized_events`), so coordination_context_tokens undercounts B1 by the size of the
+    delivered messages, which a sender's SendMessage input in the other agent's stream could give (not done here)."""
+    return isinstance(e, dict) and e.get("type") == "command_lifecycle" and e.get("state") == "started"
+
+
 def inbound_text(content, started):
-    """The text of a user event that is an inbound message: text that is not a tool result and arrives after the agent has
-    started (the task prompt precedes the first assistant event). The real inbound event shape is unverified until the pilot
-    (arms/PILOT.md part 1): this reads any such user text event, so an arm that refuses inbound messages must show 0."""
+    """FALLBACK, a guessed shape never seen in a real stream: the text of a user event that is an inbound message, text that
+    is not a tool result and arrives after the agent has started (the task prompt precedes the first assistant event). The real
+    shape is a command_lifecycle pair (is_inbound_lifecycle); this stays so a stream that does carry text is sized. An arm
+    that refuses inbound messages must show 0 either way."""
     blocks = content if isinstance(content, list) else []
     if not started or any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
         return ""
@@ -131,5 +142,6 @@ def context_record(sums):
             "schema_source": sorted({s["schema_source"] for s in sums.values()}) or None,
             "schema_note": "the stream names tools without their schemas: a pinned estimate per tool unless the init event carries "
                            "the schema (SCHEMA_CHARS, placeholders until the pilot measures them)",
-            "inbound_events": sum(s["inbound_events"] for s in sums.values()), "resolve_limit": cmdkinds.RESOLVE_LIMIT,
+            "inbound_events": sum(s["inbound_events"] for s in sums.values()),
+            "inbound_unsized_events": sum(s.get("inbound_unsized_events", 0) for s in sums.values()), "resolve_limit": cmdkinds.RESOLVE_LIMIT,
             "usage_exact": _exact_total(sums)}
