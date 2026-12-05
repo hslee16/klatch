@@ -98,5 +98,8 @@ fn the_pack_does_not_repeat_the_old_claim() {
     let pack = squash(&read("research/security-review-pack.md"));
     let code_starts = !security_spawns().is_empty();
     let old = pack.contains("the document names a `security` tool");
-    assert_eq!(old, code_starts, "the pack's question 8 must match the code");
+    assert_eq!(
+        old, code_starts,
+        "the pack's question 8 must match the code"
+    );
 }
