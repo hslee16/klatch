@@ -194,6 +194,21 @@ pub fn is_set<S: PolicyStore + ?Sized>(store: &S) -> Result<bool, ProofError> {
     Ok(store.policy_get(VERIFIER_KEY)?.is_some())
 }
 
+/// The most characters of `what` a prompt will show. A longer command is refused rather than cut (#2259): text that was
+/// cut could hide a flag from the person who is asked to approve it, and one that is shown whole but runs for pages
+/// scrolls its start off the screen.
+pub const MAX_WHAT_CHARS: usize = 800;
+
+/// Refuse a command that is too long to show whole. The text of the refusal never holds the command.
+fn check_shown_whole(what: &str) -> Result<(), ProofError> {
+    if what.chars().count() > MAX_WHAT_CHARS {
+        return Err(ProofError::Rejected(format!(
+            "the command is too long to show whole in the prompt (over {MAX_WHAT_CHARS} characters), so it is not asked and nothing was done; shorten it or split it into smaller commands"
+        )));
+    }
+    Ok(())
+}
+
 /// Ask for the passphrase (unless the window of `unlock` is open for it) and build the proof.
 ///
 /// Order: the window; the wait of the failure limit (nothing is asked while it runs); the prompt (no terminal is
@@ -215,6 +230,7 @@ pub fn prove<S: PolicyStore + ?Sized>(
     if unlock.is_open(at, &id, window_len(store)) {
         return Ok(AdminProof(()));
     }
+    check_shown_whole(what)?;
     let wait = limit::wait_secs(store, &term, at.unix)?;
     if wait > 0 {
         audit_throttled(
@@ -450,6 +466,7 @@ pub fn recovery_proof_for_restore(
     prompt: &mut dyn Prompt,
     what: &str,
 ) -> Result<AdminProof, ProofError> {
+    check_shown_whole(what)?;
     let key = crate::member::custody::current_key(db)
         .map_err(|e| ProofError::Store(e.to_string()))?
         .ok_or_else(|| {

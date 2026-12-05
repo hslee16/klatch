@@ -1088,3 +1088,50 @@ fn a_flushed_refusal_carries_the_time_of_the_refusal() {
         .unwrap();
     assert_eq!(row.ts, 4242);
 }
+
+/// #2259: a command too long to show in full is refused before anything is asked or charged, so the approver is never
+/// asked to approve text that was cut.
+#[test]
+fn a_command_too_long_to_show_whole_is_refused_before_it_is_asked_or_charged() {
+    let s = store();
+    with_pass(&s);
+    let mut p = Typed::new(&[PASS]);
+    let what = format!("admin export {} --clearance private", "x".repeat(5000));
+    let e = prove(&s, &mut p, at(100), &Unlock::new(), &what).unwrap_err();
+    assert!(
+        matches!(&e, ProofError::Rejected(why) if why.contains("too long")),
+        "{e:?}"
+    );
+    assert_eq!(p.asked, 0, "nothing was asked");
+    assert_eq!(
+        s.policy_get(limit::KEY).unwrap(),
+        None,
+        "nothing was charged"
+    );
+    assert!(
+        !e.to_string().contains("xxxx"),
+        "the refusal does not repeat the command"
+    );
+}
+
+#[test]
+fn a_command_of_exactly_the_longest_shown_length_is_asked_and_one_more_character_is_refused() {
+    let s = store();
+    with_pass(&s);
+    let at_limit = "a".repeat(MAX_WHAT_CHARS);
+    prove(
+        &s,
+        &mut Typed::new(&[PASS]),
+        at(100),
+        &Unlock::new(),
+        &at_limit,
+    )
+    .unwrap();
+    let mut p = Typed::new(&[PASS]);
+    let over = "a".repeat(MAX_WHAT_CHARS + 1);
+    assert!(matches!(
+        prove(&s, &mut p, at(100), &Unlock::new(), &over),
+        Err(ProofError::Rejected(_))
+    ));
+    assert_eq!(p.asked, 0);
+}
