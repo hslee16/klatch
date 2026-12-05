@@ -11,8 +11,13 @@ Supported versions: the newest release only, the current practice and not a poli
 
 - **At rest.** The store is encrypted with SQLCipher (AES-256, authenticated per page) under a random 256-bit key. A
   copied file, a leaked backup or a synced folder shows no message, room name, sender name or time, and a changed page
-  is detected. A database from an earlier release is converted in place on first use, checked, and the plaintext copy
-  is overwritten and removed. The store's files are also private on Unix (#2148): a directory klatch makes is 0700, and
+  is detected. A plaintext database found at the store path is never adopted silently (#2245): anyone who can write that
+  file could plant forged rows that klatch would encrypt and trust, so klatch refuses, changes nothing and makes no key. A
+  database from an earlier release is converted only when you consent for one command with `KLATCH_MIGRATE_PLAINTEXT=1`:
+  klatch first copies the plaintext to `<store>.plaintext-backup-*` (mode 0600, never over an earlier copy; delete it once
+  you have checked the store), prints a notice on stderr, converts in place, checks the copy, and overwrites and removes
+  the plaintext it was converting. The refusal says "replaced" when this store already has a key. It cannot tell a
+  genuine old store from a planted one: the consent is your statement that you wrote that file. The store's files are also private on Unix (#2148): a directory klatch makes is 0700, and
   the database, its `-wal`, `-shm` and `-journal` files and the wake lock files are 0600 whatever the umask. An older
   install's files are tightened the next time klatch opens the store; a `KLATCH_HOME` directory you made yourself is not
   changed, and `klatch doctor` warns while others can read the directory or a file, with the `chmod` commands.

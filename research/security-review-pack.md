@@ -235,7 +235,8 @@ in the file of that row. The document test checks each name is defined in its fi
 | `proto/klatch/src/keys/sealed.rs` | `something_that_is_not_a_value_or_is_of_another_version_is_refused_not_guessed` | read in code |
 | `proto/klatch/src/store/sqlite/tests/encryption.rs` | `a_plaintext_file_is_refused_by_open_and_left_untouched`, `a_store_written_by_a_newer_klatch_is_refused_not_guessed_at`, `the_store_says_it_is_built_with_sqlcipher_and_refuses_otherwise` | read in code |
 | `proto/klatch/src/store/sqlite/tests/plaintext.rs` | `a_release_database_is_converted_and_its_data_survives`, `a_backup_made_under_another_key_or_damaged_is_refused_and_changes_nothing`, `a_write_an_old_binary_was_told_succeeded_is_never_lost_to_the_conversion` | read in code |
-| `proto/klatch/tests/encrypted.rs` | `a_plaintext_database_from_an_earlier_release_is_converted_on_first_use` | read in code |
+| `proto/klatch/tests/encrypted.rs` | `a_plaintext_database_with_no_consent_is_refused_untouched_and_no_key_is_made` | read in code |
+| `proto/klatch/tests/encrypted.rs` | `a_plaintext_database_from_an_earlier_release_is_converted_with_consent_after_a_backup` | read in code |
 | `proto/klatch/src/session/policy.rs` | `a_downgrade_to_a_weaker_proof_is_refused`, `a_plaintext_listener_off_loopback_never_starts_whatever_else_is_set`, `plaintext_off_loopback_stays_refused_whatever_the_tls_allowance_is` | read in code |
 | `proto/klatch/src/proof/tests.rs` | `a_verifier_of_weaker_cost_is_rewritten_at_the_next_success` | read in code |
 | `proto/klatch-server/tests/tls_listener.rs` | `there_is_no_option_to_skip_verification_or_serve_clients_without_a_certificate`, `plaintext_http_off_loopback_is_still_refused`, `a_client_without_a_certificate_is_refused_at_the_handshake` | read in code |

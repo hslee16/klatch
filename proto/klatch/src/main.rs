@@ -405,6 +405,8 @@ fn failure_reason(cause: &str) -> &'static str {
         "no session was found for this process in the harness registry"
     } else if cause.starts_with("the store's key is missing from the ") {
         "the store's key is missing; `klatch admin recover` restores it (it asks for the recovery code)"
+    } else if cause.starts_with("refusing to use the store: ") {
+        "the store file is a plaintext database; run `klatch doctor` in a terminal for how to migrate on purpose"
     } else {
         "the store could not be opened or read; run `klatch doctor` in a terminal for the reason"
     }
