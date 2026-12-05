@@ -42,63 +42,13 @@ pub(crate) fn plain(text: &str) -> String {
         .collect()
 }
 
-/// The longest a word after the command is shown whole; a longer one shows its head and its tail and says how many
-/// characters between them are unseen (#1283). No digest: the person cannot check one against what they see.
-const WORD_LIMIT: usize = 48;
-
-/// How many characters of a cut word are shown at each end.
-const HEAD_TAIL: usize = 20;
-
-/// The families of command this approves, and so where the command word is.
-const FAMILIES: [&str; 5] = ["admin", "worker", "anchor", "run", "judge"];
-
-/// What the passphrase approves, for the prompt: the command being run. Text is whitelisted (`plain`), the family
-/// and command words are never cut, a long word is cut to its head and tail with the count unseen, and a very long command is cut
-/// at a word with how many words went. A recovery code is NOT hidden here: that is decided from the parsed command
-/// (`admin::run`), not from words.
+/// What the passphrase approves, for the prompt: the command being run, every word of it, whole (#2259). Text is
+/// whitelisted (`plain`), and nothing is cut: a flag such as `--clearance` or `--ttl` that follows a long value must
+/// be on the screen when the person is asked. A command too long to show whole is not shortened here; the proof
+/// refuses it before it asks (`klatch::proof::MAX_WHAT_CHARS`). A recovery code is NOT hidden here: that is decided
+/// from the parsed command (`admin::run`), not from words.
 pub(crate) fn describe_words(words: &[String]) -> String {
-    let family = words.iter().position(|w| FAMILIES.contains(&w.as_str()));
-    let command = family.map(|f| f + 1);
-    let protected =
-        |i: usize| Some(i) == family || Some(i) == command || (family.is_none() && i < 2);
-    let out: Vec<String> = words
-        .iter()
-        .enumerate()
-        .map(|(i, w)| {
-            let w = plain(w);
-            if protected(i) { w } else { cut_word(w) }
-        })
-        .collect();
-    let first_free = command.map_or(1, |c| c.max(1)) + 1;
-    cap_words(&out, first_free)
-}
-
-/// A word longer than `WORD_LIMIT` as its head and tail with the count of characters between them unseen.
-fn cut_word(w: String) -> String {
-    let n = w.chars().count();
-    if n <= WORD_LIMIT {
-        return w;
-    }
-    let head: String = w.chars().take(HEAD_TAIL).collect();
-    let tail: String = w.chars().skip(n - HEAD_TAIL).collect();
-    format!("{head}...({} chars unseen)...{tail}", n - 2 * HEAD_TAIL)
-}
-
-/// The words joined by a space; from word `first_free` on, a word that would take the text past 200 characters
-/// ends it with how many words went.
-fn cap_words(out: &[String], first_free: usize) -> String {
-    let mut text = String::new();
-    for (i, w) in out.iter().enumerate() {
-        if i >= first_free && text.chars().count() + w.chars().count() > 200 {
-            text.push_str(&format!(" ...(+{} more words)", out.len() - i));
-            break;
-        }
-        if i > 0 {
-            text.push(' ');
-        }
-        text.push_str(w);
-    }
-    text
+    words.iter().map(|w| plain(w)).collect::<Vec<_>>().join(" ")
 }
 
 /// `describe_words` for arguments as the OS gives them: a byte sequence that is not UTF-8 is shown lossily.
@@ -292,13 +242,28 @@ mod tests {
         assert!(shown.starts_with("admin close lob"), "{shown}");
     }
 
+    /// #2259: nothing after the command is cut, so a flag behind a long value is on the screen.
     #[test]
-    fn a_long_command_keeps_its_command_word_and_says_how_much_was_cut() {
-        let long = "x".repeat(500);
-        let shown = d(&["admin", "scrub-add", "name", &long]);
-        assert!(shown.starts_with("admin scrub-add name"), "{shown}");
-        assert!(shown.chars().count() < 260, "{}", shown.chars().count());
-        assert!(shown.contains("chars"), "{shown}");
+    fn a_long_command_is_shown_whole_so_a_flag_behind_a_long_value_is_seen() {
+        let long = "x".repeat(300);
+        let shown = d(&[
+            "admin",
+            "export",
+            "--parent",
+            &long,
+            "--clearance",
+            "private",
+            "--ttl",
+            "9999999",
+        ]);
+        assert_eq!(
+            shown,
+            format!("admin export --parent {long} --clearance private --ttl 9999999")
+        );
+        assert!(
+            !shown.contains("unseen") && !shown.contains("more words"),
+            "{shown}"
+        );
     }
 }
 
@@ -361,18 +326,20 @@ mod describe_tests {
     }
 
     #[test]
-    fn a_long_word_shows_its_head_and_tail_and_says_how_much_is_unseen_with_no_digest() {
+    fn a_long_word_is_shown_whole_with_nothing_cut_and_no_digest() {
         let word = format!("{}{}{}", "H".repeat(20), "m".repeat(60), "T".repeat(20));
         let shown = d(&["admin", "close", &word]);
-        assert_eq!(
-            shown,
-            format!(
-                "admin close {}...(60 chars unseen)...{}",
-                "H".repeat(20),
-                "T".repeat(20)
-            )
-        );
+        assert_eq!(shown, format!("admin close {word}"));
         assert!(!shown.contains("sha256"));
+    }
+
+    #[test]
+    fn many_words_are_all_shown() {
+        let words: Vec<String> = (0..60).map(|i| format!("w{i:02}-padding")).collect();
+        let mut line = vec!["admin".to_string(), "scrub-add".to_string()];
+        line.extend(words.clone());
+        let shown = describe_words(&line);
+        assert_eq!(shown, format!("admin scrub-add {}", words.join(" ")));
     }
 
     #[test]
