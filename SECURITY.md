@@ -282,7 +282,7 @@ Supported versions: the newest release only, the current practice and not a poli
     yours (#371). What the legacy trusted-app list does, measured 2026-12-05 on macOS 27.2.1 arm64: an item created
     with an empty trusted-app list triggers a Keychain dialog for a read from a different binary of the same user, and
     the read succeeded only after the user clicked Allow; this gates a human click, so an agent that can drive the
-    screen or knows the keychain password can pass it. Whether an agent can click the dialog was not tested, and the
+    screen or knows the keychain password can pass it; whether an agent can click the dialog was not tested, and the
     Deny path's error code was not exercised.
   - *Why there is no stronger macOS gate.* The SecAccessControl user-presence route needs the
     keychain-access-groups entitlement and a provisioning profile. Measured: -34018 for ad-hoc and Apple Development
@@ -292,7 +292,7 @@ Supported versions: the newest release only, the current practice and not a poli
     verifier and rows, and a change made by SQL on the open store is not audited. Linux has no mechanism that holds
     against a same-user process without a daemon (`design/items/2199-linux-key-custody-no-daemon.md`): only a
     separate-user helper held, and it is not built.
-  - *Scope.* A hostile process under the same account is out of scope for the first release; a signed helper or
+  - *Scope.* Stated plainly: a hostile process under the same account is out of scope for the first release; a signed helper or
     external review revisits it.
 - **What the admin passphrase does not stop.** It proves the caller knows a secret typed at a terminal; it does not
   prove the caller is a person. Out of scope, as for every secret typed on a machine: a process that watches your
