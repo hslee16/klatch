@@ -303,8 +303,7 @@ class Suite:
         a = self.args
         if not a.approval:
             return a.budget_approved_in or "none (fake agents only)"
-        return "%s, approved by %s on %s, scope: %s" % (a.budget_approved_in, a.approval["approved_by"],
-                                                       a.approval["approved_on"], a.approval["scope"])
+        return os.path.basename(a.budget_approved_in)  # the file name only: the approval's own text stays in that file
 
     def _write_ledger_header(self, started):
         a = self.args
@@ -449,16 +448,20 @@ def _klatch_bin_problem(a):
     return None
 
 
-def billing_problem(declared, env):
-    """Why the environment does not fit the billing mode the approval declares (or None): names only, never a value."""
-    actual = drivers.billing_mode(env)
+def route_problem(declared, env):
+    """Why the environment does not fit the billing mode the approval declares (or None): names only, never a value.
+    The message is built from literals and the two billing constants; neither the env nor the approval is formatted in."""
+    actual = drivers.spend_route(env)
+    want = drivers.declared_spend_route(declared)
     if actual is None:
-        return ("no model credential in the environment: set ANTHROPIC_API_KEY (billing mode api) or "
-                "CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` (billing mode subscription)"
-                + ("; the approval declares billing_mode %s" % declared if declared else ""))
-    if declared and declared != actual:
-        return ("the approval declares billing_mode %s but the environment gives %s (an API key set means api, only "
-                "CLAUDE_CODE_OAUTH_TOKEN set means subscription)" % (declared, actual))
+        msg = ("no model credential in the environment: set ANTHROPIC_API_KEY (billing mode api) or "
+               "CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` (billing mode subscription)")
+        if want is not None:
+            msg += "; the approval declares billing_mode " + want
+        return msg
+    if want is not None and want != actual:
+        return ("the approval declares billing_mode " + want + " but the environment gives " + actual
+                + " (an API key set means api, only CLAUDE_CODE_OAUTH_TOKEN set means subscription)")
     return None
 
 
@@ -478,10 +481,10 @@ def _claude_driver(a, fx):
     why = preregister.problem(a.preregistration, fixture=fx)  # after the budget: a paid run needs both (#1466)
     if why:
         return None, why
-    why = billing_problem((a.approval or {}).get("billing_mode"), os.environ)
+    why = route_problem((a.approval or {}).get("billing_mode"), os.environ)
     if why:
         return None, why
-    a.billing_mode = drivers.billing_mode(os.environ)
+    a.billing_mode = drivers.spend_route(os.environ)
     a.prereg = preregister.identity(a.preregistration)
     return drivers.ClaudeDriver(a.claude_bin, a.model, a.max_turns, a.max_run_usd / len(fx.agents), a.klatch_bin), None
 
