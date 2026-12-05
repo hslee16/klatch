@@ -1,6 +1,6 @@
-# Dogfood protocol (proposal, ticket #1378, epic #1362)
+# Dogfood protocol (adopted 2026-11-23, ticket #1378, epic #1362)
 
-Status: PROPOSAL. Nothing in this file is decided. The human owns every decision; section 9 lists the ones needed. No code, brief, hook or script changes in this pass. Numbers are proposals to be checked against the M0 baseline (#1380), not thresholds.
+Status: ADOPTED by the owner on 2026-11-23 (ticket #1378, comment of that date). The decisions: (1) the protocol is adopted in principle; (2) the status and dogfood traffic lives in the real lobby with verified members, and the human issues the credentials for the coordinator and gh-watch in their own terminal (agents never issue them); (3) the "dogfooded" numbers in section 6 are counters only until the M0 baseline (#1380) gives numbers to set targets from; (4) builders may raise decision asks to the coordinator through klatch ask, and the coordinator relays human decisions with the source named. Implementation since: #1383 to #1391 as listed in the 2026-12-05 audit on #1378. Still open: the human-credentialed wave (#1388, #1391). `proto/scripts/dogfood-report STATS.json` prints the section 6 table from a `klatch admin stats --json` export and flags every zero counter with "reason needed".
 
 ## 1. Why
 
