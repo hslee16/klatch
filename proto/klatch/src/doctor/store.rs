@@ -103,8 +103,8 @@ pub(super) fn unkeyed_store(db: &Path) -> Option<(Status, String, Option<&'stati
     klatch::store::encrypt::is_plaintext(db).then(|| {
         (
             Status::Warn,
-            format!("store: {} is not encrypted (an old prototype store); klatch converts it, keeping a verified backup, the next time any command opens it", shown_path(db)),
-            Some("run any klatch command once, for example: klatch who lobby"),
+            format!("store: {} is not encrypted (an old prototype store); klatch refuses to use it until you consent to the conversion (#2245), then keeps a backup", shown_path(db)),
+            Some("if it is an old store of yours, run one command with KLATCH_MIGRATE_PLAINTEXT=1, for example: KLATCH_MIGRATE_PLAINTEXT=1 klatch who lobby; if you did not put it there, find out who did"),
         )
     })
 }
