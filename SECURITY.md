@@ -70,7 +70,7 @@ Supported versions: the newest release only, the current practice and not a poli
   does not stop: a program that hosts or relays the terminal you type at, so that the prompt, your typing and the
   output all pass through it. `recovery` also asks for a typed confirmation that names what it confirms. Text from arguments is shown as printable ASCII only (everything else
   as `?`), a recovery code is never shown (decided from the parsed `recover` command, whatever flags come before it), and the prompt names the
-  store file. Residual, said plainly: a passphrase or recovery code typed into a terminal that a program hosts or
+  store file. The whole command is shown, every word of it, and never cut; a command over 800 characters (with the store file) is refused before anything is asked or charged, so a flag behind a long value cannot be hidden (#2259). Residual, said plainly: a passphrase or recovery code typed into a terminal that a program hosts or
   relays (a pty it owns and shows you, a screen it forwards) is captured, and these checks cannot prevent a relay of
   the whole terminal. The defence that remains is you reading what the prompt names and typing the passphrase only
   for a command you asked for. A worker or agent started from your terminal can cause the prompt to appear but cannot
