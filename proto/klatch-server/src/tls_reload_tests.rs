@@ -25,6 +25,10 @@ fn a_failure_is_classified_by_its_words_and_not_by_a_directory_name() {
     assert_eq!(classify(&ca, &f), Kind::CaFile);
     let crl = e("the client CRL file /d/crl.pem is empty");
     assert_eq!(classify(&crl, &f), Kind::CrlFile);
+    let back = e(
+        "the client CRL file /d/crl.pem goes backwards: it was issued before the CRL in force (an older thisUpdate); the CRL in force stays",
+    );
+    assert_eq!(classify(&back, &f), Kind::CrlRollback);
     let fit =
         e("the server certificate and key do not fit together, or the certificate is unusable");
     assert_eq!(classify(&fit, &f), Kind::NoFit);
@@ -37,6 +41,7 @@ fn every_line_is_a_fixed_template_with_no_file_name() {
     for kind in [
         Kind::CaFile,
         Kind::CrlFile,
+        Kind::CrlRollback,
         Kind::KeyFile,
         Kind::Certificate,
         Kind::NoFit,
@@ -443,5 +448,17 @@ fn the_empty_client_ca_refusal_of_a_reload_is_escaped() {
         limits: crate::tls_limits::Limits::defaults(4),
         ws: Default::default(),
     };
-    clean(&err(build(&opts, None)));
+    clean(&err(build(&opts, &InForce::default())));
+}
+
+/// #2254: a failed reload is followed by an ALERT line; a successful one and any other line are not.
+#[test]
+fn a_failed_reload_line_gets_an_alert_and_no_other_line_does() {
+    for kind in [Kind::CaFile, Kind::CrlRollback, Kind::TimedOut, Kind::Busy] {
+        let alert = alert_for(&failure_line(kind)).expect("a failure is alerted");
+        assert!(alert.contains("ALERT"), "{alert}");
+        assert!(alert.contains("NOT in force"), "{alert}");
+    }
+    assert_eq!(alert_for(&success_line(&files())), None);
+    assert_eq!(alert_for("klatch-server: https listening"), None);
 }

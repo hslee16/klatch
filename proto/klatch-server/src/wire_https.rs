@@ -254,7 +254,8 @@ pub fn run(opts: &Options) -> Result<()> {
         allow_off_loopback: opts.allow_off_loopback,
     };
     loopback::check_mutual_tls_addr(&opts.listen, policy)?;
-    let (config, crl_due) = tls::build_config_at(&opts.files, roots, crate::tls_crl::Stage::Start)?;
+    let (config, crl_due, crl_states) =
+        tls::build_config_states(&opts.files, roots, crate::tls_crl::Stage::Start, None)?;
     // a notice only (#1641): the server starts whatever the directories are
     for alert in crate::tls_dirs::parent_dir_alerts(&opts.files) {
         eprintln!("{alert}");
@@ -283,7 +284,10 @@ pub fn run(opts: &Options) -> Result<()> {
                     &crate::daemon::RELOAD,
                     opts,
                     &current,
-                    crl_due,
+                    tls_reload::InForce {
+                        due: crl_due,
+                        states: crl_states.clone(),
+                    },
                 )
             },
             || {

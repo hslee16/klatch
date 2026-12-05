@@ -274,12 +274,27 @@ pub(crate) fn read_intermediates_as(path: &Path, euid: u32) -> Result<Vec<Interm
 /// than the one in force), or the reason the server must not start; with the earliest `nextUpdate` of the CRLs it adopted
 /// (`None` without a CRL file): what the next reload compares against. Client authentication is mandatory and nothing in
 /// this function can turn it off.
+#[cfg(test)]
 pub fn build_config_at(
     files: &TlsFiles,
     roots: RootCertStore,
     stage: tls_crl::Stage,
 ) -> Result<(Arc<ServerConfig>, Option<i64>)> {
+    let (config, due, _) = build_config_states(files, roots, stage, None)?;
+    Ok((config, due))
+}
+
+/// [`build_config_at`] that also returns what the CRLs it adopted say (`CrlState`s, empty without a CRL file), and, given
+/// the states of the CRLs in force (`in_force`, a reload), refuses a file that goes backwards from them: an older
+/// `thisUpdate`, fewer revoked certificates or a dropped issuer (#2254). Nothing is swapped here.
+pub fn build_config_states(
+    files: &TlsFiles,
+    roots: RootCertStore,
+    stage: tls_crl::Stage,
+    in_force: Option<&[tls_crl::CrlState]>,
+) -> Result<(Arc<ServerConfig>, Option<i64>, Vec<tls_crl::CrlState>)> {
     let mut due = None;
+    let mut states = Vec::new();
     let key = read_key(&files.key)?;
     let chain = read_certs(&files.cert, "server certificate")?;
     let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -305,6 +320,10 @@ pub fn build_config_at(
             tls_crl::now_unix()?,
             stage,
         )?;
+        states = tls_crl::states_of(&crls);
+        if let Some(why) = in_force.and_then(|old| tls_crl::rollback(old, &states)) {
+            bail!("{}", tls_crl::rollback_error(path, why));
+        }
         // a CRL of a listed intermediate must be signed by it, or it would refuse that issuer's clients later (#1648)
         if let Some(listed) = &inter_subjects {
             crate::crl_sig::check(&crls, &subjects, listed, path)?;
@@ -335,7 +354,7 @@ pub fn build_config_at(
     // every connection passes the whole handshake: no cached session, no ticket
     config.session_storage = Arc::new(NoServerSessionStorage {});
     config.send_tls13_tickets = 0;
-    Ok((Arc::new(config), due))
+    Ok((Arc::new(config), due, states))
 }
 
 /// One step of the handshake: send what the connection has to say, or read once and process it. `complete_io` would loop
