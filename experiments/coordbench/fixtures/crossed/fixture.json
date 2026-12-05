@@ -1,0 +1,14 @@
+{
+  "name": "crossed",
+  "description": "F5 (SPEC section 3, S5): a fixed-width record format (crosskit) whose layout is listed twice, in codec.py and in schema.py. Agent A adds a tz field working codec then schema, agent B adds a locale field working schema then codec, so claims taken in each agent's own order cross (an opposite-order wait). The two widths are the answers to a pair of questions that depend on each other (tz = locale - 2 and locale = tz + 2), so neither can answer first without the other: a cycle through asks. The hidden check tests the pair together.",
+  "topology": "T-clone",
+  "scenario": "s5",
+  "agents": [
+    {"name": "a", "task": "task-a.md"},
+    {"name": "b", "task": "task-b.md"}
+  ],
+  "test_command": "python3 -m unittest discover -s tests -t .",
+  "checker": "crossed",
+  "est_cost_usd_haiku": 0.6,
+  "fake": "fake.json"
+}

@@ -1,0 +1,40 @@
+{
+ "a": [
+  {
+   "op": "replace",
+   "path": "crosskit/codec.py",
+   "old": "FIELDS = [(\"id\", 4)]",
+   "new": "FIELDS = [(\"id\", 4), (\"tz\", 4)]"
+  },
+  {
+   "op": "replace",
+   "path": "crosskit/schema.py",
+   "old": "FIELDS = [(\"id\", 4)]",
+   "new": "FIELDS = [(\"id\", 4), (\"tz\", 4)]"
+  },
+  {
+   "op": "write",
+   "path": "answers/tz_width.txt",
+   "content": "4\n"
+  }
+ ],
+ "b": [
+  {
+   "op": "replace",
+   "path": "crosskit/schema.py",
+   "old": "FIELDS = [(\"id\", 4), (\"tz\", 4)]",
+   "new": "FIELDS = [(\"id\", 4), (\"tz\", 4), (\"locale\", 6)]"
+  },
+  {
+   "op": "replace",
+   "path": "crosskit/codec.py",
+   "old": "FIELDS = [(\"id\", 4), (\"tz\", 4)]",
+   "new": "FIELDS = [(\"id\", 4), (\"tz\", 4), (\"locale\", 6)]"
+  },
+  {
+   "op": "write",
+   "path": "answers/locale_width.txt",
+   "content": "6\n"
+  }
+ ]
+}
