@@ -18,3 +18,7 @@ pub mod metrics;
 pub mod report;
 pub mod run;
 pub mod semantics;
+
+#[cfg(test)]
+#[path = "doc_figures_tests.rs"]
+mod doc_figures_tests;
