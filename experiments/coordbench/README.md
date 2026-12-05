@@ -316,6 +316,24 @@ now, failing when the text is absent) next to `copy_from`, `append`, `sync` and 
 metrics through the harness with fake agents that cooperate, collide and resolve, collide and leave it, push a stale copy,
 resolve destructively and give up).
 
+## Scenario S8: heterogeneous members (`scenarios/s8.json`, fixture `specialists`)
+
+One member of an S4-sized job is not Claude Code (#1373). K2 only; N is 3 and the result is existence evidence, labelled
+EXPLORATORY. What exists is the half that needs no login: `hetero.py`, a scripted non-Claude member that is a plain client of
+`klatch serve --stdio` (the Python client under `clients/python`). It holds F4's `SPEC-LEDGER.md` (member c), joins, claims
+`linkkit/ledger.py`, asks for MAX_PAYLOAD and PARTITIONS, and answers any ask that names a constant it holds, with the
+current value only.
+
+    python3 experiments/coordbench/hetero.py --klatch-bin PATH --room ROOM --name c --spec SPEC-LEDGER.md \
+        --claim linkkit/ledger.py --need MAX_PAYLOAD --need PARTITIONS --timeout 300 --out bot.json
+
+`hetero.read_outcome(observer, room, member, facts, claim_path)` reads the result from the run store through an observer
+session, never from the member's words: which of join, claim, ask and answer succeeded (`stages_succeeded`, the primary),
+the failures with reasons, and the harness evidence level from the `who` row (`generic-floor` for a scripted bot,
+`declared-by-credential` #880, `harness-observed` #1561). The Codex CLI variant needs the human's login and stays a human-run
+step; run.py does not start the bot yet, and the SPEC leaves four rules open (see `questions` in the scenario file).
+Tests: `tests/test_s8_scenario.py` (the store tests need `KLATCH_BIN`; they use a throwaway home and key directory).
+
 ## Scenario S9: late joiner and resume (`scenarios/s9.json`, fixture `history`)
 
 One agent (`dana`) joins at the middle of an eight-ticket build, `parcelkit` (shipping manifests), and takes ticket 7,
