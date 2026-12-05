@@ -17,11 +17,16 @@ spend cap and wall cap kill the team (outcomes spend-cap and timeout); a suite c
 Records go to results/<suite-id>/<scenario>/<arm>/<run-id>.json, one line per run to results/LEDGER.md, stream logs to
 --logs-dir outside the repository.
 
-Exit codes: 0 every run ok, 1 some run was not ok or not valid, 2 refused (usage, guard, missing approval), 3 suite cap hit.
+A cap over the whole plan (#1380): --plan-spend-file FILE --max-plan-usd N carry the spend across calls (planspend.py), a run that
+could take the plan above N is not started, and a missing or corrupt spend file is refused. Calls that share a suite id keep
+every call in suite.json ("calls").
+
+Exit codes: 0 every run ok, 1 some run was not ok or not valid, 2 refused (usage, guard, missing approval), 3 suite or plan cap hit.
 Real agents (--driver claude) cost money: they are refused unless --budget-approved-in names a valid budget approval file (JSON
 outside the repository, see approval.py: approver, caps, models, expiry), whose numbers become the caps if lower and whose
 approver, scope and path are recorded in the ledger header. This file is tested only with the fake driver.
 """
+import fcntl
 import json
 import os
 import random
@@ -45,6 +50,7 @@ from runenv import GuardError, commit_of, git, guard_paths, inside, kill_group, 
 from runexec import RunExecution, RunSpot
 from runprompt import TASK_BOARD, build_prompt  # noqa: F401
 import metricver
+import planspend
 import preregister
 import runidentity
 
@@ -175,10 +181,34 @@ class Suite:
                 "budget_approved_in": a.budget_approved_in, "budget_approval": a.approval, "preregistration": a.prereg, "planned": len(self.plan), "executed": self.executed,
                 "spent_usd": round(self.spent, 6), "cap_hit": self.cap_hit, "not_run": list(not_run),
                 "started": started, "ended": ended}
+        plan = getattr(a, "plan_ledger", None)
+        if plan:
+            meta["plan_cap"] = {"max_usd": plan.max_usd, "spend_file": plan.path}
         os.makedirs(self.results_root, exist_ok=True)
-        with open(os.path.join(self.results_root, "suite.json"), "w") as f:
+        fd = os.open(self.results_root, os.O_RDONLY)  # one writer at a time, also for calls running side by side
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            self._write_suite_json(meta)
+        finally:
+            os.close(fd)
+
+    def _write_suite_json(self, meta):
+        """Write suite.json. Another call of the same suite id (M0 uses one id for seven calls) is kept, never overwritten: the
+        top level is this call, the latest, and `calls` lists every call, each in its own place, once there is more than one."""
+        path = os.path.join(self.results_root, "suite.json")
+        calls = self._read_calls(path)
+        mine = [i for i, c in enumerate(calls) if _call_key(c) == _call_key(meta)]
+        if mine:
+            calls[mine[0]] = dict(meta)
+        elif calls:
+            calls.append(dict(meta))
+        if len(calls) > 1:
+            meta = dict(meta, calls=calls)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
             json.dump(meta, f, indent=2, sort_keys=True)
             f.write("\n")
+        os.replace(tmp, path)
 
     def go(self):
         a = self.args
@@ -206,8 +236,25 @@ class Suite:
             raise SystemExit(128 + signum)
         return {sig: signal.signal(sig, handler) for sig in (signal.SIGTERM, signal.SIGINT)}
 
+    @staticmethod
+    def _read_calls(path):
+        """The calls an earlier run.py call left in suite.json under this suite id (GuardError when it cannot be read: never
+        overwritten blind)."""
+        if not os.path.exists(path):
+            return []
+        try:
+            with open(path) as f:
+                d = json.load(f)
+            if not isinstance(d, dict):
+                raise ValueError("not an object")
+        except (OSError, ValueError) as e:
+            raise GuardError("%s exists and cannot be read (%s); it is not overwritten, fix or move it" % (path, e))
+        calls = d.get("calls")
+        return list(calls) if isinstance(calls, list) and calls else [d]
+
     def go_hidden(self):
         a = self.args
+        self._read_calls(os.path.join(self.results_root, "suite.json"))  # refuses (GuardError) before anything starts
         self._probe_binary()
         self.commit = a.klatch_commit  # only what the caller says: the bench repository's HEAD is not the binary's commit (#1547)
         self.bench_commit = commit_of(HERE)
@@ -243,8 +290,10 @@ class Suite:
     def _write_ledger_header(self, started):
         a = self.args
         with open(os.path.join(a.results_dir, "LEDGER.md"), "a") as f:
-            f.write("# suite %s started %s, driver %s, caps per run %.2f suite %.2f USD, budget approval: %s\n"
-                    % (a.suite_id, started, self.driver.name, a.max_run_usd, a.max_suite_usd, self._approval_text()))
+            plan = getattr(a, "plan_ledger", None)
+            f.write("# suite %s started %s, driver %s, caps per run %.2f suite %.2f USD%s, budget approval: %s\n"
+                    % (a.suite_id, started, self.driver.name, a.max_run_usd, a.max_suite_usd,
+                       ", plan cap %.2f USD (spend file %s)" % (plan.max_usd, plan.path) if plan else "", self._approval_text()))
             if a.prereg:
                 f.write("# suite %s pre-registration: section 15 sha256 %s, signed by %s on %s\n" % (
                     a.suite_id, a.prereg["section_sha256"], a.prereg["signed_by"], a.prereg["signed_on"]))
@@ -255,12 +304,41 @@ class Suite:
     def _capped(self, arm, block):
         """True when this planned run is not run: a suite cap was hit before it, or the next run could cross the cap now."""
         a = self.args
+        self._plan_capped(arm, block)
         if not self.cap_hit and self.spent + a.max_run_usd > a.max_suite_usd:
             self.cap_hit = {"reason": "suite-cap", "spent_usd": round(self.spent, 6),
                             "suite_usd": a.max_suite_usd, "before_run": self._label(arm, block)}
             print("suite spend cap: %.2f of %.2f USD spent; the next run could cost %.2f, stopping"
                   % (self.spent, a.max_suite_usd, a.max_run_usd))
         return bool(self.cap_hit)
+
+    def _plan_capped(self, arm, block):
+        """Record a plan-cap stop when the plan's total, as the spend file says now (other calls count), plus this call's per-run cap
+        would exceed the cap over the plan, or the file can no longer be read."""
+        plan = getattr(self.args, "plan_ledger", None)
+        if not plan or self.cap_hit:
+            return
+        try:
+            spent = plan.spent()
+        except planspend.PlanSpendError as e:
+            self.cap_hit = {"reason": "plan-spend-unreadable", "detail": str(e), "before_run": self._label(arm, block)}
+            print("plan spend cap: %s, stopping" % e)
+            return
+        if spent + self.args.max_run_usd > plan.max_usd:
+            self.cap_hit = {"reason": "plan-cap", "plan_spent_usd": round(spent, 6), "plan_usd": plan.max_usd,
+                            "before_run": self._label(arm, block)}
+            print("plan spend cap: %.2f of %.2f USD of the whole plan spent; the next run could cost %.2f, stopping"
+                  % (spent, plan.max_usd, self.args.max_run_usd))
+
+    def _add_to_plan(self, rec):
+        plan = getattr(self.args, "plan_ledger", None)
+        if not plan:
+            return
+        try:
+            plan.add(rec["spend"]["usd"], rec["run_id"])
+        except planspend.PlanSpendError as e:
+            self.cap_hit = {"reason": "plan-spend-unreadable", "detail": str(e), "after_run": rec["run_id"]}
+            print("plan spend cap: %s, stopping" % e)
 
     def _run_planned(self, arm, block):
         a = self.args
@@ -269,6 +347,7 @@ class Suite:
         self.write_record(rec)
         self.executed += 1
         self.spent += rec["spend"]["usd"]
+        self._add_to_plan(rec)
         if _not_ok(rec):
             self.failed = True
         print("%s: %s, units %d/%d, %.4f USD, %.1f s%s" % (
@@ -278,6 +357,11 @@ class Suite:
         if why:
             print("%s: why: %s" % (run_id, why))  # a crash's reason, not only the summary line (#1639)
         sys.stdout.flush()
+
+
+def _call_key(meta):
+    """What names one run.py call inside suite.json: its start time, fixture, arms and runs (no key is added to the file)."""
+    return (meta.get("started"), meta.get("fixture"), tuple(meta.get("arms") or ()), meta.get("runs_per_arm"), meta.get("seed"))
 
 
 def _not_ok(rec):
@@ -419,12 +503,49 @@ def isolation_problem(a, driver):
     return isolation.version_problem(driver.version())
 
 
+def _plan_problem(a):
+    """Why the plan cap flags are refused (exit 2), or None: they go together, the cap is above 0, an approval file with a plan
+    budget needs them, and the spend file must exist and be valid (never created or reset here)."""
+    file, cap = getattr(a, "plan_spend_file", None), getattr(a, "max_plan_usd", None)
+    needed = bool(a.approval and a.approval.get("plan_budget_usd") is not None)
+    if file is None and cap is None and not needed:
+        return None
+    if file is None or cap is None:
+        return ("--plan-spend-file and --max-plan-usd go together" + (" (the approval file has a plan budget, so a paid run needs both)"
+                                                                       if needed else ""))
+    if not cap > 0:
+        return "--max-plan-usd must be above 0"
+    try:
+        planspend.load(file)
+    except planspend.PlanSpendError as e:
+        return str(e)
+    return None
+
+
+def _plan_exhausted(a):
+    """The refusal text when the plan cannot take one more run of this call's per-run cap (exit 3), else None."""
+    ledger = getattr(a, "plan_ledger", None)
+    if not ledger or ledger.remaining() >= a.max_run_usd:
+        return None
+    return ("plan spend cap: %.2f of %.2f USD of the whole plan spent; one run of this call could cost %.2f, nothing started"
+            % (ledger.spent(), ledger.max_usd, a.max_run_usd))
+
+
 def _run_suite(a, fx, plan):
     driver, problem = (_claude_driver if a.driver == "claude" else _fake_driver)(a, fx)
-    problem = problem or isolation_problem(a, driver)
+    problem = problem or isolation_problem(a, driver) or _plan_problem(a)
     if problem:
         return _refuse(problem)
-    return Suite(a, fx, driver, plan).go()
+    if getattr(a, "plan_spend_file", None):
+        a.plan_ledger = planspend.PlanLedger(a.plan_spend_file, a.max_plan_usd)
+        stop = _plan_exhausted(a)
+        if stop:
+            print(stop)
+            return 3
+    try:
+        return Suite(a, fx, driver, plan).go()
+    except GuardError as e:
+        return _refuse(e)
 
 
 if __name__ == "__main__":

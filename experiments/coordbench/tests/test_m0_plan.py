@@ -38,6 +38,18 @@ def spec_m0_rows():
     return rows
 
 
+def spec_8_1_runs(scenario_prefix):
+    """The Runs column of the SPEC 8.1 cost table for the row that starts with the scenario, read from SPEC.md itself."""
+    with open(SPEC, encoding="utf-8") as f:
+        text = f.read()
+    sect = text[text.index("### 8.1 Cost model"):text.index("## 9. Thresholds")]
+    for line in sect.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) > 3 and (cells[0] == scenario_prefix or cells[0].startswith(scenario_prefix + " ")):
+            return int(cells[3])
+    raise AssertionError("no row for %s in SPEC 8.1" % scenario_prefix)
+
+
 def run_main(argv=()):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -79,6 +91,18 @@ class WhatIsPlanned(unittest.TestCase):
             runs[c["scenario"]] = runs.get(c["scenario"], 0) + c["runs"]
         self.assertEqual(runs, {"S1": 40, "S2": 80, "S3": 40, "S4": 30, "S6": 60, "S10": 40})
         self.assertEqual(m0_plan.total_runs(), 290)
+
+    def test_s6_run_count_equals_the_spec_8_1_figure_and_the_15_4_text(self):
+        s6 = sum(c["runs"] for c in m0_plan.commands() if c["scenario"] == "S6")
+        self.assertEqual(s6, 60)  # 3 arms x 10 runs x 2 variants (owner decision 2026-12-05)
+        self.assertEqual(s6, spec_8_1_runs("S6"))
+        self.assertIn("%d S6 runs" % s6, spec_section_15())
+        self.assertEqual(s6, [r for r in m0_cost.rows() if r["scenario"] == "S6"][0]["runs"])
+
+    def test_spec_8_1_total_is_the_sum_of_its_rows(self):
+        total = sum(spec_8_1_runs(x) for x in ("S1", "S2 (T-shared)", "S3", "S4", "S5", "S6 (two variants, N = 10 each)"))
+        with open(SPEC, encoding="utf-8") as f:
+            self.assertIn("| Total | | | %d |" % total, f.read())
 
     def test_record_scenario_names_are_the_fixture_names(self):
         for c in m0_plan.commands():
@@ -133,10 +157,33 @@ class Cost(unittest.TestCase):
         self.assertAlmostEqual(m0_plan.sum_of_suite_caps(), sum(c["suite_cap_usd"] for c in m0_plan.commands()))
 
 
+class PlanCap(unittest.TestCase):
+    def test_every_command_carries_the_plan_cap_flags_as_shell_variables(self):
+        for c in m0_plan.commands():
+            a = runcli.parse_args([x.replace("$MAX_PLAN_USD", "9") for x in c["argv"]])
+            self.assertEqual(a.plan_spend_file, "$PLAN_SPEND_FILE")
+            self.assertEqual(a.max_plan_usd, 9.0)
+        for c in m0_plan.commands():
+            self.assertIn("--plan-spend-file", c["argv"])
+            self.assertIn("--max-plan-usd", c["argv"])
+
+    def test_the_text_prints_the_flags_the_init_step_and_the_owner_decision_without_a_number(self):
+        code, out = run_main()
+        self.assertIn('--plan-spend-file "$PLAN_SPEND_FILE" --max-plan-usd "$MAX_PLAN_USD"', out)
+        self.assertIn('planspend.py init "$PLAN_SPEND_FILE"', out)
+        self.assertIn("plan_budget_usd", out)
+        self.assertIn("a number is not proposed here", out)
+        self.assertEqual(out.count('planspend.py init "$PLAN_SPEND_FILE"'), 1)
+
+    def test_the_init_step_comes_before_the_first_paid_command(self):
+        code, out = run_main()
+        self.assertLess(out.index("planspend.py init"), out.index("## The paid runs"))
+
+
 class Commands(unittest.TestCase):
     def test_every_command_parses_with_the_real_cli(self):
         for c in m0_plan.commands():
-            a = runcli.parse_args(c["argv"])
+            a = runcli.parse_args([x.replace("$MAX_PLAN_USD", "9") for x in c["argv"]])
             self.assertEqual(a.driver, "claude")
             self.assertEqual(a.suite_id, "m0")
             self.assertEqual(a.seed, 1000)
@@ -189,7 +236,8 @@ class DryRuns(unittest.TestCase):
         import run
         with tempfile.TemporaryDirectory() as d:
             sub = {"$CLAUDE_BIN": "claude", "$KLATCH_BIN": os.path.join(d, "klatch"), "$KLATCH_COMMIT": "abc",
-                   "$LOGS_DIR": os.path.join(d, "logs"), "$APPROVAL_FILE": os.path.join(d, "none.json")}
+                   "$LOGS_DIR": os.path.join(d, "logs"), "$APPROVAL_FILE": os.path.join(d, "none.json"),
+                   "$PLAN_SPEND_FILE": os.path.join(d, "plan-spend.json"), "$MAX_PLAN_USD": "100"}
             for c in m0_plan.commands():
                 argv = [sub.get(x, x) for x in c["dry_argv"]] + ["--results-dir", os.path.join(d, "results"), "--tmp-root", d]
                 out = io.StringIO()
@@ -263,13 +311,28 @@ class ApprovalTemplate(unittest.TestCase):
 
     def test_a_filled_copy_loads(self):
         t = self.template()
-        t.update(approved_by="x", approved_on="2026-12-05", expires_on="2999-01-01", suite_budget_usd=100.0, per_run_cap_usd=6.0)
+        t.update(approved_by="x", approved_on="2026-12-05", expires_on="2999-01-01", suite_budget_usd=100.0, per_run_cap_usd=6.0,
+                 plan_budget_usd=250.0)
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "approval.json")
             with open(p, "w") as f:
                 json.dump(t, f)
             got = approval.load(p, "claude-haiku-4-5-20251001", None, None, None)
         self.assertEqual(got["suite_usd"], 100.0)
+        self.assertEqual(got["plan_usd"], 250.0)
+
+    def test_template_carries_the_plan_budget_field_unfilled(self):
+        t = self.template()
+        self.assertIn("plan_budget_usd", t)
+        self.assertNotIsInstance(t["plan_budget_usd"], (int, float))
+        self.assertIn("plan_budget_usd", approval.OPTIONAL)
+        filled = dict(t, approved_by="x", approved_on="2026-12-05", expires_on="2999-01-01", suite_budget_usd=100.0, per_run_cap_usd=6.0)
+        with tempfile.TemporaryDirectory() as d:  # every other field filled, the plan budget left as the template has it: refused
+            p = os.path.join(d, "approval.json")
+            with open(p, "w") as f:
+                json.dump(filled, f)
+            with self.assertRaises(approval.ApprovalError):
+                approval.load(p, "claude-haiku-4-5-20251001", None, None, None)
 
     def test_out_flag_writes_only_the_template_and_refuses_to_overwrite(self):
         with tempfile.TemporaryDirectory() as d:
