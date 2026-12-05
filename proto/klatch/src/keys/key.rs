@@ -55,13 +55,6 @@ pub(crate) fn push_hex(out: &mut String, bytes: &[u8]) {
     }
 }
 
-/// `bytes` as hex in a buffer that is wiped when dropped.
-pub(crate) fn hex_secret(bytes: &[u8]) -> Zeroizing<String> {
-    let mut s = Zeroizing::new(String::with_capacity(bytes.len() * 2));
-    push_hex(&mut s, bytes);
-    s
-}
-
 /// Read at most `cap` bytes of secret material from `r` into a buffer that is wiped when dropped. The buffer is sized
 /// once up front, so growing it never leaves an unwiped copy of the first part behind (what `std::fs::read` does).
 /// More than `cap` bytes is an error, not a truncation.
@@ -145,9 +138,12 @@ mod tests {
     }
 
     #[test]
-    fn hex_secret_is_lowercase_two_digits_per_byte() {
-        assert_eq!(hex_secret(&[0x00, 0x0f, 0xa5, 0xff]).as_str(), "000fa5ff");
-        assert_eq!(hex_secret(&[]).as_str(), "");
+    fn push_hex_is_lowercase_two_digits_per_byte() {
+        let mut s = String::new();
+        push_hex(&mut s, &[0x00, 0x0f, 0xa5, 0xff]);
+        assert_eq!(s, "000fa5ff");
+        push_hex(&mut s, &[]);
+        assert_eq!(s, "000fa5ff");
     }
 
     #[test]

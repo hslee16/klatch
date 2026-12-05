@@ -6,7 +6,7 @@
 //! with no display) fails instead of waiting for someone who is not there (#383).
 
 use crate::keys::source::check_name;
-use crate::keys::{Error, KEY_LEN, Key, KeySource, hex_secret};
+use crate::keys::{Error, KEY_LEN, Key, KeySource, push_hex};
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -261,7 +261,9 @@ fn said(out: &Output) -> String {
 
 /// The key as hex, in a buffer wiped when dropped (#2248).
 fn hex(bytes: &[u8]) -> Zeroizing<String> {
-    hex_secret(bytes)
+    let mut s = Zeroizing::new(String::with_capacity(bytes.len() * 2));
+    push_hex(&mut s, bytes);
+    s
 }
 
 fn unhex(s: &str) -> Option<Key> {
