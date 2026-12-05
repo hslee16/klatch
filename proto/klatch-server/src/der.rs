@@ -123,6 +123,39 @@ pub fn next_update_of(crl: &[u8]) -> Result<i64, TimeError> {
     }
 }
 
+/// The `thisUpdate` of a CRL (seconds since the Unix epoch), under the same rules as [`next_update_of`] (#2254): a reload
+/// compares it with the one in force so an older list is not swapped in.
+pub fn this_update_of(crl: &[u8]) -> Result<i64, TimeError> {
+    let (_, rest) = after_issuer(crl).ok_or(TimeError::Unreadable)?;
+    let (tag, content, _) = tlv(rest).ok_or(TimeError::Unreadable)?;
+    checked_time(tag, content)
+}
+
+/// How many certificates the CRL lists as revoked (#2254), or `None` when the revoked list is not well formed. After
+/// `thisUpdate` (and `nextUpdate`, when there is one) come the optional `revokedCertificates` (a SEQUENCE of SEQUENCEs)
+/// and the extensions. A fixed walk, no recursion, nothing allocated; a serial is never read, only counted.
+pub fn revoked_count_of(crl: &[u8]) -> Option<usize> {
+    let (_, rest) = after_issuer(crl)?;
+    let (_, _, rest) = tlv(rest)?;
+    let rest = match tlv(rest) {
+        Some((UTC_TIME | GENERALIZED_TIME, _, after)) => after,
+        _ => rest,
+    };
+    let Some((SEQUENCE, mut list, _)) = tlv(rest) else {
+        return Some(0);
+    };
+    let mut count = 0usize;
+    while !list.is_empty() {
+        let (tag, _, after) = tlv(list)?;
+        if tag != SEQUENCE {
+            return None;
+        }
+        count += 1;
+        list = after;
+    }
+    Some(count)
+}
+
 fn missing_or_unreadable(rest: &[u8]) -> TimeError {
     if rest.is_empty() {
         TimeError::MissingNextUpdate

@@ -150,7 +150,7 @@ pub(super) enum PolicyAct {
 }
 
 pub(super) enum ScrubAct {
-    Add { name: String, term: Vec<String> },
+    Add { name: String },
     Remove { name: String },
     List,
 }
@@ -298,7 +298,7 @@ impl From<AdminCmd> for Route {
             }
             C::Cap { label } => Route::policy(PolicyAct::Cap { label }),
             C::Chain { levels } => Route::policy(PolicyAct::Chain { levels }),
-            C::ScrubAdd { name, term } => Route::scrub(ScrubAct::Add { name, term }),
+            C::ScrubAdd { name, .. } => Route::scrub(ScrubAct::Add { name }),
             C::ScrubRemove { name } => Route::scrub(ScrubAct::Remove { name }),
             C::ScrubList => Route::scrub(ScrubAct::List),
             C::InitPassphrase => Route::Gate(GateAct::Init),

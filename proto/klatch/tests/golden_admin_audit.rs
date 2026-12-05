@@ -92,7 +92,7 @@ fn acts(h: &Home) -> Vec<(Vec<String>, Vec<String>)> {
         t(&["cap", "internal"], &[]),
         t(&["canary", "r"], &[]),
         t(&["canary-retire", "r"], &[]),
-        t(&["scrub-add", "n", "quokka"], &[]),
+        t(&["scrub-add", "n"], &["quokka"]),
         t(&["scrub-list"], &[]),
         t(&["scrub-remove", "n"], &[]),
         t(&["seal-label", "private"], &[]),

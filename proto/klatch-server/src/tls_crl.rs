@@ -42,7 +42,7 @@
 //!   CRL whose issuer is in no CA of the file (#1614).
 //! - The whole chain is checked, the trust anchor excepted (rustls's default).
 
-use crate::der::{TimeError, issuer_of, next_update_of};
+use crate::der::{TimeError, issuer_of, next_update_of, revoked_count_of, this_update_of};
 use crate::shown_path::shown_path;
 use anyhow::{Result, bail};
 use rustls_pki_types::CertificateRevocationListDer;
@@ -119,6 +119,81 @@ pub(crate) fn read_crls_as(
         eprintln!("{line}");
     }
     Ok((crls, earliest))
+}
+
+/// What a reload compares between the CRL in force and the file it reads (#2254): per issuer, the `thisUpdate` and the
+/// number of revoked certificates. Never a serial, never a name that could be logged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrlState {
+    /// The issuer name (its DER content), as webpki compares it.
+    pub issuer: Vec<u8>,
+    pub this_update: i64,
+    pub revoked: usize,
+}
+
+/// The states of the CRLs of a file that passed its checks (a CRL whose fields cannot be read is not here: such a file is
+/// refused before this is called).
+pub fn states_of(crls: &[CertificateRevocationListDer<'static>]) -> Vec<CrlState> {
+    crls.iter()
+        .filter_map(|c| {
+            Some(CrlState {
+                issuer: issuer_of(c.as_ref())?.to_vec(),
+                this_update: this_update_of(c.as_ref()).ok()?,
+                revoked: revoked_count_of(c.as_ref())?,
+            })
+        })
+        .collect()
+}
+
+/// How a new CRL file goes backwards from the one in force.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rollback {
+    /// An issuer the CRL in force covers has no CRL in the file.
+    Dropped,
+    /// An issuer's CRL was issued before the one in force.
+    Older,
+    /// An issuer's CRL lists fewer revoked certificates than the one in force: some would be un-revoked.
+    Smaller,
+}
+
+impl Rollback {
+    /// What went wrong, in fixed words (no file content).
+    fn words(self) -> &'static str {
+        match self {
+            Rollback::Dropped => "has no CRL for an issuer the CRL in force covers",
+            Rollback::Older => "was issued before the CRL in force (an older thisUpdate)",
+            Rollback::Smaller => "lists fewer revoked certificates than the CRL in force",
+        }
+    }
+}
+
+/// Whether `new` goes backwards from `in_force`, for any issuer the CRL in force covers. A new issuer is fine, so is a
+/// newer or equal `thisUpdate` with at least as many revoked certificates. The worst case is returned first (a dropped
+/// issuer, then an older list, then a smaller one). A restart is what takes such a file on purpose: at start nothing is in
+/// force.
+pub fn rollback(in_force: &[CrlState], new: &[CrlState]) -> Option<Rollback> {
+    let mut found = None;
+    for old in in_force {
+        let Some(now) = new.iter().find(|n| n.issuer == old.issuer) else {
+            return Some(Rollback::Dropped);
+        };
+        if now.this_update < old.this_update {
+            found = Some(Rollback::Older);
+        } else if now.revoked < old.revoked && found.is_none() {
+            found = Some(Rollback::Smaller);
+        }
+    }
+    found
+}
+
+/// The refusal of a reload that goes backwards, in words that name the file (escaped) and the way it goes back, never a
+/// serial. The marker `goes backwards` is what the reload classifies on.
+pub fn rollback_error(path: &Path, why: Rollback) -> anyhow::Error {
+    anyhow::anyhow!(
+        "the client CRL file {} goes backwards: it {}; the CRL in force stays. Restart the server to take such a file on purpose",
+        shown_path(path),
+        why.words()
+    )
 }
 
 /// A reloaded file whose earliest `nextUpdate` has passed while the CRLs in force are still in date (see [`Stage`]).

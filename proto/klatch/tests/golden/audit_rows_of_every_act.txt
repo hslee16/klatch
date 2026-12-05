@@ -98,7 +98,8 @@ a canary is planted in r; a copy of it anywhere else pauses that room
 the canary of r is retired
 (ended: ok)
 
-### $ klatch admin scrub-add n quokka
+### $ klatch admin scrub-add n
+scrub term (typed, not shown): 
 rule n now refuses its term in rooms below the agent cap
 (ended: ok)
 

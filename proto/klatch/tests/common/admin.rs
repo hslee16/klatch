@@ -46,7 +46,7 @@ pub fn admin_table(h: &Home) -> Vec<(&'static str, Vec<String>)> {
         ("chain", s(&["chain", "a,b"])),
         ("canary", s(&["canary", "r"])),
         ("canary-retire", s(&["canary-retire", "r"])),
-        ("scrub-add", s(&["scrub-add", "n", "quokka"])),
+        ("scrub-add", s(&["scrub-add", "n"])),
         ("scrub-remove", s(&["scrub-remove", "n"])),
         ("scrub-list", s(&["scrub-list"])),
         ("recovery", s(&["recovery"])),
