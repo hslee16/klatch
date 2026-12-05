@@ -284,7 +284,8 @@ fn unhex(reply: &[u8]) -> Option<Key> {
         return None;
     }
     let mut out = Zeroizing::new([0u8; KEY_LEN]);
-    for (o, pair) in out.iter_mut().zip(s.chunks_exact(2)) {
+    let (pairs, _) = s.as_chunks::<2>();
+    for (o, pair) in out.iter_mut().zip(pairs) {
         *o = nibble(pair[0])? << 4 | nibble(pair[1])?;
     }
     Key::from_slice(&*out)
@@ -425,7 +426,7 @@ mod tests {
             let mut s = "a".repeat(64 - 2);
             s.insert(at, '\u{e9}');
             assert_eq!(s.len(), 64);
-            let err = reply_gives(&format!("'{s}'")).err().expect("a key?");
+            let err = reply_gives(&format!("'{s}'")).expect_err("a key?");
             assert!(err.contains("is not a 32-byte key"), "{err}");
             assert!(!err.contains('\u{e9}'), "the reply was echoed: {err}");
         }
