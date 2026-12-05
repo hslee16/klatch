@@ -53,6 +53,7 @@ import metricver
 import planspend
 import preregister
 import runidentity
+import heldout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -148,6 +149,7 @@ class Suite:
             "schema": schema.SCHEMA_VERSION, "run_id": run_id, "milestone": a.suite_id, "scenario": self.fx.name,
             "topology": self.fx.topology, "arm": arm, "arm_text_version": a.arm_text_version,
             "metric_version": metricver.METRIC_VERSION, "preregistration": a.prereg,
+            "heldout": bool(getattr(a, "heldout_run", False)),
             **runidentity.identity(a, self.fx, arm, seed), "seed": seed, "valid": True,
             "supersedes": a.supersedes.strip() if a.supersedes else None,
             "models": {"agent": a.model or self.driver.name, "roles": a.roles_model if roles_mod.is_role_arm(arm) else None,
@@ -193,6 +195,8 @@ class Suite:
                 "budget_approved_in": a.budget_approved_in, "budget_approval": a.approval, "preregistration": a.prereg, "planned": len(self.plan), "executed": self.executed,
                 "spent_usd": round(self.spent, 6), "cap_hit": self.cap_hit, "not_run": list(not_run),
                 "started": started, "ended": ended}
+        if getattr(a, "heldout_run", False):
+            meta["heldout"] = True  # only a held-out suite says so: the frozen oracle of dev suites is unchanged
         plan = getattr(a, "plan_ledger", None)
         if plan:
             meta["plan_cap"] = {"max_usd": plan.max_usd, "spend_file": plan.path}
@@ -491,6 +495,10 @@ def _fake_driver(a, fx):
 def main(argv=None):
     a = parse_args(argv if argv is not None else sys.argv[1:])
     a.arm_list = [x for x in a.arm.split(",") if x]
+    problem = heldout.problem(a)
+    if problem:
+        return _refuse(problem)
+    heldout.apply(a)
     problem = _usage_problem(a)
     if problem:
         return _refuse(problem)

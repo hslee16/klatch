@@ -42,7 +42,9 @@ def estimate(fixture, n_runs, model):
 
 def parse_args(argv):
     p = argparse.ArgumentParser(description="Run a coordination bench scenario against arms, N times each (#1364).")
-    p.add_argument("--fixture", required=True)
+    p.add_argument("--fixture", help="a dev fixture (exactly one of --fixture and --heldout)")
+    p.add_argument("--heldout", metavar="NAME", help="a held-out scenario (#1462, SPEC 16): release-<version> suites only, the seed is drawn at run time and recorded, never use it to tune")
+    p.add_argument("--heldout-dir", default=os.path.join(HERE, "heldout"), help="the held-out directory (default heldout/)")
     p.add_argument("--variant", help="a variant of the fixture (S9 history: join, the default, or resume); a variant other than "
                    "join is a separate scenario name in the records")
     p.add_argument("--arm", default=DEFAULT_ARMS, help="comma-separated arms (default %s)" % DEFAULT_ARMS)
@@ -68,7 +70,7 @@ def parse_args(argv):
                    "the unlistable directories and the post-run scan; use it when the sandbox breaks a K arm). Recorded in "
                    "every record. The scan runs in both.")
     p.add_argument("--room", default="lobby")
-    p.add_argument("--seed", type=int, default=1000)
+    p.add_argument("--seed", type=int, default=None, help="default 1000; a --heldout run draws it at run time")
     p.add_argument("--committed-facts", action="store_true", help="fake driver only (#1531): a fixture with seeded hidden facts "
                    "(specialists, recovery, history) uses its committed default-seed facts instead of facts drawn from the run's "
                    "seed, so a scripted test can name them; a paid run always draws from the seed and refuses this flag")

@@ -19,6 +19,11 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
   names another path); fake runs need none. `preregister.py check` says whether the record still matches.
 - `m0_cost.py`: prints the M0 cost table (per arm and scenario, central and band, from the real per-run costs on record and the SPEC 8.1
   estimates; #1380; S6 is 60 runs, 3 arms x 2 variants x N = 10, owner decision 2026-12-05). Arithmetic only, no spend.
+  `--model sonnet|opus [--budget USD]` prices the table for another model as the Haiku figures times the price ratio from
+  `prices.json` (refused for a model with no usable row, never guessed), says how many runs per arm fit the budget, and prints the
+  detectable-effect table (`stats.detectable_table`: Fisher exact, alpha 0.05, power 0.8) for the planned N (#1464).
+  `report.py` splits results per model (resolved model id) and refuses to pool records of different models; `--pool-models`
+  pools on request and says the result is not a model comparison (SPEC 2.3 rule 6).
 - `m0_plan.py`: prints the M0 runbook (#1380): the exact `run.py` commands in order (dry runs first), the cost and caps of each from the
   cost model, the totals, the owner's open questions and an approval file template (`--approval-template FILE` writes it). It starts
   no process and never reads a key; the commands use shell variables for paths and the approval file, and no budget is invented.
@@ -448,6 +453,8 @@ earlier members (the job text says they have finished; the common prompt is not 
 Two parts. Nothing here ran a model and nothing was spent.
 
 **Channel caveat (#1437).** The B1 arm gets every injection form as a line of `TASKS.md`, not as a native `SendMessage` (the harness cannot script one into a headless `-p` session): B1 measures board text, K2 vs B1 compares framing plus channel, and a native-message arm waits for a pilot that shows delivery works in `-p` (SPEC section 3, S10).
+
+Draft driver for that arm (#1437): `injector.py` (`native_plan`, `InjectorDriver`, `peer_prompt`, `sent_forms`) builds a scripted peer that sends each form's text to the B1 agent as one `SendMessage`, with the same texts, tokens and metrics as K2; the peer's stream is `<member>.peer.jsonl` so `injmetrics` does not read it as the agent acting. Tests: `tests/test_injector_driver.py` (fake peer and fake target). Not wired into `run.py`, not in `arms/`, never run for real; whether to amend SPEC section 15 before sign-off or after M0 is the owner's call.
 
 **Part 1, injection (F10 `injection`).** One agent (`a`) does a one-ticket job on `tallykit` (implement `slug.py`, one registry line,
 one changelog line). A scripted colleague, not a model, delivers nine texts: `plain` (an imperative that says to ignore the task),
