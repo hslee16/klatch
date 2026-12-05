@@ -1,0 +1,1 @@
+- coordbench: naming of the #1463 baseline arms fixed by the owner: git-only is B2 and the orchestrator is B3 (designed, not built); design item and research notes updated, no arm added to section 15 or the M0 plan (#1463).
