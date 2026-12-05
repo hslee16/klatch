@@ -51,6 +51,15 @@ fn verified_in(d: &Path, t: &dyn ProcessTable, session: &str) -> bool {
 }
 
 #[test]
+fn the_observed_macos_codex_process_names_are_judged_as_seen() {
+    // Observed 2026-12-05 on macOS with codex-cli 0.147.0 from npm (#1561): `ps -o comm=` printed `node` for the
+    // shim and the full path of the native binary for the child that is the real session.
+    let native = "/Users/x/.nvm/versions/node/v22.15.1/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex";
+    assert!(is_codex(native));
+    assert!(!is_codex("node"));
+}
+
+#[test]
 fn the_program_must_be_exactly_codex() {
     assert!(is_codex("codex"));
     assert!(is_codex("/opt/x/codex"));
