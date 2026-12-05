@@ -18,7 +18,7 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
   still `TO DECIDE`. `run.py --driver claude` refuses a paid run without a record that still matches (`--preregistration FILE`
   names another path); fake runs need none. `preregister.py check` says whether the record still matches.
 - `m0_cost.py`: prints the M0 cost table (per arm and scenario, central and band, from the real per-run costs on record and the SPEC 8.1
-  estimates; #1380; S6 is 60 runs, 3 arms x 2 variants x N = 10, owner decision 2026-12-05). Arithmetic only, no spend.
+  estimates (SPEC section 15 is the M0 scope and SPEC 8.1 is superseded for M0, #2215); #1380; S6 is 60 runs, 3 arms x 2 variants x N = 10, owner decision 2026-12-05). Arithmetic only, no spend.
   `--model sonnet|opus [--budget USD]` prices the table for another model as the Haiku figures times the price ratio from
   `prices.json` (refused for a model with no usable row, never guessed), says how many runs per arm fit the budget, and prints the
   detectable-effect table (`stats.detectable_table`: Fisher exact, alpha 0.05, power 0.8) for the planned N (#1464).

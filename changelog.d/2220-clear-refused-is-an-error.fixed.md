@@ -1,0 +1,1 @@
+- On Linux, deleting a key (a revoke) now reports an error when the secret service exits silently and the item is still there (KeePassXC does this), instead of claiming success (#2220).

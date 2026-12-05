@@ -14,6 +14,10 @@ use std::time::{Duration, Instant};
 /// How long one `secret-tool` call may take. A healthy call is a few milliseconds; this only ends a hang.
 const CALL_LIMIT: Duration = Duration::from_secs(10);
 
+/// What the error of a call that was ended at the limit says, so a hang can be told from other failures (the same
+/// words as the message in `run_program`, which is written out there for the echo guard; a test holds them together).
+const HUNG: &str = "did not answer within";
+
 /// The service name every klatch key is stored under.
 const SERVICE: &str = "klatch";
 
@@ -84,8 +88,18 @@ impl SecretService {
     }
 
     /// Run `secret-tool` with `input` on standard input (never a terminal) and wait at most the limit for it.
+    ///
+    /// A call that hangs may be a provider blocked on a dialog behind a locked or unexposed collection (KeePassXC does
+    /// this, #2219), and the bus still answers the `Locked` property then. So after a hang the state is asked, and a
+    /// locked or missing collection is reported as locked, as a silent miss would be (#561); otherwise a hang would
+    /// read as "no service" and the caller would fall back to a key file behind a locked keyring. A hang with the
+    /// collection unlocked (a prompt waiting for a person) stays the "did not answer" failure.
     fn run(&self, args: &[&str], input: Option<&[u8]>) -> Result<Output, Error> {
-        self.run_program(Tool::SecretTool, args, input)
+        let got = self.run_program(Tool::SecretTool, args, input);
+        if matches!(&got, Err(Error::Store(m)) if m.contains(HUNG)) {
+            self.require_readable()?;
+        }
+        got
     }
 
     /// What a silent failure of `secret-tool` hides. A lookup or a clear that finds nothing, and one that cannot
@@ -131,6 +145,42 @@ impl SecretService {
             )),
             _ => Ok(()),
         }
+    }
+
+    /// After a silent `clear` on an unlocked collection: is the item really gone? A missing item and a provider that
+    /// refuses to delete (KeePassXC 2.7.10 exits 1 silently and keeps the item, #2220) look the same, so the service's
+    /// `SearchItems` is asked over D-Bus; a match left in either the unlocked or the locked list is a failed revoke.
+    /// When `busctl` is missing or its answer is not understood the state is unknown and the clear stays a success, as
+    /// before, so this only ever turns a false success into an error.
+    fn require_gone(&self, name: &str) -> Result<(), Error> {
+        let args = [
+            "--user",
+            "call",
+            "org.freedesktop.secrets",
+            "/org/freedesktop/secrets",
+            "org.freedesktop.Secret.Service",
+            "SearchItems",
+            "a{ss}",
+            "2",
+            "service",
+            &self.service,
+            "name",
+            name,
+        ];
+        let Ok(out) = self.run_program(Tool::Busctl, &args, None) else {
+            return Ok(());
+        };
+        if out.status.success()
+            && let Some(left) = search_matches(&String::from_utf8_lossy(&out.stdout))
+            && left > 0
+        {
+            return Err(Error::Store(
+                "the secret service refused to delete the key: `secret-tool clear` exited silently and the \
+                 item is still there, so the key was not revoked"
+                    .into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Run `program` with `input` on standard input (never a terminal) and wait at most the limit for it.
@@ -182,6 +232,24 @@ impl SecretService {
     }
 }
 
+/// How many items a `SearchItems` reply from `busctl` lists, unlocked and locked together: the reply prints as
+/// `aoao 1 "/path" 0` (a count, that many paths, then the same for the locked list). `None` when it is not that shape.
+fn search_matches(text: &str) -> Option<usize> {
+    let mut words = text.split_whitespace();
+    if words.next()? != "aoao" {
+        return None;
+    }
+    let mut total = 0;
+    for _ in 0..2 {
+        let n: usize = words.next()?.parse().ok()?;
+        for _ in 0..n {
+            words.next()?;
+        }
+        total += n;
+    }
+    Some(total)
+}
+
 /// What the command said on standard error, flattened to one line for a message (it never holds the secret).
 fn said(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr)
@@ -228,7 +296,14 @@ impl KeySource for SecretService {
             };
         }
         if out.stdout.is_empty() {
-            return Ok(None);
+            // exit 0 means the item exists; a missing item exits 1 (measured on gnome-keyring, KWallet and KeePassXC).
+            // An empty secret is an item whose secret was lost (KWallet killed with SIGKILL, #2221), not a missing key,
+            // so it is refused: "no key" would let a command make a second key for an existing store.
+            return Err(Error::Bad(format!(
+                "secret service item {} exists but its secret is empty (the keyring lost it, for example after a \
+                 crash); restore the key from its recovery code, or remove the item, then try again",
+                crate::domain::shown(name)
+            )));
         }
         unhex(&String::from_utf8_lossy(&out.stdout))
             .map(|b| Some(Key::from_bytes(b)))
@@ -265,7 +340,10 @@ impl KeySource for SecretService {
         // is just as silent and the key is still there, so a revoke must not report success (#561)
         match said(&out) {
             _ if out.status.success() => Ok(()),
-            m if m.is_empty() => self.require_readable(),
+            m if m.is_empty() => {
+                self.require_readable()?;
+                self.require_gone(name)
+            }
             m => Err(Error::Store(format!("secret-tool: {m}"))),
         }
     }
@@ -436,6 +514,73 @@ mod tests {
         assert!(matches!(svc.delete("store-a"), Err(Error::Locked(_))));
     }
 
+    /// The limit for the tests of a call that hangs: long enough for a stand-in `busctl` to start on a loaded machine
+    /// (#1489), short enough that a hang costs seconds, not the production ten.
+    const HANG_LIMIT: Duration = Duration::from_secs(2);
+
+    /// A `secret-tool` that never answers and a `busctl` that says `bus_body`: KeePassXC with its database open but
+    /// locked, or not exposed, blocks every call on a prompt while the bus still answers the `Locked` property (#2219).
+    fn hanging_with_bus(bus_body: &str) -> (SecretService, crate::store::test_dir::TestDir) {
+        let (svc, dir) = with_fake("sleep 60", HANG_LIMIT);
+        install_busctl(&dir, bus_body);
+        (svc, dir)
+    }
+
+    #[test]
+    fn a_call_that_hangs_on_a_locked_keyring_is_a_locked_error_not_a_service_that_does_not_answer()
+    {
+        // Measured against KeePassXC 2.7.10 (#2219): `Locked` is `b true` and every secret-tool call blocks. A hang
+        // that was reported as "did not answer" made `detect` return none and the key source fell back to a key
+        // file, the fallback #561 says a locked keyring must never get.
+        let (svc, _dir) = hanging_with_bus("echo 'b true'");
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Locked(m)) if m.contains("locked") && m.contains("no new key")),
+            "{got:?}"
+        );
+        let key = Key::from_bytes([1; KEY_LEN]);
+        assert!(matches!(svc.put("store-a", &key), Err(Error::Locked(_))));
+        assert!(matches!(svc.delete("store-a"), Err(Error::Locked(_))));
+    }
+
+    #[test]
+    fn a_call_that_hangs_with_no_default_collection_is_a_locked_error_too() {
+        // KeePassXC with the database unlocked but no group exposed (measured, #2219): no alias, and the same hang
+        let (svc, _dir) = hanging_with_bus(GONE_KDE_KEEPASS);
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Locked(m)) if m.contains("no default collection")),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn a_hang_on_a_locked_keyring_is_a_service_that_answers_so_there_is_no_key_file_fallback() {
+        let (path, dir) = fake("sleep 60");
+        install_busctl(&dir, "echo 'b true'");
+        let svc = SecretService {
+            service: "klatch-unit".into(),
+            path: Some(path),
+            limit: HANG_LIMIT,
+            prefetched: Default::default(),
+        }
+        .probe("store-a");
+        let svc = svc.expect("a locked keyring is a service that is there; detect must keep it");
+        assert!(matches!(svc.get("store-a"), Err(Error::Locked(_))));
+    }
+
+    #[test]
+    fn a_hang_on_an_unlocked_keyring_stays_a_failure_to_answer() {
+        // an unlocked collection that still blocks is a prompt waiting for a person (KeePassXC's Access Request,
+        // #2219); nothing says locked, so it stays the "did not answer" error it was
+        let (svc, _dir) = hanging_with_bus("echo 'b false'");
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Store(m)) if m.contains("did not answer")),
+            "{got:?}"
+        );
+    }
+
     #[test]
     fn a_silent_miss_on_an_unlocked_keyring_is_still_no_key() {
         let (svc, _dir) = with_fake_bus("echo 'b false'");
@@ -457,6 +602,44 @@ mod tests {
         assert!(matches!(svc.delete("store-a"), Err(Error::Locked(_))));
         let (svc2, _dir2) = with_fake_bus("echo 'b false'");
         svc2.delete("store-a").unwrap();
+    }
+
+    /// A `busctl` for an unlocked collection whose `SearchItems` answers `found` (what it printed for KeePassXC, #2220).
+    fn unlocked_with_search(found: &str) -> (SecretService, crate::store::test_dir::TestDir) {
+        with_fake_bus(&format!(
+            "case \"$*\" in *SearchItems*) echo '{found}';; *) echo 'b false';; esac"
+        ))
+    }
+
+    #[test]
+    fn a_clear_that_exits_silently_while_the_item_is_still_there_is_an_error_not_success() {
+        // KeePassXC 2.7.10 (measured, #2220): `secret-tool clear` of an existing item exits 1 with no output and the
+        // item stays, which looks exactly like clearing a missing one
+        let (svc, _dir) =
+            unlocked_with_search("aoao 1 \"/org/freedesktop/secrets/collection/k/1\" 0");
+        let got = svc.delete("store-a");
+        assert!(
+            matches!(&got, Err(Error::Store(m)) if m.contains("still")),
+            "{got:?}"
+        );
+        // a match that sits in a locked collection counts too
+        let (svc, _dir) =
+            unlocked_with_search("aoao 0 1 \"/org/freedesktop/secrets/collection/k/1\"");
+        assert!(matches!(svc.delete("store-a"), Err(Error::Store(_))));
+    }
+
+    #[test]
+    fn a_clear_that_exits_silently_with_nothing_left_is_a_missing_item_and_fine() {
+        let (svc, _dir) = unlocked_with_search("aoao 0 0");
+        svc.delete("store-a").unwrap();
+    }
+
+    #[test]
+    fn a_clear_whose_leftover_cannot_be_read_stays_a_quiet_success_as_before() {
+        for found in ["something else", ""] {
+            let (svc, _dir) = unlocked_with_search(found);
+            svc.delete("store-a").unwrap();
+        }
     }
 
     #[test]
@@ -578,6 +761,21 @@ mod tests {
         let (svc, _dir) = with_fake("echo 'Cannot connect' >&2; exit 1", CALL_LIMIT);
         assert!(matches!(svc.get("store-a"), Err(Error::Store(_))));
         assert!(matches!(svc.delete("store-a"), Err(Error::Store(_))));
+    }
+
+    #[test]
+    fn an_item_that_exists_with_an_empty_secret_is_a_bad_key_not_no_key() {
+        // KWallet killed with SIGKILL keeps the item and loses its secret (measured, #2221): `lookup` exits 0 and
+        // prints nothing. Reading that as "no key" would let a command make a second key for an existing store.
+        let (svc, _dir) = with_fake("exit 0", CALL_LIMIT);
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Bad(m)) if m.contains("empty") && m.contains("store-a")),
+            "{got:?}"
+        );
+        // a hit that is not empty but is not a key stays the error it was
+        let (svc, _dir) = with_fake("echo abcd", CALL_LIMIT);
+        assert!(matches!(svc.get("store-a"), Err(Error::Bad(_))));
     }
 
     #[test]

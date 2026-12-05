@@ -34,7 +34,7 @@ Both pages say separate sessions can pass findings to each other with cross-sess
 ### What a team can do natively today, in one list
 
 1. Separate sessions with `SendMessage` and `ListAgents` (needs Claude Code 2.1.248 or later; SPEC 2.2, documented in cross-session-messaging.md). Works under `-p`. This is B1.
-2. One session with subagents through the Agent tool, up to three layers deep, results returned to the caller. Works under `-p` (stated for nested subagents; the top level is the same mechanism). Not an N-sessions shape. This is the orchestrator candidate.
+2. One session with subagents through the Agent tool, up to three layers deep, results returned to the caller. Works under `-p` (stated for nested subagents; the top level is the same mechanism). Not an N-sessions shape. This is the orchestrator candidate, arm B3 (owner naming of 2026-12-05: git-only is B2, orchestrator is B3).
 3. Agent teams with a shared task list and direct teammate messaging. Interactive sessions only. Not runnable by the harness.
 4. Plain git and shell, which every arm has. This is the drafted B2 text.
 

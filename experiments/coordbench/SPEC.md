@@ -641,13 +641,28 @@ Fixed across the arms of one scenario and one milestone, and written into every 
   or corrupt file is refused (exit 2) and never reset, and calls that share a suite id are all kept in `suite.json` (`calls`).
   A file with `plan_budget_usd` makes both flags required for a paid run; the owner sets the figure after the pilot.
 
-### 8.1 Cost model (planning figures, to be replaced by a measured pilot)
+### 8.1 Cost model (for M0 superseded by section 15; the old table below is historical)
 
-These are assumptions to size the request, not measurements. They come from the earlier Haiku runs (a two to four agent
-exchange cost about $0.10 to $0.65: RESEARCH-NOTES 22, 25, 32) scaled by team size and task size. A Sonnet run is assumed to
-cost about 3 times a Haiku run (the model price ratio); a pilot replaces that.
+For M0 this subsection is superseded by section 15 (owner decision 2026-12-05, #2215). Section 15 is the M0 scope: 290 runs
+(S1 40, S2 80, S3 40, S4 30, S6 60, S10 40), and S5 is not in M0 (it is built, and joins a later suite). The M0 figures are
+computed, not typed from a table: `python3 experiments/coordbench/m0_cost.py` prints them from the real per-run costs on record
+(the S1 anchor pilot) and the planning figures of `cost_model.json`, with a low and high band per cell; `--model sonnet` scales
+them by the price ratio in `prices.json`. A test (`tests/test_m0_totals_agree.py`) fails if the totals stated here, in section
+12 or in the `m0_plan.py` owner questions differ from what `m0_cost.py` computes.
 
-M0 cells (arms in the per-scenario table, K3 and S7 to S10 excluded), N = 10 per arm:
+- Haiku, as planned for M0: 290 runs, central 197.11 USD, band 87.88 to 370.88 USD (`m0_cost.py`).
+- Sonnet, if the same suite also runs on it (3 times the Haiku figure, `prices.json`): 290 runs, central 591.32 USD, band 263.64 to 1112.65 USD (`m0_cost.py --model sonnet`).
+- Per-run and suite caps for M0 are those of the scenario files and `m0_plan.py` (a suite cap is 1.25 times the planning figure of
+  its call); the plan-wide cap is the owner's `plan_budget_usd` (section 8 and 15.9). They are proposals for the human to change.
+
+#### Historical planning figures (superseded for M0)
+
+Kept as the figures the first request was sized from, not as the M0 plan: they omit S10, count S2 at N = 10, include S5, and use
+$2.00 a run for S1 where the anchor pilot measured about $0.78. They are assumptions, not measurements, from the earlier Haiku
+runs (a two to four agent exchange cost about $0.10 to $0.65: RESEARCH-NOTES 22, 25, 32) scaled by team size and task size; a
+Sonnet run was assumed to cost about 3 times a Haiku run.
+
+The historical cells (K3 and S7 to S10 excluded), N = 10 per arm:
 
 | Scenario | Arms at M0 | Assumed Haiku cost per run | Runs | Subtotal |
 |---|---|---|---|---|
@@ -659,10 +674,9 @@ M0 cells (arms in the per-scenario table, K3 and S7 to S10 excluded), N = 10 per
 | S6 (two variants, N = 10 each) | B0, B1, K2 | $0.80 | 60 | $48 |
 | Total | | | 250 | about $226 |
 
-So the planning range for an M0 on Haiku alone is $170 to $280, and about $510 to $840 if the same suite also runs on
-Sonnet. S2 at N = 20 adds about $24; the S2 T-clone topology adds about $24; S10 part 1 at N = 20 per arm adds a few
-dollars (single agent). Proposed caps: per run three times the assumed cost of its scenario (S1 $6, S2 and S4 and S5
-$1.80, S3 and S6 $2.40); suite cap 1.25 times the approved estimate. These are proposals for the human to change.
+The historical planning range was $170 to $280 on Haiku alone (0.75 to 1.25 times the 250-run total). It is replaced by the band
+above. The historical proposed per-run caps were three times the assumed cost of the scenario (S1 $6, S2 and S4 and S5 $1.80, S3
+and S6 $2.40).
 
 ## 9. Thresholds
 
@@ -785,8 +799,10 @@ The S7 primary is tested (#1529, #1670): `report.py` takes each scenario's prima
 
 ## 12. Open questions for the human
 
-1. Budget: the range for M0 (planning range $170 to $280 on Haiku, $510 to $840 with Sonnet), the per-run caps and the suite
-   cap (section 8.1), and whether a measured pilot of one run per arm and scenario is approved first.
+1. Budget: the range for M0 (SPEC section 15 is the M0 scope: 290 runs, central 197.11 USD, band 87.88 to 370.88 USD on Haiku;
+   if the same suite also runs on Sonnet, 290 runs, central 591.32 USD, band 263.64 to 1112.65 USD;
+   figures from `m0_cost.py`, section 8.1), the per-run caps and the suite cap (`m0_plan.py`), and whether a measured pilot of
+   one run per arm and scenario is approved first.
 2. N per arm: 10 for M0 (20 for the cheap binary scenarios), 3 for the quick subset, 6 for S7, 3 for S8.
 3. Models: Haiku only for M0, or Haiku and Sonnet; Opus only for the adoption suite (#1376). Which dated ids.
 4. The B1 definition: proposed in section 3 and `arms/` by #1365 (cross-session messaging between named `-p` sessions plus
