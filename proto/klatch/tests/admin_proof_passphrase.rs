@@ -137,23 +137,20 @@ fn recover_works_when_the_store_key_is_lost() {
     std::fs::remove_dir_all(h.0.join("keys")).unwrap();
     std::fs::create_dir(h.0.join("keys")).unwrap();
     // a detached process cannot do it
-    let (ok, text) = detached(klatch_in(&h, &["recover".to_string(), code.clone()]), None);
+    let (ok, text) = detached(klatch_in(&h, &["recover".to_string()]), Some(&code));
     assert!(!ok, "{text}");
     assert!(text.contains("terminal"), "{text}");
     // a wrong code, or no typed confirmation, changes nothing
     let bad = run_on_pty(
-        admin_cmd(&h, &["recover", "KLATCH-AAAA-AAAA"]),
-        &["recover"],
+        admin_cmd(&h, &["recover"]),
+        &["KLATCH-AAAA-AAAA", "recover"],
     );
     assert!(!bad.ok(), "{}", bad.text);
-    let unconfirmed = run_on_pty(
-        klatch_in(&h, &["recover".to_string(), code.clone()]),
-        &["nope"],
-    );
+    let unconfirmed = run_on_pty(klatch_in(&h, &["recover".to_string()]), &[&code, "nope"]);
     assert!(!unconfirmed.ok(), "{}", unconfirmed.text);
     assert_has(&unconfirmed.text, &["not confirmed"]);
     // the right code and the typed confirmation put the key back
-    let ok = run_on_pty(klatch_in(&h, &["recover".to_string(), code]), &["recover"]);
+    let ok = run_on_pty(klatch_in(&h, &["recover".to_string()]), &[&code, "recover"]);
     assert!(ok.ok(), "{}", ok.text);
     assert_has(&ok.text, &["the key is back"]);
     // and the store is readable again, with its passphrase

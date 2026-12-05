@@ -538,6 +538,85 @@ fn a_fresh_crl_taken_at_a_reload_is_the_one_in_force_for_the_next_reload() {
     assert_eq!(r.count(OK), 1, "the expired file was taken:\n{log}");
 }
 
+/// Replace the CRL file by `pem`, by rename, as an operator does.
+fn put_pem(r: &Rig, pem: &str) {
+    let crl = r.crl.clone().unwrap();
+    let new = crl.with_extension("new");
+    write_file(&new, pem, 0o644);
+    std::fs::rename(&new, &crl).unwrap();
+}
+
+const DAY: u64 = 86_400;
+
+/// #2254: the CRL file the server started with was issued two days ago. A file issued three days ago is older than the
+/// one in force: it is refused (loudly), the old list stays, and a newer one is taken.
+#[test]
+fn a_reload_refuses_a_crl_issued_before_the_one_in_force_and_says_so_as_an_alert() {
+    let r = rig(true);
+    put_pem(&r, &r.client_ca.crl_pem_dated(&[], 3 * DAY, 30 * DAY));
+    let log = r.reload_until(FAILED, 1);
+    assert!(
+        log.contains("reload failed: client CRL file goes backwards"),
+        "{log}"
+    );
+    assert!(
+        log.contains("ALERT"),
+        "a refused rollback is an alert:\n{log}"
+    );
+    assert_eq!(r.count(OK), 0, "{log}");
+    assert_quiet(&log);
+    // the older file did not take effect: the client of a good serial still connects
+    let good = r.client_config(GOOD);
+    assert_eq!(get_status(r.server.addr, &good, "/nope").unwrap(), 404);
+    // a newer CRL then reloads
+    put_pem(&r, &r.client_ca.crl_pem_dated(&[], DAY, 30 * DAY));
+    r.reload_until(OK, 1);
+}
+
+/// #2254: a file that lists fewer revoked certificates than the one in force would un-revoke some (unknown status is
+/// allowed): it is refused, even when it is newer, and the revoked certificate stays refused.
+#[test]
+fn a_reload_refuses_a_crl_that_lists_fewer_revoked_certificates_and_the_revoked_one_stays_refused()
+{
+    let r = rig(true);
+    put_pem(&r, &r.client_ca.crl_pem_dated(&[REVOKED], DAY, 30 * DAY));
+    r.reload_until(OK, 1);
+    let revoked = r.client_config(REVOKED);
+    assert!(
+        get_status(r.server.addr, &revoked, "/nope").is_err(),
+        "the revoked client connected after the first reload"
+    );
+    // newer, valid, and empty: it would let the revoked certificate back in
+    put_pem(&r, &r.client_ca.crl_pem_dated(&[], 3600, 30 * DAY));
+    let log = r.reload_until(FAILED, 1);
+    assert!(
+        log.contains("reload failed: client CRL file goes backwards"),
+        "{log}"
+    );
+    assert!(log.contains("ALERT"), "{log}");
+    assert!(
+        get_status(r.server.addr, &r.client_config(REVOKED), "/nope").is_err(),
+        "the revoked client was let back in by a smaller CRL"
+    );
+    assert_quiet(&log);
+    // a list that keeps it and adds another is taken
+    put_pem(
+        &r,
+        &r.client_ca.crl_pem_dated(&[REVOKED, 4242], 60, 30 * DAY),
+    );
+    r.reload_until(OK, 2);
+}
+
+/// #2254: a failed reload of any kind is an ALERT line, not only a log line: the files on disk are not in force.
+#[test]
+fn any_failed_reload_is_an_alert_line() {
+    let r = rig(true);
+    rewrite_file(&r.files.ca, "no certificate in here\n", 0o644);
+    let log = r.reload_until(FAILED, 1);
+    assert!(log.contains("reload failed: client CA file"), "{log}");
+    assert!(log.contains("ALERT"), "a failed reload is an alert:\n{log}");
+}
+
 // The lapse of a CRL taken at a reload (a CRL due in 5 s, then past it) is tested with an injected clock in
 // `src/tls_crl_tests.rs` (#1704): a test that sleeps past a due time can flake on a slow runner.
 

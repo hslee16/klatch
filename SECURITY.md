@@ -11,19 +11,24 @@ Supported versions: the newest release only, the current practice and not a poli
 
 - **At rest.** The store is encrypted with SQLCipher (AES-256, authenticated per page) under a random 256-bit key. A
   copied file, a leaked backup or a synced folder shows no message, room name, sender name or time, and a changed page
-  is detected. A database from an earlier release is converted in place on first use, checked, and the plaintext copy
-  is overwritten and removed. The store's files are also private on Unix (#2148): a directory klatch makes is 0700, and
+  is detected. A plaintext database found at the store path is never adopted silently (#2245): anyone who can write that
+  file could plant forged rows that klatch would encrypt and trust, so klatch refuses, changes nothing and makes no key. A
+  database from an earlier release is converted only when you consent for one command with `KLATCH_MIGRATE_PLAINTEXT=1`:
+  klatch first copies the plaintext to `<store>.plaintext-backup-*` (mode 0600, never over an earlier copy; delete it once
+  you have checked the store), prints a notice on stderr, converts in place, checks the copy, and overwrites and removes
+  the plaintext it was converting. The refusal says "replaced" when this store already has a key. It cannot tell a
+  genuine old store from a planted one: the consent is your statement that you wrote that file. The store's files are also private on Unix (#2148): a directory klatch makes is 0700, and
   the database, its `-wal`, `-shm` and `-journal` files and the wake lock files are 0600 whatever the umask. An older
   install's files are tightened the next time klatch opens the store; a `KLATCH_HOME` directory you made yourself is not
   changed, and `klatch doctor` warns while others can read the directory or a file, with the `chmod` commands.
 - **Keys.** On macOS the key is in a file readable only by you (the Keychain asks for a password whenever a program it
   has not seen reads an item, and an unsigned build is a new program each time, #480; an older login Keychain item is
-  read once, within 5 seconds, to migrate an install that predates 2026-11-14, and never written again). On Linux it is
+  read once, within 5 seconds, to migrate an install that predates 2026-11-14, never written again, and deleted when you run `klatch admin rotate-key` so a revoked key does not stay there; if the Keychain cannot be asked, klatch says which item to remove by hand, #2250). On Linux it is
   in the Secret Service where there is one, or in a file readable only by you (unattended workers, and machines without
   a keystore). On Linux, what was tested (in containers, Debian 12, aarch64, `proto/linux-keys/run.sh`): GNOME Keyring
   through `secret-tool` on a session bus works, including replacing and deleting a key, and the key never appears on a
   command line; with no session bus, or an address that points nowhere, klatch keeps the key in a file in a 0700
-  directory with mode 0600 and warns (`klatch doctor` shows the warning); a locked keyring with no display to unlock it
+  directory with mode 0600 and warns (`klatch doctor` shows the warning); a key file or a worker's key bundle is opened once, never through a symbolic link, and judged on that open file: it must be a regular file owned by you that no other user can read, so a symbolic link, a FIFO, another user's file or a file with a group or other bit is refused (#2252); a locked keyring with no display to unlock it
   fails within seconds with a reason and writes no key file, and so does a bus with no login collection (both read as a
   locked-keyring error, never as "no key"). KWallet (`ksecretd`) and KeePassXC 2.7.10 were also run in
   containers (arm64, and x86_64 under emulation) with scripted clicks on their dialogs (#563). **Known limit, KeePassXC:**
@@ -38,7 +43,7 @@ Supported versions: the newest release only, the current practice and not a poli
   verified: a real desktop with a person answering, other KeePassXC versions, where the key went after the fallback
   (#2219, #563). The key is never put in the environment, on a command
   line, in a log or in a crash report, and it is wiped from memory when dropped. A recovery code
-  (`klatch admin recovery`) restores it; with neither the keystore entry nor the code the data is gone.
+  (`klatch admin recovery`) restores it; with neither the keystore entry nor the code the data is gone. A key file is only ever made in an absolute directory: `$XDG_STATE_HOME/klatch/keys` when that is an absolute path (an empty or relative value is ignored), else `$HOME/.local/state/klatch/keys`; with neither, klatch refuses and says why instead of using the current directory (#2251).
 - **Administering, launching and the keystore (the admin passphrase, #1233).** Every `klatch admin` command, every
   launcher command (`worker`, `anchor`, `run`, `judge`) and every act on the key or the store file (`recovery`,
   `recover`, `seal-label`, `rotate-key`, `rotate-label-key`, `backup`, `restore`, `export`, the archive commands) asks
@@ -65,7 +70,7 @@ Supported versions: the newest release only, the current practice and not a poli
   does not stop: a program that hosts or relays the terminal you type at, so that the prompt, your typing and the
   output all pass through it. `recovery` also asks for a typed confirmation that names what it confirms. Text from arguments is shown as printable ASCII only (everything else
   as `?`), a recovery code is never shown (decided from the parsed `recover` command, whatever flags come before it), and the prompt names the
-  store file. Residual, said plainly: a passphrase or recovery code typed into a terminal that a program hosts or
+  store file. The whole command is shown, every word of it, and never cut; a command over 800 characters (with the store file) is refused before anything is asked or charged, so a flag behind a long value cannot be hidden (#2259). Residual, said plainly: a passphrase or recovery code typed into a terminal that a program hosts or
   relays (a pty it owns and shows you, a screen it forwards) is captured, and these checks cannot prevent a relay of
   the whole terminal. The defence that remains is you reading what the prompt names and typing the passphrase only
   for a command you asked for. A worker or agent started from your terminal can cause the prompt to appear but cannot
@@ -87,9 +92,13 @@ Supported versions: the newest release only, the current practice and not a poli
   `klatch admin reset-passphrase` takes the store's recovery code (`klatch admin recovery` shows it; keep it) and sets
   a new one; whoever holds that code can already restore the key and read the store, so it gives them nothing more.
   The verifier lives in the encrypted store, so when the key is lost (or the store file is) it cannot be read:
-  `klatch admin recover` (the store key) and `klatch admin restore` are then approved by the recovery code (given
-  as the argument for `recover`, and it must open the store file; typed for `restore`) and the typed confirmation
-  instead of the passphrase, and the command says so. `recover` counts only when the code opens an existing encrypted store file (no store, an empty or a plaintext one is refused), and the `restore` prompt names the backup file. Whoever holds the code can already do both. These attempts have no failure limit (#1281).
+  `klatch admin recover` (the store key) and `klatch admin restore` are then approved by the recovery code (typed
+  for both, with echo off at a terminal; `recover` also takes it as one line on standard input, for a script, and the
+  code must open the store file) and the typed confirmation
+  instead of the passphrase, and the command says so. The recovery code is never an argument (#2246): a command line
+  is readable by every local user with `ps` and kept in shell history, so `recover` given a code as an argument
+  refuses before anything is asked and without repeating what was given, and says to type it or pipe it. No admin
+  command takes key material, a passphrase or a scrub term as an argument (`restore` takes only the backup file's path; `scrub-add` reads its term the way `recover` reads the code, typed with echo off or as one line on standard input, and refuses one given as an argument, #2269: the scrub list is private text, which is why `scrub-list` is held to your own terminal too). `recover` counts only when the code opens an existing encrypted store file (no store, an empty or a plaintext one is refused), and the `restore` prompt names the backup file. Whoever holds the code can already do both. These attempts have the same failure limit as the passphrase, kept in a file beside the store (`<store>.recovery-fails`, #1281): three are free, then 30 seconds, doubling, up to 15 minutes, charged before the code is checked.
   Upgrading an existing install: until a passphrase is set every admin, launcher and keystore command refuses and
   says to run `klatch admin init-passphrase`; run it once, right after upgrading, in a terminal of your own. The old
   terminal and process-tree check is gone, not kept as a fallback.
@@ -189,7 +198,7 @@ Supported versions: the newest release only, the current practice and not a poli
   CRL in force is still in date** (failure kind `client CRL file`, the old configuration stays): CRLs build on each other, so
   an expired file is almost always older than the one in force, refusing it loses no revocation, and adopting it would lock
   every client of its issuer out; the expiry is logged as an `ALERT` line. When the CRL in force has expired too the file is
-  taken and the line says `ALERT`. At start nothing older exists, so an expired CRL still starts the server with a warning.
+  taken and the line says `ALERT`. At start nothing older exists, so an expired CRL still starts the server with a warning. **A reload also refuses a CRL file that goes backwards from the CRL in force (#2254)**: for any issuer the CRL in force covers, a file whose CRL was issued before it (an older `thisUpdate`), lists fewer revoked certificates (a smaller list would un-revoke some, because unknown status is allowed), or has no CRL for that issuer is refused with failure kind `client CRL file goes backwards`, and the old CRL stays in force. A newer list that keeps every revocation and adds more is taken, and a CRL of a new issuer is taken. This also refuses a list that legitimately shrank (a CA that drops expired certificates); to take such a file on purpose, restart the server, because at start nothing is in force to go back from. Every failed reload, of any kind, is followed by an `ALERT` line (the files on disk are not in force; the previous configuration and CRL still are); before this the failure was one plain log line. A reload still happens only on SIGHUP, so nothing tells an operator whose CRL file was swapped but who never signals: the old CRL stays in force, which is the safe side.
   **Replace the CA and CRL files by rename, never by rewriting in place:** a rewrite cut between PEM blocks parses as valid
   with fewer CRLs or CAs. The build runs on its own thread with a 5 second bound; stopping the server abandons a build
   that is still running. A build hung in a read that cannot be cancelled (a stalled network mount such as NFS) keeps further
@@ -301,10 +310,18 @@ Supported versions: the newest release only, the current practice and not a poli
   and a member's status are stored as plain text (inside the encrypted store, but readable by every principal that
   can read the board, `who` and the hook digest, whatever label it holds), so they must not carry secrets. A reason
   is meant to be a path or a ticket number (#378).
+- **Ask references are not sealed either.** An ask's references (`--ref`) are stored in the clear too: the snippet and the value of a reference are plain text inside the encrypted store, even in a sealed room (#2262). Keep secrets out of them.
+- **Text given as an argument is visible to `ps`.** Message text and other text given as a command argument is readable by every local user with `ps` while the command runs and stays in shell history; only key material, passphrases and scrub terms are kept off the command line (the recovery code, the passphrases and a scrub term are typed or piped, #2246, #2269). Put nothing in an argument that other users of the machine must not read (#2262). **The stdin route (#2247):** a lone `-` where the text goes (`klatch post ROOM -`, `dm MEMBER -`, `ask ROOM -`, `answer ROOM N -`, `status ROOM -` and `claim ROOM TARGET --reason -`) reads the text from standard input instead (`printf '%s' "$TEXT" | klatch post ROOM -`), so it is never in the process arguments; one trailing newline is dropped, empty text is refused and at most 1 MiB is read. Text given as an argument still works and stays visible to other users of the machine while the command runs; other options that take text, such as `release --note`, have no stdin route.
 - **Copies made before a label key rotated.** `klatch admin rotate-label-key` moves the live store and the archive
   files to the new key. A backup (`klatch admin backup`) or an archive copied elsewhere before the rotation keeps the
   old key's text, so a leaked old label key still opens those copies; remove them if that matters. Workers launched
   with the old key hold a dead one and must be relaunched.
+- **Label names that share a key name.** A label's key is kept under a name made from the label, with characters
+  outside letters, digits, `-` and `_` folded to `_`, so `a.b` and `a_b` would share one key, and rotating a label
+  keeps its new key under `<name>-next`, which is the key name of a label called `<name>-next`. klatch refuses to seal
+  or rotate such labels and refuses a label order that holds such a pair (#2253). A store that already sealed both
+  labels of a pair before this check has one key for both; renaming a label is a change of the label order and does not
+  move texts already sealed.
 
 ### Known limits of the source guards
 

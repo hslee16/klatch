@@ -3,14 +3,54 @@
 
 use crate::domain::shown_path;
 use crate::keys::source::check_name;
-use crate::keys::{Error, KEY_LEN, Key, KeySource};
+use crate::keys::{
+    Error, Fault, KEY_LEN, Key, KeySource, fault_of, is_symlink_refusal, open_secret_file,
+    read_secret,
+};
 use std::io::Write;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// A failure on `path`, which came from a flag or an environment variable and is printed escaped (#1809).
 fn at(path: &Path, e: &std::io::Error) -> Error {
     Error::Store(format!("{}: {e}", shown_path(path)))
+}
+
+/// The key in the open file `file`, which was opened from `path` (used only to say which file). The file is judged on
+/// its descriptor: a regular file, owned by this user, that no other user can reach, holding exactly one key.
+fn read_key_file(mut file: std::fs::File, path: &Path) -> Result<Key, Error> {
+    match fault_of(&file).map_err(|e| at(path, &e))? {
+        Some(Fault::NotRegular) => {
+            return Err(Error::Bad(format!(
+                "{} is not a regular file",
+                shown_path(path)
+            )));
+        }
+        Some(Fault::NotOurs) => {
+            return Err(Error::Bad(format!(
+                "{} is not owned by the user running klatch",
+                shown_path(path)
+            )));
+        }
+        // a key another user can read is no longer secret: refuse it instead of using it
+        Some(Fault::Loose(mode)) => {
+            return Err(Error::Bad(format!(
+                "{} is readable by other users (mode {mode:o}); fix it with chmod 600",
+                shown_path(path)
+            )));
+        }
+        None => {}
+    }
+    // read into a buffer sized once and wiped on drop, then copied straight into the key's own wiped array (#2248)
+    let bytes = read_secret(&mut file, KEY_LEN).map_err(|e| match e.kind() {
+        // longer than a key: the same refusal as one that is shorter
+        std::io::ErrorKind::InvalidData => {
+            Error::Bad(format!("{} is not a {KEY_LEN}-byte key", shown_path(path)))
+        }
+        _ => at(path, &e),
+    })?;
+    Key::from_slice(&bytes)
+        .ok_or_else(|| Error::Bad(format!("{} is not a {KEY_LEN}-byte key", shown_path(path))))
 }
 
 pub struct FileKeys {
@@ -41,24 +81,21 @@ impl FileKeys {
 impl KeySource for FileKeys {
     fn get(&self, name: &str) -> Result<Option<Key>, Error> {
         let path = self.path(name)?;
-        let meta = match std::fs::metadata(&path) {
-            Ok(m) => m,
+        // opened once, never through a symbolic link and without blocking; everything after is judged on this
+        // descriptor, not on the path, so what is checked is what is read (#2252)
+        let file = match open_secret_file(&path) {
+            Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if is_symlink_refusal(&e) => {
+                // not "missing": that would let a command make a key and replace the link
+                return Err(Error::Bad(format!(
+                    "{} is a symbolic link; a key file must be the file itself",
+                    shown_path(&path)
+                )));
+            }
             Err(e) => return Err(at(&path, &e)),
         };
-        // a key another user can read is no longer secret: refuse it instead of using it
-        if meta.mode() & 0o077 != 0 {
-            return Err(Error::Bad(format!(
-                "{} is readable by other users (mode {:o}); fix it with chmod 600",
-                shown_path(&path),
-                meta.mode() & 0o777
-            )));
-        }
-        let bytes = std::fs::read(&path).map_err(|e| at(&path, &e))?;
-        let arr: [u8; KEY_LEN] = bytes.as_slice().try_into().map_err(|_| {
-            Error::Bad(format!("{} is not a {KEY_LEN}-byte key", shown_path(&path)))
-        })?;
-        Ok(Some(Key::from_bytes(arr)))
+        read_key_file(file, &path).map(Some)
     }
 
     fn put(&self, name: &str, key: &Key) -> Result<(), Error> {
@@ -98,6 +135,7 @@ mod survivor_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::MetadataExt;
 
     fn dir(tag: &str) -> crate::store::test_dir::TestDir {
         crate::store::test_dir::TestDir::new(&format!("keys-{tag}"))
@@ -168,5 +206,114 @@ mod tests {
         src.delete("store").unwrap();
         assert!(src.get("store").unwrap().is_none());
         src.delete("store").unwrap();
+    }
+
+    /// Run `f` on another thread and give it `secs` seconds: a read that blocks (a FIFO with no writer) must fail the
+    /// test, not hang the run. The blocked thread is left behind and ends with the process.
+    fn within<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(secs))
+            .expect("the read did not return: it blocked")
+    }
+
+    fn make_fifo(path: &Path) {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    }
+
+    #[test]
+    fn a_key_file_that_is_a_symbolic_link_is_refused_even_when_it_points_at_a_good_key() {
+        let d = dir("symlink");
+        let real = d.join("real");
+        let k = Key::generate().unwrap();
+        FileKeys::new(&real).put("store", &k).unwrap();
+        let keys = d.join("keys");
+        std::fs::create_dir(&keys).unwrap();
+        std::os::unix::fs::symlink(real.join("store.key"), keys.join("store.key")).unwrap();
+        let err = FileKeys::new(&keys).get("store").unwrap_err().to_string();
+        assert!(err.contains("symbolic link"), "{err}");
+        assert!(!err.contains("real"), "the link target was named: {err}");
+    }
+
+    #[test]
+    fn a_dangling_symbolic_link_is_not_a_missing_key() {
+        // "missing" would let a command make a new key and replace the link
+        let d = dir("dangling");
+        std::os::unix::fs::symlink(d.join("nowhere"), d.join("store.key")).unwrap();
+        let err = FileKeys::new(&d).get("store").unwrap_err().to_string();
+        assert!(err.contains("symbolic link"), "{err}");
+    }
+
+    #[test]
+    fn a_fifo_in_place_of_a_key_file_is_refused_and_never_blocks() {
+        let d = dir("fifo");
+        make_fifo(&d.join("store.key"));
+        let dir_path = d.to_path_buf();
+        let err = within(10, move || FileKeys::new(&dir_path).get("store"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("not a regular file"), "{err}");
+    }
+
+    #[test]
+    fn what_is_read_is_the_file_that_was_opened_even_if_the_path_is_swapped_afterwards() {
+        // the window the old code had between "check the path" and "read the path": after the open, the path is
+        // made a link to an attacker's key. The descriptor still reads the file that was opened.
+        let d = dir("swap");
+        let src = FileKeys::new(&d);
+        let good = Key::generate().unwrap();
+        src.put("store", &good).unwrap();
+        let path = d.join("store.key");
+        let file = open_secret_file(&path).unwrap();
+        let evil = Key::generate().unwrap();
+        FileKeys::new(&d.join("evil")).put("store", &evil).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(d.join("evil/store.key"), &path).unwrap();
+        let got = read_key_file(file, &path).unwrap();
+        assert!(got == good, "the swapped file was read");
+        // and a new read refuses the link
+        assert!(src.get("store").is_err());
+    }
+
+    #[test]
+    fn the_mode_is_judged_on_the_open_descriptor_not_the_path_it_came_from() {
+        let d = dir("modeswap");
+        let src = FileKeys::new(&d);
+        src.put("store", &Key::generate().unwrap()).unwrap();
+        let path = d.join("store.key");
+        let file = open_secret_file(&path).unwrap();
+        // the mode changes after the open: the descriptor sees it
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let err = read_key_file(file, &path).unwrap_err().to_string();
+        assert!(
+            err.contains("readable by other users") && err.contains("640"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_key_file_that_cannot_be_opened_for_another_reason_says_so() {
+        let d = dir("noperm");
+        let src = FileKeys::new(&d);
+        src.put("store", &Key::generate().unwrap()).unwrap();
+        std::fs::set_permissions(d.join("store.key"), std::fs::Permissions::from_mode(0o000))
+            .unwrap();
+        // root can read anything, so only a user without that power sees the refusal
+        if unsafe { libc::geteuid() } != 0 {
+            let err = src.get("store").unwrap_err().to_string();
+            assert!(err.contains("store.key"), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_directory_in_place_of_a_key_file_is_refused() {
+        let d = dir("isdir");
+        std::fs::create_dir(d.join("store.key")).unwrap();
+        let err = FileKeys::new(&d).get("store").unwrap_err().to_string();
+        assert!(err.contains("not a regular file"), "{err}");
     }
 }

@@ -17,13 +17,24 @@ pub struct KeyHome {
 }
 
 /// A directory for key files when there is no keystore: `$XDG_STATE_HOME/klatch/keys`, else
-/// `$HOME/.local/state/klatch/keys`. Never beside the data.
-fn state_dir() -> PathBuf {
+/// `$HOME/.local/state/klatch/keys`. Never beside the data, and never a relative path: a relative directory is the
+/// working directory of whoever runs klatch (a repository, a synced folder, a different place for every hook), so a
+/// key file would land there (#2251). By the XDG rule an `XDG_STATE_HOME` that is empty or not absolute is ignored;
+/// when `HOME` is no better there is no place for the key, and the text of the error says so.
+fn state_dir() -> Result<PathBuf, &'static str> {
+    let absolute = |v: std::ffi::OsString| Some(PathBuf::from(v)).filter(|p| p.is_absolute());
     let base = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("klatch").join("keys")
+        .and_then(absolute)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .and_then(absolute)
+                .map(|h| h.join(".local/state"))
+        })
+        .ok_or(
+            "there is no place for the key file: neither XDG_STATE_HOME nor HOME is an absolute path, and a key file \
+             must not be made in the current directory; set HOME, or set KLATCH_KEY_DIR to an absolute directory",
+        )?;
+    Ok(base.join("klatch").join("keys"))
 }
 
 /// The key source for the store at `db`. `KLATCH_KEY_DIR` names a directory of key files: how an unattended worker
@@ -36,7 +47,7 @@ pub fn key_home(db: &Path) -> KeyHome {
     if let Some(path) = std::env::var_os("KLATCH_IDENTITY_FILE") {
         let source: Box<dyn KeySource> = match crate::keys::Bundle::read(Path::new(&path)) {
             Ok(bundle) => Box::new(bundle.into_source(&name)),
-            Err(e) => Box::new(BrokenKeys(e.to_string())),
+            Err(e) => Box::new(BrokenKeys(e.to_string(), "key bundle")),
         };
         return KeyHome {
             source,
@@ -51,7 +62,26 @@ pub fn key_home(db: &Path) -> KeyHome {
             warning: None,
         };
     }
-    let (source, warning) = crate::keys::default_source(&state_dir(), &name);
+    let dir = match state_dir() {
+        Ok(dir) => dir,
+        Err(why) => {
+            // the Linux keyring needs no directory, so it still answers; anything that would write a key file refuses
+            #[cfg(target_os = "linux")]
+            if let Some(s) = crate::keys::SecretService::detect(&name) {
+                return KeyHome {
+                    source: Box::new(s),
+                    name,
+                    warning: None,
+                };
+            }
+            return KeyHome {
+                source: Box::new(BrokenKeys(why.to_string(), "key file")),
+                name,
+                warning: None,
+            };
+        }
+    };
+    let (source, warning) = crate::keys::default_source(&dir, &name);
     KeyHome {
         source,
         name,
@@ -59,8 +89,9 @@ pub fn key_home(db: &Path) -> KeyHome {
     }
 }
 
-/// What stands in for the key source when the key bundle cannot be used: every call says why.
-struct BrokenKeys(String);
+/// What stands in for the key source when it cannot be used (the key bundle is unreadable, there is no place for a
+/// key file): every call says why. The second field is what `describe` answers.
+struct BrokenKeys(String, &'static str);
 
 impl KeySource for BrokenKeys {
     fn get(&self, _name: &str) -> Result<Option<Key>, crate::keys::Error> {
@@ -73,7 +104,7 @@ impl KeySource for BrokenKeys {
         Err(crate::keys::Error::Bad(self.0.clone()))
     }
     fn describe(&self) -> &'static str {
-        "key bundle"
+        self.1
     }
 }
 
@@ -105,7 +136,7 @@ fn make_key_under_lock(db: &Path, kh: &KeyHome) -> Result<(Key, bool, Option<std
     }
     if has_data(db) && !is_plaintext(db) {
         bail!(
-            "the store's key is missing from the {}; `klatch admin recover <recovery code>` restores it",
+            "the store's key is missing from the {}; `klatch admin recover` restores it (it asks for the recovery code)",
             kh.source.describe()
         );
     }
@@ -116,13 +147,87 @@ fn make_key_under_lock(db: &Path, kh: &KeyHome) -> Result<(Key, bool, Option<std
     Ok((key, true, keep))
 }
 
+/// The environment variable that consents to converting a plaintext database found at the store path (#2245).
+const MIGRATE_ENV: &str = "KLATCH_MIGRATE_PLAINTEXT";
+
+fn migrating() -> bool {
+    std::env::var_os(MIGRATE_ENV).is_some_and(|v| v == "1")
+}
+
+/// A plaintext database at the store path is never adopted silently: anyone who can write the file (a synced folder,
+/// a restored backup, another account) could plant forged rooms, policy or audit rows that klatch would then encrypt
+/// under the real key and trust (#2245). Converting an old prototype store is a deliberate act: set
+/// `KLATCH_MIGRATE_PLAINTEXT=1` for one command. A key that already exists for this store means an encrypted store
+/// was here, so a plaintext file now is a replacement, and the message says so. An old store from before encryption
+/// has no key yet, so the two shapes differ only in the wording; both need the consent.
+fn refuse_unconsented_plaintext(db: &Path, kh: &KeyHome) -> Result<()> {
+    if migrating() || !has_data(db) || !is_plaintext(db) {
+        return Ok(());
+    }
+    let replaced = kh.source.get(&kh.name).ok().flatten().is_some();
+    if replaced {
+        bail!(
+            "refusing to use the store: this store has an encryption key, so an encrypted store was here and the file has been replaced by a plaintext database; nothing was changed and no key was made. If you mean to adopt it, run one command with {MIGRATE_ENV}=1 (klatch keeps a backup next to it and says so); otherwise check who wrote that file"
+        )
+    }
+    bail!(
+        "refusing to use the store: the file is a plaintext database, not an encrypted klatch store; nothing was changed and no key was made. If this is an old klatch store you mean to upgrade, run one command with {MIGRATE_ENV}=1 (klatch keeps a backup next to it and says so); otherwise check who wrote that file"
+    )
+}
+
+/// Before a consented conversion: copy the plaintext file next to the store (never over an earlier copy, mode 0600)
+/// and tell the user, on stderr and with no terminal needed, what is about to happen and where the backup is.
+fn backup_before_migration(db: &Path) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut copy = None;
+    for n in 0..100u32 {
+        let mut name = db.as_os_str().to_owned();
+        name.push(format!(".plaintext-backup-{stamp}-{n}"));
+        let path = PathBuf::from(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(f) => {
+                copy = Some((f, path));
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => bail!(
+                "could not make the backup before converting the store: {}",
+                crate::domain::shown(e.to_string())
+            ),
+        }
+    }
+    let Some((mut f, path)) = copy else {
+        bail!("could not choose a backup name before converting the store");
+    };
+    f.write_all(&std::fs::read(db)?)?;
+    f.sync_all()?;
+    eprintln!(
+        "klatch: converting the plaintext database at the store path to an encrypted store ({MIGRATE_ENV}=1). The plaintext original is kept as {}, readable by you only; check the store, then delete it",
+        crate::domain::shown_path(&path)
+    );
+    Ok(())
+}
+
 fn open_store_in(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
+    refuse_unconsented_plaintext(db, kh)?;
     let (key, created, guard) = match kh.source.get(&kh.name)? {
         Some(k) => (k, false, None),
         None => make_key_under_lock(db, kh)?,
     };
     // `ensure_encrypted` locks the directory itself, and there is nothing to convert in a store made just now
     if guard.is_none() {
+        if has_data(db) && is_plaintext(db) {
+            backup_before_migration(db)?;
+        }
         ensure_encrypted(db, &key)?;
     }
     // A key rotation holds the directory lock from its first step to its last (#629), so the key is read again and the
@@ -269,6 +374,14 @@ fn rotate_key_in(db: &Path, kh: &KeyHome) -> Result<Key> {
     store.rekey(&new)?;
     kh.source.put(&kh.name, &new)?;
     kh.source.delete(&next_name(&kh.name))?;
+    // An install that predates the key file may still hold the old key in its older keystore (the login Keychain). The
+    // rotation is done and must not be undone by a stuck keystore, so a failure is said, not returned (#2250).
+    if kh.source.retire_older_copies(&kh.name).is_err() {
+        eprintln!(
+            "klatch: the store is under the new key, but the old key could not be removed from the older keystore: delete the login Keychain item (service klatch, account {}) by hand",
+            kh.name
+        );
+    }
     Ok(new)
 }
 

@@ -34,6 +34,12 @@ pub trait KeySource {
     fn delete(&self, name: &str) -> Result<(), Error>;
     /// A short name for this backend, for messages (`keychain`, `file`, ...).
     fn describe(&self) -> &'static str;
+    /// Remove a copy of the key `name` that an older install left in another keystore, after the key was replaced
+    /// (rotated): the old key must not stay readable there (#2250). A source with no older keystore has nothing to
+    /// remove, which is the default. Removing a copy that is not there is not an error.
+    fn retire_older_copies(&self, _name: &str) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// Names are used as file names and keystore labels, so they stay in a small alphabet.
@@ -116,6 +122,11 @@ impl KeySource for FileFirst {
     }
     fn describe(&self) -> &'static str {
         "key file"
+    }
+    fn retire_older_copies(&self, name: &str) -> Result<(), Error> {
+        // `put` writes only the file, so an install that predates it still has the old key in the older keystore, and
+        // `get` would copy it back into the file if the file were ever missing (#2250)
+        self.legacy.delete(name)
     }
 }
 
@@ -245,6 +256,70 @@ mod tests {
         );
         src.delete("store").unwrap();
         assert!(src.get("store").unwrap().is_none());
+    }
+
+    #[test]
+    fn retiring_older_copies_removes_the_older_keystore_item_and_a_missing_one_is_fine() {
+        let dir = crate::store::test_dir::TestDir::new("ff-retire");
+        let older = std::rc::Rc::new(MemoryKeys::default());
+        struct Shared(std::rc::Rc<MemoryKeys>);
+        impl KeySource for Shared {
+            fn get(&self, n: &str) -> Result<Option<Key>, Error> {
+                self.0.get(n)
+            }
+            fn put(&self, n: &str, k: &Key) -> Result<(), Error> {
+                self.0.put(n, k)
+            }
+            fn delete(&self, n: &str) -> Result<(), Error> {
+                self.0.delete(n)
+            }
+            fn describe(&self) -> &'static str {
+                "shared"
+            }
+        }
+        older.put("store", &Key::from_bytes([5; 32])).unwrap();
+        older.put("other", &Key::from_bytes([6; 32])).unwrap();
+        let src = FileFirst::new(
+            crate::keys::FileKeys::new(&dir),
+            Box::new(Shared(older.clone())),
+        );
+        src.retire_older_copies("store").unwrap();
+        assert!(older.get("store").unwrap().is_none());
+        assert!(
+            older.get("other").unwrap().is_some(),
+            "another key was removed"
+        );
+        src.retire_older_copies("store").unwrap();
+        // a source with no older keystore has nothing to remove
+        crate::keys::FileKeys::new(&dir)
+            .retire_older_copies("store")
+            .unwrap();
+        MemoryKeys::default().retire_older_copies("store").unwrap();
+    }
+
+    #[test]
+    fn a_failure_to_retire_an_older_copy_is_reported_to_the_caller() {
+        let dir = crate::store::test_dir::TestDir::new("ff-retire-fail");
+        struct Stuck;
+        impl KeySource for Stuck {
+            fn get(&self, _: &str) -> Result<Option<Key>, Error> {
+                Ok(None)
+            }
+            fn put(&self, _: &str, _: &Key) -> Result<(), Error> {
+                Ok(())
+            }
+            fn delete(&self, _: &str) -> Result<(), Error> {
+                Err(Error::Store("keychain: timed out".into()))
+            }
+            fn describe(&self) -> &'static str {
+                "stuck"
+            }
+        }
+        let src = FileFirst::new(crate::keys::FileKeys::new(&dir), Box::new(Stuck));
+        assert!(matches!(
+            src.retire_older_copies("store"),
+            Err(Error::Store(_))
+        ));
     }
 
     #[test]

@@ -28,6 +28,11 @@ fn same(a: &Key, b: &Key) -> bool {
 
 /// Run the test `name` of this module in a child process whose environment is exactly the one given.
 fn in_child(name: &str, dir: &Path, extra: &[(&str, &str)]) {
+    in_child_without(name, dir, extra, &[]);
+}
+
+/// Like `in_child`, with the variables in `unset` removed from the environment after the defaults and `extra`.
+fn in_child_without(name: &str, dir: &Path, extra: &[(&str, &str)], unset: &[&str]) {
     let mut cmd = Command::new(std::env::current_exe().unwrap());
     cmd.args([
         "--exact",
@@ -35,12 +40,17 @@ fn in_child(name: &str, dir: &Path, extra: &[(&str, &str)]) {
         "--test-threads=1",
     ])
     .env_clear()
+    // the working directory is the scratch one, so a file made in "the current directory" is found there
+    .current_dir(dir)
     .env("KLATCH_SURVIVOR_DIR", dir)
     .env("KLATCH_KEY_DIR", dir.join("keys"))
     .env("HOME", dir.join("home"))
     .env("TMPDIR", std::env::temp_dir());
     for (k, v) in extra {
         cmd.env(k, v);
+    }
+    for k in unset {
+        cmd.env_remove(k);
     }
     let out = cmd.output().unwrap();
     let text = format!(
@@ -239,11 +249,74 @@ fn state_dir_follows_xdg_state_home_then_home_and_never_the_working_directory() 
 }
 
 #[test]
+fn an_empty_or_relative_xdg_state_home_is_ignored_and_home_decides() {
+    // the XDG rule: a value that is empty or not an absolute path is ignored. Used as it was, the key file went to
+    // `<working directory>/klatch/keys`, a different place for every hook and perhaps a repository (#2251)
+    let d = scratch("state-dir-xdg-bad");
+    let expect = d.join("home").join(".local/state/klatch/keys");
+    for xdg in ["", "relative/state", ".", "~/state"] {
+        in_child(
+            "child_state_dir",
+            &d,
+            &[
+                ("XDG_STATE_HOME", xdg),
+                ("KLATCH_EXPECT_STATE", expect.to_str().unwrap()),
+            ],
+        );
+    }
+}
+
+#[test]
+fn with_no_absolute_base_there_is_no_state_dir_and_never_the_working_directory() {
+    let d = scratch("state-dir-none");
+    for home in [Some(""), Some("relative/home"), Some("."), None] {
+        for xdg in [None, Some(""), Some("relative/state")] {
+            let mut extra = Vec::new();
+            // as a user gets it: no KLATCH_KEY_DIR, which these children otherwise always have
+            let mut unset = vec!["KLATCH_KEY_DIR"];
+            match home {
+                Some(h) => extra.push(("HOME", h)),
+                None => unset.push("HOME"),
+            }
+            match xdg {
+                Some(x) => extra.push(("XDG_STATE_HOME", x)),
+                None => unset.push("XDG_STATE_HOME"),
+            }
+            in_child_without("child_state_dir_refused", &d, &extra, &unset);
+        }
+    }
+}
+
+#[test]
+fn child_state_dir_refused() {
+    let Some(_) = child_dir() else { return };
+    let why = state_dir().expect_err("a state directory was found with no absolute base");
+    assert!(
+        why.contains("no place for the key file") && why.contains("KLATCH_KEY_DIR"),
+        "{why}"
+    );
+    // end to end, with no keystore consulted: every call says why and nothing is made in the working directory (the
+    // child's PATH is empty, so no `secret-tool` can answer on Linux either; macOS never reaches the Keychain)
+    let child_dir = child_dir().unwrap();
+    let db = child_dir.join("klatch.db");
+    let kh = key_home(&db);
+    let err = kh.source.get(&kh.name).unwrap_err().to_string();
+    assert!(err.contains("no place for the key file"), "{err}");
+    let put = kh.source.put(&kh.name, &Key::generate().unwrap());
+    assert!(put.is_err());
+    let cwd = std::env::current_dir().unwrap();
+    assert!(
+        !cwd.join("klatch").exists(),
+        "a key directory was made in {cwd:?}"
+    );
+}
+
+#[test]
 fn child_state_dir() {
     let Some(_) = child_dir() else { return };
     let expect = PathBuf::from(std::env::var_os("KLATCH_EXPECT_STATE").unwrap());
-    assert_eq!(state_dir(), expect);
-    assert!(state_dir().is_absolute());
+    assert_eq!(state_dir().unwrap(), expect);
+    assert!(state_dir().unwrap().is_absolute());
 }
 
 #[test]
@@ -321,4 +394,93 @@ fn child_label_keys() {
     assert!(same(&label_key(&db, "secret").unwrap().unwrap(), &other));
     let ring = label_ring(&db, &["private".to_string(), "secret".to_string()]).unwrap();
     assert_eq!(ring.labels(), vec!["private", "secret"]);
+}
+
+/// A handle on an in-memory keystore that a test keeps, so it can look inside what a `FileFirst` was given as the
+/// older keystore of an install that predates the key file (the login Keychain on macOS). Never the real Keychain.
+struct SharedOlder(std::rc::Rc<crate::keys::MemoryKeys>);
+
+impl KeySource for SharedOlder {
+    fn get(&self, name: &str) -> Result<Option<Key>, crate::keys::Error> {
+        self.0.get(name)
+    }
+    fn put(&self, name: &str, key: &Key) -> Result<(), crate::keys::Error> {
+        self.0.put(name, key)
+    }
+    fn delete(&self, name: &str) -> Result<(), crate::keys::Error> {
+        self.0.delete(name)
+    }
+    fn describe(&self) -> &'static str {
+        "older keystore"
+    }
+}
+
+/// A key file home over `older`, as `default_source` makes on macOS.
+fn file_first_home(d: &Path, older: &std::rc::Rc<crate::keys::MemoryKeys>) -> KeyHome {
+    KeyHome {
+        source: Box::new(crate::keys::FileFirst::new(
+            FileKeys::new(&d.join("keys")),
+            Box::new(SharedOlder(older.clone())),
+        )),
+        name: NAME.into(),
+        warning: None,
+    }
+}
+
+#[test]
+fn rotating_removes_the_old_key_from_the_older_keystore_of_an_install_that_predates_the_key_file() {
+    let d = scratch("rot-older");
+    let db = d.join("klatch.db");
+    let older = std::rc::Rc::new(crate::keys::MemoryKeys::default());
+    // an install from before the key file: the store key is only in the older keystore
+    let old = Key::generate().unwrap();
+    older.put(NAME, &old).unwrap();
+    let kh = file_first_home(&d, &older);
+    drop(open_store_in(&db, &kh).unwrap());
+    assert!(same(&kh.source.get(NAME).unwrap().unwrap(), &old));
+    let new = rotate_key_in(&db, &kh).unwrap();
+    assert!(!same(&new, &old));
+    assert!(
+        older.get(NAME).unwrap().is_none(),
+        "the revoked key is still in the older keystore"
+    );
+    // so it cannot come back: with the key file gone, nothing answers for the store key
+    std::fs::remove_dir_all(d.join("keys")).unwrap();
+    assert!(kh.source.get(NAME).unwrap().is_none());
+}
+
+/// An older keystore that is stuck: it cannot be asked to remove anything.
+struct StuckOlder;
+
+impl KeySource for StuckOlder {
+    fn get(&self, _name: &str) -> Result<Option<Key>, crate::keys::Error> {
+        Ok(None)
+    }
+    fn put(&self, _name: &str, _key: &Key) -> Result<(), crate::keys::Error> {
+        Ok(())
+    }
+    fn delete(&self, _name: &str) -> Result<(), crate::keys::Error> {
+        Err(crate::keys::Error::Store("keychain: timed out".into()))
+    }
+    fn describe(&self) -> &'static str {
+        "stuck"
+    }
+}
+
+#[test]
+fn a_stuck_older_keystore_does_not_undo_a_rotation_that_has_happened() {
+    let d = scratch("rot-stuck");
+    let db = d.join("klatch.db");
+    let kh = KeyHome {
+        source: Box::new(crate::keys::FileFirst::new(
+            FileKeys::new(&d.join("keys")),
+            Box::new(StuckOlder),
+        )),
+        name: NAME.into(),
+        warning: None,
+    };
+    drop(open_store_in(&db, &kh).unwrap());
+    let new = rotate_key_in(&db, &kh).unwrap();
+    assert!(same(&kh.source.get(NAME).unwrap().unwrap(), &new));
+    drop(open_store_in(&db, &kh).unwrap());
 }

@@ -27,8 +27,11 @@ pub const KEYCHAIN_READ_LIMIT_SECS: u64 = 5;
 
 pub use bundle::{Bundle, BundleKeys, Token};
 pub use file::FileKeys;
+pub(crate) use key::{
+    Fault, fault_of, is_symlink_refusal, open_secret_file, push_hex, read_secret,
+};
 pub use key::{KEY_LEN, Key};
-pub use labels::{LabelKeys, label_key_name};
+pub use labels::{LabelKeys, label_key_conflict, label_key_name};
 pub use recovery::{RecoveryError, recovery_code, restore};
 #[cfg(kani)]
 pub(crate) use recovery::{frame_with, unframe_with};
@@ -38,6 +41,10 @@ pub use sealed::{
 pub use source::{
     Error, KeySource, MemoryKeys, create, default_source, open_or_create, store_key_name,
 };
+
+// The macOS key source, built on every system under test so rotation can be tested against a stand-in older keystore.
+#[cfg(test)]
+pub(crate) use source::FileFirst;
 
 #[cfg(target_os = "macos")]
 pub use macos::Keychain;

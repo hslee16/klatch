@@ -62,17 +62,14 @@ fn every_admin_and_launcher_command_asks_with_its_own_words_and_refuses_a_wrong_
     wrong_passphrase_for(&h, table, "", "launcher_prompts_wrong_passphrase");
 }
 
-/// The words after the command, cut and cleaned for the prompt (#1283): printable ASCII only, a long word shows its
-/// head and tail with the count unseen, a long command is cut at a word.
+/// The words after the command, cleaned for the prompt (#1283): printable ASCII only. Nothing is cut (#2259): a long
+/// word and many words are shown whole, and a command too long to show whole is refused before anything is asked.
 #[test]
-fn the_prompt_shows_arguments_cleaned_and_cut_to_head_and_tail() {
+fn the_prompt_shows_arguments_cleaned_and_whole_and_refuses_a_command_too_long_to_show() {
     let h = Home::new();
     h.set_passphrase();
     let mut s = sheet(&h);
     let word = |n: usize| -> String { (0..n).map(|i| char::from(b'a' + (i % 26) as u8)).collect() };
-    let many: Vec<String> = std::iter::once("scrub-add".to_string())
-        .chain((0..40).map(|i| format!("w{i:02}-padding")))
-        .collect();
     let cases: Vec<(&str, Vec<String>)> = vec![
         (
             "escape, bidi override, zero width, CRLF and a fake prompt in an argument",
@@ -90,18 +87,35 @@ fn the_prompt_shows_arguments_cleaned_and_cut_to_head_and_tail() {
             vec!["close".into(), word(48)],
         ),
         (
-            "a word of 49 characters is cut",
+            "a word of 49 characters is shown whole",
             vec!["close".into(), word(49)],
         ),
         (
-            "a word of 300 characters is cut",
+            "a word of 300 characters is shown whole",
             vec!["close".into(), word(300)],
         ),
         (
             "a space inside a word is kept",
             owned(&["close", "two words"]),
         ),
-        ("forty words are cut at a word", many),
+        (
+            "the end of a command behind a long value is on the screen",
+            vec![
+                "--as-member".into(),
+                word(300),
+                "close".into(),
+                "lobby".into(),
+            ],
+        ),
+        (
+            "a command too long to show whole is refused, nothing is asked",
+            vec![
+                "--as-member".into(),
+                word(2000),
+                "close".into(),
+                "lobby".into(),
+            ],
+        ),
         (
             "text before the family word",
             owned(&["--as-member", "bob", "close", "lobby"]),
@@ -118,7 +132,11 @@ fn the_prompt_shows_arguments_cleaned_and_cut_to_head_and_tail() {
     let long = word(120);
     let w = h.launcher_command(&["worker", "revoke", &long]);
     let r = run_on_pty(w, &[WRONG]);
-    s.block("a launcher command with a long name", r.ok(), &r.text);
+    s.block(
+        "a launcher command with a long name is shown whole",
+        r.ok(),
+        &r.text,
+    );
     s.check("admin_prompts_arguments", &SECRETS);
 }
 
@@ -129,6 +147,7 @@ fn a_recovery_code_given_as_an_argument_is_never_shown_in_the_prompt() {
     h.set_passphrase();
     let mut s = sheet(&h);
     for args in [
+        owned(&["recover"]),
         owned(&["recover", code]),
         owned(&["--as-member", "bob", "recover", code]),
         owned(&["recover", "--label", "private", "--", code]),

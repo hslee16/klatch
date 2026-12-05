@@ -314,3 +314,71 @@ impl Prompt for TtyPrompt {
         String::from_utf8(line.to_vec()).map_err(|_| ProofError::Wrong)
     }
 }
+
+/// The recovery code for `admin recover` (#2246): never an argument. A terminal on standard input is asked with echo
+/// off; a pipe or a file on standard input gives one line (for a script, `recover < code-file`). A terminal must exist
+/// either way (the typed confirmation needs it), checked before standard input is read. The text of a refusal never
+/// holds what was read.
+pub fn read_recovery_code() -> Result<Zeroizing<String>, ProofError> {
+    read_private_line(
+        "recovery code (typed, not shown)",
+        "no recovery code was read from standard input; give it as one line on standard input (`klatch admin recover < code-file`) or run the command in a terminal and type it when asked",
+        ProofError::Wrong,
+    )
+}
+
+/// The scrub term for `admin scrub-add` (#2269): private text, never an argument, read the way the recovery code is (a
+/// terminal asks with echo off; a pipe or a file gives one line). The text of a refusal never holds what was read.
+pub fn read_scrub_term() -> Result<Zeroizing<String>, ProofError> {
+    read_private_line(
+        "scrub term (typed, not shown)",
+        "no scrub term was read from standard input; give it as one line on standard input (`klatch admin scrub-add NAME < term-file`) or run the command in a terminal and type it when asked",
+        ProofError::Rejected(format!(
+            "the scrub term is longer than {MAX_LINE} characters; nothing was changed"
+        )),
+    )
+}
+
+/// One private line: standard input when it is a terminal (asked with echo off), else one line of a pipe or a file.
+/// A terminal must exist either way, checked before standard input is read. `none_read` is the refusal when the line
+/// is empty and `too_long` the one when it runs past `MAX_LINE`; neither holds what was read.
+fn read_private_line(
+    label: &str,
+    none_read: &str,
+    too_long: ProofError,
+) -> Result<Zeroizing<String>, ProofError> {
+    open_tty()?;
+    // SAFETY: isatty only inspects the descriptor.
+    if unsafe { libc::isatty(0) } == 1 {
+        return TtyPrompt.secret(label);
+    }
+    let mut line = Zeroizing::new(Vec::<u8>::with_capacity(MAX_LINE));
+    let mut overflow = false;
+    loop {
+        let mut b = 0u8;
+        // SAFETY: reads one byte into a live local.
+        let n = unsafe { libc::read(0, (&mut b as *mut u8).cast(), 1) };
+        if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+            continue;
+        }
+        if n <= 0 || b == b'\n' {
+            break;
+        }
+        if line.len() >= MAX_LINE {
+            overflow = true;
+        } else {
+            line.push(b);
+        }
+    }
+    while matches!(line.last(), Some(b'\r' | b' ')) {
+        line.pop();
+    }
+    if line.is_empty() {
+        return Err(ProofError::Rejected(none_read.into()));
+    }
+    if overflow {
+        return Err(too_long);
+    }
+    let text = String::from_utf8(std::mem::take(&mut *line)).map_err(|_| ProofError::Wrong)?;
+    Ok(Zeroizing::new(text))
+}

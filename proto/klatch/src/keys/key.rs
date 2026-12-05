@@ -18,6 +18,17 @@ impl Key {
         Self(Zeroizing::new(bytes))
     }
 
+    /// A key from exactly `KEY_LEN` bytes, copied straight into the wiped array (no plain array passes through the
+    /// caller's frame); `None` for any other length.
+    pub fn from_slice(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != KEY_LEN {
+            return None;
+        }
+        let mut out = Zeroizing::new([0u8; KEY_LEN]);
+        out.copy_from_slice(bytes);
+        Some(Self(out))
+    }
+
     /// The key as bytes. Handle with care: do not log it, print it or put it in a command line.
     pub fn expose(&self) -> &[u8; KEY_LEN] {
         &self.0
@@ -27,12 +38,98 @@ impl Key {
     pub fn sqlcipher_pragma(&self) -> Zeroizing<String> {
         let mut s = Zeroizing::new(String::with_capacity(3 + KEY_LEN * 2));
         s.push_str("x'");
-        for b in self.0.iter() {
-            s.push_str(&format!("{b:02x}"));
-        }
+        push_hex(&mut s, &*self.0);
         s.push('\'');
         s
     }
+}
+
+/// Append `bytes` as lowercase hex digits to `out` without a plain temporary per byte (`format!` would leave each
+/// digit pair in an unwiped `String`, #2248). `out` must already be a wiped buffer with room reserved, or it may
+/// reallocate and leave the old copy behind.
+pub(crate) fn push_hex(out: &mut String, bytes: &[u8]) {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    for b in bytes {
+        out.push(char::from(DIGITS[usize::from(b >> 4)]));
+        out.push(char::from(DIGITS[usize::from(b & 15)]));
+    }
+}
+
+/// Open `path` to read key material from: never through a symbolic link, and without blocking (a FIFO with no writer
+/// would hold the program), close-on-exec. Everything about the file is then judged on this descriptor with
+/// `fault_of`, so the file that was checked is the file that is read (#2252).
+pub(crate) fn open_secret_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+}
+
+/// Whether `e`, from `open_secret_file`, is the refusal to follow a symbolic link.
+pub(crate) fn is_symlink_refusal(e: &std::io::Error) -> bool {
+    e.raw_os_error() == Some(libc::ELOOP)
+}
+
+/// What is wrong with a file that holds key material.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    /// A FIFO, a device, a directory: anything but a regular file.
+    NotRegular,
+    /// Owned by another user, who could have written whatever it holds.
+    NotOurs,
+    /// Readable (or writable) by group or other, with this mode: no longer secret.
+    Loose(u32),
+}
+
+/// The fault of a file with these properties, `None` when it is a regular file owned by `euid` that no one else can
+/// reach. Pure, so a test can try an owner it could not create.
+pub(crate) fn fault(is_file: bool, uid: u32, mode: u32, euid: u32) -> Option<Fault> {
+    if !is_file {
+        Some(Fault::NotRegular)
+    } else if uid != euid {
+        Some(Fault::NotOurs)
+    } else if mode & 0o077 != 0 {
+        Some(Fault::Loose(mode & 0o777))
+    } else {
+        None
+    }
+}
+
+/// `fault` of the file behind an open descriptor, for the user running this process.
+pub(crate) fn fault_of(file: &std::fs::File) -> std::io::Result<Option<Fault>> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = file.metadata()?;
+    // SAFETY: geteuid has no preconditions and cannot fail
+    let euid = unsafe { libc::geteuid() };
+    Ok(fault(meta.is_file(), meta.uid(), meta.mode(), euid))
+}
+
+/// Read at most `cap` bytes of secret material from `r` into a buffer that is wiped when dropped. The buffer is sized
+/// once up front, so growing it never leaves an unwiped copy of the first part behind (what `std::fs::read` does).
+/// More than `cap` bytes is an error, not a truncation.
+pub(crate) fn read_secret(
+    r: &mut impl std::io::Read,
+    cap: usize,
+) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    let mut buf = Zeroizing::new(vec![0u8; cap + 1]);
+    let mut filled = 0;
+    while filled < buf.len() {
+        match r.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    if filled > cap {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "longer than a key file can be",
+        ));
+    }
+    buf.truncate(filled);
+    Ok(buf)
 }
 
 impl PartialEq for Key {
@@ -80,6 +177,72 @@ mod tests {
         other[KEY_LEN - 1] ^= 1;
         other[0] ^= 1;
         assert_ne!(k, Key::from_bytes(other));
+    }
+
+    #[test]
+    fn from_slice_takes_exactly_a_key_length() {
+        assert!(Key::from_slice(&[3u8; KEY_LEN]).unwrap() == Key::from_bytes([3u8; KEY_LEN]));
+        for len in [0, 1, KEY_LEN - 1, KEY_LEN + 1] {
+            assert!(Key::from_slice(&vec![3u8; len]).is_none(), "{len}");
+        }
+    }
+
+    #[test]
+    fn a_key_file_is_judged_on_kind_then_owner_then_mode() {
+        let me = 501;
+        assert_eq!(fault(true, me, 0o600, me), None);
+        assert_eq!(fault(true, me, 0o400, me), None);
+        // not a regular file, whatever else is true of it
+        assert_eq!(fault(false, me, 0o600, me), Some(Fault::NotRegular));
+        assert_eq!(fault(false, 0, 0o777, me), Some(Fault::NotRegular));
+        // another owner, even with a private mode (root included: it could have written the file)
+        assert_eq!(fault(true, me + 1, 0o600, me), Some(Fault::NotOurs));
+        assert_eq!(fault(true, 0, 0o600, me), Some(Fault::NotOurs));
+        // any group or other bit
+        for mode in [0o640, 0o604, 0o660, 0o606, 0o644, 0o666, 0o610, 0o601] {
+            assert_eq!(
+                fault(true, me, mode, me),
+                Some(Fault::Loose(mode)),
+                "{mode:o}"
+            );
+        }
+        // the file-type bits of a raw st_mode are not part of the reported mode
+        assert_eq!(fault(true, me, 0o100644, me), Some(Fault::Loose(0o644)));
+    }
+
+    #[test]
+    fn push_hex_is_lowercase_two_digits_per_byte() {
+        let mut s = String::new();
+        push_hex(&mut s, &[0x00, 0x0f, 0xa5, 0xff]);
+        assert_eq!(s, "000fa5ff");
+        push_hex(&mut s, &[]);
+        assert_eq!(s, "000fa5ff");
+    }
+
+    #[test]
+    fn read_secret_reads_up_to_the_cap_and_refuses_more() {
+        let got = read_secret(&mut &[9u8; 32][..], 32).unwrap();
+        assert_eq!(&got[..], &[9u8; 32][..]);
+        assert_eq!(read_secret(&mut &[][..], 32).unwrap().len(), 0);
+        let err = read_secret(&mut &[9u8; 33][..], 32).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    /// What a test can see of "wiped when dropped": the key's own array, read back after its destructor ran. The
+    /// array lives inside the `Key` (not on the heap), so the memory is still ours to read. A heap buffer
+    /// (`Zeroizing<Vec>` or `Zeroizing<String>`) is freed by the same drop, and reading freed memory is not something
+    /// a test may do, so for those the guarantee rests on the type (checked by the source guard in
+    /// tests/keys_zeroized_buffers.rs) and not on an observation. Stack copies, allocator residue and swap cannot be
+    /// observed from a test at all.
+    #[test]
+    fn a_key_is_zeroed_in_place_when_dropped() {
+        let mut k = std::mem::ManuallyDrop::new(Key::from_bytes([0xAB; KEY_LEN]));
+        let at = k.expose().as_ptr();
+        unsafe { std::mem::ManuallyDrop::drop(&mut k) };
+        let after: Vec<u8> = (0..KEY_LEN)
+            .map(|i| unsafe { at.add(i).read_volatile() })
+            .collect();
+        assert_eq!(after, vec![0u8; KEY_LEN]);
     }
 
     #[test]

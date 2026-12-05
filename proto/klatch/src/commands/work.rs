@@ -135,7 +135,8 @@ pub(super) fn claim(ctx: &Ctx, a: &ClaimArgs) -> Result<()> {
     let ttl = ctx.t.claim_ttl(room, path, a.ttl)?;
     // what the last holder said it changed, read before this claim so it is the earlier holder's
     let earlier = ctx.t.last_release(room, path).ok().flatten();
-    let mut spec = ClaimSpec::new(path, ttl, &a.reason).shared(a.shared);
+    let reason = text_words(std::slice::from_ref(&a.reason))?;
+    let mut spec = ClaimSpec::new(path, ttl, &reason).shared(a.shared);
     if let Some(anchor) = a.anchor.as_deref() {
         spec = spec.anchored(anchor);
     }

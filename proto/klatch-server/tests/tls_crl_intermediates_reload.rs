@@ -109,15 +109,28 @@ fn a_reload_picks_up_a_changed_intermediates_file_and_refuses_a_crl_that_matches
     assert!(!r.admitted(&r.a, A_BAD), "the old CRL is still in force");
     assert!(r.admitted(&r.b, B_BAD), "the refused CRL is not in force");
 
-    // (2) the intermediates file now lists B (and not A): the same CRL is accepted, and B's client is revoked
-    r.inters(&r.b.pem);
+    // (2) the intermediates file now lists A and B and the CRL file holds both CRLs: the same CRL of B is accepted, B's
+    // client is revoked, and A's client stays revoked
+    r.inters(&format!("{}{}", r.a.pem, r.b.pem));
+    r.crl(&format!(
+        "{}{}",
+        r.a.crl_pem(&[A_BAD], false),
+        r.b.crl_pem(&[B_BAD], false)
+    ));
     let log = r.reload_until("https: reload ok", 1);
     assert!(
         log.contains("the client CRL file and the client intermediates file"),
         "{log}"
     );
     assert!(!r.admitted(&r.b, B_BAD), "the new CRL is in force");
-    assert!(r.admitted(&r.a, A_BAD), "A's CRL is no longer in the file");
+    assert!(!r.admitted(&r.a, A_BAD), "A's CRL is still in force");
+
+    // (2b) #2254: a file that drops A's CRL would let A's revoked client back in: refused, loudly, nothing changes
+    r.crl(&r.b.crl_pem(&[B_BAD], false));
+    let log = r.reload_until("https: reload failed: client CRL file goes backwards;", 1);
+    assert!(log.contains("ALERT"), "{log}");
+    assert!(!r.admitted(&r.a, A_BAD), "A's CRL stays in force");
+    assert!(!r.admitted(&r.b, B_BAD), "B's CRL stays in force");
 
     // (3) a bad intermediates file is refused, and the configuration of (2) stays
     for (n, text) in ["junk\n", ""].into_iter().enumerate() {

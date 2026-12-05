@@ -6,10 +6,11 @@
 //! with no display) fails instead of waiting for someone who is not there (#383).
 
 use crate::keys::source::check_name;
-use crate::keys::{Error, KEY_LEN, Key, KeySource};
+use crate::keys::{Error, KEY_LEN, Key, KeySource, push_hex};
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
 
 /// How long one `secret-tool` call may take. A healthy call is a few milliseconds; this only ends a hang.
 const CALL_LIMIT: Duration = Duration::from_secs(10);
@@ -258,20 +259,36 @@ fn said(out: &Output) -> String {
         .join(" ")
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+/// The key as hex, in a buffer wiped when dropped (#2248).
+fn hex(bytes: &[u8]) -> Zeroizing<String> {
+    let mut s = Zeroizing::new(String::with_capacity(bytes.len() * 2));
+    push_hex(&mut s, bytes);
+    s
 }
 
-fn unhex(s: &str) -> Option<[u8; KEY_LEN]> {
-    let s = s.trim();
+/// One hex digit, ASCII only: `u8::from_str_radix` also takes a leading `+`, which let `+f+f...` pass for a key.
+fn nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// The key in a `lookup` reply: exactly 64 hex digits, whitespace around them ignored. Read as bytes, never sliced as
+/// text, so a reply with multibyte characters is refused instead of panicking at a character boundary (#2249).
+fn unhex(reply: &[u8]) -> Option<Key> {
+    let s = reply.trim_ascii();
     if s.len() != KEY_LEN * 2 {
         return None;
     }
-    let mut out = [0u8; KEY_LEN];
-    for (i, o) in out.iter_mut().enumerate() {
-        *o = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
+    let mut out = Zeroizing::new([0u8; KEY_LEN]);
+    let (pairs, _) = s.as_chunks::<2>();
+    for (o, pair) in out.iter_mut().zip(pairs) {
+        *o = nibble(pair[0])? << 4 | nibble(pair[1])?;
     }
-    Some(out)
+    Key::from_slice(&*out)
 }
 
 impl KeySource for SecretService {
@@ -305,13 +322,13 @@ impl KeySource for SecretService {
                 crate::domain::shown(name)
             )));
         }
-        unhex(&String::from_utf8_lossy(&out.stdout))
-            .map(|b| Some(Key::from_bytes(b)))
-            .ok_or_else(|| {
-                Error::Bad(format!(
-                    "secret service item {name} is not a {KEY_LEN}-byte key"
-                ))
-            })
+        // the reply is the key in hex: held in a wiped buffer and read in place, never copied into a plain String
+        let stdout = Zeroizing::new(out.stdout);
+        unhex(&stdout).map(Some).ok_or_else(|| {
+            Error::Bad(format!(
+                "secret service item {name} is not a {KEY_LEN}-byte key"
+            ))
+        })
     }
 
     fn put(&self, name: &str, key: &Key) -> Result<(), Error> {
@@ -367,10 +384,90 @@ mod tests {
     #[test]
     fn the_hex_form_round_trips_and_rejects_anything_else() {
         let b = [0xAB; KEY_LEN];
-        assert_eq!(unhex(&hex(&b)), Some(b));
-        assert_eq!(unhex(&format!("{}\n", hex(&b))), Some(b));
-        assert_eq!(unhex("abcd"), None);
-        assert_eq!(unhex(&"zz".repeat(KEY_LEN)), None);
+        assert!(unhex(hex(&b).as_bytes()).unwrap() == Key::from_bytes(b));
+        assert!(unhex(format!("{}\n", hex(&b).as_str()).as_bytes()).unwrap() == Key::from_bytes(b));
+        assert!(unhex(b"abcd").is_none());
+        assert!(unhex("zz".repeat(KEY_LEN).as_bytes()).is_none());
+        assert!(unhex("+f".repeat(KEY_LEN).as_bytes()).is_none());
+        assert!(unhex("a\u{e9}".repeat(KEY_LEN / 2 + 8).as_bytes()).is_none());
+        // fuzz-style: a multibyte character at every position of a 64-byte reply, of every width
+        for ch in ['\u{e9}', '\u{20ac}', '\u{1F511}'] {
+            for at in 0..=(KEY_LEN * 2 - ch.len_utf8()) {
+                let mut s = "a".repeat(KEY_LEN * 2 - ch.len_utf8());
+                s.insert(at, ch);
+                assert_eq!(s.len(), KEY_LEN * 2);
+                assert!(unhex(s.as_bytes()).is_none(), "{ch:?} at {at}");
+            }
+        }
+        // and arbitrary bytes: nothing but exactly 64 hex digits is a key
+        for first in 0..=255u8 {
+            let mut s = vec![b'a'; KEY_LEN * 2];
+            s[0] = first;
+            assert_eq!(unhex(&s).is_some(), first.is_ascii_hexdigit(), "{first}");
+        }
+    }
+
+    /// What a reply of `secret-tool lookup` does to `get`: the answer, or the text of the refusal. A reply that is not a
+    /// key must be a refusal that does not echo the reply, never a panic (#2249).
+    fn reply_gives(reply_shell: &str) -> Result<Key, String> {
+        let (svc, _dir) = with_fake(&format!("printf '%s\\n' {reply_shell}"), CALL_LIMIT);
+        match svc.get("store-a") {
+            Ok(Some(k)) => Ok(k),
+            Ok(None) => Err("no key".into()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    #[test]
+    fn a_reply_with_multibyte_text_of_key_length_is_refused_not_a_panic() {
+        // 64 bytes, but a two-byte character straddles a pair boundary at every position: slicing the string by byte
+        // index panicked ("not a char boundary") and put the reply in the panic message
+        for at in [0usize, 1, 2, 31, 62] {
+            let mut s = "a".repeat(64 - 2);
+            s.insert(at, '\u{e9}');
+            assert_eq!(s.len(), 64);
+            let err = reply_gives(&format!("'{s}'")).expect_err("a key?");
+            assert!(err.contains("is not a 32-byte key"), "{err}");
+            assert!(!err.contains('\u{e9}'), "the reply was echoed: {err}");
+        }
+        // four-byte characters and a lone continuation byte
+        let four = format!("{}{}", "a".repeat(60), "\u{1F511}");
+        assert_eq!(four.len(), 64);
+        assert!(
+            reply_gives(&format!("'{four}'"))
+                .unwrap_err()
+                .contains("is not a 32-byte key")
+        );
+        assert!(
+            reply_gives(&format!("\"$(printf '{}\\200')\"", "a".repeat(63)))
+                .unwrap_err()
+                .contains("is not a 32-byte key")
+        );
+    }
+
+    #[test]
+    fn a_reply_with_a_sign_or_other_non_hex_digit_is_refused() {
+        // `u8::from_str_radix("+f", 16)` is Ok(15): a planted `+f+f...` used to parse as a key
+        for bad in ["+f", "-f", " f", "0x", "f\u{ff10}"] {
+            let reply = bad.repeat(64 / bad.chars().count());
+            if reply.len() != 64 {
+                continue;
+            }
+            let err = reply_gives(&format!("'{reply}'")).unwrap_err();
+            assert!(err.contains("is not a 32-byte key"), "{bad}: {err}");
+        }
+        let err = reply_gives(&format!("'{}'", "+f".repeat(32))).unwrap_err();
+        assert!(err.contains("is not a 32-byte key"), "{err}");
+    }
+
+    #[test]
+    fn a_reply_of_hex_in_either_case_with_a_trailing_newline_is_a_key() {
+        let lower = hex(&[0xAB; KEY_LEN]);
+        let upper = lower.to_uppercase();
+        for reply in [lower.as_str(), upper.as_str()] {
+            let k = reply_gives(&format!("'{reply}'")).unwrap();
+            assert!(k == Key::from_bytes([0xAB; KEY_LEN]));
+        }
     }
 
     /// What every stand-in tool runs: it reads the body of the test that made it from the file beside the link it was
@@ -644,7 +741,7 @@ mod tests {
 
     #[test]
     fn a_key_found_is_returned_without_asking_whether_the_keyring_is_locked() {
-        let body = format!("echo {}", hex(&[7; KEY_LEN]));
+        let body = format!("echo {}", hex(&[7; KEY_LEN]).as_str());
         let (svc, dir) = with_fake(&body, CALL_LIMIT);
         install_busctl(&dir, "touch \"$0.ran\"");
         assert_eq!(svc.get("store-a").unwrap().unwrap().expose(), &[7; KEY_LEN]);
@@ -713,7 +810,7 @@ mod tests {
 
     #[test]
     fn detecting_and_the_first_read_of_the_key_cost_one_call_not_two() {
-        let (path, dir) = counting(&format!("echo {}", hex(&[5; KEY_LEN])));
+        let (path, dir) = counting(&format!("echo {}", hex(&[5; KEY_LEN]).as_str()));
         let svc = detect_fake(path).unwrap();
         assert_eq!(calls(&dir), 1, "detect alone");
         assert_eq!(svc.get("store-a").unwrap().unwrap().expose(), &[5; KEY_LEN]);
@@ -738,7 +835,7 @@ mod tests {
 
     #[test]
     fn the_read_made_while_detecting_serves_only_the_key_name_it_asked_for() {
-        let (path, dir) = counting(&format!("echo {}", hex(&[5; KEY_LEN])));
+        let (path, dir) = counting(&format!("echo {}", hex(&[5; KEY_LEN]).as_str()));
         let svc = detect_fake(path).unwrap();
         svc.get("store-b").unwrap();
         assert_eq!(calls(&dir), 2);

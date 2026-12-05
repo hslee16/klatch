@@ -150,7 +150,7 @@ pub(super) enum PolicyAct {
 }
 
 pub(super) enum ScrubAct {
-    Add { name: String, term: Vec<String> },
+    Add { name: String },
     Remove { name: String },
     List,
 }
@@ -164,7 +164,8 @@ pub(super) enum ListingAct {
 pub(super) enum KeyAct {
     Recovery,
     Recover {
-        code: Vec<String>,
+        /// Read from the terminal or standard input by the caller, never from arguments (#2246)
+        code: Option<zeroize::Zeroizing<String>>,
         label: Option<String>,
     },
     SealLabel {
@@ -297,7 +298,7 @@ impl From<AdminCmd> for Route {
             }
             C::Cap { label } => Route::policy(PolicyAct::Cap { label }),
             C::Chain { levels } => Route::policy(PolicyAct::Chain { levels }),
-            C::ScrubAdd { name, term } => Route::scrub(ScrubAct::Add { name, term }),
+            C::ScrubAdd { name, .. } => Route::scrub(ScrubAct::Add { name }),
             C::ScrubRemove { name } => Route::scrub(ScrubAct::Remove { name }),
             C::ScrubList => Route::scrub(ScrubAct::List),
             C::InitPassphrase => Route::Gate(GateAct::Init),
@@ -311,7 +312,7 @@ impl From<AdminCmd> for Route {
             }),
             C::ReviewQueue { limit } => Route::listing(ListingAct::ReviewQueue { limit }),
             C::Recovery => Route::key(KeyAct::Recovery),
-            C::Recover { code, label } => Route::key(KeyAct::Recover { code, label }),
+            C::Recover { label, .. } => Route::key(KeyAct::Recover { code: None, label }),
             C::SealLabel { label, keep_plain } => {
                 Route::key(KeyAct::SealLabel { label, keep_plain })
             }

@@ -31,7 +31,8 @@ impl ProofCap {
 }
 
 pub use tty::{
-    TtyPrompt, input_and_output_are_one_terminal, is_controlling_tty, output_is_the_prompt_terminal,
+    TtyPrompt, input_and_output_are_one_terminal, is_controlling_tty,
+    output_is_the_prompt_terminal, read_recovery_code, read_scrub_term,
 };
 pub use verifier::{CURRENT as CURRENT_COST, Cost, MAX_LEN, MIN_LEN, Verifier, check_new};
 pub use window::{PROCESS as PROCESS_WINDOW, Unlock};
@@ -147,6 +148,21 @@ pub struct At {
     pub mono: Instant,
 }
 
+impl At {
+    /// This time moved on by what the monotonic clock counted since it was taken (#2258). A prompt blocks for as long
+    /// as the person, or whoever holds the terminal, takes; an attempt is charged and audited with the time the
+    /// passphrase was typed, not the time the prompt was opened, so a prompt held open does not stamp its attempt in
+    /// the past (and so shorten the wait that follows it). The wall time is moved by the monotonic count, so a wall
+    /// clock that is set in between does not matter here.
+    pub fn after_prompt(self) -> At {
+        let held = i64::try_from(self.mono.elapsed().as_secs()).unwrap_or(i64::MAX);
+        At {
+            unix: self.unix.saturating_add(held),
+            mono: self.mono,
+        }
+    }
+}
+
 /// The unlock window length, from policy (a damaged or missing value is the default).
 pub fn window_len<S: PolicyStore + ?Sized>(store: &S) -> Duration {
     let secs = store
@@ -194,6 +210,21 @@ pub fn is_set<S: PolicyStore + ?Sized>(store: &S) -> Result<bool, ProofError> {
     Ok(store.policy_get(VERIFIER_KEY)?.is_some())
 }
 
+/// The most characters of `what` a prompt will show. A longer command is refused rather than cut (#2259): text that was
+/// cut could hide a flag from the person who is asked to approve it, and one that is shown whole but runs for pages
+/// scrolls its start off the screen.
+pub const MAX_WHAT_CHARS: usize = 800;
+
+/// Refuse a command that is too long to show whole. The text of the refusal never holds the command.
+fn check_shown_whole(what: &str) -> Result<(), ProofError> {
+    if what.chars().count() > MAX_WHAT_CHARS {
+        return Err(ProofError::Rejected(format!(
+            "the command is too long to show whole in the prompt (over {MAX_WHAT_CHARS} characters), so it is not asked and nothing was done; shorten it or split it into smaller commands"
+        )));
+    }
+    Ok(())
+}
+
 /// Ask for the passphrase (unless the window of `unlock` is open for it) and build the proof.
 ///
 /// Order: the window; the wait of the failure limit (nothing is asked while it runs); the prompt (no terminal is
@@ -212,9 +243,13 @@ pub fn prove<S: PolicyStore + ?Sized>(
     let term = prompt.terminal();
     let verifier = load(store)?;
     let id = verifier.id();
-    if unlock.is_open(at, &id, window_len(store)) {
+    // `opened` is the time given; `at` is that time as of now, for the wait check, and again after the prompt (#2258)
+    let opened = at;
+    let at = opened.after_prompt();
+    if unlock.is_open(opened, &id, window_len(store)) {
         return Ok(AdminProof(()));
     }
+    check_shown_whole(what)?;
     let wait = limit::wait_secs(store, &term, at.unix)?;
     if wait > 0 {
         audit_throttled(
@@ -234,6 +269,9 @@ pub fn prove<S: PolicyStore + ?Sized>(
         }
         Err(e) => return Err(e),
     };
+    // the time is taken again now that the prompt has returned (#2258): a prompt held open must not stamp its attempt
+    // with the time it was opened. The window below still starts from the time given.
+    let at = opened.after_prompt();
     let count = match limit::charge(store, &term, at.unix)? {
         Ok(c) => c,
         Err(wait) => return Err(ProofError::Locked(wait)),
@@ -276,7 +314,7 @@ pub fn prove<S: PolicyStore + ?Sized>(
             opened_for = fresh.id();
         }
     }
-    unlock.open(at, &opened_for);
+    unlock.open(opened, &opened_for);
     audit(
         store,
         "proof-ok",
@@ -398,6 +436,8 @@ pub fn reset<S: PolicyStore + ?Sized>(
 ) -> Result<AdminProof, ProofError> {
     use subtle::ConstantTimeEq;
     let term = prompt.terminal();
+    let opened = at;
+    let at = opened.after_prompt();
     let wait = limit::wait_secs(store, &term, at.unix)?;
     if wait > 0 {
         audit_throttled(
@@ -410,6 +450,7 @@ pub fn reset<S: PolicyStore + ?Sized>(
         return Err(ProofError::Locked(wait));
     }
     let typed = prompt.secret("recovery code")?;
+    let at = opened.after_prompt();
     let count = match limit::charge(store, &term, at.unix)? {
         Ok(c) => c,
         Err(wait) => return Err(ProofError::Locked(wait)),
@@ -436,7 +477,7 @@ pub fn reset<S: PolicyStore + ?Sized>(
     store_verifier(store, &v, at.unix)?;
     limit::clear(store, &term, at.unix)?;
     audit(store, "passphrase-reset", "", "by recovery code", at.unix);
-    unlock.open(at, &v.id());
+    unlock.open(opened, &v.id());
     Ok(AdminProof(()))
 }
 
@@ -450,6 +491,7 @@ pub fn recovery_proof_for_restore(
     prompt: &mut dyn Prompt,
     what: &str,
 ) -> Result<AdminProof, ProofError> {
+    check_shown_whole(what)?;
     let key = crate::member::custody::current_key(db)
         .map_err(|e| ProofError::Store(e.to_string()))?
         .ok_or_else(|| {

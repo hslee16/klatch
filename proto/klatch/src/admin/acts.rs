@@ -383,8 +383,10 @@ fn policy(t: &dyn Transport, act: PolicyAct) -> Result<()> {
 
 fn scrub(t: &dyn Transport, act: ScrubAct) -> Result<()> {
     match act {
-        ScrubAct::Add { name, term } => {
-            t.admin_add_scrub_term(&name, &term.join(" "))?;
+        ScrubAct::Add { name } => {
+            // private text: asked for after the proof, never an argument (#2269)
+            let term = klatch::proof::read_scrub_term().map_err(anyhow::Error::from)?;
+            t.admin_add_scrub_term(&name, &term)?;
             println!("rule {name} now refuses its term in rooms below the agent cap");
         }
         ScrubAct::Remove { name } => {

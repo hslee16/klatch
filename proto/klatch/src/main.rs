@@ -404,7 +404,9 @@ fn failure_reason(cause: &str) -> &'static str {
     if cause.contains("or pass --discover (or KLATCH_DISCOVER=1) to act as this coding session") {
         "no session was found for this process in the harness registry"
     } else if cause.starts_with("the store's key is missing from the ") {
-        "the store's key is missing; `klatch admin recover <recovery code>` restores it"
+        "the store's key is missing; `klatch admin recover` restores it (it asks for the recovery code)"
+    } else if cause.starts_with("refusing to use the store: ") {
+        "the store file is a plaintext database; run `klatch doctor` in a terminal for how to migrate on purpose"
     } else {
         "the store could not be opened or read; run `klatch doctor` in a terminal for the reason"
     }
@@ -1035,7 +1037,7 @@ mod hook_notice_tests {
     #[test]
     fn a_missing_key_keeps_its_recovery_step_without_the_custody_name() {
         let e = anyhow::anyhow!(
-            "the store's key is missing from the /Users/victim/.klatch/key; `klatch admin recover <recovery code>` restores it"
+            "the store's key is missing from the /Users/victim/.klatch/key; `klatch admin recover` restores it (it asks for the recovery code)"
         );
         let line = super::failure_line(&e, "UserPromptSubmit");
         assert!(line.contains("klatch admin recover"), "{line}");

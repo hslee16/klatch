@@ -1088,3 +1088,111 @@ fn a_flushed_refusal_carries_the_time_of_the_refusal() {
         .unwrap();
     assert_eq!(row.ts, 4242);
 }
+
+/// #2259: a command too long to show in full is refused before anything is asked or charged, so the approver is never
+/// asked to approve text that was cut.
+#[test]
+fn a_command_too_long_to_show_whole_is_refused_before_it_is_asked_or_charged() {
+    let s = store();
+    with_pass(&s);
+    let mut p = Typed::new(&[PASS]);
+    let what = format!("admin export {} --clearance private", "x".repeat(5000));
+    let e = prove(&s, &mut p, at(100), &Unlock::new(), &what).unwrap_err();
+    assert!(
+        matches!(&e, ProofError::Rejected(why) if why.contains("too long")),
+        "{e:?}"
+    );
+    assert_eq!(p.asked, 0, "nothing was asked");
+    assert_eq!(
+        s.policy_get(limit::KEY).unwrap(),
+        None,
+        "nothing was charged"
+    );
+    assert!(
+        !e.to_string().contains("xxxx"),
+        "the refusal does not repeat the command"
+    );
+}
+
+#[test]
+fn a_command_of_exactly_the_longest_shown_length_is_asked_and_one_more_character_is_refused() {
+    let s = store();
+    with_pass(&s);
+    let at_limit = "a".repeat(MAX_WHAT_CHARS);
+    prove(
+        &s,
+        &mut Typed::new(&[PASS]),
+        at(100),
+        &Unlock::new(),
+        &at_limit,
+    )
+    .unwrap();
+    let mut p = Typed::new(&[PASS]);
+    let over = "a".repeat(MAX_WHAT_CHARS + 1);
+    assert!(matches!(
+        prove(&s, &mut p, at(100), &Unlock::new(), &over),
+        Err(ProofError::Rejected(_))
+    ));
+    assert_eq!(p.asked, 0);
+}
+
+/// A time that was taken `held` seconds ago on the monotonic clock: what `prove` is given when the prompt then blocks
+/// for that long (#2258).
+fn taken_secs_ago(unix: i64, held: u64) -> At {
+    At {
+        unix,
+        mono: Instant::now()
+            .checked_sub(Duration::from_secs(held))
+            .expect("the monotonic clock has run that long"),
+    }
+}
+
+#[test]
+fn a_prompt_held_open_stamps_its_attempt_with_the_time_it_returned_not_the_time_it_opened() {
+    let s = store();
+    with_pass(&s);
+    // three wrong passphrases typed after prompts that were held open for 900 s each
+    for _ in 0..limit::FREE {
+        prove(
+            &s,
+            &mut Typed::new(&["nope nope nope"]),
+            taken_secs_ago(1000, 900),
+            &Unlock::new(),
+            "a test",
+        )
+        .unwrap_err();
+    }
+    // the last attempt was at 1900, so the wait runs to 1930: at 1901 nothing is asked
+    let mut p = Typed::new(&[PASS]);
+    let e = prove(&s, &mut p, at(1901), &Unlock::new(), "a test").unwrap_err();
+    assert!(
+        matches!(e, ProofError::Locked(w) if w > 0 && w <= 30),
+        "{e:?}"
+    );
+    assert_eq!(
+        p.asked, 0,
+        "the lock is measured from the moment the passphrase was typed"
+    );
+    let kept = s.policy_get(limit::KEY).unwrap().unwrap();
+    assert!(kept.ends_with(",1900"), "{kept}");
+    // the audit row of the refusal carries the same later time
+    let log = s.audit_log(100).unwrap();
+    assert!(log.iter().any(|a| a.ts == 1900), "{log:?}");
+}
+
+#[test]
+fn a_recovery_code_typed_after_a_held_prompt_is_stamped_with_the_time_it_returned() {
+    let s = store();
+    with_pass(&s);
+    for _ in 0..limit::FREE {
+        let _ = reset(
+            &s,
+            "ABCD",
+            &mut Typed::new(&["wrong code"]),
+            taken_secs_ago(1000, 900),
+            &Unlock::new(),
+        );
+    }
+    let kept = s.policy_get(limit::KEY).unwrap().unwrap();
+    assert!(kept.ends_with(",1900"), "{kept}");
+}

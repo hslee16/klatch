@@ -18,6 +18,22 @@ pub fn label_key_name(store_name: &str, label: &str) -> String {
     format!("{store_name}.label.{safe}")
 }
 
+/// The other label in `chain` whose key could not be told apart from `label`'s, if any (#2253): a label whose key name
+/// is the same (labels that differ only in characters folded to `_`, such as `a.b` and `a_b`), or whose key name is the
+/// other's key name plus `-next` (the second name a rotation keeps its new key under, so rotating one would adopt, then
+/// delete, the other's own key). Such labels cannot each have a key of their own, so none of them can be sealed.
+pub fn label_key_conflict<'a, S: AsRef<str>>(chain: &'a [S], label: &str) -> Option<&'a str> {
+    // only the part after the store name differs, so an empty store name compares them
+    let mine = label_key_name("", label);
+    chain.iter().map(AsRef::as_ref).find(|other| {
+        if *other == label {
+            return false;
+        }
+        let theirs = label_key_name("", other);
+        theirs == mine || theirs == format!("{mine}-next") || mine == format!("{theirs}-next")
+    })
+}
+
 /// The label keys one principal holds. A label it has no key for stays sealed to it.
 #[derive(Default)]
 pub struct LabelKeys {
@@ -91,6 +107,32 @@ mod tests {
         assert_eq!(label_key_name("s", "a-b_C9"), "s.label.a-b_C9");
         assert_eq!(label_key_name("s", "-"), "s.label.-");
         assert_eq!(label_key_name("s", "_"), "s.label._");
+    }
+
+    #[test]
+    fn labels_that_fold_to_one_key_name_or_to_a_rotation_name_conflict() {
+        let chain = [
+            "low", "a.b", "a_b", "x", "x-next", "y", "y-nexts", "z", "z.next",
+        ];
+        // folding: `.` and `_` are one name
+        assert_eq!(label_key_conflict(&chain, "a.b"), Some("a_b"));
+        assert_eq!(label_key_conflict(&chain, "a_b"), Some("a.b"));
+        // the rotation name of `x` is the key name of `x-next`, either way round
+        assert_eq!(label_key_conflict(&chain, "x"), Some("x-next"));
+        assert_eq!(label_key_conflict(&chain, "x-next"), Some("x"));
+        // near misses are not conflicts
+        assert_eq!(label_key_conflict(&chain, "y"), None);
+        assert_eq!(label_key_conflict(&chain, "y-nexts"), None);
+        assert_eq!(label_key_conflict(&chain, "low"), None);
+        // `z.next` folds to `z_next`, which is not `z-next`
+        assert_eq!(label_key_conflict(&chain, "z"), None);
+        assert_eq!(label_key_conflict(&chain, "z.next"), None);
+        // a label never conflicts with itself, and an unknown one has nothing to conflict with
+        assert_eq!(label_key_conflict(&["only"], "only"), None);
+        assert_eq!(label_key_conflict::<&str>(&[], "x"), None);
+        // the same answers for owned names
+        let owned: Vec<String> = chain.iter().map(|s| s.to_string()).collect();
+        assert_eq!(label_key_conflict(&owned, "x"), Some("x-next"));
     }
 
     #[test]
