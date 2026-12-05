@@ -1,0 +1,1 @@
+- A crossing whose released text starts with `klatch-sealed:1:` (a redaction that looks sealed) is now blocked and recorded (category `sealed-text`) instead of failing every later release run, so it can no longer stall the release of the items after it (#2256).
