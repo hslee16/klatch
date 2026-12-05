@@ -19,7 +19,8 @@ MODEL = "claude-haiku-4-5-20251001"
 def good(**kw):
     d = {"approved_by": "the human", "approved_on": "2026-12-04", "suite_budget_usd": 3.0, "per_run_cap_usd": 1.0,
          "scope": "The B1 pilot on S4 (#1365).", "models": [MODEL], "expires_on": "2026-12-12",
-         "pilot_id": pilot_b1.PILOT_ID, "other_sessions_closed_by": "the human", "other_sessions_closed_on": "2026-12-05"}
+         "pilot_id": pilot_b1.PILOT_ID, "other_sessions_closed_by": "the human", "other_sessions_closed_on": "2026-12-05",
+         "billing_mode": "api"}
     d.update(kw)
     return d
 
@@ -45,13 +46,14 @@ class Launcher(unittest.TestCase):
             f.write(raw if raw is not None else json.dumps(data))
         return p
 
-    def launch(self, path, extra=(), model=MODEL):
+    def launch(self, path, extra=(), model=MODEL, env=None):
         argv = ["--model", model, "--logs-dir", os.path.join(self.dir, "logs")]
         if path:
             argv += ["--pilot-approval", path]
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-            code = pilot_b1.main(argv + list(extra), runner=self.stub, today=TODAY)
+            code = pilot_b1.main(argv + list(extra), runner=self.stub, today=TODAY,
+                                   env={"ANTHROPIC_API_KEY": "k"} if env is None else env)
         return code, err.getvalue()
 
     def refused(self, path, text, **kw):
@@ -101,6 +103,28 @@ class Launcher(unittest.TestCase):
 
     def test_refuses_a_malformed_sessions_date(self):
         self.refused(self.write(good(other_sessions_closed_on="today")), "other_sessions_closed_on")
+
+    def test_refuses_a_missing_or_unknown_billing_mode(self):
+        d = good()
+        del d["billing_mode"]
+        self.refused(self.write(d), "billing_mode")
+        self.refused(self.write(good(billing_mode="free")), "billing_mode")
+
+    def test_refuses_when_the_declared_mode_does_not_match_the_environment(self):
+        sub = {"CLAUDE_CODE_OAUTH_TOKEN": "tok-sentinel"}
+        self.refused(self.write(good(billing_mode="api")), "billing_mode", env=sub)
+        self.refused(self.write(good(billing_mode="subscription")), "billing_mode")
+        self.refused(self.write(good(billing_mode="subscription")), "billing_mode", env={})
+        self.refused(self.write(good(billing_mode="api")), "billing_mode", env={})
+
+    def test_a_refusal_never_prints_a_credential_value(self):
+        code, err = self.launch(self.write(good(billing_mode="api")), env={"CLAUDE_CODE_OAUTH_TOKEN": "tok-sentinel"})
+        self.assertNotIn("tok-sentinel", err)
+
+    def test_a_subscription_file_with_the_token_alone_launches(self):
+        code, err = self.launch(self.write(good(billing_mode="subscription")), env={"CLAUDE_CODE_OAUTH_TOKEN": "tok-sentinel"})
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.stub.calls), 1)
 
     def test_a_good_file_builds_the_run_py_command_and_runs_it_once(self):
         path = self.write(good())
@@ -157,6 +181,15 @@ class Doc(unittest.TestCase):
         self.assertIn("pilot_b1.py", text)
         self.assertIn("other_sessions_closed_on", text)
         self.assertNotIn("need not be closed", text)
+
+    def test_pilot_md_documents_subscription_mode_and_no_longer_requires_a_key(self):
+        with open(os.path.join(BENCH, "arms", "PILOT.md")) as f:
+            text = f.read()
+        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", text)
+        self.assertIn("billing_mode", text)
+        self.assertIn("claude setup-token", text)
+        self.assertIn("UNVERIFIED", text)
+        self.assertNotIn("not a subscription login", text)
 
 
 if __name__ == "__main__":
