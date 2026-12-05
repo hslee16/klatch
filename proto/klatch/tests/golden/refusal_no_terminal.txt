@@ -142,7 +142,7 @@ Error: this command prints stored text or a secret, and standard output (and sta
 Error: this command prints stored text or a secret, and standard output (and standard error) must be your own terminal: a pipe, a file, another pty, or a redirected standard error is refused, so nothing was asked or done; run it yourself in a terminal with standard output and standard error not redirected
 (ended: refused)
 
-### $ klatch admin recover KLATCH-AAAA
+### $ klatch admin recover
 Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
 (ended: refused)
 

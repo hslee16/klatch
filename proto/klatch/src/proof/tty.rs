@@ -314,3 +314,46 @@ impl Prompt for TtyPrompt {
         String::from_utf8(line.to_vec()).map_err(|_| ProofError::Wrong)
     }
 }
+
+/// The recovery code for `admin recover` (#2246): never an argument. A terminal on standard input is asked with echo
+/// off; a pipe or a file on standard input gives one line (for a script, `recover < code-file`). A terminal must exist
+/// either way (the typed confirmation needs it), checked before standard input is read. The text of a refusal never
+/// holds what was read.
+pub fn read_recovery_code() -> Result<Zeroizing<String>, ProofError> {
+    open_tty()?;
+    // SAFETY: isatty only inspects the descriptor.
+    if unsafe { libc::isatty(0) } == 1 {
+        return TtyPrompt.secret("recovery code (typed, not shown)");
+    }
+    let mut line = Zeroizing::new(Vec::<u8>::with_capacity(MAX_LINE));
+    let mut overflow = false;
+    loop {
+        let mut b = 0u8;
+        // SAFETY: reads one byte into a live local.
+        let n = unsafe { libc::read(0, (&mut b as *mut u8).cast(), 1) };
+        if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+            continue;
+        }
+        if n <= 0 || b == b'\n' {
+            break;
+        }
+        if line.len() >= MAX_LINE {
+            overflow = true;
+        } else {
+            line.push(b);
+        }
+    }
+    while matches!(line.last(), Some(b'\r' | b' ')) {
+        line.pop();
+    }
+    if line.is_empty() {
+        return Err(ProofError::Rejected(
+            "no recovery code was read from standard input; give it as one line on standard input (`klatch admin recover < code-file`) or run the command in a terminal and type it when asked".into(),
+        ));
+    }
+    if overflow {
+        return Err(ProofError::Wrong);
+    }
+    let text = String::from_utf8(std::mem::take(&mut *line)).map_err(|_| ProofError::Wrong)?;
+    Ok(Zeroizing::new(text))
+}

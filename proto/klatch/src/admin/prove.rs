@@ -153,7 +153,10 @@ pub(super) fn recovery_proof(db: &Path, act: &super::route::Keystore) -> Result<
     );
     match act {
         Keystore::Key(KeyAct::Recover { code, .. }) => {
-            Ok(proof::recovery_proof_for_recover(db, &code.join(" "))?)
+            let code = code
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("no recovery code was read"))?;
+            Ok(proof::recovery_proof_for_recover(db, code)?)
         }
         Keystore::Key(KeyAct::Restore { file }) => {
             let what = format!(

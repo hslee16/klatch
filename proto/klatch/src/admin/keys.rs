@@ -83,7 +83,7 @@ pub(super) fn key_command(
 fn key_act(ctx: &KeyCtx, act: KeyAct) -> Result<()> {
     match act {
         KeyAct::Recovery => recovery(ctx),
-        KeyAct::Recover { code, label } => recover(ctx, &code, label.as_deref()),
+        KeyAct::Recover { code, label } => recover(ctx, code, label.as_deref()),
         KeyAct::SealLabel { label, keep_plain } => add_label_seal(ctx, &label, keep_plain),
         KeyAct::RotateKey => rotate_key(ctx),
         KeyAct::RotateLabelKey { label } => rotate_label_key(ctx, &label),
@@ -116,8 +116,16 @@ fn recovery(ctx: &KeyCtx) -> Result<()> {
     Ok(())
 }
 
-fn recover(ctx: &KeyCtx, code: &[String], label: Option<&str>) -> Result<()> {
-    let key = klatch::keys::restore(&code.join(" ")).map_err(|e| anyhow::anyhow!("{e}"))?;
+fn recover(
+    ctx: &KeyCtx,
+    code: Option<zeroize::Zeroizing<String>>,
+    label: Option<&str>,
+) -> Result<()> {
+    let code = match code {
+        Some(c) => c,
+        None => klatch::proof::read_recovery_code().map_err(anyhow::Error::from)?,
+    };
+    let key = klatch::keys::restore(&code).map_err(|e| anyhow::anyhow!("{e}"))?;
     match label {
         Some(l) => custody::restore_label_key(ctx.db, l, &key)?,
         None => custody::restore_key(ctx.db, &key)?,
