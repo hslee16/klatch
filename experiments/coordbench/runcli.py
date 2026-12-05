@@ -59,6 +59,9 @@ def parse_args(argv):
     p.add_argument("--checks-dir", default=os.path.join(HERE, "checks"))
     p.add_argument("--scenarios-dir", default=os.path.join(HERE, "scenarios"))
     p.add_argument("--arms-dir", default=os.path.join(HERE, "arms"))
+    p.add_argument("--draft-arms-dir", metavar="DIR", help="draft arm texts (#1463, for example arms-draft/): an arm missing from "
+                   "--arms-dir is read from DIR, the record's arm_text_version gets '+draft', and --driver claude is refused, "
+                   "so a draft arm only ever runs with fakes")
     p.add_argument("--arm-text-version", default="draft-2")
     p.add_argument("--klatch-bin", help="absolute path of the klatch binary (needed by K arms)")
     p.add_argument("--klatch-commit", help="the commit of the klatch build under test (default: not recorded; the binary does not say it)")

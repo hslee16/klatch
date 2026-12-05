@@ -39,6 +39,7 @@ import time
 
 import fixture as fixture_mod
 import drivers
+import draftarms
 import isolation
 import approval as approval_mod
 import roles as roles_mod
@@ -499,6 +500,24 @@ def main(argv=None):
     if problem:
         return _refuse(problem)
     heldout.apply(a)
+    staged = None
+    if a.draft_arms_dir:
+        if a.driver == "claude":
+            return _refuse("--draft-arms-dir is for the fake driver: a draft arm text is not approved and never runs with real agents (#1463)")
+        try:
+            staged = draftarms.merge(a.arms_dir, os.path.abspath(a.draft_arms_dir), os.path.join(tempfile.mkdtemp(prefix="cb-draft-arms-"), "arms"))
+        except draftarms.DraftError as e:
+            return _refuse(e)
+        a.arms_dir = staged
+        a.arm_text_version += "+draft"
+    try:
+        return _main(a)
+    finally:
+        if staged:
+            shutil.rmtree(os.path.dirname(staged), ignore_errors=True)
+
+
+def _main(a):
     problem = _usage_problem(a)
     if problem:
         return _refuse(problem)
