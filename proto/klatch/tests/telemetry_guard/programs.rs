@@ -10,6 +10,7 @@ use crate::net_scan::{self, CommandUse};
 pub const TEST_ONLY_SPAWNERS: &[&str] = &[
     "src/admin/command_tests.rs",
     "src/harness/linux_real.rs",
+    "src/keys/linux/survivor_tests.rs",
     "src/member/custody/survivor_tests.rs",
     "src/member/identity/survivor_tests.rs",
 ];

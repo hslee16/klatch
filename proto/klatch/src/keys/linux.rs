@@ -219,7 +219,7 @@ impl SecretService {
         drop(stdin);
         let start = Instant::now();
         while child.try_wait().map_err(fail)?.is_none() {
-            if start.elapsed() > self.limit {
+            if over_limit(start.elapsed(), self.limit) {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(Error::Store(format!(
@@ -231,6 +231,12 @@ impl SecretService {
         }
         child.wait_with_output().map_err(fail)
     }
+}
+
+/// Has a call run past its limit? Strictly past: a call that ends exactly at the limit has not hung. A function of its
+/// own so a test can pin the boundary, which a real clock never lands on.
+fn over_limit(elapsed: Duration, limit: Duration) -> bool {
+    elapsed > limit
 }
 
 /// How many items a `SearchItems` reply from `busctl` lists, unlocked and locked together: the reply prints as
@@ -369,6 +375,10 @@ impl KeySource for SecretService {
         "secret-service"
     }
 }
+
+// the tests that start a child of the test binary live in a file of their own, which the program-start guard lists
+#[cfg(test)]
+mod survivor_tests;
 
 #[cfg(test)]
 mod tests {
@@ -543,7 +553,7 @@ mod tests {
     }
 
     /// A stand-in `secret-tool`: a shell script with the given body, in a directory of its own.
-    fn fake(body: &str) -> (std::ffi::OsString, crate::store::test_dir::TestDir) {
+    pub(super) fn fake(body: &str) -> (std::ffi::OsString, crate::store::test_dir::TestDir) {
         let dir = crate::store::test_dir::TestDir::new("fake");
         install_tool(&dir, "secret-tool", body);
         (format!("{}:/usr/bin:/bin", dir.display()).into(), dir)
@@ -911,5 +921,126 @@ mod tests {
         assert_eq!(run(&d2, "secret-tool"), (Some(2), String::new()));
         assert_eq!(run(&d1, "busctl"), (Some(0), "b false\n".into()));
         assert_eq!(run(&d2, "busctl"), (Some(0), "b true\n".into()));
+    }
+
+    // The survivors of the mutation run on this module (#1602, workflow run 47565632814), each pinned below.
+
+    #[test]
+    fn each_program_is_started_under_its_own_name() {
+        assert_eq!(Tool::SecretTool.name(), "secret-tool");
+        assert_eq!(Tool::Busctl.name(), "busctl");
+    }
+
+    #[test]
+    fn an_error_names_the_program_that_failed() {
+        // a PATH with neither program on it: the start fails and the message leads with the program's name
+        let dir = crate::store::test_dir::TestDir::new("empty-path");
+        let svc = SecretService {
+            service: "klatch-unit".into(),
+            path: Some(dir.as_os_str().to_os_string()),
+            limit: CALL_LIMIT,
+            prefetched: Default::default(),
+        };
+        for (tool, name) in [(Tool::SecretTool, "secret-tool"), (Tool::Busctl, "busctl")] {
+            let got = svc.run_program(tool, &[], None);
+            assert!(
+                matches!(&got, Err(Error::Store(m)) if m.starts_with(&format!("{name}: "))),
+                "{name}: {got:?}"
+            );
+        }
+        // and a call ended at the limit says which program hung, in full
+        for (tool, name) in [(Tool::SecretTool, "secret-tool"), (Tool::Busctl, "busctl")] {
+            let (svc, dir) = with_fake("sleep 30", Duration::from_millis(300));
+            install_busctl(&dir, "sleep 30");
+            let got = svc.run_program(tool, &[], None);
+            let want = format!(
+                "{name} did not answer within 1 seconds; the keyring may be waiting for a dialog"
+            );
+            assert!(
+                matches!(&got, Err(Error::Store(m)) if *m == want),
+                "{got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_call_is_over_its_limit_only_strictly_past_it() {
+        let limit = Duration::from_secs(10);
+        let one = Duration::from_nanos(1);
+        assert!(!over_limit(Duration::ZERO, limit));
+        assert!(!over_limit(limit - one, limit));
+        assert!(
+            !over_limit(limit, limit),
+            "exactly at the limit is not a hang"
+        );
+        assert!(over_limit(limit + one, limit));
+        assert!(!over_limit(Duration::ZERO, Duration::ZERO));
+        assert!(over_limit(one, Duration::ZERO));
+    }
+
+    #[test]
+    fn every_byte_value_survives_the_hex_form_in_either_case() {
+        // the high nibble is shifted into place and the low one added to it: no digit pair may bleed into the other
+        let all: Vec<u8> = (0..=255u8).collect();
+        for chunk in all.chunks(KEY_LEN) {
+            let mut b = [0u8; KEY_LEN];
+            b[..chunk.len()].copy_from_slice(chunk);
+            let lower = hex(&b);
+            assert_eq!(unhex(lower.as_bytes()).unwrap().expose(), &b);
+            assert_eq!(unhex(lower.to_uppercase().as_bytes()).unwrap().expose(), &b);
+        }
+        // bytes whose nibbles share set bits, and both orders of one pair
+        let mut b = [0u8; KEY_LEN];
+        b[..6].copy_from_slice(&[0xff, 0x7f, 0xf7, 0x1f, 0xf1, 0x3c]);
+        assert_eq!(unhex(hex(&b).as_bytes()).unwrap().expose(), &b);
+    }
+
+    #[test]
+    fn the_attributes_of_an_item_are_the_service_and_the_key_name() {
+        let (svc, _dir) = with_fake("exit 1", CALL_LIMIT);
+        assert_eq!(
+            svc.attrs("store-a"),
+            ["service", "klatch-unit", "name", "store-a"]
+        );
+        // and they are what secret-tool is given, for a read, a store and a clear alike
+        let (svc, dir) = with_fake(
+            "echo \"$*\" >> \"$(dirname \"$0\")/args\"\nexit 1",
+            CALL_LIMIT,
+        );
+        let _ = svc.get("store-a");
+        let _ = svc.put("store-b", &Key::from_bytes([1; KEY_LEN]));
+        let _ = svc.delete("store-c");
+        let args = std::fs::read_to_string(dir.join("args")).unwrap();
+        assert_eq!(
+            args.lines().collect::<Vec<_>>(),
+            [
+                "lookup service klatch-unit name store-a",
+                "store --label klatch key service klatch-unit name store-b",
+                "clear service klatch-unit name store-c",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_source_describes_itself_as_the_secret_service() {
+        let (svc, _dir) = with_fake("exit 1", CALL_LIMIT);
+        assert_eq!(svc.describe(), "secret-service");
+    }
+
+    #[test]
+    fn a_clear_that_succeeds_is_a_success_whatever_else_is_said_or_found() {
+        // exit 0 says the item is gone: noise on standard error does not turn that into a failure
+        let (svc, _dir) = with_fake("echo 'warning: something' >&2; exit 0", CALL_LIMIT);
+        svc.delete("store-a").unwrap();
+        // and a success is not second-guessed: a keyring that reads as locked, or still lists the item, is never asked
+        for bus in [
+            "echo 'b true'",
+            "case \"$*\" in *SearchItems*) echo 'aoao 1 \"/x\" 0';; *) echo 'b true';; esac",
+        ] {
+            let (svc, dir) = with_fake("exit 0", CALL_LIMIT);
+            install_busctl(&dir, &format!("touch \"$0.ran\"\n{bus}"));
+            svc.delete("store-a").unwrap();
+            assert!(!dir.join("busctl.ran").exists(), "{bus}");
+        }
     }
 }
