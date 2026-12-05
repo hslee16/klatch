@@ -1,0 +1,1 @@
+- `klatch admin scrub-add NAME` no longer takes the scrub term as an argument (a command line is readable with `ps` and kept in shell history); the term is typed when asked, with echo off, or read as one line from standard input, and the argument form is refused without echoing it (#2269).

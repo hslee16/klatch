@@ -126,7 +126,7 @@ Error: this needs the admin passphrase, typed at a real terminal; run it yoursel
 Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
 (ended: refused)
 
-### $ klatch admin scrub-add n quokka
+### $ klatch admin scrub-add n
 Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
 (ended: refused)
 

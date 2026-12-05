@@ -193,7 +193,7 @@ fn release_names_releaser(w: &World) -> Res {
     )?;
     // a private term added after the request: the floors are checked again at release
     check(
-        w.admin(&["scrub-add", "hosts", "quokka.internal"], "").ok,
+        w.admin(&["scrub-add", "hosts"], "quokka.internal").ok,
         "scrub-add failed",
     )?;
     // the launcher's judge denies the second (a private term)
