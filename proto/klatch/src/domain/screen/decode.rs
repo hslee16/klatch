@@ -193,34 +193,27 @@ fn dotted_token(token: &str) -> Option<String> {
     ))
 }
 
-/// Words spelled out letter by letter with separators, set as the words they spell.
+/// Words spelled out letter by letter with separators, set as the words they spell; the white space is kept as it is.
 fn dotted(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut token_start = None;
-    for (i, c) in text
-        .char_indices()
-        .chain(std::iter::once((text.len(), ' ')))
-    {
-        match (c.is_whitespace(), token_start) {
-            (false, None) => token_start = Some(i),
-            (true, Some(s)) => {
-                let token = &text[s..i];
-                match dotted_token(token) {
-                    Some(word) => out.push_str(&word),
-                    None => out.push_str(token),
-                }
-                token_start = None;
-                if i < text.len() {
-                    out.push(c);
-                }
-            }
-            (true, None) => {
-                if i < text.len() {
-                    out.push(c);
-                }
-            }
-            _ => {}
+    let mut token = String::new();
+    for c in text.chars() {
+        if c.is_whitespace() {
+            push_token(&mut out, &mut token);
+            out.push(c);
+        } else {
+            token.push(c);
         }
     }
+    push_token(&mut out, &mut token);
     out
+}
+
+/// `token` onto `out`, as the word it spells when it is a dotted one, and `token` emptied.
+fn push_token(out: &mut String, token: &mut String) {
+    match dotted_token(token) {
+        Some(word) => out.push_str(&word),
+        None => out.push_str(token),
+    }
+    token.clear();
 }
