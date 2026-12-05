@@ -28,7 +28,7 @@ Supported versions: the newest release only, the current practice and not a poli
   a keystore). On Linux, what was tested (in containers, Debian 12, aarch64, `proto/linux-keys/run.sh`): GNOME Keyring
   through `secret-tool` on a session bus works, including replacing and deleting a key, and the key never appears on a
   command line; with no session bus, or an address that points nowhere, klatch keeps the key in a file in a 0700
-  directory with mode 0600 and warns (`klatch doctor` shows the warning); a locked keyring with no display to unlock it
+  directory with mode 0600 and warns (`klatch doctor` shows the warning); a key file or a worker's key bundle is opened once, never through a symbolic link, and judged on that open file: it must be a regular file owned by you that no other user can read, so a symbolic link, a FIFO, another user's file or a file with a group or other bit is refused (#2252); a locked keyring with no display to unlock it
   fails within seconds with a reason and writes no key file, and so does a bus with no login collection (both read as a
   locked-keyring error, never as "no key"). KWallet (`ksecretd`) and KeePassXC 2.7.10 were also run in
   containers (arm64, and x86_64 under emulation) with scripted clicks on their dialogs (#563). **Known limit, KeePassXC:**
