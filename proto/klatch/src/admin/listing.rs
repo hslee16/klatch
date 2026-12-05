@@ -53,17 +53,30 @@ pub(super) fn audit(t: &dyn Transport, limit: usize, only: Option<&str>) -> Resu
     Ok(())
 }
 
-pub(super) fn refusals(t: &dyn Transport, limit: usize) -> Result<()> {
-    let now = now();
-    for r in t.admin_refusals(limit)? {
-        println!(
-            "{}",
+/// The lines of `admin refusals`: the age, then the member, room, operation and rule, tab separated. The text of a
+/// refusal can come from a client that proved nothing (a member name no one issued), so each field is shown flat and
+/// with hidden and reordering characters escaped (#2255).
+fn refusal_lines(t: &dyn Transport, now: i64, limit: usize) -> Result<Vec<String>> {
+    Ok(t.admin_refusals(limit)?
+        .iter()
+        .map(|r| {
             aged_line(
                 now,
                 r.ts,
-                &[&flat(&r.member), &flat(&r.room), &r.operation, &r.rule]
+                &[
+                    &klatch::domain::safe_line(&r.member),
+                    &klatch::domain::safe_line(&r.room),
+                    &klatch::domain::safe_line(&r.operation),
+                    &klatch::domain::safe_line(&r.rule),
+                ],
             )
-        );
+        })
+        .collect())
+}
+
+pub(super) fn refusals(t: &dyn Transport, limit: usize) -> Result<()> {
+    for line in refusal_lines(t, now(), limit)? {
+        println!("{line}");
     }
     Ok(())
 }
@@ -128,6 +141,53 @@ mod tests {
             g.note_forwarded_ignored("requests=1 x-real-ip=1").unwrap();
         }
         t
+    }
+
+    /// #2255: a refusal row written for a made-up member name, as an unauthenticated client can cause.
+    fn after_a_refusal_for(member: &str) -> impl Transport {
+        use klatch::store::{NewRefusal, PolicyStore};
+        let store = klatch::store::SqliteStore::open_in_memory().unwrap();
+        store
+            .record_refusal(
+                &NewRefusal::new(member, "r\u{202e}oom", "credential", "credential"),
+                50,
+            )
+            .unwrap();
+        let g = std::rc::Rc::new(klatch::gateway::Gateway::new(
+            store,
+            klatch::gateway::SystemClock,
+            klatch::gateway::AllowAll,
+        ));
+        klatch::gateway::Direct::new(g, klatch::domain::Principal::verified("human"))
+    }
+
+    #[test]
+    fn the_refusal_listing_escapes_bidi_zero_width_and_tag_characters_in_the_member_and_room() {
+        let t = after_a_refusal_for("a\u{202e}b\u{200b}c\u{e0041}d");
+        let lines = refusal_lines(&t, 100, 10).unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        for hidden in ['\u{202e}', '\u{200b}', '\u{e0041}'] {
+            assert!(!lines[0].contains(hidden), "{:?}", lines[0]);
+        }
+        assert!(
+            lines[0].contains("a\\u{202e}b\\u{200b}c\\u{e0041}d"),
+            "{:?}",
+            lines[0]
+        );
+        assert!(lines[0].contains("r\\u{202e}oom"), "{:?}", lines[0]);
+    }
+
+    #[test]
+    fn the_refusal_listing_keeps_an_ordinary_name_and_the_tab_layout() {
+        let t = after_a_refusal_for("alice");
+        let lines = refusal_lines(&t, 100, 10).unwrap();
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].starts_with("50s ago\talice\t"), "{:?}", lines[0]);
+        assert!(
+            lines[0].ends_with("\tcredential\tcredential"),
+            "{:?}",
+            lines[0]
+        );
     }
 
     #[test]

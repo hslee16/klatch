@@ -41,6 +41,7 @@ mod migrations;
 mod path_echo;
 mod plaintext;
 mod read_only_probes;
+mod refusal_bound;
 mod review;
 mod runs;
 mod schema_equality;
