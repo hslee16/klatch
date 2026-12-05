@@ -13,6 +13,11 @@ ever committed. The file is a single object with these fields, all required:
                      the environment matches it (ANTHROPIC_API_KEY for api, only CLAUDE_CODE_OAUTH_TOKEN for subscription)
   expires_on         the last day the approval is valid, YYYY-MM-DD, not before approved_on
 
+and one optional field (#1380, owner decision 2026-12-05):
+
+  plan_budget_usd    the most the whole plan (every run.py call of it together) may spend, a number not below per_run_cap_usd.
+                     When present, run.py needs --plan-spend-file (planspend.py) and takes it as the cap over the plan
+
 load() raises ApprovalError (the harness exits 2) for a missing or malformed file, an expired file, a model that is not
 listed, or a cap given on the command line that is above the file's. Caps not given on the command line become the file's
 numbers; caps given and not above the file's stand.
@@ -21,6 +26,7 @@ import datetime
 import json
 
 FIELDS = ("approved_by", "approved_on", "suite_budget_usd", "per_run_cap_usd", "scope", "models", "expires_on")
+OPTIONAL = ("plan_budget_usd",)
 
 
 class ApprovalError(Exception):
@@ -107,13 +113,29 @@ def _check_cli_caps(run_cap, suite_cap, per_run, suite):
         raise ApprovalError("budget approval: the suite cap %g is above the approved %g" % (suite_cap, suite))
 
 
+def _plan_budget(d, per_run):
+    """The optional plan_budget_usd as a float, or None when the file has none."""
+    if "plan_budget_usd" not in d:
+        return None
+    v = d["plan_budget_usd"]
+    if not _is_positive_number(v) or v < per_run:
+        raise ApprovalError("budget approval: plan_budget_usd must be a number not below per_run_cap_usd %g" % per_run)
+    return float(v)
+
+
+def _check_plan_cap(cli_cap, plan):
+    if cli_cap is not None and plan is not None and cli_cap > plan:
+        raise ApprovalError("budget approval: the plan cap %g is above the approved plan budget %g" % (cli_cap, plan))
+
+
 def _effective(approved_cap, cli_cap):
     return min(approved_cap, cli_cap) if cli_cap is not None else approved_cap
 
 
-def load(path, model, roles_model, run_cap, suite_cap, today=None):
+def load(path, model, roles_model, run_cap, suite_cap, today=None, plan_cap=None):
     """Validate the file at path for a run of model (and roles_model) with the caps given on the command line (None when
-    not given). Returns the approval with the effective caps as per_run_usd and suite_usd."""
+    not given; plan_cap is the --max-plan-usd given, if any). Returns the approval with the effective caps as per_run_usd, suite_usd
+    and plan_usd (None when neither the file nor the command line sets a plan cap)."""
     today = today or datetime.date.today()
     d = _read_object(path)
     out = {"approved_by": _text(d, "approved_by"), "scope": _text(d, "scope")}
@@ -126,10 +148,13 @@ def load(path, model, roles_model, run_cap, suite_cap, today=None):
     _check_expiry(expires, today)
     _check_models(models, (("agent model", model), ("roles model", roles_model)))
     _check_cli_caps(run_cap, suite_cap, per_run, suite)
+    plan = _plan_budget(d, per_run)
+    _check_plan_cap(plan_cap, plan)
     if "billing_mode" in d:
         if d["billing_mode"] not in ("api", "subscription"):
             raise ApprovalError("budget approval: billing_mode must be \"api\" or \"subscription\"")
         out["billing_mode"] = d["billing_mode"]
     out.update(approved_on=str(approved), expires_on=str(expires), models=list(models), suite_budget_usd=suite,
-               per_run_cap_usd=per_run, per_run_usd=_effective(per_run, run_cap), suite_usd=_effective(suite, suite_cap))
+               per_run_cap_usd=per_run, per_run_usd=_effective(per_run, run_cap), suite_usd=_effective(suite, suite_cap),
+               plan_budget_usd=plan, plan_usd=_effective(plan, plan_cap) if plan is not None else plan_cap)
     return out

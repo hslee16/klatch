@@ -32,7 +32,7 @@
     "suite_usd_m0_haiku": 30.0,
     "wall_s": 1200,
     "max_turns_per_agent": 50,
-    "basis": "SPEC section 8.1: S6 assumed at 0.80 USD a run on Haiku, so 3x per run (2.40) and 1.25x the 24 USD estimate for 3 arms x 10 runs x 1 variant (30; the spec's row counts two variants of 10 at 30 runs in all). Proposals; the human changes them before M0 (#1380). wall_s allows the survivors to wait out a claim lease (up to 300 s for an ask claim, 600 s default for a path claim) after the kill."
+    "basis": "SPEC section 8.1: S6 assumed at 0.80 USD a run on Haiku, so 3x per run (2.40) and 1.25x the 24 USD estimate for 3 arms x 10 runs x 1 variant (30; 30 is one variant's suite cap; the spec's row counts both variants, 60 runs and 48 USD in all). Proposals; the human changes them before M0 (#1380). wall_s allows the survivors to wait out a claim lease (up to 300 s for an ask claim, 600 s default for a path claim) after the kill."
   },
   "agents": {
     "a": {"ticket": "A", "units": ["ranges"]},

@@ -18,10 +18,17 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
   still `TO DECIDE`. `run.py --driver claude` refuses a paid run without a record that still matches (`--preregistration FILE`
   names another path); fake runs need none. `preregister.py check` says whether the record still matches.
 - `m0_cost.py`: prints the M0 cost table (per arm and scenario, central and band, from the real per-run costs on record and the SPEC 8.1
-  estimates; #1380). Arithmetic only, no spend.
+  estimates; #1380; S6 is 60 runs, 3 arms x 2 variants x N = 10, owner decision 2026-12-05). Arithmetic only, no spend.
 - `m0_plan.py`: prints the M0 runbook (#1380): the exact `run.py` commands in order (dry runs first), the cost and caps of each from the
   cost model, the totals, the owner's open questions and an approval file template (`--approval-template FILE` writes it). It starts
   no process and never reads a key; the commands use shell variables for paths and the approval file, and no budget is invented.
+- `planspend.py init FILE` and `show FILE`: the whole-plan spend file (#1380). Each `run.py` call enforces its own suite cap and counts
+  from 0, so no cap spans the seven commands of M0. With `--plan-spend-file FILE --max-plan-usd N` a call reads the plan's total
+  before every run, does not start a run whose per-run cap could take it above N (exit 3, `cap_hit.reason` `plan-cap`), and adds
+  each finished run's spend. A missing or corrupt file is refused (exit 2), never created or reset by a run; `init` makes it once
+  and refuses to overwrite. Run the calls one after another. The optional `plan_budget_usd` of the approval file is the owner's
+  figure (set after the pilot, never invented here) and makes both flags required for a paid run. Calls that share a suite id keep
+  every call in `suite.json` under `calls` (the top level is the latest call); no call overwrites another.
 - `m0_rehearsal.py --klatch-bin PATH`: runs the whole M0 plan with the fake driver in a temp directory (290 runs at the stated N,
   `--runs-per-arm 1` for a quick pass), then `report.py`, and checks the run count, the ledger and the Holm family (19 tests, SPEC 15.5).
   Proves the plumbing before money, not any result.
@@ -101,7 +108,7 @@ prompt built from `arms/common.md` and `arms/<arm>.md`; the agents started as se
 checker run on a clone of the final origin (and every `--poll-s` seconds, for `time_to_first_pass_s`); a record written,
 whatever the outcome; the scratch removed. Arms are interleaved in seeded random blocks. A per-run spend cap, a wall cap and
 a suite cap stop the work; the outcome is `spend-cap`, `turn-cap` (an agent's own cap), `timeout`, `trigger-not-fired` (S6 only), or a suite stop recorded in `suite.json` (exit code 3).
-Exit codes: 0 all runs ok, 1 a run failed or was invalid, 2 refused, 3 suite cap hit.
+Exit codes: 0 all runs ok, 1 a run failed or was invalid, 2 refused, 3 suite cap or plan cap hit.
 
 Isolation: the harness refuses a store path under `~/.klatch` or `~/.claude`, outside the temp root, or reached through a
 symlink. It runs the klatch CLI only by the `--klatch-bin` path and builds every child environment from an allowlist, so no

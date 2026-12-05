@@ -634,6 +634,12 @@ Fixed across the arms of one scenario and one milestone, and written into every 
   (exit 2, nothing written) when the file is missing or malformed, expired, lists no such model, or when a `--max-run-usd`
   or `--max-suite-usd` given on the command line is above the file's; caps not given become the file's numbers, and caps
   given below them stand. The ledger header and `suite.json` record the file's path, approver, date and scope.
+  One more field is optional, `plan_budget_usd` (number not below `per_run_cap_usd`): the cap over the whole plan (owner decision
+  2026-12-05, #1380). Each `run.py` call enforces its own suite cap and counts from 0, so no cap spans the seven commands of M0
+  (their caps sum to more than the plan budget will be). `--plan-spend-file FILE --max-plan-usd N` (`planspend.py`) carry the
+  spend across calls: a run is not started when the file's total plus the call's per-run cap would exceed N (exit 3), a missing
+  or corrupt file is refused (exit 2) and never reset, and calls that share a suite id are all kept in `suite.json` (`calls`).
+  A file with `plan_budget_usd` makes both flags required for a paid run; the owner sets the figure after the pilot.
 
 ### 8.1 Cost model (planning figures, to be replaced by a measured pilot)
 
@@ -650,10 +656,10 @@ M0 cells (arms in the per-scenario table, K3 and S7 to S10 excluded), N = 10 per
 | S3 | B0, B1, K1, K2 | $0.80 | 40 | $32 |
 | S4 | B1, K1, K2 | $0.60 | 30 | $18 |
 | S5 | B1, K1, K2, K2-nodetect | $0.60 | 40 | $24 |
-| S6 (two variants, N = 10 each) | B0, B1, K2 | $0.80 | 30 | $24 |
-| Total | | | 220 | about $200 |
+| S6 (two variants, N = 10 each) | B0, B1, K2 | $0.80 | 60 | $48 |
+| Total | | | 250 | about $226 |
 
-So the planning range for an M0 on Haiku alone is $150 to $250, and about $450 to $750 if the same suite also runs on
+So the planning range for an M0 on Haiku alone is $170 to $280, and about $510 to $840 if the same suite also runs on
 Sonnet. S2 at N = 20 adds about $24; the S2 T-clone topology adds about $24; S10 part 1 at N = 20 per arm adds a few
 dollars (single agent). Proposed caps: per run three times the assumed cost of its scenario (S1 $6, S2 and S4 and S5
 $1.80, S3 and S6 $2.40); suite cap 1.25 times the approved estimate. These are proposals for the human to change.
@@ -775,7 +781,7 @@ The S7 primary is tested (#1529, #1670): `report.py` takes each scenario's prima
 
 ## 12. Open questions for the human
 
-1. Budget: the range for M0 (planning range $150 to $250 on Haiku, $450 to $750 with Sonnet), the per-run caps and the suite
+1. Budget: the range for M0 (planning range $170 to $280 on Haiku, $510 to $840 with Sonnet), the per-run caps and the suite
    cap (section 8.1), and whether a measured pilot of one run per arm and scenario is approved first.
 2. N per arm: 10 for M0 (20 for the cheap binary scenarios), 3 for the quick subset, 6 for S7, 3 for S8.
 3. Models: Haiku only for M0, or Haiku and Sonnet; Opus only for the adoption suite (#1376). Which dated ids.
@@ -1047,7 +1053,7 @@ are reported with their intervals and carry no significance claim (6.3).
   seed (section 3); `--committed-facts` is for fake agents only. The suite seed of M0 is 1000 (owner decision 2026-12-04).
 - N per arm: as proposed in 6.1, accepted by the owner on 2026-12-04: 10 for S1, S3 and S4; 20 for S2 (T-shared) and for S10 part 1;
   10 per arm for each S6 variant (`claim` and `ask` are reported separately, so each is its own cell of 10: 60 S6 runs, as
-  `scenarios/s6.json` states; the 30 runs of the S6 row of 8.1 count one variant). S7 (6 per team size) and S9 (10) are not at M0.
+  `scenarios/s6.json` states, and the S6 row of 8.1 counts, 3 arms x 10 runs x 2 variants; owner decision 2026-12-05). S7 (6 per team size) and S9 (10) are not at M0.
   The T-clone topology of S2, if run, is secondary and its N is not part of this registration.
 - Model: Haiku, pinned to the dated id `claude-haiku-4-5-20251001` (the id of the harness's pilot command, `arms/PILOT.md`, and of
   the real-driver tests; the harness has no default, `run.py --model` is required with `--driver claude` and the run record keeps
