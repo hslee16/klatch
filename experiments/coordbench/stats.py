@@ -233,3 +233,44 @@ def holm(pvalues):
         running = max(running, (m - rank) * pvalues[i])
         adj[i] = min(1.0, running)
     return adj
+
+
+ALPHA = 0.05  # the two-sided level the report's tests use (Z95 above is its interval counterpart)
+POWER = 0.8  # the conventional target for a detectable-effect table; a parameter, printed with every table
+
+
+def fisher_power(n, p0, p1, alpha=ALPHA):
+    """Exact power of the two-sided Fisher test with n runs per arm when the true completion rates are p0 and p1: the
+    probability, over every pair of counts, of the outcomes whose fisher_exact p value is at most alpha (#1464)."""
+    def pmf(k, p):
+        return math.comb(n, k) * p ** k * (1 - p) ** (n - k)
+    first = [pmf(k, p1) for k in range(n + 1)]
+    second = [pmf(k, p0) for k in range(n + 1)]
+    return sum(first[a] * second[c] for a in range(n + 1) for c in range(n + 1)
+               if fisher_exact(a, n - a, c, n - c) <= alpha)
+
+
+def detectable_effect(n, p0, power=POWER, alpha=ALPHA, step=0.01):
+    """The smallest rate p1 above p0, on a grid of `step`, that Fisher exact detects with at least `power` at n runs per arm,
+    or None when even p1 = 1 does not reach it."""
+    k = int(round(p0 / step)) + 1
+    while k * step <= 1.0 + 1e-9:
+        p1 = min(1.0, round(k * step, 10))
+        if fisher_power(n, p0, p1, alpha) >= power:
+            return p1
+        k += 1
+    return None
+
+
+def detectable_table(ns, baselines, power=POWER, alpha=ALPHA):
+    """Markdown: for each N per arm (rows) and baseline rate (columns), the smallest rate Fisher exact detects."""
+    L = ["Smallest completion rate detectable against the baseline rate (Fisher exact, two-sided, alpha %s, power %s, "
+         "grid 0.01):" % (alpha, power), "",
+         "| N per arm | " + " | ".join("vs %s" % b for b in baselines) + " |", "|---|" + "---|" * len(baselines)]
+    for n in ns:
+        cells = []
+        for b in baselines:
+            d = detectable_effect(n, b, power, alpha)
+            cells.append("none" if d is None else "%.2f" % d)
+        L.append("| %d | %s |" % (n, " | ".join(cells)))
+    return "\n".join(L) + "\n"

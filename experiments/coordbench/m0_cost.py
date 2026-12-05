@@ -2,6 +2,7 @@
 """The M0 cost table (#1380): what the M0 runs of SPEC section 15 cost on Haiku, per arm and scenario, with a low and high band.
 
     python3 experiments/coordbench/m0_cost.py            print the table as markdown
+    python3 experiments/coordbench/m0_cost.py --model sonnet --budget 500   priced for another model (#1464)
 
 Method. A cell (scenario, arm) uses the mean `total_cost_usd` of the real runs on record where there is one (REAL below: the S1
 anchor pilot of 2026-11-23, one run per arm, #1365). S1 B1 has no run; it takes the mean of S1's other three arms (labelled
@@ -9,8 +10,13 @@ derived). Every other cell uses the SPEC 8.1 planning figure (`cost_model.json`;
 Band: a real or derived cell is the figure times the SPEC 8.1 range factors (0.75 and 1.25; N = 1 gives no variance); an estimate
 is the figure times LOW_RATIO (the measured to planned ratio of S1, the only scenario measured) and HIGH_FACTOR (2, a judgement:
 the trivial fixture cost 2.3 to 3.5 times its planning figure while S1 cost 0.39 times). Standard library only, no spend."""
+import argparse
 import json
+import math
 import os
+import sys
+
+import stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -33,6 +39,37 @@ def _planning():
     with open(os.path.join(HERE, "fixtures", "injection", "fixture.json"), encoding="utf-8") as f:
         per["s10"] = json.load(f)["est_cost_usd_haiku"]
     return per
+
+
+class UnpricedModel(ValueError):
+    """The model has no usable row in prices.json; a price is never guessed."""
+
+
+PRICE_FIELDS = ("input", "output", "cache_read", "cache_creation")
+
+
+def price_ratio(model, prices=None):
+    """The price of `model` over the price of Haiku, from prices.json (#1464). It is a ratio only when every price field gives
+    the same figure; a model with no row, a zero or missing price, or fields that disagree (the ratio would depend on the token
+    mix, which is not measured per model) is refused instead of estimated."""
+    if prices is None:
+        with open(os.path.join(HERE, "prices.json"), encoding="utf-8") as f:
+            prices = json.load(f)
+    table = prices["per_mtok"]
+    row, base = table.get(model), table.get("haiku")
+    if not model or not row or not base:
+        raise UnpricedModel("no price for model %r in prices.json (priced: %s)" % (
+            model, ", ".join(sorted(m for m in table if m != "fake"))))
+    ratios = set()
+    for k in PRICE_FIELDS:
+        a, b = row.get(k), base.get(k)
+        if not isinstance(a, (int, float)) or not isinstance(b, (int, float)) or a <= 0 or b <= 0:
+            raise UnpricedModel("no price for model %r: field %s is missing or not positive in prices.json" % (model, k))
+        ratios.add(round(a / b, 9))
+    if len(ratios) != 1:
+        raise UnpricedModel("model %r has price fields that scale differently from Haiku (%s); a single ratio would depend on "
+                            "an unmeasured token mix" % (model, ", ".join(str(r) for r in sorted(ratios))))
+    return ratios.pop()
 
 
 def _mean(xs):
@@ -58,18 +95,19 @@ def cell(scn, arm):
             "high": per * hi}
 
 
-def rows():
+def rows(model="haiku"):
+    k = price_ratio(model)
     out = []
     for scn, arms in ARMS.items():
-        cs = [cell(scn, a) for a in arms]
+        cs = [dict(c, per_run=c["per_run"] * k, low=c["low"] * k, high=c["high"] * k) for c in (cell(scn, a) for a in arms)]
         n = RUNS_PER_ARM[scn]
         out.append({"scenario": scn, "cells": cs, "runs": n * len(arms), "central": n * sum(c["per_run"] for c in cs),
                     "low": n * sum(c["low"] for c in cs), "high": n * sum(c["high"] for c in cs)})
     return out
 
 
-def totals():
-    rs = rows()
+def totals(model="haiku"):
+    rs = rows(model)
     return {k: sum(r[k] for r in rs) for k in ("runs", "central", "low", "high")}
 
 
@@ -77,19 +115,65 @@ def cells_without_real_data():
     return [(c["scenario"], c["arm"]) for r in rows() for c in r["cells"] if c["kind"] != "real"]
 
 
-def render():
-    L = ["| Scenario | Arm | Basis | Per run | Runs | Central | Low | High |", "|---|---|---|---|---|---|---|---|"]
-    for r in rows():
+def n_for_budget(model, budget):
+    """Runs per arm, the same N in every cell, whose central cost fits `budget` USD for `model` (0 when not even one does)."""
+    per_arm_n = sum(c["per_run"] for r in rows(model) for c in r["cells"])
+    return int(math.floor(budget / per_arm_n + 1e-9))
+
+
+def _model_lines(model, budget):
+    k = price_ratio(model)
+    L = ["Model **%s**: every figure below is the Haiku figure times %.1f, the price of %s over Haiku in prices.json (same "
+         "tokens per run as Haiku is assumed; a stronger model may use fewer or more, so measure with a pilot)." % (model, k, model)]
+    with open(os.path.join(HERE, "cost_model.json"), encoding="utf-8") as f:
+        planned = json.load(f).get("model_ratio", {}).get(model)
+    if planned is not None and abs(planned - k) > 1e-9:
+        L.append("cost_model.json assumes a ratio of %g for %s; prices.json gives %.1f. This table uses prices.json. The owner "
+                 "should say which holds." % (planned, model, k))
+    if budget is not None:
+        n = n_for_budget(model, budget)
+        L.append("Budget %.2f USD: %d runs per arm fit at the central estimate (same N in every scenario and arm of this table)."
+                 % (budget, n))
+    return L + [""]
+
+
+def _detectable_lines(model, budget):
+    ns = sorted(set(RUNS_PER_ARM.values()))
+    if budget is not None and n_for_budget(model, budget) > 0:
+        ns = sorted(set(ns) | {n_for_budget(model, budget)})
+    return ["", "### Detectable effect", "", stats.detectable_table(ns, [0.2, 0.5, 0.8]),
+            "S6 plans 20 per arm as two variants of 10 reported separately; read its row at 10.", ""]
+
+
+def render(model="haiku", budget=None):
+    extra = model != "haiku" or budget is not None
+    head = _model_lines(model, budget) if extra else []
+    L = head + ["| Scenario | Arm | Basis | Per run | Runs | Central | Low | High |", "|---|---|---|---|---|---|---|---|"]
+    for r in rows(model):
         n = RUNS_PER_ARM[r["scenario"]]
         for c in r["cells"]:
             L.append("| %s | %s | %s | %.4f | %d | %.2f | %.2f | %.2f |" % (
                 c["scenario"], c["arm"], c["kind"] + (" (N=%d)" % c["n_real"] if c["n_real"] else ""), c["per_run"], n,
                 n * c["per_run"], n * c["low"], n * c["high"]))
         L.append("| **%s** | | | | %d | **%.2f** | %.2f | %.2f |" % (r["scenario"], r["runs"], r["central"], r["low"], r["high"]))
-    t = totals()
+    t = totals(model)
     L.append("| **Total** | | | | %d | **%.2f** | %.2f | %.2f |" % (t["runs"], t["central"], t["low"], t["high"]))
-    return "\n".join(L) + "\n"
+    text = "\n".join(L) + "\n"
+    return text + "\n".join(_detectable_lines(model, budget)) if extra else text
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Print the M0 cost table (#1380), optionally priced for another model (#1464).")
+    p.add_argument("--model", default="haiku", help="a model with a row in prices.json (default haiku)")
+    p.add_argument("--budget", type=float, help="USD; also print the runs per arm that fit it")
+    a = p.parse_args(argv)
+    try:
+        print(render(a.model, a.budget))
+    except UnpricedModel as e:
+        print("m0_cost.py: %s" % e, file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
-    print(render())
+    sys.exit(main())
