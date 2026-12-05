@@ -93,8 +93,21 @@ R40 makes external review a gate for an unmarked release.
   process. The key-custody options are in `design/items/318-key-custody-options.md`. Owner decisions 2026-12-04:
   Q5 no passphrase-wrapped store key, Q6 recovery code unchanged, Q7 no external KMS in the first release (a stated
   future direction).
-- The #371, #1261 and #1581 tickets were still open at the time of writing; #318 was closed on 2026-12-05 as an accepted
-  limit.
+- Per the owner decision 2026-12-05 (after #2198): a per-read human prompt is enough of a gate for the admin key on macOS in the
+  first release; nothing new is built. SECURITY.md says exactly this, no more. The legacy trusted-app list, measured
+  2026-12-05 on macOS 27.2.1 arm64: an item created with an empty trusted-app list triggers a Keychain dialog for a read
+  from a different binary of the same user, and the read succeeded only after the user clicked Allow. This gates a human
+  click, so an agent that can drive the screen or knows the keychain password can pass it; whether an agent can click the
+  dialog was not tested, and the Deny path's error code was not exercised. The SecAccessControl user-presence route
+  needs the keychain-access-groups entitlement and a provisioning profile (-34018 for ad-hoc and Apple Development
+  signed command-line binaries; an entitled binary without a profile is killed at launch), so it is tied to Developer
+  ID (#424) and not built.
+- A same-user process that holds the store key can rewrite the admin passphrase verifier and rows, and a change made by
+  SQL on the open store is not audited (#1261, #1581). Linux has no mechanism that holds against a same-user process
+  without a daemon: only a separate-user helper held (`design/items/2199-linux-key-custody-no-daemon.md`). A hostile
+  process under the same account is out of scope for the first release; a signed helper or external review revisits it.
+- The #371, #1261 and #1581 tickets were still open at the time of writing (each closes when the SECURITY.md text above
+  lands); #318 was closed on 2026-12-05 as an accepted limit.
 
 ## Cryptographic and key-handling call sites
 

@@ -276,13 +276,31 @@ Supported versions: the newest release only, the current practice and not a poli
 - **A hostile process running as you.** It can read the key (the macOS item is readable by any program of yours so
   that rebuilt, unsigned binaries do not prompt; the `security` tool, which klatch itself never starts, reads it too), read or attach to a running
   klatch, and read any key file. Encryption cannot help once the attacker can ask for the key. Root can do anything.
+- **The admin key and the same-user limits (#371, #1261, #1581, #2198; owner decision 2026-12-05).** A per-read human
+  prompt is enough of a gate for the admin key on macOS in the first release, and nothing new is built. What is true:
+  - *The legacy Keychain trusted-app list.* An older login Keychain item of klatch's is readable by any program of
+    yours (#371). What the legacy trusted-app list does, measured 2026-12-05 on macOS 27.2.1 arm64: an item created
+    with an empty trusted-app list triggers a Keychain dialog for a read from a different binary of the same user, and
+    the read succeeded only after the user clicked Allow; this gates a human click, so an agent that can drive the
+    screen or knows the keychain password can pass it; whether an agent can click the dialog was not tested, and the
+    Deny path's error code was not exercised.
+  - *Why there is no stronger macOS gate.* The SecAccessControl user-presence route needs the
+    keychain-access-groups entitlement and a provisioning profile. Measured: -34018 for ad-hoc and Apple Development
+    signed command-line binaries, and an entitled binary without a profile is killed at launch. So it is tied to
+    Developer ID (#424) and not built (spike #2198).
+  - *The store itself (#1261, #1581).* Stated plainly: a same-user process that holds the store key can rewrite the admin passphrase
+    verifier and rows, and a change made by SQL on the open store is not audited. Linux has no mechanism that holds
+    against a same-user process without a daemon (`design/items/2199-linux-key-custody-no-daemon.md`): only a
+    separate-user helper held, and it is not built.
+  - *Scope.* Stated plainly: a hostile process under the same account is out of scope for the first release; a signed helper or
+    external review revisits it.
 - **What the admin passphrase does not stop.** It proves the caller knows a secret typed at a terminal; it does not
   prove the caller is a person. Out of scope, as for every secret typed on a machine: a process that watches your
   keyboard (a keylogger, a terminal you share, an agent that reads your terminal's screen or scrollback) and a process
   that reads the memory of an unlocked `klatch admin shell`. Also not stopped: a process of yours that does not use
   the `klatch` command line, but opens the store with the key it can read and rewrites the verifier or the failure
-  count itself (#1261); stronger options for that (a Keychain item with user presence, a separate OS user) stay
-  open in #318. An install that has not set a passphrase has an unauthenticated first set: until you run
+  count itself (#1261, and see "The admin key and the same-user limits" below); stronger options for that (a Keychain
+  item with user presence, a separate OS user) are not built (#318). An install that has not set a passphrase has an unauthenticated first set: until you run
   `klatch admin init-passphrase`, a program with a terminal could set it first (it is refused with no terminal and
   from inside a detected coding-agent session, and audited; #1262). Set it before anything else.
 - **Identity.** A member name is as strong as the process that typed it. A clearance rests on that name, so it is as
