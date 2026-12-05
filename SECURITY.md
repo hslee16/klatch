@@ -122,9 +122,15 @@ Supported versions: the newest release only, the current practice and not a poli
   guard. Dependencies are checked for licence, advisories and sources, and a list of weak or home-grown crypto crates
   is refused.
 - **No telemetry, no update check, no outbound calls from the `klatch` binary.** `klatch` depends on no networking crate,
-  binds and connects to no socket, and starts only `git` (to find a repository), `ps`, `secret-tool` and `security` (the keystores), plus `claude`
+  binds and connects to no socket, and starts only `git` (to find a repository), `ps` and `secret-tool` (the Linux keystore), plus `claude`
   for its version and, only if you run `klatch judge run --hosted-judge` yourself, for the opt-in model judge described
-  under "Channel-safety screening" below. A
+  under "Channel-safety screening" below. **The macOS Keychain is not a program klatch starts.** The legacy Keychain
+  read, write and delete (#2277) are calls into the Security framework in process, through the `security-framework`
+  crate (`proto/klatch/src/keys/macos.rs`); klatch never runs the `security` command-line tool, so there is no child
+  process and no command line for a key to appear on (a child process has an argv that `ps` shows to other users; an
+  in-process call has none). The Linux `secret-tool` is a child process and is given the key on standard input, never
+  as an argument. `UNINSTALL.md` tells you to run `security delete-generic-password` yourself; that is you running the
+  tool, not klatch. A
   test (`proto/klatch/tests/no_telemetry.rs`) pins this by inspecting the dependency tree and the source; it is an audit
   of what the code could do, not a capture of what one run did. Only the installer, which you run yourself, and your
   package manager contact the network (GitHub); the documents never tell you to pipe a download into a shell.
@@ -252,7 +258,7 @@ Supported versions: the newest release only, the current practice and not a poli
 ## What is not protected (read this)
 
 - **A hostile process running as you.** It can read the key (the macOS item is readable by any program of yours so
-  that rebuilt, unsigned binaries do not prompt; the `security` tool reads it too), read or attach to a running
+  that rebuilt, unsigned binaries do not prompt; the `security` tool, which klatch itself never starts, reads it too), read or attach to a running
   klatch, and read any key file. Encryption cannot help once the attacker can ask for the key. Root can do anything.
 - **What the admin passphrase does not stop.** It proves the caller knows a secret typed at a terminal; it does not
   prove the caller is a person. Out of scope, as for every secret typed on a machine: a process that watches your

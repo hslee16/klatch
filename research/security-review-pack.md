@@ -364,8 +364,9 @@ Other notes for the reviewer:
 7. Should the experimental mutual TLS listener, the CRL handling and the WebSocket route ship in the first release at
    all, given they are unreviewed? What is missing from them (client certificate revocation without a CRL, rustls
    configuration, bridge limits, the SHA-1 in the upgrade answer)?
-8. Is the `security-framework` Keychain use in `proto/klatch/src/keys/macos.rs` consistent with what `SECURITY.md` says
-   about the programs klatch starts (the document names a `security` tool; the code reads the Keychain in process)?
+8. Is the in-process `security-framework` Keychain use in `proto/klatch/src/keys/macos.rs` acceptable? `SECURITY.md`
+   says klatch starts no `security` tool on macOS (#2266), so there is no child process and no command line to carry a
+   key; a test (`security_md_macos_keystore.rs`) keeps that statement and the code in step.
 9. Which findings from this review are high and block the 1.0 gate, and which are accepted limits for the local-only
    0.x line? For each, who owns the ticket and what is the disposition (fixed, accepted, deferred with a date)?
 10. Is `SECURITY.md` honest and complete about same-user limits, plaintext in use, direct messages, claims and the
