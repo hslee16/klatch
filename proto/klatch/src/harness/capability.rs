@@ -174,7 +174,30 @@ pub fn probe_claude_version() -> Option<String> {
 
 /// `probe_claude_version`, with the reason when there is no answer.
 pub fn probe_claude() -> ClaudeProbe {
-    crate::sync::within(patience(), version_of).unwrap_or(ClaudeProbe::Silent)
+    probe_with(|| crate::sync::within(patience(), version_of).unwrap_or(ClaudeProbe::Silent))
+}
+
+/// The pause between the first try and the one retry.
+const RETRY_PAUSE: Duration = Duration::from_millis(50);
+
+/// The longest `probe_claude` takes in all: two tries at the probe's limit and the pause between them (#1866, #1878).
+/// A caller that waits on the probe (join, doctor) waits no longer than this.
+pub fn probe_bound() -> Duration {
+    patience() * 2 + RETRY_PAUSE
+}
+
+/// Try `attempt`; when it got no answer in a way a second try could change (`Silent`: slow under load, `Broken`: could
+/// not be run), try once more after `RETRY_PAUSE`, and report the second result (so the reason text is the existing
+/// one). `Missing` is not retried: no second try puts `claude` on the PATH. One retry only, so the total stays within
+/// `probe_bound` (owner decision 2026-12-05).
+fn probe_with(attempt: impl Fn() -> ClaudeProbe) -> ClaudeProbe {
+    match attempt() {
+        ClaudeProbe::Silent | ClaudeProbe::Broken(_) => {
+            std::thread::sleep(RETRY_PAUSE);
+            attempt()
+        }
+        settled => settled,
+    }
 }
 
 /// How long `version_of` keeps trying while the program is busy (ETXTBSY), and the pause between tries. Shorter than
@@ -292,6 +315,75 @@ mod tests {
             wake_support_of(&ClaudeProbe::Answered("no version".into())),
             Support::Unknown(_)
         ));
+    }
+
+    /// Owner decision 2026-12-05: no answer is tried once more, then refused.
+    #[test]
+    fn a_probe_that_is_silent_once_and_then_answers_succeeds() {
+        let calls = std::cell::Cell::new(0);
+        let got = probe_with(|| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 {
+                ClaudeProbe::Silent
+            } else {
+                ClaudeProbe::Answered("2.1.325 (Claude Code)".into())
+            }
+        });
+        assert_eq!(got, ClaudeProbe::Answered("2.1.325 (Claude Code)".into()));
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn a_probe_that_fails_twice_is_refused_with_the_reason_after_one_retry() {
+        for first in [ClaudeProbe::Silent, ClaudeProbe::Broken("first".into())] {
+            let calls = std::cell::Cell::new(0);
+            let got = probe_with(|| {
+                calls.set(calls.get() + 1);
+                if calls.get() == 1 {
+                    first.clone()
+                } else {
+                    ClaudeProbe::Broken("second".into())
+                }
+            });
+            assert_eq!(got, ClaudeProbe::Broken("second".into()));
+            assert_eq!(calls.get(), 2, "exactly one retry");
+        }
+        let calls = std::cell::Cell::new(0);
+        let got = probe_with(|| {
+            calls.set(calls.get() + 1);
+            ClaudeProbe::Silent
+        });
+        assert_eq!(got, ClaudeProbe::Silent);
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn a_claude_that_is_not_on_the_path_is_not_retried() {
+        let calls = std::cell::Cell::new(0);
+        let got = probe_with(|| {
+            calls.set(calls.get() + 1);
+            ClaudeProbe::Missing
+        });
+        assert_eq!(got, ClaudeProbe::Missing);
+        assert_eq!(calls.get(), 1, "retrying cannot put claude on the PATH");
+        assert!(wake_support_of(&got).say().contains("not on the PATH"));
+    }
+
+    #[test]
+    fn an_answer_is_not_retried() {
+        let calls = std::cell::Cell::new(0);
+        probe_with(|| {
+            calls.set(calls.get() + 1);
+            ClaudeProbe::Answered("2.1.325".into())
+        });
+        assert_eq!(calls.get(), 1);
+    }
+
+    /// The total bound is stated: two limits and the pause (11 seconds of production limit and pause at most).
+    #[test]
+    fn the_total_probe_time_is_two_limits_and_one_pause() {
+        assert_eq!(probe_bound(), PATIENCE * 2 + RETRY_PAUSE);
+        assert!(probe_bound() <= Duration::from_millis(10_050));
     }
 
     /// #1866, #1878: the probe's limit is the production five seconds unless the test seam names another, and the seam

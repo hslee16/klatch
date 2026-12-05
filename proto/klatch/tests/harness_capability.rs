@@ -253,3 +253,59 @@ fn the_wake_watcher_still_wakes_on_a_supported_claude_and_when_the_probe_cannot_
         "no claude on the path must not turn it off"
     );
 }
+
+/// A directory holding a `claude` that is slow on its first run only (it leaves a marker, then sleeps `secs` seconds) and
+/// answers at once after that: a probe that is slow once.
+fn slow_once_claude(dir: &Path, secs: u32) -> PathBuf {
+    let bin_dir = dir.join("slowoncebin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let bin = bin_dir.join("claude");
+    let marker = dir.join("slow-once-marker");
+    std::fs::write(
+        &bin,
+        format!(
+            "#!/bin/sh\nif [ ! -e '{m}' ]; then : > '{m}'; sleep {secs}; fi\nprintf '%s\\n' '2.1.325 (Claude Code)'\n",
+            m = marker.display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin_dir
+}
+
+/// Owner decision 2026-12-05 (#1866, #1878): a probe that gets no answer is tried once more. A `claude` that is slow
+/// once (longer than the 2 second limit) and answers the second time is read as 2.1.325, and doctor finishes within the
+/// bound of two limits and a pause (4.05 seconds, plus the process start).
+#[test]
+fn a_claude_slow_once_is_asked_again_and_answers() {
+    let s = Setup::new();
+    let dir = slow_once_claude(&s.home(), 6);
+    let started = Instant::now();
+    let t = doctor_within(&s, Some(&dir), 2000);
+    let l = line(&t, "harness:");
+    assert!(l.starts_with("ok") && l.contains("2.1.325"), "{t}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "far inside any bound that is not two limits: {:?}",
+        started.elapsed()
+    );
+}
+
+/// A `claude` that is slow both times is refused with the existing reason, and the whole doctor run stays within the
+/// stated bound: two limits (2 x 300 ms) and the pause, with generous room for process start, never a third try.
+#[test]
+fn a_claude_slow_twice_is_refused_with_the_reason_within_the_bound() {
+    let s = Setup::new();
+    let dir = slow_claude(&s.home(), 3);
+    let started = Instant::now();
+    let t = doctor_within(&s, Some(&dir), 300);
+    let l = line(&t, "harness:");
+    assert!(l.contains("did not answer within 300 ms"), "{t}");
+    assert!(l.contains("left as it is"), "{t}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+}
