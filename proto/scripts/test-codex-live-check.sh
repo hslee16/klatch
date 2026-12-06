@@ -91,6 +91,12 @@ if grep -q "CODEX_THREAD_ID=11111111-2222-3333-4444-555555555555" "$rec" && grep
 if grep -Eq "^[0-9]+ [0-9]+ [0-9]+ .*codex \|" "$rec" && grep -q "klatch_home_set=yes" "$rec"; then ok "it records the exact comm= name of the codex ancestor and that KLATCH_HOME reached the hook"; else bad "ancestors: $(cat "$rec")"; fi
 if ! grep -q "OPENAI_API_KEY\|sk-live" "$rec"; then ok "it never records the environment beyond CODEX_*"; else bad "recorder leaked the environment"; fi
 
+# 3b. the printed steps (#2297)
+if grep -q "codex exec --skip-git-repo-check 'reply with the single word ok'" "$work/prep.out" && grep -q "codex exec resume --skip-git-repo-check --last" "$work/prep.out"; then ok "the printed exec and exec resume commands carry --skip-git-repo-check"; else bad "exec flags: $(cat "$work/prep.out")"; fi
+if grep -qi "wait for the interactive process to exit" "$work/prep.out" && grep -q "active writer" "$work/prep.out"; then ok "the steps say to wait for the interactive process to exit before exec resume"; else bad "no wait note"; fi
+if grep -qi "choose Skip" "$work/prep.out" && grep -q "npm install -g @openai/codex" "$work/prep.out"; then ok "the steps warn to skip Codex's update prompt"; else bad "no update prompt warning"; fi
+if grep -q "CODEX_THREAD_ID is not in the hook environment" "$work/prep.out"; then ok "the notes say CODEX_THREAD_ID is absent from hooks"; else bad "no CODEX_THREAD_ID note"; fi
+
 # 4. collect: redaction, and only the named files
 mkdir -p "$kit/klatch-home/harness/codex"
 printf '{"pid":4242,"sessionId":"11111111-2222-3333-4444-555555555555","cwd":"%s/project"}\n' "$fakehome" > "$kit/klatch-home/harness/codex/4242.json"

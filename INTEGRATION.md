@@ -476,9 +476,11 @@ reached the hook, and the keys, `session_id` and `source` of the hook's standard
 1. `proto/scripts/codex-live-check prepare` (it prints the kit directory and the steps below with the paths filled in).
 2. `KIT/run codex login` once, into the throwaway home (skip it if a login is not needed there).
 3. `KIT/run codex`, type `/hooks`, review and trust the klatch hooks and the recorder, then `/quit`.
-4. One trivial session per mode, each a single model call: `KIT/run codex exec 'reply with the single word ok'`; then
-   `KIT/run codex` (type `hi`, wait, `/quit`); then `KIT/run codex exec resume --last 'reply ok again'`; optionally
-   `KIT/run codex fork --last` and an app-server session.
+4. One trivial session per mode, each a single model call: `KIT/run codex exec --skip-git-repo-check 'reply with the single word ok'` (the kit project
+   directory is not a git repo); then `KIT/run codex` (type `hi`, wait, `/quit`, and wait for the process to exit fully or the
+   next command fails with "already has an active writer"); then
+   `KIT/run codex exec resume --skip-git-repo-check --last 'reply ok again'`; optionally `KIT/run codex fork --last` and an
+   app-server session. If Codex shows an update prompt, choose Skip: its default option runs `npm install -g @openai/codex`.
 5. `proto/scripts/codex-live-check collect KIT` gathers only the recorded hook files, the registry record(s), the output of
    `klatch who lobby`, the Codex and klatch versions with the shape of the `codex` file, and `hooks.json` into `KIT/attach`,
    with your home directory, the kit path and token-like strings redacted (a UUID is kept), and prints each file. Attach the
@@ -494,8 +496,10 @@ What each part tells us:
 - **#782**: a `recorded-hook-SessionStart-*` from the `codex exec` run means exec runs trusted synchronous hooks; none from exec
   but some from the interactive run means exec skips them, and interactive use is the supported path. No file at all after
   trusting means the trust step did not take.
-- **#341 and #884**: `session_id` in the file equals `CODEX_THREAD_ID`; the same id after `exec resume`; one `registry-*.json`
-  with that id; `klatch-who-lobby.txt` listing the member as `codex` (the harness column).
+- **#341 and #884**: `session_id` in the file; the same id after `exec resume`; one `registry-*.json`
+  with that id; `klatch-who-lobby.txt` listing the member as `codex` (the harness column). Finding of 2026-12-06 (#2297): `CODEX_THREAD_ID` is absent from the hook environment (only
+  `CODEX_HOME` and `CODEX_MANAGED_*` are present), so "`session_id` equals `CODEX_THREAD_ID`" cannot be shown from hooks;
+  whether the adapter relies on `session_id` alone is the owner's decision.
 - **#883 and #1561 item 4**: this kit answers identity and process questions only. Context injection, wake, pre-action
   enforcement, permission mode and the pull path (the per-claim checklist of #64) are not exercised, and no capability is
   granted for Codex until the owner decides on #884.
