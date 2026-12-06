@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Search this repository's issue and pull request history with relore (https://github.com/huggingface/relore), through a
+# daemon on this machine (#2307). When to use it: .claude/skills/project-history/SKILL.md.
+#
+#   proto/scripts/project-history setup      install the pinned relore, create the database (safe to repeat)
+#   proto/scripts/project-history refresh    index new history (needs the read-only token, below)
+#   proto/scripts/project-history up | down  start or stop the daemon (a query starts it when needed)
+#   proto/scripts/project-history search|thread|inflight|brief|why|grep|symbol|copies|status ARGS...
+#
+# The relore client defaults to a deployment that is not ours, so this script always points it at 127.0.0.1 and refuses
+# --api. Ingestion uses REST only (--no-graphql). The GitHub token is a person's to create: a fine-grained token with
+# read-only access to this public repository, stored with
+#   security add-generic-password -s klatch-relore -a "$USER" -w
+# (it prompts; KLATCH_RELORE_TOKEN works instead). GITHUB_TOKEN is never borrowed.
+set -euo pipefail
+
+pin=eef4d82b6d58aadded01c131244ec4efa8e51d70
+repo="${KLATCH_RELORE_REPO:-hslee16/klatch}"
+port="${KLATCH_RELORE_PORT:-8765}"
+home="${KLATCH_RELORE_HOME:-$HOME/.local/share/klatch-relore}"
+db="${KLATCH_RELORE_DB:-klatch_relore}"
+bin="$home/venv/bin"
+url="http://127.0.0.1:$port"
+
+export RELORE_DATABASE_URL="postgresql+psycopg://localhost/$db"
+export RELORE_CLONE_ROOT="$home/clones"
+export RELORE_API="$url"
+export RELORE_REPO="$repo"
+unset RELORE_TOKEN RELORE_API_TOKEN RELORE_API_TOKENS RELORE_API_TOKENS_FILE RELORE_EMBED_MODEL
+
+die() { local rc="$1"; shift; printf 'project-history: %s\n' "$*" >&2; exit "$rc"; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+installed() { [ -x "$bin/relore" ] && [ -x "$bin/relored" ] || die 3 "not installed: run proto/scripts/project-history setup"; }
+# no command here ever sees a broad token from the environment
+daemon() { env -u GITHUB_TOKEN -u RELORE_GITHUB_TOKEN "$bin/relored" "$@"; }
+answering() { curl -sf -o /dev/null --max-time 2 "$url/"; }
+
+up() {
+  answering && return 0
+  mkdir -p "$home"
+  nohup env -u GITHUB_TOKEN -u RELORE_GITHUB_TOKEN "$bin/relored" serve --port "$port" --host 127.0.0.1 \
+    > "$home/serve.log" 2>&1 &
+  echo $! > "$home/serve.pid"
+  local i=0
+  until answering; do
+    i=$((i + 1))
+    [ "$i" -le 50 ] || die 5 "the daemon did not answer on $url; see $home/serve.log"
+    sleep 0.2
+  done
+}
+
+down() {
+  [ -f "$home/serve.pid" ] || return 0
+  local pid
+  pid="$(cat "$home/serve.pid")"
+  # only kill what is still our daemon: a pid can be reused
+  case "$(ps -p "$pid" -o command= 2> /dev/null || true)" in
+    *relored*) kill -9 "$pid" ;;
+  esac
+  rm -f "$home/serve.pid"
+}
+
+setup() {
+  command -v uv > /dev/null || die 3 "uv is required"
+  command -v createdb > /dev/null || die 3 "a local Postgres (createdb) is required"
+  mkdir -p "$home"
+  [ -x "$bin/python" ] || uv venv --python 3.12 "$home/venv"
+  uv pip install --python "$bin/python" "relore[postgres] @ git+https://github.com/huggingface/relore@$pin"
+  psql -Atqc 'select 1' "$db" > /dev/null 2>&1 || createdb "$db"
+  daemon migrate
+  echo "installed. Next: proto/scripts/project-history refresh"
+}
+
+refresh() {
+  installed
+  local token="${KLATCH_RELORE_TOKEN:-}"
+  [ -n "$token" ] || token="$(security find-generic-password -s klatch-relore -w 2> /dev/null || true)"
+  [ -n "$token" ] || die 4 "no read-only token. A person creates a fine-grained GitHub token (read-only, $repo) and runs: security add-generic-password -s klatch-relore -a \"\$USER\" -w"
+  ingest() { env -u GITHUB_TOKEN RELORE_GITHUB_TOKEN="$token" "$bin/relored" "$@"; }
+  local mark="$home/backfilled-${repo//\//-}"
+  if [ -f "$mark" ]; then
+    ingest poll --repo "$repo" --once
+  else
+    ingest backfill --repo "$repo" --no-graphql --no-authority
+    : > "$mark"
+  fi
+  daemon clone --repo "$repo"
+}
+
+verb="${1:-}"
+[ -n "$verb" ] || { usage; exit 2; }
+shift
+case "$verb" in
+  setup) setup ;;
+  refresh) refresh ;;
+  up) installed; up; echo "$url" ;;
+  down) down ;;
+  search | thread | inflight | brief | why | grep | symbol | copies | status)
+    for arg in "$@"; do
+      # argparse accepts abbreviations, so every spelling of --api is refused
+      case "$arg" in --a | --ap | --api | --a=* | --ap=* | --api=*) die 2 "--api is not allowed: queries stay on $url" ;; esac
+    done
+    installed
+    up
+    exec "$bin/relore" "$verb" "$@"
+    ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

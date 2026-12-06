@@ -28,6 +28,12 @@ on 2026-11-22). For a long command start it once with `run_in_background`, post 
 command. To wait on a room use `klatch wait ROOM --only PREFIX --timeout S`. Background tasks and Monitors end with the
 session. Detail: [INTEGRATION.md](INTEGRATION.md), "How an agent learns of events without a shell loop".
 
+## Tickets
+
+Before filing a GitHub issue or judging an existing one, use the `project-history` skill: it searches issue and pull
+request history and checks the claims against the code. A new ticket says what was searched. Detail:
+[.claude/skills/project-history/SKILL.md](.claude/skills/project-history/SKILL.md).
+
 ## Merging
 
 Branch and open a pull request; never push to `main`. Merge only after the check on the PR head is green. Never force-push.
