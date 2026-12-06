@@ -31,6 +31,34 @@ pub(super) fn be(e: rusqlite::Error) -> Error {
     }
 }
 
+/// Run `op` again after a short, growing pause for as long as it fails with `Error::Busy` and `busy` has not run out;
+/// any other result, or a Busy after the limit, is returned as it is. Split from `open_with_timeout` so a test can
+/// drive it with an `op` that is busy on demand.
+pub(super) fn retry_while_busy<T>(busy: Duration, mut op: impl FnMut() -> Result<T>) -> Result<T> {
+    let deadline = std::time::Instant::now() + busy;
+    let mut attempt: u64 = 0;
+    loop {
+        match op() {
+            Err(Error::Busy(_)) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(backoff_ms(
+                    attempt,
+                    std::process::id(),
+                )));
+                attempt += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// The pause before retry number `attempt` (from 0): 2 ms doubling to a cap of 50 ms, plus a jitter of 0 to 4 ms that
+/// depends on the process and the attempt, so processes that collided do not collide again in step.
+pub(super) fn backoff_ms(attempt: u64, pid: u32) -> u64 {
+    let step = (2u64 << attempt.min(4)).min(50);
+    let jitter = (u64::from(pid) * 7 + attempt * 13) % 5;
+    step + jitter
+}
+
 impl SqliteStore {
     /// Whether `e`, from a read-only helper or `open`, is SQLite saying "not a database" (a wrong key, or no
     /// encrypted store), as opposed to a file it could not open, a locked store or a busy one (#1701).
@@ -50,19 +78,7 @@ impl SqliteStore {
         // Switching a fresh database to WAL and creating its schema can collide with other first-time
         // openers in a way SQLite's own busy handler does not cover, so the whole open is retried on
         // contention, with a small backoff, until the limit.
-        let deadline = std::time::Instant::now() + busy;
-        let mut attempt: u64 = 0;
-        loop {
-            match Self::try_open(path, key, busy) {
-                Err(Error::Busy(_)) if std::time::Instant::now() < deadline => {
-                    let step = (2u64 << attempt.min(4)).min(50);
-                    let jitter = (u64::from(std::process::id()) * 7 + attempt * 13) % 5;
-                    std::thread::sleep(Duration::from_millis(step + jitter));
-                    attempt += 1;
-                }
-                other => return other,
-            }
-        }
+        retry_while_busy(busy, || Self::try_open(path, key, busy))
     }
 
     /// The connection every read-only probe uses (#1709): opened with `SQLITE_OPEN_READ_ONLY` and nothing else, so it

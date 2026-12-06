@@ -225,3 +225,80 @@ fn an_error_of_the_conversion_escapes_the_text_it_carries() {
         "{m}"
     );
 }
+
+#[test]
+fn a_side_file_that_is_there_is_zeroed_and_removed() {
+    let dir = scratch("side-present");
+    let side = dir.join("rooms.db-wal");
+    std::fs::write(&side, vec![0xAAu8; 20_000]).unwrap();
+    // a second name for the same bytes shows they are overwritten, not only unlinked
+    let alias = dir.join("alias");
+    std::fs::hard_link(&side, &alias).unwrap();
+    scrub_if_present(&side).unwrap();
+    assert!(!side.exists());
+    let left = std::fs::read(&alias).unwrap();
+    assert_eq!(left.len(), 20_000);
+    assert!(
+        left.iter().all(|b| *b == 0),
+        "the side file was not scrubbed"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_side_file_that_is_not_there_is_fine() {
+    let dir = scratch("side-missing");
+    scrub_if_present(&dir.join("rooms.db-shm")).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_side_file_that_cannot_be_scrubbed_is_an_error_not_a_pass() {
+    // a directory exists but cannot be opened for writing: the failure must not be mistaken for "it vanished"
+    let dir = scratch("side-stuck");
+    let side = dir.join("rooms.db-wal");
+    std::fs::create_dir(&side).unwrap();
+    assert!(scrub_if_present(&side).is_err());
+    assert!(side.exists());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A WAL database with a second connection that has read from it, so leaving WAL mode on the first is refused.
+fn wal_with_another_reader(dir: &Path) -> (Connection, Connection) {
+    let path = dir.join("rooms.db");
+    let c = Connection::open(&path).unwrap();
+    c.pragma_update(None, "journal_mode", "WAL").unwrap();
+    c.execute_batch("CREATE TABLE t(a)").unwrap();
+    let other = Connection::open(&path).unwrap();
+    other
+        .query_row("SELECT count(*) FROM t", [], |r| r.get::<_, i64>(0))
+        .unwrap();
+    (c, other)
+}
+
+#[test]
+fn leaving_write_ahead_mode_keeps_asking_until_the_other_connection_lets_go() {
+    let dir = scratch("wal-wait");
+    let (c, other) = wal_with_another_reader(&dir);
+    // BUSY_WAIT is 300 ms under test: the other connection goes after about a third of it
+    let gone = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        drop(other);
+    });
+    let r = leave_write_ahead_mode(&c);
+    gone.join().unwrap();
+    assert!(r.is_ok(), "gave up while the wait was not over: {r:?}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn leaving_write_ahead_mode_gives_up_only_once_the_wait_is_over() {
+    let dir = scratch("wal-giveup");
+    let (c, other) = wal_with_another_reader(&dir);
+    let started = std::time::Instant::now();
+    let r = leave_write_ahead_mode(&c);
+    assert!(r.is_err());
+    assert!(started.elapsed() >= BUSY_WAIT, "{:?}", started.elapsed());
+    drop(other);
+    std::fs::remove_dir_all(&dir).ok();
+}
