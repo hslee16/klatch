@@ -14,7 +14,7 @@ fn the_pause_before_a_retry_doubles_from_two_ms_and_carries_a_jitter_of_the_proc
     let pid1: Vec<u64> = (0..6).map(|a| backoff_ms(a, 1)).collect();
     assert_eq!(pid1, [4, 4, 11, 17, 36, 34]);
     // the doubling stops growing past attempt 4 however many retries went before
-    assert_eq!(backoff_ms(1000, 0), 32 + (1000 * 13) % 5);
+    assert_eq!(backoff_ms(1000, 1), 34); // the 32 ms step plus the jitter of pid 1, attempt 1000: (7 + 13000) % 5 = 2
 }
 
 #[test]
