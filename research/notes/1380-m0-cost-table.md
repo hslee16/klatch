@@ -102,3 +102,14 @@ derived from them and 16 have no real data.
 No measurement of S2, S3, S4, S6, S10 or of any B1 run; no variance of any cell (N = 1); the cost of the S10 part 2 judge calls, the
 S2 T-clone topology, reruns of invalid runs (SPEC 6.4 allows one rerun of an invalid run; 10 percent of the runs rerun would add
 about 20 USD at the central figure) and any pilot run that precedes M0.
+
+### Update 2026-12-06: the first B1 and S4 measurement (#1365)
+
+The B1 pilot on S4 ran on 2026-12-06 (suite pilot-b1-s4-1365, subscription mode, so the cost is an estimate from API prices, not a
+bill): one run, 3 agents, 77 turns, 0.6466 USD, 7 of 7 units, messaging verified. It is the first real run of B1 and of S4, and it
+replaces the planning figure (0.60) for S4 B1 only: 0.6466 is 1.08 times the planning figure. The table above is the 2026-12-04
+snapshot; `m0_cost.py` now prints the updated one. New totals on Haiku: 290 runs, central 197.57 USD, band 90.40 to 366.97 USD
+(was 197.11, 87.88 to 370.88). Of the 20 arm cells, 4 rest on a real run (each N = 1), 1 is derived and 15 have no real data. The
+central figure for the 15 estimate cells is 160.00 USD. One run says little about variance, and B1 on the other scenarios is
+still unmeasured. S4 is the one scenario where the planning figure and a measurement now agree (S1 was 0.39 times, the trivial
+fixture 2.3 to 3.5 times).

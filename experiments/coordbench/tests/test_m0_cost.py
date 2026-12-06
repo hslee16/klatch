@@ -62,7 +62,8 @@ class Plan(unittest.TestCase):
         self.assertIn(("S2", "B0"), none)
         self.assertIn(("S1", "B1"), none)
         self.assertNotIn(("S1", "K2"), none)
-        self.assertEqual(len(none), sum(len(a) for a in m0_cost.ARMS.values()) - 3)
+        self.assertNotIn(("S4", "B1"), none)
+        self.assertEqual(len(none), sum(len(a) for a in m0_cost.ARMS.values()) - 4)
 
 
 class Render(unittest.TestCase):

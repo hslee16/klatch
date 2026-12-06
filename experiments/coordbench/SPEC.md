@@ -650,8 +650,8 @@ computed, not typed from a table: `python3 experiments/coordbench/m0_cost.py` pr
 them by the price ratio in `prices.json`. A test (`tests/test_m0_totals_agree.py`) fails if the totals stated here, in section
 12 or in the `m0_plan.py` owner questions differ from what `m0_cost.py` computes.
 
-- Haiku, as planned for M0: 290 runs, central 197.11 USD, band 87.88 to 370.88 USD (`m0_cost.py`).
-- Sonnet, if the same suite also runs on it (3 times the Haiku figure, `prices.json`): 290 runs, central 591.32 USD, band 263.64 to 1112.65 USD (`m0_cost.py --model sonnet`).
+- Haiku, as planned for M0: 290 runs, central 197.57 USD, band 90.40 to 366.97 USD (`m0_cost.py`).
+- Sonnet, if the same suite also runs on it (3 times the Haiku figure, `prices.json`): 290 runs, central 592.72 USD, band 271.19 to 1100.90 USD (`m0_cost.py --model sonnet`).
 - Per-run and suite caps for M0 are those of the scenario files and `m0_plan.py` (a suite cap is 1.25 times the planning figure of
   its call); the plan-wide cap is the owner's `plan_budget_usd` (section 8 and 15.9). They are proposals for the human to change.
 
@@ -799,8 +799,8 @@ The S7 primary is tested (#1529, #1670): `report.py` takes each scenario's prima
 
 ## 12. Open questions for the human
 
-1. Budget: the range for M0 (SPEC section 15 is the M0 scope: 290 runs, central 197.11 USD, band 87.88 to 370.88 USD on Haiku;
-   if the same suite also runs on Sonnet, 290 runs, central 591.32 USD, band 263.64 to 1112.65 USD;
+1. Budget: the range for M0 (SPEC section 15 is the M0 scope: 290 runs, central 197.57 USD, band 90.40 to 366.97 USD on Haiku;
+   if the same suite also runs on Sonnet, 290 runs, central 592.72 USD, band 271.19 to 1100.90 USD;
    figures from `m0_cost.py`, section 8.1), the per-run caps and the suite cap (`m0_plan.py`), and whether a measured pilot of
    one run per arm and scenario is approved first.
 2. N per arm: 10 for M0 (20 for the cheap binary scenarios), 3 for the quick subset, 6 for S7, 3 for S8.
