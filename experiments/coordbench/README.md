@@ -740,3 +740,13 @@ are tested on fake tickets and fake diffs only (`tests/test_pair.py`, `tests/tes
 Open questions for the owner, not decided here: which tickets (the ticket text says 6 to 8 tickets, its limits paragraph says 6
 to 8 pairs, so 3 or 4 pairs against 6 to 8 pairs is itself a choice), the host of the experiment (a fork or a scratch clone), and
 the budget. The PRs the experiment makes must not auto-merge.
+
+## Unregistered runs (owner decisions of 2026-12-06)
+
+A paid run normally needs the signed pre-registration of SPEC section 15. Two suites are exempt, each by its own flag and by its
+suite id only, and each says so in its records and ledger header:
+
+- `--unregistered-pilot`, suite id `pilot-b1-s4-1365`: the B1 pilot of #1365 (arms/PILOT.md). Not an M0 result.
+- `--unregistered-baseline`, suite id `m0-exploratory`: an exploratory M0 baseline run before the official release. It reads as
+  "exploratory, no significance claim": use it to find where klatch is weak and to write improvement tickets, never to claim a win.
+  The registered M0 (suite id `m0`) still needs `preregister.py sign`, and its runs are not pooled with the exploratory ones.
