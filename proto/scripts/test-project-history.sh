@@ -59,7 +59,7 @@ run frobnicate; rc=$?
 [ "$rc" = 2 ] && ! has 'relore ' && ok "an unknown verb is refused" || bad "unknown verb (rc=$rc)"
 
 FAKE_KEYCHAIN="" run refresh; rc=$?
-[ "$rc" = 4 ] && ! has 'relored ' && grep -F 'security add-generic-password' "$work/out" > /dev/null \
+[ "$rc" = 4 ] && ! has 'relored ' && grep -F 'project-history token' "$work/out" > /dev/null \
   && ok "refresh without a token stops and says how to store one; GITHUB_TOKEN is not borrowed" || bad "no token (rc=$rc)"
 
 FAKE_KEYCHAIN=read-only-token run refresh; rc=$?
@@ -73,6 +73,57 @@ pid="$(cat "$home/serve.pid" 2> /dev/null)"
 run down; rc=$?
 [ "$rc" = 0 ] && [ -n "$pid" ] && [ ! -e "$home/serve.pid" ] && ! kill -0 "$pid" 2> /dev/null \
   && ok "down stops the daemon and removes the pid file" || bad "down (rc=$rc)"
+
+# --- token: a person's step. The keychain is a file here, `open` and GitHub are fakes.
+cat > "$shim/security" <<'SH'
+#!/bin/sh
+echo "security $*" >> "$FAKE_LOG"
+case "$1" in
+  find-generic-password) [ -f "$FAKE_STORE" ] && cat "$FAKE_STORE" || exit 44 ;;
+  add-generic-password) read -r t; echo "$t" > "$FAKE_STORE" ;;
+  delete-generic-password) rm -f "$FAKE_STORE" ;;
+esac
+SH
+cat > "$shim/open" <<'SH'
+#!/bin/sh
+echo "open $*" >> "$FAKE_LOG"
+SH
+cat > "$shim/curl" <<'SH'
+#!/bin/sh
+case "$*" in
+  *api.github.com*) echo "curl $*" >> "$FAKE_LOG"; grep -F 'github_pat_good' > /dev/null || exit 22 ;;
+  *) [ -e "$FAKE_UP" ] ;;
+esac
+SH
+chmod +x "$shim/open"
+store="$work/keychain"
+person() { # typed-input, args...
+  : > "$log"; local input="$1"; shift
+  printf '%s\n' "$input" | env -u CLAUDECODE PATH="$shim:$PATH" KLATCH_RELORE_HOME="$home" FAKE_LOG="$log" FAKE_UP="$work/up" \
+    FAKE_STORE="$store" "$ph" "$@" > "$work/out" 2>&1
+}
+
+: > "$log"
+env CLAUDECODE=1 PATH="$shim:$PATH" KLATCH_RELORE_HOME="$home" FAKE_LOG="$log" FAKE_STORE="$store" "$ph" token > "$work/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && [ ! -s "$log" ] && ok "token refuses inside a coding-agent session" || bad "agent token (rc=$rc)"
+
+person github_pat_good token; rc=$?
+[ "$rc" = 0 ] && has 'open https://github.com/settings/personal-access-tokens/new?' && has 'issues=read&pull_requests=read' \
+  && ok "token opens the creation page with read-only permissions filled in" || bad "open page (rc=$rc)"
+has 'security add-generic-password -U -s klatch-relore' && ! cut -d'|' -f1 "$log" | grep -F 'github_pat_good' > /dev/null \
+  && ok "the keychain prompts for the token, which is never an argument" || bad "token in arguments"
+has 'relored backfill' || has 'relored poll' && ok "token ends with a first refresh" || bad "no refresh after token"
+! grep -F 'github_pat_good' "$work/out" > /dev/null && ok "the token is never printed" || bad "token printed"
+
+person unused token; rc=$?
+[ "$rc" = 0 ] && ! has 'open ' && ! has 'add-generic-password' && ok "a stored token that works is kept" || bad "rerun (rc=$rc)"
+
+rm -f "$store"
+person ghp_classic_broad token; rc=$?
+[ "$rc" = 4 ] && [ ! -f "$store" ] && ! has 'relored ' && ok "a classic token is refused and removed" || bad "classic (rc=$rc)"
+
+person github_pat_bad token; rc=$?
+[ "$rc" = 4 ] && [ ! -f "$store" ] && ! has 'relored ' && ok "a token GitHub rejects is removed" || bad "rejected (rc=$rc)"
 
 rm -rf "$home/venv"
 run search q; rc=$?

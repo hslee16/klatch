@@ -16,7 +16,8 @@ proto/scripts/project-history status     # thread count and last index time
 ```
 
 - Exit 3 (not installed): run `proto/scripts/project-history setup`, then refresh.
-- Exit 4 (no token), or `status` shows 0 threads: do not create or borrow a token. Tell the person, and fall back to
+- Exit 4 (no token), or `status` shows 0 threads: do not create or borrow a token. Ask the person to run
+  `proto/scripts/project-history token` in their own terminal, and fall back to
   `gh api 'search/issues?q=repo:hslee16/klatch+<terms>'` (REST). Say in the ticket that you used the fallback.
 
 ## Before filing a new ticket
