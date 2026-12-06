@@ -106,12 +106,15 @@ if [ "$want_summary" -eq 1 ]; then
   exit 0
 fi
 [ ${#run[@]} -gt 0 ] || { usage >&2; exit 2; }
-# the tests build unix socket paths under the temp directory, and a socket path over about 100 bytes (macOS 104) fails
-# in the unmutated baseline: every mutant would then be reported as 0 (#778). Refuse up front, before any copy or build.
+# The tests build paths under the temp directory (unix sockets over about 100 bytes, and golden files that name a project
+# directory), and a path that is too long fails the unmutated baseline: every mutant would then be reported as 0 (#778, #2296).
+# The runner gives each module its own $TMPDIR/klm.XXXXXX (11 more bytes), and golden_consent_hooks passes at a 58 byte
+# TMPDIR and fails at 60 (measured 2026-12-06; the default macOS TMPDIR is 49 bytes, so 60 with the suffix). Refuse up
+# front, before any copy or build.
 tmp_root="${TMPDIR:-/tmp}"
 tmp_root="${tmp_root%/}"
-if [ "${#tmp_root}" -gt 60 ]; then
-  echo "mutants: TMPDIR is ${#tmp_root} bytes ($tmp_root); the limit is 60. The tests create unix sockets under it, a socket path must fit in about 100 bytes, and a longer one fails the baseline so the run would report zero mutants. Set TMPDIR to a short directory, for example TMPDIR=/tmp/mut" >&2
+if [ "${#tmp_root}" -gt 47 ]; then
+  echo "mutants: TMPDIR is ${#tmp_root} bytes ($tmp_root); the limit is 47. The runner adds /klm.XXXXXX (11 bytes) and the tests need the result at most 58 bytes (sockets, golden files that name a project path); a longer one fails the baseline so the run would report zero mutants. Set TMPDIR to a short directory, for example TMPDIR=/tmp/mut" >&2
   exit 2
 fi
 # each module copy needs 1 to 2 GB and a runaway mutant can write far more (#683): refuse to start on a nearly full disk

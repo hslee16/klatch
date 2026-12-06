@@ -50,9 +50,10 @@ out="$(cat "$work/out")"
 if [ "$rc" -eq 0 ]; then ok "a good plan exits 0"; else bad "good plan rc=$rc: $(cat "$work/err")"; fi
 for want in "worker issue coordinator --clearance public" "worker issue gh-watch --clearance public" "--out $idir/coordinator.bundle" "--out $idir/gh-watch.bundle" \
   "KLATCH_HOME=$shome" "KLATCH_IDENTITY_FILE=$idir/gh-watch.bundle" "evidence: credentialed" "worker revoke coordinator" "worker revoke gh-watch" \
-  "install-launchd" "--klatch-home $shome" "--as-member gh-watch" "Never" "--member-kind service"; do
+  "install-launchd" "--klatch-home $shome" "--identity-file $idir/gh-watch.bundle" "Never" "--member-kind service"; do
   if printf '%s\n' "$out" | q -F -- "$want"; then ok "the plan prints: $want"; else bad "plan lacks '$want'"; fi
 done
+if ! printf '%s\n' "$out" | q -E -- '--as-member|TYPED name|waits for the build'; then ok "step 6 no longer prints the typed-name wiring or the out-of-date caveat"; else bad "step 6 still has --as-member, TYPED name or 'waits for the build'"; fi
 if [ ! -s "$FAKE_LOG" ]; then ok "the plan never ran klatch"; else bad "klatch was run: $(cat "$FAKE_LOG")"; fi
 if [ ! -e "$idir" ] && [ ! -e "$shome" ]; then ok "the plan created no directory"; else bad "the plan created a directory"; fi
 if ! LC_ALL=C grep -q $'\xe2\x80\x94' "$work/out" "$plan"; then ok "no em dash in the output or the script"; else bad "an em dash"; fi
