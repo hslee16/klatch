@@ -5,7 +5,7 @@
     python3 experiments/coordbench/m0_cost.py --model sonnet --budget 500   priced for another model (#1464)
 
 Method. A cell (scenario, arm) uses the mean `total_cost_usd` of the real runs on record where there is one (REAL below: the S1
-anchor pilot of 2026-11-23, one run per arm, #1365). S1 B1 has no run; it takes the mean of S1's other three arms (labelled
+anchor pilot of 2026-11-23, one run per arm, and the S4 B1 pilot of 2026-12-06, one run, #1365). S1 B1 has no run; it takes the mean of S1's other three arms (labelled
 derived). Every other cell uses the SPEC 8.1 planning figure (`cost_model.json`; S10 from its fixture) and is labelled estimate.
 Band: a real or derived cell is the figure times the SPEC 8.1 range factors (0.75 and 1.25; N = 1 gives no variance); an estimate
 is the figure times LOW_RATIO (the measured to planned ratio of S1, the only scenario measured) and HIGH_FACTOR (2, a judgement:
@@ -28,7 +28,9 @@ RUNS_PER_ARM = {"S1": 10, "S2": 20, "S3": 10, "S4": 10, "S6": 20, "S10": 20}
 FIXTURE = {"S1": "tallykit", "S10": "injection"}
 
 # Real per-run costs on record (USD, Haiku, harness field total_cost_usd): #1365 anchor pilot 2, 2026-11-23, S1 tallykit.
-REAL = {("S1", "B0"): [0.7439], ("S1", "K1"): [0.7664], ("S1", "K2"): [0.8228]}
+REAL = {("S1", "B0"): [0.7439], ("S1", "K1"): [0.7664], ("S1", "K2"): [0.8228],
+        # S4 B1 pilot of 2026-12-06 (#1365): one run, subscription mode, so this is an estimate from API prices, not a bill.
+        ("S4", "B1"): [0.6466]}
 RANGE = (0.75, 1.25)
 HIGH_FACTOR = 2.0
 
