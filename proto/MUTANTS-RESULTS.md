@@ -224,3 +224,39 @@ Open from the first run and still correct: #723 (keys), #727 (archive commands a
   test (`path must be shorter than SUN_LEN`) in the unmutated baseline, so no mutant ran; the runner reports exit 4 in
   that case. TMPDIR must be short (here `/private/tmp/mra93`). The mutex was held by another agent for a while before
   the run could start.
+
+# Third run, store-crypto only, with the config applied (#2293)
+
+Found by the #1602 builder (PR #2292): cargo-mutants reads `.cargo/mutants.toml` from the workspace root `proto/`, not
+`proto/klatch`, so the settings file (test code excluded, the timeout multipliers) was not applied by `proto/scripts/mutants`
+before `--config .cargo/mutants.toml` was added. **The first run (2026-11-17) and the second run (2026-11-18) above therefore
+predate the fix and probably ran without the config** (test modules mutated, default timeouts); their counts may not mean what
+the config says. This section is the first run of a module with the config applied. The other seven modules have not been
+re-run yet; their rows above stay as recorded and carry this caveat until they are.
+
+Run by hand on 2026-12-06 (started 08:14 PST, a few hours of wall time on a loaded machine) at main commit d56f6d7d, cargo-mutants
+27.1.0, `proto/scripts/mutants store-crypto` with `TMPDIR=~/.km/t` and `MUTANTS_DIR=~/.km` (two earlier attempts the same morning
+ran zero mutants because the baseline failed: `TMPDIR` plus the runner's `klm.XXXXXX` suffix must be at most 58 bytes, see #2296).
+The real Keychain was not touched. **This measures the tests, not the code.**
+
+| Module | Total | Caught | Missed | Timeout | Unviable |
+|---|---|---|---|---|---|
+| store-crypto (second run, no config) | 106 | 75 | 13 | 5 | 13 |
+| store-crypto (this run, config applied) | 159 | 104 | 23 | 8 | 24 |
+
+Caught or timed out of the viable mutants: 112 of 135 = 83% (second run: 80 of 93 = 86%). The total grew from 106 to 159 because
+the code grew and the config now excludes test code from the mutated set only; the two rows are not a like for like comparison.
+
+## What survives (23)
+
+- `store/encrypt.rs` `check_opens`, `|` to `^` (375): **equivalent**, as recorded in the second run (`SQLITE_OPEN_READ_ONLY` and
+  the other flag bits do not overlap, so `|` and `^` give the same value).
+- `store/encrypt.rs` `scrub_if_present` (348, 352): 5 survivors (the function replaced by `Ok(())`, a deleted `!`, and the
+  `!side.exists()` guard made always true, always false or negated). No test notices that the side file is not scrubbed.
+- `store/encrypt.rs` `leave_write_ahead_mode` (199): `>=` to `<`.
+- `store/sqlite/connect.rs` `open_with_timeout` (57 to 61): 15 survivors, the backoff arithmetic and the deadline guard
+  (`< deadline` to `true` or `<=`, `<<` to `>>`, every `%`, `+` and `*` of the jittered delay, `+=`). These change how long a
+  contended open waits, not whether it opens; a test would have to measure the wait.
+- `store/sqlite/connect.rs` `read_growth` (96): `==` to `!=`.
+
+Each non-equivalent survivor is a ticket or a new test; they are in #2303 rather than fixed here.
