@@ -229,6 +229,11 @@ class LaunchdTests(unittest.TestCase):
         self.assertNotIn("0.0.0.0", out)
         self.assertIn("9911", out)
 
+    def test_tells_the_human_to_stop_a_nohup_receiver_first(self):
+        out = self.install()
+        self.assertIn("gh-watch ensure", out)
+        self.assertIn("stop it first", out)
+
     def test_prints_launchctl_commands_and_ps_note(self):
         out = self.install()
         for label in (self.RECEIVER_LABEL, self.FORWARDER_LABEL):

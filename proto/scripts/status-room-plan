@@ -204,11 +204,10 @@ ls -l $sh_cb $sh_gb
 #    A typed name on top of a bundle is refused. Hooks, klatch commands and coordinator-check then all run as the member.
 env -u KLATCH_NAME -u KLATCH_DISCOVER KLATCH_HOME=$sh_home KLATCH_IDENTITY_FILE=$sh_cb claude
 
-# 6. The gh-watch receiver (the wiring that exists today; it still posts as a TYPED name, unverified, see the runbook).
-#    The durable receiver prints its plists; you save them under ~/Library/LaunchAgents and run the printed commands:
-$(printf '%q' "$here/gh-watch") install-launchd --klatch-bin $k --klatch-home $sh_home --as-member $ghwatch --room $sh_room
-#    The verified post waits for the build in #1337: the receiver must hand the bundle PATH to klatch as
-#    KLATCH_IDENTITY_FILE=$gb and stop setting KLATCH_NAME. Until then do not put the path in a plist by hand.
+# 6. The gh-watch receiver, posting as the VERIFIED member (the bundle PATH goes in the plist, never its contents; PR #2183).
+#    The durable receiver prints its plists; you save them under ~/Library/LaunchAgents and run the printed commands.
+#    If a receiver started by 'gh-watch ensure' (nohup) is running, stop it first, or the job cannot bind its port:
+$(printf '%q' "$here/gh-watch") install-launchd --klatch-bin $k --klatch-home $sh_home --identity-file $sh_gb --room $sh_room
 
 # 7. Verify. The member's evidence level must read "credentialed" in the isolated store.
 #    gh-watch shows up in who after its first post; to see it now, post one fixed line as the member yourself:

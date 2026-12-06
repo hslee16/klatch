@@ -33,7 +33,8 @@ class LauncherStateTests(unittest.TestCase):
         self.gh_rec = os.path.join(self.t, "gh.ran")
         self.set_ps([])
         for name, body in (("ps", '#!/bin/sh\ncat "%s"\n' % self.ps_out),
-                           ("gh", '#!/bin/sh\necho "$@" >> "%s"\nexit 0\n' % self.gh_rec)):
+                           ("gh", '#!/bin/sh\necho "$@" >> "%s"\nexit 0\n' % self.gh_rec),
+                           ("launchctl", '#!/bin/sh\nexit 1\n')):  # no launchd job is loaded unless a test says so (#2296)
             with open(os.path.join(self.bin, name), "w") as f:
                 f.write(body)
             os.chmod(os.path.join(self.bin, name), 0o755)
@@ -188,6 +189,44 @@ class LauncherStateTests(unittest.TestCase):
         self.assertEqual(self.pid(), pid, "a second receiver was started")
         with open(os.path.join(self.state, "secret")) as f:
             self.assertEqual(f.read().strip(), secret, "ensure replaced the secret")
+
+    def set_launchctl(self, loaded_labels, programs=None):
+        """A launchctl stand-in: `print gui/UID/LABEL` succeeds for the loaded labels and prints `program = PATH` when given."""
+        programs = programs or {}
+        cases = "".join('  *"%s") echo "\tprogram = %s"; exit 0 ;;\n' % (l, programs.get(l, "/bin/sh")) for l in loaded_labels)
+        body = '#!/bin/sh\ncase "$2" in\n%s  *) exit 1 ;;\nesac\n' % cases
+        with open(os.path.join(self.bin, "launchctl"), "w") as f:
+            f.write(body)
+        os.chmod(os.path.join(self.bin, "launchctl"), 0o755)
+
+    def test_status_names_a_loaded_launchd_job_whose_program_does_not_exist(self):
+        gone = os.path.join(self.t, "old-checkout", "proto", "scripts", "gh-watch-forward")
+        self.set_launchctl(["dev.klatch.gh-watch-forwarder"], {"dev.klatch.gh-watch-forwarder": gone})
+        r = self.run_cmd("status")
+        self.assertIn("launchd forwarder job (dev.klatch.gh-watch-forwarder): loaded", r.stdout)
+        self.assertIn("program missing", r.stdout)
+        self.assertIn(gone, r.stdout)
+        self.assertIn("install-launchd", r.stdout)
+
+    def test_status_does_not_complain_when_the_launchd_program_exists(self):
+        self.set_launchctl(["dev.klatch.gh-watch-forwarder"], {"dev.klatch.gh-watch-forwarder": "/bin/sh"})
+        r = self.run_cmd("status")
+        self.assertNotIn("program missing", r.stdout)
+
+    def test_ensure_does_not_start_a_nohup_receiver_beside_a_loaded_launchd_job(self):
+        self.set_launchctl(["dev.klatch.gh-watch-receiver"])
+        r = self.run_cmd("ensure")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("launchd receiver job", r.stdout + r.stderr)
+        self.assertIn("launchctl print", r.stdout + r.stderr)
+        self.assertIsNone(self.pid(), "ensure started a receiver beside the launchd job")
+        self.assertFalse(os.path.exists(os.path.join(self.state, "serve.out")))
+
+    def test_ensure_still_starts_a_receiver_when_no_launchd_job_is_loaded(self):
+        self.set_launchctl([])
+        r = self.run_cmd("ensure")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertIsNotNone(self.pid())
 
     def test_ensure_says_why_when_the_claim_refuses_the_receiver(self):
         """#1601: a receiver refused by another holder's watch:gh claim exits 2; ensure must say so and for how long."""

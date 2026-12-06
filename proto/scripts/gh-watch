@@ -198,6 +198,7 @@ print_plists() {
   local la='~/Library/LaunchAgents'
   echo "# Run these yourself; gh-watch never writes into ~/Library, never runs launchctl and never runs gh."
   echo "# Prerequisites: the secret file exists (gh-watch forward-command, step 2) and you ran: gh auth refresh -s admin:repo_hook"
+  echo "# A receiver started by gh-watch ensure (nohup) holds the port: stop it first (its pid is in the pid file shown by gh-watch status) or the job cannot bind."
   echo "# The plists hold no secret. The receiver reads $secret_file (mode 0600); gh-watch-forward reads it and passes"
   echo "# it to gh webhook forward as --secret, so the secret is visible in ps to your own user until #1333 is settled."
   echo "# Loopback only: the receiver binds 127.0.0.1:$port and the forwarder posts to http://127.0.0.1:$port/hook."
@@ -327,9 +328,25 @@ launchd_lines() {
   for kind in receiver forwarder; do
     label="dev.klatch.gh-watch-$kind"
     st="not loaded"
-    launchctl print "gui/$uid/$label" >/dev/null 2>&1 && st="loaded"
+    local printed prog
+    if printed="$(launchctl print "gui/$uid/$label" 2>/dev/null)"; then
+      st="loaded"
+      # a job whose plist points at a checkout that no longer exists exits 78 (EX_CONFIG) with no output at all (#2296)
+      prog="$(printf '%s\n' "$printed" | sed -n 's/^[[:space:]]*program = //p' | sed -n 1p)"
+      if [ -n "$prog" ] && [ ! -e "$prog" ]; then
+        echo "launchd $kind job ($label): loaded"
+        echo "launchd $kind job: program missing: $prog (the plist points at a path that no longer exists; run gh-watch install-launchd, save the plist and reload the job)"
+        continue
+      fi
+    fi
     echo "launchd $kind job ($label): $st"
   done
+}
+
+# 0 when a launchd job with this label is loaded (read-only launchctl print), 1 otherwise or without launchctl.
+launchd_job_loaded() {
+  command -v launchctl >/dev/null 2>&1 || return 1
+  launchctl print "gui/$(id -u)/$1" >/dev/null 2>&1
 }
 
 print_status() {
@@ -398,6 +415,12 @@ ensure_say_why() {
 # Starts only the receiver. Never the forwarder, never gh: the forwarder needs the human's admin:repo_hook token.
 cmd_ensure() {
   scan_args "$@"
+  if ! receiver_up && launchd_job_loaded dev.klatch.gh-watch-receiver; then
+    # a nohup receiver beside the launchd job holds the port and the launchd job then dies with "Address already in use" (#2296)
+    echo "gh-watch: the launchd receiver job (dev.klatch.gh-watch-receiver) is loaded, so ensure does not start a second receiver."
+    echo "The job owns the port; look at it with: launchctl print gui/\$(id -u)/dev.klatch.gh-watch-receiver (and receiver.launchd.err in $out_dir)."
+    print_status; return 3
+  fi
   if ! receiver_up; then
     (umask 077; mkdir -p "$out_dir") || die "cannot create $out_dir"
     chmod 700 "$out_dir" 2>/dev/null
