@@ -165,6 +165,19 @@ to write, nothing here chooses it):
 
 `billing_mode` is `api` or `subscription` and must match the environment of the shell that runs the launcher.
 
+Two owner decisions of 2026-12-06 relax what the file must say, for this pilot only:
+
+- **Sessions waiver.** When the owner cannot close the other interactive sessions, the file may carry `other_sessions_waived_by`
+  (a name) and `other_sessions_waived_on` (today, YYYY-MM-DD) in place of `other_sessions_closed_by` and `_on`. The launcher then
+  counts the other `claude` processes it sees (a count from `ps`, no environment read), prints it, and writes
+  `pilot-sessions.txt` into the logs directory. The waiver rests on the measurement of 2026-11-23: `ListAgents` lists only the
+  sessions that share the pilot's own config directory, so a session outside it can neither reach nor be reached by a B1 agent.
+  A file with both forms is judged by the waiver. The coordinator session may stay open either way.
+- **No signed pre-registration.** `"pilot_without_preregistration": true` (exactly `true`) makes the launcher pass
+  `--unregistered-pilot` to `run.py`, which skips the signed-record guard for the suite id `pilot-b1-s4-1365` and for no other:
+  a pilot is not an M0 result. The record and the ledger say "pre-registration: none, unregistered pilot, not an M0 result". Any other
+  paid run still needs the signed section 15.
+
 The launcher refuses (exit 2, nothing started) when the file is missing or malformed, expired, lists no `--model`, has another
 `pilot_id`, lacks `other_sessions_closed_by`, has an `other_sessions_closed_on` that is not today, or has a `billing_mode` that
 is missing, unknown, or does not match the environment (`api` needs `ANTHROPIC_API_KEY`; `subscription` needs
