@@ -46,7 +46,7 @@ import roles as roles_mod
 import schema
 import storeexport
 # the names below were defined here before the split (#1455); tests and callers still reach them as run.NAME
-from runcli import PILOT_SUITE_ID, DEFAULT_ARMS, DEFAULT_RUN_USD, DEFAULT_SUITE_USD, dry_run, estimate, load_cost_model, model_ratio, parse_args, resolve_caps  # noqa: F401
+from runcli import BASELINE_SUITE_ID, PILOT_SUITE_ID, DEFAULT_ARMS, DEFAULT_RUN_USD, DEFAULT_SUITE_USD, dry_run, estimate, load_cost_model, model_ratio, parse_args, resolve_caps  # noqa: F401
 from runenv import GuardError, commit_of, git, guard_paths, inside, kill_group, klatch_facts, minimal_env, now_iso, sha256_file  # noqa: F401
 from runexec import RunExecution, RunSpot
 from runprompt import TASK_BOARD, build_prompt  # noqa: F401
@@ -480,10 +480,14 @@ def _claude_driver(a, fx):
         a.max_run_usd, a.max_suite_usd = resolve_caps(a)
     except approval_mod.ApprovalError as e:
         return None, str(e)
-    unregistered = getattr(a, "unregistered_pilot", False)
-    if unregistered and a.suite_id != PILOT_SUITE_ID:
+    pilot_flag, baseline_flag = getattr(a, "unregistered_pilot", False), getattr(a, "unregistered_baseline", False)
+    unregistered = pilot_flag or baseline_flag
+    if pilot_flag and a.suite_id != PILOT_SUITE_ID:
         return None, ("--unregistered-pilot is only for the B1 pilot (suite id %s), not %r; every other paid run needs the signed "
                       "pre-registration" % (PILOT_SUITE_ID, a.suite_id))
+    if baseline_flag and a.suite_id != BASELINE_SUITE_ID:
+        return None, ("--unregistered-baseline is only for the exploratory M0 baseline (suite id %s), not %r; every other paid run "
+                      "needs the signed pre-registration" % (BASELINE_SUITE_ID, a.suite_id))
     why = None if unregistered else preregister.problem(a.preregistration, fixture=fx)  # after the budget: a paid run needs both (#1466)
     if why:
         return None, why
@@ -493,7 +497,8 @@ def _claude_driver(a, fx):
     a.spend_route = drivers.spend_route(os.environ)
     a.prereg = (preregister.identity(a.preregistration) if not unregistered else
                 {"section_sha256": None, "signed_by": None, "signed_on": None,
-                 "status": "unregistered pilot, not an M0 result (owner decision 2026-12-06)"})
+                 "status": ("unregistered pilot, not an M0 result (owner decision 2026-12-06)" if pilot_flag else
+                            "unregistered exploratory baseline, no significance claim (owner decision 2026-12-06)")})
     return drivers.ClaudeDriver(a.claude_bin, a.model, a.max_turns, a.max_run_usd / len(fx.agents), a.klatch_bin), None
 
 

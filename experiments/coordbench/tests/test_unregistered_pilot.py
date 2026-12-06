@@ -43,10 +43,37 @@ class Guard(unittest.TestCase):
         self.assertIsNone(driver)
         self.assertIn("--unregistered-pilot", why)
 
+    def test_the_exploratory_baseline_passes_for_its_suite_id_and_is_labelled_so(self):
+        a = ns(unregistered_pilot=False, unregistered_baseline=True, suite_id="m0-exploratory")
+        driver, why = self.drive(a)
+        self.assertIsNone(why)
+        self.assertIsNotNone(driver)
+        self.assertIn("exploratory", a.prereg["status"])
+        self.assertIn("no significance claim", a.prereg["status"])
+        self.assertIsNone(a.prereg["signed_by"])
+
+    def test_the_baseline_flag_is_refused_for_any_other_suite_id(self):
+        for sid in ("m0", "pilot-b1-s4-1365", "m0-exploratory-2", "release-0.3"):
+            with self.subTest(suite=sid):
+                driver, why = self.drive(ns(unregistered_pilot=False, unregistered_baseline=True, suite_id=sid))
+                self.assertIsNone(driver)
+                self.assertIn("--unregistered-baseline", why)
+
+    def test_the_pilot_flag_is_still_refused_for_the_baseline_suite(self):
+        driver, why = self.drive(ns(unregistered_pilot=True, suite_id="m0-exploratory"))
+        self.assertIsNone(driver)
+        self.assertIn("--unregistered-pilot", why)
+
+    def test_the_real_m0_suite_id_still_needs_the_signature(self):
+        driver, why = self.drive(ns(unregistered_pilot=False, suite_id="m0"))
+        self.assertIsNone(driver)
+        self.assertIn("pre-registration", why)
+
     def test_the_flag_exists_and_defaults_off(self):
         import runcli
         a = runcli.parse_args(["--fixture", "trivial", "--suite-id", "t1"])
         self.assertFalse(a.unregistered_pilot)
+        self.assertFalse(a.unregistered_baseline)
 
 
 if __name__ == "__main__":

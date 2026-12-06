@@ -15,6 +15,7 @@ DEFAULT_SUITE_USD = 150.0
 
 
 PILOT_SUITE_ID = "pilot-b1-s4-1365"  # the one suite --unregistered-pilot may start (pilot_b1.SUITE_ID)
+BASELINE_SUITE_ID = "m0-exploratory"  # the one suite --unregistered-baseline may start (owner decision 2026-12-06)
 
 
 def load_cost_model():
@@ -112,6 +113,10 @@ def parse_args(argv):
     p.add_argument("--unregistered-pilot", action="store_true", help="the B1 pilot of #1365 only (suite id %s): skip the signed "
                    "pre-registration guard, because a pilot is not an M0 result; the record and the ledger say so (owner decision "
                    "2026-12-06). Any other suite id is refused" % PILOT_SUITE_ID)
+    p.add_argument("--unregistered-baseline", action="store_true", help="an exploratory M0 baseline only (suite id %s): skip the "
+                   "signed pre-registration guard; every record and the ledger say 'exploratory, no significance claim'. The "
+                   "registered M0 (suite id m0) still needs the signature (owner decision 2026-12-06). Any other suite id is "
+                   "refused" % BASELINE_SUITE_ID)
     p.add_argument("--supersedes", metavar="RUN_ID", help="rerun of an invalid run (SPEC 7.2, #1399): the id of the invalid run this "
                    "run replaces, written to the record's supersedes; needs --rerun-reason and one run of one arm "
                    "(rerun.py prints the whole command)")
