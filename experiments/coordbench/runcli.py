@@ -14,6 +14,9 @@ DEFAULT_RUN_USD = 3.0
 DEFAULT_SUITE_USD = 150.0
 
 
+PILOT_SUITE_ID = "pilot-b1-s4-1365"  # the one suite --unregistered-pilot may start (pilot_b1.SUITE_ID)
+
+
 def load_cost_model():
     with open(os.path.join(HERE, "cost_model.json")) as f:
         return json.load(f)
@@ -106,6 +109,9 @@ def parse_args(argv):
                    "see approval.py and README.md); required with --driver claude")
     p.add_argument("--preregistration", metavar="FILE", help="the pre-registration record the owner signed (preregister.py sign, "
                    "SPEC section 15, #1466); required with --driver claude, default results-dir/preregistration.json")
+    p.add_argument("--unregistered-pilot", action="store_true", help="the B1 pilot of #1365 only (suite id %s): skip the signed "
+                   "pre-registration guard, because a pilot is not an M0 result; the record and the ledger say so (owner decision "
+                   "2026-12-06). Any other suite id is refused" % PILOT_SUITE_ID)
     p.add_argument("--supersedes", metavar="RUN_ID", help="rerun of an invalid run (SPEC 7.2, #1399): the id of the invalid run this "
                    "run replaces, written to the record's supersedes; needs --rerun-reason and one run of one arm "
                    "(rerun.py prints the whole command)")

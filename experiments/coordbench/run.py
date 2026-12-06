@@ -46,7 +46,7 @@ import roles as roles_mod
 import schema
 import storeexport
 # the names below were defined here before the split (#1455); tests and callers still reach them as run.NAME
-from runcli import DEFAULT_ARMS, DEFAULT_RUN_USD, DEFAULT_SUITE_USD, dry_run, estimate, load_cost_model, model_ratio, parse_args, resolve_caps  # noqa: F401
+from runcli import PILOT_SUITE_ID, DEFAULT_ARMS, DEFAULT_RUN_USD, DEFAULT_SUITE_USD, dry_run, estimate, load_cost_model, model_ratio, parse_args, resolve_caps  # noqa: F401
 from runenv import GuardError, commit_of, git, guard_paths, inside, kill_group, klatch_facts, minimal_env, now_iso, sha256_file  # noqa: F401
 from runexec import RunExecution, RunSpot
 from runprompt import TASK_BOARD, build_prompt  # noqa: F401
@@ -313,7 +313,9 @@ class Suite:
                     % (a.suite_id, started, self.driver.name, ", billing %s" % self._mode() if self._mode() else "", a.max_run_usd,
                        a.max_suite_usd, ", plan cap %.2f USD (spend file %s)" % (plan.max_usd, plan.path) if plan else "",
                        self._approval_text()))
-            if a.prereg:
+            if a.prereg and a.prereg.get("status"):
+                f.write("# suite %s pre-registration: none, %s\n" % (a.suite_id, a.prereg["status"]))
+            elif a.prereg:
                 f.write("# suite %s pre-registration: section 15 sha256 %s, signed by %s on %s\n" % (
                     a.suite_id, a.prereg["section_sha256"], a.prereg["signed_by"], a.prereg["signed_on"]))
 
@@ -478,14 +480,20 @@ def _claude_driver(a, fx):
         a.max_run_usd, a.max_suite_usd = resolve_caps(a)
     except approval_mod.ApprovalError as e:
         return None, str(e)
-    why = preregister.problem(a.preregistration, fixture=fx)  # after the budget: a paid run needs both (#1466)
+    unregistered = getattr(a, "unregistered_pilot", False)
+    if unregistered and a.suite_id != PILOT_SUITE_ID:
+        return None, ("--unregistered-pilot is only for the B1 pilot (suite id %s), not %r; every other paid run needs the signed "
+                      "pre-registration" % (PILOT_SUITE_ID, a.suite_id))
+    why = None if unregistered else preregister.problem(a.preregistration, fixture=fx)  # after the budget: a paid run needs both (#1466)
     if why:
         return None, why
     why = route_problem((a.approval or {}).get("billing_mode"), os.environ)
     if why:
         return None, why
     a.spend_route = drivers.spend_route(os.environ)
-    a.prereg = preregister.identity(a.preregistration)
+    a.prereg = (preregister.identity(a.preregistration) if not unregistered else
+                {"section_sha256": None, "signed_by": None, "signed_on": None,
+                 "status": "unregistered pilot, not an M0 result (owner decision 2026-12-06)"})
     return drivers.ClaudeDriver(a.claude_bin, a.model, a.max_turns, a.max_run_usd / len(fx.agents), a.klatch_bin), None
 
 

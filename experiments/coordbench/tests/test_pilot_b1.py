@@ -121,6 +121,51 @@ class Launcher(unittest.TestCase):
         code, err = self.launch(self.write(good(billing_mode="api")), env={"CLAUDE_CODE_OAUTH_TOKEN": "tok-sentinel"})
         self.assertNotIn("tok-sentinel", err)
 
+    def waived(self, **kw):
+        d = good(other_sessions_waived_by="the human", other_sessions_waived_on="2026-12-05")
+        del d["other_sessions_closed_by"], d["other_sessions_closed_on"]
+        d.update(kw)
+        return d
+
+    def test_a_same_day_waiver_replaces_the_closed_sessions_word(self):
+        code, err = self.launch(self.write(self.waived()), extra=["--claude-bin", "claude"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.stub.calls), 1)
+
+    def test_a_waiver_needs_a_name_and_todays_date(self):
+        self.refused(self.write(self.waived(other_sessions_waived_by=" ")), "other_sessions")
+        self.refused(self.write(self.waived(other_sessions_waived_on="2026-12-04")), "other_sessions_waived_on")
+        d = self.waived()
+        del d["other_sessions_waived_on"]
+        self.refused(self.write(d), "other_sessions")
+
+    def test_a_waiver_records_how_many_other_claude_processes_were_seen(self):
+        path = self.write(self.waived())
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = pilot_b1.main(["--model", MODEL, "--logs-dir", os.path.join(self.dir, "logs"), "--pilot-approval", path],
+                                 runner=self.stub, today=TODAY, env={"ANTHROPIC_API_KEY": "k"}, sessions=lambda: 3)
+        self.assertEqual(code, 0, err.getvalue())
+        with open(os.path.join(self.dir, "logs", "pilot-sessions.txt")) as f:
+            text = f.read()
+        self.assertIn("waived by the human", text)
+        self.assertIn("3 other claude processes", text)
+
+    def test_the_closed_sessions_word_still_works_and_writes_no_waiver_note(self):
+        code, err = self.launch(self.write(good()))
+        self.assertEqual(code, 0, err)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "logs", "pilot-sessions.txt")))
+
+    def test_the_unregistered_flag_is_passed_only_when_the_owner_wrote_it(self):
+        self.launch(self.write(good()))
+        self.assertNotIn("--unregistered-pilot", self.stub.calls[0])
+        self.stub.calls.clear()
+        self.launch(self.write(good(pilot_without_preregistration=True)))
+        self.assertIn("--unregistered-pilot", self.stub.calls[0])
+
+    def test_the_unregistered_flag_must_be_exactly_true(self):
+        self.refused(self.write(good(pilot_without_preregistration="yes")), "pilot_without_preregistration")
+
     def test_a_subscription_file_with_the_token_alone_launches(self):
         code, err = self.launch(self.write(good(billing_mode="subscription")), env={"CLAUDE_CODE_OAUTH_TOKEN": "tok-sentinel"})
         self.assertEqual(code, 0, err)

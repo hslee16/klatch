@@ -50,17 +50,51 @@ def _text(d, key):
     return v.strip()
 
 
-def _sessions_closed_today(d, today):
-    raw = _text(d, "other_sessions_closed_on")
+def _sessions_closed_today(d, today, field="other_sessions_closed_on"):
+    raw = _text(d, field)
     try:
         day = datetime.date.fromisoformat(raw) if len(raw) == 10 else None
     except ValueError:
         day = None
     if day is None:
-        raise Refused("pilot approval: other_sessions_closed_on must be a date as YYYY-MM-DD, got %r" % raw)
+        raise Refused("pilot approval: %s must be a date as YYYY-MM-DD, got %r" % (field, raw))
     if day != today:
-        raise Refused("pilot approval: other_sessions_closed_on is %s and today is %s; the sessions are confirmed closed on the "
-                      "day of the run, so the owner confirms again" % (day, today))
+        raise Refused("pilot approval: %s is %s and today is %s; the sessions are confirmed (or the waiver made) on the "
+                      "day of the run, so the owner confirms again" % (field, day, today))
+
+
+def _check_sessions(d, today):
+    """The owner's condition of 2026-12-04 in one of two forms: the human's word that the other interactive sessions are closed
+    (other_sessions_closed_by and _on), or, when the owner cannot close them (decision 2026-12-06), a same-day waiver
+    (other_sessions_waived_by and _on). The waiver rests on the measurement of 2026-11-23: ListAgents lists only the sessions
+    that share the pilot's own config directory, so a session outside it can neither reach nor be reached by a B1 agent."""
+    if "other_sessions_waived_by" in d or "other_sessions_waived_on" in d:
+        _text(d, "other_sessions_waived_by")
+        _sessions_closed_today(d, today, field="other_sessions_waived_on")
+        return
+    _text(d, "other_sessions_closed_by")
+    _sessions_closed_today(d, today)
+
+
+def _claude_processes():
+    """How many `claude` processes run now (comm name claude). A count only, for the waiver note; it reads no environment."""
+    try:
+        out = subprocess.run(["ps", "-axo", "comm="], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return sum(1 for line in out.splitlines() if os.path.basename(line.strip()) == "claude")
+
+
+def _write_waiver_note(d, logs_dir, sessions):
+    n = sessions()
+    seen = "%s other claude processes seen" % n if n is not None else "other claude processes not counted (ps failed)"
+    os.makedirs(logs_dir, exist_ok=True)
+    text = ("other interactive sessions: not closed, waived by %s on %s (owner decision 2026-12-06). %s. The pilot's agents share "
+            "only their own config directory; ListAgents lists only sessions that share it (measured 2026-11-23).\n"
+            % (d["other_sessions_waived_by"].strip(), d["other_sessions_waived_on"].strip(), seen))
+    with open(os.path.join(logs_dir, "pilot-sessions.txt"), "w") as f:
+        f.write(text)
+    print("pilot_b1.py: " + text.strip(), file=sys.stderr)
 
 
 def _check_spend_route(d, env):
@@ -87,8 +121,10 @@ def check(path, model, today=None, env=None):
     if d.get("pilot_id") != PILOT_ID:
         raise Refused("pilot approval: pilot_id must be %r (this launcher runs only that pilot), the file has %r"
                       % (PILOT_ID, d.get("pilot_id")))
-    _text(d, "other_sessions_closed_by")
-    _sessions_closed_today(d, today)
+    _check_sessions(d, today)
+    if d.get("pilot_without_preregistration", False) is not True and "pilot_without_preregistration" in d:
+        raise Refused("pilot approval: pilot_without_preregistration must be exactly true (owner decision 2026-12-06: the "
+                      "pilot is not an M0 result) or absent, the file has %r" % (d["pilot_without_preregistration"],))
     _check_spend_route(d, env)
     return d
 
@@ -107,12 +143,14 @@ def build_command(d, model, approval_path, logs_dir, claude_bin, arm_text_versio
             "--arm-text-version", arm_text_version, "--budget-approved-in", approval_path]
     if preregistration:
         argv += ["--preregistration", preregistration]
+    if d.get("pilot_without_preregistration") is True:
+        argv.append("--unregistered-pilot")
     if dry_run:
         argv.append("--dry-run")
     return argv
 
 
-def main(argv=None, runner=None, today=None, env=None):
+def main(argv=None, runner=None, today=None, env=None, sessions=None):
     ap = argparse.ArgumentParser(description="launch the B1 pilot on S4 (#1365); refuses without the human's approval file")
     ap.add_argument("--pilot-approval", metavar="FILE", help="the approval file the human made (see this file's docstring)")
     ap.add_argument("--model", required=True, help="the agent model id; it must be listed in the approval's models")
@@ -129,6 +167,8 @@ def main(argv=None, runner=None, today=None, env=None):
     except Refused as e:
         print("pilot_b1.py: refused: %s" % e, file=sys.stderr)
         return 2
+    if "other_sessions_waived_by" in d and not a.dry_run:
+        _write_waiver_note(d, a.logs_dir, sessions or _claude_processes)
     cmd = build_command(d, a.model, a.pilot_approval, a.logs_dir, a.claude_bin, a.arm_text_version, a.preregistration, a.dry_run)
     return (runner or subprocess.call)(cmd)
 
