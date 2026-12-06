@@ -332,7 +332,7 @@ launchd_lines() {
     if printed="$(launchctl print "gui/$uid/$label" 2>/dev/null)"; then
       st="loaded"
       # a job whose plist points at a checkout that no longer exists exits 78 (EX_CONFIG) with no output at all (#2296)
-      prog="$(printf '%s\n' "$printed" | sed -n 's/^[[:space:]]*program = //p' | head -n 1)"
+      prog="$(printf '%s\n' "$printed" | sed -n 's/^[[:space:]]*program = //p' | sed -n 1p)"
       if [ -n "$prog" ] && [ ! -e "$prog" ]; then
         echo "launchd $kind job ($label): loaded"
         echo "launchd $kind job: program missing: $prog (the plist points at a path that no longer exists; run gh-watch install-launchd, save the plist and reload the job)"
