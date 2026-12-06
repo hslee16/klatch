@@ -23,6 +23,7 @@ cat > "$bin/relored" <<'SH'
 #!/bin/bash
 echo "relored $* | gh=${GITHUB_TOKEN:-} ro=${RELORE_GITHUB_TOKEN:-} db=${RELORE_DATABASE_URL:-} clones=${RELORE_CLONE_ROOT:-}" >> "$FAKE_LOG"
 if [ "$1" = serve ]; then : > "$FAKE_UP"; exec -a relored-serve sleep 30; fi
+[ "${RELORE_GITHUB_TOKEN:-}" != github_pat_bad ]
 SH
 cat > "$shim/curl" <<'SH'
 #!/bin/sh
@@ -88,13 +89,6 @@ cat > "$shim/open" <<'SH'
 #!/bin/sh
 echo "open $*" >> "$FAKE_LOG"
 SH
-cat > "$shim/curl" <<'SH'
-#!/bin/sh
-case "$*" in
-  *api.github.com*) echo "curl $*" >> "$FAKE_LOG"; grep -F 'github_pat_good' > /dev/null || exit 22 ;;
-  *) [ -e "$FAKE_UP" ] ;;
-esac
-SH
 chmod +x "$shim/open"
 store="$work/keychain"
 person() { # typed-input, args...
@@ -123,7 +117,12 @@ person ghp_classic_broad token; rc=$?
 [ "$rc" = 4 ] && [ ! -f "$store" ] && ! has 'relored ' && ok "a classic token is refused and removed" || bad "classic (rc=$rc)"
 
 person github_pat_bad token; rc=$?
-[ "$rc" = 4 ] && [ ! -f "$store" ] && ! has 'relored ' && ok "a token GitHub rejects is removed" || bad "rejected (rc=$rc)"
+[ "$rc" = 4 ] && [ -f "$store" ] && grep -F 'token --replace' "$work/out" > /dev/null \
+  && ok "when indexing fails the token is kept and the message says how to replace it" || bad "failed index (rc=$rc)"
+
+person github_pat_good token --replace; rc=$?
+[ "$rc" = 0 ] && has 'add-generic-password' && [ "$(cat "$store")" = github_pat_good ] \
+  && ok "--replace asks for a new token" || bad "replace (rc=$rc)"
 
 rm -rf "$home/venv"
 run search q; rc=$?
