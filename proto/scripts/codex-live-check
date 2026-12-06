@@ -175,14 +175,22 @@ and KLATCH_KEY_DIR, in $kit/project. Now run these yourself (the script never ru
 1. Log in to the THROWAWAY home only (your real login is not copied; skip if a login is not needed):
    $kit/run codex login
 
-2. Trust the hooks: start Codex, type /hooks, review and trust the klatch hooks and the recorder, then /quit (no model turn):
+2. Trust the hooks: start Codex, type /hooks, review and trust the klatch hooks and the recorder, then /quit (no model turn).
+   If Codex shows an update prompt on start, choose Skip: its default option runs 'npm install -g @openai/codex'.
    $kit/run codex
 
-3. One trivial session per mode (each is one model call; a short prompt is enough):
-   $kit/run codex exec 'reply with the single word ok'
+3. One trivial session per mode (each is one model call; a short prompt is enough). The project directory is not a git
+   repo, so exec needs --skip-git-repo-check:
+   $kit/run codex exec --skip-git-repo-check 'reply with the single word ok'
    $kit/run codex                       # interactive: type "hi", wait for the answer, then /quit
-   $kit/run codex exec resume --last 'reply ok again'
+   Wait for the interactive process to exit completely before the next command, or exec resume fails with
+   "already has an active writer":
+   $kit/run codex exec resume --skip-git-repo-check --last 'reply ok again'
    $kit/run codex fork --last           # optional, as is an app-server session
+
+   Note: CODEX_THREAD_ID is not in the hook environment (recordings show only CODEX_HOME and CODEX_MANAGED_*), so
+   "session_id equals CODEX_THREAD_ID" (#341) cannot be shown from the hooks; whether the adapter relies on session_id
+   alone is the owner's decision (#2297 item 4).
 
 4. Collect what to attach (nothing is sent anywhere; it prints what it gathered):
    $me collect '$kit'
