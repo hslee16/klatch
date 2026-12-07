@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn all() -> Vec<Scenario> {
     vec![Scenario {
         name: "an_open_pr_shows_held_then_without_an_owner_after_its_lease_lapses_and_ends_with_a_merged_note",
-        origin: "#707, DESIGN s32 item 84",
+        origin: "#707, #2118, DESIGN s32 item 84",
         layer: "functional",
         run: pr_lifecycle_by_clock,
     }]
@@ -31,11 +31,33 @@ fn pr_lifecycle_by_clock(w: &World) -> Res {
         "#7 (held by bob)",
         "taking the claim moves the PR",
     )?;
+    // from a plain member the note is a claim, not the end of the PR (#2118)
     w.ok("bob", &["release", "lobby", "pr:7", "--note", "merged"])?;
+    let claimed = w.ok("alice", &["board", "lobby"])?;
+    has(
+        &claimed,
+        "#7 (",
+        "the PR stays open on a plain member's word",
+    )?;
+    has(
+        &claimed,
+        "merged claimed by bob, not confirmed",
+        "the board names who claimed the merge",
+    )?;
+    // a member that holds a live credential confirms it with the same note
+    let bundle = w.issue_worker("merger", "internal", (600, None))?;
+    for args in [
+        &["join", "lobby"][..],
+        &["claim", "lobby", "pr:7", "--shared"],
+        &["release", "lobby", "pr:7", "--note", "merged"],
+    ] {
+        let r = w.as_worker(&bundle, args);
+        check(r.ok, format!("the worker's {args:?} failed: {}", r.stderr))?;
+    }
     lacks(
         &w.ok("alice", &["board", "lobby"])?,
         "prs:",
-        "a merged note ends the PR",
+        "a confirming merged note ends the PR",
     )?;
     Ok(vec![])
 }

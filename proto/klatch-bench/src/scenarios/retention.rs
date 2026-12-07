@@ -15,8 +15,8 @@ pub(super) fn all() -> Vec<Scenario> {
             run: archives_listing,
         },
         Scenario {
-            name: "an_ask_with_a_deadline_is_not_reported_stale_before_it_and_shows_how_long_is_left",
-            origin: "#306, DESIGN s32 item 44",
+            name: "an_ask_with_a_deadline_is_reported_stale_at_a_tenth_of_its_span_and_shows_how_long_is_left",
+            origin: "#306, #526, DESIGN s32 item 44",
             layer: "functional",
             run: ask_deadline_by_clock,
         },
@@ -205,7 +205,9 @@ fn ask_deadline_by_clock(w: &World) -> Res {
         "due in 5d",
         "the deadline shows on the board",
     )?;
-    w.advance(2 * 86_400);
+    // The dated ask is told at a tenth of the span from its post to the end of that day (#526): about 13.6 hours here.
+    // The undated one is told at the room default.
+    w.advance(12 * 3_600);
     let told = w.ok("alice", &["hook"])?;
     has(
         &told,
@@ -214,15 +216,21 @@ fn ask_deadline_by_clock(w: &World) -> Res {
     )?;
     lacks(
         &told,
-        "your ask #1 has had no claim",
-        "the dated ask waits for its deadline",
+        "your ask #1 ",
+        "the dated ask is quiet before a tenth of its span",
     )?;
-    w.advance(4 * 86_400);
+    w.advance(3 * 3_600);
     has(
         &w.ok("alice", &["hook"])?,
         "your ask #1 has had no claim",
-        "past the deadline the dated ask is reported",
+        "past a tenth of its span the dated ask is reported",
     )?;
+    has(
+        &w.ok("bob", &["asks", "lobby"])?,
+        "due in 5d",
+        "it is reported while the deadline is still ahead",
+    )?;
+    w.advance(6 * 86_400);
     has(
         &w.ok("bob", &["asks", "lobby"])?,
         "overdue",
