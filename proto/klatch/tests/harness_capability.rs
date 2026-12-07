@@ -346,7 +346,7 @@ impl StuckClaude {
 impl Drop for StuckClaude {
     fn drop(&mut self) {
         for (pid, _) in self.runs() {
-            let _ = Command::new("/bin/kill").args(["-9", &pid]).output();
+            let _ = Command::new("kill").args(["-9", &pid]).output();
         }
     }
 }
