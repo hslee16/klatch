@@ -29,7 +29,12 @@ fn spec(member: &str) -> CredentialSpec<'_> {
 
 /// alice and bob are plain, ivy is the integrator, carol holds a live credential, PR 7 is open and enqueued.
 fn world() -> Gateway<SpyStore> {
-    let (g, _t) = timed();
+    timed_world().0
+}
+
+/// `world` with its clock, which starts at 1000.
+fn timed_world() -> (Gateway<SpyStore>, std::rc::Rc<std::cell::Cell<i64>>) {
+    let (g, t) = timed();
     for who in [alice(), bob(), ivy(), carol()] {
         g.join(&who, "r").unwrap();
     }
@@ -37,7 +42,7 @@ fn world() -> Gateway<SpyStore> {
     g.admin_issue_credential(&admin(), &spec("carol")).unwrap();
     g.post(&alice(), "r", "pr: #7 add the thing").unwrap();
     g.post(&alice(), "r", "ready: #7").unwrap();
-    g
+    (g, t)
 }
 
 fn text(g: &Gateway<SpyStore>) -> String {
@@ -390,4 +395,120 @@ fn a_merged_release_made_before_the_credential_was_issued_never_confirms() {
     release_merged(&g, &bob(), "merged");
     g.admin_issue_credential(&admin(), &spec("bob")).unwrap();
     assert_eq!(prs(&g), 1, "{}", text(&g));
+}
+
+// A merged release note on `pr:N` is replaced or removed only by a releaser that could confirm it, and a later
+// `pr: #N` word makes it history (#2443).
+
+/// PR 7 ended by nothing but the merged release note of `who`.
+fn ended_by_note(who: &Principal) -> Gateway<SpyStore> {
+    let g = world();
+    hold(&g, who);
+    release_merged(&g, who, "merged");
+    assert_eq!(prs(&g), 0, "{}", text(&g));
+    g
+}
+
+#[test]
+fn a_plain_claimants_release_neither_erases_nor_replaces_a_confirmed_merged_note() {
+    for confirmer in [ivy(), admin(), carol()] {
+        for note in ["", "handing off", "merged, says bob"] {
+            let g = ended_by_note(&confirmer);
+            hold(&g, &bob());
+            release_merged(&g, &bob(), note);
+            assert_eq!(prs(&g), 0, "{} {note:?}: {}", confirmer.member, text(&g));
+        }
+    }
+}
+
+#[test]
+fn a_typed_claim_or_release_under_a_credentialed_name_keeps_the_verified_merged_note() {
+    let typed = Principal::unattributed("carol");
+    for note in ["", "handing off"] {
+        let g = ended_by_note(&carol());
+        hold(&g, &typed);
+        release_merged(&g, &typed, note);
+        assert_eq!(prs(&g), 0, "{note:?}: {}", text(&g));
+    }
+    // a claim alone, then a release that takes no note, leaves it too
+    let g = ended_by_note(&carol());
+    hold(&g, &typed);
+    g.release(&typed, "r", "pr:7").unwrap();
+    assert_eq!(prs(&g), 0, "{}", text(&g));
+}
+
+#[test]
+fn a_confirming_releaser_may_still_take_a_merged_note_back() {
+    for confirmer in [ivy(), admin(), carol()] {
+        let g = ended_by_note(&carol());
+        hold(&g, &confirmer);
+        release_merged(&g, &confirmer, "reverted, still open");
+        assert_eq!(prs(&g), 1, "{}: {}", confirmer.member, text(&g));
+        assert!(!text(&g).contains(MARK), "{}", text(&g));
+    }
+}
+
+#[test]
+fn an_unconfirmed_merged_note_is_not_erased_by_another_plain_member() {
+    let g = world();
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "merged");
+    let d = dave(&g);
+    hold(&g, &d);
+    release_merged(&g, &d, "");
+    assert!(
+        text(&g).contains("merged claimed by bob, not confirmed"),
+        "{}",
+        text(&g)
+    );
+}
+
+#[test]
+fn a_new_pr_word_after_the_merged_note_opens_the_pr_again_without_the_old_claim() {
+    for who in [bob(), carol()] {
+        let (g, t) = timed_world();
+        hold(&g, &who);
+        release_merged(&g, &who, "merged");
+        t.set(1_001);
+        g.post(&alice(), "r", "pr: #7 again").unwrap();
+        assert_eq!(prs(&g), 1, "{}: {}", who.member, text(&g));
+        assert!(!text(&g).contains(MARK), "{}", text(&g));
+        // a handoff on the reopened PR does not bring the old note back to life
+        t.set(1_002);
+        hold(&g, &bob());
+        release_merged(&g, &bob(), "handing off");
+        assert_eq!(prs(&g), 1, "{}: {}", who.member, text(&g));
+        // and it ends again the same way
+        t.set(1_003);
+        hold(&g, &ivy());
+        release_merged(&g, &ivy(), "merged");
+        assert_eq!(prs(&g), 0, "{}: {}", who.member, text(&g));
+    }
+}
+
+#[test]
+fn a_pr_word_for_another_pr_does_not_open_a_noted_one_again() {
+    let (g, t) = timed_world();
+    hold(&g, &ivy());
+    release_merged(&g, &ivy(), "merged");
+    t.set(1_001);
+    g.post(&alice(), "r", "pr: #77 other").unwrap();
+    assert_eq!(prs(&g), 1, "{}", text(&g));
+}
+
+#[test]
+fn a_merged_note_older_than_the_reopening_word_may_be_replaced_by_anyone() {
+    let (g, t) = timed_world();
+    hold(&g, &carol());
+    release_merged(&g, &carol(), "merged");
+    t.set(1_001);
+    g.post(&alice(), "r", "pr: #7 again").unwrap();
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "merged");
+    assert_eq!(prs(&g), 1, "{}", text(&g));
+    assert!(
+        text(&g).contains("merged claimed by bob, not confirmed"),
+        "{}",
+        text(&g)
+    );
 }

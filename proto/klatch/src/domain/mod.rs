@@ -119,7 +119,9 @@ pub use machine_status::{
     MACHINE_STATUS_WINDOW_SECS, MachineClass, SESSION_END_STATUS, is_machine_status, machine_owned,
 };
 pub use parked::{PARKED_DEFAULT_SECS, PARKED_MAX_SECS, PARKED_PREFIX, Parked, parse_parked};
-pub use pr_lifecycle::{MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, is_merged_note, open_prs};
+pub use pr_lifecycle::{
+    MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, is_merged_note, last_opened, open_prs,
+};
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,
     Task, WORKING_PREFIX, open_tasks,
