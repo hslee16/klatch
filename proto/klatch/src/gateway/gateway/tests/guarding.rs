@@ -362,3 +362,58 @@ fn a_bad_session_id_or_scope_is_rejected_before_the_store() {
     all_true(&refused, "must be refused");
     assert_eq!(g.store.calls.get(), 0);
 }
+
+/// #2341: an acknowledgement writes a member row, so it passes the same stops, run check and clearance as `head`.
+#[test]
+fn an_ack_passes_the_stops_the_run_check_and_the_clearance_and_a_refused_one_writes_nothing() {
+    use crate::store::PolicyStore;
+    let carol = Principal::unattributed("carol");
+    type Stop = fn(&Gateway<SpyStore>);
+    let stops: [(&str, &str, Stop); 4] = [
+        ("admin-block", "r", |g| {
+            g.admin_remove_member(&admin(), "r", "carol").unwrap()
+        }),
+        ("admin-pause", "r", |g| {
+            g.admin_pause(&admin(), true).unwrap()
+        }),
+        ("breaker", "r", |g| {
+            g.store
+                .policy_set("trip:member:carol", Some("stopped"), 1)
+                .unwrap()
+        }),
+        ("clearance", "r", |g| {
+            g.admin_set_room_label(&admin(), "r", "private").unwrap()
+        }),
+    ];
+    for (rule, room, stop) in stops {
+        let g = open();
+        g.post(&alice(), room, "one").unwrap();
+        stop(&g);
+        let err = g.ack(&carol, room, 1).expect_err(rule);
+        assert_eq!(rule_of(err), rule);
+        assert!(
+            g.store
+                .members(room)
+                .unwrap()
+                .iter()
+                .all(|m| m.name != "carol"),
+            "{rule}: a refused ack made a seat"
+        );
+    }
+    let g = open();
+    assert_eq!(
+        rule_of(g.ack(&carol, "run.gone.r", 1).unwrap_err()),
+        "run-unknown"
+    );
+}
+
+/// A closed room stays readable, so a member can still say how far it has read (#2341).
+#[test]
+fn an_ack_in_a_closed_room_still_moves_the_cursor() {
+    let g = open();
+    g.join(&bob(), "r").unwrap();
+    g.post(&alice(), "r", "one").unwrap();
+    g.admin_close_room(&admin(), "r", true).unwrap();
+    g.ack(&bob(), "r", 1).unwrap();
+    assert!(g.read(&bob(), "r", false).unwrap().is_empty());
+}
