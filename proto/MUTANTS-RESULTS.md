@@ -260,3 +260,32 @@ the code grew and the config now excludes test code from the mutated set only; t
 - `store/sqlite/connect.rs` `read_growth` (96): `==` to `!=`.
 
 Each non-equivalent survivor is a ticket or a new test; they are in #2303 rather than fixed here.
+
+# Fourth run, custody, with the config applied (#2293)
+
+Second module re-run with the config applied. Run by hand on 2026-12-06 (started 14:17 PST, about four and a half hours on a machine
+shared with the M0 benchmark, at `nice -n 19`) at main commit 3978f44f, cargo-mutants 27.1.0, `proto/scripts/mutants custody` with
+`TMPDIR=~/.km/t` and `MUTANTS_DIR=~/.km` (the TMPDIR limit is 47 bytes, see #2296). The real Keychain was not touched.
+**This measures the tests, not the code.**
+
+| Module | Total | Caught | Missed | Timeout | Unviable |
+|---|---|---|---|---|---|
+| custody (this run, config applied) | 184 | 127 | 12 | 6 | 39 |
+
+Caught or timed out of the viable mutants: 133 of 145 = 92%.
+
+## What survives (12), and what times out (6)
+
+- `member/custody.rs` `BrokenKeys::describe` (107): replaced by `""` or `"xyzzy"`. A test double's label; no test reads it.
+- `member/custody.rs` `backup_before_migration` (201): the `AlreadyExists` guard made always true or always false, and `==` to `!=`.
+  No test makes the backup name collide.
+- `member/custody.rs` `open_keyed` (291): the `next != key` guard made always true. No test has a rotation whose promoted key
+  equals the current key.
+- `member/custody.rs` `opens_encrypted_store` (318): the function replaced by `true`, and each `&&` to `||` (3 survivors).
+  No test shows that a missing, empty or plaintext store is refused by this check.
+- `member/identity.rs` `peer_runs_claude_code` (287): replaced by `true` or `false`. No test depends on its answer.
+- Timeouts (`next_name` 112 twice, `refuse_unconsented_plaintext` 164 twice, `ensure_session_member` 146 and 147 twice): the
+  mutant made the loop or the check spin until the timeout multiplier killed it. Counted as caught.
+
+The survivors are in #2312 as tests to write; none is fixed here. Not yet judged one by one: which of them are equivalent.
+
