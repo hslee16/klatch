@@ -147,31 +147,79 @@ fn ids_unique(w: &World) -> Res {
     Ok(vec![("messages".into(), ids.len() as f64)])
 }
 
+/// The plaintext backups a consented conversion left next to the store.
+fn plaintext_backups(w: &World) -> Result<Vec<std::path::PathBuf>, String> {
+    Ok(std::fs::read_dir(&w.home)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.to_string_lossy().contains(".plaintext-backup-"))
+        .collect())
+}
+
+/// One old plaintext file: refused and untouched without consent, converted by one command with it (#2245), keeping
+/// its messages and a backup of the original. The consented read's time in milliseconds.
+fn migrate_with_consent(w: &World, file: &str, expect: &str) -> Result<f64, String> {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../klatch/fixtures/store")
+        .join(file);
+    check(src.exists(), format!("missing fixture {}", src.display()))?;
+    let original = std::fs::read(&src).map_err(|e| e.to_string())?;
+    let db = w.home.join("rooms.db");
+    std::fs::write(&db, &original).map_err(|e| e.to_string())?;
+    let refused = w.refused("reader", &["read", "core"])?;
+    has(
+        &refused,
+        "KLATCH_MIGRATE_PLAINTEXT=1",
+        "the refusal says how to consent",
+    )?;
+    check(
+        std::fs::read(&db).map_err(|e| e.to_string())? == original,
+        format!("{file} was changed without consent"),
+    )?;
+    let started = Instant::now();
+    let consented = w.run_env(
+        "reader",
+        &["read", "core"],
+        &[("KLATCH_MIGRATE_PLAINTEXT", "1")],
+    );
+    let took = ms(started);
+    check(
+        consented.ok,
+        format!("the consented read failed: {}", consented.stderr),
+    )?;
+    has(
+        &consented.stdout,
+        expect,
+        &format!("{file} keeps its messages after migrating"),
+    )?;
+    has(
+        &consented.stderr,
+        "converting the plaintext database",
+        "the conversion is announced",
+    )?;
+    let backups = plaintext_backups(w)?;
+    check(
+        backups.len() == 1 && std::fs::read(&backups[0]).map_err(|e| e.to_string())? == original,
+        format!("{file}: expected one backup of the original, got {backups:?}"),
+    )?;
+    // the consent was for that one command: the converted store needs none
+    w.ok("reader", &["post", "core", "after the migration"])?;
+    std::fs::remove_file(&backups[0]).map_err(|e| e.to_string())?;
+    std::fs::remove_file(&db).ok();
+    for ext in ["-wal", "-shm"] {
+        std::fs::remove_file(w.home.join(format!("rooms.db{ext}"))).ok();
+    }
+    Ok(took)
+}
+
 fn old_databases(w: &World) -> Res {
-    let fixtures =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../klatch/fixtures/store");
-    // the first read of each old file migrates it: that read is the timing
+    // the consented first read of each old file migrates it: that read is the timing
     let mut migrate_ms = 0.0;
     for (file, expect) in [
         ("prototype-v0.db", "alpha"),
         ("prototype-v2.db", "hello from v2"),
     ] {
-        let src = fixtures.join(file);
-        check(src.exists(), format!("missing fixture {}", src.display()))?;
-        std::fs::copy(&src, w.home.join("rooms.db")).map_err(|e| e.to_string())?;
-        let started = Instant::now();
-        let out = w.ok("reader", &["read", "core"])?;
-        migrate_ms += ms(started);
-        has(
-            &out,
-            expect,
-            &format!("{file} keeps its messages after migrating"),
-        )?;
-        w.ok("reader", &["post", "core", "after the migration"])?;
-        std::fs::remove_file(w.home.join("rooms.db")).ok();
-        for ext in ["-wal", "-shm"] {
-            std::fs::remove_file(w.home.join(format!("rooms.db{ext}"))).ok();
-        }
+        migrate_ms += migrate_with_consent(w, file, expect)?;
     }
     Ok(vec![("migrate_ms".into(), migrate_ms)])
 }

@@ -6,8 +6,9 @@
 //! folds. Order of trust (owner decision 2026-12-02): a verified feed line, then an integrator or human word, then a
 //! builder word; an unverified builder word keeps working as before, and `ready:` stays a builder word.
 //!
-//! A feed line counts only when its sender is the member `gh-watch` AND that member holds a live credential a human
-//! issued (the evidence level `credentialed`, read now like a role, so a revoked credential stops counting). The text is
+//! A feed line counts only when its sender is the member `gh-watch`, that member holds a live credential a human
+//! issued (the evidence level `credentialed`, read now like a role, so a revoked credential stops counting) AND the
+//! message itself is attributed `Verified` (#2338: any local process may type the name `gh-watch`). The text is
 //! parsed exactly (see `domain::feed_fact`), so no free text rides along, and the board shows only fixed words.
 
 use super::*;
@@ -31,8 +32,8 @@ impl<S: Store> Gateway<S> {
         Ok(crate::domain::interleave(words, fed))
     }
 
-    /// The feed room's lines from the sender that may state GitHub's facts: the member named `gh-watch`, and only while
-    /// it holds a live credential. Read only (no admission, no cursor, no presence): the board shows PR numbers and two
+    /// The feed room's lines from the sender that may state GitHub's facts: the verified messages of the member named
+    /// `gh-watch`, and only while it holds a live credential. Read only (no admission, no cursor, no presence): the board shows PR numbers and two
     /// fixed words, nothing a line says.
     fn verified_feed(&self) -> Result<Vec<Message>> {
         let lines = self
@@ -40,7 +41,10 @@ impl<S: Store> Gateway<S> {
             .words(crate::domain::FEED_ROOM, &[crate::domain::FEED_MARK])?;
         let mut mine: Vec<Message> = lines
             .into_iter()
-            .filter(|m| m.sender == crate::domain::FEED_SENDER)
+            .filter(|m| {
+                m.sender == crate::domain::FEED_SENDER
+                    && m.attribution == crate::domain::Attribution::Verified
+            })
             .collect();
         if !mine.is_empty() && !self.is_credentialed(crate::domain::FEED_SENDER)? {
             mine.clear();

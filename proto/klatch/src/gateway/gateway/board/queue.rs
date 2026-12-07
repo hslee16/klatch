@@ -57,7 +57,11 @@ impl<S: Store> Gateway<S> {
             }
         }
         let trusted = |who: &str| vouched.iter().any(|v| v == who);
-        let confirms = |who: &str| credentialed.iter().any(|c| c == who);
+        // only a message posted with the credential speaks for its member (#2338)
+        let confirms = |m: &Message| {
+            m.attribution == crate::domain::Attribution::Verified
+                && credentialed.contains(&m.sender)
+        };
         let halt = crate::domain::merge_halt(&words, &trusted);
         let mut queue = crate::domain::merge_queue(&words, &trusted, &confirms);
         for e in &mut queue {

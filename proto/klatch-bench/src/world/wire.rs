@@ -80,9 +80,10 @@ impl World {
         request_line(id, "post", serde_json::json!({"room": room, "body": body}))
     }
 
-    /// A `read` request line (with `peek`, so it joins the member without moving a cursor).
-    pub fn read_request(id: usize, room: &str) -> String {
-        request_line(id, "read", serde_json::json!({"room": room, "peek": true}))
+    /// A `join` request line. A read does not make a room or its member row (#2339), so a scenario that wants a member
+    /// of a room nobody has posted in yet joins it.
+    pub fn join_request(id: usize, room: &str) -> String {
+        request_line(id, "join", serde_json::json!({"room": room}))
     }
 }
 
@@ -100,11 +101,11 @@ mod tests {
     }
 
     #[test]
-    fn a_read_request_peeks_so_it_moves_no_cursor() {
+    fn a_join_request_names_the_room() {
         let line: serde_json::Value =
-            serde_json::from_str(&World::read_request(3, "lobby")).unwrap();
-        let want = serde_json::json!({"v": 1, "type": "request", "id": "3", "method": "read",
-            "params": {"room": "lobby", "peek": true}});
+            serde_json::from_str(&World::join_request(3, "lobby")).unwrap();
+        let want = serde_json::json!({"v": 1, "type": "request", "id": "3", "method": "join",
+            "params": {"room": "lobby"}});
         assert_eq!(line, want);
     }
 

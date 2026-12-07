@@ -1,0 +1,1 @@
+- Five klatch-bench scenarios that had fallen behind deliberate changes now check the current behaviour: a plaintext store is migrated only with consent (#2245), a dated ask is reported at a tenth of its span (#526), a merged release note from a plain member is only a claim (#2118), and a read does not join a room that was never made (#2339). klatch itself is unchanged (#2434).

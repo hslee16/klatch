@@ -147,6 +147,14 @@ impl World {
         Run::of_started(self.command(who, args).output(), &self.bin)
     }
 
+    /// Run `klatch <args>` as member `who` with more environment variables, for a command that takes its consent that
+    /// way (`KLATCH_MIGRATE_PLAINTEXT`, #2245).
+    pub fn run_env(&self, who: &str, args: &[&str], vars: &[(&str, &str)]) -> Run {
+        let mut c = self.command(who, args);
+        c.envs(vars.iter().copied());
+        Run::of_started(c.output(), &self.bin)
+    }
+
     /// Run a command that must succeed; its output, or an error naming the command and what it said.
     pub fn ok(&self, who: &str, args: &[&str]) -> Result<String, String> {
         let r = self.run(who, args);
