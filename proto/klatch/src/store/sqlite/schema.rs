@@ -29,7 +29,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE TABLE member_scope(member TEXT PRIMARY KEY, scope TEXT NOT NULL, ts INTEGER NOT NULL);
  CREATE TABLE ask_leases(room TEXT NOT NULL, seq INTEGER NOT NULL, owner TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(room,seq));
  CREATE TABLE asks_lapse_reported(room TEXT NOT NULL, member TEXT NOT NULL, seq INTEGER NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(room,member,seq,expires));
- CREATE TABLE claim_notes(room TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, note TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(room,path));
+ CREATE TABLE claim_notes(room TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, note TEXT NOT NULL, ts INTEGER NOT NULL, attribution TEXT NOT NULL DEFAULT 'unattributed', PRIMARY KEY(room,path));
  CREATE TABLE member_parent(member TEXT PRIMARY KEY, parent TEXT NOT NULL, ts INTEGER NOT NULL);
  CREATE TABLE room_state(room TEXT PRIMARY KEY, state TEXT NOT NULL, ts INTEGER NOT NULL);
  CREATE TABLE member_blocks(room TEXT NOT NULL, member TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(room,member));
@@ -524,6 +524,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v46,
     migrate_v47,
     migrate_v48,
+    migrate_v49,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -694,6 +695,19 @@ pub(super) fn migrate_v48(conn: &Connection) -> Result<()> {
             ))
             .map_err(be)?;
         }
+    }
+    Ok(())
+}
+
+/// Version 49 to 50: how the releaser of a claim note was attributed (#2436), so the board can require proof before a
+/// note ends a pull request. `unattributed` for every existing row: nothing recorded otherwise. Idempotent: the column
+/// is added once.
+pub(super) fn migrate_v49(conn: &Connection) -> Result<()> {
+    if !has_column(conn, "claim_notes", "attribution")? {
+        conn.execute_batch(
+            "ALTER TABLE claim_notes ADD COLUMN attribution TEXT NOT NULL DEFAULT 'unattributed';",
+        )
+        .map_err(be)?;
     }
     Ok(())
 }

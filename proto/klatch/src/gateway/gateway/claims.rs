@@ -162,7 +162,7 @@ impl<S: Store> Gateway<S> {
         self.store
             .note_yield_release(room, &who.member, path, self.now())?;
         self.store.release_with(
-            &Release::new((room, &who.member), path, note.trim()),
+            &Release::new((room, &who.member), path, note.trim()).attributed(who.attribution),
             self.now(),
         )
     }
