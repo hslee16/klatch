@@ -1,0 +1,1 @@
+- `project-history why` and `search --file` link lines and files to merged pull requests, read from the merge commits in the local clone, since relore collects them over GraphQL only (#2319).

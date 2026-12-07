@@ -5,13 +5,15 @@
 #   proto/scripts/project-history setup      install the pinned relore, create the database (safe to repeat)
 #   proto/scripts/project-history token      for a person: create and store the read-only token, then index (--replace: a new one)
 #   proto/scripts/project-history refresh    index new history (needs the read-only token, below)
+#   proto/scripts/project-history links      redo only the pull request file and commit links, from the clone (no token)
 #   proto/scripts/project-history up | down  start or stop the daemon (a query starts it when needed)
 #   proto/scripts/project-history search|thread|inflight|brief|why|grep|symbol|copies|status ARGS...
 #
 # The relore client defaults to a deployment that is not ours, so this script always points it at 127.0.0.1 and refuses
-# --api. Ingestion uses REST only (--no-graphql). The GitHub token is a person's to create: a fine-grained token with
-# read-only access to this public repository, kept in the keychain (`token` above; KLATCH_RELORE_TOKEN works instead).
-# GITHUB_TOKEN is never borrowed.
+# --api. Ingestion uses REST only (--no-graphql); relore collects pull request files and commits over GraphQL only, so
+# project-history-links reads them from the clone's merge commits instead (#2319). The GitHub token is a person's to
+# create: a fine-grained token with read-only access to this public repository, kept in the keychain (`token` above;
+# KLATCH_RELORE_TOKEN works instead). GITHUB_TOKEN is never borrowed.
 set -euo pipefail
 
 pin=eef4d82b6d58aadded01c131244ec4efa8e51d70
@@ -29,7 +31,7 @@ export RELORE_REPO="$repo"
 unset RELORE_TOKEN RELORE_API_TOKEN RELORE_API_TOKENS RELORE_API_TOKENS_FILE RELORE_EMBED_MODEL
 
 die() { local rc="$1"; shift; printf 'project-history: %s\n' "$*" >&2; exit "$rc"; }
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
 installed() { [ -x "$bin/relore" ] && [ -x "$bin/relored" ] || die 3 "not installed: run proto/scripts/project-history setup"; }
 # no command here ever sees a broad token from the environment
 daemon() { env -u GITHUB_TOKEN -u RELORE_GITHUB_TOKEN "$bin/relored" "$@"; }
@@ -85,6 +87,13 @@ refresh() {
     : > "$mark"
   fi
   daemon clone --repo "$repo"
+  links
+}
+
+links() {
+  installed
+  env -u GITHUB_TOKEN -u RELORE_GITHUB_TOKEN "$bin/python" "$(dirname "$0")/project-history-links" \
+    --repo "$repo" --clone "$home/clones/${repo/\//__}"
 }
 
 stored() { security find-generic-password -s klatch-relore -w 2> /dev/null || true; }
@@ -131,6 +140,7 @@ case "$verb" in
   setup) setup ;;
   token) token_setup "$@" ;;
   refresh) refresh ;;
+  links) links ;;
   up) installed; up; echo "$url" ;;
   down) down ;;
   search | thread | inflight | brief | why | grep | symbol | copies | status)
