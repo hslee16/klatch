@@ -287,5 +287,15 @@ Caught or timed out of the viable mutants: 133 of 145 = 92%.
 - Timeouts (`next_name` 112 twice, `refuse_unconsented_plaintext` 164 twice, `ensure_session_member` 146 and 147 twice): the
   mutant made the loop or the check spin until the timeout multiplier killed it. Counted as caught.
 
-The survivors are in #2312 as tests to write; none is fixed here. Not yet judged one by one: which of them are equivalent.
+The survivors were ticketed in #2312 and handled afterwards (PRs #2315, #2316, #2317), each test checked by applying the mutant by hand
+(a targeted cargo-mutants run was not usable: its baseline hit a load-sensitive flake, #2314, and with `--lib` it timed every mutant out):
 
+- `opens_encrypted_store` (5 survivors): covered by a test, killed on each mutant tried.
+- `backup_before_migration` (3 survivors): covered by two tests (a name collision, an unwritable directory).
+- `peer_runs_claude_code` (2 survivors): covered by two child-process tests.
+- `open_keyed` guard `next != key` made always true: **equivalent**. With equal keys the second open fails as the first did and the
+  first error is returned.
+- `BrokenKeys::describe` (2 survivors): **unreachable**. Every message that names the source calls `get` first and `BrokenKeys::get`
+  always errors.
+
+The custody run itself has not been repeated after these tests; it is queued with the other modules.
