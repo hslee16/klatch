@@ -1,0 +1,2 @@
+- Reading, waiting on or acknowledging a room that has no message and no member no longer adds the caller as its first member, which let a later post skip the room-creation capability, the `create-room` audit row and the grantor (#2339). Until a join or a post makes the room, `who` does not list a member that only reads or waits on it.
+- `status` and `mute` on such a room now count as creating it: they need the room-creation capability when the policy is `granted`, and are audited (#2339).

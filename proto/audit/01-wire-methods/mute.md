@@ -1,1 +1,1 @@
-| `mute` | `set_muted` | `Mute` | GUARDED `set_muted`; `mute.rs` |
+| `mute` | `set_muted` | `CreateRoom` when new, `Mute` | GUARDED `set_muted`; `mute.rs`; a mute that would be the first member row is a creation (#2339): `room_capability_first_member.rs`, `session/tests/room_create_wire.rs` |

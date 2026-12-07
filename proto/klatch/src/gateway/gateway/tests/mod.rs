@@ -83,6 +83,7 @@ mod reviewer_diff;
 mod role_order;
 mod room_canary;
 mod room_capability;
+mod room_capability_first_member;
 mod room_grantor;
 mod room_require;
 mod room_settings;

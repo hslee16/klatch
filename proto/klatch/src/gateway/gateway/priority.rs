@@ -198,7 +198,7 @@ impl<S: Store> Gateway<S> {
         seqs: &[i64],
     ) -> Result<()> {
         self.admit(who, room, Operation::read(room, channel == Shown::Read))?;
-        if self.is_librarian(&who.member)? {
+        if self.is_new_room(room)? || self.is_librarian(&who.member)? {
             return Ok(());
         }
         let at = Seat::new(room, &who.member);
