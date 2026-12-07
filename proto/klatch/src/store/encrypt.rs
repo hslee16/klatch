@@ -399,11 +399,13 @@ pub(crate) fn check_opens(path: &Path, key: &Key) -> Result<()> {
     }
 }
 
-fn not_restored(why: &str) -> Error {
-    Error::Backend(format!("restoring the store: nothing was restored: {why}"))
-}
+const IN_USE: &str = "restoring the store: nothing was restored: another klatch has the store open; stop it (a server, an MCP server, a `klatch wait`, a worker) and run this again";
 
-const IN_USE: &str = "another klatch has the store open; stop it (a server, an MCP server, a `klatch wait`, a worker) and run this again";
+const ORPHAN_LOG: &str = "restoring the store: nothing was restored: there is no store but a log of one (its name ends in -wal or -journal) is left where it was; stop every klatch, move that file away and run this again";
+
+fn not_restored(why: &'static str) -> Error {
+    Error::Backend(why.into())
+}
 
 /// Prove that no other connection has the store at `db` open, and keep it that way: the returned connection holds the
 /// store alone until it is dropped (#2362). The directory lock cannot do this, because openers let go of it once the
@@ -465,9 +467,7 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<()> {
             .any(|ext| std::fs::metadata(sidecar(db, ext)).is_ok_and(|m| m.len() > 0))
         {
             // SQLite would apply it to the backup, and whoever wrote it may still be running
-            return Err(not_restored(
-                "there is no store but a log of one (its name ends in -wal or -journal) is left where it was; stop every klatch, move that file away and run this again",
-            ));
+            return Err(not_restored(ORPHAN_LOG));
         } else {
             None
         };
