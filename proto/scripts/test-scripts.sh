@@ -279,6 +279,9 @@ expect_stage '{"merged":true,"ticket_state":"open"}' merged-open-ticket "merged 
 expect_stage '{"merged":true,"ticket_state":"closed"}' 'done' "merged and ticket closed is done"
 expect_stage '{"merged":true,"ticket_state":"none"}' 'done' "merged with no linked ticket is done"
 expect_stage '{"closed":true,"merged":false}' abandoned "closed without merging is abandoned"
+expect_stage '{"same_repo":false,"checks":['"$G"'],"mergeable_state":"clean"}' fork "a green PR from another repository is not ready (#2403)"
+expect_stage '{"same_repo":false,"checks":[],"mergeable_state":"dirty"}' fork "a conflicted PR from another repository is not a conflict to integrate (#2403)"
+expect_stage '{"same_repo":true,"checks":['"$G"'],"mergeable_state":"clean"}' ready "a PR of this repository is classified as before"
 if printf '{"idle_hours":9,"checks":[{"name":"m","conclusion":null}]}' | python3 -I "$ledger" --classify | cut -f2 | grep stuck > /dev/null; then ok "pr-ledger: a long-running check says it may be stuck"; else bad "pr-ledger: stuck hint missing"; fi
 
 named=$(python3 -I -c "

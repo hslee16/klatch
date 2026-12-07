@@ -21,6 +21,8 @@
 # for both checks on its head; merges it pinned to that head; verifies each included PR is merged; benches once. Fewer
 # than 2 survivors, or a failed batch gate, mean the one-at-a-time path. See PR-SWEEP.md.
 #
+# Never (#2403): act on a pull request whose head is not a branch of this repository (a fork, or a deleted fork, whose
+# repository is unknown): it is not fetched, checked out, built, gated, merged, rerun or pushed, only reported.
 # Never: merge a PR whose checks are not all green on its latest head (the merge is pinned to that head), rerun a real
 # failure, force-push, push main, run `git merge` while on main, or print the environment. A lock under $TMPDIR keeps
 # two sweeps from overlapping. --dry-run prints what it would do and changes nothing.
@@ -114,7 +116,7 @@ while [ $# -gt 0 ]; do
       max_given=1 ;;
     --bench-ledger) shift; bench_ledger="${1:-}" ;;
     --budget-floor) shift; floor="${1:-}"; case "$floor" in '' | *[!0-9]*) echo "pr-sweep: --budget-floor needs a number" >&2; exit 2 ;; esac ;;
-    -h | --help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "pr-sweep: unknown argument $1" >&2; exit 2 ;;
   esac
   shift
@@ -202,6 +204,27 @@ hold() { # PR number, reason: leave it for a human and name it in the post
 
 pr_field() { ghx api "repos/$slug/pulls/$1" --jq "$2"; }
 
+# #2403: the repository is public and forkable, and the gate runs the code of the tree it merged, so only a branch of
+# $slug is ever acted on. Fail closed: "-" (GitHub gives no repository for a deleted fork) is not $slug. The branch name
+# has the integrator's REF shape and is never main. Sets head_ref, or head_why. 0 ours, 1 refused, 2 unreadable (counted)
+head_ref=""; head_why=""
+own_head() { # PR
+  local out from ref re='^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$'
+  head_ref=""; head_why=""
+  out="$(pr_field "$1" '(.head.repo.full_name // "-") + " " + (.head.ref // "-")')" || return 2
+  from="${out%% *}"; ref="${out#* }"
+  if [ "$(printf '%s' "$from" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')" ]; then
+    head_why="its head is in another repository, or a deleted fork"
+    return 1
+  fi
+  if [[ ! $ref =~ $re ]] || [[ $ref == main || $ref == *..* || $ref == *.lock || $ref == */ || $ref == *. ]]; then
+    head_why="its head branch is main or not a plain name"
+    return 1
+  fi
+  head_ref="$ref"
+  return 0
+}
+
 # green = at least one check on the head, and every one of them success, skipped or neutral. 0 green, 1 not green,
 # 2 the checks could not be read (a failed call is not "not green", #754)
 green_on() { # head sha
@@ -288,9 +311,10 @@ run_gate() { # the full gate; 0 passed
 # merge origin/main into the PR branch on the throwaway branch alee/integ-N, gate, push to the PR's own branch.
 # 0 pushed, 3 code conflict, 1 anything else (all reported)
 integrate() {
-  local n=$1 ref bad cur
-  ref="$(pr_field "$n" .head.ref)" || return 1
-  [ -n "$ref" ] || { say "#$n: no head branch found"; return 1; }
+  local n=$1 ref cur rc
+  own_head "$n"; rc=$?
+  if [ "$rc" -ne 0 ]; then say "#$n: not integrated: ${head_why:-its head repository could not be read}"; return 1; fi
+  ref="$head_ref"
   if [ -n "$(git status --porcelain 2> /dev/null)" ]; then say "#$n: the working tree is not clean; not switching branches"; return 1; fi
   git fetch -q --no-prune origin main "+pull/$n/head:refs/pr-sweep/$n" || { say "#$n: fetch failed"; return 1; }
   git checkout -q -B "alee/integ-$n" origin/main || { say "#$n: cannot make alee/integ-$n"; return 1; }
@@ -298,7 +322,7 @@ integrate() {
   if [ "$cur" != "alee/integ-$n" ]; then say "#$n: on $cur, not alee/integ-$n; refusing to merge"; return 1; fi
   merge_in "refs/pr-sweep/$n" "$n" main "Merge main into the branch (docs conflict)" || return $?
   run_gate || { say "#$n: the gate failed on the merged branch; not pushed"; return 1; }
-  git push -q origin "alee/integ-$n:$ref" || { say "#$n: push to $ref failed"; return 1; }
+  git push -q origin "alee/integ-$n:refs/heads/$ref" || { say "#$n: push to $ref failed"; return 1; }
   say "#$n: pushed the merge of main to $ref"
   integrated=$((integrated + 1))
   return 0
@@ -505,8 +529,17 @@ do_batch_inner() {
   local row n stage ticket closer sha g ncand=0 cands="" sig="" refspecs="" got surv="" mt r s bad_pair cur title merged_ok
   local bn url prev ms rc tries_left=3 landed="" nsurv examined="" scan_max=$((batch_max * 3))
   # an open batch PR from an earlier pass (its branch is alee/batch-*) blocks a new batch; the PRs in it are left to it
-  local openb p inc
-  openb="$(printf '%s\n' "$rows" | awk '$3 ~ /^alee\/batch-/ && $2 !~ /^(merged|done|abandoned)/ { sub(/^#/, "", $1); print $1 }')"
+  local openb p inc named mine=""
+  named="$(printf '%s\n' "$rows" | awk '$3 ~ /^alee\/batch-/ && $2 !~ /^(merged|done|abandoned|fork)/ { sub(/^#/, "", $1); print $1 }')"
+  # anyone may name a fork branch alee/batch-*: only one of our own is a batch (#2403)
+  for p in $named; do
+    own_head "$p"; r=$?
+    case "$r" in
+      0) mine="$mine $p" ;;
+      2) say "batch: cannot read whose branch #$p is; no new batch"; return ;;
+    esac
+  done
+  openb="${mine# }"
   if [ -n "$openb" ]; then
     for p in $openb; do
       say "batch: #$p is still open; no new batch, and the PRs in it are left to it"
@@ -530,6 +563,9 @@ do_batch_inner() {
       \#*) ticket="${4#\#}"; closer="$ticket" ;;
     esac
     [ -n "$ticket" ] || continue
+    own_head "$n"; r=$?
+    if [ "$r" -eq 1 ]; then batch_drop "$n" "$head_why"; continue; fi
+    [ "$r" -eq 0 ] || continue
     sha="$(pr_field "$n" .head.sha)" || continue
     green_on "$sha"; g=$?
     if [ "$g" -ne 0 ]; then say "#$n: not green on its own head (or unreadable); left out of the batch"; continue; fi
@@ -692,7 +728,15 @@ while IFS= read -r row; do
     refs#*) ticket="${4#refs#}" ;;
     \#*) ticket="${4#\#}"; closer="$ticket" ;;
   esac
+  # every step that runs, merges or pushes a PR's code starts by asking whose it is (#2403)
   case "$stage" in
+    checks-cancelled | ready | behind | conflict)
+      own_head "$n"; rc=$?
+      if [ "$rc" -eq 1 ]; then hold "$n" "$head_why"; continue; fi
+      if [ "$rc" -ne 0 ]; then say "#$n: could not read its head repository; not touched"; continue; fi ;;
+  esac
+  case "$stage" in
+    fork) hold "$n" "its head is in another repository, or a deleted fork" ;;
     checks-cancelled)
       if [ "$dry" -eq 1 ]; then say "would rerun the cancelled jobs on #$n"; elif ledger --rerun-cancelled "$n" > /dev/null; then reran=$((reran + 1)); say "#$n: reran the cancelled jobs"; else echo "rerun $n" >> "$run/failed"; say "#$n: could not rerun the cancelled jobs"; fi ;;
     ready | behind | conflict)
