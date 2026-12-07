@@ -38,9 +38,9 @@ PROCESS_RE = re.compile(r"""(?:^|[;&|(\n]|\$\()\s*(?:\S*/)?%s(?=\s|$)|[\[(]\s*['
 # commands that search the whole disk by name
 DISK_SEARCH_RE = re.compile(r"""(?:^|[;&|(\n]|\$\()\s*(?:\S*/)?(?:mdfind|locate|plocate|slocate)(?=\s|$)""")
 # a bare / is a search root only as the argument of a search or listing command or call (not `3 / 4`)
-ROOT_ARG_RE = re.compile(r"""(?:\b(?:find|rg|grep|ag|ack|ls|du|fd|tree|locate|cd|cat)\b[^;|&\n]*?\s|\b(?:listdir|walk|scandir|glob|iglob|rglob|Path|chdir)\(\s*['"])/(?=['"\s)]|$)""")
+ROOT_ARG_RE = re.compile(r"""(?:\b(?:find|rg|grep|ag|ack|ls|du|fd|tree|locate|cd|cat)\b[^;|&\n]*?\s|\b(?:listdir|walk|scandir|glob|iglob|rglob|Path|chdir)\(\s*['"])/+(?=['"\s)]|$)""")
 # a wildcard in the first segment (/U*/..., /*/...) or in the second one under a user or system root: a search from the root
-ROOT_WILD_RE = re.compile(r"""(?<![\w./~$:*?\]-])(?:/[^/\s'"`;|&]*[*?\[]|/(?:Users|home|root|private|var|Volumes|U[^/\s]*|h[^/\s]*)/[^/\s'"`;|&]*[*?\[])""")
+ROOT_WILD_RE = re.compile(r"""(?<![\w./~$:*?\[\]-])(?:/[^/\s'"`;|&]*[*?\[]|/(?:Users|home|root|private|var|Volumes|U[^/\s]*|h[^/\s]*)/[^/\s'"`;|&]*[*?\[])""")
 PATH_FIELDS = {"Read": ("file_path",), "Edit": ("file_path",), "MultiEdit": ("file_path",), "Write": ("file_path",),
                "NotebookEdit": ("notebook_path",), "Glob": ("path", "pattern"), "Grep": ("path", "glob")}
 OUT_OF_BOUNDS = "path outside the agent's own directories"
@@ -155,7 +155,7 @@ def _segment_paths(seg, policy, cwd):
         cwd = policy.resolve(target, cwd)
         return [(target, cwd)], cwd
     bare_ok = bool(ROOT_ARG_RE.search(seg))
-    return [(m.group(1), policy.resolve(m.group(1), cwd)) for m in PATH_RE.finditer(seg) if m.group(1) != "/" or bare_ok], cwd
+    return [(m.group(1), policy.resolve(m.group(1), cwd)) for m in PATH_RE.finditer(seg) if set(m.group(1)) != {"/"} or bare_ok], cwd
 
 
 def _bash_paths(command, policy, cwd):
