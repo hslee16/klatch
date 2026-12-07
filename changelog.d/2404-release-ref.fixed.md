@@ -1,0 +1,1 @@
+- A manual release run builds and publishes the commit its tag points at, not the ref it was dispatched from (#2404).
