@@ -323,6 +323,14 @@ mod tests {
     }
 
     #[test]
+    fn the_memory_and_file_first_sources_name_themselves_for_messages() {
+        let dir = crate::store::test_dir::TestDir::new("ff-describe");
+        let src = FileFirst::new(crate::keys::FileKeys::new(&dir), Box::new(NeverAsked));
+        assert_eq!(src.describe(), "key file");
+        assert_eq!(MemoryKeys::default().describe(), "memory");
+    }
+
+    #[test]
     fn create_stores_a_key_and_returns_its_recovery_code() {
         let src = MemoryKeys::default();
         let (key, code) = create(&src, "store").unwrap();

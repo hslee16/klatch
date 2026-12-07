@@ -325,7 +325,20 @@ Caught or timed out of the viable mutants: 257 of 292 = 88%.
 - Timeouts (7, counted as caught): the NotFound guard of `FileKeys::get` (88, 2), `Key::expose` replaced by a leaked constant (34, 2),
   `check_name` (47, 48, 51).
 
-The survivors are in #2322 as tests to write or verdicts to give; none is fixed here.
+The survivors were ticketed in #2322 and handled afterwards. All 35 were applied by hand against `cargo test -p klatch --lib keys::` on
+macOS (a targeted cargo-mutants run needs a passing baseline, #2314): the new tests fail on 32, and the other 3 survive as expected.
+
+- `Bundle::write` layout arithmetic (15): covered. The text is now built by `Bundle::text`, and a test checks that the spare room of the
+  buffer is the same for every bundle (a buffer that grows leaves an unwiped copy of its first part, #2248).
+- `Bundle::read` and `read_key_file` InvalidData arms (2): covered by an over-long bundle and an over-long key file.
+- `is_symlink_refusal` and the symlink guard of `FileKeys::get` (5): covered. The earlier link tests looked for "symbolic link", which
+  the system's own error text for a refused link also holds.
+- `read_secret` `<` and the Interrupted guard (4): covered with a scripted reader.
+- `describe` of `BundleKeys`, `MemoryKeys` and `FileFirst` (6): covered by tests of the labels.
+- `open_secret_file` `|` to `^` (2): **equivalent**. `O_NOFOLLOW`, `O_NONBLOCK` and `O_CLOEXEC` share no bit, on macOS or Linux.
+- `keys/linux.rs` `unhex` `|` to `^` (1): **equivalent**. A shifted nibble has no low bits set and the other nibble is at most 15.
+
+The keys run itself has not been repeated after these tests, so the counts above are the ones from before them.
 
 ## Where the re-run stands (#2293)
 
