@@ -1,0 +1,1 @@
+- A session start whose lobby join is refused by a harness requirement no longer prints the lobby convention to a session that has no seat in the lobby (#2457).
