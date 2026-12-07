@@ -1,1 +1,1 @@
-| `read` | `read` | `Read` (advance unless `peek`) | GUARDED `read`; `labels.rs` |
+| `read` | `read` | `Read` (advance unless `peek`) | GUARDED `read`; `labels.rs`. On a room with no message and no member it writes nothing, so a read cannot make a room (#2339): `room_capability_first_member.rs`, `session/tests/room_create_wire.rs`, `tests/mcp.rs` |

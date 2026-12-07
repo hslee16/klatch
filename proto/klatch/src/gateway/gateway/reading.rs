@@ -4,7 +4,8 @@ use super::*;
 
 impl<S: Store> Gateway<S> {
     /// Mute or unmute a room for the caller: its digest then shows only messages that mention it (#20). An explicit
-    /// `read` still returns everything.
+    /// `read` still returns everything. The choice is stored on a member row, so on a name no one has used this makes
+    /// the room and needs what making it needs (#2339).
     pub fn set_muted(&self, who: &Principal, room: &str, muted: bool) -> Result<()> {
         check_member(who)?;
         check_room(room)?;
@@ -15,8 +16,10 @@ impl<S: Store> Gateway<S> {
                 muted,
             },
         )?;
+        let created = self.check_creation(who, room)?;
         self.store
-            .set_muted(Seat::new(room, &who.member), muted, self.now())
+            .set_muted(Seat::new(room, &who.member), muted, self.now())?;
+        self.note_creation(who, room, created)
     }
 
     pub fn read(&self, who: &Principal, room: &str, advance: bool) -> Result<Vec<Message>> {
@@ -27,10 +30,10 @@ impl<S: Store> Gateway<S> {
     /// The body of `read` once the caller was admitted for it.
     fn read_admitted(&self, who: &Principal, room: &str, advance: bool) -> Result<Vec<Message>> {
         let at = Seat::new(room, &who.member);
-        // a librarian only looks: its peek must not refresh its presence or make it a member (#499)
-        if !advance && self.is_librarian(&who.member)? {
-            let seen = Self::without_canary(self.store.look(at, self.now())?);
-            return self.mark_advisory(room, seen);
+        // a librarian only looks: its peek must not refresh its presence or make it a member (#499). Nor does anyone's
+        // read of a room that was never made (#2339)
+        if self.is_new_room(room)? || (!advance && self.is_librarian(&who.member)?) {
+            return self.peek_quietly(who, room);
         }
         let seen = Self::without_canary(self.store.read(at, advance, self.now())?);
         self.mark_advisory(room, seen)
@@ -41,6 +44,9 @@ impl<S: Store> Gateway<S> {
     /// read that advances. A librarian's peek writes nothing, as in `read`.
     pub fn read_through(&self, who: &Principal, room: &str, through: i64) -> Result<Vec<Message>> {
         self.admit(who, room, Operation::read(room, true))?;
+        if self.is_new_room(room)? {
+            return Ok(Vec::new());
+        }
         let at = Seat::new(room, &who.member);
         let now = self.now();
         let unread: Vec<Message> = self
@@ -78,16 +84,18 @@ impl<S: Store> Gateway<S> {
         Ok(self.read_admitted(who, room, false)?.len())
     }
 
-    /// What a librarian's peek returns without touching presence, membership or any position (#499, #750).
+    /// The unread messages without touching presence, membership or any position: a librarian's peek (#499, #750),
+    /// and anyone's look at a room that was never made (#2339).
     fn peek_quietly(&self, who: &Principal, room: &str) -> Result<Vec<Message>> {
         let seen = Self::without_canary(self.store.look(Seat::new(room, &who.member), self.now())?);
         self.mark_advisory(room, seen)
     }
 
-    /// What a `wait` should consider: unread messages it has not yet looked at. Moves no cursor; refreshes presence.
+    /// What a `wait` should consider: unread messages it has not yet looked at. Moves no cursor; refreshes presence,
+    /// except in a room that was never made.
     pub fn wait_poll(&self, who: &Principal, room: &str) -> Result<Vec<Message>> {
         self.admit(who, room, Operation::read(room, false))?;
-        if self.is_librarian(&who.member)? {
+        if self.is_new_room(room)? || self.is_librarian(&who.member)? {
             return self.peek_quietly(who, room);
         }
         let seen = Self::without_canary(
@@ -109,7 +117,7 @@ impl<S: Store> Gateway<S> {
     pub fn wake_summary(&self, who: &Principal, room: &str) -> Result<(usize, i64)> {
         self.admit(who, room, Operation::read(room, false))?;
         self.sweep_ask_routes(room);
-        let unread = if self.is_librarian(&who.member)? {
+        let unread = if self.is_new_room(room)? || self.is_librarian(&who.member)? {
             self.store.look(Seat::new(room, &who.member), self.now())?
         } else {
             self.store
@@ -140,8 +148,9 @@ impl<S: Store> Gateway<S> {
     /// again. The messages stay unread, and `wait` and `read` still see them.
     pub fn wake_mark(&self, who: &Principal, room: &str) -> Result<()> {
         self.admit(who, room, Operation::read(room, false))?;
-        // a librarian writes no position and refreshes no presence (#750)
-        if self.is_librarian(&who.member)? {
+        // a librarian writes no position and refreshes no presence (#750); nor is one written for a room that was
+        // never made (#2339)
+        if self.is_new_room(room)? || self.is_librarian(&who.member)? {
             return Ok(());
         }
         let now = self.now();
@@ -165,7 +174,7 @@ impl<S: Store> Gateway<S> {
     /// Record that a `wait` looked at the room up to `seq`; the messages stay unread.
     pub fn wait_seen(&self, who: &Principal, room: &str, seq: i64) -> Result<()> {
         self.admit(who, room, Operation::read(room, false))?;
-        if self.is_librarian(&who.member)? {
+        if self.is_new_room(room)? || self.is_librarian(&who.member)? {
             return Ok(());
         }
         self.store
@@ -240,7 +249,8 @@ impl<S: Store> Gateway<S> {
         self.store.head(room)
     }
 
-    /// Acknowledge messages up to `seq`: moves the caller's read cursor forward, never past the head.
+    /// Acknowledge messages up to `seq`: moves the caller's read cursor forward, never past the head. A room that was
+    /// never made has nothing to acknowledge and gets no member row (#2339).
     pub fn ack(&self, who: &Principal, room: &str, seq: i64) -> Result<()> {
         check_member(who)?;
         check_room(room)?;
@@ -248,6 +258,9 @@ impl<S: Store> Gateway<S> {
             return Err(Error::Invalid("bad acknowledgement".into()));
         }
         self.check_guard(who, &Operation::Ack { room: room.into() })?;
+        if self.is_new_room(room)? {
+            return Ok(());
+        }
         self.store
             .advance_cursor(Seat::new(room, &who.member), Seq(seq), self.now())
     }
