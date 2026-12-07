@@ -3,7 +3,7 @@
 //   KLATCH_BIN=/path/to/klatch node --experimental-strip-types --test conformance.test.ts
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, afterEach, describe, it } from "node:test";
@@ -562,4 +562,28 @@ describe("klatch client socket reset", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+// A binary that cannot be started is an `error` event on the child, which Node throws when nothing listens: the host
+// process died and `connect` never settled (#2411). It must reject, as Python and Rust do. Needs no klatch binary.
+describe("klatch client stdio spawn failure", () => {
+  for (const [what, code, mode] of [
+    ["a binary that does not exist", "ENOENT", null],
+    ["a file that is not executable", "EACCES", 0o644],
+  ] as const) {
+    it(`${what} rejects connect with the spawn error`, { skip: process.platform === "win32" }, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "klatch-spawn-ts-"));
+      const path = join(dir, "klatch");
+      if (mode !== null) writeFileSync(path, "not a program\n", { mode });
+      try {
+        await assert.rejects(Client.connect(path, { PATH: "/usr/bin:/bin" }), (e: NodeJS.ErrnoException) => {
+          assert.equal(e.code, code);
+          assert.equal(e.path, path);
+          return true;
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 });

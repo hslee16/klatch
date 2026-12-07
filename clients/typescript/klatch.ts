@@ -113,9 +113,17 @@ export class Client {
     input.on("close", () => this.push(null));
   }
 
+  /** Start `binary` and speak to it over stdio. A binary that cannot be started rejects with the spawn's own error
+   * (`code` `ENOENT`, `EACCES`, ...). */
   static async connect(binary: string, env: NodeJS.ProcessEnv, args: string[] = ["serve", "--stdio"]): Promise<Client> {
     const proc = spawn(binary, args, { env, stdio: ["pipe", "pipe", "ignore"] });
     const exited = new Promise<number>((resolve) => proc.on("close", (code) => resolve(code ?? -1)));
+    // a failed spawn is an `error` event on the child, which Node throws when nothing listens (#2411); the listener
+    // stays, so a later one is not thrown either
+    await new Promise<void>((resolve, reject) => {
+      proc.on("error", reject);
+      proc.once("spawn", resolve);
+    });
     const c = new Client(proc.stdout, proc.stdin, exited, null);
     await c.hello();
     return c;
