@@ -380,8 +380,8 @@ class Client:
 
     def receipt(self, room, seq):
         """What the sender of message `seq` can learn about each recipient: `{seq, posted, recipients}`, each recipient
-        `{name, state, secs, shown, read}` with `state` one of `parked`, `seen_after`, `not_seen` (liveness, not proof
-        of reading). Refused unless you sent the message; never returns its text."""
+        `{name, state, secs, shown, read}` with `state` one of `parked`, `seen_after`, `not_seen`,
+        `never_seen` (liveness, not proof of reading). Refused unless you sent the message; never returns its text."""
         return self.request("receipt", room=room, seq=seq)
 
     def set_scope(self, scope):

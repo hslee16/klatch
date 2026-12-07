@@ -34,6 +34,7 @@ mod delivery_view;
 mod digest;
 mod dm;
 mod dm_nudge;
+mod dm_presence;
 mod echo_guard;
 mod error_name_echo;
 mod facilitator;

@@ -157,7 +157,8 @@ pub use main_log::{MAIN_LOG_MAX_BYTES, MAIN_MERGES, MainLog, parse_main_log, ren
 pub use mediator::{MAX_PROPOSALS, Proposal, View as MediatorView, plan as plan_proposals};
 pub use model::{
     Attribution, AuditRecord, Claim, ClaimChanges, ClaimWait, CrossingStatus, HookRun, MemberInfo,
-    MemberPlace, Message, Posted, Principal, RefusalRecord, ReleaseNote, ReleasedClaim,
+    MemberPlace, Message, NEVER_SEEN, Posted, Principal, RefusalRecord, ReleaseNote, ReleasedClaim,
+    last_seen_phrase,
 };
 pub use priority::{Importance, REORDERED_NOTE, is_reordered, order_by_importance};
 pub use receipt::{
