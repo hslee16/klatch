@@ -3,7 +3,8 @@
 //! nothing crosses by accident. The request is checked against the floors, queued as a pointer, and held until a
 //! verdict (the judge or the reviewer) comes back; `allow` and `redact` then post the text into the target room and
 //! `deny` posts nothing. The floors are checked again at release, so a term added between the request and the verdict
-//! still stops it, and every outcome is audited without the text.
+//! still stops it, and so is the requester's right to post in the target, so a stop made in between holds (#2340).
+//! Every outcome is audited without the text.
 
 use super::*;
 use crate::domain::{Attribution, CrossingStatus, NEXT_STEP};
@@ -141,7 +142,7 @@ impl<S: Store> Gateway<S> {
     }
 
     /// Apply every verdict that has not been applied: post allowed and redacted crossings into their target rooms,
-    /// after checking the floors once more. Safe to run again; an item is applied once. Returns what happened to
+    /// after checking the floors and the requester's right to post there once more. Safe to run again; an item is applied once. Returns what happened to
     /// each item it touched. It is made on behalf of `who` (#836): the launcher's judge, never nobody. It is an admin
     /// act (`release-crossings`) that goes through the role check and the guard, and a refusal is kept; only the
     /// human at a terminal has it (no role holder's list names it). Each audit row says who released it.
@@ -179,9 +180,14 @@ impl<S: Store> Gateway<S> {
             return Ok(blocked("gone"));
         };
         let asker = Principal::unattributed(&q.requester);
-        // the request was authorized when it was made and the text is on its way into the room, so a hit pauses it
-        if let Err(e) = self.refuse_text(&asker, (&q.to_room, "crossing"), (&text, &|| true)) {
+        // the floors come first, so a hit is noticed whoever asked; it pauses the target only if the requester could
+        // still post there (#2337)
+        let may_pause = || self.may_write(&asker, &post_op(&q.to_room));
+        if let Err(e) = self.refuse_text(&asker, (&q.to_room, "crossing"), (&text, &may_pause)) {
             return Ok(blocked(category_of(&e)));
+        }
+        if !self.may_still_post(&asker, &q.to_room)? {
+            return Ok(blocked("stopped"));
         }
         let label = self.room_label(&q.to_room)?;
         // the handoff names the source by room and sequence number, never by its text (#679)
@@ -203,6 +209,22 @@ impl<S: Store> Gateway<S> {
         };
         self.notifier.posted(&q.to_room, posted.seq, &q.requester);
         Ok(RELEASED.into())
+    }
+
+    /// Whether the requester may post in the target now, as when it asked (#2340): the stops, the run, direct-message,
+    /// clearance and role rules and the guard, and membership, because a crossing never makes anyone a member (#679).
+    /// No refusal is recorded: the requester made no new attempt. A check that fails to run is an error, so the item
+    /// stays unapplied.
+    fn may_still_post(&self, asker: &Principal, room: &str) -> Result<bool> {
+        match self.authorize_quietly(asker, &post_op(room)) {
+            Ok(()) => Ok(self
+                .store
+                .rooms_of(&asker.member)?
+                .iter()
+                .any(|r| r == room)),
+            Err(Error::Refused { .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     /// The text a verdict lets across: the redaction, or the original for `allow`; none if the original is gone.
@@ -315,6 +337,10 @@ fn status_of(q: &QueuedReview) -> (&'static str, &'static str) {
         (_, _, Some("sealed-text")) => (
             "blocked",
             "the text starts with the marker of sealed text, which a room that is not sealed cannot keep (sealed-text); reword it and ask again",
+        ),
+        (_, _, Some("stopped")) => (
+            "blocked",
+            "you could no longer post in the target room when it was released (stopped): it was closed or paused, or you were removed, stopped or are no longer a member; once you can post there, join it and ask again",
         ),
         (_, _, Some(_)) => (
             "blocked",

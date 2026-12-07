@@ -1,1 +1,1 @@
-| `cross` | `request_crossing` | GUARDED `request_crossing`: read in the source, post in the target, the target must be one the caller has joined (#679), floors |
+| `cross` | `request_crossing` | GUARDED `request_crossing`: read in the source, post in the target, the target must be one the caller has joined (#679), floors. All but the read in the source are asked again at release (#2340) |
