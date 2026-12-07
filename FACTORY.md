@@ -162,7 +162,8 @@ What klatch does, each pinned by a test:
   (`klatch_has_no_merge_command`). Merge words are records: `merged: #N` is a line in a room, and nothing was merged. It ends the PR on the board only from the
   integrator, the human or a credentialed member; from anyone else it is shown as "merged claimed by NAME, not confirmed" and
   the PR stays in open PRs and in the queue (#2034). Releasing the `pr:N` claim with a note that starts with `merged` follows the
-  same rule: it ends the PR from those senders, and from anyone else it is a claim and the PR stays in open PRs (#2118).
+  same rule: it ends the PR from those senders, and from anyone else it is a claim and the PR stays in open PRs (#2118). A
+  credentialed member's word or release counts only when it was made with the credential (#2338, #2436).
 - The review queue is a view over `pr:` and `ready:` messages (the board's prs and queue). It survives the worker: after the
   worker is done and its credential revoked, the open PR, the queue entry and its `review:` ask are still there
   (`a_review_queue_view_survives_the_worker_that_made_it_leaving_or_being_revoked`), and an ask of a member whose credential

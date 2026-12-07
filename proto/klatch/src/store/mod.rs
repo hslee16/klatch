@@ -193,6 +193,8 @@ pub struct Release<'a> {
     pub owner: &'a str,
     pub path: &'a str,
     pub note: &'a str,
+    /// How the releaser was attributed, kept with the note (#2436).
+    pub attribution: crate::domain::Attribution,
 }
 
 impl<'a> Release<'a> {
@@ -202,7 +204,14 @@ impl<'a> Release<'a> {
             owner,
             path,
             note,
+            attribution: crate::domain::Attribution::Unattributed,
         }
+    }
+
+    /// Say how the releaser was attributed; without it a release is not proof of who made it.
+    pub fn attributed(mut self, attribution: crate::domain::Attribution) -> Self {
+        self.attribution = attribution;
+        self
     }
 }
 

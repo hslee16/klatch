@@ -290,6 +290,11 @@ fn claims_a_note_of_another_owner_survives_a_reclaim_by_the_first() {
 }
 
 #[test]
+fn claims_a_release_note_keeps_how_its_releaser_was_attributed() {
+    c::claims::a_release_note_keeps_how_its_releaser_was_attributed(store);
+}
+
+#[test]
 fn claims_a_release_note_travels_to_those_who_saw_the_claim_and_to_the_next_claimant() {
     c::claims::a_release_note_travels_to_those_who_saw_the_claim_and_to_the_next_claimant(store);
 }

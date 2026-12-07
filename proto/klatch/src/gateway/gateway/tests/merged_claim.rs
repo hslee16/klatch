@@ -319,8 +319,9 @@ fn a_release_note_claim_names_the_releaser_only_and_an_earlier_word_claim_keeps_
 #[test]
 fn a_releaser_standing_is_read_when_the_board_is_built() {
     let g = world();
-    hold(&g, &bob());
-    release_merged(&g, &bob(), "merged");
+    let proven = Principal::verified("bob");
+    hold(&g, &proven);
+    release_merged(&g, &proven, "merged");
     g.admin_issue_credential(&admin(), &spec("bob")).unwrap();
     assert_eq!(prs(&g), 0);
     g.admin_revoke_credential(&admin(), "bob").unwrap();
@@ -344,4 +345,49 @@ fn a_merged_release_note_on_a_pr_that_is_not_open_changes_nothing() {
     hold(&g, &bob());
     release_merged(&g, &bob(), "merged");
     assert_eq!(prs(&g), 0);
+}
+
+// The release record keeps how its releaser was attributed (#2436), so a credential counts for a merged note only when
+// that release was itself made with it. The integrator's and the human's notes count by name, as their words do.
+
+#[test]
+fn an_unattributed_merged_release_under_a_credentialed_members_name_is_only_a_claim() {
+    let g = world();
+    let typed = Principal::unattributed("carol");
+    hold(&g, &typed);
+    release_merged(&g, &typed, "merged");
+    assert_eq!(prs(&g), 1, "{}", text(&g));
+    assert_eq!(state(&g), Some(QueueState::Waiting));
+    assert!(
+        text(&g).contains("merged claimed by carol, not confirmed"),
+        "{}",
+        text(&g)
+    );
+    let d = g.digest_with(&alice(), true).unwrap();
+    assert!(
+        d.rooms
+            .iter()
+            .any(|r| r.unowned_prs.iter().any(|p| p.number == 7))
+    );
+    // carol herself, with the credential, still ends it
+    hold(&g, &carol());
+    release_merged(&g, &carol(), "merged");
+    assert_eq!(prs(&g), 0, "{}", text(&g));
+}
+
+#[test]
+fn a_typed_release_of_a_claim_taken_with_the_credential_does_not_confirm() {
+    let g = world();
+    hold(&g, &carol());
+    release_merged(&g, &Principal::unattributed("carol"), "merged");
+    assert_eq!(prs(&g), 1, "{}", text(&g));
+}
+
+#[test]
+fn a_merged_release_made_before_the_credential_was_issued_never_confirms() {
+    let g = world();
+    hold(&g, &bob());
+    release_merged(&g, &bob(), "merged");
+    g.admin_issue_credential(&admin(), &spec("bob")).unwrap();
+    assert_eq!(prs(&g), 1, "{}", text(&g));
 }

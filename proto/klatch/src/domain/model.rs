@@ -209,12 +209,15 @@ pub struct CrossingStatus {
     pub why: String,
 }
 
-/// The latest release of a path that carried a note: who released it, what they said, and when.
+/// The latest release of a path that carried a note: who released it, what they said, when, and whether that release
+/// itself was proven to be the owner's (#2436).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseNote {
     pub owner: String,
     pub note: String,
     pub ts: i64,
+    /// How the releaser was attributed at the release. A record written before this was kept reads as unattributed.
+    pub attribution: Attribution,
 }
 
 /// What changed in other members' claims since a member was last shown them: claims it has not seen (or
