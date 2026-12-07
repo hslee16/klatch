@@ -52,6 +52,10 @@ esac
 case "$path" in
   */pulls/*)
     case "$jq" in
+      *.head.repo.full_name*) # the head repository and branch in one answer; "-" is a deleted fork (#2403)
+        [ -n "${FAKE_REPO_FAIL:-}" ] && { echo "gh: connection reset" >&2; exit 1; }
+        n="${path##*/}"
+        echo "$(cat "$FAKE_DIR/repo-$n" 2> /dev/null || echo hslee16/klatch) $(cat "$FAKE_DIR/ref-$n" 2> /dev/null || echo "feat-$n")" ;;
       .head.ref) echo "feat-${path##*/}" ;;
       .head.sha) cat "$FAKE_DIR/head-${path##*/}" 2> /dev/null || cat "$FAKE_DIR/head" ;;
       .body) cat "$FAKE_DIR/body-${path##*/}" 2> /dev/null || true ;;
@@ -244,7 +248,7 @@ printf '#16   ready                feat-16            #706      merge\n' > "$fak
 runsweep
 co=$(line_of "^git checkout -q -B alee/integ-16 origin/main"); mg=$(line_of "^git merge"); gt=$(line_of "^gate"); ps=$(line_of "^git push"); mp=$(line_of "^gh pr merge 16")
 if [ -n "$co" ] && [ -n "$mg" ] && [ -n "$gt" ] && [ -n "$ps" ] && [ -n "$mp" ] && [ "$co" -lt "$mg" ] && [ "$mg" -lt "$gt" ] && [ "$gt" -lt "$ps" ] && [ "$ps" -lt "$mp" ]; then ok "ready+behind integrates on alee/integ-16, gates, pushes, then merges"; else bad "behind-ready order co=$co mg=$mg gt=$gt ps=$ps mp=$mp: $(cat "$log")"; fi
-if grep -q -- "--match-head-commit sha-new" "$log" && grep -q "^git push -q origin alee/integ-16:feat-16$" "$log"; then ok "the push goes to the PR's own branch and the merge is pinned to the new head"; else bad "push/pin: $(cat "$log")"; fi
+if grep -q -- "--match-head-commit sha-new" "$log" && grep -q "^git push -q origin alee/integ-16:refs/heads/feat-16$" "$log"; then ok "the push goes to the PR's own branch and the merge is pinned to the new head"; else bad "push/pin: $(cat "$log")"; fi
 
 # --- ready but behind, and the new head has no checks yet: integrated, not merged
 newenv
@@ -258,7 +262,7 @@ newenv
 echo behind > "$fake/mstate"
 printf '#17   behind               feat-17            #706      integrate main\n' > "$fake/ledger.txt"
 runsweep
-if [ "$rc" -eq 0 ] && [ "$(calls '^git merge')" -eq 1 ] && [ "$(calls '^gate')" -eq 1 ] && [ "$(calls '^git push -q origin alee/integ-17:feat-17$')" -eq 1 ] && [ "$(calls 'pr merge')" -eq 0 ] && [ "$(calls '^bench')" -eq 0 ]; then ok "behind integrates, runs the gate and pushes to the PR branch; it does not merge"; else bad "behind rc=$rc: $(cat "$log")"; fi
+if [ "$rc" -eq 0 ] && [ "$(calls '^git merge')" -eq 1 ] && [ "$(calls '^gate')" -eq 1 ] && [ "$(calls '^git push -q origin alee/integ-17:refs/heads/feat-17$')" -eq 1 ] && [ "$(calls 'pr merge')" -eq 0 ] && [ "$(calls '^bench')" -eq 0 ]; then ok "behind integrates, runs the gate and pushes to the PR branch; it does not merge"; else bad "behind rc=$rc: $(cat "$log")"; fi
 
 # --- the fetch must not prune: with fetch.prune=true a pruning fetch deletes the PR ref it just made (#764)
 if grep -q "^git fetch -q --no-prune origin main +pull/17/head:refs/pr-sweep/17" "$log"; then ok "integrate fetches the PR with --no-prune"; else bad "fetch may prune: $(grep '^git fetch' "$log" | head -2)"; fi
@@ -430,6 +434,23 @@ batchenv 11 13 14
 FAKE_MERGE_FAIL_REF=refs/pr-sweep/13 FAKE_CONFLICT_FILES="proto/klatch/src/lib.rs" runsweep --batch
 if [ "$(calls '^git merge --abort')" -ge 1 ] && grep -q '^gh pr create .*--title Batch: #11 #14' "$log" && grep -q "^ledger --post --only 13" "$log"; then ok "a real merge that conflicts after a clean trial is aborted and the PR dropped"; else bad "real conflict: $(cat "$log") $(cat "$fake/out")"; fi
 
+# --- #2403: a fork or deleted-fork PR is never a batch candidate: not fetched, not merged into the batch
+for from in evil/klatch -; do
+  newenv
+  batchenv 11 13 14
+  echo "$from" > "$fake/repo-13"
+  runsweep --batch
+  if [ "$(calls 'pull/13/head')" -eq 0 ] && [ "$(calls 'refs/pr-sweep/13')" -eq 0 ] && [ "$(calls '^gh pr merge 13')" -eq 0 ] \
+    && grep -q '^gh pr create .*--title Batch: #11 #14' "$log" && grep -q "^ledger --post --only 13" "$log"; then ok "a PR from head repository \"$from\" is left out of the batch and posted"; else bad "batch fork $from: $(cat "$log") $(cat "$fake/out")"; fi
+done
+# an outsider's branch named alee/batch-* is not an open batch: it does not block one, nor shield the PRs its body names
+newenv
+batchenv 11 14
+echo evil/klatch > "$fake/repo-50"; printf -- '- #11\n- #14\n' > "$fake/body-50"
+printf '#50   ready                alee/batch-1       #706      merge\n' >> "$fake/ledger.txt"
+runsweep --batch
+if grep -q '^gh pr create .*--title Batch: #11 #14' "$log" && [ "$(calls 'pull/50/head')" -eq 0 ] && [ "$(calls '^gh pr merge 50')" -eq 0 ]; then ok "a fork branch named alee/batch-* does not block or steer a batch"; else bad "fake batch: $(cat "$log") $(cat "$fake/out")"; fi
+
 # --- a head that moved since it was seen green is not batched
 batchenv 11 13 14
 echo sha-moved > "$fake/rp-13"
@@ -532,13 +553,13 @@ runsweep --batch --dry-run
 if grep -q "would batch #11 #14" "$fake/out" && grep -q "#13 would be dropped.*#11" "$fake/out"; then ok "the dry run names the earlier PR a dropped one conflicts with"; else bad "dry mutual: $(cat "$fake/out")"; fi
 
 # --- every batch run: only alee/batch-* is ever pushed, never main, never forced, never merged on main
-cat "$work"/f*/calls.log | grep '^git push' | grep -vE '^git push -q origin (alee/batch-[0-9]+|alee/integ-[0-9]+:feat-[0-9]+)$' > "$work/odd-push.log" || true
+cat "$work"/f*/calls.log | grep '^git push' | grep -vE '^git push -q origin (alee/batch-[0-9]+|alee/integ-[0-9]+:refs/heads/feat-[0-9]+)$' > "$work/odd-push.log" || true
 if [ ! -s "$work/odd-push.log" ]; then ok "every push is to an alee/batch-* or a PR's own branch (no force, no main)"; else bad "odd pushes: $(cat "$work/odd-push.log")"; fi
 
 # --- across every run above: no force push, no push to main, no environment dump
 all="$work/all.log"
 cat "$work"/f*/calls.log > "$all"
-if ! grep -qE "^git push.*( -f|--force|origin main|:main)" "$all" && ! grep -q "MERGE-ON-MAIN" "$all"; then ok "no run ever force-pushed, pushed main or merged on main"; else bad "forbidden git call: $(grep -E 'force|origin main|:main|MERGE-ON-MAIN' "$all")"; fi
+if ! grep -qE "^git push.*( -f|--force|origin main|:main|:refs/heads/main$)" "$all" && ! grep -q "MERGE-ON-MAIN" "$all"; then ok "no run ever force-pushed, pushed main or merged on main"; else bad "forbidden git call: $(grep -E 'force|origin main|:main|MERGE-ON-MAIN' "$all")"; fi
 if ! grep -qE "HOME=|PATH=|TMPDIR=" "$work"/f*/out; then ok "the sweep output never prints the environment"; else bad "environment in output"; fi
 
 # --- bench failures are not recorded, and the PR is reported
@@ -555,6 +576,56 @@ cat > "$fake/ledger.txt" <<'L'
 L
 runsweep
 if [ "$(calls '^bench')" -eq 1 ] && [ "$(calls 'record-bench 30')" -eq 1 ] && grep -q "issues/710 -f state=closed" "$log" && [ "$(calls 'pr merge')" -eq 0 ]; then ok "merged-not-benched is benched and recorded; merged-open-ticket closes the ticket"; else bad "post-merge steps: $(cat "$log")"; fi
+
+# --- #2403: a pull request whose head repository is not this one is never fetched, checked out, gated, merged or pushed,
+# and a head repository that is unknown (a deleted fork, "-") counts as not this one
+untouchable() { # no git call, no gate, no bench, no merge, no rerun
+  [ "$(calls '^git ')" -eq 0 ] && [ "$(calls '^gate')" -eq 0 ] && [ "$(calls '^bench')" -eq 0 ] && [ "$(calls 'pr merge')" -eq 0 ] && [ "$(calls 'rerun')" -eq 0 ]
+}
+for from in evil/klatch -; do
+  for stage in conflict behind ready checks-cancelled; do
+    newenv
+    echo "$from" > "$fake/repo-41"; echo dirty > "$fake/mstate"
+    [ "$stage" = ready ] && echo clean > "$fake/mstate"
+    printf '#41   %-20s feat-41            #706      next\n' "$stage" > "$fake/ledger.txt"
+    runsweep
+    if [ "$rc" -eq 0 ] && untouchable && grep -q "^ledger --post --only 41" "$log" && grep -q "#41 not touched: .*another repository" "$fake/out"; then ok "a $stage PR from head repository \"$from\" is left alone and posted"; else bad "fork $from $stage rc=$rc: $(cat "$log") $(cat "$fake/out")"; fi
+  done
+  newenv
+  echo "$from" > "$fake/repo-41"
+  printf '#41   conflict             feat-41            #706      integrate\n#42   ready                feat-42            #706      merge\n' > "$fake/ledger.txt"
+  echo "$from" > "$fake/repo-42"
+  runsweep --dry-run
+  if ! grep -qE "would (integrate|merge|rerun)" "$fake/out" && untouchable; then ok "--dry-run plans no step for a PR from head repository \"$from\""; else bad "fork dry run: $(cat "$fake/out")"; fi
+done
+
+# the head repository cannot be read: nothing is done, and the pass is incomplete
+newenv
+printf '#41   conflict             feat-41            #706      integrate\n' > "$fake/ledger.txt"
+FAKE_REPO_FAIL=1 runsweep
+if [ "$rc" -eq 1 ] && untouchable; then ok "an unreadable head repository fails closed"; else bad "repo unreadable rc=$rc: $(cat "$log") $(cat "$fake/out")"; fi
+
+# the same repository in another letter case is the same repository
+newenv
+echo HSLee16/Klatch > "$fake/repo-41"; echo dirty > "$fake/mstate"
+printf '#41   conflict             feat-41            #706      integrate\n' > "$fake/ledger.txt"
+runsweep
+if grep -q "^git push -q origin alee/integ-41:refs/heads/feat-41$" "$log"; then ok "the repository name is compared without regard to case"; else bad "case: $(cat "$log") $(cat "$fake/out")"; fi
+
+# a branch name that is main or not a plain name is never fetched or pushed to
+for ref in main -x a..b x.lock 'a:b'; do
+  newenv
+  echo "$ref" > "$fake/ref-41"; echo dirty > "$fake/mstate"
+  printf '#41   conflict             feat-41            #706      integrate\n' > "$fake/ledger.txt"
+  runsweep
+  if [ "$(calls '^git ')" -eq 0 ] && [ "$(calls '^gate')" -eq 0 ] && grep -q "^ledger --post --only 41" "$log"; then ok "a head branch named \"$ref\" is not integrated"; else bad "ref $ref: $(cat "$log")"; fi
+done
+
+# a "fork" row from the ledger is held and posted
+newenv
+printf '#41   fork                 feat-41            #706      a human reviews it\n' > "$fake/ledger.txt"
+runsweep
+if [ "$rc" -eq 0 ] && untouchable && grep -q "^ledger --post --only 41" "$log"; then ok "a fork row is held and posted"; else bad "fork row: $(cat "$log") $(cat "$fake/out")"; fi
 
 # --- the docs-conflict resolver keeps both sides and sorts DESIGN items by number
 d="$work/res"; mkdir -p "$d"
@@ -615,8 +686,20 @@ case "$2" in
     esac ;;
 esac
 pr() { # number sha draft body merged_at
-  printf '{"number":%s,"head":{"ref":"b%s","sha":"%s"},"state":"open","draft":%s,"title":"t (#9)","body":"%s","updated_at":"2026-11-17T00:00:00Z","merged_at":%s}' "$1" "$1" "$2" "$3" "$4" "$5"
+  printf '{"number":%s,"head":{"ref":"b%s","sha":"%s","repo":{"full_name":"hslee16/klatch"}},"state":"open","draft":%s,"title":"t (#9)","body":"%s","updated_at":"2026-11-17T00:00:00Z","merged_at":%s}' "$1" "$1" "$2" "$3" "$4" "$5"
 }
+forkpr() { # number repo-json: an open PR whose head is elsewhere (#2403)
+  printf '{"number":%s,"head":{"ref":"alee/batch-%s","sha":"s%s","repo":%s},"state":"open","draft":false,"title":"t","body":"Closes #9","updated_at":"2026-11-17T00:00:00Z","merged_at":null}' "$1" "$1" "$1" "$2"
+}
+case "$2" in
+  *pulls?state=open*) [ -n "${FAKE_FORKS:-}" ] && { echo "[$(forkpr 31 '{"full_name":"evil/klatch"}'),$(forkpr 32 null)]"; exit 0; } ;;
+esac
+case "$2" in
+  */pulls/31) echo '{"head":{"sha":"s31","repo":{"full_name":"evil/klatch"}},"mergeable_state":"dirty"}'; exit 0 ;;
+  */pulls/32) echo '{"head":{"sha":"s32","repo":null},"mergeable_state":"dirty"}'; exit 0 ;;
+  */pulls/33) echo '{"head":{"sha":"s33","repo":{"full_name":"hslee16/klatch"}}}'; exit 0 ;;
+  */s33/check-runs) echo '{"check_runs":[{"id":3,"name":"build","conclusion":"cancelled"}]}'; exit 0 ;;
+esac
 case "$2" in
   *pulls?state=open*) echo "[$(pr 5 s5 false '' null),$(pr 6 s6 false '' null),$(pr 7 s7 false 'Closes #9' null),$(pr 8 s8 true '' null)]" ;;
   *pulls?state=closed*) echo "[$(pr 20 s20 false 'Closes #9' "\"$FAKE_NOW\"")]" ;;
@@ -679,6 +762,19 @@ if [ "$rc" -eq 0 ] && grep -q "skipped" "$fake/out" && grep -q "100" "$fake/out"
 newenv
 FAKE_REMAINING=3000 runledger --budget-floor 1500
 if [ "$rc" -eq 0 ] && ! grep -q "skipped" "$fake/out" && grep -q "^#5 " "$fake/out"; then ok "pr-ledger --budget-floor lists as usual when enough calls are left"; else bad "ledger budget ok rc=$rc: $(cat "$fake/out")"; fi
+
+# --- pr-ledger (#2403): a PR from another repository, or from a deleted fork, is the stage "fork"; its jobs are never rerun
+newenv
+FAKE_FORKS=1 runledger
+if [ "$rc" -eq 0 ] && grep -q "^#31 *fork " "$fake/out" && grep -q "^#32 *fork " "$fake/out" && [ "$(ghcalls 'check-runs')" -eq 0 ]; then ok "pr-ledger lists fork and deleted-fork PRs as \"fork\" and reads no checks for them"; else bad "ledger forks rc=$rc: $(cat "$fake/out") $(cat "$fake/gh.log")"; fi
+for p in 31 32; do
+  newenv
+  runledger --rerun-cancelled "$p"
+  if [ "$rc" -ne 0 ] && [ "$(ghcalls 'rerun')" -eq 0 ] && [ "$(ghcalls 'check-runs')" -eq 0 ]; then ok "pr-ledger --rerun-cancelled refuses #$p, whose head is not this repository"; else bad "fork rerun $p rc=$rc: $(cat "$fake/out") $(cat "$fake/gh.log")"; fi
+done
+newenv
+runledger --rerun-cancelled 33
+if [ "$rc" -eq 0 ] && [ "$(ghcalls 'jobs/3/rerun')" -eq 1 ]; then ok "pr-ledger --rerun-cancelled still reruns a PR of this repository"; else bad "own rerun rc=$rc: $(cat "$fake/out") $(cat "$fake/gh.log")"; fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all sweep script tests passed"; else echo "$fails sweep script test(s) failed"; exit 1; fi

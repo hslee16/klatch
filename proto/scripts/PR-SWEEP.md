@@ -60,6 +60,11 @@ If a pass dies with its batch PR still open (checks not green in time), the next
 
 ## What it never does
 
+- Act on a pull request whose head is not a branch of this repository (#2403). The repository is public and forkable, and
+  the gate runs the code of the tree it merged. A fork PR, or one whose head repository is unknown (a deleted fork), is
+  never fetched, checked out, built, gated, merged, batched, rerun or pushed: `pr-ledger` lists it as `fork`, and the
+  sweep asks GitHub again for itself before any step, then holds and posts it. A head branch that is `main` or not a
+  plain name is refused the same way, and the push names `refs/heads/<branch>`. A human reviews such a PR on GitHub.
 - Merge a PR whose checks are not all green on its latest push (the merge is pinned to the head it saw green), or one that is conflicted or has no ticket.
 - Rerun a real failure (only `cancelled` jobs, which never ran).
 - Force-push, push to main, or run `git merge` while on main.
