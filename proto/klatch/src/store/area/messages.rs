@@ -15,6 +15,13 @@ pub trait MessageStore {
     /// Join a room (idempotent). Unread starts at the beginning of history.
     fn join(&self, room: &str, member: &str, now: i64) -> Result<()>;
 
+    /// Give `member` a seat in `room` on another member's act (the recipient of a direct message, #2326). It is not
+    /// presence: a new seat is joined at `now` with a last-seen of 0 (never seen here), and an existing seat is left
+    /// exactly as it is. No claim is renewed. The default is an error: a store must not fall back to `join`.
+    fn seat(&self, _at: Seat, _now: i64) -> Result<()> {
+        super::unsupported("seating a member")
+    }
+
     /// Append a message, recording whether its sender was proven and the label it is posted under; also marks
     /// the sender as present. Returns its unique id and its per-room `seq` (dense, starting at 1).
     fn post_as(&self, message: &NewMessage, now: i64) -> Result<Posted>;

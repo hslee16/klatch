@@ -13,6 +13,19 @@ impl MessageStore for SqliteStore {
         self.touch(room, member, now)
     }
 
+    fn seat(&self, at: Seat, now: i64) -> Result<()> {
+        self.write(
+            "INSERT INTO members(room,name,joined,last_seen,muted) VALUES(?1,?2,?3,0,?4)
+                 ON CONFLICT(room,name) DO NOTHING",
+            params![
+                at.room,
+                at.member,
+                now,
+                super::super::exec::starts_muted(at.room)
+            ],
+        )
+    }
+
     fn post_as(&self, message: &NewMessage, now: i64) -> Result<Posted> {
         self.do_post_as(message, now)
     }

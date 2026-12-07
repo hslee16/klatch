@@ -5,7 +5,7 @@
 //! never counts (#555). No state carries message text.
 
 use crate::domain::parked::span;
-use crate::domain::{MemberInfo, Message};
+use crate::domain::{MemberInfo, Message, NEVER_SEEN};
 
 /// One recipient's state for a message, from liveness alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +16,8 @@ pub enum Receipt {
     SeenAfter { secs: i64 },
     /// Not seen since the post; last seen this long before it.
     NotSeen { secs_before: i64 },
+    /// Never seen in this room (seated by a direct message and has run nothing there, #2326).
+    NeverSeen,
 }
 
 impl Receipt {
@@ -27,6 +29,7 @@ impl Receipt {
                 "seen {} after the post (liveness only; not proof it was shown or read)",
                 span(*secs)
             ),
+            Receipt::NeverSeen => "not seen since the post (never seen in this room)".to_string(),
             Receipt::NotSeen { secs_before } => format!(
                 "not seen since the post (last seen {} before it)",
                 span(*secs_before)
@@ -49,7 +52,9 @@ pub fn receipt_of(member: &MemberInfo, message: &Message, now: i64) -> Option<Re
     if let Some(p) = member.parked.as_ref().filter(|p| p.holds(now)) {
         return Some(Receipt::Parked { back_by: p.back_by });
     }
-    if member.last_seen >= message.ts {
+    if member.last_seen == NEVER_SEEN {
+        Some(Receipt::NeverSeen)
+    } else if member.last_seen >= message.ts {
         Some(Receipt::SeenAfter {
             secs: member.last_seen - message.ts,
         })

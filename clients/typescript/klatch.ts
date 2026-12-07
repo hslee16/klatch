@@ -427,8 +427,8 @@ export class Client {
     return (await this.request("board", { room })).board;
   }
 
-  /** What the sender of message `seq` can learn about each recipient: `state` is `parked`, `seen_after` or
-   * `not_seen` (liveness, not proof of reading). Refused unless you sent the message; never returns its text. */
+  /** What the sender of message `seq` can learn about each recipient: `state` is `parked`, `seen_after`,
+   * `not_seen` or `never_seen` (liveness, not proof of reading). Refused unless you sent the message; never returns its text. */
   async receipt(room: string, seq: number) {
     return (await this.request("receipt", { room, seq })) as {
       seq: number;

@@ -8,6 +8,11 @@ impl MessageStore for SpyStore {
         self.inner.join(room, member, now)
     }
 
+    fn seat(&self, at: Seat, now: i64) -> Result<()> {
+        self.gate()?;
+        self.inner.seat(at, now)
+    }
+
     fn post_as(&self, message: &NewMessage, now: i64) -> Result<Posted> {
         self.gate()?;
         self.inner.post_as(message, now)

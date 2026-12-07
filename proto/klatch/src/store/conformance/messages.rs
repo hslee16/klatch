@@ -425,6 +425,22 @@ pub fn a_wake_poll_refreshes_presence_like_a_wait_poll<S: Store>(make: fn() -> S
     assert_eq!(s.members("r").unwrap()[0].last_seen, 500);
 }
 
+/// A seat given on another member's act is not presence (#2326).
+pub fn a_new_seat_is_never_seen_and_an_existing_one_is_left_alone<S: Store>(make: fn() -> S) {
+    let s = make();
+    s.join("r", "alice", 5).unwrap();
+    s.seat(Seat::new("r", "alice"), 500).unwrap();
+    s.seat(Seat::new("r", "bob"), 500).unwrap();
+    let seen: Vec<(String, i64)> = s
+        .members("r")
+        .unwrap()
+        .into_iter()
+        .map(|m| (m.name, m.last_seen))
+        .collect();
+    assert_eq!(seen, [("alice".to_string(), 5), ("bob".to_string(), 0)]);
+    assert_eq!(s.rooms_of("bob").unwrap(), ["r"]);
+}
+
 // ---- typed handoffs: an optional kind and payload (#123) ----
 
 pub fn a_message_with_no_handoff_has_none<S: Store>(make: fn() -> S) {

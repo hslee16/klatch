@@ -604,3 +604,8 @@ fn reviews_an_enqueue_matches_a_waiting_item_only_for_the_same_requester_and_tar
         store,
     );
 }
+
+#[test]
+fn messages_a_new_seat_is_never_seen_and_an_existing_one_is_left_alone() {
+    c::messages::a_new_seat_is_never_seen_and_an_existing_one_is_left_alone(store);
+}

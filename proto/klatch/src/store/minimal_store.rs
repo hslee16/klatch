@@ -67,6 +67,13 @@ impl MessageStore for MinimalStore {
         Ok(())
     }
 
+    fn seat(&self, at: Seat, _now: i64) -> Result<()> {
+        let mut rooms = self.rooms.borrow_mut();
+        let r = rooms.entry(at.room.to_string()).or_default();
+        r.members.entry(at.member.to_string()).or_insert((0, 0));
+        Ok(())
+    }
+
     fn post_as(&self, m: &NewMessage, now: i64) -> Result<Posted> {
         self.join(m.room, m.sender, now)?;
         let mut rooms = self.rooms.borrow_mut();

@@ -288,8 +288,8 @@ impl Client {
     }
 
     /// What the sender of message `seq` can learn about each recipient, as the wire gives it: `{seq, posted,
-    /// recipients: [{name, state, secs, shown, read}]}` with `state` one of `parked`, `seen_after`, `not_seen`.
-    /// Refused unless you sent the message; never the text (#848).
+    /// recipients: [{name, state, secs, shown, read}]}` with `state` one of `parked`, `seen_after`, `not_seen`,
+    /// `never_seen`. Refused unless you sent the message; never the text (#848).
     pub fn receipt(&mut self, room: &str, seq: i64) -> Result<Value> {
         self.request("receipt", json!({"room": room, "seq": seq}))
     }

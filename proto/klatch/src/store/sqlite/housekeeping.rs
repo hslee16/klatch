@@ -98,14 +98,19 @@ impl SqliteStore {
     }
 
     /// Delete the room memberships not seen since `cutoff` whose member is not spared: how many rows went, and
-    /// the names that lost one.
+    /// the names that lost one. A seat never seen (last-seen 0, #2326) counts from when it was joined, and a seat in a
+    /// direct-message room stays while it has unread mail no older than the cutoff, or the recipient would lose it.
     fn prune_member_rows(
         &self,
         cutoff: i64,
         kept: &dyn Fn(&str) -> bool,
     ) -> Result<(usize, Vec<String>)> {
         let old: Vec<(String, String)> = self.rows(
-            "SELECT room,name FROM members WHERE last_seen<?1",
+            "SELECT room,name FROM members m
+                 WHERE CASE WHEN last_seen>0 THEN last_seen ELSE joined END<?1
+                 AND NOT (EXISTS (SELECT 1 FROM policy p WHERE p.key='dm:'||m.room)
+                     AND EXISTS (SELECT 1 FROM messages x WHERE x.room=m.room AND x.sender<>m.name
+                         AND x.seq>m.last_seq AND x.ts>=?1))",
             params![cutoff],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;

@@ -68,11 +68,23 @@ pub struct Posted {
     pub seq: i64,
 }
 
+/// The last-seen of a seat nothing was ever run from (#2326).
+pub const NEVER_SEEN: i64 = 0;
+
+/// `last seen 5s ago`, or that the member never was.
+pub fn last_seen_phrase(last_seen: i64, now: i64) -> String {
+    match last_seen {
+        NEVER_SEEN => "never seen in this room".to_string(),
+        then => format!("last seen {}s ago", crate::domain::secs_between(now, then)),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberInfo {
     pub name: String,
     /// When the member joined the room; 0 when unknown.
     pub joined: i64,
+    /// When the member last ran something in the room; [`NEVER_SEEN`] when it never has.
     pub last_seen: i64,
     /// The status the member set with the `status` operation (for example `done`), if any.
     pub status: Option<String>,

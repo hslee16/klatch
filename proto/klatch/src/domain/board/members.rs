@@ -3,7 +3,7 @@
 
 use super::{BOARD_LIST_LIMIT, Board, Now, more, section};
 use crate::domain::hook::clip;
-use crate::domain::{MemberInfo, MemberKind, MemberPlace, Message, Parked, flat};
+use crate::domain::{MemberInfo, MemberKind, MemberPlace, Message, Parked, flat, last_seen_phrase};
 
 /// A member not seen for this long is counted on the board, not listed.
 pub const MEMBER_ACTIVE_SECS: i64 = 600;
@@ -119,9 +119,9 @@ fn is_stale(m: &MemberInfo, now: Now) -> bool {
 /// One member's `who` line, without the trailing newline.
 fn who_line(m: &MemberInfo, now: Now) -> String {
     let mut out = format!(
-        "{}\tlast seen {}s ago (liveness, not progress)",
+        "{}\t{} (liveness, not progress)",
         flat(&m.name),
-        now.since(m.last_seen)
+        last_seen_phrase(m.last_seen, now.0)
     );
     if let Some(parent) = &m.parent {
         out.push_str(&format!("\tchild of {}", flat(parent)));
@@ -230,9 +230,9 @@ pub(super) fn render(board: &Board, now: Now, out: &mut String) {
             .map(|h| format!(", harness declared by credential: {h}"))
             .unwrap_or_default();
         out.push_str(&format!(
-            "  {} last seen {}s ago{parent}{kind}{place}{status}{parked}{advisory}{harness}{declared}, evidence: {}\n",
+            "  {} {}{parent}{kind}{place}{status}{parked}{advisory}{harness}{declared}, evidence: {}\n",
             flat(&m.name),
-            now.since(m.last_seen),
+            last_seen_phrase(m.last_seen, now.0),
             m.evidence.word()
         ));
     }
