@@ -381,11 +381,14 @@ impl SqliteStore {
         )?;
         // a note this owner left when it released the path is about that earlier claim: if this one lapses instead of
         // being released, the note must not be shown as if it were about this one (#315). A note left by another
-        // owner stays for the next claimant.
-        self.exec(
-            "DELETE FROM claim_notes WHERE room=?1 AND path=?2 AND owner=?3",
-            params![req.room, req.path, req.owner],
-        )?;
+        // owner stays for the next claimant. So does a merged note of a PR: anyone may claim under any name, and the
+        // note is what says the PR is over (#2443).
+        if self.merged_pr_note(req.room, req.path)?.is_none() {
+            self.exec(
+                "DELETE FROM claim_notes WHERE room=?1 AND path=?2 AND owner=?3",
+                params![req.room, req.path, req.owner],
+            )?;
+        }
         self.exec(
             "INSERT INTO claims(room,path,owner,member,reason,expires,scope,anchor,ttl,since,age_noted) VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,?9,?10)",
             params![req.room, req.path, req.owner, req.reason, req.now + req.ttl, req.scope, req.anchor, req.ttl, since, noted],

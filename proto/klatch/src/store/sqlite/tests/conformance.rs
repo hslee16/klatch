@@ -290,6 +290,11 @@ fn claims_a_note_of_another_owner_survives_a_reclaim_by_the_first() {
 }
 
 #[test]
+fn claims_a_merged_note_of_a_pr_is_changed_only_by_a_confirming_release() {
+    c::claims::a_merged_note_of_a_pr_is_changed_only_by_a_confirming_release(store);
+}
+
+#[test]
 fn claims_a_release_note_keeps_how_its_releaser_was_attributed() {
     c::claims::a_release_note_keeps_how_its_releaser_was_attributed(store);
 }
