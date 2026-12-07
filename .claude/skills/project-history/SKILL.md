@@ -1,9 +1,9 @@
 ---
 name: project-history
-description: Review what this repository already decided before filing a GitHub issue or judging an existing one (triage, "is this still valid", duplicate check, closing, re-scoping, picking up a ticket). Searches issue and pull request history with relore through a local daemon, then checks the claims against the current code and design documents.
+description: Review what this repository already decided before filing a GitHub issue, starting work on a ticket, or judging an existing one (triage, "is this still valid", duplicate check, closing, re-scoping), and before changing behaviour that looks deliberate. Searches issue and pull request history with relore through a local daemon, then checks the claims against the current code and design documents.
 ---
 
-# Check the history before you file or judge a ticket
+# Check the history before you file, start or judge a ticket
 
 `proto/scripts/project-history` runs [relore](https://github.com/huggingface/relore) against a local index of this
 repository. Run it from the repository root. Never call `relore` directly: its default server is not ours.
@@ -39,7 +39,7 @@ Then do one of these:
 
 Every new ticket body ends with `History checked:` followed by the queries and the related ticket numbers.
 
-## When evaluating an existing ticket
+## When starting or evaluating an existing ticket
 
 1. `brief <N>` for the thread and related history, and `inflight <N>` for claimants. Also check the lobby board for a
    claim on `ticket:<N>`.
@@ -57,4 +57,5 @@ Every new ticket body ends with `History checked:` followed by the queries and t
 - The index uses REST only. The first backfill has no pull request review bodies and no changed-file lists, so
   `search --file` and `inflight` can miss work. An empty result there proves nothing; check
   `gh api repos/hslee16/klatch/pulls`.
+- `why` often names no pull request (#2319). Take the ticket or PR number from the commit subject and run `thread`.
 - An old comment can be right about intent and wrong about today's code.

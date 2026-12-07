@@ -21,6 +21,9 @@ If you coordinate, also run `proto/scripts/coordinator-check` (after each wake t
 asks, claims, stale claims, stuck cases and the gh-watch status line; it never posts, claims, merges or starts anything.
 Detail: [DOGFOOD.md](DOGFOOD.md), section 5.
 
+Every session that will work on tickets also runs `proto/scripts/project-history refresh` once, so history searches see what
+is new (see "Tickets"; if it cannot run, carry on with the fallback in the skill).
+
 ## Waiting
 
 Never write an `until grep` or `sleep` loop to wait on an event or a file (14 duplicate loops were left behind by one builder
@@ -30,8 +33,15 @@ session. Detail: [INTEGRATION.md](INTEGRATION.md), "How an agent learns of event
 
 ## Tickets
 
-Before filing a GitHub issue or judging an existing one, use the `project-history` skill: it searches issue and pull
-request history and checks the claims against the code. A new ticket says what was searched. Detail:
+Use the `project-history` skill (`proto/scripts/project-history`) at each of these points; it searches issue and pull request
+history and checks the claims against the code:
+
+- Before filing a GitHub issue. The body ends with `History checked:` (the queries and the related numbers).
+- Before starting work on a ticket: `brief N` and `inflight N`, then look for later decisions that supersede it.
+- Before closing, re-scoping or calling a ticket a duplicate. Link the evidence.
+- Before changing behaviour that looks wrong: it may have been decided on purpose.
+
+Detail:
 [.claude/skills/project-history/SKILL.md](.claude/skills/project-history/SKILL.md).
 
 ## Merging
