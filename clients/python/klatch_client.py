@@ -90,7 +90,11 @@ class Client:
             text=True,
             bufsize=1,
         )
-        self._start(proc.stdout, proc.stdin, proc=proc)
+        try:
+            self._start(proc.stdout, proc.stdin, proc=proc)
+        except BaseException:
+            self.close()  # the caller gets no object to close (#2414)
+            raise
 
     @classmethod
     def connect_socket(cls, path, name=None, member=None, token=None):
@@ -482,7 +486,8 @@ class Client:
             self._note(frame)
 
     def close(self):
-        """End the session: close the input, which ends the gateway's side. Returns its exit code (over a socket or HTTP, 0)."""
+        """End the session: close the input, which ends the gateway's side. Returns its exit code (over a socket or HTTP, 0).
+        A gateway process still running 10 seconds later is killed."""
         self._closed = True
         if self._http is not None:
             return self._close_http()
@@ -497,10 +502,21 @@ class Client:
             with contextlib.suppress(OSError):
                 proc.stdin.close()
             self._wait_or_kill(proc)
-        for stream in (proc.stdin, proc.stdout):
-            with contextlib.suppress(OSError):
-                stream.close()
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
+        self._release_output(proc)
         return proc.returncode
+
+    def _release_output(self, proc):
+        """Close the child's output once the reader has reached its end. A process the child left behind can hold it
+        open, and closing a stream another thread is reading blocks until that read ends (#2414): after 10 seconds the
+        stream is left to the reader and the session is marked ended."""
+        self._pumper.join(timeout=10)
+        if self._pumper.is_alive():
+            self._frames.put(None)
+            return
+        with contextlib.suppress(OSError):
+            proc.stdout.close()
 
     @staticmethod
     def _wait_or_kill(proc):

@@ -7,7 +7,7 @@
 // `close` does, so the internals can be reorganised without a change in behaviour. The real daemon is exercised by
 // conformance.test.ts. Every wait has a deadline.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -533,5 +533,85 @@ describe("klatch client over a gateway process (stdio)", () => {
   it("rejects the connect with a ProtocolError when the process exits at once", async () => {
     writeFileSync(script, "process.exit(0);\n");
     await assert.rejects(Client.connect(process.execPath, {}, [script]), ProtocolError);
+  });
+});
+
+// A gateway for the cleanup tests (#2414). It records its pid, says `argv[3]` (a frame type) first and, unless
+// `argv[4]` is "exit-on-eof", lives on after its input ends. "grandchild" leaves a process holding its output open.
+const STUCK = `
+const { spawn } = require("node:child_process");
+const [pidFile, first, mode] = process.argv.slice(2);
+const pids = [process.pid];
+if (mode === "grandchild") {
+  const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: ["ignore", "inherit", "ignore"], detached: true });
+  g.unref();
+  pids.push(g.pid);
+}
+require("node:fs").writeFileSync(pidFile, pids.join(" "));
+process.stdout.write(JSON.stringify({ v: 1, type: first, member: "p-1", attribution: "session", clearance: "public" }) + "\\n");
+process.stdin.resume();
+process.stdin.on("end", () => (mode === "stay" ? setTimeout(() => {}, 60000) : process.exit(3)));
+`;
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What `p` settled with within 30 seconds; the test fails if it is still waiting, instead of hanging. */
+async function settled(p: Promise<unknown>): Promise<unknown> {
+  const abort = new AbortController();
+  const hung = sleep(30_000, "hung", { signal: abort.signal }).catch(() => "aborted");
+  const got = await Promise.race([p.catch((e) => e), hung]);
+  abort.abort();
+  assert.notEqual(got, "hung", "it never returned");
+  return got;
+}
+
+// A failed hello leaves no child behind, and `close` never waits forever (#2414).
+describe("klatch client stdio child cleanup", { skip: process.platform === "win32" }, () => {
+  let dir: string;
+  let script: string;
+  let pidFile: string;
+  const pids = (): number[] => readFileSync(pidFile, "utf8").split(" ").map(Number);
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "kc-2414-"));
+    script = join(dir, "gateway.cjs");
+    pidFile = join(dir, "pids");
+    writeFileSync(script, STUCK);
+  });
+  afterEach(() => {
+    if (existsSync(pidFile)) for (const pid of pids()) if (alive(pid)) process.kill(pid, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const connect = (first: string, mode: string) => Client.connect(process.execPath, {}, [script, pidFile, first, mode]);
+
+  for (const [what, mode] of [
+    ["ends a child that exits with its input", "exit-on-eof"],
+    ["kills a child that ignores the end of its input", "stay"],
+    ["does not wait for a grandchild that holds the output", "grandchild"],
+  ]) {
+    it(`a failed hello ${what}`, async () => {
+      const error = await settled(connect("heartbeat", mode));
+      assert.ok(error instanceof ProtocolError, String(error));
+      assert.equal(error.message, "the first frame is hello");
+      assert.equal(alive(pids()[0]), false, "the child outlived the failed hello");
+    });
+  }
+
+  it("close kills a child that ignores the end of its input", async () => {
+    const c = await connect("hello", "stay");
+    assert.equal(await settled(c.close()), -1);
+    assert.equal(alive(pids()[0]), false);
+  });
+
+  it("close does not wait for a grandchild that holds the output", async () => {
+    const c = await connect("hello", "grandchild");
+    assert.equal(await settled(c.close()), 3);
   });
 });

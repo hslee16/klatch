@@ -9,6 +9,7 @@ today: the request framing, how a request skips the frames that are not its answ
 import json
 import os
 import shutil
+import signal
 import socket
 import sys
 import tempfile
@@ -643,6 +644,101 @@ class Stdio(unittest.TestCase):
             f.write("import sys\nsys.exit(0)\n")
         with self.assertRaises(kc.ProtocolError):
             self.client()
+
+
+# A gateway for the cleanup tests (#2414). It records its pid, says `argv[2]` (a frame type) first and, unless
+# `argv[3]` is "exit-on-eof", lives on after its input ends. "grandchild" leaves a process holding its output open.
+STUCK = r"""
+import json, os, subprocess, sys, time
+pid_file, first, mode = sys.argv[1:]
+pids = [os.getpid()]
+if mode == "grandchild":
+    pids.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]).pid)
+with open(pid_file, "w") as f:
+    f.write(" ".join(map(str, pids)))
+sys.stdout.write(json.dumps({"v": 1, "type": first, "member": "p-1", "attribution": "session",
+                             "clearance": "public"}) + "\n")
+sys.stdout.flush()
+sys.stdin.read()
+if mode == "stay":
+    time.sleep(60)
+sys.exit(3)
+"""
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@unittest.skipIf(sys.platform == "win32", "signals")
+class StdioChildCleanup(unittest.TestCase):
+    """A failed hello leaves no child behind, and `close` never waits forever (#2414)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="kc-2414-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.script = os.path.join(self.dir, "gateway.py")
+        self.pid_file = os.path.join(self.dir, "pids")
+        with open(self.script, "w") as f:
+            f.write(STUCK)
+        self.addCleanup(self.kill_started)
+
+    def pids(self):
+        with open(self.pid_file) as f:
+            return [int(p) for p in f.read().split()]
+
+    def kill_started(self):
+        if os.path.exists(self.pid_file):
+            for pid in self.pids():
+                if alive(pid):
+                    os.kill(pid, signal.SIGKILL)
+
+    def connect(self, first, mode):
+        """What connecting did within 30 seconds: the client or the error; the test fails if it still waits."""
+        box = []
+
+        def run():
+            try:
+                box.append(kc.Client(sys.executable, args=(self.script, self.pid_file, first, mode)))
+            except Exception as e:  # noqa: BLE001 - the test asserts on it
+                box.append(e)
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        t.join(30)
+        self.assertTrue(box, "connect did not return")
+        return box[0]
+
+    def assert_failed_and_gone(self, mode):
+        error = self.connect("heartbeat", mode)
+        self.assertIsInstance(error, kc.ProtocolError)
+        self.assertEqual(str(error), "the first frame is hello")
+        # `error` holds the traceback and so the half-made client: no garbage collection has cleaned up for us
+        self.assertFalse(alive(self.pids()[0]), "the child outlived the failed hello")
+
+    def test_a_failed_hello_ends_a_child_that_exits_with_its_input(self):
+        self.assert_failed_and_gone("exit-on-eof")
+
+    def test_a_failed_hello_kills_a_child_that_ignores_the_end_of_its_input(self):
+        self.assert_failed_and_gone("stay")
+
+    def test_a_failed_hello_does_not_wait_for_a_grandchild_that_holds_the_output(self):
+        self.assert_failed_and_gone("grandchild")
+
+    def test_close_kills_a_child_that_ignores_the_end_of_its_input(self):
+        c = self.connect("hello", "stay")
+        self.assertEqual(c.close(), -signal.SIGKILL)
+        self.assertFalse(alive(self.pids()[0]))
+
+    def test_close_does_not_wait_for_a_grandchild_that_holds_the_output(self):
+        c = self.connect("hello", "grandchild")
+        started = time.monotonic()
+        self.assertEqual(c.close(), 3)
+        self.assertLess(time.monotonic() - started, 30)
 
 
 if __name__ == "__main__":
