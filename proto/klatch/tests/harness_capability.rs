@@ -292,20 +292,84 @@ fn a_claude_slow_once_is_asked_again_and_answers() {
     );
 }
 
-/// A `claude` that is slow both times is refused with the existing reason, and the whole doctor run stays within the
-/// stated bound: two limits (2 x 300 ms) and the pause, with generous room for process start, never a third try.
+/// How long the stuck `claude` below sleeps. A doctor that waited for even one of its runs takes at least this long, so
+/// "finished sooner than this" is the proof that no try was waited for, with room for any load a test run survives.
+const STUCK_SECS: u64 = 120;
+
+/// A `claude` that never answers while a test runs: each run notes its arguments and process id in a log, then sleeps
+/// (`exec`, so that id is the sleeper's). Dropping it kills the sleepers.
+struct StuckClaude {
+    bin_dir: PathBuf,
+    log: PathBuf,
+}
+
+impl StuckClaude {
+    fn new(dir: &Path) -> Self {
+        let bin_dir = dir.join("stuckbin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let bin = bin_dir.join("claude");
+        let log = dir.join("stuck-runs");
+        std::fs::write(
+            &bin,
+            format!(
+                "#!/bin/sh\nprintf '%s %s\\n' \"$$\" \"$*\" >> '{}'\nexec sleep {STUCK_SECS}\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        StuckClaude { bin_dir, log }
+    }
+
+    /// One `(pid, arguments)` for each run so far.
+    fn runs(&self) -> Vec<(String, String)> {
+        std::fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(pid, args)| (pid.to_string(), args.to_string()))
+            .collect()
+    }
+
+    /// The runs, once there are `n` of them or 30 seconds have passed: on a loaded machine the script of the last try
+    /// can write its line after the probe has given up on it.
+    fn runs_once_there_are(&self, n: usize) -> Vec<(String, String)> {
+        let started = Instant::now();
+        while self.runs().len() < n && started.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        self.runs()
+    }
+}
+
+impl Drop for StuckClaude {
+    fn drop(&mut self) {
+        for (pid, _) in self.runs() {
+            let _ = Command::new("/bin/kill").args(["-9", &pid]).output();
+        }
+    }
+}
+
+/// A `claude` that is slow both times is refused with the existing reason, which names the configured limit. The bound
+/// is two tries, neither waited for: the stuck `claude` is run exactly twice (never a third time), and doctor is back
+/// before one run of it could have ended. No tight wall-clock bound, which a loaded machine failed (#2314); that the
+/// total is two limits and the pause is pinned by the unit test of `probe_bound`.
 #[test]
 fn a_claude_slow_twice_is_refused_with_the_reason_within_the_bound() {
     let s = Setup::new();
-    let dir = slow_claude(&s.home(), 3);
+    let claude = StuckClaude::new(&s.home());
     let started = Instant::now();
-    let t = doctor_within(&s, Some(&dir), 300);
+    let t = doctor_within(&s, Some(&claude.bin_dir), 2000);
+    let took = started.elapsed();
     let l = line(&t, "harness:");
-    assert!(l.contains("did not answer within 300 ms"), "{t}");
+    assert!(l.contains("did not answer within 2 seconds"), "{t}");
     assert!(l.contains("left as it is"), "{t}");
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(3),
-        "{:?}",
-        started.elapsed()
+        took < std::time::Duration::from_secs(STUCK_SECS),
+        "doctor waited for a claude that was past the limit: {took:?}"
     );
+    let runs = claude.runs_once_there_are(2);
+    let args: Vec<&str> = runs.iter().map(|(_, args)| args.as_str()).collect();
+    assert_eq!(args, ["--version", "--version"], "one retry, no more: {t}");
 }
