@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 fn dead_pid() -> u32 {
     let mut child = Command::new(env!("CARGO_BIN_EXE_klatch"))
         .arg("--version")
+        .env_remove("KLATCH_IDENTITY_FILE")
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
