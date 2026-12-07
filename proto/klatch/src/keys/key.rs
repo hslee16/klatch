@@ -228,6 +228,61 @@ mod tests {
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
     }
 
+    /// A reader that answers one scripted step per call, and fails the call after the last.
+    struct Script(Vec<Result<usize, std::io::ErrorKind>>);
+
+    impl std::io::Read for Script {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.0.is_empty() {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            let n = self.0.remove(0)?;
+            buf[..n].fill(9);
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn an_interrupted_read_is_tried_again() {
+        let mut r = Script(vec![
+            Ok(2),
+            Err(std::io::ErrorKind::Interrupted),
+            Ok(2),
+            Ok(0),
+        ]);
+        assert_eq!(&read_secret(&mut r, 8).unwrap()[..], &[9u8; 4][..]);
+    }
+
+    #[test]
+    fn a_read_that_fails_for_another_reason_is_reported_and_not_tried_again() {
+        // the steps after the failure would let a retry succeed with a short key
+        let mut r = Script(vec![
+            Ok(2),
+            Err(std::io::ErrorKind::PermissionDenied),
+            Ok(2),
+            Ok(0),
+        ]);
+        let err = read_secret(&mut r, 8).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn a_full_buffer_is_not_read_into_again() {
+        // cap + 1 bytes fill the buffer; one more call would meet the script's end and report that instead
+        let err = read_secret(&mut Script(vec![Ok(9)]), 8).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn only_the_refusal_to_follow_a_link_is_a_symlink_refusal() {
+        let of = std::io::Error::from_raw_os_error;
+        assert!(is_symlink_refusal(&of(libc::ELOOP)));
+        for code in [libc::ENOENT, libc::EACCES, libc::ENOTDIR] {
+            assert!(!is_symlink_refusal(&of(code)), "{code}");
+        }
+        assert!(!is_symlink_refusal(&std::io::ErrorKind::Other.into()));
+    }
+
     /// What a test can see of "wiped when dropped": the key's own array, read back after its destructor ran. The
     /// array lives inside the `Key` (not on the heap), so the memory is still ours to read. A heap buffer
     /// (`Zeroizing<Vec>` or `Zeroizing<String>`) is freed by the same drop, and reading freed memory is not something

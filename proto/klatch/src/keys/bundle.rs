@@ -109,6 +109,18 @@ fn bad(msg: impl Into<String>) -> Error {
 impl Bundle {
     /// Write the bundle to `path`, readable only by its owner from the first byte, refusing to replace a file.
     pub fn write(&self, path: &Path) -> Result<(), Error> {
+        let text = self.text();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()))
+            .map_err(|e| at(path, &e))
+    }
+
+    /// The bundle's file content. Apart from `write` so a test can see that the buffer never grew.
+    fn text(&self) -> Zeroizing<String> {
         // every secret line is pushed piece by piece into one buffer sized up front: a formatting macro would leave
         // each line in a plain String, and growing the buffer would leave its first part behind (#2248)
         let size = 64
@@ -135,13 +147,7 @@ impl Bundle {
             push_hex(&mut text, key.expose());
             text.push('\n');
         }
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)
-            .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()))
-            .map_err(|e| at(path, &e))
+        text
     }
 
     /// Read a bundle. A file other users can read is refused, and so is anything not exactly the format.
@@ -485,7 +491,7 @@ mod tests {
             .err()
             .expect("a link was read")
             .to_string();
-        assert!(err.contains("symbolic link"), "{err}");
+        assert!(err.contains("must be the file itself"), "{err}");
         // the file itself still reads
         assert!(Bundle::read(&real).is_ok());
     }
@@ -496,7 +502,44 @@ mod tests {
         let link = d.join("link");
         std::os::unix::fs::symlink(d.join("nowhere"), &link).unwrap();
         let err = Bundle::read(&link).err().expect("read").to_string();
-        assert!(err.contains("symbolic link"), "{err}");
+        assert!(err.contains("must be the file itself"), "{err}");
+    }
+
+    /// #2322: the buffer is reserved once, term by term. A reservation that is too small grows the `String` and leaves
+    /// an unwiped copy of the first secrets behind (#2248), so the spare room is the same whatever the bundle holds.
+    #[test]
+    fn the_bundle_text_is_written_into_a_buffer_that_never_grows() {
+        const SPARE: usize = 34;
+        for (member, labels) in [(1, 0), (3, 1), (40, 1), (1, 9), (40, 200)] {
+            let mut b = sample();
+            b.member = "m".repeat(member);
+            b.label_keys = (0..labels)
+                .map(|i| (format!("label-{i}"), Key::from_bytes([3; 32])))
+                .collect();
+            let text = b.text();
+            assert_eq!(
+                text.capacity() - text.len(),
+                SPARE,
+                "member {member}, {labels} labels"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_too_large_to_be_a_bundle_is_refused_as_that() {
+        let d = dir("toolarge");
+        let err = read_text(&d, "big", &"x".repeat(BUNDLE_MAX + 1))
+            .err()
+            .expect("an oversized bundle was read");
+        assert!(
+            matches!(&err, Error::Bad(m) if m == "the key bundle is too large to be one"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_bundle_source_names_itself_for_messages() {
+        assert_eq!(sample().into_source("store-abc").describe(), "key bundle");
     }
 
     #[test]
