@@ -18,6 +18,7 @@ mod asks;
 mod asks_notes;
 mod board;
 mod budget;
+mod canary_authz;
 mod canary_surfaces;
 mod claim_age;
 mod claim_chars;

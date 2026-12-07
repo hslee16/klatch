@@ -1,5 +1,6 @@
 //! Leak canaries, tripwires and the circuit breaker (D4, ticket #46). A canary is a fake secret planted in a room
-//! that must not leak; text carrying it anywhere else is refused and pauses the room it was aimed at. The breaker
+//! that must not leak; text carrying it anywhere else is refused and recorded, and pauses the room it was aimed at when the
+//! caller could otherwise have written there (#2337). The breaker
 //! stops a member that keeps running into the safety rules. Both are paused until an admin lifts them, and both
 //! record why. Neither echoes a canary or matched text.
 
@@ -122,26 +123,81 @@ impl<S: Store> Gateway<S> {
             .collect()
     }
 
-    /// Refuse text that carries a canary into any room but its own, and pause the room it was aimed at.
-    pub(super) fn check_canary(&self, who: &Principal, room: &str, text: &str) -> Result<()> {
+    /// Refuse text that carries a canary into any room but its own. Every hit is audited. The room it was aimed at is
+    /// paused only when `may_pause` says the caller's act would otherwise have been allowed there (#2337): a caller
+    /// that could not have written to the room must not be able to freeze it. It is asked only on a hit.
+    pub(super) fn check_canary(
+        &self,
+        who: &Principal,
+        (room, text): (&str, &str),
+        may_pause: &dyn Fn() -> bool,
+    ) -> Result<()> {
         for (key, home) in self.store.policy_list(CANARY)? {
             if home == room || !text.contains(key.trim_start_matches(CANARY)) {
                 continue;
             }
-            let now = self.now();
-            self.store.set_room_state(room, Some("tripped"), now)?;
-            let why = format!("a canary from {home} was posted by {}", who.member);
-            self.store
-                .record_audit(&NewAudit::new("tripwire", room, &why), now)?;
-            return Err(Error::Refused {
-                rule: "canary".into(),
-                reason: format!(
-                    "that text came from a room it must not leave; room {room} is paused until an admin reopens it; {NEXT_STEP}do not post it again; ask an admin to look and reopen room {room}",
-                    room = shown(room)
-                ),
-            });
+            return Err(self.trip(who, (room, &home), may_pause())?);
         }
         Ok(())
+    }
+
+    /// Record a canary hit and, when `pause`, stop the room; returns the refusal to give.
+    fn trip(&self, who: &Principal, (room, home): (&str, &str), pause: bool) -> Result<Error> {
+        let now = self.now();
+        let mut why = format!("a canary from {home} was posted by {}", who.member);
+        let reason = if pause {
+            self.store.set_room_state(room, Some("tripped"), now)?;
+            format!(
+                "that text came from a room it must not leave; room {room} is paused until an admin reopens it; {NEXT_STEP}do not post it again; ask an admin to look and reopen room {room}",
+                room = shown(room)
+            )
+        } else {
+            why.push_str("; the room was not paused: the caller may not write there");
+            format!(
+                "that text came from a room it must not leave; nothing was written and no room was paused; {NEXT_STEP}do not post it again; ask an admin to look"
+            )
+        };
+        self.store
+            .record_audit(&NewAudit::new("tripwire", room, &why), now)?;
+        Ok(Error::Refused {
+            rule: "canary".into(),
+            reason,
+        })
+    }
+
+    /// Whether `op`, a write that carries text, would be allowed in its room: the same stops, run, direct-message,
+    /// clearance and guard rules the act itself meets, without a second refusal record. A room that does not exist yet
+    /// also needs leave to make it, and a release needs clearance and a claim of the caller's own, because `authorize`
+    /// asks neither of a release. A check that fails to run counts as no.
+    pub(super) fn may_write(&self, who: &Principal, op: &Operation) -> bool {
+        let Some(room) = op.room() else {
+            return false;
+        };
+        if self.authorize_quietly(who, op).is_err() {
+            return false;
+        }
+        match op {
+            Operation::Release { path, .. } => self.holds_while_cleared(who, (room, path)),
+            _ => self.may_use_or_make(who, room),
+        }
+    }
+
+    fn may_use_or_make(&self, who: &Principal, room: &str) -> bool {
+        match self.is_new_room(room) {
+            Ok(false) => true,
+            Ok(true) => self
+                .authorize_quietly(who, &Operation::CreateRoom { room: room.into() })
+                .is_ok(),
+            Err(_) => false,
+        }
+    }
+
+    fn holds_while_cleared(&self, who: &Principal, (room, path): (&str, &str)) -> bool {
+        self.check_clearance(who, room).is_ok()
+            && self
+                .store
+                .claims(room, self.now())
+                .is_ok_and(|held| held.iter().any(|c| c.owner == who.member && c.path == path))
     }
 
     /// After a refusal: stop the member everywhere when it has run into the safety rules too often.
