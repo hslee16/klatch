@@ -89,6 +89,7 @@ mod room_capability;
 mod room_capability_first_member;
 mod room_grantor;
 mod room_require;
+mod room_require_seating;
 mod room_settings;
 mod runs;
 mod scrub;

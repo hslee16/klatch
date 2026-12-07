@@ -3,10 +3,13 @@
 //! lacks a required capability is refused, or admitted and recorded, by the mode. A caller that names no harness is
 //! the generic floor. A stored value this build cannot read (an unknown capability or mode, a hand-written key)
 //! refuses every joiner whatever the mode: unknown is never satisfied.
+//!
+//! The harness is judged on a join only, so in a `refuse` room no other call may put a member on the list: every call
+//! that would write a member row asks `check_seat` first (#2427). A member already on the list is not judged again.
 
 use super::*;
 use crate::domain::NEXT_STEP;
-use crate::harness::{Admission, Harness, Requirement, negotiate};
+use crate::harness::{Admission, Harness, Mode, Requirement, negotiate};
 use crate::store::NewRefusal;
 
 const SUFFIX: &str = "require";
@@ -74,6 +77,39 @@ impl<S: Store> Gateway<S> {
         self.store.join(room, &who.member, self.now())?;
         self.note_creation(who, room, created)?;
         Ok(admission)
+    }
+
+    /// Before a call that is not a join writes `who` a member row in `room` (a post, a read or a wait position, an
+    /// acknowledgement, a status, a mute): in a `refuse` room, and in one whose requirement this build cannot read,
+    /// only a member already on the list may, because only a join judged its harness (#2427). Refused with rule
+    /// `harness-capability`, recorded under `operation`. A member seated before the requirement was set stays.
+    pub(super) fn check_seat(
+        &self,
+        who: &Principal,
+        (room, operation): (&str, &str),
+    ) -> Result<()> {
+        let refusal = match self.room_requirement(room) {
+            Ok(None) => return Ok(()),
+            Ok(Some(req)) if req.mode == Mode::Flag => return Ok(()),
+            Ok(Some(_)) => Error::Refused {
+                rule: REFUSE_RULE.into(),
+                reason: format!(
+                    "room {room} requires harness capabilities, which are checked when a member joins, and you have not joined it; {NEXT_STEP}run `klatch join {room}` (a harness that lacks one is refused there)",
+                    room = shown(room)
+                ),
+            },
+            Err(e) => e,
+        };
+        if self
+            .store
+            .members(room)?
+            .iter()
+            .any(|m| m.name == who.member)
+        {
+            return Ok(());
+        }
+        self.note_refusal(who, (room, operation), &refusal);
+        Err(refusal)
     }
 
     /// The decision for one joiner, with its record. Called after the generic checks and before the member is stored.

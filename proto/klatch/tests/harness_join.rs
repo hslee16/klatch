@@ -357,3 +357,45 @@ fn serve_stdio_with_no_session_above_it_is_the_generic_floor() {
     let text = format!("{frames:?}");
     assert!(text.contains("generic"), "{text}");
 }
+
+/// Make `gated` a room with one message, then require `REQUIRE` of it.
+fn busy_gated_room(h: &Home) {
+    assert!(h.run("seed", &["post", "gated", "one"]).status.success());
+    require(h, "gated", REQUIRE);
+}
+
+/// #2427: `join` is refused, and no other command puts the same caller in the room instead.
+#[test]
+fn a_caller_refused_at_join_cannot_post_or_read_its_way_into_the_room() {
+    let h = Home::new();
+    busy_gated_room(&h);
+    h.fail("alice", &["join", "gated"]);
+    for args in [
+        &["post", "gated", "hi"][..],
+        &["read", "gated"],
+        &["wait", "gated", "--timeout", "1"],
+        &["status", "gated", "here"],
+        &["mute", "gated"],
+    ] {
+        let err = h.fail("alice", args);
+        assert!(err.contains("klatch join gated"), "{args:?}: {err}");
+    }
+    let who = h.run("seed", &["who", "gated"]);
+    let who = String::from_utf8_lossy(&who.stdout);
+    assert!(who.contains("seed") && !who.contains("alice"), "{who}");
+}
+
+/// #2427: a post is not judged by the harness itself, so a session that has the capability joins first.
+#[test]
+fn a_genuine_session_posts_in_a_gated_room_after_it_joined() {
+    let h = Home::new();
+    busy_gated_room(&h);
+    let fake = fake_home(&h);
+    let post = klatch_in_session(&h, &fake, None, "--discover post gated hi");
+    let (ok, text) = finish(session(&h, &fake, &post, "sess-post-1"));
+    assert!(!ok && text.contains("klatch join gated"), "{text}");
+    let join = klatch_in_session(&h, &fake, None, "--discover join gated");
+    let cmd = format!("{join} && {post}");
+    let (ok, text) = finish(session(&h, &fake, &cmd, "sess-post-1"));
+    assert!(ok, "{text}");
+}
