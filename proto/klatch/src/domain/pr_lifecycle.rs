@@ -6,7 +6,8 @@
 //!
 //! `merged: #N` ends the PR only from a sender that confirms it (an integrator, the human or a credentialed member,
 //! #2034). From anyone else it is a claim: the PR stays open and its line says "merged claimed by NAME, not confirmed".
-//! A release note that says merged follows the same rule, applied by the gateway to the releaser (#2118).
+//! A release note that says merged follows the same rule, applied by the gateway to the releaser (#2118). Only a
+//! releaser that could confirm replaces or removes such a note, and a later `pr:` word makes it history (#2443).
 
 use crate::domain::hook::clip;
 use crate::domain::parked::span;
@@ -101,6 +102,20 @@ pub(super) fn number_of(text: &str) -> Option<(u64, &str)> {
 /// Whether a release note says the PR is over.
 pub fn is_merged_note(note: &str) -> bool {
     note.trim_start().to_lowercase().starts_with("merged")
+}
+
+/// When PR `number` was last said to be open by a `pr:` word in `messages`.
+pub fn last_opened(messages: &[Message], number: u64) -> Option<i64> {
+    messages
+        .iter()
+        .filter(|m| {
+            m.body
+                .strip_prefix(PR_PREFIX)
+                .and_then(number_of)
+                .is_some_and(|(n, _)| n == number)
+        })
+        .map(|m| m.ts)
+        .max()
 }
 
 /// The pull requests in `messages` that were opened and not ended, oldest first. `confirms` says which `merged:`

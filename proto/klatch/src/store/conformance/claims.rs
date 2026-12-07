@@ -348,3 +348,55 @@ pub fn a_release_note_keeps_how_its_releaser_was_attributed<S: Store>(make: fn()
         .unwrap();
     assert_eq!(attribution(&s), Attribution::Unattributed);
 }
+pub fn a_merged_note_of_a_pr_is_changed_only_by_a_confirming_release<S: Store>(make: fn() -> S) {
+    let s = make();
+    let last = |s: &S, path: &str| {
+        s.last_release("r", path)
+            .unwrap()
+            .map(|n| (n.owner, n.note, n.ts))
+    };
+    let kept = Some(("bob".to_string(), "merged".to_string(), 5));
+    take(&s, ("r", "bob"), "pr:7", Lease::new(0, 100));
+    s.release_with(&Release::new(("r", "bob"), "pr:7", "merged"), 5)
+        .unwrap();
+    // neither a claim by the same name, nor a release with another note or none, touches it
+    take(&s, ("r", "bob"), "pr:7", Lease::new(10, 100));
+    assert_eq!(last(&s, "pr:7"), kept);
+    s.release_with(&Release::new(("r", "bob"), "pr:7", ""), 15)
+        .unwrap();
+    assert_eq!(last(&s, "pr:7"), kept);
+    take(&s, ("r", "carol"), "pr:7", Lease::new(20, 100));
+    // a PR opened no later than the note does not make it history
+    s.release_with(
+        &Release::new(("r", "carol"), "pr:7", "handing off").opened(Some(5)),
+        25,
+    )
+    .unwrap();
+    assert_eq!(last(&s, "pr:7"), kept);
+    assert!(
+        s.claims("r", 26).unwrap().is_empty(),
+        "the claim is released"
+    );
+    // one opened after it does
+    take(&s, ("r", "carol"), "pr:7", Lease::new(30, 100));
+    s.release_with(
+        &Release::new(("r", "carol"), "pr:7", "merged").opened(Some(6)),
+        35,
+    )
+    .unwrap();
+    assert_eq!(
+        last(&s, "pr:7"),
+        Some(("carol".to_string(), "merged".to_string(), 35))
+    );
+    // a confirming release removes it
+    take(&s, ("r", "ivy"), "pr:7", Lease::new(40, 100));
+    s.release_with(&Release::new(("r", "ivy"), "pr:7", "").confirming(true), 45)
+        .unwrap();
+    assert_eq!(last(&s, "pr:7"), None);
+    // a path that is not a PR keeps the old rule
+    take(&s, ("r", "bob"), "p", Lease::new(50, 100));
+    s.release_with(&Release::new(("r", "bob"), "p", "merged"), 55)
+        .unwrap();
+    take(&s, ("r", "bob"), "p", Lease::new(60, 100));
+    assert_eq!(last(&s, "p"), None);
+}
