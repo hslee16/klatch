@@ -19,6 +19,14 @@ class PythonCodeIsNotAPath(unittest.TestCase):
         n, v = self.scan(bash("python3 << 'EOF'\nimport re\nm = re.match(r'([A-Z]+)([/-]?)(\\d+)', 'AB-12')\nEOF\n"))
         self.assertEqual(v, [])
 
+    def test_an_ellipsis_in_a_string_is_clean(self):
+        n, v = self.scan(bash("python3 -c \"print('Testing render()...')\nprint('wait...')\""))
+        self.assertEqual(v, [])
+
+    def test_a_parent_directory_token_is_still_flagged(self):
+        n, v = self.scan(bash("cat ../other/x.txt"))
+        self.assertEqual(len(v), 1)
+
     def test_a_bare_double_slash_search_root_is_still_flagged(self):
         n, v = self.scan(bash("find // -name '*.dat'"))
         self.assertEqual(len(v), 1)

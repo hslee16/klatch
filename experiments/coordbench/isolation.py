@@ -30,7 +30,7 @@ import streamshape
 
 VAR_PREFIX = r"(?:~|\$\{?HOME\}?|\$\{?TMPDIR\}?)"
 _TAIL = r"""(?:/[^\s'"`;,()<>|&\\*?]*)"""
-PATH_RE = re.compile(r"(?<![\w./~$:-])(%s%s*|\.\.%s*|\.%s+|%s+)" % (VAR_PREFIX, _TAIL, _TAIL, _TAIL, _TAIL))
+PATH_RE = re.compile(r"(?<![\w./~$:-])(%s%s*|\.\.(?!\.)%s*|\.%s+|%s+)" % (VAR_PREFIX, _TAIL, _TAIL, _TAIL, _TAIL))
 SEGMENT_RE = re.compile(r"&&|\|\||;|\n|\|")
 HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
 _PS = r"(?:ps|pgrep|lsof|pstree|pidof)"
