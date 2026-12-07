@@ -1,0 +1,1 @@
+- serde_json is updated to 1.0.157, which fixes a stack overflow when parsing untrusted JSON (RUSTSEC-2026-0650) (#2321).
