@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests for proto/scripts/project-history (#2307). relore, relored, curl, security and createdb are FAKES that log how
-# they were called. No network, no database, no keychain.
+# Tests for proto/scripts/project-history (#2307) and project-history-links (#2319). relore, relored, curl, security and
+# createdb are FAKES that log how they were called; the links step also gets a fake relore package and a throwaway git
+# repository. No network, no database, no keychain.
 # the ok/bad one-liners and the trap handler are the house test style
 # shellcheck disable=SC2015,SC2329
 set -uo pipefail
@@ -25,6 +26,10 @@ echo "relored $* | gh=${GITHUB_TOKEN:-} ro=${RELORE_GITHUB_TOKEN:-} db=${RELORE_
 if [ "$1" = serve ]; then : > "$FAKE_UP"; exec -a relored-serve sleep 30; fi
 [ "${RELORE_GITHUB_TOKEN:-}" != github_pat_bad ]
 SH
+cat > "$bin/python" <<'SH'
+#!/bin/sh
+echo "python $* | gh=${GITHUB_TOKEN:-} ro=${RELORE_GITHUB_TOKEN:-} db=${RELORE_DATABASE_URL:-}" >> "$FAKE_LOG"
+SH
 cat > "$shim/curl" <<'SH'
 #!/bin/sh
 [ -e "$FAKE_UP" ]
@@ -34,7 +39,7 @@ cat > "$shim/security" <<'SH'
 [ -n "$FAKE_KEYCHAIN" ] && { echo "$FAKE_KEYCHAIN"; exit 0; }
 exit 44
 SH
-chmod +x "$bin/relore" "$bin/relored" "$shim/curl" "$shim/security"
+chmod +x "$bin/relore" "$bin/relored" "$bin/python" "$shim/curl" "$shim/security"
 
 run() { # args...; FAKE_KEYCHAIN from the caller
   : > "$log"
@@ -67,6 +72,11 @@ FAKE_KEYCHAIN=read-only-token run refresh; rc=$?
 [ "$rc" = 0 ] && has 'relored backfill --repo hslee16/klatch --no-graphql --no-authority | gh= ro=read-only-token db=postgresql+psycopg://localhost/klatch_relore' \
   && ok "the first refresh backfills over REST only, with the read-only token only" || bad "backfill (rc=$rc)"
 has 'relored clone --repo hslee16/klatch' && has "clones=$home/clones" && ok "refresh updates the working clone" || bad "clone"
+links_call="project-history-links --repo hslee16/klatch --clone $home/clones/hslee16__klatch | gh= ro= db=postgresql+psycopg://localhost/klatch_relore"
+has "$links_call" && [ "$(grep -n 'relored clone' "$log" | cut -d: -f1)" -lt "$(grep -n 'project-history-links' "$log" | cut -d: -f1)" ] \
+  && ok "refresh links pull requests from the updated clone, with no token" || bad "refresh links"
+run links; rc=$?
+[ "$rc" = 0 ] && has "$links_call" && ! has 'relored ' && ok "links runs alone and needs no token" || bad "links verb (rc=$rc)"
 FAKE_KEYCHAIN=read-only-token run refresh
 has 'relored poll --repo hslee16/klatch --once' && ! has 'backfill' && ok "a later refresh polls instead" || bad "poll"
 
@@ -74,6 +84,118 @@ pid="$(cat "$home/serve.pid" 2> /dev/null)"
 run down; rc=$?
 [ "$rc" = 0 ] && [ -n "$pid" ] && [ ! -e "$home/serve.pid" ] && ! kill -0 "$pid" 2> /dev/null \
   && ok "down stops the daemon and removes the pid file" || bad "down (rc=$rc)"
+
+# --- links (#2319): the changed files and commits of merged pull requests, read from the clone's own merge commits.
+fake="$work/fakepkg"; mkdir -p "$fake/relore/store" "$fake/relore/ingest"
+: > "$fake/relore/__init__.py"; : > "$fake/relore/store/__init__.py"; : > "$fake/relore/ingest/__init__.py"
+cat > "$fake/relore/store/dialect.py" <<'PY'
+import contextlib
+
+
+class Engine:
+    @contextlib.contextmanager
+    def begin(self):
+        yield None
+
+    connect = begin
+
+
+def make_engine(url):
+    return Engine()
+PY
+cat > "$fake/relore/store/repository.py" <<'PY'
+import json
+import os
+
+STATE = os.environ["FAKE_INDEX"]
+
+
+def _load():
+    with open(STATE) as handle:
+        return json.load(handle)
+
+
+def merged_pr_numbers(conn, repo):
+    return _load()["merged"]
+
+
+def staged_object_ids(conn, repo, kind):
+    assert kind == "pr_details"
+    return set(_load()["staged"])
+
+
+def stage_raw(conn, repo, rows):
+    state = _load()
+    for row in rows:
+        state["staged"][str(row["thread_number"])] = row
+    with open(STATE, "w") as handle:
+        json.dump(state, handle, default=str)
+
+
+def get_authority(conn, repo):
+    return {}
+PY
+cat > "$fake/relore/ingest/index_thread.py" <<'PY'
+import os
+
+
+def derive_thread(conn, repo, number, *, authority=None):
+    with open(os.environ["FAKE_INDEX"] + ".derived", "a") as handle:
+        handle.write(f"{number}\n")
+PY
+
+src="$work/src"
+g() { git -C "$src" -c user.name=t -c user.email=t@t.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+put() { mkdir -p "$(dirname "$src/$1")"; printf '%s\n' "$2" > "$src/$1"; g add -A; g commit -qm "${3:-change $1}"; }
+git init -q -b main "$src"
+put gate "one"; put old-name "$(seq 1 40)"; put doomed "x"
+# PR 7: add, modify, rename, delete, a path with a space; its branch also merges main, whose file is not the PR's
+g switch -qc seven
+put gate "two" "seven: gate (#999)"
+g mv old-name new-name; g commit -qm "seven: rename"
+g rm -q doomed; g commit -qm "seven: delete"
+put "dir/a file" "y" "seven: add"
+# a merge subject that is not on main's first parent names no pull request of main
+g switch -qc inner; put inner-file "i" "inner work"; g switch -q seven
+g merge -q --no-ff inner -m "Merge pull request #8 from o/inner"
+g switch -q main; put main-only "m"
+g switch -q seven; g merge -q --no-ff main -m "Merge main into seven"
+g switch -q main; g merge -q --no-ff seven -m "Merge pull request #7 from o/seven"
+# 12 merged on main, but the index does not know it as a merged pull request
+g switch -qc twelve; put twelve-file "t"; g switch -q main; g merge -q --no-ff twelve -m "Merge pull request #12 from o/twelve"
+
+index="$work/index.json"
+printf '{"merged": [7, 8, 9], "staged": {}}\n' > "$index"
+links() {
+  env PYTHONPATH="$fake" PYTHONDONTWRITEBYTECODE=1 FAKE_INDEX="$index" RELORE_DATABASE_URL=fake:// \
+    python3 "$here/project-history-links" --repo o/r --clone "${1:-$src}" > "$work/out" 2>&1
+}
+staged() { # python expression over s (the staged rows by number)
+  python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1]))["staged"]; sys.exit(0 if eval(sys.argv[2]) else 1)' "$index" "$1" 2> /dev/null
+}
+node='s["7"]["payload"]'
+
+links; rc=$?
+[ "$rc" = 0 ] && staged 'list(s) == ["7"] and s["7"]["object_type"] == "pr_details" and s["7"]["object_id"] == "7"' \
+  && ok "only a merged pull request with its merge on main's first parent is staged" || bad "staged set (rc=$rc)"
+staged "{(f['path'], f['changeType']) for f in ${node}['files']['nodes']} == {('gate','MODIFIED'), ('new-name','RENAMED'), ('doomed','DELETED'), ('dir/a file','ADDED'), ('inner-file','ADDED')}" \
+  && ok "the changed files are what the merge brought to main" || bad "files"
+staged "${node}['changedFiles'] == 5 == ${node}['files']['totalCount']" && ok "the file count is recorded" || bad "count"
+want="$({ g log --format=%H 'main^1^1..main^1^2'; g rev-parse 'main^1'; } | sed "s/.*/'&',/" | tr -d '\n')"
+staged "{c['commit']['oid'] for c in ${node}['commits']['nodes']} == {$want}" \
+  && ok "the commits are the branch's and the merge itself" || bad "commits"
+staged "'seven: gate (#999)' in [c['commit']['messageHeadline'] for c in ${node}['commits']['nodes']]" \
+  && ok "each commit carries its subject" || bad "subjects"
+[ "$(cat "$index.derived")" = 7 ] && ok "a staged pull request is derived again" || bad "derive"
+grep -F 'linked 1 pull request' "$work/out" > /dev/null && grep -F '2 merged ones have no merge commit' "$work/out" > /dev/null \
+  && ok "it says what it linked and what it could not" || bad "report: $(cat "$work/out")"
+
+: > "$index.derived"
+links; rc=$?
+[ "$rc" = 0 ] && [ ! -s "$index.derived" ] && ok "a second run stages and derives nothing" || bad "rerun (rc=$rc)"
+
+links "$work/no-such-clone"; rc=$?
+[ "$rc" != 0 ] && grep -F 'no-such-clone' "$work/out" > /dev/null && ok "a missing clone is an error" || bad "missing clone (rc=$rc)"
 
 # --- token: a person's step. The keychain is a file here, `open` and GitHub are fakes.
 cat > "$shim/security" <<'SH'

@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Link merged pull requests to their changed files and commits in the local history index (#2319).
+
+relore collects both over GraphQL only, which this repository does not use. For a merged pull request they are already in
+git: `main` merges every one with a "Merge pull request #N" commit. This reads those from the daemon's clone, stages them
+in the shape relore's own per-pull-request pass uses, and derives the threads again. No network and no token.
+
+Not covered: open pull requests, review bodies, and pull requests that reached main without their own merge commit.
+Run by `project-history refresh` and `project-history links`, with the interpreter relore is installed in.
+"""
+
+import argparse
+import datetime
+import os
+import re
+import subprocess
+
+from relore.ingest.index_thread import derive_thread
+from relore.store import repository
+from relore.store.dialect import make_engine
+
+MERGE_SUBJECT = re.compile(r"Merge pull request #(\d+) from ")
+CHANGE_TYPES = {"A": "ADDED", "M": "MODIFIED", "D": "DELETED", "R": "RENAMED", "C": "COPIED", "T": "CHANGED"}
+
+
+def git(clone, *args):
+    out = subprocess.run(["git", "-C", clone, *args], check=True, stdout=subprocess.PIPE)
+    return out.stdout.decode("utf-8", "replace")
+
+
+def merges(clone):
+    """{number: merge sha} for the pull request merges on the first-parent chain, newest winning."""
+    found = {}
+    for line in git(clone, "log", "--first-parent", "--merges", "--format=%H %s", "HEAD").splitlines():
+        sha, _, subject = line.partition(" ")
+        match = MERGE_SUBJECT.match(subject)
+        if match:
+            found.setdefault(int(match.group(1)), sha)
+    return found
+
+
+def changed_files(clone, merge):
+    """What the merge brought to its first parent; a rename is listed under its new path."""
+    fields = iter(git(clone, "diff", "--name-status", "-z", "-M", f"{merge}^1", merge, "--").split("\0"))
+    files = []
+    for status in fields:
+        if not status:
+            continue
+        path = next(fields)
+        if status[0] in "RC":
+            path = next(fields)
+        files.append({"path": path, "changeType": CHANGE_TYPES.get(status[0], "CHANGED")})
+    return files
+
+
+def commits(clone, merge):
+    """The branch's commits, and the merge itself so a line changed while merging resolves too."""
+    text = git(clone, "log", "-z", "--format=%H %s", f"{merge}^1..{merge}")
+    nodes = []
+    for record in filter(None, text.split("\0")):
+        sha, _, subject = record.partition(" ")
+        nodes.append({"commit": {"oid": sha, "messageHeadline": subject}})
+    return nodes
+
+
+def detail(clone, number, merge):
+    files = changed_files(clone, merge)
+    log = commits(clone, merge)
+    return {
+        "number": number,
+        "changedFiles": len(files),
+        "files": {"totalCount": len(files), "nodes": files},
+        "commits": {"totalCount": len(log), "nodes": log},
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--clone", required=True)
+    args = parser.parse_args()
+
+    on_main = merges(args.clone)
+    engine = make_engine(os.environ["RELORE_DATABASE_URL"])
+    with engine.connect() as conn:
+        merged = repository.merged_pr_numbers(conn, args.repo)
+        staged = repository.staged_object_ids(conn, args.repo, "pr_details")
+        authority = repository.get_authority(conn, args.repo)
+    # A merged diff is final, so each pull request is read once.
+    todo = [number for number in merged if str(number) not in staged]
+    linked = [number for number in todo if number in on_main]
+    for number in linked:
+        row = {
+            "repo": args.repo,
+            "object_type": "pr_details",
+            "object_id": str(number),
+            "thread_number": number,
+            "payload": detail(args.clone, number, on_main[number]),
+            "fetched_at": datetime.datetime.now(datetime.timezone.utc),
+            "github_updated_at": None,
+        }
+        # one transaction each: a stopped run never leaves a staged pull request underived
+        with engine.begin() as conn:
+            repository.stage_raw(conn, args.repo, [row])
+            derive_thread(conn, args.repo, number, authority=authority)
+    print(f"linked {len(linked)} pull requests to their files and commits")
+    if len(todo) > len(linked):
+        print(f"{len(todo) - len(linked)} merged ones have no merge commit on main in this clone; not linked")
+
+
+if __name__ == "__main__":
+    main()
