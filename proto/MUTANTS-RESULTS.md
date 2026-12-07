@@ -290,7 +290,7 @@ Caught or timed out of the viable mutants: 133 of 145 = 92%.
 The survivors were ticketed in #2312 and handled afterwards (PRs #2315, #2316, #2317), each test checked by applying the mutant by hand
 (a targeted cargo-mutants run was not usable: its baseline hit a load-sensitive flake, #2314, and with `--lib` it timed every mutant out):
 
-- `opens_encrypted_store` (5 survivors): covered by a test, killed on each mutant tried.
+- `opens_encrypted_store` (4 survivors): covered by a test, killed on each mutant tried.
 - `backup_before_migration` (3 survivors): covered by two tests (a name collision, an unwritable directory).
 - `peer_runs_claude_code` (2 survivors): covered by two child-process tests.
 - `open_keyed` guard `next != key` made always true: **equivalent**. With equal keys the second open fails as the first did and the
