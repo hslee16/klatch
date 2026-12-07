@@ -8,14 +8,20 @@ impl<S: Store> Gateway<S> {
     /// Refuse `refs` that are malformed or over a cap (`invalid`, never cut), that carry a credential, that match the
     /// secret, canary or private-term rules a message body meets (every value, label and snippet is judged as message
     /// text is). These read no store state that tells what exists, so they run first, as the body's own rules do, and
-    /// a canary or credential in a ref trips the room and feeds the breaker whoever asks. The label check
+    /// a canary or credential in a ref is recorded and feeds the breaker whoever asks; a canary pauses the room only
+    /// for a caller that could have posted the ask there (#2337). `at` is the room and the ask's body. The label check
     /// (`check_refs_label`) reads the store for what exists and runs only after authorization and throttling (#1599).
     pub(super) fn check_refs_before_post(
         &self,
         who: &Principal,
-        room: &str,
+        (room, body): (&str, &str),
         refs: &[AskRef],
     ) -> Result<()> {
+        let op = Operation::Post {
+            room: room.into(),
+            body: body.into(),
+        };
+        let may_pause = || self.may_write(who, &op);
         crate::domain::check_refs(refs).map_err(|problem| match problem {
             RefProblem::Invalid(why) => Error::Invalid(why),
             RefProblem::Credential(why) => {
@@ -32,7 +38,7 @@ impl<S: Store> Gateway<S> {
                 .into_iter()
                 .flatten()
             {
-                self.refuse_text(who, (room, "post"), text)?;
+                self.refuse_text(who, (room, "post"), (text, &may_pause))?;
             }
         }
         Ok(())

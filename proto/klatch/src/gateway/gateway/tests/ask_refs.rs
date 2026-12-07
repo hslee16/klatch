@@ -438,7 +438,7 @@ fn an_over_budget_member_gets_the_same_refusal_for_a_hit_and_a_miss() {
 }
 
 #[test]
-fn a_canary_in_a_ref_snippet_trips_the_room_even_for_a_member_who_was_removed() {
+fn a_canary_in_a_ref_snippet_from_a_removed_member_is_refused_and_recorded_but_pauses_nothing() {
     let g = open();
     for p in ["alice", "bob"] {
         g.admin_set_clearance(&admin(), p, "private").unwrap();
@@ -463,8 +463,6 @@ fn a_canary_in_a_ref_snippet_trips_the_room_even_for_a_member_who_was_removed() 
         .post_ask(&bob(), ("town", "seeking: x", None), None, &[with])
         .unwrap_err();
     assert_eq!(rule_of(e), "canary");
-    assert_eq!(
-        g.store.room_state("town").unwrap().as_deref(),
-        Some("tripped")
-    );
+    assert_eq!(g.store.room_state("town").unwrap(), None);
+    assert_eq!(g.admin_refusals(&admin(), 1).unwrap()[0].rule, "canary");
 }

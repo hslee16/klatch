@@ -236,7 +236,7 @@ impl<S: Store> Gateway<S> {
         let room = post.0;
         if !refs.is_empty() {
             check_room(room)?;
-            self.check_refs_before_post(who, room, refs)?;
+            self.check_refs_before_post(who, (room, post.1), refs)?;
         }
         // the label check on refs runs inside `post_with_refs`, after authorization and throttling: it judges a
         // message or room ref by the label of the room that holds it, and its answer must never reach a caller that is
@@ -282,17 +282,16 @@ impl<S: Store> Gateway<S> {
             ));
         }
         self.check_post_size(body)?;
-        self.refuse_text(who, (room, "post"), body)?;
+        let op = Operation::Post {
+            room: room.into(),
+            body: body.into(),
+        };
+        let may_pause = || self.may_write(who, &op);
+        self.refuse_text(who, (room, "post"), (body, &may_pause))?;
         if let Some(payload) = handoff.and_then(|h| h.payload) {
-            self.refuse_text(who, (room, "post"), payload)?;
+            self.refuse_text(who, (room, "post"), (payload, &may_pause))?;
         }
-        self.authorize(
-            who,
-            &Operation::Post {
-                room: room.into(),
-                body: body.into(),
-            },
-        )?;
+        self.authorize(who, &op)?;
         let created = self.check_creation(who, room)?;
         let label = self.post_label(who, room, label)?;
         self.check_budget(who, room, body)?;

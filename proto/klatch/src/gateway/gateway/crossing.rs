@@ -64,7 +64,8 @@ impl<S: Store> Gateway<S> {
                 to = shown(to)
             )));
         }
-        self.refuse_text(who, (to, "crossing"), &item.text)?;
+        let may_pause = || self.may_write(who, &post_op(to));
+        self.refuse_text(who, (to, "crossing"), (&item.text, &may_pause))?;
         let new = NewReview::new(from, seq, &to_label, "crossing").crossing(to, &who.member);
         // counted and queued in one store transaction, so concurrent processes of one member cannot both take the
         // last place
@@ -178,7 +179,8 @@ impl<S: Store> Gateway<S> {
             return Ok(blocked("gone"));
         };
         let asker = Principal::unattributed(&q.requester);
-        if let Err(e) = self.refuse_text(&asker, (&q.to_room, "crossing"), &text) {
+        // the request was authorized when it was made and the text is on its way into the room, so a hit pauses it
+        if let Err(e) = self.refuse_text(&asker, (&q.to_room, "crossing"), (&text, &|| true)) {
             return Ok(blocked(category_of(&e)));
         }
         let label = self.room_label(&q.to_room)?;
