@@ -268,12 +268,12 @@ fn arranged(entries: Vec<QueueEntry>) -> Vec<QueueEntry> {
 
 /// The queue in `messages`: active entries in the order they were enqueued with their positions, then the last
 /// `QUEUE_ENDED_SHOWN` ended ones, newest first. `trusted` says which senders may post the state words (the integrator
-/// role and the human); `confirms` says which other senders' `merged:` word also ends a PR (credentialed members,
-/// #2034). The owner is left unset.
+/// role and the human); `confirms` says which other `merged:` messages also end a PR (verified messages of credentialed
+/// members, #2034 and #2338). The owner is left unset.
 pub fn merge_queue(
     messages: &[Message],
     trusted: &dyn Fn(&str) -> bool,
-    confirms: &dyn Fn(&str) -> bool,
+    confirms: &dyn Fn(&Message) -> bool,
 ) -> Vec<QueueEntry> {
     let mut ordered: Vec<&Message> = messages.iter().collect();
     ordered.sort_by_key(|m| m.seq);
@@ -286,7 +286,7 @@ pub fn merge_queue(
             apply_ready(&mut entries, number, m);
         } else if let Some(i) = entries.iter().position(|e| e.number == number) {
             let vouched = trusted(&m.sender);
-            let confirms = vouched || confirms(&m.sender);
+            let confirms = vouched || confirms(m);
             apply_state(
                 &mut entries,
                 i,

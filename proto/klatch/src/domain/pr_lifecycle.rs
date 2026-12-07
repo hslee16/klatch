@@ -103,9 +103,9 @@ pub fn is_merged_note(note: &str) -> bool {
     note.trim_start().to_lowercase().starts_with("merged")
 }
 
-/// The pull requests in `messages` that were opened and not ended, oldest first. `confirms` says which senders' `merged:`
-/// word ends a PR; from anyone else it is only recorded on the PR as a claim (#2034). The holder is left unset.
-pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&str) -> bool) -> Vec<OpenPr> {
+/// The pull requests in `messages` that were opened and not ended, oldest first. `confirms` says which `merged:`
+/// messages end a PR (the whole message, so its attribution counts and not only its sender's name, #2338); from anyone else it is only recorded on the PR as a claim (#2034). The holder is left unset.
+pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&Message) -> bool) -> Vec<OpenPr> {
     let mut ordered: Vec<&Message> = messages.iter().collect();
     ordered.sort_by_key(|m| m.seq);
     let mut prs: Vec<OpenPr> = Vec::new();
@@ -115,7 +115,7 @@ pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&str) -> bool) -> Vec<Op
                 prs.push(OpenPr::new(number, &m.sender, title, m.ts));
             }
         } else if let Some((number, _)) = m.body.strip_prefix(MERGED_PREFIX).and_then(number_of) {
-            if confirms(&m.sender) {
+            if confirms(m) {
                 prs.retain(|p| p.number != number);
             } else if let Some(p) = prs.iter_mut().find(|p| p.number == number) {
                 p.merged_claim.get_or_insert_with(|| m.sender.clone());
@@ -137,7 +137,7 @@ mod tests {
 
     /// `open_prs` with the confirming senders above (this shadows the glob import on purpose).
     fn open_prs(messages: &[Message]) -> Vec<OpenPr> {
-        super::open_prs(messages, &confirms)
+        super::open_prs(messages, &|m| confirms(&m.sender))
     }
 
     fn msg(seq: i64, sender: &str, body: &str, ts: i64) -> Message {

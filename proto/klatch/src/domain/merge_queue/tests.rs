@@ -32,8 +32,8 @@ fn trusted(who: &str) -> bool {
 }
 
 /// `carol` holds a live credential: her `merged:` word confirms, and nothing else of hers counts (#2034).
-fn credentialed(who: &str) -> bool {
-    who == "carol"
+fn credentialed(m: &Message) -> bool {
+    m.sender == "carol"
 }
 
 fn queue(entries: &[(&str, &str)]) -> Vec<QueueEntry> {
