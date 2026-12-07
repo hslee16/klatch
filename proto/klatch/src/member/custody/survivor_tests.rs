@@ -508,3 +508,51 @@ fn a_key_proves_an_encrypted_store_only_when_it_really_opens_one() {
         "a key that does not open the store"
     );
 }
+
+#[test]
+fn a_backup_never_overwrites_an_earlier_one_made_in_the_same_second() {
+    let d = scratch("backup-collision");
+    let db = d.join("klatch.db");
+    std::fs::write(&db, b"SQLite format 3\0 the plaintext original").unwrap();
+    // the names are `<db>.plaintext-backup-<unix seconds>-<n>`: take slot 0 for the seconds around now, so the
+    // call meets a collision whichever second it runs in
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let slot = |stamp: u64, n: u32| d.join(format!("klatch.db.plaintext-backup-{stamp}-{n}"));
+    for stamp in now - 1..=now + 2 {
+        std::fs::write(slot(stamp, 0), b"an earlier backup").unwrap();
+    }
+    backup_before_migration(&db).expect("a taken name is skipped, not an error");
+    for stamp in now - 1..=now + 2 {
+        assert_eq!(
+            std::fs::read(slot(stamp, 0)).unwrap(),
+            b"an earlier backup",
+            "an earlier backup was overwritten"
+        );
+    }
+    let made = (now - 1..=now + 2)
+        .filter(|s| slot(*s, 1).exists())
+        .map(|s| std::fs::read(slot(s, 1)).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        made,
+        vec![b"SQLite format 3\0 the plaintext original".to_vec()]
+    );
+}
+
+#[test]
+fn a_backup_that_cannot_be_written_says_so_instead_of_trying_other_names() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("backup-denied");
+    let db = d.join("klatch.db");
+    std::fs::write(&db, b"SQLite format 3\0 the plaintext original").unwrap();
+    std::fs::set_permissions(&*d, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let r = backup_before_migration(&db);
+    std::fs::set_permissions(&*d, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let msg = r
+        .expect_err("a read-only directory takes no backup")
+        .to_string();
+    assert!(msg.contains("could not make the backup"), "{msg}");
+}
