@@ -16,6 +16,7 @@ impl<S: Store> Gateway<S> {
                 muted,
             },
         )?;
+        self.check_seat(who, (room, "mute"))?;
         let created = self.check_creation(who, room)?;
         self.store
             .set_muted(Seat::new(room, &who.member), muted, self.now())?;
@@ -35,6 +36,7 @@ impl<S: Store> Gateway<S> {
         if self.is_new_room(room)? || (!advance && self.is_librarian(&who.member)?) {
             return self.peek_quietly(who, room);
         }
+        self.check_seat(who, (room, "read"))?;
         let seen = Self::without_canary(self.store.read(at, advance, self.now())?);
         self.mark_advisory(room, seen)
     }
@@ -47,6 +49,7 @@ impl<S: Store> Gateway<S> {
         if self.is_new_room(room)? {
             return Ok(Vec::new());
         }
+        self.check_seat(who, (room, "read"))?;
         let at = Seat::new(room, &who.member);
         let now = self.now();
         let unread: Vec<Message> = self
@@ -98,6 +101,7 @@ impl<S: Store> Gateway<S> {
         if self.is_new_room(room)? || self.is_librarian(&who.member)? {
             return self.peek_quietly(who, room);
         }
+        self.check_seat(who, (room, "read"))?;
         let seen = Self::without_canary(
             self.store
                 .wait_poll(Seat::new(room, &who.member), self.now())?,
@@ -120,6 +124,7 @@ impl<S: Store> Gateway<S> {
         let unread = if self.is_new_room(room)? || self.is_librarian(&who.member)? {
             self.store.look(Seat::new(room, &who.member), self.now())?
         } else {
+            self.check_seat(who, (room, "read"))?;
             self.store
                 .wake_poll(Seat::new(room, &who.member), self.now())?
         };
@@ -153,6 +158,7 @@ impl<S: Store> Gateway<S> {
         if self.is_new_room(room)? || self.is_librarian(&who.member)? {
             return Ok(());
         }
+        self.check_seat(who, (room, "read"))?;
         let now = self.now();
         let told: Vec<i64> = self
             .untold_escalations(room, &who.member, 2)?
@@ -177,6 +183,7 @@ impl<S: Store> Gateway<S> {
         if self.is_new_room(room)? || self.is_librarian(&who.member)? {
             return Ok(());
         }
+        self.check_seat(who, (room, "read"))?;
         self.store
             .wait_seen(Seat::new(room, &who.member), Seq(seq), self.now())
     }
@@ -261,6 +268,7 @@ impl<S: Store> Gateway<S> {
         if self.is_new_room(room)? {
             return Ok(());
         }
+        self.check_seat(who, (room, "ack"))?;
         self.store
             .advance_cursor(Seat::new(room, &who.member), Seq(seq), self.now())
     }
