@@ -249,15 +249,15 @@ impl<S: Store> Gateway<S> {
         self.store.head(room)
     }
 
-    /// Acknowledge messages up to `seq`: moves the caller's read cursor forward, never past the head. A room that was
-    /// never made has nothing to acknowledge and gets no member row (#2339).
+    /// Acknowledge messages up to `seq`: moves the caller's read cursor forward, never past the head. It writes a
+    /// member row, so it has the same admission as `head`: the stops, the run, the direct-message pair and the
+    /// clearance, then the guard (#2341). A closed room stays readable and can be acknowledged. A room that was never
+    /// made has nothing to acknowledge and gets no member row (#2339).
     pub fn ack(&self, who: &Principal, room: &str, seq: i64) -> Result<()> {
-        check_member(who)?;
-        check_room(room)?;
         if seq < 0 {
             return Err(Error::Invalid("bad acknowledgement".into()));
         }
-        self.check_guard(who, &Operation::Ack { room: room.into() })?;
+        self.admit(who, room, Operation::Ack { room: room.into() })?;
         if self.is_new_room(room)? {
             return Ok(());
         }

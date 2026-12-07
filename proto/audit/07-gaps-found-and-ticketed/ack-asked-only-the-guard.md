@@ -1,0 +1,1 @@
+| `Gateway::ack` asked only the guard: no stops, no run check, no `dm-members`, no clearance, so an `ack` frame could list a third member in a direct message or give a removed member its seat back (fixed here, #2341) | #2341 |
