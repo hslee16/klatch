@@ -12,7 +12,7 @@ pub(super) fn all() -> Vec<Scenario> {
             run: status,
         },
         Scenario {
-            name: "who_shows_each_members_mode_and_the_wake_path_that_mode_gets",
+            name: "who_shows_each_members_mode_and_claims_no_wake_route",
             origin: "#677, #552",
             layer: "functional",
             run: who_mode,
@@ -101,17 +101,17 @@ fn who_mode(w: &World) -> Res {
     let out = w.ok("quiet", &["who", "r"])?;
     has(
         &line_of(&out, "fast"),
-        "mode: bypassPermissions (wake: hook)",
-        "a bypassing member is woken by its hook",
+        "mode: bypassPermissions (wake: not verified)",
+        "no wake route is claimed for a bypassing member",
     )?;
     has(
         &line_of(&out, "careful"),
-        "mode: default (wake: nudge)",
-        "a prompting member may be nudged",
+        "mode: default (wake: not verified)",
+        "nor for a prompting member",
     )?;
     has(
         &line_of(&out, "quiet"),
-        "mode: unknown (wake: hook)",
+        "mode: unknown (wake: not verified)",
         "a member whose hooks never ran",
     )?;
     Ok(vec![])

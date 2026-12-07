@@ -434,18 +434,18 @@ fn report_mode(r: &mut Report, member: &str, mode: &str) {
     match nudge_effect(mode) {
         Status::Ok => r.add(
             Status::Ok,
-            format!("member {member}, permission mode {mode}: a socket nudge reaches it"),
+            format!("member {member}, permission mode {mode}: a socket nudge reaches it (klatch sends none today)"),
             None,
         ),
         _ if mode == "bypassPermissions" => r.add(
             Status::Warn,
-            format!("member {member}, permission mode {mode}: a socket nudge to it is held by Claude Code (no-mode-asserted) and dropped after about 5 minutes unless a human answers its dialog; the hooks still deliver, so mail is not lost"),
-            Some("nothing is broken. Setting crossSessionInbound to \"accept\" in the user settings would let nudges through, but it widens what any process of yours can put before a model that bypasses prompts, so only you can decide that (#552); klatch never writes it"),
+            format!("member {member}, permission mode {mode}: a socket nudge to it is held by Claude Code (no-mode-asserted) and dropped after about 5 minutes unless a human answers its dialog; the mail stays in the store and the hooks still deliver at its next prompt or tool call, but an idle member does not see it unless its session has a wake hook, which this line cannot tell"),
+            Some("This is how Claude Code treats such a session, not a fault. Setting crossSessionInbound to \"accept\" in the user settings would let nudges through, but it widens what any process of yours can put before a model that bypasses prompts, so only you can decide that (#552); klatch never writes it"),
         ),
         _ => r.add(
             Status::Warn,
             format!("member {member}, permission mode {mode} is unknown to klatch: it cannot say whether a socket nudge to this member is held"),
-            Some("the hooks still deliver; report the mode on the klatch tracker so it can be classed"),
+            Some("the hooks still deliver at its next prompt or tool call; report the mode on the klatch tracker so it can be classed"),
         ),
     }
 }

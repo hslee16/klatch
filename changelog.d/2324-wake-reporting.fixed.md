@@ -1,0 +1,3 @@
+- `klatch who` no longer says `wake: hook` or `wake: nudge` for a member (klatch cannot tell what another session has installed); each line says `wake: not verified` (#2324).
+- `klatch dm` and `klatch ask --to` tell the sender that the message may not wake an idle recipient, and `klatch ask ROOM` now names active members in bypassPermissions as a `seeking:` post already did (#2324).
+- `klatch doctor` no longer says the wake hook is on because the harness supports it, and says an idle member without a wake hook does not see new mail (#2324).

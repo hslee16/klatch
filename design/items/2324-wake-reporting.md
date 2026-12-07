@@ -1,0 +1,8 @@
+`who`, `dm`, `ask` and `doctor` claim no wake route klatch cannot know of (#2324; changes part of item 163; no schema change; 2026-12-07).
+`klatch who` ended each member line with `wake: nudge|hook`, chosen from the permission mode alone. Both words read as "this member can be woken". Neither was known: klatch sends no socket nudge (the only notifier is `NoNotifier`), and it records no hook or channel that another member's session runs, whose settings may be in another project, user or machine. Every line now ends `mode: M (wake: not verified)`. `domain::wake_path` stays as the rule a nudging notifier and `doctor` consult.
+
+   **What the sender is told.** After a `dm` or an `ask --to`, standard error says the message may not wake the recipient, that klatch cannot tell whether it has a wake hook or another push route, and that if it is idle without one it sees the message only at its next prompt or tool call. The note is fixed and printed every time: a recipient seen a minute ago may already be idle, so no last-seen threshold would be right. `klatch ask ROOM` now prints the bypassPermissions note that only a `seeking:` post printed, and that note no longer says the watcher delivers.
+
+   **Doctor.** The harness line says a wake hook can run (not that it is on), or that klatch turns its wake watcher off. The `wake hook: off` line and the bypassPermissions warning say an idle session does not see new mail.
+
+   **Not done.** Positive evidence that a member has a watcher (the watcher recording itself in the store) would need a schema change and is not built. Whether `init` offers `--wake` more prominently is the owner's decision and stays on #2324.

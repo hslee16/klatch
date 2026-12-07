@@ -224,3 +224,20 @@ fn doctor_never_prints_a_key() {
     }
     assert!(!t.contains("KLATCH-"), "doctor printed a recovery code");
 }
+
+#[test]
+fn a_wake_hook_that_is_off_says_an_idle_session_sees_no_mail() {
+    let s = Setup::new();
+    assert!(
+        s.init(&["--scope", "project", "--yes"], "")
+            .status
+            .success()
+    );
+    let t = text(&doctor(&s));
+    let l = line(&t, "wake hook");
+    assert!(l.contains("off") && l.contains("--wake"), "{t}");
+    assert!(
+        l.contains("idle") && l.contains("next prompt or tool call"),
+        "{t}"
+    );
+}

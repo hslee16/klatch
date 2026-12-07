@@ -91,6 +91,8 @@ fn the_ask_notice_names_a_bypassing_member_that_gets_no_nudge() {
     let note = nudge_skipped_note(&members, "asker", 1000).unwrap();
     assert!(note.contains("byp"), "{note}");
     assert!(note.contains("bypassPermissions"), "{note}");
+    assert!(note.contains("cannot tell"), "{note}");
+    assert!(note.contains("idle"), "{note}");
     assert!(!note.contains("zed"), "{note}");
     assert!(!note.contains('\u{2014}'));
 }

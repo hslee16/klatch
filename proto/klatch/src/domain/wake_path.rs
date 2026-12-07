@@ -4,7 +4,7 @@
 //! minutes (RESEARCH-NOTES 47.2), so a member in `bypassPermissions`, or one that has reported no mode, is woken by
 //! its hooks and the wake watcher (`klatch init --wake`) and never counted on for a nudge. Only the modes that were
 //! measured to prompt may get one. The mode is self-reported and as new as the last hook: this picks a wake path, it
-//! is never a security control.
+//! is never a security control, and never evidence that a wake hook is installed, so `who` does not print it (#2324).
 
 /// The modes measured to prompt, so a socket nudge reaches the session.
 pub const PROMPTING_MODES: [&str; 5] = ["default", "acceptEdits", "plan", "auto", "dontAsk"];
@@ -16,16 +16,6 @@ pub enum WakePath {
     Nudge,
     /// The hook and the wake watcher only: a nudge would be held and dropped, or may be.
     HookAndWatcher,
-}
-
-impl WakePath {
-    /// The word `klatch who` shows.
-    pub fn word(self) -> &'static str {
-        match self {
-            WakePath::Nudge => "nudge",
-            WakePath::HookAndWatcher => "hook",
-        }
-    }
 }
 
 /// The wake path for a member whose last reported mode is `mode`. No mode (its hooks never ran) or a mode that is

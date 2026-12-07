@@ -22,21 +22,28 @@ pub(super) fn check_codex(r: &mut Report, home: Option<&Path>, project_dir: &Pat
 }
 
 /// The harness probe (#482): what `claude --version` says about the features that depend on the harness version.
-/// A version below the floor is a warning (the wake hook is off, the rest works); no `claude` on the path is a plain
+/// A version below the floor is a warning (the wake watcher is off, the rest works); no `claude` on the path is a plain
 /// ok line; an answer that is no version is a warning that turns nothing off.
 pub(super) fn check_harness(r: &mut Report) {
     use klatch::harness::{ClaudeProbe, Support, probe_claude, wake_support_of};
     let probe = probe_claude();
     let support = wake_support_of(&probe);
     match (&support, &probe) {
-        (Support::Supported(_), _) => r.add(Status::Ok, format!("harness: {}", support.say()), None),
+        (Support::Supported(_), _) => {
+            r.add(Status::Ok, format!("harness: {}", support.say()), None)
+        }
         (Support::Unsupported(_), _) => r.add(
             Status::Warn,
             format!("harness: {}", support.say()),
-            Some("upgrade Claude Code (the wake hook turns itself on again once the version is high enough)"),
+            Some(
+                "upgrade Claude Code (the wake watcher runs again once the version is high enough)",
+            ),
         ),
         // no answer at all: nothing to check, and the line says which kind of no answer it was (#1866, #1878)
-        (Support::Unknown(_), ClaudeProbe::Missing | ClaudeProbe::Silent | ClaudeProbe::Broken(_)) => r.add(
+        (
+            Support::Unknown(_),
+            ClaudeProbe::Missing | ClaudeProbe::Silent | ClaudeProbe::Broken(_),
+        ) => r.add(
             Status::Ok,
             format!(
                 "harness: {} (nothing to check; the wake hook is left as it is)",

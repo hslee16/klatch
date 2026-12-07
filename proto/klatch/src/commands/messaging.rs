@@ -180,7 +180,21 @@ pub(super) fn dm(
         "sent to {member} in room {room} (queued; `klatch read {room}` shows the thread). To wait for the reply: `klatch wait {room}`"
     );
     super::never_read::note(t, &room);
+    eprintln!("{}", klatch::domain::dm_wake_note(member));
     Ok(())
+}
+
+/// The notes about who sees an ask just posted in `room`, on standard error like other notes. Called after the post,
+/// so a failed `who` never hides that the ask went in.
+fn ask_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64)) {
+    let Ok(members) = t.who(room) else { return };
+    let notes = [
+        klatch::domain::ask_reach_note(&members, me, now),
+        klatch::domain::nudge_skipped_note(&members, me, now),
+    ];
+    for note in notes.into_iter().flatten() {
+        eprintln!("{note}");
+    }
 }
 
 /// What `post` sends and who it is: the caller and the client clock are for the note about an ask nobody can see.
@@ -222,15 +236,7 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
         }
     }
     if klatch::domain::is_ask(&body) {
-        // After the post, so a failed who never hides that the ask went in; on standard error like other notes.
-        if let Ok(members) = t.who(room) {
-            if let Some(note) = klatch::domain::ask_reach_note(&members, me, now) {
-                eprintln!("{note}");
-            }
-            if let Some(note) = klatch::domain::nudge_skipped_note(&members, me, now) {
-                eprintln!("{note}");
-            }
-        }
+        ask_notes(t, room, (me, now));
     }
     Ok(())
 }
@@ -270,14 +276,7 @@ pub(super) fn ask(
         posted.seq
     );
     super::never_read::note(ctx.t, room);
-    if let Some(note) = ctx
-        .t
-        .who(room)
-        .ok()
-        .and_then(|m| klatch::domain::ask_reach_note(&m, ctx.me, ctx.now))
-    {
-        eprintln!("{note}");
-    }
+    ask_notes(ctx.t, room, (ctx.me, ctx.now));
     Ok(())
 }
 
@@ -319,6 +318,7 @@ pub(super) fn ask_to(ctx: &Ctx, to: &str, text: &[String]) -> Result<()> {
         "asked #{} of {to} in room {room} (private, queued; `klatch wait {room}` for the answer)",
         posted.seq
     );
+    eprintln!("{}", klatch::domain::dm_wake_note(to));
     Ok(())
 }
 
