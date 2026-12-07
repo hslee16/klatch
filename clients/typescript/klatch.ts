@@ -79,10 +79,11 @@ export class Client {
   clearance = "";
   refusals: Frame[] = [];
   requestTimeoutMs = REQUEST_TIMEOUT_MS;
-  private ended = false;
+  private ended = false; // `close()` was called
+  private streamEnded = false; // no more frames will arrive
   private writable: Writable;
   private socket: Socket | null;
-  private frames: (Frame | null)[] = [];
+  private frames: Frame[] = [];
   private waiters: Waiter[] = [];
   private nextId = 0;
   private pendingMessages: Message[] = [];
@@ -98,7 +99,7 @@ export class Client {
     // a write to a transport that has gone is answered by the closed session, not by an unhandled event
     output.on("error", () => {});
     // readline re-emits an error of its input (a reset socket: ECONNRESET on Linux) on itself; with no listener it
-    // would be thrown. A reset ends the session like a clean close does: the input's `close` pushes the end.
+    // would be thrown. A reset ends the session like a clean close does: the input's `close` marks the end.
     const lines = createInterface({ input });
     lines.on("error", () => {});
     lines.on("line", (line) => {
@@ -110,7 +111,7 @@ export class Client {
       }
       if (frame !== null) this.push(frame);
     });
-    input.on("close", () => this.push(null));
+    input.on("close", () => this.endStream());
   }
 
   /** Start `binary` and speak to it over stdio. A binary that cannot be started rejects with the spawn's own error
@@ -205,14 +206,21 @@ export class Client {
     this.clearance = String(hello.clearance);
   }
 
-  private push(frame: Frame | null) {
+  private push(frame: Frame) {
     const w = this.waiters.shift();
     if (w) w(frame);
     else this.frames.push(frame);
   }
 
+  /** No more frames will arrive: every call that is waiting is told, not only the first. */
+  private endStream() {
+    this.streamEnded = true;
+    for (const w of this.waiters.splice(0)) w(null);
+  }
+
+  /** The next frame, or null: nothing came in `timeoutMs`, or the session has ended (`streamEnded`, and then at once). */
   private frame(timeoutMs: number): Promise<Frame | null> {
-    if (this.frames.length > 0) return Promise.resolve(this.frames.shift() ?? null);
+    if (this.frames.length > 0 || this.streamEnded) return Promise.resolve(this.frames.shift() ?? null);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.waiters = this.waiters.filter((w) => w !== waiter);
@@ -510,11 +518,22 @@ export class Client {
     return untilCaughtUp && this.caughtUp.size === 0 && Date.now() < end;
   }
 
-  /** Messages received so far; with `untilCaughtUp`, wait for the replay to finish first. */
+  /** The next frame before `end` for `collect` and `nextMessage`: null on timeout, ProtocolError once the session has
+   * ended, so that a dead session is never taken for a quiet room (#2412). */
+  private async streamFrame(end: number): Promise<Frame | null> {
+    const frame = await this.frame(Math.max(0, end - Date.now()));
+    if (frame === null && this.streamEnded) {
+      throw new ProtocolError(this.ended ? "the session is closed" : "the gateway closed the session");
+    }
+    return frame;
+  }
+
+  /** Messages received so far; with `untilCaughtUp`, wait for the replay to finish first. A session that ends during
+   * that wait rejects with a ProtocolError; the messages received stay for the next call. */
   async collect(untilCaughtUp = false, timeoutMs = 10_000) {
     const end = Date.now() + timeoutMs;
     while (this.stillWaitingForCaughtUp(untilCaughtUp, end)) {
-      const frame = await this.frame(Math.max(0, end - Date.now()));
+      const frame = await this.streamFrame(end);
       if (frame === null) break;
       this.note(frame);
     }
@@ -523,13 +542,15 @@ export class Client {
     return { messages, caughtUp: this.caughtUp.values().next().value ?? null };
   }
 
-  /** The next message of a subscription, waiting for it; null on timeout. */
+  /** The next message of a subscription, waiting for it; null on timeout and only then. Once the session has ended (the
+   * gateway or daemon went away, an HTTP stream could not be reopened, or `close()`) and the messages already received
+   * are delivered, every call rejects with a ProtocolError: connect again and `subscribe` from the last `seq`. */
   async nextMessage(timeoutMs = 10_000): Promise<Message | null> {
     const end = Date.now() + timeoutMs;
     for (;;) {
       const m = this.pendingMessages.shift();
       if (m) return m;
-      const frame = await this.frame(Math.max(0, end - Date.now()));
+      const frame = await this.streamFrame(end);
       if (frame === null) return null;
       this.note(frame);
     }

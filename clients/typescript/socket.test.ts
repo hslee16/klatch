@@ -392,10 +392,74 @@ describe("klatch client over the daemon's Unix socket", () => {
       assert.equal(await c.nextMessage(200), null);
     });
 
-    it("nextMessage is null when the gateway has gone", async () => {
+  });
+
+  // a session that ended is not a quiet room (#2412): null means a timeout and nothing else
+  describe("the end of the session", () => {
+    const msg = (seq: number) => ({ type: "message", room: "r", seq, body: String(seq) });
+    const gone = (e: unknown) => e instanceof ProtocolError && /the gateway closed the session/.test(e.message);
+
+    async function dropped(): Promise<Client> {
       const c = await connect();
       d.dropClients();
-      assert.equal(await c.nextMessage(5_000), null);
+      return c;
+    }
+
+    /** A client that has the answer to `subscribe`, then two messages, then the end of the session. */
+    async function endingWithMessages(): Promise<Client> {
+      d.answer = (f) => [ok(f.id, { head: 2 }), msg(1), msg(2)];
+      const c = await connect();
+      await c.subscribe("r");
+      d.dropClients();
+      return c;
+    }
+
+    it("nextMessage rejects when the gateway has gone, and every time after", async () => {
+      const c = await dropped();
+      await assert.rejects(c.nextMessage(5_000), gone);
+      const started = Date.now();
+      await assert.rejects(c.nextMessage(20_000), gone);
+      assert.ok(Date.now() - started < 5_000);
+    });
+
+    it("rejects every call that is waiting when the session ends", async () => {
+      const c = await connect();
+      const waiting = [c.nextMessage(5_000), c.nextMessage(5_000)].map((p) => assert.rejects(p, gone));
+      d.dropClients();
+      await Promise.all(waiting);
+    });
+
+    it("collect until caught up rejects when the gateway has gone", async () => {
+      const c = await dropped();
+      await assert.rejects(c.collect(true, 5_000), gone);
+      await assert.rejects(c.collect(true, 5_000), gone);
+    });
+
+    it("rejects a request at once after the end was seen", async () => {
+      const c = await dropped();
+      await assert.rejects(c.nextMessage(5_000), gone);
+      const started = Date.now();
+      await assert.rejects(c.request("who", { room: "r" }), ProtocolError);
+      assert.ok(Date.now() - started < 5_000);
+    });
+
+    it("delivers the messages that arrived before the end first", async () => {
+      const c = await endingWithMessages();
+      assert.equal((await c.nextMessage(5_000))?.seq, 1);
+      assert.equal((await c.nextMessage(5_000))?.seq, 2);
+      await assert.rejects(c.nextMessage(5_000), gone);
+    });
+
+    it("keeps the messages of a collect that rejected for the next one", async () => {
+      const c = await endingWithMessages();
+      await assert.rejects(c.collect(true, 5_000), gone);
+      assert.deepEqual((await c.collect()).messages.map((m) => m.seq), [1, 2]);
+    });
+
+    it("says the session is closed after close", async () => {
+      const c = await connect();
+      await c.close();
+      await assert.rejects(c.nextMessage(5_000), (e: unknown) => e instanceof ProtocolError && /the session is closed/.test(e.message));
     });
   });
 
@@ -457,6 +521,13 @@ describe("klatch client over a gateway process (stdio)", () => {
     const c = await Client.connect(process.execPath, {}, [script]);
     assert.equal(await c.close(), 3);
     assert.equal(await c.close(), 3);
+  });
+
+  it("rejects nextMessage when the process exits mid session", async () => {
+    writeFileSync(script, GATEWAY + "\nsetTimeout(() => process.exit(0), 200);\n");
+    const c = await Client.connect(process.execPath, {}, [script]);
+    await assert.rejects(c.nextMessage(10_000), ProtocolError);
+    await c.close();
   });
 
   it("rejects the connect with a ProtocolError when the process exits at once", async () => {

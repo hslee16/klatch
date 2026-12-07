@@ -13,6 +13,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 import klatch_client as kc
@@ -495,11 +496,78 @@ class Stream(SocketCase):
         self.assertEqual(c.next_message(timeout=5)["seq"], 2)
         self.assertIsNone(c.next_message(timeout=0.2))
 
-    def test_next_message_is_none_when_the_gateway_has_gone(self):
+
+
+class SessionEnd(SocketCase):
+    """A session that ended is not a quiet room (#2412): `None` means a timeout and nothing else."""
+
+    def gone(self):
         d = self.serve()
         c = self.connect(d)
         d.drop_clients()
-        self.assertIsNone(c.next_message(timeout=5))
+        return c
+
+    def assert_gone(self, call):
+        with self.assertRaisesRegex(kc.ProtocolError, "the gateway closed the session"):
+            call()
+
+    def test_next_message_raises_when_the_gateway_has_gone_and_every_time_after(self):
+        c = self.gone()
+        self.assert_gone(lambda: c.next_message(timeout=5))
+        started = time.monotonic()
+        self.assert_gone(lambda: c.next_message(timeout=20))
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_collect_until_caught_up_raises_when_the_gateway_has_gone(self):
+        c = self.gone()
+        self.assert_gone(lambda: c.collect(until_caught_up=True, timeout=5))
+        self.assert_gone(lambda: c.collect(until_caught_up=True, timeout=5))
+
+    def test_a_request_after_the_end_was_seen_raises_at_once(self):
+        c = self.gone()
+        self.assert_gone(lambda: c.next_message(timeout=5))
+        started = time.monotonic()
+        with self.assertRaises(kc.ProtocolError):
+            c.request("who", room="r")
+        self.assertLess(time.monotonic() - started, 5)
+
+    def ending_with_messages(self):
+        """A client that has the answer to `subscribe`, then two messages, then the end of the session."""
+        msgs = [{"type": "message", "room": "r", "seq": n, "body": str(n)} for n in (1, 2)]
+        d = self.serve(answer=lambda f: [ok(f["id"], {"head": 2}), *msgs])
+        c = self.connect(d)
+        c.subscribe("r")
+        d.drop_clients()
+        return c
+
+    def test_messages_that_arrived_before_the_end_are_delivered_first(self):
+        c = self.ending_with_messages()
+        self.assertEqual([c.next_message(timeout=5)["seq"] for _ in range(2)], [1, 2])
+        self.assert_gone(lambda: c.next_message(timeout=5))
+
+    def test_a_collect_that_raised_keeps_the_messages_for_the_next_one(self):
+        c = self.ending_with_messages()
+        self.assert_gone(lambda: c.collect(until_caught_up=True, timeout=5))
+        self.assertEqual([m["seq"] for m in c.collect()["messages"]], [1, 2])
+
+    def test_next_message_after_close_says_the_session_is_closed(self):
+        c = self.connect(self.serve())
+        c.close()
+        with self.assertRaisesRegex(kc.ProtocolError, "the session is closed"):
+            c.next_message(timeout=5)
+
+    def test_a_reader_that_dies_of_an_unexpected_error_ends_the_session(self):
+        old = threading.excepthook
+        threading.excepthook = lambda args: None
+        self.addCleanup(setattr, threading, "excepthook", old)
+
+        def lines():
+            yield frame_line(HELLO).decode()
+            raise RuntimeError("boom")
+
+        c = kc.Client.__new__(kc.Client)
+        c._start(lines(), None, proc=None)
+        self.assert_gone(lambda: c.next_message(timeout=5))
 
 
 class CloseSocket(SocketCase):
@@ -561,6 +629,14 @@ class Stdio(unittest.TestCase):
         c = self.client()
         self.assertEqual(c.close(), 3)
         self.assertEqual(c.close(), 3)
+
+    def test_a_process_that_exits_mid_session_is_not_a_quiet_room(self):
+        with open(self.script, "w") as f:
+            f.write(GATEWAY.split("for line in sys.stdin:")[0])
+        c = self.client()
+        self.addCleanup(c.close)
+        with self.assertRaisesRegex(kc.ProtocolError, "the gateway closed the session"):
+            c.next_message(timeout=10)
 
     def test_a_process_that_exits_at_once_fails_the_hello(self):
         with open(self.script, "w") as f:

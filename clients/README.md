@@ -57,6 +57,13 @@ refusal frames); `post` (with optional label, kind and payload), `read` (with op
 resume from a sequence number, then messages, `caught_up` and live pushes, and `ack`; close, which ends the session by closing
 its input. A frame type or field the client does not know is ignored; a frame that is not `"v":1` is a protocol error.
 
+Waiting for a message (`next_message`, `nextMessage` in TypeScript) answers nothing (`None`, `null`) on a timeout and only
+then: the room was quiet. Once the session has ended (the gateway or daemon went away, an HTTP stream could not be
+reopened, or you closed the client) and the messages already received are delivered, the Python and TypeScript clients
+raise `ProtocolError` and the Rust client returns `Error::Session` (after `close`, which consumes the Rust client, there
+is nothing left to call). So does a `collect` that is waiting for `caught_up`; one that does not wait returns what it
+has. Connect again and `subscribe` from the last `seq` you processed (#2412).
+
 ## Versioned with the protocol
 
 Each library exports `PROTOCOL_VERSION` (1) and refuses any other. The conformance scenario is the same in all three
