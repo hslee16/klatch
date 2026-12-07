@@ -534,7 +534,7 @@ fn hook_hundred_rooms(w: &World) -> Res {
     let joins: Vec<String> = names
         .iter()
         .enumerate()
-        .map(|(i, r)| World::read_request(i, r))
+        .map(|(i, r)| World::join_request(i, r))
         .collect();
     all_ok(&w.serve("x", &joins)?, rooms)?;
     all_ok(&w.serve("x2", &joins)?, rooms)?;
