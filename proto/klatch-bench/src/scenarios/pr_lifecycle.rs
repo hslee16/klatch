@@ -34,7 +34,11 @@ fn pr_lifecycle_by_clock(w: &World) -> Res {
     // from a plain member the note is a claim, not the end of the PR (#2118)
     w.ok("bob", &["release", "lobby", "pr:7", "--note", "merged"])?;
     let claimed = w.ok("alice", &["board", "lobby"])?;
-    has(&claimed, "#7 (", "the PR stays open on a plain member's word")?;
+    has(
+        &claimed,
+        "#7 (",
+        "the PR stays open on a plain member's word",
+    )?;
     has(
         &claimed,
         "merged claimed by bob, not confirmed",
