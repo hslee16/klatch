@@ -186,21 +186,19 @@ pub(crate) mod between_copy_and_lock {
 /// Switch the plaintext database to rollback-journal mode. SQLite refuses while any other connection is open and
 /// does not always wait for it, so this asks again every 20 ms for `BUSY_WAIT`: an old klatch that opens and closes
 /// the store for each command leaves gaps, one that keeps it open (a long-lived process) does not, and then the
-/// conversion stops with a message instead of going on under it.
-fn leave_write_ahead_mode(conn: &Connection) -> Result<()> {
+/// caller (the conversion, a restore) stops with a message instead of going on under it. `Err(None)` says it is still
+/// open elsewhere after the wait; `Err(Some(_))` is any other failure.
+fn leave_write_ahead_mode(conn: &Connection) -> std::result::Result<(), Option<rusqlite::Error>> {
     let started = std::time::Instant::now();
     loop {
         let said = conn.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get::<_, String>(0));
         match mode_switch(said) {
             Switch::Done => return Ok(()),
-            Switch::Failed(e) => return Err(io("copying", e)),
+            Switch::Failed(e) => return Err(Some(e)),
             Switch::Wait => {}
         }
         if started.elapsed() >= BUSY_WAIT {
-            return Err(io(
-                "copying",
-                "another klatch has the store open; stop it and run this again",
-            ));
+            return Err(None);
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -248,7 +246,13 @@ fn copy_once(path: &Path, enc: &Path, key: &Key) -> Result<Option<(usize, u64, C
     // Rollback-journal mode: a lock then keeps every other process out, readers too, and closing the connection
     // touches no file by name. Leaving write-ahead mode needs every other connection closed: a store another
     // klatch still holds open is refused (after the wait) instead of being converted under it.
-    leave_write_ahead_mode(&conn)?;
+    leave_write_ahead_mode(&conn).map_err(|e| match e {
+        Some(e) => sql(e),
+        None => io(
+            "copying",
+            "another klatch has the store open; stop it and run this again",
+        ),
+    })?;
     conn.execute_batch("BEGIN EXCLUSIVE").map_err(sql)?;
     let before: i64 = conn
         .query_row("PRAGMA data_version", [], |r| r.get(0))
@@ -395,9 +399,49 @@ pub(crate) fn check_opens(path: &Path, key: &Key) -> Result<()> {
     }
 }
 
+fn not_restored(why: &str) -> Error {
+    Error::Backend(format!("restoring the store: nothing was restored: {why}"))
+}
+
+const IN_USE: &str = "another klatch has the store open; stop it (a server, an MCP server, a `klatch wait`, a worker) and run this again";
+
+/// Prove that no other connection has the store at `db` open, and keep it that way: the returned connection holds the
+/// store alone until it is dropped (#2362). The directory lock cannot do this, because openers let go of it once the
+/// store is open. Leaving write-ahead mode needs every other connection closed, idle ones too, and folds the whole log
+/// into the file, so the file is complete on its own. In rollback-journal mode the exclusive transaction then keeps
+/// everyone out, and closing the connection touches no file by name, so the file may be renamed under it.
+fn hold_alone(db: &Path, key: &Key) -> Result<Connection> {
+    let opening = |e: rusqlite::Error| match is_busy(&e) {
+        true => not_restored(IN_USE),
+        false => io("opening the current store (is the key right?)", e),
+    };
+    super::sqlcipher_ready();
+    let c = Connection::open(db).map_err(opening)?;
+    c.busy_timeout(BUSY_WAIT).map_err(opening)?;
+    c.pragma_update(None, "key", key.sqlcipher_pragma().as_str())
+        .map_err(opening)?;
+    c.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+        .map_err(opening)?;
+    leave_write_ahead_mode(&c).map_err(|e| match e {
+        Some(e) => opening(e),
+        None => not_restored(IN_USE),
+    })?;
+    c.execute_batch("BEGIN EXCLUSIVE").map_err(opening)?;
+    // someone who opens without the directory lock may have put write-ahead mode back before the lock was taken,
+    // and in that mode an exclusive transaction does not keep readers out
+    let mode: String = c
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .map_err(opening)?;
+    if !mode.eq_ignore_ascii_case("delete") {
+        return Err(not_restored(IN_USE));
+    }
+    Ok(c)
+}
+
 /// Replace the store at `db` with the backup at `backup`. The backup is checked first (it must open with `key`);
 /// the store it replaces is folded into one file and kept beside it as `<db>.before-restore`, still encrypted, so a
-/// mistaken restore can be undone. A refused restore changes nothing.
+/// mistaken restore can be undone. Refused while anyone else has the store open: they would go on reading and writing
+/// the replaced file. A refused restore changes nothing.
 pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<()> {
     let restoring = sidecar(db, ".restoring");
     let aside = sidecar(db, ".before-restore");
@@ -406,21 +450,27 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<()> {
     let outcome = (|| -> Result<()> {
         std::fs::copy(backup, &restoring).map_err(|e| io("reading the backup", e))?;
         check_opens(&restoring, key)?;
-        if db.exists() {
+        // held until the backup is in place
+        let _held = if db.exists() {
             // the current store must open with this key, and its log is folded in so the kept copy is whole
-            super::sqlcipher_ready();
-            let c = Connection::open(db).map_err(|e| io("opening the current store", e))?;
-            c.pragma_update(None, "key", key.sqlcipher_pragma().as_str())
-                .map_err(|e| io("opening the current store", e))?;
-            c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-                .map_err(|e| io("opening the current store (is the key right?)", e))?;
-            drop(c);
+            let held = hold_alone(db, key)?;
             for ext in ["-wal", "-shm"] {
                 let _ = std::fs::remove_file(sidecar(db, ext));
             }
             let _ = std::fs::remove_file(&aside);
             std::fs::rename(db, &aside).map_err(|e| io("keeping the current store", e))?;
-        }
+            Some(held)
+        } else if ["-wal", "-journal"]
+            .iter()
+            .any(|ext| std::fs::metadata(sidecar(db, ext)).is_ok_and(|m| m.len() > 0))
+        {
+            // SQLite would apply it to the backup, and whoever wrote it may still be running
+            return Err(not_restored(
+                "there is no store but a log of one (its name ends in -wal or -journal) is left where it was; stop every klatch, move that file away and run this again",
+            ));
+        } else {
+            None
+        };
         std::fs::rename(&restoring, db).map_err(|e| io("putting the backup in place", e))
     })();
     if outcome.is_err() {
@@ -429,5 +479,7 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<()> {
     outcome
 }
 
+#[cfg(test)]
+mod restore_tests;
 #[cfg(test)]
 mod tests;
