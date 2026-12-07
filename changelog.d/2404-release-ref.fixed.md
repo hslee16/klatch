@@ -1,1 +1,1 @@
-- A manual release run builds and publishes the commit its tag points at, not the ref it was dispatched from (#2404).
+- A release run must be of the tag it publishes: a manual run from `main` or any other ref is refused before anything is built (#2404).

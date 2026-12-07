@@ -10,11 +10,6 @@ on:
         description: The release tag these files belong to (every job checks it against its package's version)
         required: true
         type: string
-      ref:
-        description: The commit every job checks out. release.yml passes the tag's commit; empty (the dry run) takes the run's own
-        required: false
-        default: ""
-        type: string
       python:
         description: Build the Python package and the platform wheels (needs binaries)
         type: boolean
@@ -46,8 +41,6 @@ jobs:
         working-directory: clients/python
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.ref }}
 
       - name: The tag must name the version in pyproject.toml
         env:
@@ -66,6 +59,9 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          # a release build takes nothing from a cache that another run could have written
+          enable-cache: false
 
       - name: Build sdist and wheel
         run: uv build
@@ -94,8 +90,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.ref }}
 
       - name: The tag must name the version in pyproject.toml, and the archives the version in Cargo.toml
         env:
@@ -158,8 +152,6 @@ jobs:
         working-directory: clients/typescript
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -207,8 +199,6 @@ jobs:
         working-directory: proto
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.ref }}
 
       - name: The tag must name the version in Cargo.toml
         env:
@@ -286,8 +276,6 @@ jobs:
             cdx_sha256: 7bf131ca5389b07a4f10c182bcf8a5ad339d64408b6f0d8f6834a0bd6120a06a
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.ref }}
 
       - name: The tag must name the version in Cargo.toml
         env:

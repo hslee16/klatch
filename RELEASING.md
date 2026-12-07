@@ -58,13 +58,11 @@ If a job fails, rerun one registry with the manual trigger (`Run workflow`, a ta
 `binaries`); a run started by a release uses the workflow file as it was at the tag. A published PyPI or crates.io
 version is not republished: bump to the next number.
 
-A manual run builds and publishes the commit the tag points at, whichever branch or tag you run it from (#2404): the tag
-must exist, spelled as it was created. The ref you run it from only chooses the workflow files, and it is also the commit
-that build provenance and the registries record for the run. So run it from the tag (`Use workflow from`, or
-`gh workflow run release.yml --ref <tag> -f tag=<tag> -f target=<target>`). Run it from `main` only when the fix you
-need is in the workflow itself: the files still come from the tag, but their provenance then names the `main` commit.
-A tag made before this rule holds the old workflow files: run from such a tag they take the tag, and run from `main`
-the new workflow takes the tag's files (a step that needs a script the tag lacks fails).
+Run the manual trigger **from the tag**: choose the tag under `Use workflow from`, or
+`gh workflow run release.yml --ref <tag> -f tag=<tag> -f target=<target>`. A run from `main` or any other ref is refused
+before anything is built (#2404), so what is published is always the tag's commit and provenance names it. This also
+means the retry uses the workflow files as they were at the tag: if the fix has to be in a workflow, release the next
+number. A tag made before this rule holds workflow files without the check, so check the ref yourself when you retry it.
 
 ## 3. Verify
 

@@ -25,8 +25,8 @@ on:
   release:
     types: [published]
   # Run one registry's job for an existing tag, for example after a failed npm stage or to try the crates.io job on its
-  # own. The files are built from the tag's commit, whichever ref the run is dispatched from (the ref only chooses the
-  # workflow file). The version of that package must not already be published. Still needs the release environment approval
+  # own. It must be run from that tag (Use workflow from), so the workflow files and the sources are both the tag's.
+  # The version of that package must not already be published. Still needs the release environment approval
   # (and, for npm, the approval on npmjs.com).
   workflow_dispatch:
     inputs:
@@ -43,39 +43,33 @@ permissions:
   contents: read
 
 jobs:
-  # The one commit this run releases (#2404): the commit the tag points at, resolved once so that every job below takes
-  # the same one even if the tag or a branch moves meanwhile. A manual run is dispatched from `main` by default, and a
-  # checkout without a `ref:` would take that. The tag must exist; `refs/tags/` keeps a branch of the same name out.
-  source:
-    name: Find the tag's commit
+  # The run must be of the tag it releases (#2404). Every checkout takes the run's own commit, and a manual run is
+  # dispatched from `main` by default, which would publish `main` under the tag's version. Requiring the tag's ref also
+  # makes build provenance and signatures name the commit that was built, and avoids checking out a ref chosen by an
+  # input, which would run that code with the default branch's cache access. Every other job waits for this one.
+  tag-ref:
+    name: The run is of the tag
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      sha: ${{ steps.resolve.outputs.sha }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
-
-      - name: Record the commit
-        id: resolve
+      - name: Refuse a run of any other ref
         env:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
-          sha=$(git rev-parse --verify 'HEAD^{commit}')
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "$TAG is commit $sha"
+          if [ -z "$TAG" ] || [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "this run is of $GITHUB_REF, not of the tag $TAG; run the workflow from the tag (--ref $TAG)" >&2
+            exit 1
+          fi
 
   # All the building, shared with the pull request dry run (build-release.yml). The publish jobs below wait for all of
   # it, so nothing is published unless every file that this run builds was built.
   build:
     name: Build
-    needs: source
+    needs: tag-ref
     uses: ./.github/workflows/build-release.yml
     with:
       tag: ${{ github.event.release.tag_name || inputs.tag }}
-      ref: ${{ needs.source.outputs.sha }}
       python: ${{ github.event_name == 'release' || inputs.target == 'python' }}
       npm: ${{ github.event_name == 'release' || inputs.target == 'npm' }}
       crates: ${{ github.event_name == 'release' || inputs.target == 'crates' }}
@@ -142,7 +136,7 @@ jobs:
   crates-publish:
     name: Publish to crates.io
     if: github.event_name == 'release' || inputs.target == 'crates'
-    needs: [source, build]
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -156,8 +150,6 @@ jobs:
         working-directory: proto
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.source.outputs.sha }}
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
 
@@ -189,7 +181,7 @@ jobs:
   binaries-publish:
     name: Attach the binaries to the release
     if: github.event_name == 'release' || inputs.target == 'binaries'
-    needs: [source, build]
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -202,7 +194,6 @@ jobs:
       # Only the installer script is taken from the repository; nothing from it is run in this job.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.source.outputs.sha }}
           sparse-checkout: install/install.sh
           sparse-checkout-cone-mode: false
 
