@@ -8,6 +8,7 @@ use crate::gateway::ClaimSpec;
 pub(super) const GUARDED: &[(&str, Call)] = &[
     ("claim", |g, w| refused(g.claim(w, "r", &ClaimSpec::new("p", 10, "")))),
     ("process_exited", |g, w| refused(g.process_exited(w, "r", "bob"))),
+    ("first_exit_notices", |g, w| refused(g.first_exit_notices(w, "r", &[1]))),
     ("claim_ttl_for", |g, w| refused(g.claim_ttl_for(w, ("r", "ask:1"), None))),
     ("claims", |g, w| refused(g.claims(w, "r"))),
     ("claim_waiters", |g, w| refused(g.claim_waiters(w, "r"))),

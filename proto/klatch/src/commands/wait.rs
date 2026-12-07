@@ -259,7 +259,9 @@ pub(super) fn gone_askers_in(
 }
 
 /// The lines for askers whose process has exited, and only those: the check a waiting helper runs every few
-/// seconds (#790). Nothing is read but the room and the probe when no asker's process is gone.
+/// seconds (#790). Each served ask is said once (#2379): the room remembers what the helper was told, so a later
+/// wait ends early only for news, and the timeout's note keeps naming the rest. Nothing is read but the room and
+/// the probe when no asker's process is gone, and a memory that cannot be written ends no wait.
 pub(super) fn exited_askers_in(
     t: &dyn Transport,
     me: &str,
@@ -271,11 +273,16 @@ pub(super) fn exited_askers_in(
     if exited.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(klatch::domain::exited_asker_notes(
-        &served,
-        &t.who(room)?,
-        &exited,
-        now,
+    let members = t.who(room)?;
+    let mut early = klatch::domain::exited_served(&served, &members, &exited, now);
+    if early.is_empty() {
+        return Ok(Vec::new());
+    }
+    let asks: Vec<i64> = early.iter().map(|s| s.ask).collect();
+    let news = t.first_exit_notices(room, &asks)?;
+    early.retain(|s| news.contains(&s.ask));
+    Ok(klatch::domain::gone_asker_notes(
+        &early, &members, &exited, now,
     ))
 }
 
@@ -320,8 +327,8 @@ impl EveryFiveSeconds {
     }
 }
 
-/// End a wait early when an asker the caller serves has exited (#790): its own marker, then one line per asker.
-/// True when it printed, so the wait returns.
+/// End a wait early when an asker the caller serves has exited and the caller has not been told (#790, #2379): its
+/// own marker, then one line per asker. True when it printed, so the wait returns.
 pub(super) fn print_exited_askers(t: &dyn Transport, a: &WaitArgs, waited: u64) -> bool {
     let (me, started) = a.caller;
     let now = started + waited as i64;
