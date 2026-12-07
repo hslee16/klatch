@@ -60,13 +60,14 @@ impl ClaimStore for SqliteStore {
 
     fn last_release(&self, room: &str, path: &str) -> Result<Option<ReleaseNote>> {
         self.optional(
-            "SELECT owner,note,ts FROM claim_notes WHERE room=?1 AND path=?2",
+            "SELECT owner,note,ts,attribution FROM claim_notes WHERE room=?1 AND path=?2",
             params![room, path],
             |r| {
                 Ok(ReleaseNote {
                     owner: r.get(0)?,
                     note: r.get(1)?,
                     ts: r.get(2)?,
+                    attribution: super::super::rows::attribution_from(&r.get::<_, String>(3)?),
                 })
             },
         )

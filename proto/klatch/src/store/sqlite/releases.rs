@@ -136,6 +136,7 @@ impl SqliteStore {
             owner,
             path,
             note,
+            attribution,
         } = *release;
         self.immediate(|| {
             self.do_release(ClaimKey { room, owner, path }, Some(now))?;
@@ -146,9 +147,16 @@ impl SqliteStore {
                 )?;
             } else {
                 self.exec(
-                    "INSERT INTO claim_notes(room,path,owner,note,ts) VALUES(?1,?2,?3,?4,?5)
-                         ON CONFLICT(room,path) DO UPDATE SET owner=?3, note=?4, ts=?5",
-                    params![room, path, owner, note, now],
+                    "INSERT INTO claim_notes(room,path,owner,note,ts,attribution) VALUES(?1,?2,?3,?4,?5,?6)
+                         ON CONFLICT(room,path) DO UPDATE SET owner=?3, note=?4, ts=?5, attribution=?6",
+                    params![
+                        room,
+                        path,
+                        owner,
+                        note,
+                        now,
+                        super::rows::attribution_text(attribution)
+                    ],
                 )?;
             }
             Ok(())

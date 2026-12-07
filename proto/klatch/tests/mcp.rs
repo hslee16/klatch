@@ -840,3 +840,27 @@ fn a_read_or_wait_of_a_room_no_one_made_adds_no_member() {
         "{r}"
     );
 }
+
+/// #2341: MCP has no acknowledgement of its own; its cursor moves go through `klatch_read` and `klatch_wait`, which a
+/// third member of a direct message is refused, with no member row.
+#[test]
+fn a_third_member_moves_no_cursor_in_a_dm_over_mcp() {
+    let h = Home::new();
+    h.ok("alice", &["dm", "bob", "x"]);
+    let mut c = started(&h, "carol");
+    for (tool, args) in [
+        ("klatch_read", json!({"room": "dm.alice.bob"})),
+        (
+            "klatch_wait",
+            json!({"rooms": ["dm.alice.bob"], "timeout_secs": 1}),
+        ),
+    ] {
+        let r = c.call(tool, args);
+        assert!(is_error(&r), "{tool}: {r}");
+        assert!(text(&r).contains("dm-members"), "{tool}: {r}");
+    }
+    let r = c.call("klatch_ack", json!({"room": "dm.alice.bob", "seq": 1}));
+    assert!(r.get("error").is_some() || is_error(&r), "{r}");
+    let who = h.ok("alice", &["who", "dm.alice.bob", "--all"]);
+    assert!(!who.contains("carol"), "{who}");
+}

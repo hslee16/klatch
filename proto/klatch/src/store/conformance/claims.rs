@@ -331,3 +331,20 @@ pub fn claim_changes_does_not_hold_the_writer_lock_after_it_returns<S: Store>(ma
     changes(&s, "r", "alice", 1);
     take(&s, ("r", "bob"), "b", Lease::new(2, 100));
 }
+pub fn a_release_note_keeps_how_its_releaser_was_attributed<S: Store>(make: fn() -> S) {
+    use crate::domain::Attribution;
+    let s = make();
+    let attribution = |s: &S| s.last_release("r", "p").unwrap().unwrap().attribution;
+    take(&s, ("r", "bob"), "p", Lease::new(0, 100));
+    s.release_with(
+        &Release::new(("r", "bob"), "p", "merged").attributed(Attribution::Verified),
+        5,
+    )
+    .unwrap();
+    assert_eq!(attribution(&s), Attribution::Verified);
+    // the next note on the path replaces the attribution with the note: nothing is inherited
+    take(&s, ("r", "carol"), "p", Lease::new(10, 100));
+    s.release_with(&Release::new(("r", "carol"), "p", "merged"), 15)
+        .unwrap();
+    assert_eq!(attribution(&s), Attribution::Unattributed);
+}

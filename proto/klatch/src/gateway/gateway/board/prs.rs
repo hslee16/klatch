@@ -64,8 +64,10 @@ impl<S: Store> Gateway<S> {
                 Some(_) => None,
             };
             if let Some(r) = released {
-                // the release record keeps the name only, with no attribution to check
-                if self.merges_by_role(&r.owner)? || self.is_credentialed(&r.owner)? {
+                // the rule of the word: a role stands alone, a credential only for a release made with it (#2436)
+                if self.merges_by_role(&r.owner)?
+                    || (r.attribution == Attribution::Verified && self.is_credentialed(&r.owner)?)
+                {
                     continue;
                 }
                 pr.merged_claim.get_or_insert(r.owner);

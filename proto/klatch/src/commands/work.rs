@@ -305,6 +305,7 @@ mod echo_tests {
             owner: "bob".into(),
             note: "done\u{202e}gnp.exe\u{200b}\u{2800}".into(),
             ts: 10,
+            attribution: klatch::domain::Attribution::Unattributed,
         };
         let line = last_release_line(&n, 40);
         assert!(
@@ -353,6 +354,7 @@ mod echo_tests {
             owner: "bob".into(),
             note: format!("n{text}"),
             ts: 10,
+            attribution: klatch::domain::Attribution::Unattributed,
         };
         let line = claim_line(&c, 40);
         let released = last_release_line(&n, 40);
@@ -395,6 +397,7 @@ mod echo_tests {
                     owner: "bob".into(),
                     note: p.into(),
                     ts: 10,
+                    attribution: klatch::domain::Attribution::Unattributed,
                 },
                 40,
             )

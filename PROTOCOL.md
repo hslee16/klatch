@@ -173,7 +173,9 @@ carry the `request` id they refused.
   control window and also advances the member's read cursor (the same cursor `read` uses), never backward and never
   past the room's head. The gateway sends at most a window of messages beyond the last `ack` for each room; the
   default window is 256 messages. A consumer that never acknowledges receives one window and then waits.
-  `klatch stream` has no window, because a pipe reader cannot acknowledge.
+  `klatch stream` has no window, because a pipe reader cannot acknowledge. The cursor advance has the same
+  admission as `subscribe`; a refused `ack` sends a `refusal` frame (with the rule, and no request id) and changes no
+  cursor and no membership.
 - **Resume after a reconnect.** Subscribe again with `from_seq` set to the last `seq` you processed. Messages
   already acknowledged are not repeated; unacknowledged ones may be, and `seq` lets you drop duplicates.
 - **Heartbeats** are sent while the stream is idle (default every 15 seconds) so a consumer can tell a quiet room

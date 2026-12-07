@@ -151,6 +151,8 @@ fn a_third_member_reads_a_dm_through_no_reader() {
             "request_crossing",
             g.request_crossing(&c("c13"), &room, 1, "town").err(),
         ),
+        // not a reader, but it writes a member row in the room (#2341)
+        ("ack", g.ack(&c("c14"), &room, 0).err()),
     ];
     for (name, err) in results {
         assert_eq!(
@@ -159,6 +161,11 @@ fn a_third_member_reads_a_dm_through_no_reader() {
             "{name}"
         );
     }
+    assert_eq!(g.who(&alice(), &room).unwrap().len(), 2, "no third seat");
+    assert_eq!(
+        rule_of(g.ack(&alice(), "dm.x.y", 0).unwrap_err()),
+        "dm-reserved"
+    );
 }
 
 #[test]
