@@ -426,3 +426,53 @@ fn check_parent(d: &std::path::Path, shell_pid: u32, kid_pid: u32) {
         "the parent was not remembered as a member"
     );
 }
+
+#[test]
+fn a_peer_with_no_session_record_does_not_run_claude_code() {
+    let d = crate::store::test_dir::TestDir::new("survivor-peer-none");
+    in_child("child_peer_none", &d);
+}
+
+#[test]
+fn child_peer_none() {
+    let Some(_) = child_dir() else { return };
+    assert!(!peer_runs_claude_code(std::process::id()));
+}
+
+#[test]
+fn a_peer_below_a_registered_claude_code_runs_claude_code() {
+    let d = crate::store::test_dir::TestDir::new("survivor-peer-found");
+    in_child("child_peer_found", &d);
+}
+
+#[test]
+fn child_peer_found() {
+    let Some(d) = child_dir() else { return };
+    let (mut shell, kid_pid) = fake_harness(&d);
+    let shell_pid = shell.id();
+    let verdict = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let info = PsTable.info(shell_pid).expect("the fake harness runs");
+        assert!(
+            info.command.ends_with("claude"),
+            "this host shows the fake harness as {:?}, not claude",
+            info.command
+        );
+        let sessions = d.join("home").join(".claude").join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        let record = serde_json::json!({
+            "pid": shell_pid, "sessionId": "sid-boss", "cwd": "/w", "name": "boss-name",
+            "procStart": info.start_utc, "pidDomain": crate::harness::this_pid_domain(),
+        });
+        std::fs::write(
+            sessions.join(format!("{shell_pid}.json")),
+            record.to_string(),
+        )
+        .unwrap();
+        assert!(peer_runs_claude_code(kid_pid));
+    }));
+    let _ = shell.kill();
+    let _ = shell.wait();
+    if let Err(e) = verdict {
+        std::panic::resume_unwind(e);
+    }
+}
