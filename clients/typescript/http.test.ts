@@ -278,6 +278,13 @@ describe("klatch client over HTTP and server-sent events", () => {
     await assert.rejects(c.post("lobby", "x"), ProtocolError);
   });
 
+  it("rejects nextMessage, not null, when the stream cannot be reopened", async () => {
+    const c = await connect({ reconnectAttempts: 2, reconnectDelayMs: 10 });
+    await c.subscribe("lobby", 0);
+    await server.close();
+    for (let i = 0; i < 2; i++) await assert.rejects(c.nextMessage(WAIT), ProtocolError);
+  });
+
   it("retries a busy session, and a post to an ended session is a ProtocolError", async () => {
     const c = await connect();
     server.postsRefused = 2;

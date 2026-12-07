@@ -305,6 +305,14 @@ class HttpClient(unittest.TestCase):
         with self.assertRaises(kc.ProtocolError):
             c.request("post", room="lobby", body="x")
 
+    def test_a_stream_that_cannot_be_reopened_is_not_a_quiet_room(self):
+        c = self.connect(reconnect_attempts=2, reconnect_delay=0.01)
+        c.subscribe("lobby", from_seq=0)
+        self.server.close()
+        for _ in range(2):
+            with self.assertRaisesRegex(kc.ProtocolError, "the gateway closed the session"):
+                c.next_message(timeout=WAIT)
+
     def test_a_busy_session_is_retried_and_an_ended_one_is_a_protocol_error(self):
         c = self.connect()
         self.server.posts_refused = 2
