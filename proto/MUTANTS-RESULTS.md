@@ -299,3 +299,38 @@ The survivors were ticketed in #2312 and handled afterwards (PRs #2315, #2316, #
   always errors.
 
 The custody run itself has not been repeated after these tests; it is queued with the other modules.
+
+# Fifth run, keys, with the config applied (#2293)
+
+Third module re-run with the config applied. Run by hand on 2026-12-06 (started 20:46 PST, about seven hours at `nice -n 19`, the machine
+otherwise idle) at main commit 2a82e2b0, cargo-mutants 27.1.0, `proto/scripts/mutants keys` with `TMPDIR=~/.km/t`, `MUTANTS_DIR=~/.km` and
+`MUTANTS_MIN_FREE_GB=30` (the machine had 37 GB free and the guard asks for 40; a run needs 1 to 2 GB). The real Keychain was not touched.
+**This measures the tests, not the code.**
+
+| Module | Total | Caught | Missed | Timeout | Unviable |
+|---|---|---|---|---|---|
+| keys (this run, config applied) | 356 | 250 | 35 | 7 | 64 |
+
+Caught or timed out of the viable mutants: 257 of 292 = 88%.
+
+## What survives (35), by file
+
+- `keys/bundle.rs` (18): the arithmetic of the file layout in `Bundle::write` (lines 115 to 122, 15 survivors), the InvalidData arm of
+  `Bundle::read` (180), and the `BundleKeys::describe` label (268, 2).
+- `keys/key.rs` (9): `open_secret_file` flag `|` to `^` (65, 2; the flag bits do not overlap, so probably equivalent), `is_symlink_refusal`
+  (71, 3), `read_secret` `<` to `<=` (117) and the Interrupted guard (121, 3).
+- `keys/source.rs` (4): the `MemoryKeys::describe` and `FileFirst::describe` labels (82, 124).
+- `keys/file.rs` (3): the InvalidData arm of `read_key_file` (47) and the symlink guard of `FileKeys::get` (89, true or false).
+- `keys/linux.rs` (1): `unhex` `|` to `^` (295; probably equivalent).
+- Timeouts (7, counted as caught): the NotFound guard of `FileKeys::get` (88, 2), `Key::expose` replaced by a leaked constant (34, 2),
+  `check_name` (47, 48, 51).
+
+The survivors are in #2322 as tests to write or verdicts to give; none is fixed here.
+
+## Where the re-run stands (#2293)
+
+Re-run with the config applied: store-crypto (third run), custody (fourth), keys (fifth). Still on the earlier, probably unconfigured runs:
+gateway-policy, domain-security, gateway-claims, store-claims, archive. #2293 stays open until they are redone, one module at a time.
+Friction recorded: the disk guard of `proto/scripts/mutants` (40 GB free) stops a run on a machine that has 37 GB; a baseline that includes
+a load-sensitive integration test fails and runs zero mutants (#2314).
+
