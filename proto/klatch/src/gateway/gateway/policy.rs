@@ -139,15 +139,16 @@ impl<S: Store> Gateway<S> {
         }
     }
 
-    /// Refuse text that looks like a credential or matches a private term, and keep a record of the refusal.
+    /// Refuse text that looks like a credential, carries a canary or matches a private term, and keep a record of the
+    /// refusal. `may_pause` is asked on a canary hit only: whether the room may be paused (`may_write`, #2337).
     pub(super) fn refuse_text(
         &self,
         who: &Principal,
         (room, operation): (&str, &str),
-        text: &str,
+        (text, may_pause): (&str, &dyn Fn() -> bool),
     ) -> Result<()> {
         check_no_credentials(text)
-            .and_then(|()| self.check_canary(who, room, text))
+            .and_then(|()| self.check_canary(who, (room, text), may_pause))
             .and_then(|()| self.check_scrub(room, text))
             .inspect_err(|e| self.note_refusal(who, (room, operation), e))
     }
