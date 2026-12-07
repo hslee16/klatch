@@ -9,6 +9,20 @@ pub(super) struct Start {
     pub(super) boards: Vec<String>,
     /// The member was not in the default lobby before this start, so it begins at the end of the history (#1409).
     pub(super) joined_new: bool,
+    /// The lobby's harness requirement refused the join (#2453), so the start says so.
+    pub(super) lobby_refused: bool,
+}
+
+impl Start {
+    /// A start that joined nothing.
+    fn unjoined(lobby_refused: bool) -> Self {
+        Start {
+            notice: None,
+            boards: Vec::new(),
+            joined_new: false,
+            lobby_refused,
+        }
+    }
 }
 
 /// A session start joins the default lobby, so nobody has to tell a new session to (installing the hooks is the
@@ -37,6 +51,7 @@ pub(super) fn join_lobby(ctx: &Ctx) -> Result<Start> {
         notice,
         boards,
         joined_new: !was_member,
+        lobby_refused: false,
     })
 }
 
@@ -76,6 +91,24 @@ pub(super) fn board_within(board: &str, room: &str, left: usize) -> String {
 /// it runs in (#894). Claims and delivery follow the declared scope.
 pub(super) const SCOPE_MISMATCH_LINE: &str = "klatch: your declared scope differs from the repository you run in (claims and delivery follow your declared scope; `klatch who` marks this as scope!=repo)\n";
 
+/// The one fixed line a session start carries when the lobby's harness requirement refused its join (#2453). It does
+/// not say the member is outside the lobby: one seated before the requirement stays.
+const LOBBY_REFUSED_LINE: &str = "klatch: lobby refused the join (it has a harness requirement this session does not meet); `klatch join lobby` says why\n";
+
+/// The fixed lines about this member's own start (#894, #2453).
+fn own_lines(ctx: &Ctx, args: &HookArgs, lobby_refused: bool) -> String {
+    let mut out = String::new();
+    if lobby_refused {
+        out.push_str(LOBBY_REFUSED_LINE);
+    }
+    // #894: once per session start, say when the declared scope names another repository than the one this member
+    // runs in. The declared scope still wins; the line is fixed text, no name and no path.
+    if own_scope_differs(ctx, args) {
+        out.push_str(SCOPE_MISMATCH_LINE);
+    }
+    out
+}
+
 /// The session-start part of a hook: housekeeping, the lobby, the open asks nobody has claimed, the convention and
 /// the boards. Returns the text for the model and the notice for the human.
 pub(super) fn session_start(ctx: &Ctx, args: &HookArgs) -> Result<(String, Option<String>)> {
@@ -88,6 +121,7 @@ pub(super) fn session_start(ctx: &Ctx, args: &HookArgs) -> Result<(String, Optio
         notice,
         mut boards,
         joined_new,
+        lobby_refused,
     } = start_of(ctx, args)?;
     // A session start also lists open asks nobody has claimed, so a new or restarted helper picks up what it missed.
     let mut d = t.digest_with(true)?;
@@ -116,13 +150,9 @@ pub(super) fn session_start(ctx: &Ctx, args: &HookArgs) -> Result<(String, Optio
         briefing_text(ctx, &mut d, &rooms)
     };
     let (mut text, refused_len) = refused_text(&d);
-    // #894: once per session start, say when the declared scope names another repository than the one this member
-    // runs in. The declared scope still wins; the line is fixed text, no name and no path.
-    let differs = own_scope_differs(ctx, args);
-    if differs {
-        text.push_str(SCOPE_MISMATCH_LINE);
-    }
-    let refused_len = refused_len + printed_len(if differs { SCOPE_MISMATCH_LINE } else { "" });
+    let own = own_lines(ctx, args, lobby_refused);
+    text.push_str(&own);
+    let refused_len = refused_len + printed_len(&own);
     let digest_budget = budget::DIGEST_MAX_BYTES.min(
         budget::HOOK_MAX_BYTES
             .saturating_sub(printed_len(&taught) + printed_len(&briefing) + refused_len),
@@ -144,35 +174,27 @@ pub(super) fn session_start(ctx: &Ctx, args: &HookArgs) -> Result<(String, Optio
     Ok((text, notice))
 }
 
-/// A session that does not join starts with nothing; every other one joins the lobby.
+/// A session that does not join starts with nothing; every other one joins the lobby. Two refusals of that join are
+/// standing conditions and not faults, so the start goes on without joining: the admin paused the rooms (#2061; the
+/// digest carries the line), or the lobby has a harness requirement this session does not meet (#2453).
 fn start_of(ctx: &Ctx, args: &HookArgs) -> Result<Start> {
     if args.no_join {
-        return Ok(Start {
-            notice: None,
-            boards: Vec::new(),
-            joined_new: false,
-        });
+        return Ok(Start::unjoined(false));
     }
-    match join_lobby(ctx) {
-        // The admin paused the rooms (#2061): joining is refused, which is a standing condition and not a fault. The
-        // start goes on without joining; the digest carries the one line that says the rooms are paused.
-        Err(e) if is_admin_pause(&e) => Ok(Start {
-            notice: None,
-            boards: Vec::new(),
-            joined_new: false,
-        }),
-        other => other,
-    }
+    join_lobby(ctx).or_else(|e| match refusal_rule(&e) {
+        Some("admin-pause") => Ok(Start::unjoined(false)),
+        Some("harness-capability") => Ok(Start::unjoined(true)),
+        _ => Err(e),
+    })
 }
 
-/// True when the refusal is the admin's pause of every room, whatever context the error carries.
-fn is_admin_pause(e: &anyhow::Error) -> bool {
-    e.chain().any(|c| {
-        matches!(
-            c.downcast_ref::<klatch::domain::Error>(),
-            Some(klatch::domain::Error::Refused { rule, .. }) if rule == "admin-pause"
-        )
-    })
+/// The rule of a refusal, whatever context the error carries.
+fn refusal_rule(e: &anyhow::Error) -> Option<&str> {
+    e.chain()
+        .find_map(|c| match c.downcast_ref::<klatch::domain::Error>() {
+            Some(klatch::domain::Error::Refused { rule, .. }) => Some(rule.as_str()),
+            _ => None,
+        })
 }
 
 /// The briefing replaces the unread backlog (#1409): the rooms it covers are the lobby (the member joined it or was
