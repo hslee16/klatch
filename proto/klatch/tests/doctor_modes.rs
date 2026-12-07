@@ -45,6 +45,14 @@ fn a_bypassing_member_is_warned_about_and_the_fix_never_writes_a_setting() {
     assert!(l[0].starts_with("warn") && l[0].contains("alice"), "{t}");
     assert!(l[0].contains("held"), "{t}");
     assert!(
+        l[0].contains("an idle member does not see it") && l[0].contains("wake hook"),
+        "the warning must say what an idle member misses (#2324): {t}"
+    );
+    assert!(
+        !t.contains("mail is not lost") && !t.contains("nothing is broken"),
+        "{t}"
+    );
+    assert!(
         t.contains("hooks still deliver"),
         "the warning must say the hook path works: {t}"
     );

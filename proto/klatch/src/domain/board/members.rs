@@ -144,10 +144,10 @@ fn who_line(m: &MemberInfo, now: Now) -> String {
     if m.advisory {
         out.push_str("\tadvisory: harness lacks a capability this room asked for");
     }
+    // No mode proves a wake route: klatch sends no push, and records no hook another session installed (#2324).
     out.push_str(&format!(
-        "\tmode: {} (wake: {})",
-        m.mode.as_deref().map_or("unknown".into(), flat),
-        crate::domain::wake_path(m.mode.as_deref()).word()
+        "\tmode: {} (wake: not verified)",
+        m.mode.as_deref().map_or("unknown".into(), flat)
     ));
     if let Some(harness) = harness_text(m.harness_shown.as_deref()) {
         out.push_str(&format!("\tharness: {harness}"));
@@ -287,10 +287,20 @@ pub fn ask_reach_note(members: &[MemberInfo], me: &str, now: i64) -> Option<Stri
     })
 }
 
-/// What a poster should be told when a member that is present gets no socket nudge because its last reported
-/// permission mode bypasses prompts (#677): the nudge would be held and dropped, so it reaches that member through its
-/// hooks and the wake watcher. Names only members seen within `MEMBER_ACTIVE_SECS`, never the poster, and never a
-/// member whose mode is merely unknown (that would be noise for every member whose hooks have not run).
+/// What the sender of a direct message is told (#2324). klatch records no hook or channel that another session runs,
+/// so it claims neither that `to` will be woken nor that it cannot be.
+pub fn dm_wake_note(to: &str) -> String {
+    format!(
+        "klatch: this may not wake {}: klatch cannot tell whether it has a wake hook (`klatch init --wake`) or another \
+         push route; if it is idle without one, it does not see this until its next prompt or tool call.",
+        flat(to)
+    )
+}
+
+/// What a poster should be told when a member that is present is in a mode where a socket nudge is held and dropped
+/// (#677). Whether that session has the wake hook is not known here, so the note says what happens without one
+/// (#2324). Names only members seen within `MEMBER_ACTIVE_SECS`, never the poster, and never a member whose mode is
+/// merely unknown (that would be noise for every member whose hooks have not run).
 pub fn nudge_skipped_note(members: &[MemberInfo], me: &str, now: i64) -> Option<String> {
     let skipped: Vec<String> = members
         .iter()
@@ -300,9 +310,9 @@ pub fn nudge_skipped_note(members: &[MemberInfo], me: &str, now: i64) -> Option<
         .collect();
     (!skipped.is_empty()).then(|| {
         format!(
-            "klatch: no socket nudge for {} (permission mode bypassPermissions: Claude Code holds and drops it); it gets \
-             this from its hooks and the wake watcher (klatch init --wake), so it may take until its next prompt or \
-             watcher tick.",
+            "klatch: no socket nudge for {} (permission mode bypassPermissions: Claude Code holds and drops it). \
+             klatch cannot tell whether a wake hook is installed there (`klatch init --wake`); a member that is idle \
+             without one does not see this until its next prompt or tool call.",
             skipped.join(", ")
         )
     })

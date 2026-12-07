@@ -65,18 +65,22 @@ fn doctor_says_the_wake_hook_is_off_when_claude_is_older_than_the_floor() {
     let l = line(&t, "harness:");
     assert!(l.starts_with("warn"), "{t}");
     assert!(l.contains("2.0.7") && l.contains("2.1.319"), "{t}");
-    assert!(l.contains("wake hook is off"), "{t}");
+    assert!(l.contains("turns its wake watcher off"), "{t}");
     assert!(t.contains("fix:") && t.contains("upgrade"), "{t}");
 }
 
 #[test]
-fn doctor_says_the_wake_hook_is_on_for_a_claude_at_or_above_the_floor() {
+fn doctor_says_a_wake_hook_can_run_at_or_above_the_floor_without_saying_it_is_on() {
     let s = Setup::new();
     let dir = fake_claude(&s.home(), "2.1.325 (Claude Code)");
     let t = doctor(&s, Some(&dir));
     let l = line(&t, "harness:");
     assert!(l.starts_with("ok"), "{t}");
     assert!(l.contains("2.1.325") && l.contains("asyncRewake"), "{t}");
+    assert!(
+        l.contains("a wake hook can run") && !l.contains("wake hook is on"),
+        "support is not installation (#2324): {t}"
+    );
 }
 
 #[test]
@@ -229,7 +233,10 @@ fn the_wake_watcher_exits_at_once_and_quietly_when_claude_is_too_old() {
     );
     assert!(secs < 5.0, "it watched for {secs}s");
     let e = String::from_utf8_lossy(&o.stderr);
-    assert!(e.contains("wake hook is off") && e.contains("2.0.7"), "{e}");
+    assert!(
+        e.contains("turns its wake watcher off") && e.contains("2.0.7"),
+        "{e}"
+    );
     assert!(!e.contains("unread"), "no wake pointer: {e}");
 }
 

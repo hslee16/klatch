@@ -154,9 +154,23 @@ pub(super) fn check_hooks(r: &mut Report, project_dir: &Path, home: Option<&Path
         );
         return;
     };
-    report_switch(r, "wake", on.wake, "--wake");
+    report_wake(r, on.wake);
     report_switch(r, "enforce", on.enforce, "--enforce");
     report_switch(r, "pre-edit-warn", on.pre_edit, "--pre-edit-warn");
+}
+
+/// The wake switch, with what being without it means (#2324): the other hooks are pull only, so nothing reaches a
+/// session that is idle.
+fn report_wake(r: &mut Report, on: bool) {
+    if on {
+        report_switch(r, "wake", true, "--wake");
+    } else {
+        r.add(
+            Status::Ok,
+            "wake hook: off (klatch init --wake turns it on); without it an idle session here does not see new mail until its next prompt or tool call",
+            None,
+        );
+    }
 }
 
 /// The line saying whether an optional hook is on, and the flag that turns it on.

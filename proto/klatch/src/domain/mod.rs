@@ -102,8 +102,8 @@ pub use asks_notes::{
 pub use board::{
     BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS,
     MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, STATUS_PREFIX, WITHDRAW_PREFIX,
-    ask_reach_note, current_offers, is_offer, nudge_skipped_note, render_board, render_who,
-    short_dir_name, statuses,
+    ask_reach_note, current_offers, dm_wake_note, is_offer, nudge_skipped_note, render_board,
+    render_who, short_dir_name, statuses,
 };
 pub use briefing::{
     BRIEFING_MAX_BYTES, BRIEFING_RECENT_MESSAGES, BriefingInput, Standing, StartSource, headline,

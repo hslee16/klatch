@@ -249,7 +249,7 @@ fn the_age_is_in_the_largest_whole_unit() {
 }
 
 #[test]
-fn who_shows_the_mode_and_the_wake_path_and_says_unknown_when_no_hook_reported() {
+fn who_shows_the_mode_and_never_claims_a_wake_route() {
     let text = render_who(
         &[
             with_mode("byp", Some("bypassPermissions")),
@@ -261,15 +261,15 @@ fn who_shows_the_mode_and_the_wake_path_and_says_unknown_when_no_hook_reported()
     );
     let line = |n: &str| text.lines().find(|l| l.starts_with(n)).unwrap().to_string();
     assert!(
-        line("byp").contains("\tmode: bypassPermissions (wake: hook)"),
+        line("byp").contains("\tmode: bypassPermissions (wake: not verified)"),
         "{text}"
     );
     assert!(
-        line("zed").contains("\tmode: default (wake: nudge)"),
+        line("zed").contains("\tmode: default (wake: not verified)"),
         "{text}"
     );
     assert!(
-        line("new").contains("\tmode: unknown (wake: hook)"),
+        line("new").contains("\tmode: unknown (wake: not verified)"),
         "{text}"
     );
 }
