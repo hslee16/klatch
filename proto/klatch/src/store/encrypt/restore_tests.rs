@@ -49,7 +49,7 @@ fn bodies_at(path: &Path) -> Vec<String> {
 
 impl Fixture {
     fn restore(&self) -> Result<()> {
-        restore_backup(&self.db, &self.backup, &key())
+        restore_backup(&self.db, &self.backup, &key()).map(drop)
     }
 
     fn refused(&self) -> String {

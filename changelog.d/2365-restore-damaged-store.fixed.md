@@ -1,0 +1,2 @@
+- `klatch admin restore` now works when the current store is damaged (unreadable or malformed, empty, or under another key) instead of refusing. That store is kept as it is, with its `-wal` or `-journal`, as `rooms.db.damaged` (then `.damaged-2` and so on); no later restore removes or reuses those names. It still refuses while another connection has the store open, on any other failure to open it, and for a plaintext database (#2365).
+- The line `klatch admin restore` prints when there was no store no longer says one was kept (#2365).

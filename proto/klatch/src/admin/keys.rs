@@ -3,6 +3,7 @@
 
 use super::route::{ArchiveAct, KeyAct, Keystore};
 use super::*;
+use klatch::store::encrypt::Replaced;
 use std::path::Path;
 
 /// What every keystore command needs: where the store is, and who the audit says did it (the principal of the proof).
@@ -193,12 +194,23 @@ fn backup_done(file: &Path) -> String {
     )
 }
 
-/// The line after a restore; the path is the `--file` flag (#1805).
-fn restore_done(file: &Path) -> String {
-    format!(
-        "restored {}; the store it replaced is kept as rooms.db.before-restore beside it",
-        klatch::domain::shown_path(file)
-    )
+/// The line after a restore; the path is the `--file` flag (#1805). The name of the kept store is that of the store
+/// with a suffix of ours; it is shown escaped like any path.
+fn restore_done(file: &Path, replaced: &Replaced) -> String {
+    let name = |kept: &Path| {
+        klatch::domain::shown_path(Path::new(kept.file_name().unwrap_or(kept.as_os_str())))
+    };
+    let after = match replaced {
+        Replaced::Nothing => "there was no store to keep".to_string(),
+        Replaced::Kept(kept) => {
+            format!("the store it replaced is kept as {} beside it", name(kept))
+        }
+        Replaced::Damaged(kept) => format!(
+            "the store it replaced did not open with this store's key (damaged, or under another key): it is kept as {} beside it, with its log if it had one, and klatch never removes it",
+            name(kept)
+        ),
+    };
+    format!("restored {}; {after}", klatch::domain::shown_path(file))
 }
 
 /// The file of a `--file` flag as the audit keeps it: escaped, because the listing flattens only control characters
@@ -218,9 +230,9 @@ fn backup(ctx: &KeyCtx, file: &Path) -> Result<()> {
 fn restore(ctx: &KeyCtx, file: &Path) -> Result<()> {
     let key =
         ctx.key_or("this store has no key; restore the key first with `klatch admin recover`")?;
-    klatch::store::encrypt::restore_backup(ctx.db, file, &key)?;
+    let replaced = klatch::store::encrypt::restore_backup(ctx.db, file, &key)?;
     ctx.note("restore", &audit_path(file))?;
-    println!("{}", restore_done(file));
+    println!("{}", restore_done(file, &replaced));
     Ok(())
 }
 
@@ -261,11 +273,16 @@ fn rotate_label_key(ctx: &KeyCtx, label: &str) -> Result<()> {
 #[cfg(test)]
 mod path_echo_tests {
     use crate::path_echo_fixture::{clean, nasty_gone};
+    use klatch::store::encrypt::Replaced;
 
     #[test]
     fn the_backup_and_restore_lines_escape_the_file() {
         clean(&super::backup_done(&nasty_gone()));
-        clean(&super::restore_done(&nasty_gone()));
+        clean(&super::restore_done(&nasty_gone(), &Replaced::Nothing));
+        clean(&super::restore_done(
+            &nasty_gone(),
+            &Replaced::Damaged(nasty_gone()),
+        ));
         clean(&super::archive_note("run-1", &nasty_gone()));
     }
 }

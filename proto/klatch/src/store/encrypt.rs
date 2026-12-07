@@ -8,7 +8,8 @@
 
 use crate::domain::{Error, Result};
 use crate::keys::Key;
-use rusqlite::{Connection, params};
+use rusqlite::config::DbConfig;
+use rusqlite::{Connection, ffi, params};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -407,26 +408,77 @@ fn not_restored(why: &'static str) -> Error {
     Error::Backend(why.into())
 }
 
+/// Why `hold_alone` did not get the store.
+enum NotHeld {
+    /// SQLite says the file is not a database or is malformed: damaged, or under another key.
+    Unreadable(Error),
+    /// Anything else, another connection among them: the restore stops.
+    Refused(Error),
+}
+
+/// Whether SQLite said the file cannot be read as a database. Not busy, not permission, not a disk failure: only
+/// these two let a restore treat the current store as damaged.
+fn says_damaged(e: &rusqlite::Error) -> bool {
+    matches!(
+        e,
+        rusqlite::Error::SqliteFailure(f, _)
+            if matches!(
+                f.code,
+                rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+            )
+    )
+}
+
+/// A keyed connection that leaves the log alone when it closes: closing the last connection otherwise folds the log
+/// into the file and removes it, which would change a damaged store before it is kept (#2365).
+fn keyed_keeping_the_log(db: &Path, key: &Key) -> rusqlite::Result<Connection> {
+    super::sqlcipher_ready();
+    let c = Connection::open(db)?;
+    c.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    c.busy_timeout(BUSY_WAIT)?;
+    c.pragma_update(None, "key", key.sqlcipher_pragma().as_str())?;
+    Ok(c)
+}
+
+fn is_empty_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.len() == 0)
+}
+
+/// Whether the store file at `db` is one a restore treats as damaged: empty, or SQLite cannot read its schema with
+/// `key`. Reads only, and keeps the log where it is. A plaintext database is not damaged: it has its own rules.
+pub fn is_damaged(db: &Path, key: &Key) -> bool {
+    // an empty file is not given to SQLite, which removes the log beside one
+    is_empty_file(db)
+        || !is_plaintext(db)
+            && keyed_keeping_the_log(db, key)
+                .and_then(|c| c.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())))
+                .is_err_and(|e| says_damaged(&e))
+}
+
 /// Prove that no other connection has the store at `db` open, and keep it that way: the returned connection holds the
 /// store alone until it is dropped (#2362). The directory lock cannot do this, because openers let go of it once the
 /// store is open. Leaving write-ahead mode needs every other connection closed, idle ones too, and folds the whole log
 /// into the file, so the file is complete on its own. In rollback-journal mode the exclusive transaction then keeps
 /// everyone out, and closing the connection touches no file by name, so the file may be renamed under it.
-fn hold_alone(db: &Path, key: &Key) -> Result<Connection> {
-    let opening = |e: rusqlite::Error| match is_busy(&e) {
-        true => not_restored(IN_USE),
-        false => io("opening the current store (is the key right?)", e),
+fn hold_alone(db: &Path, key: &Key) -> std::result::Result<Connection, NotHeld> {
+    let opening = |e: rusqlite::Error| {
+        let damaged = says_damaged(&e);
+        let why = match is_busy(&e) {
+            true => not_restored(IN_USE),
+            false => io("opening the current store (is the key right?)", e),
+        };
+        match damaged {
+            true => NotHeld::Unreadable(why),
+            false => NotHeld::Refused(why),
+        }
     };
-    super::sqlcipher_ready();
-    let c = Connection::open(db).map_err(opening)?;
-    c.busy_timeout(BUSY_WAIT).map_err(opening)?;
-    c.pragma_update(None, "key", key.sqlcipher_pragma().as_str())
-        .map_err(opening)?;
+    let in_use = || NotHeld::Refused(not_restored(IN_USE));
+    let c = keyed_keeping_the_log(db, key).map_err(opening)?;
     c.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
         .map_err(opening)?;
     leave_write_ahead_mode(&c).map_err(|e| match e {
         Some(e) => opening(e),
-        None => not_restored(IN_USE),
+        None => in_use(),
     })?;
     c.execute_batch("BEGIN EXCLUSIVE").map_err(opening)?;
     // someone who opens without the directory lock may have put write-ahead mode back before the lock was taken,
@@ -435,33 +487,127 @@ fn hold_alone(db: &Path, key: &Key) -> Result<Connection> {
         .query_row("PRAGMA journal_mode", [], |r| r.get(0))
         .map_err(opening)?;
     if !mode.eq_ignore_ascii_case("delete") {
-        return Err(not_restored(IN_USE));
+        return Err(in_use());
     }
     Ok(c)
 }
 
+/// `hold_alone` for a store SQLite cannot read, where no statement runs: take SQLite's own exclusive file lock without
+/// reading the file. A connection in write-ahead mode holds the shared lock for as long as it is open, so this is
+/// refused while one is, in this process or another. The lock lasts until the returned connection is dropped.
+fn hold_damaged_alone(db: &Path) -> Result<Connection> {
+    let locking = |rc: std::ffi::c_int| {
+        io(
+            "locking the damaged store",
+            format!("nothing was restored: SQLite error {rc}"),
+        )
+    };
+    super::sqlcipher_ready();
+    let c = Connection::open(db).map_err(|e| io("opening the damaged store", e))?;
+    let mut file: *mut ffi::sqlite3_file = std::ptr::null_mut();
+    // SAFETY: the handle is that of the open connection `c`, the name is a C string, and this opcode writes one
+    // `sqlite3_file` pointer to the argument.
+    let rc = unsafe {
+        ffi::sqlite3_file_control(
+            c.handle(),
+            c"main".as_ptr(),
+            ffi::SQLITE_FCNTL_FILE_POINTER,
+            (&raw mut file).cast(),
+        )
+    };
+    // SAFETY: when the call succeeded the pointer is the open main file of `c`, valid until `c` closes, and its
+    // method table is static.
+    let lock = (rc == ffi::SQLITE_OK && !file.is_null())
+        .then(|| unsafe { (*file).pMethods.as_ref() }.and_then(|m| m.xLock))
+        .flatten()
+        .ok_or_else(|| locking(rc))?;
+    let started = std::time::Instant::now();
+    loop {
+        // SAFETY: `lock` is the lock method of `file`, called as SQLite's pager calls it: shared first, then
+        // exclusive. Nothing else uses `c` while this runs, and closing it releases the lock.
+        let mut rc = unsafe { lock(file, ffi::SQLITE_LOCK_SHARED) };
+        if rc == ffi::SQLITE_OK {
+            // SAFETY: as above.
+            rc = unsafe { lock(file, ffi::SQLITE_LOCK_EXCLUSIVE) };
+        }
+        match rc {
+            ffi::SQLITE_OK => return Ok(c),
+            ffi::SQLITE_BUSY if started.elapsed() < BUSY_WAIT => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            ffi::SQLITE_BUSY => return Err(not_restored(IN_USE)),
+            other => return Err(locking(other)),
+        }
+    }
+}
+
+/// How many damaged stores may be kept beside one store before a restore asks for room.
+const KEPT_DAMAGED: u32 = 100;
+
+/// Give the damaged store and its logs a second name each (hard links, so nothing is moved or copied yet), under a
+/// name that no restore ever removes or reuses.
+fn keep_damaged(db: &Path) -> Result<PathBuf> {
+    let free = |a: &Path| {
+        ["", "-wal", "-shm", "-journal"]
+            .iter()
+            .all(|ext| std::fs::symlink_metadata(sidecar(a, ext)).is_err())
+    };
+    let aside = (1..=KEPT_DAMAGED)
+        .map(|n| match n {
+            1 => sidecar(db, ".damaged"),
+            n => sidecar(db, &format!(".damaged-{n}")),
+        })
+        .find(|a| free(a))
+        .ok_or_else(|| {
+            io(
+                "keeping the damaged store",
+                "nothing was restored: too many damaged copies are kept beside it; move some away",
+            )
+        })?;
+    let mut made = Vec::new();
+    for ext in ["", "-wal", "-journal"] {
+        let (from, to) = (sidecar(db, ext), sidecar(&aside, ext));
+        if !ext.is_empty() && std::fs::symlink_metadata(&from).is_err() {
+            continue;
+        }
+        if let Err(e) = std::fs::hard_link(&from, &to) {
+            for link in &made {
+                let _ = std::fs::remove_file(link);
+            }
+            return Err(io("keeping the damaged store", e));
+        }
+        made.push(to);
+    }
+    Ok(aside)
+}
+
+/// What became of the store a restore replaced.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Replaced {
+    /// There was none.
+    Nothing,
+    /// It opened, and is kept as one file here until the next restore.
+    Kept(PathBuf),
+    /// It did not open with the key (damaged, or under another key): kept here as it was, its logs beside it, and no
+    /// later restore touches it.
+    Damaged(PathBuf),
+}
+
 /// Replace the store at `db` with the backup at `backup`. The backup is checked first (it must open with `key`);
 /// the store it replaces is folded into one file and kept beside it as `<db>.before-restore`, still encrypted, so a
-/// mistaken restore can be undone. Refused while anyone else has the store open: they would go on reading and writing
-/// the replaced file. A refused restore changes nothing.
-pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<()> {
+/// mistaken restore can be undone. A current store that cannot be read is what a restore is for: it is not folded but
+/// kept as it is, with its logs, as `<db>.damaged` (#2365). Refused while anyone else has the store open: they would
+/// go on reading and writing the replaced file. A refused restore changes nothing.
+pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<Replaced> {
     let restoring = sidecar(db, ".restoring");
-    let aside = sidecar(db, ".before-restore");
     let _lock = lock_dir(db)?;
     let _ = std::fs::remove_file(&restoring);
-    let outcome = (|| -> Result<()> {
+    let outcome = (|| -> Result<Replaced> {
         std::fs::copy(backup, &restoring).map_err(|e| io("reading the backup", e))?;
         check_opens(&restoring, key)?;
-        // held until the backup is in place
-        let _held = if db.exists() {
-            // the current store must open with this key, and its log is folded in so the kept copy is whole
-            let held = hold_alone(db, key)?;
-            for ext in ["-wal", "-shm"] {
-                let _ = std::fs::remove_file(sidecar(db, ext));
-            }
-            let _ = std::fs::remove_file(&aside);
-            std::fs::rename(db, &aside).map_err(|e| io("keeping the current store", e))?;
-            Some(held)
+        // `_held` keeps everyone else off the replaced store until the backup is in place
+        let (replaced, _held) = if db.exists() {
+            set_aside(db, key)?
         } else if ["-wal", "-journal"]
             .iter()
             .any(|ext| std::fs::metadata(sidecar(db, ext)).is_ok_and(|m| m.len() > 0))
@@ -469,9 +615,10 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<()> {
             // SQLite would apply it to the backup, and whoever wrote it may still be running
             return Err(not_restored(ORPHAN_LOG));
         } else {
-            None
+            (Replaced::Nothing, None)
         };
-        std::fs::rename(&restoring, db).map_err(|e| io("putting the backup in place", e))
+        std::fs::rename(&restoring, db).map_err(|e| io("putting the backup in place", e))?;
+        Ok(replaced)
     })();
     if outcome.is_err() {
         let _ = std::fs::remove_file(&restoring);
@@ -479,6 +626,43 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<()> {
     outcome
 }
 
+/// Take the current store out of the way of the backup, holding it alone: the connection returned keeps it so.
+fn set_aside(db: &Path, key: &Key) -> Result<(Replaced, Option<Connection>)> {
+    // an empty file is not given to SQLite first, which removes the log beside one
+    let held = match is_empty_file(db) {
+        true => None,
+        false => match hold_alone(db, key) {
+            Ok(held) => Some(held),
+            Err(NotHeld::Unreadable(_)) if !is_plaintext(db) => None,
+            Err(NotHeld::Unreadable(why) | NotHeld::Refused(why)) => return Err(why),
+        },
+    };
+    let Some(held) = held else {
+        let held = hold_damaged_alone(db)?;
+        let aside = keep_damaged(db)?;
+        // the logs have their second names; left here they would be applied to the backup
+        for ext in ["-wal", "-shm", "-journal"] {
+            match std::fs::remove_file(sidecar(db, ext)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(io("clearing the damaged store's log", e));
+                }
+                _ => {}
+            }
+        }
+        return Ok((Replaced::Damaged(aside), Some(held)));
+    };
+    // its log is folded in, so the kept copy is whole
+    for ext in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(sidecar(db, ext));
+    }
+    let aside = sidecar(db, ".before-restore");
+    let _ = std::fs::remove_file(&aside);
+    std::fs::rename(db, &aside).map_err(|e| io("keeping the current store", e))?;
+    Ok((Replaced::Kept(aside), Some(held)))
+}
+
+#[cfg(test)]
+mod restore_damaged_tests;
 #[cfg(test)]
 mod restore_tests;
 #[cfg(test)]

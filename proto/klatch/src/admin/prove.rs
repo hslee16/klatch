@@ -87,10 +87,12 @@ pub(crate) fn open_and_require_for(db: &Path, what: &str) -> Result<(SqliteStore
     Ok((store, proof))
 }
 
-/// Whether the store can be read with the key the keystore holds (without making anything).
+/// Whether the store can be read with the key the keystore holds (without making anything). A damaged one is told
+/// apart before the ordinary open, which would change it (#2365).
 pub(crate) fn store_readable(db: &Path) -> bool {
     db.exists()
-        && matches!(custody::current_key(db), Ok(Some(k)) if SqliteStore::open(db, &k).is_ok())
+        && matches!(custody::current_key(db), Ok(Some(k))
+            if !klatch::store::encrypt::is_damaged(db, &k) && SqliteStore::open(db, &k).is_ok())
 }
 
 /// The proof for `recover` (store key) and `restore` when the store cannot be read, so the passphrase verifier
