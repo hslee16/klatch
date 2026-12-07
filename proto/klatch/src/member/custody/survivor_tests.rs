@@ -484,3 +484,27 @@ fn a_stuck_older_keystore_does_not_undo_a_rotation_that_has_happened() {
     assert!(same(&kh.source.get(NAME).unwrap().unwrap(), &new));
     drop(open_store_in(&db, &kh).unwrap());
 }
+
+#[test]
+fn a_key_proves_an_encrypted_store_only_when_it_really_opens_one() {
+    let d = scratch("opens-encrypted");
+    let db = d.join("klatch.db");
+    let right = Key::generate().unwrap();
+    assert!(!opens_encrypted_store(&db, &right), "a missing store");
+    std::fs::write(&db, b"").unwrap();
+    assert!(!opens_encrypted_store(&db, &right), "an empty file");
+    std::fs::write(
+        &db,
+        b"SQLite format 3\0 and the rest of a plaintext database",
+    )
+    .unwrap();
+    assert!(!opens_encrypted_store(&db, &right), "a plaintext database");
+    std::fs::remove_file(&db).unwrap();
+    drop(SqliteStore::open(&db, &right).unwrap());
+    assert!(opens_encrypted_store(&db, &right));
+    let wrong = Key::generate().unwrap();
+    assert!(
+        !opens_encrypted_store(&db, &wrong),
+        "a key that does not open the store"
+    );
+}
