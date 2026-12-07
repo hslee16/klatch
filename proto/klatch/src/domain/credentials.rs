@@ -10,9 +10,28 @@
 //! decoding. What stays out of reach on purpose: a passphrase of plain words and a secret that only the
 //! surrounding talk marks as one; the rules judge does not guess at those, so they are left to the opt-in hosted
 //! judge (the owner's own use).
+//!
+//! The work grows in step with the text (#2350): a matcher never reads the rest of the text, or of a long word,
+//! again for each prefix or label it finds. Bounding the work this way cuts nothing short.
+
+use super::credential_words::{Word, value_edge, word_from, words};
 
 /// Longest text the decodings are tried on; beyond it only the plain match runs.
 const MAX_DECODE_TEXT: usize = 64 * 1024;
+
+#[cfg(test)]
+thread_local! {
+    /// Bytes the matchers have looked at on this thread: a count of the work done, for the bound tests (#2350).
+    static EXAMINED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `bytes` looked at. Nothing outside tests.
+pub(super) fn examined(bytes: usize) {
+    #[cfg(test)]
+    EXAMINED.with(|e| e.set(e.get() + bytes));
+    #[cfg(not(test))]
+    let _ = bytes;
+}
 
 /// What kind of credential `text` appears to carry, if any.
 pub fn credential_kind(text: &str) -> Option<&'static str> {
@@ -40,6 +59,7 @@ pub fn credential_kind(text: &str) -> Option<&'static str> {
 
 /// The match on the text as it stands, with no decoding.
 fn plain_kind(text: &str) -> Option<&'static str> {
+    examined(text.len());
     shape_kind(text)
         .or_else(|| url_or_command_password(&blank_templates(text)).then_some("a password"))
         .or_else(|| labelled_secret(text).then_some("a labelled secret"))
@@ -176,20 +196,23 @@ fn value_char(c: char) -> bool {
 /// The text with a long bare token line glued to the long token that ends the line above it, so a value cut over
 /// lines (a JWT in three pieces) is one value again.
 fn joined_lines(text: &str) -> Option<String> {
-    let long_token = |s: &str| s.chars().count() >= 12 && s.chars().all(value_char);
+    let long_token = |s: &str| {
+        examined(s.len());
+        s.chars().count() >= 12 && s.chars().all(value_char)
+    };
     let mut lines: Vec<String> = Vec::new();
     let mut changed = false;
+    // Whether the last line kept ends in a long token. Gluing keeps that true, so the grown token is not reread.
+    let mut ends_long = false;
     for line in text.lines() {
         let bare = line.trim();
-        let glue = long_token(bare)
-            && lines
-                .last()
-                .is_some_and(|prev| prev.split_whitespace().next_back().is_some_and(long_token));
+        let glue = ends_long && long_token(bare);
         if glue && let Some(prev) = lines.last_mut() {
             prev.truncate(prev.trim_end().len());
             prev.push_str(bare);
             changed = true;
         } else {
+            ends_long = line.split_whitespace().next_back().is_some_and(long_token);
             lines.push(line.to_string());
         }
     }
@@ -313,6 +336,8 @@ const SECRET_FIELDS: [&str; 8] = [
 fn secret_field(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     SECRET_FIELDS.iter().any(|field| {
+        // The hits come in order, so their values start in order: a run of value characters is read once.
+        let mut run = ValueRun::default();
         lower.match_indices(field).any(|(i, _)| {
             if lower[..i]
                 .chars()
@@ -326,14 +351,36 @@ fn secret_field(text: &str) -> bool {
             let Some(rest) = rest.strip_prefix([':', '=']) else {
                 return false;
             };
-            let value: String = rest
-                .trim_start_matches([' ', '\t', '"', '\'', '`'])
-                .chars()
-                .take_while(|c| value_char(*c))
-                .collect();
-            value.len() >= 20 && value.chars().any(|c| c.is_ascii_digit()) && !placeholder(&value)
+            let value = rest.trim_start_matches([' ', '\t', '"', '\'', '`']);
+            run.secret_at(text, text.len() - value.len())
         })
     })
+}
+
+/// A maximal run of value characters (all ASCII): where it ends and where its last digit is.
+#[derive(Default)]
+struct ValueRun {
+    end: usize,
+    last_digit: Option<usize>,
+}
+
+impl ValueRun {
+    /// Whether the value from byte `at` to the end of its run is 20 characters or more with a digit and is not a
+    /// placeholder. With a digit in it, the only placeholder such a run can be starts with a dot.
+    fn secret_at(&mut self, text: &str, at: usize) -> bool {
+        if at >= self.end {
+            let rest = &text[at..];
+            let len = rest.find(|c| !value_char(c)).unwrap_or(rest.len());
+            examined(len);
+            self.end = at + len;
+            self.last_digit = rest[..len]
+                .rfind(|c: char| c.is_ascii_digit())
+                .map(|i| at + i);
+        }
+        self.end - at >= 20
+            && self.last_digit.is_some_and(|d| d >= at)
+            && !text[at..].starts_with('.')
+    }
 }
 
 /// A credential that starts with a fixed prefix and then runs for at least `min` characters of a class.
@@ -447,11 +494,16 @@ impl Shape {
     fn matches(&self, text: &str) -> bool {
         text.match_indices(self.prefix).any(|(i, _)| {
             let standalone = text[..i].chars().next_back().is_none_or(|c| !alnum(c));
-            let run = text[i + self.prefix.len()..]
-                .chars()
-                .take_while(|c| (self.class)(*c))
-                .count();
-            standalone && run >= self.min
+            // No more of the run is read than the shape asks for: it may go on for the rest of the text.
+            standalone && {
+                let run = text[i + self.prefix.len()..]
+                    .chars()
+                    .take(self.min)
+                    .take_while(|c| (self.class)(*c))
+                    .count();
+                examined(run);
+                run >= self.min
+            }
         })
     }
 }
@@ -475,22 +527,30 @@ fn json_web_token(text: &str) -> bool {
     })
 }
 
+/// A character a placeholder is made of when it is nothing else (`********`, `xxxx`).
+pub(super) fn placeholder_mask(c: char) -> bool {
+    matches!(c, '*' | 'x' | 'X' | '.' | '#')
+}
+
 /// A value that is plainly a placeholder or a reference rather than a secret.
 fn placeholder(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
+    placeholder_known(value, value.chars().all(placeholder_mask))
+}
+
+/// `placeholder` for a caller that already knows whether the value is nothing but mask characters.
+pub(super) fn placeholder_known(value: &str, all_masked: bool) -> bool {
     value.starts_with(['<', '{', '$', '*', '[', '(', '.', '>', '}'])
         || (value.starts_with('%') && (value.ends_with('%') || value.len() < 3))
-        || value
-            .chars()
-            .all(|c| matches!(c, '*' | 'x' | 'X' | '.' | '#'))
-        || matches!(
-            lower.as_str(),
-            "pass" | "password" | "secret" | "passwd" | "changeme" | "redacted"
-        )
+        || all_masked
+        || [
+            "pass", "password", "secret", "passwd", "changeme", "redacted",
+        ]
+        .iter()
+        .any(|word| value.eq_ignore_ascii_case(word))
 }
 
 fn trim_value(word: &str) -> &str {
-    word.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | ',' | ';' | ')' | '(' | '.'))
+    word.trim_matches(value_edge)
 }
 
 /// A password in a connection URL (`scheme://user:PASSWORD@host`), after `-u user:PASSWORD` or `--user` of a
@@ -527,20 +587,26 @@ fn url_password(text: &str) -> bool {
 /// `user:pa#ss@host`: a password that holds `#` or `?`, which cut the authority short above (#2073). The user must be a
 /// plain name (so `host:8080?x=a@b` is not `user:password`), and a port followed by `?` or `#` is a port.
 fn unescaped_userinfo_password(rest: &str) -> bool {
-    let token = rest.split(char::is_whitespace).next().unwrap_or("");
-    let Some((info, _)) = token.split_once('@') else {
+    // Read only as far as each part can go, not to the end of the word: the user stops at its first character that
+    // is not a plain one, and the password at `@`, at `/` (which a password here cannot hold) or at a space.
+    let plain =
+        |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '~' | '%' | '+' | '-');
+    let Some(user_len) = rest.find(|c| !plain(c)) else {
         return false;
     };
-    let Some((user, pw)) = info.split_once(':') else {
+    examined(user_len);
+    let Some(after) = rest[user_len..].strip_prefix(':') else {
         return false;
     };
-    let plain_user = !user.is_empty()
-        && user
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '~' | '%' | '+' | '-'));
+    let Some(stop) = after.find(|c: char| matches!(c, '@' | '/') || c.is_whitespace()) else {
+        examined(after.len());
+        return false;
+    };
+    examined(stop);
+    let pw = &after[..stop];
     let after_digits = pw.trim_start_matches(|c: char| c.is_ascii_digit());
     let a_port = after_digits.len() < pw.len() && after_digits.starts_with(['?', '#']);
-    plain_user && !pw.contains('/') && !a_port && real_password(pw)
+    user_len > 0 && after[stop..].starts_with('@') && !a_port && real_password(pw)
 }
 
 /// `-u user:PASSWORD` or `--user user:PASSWORD` in a text that mentions curl.
@@ -572,18 +638,6 @@ fn password_flag(words: &[&str]) -> bool {
     })
 }
 
-/// A value that reads as a secret after a label: long enough, not a placeholder, and with a digit or a symbol
-/// (so a hyphenated name or a path such as `billing-db` or `secret/prod/db` is not one). A URL is not a value
-/// either: `url_or_command_password` judges the password inside it.
-fn secret_looking(value: &str) -> bool {
-    value.len() >= 8
-        && !value.contains("://")
-        && !placeholder(value)
-        && value
-            .chars()
-            .any(|c| c.is_ascii_digit() || "!#%^&*+=~@$".contains(c))
-}
-
 /// Words that label a secret in prose, configuration and logs.
 const LABELS: [&str; 8] = [
     "pass",
@@ -606,16 +660,6 @@ fn whole_label(lower: &str, at: usize, len: usize) -> bool {
     let after = lower[at + len..].chars().next();
     !before.is_some_and(|c| c.is_ascii_alphabetic())
         && !after.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '@' | '-'))
-}
-
-/// The word right after a label and its separator (`:`, `=`, spaces, an opening quote).
-fn word_after_label(rest: &str) -> &str {
-    let first = rest
-        .trim_start_matches([':', '=', ' ', '\t', '|', '"', '\'', '`'])
-        .split_whitespace()
-        .next()
-        .unwrap_or("");
-    trim_value(first)
 }
 
 /// `{{ ... }}` template spans (a placeholder such as `{{fake:password|pct}}`) replaced by `{{}}`, so a label word
@@ -642,43 +686,75 @@ fn blank_templates(text: &str) -> String {
 fn labelled_secret(text: &str) -> bool {
     let text = &blank_templates(text);
     let lower = text.to_ascii_lowercase();
-    let plain = LABELS.iter().any(|label| {
-        lower
-            .match_indices(label)
-            .filter(|(i, _)| whole_label(&lower, *i, label.len()))
-            .any(|(i, _)| {
-                // Only the rest of the label's own line: `kind: Secret` in YAML is not the label of a later line.
-                let rest = text[i + label.len()..].lines().next().unwrap_or("");
-                if secret_looking(word_after_label(rest)) {
-                    return true;
-                }
-                // `password for the vault until Friday: X`, `passphrase is X`, `Passwort ... ist X`.
-                let words: Vec<&str> = rest.split_whitespace().take(14).collect();
-                words.windows(2).any(|w| {
-                    let k = w[0].to_ascii_lowercase();
-                    let marks = k.ends_with(':') || matches!(k.as_str(), "is" | "ist" | "=" | ":=");
-                    marks && secret_looking(trim_value(w[1]))
-                })
-            })
-    });
-    plain
-        || BLOB_LABELS.iter().any(|label| {
+    let words = words(text);
+    let found = |labels: &[&str], value_follows: &dyn Fn(usize) -> bool| {
+        labels.iter().any(|label| {
             lower
                 .match_indices(label)
                 .filter(|(i, _)| whole_label(&lower, *i, label.len()))
-                .any(|(i, _)| long_base64(word_after_label(&text[i + label.len()..])))
+                .any(|(i, _)| value_follows(i + label.len()))
         })
+    };
+    let newlines: Vec<usize> = text.match_indices('\n').map(|(i, _)| i).collect();
+    found(&LABELS, &|at| {
+        // Only the rest of the label's own line: `kind: Secret` in YAML is not the label of a later line.
+        let line = newlines.partition_point(|n| *n < at);
+        secret_on_line(text, &words, at, line)
+    }) || found(&BLOB_LABELS, &|at| {
+        let from = past_separator(text, at);
+        words
+            .get(word_from(&words, from))
+            .is_some_and(|w| w.long_base64(from))
+    })
 }
 
-/// At least 40 characters of base64 with upper case, lower case and a digit: an encoded secret value.
-fn long_base64(v: &str) -> bool {
-    v.len() >= 40
-        && v.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))
-        && v.chars().any(|c| c.is_ascii_uppercase())
-        && v.chars().any(|c| c.is_ascii_lowercase())
-        && v.chars().any(|c| c.is_ascii_digit())
+/// Where a value would start after a label that ends at byte `at`: past `:`, `=`, spaces and an opening quote.
+/// Labels hold none of these, so no two labels walk the same run of them.
+fn past_separator(text: &str, at: usize) -> usize {
+    let rest = text[at..].trim_start_matches([':', '=', ' ', '\t', '|', '"', '\'', '`']);
+    text.len() - rest.len()
 }
+
+/// A secret on line `line` after a label that ends at byte `at`: the word right after the label, or the word after
+/// `is`, `ist`, `=` or a word ending in a colon among the next fourteen.
+fn secret_on_line(text: &str, words: &[Word<'_>], at: usize, line: usize) -> bool {
+    let on_line = |w: &&Word<'_>| w.line == line;
+    let from = past_separator(text, at);
+    if words
+        .get(word_from(words, from))
+        .filter(on_line)
+        .is_some_and(|w| w.secret_looking(from))
+    {
+        return true;
+    }
+    // `password for the vault until Friday: X`, `passphrase is X`, `Passwort ... ist X`.
+    let first = word_from(words, at);
+    let end = words.len().min(first + 14);
+    words[first..end].windows(2).any(|w| {
+        // The first of them may be the rest of the word the label is in.
+        on_line(&&w[1]) && marks_a_value(w[0].tail(at)) && w[1].secret_looking(0)
+    })
+}
+
+/// A word that says the next one is the value.
+fn marks_a_value(word: &str) -> bool {
+    word.ends_with(':')
+        || ["is", "ist", "=", ":="]
+            .iter()
+            .any(|m| word.eq_ignore_ascii_case(m))
+}
+
+#[cfg(test)]
+#[path = "credentials_reference.rs"]
+mod reference;
+
+#[cfg(test)]
+#[path = "credentials_same_tests.rs"]
+mod same_tests;
+
+#[cfg(test)]
+#[path = "credentials_work_tests.rs"]
+mod work_tests;
 
 #[cfg(test)]
 mod tests {
