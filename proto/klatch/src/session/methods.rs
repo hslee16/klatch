@@ -341,6 +341,7 @@ fn receipts_json(r: &crate::domain::Receipts, now: i64) -> Value {
             Receipt::Parked { back_by } => ("parked", (back_by - now).max(0)),
             Receipt::SeenAfter { secs } => ("seen_after", *secs),
             Receipt::NotSeen { secs_before } => ("not_seen", *secs_before),
+            Receipt::NeverSeen => ("never_seen", 0),
         };
         let taken = r.taken.iter().find(|(n, _)| n == name).map(|(_, t)| *t);
         json!({

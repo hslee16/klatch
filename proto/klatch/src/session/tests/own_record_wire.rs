@@ -75,7 +75,10 @@ fn receipt_gives_the_sender_per_recipient_states_and_no_text() {
     let rows = v["recipients"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["name"], "bob");
-    assert!(["parked", "seen_after", "not_seen"].contains(&rows[0]["state"].as_str().unwrap()));
+    assert!(
+        ["parked", "seen_after", "not_seen", "never_seen"]
+            .contains(&rows[0]["state"].as_str().unwrap())
+    );
     assert!(rows[0]["shown"].is_boolean() && rows[0]["read"].is_boolean());
     assert!(!v.to_string().contains("secret words"));
 }

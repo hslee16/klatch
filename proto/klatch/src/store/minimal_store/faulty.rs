@@ -112,6 +112,10 @@ impl MessageStore for Faulty {
     fn join(&self, room: &str, member: &str, now: i64) -> Result<()> {
         self.inner.join(room, member, now)
     }
+
+    fn seat(&self, at: Seat, now: i64) -> Result<()> {
+        self.inner.seat(at, now)
+    }
     fn post_as(&self, m: &NewMessage, now: i64) -> Result<Posted> {
         self.inner.post_as(m, now)
     }

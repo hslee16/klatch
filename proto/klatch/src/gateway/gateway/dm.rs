@@ -5,6 +5,7 @@
 use super::facilitator::NeedInfo;
 use super::*;
 use crate::domain::{DM_PREFIX, dm_room};
+use crate::store::Seat;
 
 impl<S: Store> Gateway<S> {
     /// The two members of a direct-message room, if `room` is one.
@@ -83,9 +84,12 @@ impl<S: Store> Gateway<S> {
             self.store
                 .policy_set(&key, Some(&format!("{a},{b}")), self.now())?;
         }
+        // taken before the post, so the recipient's seat is never newer than the first message and receipts list it
+        let before = self.now();
         let posted = self.post_labeled(who, (&room, body, label))?;
         self.store.join(&room, &who.member, self.now())?;
-        self.store.join(&room, to, self.now())?;
+        // a seat, not presence: the recipient ran nothing (#2326)
+        self.store.seat(Seat::new(&room, to), before)?;
         if facilitator {
             self.audit_facilitator_dm(who, NeedInfo::new(to, &room, body), created)?;
         }

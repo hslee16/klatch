@@ -7,7 +7,7 @@
 //! lines are text for the human to copy; nothing here runs them, and a name or room that is not in the plain alphabet
 //! gets no command at all, so no copied line can carry a shell word another agent chose.
 
-use crate::domain::{Board, Claim, ClaimWait, StuckEvent, secs_between, valid_name};
+use crate::domain::{Board, Claim, ClaimWait, NEVER_SEEN, StuckEvent, secs_between, valid_name};
 
 /// The longest a line may be, in characters.
 pub const SUMMARY_LINE: usize = 100;
@@ -127,6 +127,14 @@ fn section(out: &mut String, heading: &str, rows: Vec<String>, cap: usize) {
     }
 }
 
+/// `seen 5s ago`, or that the member never was.
+fn seen(last_seen: i64, now: i64) -> String {
+    match last_seen {
+        NEVER_SEEN => "never seen".to_string(),
+        then => format!("seen {}s ago", secs_between(now, then)),
+    }
+}
+
 fn render_room(r: &SummaryRoom, now: i64) -> String {
     let mut out = format!("[{}]\n", name(&r.room));
     let mut members: Vec<_> = r.board.members.iter().collect();
@@ -143,9 +151,9 @@ fn render_room(r: &SummaryRoom, now: i64) -> String {
                 .filter(|p| p.holds(now))
                 .map_or("", |_| "  parked");
             format!(
-                "{}  seen {}s ago{parked}{status}",
+                "{}  {}{parked}{status}",
                 name(&m.name),
-                secs_between(now, m.last_seen)
+                seen(m.last_seen, now)
             )
         })
         .collect();

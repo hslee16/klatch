@@ -5,8 +5,8 @@
 
 use crate::domain::hook::clip;
 use crate::domain::{
-    BOARD_LIST_LIMIT, Board, Claim, Offer, OpenAsk, OpenPr, Parked, Task, flat, safe_line,
-    secs_between,
+    BOARD_LIST_LIMIT, Board, Claim, Offer, OpenAsk, OpenPr, Parked, Task, flat, last_seen_phrase,
+    safe_line, secs_between,
 };
 
 /// What the board and the live claims say about one member.
@@ -164,8 +164,8 @@ fn head(card: &Card, room: &str, now: i64) -> String {
         .map(|p| format!(", {}", clip(&p.phrase(now))))
         .unwrap_or_default();
     out.push_str(&format!(
-        "  last seen {}s ago{status}{parked}\n",
-        secs_between(now, card.last_seen)
+        "  {}{status}{parked}\n",
+        last_seen_phrase(card.last_seen, now)
     ));
     if let Some(o) = &card.offer {
         out.push_str(&format!("  {}\n", clip(&o.text)));
