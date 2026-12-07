@@ -238,6 +238,11 @@ Once a month the person who owns the store runs `klatch admin stats --since YYYY
 - Run `proto/scripts/gate` before you open a pull request. Branch and open a pull request; never push to `main`. Merge only
   after every check is confirmed green.
 - Write the test first and watch it fail; say so in the pull request if a test was not red first.
+- Check the history before you file, start, close or re-scope a ticket (#2320): `proto/scripts/project-history search "<two or
+  three terms>"`, `brief N`, `inflight N`. A new ticket ends with `History checked:` and what you searched. How to read the
+  results and their limits: [.claude/skills/project-history/SKILL.md](.claude/skills/project-history/SKILL.md). First use on a
+  machine: `proto/scripts/project-history setup`, then a person runs `proto/scripts/project-history token` in their own
+  terminal (a read-only token); `refresh` indexes what is new.
 - `cd proto && cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` before you
   push (CI fails on a formatting difference). CI and the gate run the tests with `cargo nextest run --workspace --locked`
   (install it with `cargo install cargo-nextest --locked` or `brew install cargo-nextest`; about twice as fast, #1331), then
