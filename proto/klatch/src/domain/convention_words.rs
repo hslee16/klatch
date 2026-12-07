@@ -88,8 +88,8 @@ fn pr_opened(body: &str) -> bool {
 
 /// Whether `body` from the integrator `ivy` (a sender that confirms) ends PR 7.
 fn pr_merged(body: &str) -> bool {
-    open_prs(&[msg(1, "a", "pr: #7 t"), msg(2, "ivy", body)], &|w| {
-        w == "ivy"
+    open_prs(&[msg(1, "a", "pr: #7 t"), msg(2, "ivy", body)], &|m| {
+        m.sender == "ivy"
     })
     .is_empty()
 }

@@ -1,6 +1,7 @@
 //! #2034 (DESIGN items 84 and 184): a `merged: #N` word ends a pull request only from an integrator, the human or a
 //! credentialed member. From anyone else it is a claim: the PR stays in open PRs and in the queue and the board says
-//! "merged claimed by NAME, not confirmed" until a confirming word follows.
+//! "merged claimed by NAME, not confirmed" until a confirming word follows. A credentialed member's word confirms only
+//! when that message itself was posted with the credential (#2338): the typed name alone is not the member.
 
 use super::*;
 use crate::domain::QueueState;
@@ -11,8 +12,9 @@ fn ivy() -> Principal {
     Principal::unattributed("ivy")
 }
 
+/// carol as the holder of her credential: what she posts is attributed `Verified` (#2338).
 fn carol() -> Principal {
-    Principal::unattributed("carol")
+    Principal::verified("carol")
 }
 
 fn spec(member: &str) -> CredentialSpec<'_> {
@@ -150,13 +152,45 @@ fn a_claim_names_the_sender_only_and_nothing_after_the_number_reaches_the_board(
 #[test]
 fn a_role_or_credential_is_read_when_the_board_is_built() {
     let g = world();
-    g.post(&bob(), "r", "merged: #7").unwrap();
+    g.post(&Principal::verified("bob"), "r", "merged: #7")
+        .unwrap();
+    // proven some other way, with no credential on record: not a confirming sender yet
+    assert_eq!(prs(&g), 1);
     g.admin_issue_credential(&admin(), &spec("bob")).unwrap();
-    // bob is credentialed now, so the word he already posted confirms
+    // bob is credentialed now, so the verified word he already posted confirms
     assert_eq!(prs(&g), 0);
     g.admin_revoke_credential(&admin(), "bob").unwrap();
     assert_eq!(prs(&g), 1);
     assert!(text(&g).contains(MARK), "{}", text(&g));
+}
+
+#[test]
+fn an_unattributed_word_under_a_credentialed_members_name_is_only_a_claim() {
+    let g = world();
+    let typed = Principal::unattributed("carol");
+    g.post(&typed, "r", "merged: #7").unwrap();
+    assert_eq!(prs(&g), 1, "{}", text(&g));
+    assert_eq!(state(&g), Some(QueueState::Waiting));
+    assert_eq!(
+        text(&g)
+            .matches("merged claimed by carol, not confirmed")
+            .count(),
+        2,
+        "{}",
+        text(&g)
+    );
+    g.post(&carol(), "r", "merged: #7 into main").unwrap();
+    assert_eq!(prs(&g), 0);
+    assert_eq!(state(&g), Some(QueueState::Merged));
+}
+
+#[test]
+fn a_word_typed_before_the_credential_was_issued_never_confirms() {
+    let g = world();
+    g.post(&bob(), "r", "merged: #7").unwrap();
+    g.admin_issue_credential(&admin(), &spec("bob")).unwrap();
+    assert_eq!(prs(&g), 1);
+    assert_eq!(state(&g), Some(QueueState::Waiting));
 }
 
 #[test]

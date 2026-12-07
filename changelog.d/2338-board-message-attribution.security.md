@@ -1,0 +1,1 @@
+- The board counts a gh-watch feed line, and a credentialed member's `merged:` word, only when that message was itself posted with the credential. A post that only typed the member's name used to count as verified; a feed line like that is now ignored and a `merged:` word like that is shown as a claim, not confirmed. Integrator and human words are unchanged (#2338).
