@@ -822,3 +822,21 @@ fn a_wait_names_at_most_eight_rooms() {
     let r = m.call("klatch_wait", json!({"rooms": rooms(8), "timeout": 1}));
     assert!(r["error"].is_null(), "eight rooms are allowed: {r}");
 }
+
+#[test]
+fn a_read_or_wait_of_a_room_no_one_made_adds_no_member() {
+    // #2339: a member row would make the name count as a room, and the post that followed would skip the
+    // room-creation capability and its audit row
+    let h = Home::new();
+    let mut b = started(&h, "bob");
+    let r = b.call("klatch_read", json!({"room": "fresh"}));
+    assert!(!is_error(&r), "{r}");
+    let r = b.call("klatch_wait", json!({"rooms": ["fresh"], "timeout": 1}));
+    assert!(!is_error(&r), "{r}");
+    let r = b.call("klatch_who", json!({"room": "fresh"}));
+    assert_eq!(
+        r["result"]["structuredContent"]["members"],
+        json!([]),
+        "{r}"
+    );
+}

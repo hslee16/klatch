@@ -70,7 +70,8 @@ impl<S: Store> Gateway<S> {
         self.store.rooms_of(&who.member)
     }
 
-    /// Set the caller's own status in a room (for example `done`). Short, one line, no control characters.
+    /// Set the caller's own status in a room (for example `done`). Short, one line, no control characters. A status is
+    /// stored on a member row, so on a name no one has used this makes the room and needs what making it needs (#2339).
     pub fn set_status(&self, who: &Principal, room: &str, status: &str) -> Result<()> {
         check_member(who)?;
         check_room(room)?;
@@ -83,8 +84,10 @@ impl<S: Store> Gateway<S> {
                 status: status.into(),
             },
         )?;
+        let created = self.check_creation(who, room)?;
         self.store
-            .set_status(Seat::new(room, &who.member), status.trim(), self.now())
+            .set_status(Seat::new(room, &who.member), status.trim(), self.now())?;
+        self.note_creation(who, room, created)
     }
 
     /// Record that one of the caller's hook events ran, and how many bytes it printed (never the content).

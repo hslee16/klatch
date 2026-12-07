@@ -4,7 +4,7 @@
 A pull request is tracked from creation to merge and one step past it (its ticket closed). Each open or recently
 merged PR gets exactly one stage and one next action, so none sits unnoticed:
 
-  draft | no-checks | checks-running | checks-cancelled | checks-red | conflict | behind | ready
+  draft | fork (head not in this repository, or a deleted fork) | no-checks | checks-running | checks-cancelled | checks-red | conflict | behind | ready
   merged-not-benched (merged, not recorded as benched; only with --bench-ledger)
   merged-open-ticket (merged, the linked ticket is still open) | done | abandoned (closed unmerged)
 
@@ -20,7 +20,7 @@ Usage:
 
 `--post` runs `klatch post lobby` with the binary in $KLATCH, or /Users/hosanglee/.local/share/klatch/klatch --discover.
 
-`--classify` takes {"merged", "closed", "draft", "mergeable_state", "checks": [{"name", "conclusion"}],
+`--classify` takes {"merged", "closed", "draft", "same_repo" (false: the stage is "fork"), "mergeable_state", "checks": [{"name", "conclusion"}],
 "ticket_state": "open"|"closed"|"none", "idle_hours", "benched": true|false (absent: no bench ledger in use)} and prints "stage<TAB>next action". It exists so the rules are
 testable without the network (see test-scripts.sh).
 """
@@ -49,6 +49,8 @@ def classify(rec, stale_hours=3.0):
         return "abandoned", "closed without merging; reopen or drop its ticket link"
     if rec.get("draft"):
         return "draft", "mark ready when the work is done"
+    if rec.get("same_repo") is False:
+        return "fork", "a human reviews it on GitHub; never check out, run or rerun it here"
     checks = rec.get("checks") or []
     conclusions = [c.get("conclusion") for c in checks]
     if any(c in ("failure", "timed_out", "action_required") for c in conclusions):
@@ -230,8 +232,15 @@ def needs_mergeable_state(checks):
     return not checks or all(c["conclusion"] is not None and c["conclusion"] not in BAD for c in checks)
 
 
+def same_repo(repo, pr):
+    """True only when the PR's head is a branch of `repo`. A deleted fork has no head repository: False (#2403)."""
+    name = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
+    return isinstance(name, str) and name.lower() == repo.lower()
+
+
 def record(repo, pr, now, bench_ledger=None):
-    """The record of one PR from its list entry (#756): a merged PR costs at most its ticket call, a draft nothing, an
+    """The record of one PR from its list entry (#756): a merged PR costs at most its ticket call, a draft or a PR from
+    another repository nothing, any other
     open PR one check-runs call, plus one pull call when its checks are all green."""
     ticket, closes = ticket_of(pr)
     merged = bool(pr.get("merged_at"))
@@ -243,6 +252,7 @@ def record(repo, pr, now, bench_ledger=None):
         "merged": merged,
         "closed": pr["state"] == "closed",
         "draft": bool(pr.get("draft")),
+        "same_repo": same_repo(repo, pr),
         "mergeable_state": None,
         "checks": [],
         "ticket_state": "none",
@@ -254,7 +264,7 @@ def record(repo, pr, now, bench_ledger=None):
         if bench_ledger:
             rec["benched"] = is_benched(bench_ledger, pr["number"])
         return rec
-    if rec["draft"] or rec["closed"]:
+    if rec["draft"] or rec["closed"] or not rec["same_repo"]:
         return rec
     runs = gh("repos/%s/commits/%s/check-runs" % (repo, pr["head"]["sha"]))["check_runs"]
     rec["checks"] = [{"name": r["name"], "conclusion": r["conclusion"], "url": r.get("html_url", ""),
@@ -266,7 +276,10 @@ def record(repo, pr, now, bench_ledger=None):
 
 
 def rerun_cancelled(repo, number):
-    sha = gh("repos/%s/pulls/%d" % (repo, number))["head"]["sha"]
+    pr = gh("repos/%s/pulls/%d" % (repo, number))
+    if not same_repo(repo, pr):
+        raise SystemExit("pr-ledger: #%d is not rerun: its head is in another repository, or a deleted fork" % number)
+    sha = pr["head"]["sha"]
     reran = 0
     for run in gh("repos/%s/commits/%s/check-runs" % (repo, sha))["check_runs"]:
         if run["conclusion"] == "cancelled":

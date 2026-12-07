@@ -548,8 +548,12 @@ impl MessageStore for DownStore {
         Err(Error::Backend("down".into()))
     }
 
-    fn head(&self, _: &str) -> Result<i64> {
-        Err(Error::Backend("down".into()))
+    // a read asks first whether the room was ever made (#2339), so room `full` answers that and the read itself fails
+    fn head(&self, room: &str) -> Result<i64> {
+        match room {
+            "full" => Ok(1),
+            _ => Err(Error::Backend("down".into())),
+        }
     }
 
     fn advance_cursor(&self, _: Seat, _: Seq, _: i64) -> Result<()> {
@@ -614,7 +618,7 @@ fn store_failures_become_failed_responses_and_the_session_survives() {
         &alice(),
         &[
             req("1", "post", json!({"room":"r","body":"x"})),
-            req("2", "read", json!({"room":"r"})),
+            req("2", "read", json!({"room":"full"})),
             req("3", "who", json!({"room":"r"})),
         ],
     );

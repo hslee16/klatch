@@ -101,6 +101,10 @@ impl<S: Store> Gateway<S> {
     /// none (always, on the `all` view). Counts only: no sender and no text. Moves no cursor (#673).
     pub fn outside_view(&self, who: &Principal, room: &str) -> Result<Option<(usize, i64)>> {
         self.admit(who, room, Operation::read(room, false))?;
+        // nothing waits in a room that was never made, and the poll would write a member row (#2339)
+        if self.is_new_room(room)? {
+            return Ok(None);
+        }
         let unread = self
             .store
             .wake_poll(Seat::new(room, &who.member), self.now())?;

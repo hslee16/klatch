@@ -1,0 +1,1 @@
+- pr-sweep never acts on a pull request whose head is in another repository, or in a deleted fork: it is not fetched, gated, merged, batched, rerun or pushed. pr-ledger lists it as `fork` and refuses `--rerun-cancelled` for it. The sweep also refuses a head branch that is `main` or not a plain name, and pushes to `refs/heads/<branch>` (#2403).

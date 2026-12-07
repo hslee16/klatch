@@ -1,5 +1,6 @@
 
-The client frame `ack` calls `ack` (`Ack`, GUARDED `ack`). An unknown method answers `unknown_method` and reaches no
+The client frame `ack` calls `ack` (`Ack`, GUARDED `ack`), which writes nothing in a room with no message and no
+member (#2339, `session/tests/room_create_wire.rs`). An unknown method answers `unknown_method` and reaches no
 gateway call. The wire protocol has no floor act and no `admin` method of its own: `role_act` is the only way in and
 it answers `unknown_act` for anything outside the admin agent's list. The floors have a read-only wire form only
 (`label_order`, `scrub_check`, decision on #740): the scrub add, remove and list and the label chain and cap writes stay

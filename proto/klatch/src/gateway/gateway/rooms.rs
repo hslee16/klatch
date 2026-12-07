@@ -76,11 +76,15 @@ impl<S: Store> Gateway<S> {
 
     /// Whether `room` has never been used: no member and no message. A direct-message room is made by `dm`, which has
     /// its own rules, so it is never a creation here.
-    fn is_new_room(&self, room: &str) -> Result<bool> {
-        if self.dm_pair(room)?.is_some() {
-            return Ok(false);
-        }
-        Ok(self.store.head(room)? == 0 && self.store.members(room)?.is_empty())
+    ///
+    /// A call that only looks or moves the caller's own position (a read, a wait, a wake, an `ack`) asks this and
+    /// writes nothing when it is true (#2339): a member row would make the name count as a room, and the `post` that
+    /// follows would skip `check_creation` and `note_creation`. Those calls are frequent, so the message count is
+    /// asked first and a room with messages costs one query.
+    pub(super) fn is_new_room(&self, room: &str) -> Result<bool> {
+        Ok(self.store.head(room)? == 0
+            && self.store.members(room)?.is_empty()
+            && self.dm_pair(room)?.is_none())
     }
 
     /// Before an act that would make `room`: ask the guard. Returns whether it would be a creation.
