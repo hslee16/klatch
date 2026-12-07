@@ -499,7 +499,10 @@ pub fn run(cmd: AdminCmd) -> Result<()> {
         // terminal shared with a person, is refused before anyone is asked for anything
         Route::Gate(GateAct::Shell) => {
             shell::need_a_terminal()?;
-            let (_store, _proof) = prove::open_and_require_for(&db, SHELL_APPROVAL)?;
+            let (store, _proof) = prove::open_and_require_for(&db, SHELL_APPROVAL)?;
+            // the shell lives long and each command opens the store itself: one held here would be in the way of a
+            // `restore` typed into it (#2362)
+            drop(store);
             shell::run()
         }
         // `recover` (the store key) and `restore` must work when the store cannot be read, which is when the
@@ -547,7 +550,7 @@ fn run_proved(
             prove::unlock_window(&store, &proof, secs, off)
         }
         Route::Gate(_) => unreachable!("handled above"),
-        Route::Keystore(k) => keys::key_command(db, &proof, k),
+        Route::Keystore(k) => run_keystore(db, store, &proof, k),
         Route::Gateway(act) => {
             let gateway = Rc::new(Gateway::new(store, CliClock, RequireHuman::new(AllowAll)));
             // the person administering holds every label key
@@ -555,6 +558,18 @@ fn run_proved(
             acts::execute(&Direct::new(gateway, proof.principal()), act)
         }
     }
+}
+
+/// A keystore act after the proof. `store` is the connection the proof was read through: it is closed first, because
+/// `restore` refuses while any connection has the store open (#2362) and each act opens its own.
+fn run_keystore(
+    db: &std::path::Path,
+    store: SqliteStore,
+    proof: &klatch::proof::AdminProof,
+    k: route::Keystore,
+) -> Result<()> {
+    drop(store);
+    keys::key_command(db, proof, k)
 }
 
 /// The keystore acts that run exactly when the store may be unreadable: the store key's recovery and a restore.

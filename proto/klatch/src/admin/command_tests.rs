@@ -762,6 +762,45 @@ fn restore_brings_the_store_back_to_the_backup_and_keeps_the_old_one_aside() {
     assert!(e.audited().contains(&"restore".to_string()));
 }
 
+/// The command line path: the proof was read through a connection of this process, which must not be what makes the
+/// restore think the store is in use (#2362).
+#[test]
+fn restore_after_the_proof_lets_go_of_its_own_connection_first() {
+    let Some(e) = Env::begin(this_test!(), "restore-proved") else {
+        return;
+    };
+    e.old_messages("lobby", 1);
+    let file = e.dir.join("backup.db");
+    e.key_cmd(KeyAct::Backup { file: file.clone() }).unwrap();
+    e.old_messages("later", 1);
+    super::run_keystore(
+        &e.db(),
+        e.store(),
+        &super::prove::proof_for_tests(),
+        Keystore::Key(KeyAct::Restore { file }),
+    )
+    .unwrap();
+    assert_eq!(
+        e.store().message_rooms().unwrap(),
+        vec!["lobby".to_string()]
+    );
+}
+
+#[test]
+fn a_restore_refused_because_the_store_is_open_is_not_audited_as_done() {
+    let Some(e) = Env::begin(this_test!(), "restore-in-use") else {
+        return;
+    };
+    e.old_messages("lobby", 1);
+    let file = e.dir.join("backup.db");
+    e.key_cmd(KeyAct::Backup { file: file.clone() }).unwrap();
+    let held = e.store();
+    let err = e.key_cmd(KeyAct::Restore { file }).unwrap_err().to_string();
+    assert!(err.contains("nothing was restored"), "{err}");
+    drop(held);
+    assert!(!e.audited().contains(&"restore".to_string()));
+}
+
 #[test]
 fn rotate_key_changes_the_key_and_moves_the_archives_to_it() {
     let Some(e) = Env::begin(this_test!(), "rotate") else {
