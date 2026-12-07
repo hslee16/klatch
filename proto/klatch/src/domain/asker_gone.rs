@@ -4,7 +4,8 @@
 //! the board lets a member stay listed (`MEMBER_ACTIVE_SECS`), or is no longer in the room. The line is advice and
 //! data: the helper stops waiting for that asker and tells its user if it needs one. Presence is the signal (a
 //! member that waits or runs any command refreshes it, a parked member holds until its return time), so no clock
-//! of its own and no state: the same asker is named by every wait that times out.
+//! of its own: the same asker is named by every wait that times out. Ending a wait early for an exited process is
+//! the one thing that is remembered, so that it happens once for each ask (#2379).
 
 use crate::domain::{
     Claim, MEMBER_ACTIVE_SECS, MemberInfo, Message, OpenAsk, answer_target, is_ask, secs_between,
@@ -104,20 +105,20 @@ pub fn gone_asker_notes(
     notes
 }
 
-/// Only the askers whose process is known to have exited (#790): the check a waiting helper runs every few seconds,
-/// where presence alone would take ten minutes. An asker gone for any other reason waits for the timeout's note.
-pub fn exited_asker_notes(
+/// The served asks that may end a wait early (#790): the asker's process is known to have exited and there is
+/// something to say about it. An asker gone for any other reason waits for the timeout's note, and `done` after an
+/// answer is the clean ending.
+pub fn exited_served(
     served: &[Served],
     members: &[MemberInfo],
     exited: &[String],
     now: i64,
-) -> Vec<String> {
-    let of_exited: Vec<Served> = served
+) -> Vec<Served> {
+    served
         .iter()
-        .filter(|s| exited.contains(&s.asker))
+        .filter(|s| exited.contains(&s.asker) && why_gone(s, members, exited, now).is_some())
         .cloned()
-        .collect();
-    gone_asker_notes(&of_exited, members, exited, now)
+        .collect()
 }
 
 fn why_gone(s: &Served, members: &[MemberInfo], exited: &[String], now: i64) -> Option<String> {
@@ -353,6 +354,17 @@ mod tests {
 
     // #790: the liveness probe says an asker's process exited, in seconds, where presence takes ten minutes
 
+    /// What a wait that ends early would say.
+    fn exited_asker_notes(
+        served: &[Served],
+        members: &[MemberInfo],
+        exited: &[String],
+        now: i64,
+    ) -> Vec<String> {
+        let early = exited_served(served, members, exited, now);
+        gone_asker_notes(&early, members, exited, now)
+    }
+
     fn exited(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| (*n).to_string()).collect()
     }
@@ -420,5 +432,18 @@ mod tests {
         let mut m = member("asker", 1);
         m.status = Some("done".into());
         assert!(exited_asker_notes(&served(true), &[m], &exited(&["asker"]), NOW).is_empty());
+    }
+
+    #[test]
+    fn an_ask_with_nothing_to_say_about_it_is_not_one_that_ends_a_wait() {
+        let mut m = member("asker", 1);
+        m.status = Some("done".into());
+        let two = [served(true).remove(0), {
+            let mut held = served(false).remove(0);
+            held.ask = 2;
+            held
+        }];
+        let early = exited_served(&two, &[m], &exited(&["asker"]), NOW);
+        assert_eq!(early.iter().map(|s| s.ask).collect::<Vec<_>>(), vec![2]);
     }
 }

@@ -88,7 +88,7 @@ pub use ask_routing::{
     AskRoute, Candidate, ESCALATED, LAPSED, ROUTE_MAX, ROUTED, RouteKind, RoutingCounts, TAKEN,
     affinity as route_affinity, pick as pick_routes,
 };
-pub use asker_gone::{Served, exited_asker_notes, gone_asker_notes, served_by};
+pub use asker_gone::{Served, exited_served, gone_asker_notes, served_by};
 pub use asks::{
     ASK_LEASE_DEFAULT_SECS, ASK_LEASE_MAX_SECS, ASK_PREFIX, ASK_WORDS, AskRoom, CLAIM_DEFAULT_SECS,
     CLAIM_MAX_SECS, Clarification, CloseOutcome, HUMAN_CLOSER, MovedDm, NO_CAPABLE_AFTER, OpenAsk,

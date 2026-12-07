@@ -370,6 +370,11 @@ fn asks_a_reply_or_a_close_ends_an_open_ask() {
 }
 
 #[test]
+fn asks_an_exit_notice_is_news_once_for_each_member_room_and_ask() {
+    c::asks::an_exit_notice_is_news_once_for_each_member_room_and_ask(store);
+}
+
+#[test]
 fn asks_stale_asks_report_my_unclaimed_old_asks_once() {
     c::asks::stale_asks_report_my_unclaimed_old_asks_once(store);
 }

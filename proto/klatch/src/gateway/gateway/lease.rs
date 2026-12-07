@@ -176,6 +176,23 @@ impl<S: Store> Gateway<S> {
         Ok(seen.is_some_and(|o| o.verdict == Verdict::Gone))
     }
 
+    /// Of the asks `asks` of `room`, those the caller has not been told before that the asker's process exited
+    /// (#2379, the memory behind `klatch wait` ending early once); remembers what it returns. It writes only the
+    /// caller's own record and asks what a wait asks of the room. A librarian leaves no trace, so none is news to it.
+    pub fn first_exit_notices(
+        &self,
+        who: &Principal,
+        room: &str,
+        asks: &[i64],
+    ) -> Result<Vec<i64>> {
+        self.admit(who, room, Operation::read(room, false))?;
+        if self.is_librarian(&who.member)? {
+            return Ok(Vec::new());
+        }
+        self.store
+            .first_exit_notices(crate::store::Seat::new(room, &who.member), asks)
+    }
+
     /// The askers among `served` (members of the room with a recorded session) whose process the probe finds gone,
     /// each once (#790). Unknown counts as alive; no lease source means none.
     pub(super) fn exited_askers(
