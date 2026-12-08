@@ -496,10 +496,10 @@ fn hold_alone(db: &Path, key: &Key) -> std::result::Result<Connection, NotHeld> 
 /// reading the file. A connection in write-ahead mode holds the shared lock for as long as it is open, so this is
 /// refused while one is, in this process or another. The lock lasts until the returned connection is dropped.
 fn hold_damaged_alone(db: &Path) -> Result<Connection> {
-    let locking = |rc: std::ffi::c_int| {
+    let locking = |rc| {
         io(
-            "locking the damaged store",
-            format!("nothing was restored: SQLite error {rc}"),
+            "locking the damaged store, nothing was restored",
+            ffi::Error::new(rc),
         )
     };
     super::sqlcipher_ready();

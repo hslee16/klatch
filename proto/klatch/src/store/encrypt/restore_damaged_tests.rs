@@ -1,11 +1,10 @@
 //! `restore_backup` over a current store that does not open (#2365): the case restore exists for. The damaged file
 //! and its log are kept, byte for byte, under a name nothing removes, and the "alone" rule of #2362 still holds.
 
+use super::restore_tests::another_process_holding;
 use super::*;
 use crate::store::areas::*;
 use crate::store::{Seat, SqliteStore, insecure_test_key as key};
-use std::io::{BufRead, BufReader};
-use std::process::{Command, Stdio};
 
 struct Fixture {
     dir: crate::store::test_dir::TestDir,
@@ -185,40 +184,12 @@ fn names(files: &[(String, Vec<u8>)]) -> Vec<&str> {
     files.iter().map(|(n, _)| n.as_str()).collect()
 }
 
-const HOLDER_DIR: &str = "KLATCH_TEST_RESTORE_DAMAGED_HOLDER";
-
-#[test]
-fn the_other_process_that_holds_the_store_before_the_damage() {
-    let Some(db) = std::env::var_os(HOLDER_DIR) else {
-        return;
-    };
-    let s = SqliteStore::open(Path::new(&db), &key()).unwrap();
-    post(&s, "from the other process", 4);
-    println!("\nholding");
-    let mut line = String::new();
-    std::io::stdin().read_line(&mut line).unwrap();
-    drop(s);
-}
-
 /// A server that opened the store before it was damaged still has it: refused while it lives.
 #[test]
 fn a_damaged_store_another_process_has_open_is_not_replaced() {
     for kind in ["first-page", "all-but-first"] {
         let f = fixture(&format!("process-{kind}"));
-        let mut child = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "store::encrypt::restore_damaged_tests::the_other_process_that_holds_the_store_before_the_damage",
-                "--test-threads=1",
-                "--nocapture",
-            ])
-            .env(HOLDER_DIR, &f.db)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut out = BufReader::new(child.stdout.take().unwrap()).lines();
-        assert!(out.any(|l| l.unwrap() == "holding"), "no holder");
+        let mut child = another_process_holding(&f.db);
         // what the other process committed is in its log; the damage is to the main file
         let broken = damage(&f.db, kind);
         let log = std::fs::read(sidecar(&f.db, "-wal")).unwrap();
