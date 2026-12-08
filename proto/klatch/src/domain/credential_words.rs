@@ -3,11 +3,18 @@
 //! reading that rest again for every label made crafted text cost quadratic work. Nothing here is cut short or
 //! skipped; the answers are the ones a full read of the value would give.
 
-use super::credentials::{examined, placeholder_known, placeholder_mask};
+use super::credentials::{
+    Facts, closer, examined, name_char, name_len, placeholder_known, placeholder_mask,
+};
 
 /// Punctuation that is not part of a value at either end of it.
 pub(super) fn value_edge(c: char) -> bool {
     matches!(c, '"' | '\'' | '`' | ',' | ';' | ')' | '(' | '.')
+}
+
+/// Where `last_closers` keeps the closing character `c`.
+fn closer_index(c: char) -> Option<usize> {
+    ['>', ']', '}'].iter().position(|x| *x == c)
 }
 
 /// One whitespace separated word and what its trimmed text holds. Every `last_` field is the byte offset (in the
@@ -30,6 +37,12 @@ pub(super) struct Word<'a> {
     last_lower: Option<usize>,
     last_unmasked: Option<usize>,
     last_not_base64: Option<usize>,
+    last_not_name: Option<usize>,
+    /// The last `>`, `]` and `}`.
+    last_closers: [Option<usize>; 3],
+    /// The variable name last read after a `$`: where it was read from and where it ends. Every `$` inside it is
+    /// past its end, so one name is read once however many labels lead to it.
+    dollar: std::cell::Cell<(usize, usize)>,
 }
 
 impl<'a> Word<'a> {
@@ -52,6 +65,9 @@ impl<'a> Word<'a> {
             last_lower: None,
             last_unmasked: None,
             last_not_base64: None,
+            last_not_name: None,
+            last_closers: [None; 3],
+            dollar: std::cell::Cell::new((0, 0)),
         };
         for (i, c) in value.char_indices() {
             let at = Some(start + i);
@@ -72,6 +88,12 @@ impl<'a> Word<'a> {
             }
             if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')) {
                 word.last_not_base64 = at;
+            }
+            if !name_char(c) {
+                word.last_not_name = at;
+            }
+            if let Some(n) = closer_index(c) {
+                word.last_closers[n] = at;
             }
         }
         word
@@ -107,8 +129,40 @@ impl<'a> Word<'a> {
         let holds = |last: Option<usize>| last.is_some_and(|i| i >= a);
         value.len() >= 8
             && !holds(self.last_scheme)
-            && !placeholder_known(value, !holds(self.last_unmasked))
+            && !placeholder_known(value, &self.facts(a, value))
             && (holds(self.last_digit) || holds(self.last_symbol))
+    }
+
+    /// The `Facts` of the value that starts at byte `a`.
+    fn facts(&self, a: usize, value: &str) -> Facts {
+        let holds = |last: Option<usize>| last.is_some_and(|i| i >= a);
+        Facts {
+            all_masked: !holds(self.last_unmasked),
+            closed: value
+                .chars()
+                .next()
+                .and_then(closer)
+                .and_then(closer_index)
+                .is_some_and(|n| holds(self.last_closers[n])),
+            // Only the first character, which is at `a`, may be something else.
+            bare: !self.last_not_name.is_some_and(|i| i > a),
+            name: if value.starts_with('$') {
+                self.name_after(a + 1)
+            } else {
+                0
+            },
+        }
+    }
+
+    /// `name_len` of the value from byte `at`, which follows a `$`.
+    fn name_after(&self, at: usize) -> usize {
+        let (from, end) = self.dollar.get();
+        if from == at {
+            return end - at;
+        }
+        let len = name_len(&self.text[at..self.trimmed]);
+        self.dollar.set((at, at + len));
+        len
     }
 
     /// At least 40 characters of base64 with upper case, lower case and a digit: an encoded secret value.

@@ -19,7 +19,7 @@ mod excerpt;
 mod floor;
 mod folding;
 mod injection;
-mod letterforms;
+pub(super) mod letterforms;
 mod marks;
 mod outward;
 mod pii;

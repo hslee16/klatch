@@ -15,6 +15,7 @@
 //! again for each prefix or label it finds. Bounding the work this way cuts nothing short.
 
 use super::credential_words::{Word, value_edge, word_from, words};
+use super::screen::letterforms::straight;
 
 /// Longest text the decodings are tried on; beyond it only the plain match runs.
 const MAX_DECODE_TEXT: usize = 64 * 1024;
@@ -47,6 +48,9 @@ pub fn credential_kind(text: &str) -> Option<&'static str> {
     {
         return Some(kind);
     }
+    if let Some(kind) = folded_shape_kind(&cleaned) {
+        return Some(kind);
+    }
     if spelled_out_secret(&cleaned) {
         return Some("a spelled-out secret");
     }
@@ -64,6 +68,18 @@ fn plain_kind(text: &str) -> Option<&'static str> {
         .or_else(|| url_or_command_password(&blank_templates(text)).then_some("a password"))
         .or_else(|| labelled_secret(text).then_some("a labelled secret"))
         .or_else(|| secret_field(text).then_some("a labelled secret"))
+        .or_else(|| assigned_secret(text).then_some("a labelled secret"))
+}
+
+/// The fixed shapes on a copy with full-width, mathematical and other letter forms read as ASCII (#2351), the same
+/// folding the scrub floor uses. Only the shapes: the label rules read the text as written.
+fn folded_shape_kind(text: &str) -> Option<&'static str> {
+    if text.is_ascii() {
+        return None;
+    }
+    examined(text.len());
+    let folded: String = text.chars().map(straight).collect();
+    (folded != text).then(|| shape_kind(&folded)).flatten()
 }
 
 /// A key, token or web token by its fixed shape alone, with no label or context.
@@ -76,6 +92,7 @@ fn shape_kind(text: &str) -> Option<&'static str> {
         .find(|s| s.matches(text))
         .map(|s| s.kind)
         .or_else(|| bearer_token(text).then_some("a bearer token"))
+        .or_else(|| basic_auth(text).then_some("a basic authorization header"))
         .or_else(|| json_web_token(text).then_some("a JSON web token"))
 }
 
@@ -320,7 +337,7 @@ fn decoded_kind(text: &str) -> Option<&'static str> {
 }
 
 /// Field names that hold a secret in JSON, YAML and env files.
-const SECRET_FIELDS: [&str; 8] = [
+const SECRET_FIELDS: [&str; 10] = [
     "refresh_token",
     "access_token",
     "id_token",
@@ -329,6 +346,8 @@ const SECRET_FIELDS: [&str; 8] = [
     "bearer_token",
     "client_secret",
     "secret_key",
+    "secret_access_key",
+    "secretaccesskey",
 ];
 
 /// `"refresh_token":"VALUE"`, `access_token=VALUE` or `id_token: VALUE` with a long value that has a digit and is
@@ -403,7 +422,7 @@ fn token(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-')
 }
 
-const SHAPES: [Shape; 14] = [
+const SHAPES: [Shape; 23] = [
     Shape {
         kind: "an npm token",
         prefix: "npm_",
@@ -488,7 +507,65 @@ const SHAPES: [Shape; 14] = [
         min: 35,
         class: token,
     },
+    Shape {
+        kind: "a GitHub token",
+        prefix: "ghr_",
+        min: 30,
+        class: alnum,
+    },
+    Shape {
+        kind: "a Slack token",
+        prefix: "xoxa-",
+        min: 10,
+        class: token,
+    },
+    Shape {
+        kind: "a Slack token",
+        prefix: "xoxr-",
+        min: 10,
+        class: token,
+    },
+    Shape {
+        kind: "a Slack token",
+        prefix: "xoxs-",
+        min: 10,
+        class: token,
+    },
+    Shape {
+        kind: "a Slack token",
+        prefix: "xapp-1-",
+        min: 10,
+        class: token,
+    },
+    Shape {
+        kind: "a GitLab token",
+        prefix: "glpat-",
+        min: 20,
+        class: token,
+    },
+    Shape {
+        kind: "a Hugging Face token",
+        prefix: "hf_",
+        min: 30,
+        class: alnum,
+    },
+    Shape {
+        kind: "a Google access token",
+        prefix: "ya29.",
+        min: 20,
+        class: token,
+    },
+    Shape {
+        kind: "an Azure storage key",
+        prefix: "AccountKey=",
+        min: 40,
+        class: base64_char,
+    },
 ];
+
+fn base64_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')
+}
 
 impl Shape {
     fn matches(&self, text: &str) -> bool {
@@ -508,14 +585,57 @@ impl Shape {
     }
 }
 
-/// `Authorization: Bearer <token>` or `Bearer <token>` with a long token.
+/// `Authorization: Bearer <token>` or `Bearer <token>` with a long token, in any case. Written other than `Bearer`
+/// and outside an authorization header, the token needs a digit, so `bearer` in prose before a long word passes.
 fn bearer_token(text: &str) -> bool {
-    text.match_indices("Bearer ").any(|(i, _)| {
-        let run = text[i + 7..]
+    let lower = text.to_ascii_lowercase();
+    lower.match_indices("bearer ").any(|(i, _)| {
+        let (mut run, mut digit) = (0, false);
+        for c in text[i + 7..]
             .chars()
             .take_while(|c| token(*c) || matches!(c, '.' | '~' | '+' | '/' | '='))
-            .count();
-        run >= 20
+        {
+            run += 1;
+            digit |= c.is_ascii_digit();
+        }
+        run >= 20 && (text[i..].starts_with("Bearer ") || digit || in_authorization(&lower, i))
+    })
+}
+
+/// Whether the word at byte `at` of the lower-cased text is the value of an authorization header or field.
+fn in_authorization(lower: &str, at: usize) -> bool {
+    lower[..at]
+        .trim_end_matches([' ', '\t', ':', '=', '"', '\''])
+        .ends_with("authorization")
+}
+
+/// Longest part of a basic authorization value that is decoded: enough to see the name and the password.
+const BASIC_READ: usize = 256;
+
+/// `Authorization: Basic <base64 of name:password>`, in any case. The value must decode to a name, a colon and a
+/// password that is not a placeholder, so prose after the word `Basic` passes.
+fn basic_auth(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.match_indices("basic ").any(|(i, _)| {
+        in_authorization(&lower, i) && {
+            let mut value: String = text[i + 6..]
+                .chars()
+                .take(BASIC_READ)
+                .take_while(|c| base64_char(*c))
+                .collect();
+            examined(value.len());
+            if value.len() == BASIC_READ {
+                value.truncate(BASIC_READ - 4);
+            }
+            base64_decode(&value)
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .is_some_and(|pair| {
+                    pair.chars().all(|c| !c.is_control())
+                        && pair
+                            .split_once(':')
+                            .is_some_and(|(_, pw)| real_password(pw))
+                })
+        }
     })
 }
 
@@ -532,21 +652,93 @@ pub(super) fn placeholder_mask(c: char) -> bool {
     matches!(c, '*' | 'x' | 'X' | '.' | '#')
 }
 
-/// A value that is plainly a placeholder or a reference rather than a secret.
-fn placeholder(value: &str) -> bool {
-    placeholder_known(value, value.chars().all(placeholder_mask))
+/// A character of a bare name, as in `<your`, `*default_alias` or `{password`.
+pub(super) fn name_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':' | '/')
 }
 
-/// `placeholder` for a caller that already knows whether the value is nothing but mask characters.
-pub(super) fn placeholder_known(value: &str, all_masked: bool) -> bool {
-    value.starts_with(['<', '{', '$', '*', '[', '(', '.', '>', '}'])
+/// What `placeholder_known` needs to know about a whole value, so a caller that read the value once can answer
+/// without reading it again.
+pub(super) struct Facts {
+    /// Nothing but mask characters.
+    pub(super) all_masked: bool,
+    /// It holds the character that closes its first one (`>`, `]` or `}`).
+    pub(super) closed: bool,
+    /// Everything after its first character is a `name_char`.
+    pub(super) bare: bool,
+    /// After a leading `$`, how many bytes of variable name follow it (`name_len`); 0 without one.
+    pub(super) name: usize,
+}
+
+/// How many bytes of a variable name (ASCII letters, digits, `_`) `text` starts with.
+pub(super) fn name_len(text: &str) -> usize {
+    let len = text
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(text.len());
+    examined(len);
+    len
+}
+
+/// The character that closes `opener`.
+pub(super) fn closer(opener: char) -> Option<char> {
+    match opener {
+        '<' => Some('>'),
+        '[' => Some(']'),
+        '{' => Some('}'),
+        _ => None,
+    }
+}
+
+/// A value that is plainly a placeholder or a reference rather than a secret.
+fn placeholder(value: &str) -> bool {
+    let first = value.chars().next();
+    let close = first.and_then(closer);
+    placeholder_known(
+        value,
+        &Facts {
+            all_masked: value.chars().all(placeholder_mask),
+            closed: close.is_some_and(|c| value.contains(c)),
+            bare: value.chars().skip(1).all(name_char),
+            name: value.strip_prefix('$').map_or(0, name_len),
+        },
+    )
+}
+
+/// `placeholder` for a caller that already knows the `Facts` of the value. The first character alone no longer
+/// makes a placeholder (#2351): `$`, `<`, `[`, `{` and `*` must go on as a reference, a bracketed name or a mask.
+pub(super) fn placeholder_known(value: &str, facts: &Facts) -> bool {
+    let opened = match value.chars().next() {
+        // What is left of a value after a label that sat inside brackets or a path: `${PGPASSWORD}@host`.
+        Some('(' | '.' | '>' | '}') => true,
+        Some('$') => reference(&value[1..], facts.name),
+        Some('<') => facts.closed || facts.bare,
+        Some('[' | '{') => {
+            facts.closed || facts.bare || value[1..].starts_with(['"', '\'', '{', '['])
+        }
+        // A mask or bold (`**`), emphasis (`*optional*`) or a YAML alias (`*name`).
+        Some('*') => value.starts_with("**") || value.ends_with('*') || facts.bare,
+        _ => false,
+    };
+    opened
         || (value.starts_with('%') && (value.ends_with('%') || value.len() < 3))
-        || all_masked
+        || facts.all_masked
         || [
             "pass", "password", "secret", "passwd", "changeme", "redacted",
         ]
         .iter()
         .any(|word| value.eq_ignore_ascii_case(word))
+}
+
+/// Whether what follows a `$` is a variable or an expansion: `NAME`, `{...}`, `(...)`, `env:NAME`, `a.b`,
+/// `a['b']`. A name that runs into other punctuation and more text (`$ab3!x`) is not one. Any plain `$name` is.
+fn reference(after: &str, name: usize) -> bool {
+    if after.is_empty() || after.starts_with(['{', '(', '[', '\'', '"', '$', '.']) {
+        return true;
+    }
+    let rest = &after[name..];
+    // A few marks at the very end are the sentence's, not the value's.
+    let trailing = rest.len() <= 3 && rest.chars().all(|c| "!?*#%=".contains(c));
+    trailing || (name > 0 && rest.starts_with(|c| "-:/[({)}]\"'`,;|<>?\\$&+.".contains(c)))
 }
 
 fn trim_value(word: &str) -> &str {
@@ -639,7 +831,7 @@ fn password_flag(words: &[&str]) -> bool {
 }
 
 /// Words that label a secret in prose, configuration and logs.
-const LABELS: [&str; 8] = [
+const LABELS: [&str; 9] = [
     "pass",
     "password",
     "passphrase",
@@ -648,6 +840,7 @@ const LABELS: [&str; 8] = [
     "pw",
     "sessionid",
     "secret",
+    "mysql_pwd",
 ];
 
 /// Labels after which only a long base64 value counts (a bare word like `token` is too common in prose).
@@ -708,6 +901,64 @@ fn labelled_secret(text: &str) -> bool {
     })
 }
 
+/// Labels that may end a longer name in an assignment (`PGPASSWORD=`). Not `pass` or `pwd`: `bypass=` is a word and
+/// `PWD=` is the working directory.
+const ENDING_LABELS: [&str; 4] = ["password", "passwd", "passphrase", "secret"];
+
+/// Fewest hex characters after `token:` or `api_key=` that are read as a key.
+const HEX_KEY: usize = 32;
+
+/// A secret that is plainly assigned: `PGPASSWORD=X` with no space after `=`, or a long hex key after `token`,
+/// `apikey` or `api_key` and a `:` or `=` (#2351). A hash that prose only mentions after the word `token` passes.
+fn assigned_secret(text: &str) -> bool {
+    let text = &blank_templates(text);
+    let lower = text.to_ascii_lowercase();
+    let words = std::cell::OnceCell::new();
+    let ending = ENDING_LABELS.iter().any(|label| {
+        lower.match_indices(label).any(|(i, _)| {
+            let at = i + label.len();
+            let glued = lower[..i].ends_with(|c: char| c.is_ascii_alphabetic());
+            let Some(value) = text[at..].strip_prefix('=').filter(|_| glued) else {
+                return false;
+            };
+            let value = value.trim_start_matches(['"', '\'', '`']);
+            if value.starts_with(|c: char| c == '=' || c.is_whitespace()) {
+                return false;
+            }
+            let from = text.len() - value.len();
+            let words: &Vec<Word<'_>> = words.get_or_init(|| self::words(text));
+            words
+                .get(word_from(words, from))
+                .is_some_and(|w| w.secret_looking(from))
+        })
+    });
+    ending
+        || BLOB_LABELS.iter().any(|label| {
+            lower
+                .match_indices(label)
+                .filter(|(i, _)| whole_label(&lower, *i, label.len()))
+                .any(|(i, _)| assigned_hex(&text[i + label.len()..]))
+        })
+}
+
+/// `: HEX` or `= "HEX"` at the front of `rest`: `HEX_KEY` or more hex digits, both letters and numbers, ending there.
+fn assigned_hex(rest: &str) -> bool {
+    let quotes = ['"', '\'', '`', ' ', '\t'];
+    let Some(value) = rest.trim_start_matches(quotes).strip_prefix([':', '=']) else {
+        return false;
+    };
+    let value = value.trim_start_matches(quotes);
+    let len = value
+        .find(|c: char| !c.is_ascii_hexdigit())
+        .unwrap_or(value.len());
+    examined(len);
+    let (hex, after) = value.split_at(len);
+    len >= HEX_KEY
+        && hex.contains(|c: char| c.is_ascii_digit())
+        && hex.contains(|c: char| c.is_ascii_alphabetic())
+        && !after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-'))
+}
+
 /// Where a value would start after a label that ends at byte `at`: past `:`, `=`, spaces and an opening quote.
 /// Labels hold none of these, so no two labels walk the same run of them.
 fn past_separator(text: &str, at: usize) -> usize {
@@ -751,6 +1002,10 @@ mod reference;
 #[cfg(test)]
 #[path = "credentials_same_tests.rs"]
 mod same_tests;
+
+#[cfg(test)]
+#[path = "credentials_format_tests.rs"]
+mod format_tests;
 
 #[cfg(test)]
 #[path = "credentials_work_tests.rs"]

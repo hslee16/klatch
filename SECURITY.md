@@ -447,9 +447,11 @@ and a verdict on it, like one on an item whose source room it cannot read, gets 
 
 **What the default judge does.** The default is the local rules judge (`klatch judge run`; no model, no network, no
 cost, no new dependency). It has these checks, in this order, and the first to match decides. (1) The credential scanner:
-private key blocks; keys and tokens of well-known shapes (npm, AWS access keys, GitHub, Slack, Stripe, Google API keys,
-bearer tokens, JSON web tokens); a password inside a URL or a command; a value next to a label such as a password or
-secret field; and the same wrapped to dodge a scan (zero-width characters, a value spaced out or cut over lines, base64
+private key blocks; keys and tokens of well-known shapes (npm, AWS access keys, GitHub, GitLab, Slack, Stripe, Google
+API keys and access tokens, Hugging Face, Azure storage keys, bearer tokens and basic authorization headers, JSON web
+tokens), also written in full-width and similar letter forms; a password inside a URL or a command; a value next to a
+label such as a password or secret field (a password that is itself a plain `$name` is read as a reference and passes,
+#2351); and the same wrapped to dodge a scan (zero-width characters, a value spaced out or cut over lines, base64
 or hex, written backwards). It does not depend on a label. (2) The scrub list: the private terms the administrator
 listed, matched as a case-insensitive substring, and also through lookalike letters (a Cyrillic o in a Latin word; full-width, mathematical, circled, negative circled, squared, negative squared, regional indicator and small-capital letter forms, and a short list of Lisu letters, #1829),
 invisible characters and a line break or extra space between words (a filler or blank that renders as nothing or a space, such as U+3164, U+115F, U+1160, U+FFA0, U+2800, U+180E, U+200B, U+2063, the Khmer inherent vowels U+17B4 and U+17B5 and the invisible math operators U+2061, U+2062 and U+2064, is read both as a space and as nothing, in the text and in the listed term alike: a term `cafe noir` is caught in `cafe<U+3164>noir`, and a term typed with the blank, `cafe<U+3164>noir`, is caught in plain `cafe noir`, #1881; the joiners U+200C, U+200D, U+2060 and U+FEFF and the soft hyphen are only dropped) (the refusal floor, `FloorText`, also refuses a term of eight or more characters that has a digit, space or symbol and four letters when it is written backwards as a whole word, #1821; a letters-only term such as `reward` is not, because another word may spell it backwards, `drawer`), only when the readers are below the agent cap

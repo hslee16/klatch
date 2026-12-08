@@ -21,7 +21,12 @@ fn fill(head: &str, unit: &str, len: usize) -> String {
 /// The bytes looked at to scan `text`, which carries no credential.
 fn work(text: &str) -> usize {
     EXAMINED.with(|e| e.set(0));
-    assert_eq!(credential_kind(text), None);
+    assert_eq!(
+        credential_kind(text),
+        None,
+        "{}",
+        &text[..text.floor_char_boundary(60)]
+    );
     EXAMINED.with(std::cell::Cell::get)
 }
 
@@ -34,6 +39,17 @@ fn crafted(len: usize) -> Vec<(&'static str, String)> {
         ("a token label", fill("", "token=", len)),
         ("a secret field", fill("", "refresh_token=", len)),
         ("a url scheme", fill("", "a://", len)),
+        ("a dollar after a label", fill("", "$pass", len)),
+        ("an opening angle after a label", fill("", "pw:<", len)),
+        (
+            "a long dollar name",
+            format!("{} ${}", half("pw:"), half("y")),
+        ),
+        ("a name that ends a longer one", fill("", "xxsecret= ", len)),
+        ("a token then hex", fill("", "token:0a", len)),
+        ("bearer", fill("", "bearer ", len)),
+        ("basic", fill("", "authorization:basic ", len)),
+        ("full width", fill("", "ＡＫＩＡ-", len)),
         ("short lines", fill("", "abcdefghijkl\n", len)),
         (
             "labels then blanks",
