@@ -494,11 +494,15 @@ pub fn recovery_proof_for_restore(
     check_shown_whole(what)?;
     let key = crate::member::custody::current_key(db)
         .map_err(|e| ProofError::Store(e.to_string()))?
-        .ok_or_else(|| {
-            ProofError::Rejected(
-                "this store has no key; restore the key first with `klatch admin recover`".into(),
-            )
-        })?;
+        .ok_or_else(
+            || match crate::member::custody::nothing_to_check_a_code_against(db) {
+                Some(why) => ProofError::Rejected(no_store_way_out(db, why)),
+                None => ProofError::Rejected(
+                    "this store has no key; restore the key first with `klatch admin recover`"
+                        .into(),
+                ),
+            },
+        )?;
     charge_file_limit(db)?;
     note_if_wrong(
         db,
@@ -565,15 +569,28 @@ pub fn settle_recovery_attempts<S: PolicyStore + ?Sized>(db: &std::path::Path, s
 /// The proof for `admin recover` (the store key) when the key is lost: the recovery code given is the credential,
 /// and it counts only if the key it makes opens an existing ENCRYPTED store file. No store, an empty or a plaintext
 /// one, or a key that does not open it, is refused: no code is good where there is nothing to check it against.
+/// With nothing to check against no code is tried, so none is called wrong or counted (#2367).
 pub fn recovery_proof_for_recover(
     db: &std::path::Path,
     code: &str,
 ) -> Result<AdminProof, ProofError> {
     let key = crate::keys::restore(code).map_err(|e| ProofError::Rejected(e.to_string()))?;
+    if let Some(why) = crate::member::custody::nothing_to_check_a_code_against(db) {
+        return Err(ProofError::Rejected(no_store_way_out(db, why)));
+    }
     charge_file_limit(db)?;
     note_if_wrong(
         db,
         prove_by_key_that_opens(crate::member::custody::opens_encrypted_store(db, &key)),
+    )
+}
+
+/// What to say where a recovery code cannot be checked (`why`), with the way to bring a backup back there (#2367).
+fn no_store_way_out(db: &std::path::Path, why: &'static str) -> String {
+    format!(
+        "A recovery code cannot be checked at {0}: {1}. So nothing was counted or changed. To bring back a backup here: move away any file at that path and any beside it ending in -wal, -journal or -shm, copy the backup file to {0}, then run `klatch admin recover` (it checks the code against the copy). Do this before any other klatch command uses this store, because that would make a new store and a new key",
+        crate::domain::shown_path(db),
+        crate::domain::shown(why)
     )
 }
 

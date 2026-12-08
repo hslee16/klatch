@@ -313,11 +313,24 @@ fn opens_existing_store(db: &Path, key: &Key) -> bool {
     !has_data(db) || is_plaintext(db) || SqliteStore::open(db, key).is_ok()
 }
 
+/// Why there is no encrypted store at `db` that a recovery code could be checked against, when there is none: no
+/// file, an empty one or a plaintext database. A file that cannot be looked at is not one of these (#2367).
+pub fn nothing_to_check_a_code_against(db: &Path) -> Option<&'static str> {
+    match std::fs::metadata(db) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some("there is no store file"),
+        Ok(m) if m.len() == 0 => Some("the file there is empty"),
+        Ok(_) if is_plaintext(db) => Some("the file there is a plaintext database"),
+        _ => None,
+    }
+}
+
 /// Whether an ENCRYPTED store file exists that `key` opens. False for no file, an empty or plaintext one, and a
 /// key that fails: the proof by a recovery code (`proof::recovery_proof_for_recover`) needs a real store to check
 /// the code against, so a missing store never makes any code good.
 pub fn opens_encrypted_store(db: &Path, key: &Key) -> bool {
-    db.exists() && has_data(db) && !is_plaintext(db) && SqliteStore::open(db, key).is_ok()
+    db.exists()
+        && nothing_to_check_a_code_against(db).is_none()
+        && SqliteStore::open(db, key).is_ok()
 }
 
 /// Put `key` in as the store's key, after checking that it opens the store when one exists.
