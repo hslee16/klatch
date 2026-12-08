@@ -226,6 +226,8 @@ fn open_store_in(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
     // `ensure_encrypted` locks the directory itself, and there is nothing to convert in a store made just now
     if guard.is_none() {
         if has_data(db) && is_plaintext(db) {
+            // before the backup: a conversion that cannot finish must not leave a plaintext copy per attempt (#2363)
+            crate::store::encrypt::check_old_name(db)?;
             backup_before_migration(db)?;
         }
         ensure_encrypted(db, &key)?;

@@ -164,6 +164,58 @@ fn a_plaintext_database_from_an_earlier_release_is_converted_with_consent_after_
     );
 }
 
+fn names(h: &Home) -> Vec<String> {
+    std::fs::read_dir(&h.0)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn a_conversion_that_died_in_the_swap_does_not_block_the_next_command() {
+    let h = Home::new();
+    let db = h.0.join("rooms.db");
+    std::fs::write(&db, FIXTURE_V2).unwrap();
+    std::fs::hard_link(&db, h.0.join("rooms.db.old")).unwrap();
+    std::fs::write(h.0.join("rooms.db.encrypting"), b"never put in place").unwrap();
+    let o = run_migrating(&h, "carol", &["read", "core", "--peek"]);
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(o.status.success(), "{err}");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("hello from v2"));
+    let names = names(&h);
+    assert!(
+        names
+            .iter()
+            .all(|n| !n.ends_with(".old") && !n.ends_with(".encrypting")),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn another_file_of_the_old_name_stops_the_conversion_before_a_backup_is_written() {
+    let h = Home::new();
+    std::fs::write(h.0.join("rooms.db"), FIXTURE_V2).unwrap();
+    std::fs::write(h.0.join("rooms.db.old"), b"someone's own file").unwrap();
+    let o = run_migrating(&h, "carol", &["read", "core", "--peek"]);
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(!o.status.success());
+    assert!(
+        err.contains("rooms.db.old") || err.contains("`.old`"),
+        "{err}"
+    );
+    assert!(err.contains("move it"), "{err}");
+    assert_eq!(
+        std::fs::read(h.0.join("rooms.db.old")).unwrap(),
+        b"someone's own file"
+    );
+    assert_eq!(std::fs::read(h.0.join("rooms.db")).unwrap(), FIXTURE_V2);
+    let names = names(&h);
+    assert!(
+        names.iter().all(|n| !n.contains("plaintext-backup")),
+        "{names:?}"
+    );
+}
+
 #[test]
 fn an_encrypted_store_whose_key_is_gone_is_refused_and_no_new_key_is_made() {
     let h = Home::new();
