@@ -3,6 +3,7 @@
 
 use super::SqliteStore;
 use crate::domain::{OpenAsk, Result};
+use crate::store::Seat;
 use rusqlite::params;
 
 /// Routing rows older than this are deleted as new ones are written: 30 days, like the claim events.
@@ -10,12 +11,118 @@ const ROUTE_MAX_AGE_SECS: i64 = 30 * 86_400;
 
 /// An open ask of `member`'s that nobody has claimed for `after` seconds and that is not waiting on something
 /// else (its asker owing an answer, or a working room in use).
-pub(super) fn is_stale(a: &OpenAsk, member: &str, now: i64, after: i64) -> bool {
+fn is_stale(a: &OpenAsk, member: &str, now: i64, after: i64) -> bool {
     let waiting = a.claimed || a.waiting_on_asker.is_some() || a.room_active(now);
     a.sender == member && !waiting && now - a.ts >= a.stale_after(after)
 }
 
+/// An open ask of `member`'s that no helper is left for.
+fn is_escalation(a: &OpenAsk, member: &str) -> bool {
+    a.sender == member && a.no_capable_member()
+}
+
 impl SqliteStore {
+    /// Whether any ask in `asks` is not yet in `table` for this member. A read.
+    fn any_unreported<'a>(
+        &self,
+        table: &str,
+        at: Seat,
+        asks: impl Iterator<Item = &'a OpenAsk>,
+    ) -> Result<bool> {
+        let sql = format!("SELECT 1 FROM {table} WHERE room=?1 AND member=?2 AND seq=?3");
+        for a in asks {
+            let told = self.optional(&sql, params![at.room, at.member, a.seq], |_| Ok(()))?;
+            if told.is_none() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `report_stale` has an ask to tell. A read, as the other `_due` checks are.
+    pub(super) fn stale_due(
+        &self,
+        at: Seat,
+        open: &[OpenAsk],
+        (now, after): (i64, i64),
+    ) -> Result<bool> {
+        let stale = open.iter().filter(|a| is_stale(a, at.member, now, after));
+        self.any_unreported("asks_reported", at, stale)
+    }
+
+    pub(super) fn report_stale(
+        &self,
+        at: Seat,
+        open: &[OpenAsk],
+        (now, after): (i64, i64),
+    ) -> Result<Vec<OpenAsk>> {
+        let stale = open
+            .iter()
+            .filter(|a| is_stale(a, at.member, now, after))
+            .cloned()
+            .collect();
+        self.report_once("asks_reported", (at.room, at.member), stale)
+    }
+
+    pub(super) fn escalation_due(&self, at: Seat, open: &[OpenAsk]) -> Result<bool> {
+        let escalated = open.iter().filter(|a| is_escalation(a, at.member));
+        self.any_unreported("asks_escalated", at, escalated)
+    }
+
+    pub(super) fn report_escalated(&self, at: Seat, open: &[OpenAsk]) -> Result<Vec<OpenAsk>> {
+        let escalated = open
+            .iter()
+            .filter(|a| is_escalation(a, at.member))
+            .cloned()
+            .collect();
+        self.report_once("asks_escalated", (at.room, at.member), escalated)
+    }
+
+    /// The holder and expiry of the lease that ran out on an ask of `member`'s that nobody holds now.
+    fn lapse_of(&self, at: Seat, a: &OpenAsk, now: i64) -> Result<Option<(String, i64)>> {
+        if a.sender != at.member || a.claimed {
+            return Ok(None);
+        }
+        Ok(self
+            .ask_lease(at.room, a.seq)?
+            .filter(|(_, expires)| *expires <= now))
+    }
+
+    pub(super) fn lapse_due(&self, at: Seat, open: &[OpenAsk], now: i64) -> Result<bool> {
+        for a in open {
+            let Some((_, expires)) = self.lapse_of(at, a, now)? else {
+                continue;
+            };
+            let told = self.optional(
+                "SELECT 1 FROM asks_lapse_reported WHERE room=?1 AND member=?2 AND seq=?3 AND expires=?4",
+                params![at.room, at.member, a.seq, expires],
+                |_| Ok(()),
+            )?;
+            if told.is_none() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub(super) fn report_lapsed(
+        &self,
+        at: Seat,
+        open: &[OpenAsk],
+        now: i64,
+    ) -> Result<Vec<(OpenAsk, String)>> {
+        let mut out = Vec::new();
+        for a in open {
+            let Some((owner, expires)) = self.lapse_of(at, a, now)? else {
+                continue;
+            };
+            if self.report_lapse_once((at.room, at.member), a.seq, expires)? {
+                out.push((a.clone(), owner));
+            }
+        }
+        Ok(out)
+    }
+
     /// The `member`'s own open asks that `wanted` picks and that were not reported to it before in `table`;
     /// remembers what it returns.
     pub(super) fn report_once(

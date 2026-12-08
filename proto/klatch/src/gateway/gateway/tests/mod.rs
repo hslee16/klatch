@@ -38,6 +38,7 @@ mod crossing_throttle;
 mod dead_holder;
 mod delivery_view;
 mod digest;
+mod digest_lock;
 mod dm;
 mod dm_nudge;
 mod dm_presence;

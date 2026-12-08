@@ -1,0 +1,1 @@
+- A hook digest with nothing to record no longer takes the store's writer lock for ask, claim age, deadlock and crossing reports, or for an ask lapse it had already recorded, and its three ask reports read a room's ask words once instead of three times (#2383).

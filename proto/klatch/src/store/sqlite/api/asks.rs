@@ -1,9 +1,10 @@
 //! The SQLite side of the `AskStore` area.
 
-use super::super::{SqliteStore, asks};
+use super::super::SqliteStore;
 use crate::domain::{AskRoom, OpenAsk, Result};
 use crate::store::AskStore;
 use crate::store::Seat;
+use crate::store::area::AskReports;
 use rusqlite::params;
 
 impl AskStore for SqliteStore {
@@ -85,24 +86,11 @@ impl AskStore for SqliteStore {
     }
 
     fn lapsed_asks(&self, room: &str, member: &str, now: i64) -> Result<Vec<(OpenAsk, String)>> {
-        self.immediate(|| {
-            let mut out = Vec::new();
-            for a in self.open_asks(room, now)? {
-                if a.sender != member || a.claimed {
-                    continue;
-                }
-                let Some((owner, expires)) = self
-                    .ask_lease(room, a.seq)?
-                    .filter(|(_, expires)| *expires <= now)
-                else {
-                    continue;
-                };
-                if self.report_lapse_once((room, member), a.seq, expires)? {
-                    out.push((a, owner));
-                }
-            }
-            Ok(out)
-        })
+        let at = Seat::new(room, member);
+        self.record_when_due(
+            || self.lapse_due(at, &self.open_asks(room, now)?, now),
+            || self.report_lapsed(at, &self.open_asks(room, now)?, now),
+        )
     }
 
     /// Kept with `stale_asks`' reports: that table holds (room, member, ask) once. The two cannot meet, since a
@@ -122,26 +110,37 @@ impl AskStore for SqliteStore {
     }
 
     fn stale_asks(&self, at: Seat, now: i64, after: i64) -> Result<Vec<OpenAsk>> {
-        let Seat { room, member } = at;
-        self.immediate(|| {
-            let stale = self
-                .open_asks(room, now)?
-                .into_iter()
-                .filter(|a| asks::is_stale(a, member, now, after))
-                .collect();
-            self.report_once("asks_reported", (room, member), stale)
-        })
+        self.record_when_due(
+            || self.stale_due(at, &self.open_asks(at.room, now)?, (now, after)),
+            || self.report_stale(at, &self.open_asks(at.room, now)?, (now, after)),
+        )
     }
 
     fn escalated_asks(&self, room: &str, member: &str, now: i64) -> Result<Vec<OpenAsk>> {
-        self.immediate(|| {
-            let escalated = self
-                .open_asks(room, now)?
-                .into_iter()
-                .filter(|a| a.sender == member && a.no_capable_member())
-                .collect();
-            self.report_once("asks_escalated", (room, member), escalated)
-        })
+        let at = Seat::new(room, member);
+        self.record_when_due(
+            || self.escalation_due(at, &self.open_asks(room, now)?),
+            || self.report_escalated(at, &self.open_asks(room, now)?),
+        )
+    }
+
+    fn ask_reports(&self, at: Seat, now: i64, stale_after: i64) -> Result<AskReports> {
+        self.record_when_due(
+            || {
+                let open = self.open_asks(at.room, now)?;
+                Ok(self.stale_due(at, &open, (now, stale_after))?
+                    || self.escalation_due(at, &open)?
+                    || self.lapse_due(at, &open, now)?)
+            },
+            || {
+                let open = self.open_asks(at.room, now)?;
+                Ok(AskReports {
+                    stale: self.report_stale(at, &open, (now, stale_after))?,
+                    escalated: self.report_escalated(at, &open)?,
+                    lapsed: self.report_lapsed(at, &open, now)?,
+                })
+            },
+        )
     }
 
     fn route_ask(

@@ -593,7 +593,16 @@ impl SqliteStore {
         member: &str,
         now: i64,
     ) -> Result<Vec<crate::domain::CycleNotice>> {
-        self.immediate(|| {
+        // no mark, nothing to tell or to clear: no writer lock (#2383)
+        let any_mark = || {
+            let mark = self.optional(
+                "SELECT 1 FROM claim_waits WHERE room=?1 AND member=?2 AND told=1 LIMIT 1",
+                params![room, member],
+                |_| Ok(()),
+            )?;
+            Ok(mark.is_some())
+        };
+        self.record_when_due(any_mark, || {
             let marked: Vec<(String, String)> = self.rows(
                 "SELECT path,scope FROM claim_waits WHERE room=?1 AND member=?2 AND told=1 AND ts>=?3 ORDER BY path",
                 params![room, member, now - WAIT_WINDOW_SECS],
@@ -629,28 +638,38 @@ impl SqliteStore {
     /// The owner's live claims in the room that passed an age milestone since it was last told; marks each as told.
     /// Asks are left out: their leases are capped and have their own reminders.
     pub(super) fn aged_claims(&self, room: &str, owner: &str, now: i64) -> Result<Vec<AgedClaim>> {
-        self.immediate(|| {
-            let rows: Vec<(String, i64, i64)> = self.rows(
-                "SELECT path,since,age_noted FROM claims WHERE room=?1 AND owner=?2 AND expires>?3
-                     AND since>0 AND path NOT LIKE 'ask:%' ORDER BY path",
-                params![room, owner, now],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-            let mut aged = Vec::new();
-            for (path, since, noted) in rows {
-                let Some(milestone) = due_milestone(since, noted, now) else {
-                    continue;
-                };
-                self.exec(
-                    "UPDATE claims SET age_noted=?4 WHERE room=?1 AND owner=?2 AND path=?3",
-                    params![room, owner, path, milestone],
-                )?;
-                aged.push(AgedClaim {
-                    path,
-                    held_secs: held_for(since, now),
-                });
-            }
-            Ok(aged)
-        })
+        self.record_when_due(
+            || Ok(!self.due_ages(room, owner, now)?.is_empty()),
+            || {
+                let mut aged = Vec::new();
+                for (path, since, milestone) in self.due_ages(room, owner, now)? {
+                    self.exec(
+                        "UPDATE claims SET age_noted=?4 WHERE room=?1 AND owner=?2 AND path=?3",
+                        params![room, owner, path, milestone],
+                    )?;
+                    aged.push(AgedClaim {
+                        path,
+                        held_secs: held_for(since, now),
+                    });
+                }
+                Ok(aged)
+            },
+        )
+    }
+
+    /// The claims `aged_claims` would tell, as (path, held since, milestone passed). A read.
+    fn due_ages(&self, room: &str, owner: &str, now: i64) -> Result<Vec<(String, i64, i64)>> {
+        let rows: Vec<(String, i64, i64)> = self.rows(
+            "SELECT path,since,age_noted FROM claims WHERE room=?1 AND owner=?2 AND expires>?3
+                 AND since>0 AND path NOT LIKE 'ask:%' ORDER BY path",
+            params![room, owner, now],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(path, since, noted)| {
+                due_milestone(since, noted, now).map(|milestone| (path, since, milestone))
+            })
+            .collect())
     }
 }

@@ -4,6 +4,14 @@ use crate::domain::{AskRoom, OpenAsk, Result, open_asks};
 use crate::store::Seat;
 use crate::store::{ClaimStore, MessageStore};
 
+/// What a digest tells a member about its own asks in one room: see `stale_asks`, `escalated_asks` and `lapsed_asks`.
+#[derive(Debug, Default)]
+pub struct AskReports {
+    pub stale: Vec<OpenAsk>,
+    pub escalated: Vec<OpenAsk>,
+    pub lapsed: Vec<(OpenAsk, String)>,
+}
+
 pub trait AskStore: MessageStore + ClaimStore {
     /// Rooms whose name starts with `prefix`, with their member count and latest activity (a member seen or a
     /// message posted). The default knows none.
@@ -17,7 +25,12 @@ pub trait AskStore: MessageStore + ClaimStore {
         // by prefix at any depth, not from a tail window: an ask, an answer or a decline can be older than any window
         let messages = self.words(room, &crate::domain::ASK_WORDS)?;
         let mut asks = open_asks(&messages, &self.claims(room, now)?);
-        let rooms = self.rooms_with_prefix("ask-")?;
+        // nothing to attach a working room, a scope or a ref to: none of them is read
+        let rooms = if asks.is_empty() {
+            Vec::new()
+        } else {
+            self.rooms_with_prefix("ask-")?
+        };
         let scopes = if asks.is_empty() {
             Vec::new()
         } else {
@@ -127,6 +140,16 @@ pub trait AskStore: MessageStore + ClaimStore {
             .into_iter()
             .filter(|a| a.sender == member && a.no_capable_member())
             .collect())
+    }
+
+    /// `stale_asks`, `escalated_asks` and `lapsed_asks` in one call, so a store can read the room once for all three
+    /// (#2383). The default makes the three calls.
+    fn ask_reports(&self, at: Seat, now: i64, stale_after: i64) -> Result<AskReports> {
+        Ok(AskReports {
+            stale: self.stale_asks(at, now, stale_after)?,
+            escalated: self.escalated_asks(at.room, at.member, now)?,
+            lapsed: self.lapsed_asks(at.room, at.member, now)?,
+        })
     }
 
     /// Record that ask `seq` of `room` was routed (#1407): the members it is addressed to, each with its kind, and the

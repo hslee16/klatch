@@ -206,8 +206,11 @@ impl<S: Store> Gateway<S> {
             }
             let mut escalate = false;
             if taken && !ask.claimed {
-                self.store
-                    .note_route_outcome(room, ask.seq, LAPSED, 1, now)?;
+                // recorded once: even an ignored insert takes the writer lock, and a digest comes here (#2383)
+                if !has(LAPSED) {
+                    self.store
+                        .note_route_outcome(room, ask.seq, LAPSED, 1, now)?;
+                }
                 escalate = true;
             } else if !taken && now - routed_at >= lease {
                 escalate = true;
