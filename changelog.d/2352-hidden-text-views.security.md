@@ -1,0 +1,1 @@
+- The SessionStart briefing, `klatch who`, task lines (`klatch tasks`, board, card) and `klatch act refusals` now show bidi, zero-width and Unicode tag characters from other members as `\u{..}` escapes instead of raw; emoji sequences and non-Latin text are unchanged (#2352, #2355).

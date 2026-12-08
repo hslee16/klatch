@@ -446,3 +446,60 @@ fn a_machine_checkpoint_is_marked_and_shown_after_the_owners_own_checkpoint() {
         "{out}"
     );
 }
+
+/// #2352: a headline is message text shown to a model, so it follows the body rule (#1803).
+#[test]
+fn a_headline_escapes_bidi_zero_width_and_tag_characters() {
+    let got = headline("go\u{202e}x\u{200b}y\u{e0041}\u{2066}z", 100);
+    assert_eq!(got, "go\\u{202e}x\\u{200b}y\\u{e0041}\\u{2066}z");
+}
+
+#[test]
+fn a_headline_keeps_emoji_arabic_japanese_and_still_replaces_brackets_and_quotes() {
+    let ordinary = "\u{1f468}\u{200d}\u{1f469} \u{2764}\u{fe0f} \u{645}\u{6cc}\u{200c}\u{62e} \u{65e5}\u{3000}\u{672c}";
+    assert_eq!(headline(ordinary, 100), ordinary);
+    assert_eq!(headline("[a] \"b\" `c`\nd", 100), "(a) 'b' 'c' d");
+}
+
+#[test]
+fn a_cut_headline_never_splits_an_escape() {
+    assert_eq!(headline("ab\u{202e}cd", 5), "ab...");
+    assert_eq!(headline("ab\u{202e}cd", 10), "ab\\u{202e}...");
+    assert_eq!(headline("abcdef", 3), "abc...");
+    assert_eq!(headline("abc", 3), "abc");
+}
+
+#[test]
+fn the_briefing_shows_hidden_characters_of_an_offer_and_a_task_as_escapes() {
+    let tags = "\u{e0067}\u{e006f}";
+    let board = Board {
+        offers: vec![crate::domain::Offer {
+            sender: "lib".into(),
+            seq: 1,
+            text: format!("offering: help{tags}"),
+            ts: 1000,
+        }],
+        tasks: vec![Task {
+            owner: "alice".into(),
+            title: "t\u{202e}t".into(),
+            what: "t".into(),
+            started: 1000,
+            last: 8000,
+            checkpoint: Some(Checkpoint {
+                text: "c\u{200b}p".into(),
+                ts: 8000,
+            }),
+            machine: None,
+            undeclared: false,
+            from: None,
+            orphaned: false,
+        }],
+        ..Board::default()
+    };
+    let out = render_briefing(&input(&board, &[], &[]), BRIEFING_MAX_BYTES);
+    hides(&out, &["\u{e0067}", "\u{202e}", "\u{200b}"]);
+    shows(
+        &out,
+        &["help\\u{e0067}\\u{e006f}", "t\\u{202e}t", "c\\u{200b}p"],
+    );
+}
