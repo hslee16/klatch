@@ -333,9 +333,10 @@ got=$(plpy "print(repr(m.post_text([])))")
 if [ "$got" = "None" ]; then ok "pr-ledger: nothing needing a step posts nothing"; else bad "pr-ledger: empty post text '$got'"; fi
 sf="$work/post-state"
 got=$(plpy "
-a = m.changed_since_last('x', sys.argv[2]); b = m.changed_since_last('x', sys.argv[2]); c = m.changed_since_last('y', sys.argv[2])
-print(a, b, c)" "$sf")
-if [ "$got" = "True False True" ]; then ok "pr-ledger: a post happens only when the text changed since the last one"; else bad "pr-ledger: change detection '$got'"; fi
+a = m.changed_since_last('x', sys.argv[2]); b = m.changed_since_last('x', sys.argv[2])
+m.remember_post('x', sys.argv[2])
+print(a, b, m.changed_since_last('x', sys.argv[2]), m.changed_since_last('y', sys.argv[2]), open(sys.argv[2]).read())" "$sf")
+if [ "$got" = "True True False True x" ]; then ok "pr-ledger: asking whether the text changed records nothing; only remember_post does (#2405)"; else bad "pr-ledger: change detection '$got'"; fi
 bl="$work/bench.json"
 got=$(plpy "
 print(m.is_benched(sys.argv[2], 5))
