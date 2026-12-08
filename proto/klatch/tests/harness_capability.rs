@@ -380,3 +380,35 @@ fn a_claude_slow_twice_is_refused_with_the_reason_within_the_bound() {
         );
     }
 }
+
+/// #2385: something the `claude` on the path started keeps the output pipe open after it ended. The try still ends at
+/// its limit, so doctor answers instead of waiting for it.
+#[test]
+fn a_pipe_held_open_after_claude_ended_does_not_stretch_the_limit() {
+    let s = Setup::new();
+    let dir = s.home().join("heldbin");
+    std::fs::create_dir_all(&dir).unwrap();
+    let claude = dir.join("claude");
+    let held = s.home().join("held-pids");
+    std::fs::write(
+        &claude,
+        format!(
+            "#!/bin/sh\nsleep {STUCK_SECS} &\necho $! >> '{}'\nprintf '%s\\n' '2.1.325 (Claude Code)'\n",
+            held.display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let started = Instant::now();
+    let t = doctor_within(&s, Some(&dir), 5000);
+    let took = started.elapsed();
+    for pid in std::fs::read_to_string(&held).unwrap().lines() {
+        let _ = Command::new("kill").args(["-9", pid]).output();
+    }
+    assert!(
+        line(&t, "harness:").contains("did not answer within 5 seconds"),
+        "{t}"
+    );
+    assert!(took.as_secs() < STUCK_SECS, "{took:?}");
+}

@@ -6,7 +6,6 @@
 //! Nothing is written. No environment is read, except that a debug build with `KLATCH_TEST_SEAMS` set reads the probe's
 //! time limit (`KLATCH_TEST_PROBE_PATIENCE_MS`), so a test fixes the limit instead of racing the production one (#1866).
 
-use std::ffi::OsStr;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -176,7 +175,7 @@ pub fn probe_claude_version() -> Option<String> {
 
 /// `probe_claude_version`, with the reason when there is no answer.
 pub fn probe_claude() -> ClaudeProbe {
-    probe_with(|| version_of(OsStr::new("claude"), patience()))
+    probe_with(|| version_of(&mut Command::new("claude"), patience()))
 }
 
 /// The pause between the first try and the one retry.
@@ -213,7 +212,7 @@ const POLL: Duration = Duration::from_millis(10);
 /// The most of an answer that is read. A version is a few dozen bytes.
 const ANSWER_CAP: u64 = 64 * 1024;
 
-/// Run `program --version` once, for at most `limit`, and say what came of it. A child that is still running at the
+/// Run `claude --version` once, for at most `limit`, and say what came of it. A child that is still running at the
 /// limit is killed and reaped before this returns, so a try that got no answer leaves no process behind, in a command
 /// that ends or in a daemon that does not (#2385). What the child itself started is not killed; the read of its output
 /// gives up at the same limit, so such a process cannot stretch it.
@@ -222,17 +221,16 @@ const ANSWER_CAP: u64 = 64 * 1024;
 /// sibling's fork does for an instant after a script is written, or an updater does while it replaces `claude`; Linux
 /// does this, macOS does not) is tried again for up to `BUSY_LIMIT`: that state passes on its own, and giving up on it
 /// read a harness that was there as unknown. Any other failure to run is reported at once, with its reason.
-fn version_of(program: &OsStr, limit: Duration) -> ClaudeProbe {
+fn version_of(claude: &mut Command, limit: Duration) -> ClaudeProbe {
     let started = Instant::now();
     let deadline = started + limit;
+    claude
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     let mut child = loop {
-        let spawned = Command::new(program)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
-        match spawned {
+        match claude.spawn() {
             Ok(child) => break child,
             Err(e)
                 if e.kind() == std::io::ErrorKind::ExecutableFileBusy
@@ -488,47 +486,25 @@ mod tests {
         assert_eq!(said(Duration::from_millis(1500)), "1500 ms");
     }
 
-    /// #2385: the child that ran out of time is gone, reaped included (a zombie still answers signal 0).
+    /// #2385: the child that ran out of time is gone, reaped included (the process table still lists a zombie). The
+    /// `claude` is a script found on the PATH of its own that the command is given.
     #[cfg(unix)]
     #[test]
     fn a_try_that_runs_out_of_time_kills_and_reaps_its_child() {
-        let (_dir, program) = script("echo $$ > \"$0.pid\"\nexec sleep 60");
-        assert_eq!(
-            version_of(program.as_os_str(), Duration::from_secs(5)),
-            ClaudeProbe::Silent
-        );
-        let pid = std::fs::read_to_string(format!("{}.pid", program.display())).unwrap();
-        let alive = Command::new("kill")
-            .args(["-0", pid.trim()])
-            .stderr(Stdio::null())
-            .status()
-            .unwrap();
-        assert!(!alive.success(), "pid {pid} is still there");
-    }
-
-    /// Something the child left running holds the pipe open: the try still ends at its limit.
-    #[cfg(unix)]
-    #[test]
-    fn a_pipe_held_open_after_the_child_ended_does_not_stretch_the_limit() {
-        let (_dir, program) = script("sleep 60 &\necho $! > \"$0.pid\"\necho 2.1.325");
-        let started = Instant::now();
-        let got = version_of(program.as_os_str(), Duration::from_secs(5));
-        let took = started.elapsed();
-        let pid = std::fs::read_to_string(format!("{}.pid", program.display())).unwrap();
-        let _ = Command::new("kill").args(["-9", pid.trim()]).status();
-        assert_eq!(got, ClaudeProbe::Silent);
-        assert!(took < Duration::from_secs(50), "{took:?}");
-    }
-
-    /// A scratch directory holding an executable shell script with `body`.
-    #[cfg(unix)]
-    fn script(body: &str) -> (TestDir, std::path::PathBuf) {
+        use crate::harness::{Lookup, ProcessTable, PsTable};
         use std::os::unix::fs::PermissionsExt;
         let dir = TestDir::new("probe");
         let program = dir.join("claude");
-        std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::write(&program, "#!/bin/sh\necho $$ > \"$0.pid\"\nexec sleep 60\n").unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (dir, program)
+        let mut claude = Command::new("claude");
+        claude.env("PATH", format!("{}:/usr/bin:/bin", dir.display()));
+        assert_eq!(
+            version_of(&mut claude, Duration::from_secs(5)),
+            ClaudeProbe::Silent
+        );
+        let pid = std::fs::read_to_string(dir.join("claude.pid")).unwrap();
+        assert_eq!(PsTable.lookup(pid.trim().parse().unwrap()), Lookup::Missing);
     }
 
     #[test]
