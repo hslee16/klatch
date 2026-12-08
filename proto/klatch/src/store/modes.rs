@@ -104,6 +104,71 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Whether the modes of `path` say this user may not write it (#2386): ours without the owner's write bit, or another
+/// user's with no group or other write bit. Reads metadata only, so it also serves a directory and opens no
+/// descriptor. It knows nothing of ACLs or group membership, and says no for root and where there are no Unix modes.
+#[cfg(unix)]
+pub fn denied_by_mode(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let me = crate::harness::this_uid();
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    let may_write = if meta.uid() == me { 0o200 } else { 0o022 };
+    me != 0 && meta.mode() & may_write == 0
+}
+
+#[cfg(not(unix))]
+pub fn denied_by_mode(_path: &Path) -> bool {
+    false
+}
+
+/// The directory a file is in; `.` for a bare name.
+fn dir_of(path: &Path) -> &Path {
+    path.parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+/// What of an existing store this user cannot write (#2386), so that commands that write fail: the database and its
+/// sidecar files, each opened for writing and closed at once (nothing is written; this also sees a read-only volume),
+/// and their directory, judged by `denied_by_mode` because SQLite makes the sidecar files there. A symbolic link is
+/// followed first, as SQLite does. Each entry says what it is and why. For `klatch doctor`, which calls it while no
+/// connection is open in the process (closing a descriptor drops the process's locks on that file).
+pub fn not_writable(db: &Path) -> Vec<(PathBuf, String)> {
+    let db = std::fs::canonicalize(db).unwrap_or_else(|_| db.to_path_buf());
+    let mut found: Vec<(PathBuf, String)> = store_files(&db)
+        .into_iter()
+        .filter(|f| f.is_file())
+        .filter_map(|f| {
+            let refused = std::fs::OpenOptions::new().write(true).open(&f).err()?;
+            Some((f, refused.to_string()))
+        })
+        .collect();
+    let dir = dir_of(&db);
+    if denied_by_mode(dir) {
+        found.push((dir.to_path_buf(), "the directory".to_string()));
+    }
+    found
+}
+
+/// For a store that does not exist yet (#2386): the nearest existing parent of `db` that keeps it from being made,
+/// because its mode refuses a write or it is no directory.
+pub fn blocks_creation(db: &Path) -> Option<PathBuf> {
+    let nearest = db
+        .ancestors()
+        .skip(1)
+        .map(|p| {
+            if p.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                p
+            }
+        })
+        .find(|p| p.exists())?;
+    (!nearest.is_dir() || denied_by_mode(nearest)).then(|| nearest.to_path_buf())
+}
+
 /// The store directory, the store files and the wake lock files that group or others can read, with their modes.
 /// Nothing on a platform without Unix modes. Reads metadata only.
 pub fn too_open(db: &Path) -> Vec<(PathBuf, u32)> {

@@ -50,16 +50,38 @@ fn a_store_with_no_file_or_a_plain_one_is_named_escaped() {
 fn every_answer_about_an_encrypted_store_names_it_escaped() {
     use store::KeyState;
     let db = nasty_gone().join("rooms.db");
+    let known = klatch::store::SCHEMA_VERSION;
     for found in [
         Ok(KeyState::WrongKey("why".into())),
         Ok(KeyState::DoesNotOpen("why".into())),
-        Ok(KeyState::Opens),
+        Ok(KeyState::Opens(known - 1)),
+        Ok(KeyState::Opens(known)),
+        Ok(KeyState::Opens(known + 1)),
         Ok(KeyState::Missing),
     ] {
         let mut r = report();
         store::report_key(&mut r, &db, "the macOS Keychain", found);
         clean(&lines(&r));
     }
+}
+
+#[test]
+fn a_store_that_cannot_be_written_or_made_is_named_escaped() {
+    use store::KeyState;
+    let db = nasty_gone().join("rooms.db");
+    let unwritable = [(db.clone(), "permission denied".to_string())];
+    for found in [
+        Ok(KeyState::DoesNotOpen("why".into())),
+        Ok(KeyState::Opens(klatch::store::SCHEMA_VERSION)),
+    ] {
+        let mut r = report();
+        store::report_store(&mut r, &db, "the macOS Keychain", found, &unwritable);
+        assert_eq!(r.lines.len(), 1);
+        clean(&lines(&r));
+    }
+    let mut r = report();
+    store::report_blocked(&mut r, &db, &nasty_gone());
+    clean(&lines(&r));
 }
 
 #[test]
