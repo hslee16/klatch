@@ -11,7 +11,7 @@ use crate::store::Store;
 /// A group of optional store methods the gateway relies on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Feature {
-    /// `note_session`, `session_of_member`, `member_of_session`.
+    /// `note_session`, `session_of_member`, `member_of_session`, and `atomically` around them (#2348).
     Sessions,
     /// Status, scope, observed attributes, parents, hook runs, permission modes and parking of members.
     MemberNotes,

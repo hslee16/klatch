@@ -15,6 +15,7 @@ pub(in crate::store) fn probe<S: Store>(feature: Feature, make: fn() -> S) {
         Sessions => {
             members::a_session_is_remembered_as_its_member_and_the_last_note_wins(make);
             members::the_session_that_holds_a_member_name_can_be_looked_up(make);
+            members::a_session_is_looked_up_and_noted_in_one_transaction(make);
         }
         MemberNotes => {
             members::a_status_is_stored_per_member_and_room_and_replaced_by_the_next(make);
