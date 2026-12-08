@@ -107,8 +107,11 @@ class _Handler(BaseHTTPRequestHandler):
         if self.fake.posts_refused > 0:
             self.fake.posts_refused -= 1
             return self.reply(429, b"the session is busy; retry")
-        for line in body.decode().splitlines():
-            self.fake.handle(session, json.loads(line))
+        frames = [json.loads(line) for line in body.decode().splitlines()]
+        if any(self.fake.fails(f) for f in frames):
+            return self.reply(500, b"failed")
+        for frame in frames:
+            self.fake.handle(session, frame)
         self.reply(202)
 
 
@@ -122,6 +125,8 @@ class FakeServer:
         self.sessions = {}  # id -> {"out": Queue, "subs": set}
         self.requests = []  # (method, path, headers dict, body)
         self.posts_refused = 0  # answer this many posts with 429 before accepting
+        self.fails = lambda frame: False  # a post holding a frame this is true for is answered 500 and not handled
+        self.refuses = lambda frame: False  # a request this is true for is answered with an error and not run
         self.opened = 0
         self.gate = None  # an Event: a stream is not answered until it is set
         self.held = threading.Event()  # a stream is waiting at the gate
@@ -147,6 +152,10 @@ class FakeServer:
         if frame["type"] != "request":
             return
         method, params, rid = frame["method"], frame["params"], frame["id"]
+        if self.refuses(frame):
+            error = {"code": "refused", "message": "no"}
+            session["out"].put(event({"v": 1, "type": "response", "id": rid, "ok": False, "error": error}))
+            return
         with self.lock:
             result, replay = self._act(method, params, session)
         session["out"].put(event({"v": 1, "type": "response", "id": rid, "ok": True, "result": result}))
@@ -284,6 +293,50 @@ class HttpClient(unittest.TestCase):
             time.sleep(0.01)
         self.assertEqual(self.server.opened, 2)
         self.assertEqual(len(self.server.subscribes()), 1)
+
+    def resubscribed(self, c, room):
+        """Drop the stream; what was subscribed on the new session once `room` is live again on it."""
+        before = len(self.server.subscribes())
+        self.server.drop_streams()
+        deadline = time.monotonic() + WAIT
+        while not any(room in s["subs"] and sid != "s1" for sid, s in list(self.server.sessions.items())):
+            self.assertLess(time.monotonic(), deadline, "no resubscribe")
+            time.sleep(0.01)
+        self.server.say(room, "after")
+        self.assertEqual(c.next_message(timeout=WAIT)["body"], "after")  # the reader resubscribes all before it reads
+        return self.server.subscribes()[before:]
+
+    def test_a_subscribe_whose_post_failed_is_not_resubscribed(self):
+        c = self.connect()
+        self.server.fails = lambda f: f.get("params", {}).get("room") == "bad"
+        with self.assertRaisesRegex(kc.ProtocolError, "answered 500"):
+            c.subscribe("bad", 0)
+        self.server.fails = lambda f: False
+        c.subscribe("lobby", 0)
+        self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 0}])
+
+    def test_a_subscribe_answered_with_an_error_is_not_resubscribed(self):
+        c = self.connect()
+        self.server.refuses = lambda f: f["params"].get("room") == "bad"
+        with self.assertRaises(kc.ApiError):
+            c.subscribe("bad", 0)
+        self.server.refuses = lambda f: False
+        c.subscribe("lobby", 0)
+        self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 0}])
+
+    def test_a_failed_second_subscribe_keeps_the_resume_point_of_the_first(self):
+        for how in ("fails", "refuses"):
+            with self.subTest(how):
+                self.setUp()
+                self.server.say("lobby", "one")
+                c = self.connect()
+                c.subscribe("lobby", 0)
+                self.assertEqual(c.next_message(timeout=WAIT)["seq"], 1)
+                setattr(self.server, how, lambda f: f["method"] == "subscribe")
+                with self.assertRaises((kc.ProtocolError, kc.ApiError)):
+                    c.subscribe("lobby", 0)
+                setattr(self.server, how, lambda f: False)
+                self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 1}])
 
     def test_an_error_injected_into_the_reader_is_a_dropped_stream_not_a_crash(self):
         raised = []

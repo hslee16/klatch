@@ -107,6 +107,7 @@ export class HttpTransport {
   private session = "";
   private ready: Promise<void> = Promise.resolve();
   private subs = new Map<string, number>(); // room -> the from_seq to resume from
+  private asked = new Map<string, { room: string; fromSeq: number }>(); // subscribes not answered yet, by request id
   private rid = 0;
   private done!: (code: number) => void;
   readonly exited = new Promise<number>((resolve) => (this.done = resolve));
@@ -126,7 +127,7 @@ export class HttpTransport {
         const text = String(chunk);
         this.noteSent(text);
         // posts go out in order; a failed one is reported with the id of the request it held, if it held one (#2415)
-        chain = chain.then(() => this.post(text)).catch((e) => this.onSendError(e as Error, requestId(text)));
+        chain = chain.then(() => this.post(text)).catch((e) => this.sendFailed(e as Error, requestId(text)));
         cb();
       },
     });
@@ -220,11 +221,31 @@ export class HttpTransport {
     }
   }
 
+  /** A subscribe is only asked for until the gateway answers it ok; an unsubscribe forgets the room at once, with any
+   * subscribe of it still waiting for its answer. */
   private noteSent(text: string) {
     for (const f of requestFrames(text)) {
-      if (f.method === "subscribe" && typeof f.params?.room === "string") this.subs.set(f.params.room, f.params.from_seq ?? 0);
-      else if (f.method === "unsubscribe") this.subs.delete(f.params?.room);
+      if (f.method === "subscribe" && typeof f.params?.room === "string") this.asked.set(f.id, { room: f.params.room, fromSeq: f.params.from_seq ?? 0 });
+      else if (f.method === "unsubscribe") this.forget(f.params?.room);
     }
+  }
+
+  private forget(room: string) {
+    this.subs.delete(room);
+    for (const [id, a] of this.asked) if (a.room === room) this.asked.delete(id);
+  }
+
+  private sendFailed(e: Error, id: string | null) {
+    if (id !== null) this.asked.delete(id);
+    this.onSendError(e, id);
+  }
+
+  /** The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473). */
+  private noteAnswer(f: any) {
+    const a = this.asked.get(f.id);
+    if (a === undefined) return;
+    this.asked.delete(f.id);
+    if (f.ok === true) this.subs.set(a.room, a.fromSeq);
   }
 
   private noteSeen(frameLine: string) {
@@ -234,6 +255,7 @@ export class HttpTransport {
     } catch {
       return; // not JSON: the client reports it as an _error frame
     }
+    if (f?.type === "response") return this.noteAnswer(f);
     if (f?.type !== "message" || !Number.isInteger(f.seq)) return;
     if (this.subs.has(f.room)) this.subs.set(f.room, f.seq);
   }

@@ -150,6 +150,8 @@ struct State {
     stream: Option<TcpStream>,
     /// room -> the `from_seq` to resubscribe from
     subs: HashMap<String, u64>,
+    /// request id -> the room and `from_seq` of a subscribe not answered yet
+    asked: HashMap<String, (String, u64)>,
 }
 
 impl Shared {
@@ -273,14 +275,12 @@ impl Shared {
         Ok(status)
     }
 
-    /// Remember what the session subscribes to, to resubscribe after a reconnect.
+    /// Note a request about to be posted. A subscribe is only asked for until the gateway answers it ok; an
+    /// unsubscribe forgets the room at once, with any subscribe of it still waiting for its answer.
     fn note_sent(&self, line: &str) {
-        let Ok(Value::Object(frame)) = serde_json::from_str::<Value>(line) else {
+        let Some(frame) = request_frame(line) else {
             return;
         };
-        if frame.get("type").and_then(Value::as_str) != Some("request") {
-            return;
-        }
         let params = frame.get("params");
         let Some(room) = params
             .and_then(|p| p.get("room"))
@@ -295,12 +295,40 @@ impl Shared {
                     .and_then(|p| p.get("from_seq"))
                     .and_then(Value::as_u64)
                     .unwrap_or(0);
-                self.lock().subs.insert(room, from);
+                if let Some(id) = frame.get("id").and_then(Value::as_str) {
+                    self.lock().asked.insert(id.to_string(), (room, from));
+                }
             }
             Some("unsubscribe") => {
-                self.lock().subs.remove(&room);
+                let mut st = self.lock();
+                st.subs.remove(&room);
+                st.asked.retain(|_, (asked, _)| *asked != room);
             }
             _ => {}
+        }
+    }
+
+    /// The post of a line failed: a subscribe it held was not made.
+    fn note_failed(&self, line: &str) {
+        if let Some(id) = request_frame(line)
+            .as_ref()
+            .and_then(|f| f.get("id"))
+            .and_then(Value::as_str)
+        {
+            self.lock().asked.remove(id);
+        }
+    }
+
+    /// The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473).
+    fn note_answer(&self, frame: &Value) {
+        let Some(id) = frame["id"].as_str() else {
+            return;
+        };
+        let mut st = self.lock();
+        if let Some((room, from)) = st.asked.remove(id)
+            && frame["ok"] == true
+        {
+            st.subs.insert(room, from);
         }
     }
 
@@ -308,6 +336,9 @@ impl Shared {
         let Ok(frame) = serde_json::from_str::<Value>(data) else {
             return;
         };
+        if frame["type"] == "response" {
+            return self.note_answer(&frame);
+        }
         if frame["type"] != "message" {
             return;
         }
@@ -316,6 +347,14 @@ impl Shared {
         {
             *from = seq;
         }
+    }
+}
+
+/// The request frame a written line holds, or `None` when it is not one.
+fn request_frame(line: &str) -> Option<serde_json::Map<String, Value>> {
+    match serde_json::from_str::<Value>(line) {
+        Ok(Value::Object(f)) if f.get("type").and_then(Value::as_str) == Some("request") => Some(f),
+        _ => None,
     }
 }
 
@@ -534,8 +573,12 @@ impl Write for PostWriter {
             let line: Vec<u8> = self.pending.drain(..=end).collect();
             let line = String::from_utf8(line)
                 .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "a frame is UTF-8"))?;
+            // noted before the post: the answer can be read before the post returns
             self.shared.note_sent(&line);
-            self.shared.post_line(&line)?;
+            if let Err(e) = self.shared.post_line(&line) {
+                self.shared.note_failed(&line);
+                return Err(e);
+            }
         }
         Ok(buf.len())
     }
