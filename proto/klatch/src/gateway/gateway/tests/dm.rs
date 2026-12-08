@@ -248,3 +248,73 @@ fn first_post_unread_is_zero_when_a_hook_digest_showed_the_room_though_messages_
     assert!(!g.read(&bob(), "r", false).unwrap().is_empty());
     assert_eq!(g.first_post_unread(&bob(), "r").unwrap(), 0);
 }
+
+// ---- #2349: two pairs can make one room name, so the record, not the name, says who a dm is between ----
+
+#[test]
+fn a_dm_never_lands_in_a_room_recorded_for_another_recipient() {
+    let g = open();
+    // `b.c.b` with `c.b`, and `b.c.b` with `b.c`, both make `dm.b.c.b.c.b`
+    let (me, first, second) = (Principal::unattributed("b.c.b"), "c.b", "b.c");
+    assert_eq!(
+        crate::domain::dm_room(&me.member, first),
+        crate::domain::dm_room(&me.member, second)
+    );
+    let (room, _) = g.dm(&me, first, "for the first", None).unwrap();
+    let err = g.dm(&me, second, "for the second", None).unwrap_err();
+    assert_eq!(rule_of(err), "dm-members");
+    // the first recipient does not get it, and the second gets no seat in a room it cannot read
+    let first = Principal::unattributed(first);
+    let got = g.read(&first, &room, false).unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].body, "for the first");
+    assert!(g.who(&me, &room).unwrap().iter().all(|m| m.name != second));
+}
+
+#[test]
+fn a_refused_collision_is_on_the_refusal_record_and_changes_no_pair() {
+    let g = open();
+    g.dm(&Principal::unattributed("a.b"), "c", "x", None)
+        .unwrap();
+    let a = Principal::unattributed("a");
+    assert_eq!(
+        rule_of(g.dm(&a, "b.c", "y", None).unwrap_err()),
+        "dm-members"
+    );
+    assert_eq!(g.store.refusal_rules_since("a", 0).unwrap(), ["dm-members"]);
+    assert_eq!(
+        g.store.policy_get("dm:dm.a.b.c").unwrap().as_deref(),
+        Some("a.b,c")
+    );
+}
+
+#[test]
+fn the_look_for_a_pair_record_and_its_write_are_one_transaction() {
+    use crate::store::{SqliteStore, insecure_test_key};
+    use std::time::Duration;
+
+    let dir = crate::store::test_dir::temp_db("dm-pair-atomic");
+    let key = insecure_test_key();
+    let open_at =
+        |ms| SqliteStore::open_with_timeout(&dir, &key, Duration::from_millis(ms)).unwrap();
+    let g = Gateway::new(SpyStore::over(open_at(5000)), FixedClock(100), AllowAll);
+
+    // a colliding pair writes its record between this pair's look and its write
+    let rival = open_at(100);
+    let rival_result = Rc::new(std::cell::RefCell::new(None));
+    let seen = rival_result.clone();
+    *g.store.before_policy_set.borrow_mut() = Some(Box::new(move |k| {
+        if k == "dm:dm.a.b.c" {
+            *seen.borrow_mut() = Some(rival.policy_set(k, Some("a,b.c"), 1));
+        }
+    }));
+
+    g.dm(&Principal::unattributed("a.b"), "c", "x", None)
+        .unwrap();
+
+    let outcome = rival_result.borrow_mut().take();
+    assert!(
+        matches!(outcome, Some(Err(_))),
+        "another process wrote the record between the look and the write: {outcome:?}"
+    );
+}
