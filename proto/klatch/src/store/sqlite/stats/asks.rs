@@ -68,15 +68,21 @@ fn created_asks(words: &[AskWord], sealed: &HashSet<String>, since: i64) -> Crea
 /// The ask this message answers, and the seconds from the ask to it, when someone other than the asker answers later.
 fn answer_delay(w: &AskWord, created: &Created) -> Option<(AskKey, i64)> {
     let n = answer_target(&w.text)?;
-    let (asker, at, _) = created.get(&(w.room.clone(), n))?;
-    let by_someone_else = w.sender != *asker && w.seq > n;
-    by_someone_else.then(|| ((w.room.clone(), n), (w.ts - *at).max(0)))
+    let key = earlier_ask(w, n)?;
+    let (asker, at, _) = created.get(&key)?;
+    let delay = (w.ts - *at).max(0);
+    (w.sender != *asker).then_some((key, delay))
+}
+
+/// The ask `n` of this message's room, when the message was posted after it: no earlier word counts (#2380).
+fn earlier_ask(w: &AskWord, n: i64) -> Option<AskKey> {
+    (w.seq > n).then(|| (w.room.clone(), n))
 }
 
 /// The ask this message closes, when that ask was created in the window and the close counts by the same rule as on
 /// the board: a `review:` ask only from a member other than the asker, every other class only from the asker (#2043).
 fn closed_ask(w: &AskWord, created: &Created) -> Option<AskKey> {
-    let key = (w.room.clone(), closed_target(&w.text)?);
+    let key = earlier_ask(w, closed_target(&w.text)?)?;
     let (asker, _, ask_text) = created.get(&key)?;
     close_counts(asker, ask_text, &w.sender).then_some(key)
 }
@@ -84,7 +90,7 @@ fn closed_ask(w: &AskWord, created: &Created) -> Option<AskKey> {
 /// The ask this message reopens, when that ask was created in the window and the reopen is the asker's own: only the
 /// asker's `reopen #N:` counts, as on the board (#2048).
 fn reopened_ask(w: &AskWord, created: &Created) -> Option<AskKey> {
-    let key = (w.room.clone(), reopen_target(&w.text)?);
+    let key = earlier_ask(w, reopen_target(&w.text)?)?;
     let (asker, _, _) = created.get(&key)?;
     (w.sender == *asker).then_some(key)
 }

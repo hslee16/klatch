@@ -32,7 +32,8 @@ pub fn served_by(
     let answered = messages
         .iter()
         .filter(|m| m.sender == me)
-        .filter_map(|m| answer_target(&m.body))
+        // an answer written before its number was posted answers nothing (#2380)
+        .filter_map(|m| answer_target(&m.body).filter(|n| m.seq > *n))
         .map(|n| (n, true));
     let held = claims
         .iter()
@@ -280,6 +281,15 @@ mod tests {
         ];
         let notes = gone_asker_notes(&two, &[], &[], NOW);
         assert_eq!(notes.len(), 1, "{notes:?}");
+    }
+
+    #[test]
+    fn an_answer_posted_before_the_ask_does_not_serve_its_asker() {
+        let m = [
+            msg(1, "me", "answer to #2: guessed"),
+            msg(2, "asker", "seeking: x"),
+        ];
+        assert!(served_by(&m, (&[], &[]), ("me", NOW)).is_empty());
     }
 
     #[test]
