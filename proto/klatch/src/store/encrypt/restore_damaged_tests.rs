@@ -1,7 +1,7 @@
 //! `restore_backup` over a current store that does not open (#2365): the case restore exists for. The damaged file
 //! and its log are kept, byte for byte, under a name nothing removes, and the "alone" rule of #2362 still holds.
 
-use super::restore_tests::another_process_holding;
+use super::restore_tests::{another_process_holding, another_process_is_refused};
 use super::*;
 use crate::store::areas::*;
 use crate::store::{Seat, SqliteStore, insecure_test_key as key};
@@ -238,4 +238,45 @@ fn a_store_that_may_not_be_read_is_refused_and_not_replaced() {
     done.expect_err("replaced a store that could not be read");
     assert!(!f.kept("").exists());
     assert_eq!(bodies_at(&f.db), ["before", "after the backup"]);
+}
+
+/// The lock is held until the backup is in place, not only asked for: a second taker is refused while the first lives.
+#[test]
+fn the_lock_on_a_damaged_store_is_kept_after_the_read_fails() {
+    for kind in KINDS.into_iter().chain(["empty"]) {
+        for log in [false, true] {
+            let f = fixture(&format!("kept-lock-{kind}-{log}"));
+            let bytes = a_log(&f.db);
+            damage(&f.db, kind);
+            if log {
+                std::fs::write(sidecar(&f.db, "-wal"), &bytes).unwrap();
+            }
+            let held = hold_damaged_alone(&f.db).unwrap_or_else(|e| panic!("{kind} {log}: {e}"));
+            assert!(
+                another_process_is_refused(&f.db),
+                "{kind} {log}: another process got the lock"
+            );
+            drop(held);
+        }
+    }
+}
+
+/// SQLite takes no exclusive lock on a file it opened for reading only, so such a store is not replaced.
+#[cfg(unix)]
+#[test]
+fn a_damaged_store_that_may_not_be_written_is_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fixture("read-only");
+    let broken = damage(&f.db, "garbage");
+    std::fs::set_permissions(&f.db, std::fs::Permissions::from_mode(0o400)).unwrap();
+    if std::fs::OpenOptions::new().write(true).open(&f.db).is_ok() {
+        return; // the superuser writes it anyway
+    }
+    let said = f
+        .restore()
+        .expect_err("replaced without a lock")
+        .to_string();
+    assert!(said.contains("nothing was restored"), "{said}");
+    assert_eq!(std::fs::read(&f.db).unwrap(), broken);
+    assert!(!f.kept("").exists());
 }

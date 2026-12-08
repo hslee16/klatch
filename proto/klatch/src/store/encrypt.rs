@@ -9,7 +9,7 @@
 use crate::domain::{Error, Result};
 use crate::keys::Key;
 use rusqlite::config::DbConfig;
-use rusqlite::{Connection, ffi, params};
+use rusqlite::{Connection, OpenFlags, params};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -492,52 +492,35 @@ fn hold_alone(db: &Path, key: &Key) -> std::result::Result<Connection, NotHeld> 
     Ok(c)
 }
 
-/// `hold_alone` for a store SQLite cannot read, where no statement runs: take SQLite's own exclusive file lock without
-/// reading the file. A connection in write-ahead mode holds the shared lock for as long as it is open, so this is
-/// refused while one is, in this process or another. The lock lasts until the returned connection is dropped.
+/// `hold_alone` for a store SQLite cannot read. SQLite's own `unix-excl` file layer makes the first lock on a file an
+/// exclusive one against other processes and keeps it while the connection is open, so asking for the schema locks the
+/// file before its first page is read, whatever the read then says. A connection in write-ahead mode holds the shared
+/// lock for as long as it is open, so this is refused while one is. `locking_mode=EXCLUSIVE` makes SQLite ask for the
+/// exclusive level when it opens a log, which also finds a connection of this process (one with a log that is not
+/// empty). The lock lasts until the returned connection is dropped.
 fn hold_damaged_alone(db: &Path) -> Result<Connection> {
-    let locking = |rc| {
-        io(
-            "locking the damaged store, nothing was restored",
-            ffi::Error::new(rc),
-        )
+    let locking = |e: rusqlite::Error| match is_busy(&e) {
+        true => not_restored(IN_USE),
+        false => io("locking the damaged store, nothing was restored", e),
     };
     super::sqlcipher_ready();
-    let c = Connection::open(db).map_err(|e| io("opening the damaged store", e))?;
-    let mut file: *mut ffi::sqlite3_file = std::ptr::null_mut();
-    // SAFETY: the handle is that of the open connection `c`, the name is a C string, and this opcode writes one
-    // `sqlite3_file` pointer to the argument.
-    let rc = unsafe {
-        ffi::sqlite3_file_control(
-            c.handle(),
-            c"main".as_ptr(),
-            ffi::SQLITE_FCNTL_FILE_POINTER,
-            (&raw mut file).cast(),
-        )
-    };
-    // SAFETY: when the call succeeded the pointer is the open main file of `c`, valid until `c` closes, and its
-    // method table is static.
-    let lock = (rc == ffi::SQLITE_OK && !file.is_null())
-        .then(|| unsafe { (*file).pMethods.as_ref() }.and_then(|m| m.xLock))
-        .flatten()
-        .ok_or_else(|| locking(rc))?;
-    let started = std::time::Instant::now();
-    loop {
-        // SAFETY: `lock` is the lock method of `file`, called as SQLite's pager calls it: shared first, then
-        // exclusive. Nothing else uses `c` while this runs, and closing it releases the lock.
-        let mut rc = unsafe { lock(file, ffi::SQLITE_LOCK_SHARED) };
-        if rc == ffi::SQLITE_OK {
-            // SAFETY: as above.
-            rc = unsafe { lock(file, ffi::SQLITE_LOCK_EXCLUSIVE) };
-        }
-        match rc {
-            ffi::SQLITE_OK => return Ok(c),
-            ffi::SQLITE_BUSY if started.elapsed() < BUSY_WAIT => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            ffi::SQLITE_BUSY => return Err(not_restored(IN_USE)),
-            other => return Err(locking(other)),
-        }
+    let c = Connection::open_with_flags_and_vfs(db, OpenFlags::SQLITE_OPEN_READ_WRITE, "unix-excl")
+        .map_err(locking)?;
+    // a file that may not be written is opened for reading only, and then no exclusive lock is taken
+    if c.is_readonly("main").map_err(locking)? {
+        return Err(io(
+            "locking the damaged store, nothing was restored",
+            "it may not be written",
+        ));
+    }
+    c.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+        .map_err(locking)?;
+    c.busy_timeout(BUSY_WAIT).map_err(locking)?;
+    c.query_row("PRAGMA locking_mode=EXCLUSIVE", [], |_| Ok(()))
+        .map_err(locking)?;
+    match c.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())) {
+        Err(e) if !says_damaged(&e) => Err(locking(e)),
+        _ => Ok(c),
     }
 }
 
@@ -546,7 +529,7 @@ const KEPT_DAMAGED: u32 = 100;
 
 /// Give the damaged store and its logs a second name each (hard links, so nothing is moved or copied yet), under a
 /// name that no restore ever removes or reuses.
-fn keep_damaged(db: &Path) -> Result<PathBuf> {
+fn keep_damaged(db: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     let free = |a: &Path| {
         ["", "-wal", "-shm", "-journal"]
             .iter()
@@ -571,14 +554,19 @@ fn keep_damaged(db: &Path) -> Result<PathBuf> {
             continue;
         }
         if let Err(e) = std::fs::hard_link(&from, &to) {
-            for link in &made {
-                let _ = std::fs::remove_file(link);
-            }
+            unlink(&made);
             return Err(io("keeping the damaged store", e));
         }
         made.push(to);
     }
-    Ok(aside)
+    Ok((aside, made))
+}
+
+/// Take back the second names of a restore that stops: the files keep their first ones.
+fn unlink(made: &[PathBuf]) {
+    for link in made {
+        let _ = std::fs::remove_file(link);
+    }
 }
 
 /// What became of the store a restore replaced.
@@ -638,8 +626,9 @@ fn set_aside(db: &Path, key: &Key) -> Result<(Replaced, Option<Connection>)> {
         },
     };
     let Some(held) = held else {
-        let held = hold_damaged_alone(db)?;
-        let aside = keep_damaged(db)?;
+        // the second names come first: SQLite removes the log beside an empty file as soon as it reads it
+        let (aside, made) = keep_damaged(db)?;
+        let held = hold_damaged_alone(db).inspect_err(|_| unlink(&made))?;
         // the logs have their second names; left here they would be applied to the backup
         for ext in ["-wal", "-shm", "-journal"] {
             match std::fs::remove_file(sidecar(db, ext)) {
