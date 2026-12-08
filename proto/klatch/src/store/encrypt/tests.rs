@@ -302,3 +302,93 @@ fn leaving_write_ahead_mode_gives_up_only_once_the_wait_is_over() {
     drop(other);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+// A crash, or a failed rename, between the two steps of the swap (#2363).
+
+/// What a run that died between the link and the rename leaves: the plaintext under both names, and a copy.
+fn died_in_the_swap(dir: &Path) -> (PathBuf, PathBuf) {
+    let path = plaintext_db(dir);
+    let old = sidecar(&path, ".old");
+    std::fs::hard_link(&path, &old).unwrap();
+    std::fs::write(
+        sidecar(&path, ".encrypting"),
+        b"a copy that was never put in place",
+    )
+    .unwrap();
+    (path, old)
+}
+
+#[test]
+fn a_run_that_died_between_the_link_and_the_rename_is_finished_by_the_next_one() {
+    let dir = scratch("swap-died");
+    let (path, old) = died_in_the_swap(&dir);
+    let outcome = ensure_encrypted(&path, &insecure_test_key()).unwrap();
+    assert_eq!(
+        outcome,
+        Outcome::Encrypted {
+            tables: 2,
+            rows: 303
+        }
+    );
+    check_opens(&path, &insecure_test_key()).unwrap();
+    assert!(!old.exists());
+    assert!(!sidecar(&path, ".encrypting").exists());
+}
+
+#[test]
+fn a_file_of_the_old_name_that_is_not_the_store_is_left_alone_and_the_refusal_says_why() {
+    let dir = scratch("swap-other");
+    let path = plaintext_db(&dir);
+    let old = sidecar(&path, ".old");
+    // an exact copy is still another file: only a second name of the store itself is known to hold nothing more
+    let kept_copy = std::fs::read(&path).unwrap();
+    for kept in [kept_copy, b"someone's own file".to_vec()] {
+        std::fs::write(&old, &kept).unwrap();
+        let msg = ensure_encrypted(&path, &insecure_test_key())
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains(".old") && msg.contains("move it"), "{msg}");
+        assert_eq!(std::fs::read(&old).unwrap(), kept);
+        assert!(is_plaintext(&path), "the store was converted anyway");
+        assert!(!sidecar(&path, ".encrypting").exists());
+        std::fs::remove_file(&old).unwrap();
+    }
+}
+
+#[test]
+fn a_dangling_link_of_the_old_name_is_refused_before_the_store_is_copied() {
+    let dir = scratch("swap-dangling");
+    let path = plaintext_db(&dir);
+    let old = sidecar(&path, ".old");
+    std::os::unix::fs::symlink(dir.join("nowhere"), &old).unwrap();
+    let msg = ensure_encrypted(&path, &insecure_test_key())
+        .unwrap_err()
+        .to_string();
+    assert!(msg.contains("move it"), "{msg}");
+    assert!(std::fs::symlink_metadata(&old).is_ok());
+    assert!(is_plaintext(&path));
+}
+
+#[test]
+fn a_swap_whose_rename_fails_takes_its_second_name_back() {
+    let dir = scratch("swap-rename");
+    let path = plaintext_db(&dir);
+    let before = std::fs::read(&path).unwrap();
+    let old = sidecar(&path, ".old");
+    // there is no copy to rename
+    assert!(swap(&path, &sidecar(&path, ".encrypting"), &old).is_err());
+    assert!(!old.exists(), "the second name was left behind");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn a_second_name_of_an_encrypted_store_is_removed_without_zeroing_the_store() {
+    // a person who copies an encrypted store over the database of a stuck conversion writes through both names
+    let dir = scratch("swap-same");
+    let path = encrypted_db(&dir);
+    let old = sidecar(&path, ".old");
+    std::fs::hard_link(&path, &old).unwrap();
+    ensure_encrypted(&path, &insecure_test_key()).unwrap();
+    assert!(!old.exists());
+    check_opens(&path, &insecure_test_key()).unwrap();
+}

@@ -3,7 +3,8 @@
 //! The copy is made beside the original and checked (every table's row count, the schema version and SQLCipher's
 //! page check) before anything is replaced. The swap keeps the plaintext reachable under a second name until the
 //! encrypted file is in place, then overwrites it with zeros and removes it, so a crash at any step loses nothing and
-//! the next run finishes the job. The database file itself is the lock (`flock`), so no lock file is left behind and
+//! the next run finishes the job: a second name that still is the database is only taken away, never overwritten, and
+//! any other file found under that name stops the conversion untouched (#2363). The database file itself is the lock (`flock`), so no lock file is left behind and
 //! several processes converting at once convert once.
 
 use crate::domain::{Error, Result};
@@ -12,6 +13,7 @@ use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags, params};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -101,6 +103,44 @@ fn open_dir(path: &Path) -> Result<File> {
     File::open(dir).map_err(|e| io("opening the store directory", e))
 }
 
+/// Whether the two paths are names of one file. A symbolic link is compared as itself, not as what it points to.
+fn same_file(a: &Path, b: &Path) -> bool {
+    let id = |p: &Path| std::fs::symlink_metadata(p).map(|m| (m.dev(), m.ino()));
+    matches!((id(a), id(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Take away `old` when it is a second name of the database, left by a swap that did not finish. It holds nothing the
+/// database does not, and overwriting it would overwrite the database, so it is only unlinked.
+fn drop_second_name(path: &Path, old: &Path) -> Result<()> {
+    if !same_file(path, old) {
+        return Ok(());
+    }
+    std::fs::remove_file(old).map_err(|e| io("removing the second name of the store", e))
+}
+
+/// A conversion needs the `.old` name. Whatever holds it and is not the database cannot be shown to be a copy of
+/// anything, so it is neither removed nor overwritten.
+fn refuse_taken_name(old: &Path) -> Result<()> {
+    if std::fs::symlink_metadata(old).is_err() {
+        return Ok(());
+    }
+    Err(io(
+        "keeping the old copy",
+        "another file already has the store's name with `.old` added; klatch did not touch it: move it somewhere else and run the command again",
+    ))
+}
+
+/// Whether a conversion of the plaintext database at `path` can keep it under its second name, asked before anything
+/// is written for it. Under the directory lock, so a conversion running now is not mistaken for a leftover.
+pub fn check_old_name(path: &Path) -> Result<()> {
+    let _lock = lock_dir(path)?;
+    let old = sidecar(path, ".old");
+    if is_plaintext(path) && !same_file(path, &old) {
+        refuse_taken_name(&old)?;
+    }
+    Ok(())
+}
+
 /// Bring the store at `path` to the encrypted format if it is not there yet, and remove any plaintext a previous run
 /// left. Cheap when there is nothing to do (a file header read and two `stat`s), so it runs before every open.
 pub fn ensure_encrypted(path: &Path, key: &Key) -> Result<Outcome> {
@@ -109,26 +149,37 @@ pub fn ensure_encrypted(path: &Path, key: &Key) -> Result<Outcome> {
     if !pending && !is_plaintext(path) {
         return Ok(Outcome::Nothing);
     }
-    let _lock = lock_dir(path)?;
+    let lock = lock_dir(path)?;
     // under the lock nobody else is writing the copy: a leftover one is from a run that died
     let _ = std::fs::remove_file(&enc);
     if !path.exists() {
         // no database: only a half-written copy could be left, and it held nothing
         return Ok(Outcome::Nothing);
     }
+    drop_second_name(path, &old)?;
     if is_plaintext(path) {
+        refuse_taken_name(&old)?;
         // the plaintext stays locked against every other process until the swap and the scrub are done (#373)
         let (tables, rows, held) = convert(path, &enc, key)?;
         swap(path, &enc, &old)?;
+        flush_names(&lock);
         scrub_and_remove(&old)?;
         drop(held);
         return Ok(Outcome::Encrypted { tables, rows });
     }
     if old.exists() {
+        flush_names(&lock);
         scrub_and_remove(&old)?;
         return Ok(Outcome::Scrubbed);
     }
     Ok(Outcome::Nothing)
+}
+
+/// Ask for the directory's names to reach the disk, so that the zeros written over the plaintext cannot outlast the
+/// rename that put the encrypted file in its place. Best effort: a file system that cannot flush a directory must not
+/// stop the store from opening.
+fn flush_names(dir: &File) {
+    let _ = dir.sync_all();
 }
 
 /// How many times a copy is made again because another process wrote to the plaintext between the copy and the lock
@@ -368,7 +419,11 @@ fn swap(path: &Path, enc: &Path, old: &Path) -> Result<()> {
         scrub_if_present(&side)?;
     }
     std::fs::hard_link(path, old).map_err(|e| io("keeping the old copy", e))?;
-    std::fs::rename(enc, path).map_err(|e| io("putting the copy in place", e))
+    std::fs::rename(enc, path).map_err(|e| {
+        // best effort: the next run takes the name away if this cannot
+        let _ = drop_second_name(path, old);
+        io("putting the copy in place", e)
+    })
 }
 
 /// Whether the encrypted file at `path` opens with `key` and passes SQLCipher's page check. Changes nothing.
