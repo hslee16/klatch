@@ -172,7 +172,8 @@ pub fn parse_with(args: &[&str], short_limits: bool) -> Result<Options> {
             | "--ws-max-per-member"
             | "--ws-max-age-secs"
             | "--stream-max-per-member"
-            | "--stream-max-age-secs") => {
+            | "--stream-max-age-secs"
+            | "--mcp-max-per-member") => {
                 ws.take(flag, value(flag)?)?;
             }
             "--max-handshakes" => raw.max_handshakes = Some(value("--max-handshakes")?),

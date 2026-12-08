@@ -19,10 +19,15 @@
 //! the credential is the same `401 unauthorized`. After the credential, in this order: the `Origin` header (a browser
 //! page on another origin cannot reach a loopback server: `403`), the size of the body (`413` before it is read),
 //! `MCP-Protocol-Version` (`400` for a revision this server does not speak), `Accept` (`406` when a JSON answer is
-//! refused), and then the body.
+//! refused), the member's cap, and then the body.
 //!
-//! The limits and the connection cap are the listener's: a `tools/call` of `klatch_wait` holds its connection (one of
-//! `--max-connections`) for up to its bound, 55 seconds at most, unless the server is stopping or the client hangs up:
+//! **One credential cannot hold every slot** (#2397): a member has at most `--mcp-max-per-member` (default 4) exchanges
+//! in flight, counted under the member the credential proved, by the guard of the stream and WebSocket routes in a
+//! registry of its own. The one over is the `503 busy` a full server gives anyone, so it names nobody. The place is
+//! given back before the answer is written, so a client that sends one request after another never meets the cap.
+//!
+//! The other limits and the connection cap are the listener's: a `tools/call` of `klatch_wait` holds its connection (one
+//! of `--max-connections`) for up to its bound, 55 seconds at most, unless the server is stopping or the client hangs up:
 //! the wait checks both between polls (about 100 ms) and then ends, so neither SIGTERM nor a departed client is held
 //! up by it (#1125).
 
@@ -175,6 +180,10 @@ pub fn post(mut req: Pending, shared: &Shared) -> Vec<u8> {
     let who = match admit(&req, shared) {
         Ok(who) => who,
         Err(refusal) => return refusal.bytes(),
+    };
+    // held until this function is left, the body read and the wait included (#2397)
+    let Some(_place) = shared.mcp_open.claim(&who.member, shared.ws.mcp_per_member) else {
+        return Response::new(503, "busy").bytes();
     };
     let body = match req.body() {
         Ok(body) => body,
