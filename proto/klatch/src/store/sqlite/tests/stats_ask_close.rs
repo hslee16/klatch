@@ -165,3 +165,38 @@ fn a_closed_then_reopened_ask_is_not_counted_closed() {
         (false, 1)
     );
 }
+
+#[test]
+fn a_word_posted_before_the_ask_changes_neither_the_board_nor_the_report() {
+    for (sender, early) in [
+        ("alice", "closed #2 ok"),
+        ("bob", "answer to #2: guessed"),
+        ("alice", "reopen #2: early"),
+    ] {
+        let s = store();
+        let rows = [(1, sender, early), (2, "alice", "seeking: decision: x")];
+        for (seq, who, body) in rows {
+            exec(
+                &s,
+                &format!(
+                    "INSERT INTO messages(room,seq,mid,sender,member,body,ts,attribution,label) \
+                     VALUES('lobby',{seq},'m{seq}','{who}','{who}','{body}',{ts},'unattributed','public');",
+                    ts = NOW - 100 + seq
+                ),
+            );
+        }
+        assert_eq!(s.open_asks("lobby", NOW).unwrap().len(), 1, "{early}");
+        let report = s
+            .usage_stats(&StatsOptions {
+                room: Some("lobby".into()),
+                ..opts()
+            })
+            .unwrap()
+            .asks;
+        assert_eq!(
+            (report.created, report.answered, report.closed),
+            (1, 0, 0),
+            "{early}"
+        );
+    }
+}

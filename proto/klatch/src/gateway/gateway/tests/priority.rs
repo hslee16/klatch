@@ -45,6 +45,18 @@ fn an_ask_to_me_an_open_ask_i_could_answer_and_an_answer_to_my_ask_are_asks() {
 }
 
 #[test]
+fn an_answer_or_close_posted_before_my_ask_is_not_one_for_my_ask() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    g.post(&bob(), "r", "answer to #3: guessed").unwrap(); // 1
+    g.post(&bob(), "r", "closed #3").unwrap(); // 2
+    g.post(&alice(), "r", "seeking: a retry limit").unwrap(); // 3
+    let cs = classes(&g, &alice(), "r");
+    assert_eq!(class_of(&cs, 1), Importance::Rest);
+    assert_eq!(class_of(&cs, 2), Importance::Rest);
+}
+
+#[test]
 fn an_open_ask_that_is_claimed_or_in_another_scope_is_not_one_i_could_answer() {
     let g = open();
     g.join(&alice(), "r").unwrap();

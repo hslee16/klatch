@@ -1,0 +1,1 @@
+- A word that names ask N (`answer to #N:`, `closed #N`, `reopen #N:`, `declined #N`, `failed #N:`, `partial #N:`, `need-info #N:`, `info #N:`) now counts only when it was posted after message N. Before, a post that named a future number ended that ask, or marked it as waiting on its asker, as soon as it was asked (#2380).

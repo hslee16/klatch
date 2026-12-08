@@ -10,6 +10,7 @@
 //! No stemming, no synonyms, no ranking by meaning: a match is shown with the reason (`substring` or the shared
 //! words) so the asker judges it. An ask nobody answered, or one reopened after its answer, is not listed.
 
+use crate::domain::asks::after;
 use crate::domain::{
     ASK_PREFIX, CloseOutcome, Message, answer_target, is_ask, latest_close, reopen_target,
 };
@@ -40,13 +41,11 @@ pub struct AnsweredAsk {
 pub fn find_answered(messages: &[Message], query: &str) -> Vec<AnsweredAsk> {
     let mut out = Vec::new();
     for ask in messages.iter().filter(|m| is_ask(&m.body)) {
-        let latest_reopen = messages
-            .iter()
+        let latest_reopen = after(messages, ask)
             .filter(|m| m.sender == ask.sender && reopen_target(&m.body) == Some(ask.seq))
             .map(|m| m.seq)
             .max();
-        let answer = messages
-            .iter()
+        let answer = after(messages, ask)
             .filter(|m| m.sender != ask.sender && answer_target(&m.body) == Some(ask.seq))
             .filter(|m| latest_reopen.is_none_or(|r| m.seq > r))
             .max_by_key(|m| m.seq);
@@ -194,6 +193,25 @@ mod tests {
     #[test]
     fn an_empty_query_matches_nothing() {
         assert!(find_answered(&room(), "   ").is_empty());
+    }
+
+    #[test]
+    fn an_answer_posted_before_the_ask_is_not_its_answer() {
+        let early = [
+            msg(1, "bob", "answer to #2: guessed"),
+            msg(2, "alice", "seeking: which port does the gateway use"),
+        ];
+        assert!(find_answered(&early, "gateway port").is_empty());
+    }
+
+    #[test]
+    fn a_close_posted_before_the_ask_is_not_how_it_was_closed() {
+        let m = [
+            msg(1, "alice", "closed #2 ok"),
+            msg(2, "alice", "seeking: which port does the gateway use"),
+            msg(3, "bob", "answer to #2: 7878"),
+        ];
+        assert_eq!(find_answered(&m, "gateway port")[0].closed, None);
     }
 
     #[test]
