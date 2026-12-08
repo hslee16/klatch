@@ -77,6 +77,104 @@ fn a_plain_request_still_works_and_posts_as_the_fixed_member() {
     assert_eq!(read[0].sender, "alice");
 }
 
+/// Every wire method with the names of its params, from the one list of them (`proto/wire/methods.json`, #1069),
+/// which `tests/wire_methods.rs` holds to the params the session reads.
+fn wire_methods() -> Vec<(String, Vec<String>)> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../wire/methods.json");
+    let list: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let name = |v: &Value| v["name"].as_str().unwrap().to_string();
+    list["methods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            let params = m["params"].as_array().unwrap().iter().map(&name).collect();
+            (name(m), params)
+        })
+        .collect()
+}
+
+#[test]
+fn no_wire_method_has_a_param_that_a_fixed_session_takes_for_an_identity_claim() {
+    // #2347: `could_answer` takes a `member` and was refused as a forgery, so it could not be called at all
+    for (method, names) in wire_methods() {
+        let g = gateway();
+        let params: serde_json::Map<String, Value> =
+            names.iter().map(|n| (n.clone(), json!("bob"))).collect();
+        let frames = run_fixed(&g, &alice(), &[req("w", &method, Value::Object(params))]);
+        // another rule may refuse the call (`review_next` is the reviewer's); only this one is about who is calling
+        let rule = refused_rule(&frames, "w");
+        assert_ne!(rule.as_deref(), Some("member-fixed"), "{method} {names:?}");
+        let kept = g.my_refusals(&alice(), 10).unwrap();
+        assert!(
+            kept.iter().all(|r| r.rule != "member-fixed"),
+            "{method}: {kept:?}"
+        );
+    }
+}
+
+#[test]
+fn a_method_without_a_member_param_still_refuses_one() {
+    let methods = wire_methods();
+    let without: Vec<_> = methods
+        .iter()
+        .filter(|(_, names)| !names.iter().any(|n| n == "member"))
+        .collect();
+    assert!(without.len() > 20, "{without:?}");
+    for (method, _) in without {
+        let g = gateway();
+        let frames = run_fixed(&g, &alice(), &[req("w", method, json!({"member":"bob"}))]);
+        assert_eq!(
+            refused_rule(&frames, "w").as_deref(),
+            Some("member-fixed"),
+            "{method}"
+        );
+    }
+}
+
+#[test]
+fn could_answer_runs_on_a_fixed_session_and_records_no_forgery() {
+    let g = gateway();
+    g.join(&alice(), "r").unwrap();
+    g.join(&bob(), "r").unwrap();
+    let seq = g.post(&bob(), "r", "seeking: a review").unwrap().seq;
+    // asked more often than the breaker tolerates forgeries: none of these is one
+    let checks: Vec<Value> = (0..6)
+        .map(|i| {
+            req(
+                &format!("c{i}"),
+                "could_answer",
+                json!({"room":"r","member":"alice","ask":seq}),
+            )
+        })
+        .collect();
+    let frames = run_fixed(&g, &alice(), &checks);
+    for i in 0..6 {
+        let id = format!("c{i}");
+        assert_eq!(refused_rule(&frames, &id), None, "{id}");
+        let (ok, result, err) = response(&frames, &id);
+        assert!(ok, "{err:?}");
+        assert_eq!(result.unwrap()["could"], json!(true));
+    }
+    assert!(g.my_refusals(&alice(), 10).unwrap().is_empty());
+    g.post(&alice(), "r", "not stopped").unwrap();
+}
+
+#[test]
+fn another_identity_field_beside_the_target_of_could_answer_is_still_refused() {
+    let g = gateway();
+    let frames = run_fixed(
+        &g,
+        &alice(),
+        &[req(
+            "c",
+            "could_answer",
+            json!({"room":"r","member":"alice","ask":1,"sender":"bob"}),
+        )],
+    );
+    assert_eq!(refused_rule(&frames, "c").as_deref(), Some("member-fixed"));
+}
+
 #[test]
 fn a_member_param_that_is_the_target_of_the_method_is_not_a_claim_of_identity() {
     let g = gateway();
