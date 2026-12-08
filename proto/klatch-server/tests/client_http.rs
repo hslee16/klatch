@@ -50,10 +50,26 @@ fn logged_addr(log: &str) -> Option<SocketAddr> {
     )
 }
 
+/// A server this harness started, killed (only this child) and reaped when dropped. It owns the child from the spawn on,
+/// so a start that fails leaves nothing running (#2491). `addr` means nothing until the server has logged its own.
+struct Server {
+    child: Child,
+    addr: SocketAddr,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        unsafe {
+            libc::kill(self.child.id() as libc::pid_t, libc::SIGKILL);
+        }
+        let _ = self.child.wait();
+    }
+}
+
 /// A throwaway store with its own `klatch-server http`, started on first use.
 pub struct Home {
     dir: PathBuf,
-    server: Mutex<Option<(Child, SocketAddr)>>,
+    server: Mutex<Option<Server>>,
     tokens: Mutex<HashMap<String, String>>,
 }
 
@@ -81,36 +97,48 @@ impl Home {
 
     /// Start the server once and wait until its log names the address.
     fn addr(&self) -> SocketAddr {
+        let home = self.dir.join("h");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_klatch-server"));
+        command
+            .args(["http", "--listen", "127.0.0.1:0"])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &home)
+            .env("KLATCH_HOME", &home)
+            .env("KLATCH_KEY_DIR", home.join("keys"));
+        self.addr_of(command, Duration::from_secs(60))
+    }
+
+    /// [`Home::addr`] with the program to start as the server and how long it may take to listen.
+    fn addr_of(&self, mut command: Command, wait: Duration) -> SocketAddr {
         let mut server = self.server.lock().unwrap();
         if server.is_none() {
-            let home = self.dir.join("h");
-            let child = Command::new(env!("CARGO_BIN_EXE_klatch-server"))
-                .args(["http", "--listen", "127.0.0.1:0"])
-                .env_clear()
-                .env("PATH", "/usr/bin:/bin")
-                .env("HOME", &home)
-                .env("KLATCH_HOME", &home)
-                .env("KLATCH_KEY_DIR", home.join("keys"))
+            let child = command
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::from(std::fs::File::create(self.log()).unwrap()))
                 .spawn()
                 .expect("start klatch-server");
-            let until = Instant::now() + Duration::from_secs(60);
-            let addr = loop {
+            let mut started = Server {
+                child,
+                addr: "127.0.0.1:0".parse().unwrap(),
+            };
+            let until = Instant::now() + wait;
+            started.addr = loop {
                 let text = std::fs::read_to_string(self.log()).unwrap_or_default();
                 if let Some(a) = logged_addr(&text) {
                     break a;
                 }
                 assert!(
                     Instant::now() < until,
-                    "the server never listened; its stderr was:\n{text}"
+                    "the server (pid {}) never listened; its stderr was:\n{text}",
+                    started.child.id()
                 );
                 std::thread::sleep(Duration::from_millis(25));
             };
-            *server = Some((child, addr));
+            *server = Some(started);
         }
-        server.as_ref().unwrap().1
+        server.as_ref().unwrap().addr
     }
 
     fn url(&self) -> String {
@@ -156,12 +184,9 @@ impl Home {
 
     /// Stop the server now (its streams close).
     fn stop(&self) {
-        if let Some((mut child, _)) = self.server.lock().unwrap().take() {
-            unsafe {
-                libc::kill(child.id() as libc::pid_t, libc::SIGKILL);
-            }
-            let _ = child.wait();
-        }
+        // `drop` comes here while a failed start unwinds, with the lock poisoned: a second panic would abort the whole
+        // test run and lose the first one's message (#2491)
+        drop(self.server.lock().unwrap_or_else(|e| e.into_inner()).take());
     }
 }
 
@@ -204,6 +229,33 @@ fn session_error(e: Error) -> String {
 }
 
 // ---- what only HTTP has ---------------------------------------------------------------------------------------
+
+#[test]
+fn a_server_that_does_not_start_fails_with_why_and_is_not_left_running() {
+    // a stand-in that never listens; `exec`, so the pid is the sleep's own and no shell is left behind
+    let mut stand_in = Command::new("sh");
+    stand_in.args(["-c", "exec sleep 60"]);
+    let h = home();
+    let dir = h.dir.clone();
+    // the home is dropped by the unwinding of the failed start, as in any test that uses it
+    let failed = std::thread::spawn(move || h.addr_of(stand_in, Duration::ZERO)).join();
+    let said = failed.expect_err("a start that cannot succeed");
+    let said = said.downcast_ref::<String>().expect("a message");
+    assert!(said.contains("never listened"), "{said}");
+    let pid: libc::pid_t = said
+        .split("(pid ")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .and_then(|pid| pid.parse().ok())
+        .unwrap_or_else(|| panic!("no pid in: {said}"));
+    // signal 0 only asks whether the process is there (a killed child that was not reaped still is)
+    assert_eq!(
+        unsafe { libc::kill(pid, 0) },
+        -1,
+        "the stand-in {pid} is left"
+    );
+    assert!(!dir.exists(), "{} is left", dir.display());
+}
 
 #[test]
 fn a_credential_gives_a_verified_member_and_a_wrong_one_is_refused_without_echoing_it() {
