@@ -19,7 +19,8 @@
 //! **Keys and harness (#1096).** For each request the owner loads the keys of the sealed labels the connection's
 //! principal is cleared to, and no others, and drops them after it. A connection that never sent `identify` and whose
 //! kernel-reported pid is inside a verified Claude Code session joins as Claude Code (a room's `room-require` admits it);
-//! every other connection joins as the generic floor.
+//! every other connection joins as the generic floor. The `claude --version` that a `wake` requirement takes runs on the
+//! joining connection's thread, never on the owner, and a measured version is kept for a minute (#2385).
 //!
 //! **Limits.** A frame is at most `MAX_LINE_BYTES`; a connection that sends no first frame within `--first-frame-secs`
 //! is closed (a connection that has spoken is never closed for silence: a subscriber waits for pushes); at most
@@ -479,13 +480,10 @@ fn unidentified(evidence: &PeerEvidence) -> Principal {
 /// from the pid alone, never from anything the peer sent.
 fn unidentified_backend(shared: &Shared, evidence: &PeerEvidence) -> SharedBackend {
     match evidence {
-        PeerEvidence::Process { pid, .. } if (shared.claude_code_at)(*pid) => {
-            shared.backend.clone().with_harness(|| {
-                Box::new(klatch::harness::ClaudeCode::probing(
-                    klatch::harness::wake_support_here,
-                ))
-            })
-        }
+        PeerEvidence::Process { pid, .. } if (shared.claude_code_at)(*pid) => shared
+            .backend
+            .clone()
+            .with_claude_code(klatch::harness::wake_support_cached),
         _ => shared.backend.clone(),
     }
 }

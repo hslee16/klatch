@@ -256,7 +256,7 @@ fn a_wake_requirement_is_refused_with_the_reason_when_claude_answers_too_late() 
     assert!(text.contains("did not answer within 100 ms"), "{text}");
 }
 
-/// Owner decision 2026-12-05 (#1866, #1878): a `claude` that is slow on its first run only (longer than the probe's 2
+/// Owner decision 2026-12-05 (#1866, #1878): a `claude` that is slow on its first run only (longer than the probe's 5
 /// second limit) is asked once more, and the join that needs wake passes. Total probe time is two limits and a pause.
 #[test]
 fn a_wake_requirement_is_met_by_a_claude_that_is_slow_once() {
@@ -270,7 +270,7 @@ fn a_wake_requirement_is_met_by_a_claude_that_is_slow_once() {
     std::fs::write(
         &claude,
         format!(
-            "#!/bin/sh\nif [ ! -e '{m}' ]; then : > '{m}'; sleep 6; fi\nprintf '%s\\n' '2.1.325 (Claude Code)'\n",
+            "#!/bin/sh\nif [ ! -e '{m}' ]; then : > '{m}'; sleep 20; fi\nprintf '%s\\n' '2.1.325 (Claude Code)'\n",
             m = marker.display()
         ),
     )
@@ -279,7 +279,7 @@ fn a_wake_requirement_is_met_by_a_claude_that_is_slow_once() {
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
     let cmd = klatch_in_session(&h, &fake, None, "--discover join gated");
     let cmd = format!(
-        "PATH='{}':/usr/bin:/bin; export PATH; KLATCH_TEST_SEAMS=1; KLATCH_TEST_PROBE_PATIENCE_MS=2000; \
+        "PATH='{}':/usr/bin:/bin; export PATH; KLATCH_TEST_SEAMS=1; KLATCH_TEST_PROBE_PATIENCE_MS=5000; \
          export KLATCH_TEST_SEAMS KLATCH_TEST_PROBE_PATIENCE_MS; {cmd}",
         bin_dir.display()
     );

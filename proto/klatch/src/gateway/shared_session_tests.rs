@@ -306,3 +306,80 @@ fn a_harness_reaches_the_owner_for_one_connection_only() {
     let again = run_script(&plain, "bob", &[JOIN]);
     assert_eq!(again[0]["ok"], false, "{again:?}");
 }
+
+/// A version probe a test holds open: how often it was entered, and whether it may return.
+static HELD: (std::sync::Mutex<(u32, bool)>, std::sync::Condvar) =
+    (std::sync::Mutex::new((0, false)), std::sync::Condvar::new());
+
+fn held_probe() -> crate::harness::Support {
+    let (state, moved) = &HELD;
+    let mut now = state.lock().unwrap();
+    now.0 += 1;
+    moved.notify_all();
+    let limit = std::time::Duration::from_secs(60);
+    drop(moved.wait_timeout_while(now, limit, |s| !s.1).unwrap());
+    crate::harness::Support::Supported(crate::harness::Version(2, 1, 325))
+}
+
+/// #2385: the version probe of a Claude Code connection runs on that connection's thread, never on the owner, so a
+/// `claude --version` that hangs holds up only the join that needs it. A room that requires nothing about wake starts
+/// no probe at all.
+#[test]
+fn a_slow_version_probe_does_not_hold_up_other_connections() {
+    let db = temp_db("shared-probe");
+    let path = db.to_path_buf();
+    let gw = SharedGateway::spawn(move || {
+        let store = SqliteStore::open(&path, &crate::store::insecure_test_key())?;
+        let g = Gateway::new(store, SystemClock, AllowAll);
+        let admin = Principal::unattributed("admin");
+        g.admin_set_room_require(&admin, "gated", Some("refuse:wake"))?;
+        g.admin_set_room_require(&admin, "other-need", Some("refuse:session-identity"))?;
+        Ok(g)
+    })
+    .unwrap();
+    let claude = gw.session_backend().with_claude_code(held_probe);
+
+    let unrelated = run_script(
+        &claude,
+        "alice",
+        &[
+            "\"join\",\"params\":{\"room\":\"open\"}",
+            "\"join\",\"params\":{\"room\":\"other-need\"}",
+        ],
+    );
+    assert!(unrelated.iter().all(|l| l["ok"] == true), "{unrelated:?}");
+    assert_eq!(HELD.0.lock().unwrap().0, 0, "no probe for these rooms");
+
+    let joining = claude.clone();
+    let join = std::thread::spawn(move || {
+        run_script(
+            &joining,
+            "alice",
+            &["\"join\",\"params\":{\"room\":\"gated\"}"],
+        )
+    });
+    let limit = std::time::Duration::from_secs(30);
+    let (state, moved) = &HELD;
+    let entered = moved
+        .wait_timeout_while(state.lock().unwrap(), limit, |s| s.0 == 0)
+        .unwrap();
+    assert_eq!(entered.0.0, 1, "the join to the gated room probes");
+    drop(entered);
+
+    let plain = gw.session_backend();
+    let (answered, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = answered.send(run_script(
+            &plain,
+            "bob",
+            &["\"join\",\"params\":{\"room\":\"open\"}"],
+        ));
+    });
+    let while_probing = answer.recv_timeout(std::time::Duration::from_secs(20));
+    state.lock().unwrap().1 = true;
+    moved.notify_all();
+    let joined = join.join().unwrap();
+    let while_probing = while_probing.expect("another connection waited for the version probe");
+    assert_eq!(while_probing[0]["ok"], true, "{while_probing:?}");
+    assert_eq!(joined[0]["ok"], true, "{joined:?}");
+}

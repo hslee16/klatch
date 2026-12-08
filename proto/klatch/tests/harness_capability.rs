@@ -282,14 +282,15 @@ fn slow_once_claude(dir: &Path, secs: u32) -> PathBuf {
 }
 
 /// Owner decision 2026-12-05 (#1866, #1878): a probe that gets no answer is tried once more. A `claude` that is slow
-/// once (longer than the 2 second limit) and answers the second time is read as 2.1.325, and doctor finishes within the
-/// bound of two limits and a pause (4.05 seconds, plus the process start).
+/// once (longer than the 5 second limit) and answers the second time is read as 2.1.325, and doctor finishes within the
+/// bound of two limits and a pause (10.05 seconds, plus the process start). The limit leaves a loaded machine time to
+/// write the marker before the first run is killed (#2385).
 #[test]
 fn a_claude_slow_once_is_asked_again_and_answers() {
     let s = Setup::new();
-    let dir = slow_once_claude(&s.home(), 6);
+    let dir = slow_once_claude(&s.home(), 20);
     let started = Instant::now();
-    let t = doctor_within(&s, Some(&dir), 2000);
+    let t = doctor_within(&s, Some(&dir), 5000);
     let l = line(&t, "harness:");
     assert!(l.starts_with("ok") && l.contains("2.1.325"), "{t}");
     assert!(
@@ -338,16 +339,6 @@ impl StuckClaude {
             .map(|(pid, args)| (pid.to_string(), args.to_string()))
             .collect()
     }
-
-    /// The runs, once there are `n` of them or 30 seconds have passed: on a loaded machine the script of the last try
-    /// can write its line after the probe has given up on it.
-    fn runs_once_there_are(&self, n: usize) -> Vec<(String, String)> {
-        let started = Instant::now();
-        while self.runs().len() < n && started.elapsed().as_secs() < 30 {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        self.runs()
-    }
 }
 
 impl Drop for StuckClaude {
@@ -360,23 +351,32 @@ impl Drop for StuckClaude {
 
 /// A `claude` that is slow both times is refused with the existing reason, which names the configured limit. The bound
 /// is two tries, neither waited for: the stuck `claude` is run exactly twice (never a third time), and doctor is back
-/// before one run of it could have ended. No tight wall-clock bound, which a loaded machine failed (#2314); that the
+/// before one run of it could have ended. Neither run is left behind: each was killed and reaped before doctor answered
+/// (#2385). The limit is long enough that a loaded machine runs the script's first lines before the try is killed. No
+/// tight wall-clock bound, which a loaded machine failed (#2314); that the
 /// total is two limits and the pause is pinned by the unit test of `probe_bound`.
 #[test]
 fn a_claude_slow_twice_is_refused_with_the_reason_within_the_bound() {
     let s = Setup::new();
     let claude = StuckClaude::new(&s.home());
     let started = Instant::now();
-    let t = doctor_within(&s, Some(&claude.bin_dir), 2000);
+    let t = doctor_within(&s, Some(&claude.bin_dir), 5000);
     let took = started.elapsed();
     let l = line(&t, "harness:");
-    assert!(l.contains("did not answer within 2 seconds"), "{t}");
+    assert!(l.contains("did not answer within 5 seconds"), "{t}");
     assert!(l.contains("left as it is"), "{t}");
     assert!(
         took < std::time::Duration::from_secs(STUCK_SECS),
         "doctor waited for a claude that was past the limit: {took:?}"
     );
-    let runs = claude.runs_once_there_are(2);
+    let runs = claude.runs();
     let args: Vec<&str> = runs.iter().map(|(_, args)| args.as_str()).collect();
     assert_eq!(args, ["--version", "--version"], "one retry, no more: {t}");
+    for (pid, _) in &runs {
+        let alive = Command::new("kill").args(["-0", pid]).output().unwrap();
+        assert!(
+            !alive.status.success(),
+            "the claude the probe gave up on (pid {pid}) is still running"
+        );
+    }
 }

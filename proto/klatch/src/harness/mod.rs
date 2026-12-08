@@ -31,7 +31,7 @@ mod sessions;
 pub use ancestry::{Found, Miss, find_parent, find_session, unregistered_agent_below};
 pub use capability::{
     ASYNC_REWAKE_FLOOR, ClaudeProbe, Support, Version, parse_version, probe_bound, probe_claude,
-    probe_claude_version, wake_support, wake_support_here, wake_support_of,
+    probe_claude_version, wake_support, wake_support_cached, wake_support_here, wake_support_of,
 };
 pub use codex_record::{
     CODEX_PROGRAM, CodexRecorded, NotRecorded, OwnRegistry, SessionFacts, codex_registry_dir,

@@ -1,0 +1,2 @@
+- A `claude --version` that does not answer in time is now killed and reaped, so neither a command (`doctor`, `join`, `wait wake`) nor the daemon leaves it running (#2385).
+- The daemon no longer runs `claude --version` on the thread that owns the store: a join to a room that requires `wake` probes on its own connection, other connections carry on, and a measured version is kept for one minute (#2385).
