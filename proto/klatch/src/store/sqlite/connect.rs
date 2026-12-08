@@ -316,6 +316,8 @@ impl SqliteStore {
             fail_summaries: std::cell::Cell::default(),
             #[cfg(test)]
             selects: std::cell::Cell::default(),
+            #[cfg(test)]
+            before_note_session: std::cell::RefCell::default(),
         })
     }
 }

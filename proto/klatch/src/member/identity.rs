@@ -106,7 +106,9 @@ const MAX_ID_SUFFIX: usize = 32;
 
 /// The member a harness session is. The first name a session gets is kept for its whole life (a rename in the
 /// harness does not make a new member), and two different sessions never share a member name: when the name is
-/// already held by another session, a few characters of the session id are added (ticket #170).
+/// already held by another session, a few characters of the session id are added (ticket #170). Two sessions may start
+/// at once, so a session with no name yet is looked up, named and noted in one write transaction (#2348); a session
+/// that has its name only reads it and takes no lock.
 pub(crate) fn ensure_session_member(
     store: &dyn Store,
     session_id: &str,
@@ -121,12 +123,32 @@ pub(crate) fn ensure_session_member(
         name: name.map(String::from),
     };
     let base = LocalIdentity.resolve(&evidence)?.member;
-    let held_by_another = |m: &str| -> Result<bool> {
+    let mut member = String::new();
+    store.atomically(&mut || {
+        member = name_session(store, session_id, &base, now)?;
+        Ok(())
+    })?;
+    Ok(member)
+}
+
+/// The naming step of `ensure_session_member`, run under the store's write lock: the name that is free when it is
+/// chosen is still free when it is noted.
+fn name_session(
+    store: &dyn Store,
+    session_id: &str,
+    base: &str,
+    now: i64,
+) -> crate::domain::Result<String> {
+    // another process of this session may have named it while this one waited for the lock
+    if let Some(member) = store.member_of_session(session_id)? {
+        return Ok(member);
+    }
+    let held_by_another = |m: &str| -> crate::domain::Result<bool> {
         Ok(store
             .session_of_member(m)?
             .is_some_and(|other| other != session_id))
     };
-    let mut member = base.clone();
+    let mut member = base.to_string();
     if held_by_another(&member)? {
         let id: String = session_id
             .chars()
@@ -590,6 +612,8 @@ fn settle_name(evidence: PeerEvidence, store: &SqliteStore) -> Result<PeerEviden
     }
 }
 
+#[cfg(test)]
+mod race_tests;
 #[cfg(test)]
 mod survivor_tests;
 

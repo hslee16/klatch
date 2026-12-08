@@ -150,7 +150,15 @@ impl crate::store::areas::ClaimStore for Holders {
 }
 impl crate::store::areas::ReviewStore for Holders {}
 impl crate::store::areas::CredentialStore for Holders {}
-impl crate::store::areas::PolicyStore for Holders {}
+impl crate::store::areas::PolicyStore for Holders {
+    // one thread, one handle: running the step is already atomic
+    fn atomically(
+        &self,
+        act: &mut dyn FnMut() -> crate::domain::Result<()>,
+    ) -> crate::domain::Result<()> {
+        act()
+    }
+}
 impl crate::store::areas::RoomStore for Holders {
     fn features(&self) -> crate::store::Features {
         crate::store::Features::none()
