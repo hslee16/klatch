@@ -20,7 +20,6 @@ use crate::protocol::{
     ClientFrame, DecodeError, PROTOCOL_VERSION, ServerFrame, decode_client_line,
 };
 use crate::store::Store;
-use crate::sync::mpsc::Receiver;
 pub use backend::{Backend, CancelHook, NoCancel, Outcome};
 use frames::{Out, attribution, decode_refusal, failure, message_frame, ok, stream_refusal};
 #[doc(hidden)]
@@ -33,8 +32,8 @@ pub fn failure_frames(id: String, e: &crate::domain::Error) -> Vec<ServerFrame> 
 }
 pub use guarded::Closer;
 #[cfg(test)]
-pub(crate) use input::INPUT_QUEUE;
-pub(crate) use input::{collect, read_in_background, spawn_reader};
+pub(crate) use input::{INPUT_BUDGET, cost, spawn_within};
+pub(crate) use input::{Input, collect, read_in_background, spawn_reader};
 use methods::{RoomParams, params};
 use serde::Deserialize;
 use serde_json::json;
@@ -238,7 +237,7 @@ impl<'a, B: Backend + ?Sized> Session<'a, B> {
     }
 
     /// The session loop over an input already being read and an output that has had its `hello`.
-    fn run<W: Write>(&self, rx: &Receiver<Item>, out: &mut Out<W>) -> io::Result<()> {
+    fn run<W: Write>(&self, rx: &Input, out: &mut Out<W>) -> io::Result<()> {
         let mut subs: Vec<Subscription> = Vec::new();
         let mut open = true;
         // The store is polled when a request came in, the store's change token moved, or the poll period ran out:

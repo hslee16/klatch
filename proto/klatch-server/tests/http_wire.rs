@@ -778,14 +778,14 @@ fn a_session_whose_stream_is_never_read_answers_429_instead_of_taking_posts_with
     // never read after its hello
     let sse = Sse::open(server.addr, "alice", &token);
     let frame = json!({"v":1,"type":"request","id":"x","method":"no_such_method","params":{}});
-    let body = format!("{frame}\n").repeat(200);
+    let body = format!("{frame}\n").repeat(1_000);
     let bearer = format!("Bearer {token}");
     let headers = [
         ("X-Klatch-Member", "alice"),
         ("Authorization", bearer.as_str()),
         ("X-Klatch-Session", sse.session.as_str()),
     ];
-    // 400 posts are 80000 requests: far more answers than the output queue and the socket hold
+    // 400 posts are far more than the answers the output side holds and the input the session may queue
     let refused = (0..400)
         .map(|_| {
             exchange(

@@ -5,10 +5,14 @@
 //! shares state between threads imports from here instead of from `std::sync` and `std::thread`.
 
 #[cfg(not(shuttle))]
+pub use std::sync::{Condvar, Mutex, MutexGuard};
+#[cfg(not(shuttle))]
 pub use std::sync::{atomic, mpsc};
 #[cfg(not(shuttle))]
 pub use std::thread;
 
+#[cfg(shuttle)]
+pub use shuttle::sync::{Condvar, Mutex, MutexGuard};
 #[cfg(shuttle)]
 pub use shuttle::sync::{atomic, mpsc};
 #[cfg(shuttle)]
