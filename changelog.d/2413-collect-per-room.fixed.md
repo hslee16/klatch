@@ -1,0 +1,1 @@
+- Python, TypeScript and Rust clients: a `collect` that waits for `caught_up` now waits for every subscribed room to finish its replay, instead of returning at once because another room had (#2413). The `caught_up` returned is the latest to arrive, and is empty while any subscribed room is still replaying.

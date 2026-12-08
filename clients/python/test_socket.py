@@ -449,6 +449,14 @@ class FirstLine(unittest.TestCase):
         self.assertEqual(str(cm.exception), "the first frame is hello")
 
 
+def caught(room, seq=0):
+    return {"type": "caught_up", "room": room, "seq": seq}
+
+
+def said(room, seq):
+    return {"type": "message", "room": room, "seq": seq, "body": "x"}
+
+
 class Stream(SocketCase):
     def test_subscribe_returns_the_head_and_collect_waits_for_caught_up(self):
         m1 = {"type": "message", "room": "r", "seq": 1, "body": "a"}
@@ -485,6 +493,73 @@ class Stream(SocketCase):
         c._caught_up.clear()
         c.subscribe("r")
         self.assertIsNotNone(c.collect(until_caught_up=True, timeout=5)["caught_up"])
+
+    def scripted(self, *answers):
+        """A client whose n-th request is answered with `answers[n]` (frames after the `ok`, or before it for those in a
+        `("before", frame)` pair). Each answer is sent from one request, so the order on the wire is fixed."""
+        left = list(answers)
+
+        def answer(f):
+            frames = left.pop(0)
+            before = [x[1] for x in frames if isinstance(x, tuple)]
+            return [*before, ok(f["id"], {"head": 0}), *[x for x in frames if not isinstance(x, tuple)]]
+
+        return self.connect(self.serve(answer=answer))
+
+    def test_collect_waits_for_a_room_subscribed_after_another_caught_up(self):
+        c = self.scripted([caught("a")], [said("b", 1), caught("b")])
+        c.subscribe("a")
+        self.assertEqual(c.collect(until_caught_up=True, timeout=5)["caught_up"]["room"], "a")
+        c.subscribe("b")
+        got = c.collect(until_caught_up=True, timeout=5)
+        self.assertEqual([m["room"] for m in got["messages"]], ["b"])
+        self.assertEqual(got["caught_up"]["room"], "b")
+
+    def test_collect_waits_for_every_room_subscribed(self):
+        c = self.scripted([], [caught("a"), said("b", 1), caught("b")])
+        c.subscribe("a")
+        c.subscribe("b")
+        got = c.collect(until_caught_up=True, timeout=5)
+        self.assertEqual([m["room"] for m in got["messages"]], ["b"])
+        self.assertEqual(got["caught_up"]["room"], "b")
+
+    def test_caught_up_is_none_while_a_subscribed_room_is_still_replaying(self):
+        c = self.scripted([caught("a")], [])
+        c.subscribe("a")
+        c.collect(until_caught_up=True, timeout=5)
+        c.subscribe("b")
+        self.assertIsNone(c.collect()["caught_up"])
+        self.assertIsNone(c.collect(until_caught_up=True, timeout=0.2)["caught_up"])
+
+    def test_a_mark_of_the_replaced_stream_does_not_end_the_wait_after_a_resubscribe(self):
+        c = self.scripted([], [("before", caught("r", 1)), said("r", 2), caught("r", 2)])
+        c.subscribe("r")
+        c.subscribe("r")
+        got = c.collect(until_caught_up=True, timeout=5)
+        self.assertEqual([m["seq"] for m in got["messages"]], [2])
+        self.assertEqual(got["caught_up"]["seq"], 2)
+
+    def test_collect_does_not_wait_for_a_room_that_was_unsubscribed(self):
+        c = self.scripted([], [], [caught("b")])
+        c.subscribe("a")
+        c.unsubscribe("a")
+        c.subscribe("b")
+        self.assertEqual(c.collect(until_caught_up=True, timeout=5)["caught_up"]["room"], "b")
+
+    def test_a_refused_subscribe_leaves_nothing_to_wait_for(self):
+        refused = {"type": "response", "ok": False, "error": {"code": "not_found", "message": "m"}}
+
+        def answer(f):
+            if f["params"]["room"] == "no":
+                return [{**refused, "id": f["id"]}]
+            return [ok(f["id"], {"head": 0}), caught("a")]
+
+        c = self.connect(self.serve(answer=answer))
+        c.subscribe("a")
+        c.collect(until_caught_up=True, timeout=5)
+        with self.assertRaises(kc.ApiError):
+            c.subscribe("no")
+        self.assertEqual(c.collect(until_caught_up=True, timeout=5)["caught_up"]["room"], "a")
 
     def test_next_message_pops_in_order_and_is_none_on_timeout(self):
         def answer(f):

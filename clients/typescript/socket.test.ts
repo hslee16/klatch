@@ -383,6 +383,76 @@ describe("klatch client over the daemon's Unix socket", () => {
       assert.deepEqual(await (await connect()).collect(true, 200), { messages: [], caughtUp: null });
     });
 
+    const caught = (room: string, seq = 0) => ({ type: "caught_up", room, seq });
+    const said = (room: string, seq: number) => ({ type: "message", room, seq, body: "x" });
+
+    // The n-th request is answered with `answers[n]` around its `ok`: `before` it, or after it. Each answer is sent from
+    // one request, so the order on the wire is fixed.
+    async function scripted(...answers: { before?: Out[]; after?: Out[] }[]): Promise<Client> {
+      d.answer = (f) => {
+        const { before = [], after = [] } = answers.shift()!;
+        return [...before, ok(f.id, { head: 0 }), ...after];
+      };
+      return await connect();
+    }
+
+    it("collect waits for a room subscribed after another caught up", async () => {
+      const c = await scripted({ after: [caught("a")] }, { after: [said("b", 1), caught("b")] });
+      await c.subscribe("a");
+      assert.equal((await c.collect(true, 5_000)).caughtUp?.room, "a");
+      await c.subscribe("b");
+      const got = await c.collect(true, 5_000);
+      assert.deepEqual(got.messages.map((m) => m.room), ["b"]);
+      assert.equal(got.caughtUp?.room, "b");
+    });
+
+    it("collect waits for every room subscribed", async () => {
+      const c = await scripted({}, { after: [caught("a"), said("b", 1), caught("b")] });
+      await c.subscribe("a");
+      await c.subscribe("b");
+      const got = await c.collect(true, 5_000);
+      assert.deepEqual(got.messages.map((m) => m.room), ["b"]);
+      assert.equal(got.caughtUp?.room, "b");
+    });
+
+    it("caughtUp is null while a subscribed room is still replaying", async () => {
+      const c = await scripted({ after: [caught("a")] }, {});
+      await c.subscribe("a");
+      await c.collect(true, 5_000);
+      await c.subscribe("b");
+      assert.equal((await c.collect()).caughtUp, null);
+      assert.equal((await c.collect(true, 200)).caughtUp, null);
+    });
+
+    it("a mark of the replaced stream does not end the wait after a resubscribe", async () => {
+      const c = await scripted({}, { before: [caught("r", 1)], after: [said("r", 2), caught("r", 2)] });
+      await c.subscribe("r");
+      await c.subscribe("r");
+      const got = await c.collect(true, 5_000);
+      assert.deepEqual(got.messages.map((m) => m.seq), [2]);
+      assert.equal(got.caughtUp?.seq, 2);
+    });
+
+    it("collect does not wait for a room that was unsubscribed", async () => {
+      const c = await scripted({}, {}, { after: [caught("b")] });
+      await c.subscribe("a");
+      await c.unsubscribe("a");
+      await c.subscribe("b");
+      assert.equal((await c.collect(true, 5_000)).caughtUp?.room, "b");
+    });
+
+    it("a refused subscribe leaves nothing to wait for", async () => {
+      d.answer = (f) =>
+        f.params.room === "no"
+          ? [{ type: "response", id: f.id, ok: false, error: { code: "not_found", message: "m" } }]
+          : [ok(f.id, { head: 0 }), caught("a")];
+      const c = await connect();
+      await c.subscribe("a");
+      await c.collect(true, 5_000);
+      await assert.rejects(c.subscribe("no"), ApiError);
+      assert.equal((await c.collect(true, 5_000)).caughtUp?.room, "a");
+    });
+
     it("nextMessage pops in order and is null on timeout", async () => {
       d.answer = (f) => [ok(f.id, { head: 2 }), msg(1), msg(2)];
       const c = await connect();
