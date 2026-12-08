@@ -6,6 +6,9 @@
 //! the next run finishes the job: a second name that still is the database is only taken away, never overwritten, and
 //! any other file found under that name stops the conversion untouched (#2363). The database file itself is the lock (`flock`), so no lock file is left behind and
 //! several processes converting at once convert once.
+//!
+//! Beside an encrypted database, a file under the second name is destroyed only when it can be that plaintext (#2364):
+//! anything else, and anything under the copy's name, belongs to whoever put it there.
 
 use crate::domain::{Error, Result};
 use crate::keys::Key;
@@ -118,6 +121,38 @@ fn drop_second_name(path: &Path, old: &Path) -> Result<()> {
     std::fs::remove_file(old).map_err(|e| io("removing the second name of the store", e))
 }
 
+/// Whether the file under the second name can be what a conversion left: a regular file that still begins as a plain
+/// database, or whose first sector is zeros, which is what a scrub that stopped part way leaves (it overwrites from
+/// the start). A copy of an encrypted store, or any other file, is neither.
+fn can_be_leftover(old: &Path) -> bool {
+    // asked first: opening a pipe would wait for its writer
+    std::fs::metadata(old).is_ok_and(|m| m.is_file())
+        && (is_plaintext(old) || begins_with_a_zero_sector(old))
+}
+
+/// The smallest sector a disk writes, and the smallest page a database has.
+const SECTOR: usize = 512;
+
+fn begins_with_a_zero_sector(path: &Path) -> bool {
+    let mut head = [0u8; SECTOR];
+    File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && head == [0u8; SECTOR]
+}
+
+/// The copy is encrypted from its first page, so a plain database under its name is not a copy klatch was writing, and
+/// the conversion that needs the name stops. Anything else there cannot be told from a copy that was cut short.
+fn refuse_plaintext_copy_name(enc: &Path) -> Result<()> {
+    if !std::fs::metadata(enc).is_ok_and(|m| m.is_file()) || !is_plaintext(enc) {
+        return Ok(());
+    }
+    Err(io(
+        "making the encrypted copy",
+        "a plaintext database has the store's name with `.encrypting` added; klatch did not touch it: move it somewhere else and run the command again",
+    ))
+}
+
 /// A conversion needs the `.old` name. Whatever holds it and is not the database cannot be shown to be a copy of
 /// anything, so it is neither removed nor overwritten.
 fn refuse_taken_name(old: &Path) -> Result<()> {
@@ -130,35 +165,38 @@ fn refuse_taken_name(old: &Path) -> Result<()> {
     ))
 }
 
-/// Whether a conversion of the plaintext database at `path` can keep it under its second name, asked before anything
+/// Whether a conversion of the plaintext database at `path` can use the two names it needs, asked before anything
 /// is written for it. Under the directory lock, so a conversion running now is not mistaken for a leftover.
 pub fn check_old_name(path: &Path) -> Result<()> {
     let _lock = lock_dir(path)?;
     let old = sidecar(path, ".old");
-    if is_plaintext(path) && !same_file(path, &old) {
-        refuse_taken_name(&old)?;
+    if is_plaintext(path) {
+        if !same_file(path, &old) {
+            refuse_taken_name(&old)?;
+        }
+        refuse_plaintext_copy_name(&sidecar(path, ".encrypting"))?;
     }
     Ok(())
 }
 
 /// Bring the store at `path` to the encrypted format if it is not there yet, and remove any plaintext a previous run
-/// left. Cheap when there is nothing to do (a file header read and two `stat`s), so it runs before every open.
+/// left, saying so on stderr. Cheap when there is nothing to do (file header reads and `stat`s), so it runs before
+/// every open; a file under the second name that no conversion left does not make openers take the lock.
 pub fn ensure_encrypted(path: &Path, key: &Key) -> Result<Outcome> {
     let (enc, old) = (sidecar(path, ".encrypting"), sidecar(path, ".old"));
-    let pending = enc.exists() || old.exists();
-    if !pending && !is_plaintext(path) {
+    if !is_plaintext(path) && !same_file(path, &old) && !can_be_leftover(&old) {
         return Ok(Outcome::Nothing);
     }
     let lock = lock_dir(path)?;
-    // under the lock nobody else is writing the copy: a leftover one is from a run that died
-    let _ = std::fs::remove_file(&enc);
     if !path.exists() {
-        // no database: only a half-written copy could be left, and it held nothing
         return Ok(Outcome::Nothing);
     }
     drop_second_name(path, &old)?;
     if is_plaintext(path) {
         refuse_taken_name(&old)?;
+        refuse_plaintext_copy_name(&enc)?;
+        // under the lock nobody else is writing the copy: a leftover one is from a run that died
+        let _ = std::fs::remove_file(&enc);
         // the plaintext stays locked against every other process until the swap and the scrub are done (#373)
         let (tables, rows, held) = convert(path, &enc, key)?;
         swap(path, &enc, &old)?;
@@ -167,9 +205,14 @@ pub fn ensure_encrypted(path: &Path, key: &Key) -> Result<Outcome> {
         drop(held);
         return Ok(Outcome::Encrypted { tables, rows });
     }
-    if old.exists() {
+    if can_be_leftover(&old) {
         flush_names(&lock);
         scrub_and_remove(&old)?;
+        // written even with no terminal: a file was destroyed
+        eprintln!(
+            "klatch: overwrote and removed {}, the plaintext a conversion that did not finish left beside the encrypted store",
+            crate::domain::shown_path(&old)
+        );
         return Ok(Outcome::Scrubbed);
     }
     Ok(Outcome::Nothing)
@@ -705,6 +748,8 @@ fn set_aside(db: &Path, key: &Key) -> Result<(Replaced, Option<Connection>)> {
     Ok((Replaced::Kept(aside), Some(held)))
 }
 
+#[cfg(test)]
+mod leftover_tests;
 #[cfg(test)]
 mod restore_damaged_tests;
 #[cfg(test)]
