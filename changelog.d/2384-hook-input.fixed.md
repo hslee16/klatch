@@ -1,0 +1,1 @@
+- A hook whose input is over 1 MiB, does not arrive within 1.5 s or is not JSON now says so in one line instead of treating it as no input. The tool call is still allowed. Such a hook acts only as a typed name, a key bundle or the session id it could read from the input; it no longer falls back to the session found above it (#2384).

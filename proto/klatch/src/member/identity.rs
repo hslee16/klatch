@@ -1,6 +1,7 @@
 //! Who is calling: the evidence the process has about its caller (a typed name, or the coding-agent session found
 //! above it), the stable member name each session keeps, and the principal the gateway acts for.
 
+use super::hook_input::{HookInput, Unreadable, stdin_input};
 use super::{Call, Who, now};
 use crate::domain::Principal;
 use crate::gateway::{Identity, LocalIdentity, PeerEvidence};
@@ -181,22 +182,6 @@ fn name_session(
     Ok(member)
 }
 
-/// The JSON Claude Code puts on a hook's standard input. Reads nothing when standard input is a terminal.
-pub(crate) fn stdin_json() -> Option<serde_json::Value> {
-    use std::io::{IsTerminal, Read};
-    if std::io::stdin().is_terminal() {
-        return None;
-    }
-    // Claude Code writes the JSON at once and closes the pipe. Anything else (a script that holds standard input
-    // open, a pipe nobody writes to) must not make a hook wait for ever, so the read is time-bounded.
-    let text = crate::sync::within(std::time::Duration::from_millis(1500), || {
-        let mut text = String::new();
-        let _ = std::io::stdin().take(1 << 20).read_to_string(&mut text);
-        text
-    })?;
-    serde_json::from_str(&text).ok()
-}
-
 /// The session id in a hook's input, when it is text.
 fn session_id_of(v: &serde_json::Value) -> Option<String> {
     v.get("session_id")?.as_str().map(String::from)
@@ -210,9 +195,20 @@ pub(crate) struct CodexSession {
     cwd: Option<String>,
 }
 
-/// Whether to walk up the process tree: asked for, and nothing else already says who is calling.
-fn walk_wanted(declared: &Option<String>, discover: bool, codex: &Option<CodexSession>) -> bool {
-    declared.is_none() && discover && codex.is_none()
+/// Whether to walk up the process tree: asked for, and nothing else already says who is calling. A hook whose input
+/// could not be read and names no session never walks: the session above it may not be the one it is for (#2384).
+fn walk_wanted(
+    declared: &Option<String>,
+    discover: bool,
+    codex: &Option<CodexSession>,
+    nameless: bool,
+) -> bool {
+    declared.is_none() && discover && codex.is_none() && !nameless
+}
+
+/// Whether this is a hook whose input could not be read and gave no session id.
+fn nameless(input: &HookInput) -> bool {
+    input.unreadable.is_some() && input.value.as_ref().and_then(session_id_of).is_none()
 }
 
 /// The directory a session started in: the registry record's, else the Codex hook's.
@@ -223,16 +219,13 @@ fn session_dir_of(session: Option<&Found>, codex: Option<&CodexSession>) -> Opti
 }
 
 /// The Codex session behind this call when `--codex` was given and no name was typed; a typed name always wins.
-fn codex_for(
-    who: &Who,
-    named: bool,
-    is_hook: bool,
-    stdin: Option<&serde_json::Value>,
-) -> Option<CodexSession> {
-    if named || !who.codex {
+fn codex_for(who: &Who, named: bool, is_hook: bool, input: &HookInput) -> Option<CodexSession> {
+    // an unreadable input that names no session is not filled in from the inherited thread id either (#2384)
+    if named || !who.codex || nameless(input) {
         return None;
     }
-    codex_session(is_hook, stdin, std::env::var("CODEX_THREAD_ID").ok())
+    let thread = std::env::var("CODEX_THREAD_ID").ok();
+    codex_session(is_hook, input.value.as_ref(), thread)
 }
 
 /// A session or thread id is a store key and part of a member name, so it is plain: letters, digits, `-` and `_`.
@@ -382,8 +375,11 @@ pub struct Caller {
     pub session: Option<Found>,
     pub session_dir: Option<String>,
     pub stdin_session: Option<String>,
-    /// The whole input of a hook, for events that carry more than the session (a tool call).
+    /// The whole input of a hook, for events that carry more than the session (a tool call). When it could not be read,
+    /// only its top-level ids.
     pub stdin: Option<serde_json::Value>,
+    /// Why the hook's input could not be read, when it could not (#2384).
+    pub unreadable_input: Option<Unreadable>,
     /// The caller is a Claude Code session the walk up the process tree verified (#877); see `runs_claude_code`.
     pub claude_code: bool,
     /// The id of the Codex session behind this call (#884). It names the member and nothing more: whether the process
@@ -438,12 +434,16 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     // A hook gets the session it was started for on standard input. It acts only as that session: a registry
     // record for another session (the parent that started this one) is never used (ticket #284).
     let is_hook = call.hook;
-    let stdin = if is_hook { stdin_json() } else { None };
-    let stdin_session = stdin.as_ref().and_then(session_id_of);
+    let input = if is_hook {
+        stdin_input()
+    } else {
+        HookInput::default()
+    };
+    let stdin_session = input.value.as_ref().and_then(session_id_of);
     // A Codex session has no registry record: the hook's session id (or the thread id of a command) names it (#341).
-    let codex = codex_for(who, declared.is_some(), is_hook, stdin.as_ref());
+    let codex = codex_for(who, declared.is_some(), is_hook, &input);
     // What the walk up the process tree found, once: it gives the identity and, for a coding session, its directory.
-    let found = walk_wanted(&declared, discover, &codex).then(discover_session);
+    let found = walk_wanted(&declared, discover, &codex, nameless(&input)).then(discover_session);
     let session = found.as_ref().and_then(|r| r.as_ref().ok()).cloned();
     // A subagent that did not name itself is not guessed to be its parent (#503). The walk ran only when no name, key
     // bundle or Codex thread said who is calling, and a hook is the session's own plumbing, never refused.
@@ -468,6 +468,10 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     if call.session_end && matches!(evidence, PeerEvidence::None) {
         return Ok(None);
     }
+    // With nothing else to go on, say that it was the input (`main` puts it where the model reads it).
+    if let (Some(why), PeerEvidence::None) = (input.unreadable, &evidence) {
+        return refuse_unreadable(why, call);
+    }
     if let Some(n) = notice {
         eprintln!("klatch: {n}");
     }
@@ -477,10 +481,21 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
         session,
         session_dir,
         stdin_session,
-        stdin,
+        stdin: input.value,
+        unreadable_input: input.unreadable,
         claude_code,
         codex_session,
     }))
+}
+
+/// A hook whose input could not be read and that nothing else names acts as nobody. At SessionEnd there is no one to
+/// tell but the log, and a session's exit never fails.
+fn refuse_unreadable(why: Unreadable, call: Call) -> Result<Option<Caller>> {
+    if !call.session_end {
+        return Err(why.into());
+    }
+    eprintln!("klatch: {why}");
+    Ok(None)
 }
 
 /// The caller is the member of a key bundle, if its credential is live in the registry. A typed name is accepted only
@@ -511,8 +526,12 @@ fn identify_by_credential(
             return Err(e.into());
         }
     };
-    let stdin = if call.hook { stdin_json() } else { None };
-    let stdin_session = stdin.as_ref().and_then(session_id_of);
+    let input = if call.hook {
+        stdin_input()
+    } else {
+        HookInput::default()
+    };
+    let stdin_session = input.value.as_ref().and_then(session_id_of);
     let evidence = PeerEvidence::Credential {
         member: bundle.member,
     };
@@ -522,7 +541,8 @@ fn identify_by_credential(
         session: None,
         session_dir: None,
         stdin_session,
-        stdin,
+        stdin: input.value,
+        unreadable_input: input.unreadable,
         claude_code: false,
         codex_session: None,
     }))
@@ -568,6 +588,7 @@ pub(crate) fn identify_by_ssh_key(who: &Who, label: &str, store: &SqliteStore) -
         session_dir: None,
         stdin_session: None,
         stdin: None,
+        unreadable_input: None,
         claude_code: false,
         codex_session: None,
     })
@@ -626,6 +647,20 @@ mod tests {
 
     fn declared(name: Option<&str>) -> PeerEvidence {
         name.map_or(PeerEvidence::None, |n| PeerEvidence::DeclaredName(n.into()))
+    }
+
+    #[test]
+    fn only_an_unreadable_input_that_names_no_session_stops_the_walk() {
+        let input = |value, unreadable| HookInput { value, unreadable };
+        let id = || Some(serde_json::json!({"session_id": "s-1"}));
+        let late = Some(Unreadable::Late);
+        assert!(nameless(&input(None, late)));
+        assert!(!nameless(&input(id(), late)));
+        assert!(!nameless(&input(None, None)));
+        assert!(walk_wanted(&None, true, &None, false));
+        assert!(!walk_wanted(&None, true, &None, true));
+        assert!(!walk_wanted(&Some("a".into()), true, &None, false));
+        assert!(!walk_wanted(&None, false, &None, false));
     }
 
     fn found(name: Option<&str>) -> Found {
