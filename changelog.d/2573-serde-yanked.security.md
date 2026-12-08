@@ -1,0 +1,1 @@
+- Update serde to 1.0.230; 1.0.229 was yanked (#2573).
