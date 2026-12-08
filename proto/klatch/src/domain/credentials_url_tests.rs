@@ -8,8 +8,9 @@ fn literal() -> String {
     ["Zq8", "rT2v", "K9mLw"].concat()
 }
 
-fn url(password: &str) -> String {
-    format!("postgres://app:{password}@db.example.com/x")
+/// The sample connection line with `part` between the user and the host.
+fn url(part: &str) -> String {
+    format!("postgres://app:{part}@db.example.com/x")
 }
 
 fn refused(cases: &[String]) {
@@ -62,36 +63,36 @@ fn a_url_password_that_is_a_reference_with_a_label_word_passes() {
 
 #[test]
 fn a_literal_in_or_beside_the_reference_is_still_refused() {
-    let pw = literal();
+    let made_up = literal();
     let mut cases: Vec<String> = [
         // A default or message that is itself text.
-        format!("${{DB_PASSWORD:-{pw}}}"),
-        format!("${{DB_PASSWORD:={pw}}}"),
-        format!("${{DB_PASSWORD:?{pw}}}"),
+        format!("${{DB_PASSWORD:-{made_up}}}"),
+        format!("${{DB_PASSWORD:={made_up}}}"),
+        format!("${{DB_PASSWORD:?{made_up}}}"),
         // More after the reference.
-        format!("${{DB_PASSWORD:-}}{pw}"),
-        format!("$DB_PASSWORD!{pw}"),
+        format!("${{DB_PASSWORD:-}}{made_up}"),
+        format!("$DB_PASSWORD!{made_up}"),
         "$DB_PASSWORD!!!!".to_string(),
-        format!("$config['password']{pw}"),
-        format!("$config['password'].{pw}"),
+        format!("$config['password']{made_up}"),
+        format!("$config['password'].{made_up}"),
         // Not a whole reference.
-        format!("$config['password={pw}']"),
-        format!("$config['password {pw}']"),
+        format!("$config['password={made_up}']"),
+        format!("$config['password {made_up}']"),
         "$config['password\"]".to_string(),
         "$config['password'".to_string(),
         // A mixed or lower case name with marks may be a password someone made up (see #2351).
         "$tr0ng_Pass!".to_string(),
         "$super_secret!".to_string(),
         // A second `@`: what follows the reference is part of the password.
-        format!("${{DB_PASSWORD:-}}@{pw}"),
-        format!("$DB_PASSWORD!@{pw}"),
-        format!("$config['password']@{pw}#"),
+        format!("${{DB_PASSWORD:-}}@{made_up}"),
+        format!("$DB_PASSWORD!@{made_up}"),
+        format!("$config['password']@{made_up}#"),
     ]
     .iter()
-    .map(|p| url(p))
+    .map(|part| url(part))
     .collect();
     // What follows `@` is not a host.
-    cases.push(format!("postgres://app:$DB_PASSWORD!@{pw}!x9"));
+    cases.push(format!("postgres://app:$DB_PASSWORD!@{made_up}!x9"));
     // Not in a URL's user info.
     cases.push("app $DB_PASSWORD!@db.example.com/x".into());
     cases.push("see https://example.com/a:$DB_PASSWORD!@b9.example".into());
@@ -100,15 +101,15 @@ fn a_literal_in_or_beside_the_reference_is_still_refused() {
 
 #[test]
 fn a_secret_elsewhere_in_the_same_text_is_still_found() {
-    let pw = literal();
+    let made_up = literal();
     let safe = url("${DB_PASSWORD:-}");
     refused(&[
-        format!("{safe}?password={pw}"),
-        format!("{safe} password: {pw}"),
-        format!("password is {pw} for {safe}"),
-        format!("{safe}\nPGPASSWORD={pw}"),
-        format!("{safe} {}", url(&pw)),
+        format!("{safe}?password={made_up}"),
+        format!("{safe} password: {made_up}"),
+        format!("password is {made_up} for {safe}"),
+        format!("{safe}\nPGPASSWORD={made_up}"),
+        format!("{safe} {}", url(&made_up)),
         // The reference taken out must not close a template opened before it.
-        format!("{{{{ password: {pw} {safe}"),
+        format!("{{{{ password: {made_up} {safe}"),
     ]);
 }
