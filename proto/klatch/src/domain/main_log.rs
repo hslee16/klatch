@@ -153,10 +153,37 @@ fn info_line(ts: &str, text: &str) -> Option<Line> {
     if let Some(m) = merge_of(ts, text) {
         return Some(Line::Merge(m));
     }
-    let moved = text.contains(" moved to ")
-        && text.contains(" commits, pushed by ")
-        && text.ends_with("; open PRs may now conflict");
-    moved.then(|| Line::Main(MainEvent::Moved(ts.to_string())))
+    is_push(text).then(|| Line::Main(MainEvent::Moved(ts.to_string())))
+}
+
+/// `BRANCH moved to SHA (N commits, pushed by WHO); open PRs may now conflict`, the receiver's INFO line for a push to
+/// main, read from the start of the text (#2356). Issue and pull request lines end in a free text title, so a shape
+/// found inside a line must never count: a push clears a red main.
+fn is_push(text: &str) -> bool {
+    push_parts(text).is_some_and(|(branch, sha, count)| {
+        // a branch name holds no space, so no line that starts with other words can match
+        let branch = !branch.is_empty() && !branch.contains(' ');
+        branch && is_short_sha(sha) && is_count(count)
+    })
+}
+
+/// The branch, sha and commit count of a push line, when its fixed words are all there in order.
+fn push_parts(text: &str) -> Option<(&str, &str, &str)> {
+    let body = text.strip_suffix("); open PRs may now conflict")?;
+    let (branch, rest) = body.split_once(" moved to ")?;
+    let (sha, rest) = rest.split_once(" (")?;
+    let (count, _who) = rest.split_once(" commits, pushed by ")?;
+    Some((branch, sha, count))
+}
+
+/// Hex digits, or the `?` the receiver writes when the payload has no sha.
+fn is_short_sha(sha: &str) -> bool {
+    let hex = !sha.is_empty() && sha.bytes().all(|c| c.is_ascii_hexdigit());
+    hex || sha == "?"
+}
+
+fn is_count(digits: &str) -> bool {
+    !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit())
 }
 
 /// An ALERT text: only a failed check or workflow on main makes main red.
