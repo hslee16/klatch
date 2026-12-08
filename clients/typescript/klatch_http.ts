@@ -103,6 +103,7 @@ export class HttpTransport {
   readonly output: Writable;
   stream: IncomingMessage | null = null;
   closed = false;
+  private closing = new AbortController(); // aborted by `shut()`: ends a stream being opened and a wait to reopen one
   private session = "";
   private ready: Promise<void> = Promise.resolve();
   private subs = new Map<string, number>(); // room -> the from_seq to resume from
@@ -141,7 +142,7 @@ export class HttpTransport {
     return new Promise((resolve, reject) => {
       const { host, port } = this.target;
       const req = httpRequest(
-        { host, port, path: "/v1/stream", method: "GET", headers: { ...this.headers(), Accept: "text/event-stream" } },
+        { host, port, path: "/v1/stream", method: "GET", headers: { ...this.headers(), Accept: "text/event-stream" }, signal: this.closing.signal },
         (res) => {
           req.setTimeout(0);
           try {
@@ -201,7 +202,7 @@ export class HttpTransport {
         await this.resubscribe();
         return;
       } catch {
-        await sleep(this.patience.reconnectDelayMs * attempt);
+        await sleep(this.patience.reconnectDelayMs * attempt, undefined, { signal: this.closing.signal }).catch(() => {});
       }
     }
     fail(new Error("the stream could not be reopened"));
@@ -292,13 +293,13 @@ export class HttpTransport {
     this.done(0);
   }
 
-  /** End the session: dropping the stream ends it on the server. */
+  /** End the session: dropping the stream ends it on the server. A reconnect under way is ended too: the abort drops
+   * the stream request whether or not it was answered, so no new stream is taken (#2416). */
   shut() {
     if (this.closed) return;
     this.closed = true;
-    const stream = this.stream;
     this.stream = null;
-    stream?.destroy();
+    this.closing.abort(); // destroys the open stream with its request
     this.finish();
   }
 }

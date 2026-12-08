@@ -68,6 +68,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.fake.requests.append(("GET", self.path, dict(self.headers), b""))
         if self.path != "/v1/stream" or not self.authorized():
             return self.reply(401, b"unauthorized")
+        if self.fake.gate is not None:
+            self.fake.held.set()
+            self.fake.gate.wait(WAIT)
         sid, out = self.fake.open_session()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -120,6 +123,8 @@ class FakeServer:
         self.requests = []  # (method, path, headers dict, body)
         self.posts_refused = 0  # answer this many posts with 429 before accepting
         self.opened = 0
+        self.gate = None  # an Event: a stream is not answered until it is set
+        self.held = threading.Event()  # a stream is waiting at the gate
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self.httpd.fake = self
         self.httpd.daemon_threads = True
@@ -411,6 +416,26 @@ class HttpClient(unittest.TestCase):
         self.assertEqual(self.server.sessions, {})
         self.assertEqual(self.server.opened, 1)  # a close is not a reconnect
         self.assertEqual(c.close(), 0)
+
+    def test_close_during_a_reconnect_keeps_no_stream_and_resubscribes_nothing(self):
+        c = self.connect()
+        c.subscribe("lobby", 0)
+        self.server.gate = threading.Event()
+        self.addCleanup(self.server.gate.set)
+        self.server.drop_streams()
+        self.assertTrue(self.server.held.wait(WAIT))
+        closer = threading.Thread(target=c.close, daemon=True)
+        closer.start()
+        deadline = time.monotonic() + WAIT
+        while not c._http.closed and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(c._http.closed)
+        self.server.gate.set()  # the reconnect is answered after the close
+        c._pumper.join(WAIT)
+        closer.join(WAIT)
+        self.assertFalse(c._pumper.is_alive())
+        self.assertIsNone(c._http._conn)
+        self.assertEqual(len(self.server.subscribes()), 1)
 
 
 class RealServer(unittest.TestCase):
