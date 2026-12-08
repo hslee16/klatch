@@ -9,7 +9,9 @@
 //! each request is a `POST /v1/frames` carrying that header; the answer comes on the stream, as it does on the
 //! daemon's connection. Both carry `Authorization: Bearer TOKEN` and `X-Klatch-Member`. When the stream ends without a
 //! close, the reader opens a new one, drops the `hello` of the new session and resubscribes every room that was
-//! subscribed from the last `seq` seen in it, so the caller sees no gap and no repeat.
+//! subscribed from the last `seq` seen in it, so the caller sees no gap and no repeat. A close ends whatever the reader
+//! is waiting on during that (the stream request, the wait before the next attempt, a resubscribe's answer); only a
+//! connect in progress runs to its end, bounded by `connect_timeout` (#2476).
 
 use super::{ApiError, Client, Error, Identity, Result};
 use serde_json::{Value, json};
@@ -17,7 +19,7 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 /// The longest line of a reply that is accepted: a frame is far smaller, and a peer that never ends a line is not served.
@@ -141,6 +143,8 @@ struct Shared {
     opts: HttpOptions,
     closed: AtomicBool,
     state: Mutex<State>,
+    /// Signalled when the session is closed: ends the wait before the next reconnect attempt.
+    wake: Condvar,
 }
 
 #[derive(Default)]
@@ -148,6 +152,8 @@ struct State {
     session: String,
     /// A handle on the open stream, to shut it from another thread.
     stream: Option<TcpStream>,
+    /// A handle on the socket of a request the reader awaits the answer of, so that a close can end that wait.
+    awaiting: Option<TcpStream>,
     /// room -> the `from_seq` to resubscribe from
     subs: HashMap<String, u64>,
     /// request id -> the room and `from_seq` of a subscribe not answered yet
@@ -176,16 +182,40 @@ impl Shared {
         )
     }
 
+    /// The reader is about to wait for an answer on `s`: let [`Shared::shut`] reach it. An error once the session is
+    /// closed. [`Shared::answered`] ends it, and must follow: the handle held here keeps the connection open.
+    fn await_on(&self, s: &TcpStream) -> io::Result<()> {
+        let handle = s.try_clone()?;
+        let mut st = self.lock();
+        if self.is_closed() {
+            return Err(closed_error());
+        }
+        st.awaiting = Some(handle);
+        Ok(())
+    }
+
+    fn answered(&self) {
+        self.lock().awaiting = None;
+    }
+
     /// Open a session: the stream, past its head, and its session id. A 401 is `identity.refused`.
     fn open_stream(&self) -> Result<BufReader<TcpStream>> {
-        let mut s = self
+        let s = self
             .connect()
             .map_err(|e| Error::Session(format!("could not connect to {}: {e}", self.addr)))?;
+        let opened = self.request_stream(s);
+        self.answered();
+        opened
+    }
+
+    /// The stream request on the connection `s`, and its answer.
+    fn request_stream(&self, mut s: TcpStream) -> Result<BufReader<TcpStream>> {
         let session_err = |e: io::Error| Error::Session(format!("the stream failed to open: {e}"));
         s.set_write_timeout(Some(self.opts.connect_timeout))
             .map_err(session_err)?;
         s.set_read_timeout(Some(self.opts.connect_timeout))
             .map_err(session_err)?;
+        self.await_on(&s).map_err(session_err)?;
         s.write_all(
             self.head("GET", "/v1/stream", "Accept: text/event-stream\r\n")
                 .as_bytes(),
@@ -234,20 +264,39 @@ impl Shared {
 
     fn shut(&self) {
         self.closed.store(true, Ordering::SeqCst);
+        // shutting the socket ends the reader's read of the answer at once
+        if let Some(s) = self.lock().awaiting.take() {
+            let _ = s.shutdown(Shutdown::Both);
+        }
         self.release();
+        self.wake.notify_all();
+    }
+
+    /// Wait `delay`, or until the session is closed.
+    fn pause(&self, delay: Duration) {
+        let st = self.lock();
+        // `shut` marks the session closed before it takes this lock, so its signal cannot be missed
+        drop(
+            self.wake
+                .wait_timeout_while(st, delay, |_| !self.is_closed()),
+        );
     }
 
     /// POST one frame line to the session, trying again while the inbox is full.
     fn post_line(&self, line: &str) -> io::Result<()> {
+        self.post_line_by(line, Poster::Caller)
+    }
+
+    fn post_line_by(&self, line: &str, by: Poster) -> io::Result<()> {
         for attempt in 0..POST_ATTEMPTS {
             if self.is_closed() {
-                return Err(io::Error::new(
-                    io::ErrorKind::BrokenPipe,
-                    "the session is closed",
-                ));
+                return Err(closed_error());
             }
             let session = self.lock().session.clone();
-            let status = self.post_once(&session, line)?;
+            let status = match by {
+                Poster::Caller => self.post_once(&session, line)?,
+                Poster::Reader => self.post_awaited(&session, line)?,
+            };
             match post_step(status, attempt) {
                 PostStep::Done => return Ok(()),
                 PostStep::Retry => std::thread::sleep(POST_RETRY),
@@ -262,7 +311,20 @@ impl Shared {
     }
 
     fn post_once(&self, session: &str, line: &str) -> io::Result<u16> {
-        let mut s = self.connect()?;
+        self.post_on(&self.connect()?, session, line)
+    }
+
+    /// [`Shared::post_once`] by the reader, whose wait for the answer a close ends: nobody else could. A caller's post
+    /// is the caller's own to wait for.
+    fn post_awaited(&self, session: &str, line: &str) -> io::Result<u16> {
+        let s = self.connect()?;
+        self.await_on(&s)?;
+        let status = self.post_on(&s, session, line);
+        self.answered();
+        status
+    }
+
+    fn post_on(&self, mut s: &TcpStream, session: &str, line: &str) -> io::Result<u16> {
         s.set_write_timeout(Some(self.opts.connect_timeout))?;
         s.set_read_timeout(Some(self.opts.connect_timeout))?;
         let extra = format!(
@@ -271,7 +333,7 @@ impl Shared {
         );
         s.write_all(self.head("POST", "/v1/frames", &extra).as_bytes())?;
         s.write_all(line.as_bytes())?;
-        let (status, _) = read_head(&mut BufReader::new(&s))?;
+        let (status, _) = read_head(&mut BufReader::new(s))?;
         Ok(status)
     }
 
@@ -356,6 +418,19 @@ fn request_frame(line: &str) -> Option<serde_json::Map<String, Value>> {
         Ok(Value::Object(f)) if f.get("type").and_then(Value::as_str) == Some("request") => Some(f),
         _ => None,
     }
+}
+
+/// Who posts a line.
+#[derive(Clone, Copy)]
+enum Poster {
+    /// The owner of the client, with a request.
+    Caller,
+    /// The reader thread, resubscribing after a reconnect.
+    Reader,
+}
+
+fn closed_error() -> io::Error {
+    io::Error::new(io::ErrorKind::BrokenPipe, "the session is closed")
 }
 
 /// What one answer to a post means: taken, to be tried again (a full inbox, while attempts are left), or refused.
@@ -513,7 +588,9 @@ impl SseReader {
                     self.resubscribe();
                     return true;
                 }
-                Err(_) => std::thread::sleep(self.shared.opts.reconnect_delay * (attempt + 1)),
+                Err(_) => self
+                    .shared
+                    .pause(self.shared.opts.reconnect_delay * (attempt + 1)),
             }
         }
         false
@@ -533,7 +610,8 @@ impl SseReader {
                 "v": 1, "type": "request", "id": format!("r{}", self.rid),
                 "method": "subscribe", "params": {"room": room, "from_seq": seq}
             });
-            if self.shared.post_line(&format!("{frame}\n")).is_err() {
+            let line = format!("{frame}\n");
+            if self.shared.post_line_by(&line, Poster::Reader).is_err() {
                 return;
             }
         }
@@ -622,6 +700,7 @@ impl Client {
             opts: opts.clone(),
             closed: AtomicBool::new(false),
             state: Mutex::new(State::default()),
+            wake: Condvar::new(),
         });
         let body = shared.open_stream()?;
         let reader = SseReader {
