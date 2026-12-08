@@ -1,0 +1,1 @@
+- `klatch-server`: `POST /mcp` is capped per member, so one credential can no longer hold every connection slot with `klatch_wait`. A member has at most `--mcp-max-per-member` requests in flight (default 4, 1 up to `--max-connections`, on `http` and `https`); the one over gets `503 busy` (#2397).

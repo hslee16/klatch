@@ -1,1 +1,1 @@
-| the limits | the listener's: headers, bodies (413 before read), deadline, connection cap, loopback only | `tests/mcp_http.rs` |
+| the limits | the listener's: headers, bodies (413 before read), deadline, connection cap, loopback only; and per member at most `--mcp-max-per-member` requests in flight (default 4, #2397), counted under the member the credential proved, the one over getting the `503 busy` of a full server | `tests/mcp_http.rs`, `tests/mcp_caps.rs` |

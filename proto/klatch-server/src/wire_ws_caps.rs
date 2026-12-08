@@ -1,12 +1,12 @@
 //! What the WebSocket route is configured with, and what one member may hold of it (#112, `wire_ws.rs`; the same guard and
-//! bounds serve `GET /v1/stream` through `--stream-max-per-member` and `--stream-max-age-secs`, #1517): the origins let
-//! through, the deadlines, the cap of connections per member and the maximum age of a connection, with the flags that set
-//! them (`--ws-allow-origin`, `--ws-max-per-member`, `--ws-max-age-secs`, on both listeners) and the registry that counts a
-//! member's open connections.
+//! bounds serve `GET /v1/stream` through `--stream-max-per-member` and `--stream-max-age-secs`, #1517, and `POST /mcp`
+//! through `--mcp-max-per-member`, #2397): the origins let through, the deadlines, the cap of connections per member and the
+//! maximum age of a connection, with the flags that set them (`--ws-allow-origin`, `--ws-max-per-member`,
+//! `--ws-max-age-secs`, on both listeners) and the registry that counts a member's open connections.
 //!
 //! One valid credential must not hold every slot of `--max-connections`: a connection is counted under the member the
 //! credential proved, at the upgrade, and the guard [`Slot`] gives it back whenever the connection function is left, a panic
-//! included. The refusal at the cap is the very answer a full server gives anyone (`503 busy`), so it does not say who
+//! included. An MCP exchange is counted the same way after the head's checks, for as long as it runs. The refusal at the cap is the very answer a full server gives anyone (`503 busy`), so it does not say who
 //! holds the slots. A connection also ends at a maximum age (default an hour), however lively: a client reconnects and
 //! resumes with `subscribe` and `from_seq`.
 
@@ -47,6 +47,8 @@ pub(crate) struct Settings {
     pub(crate) stream_per_member: usize,
     /// How long a stream may live.
     pub(crate) stream_max_age: Duration,
+    /// `POST /mcp` exchanges in flight one member may hold (#2397): the same guard, counted apart.
+    pub(crate) mcp_per_member: usize,
 }
 
 impl Default for Settings {
@@ -66,6 +68,7 @@ impl Default for Settings {
             max_age: Duration::from_secs(DEFAULT_MAX_AGE_SECS),
             stream_per_member: DEFAULT_PER_MEMBER,
             stream_max_age: Duration::from_secs(DEFAULT_MAX_AGE_SECS),
+            mcp_per_member: DEFAULT_PER_MEMBER,
         }
     }
 }
@@ -79,6 +82,7 @@ pub struct Raw<'a> {
     max_age: Option<&'a str>,
     stream_per_member: Option<&'a str>,
     stream_max_age: Option<&'a str>,
+    mcp_per_member: Option<&'a str>,
 }
 
 /// The WebSocket options, checked.
@@ -90,6 +94,7 @@ pub struct Options {
     max_age_secs: Option<u64>,
     stream_per_member: Option<usize>,
     stream_max_age_secs: Option<u64>,
+    mcp_per_member: Option<usize>,
 }
 
 /// A cap per member, from 1 to `max_connections`; a bad value names the flag and the bound.
@@ -120,6 +125,7 @@ impl<'a> Raw<'a> {
             "--ws-max-per-member" => self.per_member = Some(value),
             "--stream-max-per-member" => self.stream_per_member = Some(value),
             "--stream-max-age-secs" => self.stream_max_age = Some(value),
+            "--mcp-max-per-member" => self.mcp_per_member = Some(value),
             _ => self.max_age = Some(value),
         }
         Ok(())
@@ -144,12 +150,14 @@ impl<'a> Raw<'a> {
         let max_age_secs = age("--ws-max-age-secs", self.max_age)?;
         let stream_per_member = cap("--stream-max-per-member", self.stream_per_member)?;
         let stream_max_age_secs = age("--stream-max-age-secs", self.stream_max_age)?;
+        let mcp_per_member = cap("--mcp-max-per-member", self.mcp_per_member)?;
         Ok(Options {
             origins: self.origins,
             per_member,
             max_age_secs,
             stream_per_member,
             stream_max_age_secs,
+            mcp_per_member,
         })
     }
 }
@@ -170,6 +178,9 @@ impl Settings {
         if let Some(secs) = options.stream_max_age_secs {
             self.stream_max_age = Duration::from_secs(secs);
         }
+        self.mcp_per_member = options
+            .mcp_per_member
+            .unwrap_or(DEFAULT_PER_MEMBER.min(max_connections));
     }
 }
 
@@ -243,7 +254,7 @@ pub(crate) fn at_max_age(
 // ---------------------------------------------------------------------------------------------------------------
 // the registry
 
-/// The open WebSocket connections of each member.
+/// The places each member holds on one route.
 #[derive(Default)]
 pub(crate) struct Open(Mutex<HashMap<String, usize>>);
 
@@ -427,6 +438,30 @@ mod tests {
         assert_eq!((s.per_member, s.max_age), (4, Duration::from_secs(3600)));
         s.apply(&Options::default(), 2);
         assert_eq!(s.stream_per_member, 2);
+    }
+
+    #[test]
+    fn the_mcp_flag_has_the_bounds_of_the_other_caps_and_touches_no_other() {
+        assert!(finish(&[("--mcp-max-per-member", "8")], 8, false).is_ok());
+        for bad in ["0", "9", "x", ""] {
+            let e = finish(&[("--mcp-max-per-member", bad)], 8, false)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("--mcp-max-per-member") && e.contains("--max-connections"));
+        }
+        let mut s = Settings::default();
+        s.apply(
+            &finish(&[("--mcp-max-per-member", "2")], 8, false).unwrap(),
+            8,
+        );
+        assert_eq!(
+            (s.mcp_per_member, s.stream_per_member, s.per_member),
+            (2, 4, 4)
+        );
+        s.apply(&Options::default(), 32);
+        assert_eq!(s.mcp_per_member, 4);
+        s.apply(&Options::default(), 2);
+        assert_eq!(s.mcp_per_member, 2);
     }
 
     #[test]
