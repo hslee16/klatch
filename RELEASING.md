@@ -58,6 +58,12 @@ If a job fails, rerun one registry with the manual trigger (`Run workflow`, a ta
 `binaries`); a run started by a release uses the workflow file as it was at the tag. A published PyPI or crates.io
 version is not republished: bump to the next number.
 
+Run the manual trigger **from the tag**: choose the tag under `Use workflow from`, or
+`gh workflow run release.yml --ref <tag> -f tag=<tag> -f target=<target>`. A run from `main` or any other ref is refused
+before anything is built (#2404), so what is published is always the tag's commit and provenance names it. This also
+means the retry uses the workflow files as they were at the tag: if the fix has to be in a workflow, release the next
+number. A tag made before this rule holds workflow files without the check, so check the ref yourself when you retry it.
+
 ## 3. Verify
 
 - PyPI shows the version with an sdist, a pure-Python wheel and four platform wheels; `pip install klatch==<version>`

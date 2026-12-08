@@ -21,6 +21,7 @@ release/test-release-notes.sh
 release/test-bump-formula.sh
 release/test-compare-formula.sh
 release/test-tag-checks.sh
+release/test-release-ref.sh
 release/test-rollback-rehearsal.sh
 release/test-verify-published.sh
 release/check-union-duplicates.sh

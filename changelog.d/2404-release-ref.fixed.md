@@ -1,0 +1,1 @@
+- A release run must be of the tag it publishes: a manual run from `main` or any other ref is refused before anything is built (#2404).
