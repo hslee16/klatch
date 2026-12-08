@@ -115,3 +115,44 @@ fn a_dated_ask_is_reported_at_a_tenth_of_its_span_and_never_before_the_default()
     let plain = open_asks(&[msg(2, "asker", "seeking: y", 0)], &[]).remove(0);
     assert_eq!(plain.stale_after(60), 60);
 }
+
+/// #2381: any member can write the date, so a year or a clock no calendar has is no deadline, never an overflow.
+#[test]
+fn a_year_past_9999_or_a_signed_field_is_no_deadline() {
+    let texts = [
+        "seeking: x (by 999999999999-01-01)",
+        "seeking: x (by 292277026597-01-01)",
+        "seeking: x (by 9223372036854775807-12-31 23:59)",
+        "seeking: x (by 10000-01-01)",
+        "seeking: x (by +2026-11-20)",
+        "seeking: x (by 2026-+11-20)",
+        "seeking: x (by 2026-11-+20)",
+        "seeking: x (by 2026-11-20 -5:-30)",
+        "seeking: x (by 2026-11-20 +5:30)",
+        "seeking: x (by 2026-11-20 5:+30)",
+        "seeking: x (by 2026-11-20 -9223372036854775808:00)",
+    ];
+    for text in texts {
+        assert_eq!(ask_deadline(text), None, "{text}");
+    }
+}
+
+#[test]
+fn the_last_year_read_is_9999() {
+    // 9999-12-31 is 2_932_896 days after the epoch
+    assert_eq!(
+        ask_deadline("seeking: x (by 9999-12-31 23:59)"),
+        Some(2_932_896 * 86_400 + 23 * 3600 + 59 * 60)
+    );
+}
+
+#[test]
+fn an_ask_with_a_huge_year_is_shown_and_ages_as_an_undated_one() {
+    let a = open_asks(
+        &[msg(1, "asker", "seeking: x (by 999999999999-01-01)", 1000)],
+        &[],
+    )
+    .remove(0);
+    assert_eq!(a.stale_after(60), 60);
+    assert_eq!(a.summary(2000), "");
+}
