@@ -9,13 +9,126 @@ pub fn invokes_klatch_unnamed(command: &str) -> bool {
     klatch && !named
 }
 
-/// How deep `sh -c '...'` strings are looked into.
+/// How deep `sh -c '...'` and `eval` strings are looked into.
 const MAX_DEPTH: usize = 4;
 
-/// Words that may stand before the real command word.
-const WRAPPERS: [&str; 10] = [
-    "env", "command", "exec", "time", "nohup", "nice", "sudo", "builtin", "!", "xargs",
+/// Shell words that may stand before a command word. Only exact words, and only before the command word.
+const KEYWORDS: [&str; 9] = [
+    "!", "{", "if", "elif", "then", "else", "do", "while", "until",
 ];
+
+/// A program that runs the command given after its own arguments.
+struct Wrapper {
+    name: &'static str,
+    /// Short options that take a value, attached (`-ubob`) or as the next word.
+    short: &'static str,
+    /// Long options that take the next word as their value when written without `=`.
+    long: &'static [&'static str],
+    /// Words of its own before the command, after the options (the duration of `timeout`).
+    operands: usize,
+    /// Short options that only look the command up, so nothing runs.
+    lookup: &'static str,
+}
+
+const fn wrapper(name: &'static str, short: &'static str) -> Wrapper {
+    Wrapper {
+        name,
+        short,
+        long: &[],
+        operands: 0,
+        lookup: "",
+    }
+}
+
+const TIMEOUT_LONG: &[&str] = &["--signal", "--kill-after"];
+
+const WRAPPERS: [Wrapper; 13] = [
+    Wrapper {
+        long: &["--unset", "--chdir"],
+        ..wrapper("env", "uCP")
+    },
+    Wrapper {
+        lookup: "vV",
+        ..wrapper("command", "")
+    },
+    wrapper("exec", "a"),
+    Wrapper {
+        long: &["--output", "--format"],
+        ..wrapper("time", "of")
+    },
+    wrapper("nohup", ""),
+    Wrapper {
+        long: &["--adjustment"],
+        ..wrapper("nice", "n")
+    },
+    Wrapper {
+        long: &["--user", "--group", "--chdir", "--host", "--prompt"],
+        ..wrapper("sudo", "ugCDhprtURT")
+    },
+    wrapper("builtin", ""),
+    Wrapper {
+        long: &[
+            "--max-args",
+            "--max-procs",
+            "--max-chars",
+            "--arg-file",
+            "--delimiter",
+        ],
+        ..wrapper("xargs", "nILPsadEJR")
+    },
+    Wrapper {
+        long: TIMEOUT_LONG,
+        operands: 1,
+        ..wrapper("timeout", "sk")
+    },
+    Wrapper {
+        long: TIMEOUT_LONG,
+        operands: 1,
+        ..wrapper("gtimeout", "sk")
+    },
+    Wrapper {
+        long: &["--input", "--output", "--error"],
+        ..wrapper("stdbuf", "ioe")
+    },
+    wrapper("gstdbuf", "ioe"),
+];
+
+impl Wrapper {
+    /// What the option word `flag` of this wrapper means for the words after it.
+    fn option(&self, flag: &str) -> Flag {
+        if flag.starts_with("--") {
+            return Flag::value_if(self.long.contains(&flag));
+        }
+        let letters = &flag[1..];
+        for (at, c) in letters.char_indices() {
+            if self.lookup.contains(c) {
+                return Flag::Lookup;
+            }
+            if self.short.contains(c) {
+                return Flag::value_if(at + c.len_utf8() == letters.len());
+            }
+        }
+        Flag::Alone
+    }
+}
+
+enum Flag {
+    Alone,
+    /// The next word is the value of this option.
+    TakesNext,
+    /// The wrapper only reports on the command.
+    Lookup,
+}
+
+impl Flag {
+    fn value_if(takes_next: bool) -> Self {
+        if takes_next {
+            Self::TakesNext
+        } else {
+            Self::Alone
+        }
+    }
+}
 
 /// Shells whose `-c` string is looked into.
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
@@ -32,27 +145,55 @@ fn scan(command: &str, depth: usize) -> (bool, bool) {
     (klatch, named)
 }
 
-/// A word that may stand before the real command word: an assignment, a wrapper or a flag of a wrapper.
-fn is_prefix_word(word: &str) -> bool {
-    is_assignment(word) || WRAPPERS.contains(&word) || (word.starts_with('-') && word.len() > 1)
+/// A word that stands before a command word without being a program: an assignment or a shell keyword.
+fn is_leading_word(word: &str) -> bool {
+    is_assignment(word) || KEYWORDS.contains(&word)
+}
+
+fn basename(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+/// The basename of the command word of one simple command, with `rest` left at its arguments. Assignments, keywords
+/// and wrappers with their options, option values and operands are passed over. None when no command runs.
+fn command_word<'a>(rest: &mut impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let mut current: Option<&Wrapper> = None;
+    let mut operands = 0;
+    while let Some(word) = rest.next() {
+        if is_leading_word(word) {
+            continue;
+        }
+        if word.starts_with('-') && word.len() > 1 {
+            match current.map_or(Flag::Alone, |w| w.option(word)) {
+                Flag::Alone => {}
+                Flag::TakesNext => {
+                    rest.next();
+                }
+                Flag::Lookup => return None,
+            }
+        } else if operands > 0 {
+            operands -= 1;
+        } else {
+            let base = basename(word);
+            let Some(found) = WRAPPERS.iter().find(|w| w.name == base) else {
+                return Some(base);
+            };
+            current = Some(found);
+            operands = found.operands;
+        }
+    }
+    None
 }
 
 /// (the command word is klatch, a shell string it runs names the member) for one simple command.
 fn scan_simple(words: &[String], depth: usize) -> (bool, bool) {
-    let mut rest = words
-        .iter()
-        .map(String::as_str)
-        .skip_while(|w| is_prefix_word(w));
-    let Some(cmd) = rest.next() else {
-        return (false, false);
-    };
-    let base = cmd.rsplit('/').next().unwrap_or(cmd);
-    if base == "klatch" {
-        (true, false)
-    } else if depth < MAX_DEPTH && SHELLS.contains(&base) {
-        scan_dash_c(rest, depth)
-    } else {
-        (false, false)
+    let mut rest = words.iter().map(String::as_str);
+    match command_word(&mut rest) {
+        Some("klatch") => (true, false),
+        Some(shell) if depth < MAX_DEPTH && SHELLS.contains(&shell) => scan_dash_c(rest, depth),
+        // `eval` joins its arguments and runs the result as shell text
+        Some("eval") if depth < MAX_DEPTH => scan(&rest.collect::<Vec<_>>().join(" "), depth + 1),
+        _ => (false, false),
     }
 }
 
@@ -274,6 +415,124 @@ mod tests {
             &[
                 "bash -c 'KLATCH_NAME=a klatch who lobby'",
                 "bash -c 'cargo test'",
+            ],
+            false,
+        );
+    }
+
+    #[test]
+    fn a_wrapper_that_takes_a_value_does_not_hide_klatch() {
+        check(
+            &[
+                "timeout 60 klatch wait lobby",
+                "timeout -s KILL -k 5 60s klatch wait lobby",
+                "timeout --signal KILL --kill-after=5 60 klatch wait lobby",
+                "timeout --preserve-status -- 60 klatch wait lobby",
+                "gtimeout 60 klatch wait lobby",
+                "/usr/bin/timeout 60 klatch wait lobby",
+                "/usr/bin/env klatch read lobby",
+                "nice -n 5 klatch read lobby",
+                "nice --adjustment 5 klatch read lobby",
+                "nice -5 klatch read lobby",
+                "stdbuf -o L klatch read lobby",
+                "stdbuf -oL -e 0 klatch read lobby",
+                "sudo -u bob klatch read lobby",
+                "sudo -nu bob klatch read lobby",
+                "sudo -ubob klatch read lobby",
+                "sudo --user bob klatch read lobby",
+                "echo a | xargs --max-args 1 klatch post lobby",
+                "env -u FOO klatch read lobby",
+                "env -C /w FOO=1 klatch read lobby",
+                "exec -a other klatch read lobby",
+                "echo a | xargs -n 1 klatch post lobby",
+                "echo a | xargs -I {} klatch post lobby {}",
+                "time -o out.txt klatch who lobby",
+                "nohup timeout 60 nice -n 5 klatch wait lobby",
+                "timeout 60 bash -c 'klatch who lobby'",
+            ],
+            true,
+        );
+    }
+
+    #[test]
+    fn a_shell_keyword_does_not_hide_klatch() {
+        check(
+            &[
+                "for r in a b; do klatch read $r; done",
+                "if klatch who lobby; then echo ok; fi",
+                "if true; then klatch post lobby hi; fi",
+                "if false; then :; elif klatch who lobby; then :; fi",
+                "if false; then :; else klatch post lobby hi; fi",
+                "while klatch wait lobby; do :; done",
+                "until klatch wait lobby; do :; done",
+                "{ klatch who lobby; }",
+                "f() { klatch who lobby; }",
+                "if ! klatch who lobby; then :; fi",
+                "do timeout 5 klatch wait lobby",
+            ],
+            true,
+        );
+    }
+
+    #[test]
+    fn eval_text_is_looked_into() {
+        check(
+            &[
+                "eval \"klatch post lobby hi\"",
+                "eval klatch post lobby hi",
+                "eval -- 'cd x && klatch who lobby'",
+                "timeout 5 sh -c 'eval \"klatch who lobby\"'",
+            ],
+            true,
+        );
+        check(
+            &[
+                "eval \"KLATCH_NAME=a klatch who lobby\"",
+                "eval 'cargo test -p klatch'",
+                "eval \"$(ssh-agent -s)\"",
+                "eval \"echo 'klatch post'\"",
+            ],
+            false,
+        );
+    }
+
+    #[test]
+    fn a_name_still_counts_behind_a_wrapper_or_a_keyword() {
+        check(
+            &[
+                "KLATCH_NAME=a timeout 60 klatch wait lobby",
+                "timeout 60 env KLATCH_NAME=a klatch wait lobby",
+                "for r in a b; do KLATCH_NAME=a klatch read $r; done",
+                "if klatch --as-member a who lobby; then :; fi",
+            ],
+            false,
+        );
+    }
+
+    #[test]
+    fn a_wrapped_or_keyworded_command_that_only_mentions_klatch_is_allowed() {
+        check(
+            &[
+                "timeout 600 cargo test -p klatch",
+                "timeout -k klatch 60 cargo test",
+                "nice -n 5 cargo build -p klatch",
+                "sudo -u klatch ls",
+                "env -u klatch cargo test",
+                "stdbuf -oL grep klatch README.md",
+                "echo a | xargs -n 1 grep klatch",
+                "echo a | xargs -I klatch echo klatch",
+                "time grep klatch README.md",
+                "if grep -q klatch README.md; then echo klatch; fi",
+                "for f in klatch other; do cat $f; done",
+                "while read -r klatch; do echo $klatch; done",
+                "{ ls proto/klatch; }",
+                "echo if klatch",
+                "git log --grep 'do klatch'",
+                "case $x in a) echo klatch;; esac",
+                "command -v klatch",
+                "command -V klatch",
+                "if command -v klatch >/dev/null; then echo found; fi",
+                "timeout 60",
             ],
             false,
         );
