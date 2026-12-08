@@ -6,7 +6,7 @@ Error: not confirmed; nothing was changed
 
 ### reset-passphrase: a wrong recovery code
 recovery code: 
-Error: wrong passphrase; nothing was done
+Error: wrong recovery code; nothing was done
 (ended: refused)
 
 ### reset-passphrase: no terminal

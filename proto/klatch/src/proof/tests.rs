@@ -566,7 +566,7 @@ fn the_recovery_code_resets_the_passphrase_and_a_wrong_code_is_charged_like_a_wr
             &unlock
         )
         .unwrap_err(),
-        ProofError::Wrong
+        ProofError::WrongCode
     );
     assert_eq!(
         s.policy_get(limit::KEY).unwrap().as_deref(),
