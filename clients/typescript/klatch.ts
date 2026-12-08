@@ -4,7 +4,7 @@
 // parameter; over the daemon's socket the operating system reports the peer and the first request, `identify`, says
 // more (#102). A frame type or field this version does not know is ignored.
 
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { type IncomingMessage } from "node:http";
 import { createConnection, type Socket } from "node:net";
 import { createInterface } from "node:readline";
@@ -83,6 +83,7 @@ export class Client {
   private streamEnded = false; // no more frames will arrive
   private writable: Writable;
   private socket: Socket | null;
+  private child: ChildProcess | null = null; // the gateway process, over stdio only
   private frames: Frame[] = [];
   private waiters: Waiter[] = [];
   private nextId = 0;
@@ -115,7 +116,8 @@ export class Client {
   }
 
   /** Start `binary` and speak to it over stdio. A binary that cannot be started rejects with the spawn's own error
-   * (`code` `ENOENT`, `EACCES`, ...). */
+   * (`code` `ENOENT`, `EACCES`, ...); a first frame that is not `hello` rejects with a ProtocolError once the process
+   * has been ended as `close()` ends it. */
   static async connect(binary: string, env: NodeJS.ProcessEnv, args: string[] = ["serve", "--stdio"]): Promise<Client> {
     const proc = spawn(binary, args, { env, stdio: ["pipe", "pipe", "ignore"] });
     const exited = new Promise<number>((resolve) => proc.on("close", (code) => resolve(code ?? -1)));
@@ -126,7 +128,13 @@ export class Client {
       proc.once("spawn", resolve);
     });
     const c = new Client(proc.stdout, proc.stdin, exited, null);
-    await c.hello();
+    c.child = proc;
+    try {
+      await c.hello();
+    } catch (e) {
+      await c.close(); // the caller gets no object to close (#2414)
+      throw e;
+    }
     return c;
   }
 
@@ -556,8 +564,9 @@ export class Client {
     }
   }
 
-  /** End the session by closing the input; returns the gateway's exit code. Over a socket there is no process: the
-   * socket is shut and the daemon's end of the session is awaited (up to 10 seconds), and the answer is 0. */
+  /** End the session by closing the input; returns the gateway's exit code (-1 when a signal ended it). A process still
+   * running 10 seconds later is killed. Over a socket there is no process: the socket is shut and the daemon's end of
+   * the session is awaited (up to 10 seconds), and the answer is 0. */
   async close(): Promise<number> {
     this.ended = true;
     this.writable.end();
@@ -565,13 +574,19 @@ export class Client {
       this.http.shut();
       return await this.exited;
     }
-    if (this.socket === null) return await this.exited;
-    const socket = this.socket;
-    const timer = setTimeout(() => socket.destroy(), 10_000);
+    const timer = setTimeout(() => this.abandon(), 10_000);
     try {
       return await this.exited;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** The other side did not end in time: destroy the socket, or kill the process and let go of its output, which a
+   * process it left behind can hold open (#2414). */
+  private abandon() {
+    this.socket?.destroy();
+    this.child?.kill("SIGKILL");
+    this.child?.stdout?.destroy();
   }
 }
