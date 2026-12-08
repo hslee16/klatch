@@ -1,0 +1,1 @@
+- `klatch admin audit`, `klatch act audit`, `klatch admin review-queue` and the header of `klatch review next` show bidi, zero-width and tag characters as `\u{..}` escapes, as message text is shown; a reviewer's deny reason could carry them into the audit (#2525).
