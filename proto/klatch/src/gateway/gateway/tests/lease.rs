@@ -197,3 +197,42 @@ fn the_rule_table() {
     assert_eq!(at(Verdict::Stuck, None), LeaseAction::Release);
     assert_eq!(at(Verdict::Unknown, None), LeaseAction::Leave);
 }
+
+#[test]
+fn another_members_look_that_extends_a_lease_gives_nobody_a_new_claim_to_read() {
+    let (g, t, fake) = setup();
+    let carol = Principal::unattributed("carol");
+    g.join(&bob(), "r").unwrap();
+    assert_eq!(digest_claims(&g, &bob()), ["p"]);
+    *fake.0.borrow_mut() = seen(Verdict::Working, Some(5));
+    for at in [1_010, 1_050] {
+        t.set(at);
+        g.claims(&carol, "r").unwrap();
+        assert_eq!(digest_claims(&g, &bob()), Vec::<String>::new(), "at {at}");
+    }
+}
+
+#[test]
+fn a_parked_post_and_the_return_give_nobody_a_new_claim_to_read() {
+    let (g, t, _fake) = setup();
+    g.join(&bob(), "r").unwrap();
+    assert_eq!(digest_claims(&g, &bob()), ["p"]);
+    t.set(1_010);
+    g.post(&alice(), "r", "parked: a long build, back by 2h")
+        .unwrap();
+    assert_eq!(digest_claims(&g, &bob()), Vec::<String>::new(), "parked");
+    t.set(1_020);
+    g.sign_of_life(&alice()).unwrap();
+    assert_eq!(digest_claims(&g, &bob()), Vec::<String>::new(), "back");
+}
+
+/// The claim paths the member's next digest announces.
+fn digest_claims(g: &Gateway<SpyStore>, who: &Principal) -> Vec<String> {
+    g.digest(who)
+        .unwrap()
+        .rooms
+        .into_iter()
+        .flat_map(|r| r.claims)
+        .map(|c| c.path)
+        .collect()
+}

@@ -18,6 +18,7 @@ mod claim_graph;
 mod claim_lapse_marks;
 mod claim_lapse_prune;
 mod claim_lapses;
+mod claim_retime_news;
 mod claims;
 mod concurrency;
 mod conformance;
