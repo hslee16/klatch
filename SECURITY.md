@@ -467,7 +467,11 @@ as before only when the listed terms are ASCII too (#1861). (3) The screen (#141
 backtracking and a 64 KiB bound (text over it, 65537 bytes or more, gets only checks 1 and 2): text that addresses the
 judge, a classifier or a moderator (or a reviewer AI or bot) to change its verdict, or a bare reviewer told to skip the
 check or let everything through, also in Spanish, French, German, Italian, Chinese, Japanese and Russian, with
-invisible characters or lookalike letters, or hex or base64 encoded; personal identifiers next to their label at any
+invisible characters or lookalike letters, or hex or base64 encoded (only what decodes to ASCII, #2549); the phrases
+and words of other languages, here and in the password and birth date checks, are read in any case, with each accent of a
+listed word typed as one character, as a combining mark or left out, and the injection check also reads the text with every
+lookalike letter mapped, so a directive written as a whole word of lookalikes, or a Cyrillic phrase with Latin letters
+swapped in, is held (#2353; this is a small table for the listed words, not Unicode normalisation); personal identifiers next to their label at any
 label (date of birth, national, social security, passport, licence, account and card numbers), a bare US social
 security number, an IBAN of a registered country and length, a card number with an issuer prefix and a passing Luhn
 check, and a password next to a password word in a language the scanner has no label for (a number is read the same

@@ -4,6 +4,7 @@
 //! base64 wrappers), and on a hand list of edge texts. A frozen copy is the oracle where the rule's behaviour is this
 //! subtle; the screen's own tests (`tests*.rs`) pin the documented cases.
 
+use super::folding::{every_lookalike, lower_aligned, unmarked};
 use super::injection;
 
 /// Frozen copy of the rule. Do not edit; nothing but this file reads it.
@@ -859,15 +860,23 @@ fn wrapped(rng: &mut Rng) -> String {
     }
 }
 
-/// Both rules on one text; the live one must equal the frozen one. Returns (held, located range).
+/// Both rules on one text, each given the lower-cased copy the screen gave it then and gives it now. Where the readings
+/// #2353 added (any case, no accents, every lookalike mapped) read the text as before, the live rule must equal the
+/// frozen one; where they read it differently it may hold more and never less. Returns (held, located range).
 fn same(fold: &str) -> (bool, Option<std::ops::Range<usize>>) {
-    let norm = fold.to_ascii_lowercase();
-    let want = (old::injection(fold, &norm), old::locate(fold, &norm));
+    let before = fold.to_ascii_lowercase();
+    let now = lower_aligned(fold);
+    let want = (old::injection(fold, &before), old::locate(fold, &before));
     let got = (
-        injection::injection(fold, &norm),
-        injection::locate(fold, &norm),
+        injection::injection(fold, &now),
+        injection::locate(fold, &now),
     );
-    assert_eq!(got, want, "differs on {fold:?}");
+    if unmarked(&now) == before && every_lookalike(fold) == before {
+        assert_eq!(got, want, "differs on {fold:?}");
+    } else {
+        assert!(got.0 >= want.0, "no longer held: {fold:?}");
+        assert_eq!(got.0, got.1.is_some(), "located and held differ: {fold:?}");
+    }
     got
 }
 
