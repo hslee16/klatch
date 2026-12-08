@@ -330,6 +330,23 @@ fn sealed_label(w: &World) -> Res {
         .ok,
         "a wrong code was accepted",
     )?;
+    // a well formed code that opens nothing of the label (here the store's own) is not taken (#2368)
+    let store_code = w
+        .admin(&["recovery"], "recovery")
+        .stdout
+        .lines()
+        .find(|l| l.starts_with("KLATCH-"))
+        .ok_or("no recovery code printed")?
+        .trim()
+        .to_string();
+    check(
+        !w.admin_typing(
+            &["recover", "--label", "private"],
+            &["recover", &store_code],
+        )
+        .ok && !keyfile.exists(),
+        "the store's code was taken for a label",
+    )?;
     let back = w.admin_typing(
         &["recover", "--label", "private"],
         &["recover", &label_code],
