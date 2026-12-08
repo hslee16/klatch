@@ -21,7 +21,7 @@ const PROMPT: Duration = Duration::from_secs(30);
 /// is open for writing, which Linux would answer with "Text file busy" when the script is run.
 fn gateway(h: &Home, body: &str) -> PathBuf {
     let path = h.0.join("gateway");
-    let status = Command::new("/bin/sh")
+    let status = Command::new("sh")
         .args([
             "-c",
             r#"printf '#!/bin/sh\n%s\n' "$1" > "$2" && chmod 700 "$2""#,
