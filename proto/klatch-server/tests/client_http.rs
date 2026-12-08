@@ -21,6 +21,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -562,4 +563,108 @@ fn a_refusal_that_is_not_a_full_inbox_is_an_error_and_is_not_retried() {
     let e = c.post(PostRequest::new("r", "hi")).unwrap_err();
     assert!(session_error(e).contains("500"));
     assert_eq!(stub.seen.lock().unwrap().posts.len(), 1);
+}
+
+/// A deadline or wait far longer than any test: only `close` can end what is bounded by it (#2476).
+const HOLD: Duration = Duration::from_secs(600);
+/// How long a test waits for the stub to see something.
+const SEEN: Duration = Duration::from_secs(30);
+
+/// What the stub of [`Stalls`] does with what the reconnect sends.
+#[derive(Clone, Copy, PartialEq)]
+enum Stall {
+    /// The new stream request is not answered.
+    Get,
+    /// The new stream request is answered 503.
+    Refuse,
+    /// The new stream is opened and the resubscribe posted on it is not answered.
+    Post,
+}
+
+/// A server with one good session: it answers the first stream and the first post (the subscribe), then ends that
+/// stream, and stalls the reconnect as [`Stall`] says. `held` says that the stalled request is here, `dropped` that the
+/// client dropped its connection.
+struct Stalls {
+    url: String,
+    end_stream: Sender<()>,
+    held: Receiver<()>,
+    dropped: Receiver<()>,
+}
+
+fn stalls(stall: Stall) -> Stalls {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (end_stream, end) = channel::<()>();
+    let (held_tx, held) = channel();
+    let (dropped_tx, dropped) = channel();
+    std::thread::spawn(move || {
+        let mut answers = Answers {
+            seen: Arc::new(Mutex::new(Seen::default())),
+            stream: None,
+            statuses: Vec::new().into_iter(),
+        };
+        // the stream, then the subscribe
+        for _ in 0..2 {
+            answers.serve(listener.accept().unwrap().0);
+        }
+        end.recv().unwrap();
+        if let Some(s) = answers.stream.take() {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+        if stall == Stall::Post {
+            answers.serve(listener.accept().unwrap().0);
+        }
+        let mut conn = listener.accept().unwrap().0;
+        let mut r = BufReader::new(conn.try_clone().unwrap());
+        read_head(&mut r).unwrap();
+        if stall == Stall::Refuse {
+            conn.write_all(b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+        }
+        held_tx.send(()).unwrap();
+        // the end of what the client sends, or a reset: it dropped the connection
+        let _ = std::io::copy(&mut r, &mut std::io::sink());
+        let _ = dropped_tx.send(());
+    });
+    Stalls {
+        url,
+        end_stream,
+        held,
+        dropped,
+    }
+}
+
+/// A subscribed client of a [`Stalls`] server whose stream has ended and whose reconnect has reached the stall.
+fn reconnecting(stall: Stall) -> (Client, Stalls) {
+    let s = stalls(stall);
+    let opts = HttpOptions::new()
+        .connect_timeout(HOLD)
+        .reconnect_delay(HOLD);
+    let mut c = Client::connect_http_with(&s.url, "w-1", "tok", &opts).unwrap();
+    c.subscribe("lobby", 0).unwrap();
+    s.end_stream.send(()).unwrap();
+    s.held.recv_timeout(SEEN).expect("the reconnect");
+    (c, s)
+}
+
+#[test]
+fn close_ends_a_stream_request_that_is_not_answered() {
+    let (c, s) = reconnecting(Stall::Get);
+    assert_eq!(c.close().unwrap(), 0);
+    s.dropped.recv_timeout(SEEN).expect("the request dropped");
+}
+
+#[test]
+fn close_ends_the_wait_between_two_reconnect_attempts() {
+    let (c, s) = reconnecting(Stall::Refuse);
+    // the refused attempt is over: the wait is next
+    s.dropped.recv_timeout(SEEN).expect("the attempt over");
+    assert_eq!(c.close().unwrap(), 0);
+}
+
+#[test]
+fn close_ends_a_resubscribe_that_is_not_answered() {
+    let (c, s) = reconnecting(Stall::Post);
+    assert_eq!(c.close().unwrap(), 0);
+    s.dropped.recv_timeout(SEEN).expect("the post dropped");
 }

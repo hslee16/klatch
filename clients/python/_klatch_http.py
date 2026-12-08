@@ -41,13 +41,17 @@ class _HttpTransport:
     one frame line exactly. The writer POSTs each line to `/v1/frames` with that header; the answer comes on the
     stream, as it does on the daemon's connection. When the stream ends without a `close()` (the server went away, a
     reset), the reader opens a new one, drops the `hello` of the new session and resubscribes every room that was
-    subscribed from the last `seq` seen in it, so the caller sees no gap and no repeat."""
+    subscribed from the last `seq` seen in it, so the caller sees no gap and no repeat. `shut()` ends whatever the
+    reader is waiting on during that (the stream request, the wait before the next attempt, a resubscribe's answer);
+    only a connect in progress runs to its end, bounded by `connect_timeout` (#2476)."""
 
     def __init__(self, target, patience):
         self.host, self.port, self.member, self.token = target.host, target.port, target.member, target.token
         self.connect_timeout = patience.connect_timeout
         self.reconnect_attempts, self.reconnect_delay = patience.reconnect_attempts, patience.reconnect_delay
         self.closed = False
+        self._closing = threading.Event()  # set by `shut()`: ends the wait before the next reconnect attempt
+        self._awaiting = None  # the socket of a request the reader awaits the answer of; `shut()` shuts it
         self.session = None
         self._conn = None
         self._stream = None
@@ -81,18 +85,32 @@ class _HttpTransport:
         try:
             conn.request("GET", "/v1/stream", headers={**self._headers(), "Accept": "text/event-stream"})
             sock = conn.sock  # the response closes the connection's reference to it; close() needs the socket itself
+            self._await(sock)
             resp = conn.getresponse()
             session = self._session_of(resp)
             sock.settimeout(None)  # heartbeats keep a healthy stream busy; close() unblocks the read
         except BaseException:
             conn.close()
             raise
+        finally:
+            self._answered()
         with self._lock:
             if not self.closed:  # `shut()` sets it before it takes the lock, so one of the two closes the stream
                 self._conn, self._stream, self.session = (conn, sock), resp, session
                 return
         self._drop(conn, sock)
         raise OSError("the session is closed")
+
+    def _await(self, sock):
+        """The reader is about to wait for an answer on `sock`: let `shut()` reach it. OSError once the session is closed."""
+        with self._lock:
+            if self.closed:
+                raise OSError("the session is closed")
+            self._awaiting = sock
+
+    def _answered(self):
+        with self._lock:
+            self._awaiting = None
 
     @staticmethod
     def _drop(conn, sock):
@@ -110,7 +128,7 @@ class _HttpTransport:
         stream = self._stream
         return stream.readline() if stream is not None else b""
 
-    def _post_once(self, body):
+    def _post_once(self, body, by_reader=False):
         """One POST of `body` to `/v1/frames`; the status the server answered."""
         conn = http.client.HTTPConnection(self.host, self.port, timeout=self.connect_timeout)
         try:
@@ -120,19 +138,23 @@ class _HttpTransport:
                 body=body,
                 headers={**self._headers(), "X-Klatch-Session": self.session or "", "Content-Type": "application/x-ndjson"},
             )
+            if by_reader:  # nobody else can end the reader's wait; a caller's post is the caller's own to wait for
+                self._await(conn.sock)
             resp = conn.getresponse()
             resp.read()
             return resp.status
         finally:
+            if by_reader:
+                self._answered()
             conn.close()
 
     def _inbox_full_and_worth_a_retry(self, status, attempt):
         return status == 429 and attempt < 39 and not self.closed
 
-    def post(self, text):
+    def post(self, text, by_reader=False):
         body = text.encode("utf-8")
         for attempt in range(40):
-            status = self._post_once(body)
+            status = self._post_once(body, by_reader)
             if status == 202:
                 return
             if not self._inbox_full_and_worth_a_retry(status, attempt):
@@ -202,20 +224,20 @@ class _HttpTransport:
                 return False
             try:
                 self.open_stream()
-                break
-            except (OSError, ProtocolError, ApiError):
-                time.sleep(self.reconnect_delay * (attempt + 1))
-        else:
-            return False
-        return True
+                return True
+            except (OSError, ProtocolError, ApiError, http.client.HTTPException):
+                pass
+            # outside the `except`: the error would keep the refused response, and so its connection, for the wait
+            self._closing.wait(self.reconnect_delay * (attempt + 1))
+        return False
 
     def resubscribe(self):
         for room, seq in list(self._subs.items()):
             self._rid += 1
             line = encode_line({"type": "request", "id": f"r{self._rid}", "method": "subscribe", "params": {"room": room, "from_seq": seq}})
             try:
-                self.post(line)
-            except OSError:
+                self.post(line, by_reader=True)
+            except (OSError, http.client.HTTPException):
                 return
 
     def _release(self):
@@ -226,6 +248,11 @@ class _HttpTransport:
 
     def shut(self):
         self.closed = True
+        self._closing.set()
+        with self._lock:
+            if self._awaiting is not None:
+                with contextlib.suppress(OSError):
+                    self._awaiting.shutdown(socket.SHUT_RDWR)  # the reader's read of the answer ends at once
         self._release()
 
 
