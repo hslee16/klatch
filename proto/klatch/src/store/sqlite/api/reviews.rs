@@ -34,10 +34,6 @@ impl ReviewStore for SqliteStore {
         self.waiting_crossing_count(requester)
     }
 
-    fn set_review_text(&self, id: i64, text: &str) -> Result<()> {
-        self.set_review_text_row(id, text)
-    }
-
     fn set_review_flag(&self, id: i64, note: &str) -> Result<()> {
         self.set_review_flag_row(id, note)
     }

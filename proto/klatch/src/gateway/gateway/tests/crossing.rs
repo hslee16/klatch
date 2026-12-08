@@ -838,3 +838,70 @@ fn the_requester_of_a_sealed_looking_crossing_is_told_it_was_blocked() {
     );
     assert!(!format!("{mine:?}").contains("klatch-sealed"), "{mine:?}");
 }
+
+/// #2503: two reviewers on one file, each its own connection. The other one does everything it does before its verdict
+/// write, then the first records its verdict, then the other's write arrives late and loses.
+#[test]
+fn the_released_text_is_the_winning_verdicts_own_whatever_a_losing_redaction_wrote() {
+    use crate::store::{SqliteStore, insecure_test_key};
+    use std::sync::mpsc;
+    use std::time::Duration;
+    const WAIT: Duration = Duration::from_secs(30);
+    for (winner, released, kept) in [
+        (
+            Verdict::Redact("the plan is [winner]".into()),
+            "the plan is [winner]",
+            "the plan is [winner]",
+        ),
+        (Verdict::Allow, "the plan is blue", ""),
+    ] {
+        let path = crate::store::test_dir::temp_db("redaction-race");
+        let open = {
+            let path = path.to_path_buf();
+            move || SqliteStore::open_with_timeout(&path, &insecure_test_key(), WAIT).unwrap()
+        };
+        let g = Gateway::new(SpyStore::over(open()), FixedClock(1_000), AllowAll);
+        g.store
+            .policy_set("label:vault", Some("private"), 100)
+            .unwrap();
+        for name in ["alice", "rev", "rev2"] {
+            g.admin_set_clearance(&admin(), name, "private").unwrap();
+        }
+        g.join(&alice(), "vault").unwrap();
+        g.post(&alice(), "vault", "the plan is blue").unwrap();
+        g.join(&alice(), "open").unwrap();
+        g.join(&bob(), "open").unwrap();
+        g.admin_set_reviewer(&admin(), "rev", true).unwrap();
+        g.admin_set_reviewer(&admin(), "rev2", true).unwrap();
+        let id = g.request_crossing(&alice(), "vault", 1, "open").unwrap();
+
+        let (at_write, other_at_write) = mpsc::channel::<()>();
+        let (first_done, go) = mpsc::channel::<()>();
+        let (spawned, handle) = mpsc::channel();
+        let open_other = open.clone();
+        *g.store.before_verdict_write.borrow_mut() = Some(Box::new(move |_| {
+            let other = std::thread::spawn(move || {
+                let g = Gateway::new(SpyStore::over(open_other()), FixedClock(1_000), AllowAll);
+                *g.store.before_verdict_write.borrow_mut() = Some(Box::new(move |_| {
+                    at_write.send(()).unwrap();
+                    go.recv_timeout(WAIT).unwrap();
+                }));
+                let mine = Verdict::Redact("the plan is [loser]".into());
+                g.review_verdict(&Principal::unattributed("rev2"), id, &mine)
+            });
+            other_at_write.recv_timeout(WAIT).unwrap();
+            spawned.send(other).unwrap();
+        }));
+        g.review_verdict(&rev(), id, &winner).unwrap();
+        first_done.send(()).unwrap();
+        let lost = handle.recv_timeout(WAIT).unwrap().join().unwrap();
+
+        assert!(is_invalid(lost), "the late verdict is refused");
+        assert_eq!(bob_sees(&g), vec![released], "{winner:?}");
+        let row = &g.store.reviews(10).unwrap()[0];
+        assert_eq!(
+            (row.verdict.as_str(), row.redacted.as_str()),
+            (winner.word(), kept)
+        );
+    }
+}
