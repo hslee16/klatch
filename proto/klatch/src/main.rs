@@ -386,7 +386,11 @@ fn failure_line(e: &anyhow::Error, event: &str) -> String {
     if is_read_only(e) {
         return READ_ONLY_NOTICE.to_string();
     }
-    let why = failure_reason(&e.root_cause().to_string());
+    // a hook that could not tell who it is because of its input names that cause (#2384)
+    let why = match e.downcast_ref::<klatch::member::Unreadable>() {
+        Some(input) => input.why(),
+        None => failure_reason(&e.root_cause().to_string()),
+    };
     if event == "PreToolUse" {
         return format!(
             "[klatch] could not check claims ({why}); this call was not checked against other members' claims"
@@ -836,6 +840,7 @@ fn run_direct(
         stdin_session: caller.stdin_session.as_deref(),
         discovered: caller.session.is_some(),
         stdin: caller.stdin.as_ref(),
+        unreadable: caller.unreadable_input,
     };
     run(&ctx, cmd)
 }

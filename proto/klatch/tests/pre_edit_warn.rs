@@ -258,11 +258,15 @@ fn a_broken_store_fails_open_with_a_visible_line_and_never_blocks() {
 #[test]
 fn input_that_is_not_a_tool_call_prints_nothing_and_never_panics() {
     let (h, _p) = world();
-    for stdin in ["", "not json", "{}", "[1]", r#"{"tool_name":7}"#] {
+    for stdin in ["", "{}", "[1]", r#"{"tool_name":7}"#] {
         let o = pre_with(&h, "bob", stdin, WARN);
         assert_eq!(o.status.code(), Some(0), "{stdin:?}");
         assert!(o.stdout.is_empty(), "{stdin:?}");
     }
+    // input that cannot be read at all is said to be unchecked, and still blocks nothing (#2384)
+    let o = pre_with(&h, "bob", "not json", WARN);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(stdout(&o).contains("not valid JSON"), "{}", stdout(&o));
 }
 
 #[test]

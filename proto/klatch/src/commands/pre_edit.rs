@@ -159,6 +159,7 @@ mod tests {
             stdin_session: None,
             discovered: false,
             stdin: Some(&input),
+            unreadable: None,
         };
         assert!(pre_edit(&ctx, true).is_err());
     }

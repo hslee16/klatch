@@ -85,6 +85,8 @@ pub(crate) struct Ctx<'a> {
     pub discovered: bool,
     /// The whole input of a hook (a tool call for `PreToolUse`).
     pub stdin: Option<&'a serde_json::Value>,
+    /// Why the hook's input could not be read, when it could not; `stdin` then holds only its top-level ids (#2384).
+    pub unreadable: Option<klatch::member::Unreadable>,
 }
 
 /// Dispatch one command through any transport. Each family of commands has its own handler.
