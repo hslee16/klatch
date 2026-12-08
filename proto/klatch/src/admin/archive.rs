@@ -3,7 +3,7 @@
 use super::keys::KeyCtx;
 use super::route::ArchiveAct;
 use super::*;
-use klatch::domain::shown_path;
+use klatch::domain::{shown, shown_path};
 use klatch::keys::Key;
 use std::path::{Path, PathBuf};
 
@@ -20,12 +20,17 @@ fn archive_dir(db: &Path) -> PathBuf {
     db.with_file_name("archive")
 }
 
-/// DAYS as a whole number of at least 1.
+/// The longest retention that can be set: a hundred years. `off` keeps messages for good.
+const MAX_RETENTION_DAYS: i64 = 36_500;
+
+/// DAYS as a whole number from 1 to `MAX_RETENTION_DAYS`.
 fn parse_days(days: &str) -> Result<i64> {
     days.parse()
         .ok()
-        .filter(|n| *n >= 1)
-        .ok_or_else(|| anyhow::anyhow!("days must be a whole number of at least 1, or off"))
+        .filter(|n| (1..=MAX_RETENTION_DAYS).contains(n))
+        .ok_or_else(|| {
+            anyhow::anyhow!("days must be a whole number from 1 to {MAX_RETENTION_DAYS}, or off")
+        })
 }
 
 fn retention(ctx: &KeyCtx, room: &str, days: &str) -> Result<()> {
@@ -84,14 +89,36 @@ pub(super) fn archived_line(room: &str, n: usize, file: &Path) -> String {
     format!("{room}: archived {n} messages to {}", shown_path(file))
 }
 
-/// The days of retention for a room: its own setting, else the `*` one.
+/// The days of retention for a room: its own setting, else the `*` one. A stored value outside the range `retention`
+/// accepts (an older build or an import could leave one) is an error, never a number to archive by (#2373).
 fn retention_days(store: &SqliteStore, room: &str) -> Result<Option<i64>> {
-    let own = store.policy_get(&format!("retention:{room}"))?;
-    let days = match own {
-        Some(d) => Some(d),
-        None => store.policy_get("retention:*")?,
+    let (of, stored) = match store.policy_get(&format!("retention:{room}"))? {
+        Some(d) => (room, Some(d)),
+        None => ("*", store.policy_get("retention:*")?),
     };
-    Ok(days.and_then(|d| d.parse::<i64>().ok()))
+    let Some(stored) = stored else {
+        return Ok(None);
+    };
+    if let Ok(n) = parse_days(&stored) {
+        return Ok(Some(n));
+    }
+    let arg = if of == "*" { "'*'" } else { of };
+    bail!(
+        "the stored retention \"{}\" of {} is not a number of days from 1 to {MAX_RETENTION_DAYS}; nothing was \
+         archived; set it again: klatch admin retention {} <days>",
+        shown(&stored),
+        shown(of),
+        shown(arg)
+    )
+}
+
+/// The time before which a message is older than `days` at `at`; never a wrapped number, and never `at` or later.
+fn cutoff(at: i64, days: i64) -> Result<i64> {
+    Some(days)
+        .filter(|n| *n >= 1)
+        .and_then(|n| n.checked_mul(86_400))
+        .and_then(|secs| at.checked_sub(secs))
+        .ok_or_else(|| anyhow::anyhow!("the days of retention are out of range"))
 }
 
 /// A character a file name may keep.
@@ -128,11 +155,11 @@ struct ArchiveRun<'a> {
 impl ArchiveRun<'_> {
     /// Archive one room's messages older than `days` into a file of its own.
     fn archive_room(&mut self, room: &str, days: i64) -> Result<()> {
+        let before = cutoff(self.at, days)?;
         ensure_private_dir(&self.dir)?;
         let file = self
             .dir
             .join(format!("{}-{}.db", safe_file_stem(room), self.at));
-        let before = self.at - days * 86_400;
         match self.store.archive_before(room, before, &file, &self.key) {
             Ok(n) => {
                 if n > 0 {
@@ -170,6 +197,28 @@ impl ArchiveRun<'_> {
     }
 }
 
+/// The rooms to archive with their days, all read before any is moved, so a bad setting stops the whole run. A room
+/// with no retention is skipped under `--all-rooms` and an error when it was named.
+fn due_rooms(
+    store: &SqliteStore,
+    rooms: Vec<String>,
+    all_rooms: bool,
+) -> Result<Vec<(String, i64)>> {
+    let mut due = Vec::new();
+    for r in rooms {
+        match retention_days(store, &r)? {
+            Some(days) => due.push((r, days)),
+            None if all_rooms => {}
+            None => bail!(
+                "{} has no retention; set one first: klatch admin retention {} <days>",
+                shown(&r),
+                shown(&r)
+            ),
+        }
+    }
+    Ok(due)
+}
+
 fn archive(ctx: &KeyCtx, room: Option<String>, all_rooms: bool) -> Result<()> {
     let store = custody::open_store(ctx.db)?;
     let key = ctx.key_or("this store has no key yet; nothing to archive")?;
@@ -187,12 +236,8 @@ fn archive(ctx: &KeyCtx, room: Option<String>, all_rooms: bool) -> Result<()> {
         store,
         key,
     };
-    for r in rooms {
-        match retention_days(&run.store, &r)? {
-            Some(days) => run.archive_room(&r, days)?,
-            None if all_rooms => {}
-            None => bail!("{r} has no retention; set one first: klatch admin retention {r} <days>"),
-        }
+    for (r, days) in due_rooms(&run.store, rooms, all_rooms)? {
+        run.archive_room(&r, days)?;
     }
     run.finish()
 }
@@ -382,7 +427,7 @@ mod tests {
             made: Vec::new(),
         };
         run.archive_room("lobby", 1).unwrap();
-        run.archive_room("young", 100_000).unwrap();
+        run.archive_room("young", 36_500).unwrap();
         assert_eq!((run.total, run.made.len()), (2, 1));
         let newer = Key::generate().unwrap();
         run.store.rekey(&newer).unwrap();
@@ -445,5 +490,24 @@ mod tests {
         assert_eq!(parse_days("7").unwrap(), 7);
         assert!(parse_days("0").is_err());
         assert!(parse_days("x").is_err());
+    }
+
+    #[test]
+    fn retention_days_stop_at_a_century() {
+        assert_eq!(parse_days("1").unwrap(), 1);
+        assert_eq!(parse_days("36500").unwrap(), 36_500);
+        for over in ["36501", "200000000000000", "9223372036854775807", "-1"] {
+            assert!(parse_days(over).is_err(), "{over}");
+        }
+    }
+
+    #[test]
+    fn a_cutoff_that_does_not_fit_is_an_error_and_never_wraps() {
+        assert_eq!(cutoff(100_000, 1).unwrap(), 13_600);
+        assert!(cutoff(100_000, i64::MAX).is_err());
+        assert!(cutoff(100_000, 200_000_000_000_000).is_err());
+        assert!(cutoff(i64::MIN, 1).is_err());
+        assert!(cutoff(100_000, 0).is_err());
+        assert!(cutoff(100_000, -5).is_err());
     }
 }
