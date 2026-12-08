@@ -3,7 +3,7 @@
 use super::keys::KeyCtx;
 use super::route::ArchiveAct;
 use super::*;
-use klatch::domain::shown_path;
+use klatch::domain::{shown, shown_path};
 use klatch::keys::Key;
 use std::path::{Path, PathBuf};
 
@@ -99,16 +99,17 @@ fn retention_days(store: &SqliteStore, room: &str) -> Result<Option<i64>> {
     let Some(stored) = stored else {
         return Ok(None);
     };
-    match parse_days(&stored) {
-        Ok(n) => Ok(Some(n)),
-        Err(e) => {
-            let arg = if of == "*" { "'*'" } else { of };
-            bail!(
-                "the stored retention {stored:?} of {of} is not usable ({e}); nothing was archived; set it again: \
-                 klatch admin retention {arg} <days>"
-            )
-        }
+    if let Ok(n) = parse_days(&stored) {
+        return Ok(Some(n));
     }
+    let arg = if of == "*" { "'*'" } else { of };
+    bail!(
+        "the stored retention \"{}\" of {} is not a number of days from 1 to {MAX_RETENTION_DAYS}; nothing was \
+         archived; set it again: klatch admin retention {} <days>",
+        shown(&stored),
+        shown(of),
+        shown(arg)
+    )
 }
 
 /// The time before which a message is older than `days` at `at`; never a wrapped number, and never `at` or later.
@@ -117,7 +118,7 @@ fn cutoff(at: i64, days: i64) -> Result<i64> {
         .filter(|n| *n >= 1)
         .and_then(|n| n.checked_mul(86_400))
         .and_then(|secs| at.checked_sub(secs))
-        .ok_or_else(|| anyhow::anyhow!("{days} days of retention is out of range"))
+        .ok_or_else(|| anyhow::anyhow!("the days of retention are out of range"))
 }
 
 /// A character a file name may keep.
@@ -208,7 +209,11 @@ fn due_rooms(
         match retention_days(store, &r)? {
             Some(days) => due.push((r, days)),
             None if all_rooms => {}
-            None => bail!("{r} has no retention; set one first: klatch admin retention {r} <days>"),
+            None => bail!(
+                "{} has no retention; set one first: klatch admin retention {} <days>",
+                shown(&r),
+                shown(&r)
+            ),
         }
     }
     Ok(due)
