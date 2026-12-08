@@ -335,3 +335,9 @@ fn the_key_type_wipes_and_compares_through_audited_crates() {
         "the key is not compared in constant time by an audited crate"
     );
 }
+
+#[test]
+fn the_later_lines_of_a_literal_in_test_code_define_nothing() {
+    let text = "#[cfg(test)]\nmod tests {\n    const S: &str = \"\nfn encrypt(x: u8)\nconst SBOX\n\";\n}\n";
+    assert_eq!(home_grown_lines(text), Vec::<(usize, String)>::new());
+}
