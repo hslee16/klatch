@@ -179,6 +179,20 @@ fn the_session_reader_ends_quietly_when_the_session_stops_listening_mid_stream()
 }
 
 #[test]
+fn a_session_reader_waiting_on_a_full_queue_ends_when_the_session_stops_listening() {
+    // More input than the queue holds (#2396): the reader may be waiting in `send` when the session drops its end.
+    explore(|| {
+        let lines = crate::session::INPUT_QUEUE as u64 + 2;
+        let (rx, reader) = crate::session::spawn_reader(ack_lines(lines));
+        assert!(rx.recv().expect("the first frame arrives").is_ok());
+        drop(rx);
+        reader
+            .join()
+            .expect("the reader thread panicked when nobody was listening");
+    });
+}
+
+#[test]
 fn the_client_reader_ends_quietly_when_the_receiver_is_gone() {
     // The client dropped its receiver (the connection is closing) while the reader still has frames to send.
     explore(|| {
