@@ -64,6 +64,12 @@ pub trait Backend {
     ) -> Vec<ServerFrame> {
         self.handle(who, call)
     }
+    /// Whether a `join` of `room` asks the joiner's harness about `wake`, which takes a probe a server runs before it
+    /// hands the join over (#2385). The default says no: nothing is probed, and an unmeasured harness meets no `wake`
+    /// requirement.
+    fn join_asks_wake(&self, _room: &str) -> bool {
+        false
+    }
     /// `handle_as` for a look that may be cancelled through `canceller()` under `call.id` (#1562). The default cannot be
     /// interrupted: it runs the call to its end and is never `Cancelled`, which agrees with the default `canceller`.
     fn handle_cancellable(
@@ -127,6 +133,13 @@ impl<S: Store> Backend for Gateway<S> {
         harness: Option<&dyn crate::harness::Harness>,
     ) -> Vec<ServerFrame> {
         handle(self, who, call, harness)
+    }
+    fn join_asks_wake(&self, room: &str) -> bool {
+        // an unreadable requirement refuses the join whatever the harness says, so it asks nothing
+        self.room_requirement(room)
+            .ok()
+            .flatten()
+            .is_some_and(|req| req.caps.contains(&crate::harness::Capability::Wake))
     }
     fn first_post_unread(&self, who: &Principal, room: &str) -> Result<usize> {
         Gateway::first_post_unread(self, who, room)

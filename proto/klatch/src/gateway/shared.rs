@@ -30,6 +30,9 @@ mod cancel;
 /// Makes the harness a connection's `join` is judged by. Called on the owner thread, so the harness need not be `Send`.
 type HarnessMaker = Arc<dyn Fn() -> Box<dyn crate::harness::Harness> + Send + Sync>;
 
+/// Asks the coding agent on this machine for its version (it may take seconds, so never run on the owner thread).
+type VersionProbe = fn() -> crate::harness::Support;
+
 /// What the owner runs for one request: given the transport bound to the request's principal, do the call and send
 /// the answer back.
 type Run = Box<dyn FnOnce(&dyn Transport) + Send>;
@@ -209,6 +212,7 @@ impl SharedGateway {
         SharedBackend {
             gateway: self.clone(),
             harness: None,
+            claude_code: None,
             inflight: Arc::default(),
         }
     }
@@ -275,6 +279,8 @@ impl SharedGateway {
 pub struct SharedBackend {
     gateway: SharedGateway,
     harness: Option<HarnessMaker>,
+    /// The version probe of a Claude Code connection (`with_claude_code`).
+    claude_code: Option<VersionProbe>,
     inflight: Arc<cancel::InFlight>,
 }
 
@@ -283,6 +289,7 @@ impl Clone for SharedBackend {
         Self {
             gateway: self.gateway.clone(),
             harness: self.harness.clone(),
+            claude_code: self.claude_code,
             // Call ids belong to one connection: two connections may both have a request "1", so a clone never shares
             // the registry a cancel looks in.
             inflight: Arc::default(),
@@ -299,7 +306,42 @@ impl SharedBackend {
         make: impl Fn() -> Box<dyn crate::harness::Harness> + Send + Sync + 'static,
     ) -> Self {
         self.harness = Some(Arc::new(make));
+        self.claude_code = None;
         self
+    }
+
+    /// `with_harness` for a connection whose edge verified Claude Code, whose `wake` level takes a version probe
+    /// (#2385). `probe` runs on the connection's own thread, and only for a `join` of a room that requires `wake`; the
+    /// owner thread is handed its answer and starts nothing, so a slow `claude` holds up only that join.
+    pub fn with_claude_code(mut self, probe: fn() -> crate::harness::Support) -> Self {
+        self.claude_code = Some(probe);
+        self
+    }
+
+    /// The harness that judges `call`. A requirement set between the look and the join finds an unmeasured harness,
+    /// which refuses (fail closed); the next join probes.
+    fn harness_for(&self, call: &Call) -> Option<HarnessMaker> {
+        let Some(probe) = self.claude_code else {
+            return self.harness.clone();
+        };
+        let room = (call.method == "join")
+            .then(|| call.value.get("room")?.as_str().map(str::to_owned))
+            .flatten();
+        let asks_wake = room.is_some_and(|room| {
+            self.gateway
+                .call_backend(move |b| b.join_asks_wake(&room))
+                .unwrap_or(false)
+        });
+        let support = if asks_wake {
+            probe()
+        } else {
+            crate::harness::Support::Unknown(
+                "claude --version was not run for this join; try it again".into(),
+            )
+        };
+        Some(Arc::new(move || {
+            Box::new(crate::harness::ClaudeCode::new(support.clone()))
+        }))
     }
 
     /// A request of the session loop: the frames that answer it, or the one failure frame when the owner is gone.
@@ -357,9 +399,10 @@ impl Backend for SharedBackend {
         let id = call.id.clone();
         let who = who.clone();
         let keyed = who.clone();
+        let harness = self.harness_for(&call);
         let frames = self
             .gateway
-            .call_backend_as((Some(&keyed), &self.harness), move |b, h| {
+            .call_backend_as((Some(&keyed), &harness), move |b, h| {
                 b.handle_as(&who, call, h)
             });
         // any request may have stored something: a waiting session's change token moves after it
