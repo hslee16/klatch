@@ -407,3 +407,46 @@ fn a_recorded_exchange_replayed_while_its_credential_is_live_is_accepted_again()
     assert_eq!(answer(&second, "p1").unwrap()["ok"], false);
     assert_eq!(bodies_of(&h), vec!["said once".to_string()]);
 }
+
+/// The next `response` with `id` on an open connection, other frames skipped.
+fn response_on(r: &mut BufReader<UnixStream>, id: &str) -> serde_json::Value {
+    loop {
+        let mut line = String::new();
+        assert!(r.read_line(&mut line).unwrap() > 0, "closed before {id}");
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        if v["type"] == "response" && v["id"] == id {
+            return v;
+        }
+    }
+}
+
+#[test]
+fn an_open_connection_stays_refused_after_its_credential_is_revoked_and_reissued() {
+    // the daemon has no connection age limit, so nothing else would end this session (#2344)
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let h = home();
+    let token = issue_credential(&h, "w-1");
+    let mut out = UnixStream::connect(h.socket()).unwrap();
+    out.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let mut read = BufReader::new(out.try_clone().unwrap());
+    out.write_all(&recorded_exchange("w-1", &token, "the original"))
+        .unwrap();
+    assert_eq!(response_on(&mut read, "i1")["ok"], true);
+    assert_eq!(response_on(&mut read, "p1")["ok"], true);
+
+    let store = klatch::member::custody::open_store(&klatch::member::db_path().unwrap()).unwrap();
+    let gateway =
+        klatch::gateway::Gateway::new(store, klatch::member::CliClock, klatch::gateway::AllowAll);
+    gateway
+        .admin_revoke_credential(&klatch::domain::Principal::unattributed("launcher"), "w-1")
+        .unwrap();
+    drop(gateway);
+    let _new = issue_credential(&h, "w-1");
+
+    let post = serde_json::json!({"v":1,"type":"request","id":"p2","method":"post",
+        "params":{"room":"r","body":"from the old connection"}});
+    writeln!(out, "{post}").unwrap();
+    let answer = response_on(&mut read, "p2");
+    assert_eq!(answer["ok"], false, "{answer}");
+    assert_eq!(bodies_of(&h), vec!["the original".to_string()]);
+}

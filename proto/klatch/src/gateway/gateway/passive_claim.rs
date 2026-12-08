@@ -115,6 +115,7 @@ impl<S: Store> Gateway<S> {
     /// Returns how many were live.
     pub fn release_passive_claims(&self, who: &Principal) -> Result<usize> {
         check_member(who)?;
+        self.check_not_replaced(who)?;
         self.store.release_passive_claims(&who.member, self.now())
     }
 }

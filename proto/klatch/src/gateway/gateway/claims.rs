@@ -190,6 +190,7 @@ impl<S: Store> Gateway<S> {
     /// Release every claim the caller holds, in every room (its session ended, #277). Only ever the caller's own.
     pub fn release_all(&self, who: &Principal) -> Result<usize> {
         check_member(who)?;
+        self.check_not_replaced(who)?;
         self.store.release_member_claims(&who.member, self.now())
     }
 

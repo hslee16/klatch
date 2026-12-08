@@ -94,8 +94,11 @@ impl<S: Store> Gateway<S> {
     pub fn record_hook_run(&self, who: &Principal, event: &str, bytes: usize) -> Result<()> {
         check_member(who)?;
         check_event_name(event)?;
-        // the end of a session may record itself after its credential idled out; no other event may (#835)
-        if event != "SessionEnd" {
+        // the end of a session may record itself after its credential idled out; no other event may (#835), and not
+        // once another credential took its place (#2344)
+        if event == "SessionEnd" {
+            self.check_not_replaced(who)?;
+        } else {
             // every other hook event proves the session is alive, so it renews the credential (#1027)
             self.check_own_record_live_and_renew(who)?;
         }
