@@ -8,6 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
+mod scan_common;
+use scan_common::net_scan;
+
 fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
@@ -36,9 +39,10 @@ fn sources() -> Vec<(String, String)> {
     read_all(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), "rs")
 }
 
-/// The text of a source file before its `#[cfg(test)]` module, so test fixtures are not routes.
-fn non_test(text: &str) -> &str {
-    text.split("#[cfg(test)]").next().unwrap_or(text)
+/// The shipped code of a source file, comments blanked: only what a `#[cfg(test)]` gates is left out, so a test fixture
+/// is not a route and the code after a test-only item is still read (#2470). Line numbers hold.
+fn non_test(text: &str) -> String {
+    net_scan::shipped_code(&net_scan::strip_comments(text))
 }
 
 /// The first `"/path"` string literal of a line, if it has one.
@@ -282,6 +286,21 @@ fn the_identity_audit_catches_a_second_reader_of_the_peer_address_by_mutation() 
     assert!(read_count_problem("src/other.rs", "a.peer_addr()").is_some());
 }
 
+/// What a file that is handed header names only may not name.
+const NOT_NAME_ONLY: &[&str] = &[
+    "Head", ".header(", ".headers", "println", "write!", "Request",
+];
+
+/// The names of `NOT_NAME_ONLY` the shipped code of `text` spells.
+fn forwarded_problems(text: &str) -> Vec<&'static str> {
+    let code = non_test(text);
+    NOT_NAME_ONLY
+        .iter()
+        .copied()
+        .filter(|banned| code.contains(banned))
+        .collect()
+}
+
 /// The one file that may spell the forwarded names counts them (#110): it is handed header names only, so it cannot read,
 /// store or log a value. Its non-test text names no header type, no value accessor and no output.
 #[test]
@@ -290,19 +309,56 @@ fn the_forwarded_header_counter_is_handed_names_and_never_a_value() {
         .into_iter()
         .find(|(f, _)| f.ends_with("src/forwarded.rs"))
         .expect("src/forwarded.rs");
-    for banned in [
-        "Head", ".header(", ".headers", "println", "write!", "Request",
-    ] {
-        assert!(
-            !non_test(&text).contains(banned),
-            "src/forwarded.rs must stay name-only, but names {banned}"
-        );
-    }
+    let named = forwarded_problems(&text);
+    assert!(
+        named.is_empty(),
+        "src/forwarded.rs must stay name-only, but names {named:?}"
+    );
     // and its caller passes names, not pairs
     let (_, http) = sources()
         .into_iter()
         .find(|(f, _)| f.ends_with("src/wire_http.rs"))
         .unwrap();
-    let squeezed: String = http.split_whitespace().collect();
+    let squeezed: String = non_test(&http).split_whitespace().collect();
     assert!(squeezed.contains("forwarded.note(head.headers.iter().map(|(n,_)|n.as_str()))"));
+}
+
+/// Items a `#[cfg(test)]` gates, or that only name it, each followed in a planted file by shipped code (#2470).
+const TEST_ONLY_ITEMS: &[&str] = &[
+    "#[cfg(test)]\nconst N: u8 = 1;\n",
+    "#[cfg(test)]\nuse a::b;\n",
+    "#[cfg(test)]\nmod x_tests;\n",
+    "#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n",
+    "struct S {\n    #[cfg(test)]\n    looks: u64,\n}\n",
+    "// a comment that only names #[cfg(test)]\n",
+];
+
+#[test]
+fn a_route_after_a_test_only_item_is_found() {
+    for item in TEST_ONLY_ITEMS {
+        let text = format!(
+            "{item}pub const LATE_PATH: &str = \"/late\";\nfn f() {{ match r {{ (\"GET\", \"/arm\") => (), _ => () }} }}\n"
+        );
+        assert_eq!(routes_in(&text), ["/late", "/arm"], "after {item:?}");
+    }
+}
+
+#[test]
+fn a_value_accessor_after_a_test_only_item_is_found_in_the_name_counter() {
+    for item in TEST_ONLY_ITEMS {
+        let text = format!("{item}fn leak(h: &Head) {{ println!(); }}\n");
+        assert_eq!(
+            forwarded_problems(&text),
+            ["Head", "println"],
+            "after {item:?}"
+        );
+    }
+}
+
+#[test]
+fn what_a_test_only_item_gates_or_a_comment_says_is_not_read() {
+    let text = "// (\"GET\", \"/said\") of a Request\n#[cfg(test)]\nmod tests {\n    // (\"GET\", \"/noted\") with a Head\n    \
+                pub const T_PATH: &str = \"/test\";\n    fn t() { println!(); }\n}\n";
+    assert!(routes_in(text).is_empty(), "{:?}", routes_in(text));
+    assert!(forwarded_problems(text).is_empty());
 }
