@@ -1,0 +1,5 @@
+A lease klatch moves is not news to other members (#2382; no schema or wire change; 2026-12-08). A digest announces a claim whose expiry differs from the one the reader was last shown (`claims_seen`). Item 52 moved that record with a renewal, but a liveness lease extension (item 47, written on almost every `claim`, `claims` or `who` by anyone), a park (item 46) and the cut back at unpark did not, so every held claim was listed as new again to every other member. Now the three move the record with the claim, in the same transaction.
+
+   Only a record that showed the claim's expiry as it was just before the move follows it. A new claim, a claim made again or a lease cut short that a reader has not had yet is therefore still told.
+
+   Still announced: a claim made or made again by its holder, a release or lapse, and a lease the probe cuts short because the holder's process is gone (it ends sooner than the reader was told; the cut happens once). Not announced: the longer time a park holds a claim (the `parked:` post and the board say the member is away and for how long) and the cut back on return.

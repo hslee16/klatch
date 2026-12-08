@@ -1,0 +1,1 @@
+- Held claims are no longer listed again as new in other members' digests when klatch itself moves their expiry: a liveness lease extension, a `parked:` post or Stop-hook park, and the cut back when the holder returns (#2382). A lease cut short because the holder's process is gone is still told once.
