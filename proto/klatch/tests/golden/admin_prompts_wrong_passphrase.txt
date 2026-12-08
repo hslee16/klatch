@@ -250,7 +250,7 @@ Error: wrong passphrase; nothing was done
 
 ### $ klatch admin reset-passphrase
 recovery code: 
-Error: wrong passphrase; nothing was done
+Error: wrong recovery code; nothing was done
 (ended: refused)
 
 ### $ klatch admin unlock-window 60

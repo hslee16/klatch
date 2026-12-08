@@ -323,8 +323,9 @@ pub fn read_recovery_code() -> Result<Zeroizing<String>, ProofError> {
     read_private_line(
         "recovery code (typed, not shown)",
         "no recovery code was read from standard input; give it as one line on standard input (`klatch admin recover < code-file`) or run the command in a terminal and type it when asked",
-        ProofError::Wrong,
+        ProofError::WrongCode,
     )
+    .map_err(ProofError::at_a_code_prompt)
 }
 
 /// The scrub term for `admin scrub-add` (#2269): private text, never an argument, read the way the recovery code is (a

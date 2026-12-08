@@ -65,8 +65,10 @@ pub enum ProofError {
     Aborted,
     /// Too many wrong attempts: wait this many seconds.
     Locked(i64),
-    /// Wrong, or empty.
+    /// A wrong or empty passphrase.
     Wrong,
+    /// A recovery code that was refused: the same text whatever was wrong with it (#2551).
+    WrongCode,
     /// A new passphrase that is not acceptable, or the two typed did not match.
     Rejected(String),
     /// The store failed.
@@ -93,6 +95,7 @@ impl std::fmt::Display for ProofError {
                 write!(f, "too many wrong passphrases; try again in {s} seconds")
             }
             ProofError::Wrong => write!(f, "wrong passphrase; nothing was done"),
+            ProofError::WrongCode => write!(f, "wrong recovery code; nothing was done"),
             ProofError::Rejected(why) => write!(f, "{why}"),
             ProofError::Store(e) => write!(f, "{e}"),
         }
@@ -100,6 +103,17 @@ impl std::fmt::Display for ProofError {
 }
 
 impl std::error::Error for ProofError {}
+
+impl ProofError {
+    /// The same refusal at a prompt for a recovery code: the terminal refuses an entry (too long, not UTF-8) as
+    /// `Wrong` without knowing what it asked for (#2551).
+    fn at_a_code_prompt(self) -> Self {
+        match self {
+            ProofError::Wrong => ProofError::WrongCode,
+            other => other,
+        }
+    }
+}
 
 impl From<crate::domain::Error> for ProofError {
     fn from(e: crate::domain::Error) -> Self {
@@ -449,7 +463,9 @@ pub fn reset<S: PolicyStore + ?Sized>(
         );
         return Err(ProofError::Locked(wait));
     }
-    let typed = prompt.secret("recovery code")?;
+    let typed = prompt
+        .secret("recovery code")
+        .map_err(ProofError::at_a_code_prompt)?;
     let at = opened.after_prompt();
     let count = match limit::charge(store, &term, at.unix)? {
         Ok(c) => c,
@@ -470,7 +486,7 @@ pub fn reset<S: PolicyStore + ?Sized>(
             &format!("failures={count} terminal={term}"),
             at.unix,
         );
-        return Err(ProofError::Wrong);
+        return Err(ProofError::WrongCode);
     }
     let new = ask_new(prompt)?;
     let v = Verifier::create(&new, verifier::CURRENT).map_err(ProofError::Store)?;
@@ -515,7 +531,7 @@ fn note_if_wrong(
     db: &std::path::Path,
     proved: Result<AdminProof, ProofError>,
 ) -> Result<AdminProof, ProofError> {
-    if matches!(proved, Err(ProofError::Wrong)) {
+    if matches!(proved, Err(ProofError::WrongCode)) {
         eprintln!("{}", failed_attempt_note(db));
     }
     proved
@@ -600,7 +616,9 @@ fn prove_by_recovery_code(
     what: &str,
 ) -> Result<AdminProof, ProofError> {
     use subtle::ConstantTimeEq;
-    let typed = prompt.secret(&format!("recovery code to approve `{what}`"))?;
+    let typed = prompt
+        .secret(&format!("recovery code to approve `{what}`"))
+        .map_err(ProofError::at_a_code_prompt)?;
     let norm = |s: &str| {
         s.split_whitespace()
             .collect::<Vec<_>>()
@@ -611,7 +629,7 @@ fn prove_by_recovery_code(
     if a.len() == b.len() && bool::from(a.as_bytes().ct_eq(b.as_bytes())) {
         Ok(AdminProof(()))
     } else {
-        Err(ProofError::Wrong)
+        Err(ProofError::WrongCode)
     }
 }
 
@@ -619,7 +637,7 @@ fn prove_by_key_that_opens(opens: bool) -> Result<AdminProof, ProofError> {
     if opens {
         Ok(AdminProof(()))
     } else {
-        Err(ProofError::Wrong)
+        Err(ProofError::WrongCode)
     }
 }
 
@@ -659,3 +677,5 @@ mod alarm_tests;
 mod refusal_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wrong_code_tests;
