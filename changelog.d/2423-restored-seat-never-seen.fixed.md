@@ -1,0 +1,1 @@
+- A member seat restored by a cursor import (`ImportStore::import_cursor`, not used by any command yet) now reads "never seen in this room" instead of seen at the restore time, and the `klatch wait` note about a gone asker no longer gives a never-seen member an age in minutes (#2423).

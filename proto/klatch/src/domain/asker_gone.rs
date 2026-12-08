@@ -8,7 +8,8 @@
 //! the one thing that is remembered, so that it happens once for each ask (#2379).
 
 use crate::domain::{
-    Claim, MEMBER_ACTIVE_SECS, MemberInfo, Message, OpenAsk, answer_target, is_ask, secs_between,
+    Claim, MEMBER_ACTIVE_SECS, MemberInfo, Message, NEVER_SEEN, OpenAsk, answer_target, is_ask,
+    secs_between,
 };
 
 /// An asker a helper serves: the ask, who posted it, and whether the helper already answered it (otherwise it
@@ -133,19 +134,25 @@ fn why_gone(s: &Served, members: &[MemberInfo], exited: &[String], now: i64) -> 
         return Some("has exited (its process is gone; it never said done)".into());
     }
     let parked = m.parked.as_ref().is_some_and(|p| p.holds(now));
-    let quiet = secs_between(now, m.last_seen);
+    let never = m.last_seen == NEVER_SEEN;
+    // a seat nothing was run from is aged from when it was seated (#2423)
+    let quiet = secs_between(now, if never { m.joined } else { m.last_seen });
     (!parked && quiet >= MEMBER_ACTIVE_SECS).then(|| {
-        format!(
-            "has not been seen for {} minutes (it never said done)",
-            quiet / 60
-        )
+        if never {
+            "has never been seen in this room (it never said done)".into()
+        } else {
+            format!(
+                "has not been seen for {} minutes (it never said done)",
+                quiet / 60
+            )
+        }
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{Attribution, Parked};
+    use crate::domain::{Attribution, NEVER_SEEN, Parked};
 
     const NOW: i64 = 100_000;
 
@@ -303,6 +310,25 @@ mod tests {
     fn a_clock_behind_the_last_seen_never_makes_an_asker_gone() {
         let m = [member("asker", -500)];
         assert!(gone_asker_notes(&served(true), &m, &[], NOW).is_empty());
+    }
+
+    // #2423: a restored seat has no last-seen time, so it is aged from when it was seated and given no minute count.
+    #[test]
+    fn a_never_seen_asker_is_aged_from_its_join_and_given_no_quiet_time() {
+        let seated = |ago| MemberInfo {
+            joined: NOW - ago,
+            last_seen: NEVER_SEEN,
+            ..member("asker", 0)
+        };
+        let fresh = [seated(MEMBER_ACTIVE_SECS - 1)];
+        assert!(gone_asker_notes(&served(false), &fresh, &[], NOW).is_empty());
+        let old = [seated(MEMBER_ACTIVE_SECS)];
+        let notes = gone_asker_notes(&served(false), &old, &[], NOW);
+        assert_eq!(notes.len(), 1);
+        assert!(
+            notes[0].contains("has never been seen in this room (it never said done)"),
+            "{notes:?}"
+        );
     }
 
     #[test]

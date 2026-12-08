@@ -26,7 +26,8 @@ pub trait ImportStore {
     /// head is refused (`Error::Invalid`, nothing written), so a cursor can never point past a message that was not
     /// imported, and so is a negative `seq` or a member name that is not a valid name. The cursor only moves forward
     /// (a replay, or a lower value than the member already has, changes nothing), so the call is idempotent. A member
-    /// who is not in the room gets a member row joined and last seen at `now` (the restore time, so pruning treats it as
-    /// freshly joined); it is not marked present by the copy beyond that.
+    /// who is not in the room gets a member row joined at `now` (the restore time, which pruning ages it from) with a
+    /// last-seen of `NEVER_SEEN`: the copy is not the member running something (#2423). A member already in the room
+    /// keeps its join and last-seen times.
     fn import_cursor(&self, room: &str, member: &str, seq: i64, now: i64) -> Result<()>;
 }
