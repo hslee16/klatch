@@ -331,6 +331,8 @@ pub fn wake_support_cached() -> Support {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::store::test_dir::TestDir;
 
     #[test]
     fn a_version_is_found_in_the_words_claude_prints() {
@@ -490,7 +492,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_try_that_runs_out_of_time_kills_and_reaps_its_child() {
-        let (dir, program) = script("echo $$ > \"$0.pid\"\nexec sleep 60");
+        let (_dir, program) = script("echo $$ > \"$0.pid\"\nexec sleep 60");
         assert_eq!(
             version_of(program.as_os_str(), Duration::from_secs(5)),
             ClaudeProbe::Silent
@@ -502,14 +504,13 @@ mod tests {
             .status()
             .unwrap();
         assert!(!alive.success(), "pid {pid} is still there");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Something the child left running holds the pipe open: the try still ends at its limit.
     #[cfg(unix)]
     #[test]
     fn a_pipe_held_open_after_the_child_ended_does_not_stretch_the_limit() {
-        let (dir, program) = script("sleep 60 &\necho $! > \"$0.pid\"\necho 2.1.325");
+        let (_dir, program) = script("sleep 60 &\necho $! > \"$0.pid\"\necho 2.1.325");
         let started = Instant::now();
         let got = version_of(program.as_os_str(), Duration::from_secs(5));
         let took = started.elapsed();
@@ -517,17 +518,13 @@ mod tests {
         let _ = Command::new("kill").args(["-9", pid.trim()]).status();
         assert_eq!(got, ClaudeProbe::Silent);
         assert!(took < Duration::from_secs(50), "{took:?}");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A directory of its own holding an executable shell script with `body`.
+    /// A scratch directory holding an executable shell script with `body`.
     #[cfg(unix)]
-    fn script(body: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    fn script(body: &str) -> (TestDir, std::path::PathBuf) {
         use std::os::unix::fs::PermissionsExt;
-        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("klatch-probe-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TestDir::new("probe");
         let program = dir.join("claude");
         std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
