@@ -2,7 +2,6 @@
 mod common;
 
 use common::admin::*;
-use common::pty::*;
 use common::*;
 
 /// The key files of the home whose name marks them as the key of the label `private`.
