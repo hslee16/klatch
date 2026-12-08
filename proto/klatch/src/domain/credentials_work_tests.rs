@@ -39,6 +39,9 @@ fn crafted(len: usize) -> Vec<(&'static str, String)> {
         ("a token label", fill("", "token=", len)),
         ("a secret field", fill("", "refresh_token=", len)),
         ("a url scheme", fill("", "a://", len)),
+        ("a url reference", fill("", "a://u:${A:-}@h", len)),
+        ("a url reference then no at", fill("a://u:${A}@h", "y", len)),
+        ("a url of subscripts", fill("a://u:$a", "[b]", len)),
         ("a dollar after a label", fill("", "$pass", len)),
         ("an opening angle after a label", fill("", "pw:<", len)),
         (

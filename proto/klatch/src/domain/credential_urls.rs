@@ -1,0 +1,131 @@
+//! A connection URL whose password is a reference (`${DB_PASSWORD:-}`, `$DB_PASSWORD!`, `$config['password']`)
+//! carries no secret, but the label rules read the label word inside it and the host after it as a labelled value
+//! (#2514). Such a reference is taken out of the text those rules see.
+//!
+//! Only a whole, closed reference with no text of its own is taken out: an expansion with a default or a message,
+//! anything left over before the `@`, a second `@` or something that is not a host after it leaves the text as it
+//! was. The URL rule still judges the password as written.
+//!
+//! The work grows in step with the text (#2350): everything read after one `://` stops before the next one can
+//! start, and the search for a second `@` stops at the `@` of the next URL that could repeat it.
+
+use std::borrow::Cow;
+
+use super::credentials::examined;
+
+/// What is left where a reference was: a placeholder to the label rules, and no `{{` or `}}` that could pair with a
+/// template around it.
+const TAKEN: &str = "<>";
+
+/// Most punctuation marks after `$NAME` that are not part of a value, as for a placeholder.
+const MARKS: usize = 3;
+
+/// How many bytes at the front of `text` pass `keep` (ASCII only).
+fn run(text: &str, keep: impl Fn(u8) -> bool) -> usize {
+    let len = text.bytes().take_while(|b| keep(*b)).count();
+    examined(len);
+    len
+}
+
+/// The length of `${NAME}`, `${NAME:-}` and the like at the front of `text`: nothing between the operator and `}`.
+fn braced(text: &str) -> Option<usize> {
+    let rest = text.strip_prefix("${")?;
+    let name = run(rest, |b| b.is_ascii_alphanumeric() || b == b'_');
+    let after = &rest[name..];
+    let after = after.strip_prefix(':').unwrap_or(after);
+    let after = after.strip_prefix(['-', '=', '?', '+']).unwrap_or(after);
+    let after = after.strip_prefix('}')?;
+    (name > 0).then(|| text.len() - after.len())
+}
+
+/// The length of one subscript, `['key']`, `["key"]` or `[key]`, at the front of `text`.
+fn subscript(text: &str) -> Option<usize> {
+    let rest = text.strip_prefix('[')?;
+    let quote = rest.chars().next().filter(|c| matches!(c, '\'' | '"'));
+    let rest = &rest[quote.map_or(0, char::len_utf8)..];
+    let key = run(rest, |b| b.is_ascii_alphanumeric() || b == b'_');
+    let mut after = &rest[key..];
+    if let Some(quote) = quote {
+        after = after.strip_prefix(quote)?;
+    }
+    let after = after.strip_prefix(']')?;
+    (key > 0).then(|| text.len() - after.len())
+}
+
+/// The length of `$name['key']`, or of `$NAME` and up to `MARKS` marks, at the front of `text`. Marks are allowed
+/// only after an upper case name: `$some_Pass!` may be a password someone made up (#2351).
+fn dollar(text: &str) -> Option<usize> {
+    let rest = text.strip_prefix('$')?;
+    let name = run(rest, |b| b.is_ascii_alphanumeric() || b == b'_');
+    if name == 0 {
+        return None;
+    }
+    let mut end = 1 + name;
+    if text[end..].starts_with('[') {
+        while let Some(len) = subscript(&text[end..]) {
+            end += len;
+        }
+        return Some(end);
+    }
+    if rest[..name].bytes().any(|b| b.is_ascii_lowercase()) {
+        return None;
+    }
+    let marks = text[end..]
+        .bytes()
+        .take(MARKS)
+        .take_while(|b| b"!?*#%=".contains(b))
+        .count();
+    // Without a mark no label rule matches inside the name, so there is nothing to take out.
+    (marks > 0).then_some(end + marks)
+}
+
+/// Whether `text`, just after the `@`, is a host (with an optional port) and the word holds no second `@`.
+fn host_follows(text: &str) -> bool {
+    let host = run(text, |b| {
+        b.is_ascii_alphanumeric() || b".-_:$[]{}<>".contains(&b)
+    });
+    let after = &text[host..];
+    let ends = after
+        .chars()
+        .next()
+        .is_none_or(|c| c.is_whitespace() || "/?#\"'`,;)|&\\".contains(c));
+    let stop = after
+        .find(|c: char| c == '@' || c.is_whitespace())
+        .unwrap_or(after.len());
+    examined(stop);
+    host > 0 && ends && !after[stop..].starts_with('@')
+}
+
+/// Where the password reference is in `rest`, the text after a `://`, if it is `user:REFERENCE@host`.
+fn password_reference(rest: &str) -> Option<std::ops::Range<usize>> {
+    let user = braced(rest).unwrap_or_else(|| {
+        run(rest, |b| {
+            b.is_ascii_alphanumeric() || b"._~%+-$".contains(&b)
+        })
+    });
+    let start = user + rest[user..].strip_prefix(':').map(|_| 1)?;
+    let value = &rest[start..];
+    let end = start + braced(value).or_else(|| dollar(value))?;
+    let after = rest[end..].strip_prefix('@')?;
+    host_follows(after).then_some(start..end)
+}
+
+/// `text` with each URL password that is only a reference replaced by `TAKEN`.
+pub(super) fn without_url_references(text: &str) -> Cow<'_, str> {
+    let mut out = String::new();
+    let mut copied = 0;
+    // A reference holds no `://`, so no two of them overlap.
+    for (i, scheme) in text.match_indices("://") {
+        let at = i + scheme.len();
+        if let Some(found) = password_reference(&text[at..]) {
+            out.push_str(&text[copied..at + found.start]);
+            out.push_str(TAKEN);
+            copied = at + found.end;
+        }
+    }
+    if copied == 0 {
+        return Cow::Borrowed(text);
+    }
+    out.push_str(&text[copied..]);
+    Cow::Owned(out)
+}

@@ -1,0 +1,1 @@
+- The credential scanner no longer refuses a connection URL whose password is only a reference that contains a label word, such as `${DB_PASSWORD:-}`, `$DB_PASSWORD!` or `$config['password']` (#2514). A literal in or beside the reference is judged as before.
