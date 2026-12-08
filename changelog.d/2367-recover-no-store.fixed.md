@@ -1,0 +1,1 @@
+- `klatch admin recover` where there is no store to check the code against (no file, an empty one or a plaintext database) no longer calls the correct recovery code wrong or counts an attempt; it and `klatch admin restore` now say how to bring a backup back there (copy it to the store path, then `recover`). What proves either act is unchanged (#2367).
