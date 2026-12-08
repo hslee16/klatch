@@ -111,6 +111,43 @@ pub fn a_crossing_item_keeps_its_target_requester_and_outcome<S: Store>(make: fn
     assert_eq!(s.reviews(10).unwrap()[0].applied, "released");
 }
 
+/// A release runs inside `atomically` (#2504): its post and its mark are kept together, and a failed step keeps
+/// neither, so the item is still due.
+pub fn a_release_keeps_its_post_and_its_mark_together_or_neither<S: Store>(make: fn() -> S) {
+    let s = make();
+    let it = NewReview::new("r", 1, "public", "crossing").crossing("open", "alice");
+    let id = s.enqueue_review(&it, 10).unwrap();
+    s.resolve_review(&ReviewResolution::new(id, "allow", ""), 20)
+        .unwrap();
+    let release = |fails: bool| {
+        s.atomically(&mut || {
+            assert_eq!(ids(&s.unapplied_reviews(1)?), vec![id]);
+            let message = NewMessage::new(
+                ("open", "alice"),
+                Attribution::Unattributed,
+                "public",
+                "the plan",
+            );
+            s.post_as(&message, 30)?;
+            s.mark_review_applied(id, "released")?;
+            assert!(s.unapplied_reviews(1)?.is_empty());
+            if fails {
+                return Err(Error::Invalid("stop".into()));
+            }
+            Ok(())
+        })
+    };
+    assert!(release(true).is_err());
+    assert_eq!(ids(&s.unapplied_reviews(10).unwrap()), vec![id]);
+    assert!(
+        s.tail("open", 0, 10).unwrap().is_empty(),
+        "the post is kept"
+    );
+    release(false).unwrap();
+    assert!(s.unapplied_reviews(10).unwrap().is_empty());
+    assert_eq!(s.tail("open", 0, 10).unwrap().len(), 1);
+}
+
 pub fn a_deny_or_a_plain_item_is_never_due_to_be_applied<S: Store>(make: fn() -> S) {
     let s = make();
     let plain = s.enqueue_review(&item("r", 1), 10).unwrap();

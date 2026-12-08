@@ -46,6 +46,9 @@ impl ReviewStore for SpyStore {
     }
 
     fn mark_review_applied(&self, id: i64, outcome: &str) -> Result<()> {
+        if self.fail_mark_applied.get() {
+            return Err(Error::Backend("store down".into()));
+        }
         self.inner.mark_review_applied(id, outcome)
     }
 
@@ -115,6 +118,10 @@ impl PolicyStore for SpyStore {
     }
 
     fn atomically(&self, act: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+        let hook = self.before_atomically.borrow_mut().take();
+        if let Some(hook) = hook {
+            hook();
+        }
         self.inner.atomically(act)
     }
 
@@ -156,6 +163,9 @@ impl PolicyStore for SpyStore {
     }
 
     fn record_audit(&self, entry: &NewAudit, now: i64) -> Result<()> {
+        if self.fail_crossing_audit.get() && entry.action == "crossing" {
+            return Err(Error::Backend("store down".into()));
+        }
         self.inner.record_audit(entry, now)
     }
 

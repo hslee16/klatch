@@ -35,7 +35,18 @@ pub struct SpyStore {
     /// Called once just before the write of a verdict reaches the store, with the store behind the spy: a test
     /// uses it to land another verdict between the look at the waiting queue and that write (#2345).
     pub before_verdict_write: RefCell<Option<VerdictHook>>,
+    /// Called once just before a post reaches the store: a test uses it to run another releaser between the read of
+    /// a due crossing and its post (#2504).
+    pub before_post: RefCell<Option<OnceHook>>,
+    /// Called once just before a write transaction is asked for, so a test knows another releaser got that far.
+    pub before_atomically: RefCell<Option<OnceHook>>,
+    /// Fail the write that marks a verdict applied, or the audit row of a crossing: what a store leaves behind when
+    /// it stops between the post and the record of it (#2504).
+    pub fail_mark_applied: Cell<bool>,
+    pub fail_crossing_audit: Cell<bool>,
 }
+
+type OnceHook = Box<dyn FnOnce()>;
 
 type PolicyHook = Box<dyn Fn(&str)>;
 type VerdictHook = Box<dyn FnOnce(&SqliteStore)>;
@@ -62,6 +73,10 @@ impl SpyStore {
             in_refusal_window: RefCell::new(None),
             key_rings: Arc::default(),
             before_verdict_write: RefCell::new(None),
+            before_post: RefCell::new(None),
+            before_atomically: RefCell::new(None),
+            fail_mark_applied: Cell::new(false),
+            fail_crossing_audit: Cell::new(false),
         }
     }
     /// The claim event record as the stats report reads it (#1386).
