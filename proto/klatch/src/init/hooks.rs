@@ -1,6 +1,7 @@
 //! Building the hook commands, recognising ours in a settings file, and merging them in (#1502).
 
 use super::*;
+use klatch::harness::hooks_pointer::read_settings_text;
 
 /// The Claude Code hook events klatch listens on.
 pub const EVENTS: [&str; 3] = ["SessionStart", "UserPromptSubmit", "PostToolUse"];
@@ -164,7 +165,7 @@ pub fn installed_binary(project_dir: &Path, home: Option<&Path>) -> Option<PathB
     let mut files = vec![project_dir.join(".claude").join("settings.local.json")];
     files.extend(home.map(|h| h.join(".claude").join("settings.json")));
     files.iter().find_map(|file| {
-        let value: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+        let value: Value = serde_json::from_str(&read_settings_text(file).ok()?).ok()?;
         installed_hooks(&value)
             .iter()
             .map(|(_, cmd, _)| PathBuf::from(hook_program(cmd)))

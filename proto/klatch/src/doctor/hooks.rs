@@ -3,6 +3,7 @@
 use super::{Report, Status};
 use crate::init::{HookKind, hook_program, installed_hooks};
 use klatch::domain::{shown, shown_path};
+use klatch::harness::hooks_pointer::read_settings_text;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -11,7 +12,7 @@ fn settings(path: &Path) -> Result<Option<Value>, String> {
     if !path.exists() {
         return Ok(None);
     }
-    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let text = read_settings_text(path).map_err(|e| e.to_string())?;
     serde_json::from_str(&text)
         .map(Some)
         .map_err(|e| format!("not valid JSON ({e})"))
