@@ -52,6 +52,12 @@ class FakeServer {
   /** A post holding a frame this answers true for is answered 500 and not handled. */
   fails: (frame: any) => boolean = () => false;
   opened = 0;
+  /** While true, a stream is not answered: its response waits in `held` for `answerHeld`. */
+  holdStreams = false;
+  held: ServerResponse[] = [];
+  /** While true, a stream is answered 503. */
+  refuseStreams = false;
+  refused = 0;
   port = 0;
   private http: Server;
 
@@ -91,6 +97,20 @@ class FakeServer {
   }
 
   private stream(res: ServerResponse) {
+    if (this.holdStreams) return void this.held.push(res);
+    if (this.refuseStreams) {
+      this.refused++;
+      return this.reply(res, 503, "unavailable");
+    }
+    this.answerStream(res);
+  }
+
+  /** Answer the oldest held stream. */
+  answerHeld() {
+    this.answerStream(this.held.shift()!);
+  }
+
+  private answerStream(res: ServerResponse) {
     const id = `s${++this.opened}`;
     res.writeHead(200, { "Content-Type": "text/event-stream", "X-Klatch-Session": id, Connection: "close" });
     this.sessions.set(id, { res, subs: new Set() });
@@ -393,6 +413,58 @@ describe("klatch client over HTTP and server-sent events", () => {
     const port = server.port;
     await server.close();
     await assert.rejects(Client.connectHttp(`http://127.0.0.1:${port}`, { member: "w-1", token: TOKEN, connectTimeoutMs: 2000 }));
+  });
+
+  /** A client whose stream was dropped and whose reconnect GET the server has not answered. */
+  async function reconnecting(): Promise<{ c: Client; gone: () => boolean }> {
+    const c = await connect({ connectTimeoutMs: 60_000 }); // longer than WAIT: only close() can end the held GET in time
+    server.holdStreams = true;
+    server.dropStreams();
+    await until(() => server.held.length === 1);
+    let gone = false;
+    server.held[0].on("close", () => (gone = true));
+    return { c, gone: () => gone };
+  }
+
+  it("close() during a reconnect drops the stream request that is not yet answered (#2416)", async () => {
+    const { c, gone } = await reconnecting();
+    assert.equal(await c.close(), 0);
+    await until(gone);
+  });
+
+  it("close() during a reconnect leaves no stream when the answer is already on its way (#2416)", async () => {
+    const { c, gone } = await reconnecting();
+    server.answerHeld();
+    const closed = c.close(); // in the same tick as the answer: the client cannot have read it yet
+    assert.equal(await closed, 0);
+    await until(gone);
+    assert.equal(server.sessions.size, 0);
+  });
+
+  // A process of its own, because what is asked is whether anything keeps its event loop alive.
+  it("close() between two reconnect attempts lets the process exit (#2416)", async () => {
+    const script = `
+      import { Client } from ${JSON.stringify(new URL("./klatch.ts", import.meta.url).href)};
+      const c = await Client.connectHttp(${JSON.stringify(server.url)}, { member: "w-1", token: ${JSON.stringify(TOKEN)}, reconnectDelayMs: 600_000 });
+      process.stdout.write("connected\\n");
+      process.stdin.once("data", () => (process.stdin.destroy(), void c.close()));
+    `;
+    const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", script], { stdio: ["pipe", "pipe", "inherit"] });
+    let out = "";
+    let code: number | null = null;
+    child.stdout!.on("data", (d) => (out += d));
+    child.on("exit", (n) => (code = n));
+    try {
+      await until(() => out.includes("connected"), 30_000);
+      server.refuseStreams = true;
+      server.dropStreams();
+      await until(() => server.refused === 1);
+      child.stdin!.write("close\n");
+      await until(() => code !== null, 30_000);
+      assert.equal(code, 0);
+    } finally {
+      child.kill("SIGKILL");
+    }
   });
 
   it("closes the session and answers zero, and a close is not a reconnect", async () => {

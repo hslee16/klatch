@@ -87,7 +87,17 @@ class _HttpTransport:
             conn.close()
             raise
         with self._lock:
-            self._conn, self._stream, self.session = (conn, sock), resp, session
+            if not self.closed:  # `shut()` sets it before it takes the lock, so one of the two closes the stream
+                self._conn, self._stream, self.session = (conn, sock), resp, session
+                return
+        self._drop(conn, sock)
+        raise OSError("the session is closed")
+
+    @staticmethod
+    def _drop(conn, sock):
+        with contextlib.suppress(OSError):
+            sock.shutdown(socket.SHUT_RDWR)
+        conn.close()
 
     def fail_next_read(self, error):
         self._fail = error
@@ -187,10 +197,7 @@ class _HttpTransport:
         with self._lock:
             conn, self._conn, self._stream = self._conn, None, None
         if conn is not None:
-            conn, sock = conn
-            with contextlib.suppress(OSError):
-                sock.shutdown(socket.SHUT_RDWR)
-            conn.close()
+            self._drop(*conn)
 
     def shut(self):
         self.closed = True
