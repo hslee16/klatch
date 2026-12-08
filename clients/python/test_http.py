@@ -7,6 +7,7 @@ throwaway store, is `ConformanceOverHttp` in test_conformance.py (#1123). The re
 Every wait has a deadline, no test reads a stream to its end, and every error is injected, not provoked from the
 platform (a peer that dies is ECONNRESET on Linux and a clean end on macOS).
 """
+import contextlib
 import json
 import os
 import queue
@@ -27,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER_BIN = os.environ.get("KLATCH_SERVER_BIN") or os.path.join(HERE, "..", "..", "proto", "target", "debug", "klatch-server")
 TOKEN = "tok-secret-1"
 WAIT = 5
+HOLD = 600  # a deadline or wait far longer than any test: only close() can end what is bounded by it (#2476)
 
 
 def event(frame):
@@ -68,10 +70,22 @@ class _Handler(BaseHTTPRequestHandler):
         self.fake.requests.append(("GET", self.path, dict(self.headers), b""))
         if self.path != "/v1/stream" or not self.authorized():
             return self.reply(401, b"unauthorized")
+        if self.fake.on_get == "hold":
+            return self.hold()
+        if self.fake.on_get == "refuse":
+            self.reply(503, b"not now")
+            return self.hold()
+        if self.fake.garbled_gets > 0:
+            self.fake.garbled_gets -= 1
+            return self.wfile.write(b"not http\r\n\r\n")
         if self.fake.gate is not None:
             self.fake.held.set()
             self.fake.gate.wait(WAIT)
         sid, out = self.fake.open_session()
+        with contextlib.suppress(ConnectionError):  # a client that closed while it was held at the gate is gone
+            self.stream(sid, out)
+
+    def stream(self, sid, out):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("X-Klatch-Session", sid)
@@ -80,6 +94,15 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(b": a comment line the client ignores\n\n")
         self.wfile.flush()
         self.pump(sid, out)
+
+    def hold(self):
+        """Say that a request is held, then wait until the client drops its connection and say that too."""
+        self.fake.held.set()
+        self.connection.settimeout(HOLD)
+        with contextlib.suppress(OSError):
+            while self.connection.recv(4096):
+                pass
+        self.fake.dropped.set()
 
     def pump(self, sid, out):
         """Write what the session is sent until it is told to end or the peer goes."""
@@ -104,6 +127,8 @@ class _Handler(BaseHTTPRequestHandler):
         session = self.fake.sessions.get(self.headers.get("X-Klatch-Session"))
         if session is None:
             return self.reply(404, b"no such session")
+        if self.fake.hold_posts:
+            return self.hold()
         if self.fake.posts_refused > 0:
             self.fake.posts_refused -= 1
             return self.reply(429, b"the session is busy; retry")
@@ -129,7 +154,11 @@ class FakeServer:
         self.refuses = lambda frame: False  # a request this is true for is answered with an error and not run
         self.opened = 0
         self.gate = None  # an Event: a stream is not answered until it is set
-        self.held = threading.Event()  # a stream is waiting at the gate
+        self.held = threading.Event()  # a request is waiting at the gate, or is held
+        self.on_get = None  # "hold": a stream request is not answered; "refuse": it is answered 503
+        self.garbled_gets = 0  # answer this many stream requests with a line that is not HTTP
+        self.hold_posts = False  # a post is not answered
+        self.dropped = threading.Event()  # the client dropped the connection of a held or refused request
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self.httpd.fake = self
         self.httpd.daemon_threads = True
@@ -282,6 +311,14 @@ class HttpClient(unittest.TestCase):
         self.assertEqual(c.next_message(timeout=WAIT)["seq"], 3)
         self.assertIsNone(c.next_message(timeout=0.3))  # nothing replayed twice
         self.assertEqual(c.post("lobby", "four")["seq"], 4)  # requests use the new session
+
+    def test_a_reconnect_answered_with_something_that_is_not_http_is_a_failed_attempt(self):
+        c = self.connect(reconnect_delay=0.01)
+        c.subscribe("lobby", 0)
+        self.server.garbled_gets = 1
+        self.server.drop_streams()
+        self.server.say("lobby", "after")
+        self.assertEqual(c.next_message(WAIT)["body"], "after")
 
     def test_an_unsubscribed_room_is_not_resubscribed(self):
         c = self.connect()
@@ -483,12 +520,48 @@ class HttpClient(unittest.TestCase):
         while not c._http.closed and time.monotonic() < deadline:
             time.sleep(0.01)
         self.assertTrue(c._http.closed)
-        self.server.gate.set()  # the reconnect is answered after the close
+        self.server.gate.set()  # the server answers the reconnect only after the close
         c._pumper.join(WAIT)
         closer.join(WAIT)
         self.assertFalse(c._pumper.is_alive())
         self.assertIsNone(c._http._conn)
         self.assertEqual(len(self.server.subscribes()), 1)
+
+    def subscribed_with_long_deadlines(self, **kw):
+        c = self.connect(connect_timeout=HOLD, **kw)
+        c.subscribe("lobby", 0)
+        return c
+
+    def drop_and_wait_for_the_held_request(self):
+        self.server.drop_streams()
+        self.assertTrue(self.server.held.wait(WAIT))
+
+    def close_ends_the_reader(self, c):
+        """The reader has ended by the time close() returns, though no deadline or wait of the client has passed (#2476)."""
+        self.assertEqual(c.close(), 0)
+        self.assertFalse(c._pumper.is_alive(), "close() returned with the reader still waiting")
+
+    def test_close_ends_a_stream_request_that_is_not_answered(self):
+        c = self.subscribed_with_long_deadlines()
+        self.server.on_get = "hold"
+        self.drop_and_wait_for_the_held_request()
+        self.close_ends_the_reader(c)
+        self.assertTrue(self.server.dropped.wait(WAIT))
+
+    def test_close_ends_the_wait_between_two_reconnect_attempts(self):
+        c = self.subscribed_with_long_deadlines(reconnect_delay=HOLD)
+        self.server.on_get = "refuse"
+        self.drop_and_wait_for_the_held_request()
+        self.assertTrue(self.server.dropped.wait(WAIT))  # the refused attempt is over: the wait is next
+        self.close_ends_the_reader(c)
+        self.assertEqual(sum(1 for r in self.server.requests if r[0] == "GET"), 2)
+
+    def test_close_ends_a_resubscribe_that_is_not_answered(self):
+        c = self.subscribed_with_long_deadlines()
+        self.server.hold_posts = True
+        self.drop_and_wait_for_the_held_request()
+        self.close_ends_the_reader(c)
+        self.assertTrue(self.server.dropped.wait(WAIT))
 
 
 class RealServer(unittest.TestCase):

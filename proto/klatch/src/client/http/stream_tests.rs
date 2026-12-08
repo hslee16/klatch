@@ -102,6 +102,7 @@ fn shared_for(addr: SocketAddr, opts: HttpOptions) -> Arc<Shared> {
         opts,
         closed: AtomicBool::new(false),
         state: Mutex::new(State::default()),
+        wake: std::sync::Condvar::new(),
     })
 }
 
