@@ -881,3 +881,45 @@ fn the_same_scenario_through_the_daemon_and_through_the_session_loop_gives_the_s
     assert_eq!(post_seqs(&over_daemon.0), [1, 2, 3, 4]);
     assert_eq!(post_seqs(&over_daemon.1), [5, 6, 7, 8]);
 }
+
+fn padded_request(id: usize, pad: usize) -> Vec<u8> {
+    let frame = json!({"v":1,"type":"request","id":id.to_string(),"method":"no_such_method",
+        "params":{"pad":"x".repeat(pad)}});
+    format!("{frame}\n").into_bytes()
+}
+
+/// A peer that sends requests and never reads its answers is not read from without limit (#2396): once the daemon's
+/// queues are full its bytes wait in the socket instead of in the daemon's memory.
+#[test]
+fn a_peer_that_never_reads_its_answers_cannot_make_the_daemon_take_requests_without_limit() {
+    // far more than the socket buffers and the daemon's bounded queues can hold
+    const ENOUGH: usize = 64 * 1024 * 1024;
+    let dir = Dir::new();
+    let daemon = Daemon::started(&dir, &[]);
+    let mut peer = Conn::open(&daemon.sock).w;
+    // shorter than the daemon's stall limit (30 s), so the session is still open when a write times out
+    peer.set_write_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    // many small requests fill the answer side, then large ones are what would pile up
+    let small: Vec<u8> = (0..4_000).flat_map(|n| padded_request(n, 0)).collect();
+    let large = padded_request(0, 1_000_000);
+    let mut taken = 0;
+    let mut chunk = &small;
+    let stopped = loop {
+        match peer.write_all(chunk) {
+            Ok(()) => taken += chunk.len(),
+            Err(e) => break Some(e.kind()),
+        }
+        if taken >= ENOUGH {
+            break None;
+        }
+        chunk = &large;
+    };
+    assert!(
+        matches!(
+            stopped,
+            Some(std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
+        ),
+        "the daemon took {taken} bytes from a peer that read nothing, then {stopped:?}"
+    );
+}
