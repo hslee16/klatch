@@ -248,3 +248,6 @@ init/mod.rs	run	"--ensure-receivers: {e}; nothing was written"	e	the error of En
 ensure_receivers.rs	run	"refused: {e}"	e	the error of resolve or check_arg, which wrap every operator-typed word in shown() (escaped, capped); one fixed status line a hook prints
 ensure_receivers.rs	run	"{PREFIX} {what}"	what	the line helper: a fixed prefix plus text built from fixed words and shown() values; the one status line
 gateway/gateway/admin.rs	admin_close_ask	"#{n} is not an open ask in {}"	n	an integer (checked to be 1 or more), formatted as digits; it carries no text of a caller
+member/identity.rs	refuse_unreadable	"<expression>"	why.into()	the Unreadable enum, one of three fixed texts and nothing of the input (#2384)
+member/identity.rs	refuse_unreadable	"klatch: {why}"	why	the Unreadable enum, one of three fixed texts and nothing of the input (#2384)
+member/hook_input.rs	fmt	"{}, so klatch will not guess which session this is"	self.why()	a fixed text per variant, nothing of the input (#2384)
