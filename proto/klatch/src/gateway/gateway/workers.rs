@@ -78,7 +78,7 @@ pub fn check_credential<S: Store>(
     if now >= rec.expires {
         return Err(refused("the credential expired"));
     }
-    Ok(Principal::verified(member))
+    Ok(Principal::verified(member).bound_to(&rec.token_hash))
 }
 
 /// The shape checks on what a launcher asks for: a usable name, a lifetime in range, a sensible parent.
@@ -204,10 +204,13 @@ impl<S: Store> Gateway<S> {
     }
 
     /// A worker's session ended: revoke its own credential. Only a verified principal can, and only its own, so a
-    /// typed name cannot end somebody else's. Returns whether a credential was revoked.
+    /// typed name cannot end somebody else's, and a session whose credential was replaced cannot end the new one
+    /// (#2344). Returns whether a credential was revoked.
     pub fn end_credential(&self, who: &Principal) -> Result<bool> {
         check_member(who)?;
-        if who.attribution != crate::domain::Attribution::Verified {
+        if who.attribution != crate::domain::Attribution::Verified
+            || self.credential_replaced(who)?
+        {
             return Ok(false);
         }
         let now = self.now();

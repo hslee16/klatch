@@ -478,21 +478,25 @@ fn identify_by_credential(
         );
     }
     let at = now();
-    if let Err(e) = crate::gateway::check_credential(store, at, &bundle.member, &bundle.token) {
-        let _ = crate::store::PolicyStore::record_refusal(
-            store,
-            &crate::store::NewRefusal::new(&bundle.member, "", "credential", "credential"),
-            at,
-        );
-        return Err(e.into());
-    }
+    let checked = match crate::gateway::check_credential(store, at, &bundle.member, &bundle.token) {
+        Ok(checked) => checked,
+        Err(e) => {
+            let _ = crate::store::PolicyStore::record_refusal(
+                store,
+                &crate::store::NewRefusal::new(&bundle.member, "", "credential", "credential"),
+                at,
+            );
+            return Err(e.into());
+        }
+    };
     let stdin = if call.hook { stdin_json() } else { None };
     let stdin_session = stdin.as_ref().and_then(session_id_of);
     let evidence = PeerEvidence::Credential {
         member: bundle.member,
     };
     Ok(Some(Caller {
-        principal: resolve_principal(&LocalIdentity, &evidence)?,
+        // the process keeps the token it proved: a long-running command ends with it, not with the member (#2344)
+        principal: resolve_principal(&LocalIdentity, &evidence)?.with_proof_of(&checked),
         session: None,
         session_dir: None,
         stdin_session,
