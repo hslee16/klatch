@@ -3,6 +3,8 @@
 //! agent's work (the non-goal in section 3). Klatch works with no judge: `NullJudge` decides nothing, so an item
 //! stays queued, and label enforcement, which is inline and fails closed, never waits on a judge.
 
+use super::budget::MAX_POST_BYTES;
+
 /// A queued message as a judge sees it: the message text loaded when the item is judged (the queue keeps no copy)
 /// and why it was queued.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +51,11 @@ impl Verdict {
     /// not a verdict (#2512).
     pub fn is_blank_redaction(&self) -> bool {
         matches!(self, Verdict::Redact(text) if text.trim().is_empty())
+    }
+
+    /// Whether this is a redaction larger than a post may hold. Like a blank one, it is not a verdict (#2522).
+    pub fn is_oversize_redaction(&self) -> bool {
+        matches!(self, Verdict::Redact(text) if text.len() > MAX_POST_BYTES)
     }
 }
 

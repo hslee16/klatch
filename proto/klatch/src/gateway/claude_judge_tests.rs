@@ -189,6 +189,15 @@ fn the_verdicts_map_and_every_failure_defers() {
             ),
             Verdict::Defer,
         ),
+        // nor is one larger than a post may hold (#2522)
+        (
+            result_json(serde_json::json!({
+                "verdict": "redact",
+                "confidence": 0.9,
+                "redacted_text": "x".repeat(crate::domain::budget::MAX_POST_BYTES + 1),
+            })),
+            Verdict::Defer,
+        ),
     ];
     for (out, want) in cases {
         let r = FakeRunner::ok(&out);
