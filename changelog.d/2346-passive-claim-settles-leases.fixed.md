@@ -1,0 +1,1 @@
+- A passive claim now settles the liveness leases before it attempts the claim, as an explicit claim does, so it no longer deletes the expired claim of a holder that is still working (for example inside a long tool call) and then grants that path to someone else (#2346).

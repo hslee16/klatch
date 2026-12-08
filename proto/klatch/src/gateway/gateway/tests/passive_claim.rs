@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::domain::{PASSIVE_CLAIM_SECS, PassiveOutcome};
+use crate::gateway::gateway::lease::{LeaseSource, Observed};
+use crate::harness::Verdict;
 
 fn held(g: &Gateway<SpyStore>, room: &str) -> Vec<(String, String, i64)> {
     g.claims(&bob(), room)
@@ -303,4 +305,113 @@ fn the_counts_hold_no_name_and_follow_the_room_filter() {
         ..opts
     };
     assert_eq!(g.store.stats_for_test(&other).passive_claims.granted, 0);
+}
+
+/// A made-up probe (#2346): a verdict per member, and a count of the questions asked.
+#[derive(Clone, Default)]
+struct Probe {
+    verdicts: Rc<std::cell::RefCell<std::collections::HashMap<String, Verdict>>>,
+    asked: Rc<std::cell::Cell<usize>>,
+}
+
+impl LeaseSource for Probe {
+    fn observe(&self, member: &str, _session: &str, _now_ms: u64) -> Option<Observed> {
+        self.asked.set(self.asked.get() + 1);
+        let verdict = *self.verdicts.borrow().get(member)?;
+        Some(Observed {
+            verdict,
+            quiet_for_ms: Some(5_000),
+        })
+    }
+}
+
+/// alice holds `src/a.rs` for 600 s from t = 1000 and has a session; the clock then stands past the lease.
+fn alice_expired(verdict: Verdict) -> (Gateway<SpyStore>, Rc<std::cell::Cell<i64>>, Probe) {
+    let (g, t) = timed();
+    let probe = Probe::default();
+    let g = g.with_leases(probe.clone());
+    g.join(&alice(), "lobby").unwrap();
+    g.join(&bob(), "lobby").unwrap();
+    g.store_for_tests()
+        .note_session("sess-a", "alice", 0)
+        .unwrap();
+    g.claim(&alice(), "lobby", &ClaimSpec::new("src/a.rs", 600, "work"))
+        .unwrap();
+    probe.verdicts.borrow_mut().insert("alice".into(), verdict);
+    t.set(1_000 + 700);
+    (g, t, probe)
+}
+
+/// #2346: the passive attempt deletes expired rows, so it must settle the leases first, as an explicit claim does.
+#[test]
+fn a_passive_claim_on_another_file_does_not_sweep_a_live_holders_expired_claim() {
+    for verdict in [
+        Verdict::Working,
+        Verdict::WaitingOnTool,
+        Verdict::WaitingOnHuman,
+    ] {
+        let (g, _t, probe) = alice_expired(verdict);
+        assert_eq!(
+            g.passive_claim(&bob(), "lib/other.rs").unwrap(),
+            PassiveOutcome::Granted
+        );
+        // read without settling again: a probe that cannot answer now changes nothing
+        probe.verdicts.borrow_mut().clear();
+        assert!(
+            held(&g, "lobby")
+                .iter()
+                .any(|c| c.0 == "alice" && c.1 == "src/a.rs"),
+            "{verdict:?}: alice is alive, so her row stays: {:?}",
+            held(&g, "lobby")
+        );
+        assert!(
+            g.store.claim_history_for_test().expired.is_empty(),
+            "{verdict:?}: nothing lapsed"
+        );
+    }
+}
+
+#[test]
+fn a_passive_claim_on_a_live_holders_expired_path_is_refused() {
+    let (g, _t, _probe) = alice_expired(Verdict::WaitingOnTool);
+    let PassiveOutcome::Refused(r) = g.passive_claim(&bob(), "src/a.rs").unwrap() else {
+        panic!("alice is inside a long tool call, so src/a.rs is still hers");
+    };
+    assert_eq!(
+        (r.owner.as_str(), r.path.as_str(), r.secs_left),
+        ("alice", "src/a.rs", 600)
+    );
+}
+
+#[test]
+fn a_passive_claim_follows_the_other_lease_verdicts_too() {
+    // unreadable: only the ttl, which is over
+    let (g, _t, _probe) = alice_expired(Verdict::Unknown);
+    assert_eq!(
+        g.passive_claim(&bob(), "src/a.rs").unwrap(),
+        PassiveOutcome::Granted
+    );
+    // stuck: lapses now, even inside the ttl
+    let (g, t, _probe) = alice_expired(Verdict::Stuck);
+    t.set(1_010);
+    assert_eq!(
+        g.passive_claim(&bob(), "src/a.rs").unwrap(),
+        PassiveOutcome::Granted
+    );
+}
+
+#[test]
+fn a_call_that_attempts_no_claim_asks_the_probe_nothing() {
+    let (g, _t, probe) = alice_expired(Verdict::Working);
+    let before = probe.asked.get();
+    assert_eq!(
+        g.passive_claim(&bob(), "DESIGN.md").unwrap(),
+        PassiveOutcome::Skipped
+    );
+    assert_eq!(
+        g.passive_claim(&Principal::unattributed("nobody"), "a.rs")
+            .unwrap(),
+        PassiveOutcome::Skipped
+    );
+    assert_eq!(probe.asked.get(), before);
 }
