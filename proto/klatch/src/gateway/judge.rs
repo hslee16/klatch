@@ -49,6 +49,8 @@ pub struct Drained {
     pub denied: usize,
     /// Left in the queue because the judge made no decision.
     pub deferred: usize,
+    /// Given a verdict by someone else while this pass was on them, so this pass recorded nothing for them (#2345).
+    pub skipped: usize,
 }
 
 impl Drained {
@@ -107,22 +109,41 @@ fn drain_one<S: Store>(
             None,
         ),
     };
-    // A deferral with no note leaves an earlier note in place: it was true when written, the audit holds the
-    // sequence, and clearing it would only cost a write on every pass.
-    if let (Verdict::Defer, Some(note)) = (&verdict, &note) {
-        audit_deferral(store, q, note, now)?;
-        store.set_review_flag(q.id, &flag_text(note))?;
+    // Counted by what the store took, not by what the judge said: a reviewer may have ruled during the call (#2345).
+    if verdict == Verdict::Defer {
+        // such an item is not left queued, and a deferral note on it would be about nothing that waits
+        if !still_waiting(store, q.id)? {
+            out.skipped += 1;
+            return Ok(());
+        }
+        // A deferral with no note leaves an earlier note in place: it was true when written, the audit holds the
+        // sequence, and clearing it would only cost a write on every pass.
+        if let Some(note) = &note {
+            audit_deferral(store, q, note, now)?;
+            store.set_review_flag(q.id, &flag_text(note))?;
+        }
+        out.deferred += 1;
+        return Ok(());
+    }
+    if !record(store, q, (&verdict, &detail), ("judge", now))? {
+        out.skipped += 1;
+        return Ok(());
     }
     match &verdict {
-        Verdict::Defer => out.deferred += 1,
         Verdict::Allow => out.allowed += 1,
         Verdict::Redact(_) => out.redacted += 1,
         Verdict::Deny(_) => out.denied += 1,
-    }
-    if verdict != Verdict::Defer {
-        record(store, q, (&verdict, &detail), ("judge", now))?;
+        Verdict::Defer => {}
     }
     Ok(())
+}
+
+/// Whether item `id` still waits for a verdict: the first waiting item after the one before it.
+fn still_waiting<S: Store>(store: &S, id: i64) -> Result<bool> {
+    Ok(store
+        .pending_reviews_after(id - 1, 1)?
+        .first()
+        .is_some_and(|q| q.id == id))
 }
 
 /// The most a reviewer is shown of a judge's deferral note.
@@ -168,12 +189,13 @@ pub fn rules_judge<S: Store>(store: &S) -> Result<RulesJudge> {
 }
 
 /// Keep the verdict word and a reason; never the text, which the audit must not hold. `action` says who ruled.
+/// `false` when the item no longer waited: the earlier verdict stands and nothing is audited (#2345).
 pub(crate) fn record<S: Store>(
     store: &S,
     q: &QueuedReview,
     (v, detail): (&Verdict, &str),
     (action, now): (&str, i64),
-) -> Result<()> {
+) -> Result<bool> {
     let reason = match v {
         Verdict::Deny(why) if detail.is_empty() => why.as_str(),
         _ => detail,
@@ -182,13 +204,16 @@ pub(crate) fn record<S: Store>(
         // kept on the item so a crossing can release the redaction; the audit never holds it
         store.set_review_text(q.id, text)?;
     }
-    store.resolve_review(&ReviewResolution::new(q.id, v.word(), reason), now)?;
+    if !store.resolve_review(&ReviewResolution::new(q.id, v.word(), reason), now)? {
+        return Ok(false);
+    }
     let target = format!("{}#{}", q.room, q.seq);
     let note = format!("{} to {}: {}", v.word(), q.to_label, reason);
     store.record_audit(
         &NewAudit::new(action, &target, note.trim_end_matches(": ")),
         now,
-    )
+    )?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -478,6 +503,58 @@ mod tests {
         );
         s.set_review_flag(id, "late").unwrap();
         assert_eq!(s.reviews(10).unwrap()[0].detail, "by r: no");
+    }
+
+    /// Says `then`, but first has a reviewer's verdict land on the item, as one arriving during a slow call does.
+    struct Overtaken<'a> {
+        store: &'a SqliteStore,
+        then: (Verdict, Option<&'static str>),
+    }
+    impl Judge for Overtaken<'_> {
+        fn judge(&self, item: &ReviewItem) -> Verdict {
+            let first = crate::store::ReviewResolution::new(item.id, "deny", "by rev: no");
+            assert!(self.store.resolve_review(&first, 9).unwrap());
+            self.then.0.clone()
+        }
+        fn judge_noted(&self, item: &ReviewItem) -> (Verdict, Option<String>) {
+            (self.judge(item), self.then.1.map(String::from))
+        }
+    }
+
+    #[test]
+    fn a_verdict_that_lost_to_an_earlier_one_is_skipped_and_not_audited() {
+        // #2345
+        for then in [
+            (Verdict::Allow, None),
+            (Verdict::Redact("[x]".into()), None),
+            (Verdict::Deny("scrubber".into()), None),
+            (Verdict::Defer, None),
+            (Verdict::Defer, Some("hosted deny at confidence 0.40")),
+        ] {
+            let s = queued();
+            let word = format!("{then:?}");
+            let out = drain(&s, &Overtaken { store: &s, then }, 10).unwrap();
+            assert_eq!(
+                out,
+                Drained {
+                    skipped: 1,
+                    ..Drained::default()
+                },
+                "{word}"
+            );
+            let log = s.audit_log(10).unwrap();
+            assert!(log.is_empty(), "{word}: {log:?}");
+            let row = &s.reviews(10).unwrap()[0];
+            assert_eq!(
+                (
+                    row.verdict.as_str(),
+                    row.detail.as_str(),
+                    row.redacted.as_str()
+                ),
+                ("deny", "by rev: no", ""),
+                "{word}"
+            );
+        }
     }
 
     #[test]

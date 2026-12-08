@@ -32,15 +32,25 @@ pub struct SpyStore {
     /// The labels of each key ring handed to the store, oldest first (#1506): the owner thread of a shared gateway
     /// writes it, so a test on another thread reads what the store held and when.
     pub key_rings: Arc<Mutex<Vec<Vec<String>>>>,
+    /// Called once just before the first write of a verdict reaches the store, with the store behind the spy: a test
+    /// uses it to land another verdict between the look at the waiting queue and that write (#2345).
+    pub before_verdict_write: RefCell<Option<VerdictHook>>,
 }
 
 type PolicyHook = Box<dyn Fn(&str)>;
+type VerdictHook = Box<dyn FnOnce(&SqliteStore)>;
 
 impl SpyStore {
     pub fn new() -> Self {
         Self::over(SqliteStore::open_in_memory().unwrap())
     }
     /// A spy over a store on disk, so a second connection to the same file can race it.
+    fn run_before_verdict_write(&self) {
+        if let Some(hook) = self.before_verdict_write.borrow_mut().take() {
+            hook(&self.inner);
+        }
+    }
+
     pub fn over(inner: SqliteStore) -> Self {
         Self {
             inner,
@@ -51,6 +61,7 @@ impl SpyStore {
             before_policy_set: RefCell::new(None),
             in_refusal_window: RefCell::new(None),
             key_rings: Arc::default(),
+            before_verdict_write: RefCell::new(None),
         }
     }
     /// The claim event record as the stats report reads it (#1386).
