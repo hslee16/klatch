@@ -1,0 +1,2 @@
+- TypeScript client: calls that overlap on one client (a `nextMessage` or `collect` waiting beside a request, or two requests in `Promise.all`) no longer lose a response. Each response goes to the request with its id, a refusal that names a request goes with that request's error, and a refusal of an unreadable line fails the oldest request waiting (#2410).
+- TypeScript client: frames are now handled as they arrive, so `collect()` that does not wait returns every message already received, and `refusals` is reset only by a request made while no other is waiting (#2410).
