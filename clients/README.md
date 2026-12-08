@@ -64,6 +64,12 @@ raise `ProtocolError` and the Rust client returns `Error::Session` (after `close
 is nothing left to call). So does a `collect` that is waiting for `caught_up`; one that does not wait returns what it
 has. Connect again and `subscribe` from the last `seq` you processed (#2412).
 
+A `collect` that waits for `caught_up` waits for every room you have subscribed (and not unsubscribed) to finish its
+replay, not just the first, and returns the messages of all of them (#2413). The `caught_up` it returns is the latest to
+arrive; it is empty while any subscribed room is still replaying, so a `collect` that ran out of time, or one that does
+not wait, never reads as "replay finished". Only `subscribe` is tracked: a `subscribe` sent through `request` is not. A
+subscription the server ends with a stream refusal sends no `caught_up`, so `unsubscribe` that room or subscribe it again.
+
 ## Versioned with the protocol
 
 Each library exports `PROTOCOL_VERSION` (1) and refuses any other. The conformance scenario is the same in all three

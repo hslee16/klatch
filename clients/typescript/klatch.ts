@@ -88,7 +88,8 @@ export class Client {
   private waiters: Waiter[] = [];
   private nextId = 0;
   private pendingMessages: Message[] = [];
-  private caughtUp = new Map<string, Frame>();
+  private caughtUp = new Map<string, Frame>(); // room -> its latest caught_up frame, the latest to arrive last
+  private replaying = new Set<string>(); // rooms subscribed whose caught_up has not arrived
   private exited: Promise<number>;
 
   private http: HttpTransport | null = null;
@@ -244,8 +245,16 @@ export class Client {
 
   private note(frame: Frame) {
     if (frame.type === "message") this.pendingMessages.push(frame as unknown as Message);
-    else if (frame.type === "caught_up") this.caughtUp.set(String(frame.room), frame);
+    else if (frame.type === "caught_up") this.noteCaughtUp(frame);
     else if (frame.type === "refusal") this.refusals.push(frame);
+  }
+
+  /** That room's replay is over; its frame becomes the latest. */
+  private noteCaughtUp(frame: Frame) {
+    const room = String(frame.room);
+    this.replaying.delete(room);
+    this.caughtUp.delete(room);
+    this.caughtUp.set(room, frame);
   }
 
   private send(frame: Record<string, unknown>) {
@@ -505,13 +514,17 @@ export class Client {
 
   /** Start (or resume) a stream; returns the room's head. */
   async subscribe(room: string, fromSeq = 0): Promise<number> {
+    const { head } = await this.request("subscribe", { room, from_seq: fromSeq });
+    // Marked on the answer, not before: a caught_up that arrives ahead of it belongs to the stream being replaced.
     this.caughtUp.delete(room);
-    return (await this.request("subscribe", { room, from_seq: fromSeq })).head;
+    this.replaying.add(room);
+    return head;
   }
 
   /** Stop the stream for a room; harmless if there is none. */
   async unsubscribe(room: string) {
     await this.request("unsubscribe", { room });
+    this.replaying.delete(room);
   }
 
   /** Acknowledge the room up to `seq`. Throws TypeError, sending nothing, for a `room` that is not a string without a lone
@@ -523,7 +536,8 @@ export class Client {
   }
 
   private stillWaitingForCaughtUp(untilCaughtUp: boolean, end: number): boolean {
-    return untilCaughtUp && this.caughtUp.size === 0 && Date.now() < end;
+    const unfinished = this.replaying.size > 0 || this.caughtUp.size === 0;
+    return untilCaughtUp && unfinished && Date.now() < end;
   }
 
   /** The next frame before `end` for `collect` and `nextMessage`: null on timeout, ProtocolError once the session has
@@ -536,8 +550,10 @@ export class Client {
     return frame;
   }
 
-  /** Messages received so far; with `untilCaughtUp`, wait for the replay to finish first. A session that ends during
-   * that wait rejects with a ProtocolError; the messages received stay for the next call. */
+  /** Messages received so far, of every room; with `untilCaughtUp`, wait first until every room subscribed has finished
+   * its replay (#2413). `caughtUp` is the latest `caught_up` frame, or null while any subscribed room is still replaying
+   * (so also when `timeoutMs` ran out first). A session that ends during that wait rejects with a ProtocolError; the
+   * messages received stay for the next call. */
   async collect(untilCaughtUp = false, timeoutMs = 10_000) {
     const end = Date.now() + timeoutMs;
     while (this.stillWaitingForCaughtUp(untilCaughtUp, end)) {
@@ -547,7 +563,8 @@ export class Client {
     }
     const messages = this.pendingMessages;
     this.pendingMessages = [];
-    return { messages, caughtUp: this.caughtUp.values().next().value ?? null };
+    const latest = [...this.caughtUp.values()].at(-1) ?? null;
+    return { messages, caughtUp: this.replaying.size > 0 ? null : latest };
   }
 
   /** The next message of a subscription, waiting for it; null on timeout and only then. Once the session has ended (the

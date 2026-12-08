@@ -371,15 +371,17 @@ impl Client {
 
     /// Start (or resume) a stream; returns the room's head.
     pub fn subscribe(&mut self, room: &str, from_seq: u64) -> Result<u64> {
-        self.caught_up = None;
         let r = self.request("subscribe", json!({"room": room, "from_seq": from_seq}))?;
+        // Marked on the answer, not before: a caught_up that arrives ahead of it belongs to the stream being replaced.
+        self.replaying.insert(room.to_string());
         Ok(r["head"].as_u64().unwrap_or(0))
     }
 
     /// Stop the stream for a room; harmless if there is none.
     pub fn unsubscribe(&mut self, room: &str) -> Result<()> {
-        self.request("unsubscribe", json!({"room": room}))
-            .map(|_| ())
+        self.request("unsubscribe", json!({"room": room}))?;
+        self.replaying.remove(room);
+        Ok(())
     }
 
     pub fn ack(&mut self, room: &str, seq: u64) -> Result<()> {
