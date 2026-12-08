@@ -9,10 +9,36 @@ impl<S: Store> Gateway<S> {
         Ok(who == "admin" || self.role_of(who)? == Some(Role::Integrator))
     }
 
+    /// Whether a merged release note of `who`, attributed as `attribution`, ends a PR: the rule of the word. A role
+    /// stands alone; a credential counts only for a release made with it (#2436).
+    pub(in crate::gateway::gateway) fn release_confirms(
+        &self,
+        who: &str,
+        attribution: Attribution,
+    ) -> Result<bool> {
+        Ok(self.merges_by_role(who)?
+            || (attribution == Attribution::Verified && self.is_credentialed(who)?))
+    }
+
+    /// When the PR of the claim path `path` was last said to be open in `room`, by a member or the feed.
+    pub(in crate::gateway::gateway) fn pr_opened(
+        &self,
+        room: &str,
+        path: &str,
+    ) -> Result<Option<i64>> {
+        let Some(number) = path.strip_prefix("pr:").and_then(|n| n.parse().ok()) else {
+            return Ok(None);
+        };
+        let words = self.store.words(room, &crate::domain::PR_WORDS)?;
+        let words = self.with_feed(room, words)?;
+        Ok(crate::domain::last_opened(&words, number))
+    }
+
     /// The pull requests the log says are open (item 84), each with the holder of its live `pr:N` claim. One that no
     /// message ended and whose claim was last released with a note that says merged is dropped when the releaser
     /// confirms it: the claim's note is the other way to say a PR is over, with the same rule as the word (#2118). From
     /// anyone else the note is a claim: the PR stays open and the board says who claimed it.
+    /// A note older than the latest `pr:` word of the PR is about its earlier life and is not read (#2443).
     pub(super) fn open_prs_of(&self, room: &str, now: i64) -> Result<Vec<crate::domain::OpenPr>> {
         let words = self.store.words(room, &crate::domain::PR_WORDS)?;
         // verified gh-watch lines from the feed room state the facts GitHub owns (#1726)
@@ -60,14 +86,14 @@ impl<S: Store> Gateway<S> {
                 None => self
                     .store
                     .last_release(room, &pr.path())?
-                    .filter(|r| crate::domain::is_merged_note(&r.note)),
+                    .filter(|r| crate::domain::is_merged_note(&r.note))
+                    .filter(|r| {
+                        crate::domain::last_opened(&words, pr.number).is_none_or(|o| o <= r.ts)
+                    }),
                 Some(_) => None,
             };
             if let Some(r) = released {
-                // the rule of the word: a role stands alone, a credential only for a release made with it (#2436)
-                if self.merges_by_role(&r.owner)?
-                    || (r.attribution == Attribution::Verified && self.is_credentialed(&r.owner)?)
-                {
+                if self.release_confirms(&r.owner, r.attribution)? {
                     continue;
                 }
                 pr.merged_claim.get_or_insert(r.owner);

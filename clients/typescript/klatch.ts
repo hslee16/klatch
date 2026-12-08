@@ -4,7 +4,7 @@
 // parameter; over the daemon's socket the operating system reports the peer and the first request, `identify`, says
 // more (#102). A frame type or field this version does not know is ignored.
 
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { type IncomingMessage } from "node:http";
 import { createConnection, type Socket } from "node:net";
 import { createInterface } from "node:readline";
@@ -79,10 +79,12 @@ export class Client {
   clearance = "";
   refusals: Frame[] = [];
   requestTimeoutMs = REQUEST_TIMEOUT_MS;
-  private ended = false;
+  private ended = false; // `close()` was called
+  private streamEnded = false; // no more frames will arrive
   private writable: Writable;
   private socket: Socket | null;
-  private frames: (Frame | null)[] = [];
+  private child: ChildProcess | null = null; // the gateway process, over stdio only
+  private frames: Frame[] = [];
   private waiters: Waiter[] = [];
   private nextId = 0;
   private pendingMessages: Message[] = [];
@@ -98,7 +100,7 @@ export class Client {
     // a write to a transport that has gone is answered by the closed session, not by an unhandled event
     output.on("error", () => {});
     // readline re-emits an error of its input (a reset socket: ECONNRESET on Linux) on itself; with no listener it
-    // would be thrown. A reset ends the session like a clean close does: the input's `close` pushes the end.
+    // would be thrown. A reset ends the session like a clean close does: the input's `close` marks the end.
     const lines = createInterface({ input });
     lines.on("error", () => {});
     lines.on("line", (line) => {
@@ -110,14 +112,29 @@ export class Client {
       }
       if (frame !== null) this.push(frame);
     });
-    input.on("close", () => this.push(null));
+    input.on("close", () => this.endStream());
   }
 
+  /** Start `binary` and speak to it over stdio. A binary that cannot be started rejects with the spawn's own error
+   * (`code` `ENOENT`, `EACCES`, ...); a first frame that is not `hello` rejects with a ProtocolError once the process
+   * has been ended as `close()` ends it. */
   static async connect(binary: string, env: NodeJS.ProcessEnv, args: string[] = ["serve", "--stdio"]): Promise<Client> {
     const proc = spawn(binary, args, { env, stdio: ["pipe", "pipe", "ignore"] });
     const exited = new Promise<number>((resolve) => proc.on("close", (code) => resolve(code ?? -1)));
+    // a failed spawn is an `error` event on the child, which Node throws when nothing listens (#2411); the listener
+    // stays, so a later one is not thrown either
+    await new Promise<void>((resolve, reject) => {
+      proc.on("error", reject);
+      proc.once("spawn", resolve);
+    });
     const c = new Client(proc.stdout, proc.stdin, exited, null);
-    await c.hello();
+    c.child = proc;
+    try {
+      await c.hello();
+    } catch (e) {
+      await c.close(); // the caller gets no object to close (#2414)
+      throw e;
+    }
     return c;
   }
 
@@ -197,14 +214,21 @@ export class Client {
     this.clearance = String(hello.clearance);
   }
 
-  private push(frame: Frame | null) {
+  private push(frame: Frame) {
     const w = this.waiters.shift();
     if (w) w(frame);
     else this.frames.push(frame);
   }
 
+  /** No more frames will arrive: every call that is waiting is told, not only the first. */
+  private endStream() {
+    this.streamEnded = true;
+    for (const w of this.waiters.splice(0)) w(null);
+  }
+
+  /** The next frame, or null: nothing came in `timeoutMs`, or the session has ended (`streamEnded`, and then at once). */
   private frame(timeoutMs: number): Promise<Frame | null> {
-    if (this.frames.length > 0) return Promise.resolve(this.frames.shift() ?? null);
+    if (this.frames.length > 0 || this.streamEnded) return Promise.resolve(this.frames.shift() ?? null);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.waiters = this.waiters.filter((w) => w !== waiter);
@@ -502,11 +526,22 @@ export class Client {
     return untilCaughtUp && this.caughtUp.size === 0 && Date.now() < end;
   }
 
-  /** Messages received so far; with `untilCaughtUp`, wait for the replay to finish first. */
+  /** The next frame before `end` for `collect` and `nextMessage`: null on timeout, ProtocolError once the session has
+   * ended, so that a dead session is never taken for a quiet room (#2412). */
+  private async streamFrame(end: number): Promise<Frame | null> {
+    const frame = await this.frame(Math.max(0, end - Date.now()));
+    if (frame === null && this.streamEnded) {
+      throw new ProtocolError(this.ended ? "the session is closed" : "the gateway closed the session");
+    }
+    return frame;
+  }
+
+  /** Messages received so far; with `untilCaughtUp`, wait for the replay to finish first. A session that ends during
+   * that wait rejects with a ProtocolError; the messages received stay for the next call. */
   async collect(untilCaughtUp = false, timeoutMs = 10_000) {
     const end = Date.now() + timeoutMs;
     while (this.stillWaitingForCaughtUp(untilCaughtUp, end)) {
-      const frame = await this.frame(Math.max(0, end - Date.now()));
+      const frame = await this.streamFrame(end);
       if (frame === null) break;
       this.note(frame);
     }
@@ -515,20 +550,23 @@ export class Client {
     return { messages, caughtUp: this.caughtUp.values().next().value ?? null };
   }
 
-  /** The next message of a subscription, waiting for it; null on timeout. */
+  /** The next message of a subscription, waiting for it; null on timeout and only then. Once the session has ended (the
+   * gateway or daemon went away, an HTTP stream could not be reopened, or `close()`) and the messages already received
+   * are delivered, every call rejects with a ProtocolError: connect again and `subscribe` from the last `seq`. */
   async nextMessage(timeoutMs = 10_000): Promise<Message | null> {
     const end = Date.now() + timeoutMs;
     for (;;) {
       const m = this.pendingMessages.shift();
       if (m) return m;
-      const frame = await this.frame(Math.max(0, end - Date.now()));
+      const frame = await this.streamFrame(end);
       if (frame === null) return null;
       this.note(frame);
     }
   }
 
-  /** End the session by closing the input; returns the gateway's exit code. Over a socket there is no process: the
-   * socket is shut and the daemon's end of the session is awaited (up to 10 seconds), and the answer is 0. */
+  /** End the session by closing the input; returns the gateway's exit code (-1 when a signal ended it). A process still
+   * running 10 seconds later is killed. Over a socket there is no process: the socket is shut and the daemon's end of
+   * the session is awaited (up to 10 seconds), and the answer is 0. */
   async close(): Promise<number> {
     this.ended = true;
     this.writable.end();
@@ -536,13 +574,19 @@ export class Client {
       this.http.shut();
       return await this.exited;
     }
-    if (this.socket === null) return await this.exited;
-    const socket = this.socket;
-    const timer = setTimeout(() => socket.destroy(), 10_000);
+    const timer = setTimeout(() => this.abandon(), 10_000);
     try {
       return await this.exited;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** The other side did not end in time: destroy the socket, or kill the process and let go of its output, which a
+   * process it left behind can hold open (#2414). */
+  private abandon() {
+    this.socket?.destroy();
+    this.child?.kill("SIGKILL");
+    this.child?.stdout?.destroy();
   }
 }

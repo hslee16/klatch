@@ -1,1 +1,1 @@
-| `dm` | `dm` | `Post` in the pair room, after the pair check | GUARDED `dm`; `dm.rs` |
+| `dm` | `dm` | `Post` in the pair room, after the pair check | GUARDED `dm`; `dm.rs`. In a `refuse` room a member not on the list is refused (`harness-capability`) and gets no member row (#2427): `room_require_seating.rs` |

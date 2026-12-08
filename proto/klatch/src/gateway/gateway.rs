@@ -292,6 +292,7 @@ impl<S: Store> Gateway<S> {
             self.refuse_text(who, (room, "post"), (payload, &may_pause))?;
         }
         self.authorize(who, &op)?;
+        self.check_seat(who, (room, "post"))?;
         let created = self.check_creation(who, room)?;
         let label = self.post_label(who, room, label)?;
         self.check_budget(who, room, body)?;

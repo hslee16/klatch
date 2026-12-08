@@ -154,6 +154,8 @@ The label rules refuse a call by label (DESIGN section 30): `clearance` (the mem
 
 **Archived messages (DESIGN section 32 item 30).** A message that retention moved to an archive file stays in the room as a tombstone: the same `room`, `seq`, `id`, `sender`, `attribution`, `label` and `ts`, `kind` `archived`, no `payload`, and a `body` that says it was archived. `seq` stays dense. `read`, `wait` and hooks never deliver a tombstone as new mail; `tail` and the stream do carry it. A consumer that does not know the kind sees an ordinary message with that text.
 
+`harness-capability` refuses a call by the room's harness requirement (`klatch admin room-require`). The harness is judged by `join` only, from evidence the gateway checked. In a room whose requirement is `refuse` (or cannot be read), a `post`, `read`, `status`, `mute`, `dm` or `ack` from a member that is not on the room's list is refused with the same rule and stores nothing, so send `join` first (#2427). A member already on the list is not judged again, and `who`, `history` and `subscribe` write no member row and are not refused by it.
+
 `run-unknown` refuses any call on a room named `run.<id>.<name>` whose run is not open, and on a room that only looks like one (`run.`, `run.x`, `run.nope.x`): the rooms of a factory run exist only while a launcher keeps the run open (DESIGN section 32 item 18). `credential` is recorded when a worker's credential is refused (not valid, revoked, expired); it is not a wire call and the circuit breaker does not count it.
 
 The credential rule `credentials` refuses a post, claim reason, release note or status that carries a well known credential shape (a private key, an AWS, GitHub, Slack, Stripe or Google key, an `sk-` API key, a bearer token, a JSON web token); its reason names the kind and never the text.
@@ -173,7 +175,9 @@ carry the `request` id they refused.
   control window and also advances the member's read cursor (the same cursor `read` uses), never backward and never
   past the room's head. The gateway sends at most a window of messages beyond the last `ack` for each room; the
   default window is 256 messages. A consumer that never acknowledges receives one window and then waits.
-  `klatch stream` has no window, because a pipe reader cannot acknowledge.
+  `klatch stream` has no window, because a pipe reader cannot acknowledge. The cursor advance has the same
+  admission as `subscribe`; a refused `ack` sends a `refusal` frame (with the rule, and no request id) and changes no
+  cursor and no membership.
 - **Resume after a reconnect.** Subscribe again with `from_seq` set to the last `seq` you processed. Messages
   already acknowledged are not repeated; unacknowledged ones may be, and `seq` lets you drop duplicates.
 - **Heartbeats** are sent while the stream is idle (default every 15 seconds) so a consumer can tell a quiet room

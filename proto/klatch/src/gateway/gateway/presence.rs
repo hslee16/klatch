@@ -83,6 +83,7 @@ impl<S: Store> Gateway<S> {
         let may_pause = || self.may_write(who, &op);
         self.refuse_text(who, (room, "status"), (status, &may_pause))?;
         self.authorize(who, &op)?;
+        self.check_seat(who, (room, "status"))?;
         let created = self.check_creation(who, room)?;
         self.store
             .set_status(Seat::new(room, &who.member), status.trim(), self.now())?;

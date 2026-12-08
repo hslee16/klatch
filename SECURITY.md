@@ -307,7 +307,11 @@ Supported versions: the newest release only, the current practice and not a poli
   spoofable as the name unless the member holds a worker key bundle. A process with no key bundle acts as Unattributed
   under a typed or discovered name, by design (#161). A key bundle proves a member, not its harness: workers, wire joins
   and a typed name inside Claude Code are the generic floor, so a room that requires a capability refuses them (#880,
-  #881, #1003). A launcher may declare the harness it starts for a local worker (`klatch worker issue --harness
+  #881, #1003). A `refuse` requirement controls who gets onto the room's member list, and so who can post there and
+  keep a read position: `join` judges the harness, and every other call that would write a member row is refused to a
+  member not on the list (#2427). It is not a confidentiality control (use labels and clearance for that): `history`,
+  `stream`, `who`, the board and claims write no member row and are not refused by it, and a member seated before the
+  requirement was set stays seated. A launcher may declare the harness it starts for a local worker (`klatch worker issue --harness
   claude-code|codex`, the owner decision of 2026-12-03): `who`, the board and the wire `declared_harness` show it
   labelled `declared by credential`. It is the launcher's word, a harness nobody verified in the running process, recorded with the
   credential in klatch's own store and believed only while that credential is live, only as a word of that closed list.

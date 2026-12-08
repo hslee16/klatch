@@ -357,3 +357,105 @@ fn serve_stdio_with_no_session_above_it_is_the_generic_floor() {
     let text = format!("{frames:?}");
     assert!(text.contains("generic"), "{text}");
 }
+
+/// Make `gated` a room with one message, then require `REQUIRE` of it.
+fn busy_gated_room(h: &Home) {
+    assert!(h.run("seed", &["post", "gated", "one"]).status.success());
+    require(h, "gated", REQUIRE);
+}
+
+/// #2427: `join` is refused, and no other command puts the same caller in the room instead.
+#[test]
+fn a_caller_refused_at_join_cannot_post_or_read_its_way_into_the_room() {
+    let h = Home::new();
+    busy_gated_room(&h);
+    h.fail("alice", &["join", "gated"]);
+    for args in [
+        &["post", "gated", "hi"][..],
+        &["read", "gated"],
+        &["wait", "gated", "--timeout", "1"],
+        &["status", "gated", "here"],
+        &["mute", "gated"],
+    ] {
+        let err = h.fail("alice", args);
+        assert!(err.contains("klatch join gated"), "{args:?}: {err}");
+    }
+    let who = h.run("seed", &["who", "gated"]);
+    let who = String::from_utf8_lossy(&who.stdout);
+    assert!(who.contains("seed") && !who.contains("alice"), "{who}");
+}
+
+/// #2427: a post is not judged by the harness itself, so a session that has the capability joins first.
+#[test]
+fn a_genuine_session_posts_in_a_gated_room_after_it_joined() {
+    let h = Home::new();
+    busy_gated_room(&h);
+    let fake = fake_home(&h);
+    let post = klatch_in_session(&h, &fake, None, "--discover post gated hi");
+    let (ok, text) = finish(session(&h, &fake, &post, "sess-post-1"));
+    assert!(!ok && text.contains("klatch join gated"), "{text}");
+    let join = klatch_in_session(&h, &fake, None, "--discover join gated");
+    let cmd = format!("{join} && {post}");
+    let (ok, text) = finish(session(&h, &fake, &cmd, "sess-post-1"));
+    assert!(ok, "{text}");
+}
+
+const LOBBY_REFUSED: &str = "klatch: lobby refused the join";
+
+/// What a SessionStart hook for the typed name `alice` prints.
+fn start_of_alice(h: &Home) -> String {
+    h.ok("alice", &["hook", "--event", "SessionStart"])
+}
+
+/// `alice` is in room `r` with an unread message there.
+fn alice_has_mail(h: &Home) {
+    h.ok("alice", &["join", "r"]);
+    h.ok("bob", &["post", "r", "mail-for-alice"]);
+}
+
+/// #2453: a lobby that refuses the join does not take the rest of the session start with it.
+#[test]
+fn a_session_start_the_lobby_refuses_still_digests_the_other_rooms_and_says_so_in_one_line() {
+    let h = Home::new();
+    require(&h, "lobby", REQUIRE);
+    alice_has_mail(&h);
+    let out = start_of_alice(&h);
+    assert_lacks(&out, &["could not read the rooms", "joined lobby"]);
+    assert_has(&out, &[LOBBY_REFUSED, "r 1 new", "[klatch convention"]);
+    assert_eq!(out.matches(LOBBY_REFUSED).count(), 1, "{out}");
+    let who = h.ok("seed", &["who", "lobby"]);
+    assert!(!who.contains("alice"), "{who}");
+}
+
+/// #2453: the same when the stored requirement cannot be read, which refuses every joiner.
+#[test]
+fn a_session_start_under_a_requirement_this_build_cannot_read_goes_on() {
+    let h = Home::new();
+    require(&h, "lobby", "refuse:no-such-capability");
+    alice_has_mail(&h);
+    let out = start_of_alice(&h);
+    assert_lacks(&out, &["could not read the rooms"]);
+    assert_has(&out, &[LOBBY_REFUSED, "r 1 new"]);
+}
+
+/// #2453: a member seated before the requirement keeps its place, and still gets what is new there.
+#[test]
+fn a_session_start_of_a_member_seated_before_the_requirement_keeps_its_lobby_mail() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    h.ok("bob", &["post", "lobby", "lobby-mail"]);
+    require(&h, "lobby", REQUIRE);
+    let out = start_of_alice(&h);
+    assert_lacks(&out, &["could not read the rooms", "not joined"]);
+    assert_has(&out, &[LOBBY_REFUSED, "1 new in lobby"]);
+}
+
+/// #2453: a start that is admitted says nothing about a refusal.
+#[test]
+fn a_session_start_the_lobby_admits_says_nothing_about_a_refusal() {
+    let h = Home::new();
+    require(&h, "gated", REQUIRE);
+    let out = start_of_alice(&h);
+    assert_lacks(&out, &[LOBBY_REFUSED]);
+    assert_has(&out, &["joined lobby as alice"]);
+}

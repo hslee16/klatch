@@ -162,8 +162,14 @@ impl<S: Store> Gateway<S> {
         self.authorize(who, &op)?;
         self.store
             .note_yield_release(room, &who.member, path, self.now())?;
+        // only a releaser that could end a PR may change a merged note that stands on it (#2443)
+        let confirming =
+            path.starts_with("pr:") && self.release_confirms(&who.member, who.attribution)?;
         self.store.release_with(
-            &Release::new((room, &who.member), path, note.trim()).attributed(who.attribution),
+            &Release::new((room, &who.member), path, note.trim())
+                .attributed(who.attribution)
+                .confirming(confirming)
+                .opened(self.pr_opened(room, path)?),
             self.now(),
         )
     }

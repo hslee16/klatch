@@ -90,7 +90,11 @@ class Client:
             text=True,
             bufsize=1,
         )
-        self._start(proc.stdout, proc.stdin, proc=proc)
+        try:
+            self._start(proc.stdout, proc.stdin, proc=proc)
+        except BaseException:
+            self.close()  # the caller gets no object to close (#2414)
+            raise
 
     @classmethod
     def connect_socket(cls, path, name=None, member=None, token=None):
@@ -156,6 +160,7 @@ class Client:
         self._frames = queue.Queue()
         self._next_id = 0
         self._closed = False
+        self._ended = False  # the end of the stream has been reached
         self.refusals = []
         self._pending_messages = []
         self._caught_up = {}
@@ -175,7 +180,8 @@ class Client:
             self._pump_lines()
         except (OSError, ValueError):
             pass  # the transport was closed under the reader
-        self._frames.put(None)
+        finally:
+            self._frames.put(None)  # however the reader stops, the session has ended
 
     def _pump_lines(self):
         for line in self._reader:
@@ -187,10 +193,23 @@ class Client:
                 self._frames.put(frame)
 
     def _frame(self, timeout):
+        """The next frame, or None: nothing came in `timeout`, or the session has ended (`_ended`, and then at once)."""
+        if self._ended:
+            return None
         try:
-            return self._frames.get(timeout=timeout)
+            frame = self._frames.get(timeout=timeout)
         except queue.Empty:
             return None
+        self._ended = frame is None
+        return frame
+
+    def _stream_frame(self, end):
+        """The next frame before `end` for `collect` and `next_message`: None on timeout, ProtocolError once the session
+        has ended, so that a dead session is never taken for a quiet room (#2412)."""
+        frame = self._frame(timeout=max(0.0, end - time.monotonic()))
+        if frame is None and self._ended:
+            raise ProtocolError("the session is closed" if self._closed else "the gateway closed the session")
+        return frame
 
     def _note(self, frame):
         """Keep what a response is not: messages, caught-up marks, refusals. Heartbeats and unknown types go."""
@@ -438,10 +457,11 @@ class Client:
     # ---- the stream ----
 
     def collect(self, until_caught_up=False, timeout=10):
-        """Messages received so far; with `until_caught_up`, wait for the replay to finish first."""
+        """Messages received so far; with `until_caught_up`, wait for the replay to finish first. A session that ends
+        during that wait raises ProtocolError; the messages received stay for the next call."""
         end = time.monotonic() + timeout
         while self._still_waiting_for_caught_up(until_caught_up, end):
-            frame = self._frame(timeout=max(0.0, end - time.monotonic()))
+            frame = self._stream_frame(end)
             if frame is None:
                 break
             self._note(frame)
@@ -453,18 +473,21 @@ class Client:
         return until_caught_up and not self._caught_up and time.monotonic() < end
 
     def next_message(self, timeout=10):
-        """The next message of a subscription, waiting for it; None on timeout."""
+        """The next message of a subscription, waiting for it; None on timeout and only then. Once the session has ended
+        (the gateway or daemon went away, an HTTP stream could not be reopened, or `close()`) and the messages already
+        received are delivered, every call raises ProtocolError: connect again and `subscribe` from the last `seq`."""
         end = time.monotonic() + timeout
         while True:
             if self._pending_messages:
                 return self._pending_messages.pop(0)
-            frame = self._frame(timeout=max(0.0, end - time.monotonic()))
+            frame = self._stream_frame(end)
             if frame is None:
                 return None
             self._note(frame)
 
     def close(self):
-        """End the session: close the input, which ends the gateway's side. Returns its exit code (over a socket or HTTP, 0)."""
+        """End the session: close the input, which ends the gateway's side. Returns its exit code (over a socket or HTTP, 0).
+        A gateway process still running 10 seconds later is killed."""
         self._closed = True
         if self._http is not None:
             return self._close_http()
@@ -479,10 +502,21 @@ class Client:
             with contextlib.suppress(OSError):
                 proc.stdin.close()
             self._wait_or_kill(proc)
-        for stream in (proc.stdin, proc.stdout):
-            with contextlib.suppress(OSError):
-                stream.close()
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
+        self._release_output(proc)
         return proc.returncode
+
+    def _release_output(self, proc):
+        """Close the child's output once the reader has reached its end. A process the child left behind can hold it
+        open, and closing a stream another thread is reading blocks until that read ends (#2414): after 10 seconds the
+        stream is left to the reader and the session is marked ended."""
+        self._pumper.join(timeout=10)
+        if self._pumper.is_alive():
+            self._frames.put(None)
+            return
+        with contextlib.suppress(OSError):
+            proc.stdout.close()
 
     @staticmethod
     def _wait_or_kill(proc):

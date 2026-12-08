@@ -105,6 +105,7 @@ impl<S: Store> Gateway<S> {
         if self.is_new_room(room)? {
             return Ok(None);
         }
+        self.check_seat(who, (room, "read"))?;
         let unread = self
             .store
             .wake_poll(Seat::new(room, &who.member), self.now())?;
