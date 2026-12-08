@@ -107,10 +107,7 @@ fn references_and_masks_are_still_placeholders() {
         "**hidden**",
     ] {
         cases.push(format!("password: {value}"));
-        // In a URL, three of these were refused before #2351: the label rules read the name inside the reference.
-        if !["$DB_PASSWORD!", "${DB_PASSWORD:-}", "$config['password']"].contains(&value) {
-            cases.push(format!("postgres://app:{value}@db.example.com/x"));
-        }
+        cases.push(format!("postgres://app:{value}@db.example.com/x"));
     }
     cases.push("${PGPASSWORD}@host:5432/db1 is the shape".into());
     cases.push("PGPASSWORD=$DB_PASSWORD psql app".into());
