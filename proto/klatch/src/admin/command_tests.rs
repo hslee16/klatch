@@ -468,20 +468,36 @@ fn recover_with_a_label_puts_back_that_labels_key_only() {
     let Some(e) = Env::begin(this_test!(), "recover-label") else {
         return;
     };
-    let key = Key::generate().unwrap();
-    let code = klatch::keys::recovery_code(&key);
-    e.key_cmd(KeyAct::Recover {
-        code: Some(zeroize::Zeroizing::new(code.clone())),
-        label: Some("private".into()),
+    e.post_under("private", "words", 10);
+    e.key_cmd(KeyAct::SealLabel {
+        label: "private".into(),
+        keep_plain: false,
     })
     .unwrap();
-    let label = custody::label_key(&e.db(), "private")
+    let own = custody::label_key(&e.db(), "private")
         .unwrap()
         .expect("the label key");
-    assert_eq!(klatch::keys::recovery_code(&label), code);
-    // the store key is a different one (the audit note made it), never the label's
-    let store_key = custody::current_key(&e.db()).unwrap().expect("a store key");
-    assert_ne!(klatch::keys::recovery_code(&store_key), code);
+    let file = std::fs::read_dir(e.dir.join("keys"))
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .find(|f| f.to_string_lossy().contains(".label.private"))
+        .expect("the label key file");
+    std::fs::remove_file(file).unwrap();
+    let recover = |of: &Key| {
+        e.key_cmd(KeyAct::Recover {
+            code: Some(zeroize::Zeroizing::new(klatch::keys::recovery_code(of))),
+            label: Some("private".into()),
+        })
+    };
+    // the store's own code is not the label's (#2368), and a refusal is not audited as a recovery
+    let store_key = e.key();
+    recover(&store_key).unwrap_err();
+    assert!(custody::label_key(&e.db(), "private").unwrap().is_none());
+    assert!(!e.audited().contains(&"recover-key".to_string()));
+    recover(&own).unwrap();
+    assert!(custody::label_key(&e.db(), "private").unwrap() == Some(own));
+    assert!(e.key() == store_key, "the store key changed");
+    assert!(e.audited().contains(&"recover-key".to_string()));
 }
 
 #[test]

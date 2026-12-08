@@ -390,8 +390,31 @@ fn child_label_keys() {
         .to_string();
     assert!(err.contains("already has a different key"), "{err}");
     assert!(same(&label_key(&db, "private").unwrap().unwrap(), &made));
-    restore_label_key(&db, "secret", &other).unwrap();
-    assert!(same(&label_key(&db, "secret").unwrap().unwrap(), &other));
+    // a label with nothing sealed takes no code (#2368); one that was lost comes back when it opens a sealed text
+    restore_label_key(&db, "secret", &other).unwrap_err();
+    assert!(label_key(&db, "secret").unwrap().is_none());
+    assert!(ensure_label_key(&db, "secret").unwrap());
+    let second = label_key(&db, "secret").unwrap().unwrap();
+    {
+        use crate::store::areas::*;
+        let store = open_store(&db).unwrap();
+        store.set_label_keys(label_ring(&db, &["secret".to_string()]).unwrap());
+        store.join("r", "alice", 1).unwrap();
+        store.policy_set("sealed:secret", Some("1"), 1).unwrap();
+        let msg = crate::store::NewMessage::new(
+            ("r", "alice"),
+            crate::domain::Attribution::Unattributed,
+            "secret",
+            "words",
+        );
+        store.post_as(&msg, 2).unwrap();
+    }
+    let kh = key_home(&db);
+    kh.source
+        .delete(&crate::keys::label_key_name(&kh.name, "secret"))
+        .unwrap();
+    restore_label_key(&db, "secret", &second).unwrap();
+    assert!(same(&label_key(&db, "secret").unwrap().unwrap(), &second));
     let ring = label_ring(&db, &["private".to_string(), "secret".to_string()]).unwrap();
     assert_eq!(ring.labels(), vec!["private", "secret"]);
 }

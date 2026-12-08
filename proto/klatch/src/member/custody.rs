@@ -456,25 +456,13 @@ pub fn label_key(db: &Path, label: &str) -> Result<Option<Key>> {
         .get(&crate::keys::label_key_name(&kh.name, label))?)
 }
 
-/// Put a sealed label's key back from its recovery code. It is refused if a different key is already there.
-pub fn restore_label_key(db: &Path, label: &str, key: &Key) -> Result<()> {
-    let kh = key_home(db);
-    let name = crate::keys::label_key_name(&kh.name, label);
-    if let Some(existing) = kh.source.get(&name)?
-        && existing != *key
-    {
-        bail!(
-            "label {label} already has a different key; remove it from the {} first",
-            kh.source.describe()
-        );
-    }
-    kh.source.put(&name, key)?;
-    Ok(())
-}
-
 mod label_rotation;
 pub use label_rotation::{rotate_label_key, wrap_label_archives};
+mod label_recovery;
+pub use label_recovery::restore_label_key;
 
+#[cfg(test)]
+mod label_recovery_tests;
 #[cfg(test)]
 mod label_rotation_tests;
 #[cfg(test)]
