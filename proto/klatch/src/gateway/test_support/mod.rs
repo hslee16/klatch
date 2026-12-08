@@ -32,7 +32,7 @@ pub struct SpyStore {
     /// The labels of each key ring handed to the store, oldest first (#1506): the owner thread of a shared gateway
     /// writes it, so a test on another thread reads what the store held and when.
     pub key_rings: Arc<Mutex<Vec<Vec<String>>>>,
-    /// Called once just before the first write of a verdict reaches the store, with the store behind the spy: a test
+    /// Called once just before the write of a verdict reaches the store, with the store behind the spy: a test
     /// uses it to land another verdict between the look at the waiting queue and that write (#2345).
     pub before_verdict_write: RefCell<Option<VerdictHook>>,
 }

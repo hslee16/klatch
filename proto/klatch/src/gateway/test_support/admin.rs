@@ -33,11 +33,6 @@ impl ReviewStore for SpyStore {
         self.inner.pending_reviews(limit)
     }
 
-    fn set_review_text(&self, id: i64, text: &str) -> Result<()> {
-        self.run_before_verdict_write();
-        self.inner.set_review_text(id, text)
-    }
-
     fn set_review_flag(&self, id: i64, note: &str) -> Result<()> {
         self.inner.set_review_flag(id, note)
     }

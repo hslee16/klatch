@@ -200,11 +200,14 @@ pub(crate) fn record<S: Store>(
         Verdict::Deny(why) if detail.is_empty() => why.as_str(),
         _ => detail,
     };
-    if let Verdict::Redact(text) = v {
-        // kept on the item so a crossing can release the redaction; the audit never holds it
-        store.set_review_text(q.id, text)?;
-    }
-    if !store.resolve_review(&ReviewResolution::new(q.id, v.word(), reason), now)? {
+    // a redaction is kept on the item so a crossing can release it, and goes in with its verdict in one write, so a
+    // verdict that loses leaves no text behind (#2503); the audit never holds it
+    let text = match v {
+        Verdict::Redact(text) => text.as_str(),
+        _ => "",
+    };
+    let resolution = ReviewResolution::new(q.id, v.word(), reason).redacting(text);
+    if !store.resolve_review(&resolution, now)? {
         return Ok(false);
     }
     let target = format!("{}#{}", q.room, q.seq);

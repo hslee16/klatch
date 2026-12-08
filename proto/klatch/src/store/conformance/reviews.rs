@@ -98,11 +98,12 @@ pub fn a_crossing_item_keeps_its_target_requester_and_outcome<S: Store>(make: fn
         (q.to_room.as_str(), q.requester.as_str()),
         ("open", "alice")
     );
-    s.set_review_text(id, "[x]").unwrap();
-    assert!(
-        s.resolve_review(&ReviewResolution::new(id, "redact", ""), 20)
-            .unwrap()
-    );
+    let first = ReviewResolution::new(id, "redact", "").redacting("[x]");
+    assert!(s.resolve_review(&first, 20).unwrap());
+    // the text is part of the verdict: one that is refused leaves no part of itself behind (#2503)
+    let late = ReviewResolution::new(id, "redact", "").redacting("[late]");
+    assert!(!s.resolve_review(&late, 21).unwrap());
+    assert_eq!(s.reviews(10).unwrap()[0].redacted, "[x]");
     let due = s.unapplied_reviews(10).unwrap();
     assert_eq!((due.len(), due[0].redacted.as_str()), (1, "[x]"));
     s.mark_review_applied(id, "released").unwrap();

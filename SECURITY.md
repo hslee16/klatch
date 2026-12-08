@@ -414,6 +414,10 @@ check of quality or correctness. Two floors run first, with no judge involved: t
 scrubber list refuse a post and a crossing request that match them (the scrubber only below the agent cap; the
 scanner at every label). Then a judge decides the queued crossing.
 
+**A redaction goes in with its verdict (#2503).** The text a `redact` verdict supplies is written in the same store
+update as the verdict, so what a release posts is the text of the verdict that stands. A redaction that loses to another
+verdict leaves nothing on the item.
+
 **The queue is bounded per member (#1736).** One member may have at most 20 crossings waiting for a verdict (default;
 the human changes it with the policy key `crossing:cap`, 1 to 10000, through `admin_set_crossing_cap`; an unreadable or
 out-of-range stored value is ignored and the default stays). A request over the cap fails closed: it is refused with the

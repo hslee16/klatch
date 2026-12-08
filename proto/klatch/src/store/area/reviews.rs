@@ -73,7 +73,9 @@ pub trait ReviewStore {
             .count())
     }
 
-    /// Record the verdict word and a short detail for a pending item; false when it was not pending.
+    /// Record the verdict word, a short detail and the redacted text (empty unless the verdict supplies one) for a
+    /// pending item; false when it was not pending, and then nothing of the resolution is kept. A store writes all of it
+    /// in one step: the text that is released must be the one its own verdict carried (#2503).
     fn resolve_review(&self, _resolution: &ReviewResolution, _now: i64) -> Result<bool> {
         Ok(false)
     }
@@ -81,11 +83,6 @@ pub trait ReviewStore {
     /// Keep a plain note on a waiting item saying why a judge deferred it (a judge's flag, #1413), for the reviewer to
     /// read. It holds no message text and is overwritten by the verdict's own detail; false/no-op when not waiting.
     fn set_review_flag(&self, _id: i64, _note: &str) -> Result<()> {
-        Ok(())
-    }
-
-    /// Keep the text a `redact` verdict supplied, on a waiting item (#497).
-    fn set_review_text(&self, _id: i64, _text: &str) -> Result<()> {
         Ok(())
     }
 
