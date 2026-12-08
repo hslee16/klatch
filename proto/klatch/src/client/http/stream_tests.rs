@@ -592,7 +592,10 @@ fn a_room_unsubscribed_before_the_subscribe_was_answered_does_not_come_back() {
 
 #[test]
 fn a_subscribe_whose_answer_was_lost_with_the_stream_is_not_resubscribed() {
-    let lines = [subscribe_line("c1", "lost", 0), subscribe_line("c2", "ok", 0)];
+    let lines = [
+        subscribe_line("c1", "lost", 0),
+        subscribe_line("c2", "ok", 0),
+    ];
     let answers = vec![answered("c2", true)];
     assert_eq!(resubscribes(&lines, vec![], answers), only("ok", 0));
 }
