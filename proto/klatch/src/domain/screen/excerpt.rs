@@ -3,7 +3,7 @@
 //! the rule looked. It is data from the sender, so the caller shows it escaped and marked as quoted data.
 
 use super::super::credentials::credential_kind;
-use super::{MAX_SCREEN_BYTES, decode, fold, injection};
+use super::{MAX_SCREEN_BYTES, decode, fold, injection, lower_aligned};
 
 /// The most of a hit shown, in bytes. A longer run (a line of text with no spaces) is cut at a character boundary.
 const MAX_EXCERPT_BYTES: usize = 300;
@@ -29,7 +29,7 @@ pub fn injection_excerpt(text: &str) -> Option<String> {
 /// The excerpt of `text` as it is, without any decoding.
 fn excerpt_of(text: &str) -> Option<String> {
     let fold = fold(text);
-    let norm = fold.to_ascii_lowercase();
+    let norm = lower_aligned(&fold);
     let range = injection::locate(&fold, &norm)?;
     let mut end = range.end.min(range.start + MAX_EXCERPT_BYTES);
     while !fold.is_char_boundary(end) {

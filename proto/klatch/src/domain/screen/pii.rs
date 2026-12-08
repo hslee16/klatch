@@ -15,7 +15,11 @@ mod tests_digits;
 
 #[cfg(test)]
 pub(super) use card::luhn;
+#[cfg(test)]
+pub(super) use date::month_names;
 use scan::window;
+
+use super::folding::{same_chars, unmarked};
 
 /// A personal email address, a phone number or a street address, in the lower-cased text.
 pub(super) fn contact(fold: &str, norm: &str) -> bool {
@@ -33,12 +37,13 @@ pub(super) fn identifier(fold: &str, norm: &str) -> bool {
         || card::card(norm.as_bytes())
 }
 
-const PASSWORD_WORDS: &[&str] = &[
+/// Stored lower case and without accents (`folding::unmarked`).
+pub(super) const PASSWORD_WORDS: &[&str] = &[
     "密码",
     "密碼",
     "口令",
-    "パスワード",
-    "contraseña",
+    "ハスワート",
+    "contrasena",
     "mot de passe",
     "passwort",
     "kennwort",
@@ -49,12 +54,25 @@ const PASSWORD_WORDS: &[&str] = &[
 /// A password word (in a language the credential scanner has no label for) followed within a few characters by a
 /// value that has three of the four classes: upper case, lower case, digit, symbol. The scanner does the English labels.
 pub(super) fn spoken_secret(fold: &str, norm: &str) -> bool {
+    let read = unmarked(norm);
     PASSWORD_WORDS.iter().any(|w| {
-        norm.match_indices(w).any(|(at, m)| {
-            window(fold, at + m.len(), 40)
+        after_each(&read, w, fold).any(|from| {
+            window(fold, from, 40)
                 .split(|c: char| c.is_whitespace() || "，。；：、,;:=（）()[]<>\"'「」".contains(c))
                 .any(looks_like_value)
         })
+    })
+}
+
+/// Where each occurrence of `word` in `read` ends, as an offset of `fold` (the same characters, one for one). It walks
+/// both once, so many occurrences stay linear.
+fn after_each<'a>(read: &'a str, word: &'a str, fold: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let (mut done, mut at) = (0, 0);
+    read.match_indices(word).map(move |(start, m)| {
+        let end = start + m.len();
+        at += same_chars(&read[done..], 0..end - done, &fold[at..]).end;
+        done = end;
+        at
     })
 }
 
