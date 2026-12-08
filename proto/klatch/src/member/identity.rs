@@ -478,14 +478,17 @@ fn identify_by_credential(
         );
     }
     let at = now();
-    let checked = crate::gateway::check_credential(store, at, &bundle.member, &bundle.token)
-        .inspect_err(|_| {
+    let checked = match crate::gateway::check_credential(store, at, &bundle.member, &bundle.token) {
+        Ok(checked) => checked,
+        Err(e) => {
             let _ = crate::store::PolicyStore::record_refusal(
                 store,
                 &crate::store::NewRefusal::new(&bundle.member, "", "credential", "credential"),
                 at,
             );
-        })?;
+            return Err(e.into());
+        }
+    };
     let stdin = if call.hook { stdin_json() } else { None };
     let stdin_session = stdin.as_ref().and_then(session_id_of);
     let evidence = PeerEvidence::Credential {
