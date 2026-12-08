@@ -231,6 +231,90 @@ fn retention_refuses_days_that_are_not_a_whole_number_and_stores_nothing() {
     assert_eq!(e.store().policy_get("retention:lobby").unwrap(), None);
 }
 
+#[test]
+fn retention_refuses_more_days_than_a_century_and_stores_nothing() {
+    let Some(e) = Env::begin(this_test!(), "retention-huge") else {
+        return;
+    };
+    for days in ["36501", "200000000000000", "9223372036854775807"] {
+        let err = e.retention("lobby", days).unwrap_err().to_string();
+        assert!(err.contains("from 1 to 36500"), "{days}: {err}");
+    }
+    assert_eq!(e.store().policy_get("retention:lobby").unwrap(), None);
+    assert!(!e.audited().contains(&"retention".to_string()));
+    e.retention("lobby", "36500").unwrap();
+}
+
+/// Values an older build (or an import) could have stored. None of them may move a message: 200000000000000 days
+/// wraps to a cutoff in the future, and 0 or a negative number is one without wrapping (#2373).
+const BAD_STORED: [&str; 8] = [
+    "200000000000000",
+    "300000000000000",
+    "9223372036854775807",
+    "36501",
+    "0",
+    "-5",
+    "soon",
+    "",
+];
+
+impl Env {
+    /// One message that was just posted to `room`.
+    fn new_message(&self, room: &str) {
+        self.store()
+            .post(Seat::new(room, "alice"), "new", now())
+            .unwrap();
+    }
+
+    fn stored_retention(&self, room: &str, days: &str) {
+        self.store()
+            .policy_set(&format!("retention:{room}"), Some(days), now())
+            .unwrap();
+    }
+}
+
+#[test]
+fn archive_refuses_a_stored_retention_out_of_range_and_moves_nothing() {
+    let Some(e) = Env::begin(this_test!(), "archive-stored-bad") else {
+        return;
+    };
+    e.old_messages("lobby", 1);
+    e.new_message("lobby");
+    for days in BAD_STORED {
+        e.stored_retention("lobby", days);
+        let err = e.archive("lobby").unwrap_err().to_string();
+        assert!(
+            err.contains("klatch admin retention lobby"),
+            "{days:?}: {err}"
+        );
+        assert!(e.archive_files().is_empty(), "{days:?}");
+        assert_eq!(e.live("lobby"), 2, "{days:?}");
+    }
+}
+
+/// A bad value on one room, or on `*`, stops the whole run before any room is moved, so no run is left half done.
+#[test]
+fn archive_all_with_one_bad_stored_retention_moves_no_room() {
+    let Some(e) = Env::begin(this_test!(), "archive-all-stored-bad") else {
+        return;
+    };
+    e.old_messages("a-good", 1);
+    e.old_messages("b-bad", 1);
+    e.retention("a-good", "1").unwrap();
+    e.stored_retention("b-bad", "200000000000000");
+    let err = e.archive_all().unwrap_err().to_string();
+    assert!(err.contains("klatch admin retention b-bad"), "{err}");
+    assert!(e.archive_files().is_empty());
+    assert_eq!((e.live("a-good"), e.live("b-bad")), (1, 1));
+    // the same through the `*` setting, which the room with none of its own follows
+    e.retention("b-bad", "off").unwrap();
+    e.stored_retention("*", "-5");
+    let err = e.archive_all().unwrap_err().to_string();
+    assert!(err.contains("klatch admin retention '*'"), "{err}");
+    assert!(e.archive_files().is_empty());
+    assert_eq!((e.live("a-good"), e.live("b-bad")), (1, 1));
+}
+
 // archive
 
 #[test]
@@ -285,7 +369,7 @@ fn archive_with_nothing_old_enough_writes_no_file_but_still_audits_the_run() {
         return;
     };
     e.old_messages("lobby", 2);
-    e.retention("lobby", "100000").unwrap();
+    e.retention("lobby", "36500").unwrap();
     e.archive("lobby").unwrap();
     assert!(e.archive_files().is_empty());
     assert_eq!(e.live("lobby"), 2);
@@ -299,7 +383,7 @@ fn archive_all_uses_each_rooms_own_retention_then_the_star_one_and_skips_rooms_w
     };
     e.old_messages("own-long", 1);
     e.old_messages("falls-back", 2);
-    e.retention("own-long", "100000").unwrap();
+    e.retention("own-long", "36500").unwrap();
     e.retention("*", "1").unwrap();
     e.archive_all().unwrap();
     // `falls-back` follows `*` and is archived; `own-long` keeps its own long retention and stays
