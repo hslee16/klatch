@@ -183,7 +183,11 @@ impl<S: Store> Gateway<S> {
         if who.attribution != crate::domain::Attribution::Verified {
             return Ok(None);
         }
-        let Some(rec) = self.store.credential(&who.member)? else {
+        let record = self.store.credential(&who.member)?;
+        if replaced(who, record.as_ref()) {
+            return Ok(Some(Ended::Replaced));
+        }
+        let Some(rec) = record else {
             return Ok(None);
         };
         Ok(if rec.revoked {
@@ -193,6 +197,22 @@ impl<S: Store> Gateway<S> {
         } else {
             None
         })
+    }
+
+    /// Whether the token the principal proved is no longer the member's credential (#2344). A reissue writes the same
+    /// member row, so the name alone cannot tell the two apart.
+    pub(super) fn credential_replaced(&self, who: &Principal) -> Result<bool> {
+        Ok(who.proved_a_token() && replaced(who, self.store.credential(&who.member)?.as_ref()))
+    }
+
+    /// The one check the acts a session end makes after its own credential ended still meet (see AFTER_END in
+    /// `tests/zero_trust.rs`): they are keyed by the member name, so after a reissue they would act on what the new
+    /// session holds.
+    pub(super) fn check_not_replaced(&self, who: &Principal) -> Result<()> {
+        if self.credential_replaced(who)? {
+            return Err(credential_refusal(Ended::Replaced));
+        }
+        Ok(())
     }
 
     fn has_credential(&self, who: &Principal) -> Result<bool> {
@@ -422,6 +442,16 @@ fn may_take_merge_claim(role: Option<Role>, who: &Principal) -> bool {
 enum Ended {
     Revoked,
     Expired,
+    Replaced,
+}
+
+/// A principal that proved a token needs that token to be the member's credential still: another one, or none at all,
+/// ends it.
+fn replaced(who: &Principal, record: Option<&crate::store::CredentialRecord>) -> bool {
+    match record {
+        Some(rec) => who.proved_other_than(&rec.token_hash),
+        None => who.proved_a_token(),
+    }
 }
 
 fn credential_refusal(why: Ended) -> Error {
@@ -430,6 +460,10 @@ fn credential_refusal(why: Ended) -> Error {
         reason: match why {
             Ended::Revoked => "the credential was revoked".into(),
             Ended::Expired => "the credential expired".into(),
+            Ended::Replaced => {
+                "the credential this session proved was replaced; connect again with the current one"
+                    .into()
+            }
         },
     }
 }

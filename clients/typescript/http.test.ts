@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { ApiError, Client, ProtocolError } from "./klatch.ts";
 import "./socket.test.ts"; // CI names only this file and conformance.test.ts: the socket characterisation tests ride with it
 import "./request_deadline.test.ts"; // the request deadline and refused-line tests (#1877) ride with it too
+import "./concurrent.test.ts"; // calls that overlap on one client (#2410) ride with it too
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SERVER_BIN = process.env.KLATCH_SERVER_BIN || resolve(here, "../../proto/target/debug/klatch-server");
@@ -49,7 +50,22 @@ class FakeServer {
   sessions = new Map<string, Session>();
   requests: Recorded[] = [];
   postsRefused = 0;
+  /** A post holding a frame this answers true for is not answered: its response waits in `heldPosts`. */
+  holds: (frame: any) => boolean = () => false;
+  heldPosts: ServerResponse[] = [];
+  /** The ack frames of the accepted posts, with the session each came on. */
+  acks: { session: string; room: string; seq: number }[] = [];
+  /** A post holding a frame this answers true for is answered 500 and not handled. */
+  fails: (frame: any) => boolean = () => false;
+  /** A request this answers true for is answered with an error on the stream and not run. */
+  refuses: (frame: any) => boolean = () => false;
   opened = 0;
+  /** While true, a stream is not answered: its response waits in `held` for `answerHeld`. */
+  holdStreams = false;
+  held: ServerResponse[] = [];
+  /** While true, a stream is answered 503. */
+  refuseStreams = false;
+  refused = 0;
   port = 0;
   private http: Server;
 
@@ -89,6 +105,20 @@ class FakeServer {
   }
 
   private stream(res: ServerResponse) {
+    if (this.holdStreams) return void this.held.push(res);
+    if (this.refuseStreams) {
+      this.refused++;
+      return this.reply(res, 503, "unavailable");
+    }
+    this.answerStream(res);
+  }
+
+  /** Answer the oldest held stream. */
+  answerHeld() {
+    this.answerStream(this.held.shift()!);
+  }
+
+  private answerStream(res: ServerResponse) {
     const id = `s${++this.opened}`;
     res.writeHead(200, { "Content-Type": "text/event-stream", "X-Klatch-Session": id, Connection: "close" });
     this.sessions.set(id, { res, subs: new Set() });
@@ -104,7 +134,11 @@ class FakeServer {
       this.postsRefused--;
       return this.reply(res, 429, "the session is busy; retry");
     }
-    for (const line of body.split("\n").filter((l) => l.trim())) this.handle(session, JSON.parse(line));
+    const frames = body.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+    if (frames.some((f) => this.fails(f))) return this.reply(res, 500, "failed");
+    if (frames.some((f) => this.holds(f))) return void this.heldPosts.push(res);
+    for (const f of frames) if (f.type === "ack") this.acks.push({ session: String(req.headers["x-klatch-session"]), room: f.room, seq: f.seq });
+    for (const f of frames) this.handle(session, f);
     this.reply(res, 202);
   }
 
@@ -115,6 +149,7 @@ class FakeServer {
   private handle(session: Session, frame: any) {
     if (frame.type !== "request") return;
     const { method, params, id } = frame;
+    if (this.refuses(frame)) return void session.res.write(sse({ v: 1, type: "response", id, ok: false, error: { code: "refused", message: "no" } }));
     const { result, replay } = this.act(method, params, session);
     session.res.write(sse({ v: 1, type: "response", id, ok: true, result }));
     if (method !== "subscribe") return;
@@ -257,6 +292,62 @@ describe("klatch client over HTTP and server-sent events", () => {
     assert.equal(server.subscribes().length, 1);
   });
 
+  /** Drop the stream; what was subscribed on the new session once `room` is live again on it. */
+  async function resubscribed(c: Client, room: string) {
+    const before = server.subscribes().length;
+    server.dropStreams();
+    await until(() => [...server.sessions].some(([id, s]) => id !== "s1" && s.subs.has(room)));
+    server.say(room, "after");
+    assert.equal((await c.nextMessage(WAIT))?.body, "after");
+    await sleep(100); // the resubscribes go out one after another: time for any that should not
+    return server.subscribes().slice(before);
+  }
+
+  it("does not resubscribe a room whose subscribe post failed (#2473)", async () => {
+    const c = await connect();
+    c.requestTimeoutMs = WAIT;
+    server.fails = (f) => f.params?.room === "bad";
+    await assert.rejects(c.subscribe("bad", 0), /answered 500/);
+    server.fails = () => false;
+    await c.subscribe("lobby", 0);
+    assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 0 }]);
+  });
+
+  it("does not resubscribe a room whose subscribe was answered with an error (#2473)", async () => {
+    const c = await connect();
+    c.requestTimeoutMs = WAIT;
+    server.refuses = (f) => f.params?.room === "bad";
+    await assert.rejects(c.subscribe("bad", 0), ApiError);
+    server.refuses = () => false;
+    await c.subscribe("lobby", 0);
+    assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 0 }]);
+  });
+
+  for (const how of ["fails", "refuses"] as const) {
+    it(`keeps the resume point of the first subscribe when a second one ${how} (#2473)`, async () => {
+      server.say("lobby", "one");
+      const c = await connect();
+      c.requestTimeoutMs = WAIT;
+      await c.subscribe("lobby", 0);
+      assert.equal((await c.nextMessage(WAIT))?.seq, 1);
+      server[how] = (f) => f.method === "subscribe";
+      await assert.rejects(c.subscribe("lobby", 0));
+      server[how] = () => false;
+      assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 1 }]);
+    });
+  }
+
+  it("does not bring a room back when it was unsubscribed before the subscribe was answered (#2473)", async () => {
+    const c = await connect();
+    c.requestTimeoutMs = WAIT;
+    await c.subscribe("lobby", 0);
+    // both lines are written before either is answered
+    const subscribing = c.subscribe("gone", 0);
+    const unsubscribing = c.unsubscribe("gone");
+    await Promise.allSettled([subscribing, unsubscribing]);
+    assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 0 }]);
+  });
+
   it("treats an error injected into the stream as a dropped stream, not a crash", async () => {
     const c = await connect();
     await c.subscribe("lobby", 0);
@@ -293,6 +384,156 @@ describe("klatch client over HTTP and server-sent events", () => {
     await assert.rejects(c.post("lobby", "y"), ProtocolError);
   });
 
+  /** The process warnings of type `KlatchAckWarning` raised while `body` runs. */
+  async function ackWarnings(body: (seen: Error[]) => Promise<void>): Promise<void> {
+    const seen: Error[] = [];
+    const note = (w: Error) => void (w.name === "KlatchAckWarning" && seen.push(w));
+    process.on("warning", note);
+    try {
+      await body(seen);
+    } finally {
+      process.off("warning", note);
+    }
+  }
+
+  // The posts go out one at a time, so the ack has failed before the next request's line is even sent (#2415).
+  it("does not fail the next request with an ack the server refused", async () => {
+    const c = await connect();
+    server.fails = (f) => f.type === "ack";
+    c.ack("lobby", 5);
+    assert.equal((await c.post("lobby", "x")).seq, 1);
+    assert.equal((await c.post("lobby", "y")).seq, 2);
+  });
+
+  it("reports an ack that failed while nothing was waiting as a warning, and the next request is unharmed", async () => {
+    const c = await connect();
+    server.fails = (f) => f.type === "ack";
+    await ackWarnings(async (seen) => {
+      c.ack("lobby", 5);
+      await until(() => seen.length === 1);
+      assert.match(seen[0].message, /ack.*500/);
+      assert.equal((await c.post("lobby", "x")).seq, 1);
+    });
+  });
+
+  it("delivers an ack made just before close(), with no warning (#2472)", async () => {
+    const c = await connect();
+    await ackWarnings(async (seen) => {
+      c.ack("lobby", 5);
+      assert.equal(await c.close(), 0);
+      assert.deepEqual(server.acks, [{ session: "s1", room: "lobby", seq: 5 }]);
+      await sleep(50);
+      assert.equal(seen.length, 0);
+    });
+  });
+
+  it("sends every queued line, in order, before close() drops the stream (#2472)", async () => {
+    const c = await connect();
+    c.ack("lobby", 1);
+    const posting = c.post("lobby", "x").catch(() => null); // answered or not, its line goes out
+    c.ack("lobby", 2);
+    server.postsRefused = 2; // a busy session is retried during the close too
+    await c.close();
+    await posting;
+    assert.deepEqual(server.acks.map((a) => a.seq), [1, 2]);
+    assert.equal(server.rooms.get("lobby")?.length, 1);
+  });
+
+  it("refuses an ack made during or after close(), sending nothing and warning of nothing (#2488)", async () => {
+    const c = await connect();
+    await ackWarnings(async (seen) => {
+      const closing = c.close();
+      assert.throws(() => c.ack("lobby", 5), (e: unknown) => e instanceof ProtocolError && e.message === "the session is closed");
+      await closing;
+      assert.throws(() => c.ack("lobby", 6), (e: unknown) => e instanceof ProtocolError && e.message === "the session is closed");
+      await sleep(50);
+      assert.deepEqual(server.acks, []);
+      assert.equal(seen.length, 0);
+    });
+  });
+
+  it("warns of an ack that fails while close() waits for it (#2472)", async () => {
+    const c = await connect();
+    server.fails = (f) => f.type === "ack";
+    await ackWarnings(async (seen) => {
+      c.ack("lobby", 5);
+      await c.close();
+      await until(() => seen.length === 1);
+      assert.match(seen[0].message, /ack.*500/);
+    });
+  });
+
+  /** Make `close()` give up on queued lines after `ms` instead of its 10 seconds. */
+  function closeDeadline(c: Client, ms: number) {
+    (c as unknown as { http: { closeTimeoutMs: number } }).http.closeTimeoutMs = ms;
+  }
+
+  it("close() gives up on a post the server does not answer, and warns of each ack it dropped (#2472)", async () => {
+    const c = await connect({ connectTimeoutMs: 60_000 }); // longer than WAIT: only close()'s deadline can end the post
+    closeDeadline(c, 200);
+    server.holds = (f) => f.type === "ack";
+    await ackWarnings(async (seen) => {
+      c.ack("lobby", 1);
+      c.ack("lobby", 2); // queued behind the first, never sent
+      let gone = false;
+      await until(() => server.heldPosts.length === 1);
+      server.heldPosts[0].on("close", () => (gone = true));
+      const closed = await Promise.race([c.close(), sleep(WAIT, "still closing", { ref: false })]);
+      assert.equal(closed, 0);
+      await until(() => seen.length === 2);
+      await until(() => gone); // the post under way was dropped, not left to its own timeout
+      await until(() => server.sessions.size === 0);
+      assert.equal(server.heldPosts.length, 1);
+    });
+  });
+
+  it("close() during a reconnect sends a queued ack on the new session (#2472)", async () => {
+    const { c } = await reconnecting();
+    c.ack("lobby", 5);
+    const closed = c.close();
+    await sleep(50);
+    server.holdStreams = false;
+    server.answerHeld();
+    assert.equal(await closed, 0);
+    assert.deepEqual(server.acks, [{ session: "s2", room: "lobby", seq: 5 }]);
+    await until(() => server.sessions.size === 0);
+  });
+
+  it("close() during a reconnect that does not finish warns of the queued ack and keeps no stream (#2472)", async () => {
+    const { c, gone } = await reconnecting();
+    closeDeadline(c, 200);
+    await ackWarnings(async (seen) => {
+      c.ack("lobby", 5);
+      const closed = await Promise.race([c.close(), sleep(WAIT, "still closing", { ref: false })]);
+      assert.equal(closed, 0);
+      await until(() => seen.length === 1);
+      await until(gone);
+      assert.deepEqual(server.acks, []);
+    });
+  });
+
+  it("gives a failed send to its own request, though another call has waited longer", async () => {
+    const c = await connect();
+    c.requestTimeoutMs = WAIT;
+    await c.subscribe("lobby", 0);
+    await c.collect(true, WAIT);
+    server.fails = (f) => f.method === "post";
+    const waiting = c.nextMessage(WAIT); // the older waiter
+    await assert.rejects(c.post("lobby", "x"), (e: Error) => e instanceof ProtocolError && /answered 500/.test(e.message));
+    server.say("lobby", "one");
+    assert.equal((await waiting)?.body, "one");
+  });
+
+  it("fails only the request whose send failed when two are in flight", async () => {
+    const c = await connect();
+    c.requestTimeoutMs = WAIT;
+    server.fails = (f) => f.params?.body === "bad";
+    const bad = c.post("lobby", "bad");
+    const good = c.post("lobby", "good");
+    await assert.rejects(bad, /answered 500/);
+    assert.equal((await good).seq, 1);
+  });
+
   it("answers identity.refused for a bad credential and never repeats the token", async () => {
     await assert.rejects(Client.connectHttp(server.url, { member: "w-1", token: "wrong-token-value" }), (e: ApiError) => {
       assert.ok(e instanceof ApiError);
@@ -325,6 +566,58 @@ describe("klatch client over HTTP and server-sent events", () => {
     const port = server.port;
     await server.close();
     await assert.rejects(Client.connectHttp(`http://127.0.0.1:${port}`, { member: "w-1", token: TOKEN, connectTimeoutMs: 2000 }));
+  });
+
+  /** A client whose stream was dropped and whose reconnect GET the server has not answered. */
+  async function reconnecting(): Promise<{ c: Client; gone: () => boolean }> {
+    const c = await connect({ connectTimeoutMs: 60_000 }); // longer than WAIT: only close() can end the held GET in time
+    server.holdStreams = true;
+    server.dropStreams();
+    await until(() => server.held.length === 1);
+    let gone = false;
+    server.held[0].on("close", () => (gone = true));
+    return { c, gone: () => gone };
+  }
+
+  it("close() during a reconnect drops the stream request that is not yet answered (#2416)", async () => {
+    const { c, gone } = await reconnecting();
+    assert.equal(await c.close(), 0);
+    await until(gone);
+  });
+
+  it("close() during a reconnect leaves no stream when the answer is already on its way (#2416)", async () => {
+    const { c, gone } = await reconnecting();
+    server.answerHeld();
+    const closed = c.close(); // in the same tick as the answer: the client cannot have read it yet
+    assert.equal(await closed, 0);
+    await until(gone);
+    assert.equal(server.sessions.size, 0);
+  });
+
+  // A process of its own, because what is asked is whether anything keeps its event loop alive.
+  it("close() between two reconnect attempts lets the process exit (#2416)", async () => {
+    const script = `
+      import { Client } from ${JSON.stringify(new URL("./klatch.ts", import.meta.url).href)};
+      const c = await Client.connectHttp(${JSON.stringify(server.url)}, { member: "w-1", token: ${JSON.stringify(TOKEN)}, reconnectDelayMs: 600_000 });
+      process.stdout.write("connected\\n");
+      process.stdin.once("data", () => (process.stdin.destroy(), void c.close()));
+    `;
+    const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", script], { stdio: ["pipe", "pipe", "inherit"] });
+    let out = "";
+    let code: number | null = null;
+    child.stdout!.on("data", (d) => (out += d));
+    child.on("exit", (n) => (code = n));
+    try {
+      await until(() => out.includes("connected"), 30_000);
+      server.refuseStreams = true;
+      server.dropStreams();
+      await until(() => server.refused === 1);
+      child.stdin!.write("close\n");
+      await until(() => code !== null, 30_000);
+      assert.equal(code, 0);
+    } finally {
+      child.kill("SIGKILL");
+    }
   });
 
   it("closes the session and answers zero, and a close is not a reconnect", async () => {

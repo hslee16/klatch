@@ -220,6 +220,11 @@ fn members_the_session_that_holds_a_member_name_can_be_looked_up() {
 }
 
 #[test]
+fn members_a_session_is_looked_up_and_noted_in_one_transaction() {
+    c::members::a_session_is_looked_up_and_noted_in_one_transaction(store);
+}
+
+#[test]
 fn members_room_state_pause_and_blocks_are_remembered_and_audited() {
     c::members::room_state_pause_and_blocks_are_remembered_and_audited(store);
 }

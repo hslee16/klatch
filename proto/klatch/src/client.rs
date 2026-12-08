@@ -12,9 +12,10 @@ use crate::protocol::{
 use crate::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use crate::sync::thread;
 use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 mod methods;
@@ -123,7 +124,10 @@ pub struct Client {
     next_id: u64,
     refusals: Vec<(String, String)>,
     pending: Vec<Message>,
+    /// The `seq` of the latest `caught_up` frame.
     caught_up: Option<u64>,
+    /// Rooms subscribed whose `caught_up` has not arrived.
+    replaying: HashSet<String>,
 }
 
 /// The reader thread's body: decode each line of the session's output and send it, then send `None` once at the end.
@@ -153,8 +157,30 @@ fn attribution_text(a: &Attribution) -> String {
     .into()
 }
 
+/// How long a child whose input is closed has to exit before it is killed (#2463), as in the Python and TypeScript
+/// clients.
+const CHILD_END_WAIT: Duration = Duration::from_secs(10);
+
+/// Wait up to `CHILD_END_WAIT` for `child` to exit, then kill it and reap it. The standard library has no wait with a
+/// limit, so the child is asked, less and less often, until the time is up.
+fn wait_or_kill(child: &mut Child) -> std::io::Result<ExitStatus> {
+    let end = Instant::now() + CHILD_END_WAIT;
+    let mut pause = Duration::from_millis(1);
+    while Instant::now() < end {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(50));
+    }
+    // a kill that fails is returned: waiting for a child that was not killed could block for ever
+    child.kill()?;
+    child.wait()
+}
+
 impl Client {
-    /// Start `binary serve --stdio` with exactly `env` as its environment and read its hello.
+    /// Start `binary serve --stdio` with exactly `env` as its environment and read its hello. When the first frame is
+    /// not a hello, the child is ended as [`Client::close`] ends it before the error is returned.
     pub fn connect(binary: &Path, env: &[(String, String)]) -> Result<Self> {
         let mut child = Command::new(binary)
             .args(["serve", "--stdio"])
@@ -215,6 +241,7 @@ impl Client {
             refusals: Vec::new(),
             pending: Vec::new(),
             caught_up: None,
+            replaying: HashSet::new(),
         };
         c.hello()?;
         if let Some(params) = &identity.0 {
@@ -288,7 +315,10 @@ impl Client {
                 scope,
                 refs,
             }),
-            ServerFrame::CaughtUp { seq, .. } => self.caught_up = Some(seq),
+            ServerFrame::CaughtUp { room, seq, .. } => {
+                self.replaying.remove(&room);
+                self.caught_up = Some(seq);
+            }
             ServerFrame::Refusal { rule, reason, .. } => self.refusals.push((rule, reason)),
             _ => {}
         }
@@ -352,10 +382,12 @@ impl Client {
         }))
     }
 
-    /// The messages received so far; with `until_caught_up`, wait for the replay to finish first.
+    /// The messages received so far, of every room; with `until_caught_up`, wait first until every room subscribed has
+    /// finished its replay (#2413). `caught_up` is the `seq` of the latest `caught_up` frame, or `None` while any
+    /// subscribed room is still replaying (so also when `timeout` ran out first).
     pub fn collect(&mut self, until_caught_up: bool, timeout: Duration) -> Result<Collected> {
         let end = Instant::now() + timeout;
-        while self.replaying(until_caught_up, end) {
+        while self.still_waiting_for_caught_up(until_caught_up, end) {
             match self.frame(end.saturating_duration_since(Instant::now()))? {
                 Some(f) => self.note(f),
                 None => break,
@@ -363,13 +395,14 @@ impl Client {
         }
         Ok(Collected {
             messages: std::mem::take(&mut self.pending),
-            caught_up: self.caught_up,
+            caught_up: self.caught_up.filter(|_| self.replaying.is_empty()),
         })
     }
 
-    /// Whether `collect` should keep waiting for the replay to finish before `end`.
-    fn replaying(&self, until_caught_up: bool, end: Instant) -> bool {
-        until_caught_up && self.caught_up.is_none() && Instant::now() < end
+    /// Whether `collect` should keep waiting for the replays to finish before `end`.
+    fn still_waiting_for_caught_up(&self, until_caught_up: bool, end: Instant) -> bool {
+        let unfinished = !self.replaying.is_empty() || self.caught_up.is_none();
+        until_caught_up && unfinished && Instant::now() < end
     }
 
     /// The next message of a subscription, waiting for it; `None` on timeout.
@@ -386,13 +419,13 @@ impl Client {
         }
     }
 
-    /// End the session by closing the input; returns the gateway's exit code. Over a socket there is no child:
-    /// the socket is shut and the daemon's end of the session is awaited (up to 10 seconds), and the answer is 0.
+    /// End the session by closing the input; returns the gateway's exit code (-1 when a signal ended it). A child still
+    /// running 10 seconds later is killed. Dropping the client ends the child the same way. Over a socket there is no
+    /// child: the socket is shut and the daemon's end of the session is awaited (up to 10 seconds), and the answer is 0.
     pub fn close(mut self) -> Result<i32> {
         self.end_input();
         if let Some(child) = self.child.as_mut() {
-            return child
-                .wait()
+            return wait_or_kill(child)
                 .map(|s| s.code().unwrap_or(-1))
                 .map_err(|e| Error::Session(e.to_string()));
         }
@@ -424,7 +457,7 @@ impl Drop for Client {
     fn drop(&mut self) {
         self.end_input();
         if let Some(child) = self.child.as_mut() {
-            let _ = child.wait();
+            let _ = wait_or_kill(child);
         }
     }
 }
@@ -443,5 +476,109 @@ mod path_echo_tests {
             .expect("an error");
         assert!(matches!(e, Error::Session(_)));
         clean(&e.to_string());
+    }
+}
+
+/// #2413: `collect(true, ..)` waits for every subscribed room. The whole session is in the reader before the first
+/// call, so nothing here depends on timing: a `collect` that waits for a mark that is not there meets the end of the
+/// input and is an error.
+#[cfg(test)]
+mod caught_up_tests {
+    use super::*;
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    fn ok(n: u32) -> String {
+        format!(r#"{{"v":1,"type":"response","id":"c{n}","ok":true,"result":{{"head":0}}}}"#)
+    }
+
+    fn refused(n: u32) -> String {
+        format!(
+            r#"{{"v":1,"type":"response","id":"c{n}","ok":false,"error":{{"code":"not_found","message":"m"}}}}"#
+        )
+    }
+
+    fn caught(room: &str, seq: u64) -> String {
+        format!(r#"{{"v":1,"type":"caught_up","room":"{room}","seq":{seq}}}"#)
+    }
+
+    fn said(room: &str, seq: u64) -> String {
+        format!(
+            r#"{{"v":1,"type":"message","room":"{room}","seq":{seq},"id":"i","sender":"s","attribution":"unattributed","label":"public","body":"x","ts":0}}"#
+        )
+    }
+
+    fn scripted(lines: &[String]) -> Client {
+        let hello = r#"{"v":1,"type":"hello","member":"m","attribution":"unattributed","clearance":"public"}"#;
+        let input = format!("{hello}\n{}\n", lines.join("\n"));
+        Client::over(
+            std::io::Cursor::new(input.into_bytes()),
+            std::io::sink(),
+            Box::new(|| {}),
+            &Identity::none(),
+        )
+        .unwrap()
+    }
+
+    fn seqs(got: &Collected) -> Vec<u64> {
+        got.messages.iter().map(|m| m.seq).collect()
+    }
+
+    #[test]
+    fn a_room_subscribed_after_another_caught_up_is_waited_for() {
+        let mut c = scripted(&[ok(1), caught("a", 7), ok(2), said("b", 1), caught("b", 1)]);
+        c.subscribe("a", 0).unwrap();
+        assert_eq!(c.collect(true, WAIT).unwrap().caught_up, Some(7));
+        c.subscribe("b", 0).unwrap();
+        let got = c.collect(true, WAIT).unwrap();
+        assert_eq!((seqs(&got), got.caught_up), (vec![1], Some(1)));
+    }
+
+    #[test]
+    fn every_subscribed_room_is_waited_for() {
+        let mut c = scripted(&[ok(1), ok(2), caught("a", 7), said("b", 1), caught("b", 1)]);
+        c.subscribe("a", 0).unwrap();
+        c.subscribe("b", 0).unwrap();
+        let got = c.collect(true, WAIT).unwrap();
+        assert_eq!((seqs(&got), got.caught_up), (vec![1], Some(1)));
+    }
+
+    #[test]
+    fn caught_up_is_none_while_a_subscribed_room_is_still_replaying() {
+        let mut c = scripted(&[ok(1), ok(2), caught("a", 7)]);
+        c.subscribe("a", 0).unwrap();
+        c.subscribe("b", 0).unwrap();
+        assert!(
+            c.next_message(WAIT).is_err(),
+            "the input is read to its end"
+        );
+        assert_eq!(c.collect(false, WAIT).unwrap().caught_up, None);
+    }
+
+    #[test]
+    fn a_mark_of_the_replaced_stream_does_not_end_the_wait_after_a_resubscribe() {
+        let mut c = scripted(&[ok(1), caught("r", 1), ok(2), said("r", 2), caught("r", 2)]);
+        c.subscribe("r", 0).unwrap();
+        c.subscribe("r", 0).unwrap();
+        let got = c.collect(true, WAIT).unwrap();
+        assert_eq!((seqs(&got), got.caught_up), (vec![2], Some(2)));
+    }
+
+    #[test]
+    fn a_room_that_was_unsubscribed_is_not_waited_for() {
+        let mut c = scripted(&[ok(1), ok(2), ok(3), caught("b", 3)]);
+        c.subscribe("a", 0).unwrap();
+        c.unsubscribe("a").unwrap();
+        c.subscribe("b", 0).unwrap();
+        assert_eq!(c.collect(true, WAIT).unwrap().caught_up, Some(3));
+    }
+
+    #[test]
+    fn a_refused_subscribe_leaves_nothing_to_wait_for() {
+        let mut c = scripted(&[ok(1), caught("a", 7), refused(2)]);
+        c.subscribe("a", 0).unwrap();
+        c.collect(true, WAIT).unwrap();
+        assert!(c.subscribe("no", 0).is_err());
+        assert_eq!(c.collect(true, WAIT).unwrap().caught_up, Some(7));
     }
 }

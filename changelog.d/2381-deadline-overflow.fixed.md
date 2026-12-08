@@ -1,0 +1,1 @@
+- A huge year in an ask's `(by DATE)` no longer overflows the deadline arithmetic (a panic in builds with overflow checks, a nonsense `overdue` or `due in` otherwise): a year above 9999, or a sign in a date or clock field, is now no deadline. A huge length in `parked: ..., back by 999999999999999999d` no longer overflows either; the park lasts the maximum (#2381).

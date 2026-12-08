@@ -18,9 +18,10 @@ const CLAIMS: [&str; 10] = [
     "key_label",
 ];
 
-/// Methods whose `member` parameter names another member as the target of the act (the one invited, the one granted
-/// a clearance, the one a role act is about), not the caller.
-const MEMBER_IS_TARGET: [&str; 3] = ["invite", "grant_room_clearance", "role_act"];
+/// Methods whose `member` parameter names the target of the act (the one invited, the one granted a clearance, the one
+/// a role act is about, the one `could_answer` checks), not the caller. Who may name whom is the gateway's decision. A
+/// test in `tests/fixed_member.rs` holds this to the wire methods that take a `member` (#2347).
+const MEMBER_IS_TARGET: [&str; 4] = ["invite", "grant_room_clearance", "role_act", "could_answer"];
 
 /// The parameter of the request that claims who is calling, if there is one.
 pub(super) fn identity_claim(method: &str, params: &Value) -> Option<String> {

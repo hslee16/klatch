@@ -20,11 +20,13 @@ enum Fault {
     UnparkOfAnUnparkedMemberCutsClaims,
     PendingKeepsResolved,
     SecondVerdictWins,
+    LateRedactionIsKept,
     SameMessageQueuesTwice,
     DedupeIgnoresRequesterAndRoom,
     ListingIsOldestFirst,
     CrossingLosesItsRequester,
     DenyIsDueToApply,
+    FailedReleaseKeepsItsMark,
     NoticesRepeat,
     FlagIsDropped,
     CountIgnoresTheRequester,
@@ -47,7 +49,6 @@ struct Faulty {
     inner: MinimalStore,
     parks: RefCell<BTreeMap<String, Parked>>,
     queue: RefCell<Vec<QueuedReview>>,
-    redacted: RefCell<BTreeMap<i64, String>>,
     told: RefCell<BTreeMap<i64, u8>>,
     /// (room, member) -> (status, set at); the room is empty under `StatusIgnoresTheRoom`.
     statuses: RefCell<BTreeMap<(String, String), (String, i64)>>,
@@ -63,7 +64,6 @@ impl Faulty {
             inner: MinimalStore::new(),
             parks: Default::default(),
             queue: Default::default(),
-            redacted: Default::default(),
             told: Default::default(),
             statuses: Default::default(),
             parents: Default::default(),
@@ -258,7 +258,25 @@ impl ClaimStore for Faulty {
 
 impl AskStore for Faulty {}
 impl CredentialStore for Faulty {}
-impl PolicyStore for Faulty {}
+impl PolicyStore for Faulty {
+    /// A release runs in one step (#2504): a failed one takes its post and its mark back.
+    fn atomically(&self, act: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+        let queue = self.queue.borrow().clone();
+        let posted: BTreeMap<String, usize> = (self.inner.rooms.borrow().iter())
+            .map(|(name, r)| (name.clone(), r.messages.len()))
+            .collect();
+        let out = act();
+        if out.is_err() {
+            if self.fault != Fault::FailedReleaseKeepsItsMark {
+                *self.queue.borrow_mut() = queue;
+            }
+            for (name, r) in self.inner.rooms.borrow_mut().iter_mut() {
+                r.messages.truncate(posted.get(name).copied().unwrap_or(0));
+            }
+        }
+        out
+    }
+}
 
 impl ReviewStore for Faulty {
     fn enqueue_review(&self, item: &NewReview, now: i64) -> Result<i64> {
@@ -335,10 +353,14 @@ impl ReviewStore for Faulty {
             return Ok(false);
         };
         if !item.verdict.is_empty() && self.fault != Fault::SecondVerdictWins {
+            if self.fault == Fault::LateRedactionIsKept {
+                item.redacted = r.redacted.into();
+            }
             return Ok(false);
         }
         item.verdict = r.verdict.into();
         item.detail = r.detail.into();
+        item.redacted = r.redacted.into();
         Ok(true)
     }
 
@@ -352,11 +374,6 @@ impl ReviewStore for Faulty {
         {
             item.detail = note.into();
         }
-        Ok(())
-    }
-
-    fn set_review_text(&self, id: i64, text: &str) -> Result<()> {
-        self.redacted.borrow_mut().insert(id, text.into());
         Ok(())
     }
 
@@ -382,15 +399,7 @@ impl ReviewStore for Faulty {
                         || (r.verdict == "deny" && self.fault == Fault::DenyIsDueToApply))
             })
             .take(limit)
-            .map(|r| QueuedReview {
-                redacted: self
-                    .redacted
-                    .borrow()
-                    .get(&r.id)
-                    .cloned()
-                    .unwrap_or_default(),
-                ..r.clone()
-            })
+            .cloned()
             .collect())
     }
 
@@ -459,7 +468,9 @@ fn cases() -> Vec<(&'static str, Check, Fault)> {
         ("dedupe key is the whole crossing", c::reviews::an_enqueue_matches_a_waiting_item_only_for_the_same_requester_and_target_room::<Faulty>, DedupeIgnoresRequesterAndRoom),
         ("listing newest first", c::reviews::the_listing_is_newest_first_and_keeps_resolved_items::<Faulty>, ListingIsOldestFirst),
         ("crossing keeps requester", c::reviews::a_crossing_item_keeps_its_target_requester_and_outcome::<Faulty>, CrossingLosesItsRequester),
+        ("a refused verdict leaves no text", c::reviews::a_crossing_item_keeps_its_target_requester_and_outcome::<Faulty>, LateRedactionIsKept),
         ("deny is never due", c::reviews::a_deny_or_a_plain_item_is_never_due_to_be_applied::<Faulty>, DenyIsDueToApply),
+        ("a failed release keeps nothing", c::reviews::a_release_keeps_its_post_and_its_mark_together_or_neither::<Faulty>, FailedReleaseKeepsItsMark),
         ("notices told once", c::reviews::a_crossing_is_told_to_its_requester_once_while_waiting_and_once_for_its_outcome::<Faulty>, NoticesRepeat),
         ("pages walk by cursor", c::reviews::pending_pages_by_cursor_and_waiting_crossings_are_counted_per_requester::<Faulty>, PagesRepeatTheCursor),
         ("count is per requester", c::reviews::pending_pages_by_cursor_and_waiting_crossings_are_counted_per_requester::<Faulty>, CountIgnoresTheRequester),

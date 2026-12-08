@@ -144,17 +144,14 @@ fn audit_listing(t: &dyn Transport, limit: usize) -> Result<Vec<String>> {
     Ok(lines)
 }
 
+/// The role's refusal listing is the human's (#2255, #2355): one function, so what it escapes cannot differ.
+fn refusal_listing(t: &dyn Transport, limit: usize) -> Result<Vec<String>> {
+    crate::admin::refusal_lines(t, now(), limit)
+}
+
 fn refusals(t: &dyn Transport, limit: usize) -> Result<()> {
-    let now = now();
-    for r in t.admin_refusals(limit)? {
-        println!(
-            "{}s ago\t{}\t{}\t{}\t{}",
-            klatch::domain::secs_between(now, r.ts),
-            flat(&r.member),
-            flat(&r.room),
-            r.operation,
-            r.rule
-        );
+    for line in refusal_listing(t, limit)? {
+        println!("{line}");
     }
     Ok(())
 }

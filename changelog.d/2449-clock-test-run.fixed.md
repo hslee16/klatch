@@ -1,0 +1,1 @@
+- CI and the gate now run the `clock.rs` test of the test-clock build, and the list guard fails when a filtered line leaves a test-clock test unrun (#2449).

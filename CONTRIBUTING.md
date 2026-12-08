@@ -8,7 +8,7 @@ heavy check is a **manual** workflow (`workflow_dispatch`) that is run by hand, 
 **Runs on every pull request** (`.github/workflows/ci.yml`, job `test` for the Rust checks and job `test-clients` for the client suites, recipes, release checks and policy checks): `cargo fmt --check`, clippy with warnings as errors, build,
 the whole test suite, the `client` and bare feature builds, `cargo publish --dry-run`, the Python and TypeScript
 client suites, the launcher demo, the README quickstart, the installer tests, the release version agreement check
-(`release/check-versions.sh`), the test-clock test, shellcheck, actionlint, the licence notices check and, on Linux,
+(`release/check-versions.sh`), the test-clock tests, shellcheck, actionlint, the licence notices check and, on Linux,
 cargo-deny.
 
 The workspace has three crates in `proto/`: `klatch` (the library and the network-free binary), `klatch-bench` and
@@ -150,7 +150,7 @@ Commit first: the gate checks the commit CI will see, and it refuses (naming the
 When step 11, the release and shell checks (about twenty scripts and linters), fails, the gate prints the failing command line and the last 40 lines of its stdout and stderr; a passing check prints nothing. To keep the full output of every check of that step, run `GATE_LOG=/tmp/gate.log proto/scripts/gate`; each check's command line, output and exit status are appended to that file (off by default) (#1081).
 
 It runs, in order: `cargo fmt --check`, clippy with warnings as errors, the workspace tests, `cargo deny` (skipped, with
-a note, if it is not installed), the test-clock tests, the property tests and models with a bigger budget (500 cases
+a note, if it is not installed), the test-clock tests (the list CI runs too, `release/test-clock.list`; a new test-clock test goes there, #2447), the property tests and models with a bigger budget (500 cases
 each, one fixed seed), the repository's own checks (release numbers agree, the installer, the README quickstart,
 shellcheck), and the fast subset of the coordbench tests (`experiments/coordbench/run_tests.py`; CI runs none of them, #1471;
 about 75 seconds, no network, no model, no credential; the full suite is `KLATCH_BIN=proto/target/debug/klatch python3 -I

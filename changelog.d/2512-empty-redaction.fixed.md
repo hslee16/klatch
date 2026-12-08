@@ -1,0 +1,1 @@
+- A redact verdict with empty or whitespace-only text is no longer taken, so a crossing cannot release an empty message, which a post refuses (#2512). `klatch review verdict N redact` with no text, or the same over the wire, is refused and the item stays waiting; a judge that returns one defers; one recorded earlier and not yet applied is blocked as `empty`.

@@ -26,10 +26,11 @@
 //! hook records the size it printed.
 
 use crate::domain::parked::span;
+use crate::domain::text::whole_pieces;
 use crate::domain::usage_stats::claim_class;
 use crate::domain::{
     Board, Claim, CloseOutcome, HANDOFF_PREFIX, Importance, Message, OFFER_PREFIX, OpenAsk,
-    OutcomeKind, Task, flat, is_ask, latest_close, printed_len,
+    OutcomeKind, Task, body_pieces, is_ask, latest_close, printed_len,
 };
 
 /// The most printed bytes one session start spends on briefings, all rooms together.
@@ -127,25 +128,22 @@ pub struct BriefingInput<'a> {
     pub source: Option<StartSource>,
 }
 
-/// `text` as a data headline: one line, the characters that could forge a header or a fence replaced, cut to `max`
-/// characters with `...`.
+/// `text` as a data headline: one line with hidden and reordering characters escaped as in a message body (#1803,
+/// #2352), the characters that could forge a header or a fence replaced, cut to `max` characters with `...` (an escape
+/// is kept whole or dropped).
 pub fn headline(text: &str, max: usize) -> String {
-    let one: String = flat(text)
-        .chars()
-        .map(|c| match c {
-            '[' => '(',
-            ']' => ')',
-            '"' => '\'',
-            '`' => '\'',
-            c if c.is_control() => ' ',
-            c => c,
+    let pieces = body_pieces(text)
+        .into_iter()
+        .map(|piece| match piece.as_str() {
+            "[" => "(".to_string(),
+            "]" => ")".to_string(),
+            "\"" | "`" => "'".to_string(),
+            _ => piece,
         })
         .collect();
-    if one.chars().count() > max {
-        let cut: String = one.chars().take(max).collect();
-        format!("{}...", cut.trim_end())
-    } else {
-        one
+    match whole_pieces(pieces, max) {
+        (out, false) => out,
+        (cut, true) => format!("{}...", cut.trim_end()),
     }
 }
 

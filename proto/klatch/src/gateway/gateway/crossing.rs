@@ -4,7 +4,8 @@
 //! verdict (the judge or the reviewer) comes back; `allow` and `redact` then post the text into the target room and
 //! `deny` posts nothing. The floors are checked again at release, so a term added between the request and the verdict
 //! still stops it, and so is the requester's right to post in the target, so a stop made in between holds (#2340).
-//! Every outcome is audited without the text.
+//! Every outcome is audited without the text. Each item is looked up, posted, marked and audited in one write
+//! transaction, so two processes releasing at once, or one that dies half way, never post it twice or lose it (#2504).
 
 use super::*;
 use crate::domain::{Attribution, CrossingStatus, NEXT_STEP};
@@ -142,8 +143,8 @@ impl<S: Store> Gateway<S> {
     }
 
     /// Apply every verdict that has not been applied: post allowed and redacted crossings into their target rooms,
-    /// after checking the floors and the requester's right to post there once more. Safe to run again; an item is applied once. Returns what happened to
-    /// each item it touched. It is made on behalf of `who` (#836): the launcher's judge, never nobody. It is an admin
+    /// after checking the floors and the requester's right to post there once more. Safe to run again, and from several
+    /// processes at once; an item is applied once. Returns what happened to each item this call applied. It is made on behalf of `who` (#836): the launcher's judge, never nobody. It is an admin
     /// act (`release-crossings`) that goes through the role check and the guard, and a refusal is kept; only the
     /// human at a terminal has it (no role holder's list names it). Each audit row says who released it.
     pub fn release_crossings(&self, who: &Principal) -> Result<Vec<Applied>> {
@@ -161,8 +162,31 @@ impl<S: Store> Gateway<S> {
     /// The release itself, for a caller that has already been guarded: `by` is recorded as the releaser.
     pub(super) fn release_pending(&self, by: &str) -> Result<Vec<Applied>> {
         let mut out = Vec::new();
-        for q in self.store.unapplied_reviews(crate::gateway::DRAIN_LIMIT)? {
-            let outcome = self.apply_one(&q)?;
+        while out.len() < crate::gateway::DRAIN_LIMIT {
+            // a look without the write lock, so a run with nothing due waits for no writer
+            if self.store.unapplied_reviews(1)?.is_empty() {
+                break;
+            }
+            let Some(applied) = self.release_next(by)? else {
+                break;
+            };
+            out.push(applied);
+        }
+        Ok(out)
+    }
+
+    /// Apply the oldest due item, if there still is one. The look, the checks, the post, the mark and the audit row are
+    /// one write transaction (#2504): another releaser waits for it and then no longer finds the item, and a process
+    /// that stops anywhere inside keeps none of it, so the item is still due. The notifier is told after the commit,
+    /// when others can read the message.
+    fn release_next(&self, by: &str) -> Result<Option<Applied>> {
+        let mut done = None;
+        self.store.atomically(&mut || {
+            done = None;
+            let Some(q) = self.store.unapplied_reviews(1)?.pop() else {
+                return Ok(());
+            };
+            let (outcome, posted) = self.apply_one(&q)?;
             self.store.mark_review_applied(q.id, &outcome)?;
             let word = if outcome == RELEASED {
                 RELEASED
@@ -170,24 +194,45 @@ impl<S: Store> Gateway<S> {
                 BLOCKED
             };
             self.audit_crossing(&q, word, by)?;
-            out.push((q.id, word));
+            done = Some((
+                (q.id, word),
+                posted.map(|seq| (q.to_room, seq, q.requester)),
+            ));
+            Ok(())
+        })?;
+        let Some((applied, posted)) = done else {
+            return Ok(None);
+        };
+        if let Some((room, seq, sender)) = posted {
+            self.notifier.posted(&room, seq, &sender);
         }
-        Ok(out)
+        Ok(Some(applied))
     }
 
-    fn apply_one(&self, q: &QueuedReview) -> Result<String> {
+    /// Post one due item, or say what stops it: the word to mark it with, and the sequence number of a post.
+    fn apply_one(&self, q: &QueuedReview) -> Result<(String, Option<i64>)> {
+        let stopped_by = |category| Ok((blocked(category), None));
         let Some(text) = self.text_to_release(q)? else {
-            return Ok(blocked("gone"));
+            return stopped_by("gone");
         };
+        // a release writes to the store directly, so the rules a post applies to its body are applied here (#145). No
+        // verdict records such a redaction now; one already recorded is blocked, not posted (#2512, #2522)
+        if text.trim().is_empty() {
+            return stopped_by("empty");
+        }
+        // before the floors, so they never read more than a post may hold (#1825)
+        if self.check_post_size(&text).is_err() {
+            return stopped_by("too-large");
+        }
         let asker = Principal::unattributed(&q.requester);
         // the floors come first, so a hit is noticed whoever asked; it pauses the target only if the requester could
         // still post there (#2337)
         let may_pause = || self.may_write(&asker, &post_op(&q.to_room));
         if let Err(e) = self.refuse_text(&asker, (&q.to_room, "crossing"), (&text, &may_pause)) {
-            return Ok(blocked(category_of(&e)));
+            return stopped_by(category_of(&e));
         }
         if !self.may_still_post(&asker, &q.to_room)? {
-            return Ok(blocked("stopped"));
+            return stopped_by("stopped");
         }
         let label = self.room_label(&q.to_room)?;
         // the handoff names the source by room and sequence number, never by its text (#679)
@@ -204,11 +249,10 @@ impl<S: Store> Gateway<S> {
             // text the store refuses as invalid (it starts with the prefix of sealed text, which an unsealed room never
             // keeps as a plain body) can never be posted: this item is blocked and recorded, so it is not tried again
             // and the items after it still release (#2256). Any other error (the store itself failing) still stops the run.
-            Err(Error::Invalid(_)) => return Ok(blocked("sealed-text")),
+            Err(Error::Invalid(_)) => return stopped_by("sealed-text"),
             Err(e) => return Err(e),
         };
-        self.notifier.posted(&q.to_room, posted.seq, &q.requester);
-        Ok(RELEASED.into())
+        Ok((RELEASED.into(), Some(posted.seq)))
     }
 
     /// Whether the requester may post in the target now, as when it asked (#2340): the stops, the run, direct-message,
@@ -334,6 +378,14 @@ fn status_of(q: &QueuedReview) -> (&'static str, &'static str) {
             "the text carries a planted marker that must not leave its room (canary)",
         ),
         (_, _, Some("gone")) => ("blocked", "the message is no longer there to copy (gone)"),
+        (_, _, Some("empty")) => (
+            "blocked",
+            "the redaction left nothing to post (empty); ask again",
+        ),
+        (_, _, Some("too-large")) => (
+            "blocked",
+            "the text to release is larger than a post may be (too-large); ask again",
+        ),
         (_, _, Some("sealed-text")) => (
             "blocked",
             "the text starts with the marker of sealed text, which a room that is not sealed cannot keep (sealed-text); reword it and ask again",

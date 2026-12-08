@@ -21,6 +21,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -49,10 +50,26 @@ fn logged_addr(log: &str) -> Option<SocketAddr> {
     )
 }
 
+/// A server this harness started, killed (only this child) and reaped when dropped. It owns the child from the spawn on,
+/// so a start that fails leaves nothing running (#2491). `addr` means nothing until the server has logged its own.
+struct Server {
+    child: Child,
+    addr: SocketAddr,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        unsafe {
+            libc::kill(self.child.id() as libc::pid_t, libc::SIGKILL);
+        }
+        let _ = self.child.wait();
+    }
+}
+
 /// A throwaway store with its own `klatch-server http`, started on first use.
 pub struct Home {
     dir: PathBuf,
-    server: Mutex<Option<(Child, SocketAddr)>>,
+    server: Mutex<Option<Server>>,
     tokens: Mutex<HashMap<String, String>>,
 }
 
@@ -80,36 +97,48 @@ impl Home {
 
     /// Start the server once and wait until its log names the address.
     fn addr(&self) -> SocketAddr {
+        let home = self.dir.join("h");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_klatch-server"));
+        command
+            .args(["http", "--listen", "127.0.0.1:0"])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &home)
+            .env("KLATCH_HOME", &home)
+            .env("KLATCH_KEY_DIR", home.join("keys"));
+        self.addr_of(command, Duration::from_secs(60))
+    }
+
+    /// [`Home::addr`] with the program to start as the server and how long it may take to listen.
+    fn addr_of(&self, mut command: Command, wait: Duration) -> SocketAddr {
         let mut server = self.server.lock().unwrap();
         if server.is_none() {
-            let home = self.dir.join("h");
-            let child = Command::new(env!("CARGO_BIN_EXE_klatch-server"))
-                .args(["http", "--listen", "127.0.0.1:0"])
-                .env_clear()
-                .env("PATH", "/usr/bin:/bin")
-                .env("HOME", &home)
-                .env("KLATCH_HOME", &home)
-                .env("KLATCH_KEY_DIR", home.join("keys"))
+            let child = command
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::from(std::fs::File::create(self.log()).unwrap()))
                 .spawn()
                 .expect("start klatch-server");
-            let until = Instant::now() + Duration::from_secs(60);
-            let addr = loop {
+            let mut started = Server {
+                child,
+                addr: "127.0.0.1:0".parse().unwrap(),
+            };
+            let until = Instant::now() + wait;
+            started.addr = loop {
                 let text = std::fs::read_to_string(self.log()).unwrap_or_default();
                 if let Some(a) = logged_addr(&text) {
                     break a;
                 }
                 assert!(
                     Instant::now() < until,
-                    "the server never listened; its stderr was:\n{text}"
+                    "the server (pid {}) never listened; its stderr was:\n{text}",
+                    started.child.id()
                 );
                 std::thread::sleep(Duration::from_millis(25));
             };
-            *server = Some((child, addr));
+            *server = Some(started);
         }
-        server.as_ref().unwrap().1
+        server.as_ref().unwrap().addr
     }
 
     fn url(&self) -> String {
@@ -155,12 +184,9 @@ impl Home {
 
     /// Stop the server now (its streams close).
     fn stop(&self) {
-        if let Some((mut child, _)) = self.server.lock().unwrap().take() {
-            unsafe {
-                libc::kill(child.id() as libc::pid_t, libc::SIGKILL);
-            }
-            let _ = child.wait();
-        }
+        // `drop` comes here while a failed start unwinds, with the lock poisoned: a second panic would abort the whole
+        // test run and lose the first one's message (#2491)
+        drop(self.server.lock().unwrap_or_else(|e| e.into_inner()).take());
     }
 }
 
@@ -203,6 +229,33 @@ fn session_error(e: Error) -> String {
 }
 
 // ---- what only HTTP has ---------------------------------------------------------------------------------------
+
+#[test]
+fn a_server_that_does_not_start_fails_with_why_and_is_not_left_running() {
+    // a stand-in that never listens; `exec`, so the pid is the sleep's own and no shell is left behind
+    let mut stand_in = Command::new("sh");
+    stand_in.args(["-c", "exec sleep 60"]);
+    let h = home();
+    let dir = h.dir.clone();
+    // the home is dropped by the unwinding of the failed start, as in any test that uses it
+    let failed = std::thread::spawn(move || h.addr_of(stand_in, Duration::ZERO)).join();
+    let said = failed.expect_err("a start that cannot succeed");
+    let said = said.downcast_ref::<String>().expect("a message");
+    assert!(said.contains("never listened"), "{said}");
+    let pid: libc::pid_t = said
+        .split("(pid ")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .and_then(|pid| pid.parse().ok())
+        .unwrap_or_else(|| panic!("no pid in: {said}"));
+    // signal 0 only asks whether the process is there (a killed child that was not reaped still is)
+    assert_eq!(
+        unsafe { libc::kill(pid, 0) },
+        -1,
+        "the stand-in {pid} is left"
+    );
+    assert!(!dir.exists(), "{} is left", dir.display());
+}
 
 #[test]
 fn a_credential_gives_a_verified_member_and_a_wrong_one_is_refused_without_echoing_it() {
@@ -562,4 +615,108 @@ fn a_refusal_that_is_not_a_full_inbox_is_an_error_and_is_not_retried() {
     let e = c.post(PostRequest::new("r", "hi")).unwrap_err();
     assert!(session_error(e).contains("500"));
     assert_eq!(stub.seen.lock().unwrap().posts.len(), 1);
+}
+
+/// A deadline or wait far longer than any test: only `close` can end what is bounded by it (#2476).
+const HOLD: Duration = Duration::from_secs(600);
+/// How long a test waits for the stub to see something.
+const SEEN: Duration = Duration::from_secs(30);
+
+/// What the stub of [`Stalls`] does with what the reconnect sends.
+#[derive(Clone, Copy, PartialEq)]
+enum Stall {
+    /// The new stream request is not answered.
+    Get,
+    /// The new stream request is answered 503.
+    Refuse,
+    /// The new stream is opened and the resubscribe posted on it is not answered.
+    Post,
+}
+
+/// A server with one good session: it answers the first stream and the first post (the subscribe), then ends that
+/// stream, and stalls the reconnect as [`Stall`] says. `held` says that the stalled request is here, `dropped` that the
+/// client dropped its connection.
+struct Stalls {
+    url: String,
+    end_stream: Sender<()>,
+    held: Receiver<()>,
+    dropped: Receiver<()>,
+}
+
+fn stalls(stall: Stall) -> Stalls {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (end_stream, end) = channel::<()>();
+    let (held_tx, held) = channel();
+    let (dropped_tx, dropped) = channel();
+    std::thread::spawn(move || {
+        let mut answers = Answers {
+            seen: Arc::new(Mutex::new(Seen::default())),
+            stream: None,
+            statuses: Vec::new().into_iter(),
+        };
+        // the stream, then the subscribe
+        for _ in 0..2 {
+            answers.serve(listener.accept().unwrap().0);
+        }
+        end.recv().unwrap();
+        if let Some(s) = answers.stream.take() {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+        if stall == Stall::Post {
+            answers.serve(listener.accept().unwrap().0);
+        }
+        let mut conn = listener.accept().unwrap().0;
+        let mut r = BufReader::new(conn.try_clone().unwrap());
+        read_head(&mut r).unwrap();
+        if stall == Stall::Refuse {
+            conn.write_all(b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+        }
+        held_tx.send(()).unwrap();
+        // the end of what the client sends, or a reset: it dropped the connection
+        let _ = std::io::copy(&mut r, &mut std::io::sink());
+        let _ = dropped_tx.send(());
+    });
+    Stalls {
+        url,
+        end_stream,
+        held,
+        dropped,
+    }
+}
+
+/// A subscribed client of a [`Stalls`] server whose stream has ended and whose reconnect has reached the stall.
+fn reconnecting(stall: Stall) -> (Client, Stalls) {
+    let s = stalls(stall);
+    let opts = HttpOptions::new()
+        .connect_timeout(HOLD)
+        .reconnect_delay(HOLD);
+    let mut c = Client::connect_http_with(&s.url, "w-1", "tok", &opts).unwrap();
+    c.subscribe("lobby", 0).unwrap();
+    s.end_stream.send(()).unwrap();
+    s.held.recv_timeout(SEEN).expect("the reconnect");
+    (c, s)
+}
+
+#[test]
+fn close_ends_a_stream_request_that_is_not_answered() {
+    let (c, s) = reconnecting(Stall::Get);
+    assert_eq!(c.close().unwrap(), 0);
+    s.dropped.recv_timeout(SEEN).expect("the request dropped");
+}
+
+#[test]
+fn close_ends_the_wait_between_two_reconnect_attempts() {
+    let (c, s) = reconnecting(Stall::Refuse);
+    // the refused attempt is over: the wait is next
+    s.dropped.recv_timeout(SEEN).expect("the attempt over");
+    assert_eq!(c.close().unwrap(), 0);
+}
+
+#[test]
+fn close_ends_a_resubscribe_that_is_not_answered() {
+    let (c, s) = reconnecting(Stall::Post);
+    assert_eq!(c.close().unwrap(), 0);
+    s.dropped.recv_timeout(SEEN).expect("the post dropped");
 }

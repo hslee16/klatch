@@ -293,12 +293,12 @@ import os
 import subprocess
 import sys
 
-KLATCH = os.environ.get("KLATCH_BIN", "klatch")
+KLATCH = os.environ.get("KLATCH_BIN", "klatch")  # its frames are UTF-8, whatever the locale (PROTOCOL.md, section 1)
 
 
 def frames(args):
     """Spawn klatch, yield each frame it prints (one JSON object per line), and wait for it to exit."""
-    child = subprocess.Popen([KLATCH, *args], stdout=subprocess.PIPE, text=True)
+    child = subprocess.Popen([KLATCH, *args], stdout=subprocess.PIPE, text=True, encoding="utf-8")
     for line in child.stdout:
         if line.strip():
             frame = json.loads(line)
@@ -325,7 +325,8 @@ def history(room, from_seq=0):
 def post(room, body):
     """One request on a `serve --stdio` session; the response carrying our id is the answer."""
     session = subprocess.Popen(
-        [KLATCH, "serve", "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1
+        [KLATCH, "serve", "--stdio"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
     )
     try:
         next(session.stdout)  # the hello frame comes first
@@ -342,6 +343,7 @@ def post(room, body):
         session.wait()
 
 
+sys.stdout.reconfigure(errors="backslashreplace")  # a console that cannot show a character gets its escape
 room = sys.argv[1]
 who, messages = history(room)
 print("member:", who)

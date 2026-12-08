@@ -2,7 +2,7 @@
 //! claims and asks expire by TTL and are not restored.
 
 use super::*;
-use crate::domain::Attribution;
+use crate::domain::{Attribution, MemberInfo, NEVER_SEEN, Receipt, last_seen_phrase, receipt_of};
 use crate::store::ImportStore;
 
 fn source_message(id: &str, seq: i64) -> Message {
@@ -108,4 +108,57 @@ fn a_cursor_import_carries_no_claims_and_adds_no_message() {
     s.import_cursor("r", "carol", 2, 100).unwrap();
     assert!(s.claims("r", 101).unwrap().is_empty());
     assert_eq!(s.head("r").unwrap(), 2);
+}
+
+fn member_of(s: &SqliteStore, name: &str) -> Option<MemberInfo> {
+    s.members("r").unwrap().into_iter().find(|m| m.name == name)
+}
+
+// #2423: a restored seat ran nothing, so it has no last-seen time.
+#[test]
+fn a_restored_seat_is_never_seen_and_joined_at_the_restore_time() {
+    let s = store();
+    two_messages(&s);
+    s.import_cursor("r", "carol", 1, 100).unwrap();
+    let carol = member_of(&s, "carol").unwrap();
+    assert_eq!((carol.joined, carol.last_seen), (100, NEVER_SEEN));
+    assert_eq!(
+        last_seen_phrase(carol.last_seen, 105),
+        "never seen in this room"
+    );
+    let later = Message {
+        ts: 200,
+        ..source_message("A3", 3)
+    };
+    assert_eq!(receipt_of(&carol, &later, 205), Some(Receipt::NeverSeen));
+}
+
+#[test]
+fn a_restored_member_is_seen_once_it_runs_something() {
+    let s = store();
+    two_messages(&s);
+    s.import_cursor("r", "carol", 1, 100).unwrap();
+    s.read(Seat::new("r", "carol"), true, 150).unwrap();
+    assert_eq!(member_of(&s, "carol").unwrap().last_seen, 150);
+}
+
+#[test]
+fn a_cursor_import_does_not_move_the_last_seen_of_a_seat_that_has_one() {
+    let s = store();
+    two_messages(&s);
+    s.join("r", "carol", 50).unwrap();
+    s.import_cursor("r", "carol", 2, 100).unwrap();
+    let carol = member_of(&s, "carol").unwrap();
+    assert_eq!((carol.joined, carol.last_seen), (50, 50));
+}
+
+#[test]
+fn pruning_ages_a_restored_seat_from_the_restore_time() {
+    let s = store();
+    two_messages(&s);
+    s.import_cursor("r", "carol", 2, 1_000).unwrap();
+    assert_eq!(s.prune_members(500, 1_400).unwrap(), 0);
+    assert!(member_of(&s, "carol").is_some());
+    assert_eq!(s.prune_members(500, 1_600).unwrap(), 1);
+    assert!(member_of(&s, "carol").is_none());
 }

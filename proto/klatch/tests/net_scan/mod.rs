@@ -49,7 +49,7 @@ mod rules;
 #[allow(unused_imports)]
 pub use cases::{check_unclosed_attributes, clean_sources, evasions, path_evasions};
 #[allow(unused_imports)]
-pub use gated::{in_test_item, test_item_ranges};
+pub use gated::{in_test_item, shipped_code, test_item_ranges};
 #[allow(unused_imports)]
 pub use items::{
     CommandUse, ModDecl, command_new_calls, command_uses, crate_sources, declared_under_cfg_test,

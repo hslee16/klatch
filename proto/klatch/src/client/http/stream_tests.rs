@@ -102,6 +102,7 @@ fn shared_for(addr: SocketAddr, opts: HttpOptions) -> Arc<Shared> {
         opts,
         closed: AtomicBool::new(false),
         state: Mutex::new(State::default()),
+        wake: std::sync::Condvar::new(),
     })
 }
 
@@ -470,4 +471,132 @@ fn a_post_to_nobody_is_the_connect_error() {
     let new = shared.post_line("x\n").unwrap_err();
     let old = old_post_line(&shared, "x\n").unwrap_err();
     assert_eq!((new.kind(), new.to_string()), (old.kind(), old.to_string()));
+}
+
+// ---- what is resubscribed (#2473) --------------------------------------------------------------------------------
+
+fn subscribe_line(id: &str, room: &str, from_seq: u64) -> String {
+    format!(
+        "{}\n",
+        json!({"v": 1, "type": "request", "id": id, "method": "subscribe",
+               "params": {"room": room, "from_seq": from_seq}})
+    )
+}
+
+fn unsubscribe_line(id: &str, room: &str) -> String {
+    format!(
+        "{}\n",
+        json!({"v": 1, "type": "request", "id": id, "method": "unsubscribe", "params": {"room": room}})
+    )
+}
+
+fn events(frames: &[Value]) -> Vec<u8> {
+    frames
+        .iter()
+        .map(|f| format!("data: {f}\n\n"))
+        .collect::<String>()
+        .into_bytes()
+}
+
+fn answered(id: &str, ok: bool) -> Value {
+    json!({"v": 1, "type": "response", "id": id, "ok": ok})
+}
+
+/// Write `lines` as the client does (a failed post is the caller's error), read the first session to its end, and give
+/// what was posted on the reconnect, by room.
+fn resubscribes(lines: &[String], statuses: Vec<u16>, mut first: Vec<Value>) -> Vec<(String, u64)> {
+    first.insert(0, json!({"type": "hello"}));
+    let done = json!({"type": "message", "room": "end", "seq": 1});
+    let f = fake(
+        vec![events(&first), events(&[json!({"type": "hello"}), done])],
+        statuses,
+    );
+    let mut r = reader(&f, quick());
+    let mut w = PostWriter {
+        shared: r.shared.clone(),
+        pending: Vec::new(),
+    };
+    for line in lines {
+        let _ = w.write_all(line.as_bytes());
+    }
+    while !r.next_frame().expect("a frame").contains("\"end\"") {}
+    let posts = f.posts.lock().unwrap();
+    let mut got: Vec<(String, u64)> = posts[lines.len()..]
+        .iter()
+        .map(|p| {
+            let v: Value = serde_json::from_str(p.trim()).unwrap();
+            assert_eq!(v["method"], "subscribe");
+            (
+                v["params"]["room"].as_str().unwrap().to_string(),
+                v["params"]["from_seq"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    got.sort();
+    got
+}
+
+fn only(room: &str, from_seq: u64) -> Vec<(String, u64)> {
+    vec![(room.to_string(), from_seq)]
+}
+
+#[test]
+fn a_subscribe_whose_post_failed_is_not_resubscribed() {
+    let lines = [
+        subscribe_line("c1", "bad", 0),
+        subscribe_line("c2", "ok", 0),
+    ];
+    let got = resubscribes(&lines, vec![500], vec![answered("c2", true)]);
+    assert_eq!(got, only("ok", 0));
+}
+
+#[test]
+fn a_subscribe_answered_with_an_error_is_not_resubscribed() {
+    let lines = [
+        subscribe_line("c1", "bad", 0),
+        subscribe_line("c2", "ok", 0),
+    ];
+    let answers = vec![answered("c1", false), answered("c2", true)];
+    assert_eq!(resubscribes(&lines, vec![], answers), only("ok", 0));
+}
+
+#[test]
+fn a_failed_or_refused_second_subscribe_keeps_the_resume_point_of_the_first() {
+    let lines = [subscribe_line("c1", "r", 0), subscribe_line("c2", "r", 9)];
+    let failed = vec![answered("c1", true)];
+    assert_eq!(resubscribes(&lines, vec![202, 500], failed), only("r", 0));
+    let refused = vec![answered("c1", true), answered("c2", false)];
+    assert_eq!(resubscribes(&lines, vec![], refused), only("r", 0));
+    // and a message seen after the refusal still moves that point
+    let seen = vec![
+        answered("c1", true),
+        answered("c2", false),
+        json!({"type": "message", "room": "r", "seq": 4}),
+    ];
+    assert_eq!(resubscribes(&lines, vec![], seen), only("r", 4));
+}
+
+#[test]
+fn a_room_unsubscribed_before_the_subscribe_was_answered_does_not_come_back() {
+    let lines = [
+        subscribe_line("c1", "gone", 0),
+        unsubscribe_line("c2", "gone"),
+        subscribe_line("c3", "ok", 0),
+    ];
+    let answers = vec![
+        answered("c1", true),
+        answered("c2", true),
+        answered("c3", true),
+    ];
+    assert_eq!(resubscribes(&lines, vec![], answers), only("ok", 0));
+}
+
+#[test]
+fn a_subscribe_whose_answer_was_lost_with_the_stream_is_not_resubscribed() {
+    let lines = [
+        subscribe_line("c1", "lost", 0),
+        subscribe_line("c2", "ok", 0),
+    ];
+    let answers = vec![answered("c2", true)];
+    assert_eq!(resubscribes(&lines, vec![], answers), only("ok", 0));
 }

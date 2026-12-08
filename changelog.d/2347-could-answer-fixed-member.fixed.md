@@ -1,0 +1,1 @@
+- `could_answer` can be called on a session whose member an ssh key fixes (`klatch serve --stdio --ssh-key`). Its `member` param names the member being checked, but the session took it for a claim of identity: the call was refused `member-fixed`, kept as a forging attempt and counted by the breaker (#2347). Who may check whom is unchanged.

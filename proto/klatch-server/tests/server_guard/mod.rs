@@ -6,6 +6,7 @@ pub mod checks;
 pub mod corpus;
 mod shipped;
 
+pub use crate::scan_common::net_scan::shipped_code;
 use crate::scan_common::{code_of, net_scan};
 
 /// The one source file that may name the socket types and open a listener (#1058): the loopback listener, which refuses
@@ -254,32 +255,6 @@ pub fn function<'a>(text: &'a str, signature: &str) -> &'a str {
         .find(signature)
         .unwrap_or_else(|| panic!("{signature}"));
     text[start..].split("\n}\n").next().unwrap()
-}
-
-/// The text of a source file with the items a `#[cfg(test)]` gates blanked out, wherever they stand (#1833): what the tests
-/// of a module name is not what the server could do, but code that follows a test module or a test function is shipped.
-/// A line keeps its place (a blank line stands for a gated one), so line numbers are those of the file. A line that holds
-/// both a gated and a shipped token is kept.
-pub fn shipped_code(text: &str) -> String {
-    let tokens = net_scan::tokenize(text);
-    let ranges = net_scan::test_item_ranges(&tokens);
-    let mut has_shipped = std::collections::BTreeSet::new();
-    let mut has_gated = std::collections::BTreeSet::new();
-    for (k, tok) in tokens.iter().enumerate() {
-        if ranges.iter().any(|&(first, last)| first <= k && k <= last) {
-            has_gated.insert(tok.line);
-        } else {
-            has_shipped.insert(tok.line);
-        }
-    }
-    text.lines()
-        .enumerate()
-        .map(|(n, line)| {
-            let gated_only = has_gated.contains(&(n + 1)) && !has_shipped.contains(&(n + 1));
-            if gated_only { "" } else { line }
-        })
-        .collect::<Vec<&str>>()
-        .join("\n")
 }
 
 /// What is wrong with the shipped code of `src/daemon.rs`: more than one Unix listener or probe, or a name that opens a

@@ -17,6 +17,10 @@ pub trait MemberStore {
 
     /// Remember that harness session `session_id` is member `member` (replacing an earlier entry), so a hook that
     /// runs after the harness has dropped its own record can still find its member. The default remembers nothing.
+    ///
+    /// A session is named inside `PolicyStore::atomically` (#2348): there, a lookup of this area must still hold when
+    /// the note lands, so a store that keeps sessions and is shared between processes runs that as one write
+    /// transaction.
     fn note_session(&self, _session_id: &str, _member: &str, _now: i64) -> Result<()> {
         Ok(())
     }

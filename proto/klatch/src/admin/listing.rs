@@ -53,10 +53,10 @@ pub(super) fn audit(t: &dyn Transport, limit: usize, only: Option<&str>) -> Resu
     Ok(())
 }
 
-/// The lines of `admin refusals`: the age, then the member, room, operation and rule, tab separated. The text of a
+/// The lines of `admin refusals` and of the role command `act refusals` (#2355): the age, then the member, room, operation and rule, tab separated. The text of a
 /// refusal can come from a client that proved nothing (a member name no one issued), so each field is shown flat and
 /// with hidden and reordering characters escaped (#2255).
-fn refusal_lines(t: &dyn Transport, now: i64, limit: usize) -> Result<Vec<String>> {
+pub(crate) fn refusal_lines(t: &dyn Transport, now: i64, limit: usize) -> Result<Vec<String>> {
     Ok(t.admin_refusals(limit)?
         .iter()
         .map(|r| {

@@ -4,7 +4,7 @@
 // parameter; over the daemon's socket the operating system reports the peer and the first request, `identify`, says
 // more (#102). A frame type or field this version does not know is ignored.
 
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { type IncomingMessage } from "node:http";
 import { createConnection, type Socket } from "node:net";
 import { createInterface } from "node:readline";
@@ -42,7 +42,14 @@ export type Message = {
   [key: string]: unknown;
 };
 
-type Waiter = (frame: Frame | null) => void;
+/** A request waiting for its answer: the refusals that are its own and how to end it. */
+type Pending = {
+  refusals: Frame[];
+  succeed: (result: Record<string, any>) => void;
+  fail: (e: Error) => void;
+};
+
+const unanswered = () => new ProtocolError("the gateway closed the session or did not answer");
 
 /** Who a connection over the daemon's socket says it is (the `identify` first request): a typed `name` (unattributed),
  * or a `member` and its credential `token` (verified; the token only, never the key bundle file), or neither
@@ -72,7 +79,8 @@ function connectUnix(path: string): Promise<Socket> {
   });
 }
 
-/** One session with the gateway. */
+/** One session with the gateway. Calls may overlap: each request gets the response that carries its id, and messages go
+ * to `nextMessage` and `collect` whatever else is waiting (#2410). */
 export class Client {
   member = "";
   attribution = "";
@@ -83,11 +91,16 @@ export class Client {
   private streamEnded = false; // no more frames will arrive
   private writable: Writable;
   private socket: Socket | null;
-  private frames: Frame[] = [];
-  private waiters: Waiter[] = [];
+  private child: ChildProcess | null = null; // the gateway process, over stdio only
   private nextId = 0;
+  private inFlight = new Map<string, Pending>(); // by request id, the oldest first
+  private watchers = new Set<() => void>(); // the `nextMessage` and `collect` calls waiting for a frame
+  private unseen: Frame[] = []; // refusals that arrived while no call was waiting, for the next request
+  private greet: ((frame: Frame | null) => void) | null = null; // takes the first frame
+  private greeting = new Promise<Frame | null>((resolve) => (this.greet = resolve));
   private pendingMessages: Message[] = [];
-  private caughtUp = new Map<string, Frame>();
+  private caughtUp = new Map<string, Frame>(); // room -> its latest caught_up frame, the latest to arrive last
+  private replaying = new Set<string>(); // rooms subscribed whose caught_up has not arrived
   private exited: Promise<number>;
 
   private http: HttpTransport | null = null;
@@ -115,7 +128,8 @@ export class Client {
   }
 
   /** Start `binary` and speak to it over stdio. A binary that cannot be started rejects with the spawn's own error
-   * (`code` `ENOENT`, `EACCES`, ...). */
+   * (`code` `ENOENT`, `EACCES`, ...); a first frame that is not `hello` rejects with a ProtocolError once the process
+   * has been ended as `close()` ends it. */
   static async connect(binary: string, env: NodeJS.ProcessEnv, args: string[] = ["serve", "--stdio"]): Promise<Client> {
     const proc = spawn(binary, args, { env, stdio: ["pipe", "pipe", "ignore"] });
     const exited = new Promise<number>((resolve) => proc.on("close", (code) => resolve(code ?? -1)));
@@ -126,7 +140,13 @@ export class Client {
       proc.once("spawn", resolve);
     });
     const c = new Client(proc.stdout, proc.stdin, exited, null);
-    await c.hello();
+    c.child = proc;
+    try {
+      await c.hello();
+    } catch (e) {
+      await c.close(); // the caller gets no object to close (#2414)
+      throw e;
+    }
     return c;
   }
 
@@ -166,7 +186,8 @@ export class Client {
    * rejects with the socket's error; a url that is not plain `http` to a loopback address, or a member without a token
    * (or the reverse), rejects with a `TypeError` before anything is sent. If the stream ends without `close()` it is
    * reopened (up to `reconnectAttempts` times) and every subscribed room is resubscribed from the last `seq` seen, so
-   * messages resume without a gap or a repeat. `close()` ends the session and answers 0. */
+   * messages resume without a gap or a repeat. `close()` first lets the lines still queued (an `ack` is only queued) be
+   * posted, for up to 10 seconds, then ends the session and answers 0. */
   static async connectHttp(url: string, options: HttpOptions = {}): Promise<Client> {
     const { member, token } = options;
     if (member === undefined || token === undefined) throw new TypeError("a credential is a member and a token");
@@ -179,7 +200,7 @@ export class Client {
         reconnectAttempts: options.reconnectAttempts ?? 5,
         reconnectDelayMs: options.reconnectDelayMs ?? 200,
       },
-      (e) => client?.push({ type: "_send_error", error: e.message }),
+      (e, id) => client?.sendFailed(id, e.message),
     );
     await transport.open(false);
     client = new Client(transport.input, transport.output, transport.exited, null);
@@ -199,94 +220,143 @@ export class Client {
   }
 
   private async hello() {
-    const hello = await this.frame(10_000);
+    const timer = setTimeout(() => this.takeGreeting(null), 10_000);
+    const hello = await this.greeting;
+    clearTimeout(timer);
     if (hello === null || hello.type !== "hello") throw new ProtocolError("the first frame is hello");
     this.member = String(hello.member);
     this.attribution = String(hello.attribution);
     this.clearance = String(hello.clearance);
   }
 
+  private takeGreeting(frame: Frame | null) {
+    this.greet?.(frame);
+    this.greet = null;
+  }
+
+  /** Route a frame as it arrives: the first to `hello`, a response to the request with its id, anything else to the
+   * state every call reads. No call takes a frame that is another's (#2410). */
   private push(frame: Frame) {
-    const w = this.waiters.shift();
-    if (w) w(frame);
-    else this.frames.push(frame);
+    if (this.greet !== null) return this.takeGreeting(frame);
+    if (frame.type === "response") return this.answer(frame);
+    if (refusesTheLine(frame) && this.inFlight.size > 0) return this.refuseOldest(frame);
+    this.note(frame);
+    this.wake();
+  }
+
+  /** The response to a request; one nobody waits for (it timed out) is ignored. */
+  private answer(response: Frame) {
+    const id = String(response.id);
+    const p = this.inFlight.get(id);
+    if (p === undefined) return;
+    this.inFlight.delete(id);
+    if (response.ok) return p.succeed((response.result as Record<string, any>) ?? {});
+    const err = (response.error as Record<string, string>) ?? {};
+    p.fail(new ApiError(err.code ?? "backend", err.message ?? "", [...p.refusals]));
+  }
+
+  /** The gateway refused a line it could not read and will never answer it. It answers in the order it reads, so the line
+   * is that of the oldest request still waiting. */
+  private refuseOldest(frame: Frame) {
+    const [id, p] = this.inFlight.entries().next().value!;
+    this.inFlight.delete(id);
+    this.refusals.push(frame);
+    p.refusals.push(frame);
+    const reason = `the gateway could not read the request and will not answer it (${frame.reason ?? ""})`;
+    p.fail(new ApiError(String(frame.rule), reason, [...p.refusals]));
+  }
+
+  /** A line could not be posted (HTTP). A request's failure is its own: it fails that request alone (#2415). An ack has
+   * no caller to tell, so it is a process warning, during `close()` too (#2472). */
+  private sendFailed(id: string | null, reason: string) {
+    if (id === null) {
+      process.emitWarning(`an ack was not delivered: ${reason}`, "KlatchAckWarning");
+      return;
+    }
+    const p = this.inFlight.get(id);
+    this.inFlight.delete(id);
+    p?.fail(new ProtocolError(`the session is closed: ${reason}`));
   }
 
   /** No more frames will arrive: every call that is waiting is told, not only the first. */
   private endStream() {
     this.streamEnded = true;
-    for (const w of this.waiters.splice(0)) w(null);
+    this.takeGreeting(null);
+    const waiting = [...this.inFlight.values()];
+    this.inFlight.clear();
+    for (const p of waiting) p.fail(unanswered());
+    this.wake();
   }
 
-  /** The next frame, or null: nothing came in `timeoutMs`, or the session has ended (`streamEnded`, and then at once). */
-  private frame(timeoutMs: number): Promise<Frame | null> {
-    if (this.frames.length > 0 || this.streamEnded) return Promise.resolve(this.frames.shift() ?? null);
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.waiters = this.waiters.filter((w) => w !== waiter);
-        resolve(null);
-      }, timeoutMs);
-      const waiter: Waiter = (f) => {
-        clearTimeout(timer);
-        resolve(f);
-      };
-      this.waiters.push(waiter);
-    });
+  private wake() {
+    const watchers = [...this.watchers];
+    this.watchers.clear();
+    for (const w of watchers) w();
   }
 
   private note(frame: Frame) {
     if (frame.type === "message") this.pendingMessages.push(frame as unknown as Message);
-    else if (frame.type === "caught_up") this.caughtUp.set(String(frame.room), frame);
-    else if (frame.type === "refusal") this.refusals.push(frame);
+    else if (frame.type === "caught_up") this.noteCaughtUp(frame);
+    else if (frame.type === "refusal") this.noteRefusal(frame);
   }
 
-  private send(frame: Record<string, unknown>) {
-    this.writable.write(encodeLine(frame));
+  /** A refusal that names a waiting request is that request's; any other is seen by every request waiting. */
+  private noteRefusal(frame: Frame) {
+    this.refusals.push(frame);
+    const owner = this.inFlight.get(String(frame.request));
+    if (owner !== undefined) owner.refusals.push(frame);
+    else for (const p of this.inFlight.values()) p.refusals.push(frame);
+    if (this.inFlight.size === 0 && this.watchers.size === 0) this.unseen.push(frame);
   }
 
-  /** Send a request and return its result, or throw ApiError. Frames that arrive meanwhile are kept.
+  /** That room's replay is over; its frame becomes the latest. */
+  private noteCaughtUp(frame: Frame) {
+    const room = String(frame.room);
+    this.replaying.delete(room);
+    this.caughtUp.delete(room);
+    this.caughtUp.set(room, frame);
+  }
+
+  /** Send a request and return its result, or throw ApiError. Frames that arrive meanwhile are kept, and other calls may
+   * be waiting at the same time. `refusals` holds those seen since the first of the requests now waiting was made; an
+   * ApiError holds its own request's.
    *
    * A line the gateway cannot read (a lone surrogate, which JSON.stringify escapes and the gateway cannot decode, a line
    * over the gateway's limit) is refused and never answered: that throws ApiError at once, its `code` the refusal's rule
    * (`protocol.decode`) and its detail the gateway's reason, never the refused text. A request not answered within
    * `requestTimeoutMs` of being sent (30 seconds by default) throws ProtocolError; heartbeats do not extend that
    * deadline. An `ack` the gateway could not read is refused before it is sent (`ack` throws), so a refusal of the line
-   * while a request waits is always that request's (#1887). */
+   * while a request waits is always a request's (#1887). */
   async request(method: string, params: Record<string, unknown> = {}): Promise<Record<string, any>> {
-    if (this.ended) throw new ProtocolError("the session is closed");
-    const id = `c${++this.nextId}`;
-    this.refusals = [];
-    this.send({ type: "request", id, method, params });
-    return await this.awaitResponse(id);
+    return this.exchange(method, params);
   }
 
-  private async awaitResponse(id: string): Promise<Record<string, any>> {
-    const deadline = Date.now() + this.requestTimeoutMs;
-    for (;;) {
-      const frame = await this.frame(Math.max(0, deadline - Date.now()));
-      this.throwIfUnanswerable(frame);
-      if (frame.type === "response" && frame.id === id) {
-        return this.resultOf(frame);
-      }
-      this.note(frame);
-    }
-  }
-
-  /** Throw when `frame` means the request will never be answered: the session ended or the deadline passed (null),
-   * the send failed, or the gateway refused the line (kept in `refusals` first). */
-  private throwIfUnanswerable(frame: Frame | null): asserts frame is Frame {
-    if (frame === null) throw new ProtocolError("the gateway closed the session or did not answer");
-    if (frame.type === "_send_error") throw new ProtocolError(`the session is closed: ${frame.error}`);
-    if (!refusesTheLine(frame)) return;
-    this.refusals.push(frame);
-    const reason = `the gateway could not read the request and will not answer it (${frame.reason ?? ""})`;
-    throw new ApiError(String(frame.rule), reason, [...this.refusals]);
-  }
-
-  private resultOf(response: Frame): Record<string, any> {
-    if (response.ok) return (response.result as Record<string, any>) ?? {};
-    const err = (response.error as Record<string, string>) ?? {};
-    throw new ApiError(err.code ?? "backend", err.message ?? "", [...this.refusals]);
+  /** `request`, with `onOk` run as the successful response arrives, before any frame that follows it is read. */
+  private exchange(method: string, params: Record<string, unknown>, onOk?: () => void): Promise<Record<string, any>> {
+    return new Promise((resolve, reject) => {
+      this.assertNotClosed();
+      const id = `c${++this.nextId}`;
+      const line = encodeLine({ type: "request", id, method, params });
+      if (this.inFlight.size === 0) this.refusals = this.unseen.splice(0);
+      const timer = setTimeout(() => {
+        this.inFlight.delete(id);
+        reject(unanswered());
+      }, this.requestTimeoutMs);
+      this.inFlight.set(id, {
+        refusals: [...this.refusals],
+        succeed: (result) => {
+          clearTimeout(timer);
+          onOk?.();
+          resolve(result);
+        },
+        fail: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
+      this.writable.write(line);
+      if (this.streamEnded) this.endStream();
+    });
   }
 
   /** `scope` (#1171) declares the scope an ask is about, in the grammar of a member scope: only on a body that starts
@@ -497,49 +567,73 @@ export class Client {
 
   /** Start (or resume) a stream; returns the room's head. */
   async subscribe(room: string, fromSeq = 0): Promise<number> {
-    this.caughtUp.delete(room);
-    return (await this.request("subscribe", { room, from_seq: fromSeq })).head;
+    // Marked as the answer arrives, not before: a caught_up ahead of it belongs to the stream being replaced.
+    const { head } = await this.exchange("subscribe", { room, from_seq: fromSeq }, () => {
+      this.caughtUp.delete(room);
+      this.replaying.add(room);
+    });
+    return head;
   }
 
   /** Stop the stream for a room; harmless if there is none. */
   async unsubscribe(room: string) {
-    await this.request("unsubscribe", { room });
+    await this.exchange("unsubscribe", { room }, () => this.replaying.delete(room));
   }
 
-  /** Acknowledge the room up to `seq`. Throws TypeError, sending nothing, for a `room` that is not a string without a lone
+  /** Acknowledge the room up to `seq`. An ack is never answered; over HTTP one whose post fails raises a process warning
+   * named `KlatchAckWarning`, and no later call fails for it. Throws TypeError, sending nothing, for a `room` that is not a string without a lone
    * surrogate, a `seq` that is not a safe non-negative integer, or a line over the gateway's limit: the gateway would
-   * refuse such a line, an ack is never answered, and the refusal would look like the next request's (#1887). */
+   * refuse such a line, an ack is never answered, and the refusal would look like the next request's (#1887).
+   * Once `close()` has been called it throws ProtocolError, as `request` does: ack before you close (#2488). */
   ack(room: string, seq: number) {
     assertAckReadable(room, seq);
-    this.send({ type: "ack", room, seq });
+    this.assertNotClosed();
+    this.writable.write(encodeLine({ type: "ack", room, seq }));
+  }
+
+  private assertNotClosed() {
+    if (this.ended) throw new ProtocolError("the session is closed");
   }
 
   private stillWaitingForCaughtUp(untilCaughtUp: boolean, end: number): boolean {
-    return untilCaughtUp && this.caughtUp.size === 0 && Date.now() < end;
+    const unfinished = this.replaying.size > 0 || this.caughtUp.size === 0;
+    return untilCaughtUp && unfinished && Date.now() < end;
   }
 
-  /** The next frame before `end` for `collect` and `nextMessage`: null on timeout, ProtocolError once the session has
-   * ended, so that a dead session is never taken for a quiet room (#2412). */
-  private async streamFrame(end: number): Promise<Frame | null> {
-    const frame = await this.frame(Math.max(0, end - Date.now()));
-    if (frame === null && this.streamEnded) {
-      throw new ProtocolError(this.ended ? "the session is closed" : "the gateway closed the session");
-    }
-    return frame;
+  /** Wait until `end` for a frame to arrive, for `collect` and `nextMessage`: false on timeout, ProtocolError once the
+   * session has ended, so that a dead session is never taken for a quiet room (#2412). */
+  private awaitStream(end: number): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      if (this.streamEnded) {
+        reject(new ProtocolError(this.ended ? "the session is closed" : "the gateway closed the session"));
+        return;
+      }
+      this.unseen = []; // a waiting stream call has seen them
+      const watcher = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        this.watchers.delete(watcher);
+        resolve(false);
+      }, Math.max(0, end - Date.now()));
+      this.watchers.add(watcher);
+    });
   }
 
-  /** Messages received so far; with `untilCaughtUp`, wait for the replay to finish first. A session that ends during
-   * that wait rejects with a ProtocolError; the messages received stay for the next call. */
+  /** Messages received so far, of every room; with `untilCaughtUp`, wait first until every room subscribed has finished
+   * its replay (#2413). `caughtUp` is the latest `caught_up` frame, or null while any subscribed room is still replaying
+   * (so also when `timeoutMs` ran out first). A session that ends during that wait rejects with a ProtocolError; the
+   * messages received stay for the next call. */
   async collect(untilCaughtUp = false, timeoutMs = 10_000) {
     const end = Date.now() + timeoutMs;
     while (this.stillWaitingForCaughtUp(untilCaughtUp, end)) {
-      const frame = await this.streamFrame(end);
-      if (frame === null) break;
-      this.note(frame);
+      if (!(await this.awaitStream(end))) break;
     }
     const messages = this.pendingMessages;
     this.pendingMessages = [];
-    return { messages, caughtUp: this.caughtUp.values().next().value ?? null };
+    const latest = [...this.caughtUp.values()].at(-1) ?? null;
+    return { messages, caughtUp: this.replaying.size > 0 ? null : latest };
   }
 
   /** The next message of a subscription, waiting for it; null on timeout and only then. Once the session has ended (the
@@ -550,28 +644,34 @@ export class Client {
     for (;;) {
       const m = this.pendingMessages.shift();
       if (m) return m;
-      const frame = await this.streamFrame(end);
-      if (frame === null) return null;
-      this.note(frame);
+      if (!(await this.awaitStream(end))) return null;
     }
   }
 
-  /** End the session by closing the input; returns the gateway's exit code. Over a socket there is no process: the
-   * socket is shut and the daemon's end of the session is awaited (up to 10 seconds), and the answer is 0. */
+  /** End the session by closing the input; returns the gateway's exit code (-1 when a signal ended it). A process still
+   * running 10 seconds later is killed. Over a socket there is no process: the socket is shut and the daemon's end of
+   * the session is awaited (up to 10 seconds), and the answer is 0. Over HTTP the queued lines are posted first (up to
+   * 10 seconds), so an `ack` made just before is not lost; one that cannot be posted raises `KlatchAckWarning`. */
   async close(): Promise<number> {
     this.ended = true;
     this.writable.end();
     if (this.http !== null) {
-      this.http.shut();
+      await this.http.drainAndShut();
       return await this.exited;
     }
-    if (this.socket === null) return await this.exited;
-    const socket = this.socket;
-    const timer = setTimeout(() => socket.destroy(), 10_000);
+    const timer = setTimeout(() => this.abandon(), 10_000);
     try {
       return await this.exited;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** The other side did not end in time: destroy the socket, or kill the process and let go of its output, which a
+   * process it left behind can hold open (#2414). */
+  private abandon() {
+    this.socket?.destroy();
+    this.child?.kill("SIGKILL");
+    this.child?.stdout?.destroy();
   }
 }

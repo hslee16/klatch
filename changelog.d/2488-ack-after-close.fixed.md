@@ -1,0 +1,1 @@
+- TypeScript client: `ack()` after `close()` (or while `close()` is still waiting) now throws `ProtocolError` ("the session is closed"), as `request()` does, instead of returning and sending nothing (#2488).

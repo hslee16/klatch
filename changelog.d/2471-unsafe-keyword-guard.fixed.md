@@ -1,0 +1,1 @@
+- The hygiene test that keeps `unsafe` to reviewed files now judges the keyword itself, so `unsafe extern`, `unsafe trait`, `#[unsafe(..)]` and `unsafe{` are found, a comment or string is not, and each crate's `build.rs` is read (#2471).

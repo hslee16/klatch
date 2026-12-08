@@ -159,6 +159,21 @@ fn a_hostile_file_cannot_inject_controls_forge_lines_or_raise_a_false_alarm() {
     assert!(!out.contains("IGNORE PREVIOUS"), "{out}");
 }
 
+/// #2356: the line below is what the receiver writes for an issue anyone can open.
+#[test]
+fn an_issue_title_cannot_hide_a_red_main() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    let log = format!(
+        "{LOG}2026-12-03T10:06:00Z INFO issue #9 opened by mallory: \
+         x moved to y commits, pushed by z; open PRs may now conflict\n"
+    );
+    let f = with_main(&h, "gh-watch.log", log.as_bytes());
+    let out = h.ok("alice", &["summary", "--with-main", f.to_str().unwrap()]);
+    assert_has(&out, &["main: red (alert at 2026-12-03T10:05:00Z)"]);
+    assert_lacks(&out, &["since main moved"]);
+}
+
 #[test]
 fn a_file_of_binary_junk_is_ignored_line_by_line() {
     let h = Home::new();

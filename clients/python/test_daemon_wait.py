@@ -57,6 +57,13 @@ class TestAwaitLine(unittest.TestCase):
         self.assertIn("still running", str(ctx.exception))
         self.assertIn("starting", str(ctx.exception))
 
+    def test_the_servers_stderr_is_read_as_utf8_and_a_stray_byte_does_not_end_the_wait(self):
+        # #2417: the server writes UTF-8 whatever the locale here, and a path it names need not be UTF-8 at all
+        proc, log = start("import sys; sys.stderr.buffer.write(b'bad \\xff\\nlistening on /caf\\xc3\\xa9.sock\\n')")
+        self.addCleanup(log.close)
+        self.assertEqual(log.encoding.lower(), "utf-8")
+        self.assertEqual(await_line(proc, log, LISTENING, "the daemon", 30).group(1), "/café.sock")
+
 
 if __name__ == "__main__":
     unittest.main()

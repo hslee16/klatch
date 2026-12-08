@@ -376,12 +376,15 @@ impl QueuedReview {
     }
 }
 
-/// A verdict on a queued review: which item, the verdict word and the reason recorded with it.
+/// A verdict on a queued review: which item, the verdict word, the reason recorded with it and, for `redact`, the text
+/// it lets across. All of it is one write (#2503).
 #[derive(Debug, Clone, Copy)]
 pub struct ReviewResolution<'a> {
     pub id: i64,
     pub verdict: &'a str,
     pub detail: &'a str,
+    /// The text a `redact` verdict supplied (#497), else empty.
+    pub redacted: &'a str,
 }
 
 impl<'a> ReviewResolution<'a> {
@@ -390,6 +393,15 @@ impl<'a> ReviewResolution<'a> {
             id,
             verdict,
             detail,
+            redacted: "",
+        }
+    }
+
+    /// The same verdict with the text a `redact` lets across.
+    pub fn redacting(self, text: &'a str) -> Self {
+        Self {
+            redacted: text,
+            ..self
         }
     }
 }

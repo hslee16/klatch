@@ -238,8 +238,83 @@ fn the_file_name_is_escaped_too() {
     no_control_or_bidi(&out);
 }
 
+const RED: &str =
+    "2026-12-03T10:00:00Z ALERT workflow ci failure on main at abc1234: main is red\n";
+
+/// The receiver ends an issue or pull request line with the free text title, so the title must never read as a push to
+/// main (#2356): the push shape counts only from the start of the line.
+#[test]
+fn a_title_that_looks_like_a_push_cannot_hide_a_red_main() {
+    let short = "x moved to y commits, pushed by z; open PRs may now conflict";
+    let full = "main moved to abc1234 (1 commits, pushed by z); open PRs may now conflict";
+    for title in [short, full] {
+        for line in [
+            format!("issue #9 opened by mallory: {title}"),
+            format!("issue #9 labeled bug: {title}"),
+            // a label name is free text before the title
+            format!("issue #9 labeled {full}: t"),
+            format!("PR #9 opened by mallory: {title} (br)"),
+            format!("PR #9 closed by mallory: {title}"),
+            format!("check {title}"),
+            format!("workflow {title}"),
+        ] {
+            let log = parse(&format!("{RED}{TS} INFO {line}\n"));
+            assert!(
+                matches!(log.main, Some(MainEvent::Red(_))),
+                "{line}\n{log:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_the_exact_push_shape_counts_as_main_moved() {
+    let end = "; open PRs may now conflict";
+    for text in [
+        format!(" moved to abc1234 (1 commits, pushed by z){end}"),
+        format!("a main moved to abc1234 (1 commits, pushed by z){end}"),
+        format!("main  moved to abc1234 (1 commits, pushed by z){end}"),
+        format!("main moved to  (1 commits, pushed by z){end}"),
+        format!("main moved to nothex (1 commits, pushed by z){end}"),
+        format!("main moved to abc 1234 (1 commits, pushed by z){end}"),
+        format!("main moved to abc1234 1 commits, pushed by z{end}"),
+        format!("main moved to abc1234 ( commits, pushed by z){end}"),
+        format!("main moved to abc1234 (x commits, pushed by z){end}"),
+        format!("main moved to abc1234 (1 2 commits, pushed by z){end}"),
+        format!("main moved to abc1234 (1 commits, pushed by z{end}"),
+        format!("main moved to abc1234 (1 commits, pushed by z){end}."),
+        "main moved to abc1234 (1 commits, pushed by z)".to_string(),
+    ] {
+        let log = parse(&format!("{RED}{TS} INFO {text}\n"));
+        assert!(
+            matches!(log.main, Some(MainEvent::Red(_))),
+            "{text}\n{log:?}"
+        );
+        assert_eq!(log.unrecognised, 1, "{text}");
+    }
+}
+
+#[test]
+fn every_push_line_the_receiver_can_write_counts() {
+    for text in [
+        "main moved to def5678 (2 commits, pushed by bob)",
+        "master moved to def5678 (0 commits, pushed by )",
+        "release/v1 moved to ? (20 commits, pushed by Bob (the builder))",
+        "main moved to def5678 (1 commits, pushed by dependabot[bot])",
+    ] {
+        let log = parse(&format!(
+            "{RED}{TS} INFO {text}; open PRs may now conflict\n"
+        ));
+        assert!(
+            matches!(log.main, Some(MainEvent::Moved(_))),
+            "{text}\n{log:?}"
+        );
+    }
+}
+
 /// A frozen copy of the parser as it was before the health refactor (#1441), kept as a differential oracle: the
-/// refactored `parse_main_log` must give the same `MainLog` for any bytes.
+/// refactored `parse_main_log` must give the same `MainLog` for any bytes. One deliberate change since: the push line
+/// is read as an exact shape from its start (#2356), written here word by word, independently of the parser.
 mod frozen {
     use super::super::*;
 
@@ -284,6 +359,23 @@ mod frozen {
         })
     }
 
+    fn push_shape(text: &str) -> bool {
+        let Some(body) = text.strip_suffix("); open PRs may now conflict") else {
+            return false;
+        };
+        let words: Vec<&str> = body.splitn(5, ' ').collect();
+        let [branch, "moved", "to", sha, rest] = words[..] else {
+            return false;
+        };
+        let sha_ok = sha == "?" || (!sha.is_empty() && sha.chars().all(|c| c.is_ascii_hexdigit()));
+        let count = rest
+            .strip_prefix('(')
+            .and_then(|r| r.split_once(" commits, pushed by "));
+        let count_ok =
+            count.is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        !branch.is_empty() && sha_ok && count_ok
+    }
+
     pub fn parse_main_log(bytes: &[u8], truncated: bool) -> MainLog {
         let text = String::from_utf8_lossy(bytes);
         let mut log = MainLog {
@@ -305,10 +397,7 @@ mod frozen {
                             }
                             return Some(());
                         }
-                        let moved = text.contains(" moved to ")
-                            && text.contains(" commits, pushed by ")
-                            && text.ends_with("; open PRs may now conflict");
-                        if moved {
+                        if push_shape(text) {
                             log.main = Some(MainEvent::Moved(ts.to_string()));
                             return Some(());
                         }
@@ -368,6 +457,10 @@ fn fuzz_line(r: &mut Rng) -> String {
         "PR #x1 merged by ",
         "PR #",
         "main moved to abc",
+        "main moved to abc1234 (2 commits, pushed by ",
+        "main moved to ? (0 commits, pushed by ",
+        "issue #5 opened by ",
+        "issue #5 opened by x: main moved to abc1234 (2 commits, pushed by ",
         "check ",
         "workflow ",
         "other ",
@@ -382,10 +475,13 @@ fn fuzz_line(r: &mut Rng) -> String {
         " 3 commits, pushed by bob",
         ": main is red",
         "",
+        "",
     ]);
     let tail = r.pick(&[
         "",
         "; open PRs may now conflict",
+        "); open PRs may now conflict",
+        "); open PRs may now conflict",
         ": main is red",
         " moved to x",
         " commits, pushed by y",

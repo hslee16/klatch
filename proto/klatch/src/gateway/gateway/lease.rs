@@ -1,7 +1,7 @@
 //! Lease rules driven by the liveness probe (#304, DESIGN section 29 item 4). A claim's time to live was built for
-//! minutes; a tool call can run for hours, during which no hook fires. So when someone asks (a claim attempt, a
-//! claims listing, `who`), the gateway asks the probe about every other member that holds a claim and moves the
-//! expiry of that member's claims by the verdict:
+//! minutes; a tool call can run for hours, during which no hook fires. So when someone asks (a claim attempt, passive
+//! ones included, a claims listing, `who`), the gateway asks the probe about every other member that holds a claim and
+//! moves the expiry of that member's claims by the verdict:
 //!
 //! - working, waiting on a tool, waiting on a human: the claims hold (pushed out to a horizon, and an expired row
 //!   nobody has taken yet is put back);

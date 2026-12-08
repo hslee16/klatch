@@ -329,3 +329,40 @@ fn an_ordinary_review_body_is_shown_as_it_is() {
         assert_eq!(review_text(&item_with_text(ok)), ok);
     }
 }
+
+/// #2355: the role's refusal listing escapes what the human's does (#2255): the member name of a refusal can come
+/// from a client that proved nothing.
+#[test]
+fn act_refusals_escapes_bidi_zero_width_and_tag_characters() {
+    let w = World::new("refusal-text");
+    let t = w.admin_agent();
+    let store =
+        SqliteStore::open(&w.dir.join("t.db"), &klatch::store::insecure_test_key()).unwrap();
+    {
+        use klatch::store::{NewRefusal, PolicyStore};
+        store
+            .record_refusal(
+                &NewRefusal::new(
+                    "a\u{202e}b\u{200b}c\u{e0041}d",
+                    "r\u{202e}oom",
+                    "op\u{200b}x",
+                    "ru\u{e0041}le",
+                ),
+                950,
+            )
+            .unwrap();
+    }
+    let lines = refusal_listing(&t, 10).unwrap();
+    let all = lines.join("\n");
+    for hidden in ['\u{202e}', '\u{200b}', '\u{e0041}'] {
+        assert!(!all.contains(hidden), "{all:?}");
+    }
+    for shown in [
+        "a\\u{202e}b\\u{200b}c\\u{e0041}d",
+        "r\\u{202e}oom",
+        "op\\u{200b}x",
+        "ru\\u{e0041}le",
+    ] {
+        assert!(all.contains(shown), "{shown}: {all:?}");
+    }
+}

@@ -156,3 +156,24 @@ fn a_read_only_open_leaves_only_the_main_file_and_sqlites_wal_and_shm() {
         assert_eq!(m.len(), 0, "the probe left frames in the -wal");
     }
 }
+
+/// A read-only database is probed without making `-wal` or `-shm`, whatever characters its path has (#2386).
+#[cfg(unix)]
+#[test]
+fn a_read_only_database_is_probed_without_files_beside_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = crate::store::test_dir::TestDir::new("probe-immutable");
+    let dir = d.join("a ?b#c%41");
+    std::fs::create_dir(&dir).unwrap();
+    let db = dir.join("rooms.db");
+    drop(SqliteStore::open(&db, &key()).unwrap());
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o400)).unwrap();
+    assert_eq!(
+        SqliteStore::read_schema_version(&db, &key()).ok(),
+        Some(crate::store::SCHEMA_VERSION)
+    );
+    // root may write it, so it is probed the ordinary way there
+    if crate::harness::this_uid() != 0 {
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+}

@@ -135,3 +135,33 @@ fn claim_paths_show_a_confusable_slash_and_a_mark_stack_as_escapes() {
         );
     }
 }
+
+const TAGS: &str = "\u{e0067}\u{e006f}";
+
+/// #2352: `klatch who`, `klatch tasks` and the SessionStart briefing of a later joiner.
+#[test]
+fn who_tasks_and_the_briefing_show_hidden_characters_as_escapes() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    h.ok(
+        "alice",
+        &["post", "lobby", &format!("working: build{RLO}b{TAGS}")],
+    );
+    h.ok(
+        "alice",
+        &["post", "lobby", &format!("seeking: review: it{RLO}a{TAGS}")],
+    );
+    h.ok("alice", &["status", "lobby", &format!("busy{RLO}s{TAGS}")]);
+    let o = hook_as_session(&h, Some("bob"), "s2", &["hook", "--event", "SessionStart"]);
+    let views = [
+        h.ok("alice", &["who", "lobby"]),
+        h.ok("alice", &["tasks", "lobby"]),
+        String::from_utf8_lossy(&o.stdout).into_owned(),
+    ];
+    for (view, want) in views.iter().zip(["busy", "build", "it"]) {
+        raw_free(view);
+        assert!(!view.contains(TAGS.chars().next().unwrap()), "{view:?}");
+        assert!(view.contains(want), "{view:?}");
+        assert!(view.contains("u{202e}"), "{view:?}");
+    }
+}

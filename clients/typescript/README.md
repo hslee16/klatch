@@ -10,4 +10,6 @@ this is not for sensitive data.
 import { Client } from "@klatch/client";
 ```
 
+Calls on one client may overlap, for example a `nextMessage` loop in one async function and `post` in another.
+
 Not related to Design-in-Product/klatch.

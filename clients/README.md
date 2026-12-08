@@ -37,7 +37,9 @@ token=...)` and TypeScript with `Client.connectHttp(url, { member: "w-1", token 
 /v1/stream`, reads `X-Klatch-Session`, reads each event's `data:` as a frame, and sends each request as `POST /v1/frames`
 with that header; the response arrives on the stream. A refused credential is an error with code `identity.refused`. A url
 that is not plain `http` to a loopback address is refused before anything is sent. If the stream drops, the library reopens it
-and resubscribes every subscribed room from the last `seq` seen, so messages resume without a gap or a repeat. Rust connects
+and resubscribes every subscribed room from the last `seq` seen, so messages resume without a gap or a repeat. An `ack` is on
+its way when `close` returns: Python and Rust post it inside `ack`; TypeScript's `ack` queues it and `close` posts what is
+queued first, for up to 10 seconds, raising a `KlatchAckWarning` process warning for an ack it could not post (#2472). Rust connects
 with `Client::connect_http(url, member, token)` (feature `client-http` of `klatch`, off by default and in no default feature, so
 the `klatch` binary has no network socket type; one file, `proto/klatch/src/client/http.rs`, names `TcpStream`). Its conformance
 run is `cargo test -p klatch-server --test client_http` (#1122).
@@ -57,12 +59,25 @@ refusal frames); `post` (with optional label, kind and payload), `read` (with op
 resume from a sequence number, then messages, `caught_up` and live pushes, and `ack`; close, which ends the session by closing
 its input. A frame type or field the client does not know is ignored; a frame that is not `"v":1` is a protocol error.
 
+`ack` before you close. After `close`, `ack` raises `ProtocolError` in TypeScript (#2488) and in Python over stdio and a
+socket (over HTTP Python still posts it, #2493); the Rust client is consumed by `close`.
+
 Waiting for a message (`next_message`, `nextMessage` in TypeScript) answers nothing (`None`, `null`) on a timeout and only
 then: the room was quiet. Once the session has ended (the gateway or daemon went away, an HTTP stream could not be
 reopened, or you closed the client) and the messages already received are delivered, the Python and TypeScript clients
 raise `ProtocolError` and the Rust client returns `Error::Session` (after `close`, which consumes the Rust client, there
 is nothing left to call). So does a `collect` that is waiting for `caught_up`; one that does not wait returns what it
 has. Connect again and `subscribe` from the last `seq` you processed (#2412).
+
+A `collect` that waits for `caught_up` waits for every room you have subscribed (and not unsubscribed) to finish its
+replay, not just the first, and returns the messages of all of them (#2413). The `caught_up` it returns is the latest to
+arrive; it is empty while any subscribed room is still replaying, so a `collect` that ran out of time, or one that does
+not wait, never reads as "replay finished". Only `subscribe` is tracked: a `subscribe` sent through `request` is not. A
+subscription the server ends with a stream refusal sends no `caught_up`, so `unsubscribe` that room or subscribe it again.
+
+One TypeScript client may have several calls waiting at once (a `nextMessage` loop beside a `post`, `Promise.all` over
+two reads): each request gets the response with its id (#2410). The Python client is not thread safe (use one per
+thread), and the Rust client takes `&mut self`.
 
 ## Versioned with the protocol
 

@@ -134,7 +134,7 @@ impl ImportStore for SqliteStore {
             }
             self.exec(
                 "INSERT INTO members(room,name,joined,last_seen,last_seq,muted)
-                 VALUES(?1,?2,?4,?4,?3,?5)
+                 VALUES(?1,?2,?4,0,?3,?5)
                  ON CONFLICT(room,name) DO UPDATE SET last_seq=MAX(last_seq,?3)",
                 params![
                     room,

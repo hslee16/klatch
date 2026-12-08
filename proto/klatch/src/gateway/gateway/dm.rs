@@ -51,6 +51,40 @@ impl<S: Store> Gateway<S> {
         }
     }
 
+    /// Record that `room` is the direct message of `who` and `to`, or refuse when it is recorded for another pair
+    /// (#2349). Two pairs of dotted names can make one room name, so a record that names one member of the call is not
+    /// enough: the text would reach the other member of the recorded pair instead of `to`. The look and the write are
+    /// one step, so of two such pairs starting at once the second cannot replace the first one's record.
+    fn claim_dm_pair(&self, who: &Principal, to: &str, room: &str) -> Result<()> {
+        let (a, b) = if who.member.as_str() <= to {
+            (who.member.as_str(), to)
+        } else {
+            (to, who.member.as_str())
+        };
+        let (key, pair) = (format!("dm:{room}"), format!("{a},{b}"));
+        let mut other = false;
+        self.store
+            .atomically(&mut || match self.store.policy_get(&key)? {
+                Some(standing) => {
+                    other = standing != pair;
+                    Ok(())
+                }
+                None => self.store.policy_set(&key, Some(&pair), self.now()),
+            })?;
+        if !other {
+            return Ok(());
+        }
+        let refused = Error::Refused {
+            rule: "dm-members".into(),
+            reason: format!(
+                "room {room} is the direct message of another pair of names; nothing was sent",
+                room = shown(room)
+            ),
+        };
+        self.note_refusal(who, (room, "dm"), &refused);
+        Err(refused)
+    }
+
     /// Send `body` to member `to` in the room the two share, made on first use. The room's ceiling is the lower of
     /// their clearances; `label` may go lower. Returns the room, which both members can `read` and `wait` on.
     pub fn dm(
@@ -74,16 +108,7 @@ impl<S: Store> Gateway<S> {
         } else {
             false
         };
-        let key = format!("dm:{room}");
-        if self.store.policy_get(&key)?.is_none() {
-            let (a, b) = if who.member.as_str() <= to {
-                (who.member.as_str(), to)
-            } else {
-                (to, who.member.as_str())
-            };
-            self.store
-                .policy_set(&key, Some(&format!("{a},{b}")), self.now())?;
-        }
+        self.claim_dm_pair(who, to, &room)?;
         // taken before the post, so the recipient's seat is never newer than the first message and receipts list it
         let before = self.now();
         let posted = self.post_labeled(who, (&room, body, label))?;

@@ -3,7 +3,11 @@
 
 use super::{BOARD_LIST_LIMIT, Board, Now, more, section};
 use crate::domain::hook::clip;
-use crate::domain::{MemberInfo, MemberKind, MemberPlace, Message, Parked, flat, last_seen_phrase};
+use crate::domain::text::whole_pieces;
+use crate::domain::{
+    MemberInfo, MemberKind, MemberPlace, Message, Parked, body_flat, body_pieces, flat,
+    last_seen_phrase,
+};
 
 /// A member not seen for this long is counted on the board, not listed.
 pub const MEMBER_ACTIVE_SECS: i64 = 600;
@@ -61,10 +65,10 @@ pub(super) fn place_parts(place: Option<&MemberPlace>) -> Vec<String> {
     let Some(p) = place else { return Vec::new() };
     let mut parts = Vec::new();
     if let Some(r) = &p.repository {
-        parts.push(format!("repo: {}", flat(r)));
+        parts.push(format!("repo: {}", body_flat(r)));
     }
     if let Some(d) = &p.directory {
-        parts.push(format!("dir: {}", flat(d)));
+        parts.push(format!("dir: {}", body_flat(d)));
     }
     if p.scope_differs {
         parts.push(SCOPE_MISMATCH_MARK.to_string());
@@ -100,14 +104,12 @@ pub fn render_who(members: &[MemberInfo], now: i64, all: bool) -> String {
 /// that is not one of them.
 const HARNESS_SHOWN_CHARS: usize = 24;
 
-/// The harness as shown: one line with no control characters, at most `HARNESS_SHOWN_CHARS` characters, or `None`
-/// when there is nothing to show (unknown, or nothing left after flattening). Display only (#1561).
+/// The harness as shown: one line, escaped as a message body is (#2352), at most `HARNESS_SHOWN_CHARS` characters (an
+/// escape is kept whole or dropped), or `None` when there is nothing to show (unknown, or nothing left after
+/// flattening). Display only (#1561).
 fn harness_text(harness: Option<&str>) -> Option<String> {
-    let shown: String = flat(harness?)
-        .trim()
-        .chars()
-        .take(HARNESS_SHOWN_CHARS)
-        .collect();
+    let pieces = body_pieces(flat(harness?).trim());
+    let (shown, _) = whole_pieces(pieces, HARNESS_SHOWN_CHARS);
     (!shown.is_empty()).then_some(shown)
 }
 
@@ -135,11 +137,11 @@ fn who_line(m: &MemberInfo, now: Now) -> String {
     if let Some(status) = &m.status {
         out.push_str(&format!(
             "\tstatus: {}",
-            status_with_age(&flat(status), m.status_ts, now.0)
+            status_with_age(&body_flat(status), m.status_ts, now.0)
         ));
     }
     if let Some(p) = m.parked.as_ref().filter(|p| p.holds(now.0)) {
-        out.push_str(&format!("\t{}", flat(&p.phrase(now.0))));
+        out.push_str(&format!("\t{}", body_flat(&p.phrase(now.0))));
     }
     if m.advisory {
         out.push_str("\tadvisory: harness lacks a capability this room asked for");
