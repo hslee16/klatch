@@ -60,24 +60,32 @@ impl Home {
 
     /// Start the daemon once and wait until it says it listens.
     fn socket(&self) -> PathBuf {
+        let home = self.dir.join("h");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_klatch-server"));
+        command
+            .args(["daemon", "--socket"])
+            .arg(self.sock())
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &home)
+            .env("KLATCH_HOME", &home)
+            .env("KLATCH_KEY_DIR", home.join("keys"));
+        self.socket_of(command, Duration::from_secs(30))
+    }
+
+    /// [`Home::socket`] with the program to start as the daemon and how long it may take to listen.
+    fn socket_of(&self, mut command: Command, wait: Duration) -> PathBuf {
         let mut daemon = self.daemon.lock().unwrap();
         if daemon.is_none() {
-            let home = self.dir.join("h");
-            let child = Command::new(env!("CARGO_BIN_EXE_klatch-server"))
-                .args(["daemon", "--socket"])
-                .arg(self.sock())
-                .env_clear()
-                .env("PATH", "/usr/bin:/bin")
-                .env("HOME", &home)
-                .env("KLATCH_HOME", &home)
-                .env("KLATCH_KEY_DIR", home.join("keys"))
+            let child = command
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::from(std::fs::File::create(self.log()).unwrap()))
                 .spawn()
                 .expect("start klatch-server");
+            let pid = child.id();
             *daemon = Some(child);
-            let until = Instant::now() + Duration::from_secs(30);
+            let until = Instant::now() + wait;
             loop {
                 let said = std::fs::read_to_string(self.log())
                     .map(|l| l.contains("daemon listening on"))
@@ -85,7 +93,11 @@ impl Home {
                 if said && std::os::unix::net::UnixStream::connect(self.sock()).is_ok() {
                     break;
                 }
-                assert!(Instant::now() < until, "the daemon never listened");
+                assert!(
+                    Instant::now() < until,
+                    "the daemon (pid {pid}) never listened; its stderr was:\n{}",
+                    std::fs::read_to_string(self.log()).unwrap_or_default()
+                );
                 std::thread::sleep(Duration::from_millis(25));
             }
         }
@@ -94,7 +106,10 @@ impl Home {
 
     /// Stop the daemon now (its connections close).
     fn stop(&self) {
-        if let Some(mut child) = self.daemon.lock().unwrap().take() {
+        // `drop` comes here while a failed start unwinds, with the lock poisoned: a second panic would abort the whole
+        // test run, lose the first one's message and leave the daemon running (#2491)
+        let daemon = self.daemon.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(mut child) = daemon {
             unsafe {
                 libc::kill(child.id() as libc::pid_t, libc::SIGKILL);
             }
@@ -155,6 +170,33 @@ fn issue_credential_for(h: &Home, member: &str, ttl: i64) -> String {
         .unwrap()
         .to_text()
         .to_string()
+}
+
+#[test]
+fn a_daemon_that_does_not_start_fails_with_why_and_is_not_left_running() {
+    // a stand-in that never listens; `exec`, so the pid is the sleep's own and no shell is left behind
+    let mut stand_in = Command::new("sh");
+    stand_in.args(["-c", "exec sleep 60"]);
+    let h = home();
+    let dir = h.dir.clone();
+    // the home is dropped by the unwinding of the failed start, as in any test that uses it
+    let failed = std::thread::spawn(move || h.socket_of(stand_in, Duration::ZERO)).join();
+    let said = failed.expect_err("a start that cannot succeed");
+    let said = said.downcast_ref::<String>().expect("a message");
+    assert!(said.contains("never listened"), "{said}");
+    let pid: libc::pid_t = said
+        .split("(pid ")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .and_then(|pid| pid.parse().ok())
+        .unwrap_or_else(|| panic!("no pid in: {said}"));
+    // signal 0 only asks whether the process is there (a killed child that was not reaped still is)
+    assert_eq!(
+        unsafe { libc::kill(pid, 0) },
+        -1,
+        "the stand-in {pid} is left"
+    );
+    assert!(!dir.exists(), "{} is left", dir.display());
 }
 
 #[test]
