@@ -553,3 +553,48 @@ fn a_hostile_declared_harness_text_is_flattened_and_bounded_on_who_and_the_board
         .unwrap();
     assert!(line.len() < 1000, "bounded: {}", line.len());
 }
+
+/// #2352: status, park phrase, place and harness are member text, shown by the body rule (#1803).
+#[test]
+fn who_escapes_hidden_characters_in_status_park_place_and_harness() {
+    let mut m = peer("a", 999, Some("s\u{202e}t\u{e0041}"));
+    m.parked = Some(crate::domain::Parked {
+        why: "p\u{200b}k".into(),
+        back_by: 2000,
+    });
+    m.place = Some(crate::domain::MemberPlace {
+        repository: Some("re\u{2066}po".into()),
+        directory: Some("d\u{feff}ir".into()),
+        scope_differs: false,
+    });
+    m.harness_shown = Some("h\u{202e}s".into());
+    m.declared_harness = Some("d\u{202e}h".into());
+    let out = render_who(&[m], 1000, true);
+    for hidden in ['\u{202e}', '\u{e0041}', '\u{200b}', '\u{2066}', '\u{feff}'] {
+        assert!(!out.contains(hidden), "{out:?}");
+    }
+    for shown in [
+        "status: s\\u{202e}t\\u{e0041}",
+        "p\\u{200b}k",
+        "repo: re\\u{2066}po",
+        "dir: d\\u{feff}ir",
+        "harness: h\\u{202e}s",
+        "harness declared by credential: d\\u{202e}h",
+    ] {
+        assert!(out.contains(shown), "{shown}: {out:?}");
+    }
+}
+
+#[test]
+fn who_keeps_emoji_arabic_and_japanese_and_never_splits_an_escape_in_a_long_harness() {
+    let status =
+        "\u{1f468}\u{200d}\u{1f469} \u{645}\u{6cc}\u{200c}\u{62e} \u{65e5}\u{3000}\u{672c}";
+    let mut m = peer("a", 999, Some(status));
+    m.harness_shown = Some(format!("{}\u{202e}tail", "h".repeat(20)));
+    let out = render_who(&[m], 1000, true);
+    assert!(out.contains(&format!("status: {status}")), "{out:?}");
+    assert!(
+        out.contains(&format!("harness: {}\t", "h".repeat(20))),
+        "{out:?}"
+    );
+}

@@ -259,7 +259,26 @@ fn body_keeps(c: char) -> bool {
 /// stay readable (a typed `\u{202e}` is therefore not told apart from an escape; claim paths, where that matters, use
 /// `safe_line`). Display only: the stored message and the wire keep every character.
 pub fn body_flat(s: &str) -> String {
-    escaped_pieces(s, |c| hidden_format(c) && !body_keeps(c)).concat()
+    body_pieces(s).concat()
+}
+
+/// The characters of `body_flat(s)` as pieces: a character, or the whole `\u{..}` escape of one, so a view that cuts
+/// the text can keep an escape whole (`whole_pieces`, #2352).
+pub fn body_pieces(s: &str) -> Vec<String> {
+    escaped_pieces(s, |c| hidden_format(c) && !body_keeps(c))
+}
+
+/// As many leading `pieces` as fit in `max` characters, and whether any was left out. A piece is never split.
+pub(crate) fn whole_pieces(pieces: Vec<String>, max: usize) -> (String, bool) {
+    let (mut out, mut len) = (String::new(), 0);
+    for piece in pieces {
+        len += piece.chars().count();
+        if len > max {
+            return (out, true);
+        }
+        out.push_str(&piece);
+    }
+    (out, false)
 }
 
 /// The marker that ends a cut `safe_clip` text (#1876). It starts with a bare backslash, which an escaped body never
