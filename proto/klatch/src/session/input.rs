@@ -1,4 +1,4 @@
-//! A session's input: a helper thread decodes frames into a bounded queue that the session loop takes in batches.
+//! A session's input: a helper thread reads lines into a bounded queue that the session loop takes in batches.
 //!
 //! The bound is the backpressure (#2396). A session that is busy (blocked on its output, or waiting on the store) stops
 //! taking from the queue, the thread then waits in `send` and stops reading, and the peer is held back by whatever is
@@ -13,8 +13,9 @@ use crate::sync::thread;
 use std::io::BufRead;
 use std::time::Duration;
 
-/// The most frames waiting for the session loop, and the most it takes in one batch. A session therefore holds at most
-/// two of these, and one frame in the reader's hand. A frame is at most `MAX_LINE_BYTES` of input.
+/// The most lines waiting for the session loop, and the most it takes in one batch. A session therefore holds at most
+/// two of these, and one line in the reader's hand, each at most `MAX_LINE_BYTES`. They are queued undecoded, so only
+/// the frame being answered is held as JSON.
 pub(crate) const INPUT_QUEUE: usize = 16;
 
 /// Read the input on a helper thread, so the session can handle requests and poll the store meanwhile.
@@ -30,7 +31,7 @@ pub(crate) fn spawn_reader<R: BufRead + Send + 'static>(
     let (tx, rx) = sync_channel(INPUT_QUEUE);
     let handle = thread::spawn(move || {
         let mut reader = FrameReader::new(input);
-        while let Some(item) = reader.next_client() {
+        while let Some(item) = reader.next_raw() {
             if tx.send(item).is_err() {
                 break;
             }

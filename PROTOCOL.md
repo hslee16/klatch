@@ -189,7 +189,7 @@ carry the `request` id they refused.
   queue stays full for the stall limit (default 30 seconds) with no frame written ends, and a consumer that reads
   again finds one last `refusal` with rule `stream.slow_consumer` (a transport that closes the connection first
   delivers no refusal; the close is the signal). A consumer that reads slowly but steadily is never refused.
-- **A session that is busy stops reading.** At most a small, fixed number of frames wait to be answered (16, and as
+- **A session that is busy stops reading.** At most a small, fixed number of lines wait to be answered (16, and as
   many again in the batch being answered). While the session cannot get to them (its output is blocked, or it waits on
   the store), it stops reading its input, so what a client sends waits in the pipe or the connection; over HTTP,
   `POST /v1/frames` answers 429 once the session's inbox is full too, and the client retries. A client reads its

@@ -16,7 +16,9 @@ mod role_methods;
 
 use crate::domain::Principal;
 use crate::gateway::{Connection, Gateway, Identity, Subscription};
-use crate::protocol::{ClientFrame, DecodeError, PROTOCOL_VERSION, ServerFrame};
+use crate::protocol::{
+    ClientFrame, DecodeError, PROTOCOL_VERSION, ServerFrame, decode_client_line,
+};
 use crate::store::Store;
 use crate::sync::mpsc::Receiver;
 pub use backend::{Backend, CancelHook, NoCancel, Outcome};
@@ -120,8 +122,12 @@ pub struct StreamRequest<'a> {
     pub follow: bool,
 }
 
-/// A request or acknowledgement read from the input, or why it could not be read.
-type Item = Result<ClientFrame, DecodeError>;
+/// A line of the input, not yet decoded (`decode` does that when the session gets to it), or why it could not be read.
+type Item = Result<String, DecodeError>;
+
+fn decode(item: Item) -> Result<ClientFrame, DecodeError> {
+    item.and_then(|line| decode_client_line(&line))
+}
 
 /// One session: a gateway, the principal it acts for and its settings.
 pub struct Session<'a, B: Backend + ?Sized> {
@@ -278,7 +284,7 @@ impl<'a, B: Backend + ?Sized> Session<'a, B> {
         subs: &mut Vec<Subscription>,
         out: &mut Out<W>,
     ) -> io::Result<()> {
-        match item {
+        match decode(item) {
             Ok(ClientFrame::Request {
                 id, method, params, ..
             }) => {
@@ -553,7 +559,7 @@ fn refuse_lost<W: Write>(
     out: &mut Out<W>,
 ) -> io::Result<()> {
     for item in items {
-        if let Ok(ClientFrame::Request { id, .. }) = item {
+        if let Ok(ClientFrame::Request { id, .. }) = decode(item) {
             out.send_all(&failure(id, lost))?;
         }
     }

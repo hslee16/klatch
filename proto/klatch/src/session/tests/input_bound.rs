@@ -4,7 +4,7 @@
 
 use super::live::fast;
 use super::*;
-use crate::session::{Closer, INPUT_QUEUE, collect};
+use crate::session::{Closer, INPUT_QUEUE, collect, spawn_reader};
 use std::io::{self, BufReader, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
@@ -97,18 +97,23 @@ fn a_session_blocked_on_output_stops_reading_its_input() {
 fn one_look_at_the_input_takes_no_more_than_a_queue_of_items() {
     // a reader that refills the queue as fast as it is drained must not keep `collect` collecting for ever
     let (tx, rx) = channel();
-    for seq in 0..3 * INPUT_QUEUE as u64 {
-        tx.send(Ok(crate::protocol::ClientFrame::Ack {
-            v: 1,
-            room: "lobby".into(),
-            seq,
-        }))
-        .unwrap();
+    for n in 0..3 * INPUT_QUEUE {
+        tx.send(Ok(n.to_string())).unwrap();
     }
     let mut open = true;
     let items = collect(&rx, Duration::from_millis(1), &mut open);
     assert_eq!(items.len(), INPUT_QUEUE);
     assert!(open);
+}
+
+#[test]
+fn what_waits_in_the_queue_is_the_line_as_it_came_not_the_decoded_frame() {
+    // a decoded frame can take many times the memory of its line, so it is decoded only when the session gets to it
+    let line = req("1", "no_such_method", json!({"a": [[0], [0]]})).to_string();
+    let (rx, reader) = spawn_reader(std::io::Cursor::new(format!("\n{line}\n").into_bytes()));
+    assert_eq!(rx.recv().unwrap(), Ok(line));
+    assert!(rx.recv().is_err(), "a blank line is not queued");
+    reader.join().unwrap();
 }
 
 #[test]

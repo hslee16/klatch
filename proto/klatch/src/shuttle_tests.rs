@@ -65,7 +65,7 @@ fn the_session_reader_delivers_every_frame_once_in_order_then_reports_the_input_
         let mut rounds = 0;
         while open {
             for item in crate::session::collect(&rx, Duration::from_millis(1), &mut open) {
-                match item {
+                match item.and_then(|line| crate::protocol::decode_client_line(&line)) {
                     Ok(crate::protocol::ClientFrame::Ack { seq, .. }) => seqs.push(seq),
                     other => panic!("unexpected item {other:?}"),
                 }

@@ -157,17 +157,22 @@ impl<R: BufRead> FrameReader<R> {
         Some(String::from_utf8(line).map_err(|e| DecodeError::Json(e.to_string())))
     }
 
+    /// The next non-blank line, undecoded: for a caller that queues lines and decodes each when it gets to it, since a
+    /// decoded frame can take many times the memory of its line (#2396).
+    pub(crate) fn next_raw(&mut self) -> Option<Result<String, DecodeError>> {
+        loop {
+            match self.next_line()? {
+                Ok(line) if line.trim().is_empty() => continue,
+                other => return Some(other),
+            }
+        }
+    }
+
     fn next_with<T>(
         &mut self,
         decode: fn(&str) -> Result<T, DecodeError>,
     ) -> Option<Result<T, DecodeError>> {
-        loop {
-            match self.next_line()? {
-                Ok(line) if line.trim().is_empty() => continue,
-                Ok(line) => return Some(decode(&line)),
-                Err(e) => return Some(Err(e)),
-            }
-        }
+        Some(self.next_raw()?.and_then(|line| decode(&line)))
     }
 
     pub fn next_server(&mut self) -> Option<Result<ServerFrame, DecodeError>> {
