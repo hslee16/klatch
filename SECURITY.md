@@ -313,6 +313,13 @@ Supported versions: the newest release only, the current practice and not a poli
   item with user presence, a separate OS user) are not built (#318). An install that has not set a passphrase has an unauthenticated first set: until you run
   `klatch admin init-passphrase`, a program with a terminal could set it first (it is refused with no terminal and
   from inside a detected coding-agent session, and audited; #1262). Set it before anything else.
+- **Headless team workers (#2406).** The worker allowlist is not a sandbox. The tool rules `proto/scripts/team` gives
+  its workers stop the direct form of a command that no rule names, so they raise the cost of a simple injected
+  command from room mail, and no more. A worker can write files and run `cargo` or a script, which is arbitrary code as you: your
+  files, the other workers' key bundles, the network and your `gh` login. The branch protection on `main` limits that
+  code only as far as the login does: a required check without a required review does not stop it from merging a green
+  pull request, and a login that administers the repository can change the protection. A real limit needs something
+  outside the allowlist (a sandbox, container or separate user, and a token that cannot merge); klatch ships none.
 - **Identity.** A member name is as strong as the process that typed it. A clearance rests on that name, so it is as
   spoofable as the name unless the member holds a worker key bundle. A process with no key bundle acts as Unattributed
   under a typed or discovered name, by design (#161). A key bundle proves a member, not its harness: workers, wire joins

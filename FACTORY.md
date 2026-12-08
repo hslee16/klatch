@@ -177,7 +177,9 @@ What klatch does, each pinned by a test:
   (`a_queue_state_word_from_a_plain_member_is_ignored`).
 - The worker allowlist in `proto/scripts/team` has `gh pr create`, `gh pr view` and `gh pr checks` and no `gh pr merge`; its
   only other `gh` call is a plain GET of the worker's own ticket, and a push is only to the worker's own branch
-  (`test_the_worker_allowlist_has_no_merge_command` in `clients/recipes/test_factory_review_doc.py`).
+  (`test_the_worker_allowlist_has_no_merge_command` in `clients/recipes/test_factory_review_doc.py`). That is a statement
+  about the rules only: the allowlist is not a sandbox (#2406). A worker can write code and run it with `cargo` or a
+  script, and that code can call `gh` with whatever the launcher's login can do, a merge included.
 
 Gaps found, where klatch does not give the property today (no behaviour was changed for them in this change):
 
