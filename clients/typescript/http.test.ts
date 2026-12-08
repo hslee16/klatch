@@ -49,6 +49,11 @@ class FakeServer {
   sessions = new Map<string, Session>();
   requests: Recorded[] = [];
   postsRefused = 0;
+  /** A post holding a frame this answers true for is not answered: its response waits in `heldPosts`. */
+  holds: (frame: any) => boolean = () => false;
+  heldPosts: ServerResponse[] = [];
+  /** The ack frames of the accepted posts, with the session each came on. */
+  acks: { session: string; room: string; seq: number }[] = [];
   /** A post holding a frame this answers true for is answered 500 and not handled. */
   fails: (frame: any) => boolean = () => false;
   /** A request this answers true for is answered with an error on the stream and not run. */
@@ -130,6 +135,8 @@ class FakeServer {
     }
     const frames = body.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
     if (frames.some((f) => this.fails(f))) return this.reply(res, 500, "failed");
+    if (frames.some((f) => this.holds(f))) return void this.heldPosts.push(res);
+    for (const f of frames) if (f.type === "ack") this.acks.push({ session: String(req.headers["x-klatch-session"]), room: f.room, seq: f.seq });
     for (const f of frames) this.handle(session, f);
     this.reply(res, 202);
   }
@@ -408,13 +415,86 @@ describe("klatch client over HTTP and server-sent events", () => {
     });
   });
 
-  it("raises no warning for an ack that close() overtook", async () => {
+  it("delivers an ack made just before close(), with no warning (#2472)", async () => {
     const c = await connect();
     await ackWarnings(async (seen) => {
       c.ack("lobby", 5);
-      await c.close();
+      assert.equal(await c.close(), 0);
+      assert.deepEqual(server.acks, [{ session: "s1", room: "lobby", seq: 5 }]);
       await sleep(50);
       assert.equal(seen.length, 0);
+    });
+  });
+
+  it("sends every queued line, in order, before close() drops the stream (#2472)", async () => {
+    const c = await connect();
+    c.ack("lobby", 1);
+    const posting = c.post("lobby", "x").catch(() => null); // answered or not, its line goes out
+    c.ack("lobby", 2);
+    server.postsRefused = 2; // a busy session is retried during the close too
+    await c.close();
+    await posting;
+    assert.deepEqual(server.acks.map((a) => a.seq), [1, 2]);
+    assert.equal(server.rooms.get("lobby")?.length, 1);
+  });
+
+  it("warns of an ack that fails while close() waits for it (#2472)", async () => {
+    const c = await connect();
+    server.fails = (f) => f.type === "ack";
+    await ackWarnings(async (seen) => {
+      c.ack("lobby", 5);
+      await c.close();
+      await until(() => seen.length === 1);
+      assert.match(seen[0].message, /ack.*500/);
+    });
+  });
+
+  /** Make `close()` give up on queued lines after `ms` instead of its 10 seconds. */
+  function closeDeadline(c: Client, ms: number) {
+    (c as unknown as { http: { closeTimeoutMs: number } }).http.closeTimeoutMs = ms;
+  }
+
+  it("close() gives up on a post the server does not answer, and warns of each ack it dropped (#2472)", async () => {
+    const c = await connect({ connectTimeoutMs: 60_000 }); // longer than WAIT: only close()'s deadline can end the post
+    closeDeadline(c, 200);
+    server.holds = (f) => f.type === "ack";
+    await ackWarnings(async (seen) => {
+      c.ack("lobby", 1);
+      c.ack("lobby", 2); // queued behind the first, never sent
+      let gone = false;
+      await until(() => server.heldPosts.length === 1);
+      server.heldPosts[0].on("close", () => (gone = true));
+      const closed = await Promise.race([c.close(), sleep(WAIT, "still closing", { ref: false })]);
+      assert.equal(closed, 0);
+      await until(() => seen.length === 2);
+      await until(() => gone); // the post under way was dropped, not left to its own timeout
+      await until(() => server.sessions.size === 0);
+      assert.equal(server.heldPosts.length, 1);
+    });
+  });
+
+  it("close() during a reconnect sends a queued ack on the new session (#2472)", async () => {
+    const { c } = await reconnecting();
+    c.ack("lobby", 5);
+    const closed = c.close();
+    await sleep(50);
+    server.holdStreams = false;
+    server.answerHeld();
+    assert.equal(await closed, 0);
+    assert.deepEqual(server.acks, [{ session: "s2", room: "lobby", seq: 5 }]);
+    await until(() => server.sessions.size === 0);
+  });
+
+  it("close() during a reconnect that does not finish warns of the queued ack and keeps no stream (#2472)", async () => {
+    const { c, gone } = await reconnecting();
+    closeDeadline(c, 200);
+    await ackWarnings(async (seen) => {
+      c.ack("lobby", 5);
+      const closed = await Promise.race([c.close(), sleep(WAIT, "still closing", { ref: false })]);
+      assert.equal(closed, 0);
+      await until(() => seen.length === 1);
+      await until(gone);
+      assert.deepEqual(server.acks, []);
     });
   });
 

@@ -176,7 +176,8 @@ export class Client {
    * rejects with the socket's error; a url that is not plain `http` to a loopback address, or a member without a token
    * (or the reverse), rejects with a `TypeError` before anything is sent. If the stream ends without `close()` it is
    * reopened (up to `reconnectAttempts` times) and every subscribed room is resubscribed from the last `seq` seen, so
-   * messages resume without a gap or a repeat. `close()` ends the session and answers 0. */
+   * messages resume without a gap or a repeat. `close()` first lets the lines still queued (an `ack` is only queued) be
+   * posted, for up to 10 seconds, then ends the session and answers 0. */
   static async connectHttp(url: string, options: HttpOptions = {}): Promise<Client> {
     const { member, token } = options;
     if (member === undefined || token === undefined) throw new TypeError("a credential is a member and a token");
@@ -224,10 +225,10 @@ export class Client {
 
   /** A line could not be posted (HTTP). A request's failure is its own: it is kept for that request alone and every
    * waiting call is woken to look, so nothing is left queued for a later one (#2415). An ack has no caller to tell, so
-   * it is a process warning (none once `close()` was called). */
+   * it is a process warning, during `close()` too (#2472). */
   private sendFailed(id: string | null, reason: string) {
     if (id === null) {
-      if (!this.ended) process.emitWarning(`an ack was not delivered: ${reason}`, "KlatchAckWarning");
+      process.emitWarning(`an ack was not delivered: ${reason}`, "KlatchAckWarning");
     } else if (this.inFlight.has(id)) {
       this.inFlight.set(id, reason);
       for (const w of this.waiters.splice(0)) w({ type: "_send_error" });
@@ -608,12 +609,13 @@ export class Client {
 
   /** End the session by closing the input; returns the gateway's exit code (-1 when a signal ended it). A process still
    * running 10 seconds later is killed. Over a socket there is no process: the socket is shut and the daemon's end of
-   * the session is awaited (up to 10 seconds), and the answer is 0. */
+   * the session is awaited (up to 10 seconds), and the answer is 0. Over HTTP the queued lines are posted first (up to
+   * 10 seconds), so an `ack` made just before is not lost; one that cannot be posted raises `KlatchAckWarning`. */
   async close(): Promise<number> {
     this.ended = true;
     this.writable.end();
     if (this.http !== null) {
-      this.http.shut();
+      await this.http.drainAndShut();
       return await this.exited;
     }
     const timer = setTimeout(() => this.abandon(), 10_000);
