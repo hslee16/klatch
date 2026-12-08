@@ -74,8 +74,9 @@ impl<S: Store> Gateway<S> {
         self.admit(who, room, Operation::Join { room: room.into() })?;
         let admission = self.harness_admission(who, room, harness)?;
         let created = self.check_creation(who, room)?;
-        self.store.join(room, &who.member, self.now())?;
-        self.note_creation(who, room, created)?;
+        self.write_noting_creation((who, room), created, || {
+            self.store.join(room, &who.member, self.now())
+        })?;
         Ok(admission)
     }
 

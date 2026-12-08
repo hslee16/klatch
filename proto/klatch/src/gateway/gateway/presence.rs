@@ -85,9 +85,10 @@ impl<S: Store> Gateway<S> {
         self.authorize(who, &op)?;
         self.check_seat(who, (room, "status"))?;
         let created = self.check_creation(who, room)?;
-        self.store
-            .set_status(Seat::new(room, &who.member), status.trim(), self.now())?;
-        self.note_creation(who, room, created)
+        self.write_noting_creation((who, room), created, || {
+            self.store
+                .set_status(Seat::new(room, &who.member), status.trim(), self.now())
+        })
     }
 
     /// Record that one of the caller's hook events ran, and how many bytes it printed (never the content).

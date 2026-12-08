@@ -18,9 +18,10 @@ impl<S: Store> Gateway<S> {
         )?;
         self.check_seat(who, (room, "mute"))?;
         let created = self.check_creation(who, room)?;
-        self.store
-            .set_muted(Seat::new(room, &who.member), muted, self.now())?;
-        self.note_creation(who, room, created)
+        self.write_noting_creation((who, room), created, || {
+            self.store
+                .set_muted(Seat::new(room, &who.member), muted, self.now())
+        })
     }
 
     pub fn read(&self, who: &Principal, room: &str, advance: bool) -> Result<Vec<Message>> {
