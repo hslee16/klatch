@@ -88,6 +88,7 @@ class Client:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
+            encoding="utf-8",  # PROTOCOL.md section 1; never the locale's (#2417)
             bufsize=1,
         )
         try:

@@ -12,6 +12,7 @@ import time
 
 DEADLINE_S = 60.0  # an upper bound for a loaded machine, never a pause: a server that is up ends the wait at once
 POLL_S = 0.02
+_AS_WRITTEN = {"encoding": "utf-8", "errors": "replace"}  # the server writes UTF-8, not the locale's encoding (#2417)
 
 
 def open_log(path=None):
@@ -23,10 +24,10 @@ def open_log(path=None):
     each of the server's writes goes to the end whatever the offset, so a reader's seek can never move one. `path` None
     gives an anonymous file (gone as soon as it is closed)."""
     if path is not None:
-        return open(path, "a+")
+        return open(path, "a+", **_AS_WRITTEN)
     fd, name = tempfile.mkstemp(prefix="klatch-err-")
     os.close(fd)
-    log = open(name, "a+")  # reopened by name so the descriptor carries O_APPEND
+    log = open(name, "a+", **_AS_WRITTEN)  # reopened by name so the descriptor carries O_APPEND
     os.unlink(name)
     return log
 

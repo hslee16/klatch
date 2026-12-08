@@ -29,7 +29,7 @@ try:
     launcher_env = {"PATH": os.environ["PATH"], "HOME": fake_home, "KLATCH_HOME": home, "KLATCH_KEY_DIR": keys}
     r = subprocess.run(
         [BIN, "worker", "issue", "w-live", "--clearance", "internal", "--ttl", "600", "--parent", "lead", "--out", bundle],
-        env=launcher_env, capture_output=True, text=True,
+        env=launcher_env, capture_output=True, text=True, encoding="utf-8",
     )
     if r.returncode:
         sys.exit(f"issue failed: {r.stderr}")
@@ -45,12 +45,12 @@ try:
     p = subprocess.run(
         ["claude", "-p", prompt, "--model", "haiku", "--settings", settings_path, "--setting-sources", "",
          "--allowedTools", f"Bash({BIN}*)"],
-        env=env, cwd=work, capture_output=True, text=True, timeout=180, stdin=subprocess.DEVNULL,
+        env=env, cwd=work, capture_output=True, text=True, encoding="utf-8", timeout=180, stdin=subprocess.DEVNULL,
     )
     print("claude:", p.stdout.strip()[:200].replace("\n", " "))
     seen = subprocess.run(
         [BIN, "read", "lobby", "--peek"],
-        env=dict(launcher_env, KLATCH_NAME="observer"), capture_output=True, text=True,
+        env=dict(launcher_env, KLATCH_NAME="observer"), capture_output=True, text=True, encoding="utf-8",
     ).stdout
     print("an observer reads:", seen.strip())
     if "w-live" not in seen or "(unverified)" in seen:
