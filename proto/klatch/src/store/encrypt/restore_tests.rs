@@ -49,7 +49,7 @@ fn bodies_at(path: &Path) -> Vec<String> {
 
 impl Fixture {
     fn restore(&self) -> Result<()> {
-        restore_backup(&self.db, &self.backup, &key())
+        restore_backup(&self.db, &self.backup, &key()).map(drop)
     }
 
     fn refused(&self) -> String {
@@ -175,11 +175,8 @@ fn the_other_process_that_holds_the_store() {
     drop(s);
 }
 
-/// Another process, as a server or `klatch wait` is: the restore is refused while it lives. Once it was killed its
-/// log is still on disk with nobody holding it, and the restore folds that in before it keeps the store aside.
-#[test]
-fn a_restore_is_refused_while_another_process_has_the_store_open() {
-    let f = fixture("process");
+/// Start that process on the store at `db` and return once it holds the store.
+pub(super) fn another_process_holding(db: &Path) -> std::process::Child {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -187,7 +184,7 @@ fn a_restore_is_refused_while_another_process_has_the_store_open() {
             "--test-threads=1",
             "--nocapture",
         ])
-        .env(HOLDER_DIR, &f.db)
+        .env(HOLDER_DIR, db)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -197,6 +194,43 @@ fn a_restore_is_refused_while_another_process_has_the_store_open() {
         out.any(|l| l.unwrap() == "holding"),
         "the holder never opened the store"
     );
+    child
+}
+
+const TAKER_DB: &str = "KLATCH_TEST_RESTORE_TAKER";
+
+/// The other process of `another_process_is_refused`: it asks for the lock on a damaged store and must not get it.
+#[test]
+fn the_other_process_that_asks_for_the_damaged_store() {
+    let Some(db) = std::env::var_os(TAKER_DB) else {
+        return;
+    };
+    let said = hold_damaged_alone(Path::new(&db))
+        .map(drop)
+        .expect_err("got the lock")
+        .to_string();
+    assert!(said.contains("has the store open"), "{said}");
+}
+
+/// Whether a second process is refused the lock on the damaged store at `db`.
+pub(super) fn another_process_is_refused(db: &Path) -> bool {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "store::encrypt::restore_tests::the_other_process_that_asks_for_the_damaged_store",
+        ])
+        .env(TAKER_DB, db)
+        .output()
+        .unwrap();
+    out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed")
+}
+
+/// Another process, as a server or `klatch wait` is: the restore is refused while it lives. Once it was killed its
+/// log is still on disk with nobody holding it, and the restore folds that in before it keeps the store aside.
+#[test]
+fn a_restore_is_refused_while_another_process_has_the_store_open() {
+    let f = fixture("process");
+    let mut child = another_process_holding(&f.db);
     let refused = f.restore();
     child.kill().unwrap();
     child.wait().unwrap();

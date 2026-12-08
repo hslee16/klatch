@@ -801,6 +801,62 @@ fn a_restore_refused_because_the_store_is_open_is_not_audited_as_done() {
     assert!(!e.audited().contains(&"restore".to_string()));
 }
 
+/// The command line path over a damaged store (#2365): it is not readable, so the recovery code approves it, and the
+/// restore says where the damaged store went.
+#[test]
+fn restore_over_a_damaged_store_keeps_it_and_says_where() {
+    let Some(e) = Env::begin_saying(
+        this_test!(),
+        "restore-damaged",
+        &["it is kept as rooms.db.damaged beside it"],
+        &["rooms.db.before-restore"],
+    ) else {
+        return;
+    };
+    e.old_messages("lobby", 1);
+    let file = e.dir.join("backup.db");
+    e.key_cmd(KeyAct::Backup { file: file.clone() }).unwrap();
+    let mut broken = std::fs::read(e.db()).unwrap();
+    broken[..4096].fill(7);
+    std::fs::write(e.db(), &broken).unwrap();
+    assert!(!super::prove::store_readable(&e.db()));
+    e.key_cmd(KeyAct::Restore { file }).unwrap();
+    assert_eq!(
+        e.store().message_rooms().unwrap(),
+        vec!["lobby".to_string()]
+    );
+    assert_eq!(
+        std::fs::read(e.dir.join("rooms.db.damaged")).unwrap(),
+        broken
+    );
+    assert!(e.audited().contains(&"restore".to_string()));
+}
+
+/// Asking whether the store can be read must not change a damaged one: the ordinary open creates a store in an empty
+/// file, removing its log, and folds the log of a malformed one into it on the way out.
+#[test]
+fn asking_whether_a_damaged_store_is_readable_changes_neither_it_nor_its_log() {
+    let Some(e) = Env::begin(this_test!(), "restore-asks") else {
+        return;
+    };
+    e.old_messages("lobby", 40);
+    let log = {
+        let held = e.store();
+        held.join("later", "alice", 1).unwrap();
+        std::fs::read(e.dir.join("rooms.db-wal")).unwrap()
+    };
+    let whole = std::fs::read(e.db()).unwrap();
+    let mut malformed = whole.clone();
+    malformed[4096..].fill(7);
+    for broken in [Vec::new(), malformed] {
+        std::fs::write(e.db(), &broken).unwrap();
+        std::fs::write(e.dir.join("rooms.db-wal"), &log).unwrap();
+        assert!(!super::prove::store_readable(&e.db()));
+        assert_eq!(std::fs::read(e.db()).unwrap(), broken);
+        assert_eq!(std::fs::read(e.dir.join("rooms.db-wal")).unwrap(), log);
+    }
+}
+
 #[test]
 fn rotate_key_changes_the_key_and_moves_the_archives_to_it() {
     let Some(e) = Env::begin(this_test!(), "rotate") else {
