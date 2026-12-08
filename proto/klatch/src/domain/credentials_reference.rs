@@ -2,26 +2,12 @@
 //! questions. Copied from the old code; do not tidy or "fix" them.
 
 use super::{
-    BLOB_LABELS, LABELS, SECRET_FIELDS, SHAPES, Shape, alnum, blank_templates, real_password,
-    value_char, whole_label,
+    BLOB_LABELS, LABELS, SECRET_FIELDS, SHAPES, Shape, alnum, blank_templates, placeholder,
+    real_password, value_char, whole_label,
 };
 
 fn trim_value(word: &str) -> &str {
     word.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | ',' | ';' | ')' | '(' | '.'))
-}
-
-/// A value that is plainly a placeholder or a reference rather than a secret.
-pub(super) fn placeholder(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
-    value.starts_with(['<', '{', '$', '*', '[', '(', '.', '>', '}'])
-        || (value.starts_with('%') && (value.ends_with('%') || value.len() < 3))
-        || value
-            .chars()
-            .all(|c| matches!(c, '*' | 'x' | 'X' | '.' | '#'))
-        || matches!(
-            lower.as_str(),
-            "pass" | "password" | "secret" | "passwd" | "changeme" | "redacted"
-        )
 }
 
 /// The text with a long bare token line glued to the long token that ends the line above it, so a value cut over

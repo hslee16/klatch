@@ -8,7 +8,7 @@
 /// `c`, or the ASCII character it is a form of. ASCII returns at once, inlined into the caller's loop; the rest is out of
 /// line so the table lookups do not slow the ASCII path.
 #[inline]
-pub(super) fn straight(c: char) -> char {
+pub(in crate::domain) fn straight(c: char) -> char {
     if c.is_ascii() { c } else { straight_wide(c) }
 }
 
