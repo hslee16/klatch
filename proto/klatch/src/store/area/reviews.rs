@@ -92,6 +92,10 @@ pub trait ReviewStore {
     }
 
     /// Crossings whose verdict is allow or redact and has not been applied yet, oldest first.
+    ///
+    /// A release reads this, posts, marks and audits inside `PolicyStore::atomically` (#2504), so a store that declares
+    /// `Feature::Reviews` must support it: a second releaser must not see an item the first is applying, and a failed or
+    /// interrupted step must keep neither the post nor the mark. A store without it releases nothing.
     fn unapplied_reviews(&self, _limit: usize) -> Result<Vec<QueuedReview>> {
         Ok(Vec::new())
     }

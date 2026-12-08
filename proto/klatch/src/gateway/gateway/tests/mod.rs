@@ -30,6 +30,7 @@ mod credential_binding;
 mod credential_renewal;
 mod credentials;
 mod crossing;
+mod crossing_release_once;
 mod crossing_release_stops;
 mod crossing_throttle;
 mod dead_holder;
