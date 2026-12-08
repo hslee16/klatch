@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 mod methods;
@@ -157,8 +157,30 @@ fn attribution_text(a: &Attribution) -> String {
     .into()
 }
 
+/// How long a child whose input is closed has to exit before it is killed (#2463), as in the Python and TypeScript
+/// clients.
+const CHILD_END_WAIT: Duration = Duration::from_secs(10);
+
+/// Wait up to `CHILD_END_WAIT` for `child` to exit, then kill it and reap it. The standard library has no wait with a
+/// limit, so the child is asked, less and less often, until the time is up.
+fn wait_or_kill(child: &mut Child) -> std::io::Result<ExitStatus> {
+    let end = Instant::now() + CHILD_END_WAIT;
+    let mut pause = Duration::from_millis(1);
+    while Instant::now() < end {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(50));
+    }
+    // a kill that fails is returned: waiting for a child that was not killed could block for ever
+    child.kill()?;
+    child.wait()
+}
+
 impl Client {
-    /// Start `binary serve --stdio` with exactly `env` as its environment and read its hello.
+    /// Start `binary serve --stdio` with exactly `env` as its environment and read its hello. When the first frame is
+    /// not a hello, the child is ended as [`Client::close`] ends it before the error is returned.
     pub fn connect(binary: &Path, env: &[(String, String)]) -> Result<Self> {
         let mut child = Command::new(binary)
             .args(["serve", "--stdio"])
@@ -397,13 +419,13 @@ impl Client {
         }
     }
 
-    /// End the session by closing the input; returns the gateway's exit code. Over a socket there is no child:
-    /// the socket is shut and the daemon's end of the session is awaited (up to 10 seconds), and the answer is 0.
+    /// End the session by closing the input; returns the gateway's exit code (-1 when a signal ended it). A child still
+    /// running 10 seconds later is killed. Dropping the client ends the child the same way. Over a socket there is no
+    /// child: the socket is shut and the daemon's end of the session is awaited (up to 10 seconds), and the answer is 0.
     pub fn close(mut self) -> Result<i32> {
         self.end_input();
         if let Some(child) = self.child.as_mut() {
-            return child
-                .wait()
+            return wait_or_kill(child)
                 .map(|s| s.code().unwrap_or(-1))
                 .map_err(|e| Error::Session(e.to_string()));
         }
@@ -435,7 +457,7 @@ impl Drop for Client {
     fn drop(&mut self) {
         self.end_input();
         if let Some(child) = self.child.as_mut() {
-            let _ = child.wait();
+            let _ = wait_or_kill(child);
         }
     }
 }
