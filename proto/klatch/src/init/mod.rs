@@ -240,8 +240,8 @@ pub(crate) fn read_settings(path: &Path) -> anyhow::Result<Option<Value>> {
     if !path.exists() {
         return Ok(None);
     }
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", shown_path(path)))?;
+    let text = klatch::harness::hooks_pointer::read_settings_text(path)
+        .with_context(|| format!("reading {}", shown_path(path)))?;
     let value = serde_json::from_str(&text).with_context(|| {
         format!(
             "{} is not valid JSON; nothing was written",

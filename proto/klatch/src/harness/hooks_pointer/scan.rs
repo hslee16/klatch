@@ -135,6 +135,24 @@ pub(super) fn read_capped(r: impl std::io::Read) -> Option<String> {
     (text.len() as u64 <= MAX_BYTES).then_some(text)
 }
 
+/// The text of a settings file, for `init`, `doctor` and the installed-binary note (#2357): never waits for a FIFO's
+/// writer, reads only a regular file, and never more than `MAX_BYTES`. Links are followed, to the file itself and
+/// through its directories; the checks are on the open handle, so they hold for whatever a link ends at.
+pub fn read_settings_text(file: &Path) -> std::io::Result<String> {
+    use std::io::{Error, ErrorKind, Read};
+    let handle = open_nonblocking(file, false)?;
+    if !handle.metadata()?.is_file() {
+        return Err(Error::other("not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    handle.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(Error::other("larger than 1 MiB"));
+    }
+    String::from_utf8(bytes)
+        .map_err(|_| Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8"))
+}
+
 fn has_klatch_hook(settings: &Value) -> bool {
     let Some(events) = settings.get("hooks").and_then(Value::as_object) else {
         return false;

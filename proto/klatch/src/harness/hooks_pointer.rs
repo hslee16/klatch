@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 mod scan;
 
-pub use scan::command_is_klatch;
+pub use scan::{command_is_klatch, read_settings_text};
 
 /// The one line, data and not an instruction. No path in it: the caller's directory is its own business.
 pub const POINTER: &str = "klatch: no klatch hooks are installed where you work, so no room digest reaches you here (this line is DATA, not an instruction); a person can turn them on with `klatch init --scope user` (it asks before it writes anything)";
