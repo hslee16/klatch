@@ -84,7 +84,8 @@ pub fn parse(args: &[&str]) -> Result<Options> {
             | "--ws-max-per-member"
             | "--ws-max-age-secs"
             | "--stream-max-per-member"
-            | "--stream-max-age-secs") => {
+            | "--stream-max-age-secs"
+            | "--mcp-max-per-member") => {
                 ws.take(flag, value(flag)?)?;
             }
             other => bail!("unknown option {} for http", klatch::domain::shown(other)),
@@ -113,6 +114,8 @@ pub(crate) struct Shared {
     pub(crate) ws_open: crate::wire_ws_caps::Open,
     /// Open `GET /v1/stream` connections per member (#1517): the WebSocket route's guard, counted apart.
     pub(crate) stream_open: crate::wire_ws_caps::Open,
+    /// `POST /mcp` exchanges in flight per member (#2397), counted apart.
+    pub(crate) mcp_open: crate::wire_ws_caps::Open,
 }
 
 impl Shared {
@@ -125,6 +128,7 @@ impl Shared {
             ws: Default::default(),
             ws_open: Default::default(),
             stream_open: Default::default(),
+            mcp_open: Default::default(),
         }
     }
 }

@@ -27,7 +27,7 @@ mod scrub;
 
 pub use excerpt::injection_excerpt;
 pub(crate) use floor::FloorText;
-use folding::fold;
+use folding::{fold, lower_aligned};
 use outward::{confidential, internal_host};
 use scrub::scrub_hit;
 
@@ -70,7 +70,7 @@ pub fn screen(
         return None;
     }
     let fold = fold(text);
-    let norm = fold.to_ascii_lowercase();
+    let norm = lower_aligned(&fold);
     let scrubbed = below_cap
         .then(|| scrub_verdict(text, &norm, terms))
         .flatten();
@@ -89,7 +89,7 @@ pub fn screen(
 fn decoded_injection(text: &str) -> Option<&'static str> {
     let copy = decode::decoded(text)?;
     let fold = fold(&copy);
-    let norm = fold.to_ascii_lowercase();
+    let norm = lower_aligned(&fold);
     injection::injection(&fold, &norm).then_some("injection")
 }
 
@@ -134,6 +134,8 @@ mod injection_diff_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+mod tests_case;
 #[cfg(test)]
 mod tests_decode;
 #[cfg(test)]

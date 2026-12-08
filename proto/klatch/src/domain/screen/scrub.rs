@@ -1,7 +1,7 @@
 //! The rules judge's scrub match: forward through the floor's own reading, then the reversed hold.
 
 use super::floor::FloorText;
-use super::folding::fold;
+use super::folding::{fold, lower_aligned};
 
 /// A term found only reversed must have at least this many characters: shorter ones are everyday words backwards.
 const REVERSED_MIN_CHARS: usize = 6;
@@ -10,7 +10,7 @@ const REVERSED_MIN_CHARS: usize = 6;
 /// misses (lookalike letters, invisible characters, a line break or extra space between words), as `(name, false)`;
 /// failing that, one found only reversed, as a whole word and only for terms of six or more characters, as
 /// `(name, true)`. A term that is itself a real word backwards (`reward`, `drawer`) matches that word, so reversal is a
-/// hold, never a deny. Forward matching is the floor's (`FloorText::contains`); reversal reads the ASCII-lower-cased fold.
+/// hold, never a deny. Forward matching is the floor's (`FloorText::contains`); reversal reads the lower-cased fold.
 pub(super) fn scrub_hit(
     text: &str,
     norm: &str,
@@ -38,7 +38,7 @@ fn forward_hit(text: &str, terms: &[(String, String)]) -> Option<String> {
 fn reversed_hit(norm: &str, terms: &[(String, String)]) -> Option<String> {
     let reversed: String = norm.chars().rev().collect();
     terms.iter().find_map(|(name, term)| {
-        let wanted = fold(term).to_ascii_lowercase();
+        let wanted = lower_aligned(&fold(term));
         (wanted.chars().count() >= REVERSED_MIN_CHARS && whole_word(&reversed, &wanted))
             .then(|| name.clone())
     })

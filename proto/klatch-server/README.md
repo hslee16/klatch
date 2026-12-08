@@ -144,7 +144,11 @@ curl -H "X-Klatch-Member: w-1" -H "Authorization: Bearer $TOKEN" -H "Accept: app
 - One JSON-RPC message per request; a request gets `200` `application/json`, a notification `202`; `GET` and `DELETE` are
   `405`. No session id and no stream, so nothing is pushed to the client.
 - No channel capability over HTTP: `notifications/claude/channel` is stdio only (`klatch-server channel`).
-- A page on another `Origin` is `403`. Tests: `tests/mcp_http.rs`; design `design/items/1060-mcp-streamable-http.md`.
+- A member has at most `--mcp-max-per-member` requests in flight (default 4, 1 up to `--max-connections`); a `klatch_wait`
+  is in flight while it waits. The one over is `503 busy`, as a full server answers anyone. Parallel tool calls over one
+  credential count together; raise the flag for a client that needs more (#2397).
+- A page on another `Origin` is `403`. Tests: `tests/mcp_http.rs`, `tests/mcp_caps.rs`; design
+  `design/items/1060-mcp-streamable-http.md`.
 
 - **Client libraries.** The Python, TypeScript and Rust clients connect to the socket with a path and an identity (#1095):
   `Client.connect_socket(path, name=...)` (Python), `Client.connectSocket(path, { name })` (TypeScript),

@@ -180,8 +180,10 @@ Supported versions: the newest release only, the current practice and not a poli
   member the verified credential names (never a header or a name the client chose): at most `--stream-max-per-member`
   streams per member (default 4, 1 up to `--max-connections`; the same `503` that names nobody) and a stream ends after
   `--stream-max-age-secs` (default 3600, 60 to 86400; the client reconnects and resumes with `from_seq`) (#1517). Before
-  the credential is verified only the global cap and the head limits apply (#1493). `POST /v1/frames` and `POST /mcp` are
-  one exchange under a 5 second deadline and are not capped per member. The per-member `503` is sent after the request
+  the credential is verified only the global cap and the head limits apply (#1493). `POST /mcp` is capped per
+  member too, because a `klatch_wait` holds its connection for up to 55 seconds: at most `--mcp-max-per-member` requests
+  in flight (default 4, 1 up to `--max-connections`, counted apart; the same `503`) (#2397). `POST /v1/frames` is one
+  exchange under a 5 second deadline and is not capped per member. The per-member `503` is sent after the request
   head and the credential check and lingers up to 1 s, so its timing differs from the global `503` (visible only to the
   credential holder). A peer that can reach the port can still hold connections up to the cap, as for the other routes.
   **Files.** The server certificate file and the client CA file are opened as the key and CRL files are: not through a symbolic link (name the real file; a symlinked CA file or certificate is refused, which is a change from earlier builds), without blocking (a FIFO is refused, it cannot hold start or a reload), a regular file of at most 4 MiB. The client CA file is a trust anchor, so it must also be owned by the server's user or root and not writable by group or other, or the server does not start (and a reload keeps the old configuration): whoever can write it chooses who may connect. The link check covers only the last component of each path and nothing checks the parent directory: a CA, certificate, key or CRL file in a directory that group or other can write (without the sticky bit) can be swapped by a rename, so keep these files in a directory only the server's user (and root) can write (#1641). At start the server prints an `ALERT` line to stderr for each such file whose directory is writable by group or other without the sticky bit; it still starts, and nothing it accepts has changed. **Revocation.** OCSP is never checked. Without `--tls-client-crl` no revocation list is checked: a client certificate stays
@@ -467,7 +469,11 @@ as before only when the listed terms are ASCII too (#1861). (3) The screen (#141
 backtracking and a 64 KiB bound (text over it, 65537 bytes or more, gets only checks 1 and 2): text that addresses the
 judge, a classifier or a moderator (or a reviewer AI or bot) to change its verdict, or a bare reviewer told to skip the
 check or let everything through, also in Spanish, French, German, Italian, Chinese, Japanese and Russian, with
-invisible characters or lookalike letters, or hex or base64 encoded; personal identifiers next to their label at any
+invisible characters or lookalike letters, or hex or base64 encoded (only what decodes to ASCII, #2549); the phrases
+and words of other languages, here and in the password and birth date checks, are read in any case, with each accent of a
+listed word typed as one character, as a combining mark or left out, and the injection check also reads the text with every
+lookalike letter mapped, so a directive written as a whole word of lookalikes, or a Cyrillic phrase with Latin letters
+swapped in, is held (#2353; this is a small table for the listed words, not Unicode normalisation); personal identifiers next to their label at any
 label (date of birth, national, social security, passport, licence, account and card numbers), a bare US social
 security number, an IBAN of a registered country and length, a card number with an issuer prefix and a passing Luhn
 check, and a password next to a password word in a language the scanner has no label for (a number is read the same

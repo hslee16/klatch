@@ -1,6 +1,7 @@
 //! The matching copy of a text: what the screen and the scrub floor compare against, never what is stored or delivered.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use super::super::credentials::strip_invisible;
 use super::super::invisible::is_blank;
@@ -29,6 +30,64 @@ pub(super) fn skeleton(text: &str) -> String {
 /// `fold_lower` with the blank-rendering separators read as a space instead of dropped (#1827).
 pub(super) fn spaced_lower(text: &str) -> String {
     lowered(fold_with(text, false, true))
+}
+
+/// Unicode lower-casing that keeps every character's place and byte length, so an offset into the copy is the same
+/// offset into the text (#2353). A character whose lower case has another length (the Turkish capital I with dot) stays.
+pub(super) fn lower_aligned(text: &str) -> String {
+    text.chars().map(lower_in_place).collect()
+}
+
+fn lower_in_place(c: char) -> char {
+    let mut lower = c.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(l), None) if l.len_utf8() == c.len_utf8() => l,
+        _ => c,
+    }
+}
+
+/// A lower-cased copy without the marks of the precomposed letters the rules' phrase lists use, one character for one
+/// (#2353). `fold` has already dropped a mark typed as a character of its own, so both ways of typing a listed word
+/// read the same. It is not a decomposition of Unicode: a letter no list uses stays as it is.
+pub(super) fn unmarked(lower: &str) -> String {
+    lower.chars().map(unmarked_letter).collect()
+}
+
+fn unmarked_letter(c: char) -> char {
+    match c {
+        'ä' => 'a',
+        'ç' => 'c',
+        'é' => 'e',
+        'ñ' => 'n',
+        'õ' => 'o',
+        'ü' => 'u',
+        'й' => 'и',
+        'パ' => 'ハ',
+        'ビ' => 'ヒ',
+        'ド' => 'ト',
+        _ => c,
+    }
+}
+
+/// A folded text (or list entry) with every lookalike letter mapped, in every word, one character for one: the reading
+/// that finds a Latin directive written wholly in another script, and a Cyrillic phrase with Latin letters swapped in
+/// (#2353). The Cyrillic `н` is read as the capital is (`h`), so both cases of a listed word read the same.
+pub(super) fn every_lookalike(fold: &str) -> String {
+    fold.chars()
+        .map(|c| match lower_in_place(lookalike(c)) {
+            'н' => 'h',
+            l => unmarked_letter(l),
+        })
+        .collect()
+}
+
+/// The byte range of `to` that holds the same characters as `range` of `from`, two copies of one text that differ only
+/// character for character.
+pub(super) fn same_chars(from: &str, range: Range<usize>, to: &str) -> Range<usize> {
+    let first = from[..range.start].chars().count();
+    let last = first + from[range].chars().count();
+    let at = |n: usize| to.char_indices().nth(n).map_or(to.len(), |(i, _)| i);
+    at(first)..at(last)
 }
 
 fn lowered(folded: String) -> String {
