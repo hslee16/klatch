@@ -312,8 +312,9 @@ impl<S: Store> Gateway<S> {
             }) => message.with_kind(kind),
             None => message,
         };
-        let posted = self.store.post_as(&message, self.now())?;
-        self.note_creation(who, room, created)?;
+        let posted = self.write_noting_creation((who, room), created, || {
+            self.store.post_as(&message, self.now())
+        })?;
         self.notifier.posted(room, posted.seq, &who.member);
         self.park_by_post(who, body);
         self.store
