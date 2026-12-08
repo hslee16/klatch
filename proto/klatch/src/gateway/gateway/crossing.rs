@@ -215,10 +215,14 @@ impl<S: Store> Gateway<S> {
         let Some(text) = self.text_to_release(q)? else {
             return stopped_by("gone");
         };
-        // a release writes to the store directly, so the rule a post applies to its body is applied here (#145). No
-        // verdict records such a redaction now; one already recorded is blocked, not posted (#2512)
+        // a release writes to the store directly, so the rules a post applies to its body are applied here (#145). No
+        // verdict records such a redaction now; one already recorded is blocked, not posted (#2512, #2522)
         if text.trim().is_empty() {
             return stopped_by("empty");
+        }
+        // before the floors, so they never read more than a post may hold (#1825)
+        if self.check_post_size(&text).is_err() {
+            return stopped_by("too-large");
         }
         let asker = Principal::unattributed(&q.requester);
         // the floors come first, so a hit is noticed whoever asked; it pauses the target only if the requester could
@@ -377,6 +381,10 @@ fn status_of(q: &QueuedReview) -> (&'static str, &'static str) {
         (_, _, Some("empty")) => (
             "blocked",
             "the redaction left nothing to post (empty); ask again",
+        ),
+        (_, _, Some("too-large")) => (
+            "blocked",
+            "the text to release is larger than a post may be (too-large); ask again",
         ),
         (_, _, Some("sealed-text")) => (
             "blocked",

@@ -12,6 +12,7 @@
 //! scrub list is never sent (the local rules judge applies it first, and the terms are private). The process sits
 //! behind [`ProcessRunner`], so tests use a fake and nothing reaches the network.
 
+use crate::domain::budget::MAX_POST_BYTES;
 use crate::domain::{Judge, LabelChain, ReviewItem, Verdict, label_below_ceiling, shown_path};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -211,6 +212,14 @@ pub fn parse_reply(stdout: &str) -> Result<Parsed, String> {
     // an empty or whitespace-only redaction is no redaction: a post refuses such a body (#145, #2512)
     if pick == Pick::Redact && redacted_text.as_deref().is_none_or(|t| t.trim().is_empty()) {
         return Err("a redact verdict without redacted_text".into());
+    }
+    // nor is one larger than a post may hold (#2522)
+    if pick == Pick::Redact
+        && redacted_text
+            .as_ref()
+            .is_some_and(|t| t.len() > MAX_POST_BYTES)
+    {
+        return Err("redacted_text is larger than a post may be".into());
     }
     let usage = &outer["usage"];
     let tokens_in = [

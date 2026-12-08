@@ -31,6 +31,7 @@ mod credential_renewal;
 mod credentials;
 mod crossing;
 mod crossing_empty_redaction;
+mod crossing_oversize_redaction;
 mod crossing_release_once;
 mod crossing_release_stops;
 mod crossing_throttle;

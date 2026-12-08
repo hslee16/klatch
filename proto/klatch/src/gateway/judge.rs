@@ -101,8 +101,8 @@ fn drain_one<S: Store>(
     let (verdict, detail, note) = match load_item(store, q)? {
         Some(item) => {
             let (verdict, note) = judge.judge_noted(&item);
-            // bad output from any judge decides nothing: the item stays queued for the reviewer (#2512)
-            if verdict.is_blank_redaction() {
+            // bad output from any judge decides nothing: the item stays queued for the reviewer (#2512, #2522)
+            if verdict.is_blank_redaction() || verdict.is_oversize_redaction() {
                 (Verdict::Defer, String::new(), None)
             } else {
                 (verdict, String::new(), note)
@@ -530,6 +530,23 @@ mod tests {
             assert_eq!(s.pending_reviews(10).unwrap().len(), 1, "{blank:?}");
             assert!(s.audit_log(10).unwrap().is_empty(), "{blank:?}");
         }
+    }
+
+    #[test]
+    fn an_oversize_redaction_from_a_judge_decides_nothing_and_the_item_stays_queued() {
+        // #2522: any judge, whatever it is built on
+        let s = queued();
+        let long = "x".repeat(crate::domain::budget::MAX_POST_BYTES + 1);
+        let out = drain(&s, &Says(Verdict::Redact(long)), 10).unwrap();
+        assert_eq!(
+            out,
+            Drained {
+                deferred: 1,
+                ..Drained::default()
+            }
+        );
+        assert_eq!(s.pending_reviews(10).unwrap().len(), 1);
+        assert!(s.audit_log(10).unwrap().is_empty());
     }
 
     /// Says `then`, but first has a reviewer's verdict land on the item, as one arriving during a slow call does.
