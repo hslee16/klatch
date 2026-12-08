@@ -8,9 +8,11 @@ use crate::domain::{Importance, order_by_importance};
 use crate::store::Shown;
 use std::collections::HashSet;
 
-/// The ask an answer or a close message points at, if it is one.
+/// The ask an answer or a close message points at, if it is one and was posted after that number (#2380).
 fn ask_target(m: &Message) -> Option<i64> {
-    crate::domain::answer_target(&m.body).or_else(|| crate::domain::closed_target(&m.body))
+    crate::domain::answer_target(&m.body)
+        .or_else(|| crate::domain::closed_target(&m.body))
+        .filter(|n| m.seq > *n)
 }
 
 /// What decides the class of each message for one caller: its name, whether the room is its direct message, and the

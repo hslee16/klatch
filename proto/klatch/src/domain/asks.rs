@@ -474,15 +474,23 @@ pub fn close_outcome(body: &str) -> Option<CloseOutcome> {
     })
 }
 
+/// The messages posted after `ask`, the only ones whose words count for it (#2380): a room's numbers are dense, so a
+/// word can name an ask before it exists. The one place that rule is for the folds that start from an ask.
+pub(crate) fn after<'a>(
+    messages: &'a [Message],
+    ask: &Message,
+) -> impl Iterator<Item = &'a Message> {
+    let seq = ask.seq;
+    messages.iter().filter(move |m| m.seq > seq)
+}
+
 /// How the asker last closed `ask` in `messages`, if a close of theirs is newer than their latest reopen.
 pub fn latest_close(messages: &[Message], ask: &Message) -> Option<CloseOutcome> {
-    let latest_reopen = messages
-        .iter()
+    let latest_reopen = after(messages, ask)
         .filter(|m| m.sender == ask.sender && reopen_target(&m.body) == Some(ask.seq))
         .map(|m| m.seq)
         .max();
-    messages
-        .iter()
+    after(messages, ask)
         .filter(|m| {
             close_counts(&ask.sender, &ask.body, &m.sender)
                 && closed_target(&m.body) == Some(ask.seq)
@@ -544,9 +552,7 @@ pub fn moved_target(body: &str) -> Option<(i64, String)> {
 /// The latest `moved #<seq>:` that points at a dm the asker is in: posted after the ask by the asker, or by anyone
 /// naming the asker, so a third pair cannot keep someone else's ask alive (#1188).
 fn moved_to(messages: &[Message], ask: &Message) -> Option<MovedDm> {
-    messages
-        .iter()
-        .filter(|m| m.seq > ask.seq)
+    after(messages, ask)
         .filter_map(|m| {
             let (n, with) = moved_target(&m.body)?;
             let involves = m.sender == ask.sender || with == ask.sender;
@@ -580,8 +586,7 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
             // An answer by someone else or a close by the asker (by another member for a `review:` ask) ends the ask; a `reopen` by the asker after the
             // latest of those (#232) puts it back. Only the asker's reopen counts.
             let latest = |ends: bool| {
-                messages
-                    .iter()
+                after(messages, a)
                     .filter(|m| {
                         if ends {
                             (m.sender != a.sender && answer_target(&m.body) == Some(a.seq))
@@ -604,8 +609,7 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
             claimed: live_claims
                 .iter()
                 .any(|c| c.path == format!("ask:{}", a.seq)),
-            outcomes: messages
-                .iter()
+            outcomes: after(messages, a)
                 .filter(|m| m.sender != a.sender)
                 .filter_map(|m| {
                     let (kind, n, why) = parse_outcome(&m.body)?;
@@ -628,7 +632,7 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
 /// The helper's question to the asker that the asker has not answered yet, if any: the latest `need-info` from
 /// someone else, unless the asker has answered with `info` after it.
 fn waiting_on(messages: &[Message], ask: &Message) -> Option<Clarification> {
-    let mut ordered: Vec<&Message> = messages.iter().collect();
+    let mut ordered: Vec<&Message> = after(messages, ask).collect();
     ordered.sort_by_key(|m| m.seq);
     let mut waiting = None;
     for m in ordered {
