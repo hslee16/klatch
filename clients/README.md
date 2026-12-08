@@ -75,6 +75,10 @@ arrive; it is empty while any subscribed room is still replaying, so a `collect`
 not wait, never reads as "replay finished". Only `subscribe` is tracked: a `subscribe` sent through `request` is not. A
 subscription the server ends with a stream refusal sends no `caught_up`, so `unsubscribe` that room or subscribe it again.
 
+One TypeScript client may have several calls waiting at once (a `nextMessage` loop beside a `post`, `Promise.all` over
+two reads): each request gets the response with its id (#2410). The Python client is not thread safe (use one per
+thread), and the Rust client takes `&mut self`.
+
 ## Versioned with the protocol
 
 Each library exports `PROTOCOL_VERSION` (1) and refuses any other. The conformance scenario is the same in all three

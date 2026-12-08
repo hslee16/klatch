@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { ApiError, Client, ProtocolError } from "./klatch.ts";
 import "./socket.test.ts"; // CI names only this file and conformance.test.ts: the socket characterisation tests ride with it
 import "./request_deadline.test.ts"; // the request deadline and refused-line tests (#1877) ride with it too
+import "./concurrent.test.ts"; // calls that overlap on one client (#2410) ride with it too
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SERVER_BIN = process.env.KLATCH_SERVER_BIN || resolve(here, "../../proto/target/debug/klatch-server");
