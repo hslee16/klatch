@@ -44,6 +44,12 @@ impl Verdict {
             Verdict::Defer => "defer",
         }
     }
+
+    /// Whether this is a redaction with nothing to post: empty or only whitespace, which a post refuses (#145). It is
+    /// not a verdict (#2512).
+    pub fn is_blank_redaction(&self) -> bool {
+        matches!(self, Verdict::Redact(text) if text.trim().is_empty())
+    }
 }
 
 /// One function: take a queued item, return a verdict. Channel safety only.
