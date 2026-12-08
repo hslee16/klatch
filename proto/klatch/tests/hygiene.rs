@@ -55,7 +55,21 @@ fn sources() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// The name in a `fn name(` or `fn name<` on this line, if there is one.
+/// What the unsafe guard reads: the shipped sources and each crate's build script, which runs on the machine that
+/// builds (#2471). Not `examples/`, `tests/` or `fuzz/`.
+fn unsafe_sources() -> Vec<(PathBuf, String)> {
+    let mut all = sources();
+    for entry in std::fs::read_dir(workspace_root()).unwrap().flatten() {
+        let script = entry.path().join("build.rs");
+        if is_crate(&entry.path()) && script.exists() {
+            let text = std::fs::read_to_string(&script).unwrap();
+            all.push((script, text));
+        }
+    }
+    all
+}
+
+/// The name in a `fn name(`or `fn name<` on this line, if there is one.
 fn fn_name(line: &str) -> Option<&str> {
     let rest = line.split("fn ").nth(1)?;
     let end = rest.find(['(', '<'])?;
@@ -168,8 +182,20 @@ const UNSAFE_ALLOWED: [&str; 14] = [
     "klatch/src/harness/",
 ];
 
-fn is_unsafe(t: &str) -> bool {
-    t.contains("unsafe {") || t.contains("unsafe fn") || t.contains("unsafe impl")
+/// The lines, numbered from 1, on which the shipped code of one file has the keyword `unsafe`, whatever follows it: a
+/// block, `fn`, `extern`, `trait`, `impl` or an attribute (#2471). It reads tokens, so a comment, a string and the name
+/// `r#unsafe` are not the keyword, and the layout does not matter. It cannot see an `unsafe` that a macro of another
+/// crate writes.
+fn unsafe_lines(text: &str) -> std::collections::BTreeSet<usize> {
+    let tokens = net_scan::tokenize(text);
+    let gated = net_scan::test_item_ranges(&tokens);
+    tokens
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !t.raw && matches!(&t.kind, net_scan::Kind::Id(w) if w == "unsafe"))
+        .filter(|(k, _)| !gated.iter().any(|&(first, last)| first <= *k && *k <= last))
+        .map(|(_, t)| t.line)
+        .collect()
 }
 
 /// The `file:line` of every unreviewed use of `unsafe` in the file `rel`.
@@ -177,17 +203,16 @@ fn unreviewed_unsafe(rel: &str, text: &str) -> Vec<String> {
     if UNSAFE_ALLOWED.iter().any(|a| rel.contains(a)) {
         return Vec::new();
     }
-    code_lines(text)
+    unsafe_lines(text)
         .into_iter()
-        .filter(|(_, t)| is_unsafe(t))
-        .map(|(n, _)| format!("{rel}:{n}"))
+        .map(|n| format!("{rel}:{n}"))
         .collect()
 }
 
 #[test]
 fn unsafe_code_is_only_where_it_was_reviewed() {
     let mut found = Vec::new();
-    for (path, text) in sources() {
+    for (path, text) in unsafe_sources() {
         let rel = path
             .strip_prefix(workspace_root())
             .unwrap()
@@ -207,6 +232,61 @@ const TEST_ITEMS: [&str; 6] = [
     "#[cfg(test)]\n#[path = \"x_tests.rs\"]\nmod tests;\n",
     "// a comment that only names #[cfg(test)]\n",
 ];
+
+/// Every way to write the keyword that a one-line substring match could miss or did catch, with the line (from 1) it
+/// stands on (#2471).
+const UNSAFE_SPELLINGS: [(&str, usize); 13] = [
+    ("fn f() { unsafe { g() } }\n", 1),
+    ("fn f() { unsafe{ g() } }\n", 1),
+    ("fn f() {\n    unsafe\n    {\n        g()\n    }\n}\n", 2),
+    ("fn f() { unsafe /* why */ { g() } }\n", 1),
+    ("pub const unsafe fn f() {}\n", 1),
+    ("pub unsafe extern \"C\" fn f() {}\n", 1),
+    ("unsafe extern \"C\" {\n    fn g();\n}\n", 1),
+    ("unsafe extern {\n    fn g();\n}\n", 1),
+    ("pub unsafe trait T {}\n", 1),
+    ("unsafe impl Send for S {}\n", 1),
+    ("#[unsafe(no_mangle)]\nfn f() {}\n", 1),
+    (
+        "#[cfg_attr(unix, unsafe(link_section = \"x\"))]\nstatic S: u8 = 0;\n",
+        1,
+    ),
+    (
+        "macro_rules! m {\n    () => {\n        unsafe{ g() }\n    };\n}\n",
+        3,
+    ),
+];
+
+#[test]
+fn every_spelling_of_unsafe_is_found() {
+    let missed: Vec<&str> = UNSAFE_SPELLINGS
+        .iter()
+        .filter(|(text, line)| {
+            unreviewed_unsafe("klatch/src/x.rs", text) != [format!("klatch/src/x.rs:{line}")]
+        })
+        .map(|(text, _)| *text)
+        .collect();
+    assert!(missed.is_empty(), "missed or misplaced: {missed:#?}");
+}
+
+#[test]
+fn the_word_unsafe_that_is_not_the_keyword_is_let_through() {
+    let text = "#![forbid(unsafe_code)]\n// unsafe { g() }\n/* unsafe fn f() {}\n   unsafe impl */\n\
+                fn f() { let a = \"unsafe { g() }\"; let b = r#\"\nunsafe fn x\n\"#; let r#unsafe = 1; }\n";
+    assert_eq!(
+        unreviewed_unsafe("klatch/src/x.rs", text),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn the_unsafe_guard_reads_build_scripts() {
+    let read: Vec<PathBuf> = unsafe_sources().into_iter().map(|(p, _)| p).collect();
+    assert!(
+        read.contains(&workspace_root().join("klatch/build.rs")),
+        "build.rs runs on the machine that builds: its unsafe is reviewed too"
+    );
+}
 
 #[test]
 fn unsafe_after_a_test_only_item_is_found() {
