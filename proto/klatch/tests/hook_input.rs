@@ -22,7 +22,8 @@ fn oversized(sid: &str, agent: Option<&str>) -> String {
 /// so the input is late. A hook that stops reading early closes the pipe, so a failed write is not an error.
 fn feed(h: &Home, name: Option<&str>, payload: &str, hold: bool, args: &[&str]) -> Output {
     let mut c = Command::new(env!("CARGO_BIN_EXE_klatch"));
-    c.env_clear()
+    c.env_remove("KLATCH_IDENTITY_FILE")
+        .env_clear()
         .env("KLATCH_HOME", &h.0)
         .env("KLATCH_KEY_DIR", h.0.join("keys"))
         .env("HOME", &h.0)
@@ -206,7 +207,8 @@ fn a_hook_that_cannot_tell_who_it_is_says_why_and_acts_as_nobody() {
 fn a_codex_hook_with_unreadable_input_does_not_take_the_inherited_thread_id() {
     let h = Home::new();
     let mut c = Command::new(env!("CARGO_BIN_EXE_klatch"));
-    c.env_clear()
+    c.env_remove("KLATCH_IDENTITY_FILE")
+        .env_clear()
         .env("KLATCH_HOME", &h.0)
         .env("KLATCH_KEY_DIR", h.0.join("keys"))
         .env("HOME", &h.0)
