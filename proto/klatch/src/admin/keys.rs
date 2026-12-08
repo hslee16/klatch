@@ -203,7 +203,10 @@ fn restore_done(file: &Path, replaced: &Replaced) -> String {
     let after = match replaced {
         Replaced::Nothing => "there was no store to keep".to_string(),
         Replaced::Kept(kept) => {
-            format!("the store it replaced is kept as {} beside it", name(kept))
+            format!(
+                "the store it replaced is kept as {} beside it, and klatch never removes it",
+                name(kept)
+            )
         }
         Replaced::Damaged(kept) => format!(
             "the store it replaced did not open with this store's key (damaged, or under another key): it is kept as {} beside it, with its log if it had one, and klatch never removes it",

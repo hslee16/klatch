@@ -371,6 +371,10 @@ Supported versions: the newest release only, the current practice and not a poli
   files to the new key. A backup (`klatch admin backup`) or an archive copied elsewhere before the rotation keeps the
   old key's text, so a leaked old label key still opens those copies; remove them if that matters. Workers launched
   with the old key hold a dead one and must be relaunched.
+- **Stores a restore replaced stay beside the store.** `klatch admin restore` keeps each store it replaces as
+  `rooms.db.before-restore` (then `-2` and so on), or `rooms.db.damaged` for one that did not open, and klatch never
+  removes them (#2365, #2366). They are copies like a backup: a later key rotation, label seal, scrub or retention run
+  does not change them. Delete them yourself once you do not need to go back. At 100 of one kind a restore asks for room.
 - **Label names that share a key name.** A label's key is kept under a name made from the label, with characters
   outside letters, digits, `-` and `_` folded to `_`, so `a.b` and `a_b` would share one key, and rotating a label
   keeps its new key under `<name>-next`, which is the key name of a label called `<name>-next`. klatch refuses to seal
