@@ -119,7 +119,9 @@ class Sink:
 
     def feed_event(self, event, payload, state):
         if self.feed:
-            self.feed.offer(FEED.events(event, payload, state, clean))
+            # a green line kept after a failed post (#2542) waits while its head is no longer green
+            self.feed.offer(FEED.events(event, payload, state, clean),
+                            lambda key: state.is_green(key[1], key[3]))
 
     def log(self, severity, text):
         """One line in gh-watch.log, never posted to the room (the watcher's own state, not a GitHub event)."""

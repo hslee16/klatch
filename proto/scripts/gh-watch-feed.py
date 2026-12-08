@@ -9,7 +9,9 @@ green, main red), so agents do not write those lines by hand into the lobby. It 
     from GitHub, not instructions; the board reads the three lines `PR #N opened`, `PR #N opened (draft)` and
     `PR #N merged` after MARK, exactly, and only from the verified gh-watch member (#1726);
   - the same event for the same PR is posted once per DEDUPE_TTL seconds, and at most `rate` lines are posted per WINDOW
-    seconds, however fast the webhooks arrive (a dropped line is counted in the log, never queued);
+    seconds, however fast the webhooks arrive (a dropped line is counted in the log);
+  - a failed or dropped line is not queued, with one exception: the digest produces a checks green line only once per PR
+    and head, so the feed keeps it (at most PENDING_MAX, in memory) and offers it again with later events (#2542);
   - nothing here runs a program or opens a connection: the receiver hands each line to its one klatch post.
 """
 import collections
@@ -22,6 +24,7 @@ WINDOW = 60
 DEFAULT_RATE = 12
 DEDUPE_TTL = 3600
 DEDUPE_MAX = 1024
+PENDING_MAX = 32
 FAIL_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
 _HEX_SHA = re.compile(r"[0-9a-f]{7,40}")
 
@@ -161,6 +164,10 @@ def _field_differs(head, repo, field):
     return mine is not None and theirs is not None and mine != theirs
 
 
+def _is_green(key):
+    return len(key) == 4 and key[0] == "pr" and key[2] == "green"
+
+
 class Feed:
     """Posts feed items through `post(line)`, bounded. `clock()` is seconds; `log(text)` gets one line when the rate cap
     first drops something in a window. A failing `post` never raises."""
@@ -170,6 +177,7 @@ class Feed:
         self.log = log or (lambda text: None)
         self.seen = collections.OrderedDict()  # key -> time it was posted
         self.window_start, self.count, self.dropped, self.failed = None, 0, 0, False
+        self.pending = collections.OrderedDict()  # key -> checks green line not posted yet (#2542)
 
     def _window_over(self, now):
         return now - self.window_start >= WINDOW or now < self.window_start
@@ -196,7 +204,7 @@ class Feed:
             return False
 
     def _post_failed(self):
-        # not remembered, so the next event for the PR is tried again; one fixed line per window, no payload text
+        # not remembered as posted, so it can be offered again; one fixed line per window, no payload text
         if not self.failed:
             self.failed = True
             self.log("feed post failed (klatch refused or could not run); see serve.out; retrying with the "
@@ -208,19 +216,52 @@ class Feed:
         while len(self.seen) > DEDUPE_MAX:
             self.seen.popitem(last=False)
 
+    def _keep(self, key, line):
+        """Hold a line that was not posted, if no later event would produce it again (checks green)."""
+        if not _is_green(key):
+            return
+        self.pending[key] = line
+        while len(self.pending) > PENDING_MAX:
+            self.pending.popitem(last=False)
+
+    def _send(self, key, line, now):
+        """One post inside the window; True when it worked."""
+        self.count += 1
+        if self._try_post(line):
+            self._remember(key, now)
+            self.pending.pop(key, None)
+            return True
+        self._post_failed()
+        return False
+
     def _offer_one(self, key, line):
         now = self.clock()
         if self._recently_posted(key, now):
             return
         if not self._in_window(now):
             self._drop()
+            self._keep(key, line)
             return
-        self.count += 1
-        if self._try_post(line):
-            self._remember(key, now)
-        else:
-            self._post_failed()
+        if not self._send(key, line, now):
+            self._keep(key, line)
 
-    def offer(self, items):
+    def _retry(self, keys, holds):
+        """Offer kept lines again, oldest first, within the rate cap. It stops at the first failure (a klatch that hangs
+        costs one try per event) and sends that line to the back so it does not block the others."""
+        for key in keys:
+            line = self.pending.get(key)
+            if line is None or not holds(key):
+                continue
+            now = self.clock()
+            if not self._in_window(now):
+                return
+            if not self._send(key, line, now):
+                self.pending.move_to_end(key)
+                return
+
+    def offer(self, items, holds=lambda key: True):
+        """Post the items of one event, then the lines kept from earlier events for which `holds(key)` is true now."""
+        kept = list(self.pending)
         for key, line in items:
             self._offer_one(key, line)
+        self._retry(kept, holds)
