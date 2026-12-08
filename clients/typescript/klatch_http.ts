@@ -24,6 +24,9 @@ export type HttpTarget = { host: string; port: number; member: string; token: st
 /** How long an HTTP session waits to connect and how hard it tries to reopen a stream. */
 export type HttpPatience = { connectTimeoutMs: number; reconnectAttempts: number; reconnectDelayMs: number };
 
+/** How long `close()` waits for the lines still queued to be posted: the 10 seconds it allows the other transports. */
+const CLOSE_TIMEOUT_MS = 10_000;
+
 /** What an event ends with: its frame line, and whether it is the hello of a session. */
 type FinishedEvent = { frame: string; hello: boolean };
 
@@ -97,13 +100,15 @@ function sessionOf(res: IncomingMessage): string {
  * frame line exactly. Each written line is a `POST /v1/frames` with that header, in order; the answer comes on the
  * stream, as on the daemon's connection. A stream that ends without `shut()` (the server went away, a reset) is reopened,
  * the `hello` of the new session is dropped, and every subscribed room is resubscribed from the last `seq` seen in it,
- * so the caller sees no gap and no repeat. */
+ * so the caller sees no gap and no repeat. `drainAndShut()` posts what is queued before it ends the session (#2472). */
 export class HttpTransport {
   readonly input = new PassThrough({ encoding: "utf8" });
   readonly output: Writable;
   stream: IncomingMessage | null = null;
   closed = false;
-  private closing = new AbortController(); // aborted by `shut()`: ends a stream being opened and a wait to reopen one
+  closeTimeoutMs = CLOSE_TIMEOUT_MS;
+  private queued: Promise<void> = Promise.resolve(); // settles once every line written so far was posted or reported
+  private closing = new AbortController(); // aborted by `shut()`: ends the requests and a wait to reopen the stream
   private session = "";
   private ready: Promise<void> = Promise.resolve();
   private subs = new Map<string, number>(); // room -> the from_seq to resume from
@@ -121,13 +126,12 @@ export class HttpTransport {
     this.target = target;
     this.patience = patience;
     this.onSendError = onSendError;
-    let chain: Promise<void> = Promise.resolve();
     this.output = new Writable({
       write: (chunk, _enc, cb) => {
         const text = String(chunk);
         this.noteSent(text);
         // posts go out in order; a failed one is reported with the id of the request it held, if it held one (#2415)
-        chain = chain.then(() => this.post(text)).catch((e) => this.sendFailed(e as Error, requestId(text)));
+        this.queued = this.queued.then(() => this.post(text)).catch((e) => this.sendFailed(e as Error, requestId(text)));
         cb();
       },
     });
@@ -195,8 +199,8 @@ export class HttpTransport {
     let fail!: (e: Error) => void;
     this.ready = new Promise<void>((res, rej) => ((release = res), (fail = rej)));
     this.ready.catch(() => {});
-    for (let attempt = 1; attempt <= this.patience.reconnectAttempts; attempt++) {
-      if (this.closed) return;
+    // a shut ends the loop and falls through to `fail`, so a post waiting for the new session is not left waiting
+    for (let attempt = 1; attempt <= this.patience.reconnectAttempts && !this.closed; attempt++) {
       try {
         await this.open(true);
         release();
@@ -282,6 +286,7 @@ export class HttpTransport {
           path: "/v1/frames",
           method: "POST",
           headers: { ...this.headers(), "X-Klatch-Session": this.session, "Content-Type": "application/x-ndjson", "Content-Length": body.length },
+          signal: this.closing.signal,
         },
         (res) => {
           res.resume();
@@ -290,7 +295,7 @@ export class HttpTransport {
         },
       );
       req.setTimeout(this.patience.connectTimeoutMs, () => req.destroy(new Error("the server did not answer the post in time")));
-      req.on("error", reject);
+      req.on("error", (e) => reject(this.closed ? new Error("the session was closed before the server answered the post") : e));
       req.end(body);
     });
   }
@@ -315,7 +320,16 @@ export class HttpTransport {
     this.done(0);
   }
 
-  /** End the session: dropping the stream ends it on the server. A reconnect under way is ended too: the abort drops
+  /** Let the queued lines be posted, in order, then end the session. One still unsent after `closeTimeoutMs` is dropped
+   * and reported like any failed post (#2472). */
+  async drainAndShut() {
+    const deadline = setTimeout(() => this.shut(), this.closeTimeoutMs);
+    await this.queued;
+    clearTimeout(deadline);
+    this.shut();
+  }
+
+  /** End the session at once: dropping the stream ends it on the server. A reconnect under way is ended too: the abort drops
    * the stream request whether or not it was answered, so no new stream is taken (#2416). */
   shut() {
     if (this.closed) return;
