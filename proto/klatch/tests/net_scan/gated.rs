@@ -64,18 +64,20 @@ pub fn test_item_ranges(t: &[Tok]) -> Vec<(usize, usize)> {
 
 /// The text of a source file with the items a `#[cfg(test)]` gates blanked out, wherever they stand (#1833, #2465): what
 /// the tests of a module name is not what the shipped code does, but code that follows a test-only item is shipped. A line
-/// keeps its place (a blank line stands for a gated one), so line numbers are those of the file. A line that holds both a
-/// gated and a shipped token is kept.
+/// keeps its place (a blank line stands for a gated one), so line numbers are those of the file. A string literal holds
+/// every line it spans, not only the one where it opens (#2478). A line that holds both a gated and a shipped token (or a
+/// part of one) is kept. A comment is no token, so its lines stay: a caller that must not read them strips them first.
 pub fn shipped_code(text: &str) -> String {
     let tokens = tokenize(text);
     let ranges = test_item_ranges(&tokens);
     let mut has_shipped = std::collections::BTreeSet::new();
     let mut has_gated = std::collections::BTreeSet::new();
     for (k, tok) in tokens.iter().enumerate() {
+        let lines = tok.line..=last_line(tok);
         if ranges.iter().any(|&(first, last)| first <= k && k <= last) {
-            has_gated.insert(tok.line);
+            has_gated.extend(lines);
         } else {
-            has_shipped.insert(tok.line);
+            has_shipped.extend(lines);
         }
     }
     text.lines()
@@ -86,6 +88,15 @@ pub fn shipped_code(text: &str) -> String {
         })
         .collect::<Vec<&str>>()
         .join("\n")
+}
+
+/// The line where the token ends. Only a string literal spans lines: its quotes and hashes hold no newline, so the
+/// newlines of its text are those it spans.
+fn last_line(tok: &Tok) -> usize {
+    match &tok.kind {
+        Kind::Str(text) => tok.line + text.matches('\n').count(),
+        _ => tok.line,
+    }
 }
 
 /// Whether token `j` is strictly inside one of the `(open, close)` groups.

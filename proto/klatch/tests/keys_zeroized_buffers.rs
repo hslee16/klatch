@@ -107,3 +107,36 @@ fn test_code_and_comments_are_not_read() {
     }
     assert!(code.contains("fn b()"));
 }
+
+/// A `#[cfg(test)]` module holding a plain, a raw and a continued string literal over several lines.
+const MULTI_LINE_TEST_LITERALS: &str = "#[cfg(test)]\nmod tests {\n    const A: &str = \"\nread_secret\n\";\n    \
+    const B: &str = r#\"\nZeroizing\n\"#;\n    const C: &[u8] = b\"x\\\nstd::fs::read(\";\n}\nfn b() {}\n";
+
+#[test]
+fn the_later_lines_of_a_literal_in_test_code_are_not_read() {
+    let code = shipped(MULTI_LINE_TEST_LITERALS);
+    for n in ["read_secret", "Zeroizing", "std::fs::read("] {
+        assert!(!code.contains(n), "{n} was read: {code:?}");
+    }
+    assert!(code.contains("fn b()"));
+    assert_eq!(
+        code.lines().count(),
+        MULTI_LINE_TEST_LITERALS.lines().count()
+    );
+}
+
+#[test]
+fn the_later_lines_of_a_shipped_literal_are_still_read() {
+    let text = "const A: &str = \"\nread_secret\n\";\nconst B: &str = r\"\nZeroizing\";\n#[cfg(test)]\nfn t() {}\n";
+    let code = shipped(text);
+    assert!(
+        code.contains("read_secret") && code.contains("Zeroizing"),
+        "{code:?}"
+    );
+}
+
+#[test]
+fn a_line_where_a_test_literal_ends_and_shipped_code_follows_is_kept() {
+    let text = "#[cfg(test)]\nconst A: &str = \"\nend\"; fn late(p: &str) { std::fs::read(p); }\n";
+    assert!(shipped(text).contains("std::fs::read("));
+}

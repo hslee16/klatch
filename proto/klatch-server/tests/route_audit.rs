@@ -362,3 +362,14 @@ fn what_a_test_only_item_gates_or_a_comment_says_is_not_read() {
     assert!(routes_in(text).is_empty(), "{:?}", routes_in(text));
     assert!(forwarded_problems(text).is_empty());
 }
+
+#[test]
+fn the_later_lines_of_a_literal_in_test_code_are_not_read() {
+    // a route, a forwarded name and the call the counter's presence check looks for, all inside one test string (#2478)
+    let text = "#[cfg(test)]\nmod tests {\n    const S: &str = r#\"\n(\"GET\", \"/test\")\nprintln\n\
+                forwarded.note(head.headers.iter().map(|(n, _)| n.as_str()))\n\"#;\n}\n";
+    assert!(routes_in(text).is_empty(), "{:?}", routes_in(text));
+    assert!(forwarded_problems(text).is_empty());
+    let squeezed: String = non_test(text).split_whitespace().collect();
+    assert!(!squeezed.contains("forwarded.note("), "{squeezed}");
+}
