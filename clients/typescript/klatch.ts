@@ -87,6 +87,7 @@ export class Client {
   private frames: Frame[] = [];
   private waiters: Waiter[] = [];
   private nextId = 0;
+  private inFlight = new Map<string, string | null>(); // request id -> why its send failed, or null
   private pendingMessages: Message[] = [];
   private caughtUp = new Map<string, Frame>(); // room -> its latest caught_up frame, the latest to arrive last
   private replaying = new Set<string>(); // rooms subscribed whose caught_up has not arrived
@@ -188,7 +189,7 @@ export class Client {
         reconnectAttempts: options.reconnectAttempts ?? 5,
         reconnectDelayMs: options.reconnectDelayMs ?? 200,
       },
-      (e) => client?.push({ type: "_send_error", error: e.message }),
+      (e, id) => client?.sendFailed(id, e.message),
     );
     await transport.open(false);
     client = new Client(transport.input, transport.output, transport.exited, null);
@@ -219,6 +220,18 @@ export class Client {
     const w = this.waiters.shift();
     if (w) w(frame);
     else this.frames.push(frame);
+  }
+
+  /** A line could not be posted (HTTP). A request's failure is its own: it is kept for that request alone and every
+   * waiting call is woken to look, so nothing is left queued for a later one (#2415). An ack has no caller to tell, so
+   * it is a process warning (none once `close()` was called). */
+  private sendFailed(id: string | null, reason: string) {
+    if (id === null) {
+      if (!this.ended) process.emitWarning(`an ack was not delivered: ${reason}`, "KlatchAckWarning");
+    } else if (this.inFlight.has(id)) {
+      this.inFlight.set(id, reason);
+      for (const w of this.waiters.splice(0)) w({ type: "_send_error" });
+    }
   }
 
   /** No more frames will arrive: every call that is waiting is told, not only the first. */
@@ -273,14 +286,21 @@ export class Client {
     if (this.ended) throw new ProtocolError("the session is closed");
     const id = `c${++this.nextId}`;
     this.refusals = [];
-    this.send({ type: "request", id, method, params });
-    return await this.awaitResponse(id);
+    this.inFlight.set(id, null);
+    try {
+      this.send({ type: "request", id, method, params });
+      return await this.awaitResponse(id);
+    } finally {
+      this.inFlight.delete(id);
+    }
   }
 
   private async awaitResponse(id: string): Promise<Record<string, any>> {
     const deadline = Date.now() + this.requestTimeoutMs;
     for (;;) {
+      this.throwIfNotSent(id);
       const frame = await this.frame(Math.max(0, deadline - Date.now()));
+      this.throwIfNotSent(id);
       this.throwIfUnanswerable(frame);
       if (frame.type === "response" && frame.id === id) {
         return this.resultOf(frame);
@@ -289,11 +309,15 @@ export class Client {
     }
   }
 
+  private throwIfNotSent(id: string) {
+    const reason = this.inFlight.get(id);
+    if (typeof reason === "string") throw new ProtocolError(`the session is closed: ${reason}`);
+  }
+
   /** Throw when `frame` means the request will never be answered: the session ended or the deadline passed (null),
-   * the send failed, or the gateway refused the line (kept in `refusals` first). */
+   * or the gateway refused the line (kept in `refusals` first). */
   private throwIfUnanswerable(frame: Frame | null): asserts frame is Frame {
     if (frame === null) throw new ProtocolError("the gateway closed the session or did not answer");
-    if (frame.type === "_send_error") throw new ProtocolError(`the session is closed: ${frame.error}`);
     if (!refusesTheLine(frame)) return;
     this.refusals.push(frame);
     const reason = `the gateway could not read the request and will not answer it (${frame.reason ?? ""})`;
@@ -527,7 +551,8 @@ export class Client {
     this.replaying.delete(room);
   }
 
-  /** Acknowledge the room up to `seq`. Throws TypeError, sending nothing, for a `room` that is not a string without a lone
+  /** Acknowledge the room up to `seq`. An ack is never answered; over HTTP one whose post fails raises a process warning
+   * named `KlatchAckWarning`, and no later call fails for it. Throws TypeError, sending nothing, for a `room` that is not a string without a lone
    * surrogate, a `seq` that is not a safe non-negative integer, or a line over the gateway's limit: the gateway would
    * refuse such a line, an ack is never answered, and the refusal would look like the next request's (#1887). */
   ack(room: string, seq: number) {

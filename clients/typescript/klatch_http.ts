@@ -75,6 +75,14 @@ function* requestFrames(text: string): Generator<any> {
   }
 }
 
+/** The id of the request a written line holds, or null (an ack). */
+function requestId(line: string): string | null {
+  return requestFrames(line).next().value?.id ?? null;
+}
+
+/** What is told of a failed post: why, and the id of the request it held (null for an ack). */
+export type SendErrorHandler = (e: Error, requestId: string | null) => void;
+
 /** The session a stream response opens, or the error its status or headers call for. */
 function sessionOf(res: IncomingMessage): string {
   if (res.statusCode === 401) throw new ApiError("identity.refused", "the server refused the credential");
@@ -104,10 +112,10 @@ export class HttpTransport {
 
   private target: HttpTarget;
   private patience: HttpPatience;
-  private onSendError: (e: Error) => void;
+  private onSendError: SendErrorHandler;
 
   // plain fields, not parameter properties: the tests run with Node's type stripping, which does not support them
-  constructor(target: HttpTarget, patience: HttpPatience, onSendError: (e: Error) => void) {
+  constructor(target: HttpTarget, patience: HttpPatience, onSendError: SendErrorHandler) {
     this.target = target;
     this.patience = patience;
     this.onSendError = onSendError;
@@ -116,8 +124,8 @@ export class HttpTransport {
       write: (chunk, _enc, cb) => {
         const text = String(chunk);
         this.noteSent(text);
-        // posts go out in order; a failed one is reported as a send error, answered by the next request
-        chain = chain.then(() => this.post(text)).catch((e) => this.onSendError(e as Error));
+        // posts go out in order; a failed one is reported with the id of the request it held, if it held one (#2415)
+        chain = chain.then(() => this.post(text)).catch((e) => this.onSendError(e as Error, requestId(text)));
         cb();
       },
     });

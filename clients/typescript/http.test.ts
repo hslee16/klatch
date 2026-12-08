@@ -49,6 +49,8 @@ class FakeServer {
   sessions = new Map<string, Session>();
   requests: Recorded[] = [];
   postsRefused = 0;
+  /** A post holding a frame this answers true for is answered 500 and not handled. */
+  fails: (frame: any) => boolean = () => false;
   opened = 0;
   port = 0;
   private http: Server;
@@ -104,7 +106,9 @@ class FakeServer {
       this.postsRefused--;
       return this.reply(res, 429, "the session is busy; retry");
     }
-    for (const line of body.split("\n").filter((l) => l.trim())) this.handle(session, JSON.parse(line));
+    const frames = body.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+    if (frames.some((f) => this.fails(f))) return this.reply(res, 500, "failed");
+    for (const f of frames) this.handle(session, f);
     this.reply(res, 202);
   }
 
@@ -291,6 +295,70 @@ describe("klatch client over HTTP and server-sent events", () => {
     assert.equal((await c.post("lobby", "x")).seq, 1);
     server.sessions.clear();
     await assert.rejects(c.post("lobby", "y"), ProtocolError);
+  });
+
+  /** The process warnings of type `KlatchAckWarning` raised while `body` runs. */
+  async function ackWarnings(body: (seen: Error[]) => Promise<void>): Promise<void> {
+    const seen: Error[] = [];
+    const note = (w: Error) => void (w.name === "KlatchAckWarning" && seen.push(w));
+    process.on("warning", note);
+    try {
+      await body(seen);
+    } finally {
+      process.off("warning", note);
+    }
+  }
+
+  // The posts go out one at a time, so the ack has failed before the next request's line is even sent (#2415).
+  it("does not fail the next request with an ack the server refused", async () => {
+    const c = await connect();
+    server.fails = (f) => f.type === "ack";
+    c.ack("lobby", 5);
+    assert.equal((await c.post("lobby", "x")).seq, 1);
+    assert.equal((await c.post("lobby", "y")).seq, 2);
+  });
+
+  it("reports an ack that failed while nothing was waiting as a warning, and the next request is unharmed", async () => {
+    const c = await connect();
+    server.fails = (f) => f.type === "ack";
+    await ackWarnings(async (seen) => {
+      c.ack("lobby", 5);
+      await until(() => seen.length === 1);
+      assert.match(seen[0].message, /ack.*500/);
+      assert.equal((await c.post("lobby", "x")).seq, 1);
+    });
+  });
+
+  it("raises no warning for an ack that close() overtook", async () => {
+    const c = await connect();
+    await ackWarnings(async (seen) => {
+      c.ack("lobby", 5);
+      await c.close();
+      await sleep(50);
+      assert.equal(seen.length, 0);
+    });
+  });
+
+  it("gives a failed send to its own request, though another call has waited longer", async () => {
+    const c = await connect();
+    c.requestTimeoutMs = WAIT;
+    await c.subscribe("lobby", 0);
+    await c.collect(true, WAIT);
+    server.fails = (f) => f.method === "post";
+    const waiting = c.nextMessage(WAIT); // the older waiter
+    await assert.rejects(c.post("lobby", "x"), (e: Error) => e instanceof ProtocolError && /answered 500/.test(e.message));
+    server.say("lobby", "one");
+    assert.equal((await waiting)?.body, "one");
+  });
+
+  it("fails only the request whose send failed when two are in flight", async () => {
+    const c = await connect();
+    c.requestTimeoutMs = WAIT;
+    server.fails = (f) => f.params?.body === "bad";
+    const bad = c.post("lobby", "bad");
+    const good = c.post("lobby", "good");
+    await assert.rejects(bad, /answered 500/);
+    assert.equal((await good).seq, 1);
   });
 
   it("answers identity.refused for a bad credential and never repeats the token", async () => {
