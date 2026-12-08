@@ -48,6 +48,21 @@ impl SqliteStore {
         out
     }
 
+    /// Run `record` as one write transaction only when `due`, a read, finds something to record (#128, #2383): a
+    /// report with nothing to tell must not queue behind writers. `due` runs on a snapshot, so `record` decides again
+    /// under the lock. Inside a transaction there is no lock to spare, and `record` joins it.
+    pub(super) fn record_when_due<T: Default>(
+        &self,
+        due: impl FnOnce() -> Result<bool>,
+        record: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let joined = !self.conn.is_autocommit() && self.owns_txn.get();
+        if !joined && !self.snapshot(due)? {
+            return Ok(T::default());
+        }
+        self.immediate(record)
+    }
+
     /// A member that is active keeps each live claim in the room alive for the ttl that claim was made with, counted
     /// from now, so a claim does not lapse mid-task (#494). Never a floor: a 60 s claim stays 60 s. It never shortens
     /// a lease (a liveness lease or a park may have stretched it), never revives a lapsed claim, leaves `ask:`

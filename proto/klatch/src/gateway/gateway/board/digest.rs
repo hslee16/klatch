@@ -152,11 +152,9 @@ impl<S: Store> Gateway<S> {
         };
         let changes = self.store.claim_changes(&room, &who.member, now)?;
         let stale_after = self.settings_of(&room)?.stale_secs;
-        let stale = self
+        let reports = self
             .store
-            .stale_asks(Seat::new(&room, &who.member), now, stale_after)?;
-        let escalated = self.store.escalated_asks(&room, &who.member, now)?;
-        let lapsed = self.store.lapsed_asks(&room, &who.member, now)?;
+            .ask_reports(Seat::new(&room, &who.member), now, stale_after)?;
         let aged = self.store.claim_ages(&room, &who.member, now)?;
         let cycles = self.store.deadlock_notices(&room, &who.member, now)?;
         // a note that holds is said once and again only when it changes (#1417); a session start says it again
@@ -186,10 +184,10 @@ impl<S: Store> Gateway<S> {
             ranks,
             claims: changes.added,
             released: changes.released,
-            stale,
+            stale: reports.stale,
             backlog,
-            escalated,
-            lapsed,
+            escalated: reports.escalated,
+            lapsed: reports.lapsed,
             aged,
             cycles,
             asks_notes,

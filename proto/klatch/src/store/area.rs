@@ -27,7 +27,7 @@ pub(crate) fn unsupported<T>(what: &str) -> crate::domain::Result<T> {
 
 #[cfg(test)]
 pub use crate::domain::{MAX_AUDIT_TARGET, TRUNCATED};
-pub use asks::AskStore;
+pub use asks::{AskReports, AskStore};
 pub use claims::ClaimStore;
 pub use credentials::CredentialStore;
 pub use members::{MemberStore, NoteKind};

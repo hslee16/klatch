@@ -185,40 +185,51 @@ impl SqliteStore {
         room: &str,
         member: &str,
     ) -> Result<Vec<QueuedReview>> {
-        self.immediate(|| {
-            let rows = self.rows(NOTICE_SQL, params![room, member], |r| {
-                let q = QueuedReview {
-                    id: r.get(0)?,
-                    room: r.get(1)?,
-                    seq: r.get(2)?,
-                    to_label: r.get(3)?,
-                    reason: r.get(4)?,
-                    ts: r.get(5)?,
-                    to_room: r.get(6)?,
-                    requester: r.get(7)?,
-                    verdict: r.get(8)?,
-                    detail: r.get(9)?,
-                    redacted: r.get(10)?,
-                    applied: r.get(11)?,
-                };
-                Ok((q, r.get::<_, i64>(12)?))
-            })?;
-            let mut out = Vec::new();
-            for (q, told) in rows {
-                let stage = if q.verdict == "deny" || !q.applied.is_empty() {
-                    2
-                } else {
-                    1
-                };
-                if stage > told {
+        self.record_when_due(
+            || Ok(!self.untold_crossings(room, member)?.is_empty()),
+            || {
+                let mut out = Vec::new();
+                for (q, stage) in self.untold_crossings(room, member)? {
                     self.exec(
                         "UPDATE review_queue SET told=?2 WHERE id=?1",
                         params![q.id, stage],
                     )?;
                     out.push(q);
                 }
-            }
-            Ok(out)
-        })
+                Ok(out)
+            },
+        )
+    }
+
+    /// The crossings `crossing_notice_rows` would tell, each with the stage it would mark. A read.
+    fn untold_crossings(&self, room: &str, member: &str) -> Result<Vec<(QueuedReview, i64)>> {
+        let rows = self.rows(NOTICE_SQL, params![room, member], |r| {
+            let q = QueuedReview {
+                id: r.get(0)?,
+                room: r.get(1)?,
+                seq: r.get(2)?,
+                to_label: r.get(3)?,
+                reason: r.get(4)?,
+                ts: r.get(5)?,
+                to_room: r.get(6)?,
+                requester: r.get(7)?,
+                verdict: r.get(8)?,
+                detail: r.get(9)?,
+                redacted: r.get(10)?,
+                applied: r.get(11)?,
+            };
+            Ok((q, r.get::<_, i64>(12)?))
+        })?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(q, told)| {
+                let stage = if q.verdict == "deny" || !q.applied.is_empty() {
+                    2
+                } else {
+                    1
+                };
+                (stage > told).then_some((q, stage))
+            })
+            .collect())
     }
 }
