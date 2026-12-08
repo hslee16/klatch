@@ -112,12 +112,19 @@ impl<S: Store> Gateway<S> {
     }
 
     /// Record the reviewer's verdict (allow, redact or deny) on a waiting item. It is final: only a waiting item
-    /// takes a verdict, so a deny cannot be overridden, and a deferral is not a verdict. One that loses to a verdict
+    /// takes a verdict, so a deny cannot be overridden, and a deferral is not a verdict, nor is a redaction that is
+    /// empty or only whitespace (#2512): the item stays waiting. One that loses to a verdict
     /// recorded meanwhile answers as a missing id and is not audited (#2345).
     pub fn review_verdict(&self, who: &Principal, id: i64, verdict: &Verdict) -> Result<()> {
         self.admit_review(who, &Operation::ReviewVerdict { id })?;
         if *verdict == Verdict::Defer {
             return Err(Error::Invalid("a verdict is allow, redact or deny".into()));
+        }
+        if verdict.is_blank_redaction() {
+            return Err(Error::Invalid(
+                "a redaction cannot be empty: give the text to release in its place, or deny"
+                    .into(),
+            ));
         }
         let waiting = self.store.pending_reviews(usize::MAX >> 1)?;
         // an item in a room the reviewer cannot read, source or target, answers exactly as a missing id does: a

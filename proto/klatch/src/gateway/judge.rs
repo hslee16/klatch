@@ -101,7 +101,12 @@ fn drain_one<S: Store>(
     let (verdict, detail, note) = match load_item(store, q)? {
         Some(item) => {
             let (verdict, note) = judge.judge_noted(&item);
-            (verdict, String::new(), note)
+            // bad output from any judge decides nothing: the item stays queued for the reviewer (#2512)
+            if verdict.is_blank_redaction() {
+                (Verdict::Defer, String::new(), None)
+            } else {
+                (verdict, String::new(), note)
+            }
         }
         None => (
             Verdict::Deny("message missing".into()),
@@ -506,6 +511,25 @@ mod tests {
         );
         s.set_review_flag(id, "late").unwrap();
         assert_eq!(s.reviews(10).unwrap()[0].detail, "by r: no");
+    }
+
+    #[test]
+    fn a_blank_redaction_from_a_judge_decides_nothing_and_the_item_stays_queued() {
+        // #2512: any judge, whatever it is built on
+        for blank in ["", " \n\t"] {
+            let s = queued();
+            let out = drain(&s, &Says(Verdict::Redact(blank.into())), 10).unwrap();
+            assert_eq!(
+                out,
+                Drained {
+                    deferred: 1,
+                    ..Drained::default()
+                },
+                "{blank:?}"
+            );
+            assert_eq!(s.pending_reviews(10).unwrap().len(), 1, "{blank:?}");
+            assert!(s.audit_log(10).unwrap().is_empty(), "{blank:?}");
+        }
     }
 
     /// Says `then`, but first has a reviewer's verdict land on the item, as one arriving during a slow call does.

@@ -215,6 +215,11 @@ impl<S: Store> Gateway<S> {
         let Some(text) = self.text_to_release(q)? else {
             return stopped_by("gone");
         };
+        // a release writes to the store directly, so the rule a post applies to its body is applied here (#145). No
+        // verdict records such a redaction now; one already recorded is blocked, not posted (#2512)
+        if text.trim().is_empty() {
+            return stopped_by("empty");
+        }
         let asker = Principal::unattributed(&q.requester);
         // the floors come first, so a hit is noticed whoever asked; it pauses the target only if the requester could
         // still post there (#2337)
@@ -369,6 +374,10 @@ fn status_of(q: &QueuedReview) -> (&'static str, &'static str) {
             "the text carries a planted marker that must not leave its room (canary)",
         ),
         (_, _, Some("gone")) => ("blocked", "the message is no longer there to copy (gone)"),
+        (_, _, Some("empty")) => (
+            "blocked",
+            "the redaction left nothing to post (empty); ask again",
+        ),
         (_, _, Some("sealed-text")) => (
             "blocked",
             "the text starts with the marker of sealed text, which a room that is not sealed cannot keep (sealed-text); reword it and ask again",
