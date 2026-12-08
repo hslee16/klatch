@@ -86,6 +86,12 @@ fn second_half() -> Vec<Scenario> {
             run: no_session_id,
         },
         Scenario {
+            name: "a_hook_with_cut_input_never_acts_as_the_session_above_it",
+            origin: "#2384, #284",
+            layer: "fault",
+            run: cut_input_spares_parent,
+        },
+        Scenario {
             name: "session_end_with_no_record_and_no_memory_does_nothing",
             origin: "#284, #285",
             layer: "fault",
@@ -359,6 +365,24 @@ fn no_session_id(w: &World) -> Res {
         &s.hook_without_id("SessionStart")?,
         "joined lobby as solo",
         "the walk still finds the session",
+    )?;
+    Ok(vec![])
+}
+
+fn cut_input_spares_parent(w: &World) -> Res {
+    let h = FakeHarness::new(w)?;
+    let parent = h.start("parent-sid-0001", "par")?;
+    parent.hook("SessionStart")?;
+    let child = parent.spawn_child("child-sid-0002", "kid")?;
+    child.hook("SessionStart")?;
+    child.drop_record();
+    // The input is cut before it names a session, so the walk up the tree would reach the parent.
+    child
+        .run("printf '{\"cut' | \"$KLATCH\" --discover hook --event SessionEnd > /dev/null 2>&1")?;
+    lacks(
+        &who_line(w, "par")?,
+        "status: done",
+        "the parent must not be marked done",
     )?;
     Ok(vec![])
 }

@@ -183,6 +183,7 @@ mod briefing_tests {
             stdin_session: None,
             discovered: false,
             stdin: None,
+            unreadable: None,
         };
         let args = HookArgs {
             event: Some("SessionStart".into()),

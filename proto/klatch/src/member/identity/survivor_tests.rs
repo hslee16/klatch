@@ -294,6 +294,7 @@ fn caller_of(member: &str, session: Option<Found>) -> Caller {
         session_dir: None,
         stdin_session: None,
         stdin: None,
+        unreadable_input: None,
         claude_code: false,
         codex_session: None,
     }

@@ -2,6 +2,7 @@
 
 use super::machine_status::background_counts;
 use super::*;
+use klatch::member::Unreadable;
 
 /// Hooks and the agent roles; every other command was handled before dispatch.
 pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
@@ -202,6 +203,10 @@ pub(super) fn note_permission_mode(ctx: &Ctx) {
 pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     let t = ctx.t;
     if args.is("SessionEnd") {
+        // nothing is told to a session that is over; the log gets the line (#2384)
+        if let Some(why) = ctx.unreadable {
+            eprintln!("klatch: {}", why.why());
+        }
         return session_end(
             t,
             super::checkpoint::end_reason(ctx.stdin, args.checkpoint),
@@ -210,6 +215,11 @@ pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     }
     note_permission_mode(ctx);
     if args.is("PreToolUse") {
+        // there is no tool call to judge: the call goes ahead, as it always has, and both PreToolUse hooks say so
+        if let Some(why) = ctx.unreadable {
+            say_unchecked(ctx, why);
+            return Ok(());
+        }
         // its own entry: the warning (never a block); without the flag this is the blocking hook, unchanged
         if args.pre_edit_warn {
             return pre_edit(ctx, args.pre_edit_claims);
@@ -224,6 +234,7 @@ pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
         if let Some(json) = json {
             print!("{json}");
         }
+        tell_human_unread(ctx, "SubagentStop");
         return Ok(());
     }
     // A tool call made by a subagent fires this hook as the parent session, whose member did not make the call. The
@@ -235,16 +246,48 @@ pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     let passive = note_activity(ctx, args);
     if args.is("Stop") {
         stop_hook(ctx, args);
+        tell_human_unread(ctx, "Stop");
         return Ok(());
     }
     // Any other hook is a sign of life: it ends a park.
     let _ = t.sign_of_life();
-    let (mut text, notice) = hook_text(ctx, args)?;
+    let (mut text, mut notice) = hook_text(ctx, args)?;
     if let Some(line) = passive {
         append_line(&mut text, &line);
     }
+    if let Some(why) = ctx.unreadable {
+        let line = unread_line(why);
+        append_line(&mut text, &line);
+        append_line(notice.get_or_insert_default(), &line);
+    }
     print_hook(ctx, args, &text, notice.as_deref());
     Ok(())
+}
+
+/// The one line for a hook whose input could not be read (#2384). It carries nothing from the input.
+fn unread_line(why: Unreadable) -> String {
+    format!(
+        "[klatch] could not read the hook input ({}); what this hook takes from it was skipped",
+        why.why()
+    )
+}
+
+/// `PreToolUse` with no readable input: say that the call was not checked. It is allowed, as before.
+fn say_unchecked(ctx: &Ctx, why: Unreadable) {
+    let line = format!(
+        "[klatch] could not check claims ({}); this call was not checked against other members' claims",
+        why.why()
+    );
+    let _ = ctx.t.record_hook_run("PreToolUse", line.len());
+    print!("{}", hook_output_json("PreToolUse", &line, Some(&line)));
+}
+
+/// The end of a turn adds nothing to the context, so an unread input is told to the human only. With an unread input
+/// the stop warning has no counts and prints nothing, so this is the hook's one object.
+fn tell_human_unread(ctx: &Ctx, event: &str) {
+    if let Some(why) = ctx.unreadable {
+        print!("{}", hook_output_json(event, "", Some(&unread_line(why))));
+    }
 }
 
 fn append_line(text: &mut String, line: &str) {

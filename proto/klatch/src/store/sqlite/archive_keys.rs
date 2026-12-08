@@ -100,6 +100,53 @@ fn plan_archive(
     Ok(plan)
 }
 
+/// What the archive files hold of one label, as far as one key goes.
+#[derive(Default)]
+pub struct ArchivedOpens {
+    /// Sealed texts of the label in the files that could be read.
+    pub sealed: usize,
+    /// How many of them the key opens.
+    pub opened: usize,
+    /// The files that could not be read, each named with why.
+    pub unread: Vec<String>,
+}
+
+/// How many sealed texts of `label` the archive files of `dir` hold and how many `key` opens, changing nothing. A
+/// file that cannot be read is listed, not an error: another file may still answer.
+pub fn archived_label_opens(
+    dir: &Path,
+    store_key: &Key,
+    label: &str,
+    key: &Key,
+) -> Result<ArchivedOpens> {
+    let mut seen = ArchivedOpens::default();
+    for path in archive_files(dir)? {
+        let rows = open_archive(&path, store_key, false)
+            .map_err(|e| e.to_string())
+            .and_then(|c| archived_rows(&c, label).map_err(|e| e.to_string()));
+        let rows = match rows {
+            Ok(rows) => rows,
+            Err(e) => {
+                let why = crate::domain::shown(e);
+                seen.unread.push(format!("{}: {why}", shown_path(&path)));
+                continue;
+            }
+        };
+        for row in rows {
+            for (field, text) in [("body", &row.body), ("payload", &row.payload)] {
+                let Some(text) = text.as_deref().filter(|t| crate::keys::is_sealed_text(t)) else {
+                    continue;
+                };
+                let ctx = super::SqliteStore::sealed_context(&row.mid, label, field);
+                seen.sealed += 1;
+                seen.opened +=
+                    usize::from(crate::keys::reveal_text(key, ctx.as_bytes(), text).is_ok());
+            }
+        }
+    }
+    Ok(seen)
+}
+
 /// The archive files that hold texts of `label` still under `old` (a file with none, or already moved, is not
 /// listed). An error naming every file that cannot be checked or holds a text neither key opens; nothing is
 /// changed, so the caller can refuse a rotation before it stores the new key.
