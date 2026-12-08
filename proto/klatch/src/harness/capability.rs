@@ -6,8 +6,9 @@
 //! Nothing is written. No environment is read, except that a debug build with `KLATCH_TEST_SEAMS` set reads the probe's
 //! time limit (`KLATCH_TEST_PROBE_PATIENCE_MS`), so a test fixes the limit instead of racing the production one (#1866).
 
+use std::io::Read;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A harness version, compared field by field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -174,7 +175,7 @@ pub fn probe_claude_version() -> Option<String> {
 
 /// `probe_claude_version`, with the reason when there is no answer.
 pub fn probe_claude() -> ClaudeProbe {
-    probe_with(|| crate::sync::within(patience(), version_of).unwrap_or(ClaudeProbe::Silent))
+    probe_with(|| version_of(&mut Command::new("claude"), patience()))
 }
 
 /// The pause between the first try and the one retry.
@@ -205,34 +206,74 @@ fn probe_with(attempt: impl Fn() -> ClaudeProbe) -> ClaudeProbe {
 const BUSY_LIMIT: Duration = Duration::from_secs(3);
 const BUSY_PAUSE: Duration = Duration::from_millis(10);
 
-/// Run `claude --version` and say what came of it. A `claude` that is "busy" (ETXTBSY, `ExecutableFileBusy`: some
-/// process holds the file open for writing, as a sibling's fork does for an instant after a script is written, or an
-/// updater does while it replaces `claude`; Linux does this, macOS does not) is tried again for up to `BUSY_LIMIT`:
-/// that state passes on its own, and giving up on it read a harness that was there as unknown. Any other failure to run
-/// is reported at once, with its reason.
-fn version_of() -> ClaudeProbe {
-    let started = std::time::Instant::now();
-    loop {
-        let run = Command::new("claude")
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output();
-        return match run {
+/// The pause between two looks at whether the child has ended.
+const POLL: Duration = Duration::from_millis(10);
+
+/// The most of an answer that is read. A version is a few dozen bytes.
+const ANSWER_CAP: u64 = 64 * 1024;
+
+/// Run `claude --version` once, for at most `limit`, and say what came of it. A child that is still running at the
+/// limit is killed and reaped before this returns, so a try that got no answer leaves no process behind, in a command
+/// that ends or in a daemon that does not (#2385). What the child itself started is not killed; the read of its output
+/// gives up at the same limit, so such a process cannot stretch it.
+///
+/// A program that is "busy" (ETXTBSY, `ExecutableFileBusy`: some process holds the file open for writing, as a
+/// sibling's fork does for an instant after a script is written, or an updater does while it replaces `claude`; Linux
+/// does this, macOS does not) is tried again for up to `BUSY_LIMIT`: that state passes on its own, and giving up on it
+/// read a harness that was there as unknown. Any other failure to run is reported at once, with its reason.
+fn version_of(claude: &mut Command, limit: Duration) -> ClaudeProbe {
+    let started = Instant::now();
+    let deadline = started + limit;
+    claude
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = loop {
+        match claude.spawn() {
+            Ok(child) => break child,
             Err(e)
                 if e.kind() == std::io::ErrorKind::ExecutableFileBusy
-                    && started.elapsed() < BUSY_LIMIT =>
+                    && started.elapsed() < BUSY_LIMIT
+                    && Instant::now() < deadline =>
             {
                 std::thread::sleep(BUSY_PAUSE);
-                continue;
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => ClaudeProbe::Missing,
-            Err(e) => ClaudeProbe::Broken(e.to_string()),
-            Ok(o) if o.status.success() => {
-                ClaudeProbe::Answered(String::from_utf8_lossy(&o.stdout).into_owned())
-            }
-            Ok(o) => ClaudeProbe::Broken(format!("it exited with {}", o.status)),
-        };
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ClaudeProbe::Missing,
+            Err(e) => return ClaudeProbe::Broken(e.to_string()),
+        }
+    };
+    let (sender, output) = std::sync::mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        // detached: when something the child started keeps the pipe open, the thread ends when that does
+        std::thread::spawn(move || {
+            let mut answer = Vec::new();
+            let _ = stdout.take(ANSWER_CAP).read_to_end(&mut answer);
+            let _ = sender.send(answer);
+        });
+    }
+    let ended = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(POLL),
+            Ok(None) => break Err(ClaudeProbe::Silent),
+            Err(e) => break Err(ClaudeProbe::Broken(e.to_string())),
+        }
+    };
+    let status = match ended {
+        Ok(status) => status,
+        Err(none) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return none;
+        }
+    };
+    if !status.success() {
+        return ClaudeProbe::Broken(format!("it exited with {status}"));
+    }
+    match output.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(answer) => ClaudeProbe::Answered(String::from_utf8_lossy(&answer).into_owned()),
+        Err(_) => ClaudeProbe::Silent,
     }
 }
 
@@ -250,9 +291,46 @@ pub fn wake_support_here() -> Support {
     wake_support_of(&probe_claude())
 }
 
+/// How long a process that serves many callers keeps a measured version, so an update of `claude` shows within this.
+const KEPT_FOR: Duration = Duration::from_secs(60);
+
+/// The last measured version and when it was measured.
+struct Kept(std::sync::Mutex<Option<(Instant, Support)>>);
+
+impl Kept {
+    const fn new() -> Kept {
+        Kept(std::sync::Mutex::new(None))
+    }
+
+    /// The kept reading while it is younger than `keep`, else `probe`'s. Only a measured version is kept: a probe that
+    /// could not tell is run again next time. The lock is not held while the probe runs.
+    fn support(&self, keep: Duration, probe: impl FnOnce() -> ClaudeProbe) -> Support {
+        let lock = || self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, support)) = lock().as_ref()
+            && at.elapsed() < keep
+        {
+            return support.clone();
+        }
+        let support = wake_support_of(&probe());
+        if !matches!(support, Support::Unknown(_)) {
+            *lock() = Some((Instant::now(), support.clone()));
+        }
+        support
+    }
+}
+
+/// `wake_support_here` for a long-running server (#2385): a measured version is kept for a minute, so joins that come
+/// together do not each start `claude --version`. A command that runs once and ends has no use for it.
+pub fn wake_support_cached() -> Support {
+    static KEPT: Kept = Kept::new();
+    KEPT.support(KEPT_FOR, probe_claude)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::store::test_dir::TestDir;
 
     #[test]
     fn a_version_is_found_in_the_words_claude_prints() {
@@ -406,6 +484,57 @@ mod tests {
         assert_eq!(said(Duration::from_secs(5)), "5 seconds");
         assert_eq!(said(Duration::from_millis(150)), "150 ms");
         assert_eq!(said(Duration::from_millis(1500)), "1500 ms");
+    }
+
+    /// #2385: the child that ran out of time is gone, reaped included (the process table still lists a zombie). The
+    /// `claude` is a script found on the PATH of its own that the command is given.
+    #[cfg(unix)]
+    #[test]
+    fn a_try_that_runs_out_of_time_kills_and_reaps_its_child() {
+        use crate::harness::{Lookup, ProcessTable, PsTable};
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TestDir::new("probe");
+        let program = dir.join("claude");
+        std::fs::write(&program, "#!/bin/sh\necho $$ > \"$0.pid\"\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut claude = Command::new("claude");
+        claude.env("PATH", format!("{}:/usr/bin:/bin", dir.display()));
+        assert_eq!(
+            version_of(&mut claude, Duration::from_secs(5)),
+            ClaudeProbe::Silent
+        );
+        let pid = std::fs::read_to_string(dir.join("claude.pid")).unwrap();
+        assert_eq!(PsTable.lookup(pid.trim().parse().unwrap()), Lookup::Missing);
+    }
+
+    #[test]
+    fn a_measured_version_is_kept_and_no_answer_is_not() {
+        let calls = std::cell::Cell::new(0);
+        let ask = |kept: &Kept, keep, probe: ClaudeProbe| {
+            kept.support(keep, || {
+                calls.set(calls.get() + 1);
+                probe
+            })
+        };
+        let long = Duration::from_secs(3600);
+        let answer = || ClaudeProbe::Answered("2.1.325".into());
+        let kept = Kept::new();
+        for _ in 0..2 {
+            assert!(matches!(
+                ask(&kept, long, ClaudeProbe::Silent),
+                Support::Unknown(_)
+            ));
+        }
+        assert_eq!(calls.get(), 2, "no answer is asked for again");
+        let measured = Support::Supported(Version(2, 1, 325));
+        assert_eq!(ask(&kept, long, answer()), measured);
+        assert_eq!(ask(&kept, long, ClaudeProbe::Missing), measured);
+        assert_eq!(calls.get(), 3, "the kept version is not probed again");
+        assert!(matches!(
+            ask(&kept, Duration::ZERO, ClaudeProbe::Missing),
+            Support::Unknown(_)
+        ));
+        assert_eq!(calls.get(), 4, "an old reading is measured again");
     }
 
     #[test]
