@@ -160,7 +160,8 @@ if cargo deny --version > /dev/null 2>&1; then
 else
   n=$((n + 1)); printf '[%d/%d] %-34s skipped (cargo-deny is not installed; CI runs it)\n' "$n" "$total" "cargo deny"
 fi
-step "test-clock build tests"       no    "$proto" cargo test -p klatch --features test-clock --test no_plaintext --locked
+# The tests that need the test-clock build come from release/test-clock.list, the list CI runs too (#2447).
+step "test-clock build tests"       no    "$root" release/run-test-clock.sh
 step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" cargo test -p klatch --locked --test properties --test models --test crypto
 # Shuttle smoke (#406): 200 random schedules of each std-thread test, in its own target dir (so a cold first run builds
 # for about 40 s, then it is seconds). The long run and the mutation check are by hand: proto/scripts/shuttle

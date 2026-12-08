@@ -29,3 +29,5 @@ release/check-sigpipe.sh
 release/test-check-sigpipe.sh
 release/check-cheap-checks.sh
 release/test-check-cheap-checks.sh
+release/check-test-clock.sh
+release/test-check-test-clock.sh

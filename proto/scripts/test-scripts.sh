@@ -101,6 +101,17 @@ for pat in "fmt" "clippy" "test --workspace" "deny" "test-clock" "--test propert
 done
 if [ "$order_ok" -eq 1 ]; then ok "the steps run in order: fmt, clippy, tests, deny, test-clock, properties ($steps cargo calls)"; else bad "step order"; fi
 
+# every command of release/test-clock.list, the list CI runs too, is in the gate (#2447): it ran only one of three
+run_gate ""
+missing=0
+while IFS= read -r line; do
+  grep -qF -- "test -p klatch --features test-clock --locked $line |" "$work/log" || { missing=1; echo "    not run: $line"; }
+done < <(awk '/^(--test )/' "$repo/release/test-clock.list" 2> /dev/null)
+if [ "$missing" -eq 0 ] && grep -q -- "--test golden_admin_audit" "$work/log" && grep -q -- "--test worker .*a_credential_that_is_used" "$work/log" && grep -q -- "--test no_plaintext" "$work/log"; then ok "the gate runs every test-clock command CI runs (#2447)"; else bad "test-clock commands missing: $(grep test-clock "$work/log")"; fi
+if run_gate "--test golden_admin_audit"; then bad "the gate passed although the admin audit golden failed (#2447)"; else
+  if grep -q "FAILED at step 8: test-clock build tests" "$work/out" && ! grep -q "GATE PASSED" "$work/out"; then ok "a failing admin audit golden fails the gate at the test-clock step (#2447)"; else bad "golden step: $(tail -n 12 "$work/out")"; fi
+fi
+
 # the CI step "the client feature and the bare build compile on their own" is in the gate (#910): a module missing its
 # cfg attribute breaks only those builds, so a failure in either must fail the gate and say so
 for pat in "--features client" "--no-default-features --locked"; do
@@ -206,6 +217,7 @@ SH
 printf '#!/bin/sh\necho SHOULD-NOT-RUN >> "%s/ran"\nexit 0\n' "$work" > "$d/release/test-check-versions.sh"
 # the gate takes the release checks from release/cheap-checks.list through the shared runner (#2185)
 cp "$here/../../release/run-cheap-checks.sh" "$d/release/run-cheap-checks.sh"
+cp "$here/../../release/run-test-clock.sh" "$here/../../release/test-clock.list" "$d/release/"
 printf 'release/check-timeouts.sh\nrelease/check-versions.sh\nrelease/test-check-versions.sh\n' > "$d/release/cheap-checks.list"
 chmod +x "$d/proto/scripts/shuttle" "$d"/release/*.sh
 rm -f "$work/ran" "$work/gate.log"
@@ -227,6 +239,7 @@ printf '#!/bin/sh\nexit 0\n' > "$w/proto/scripts/shuttle"
 printf '#!/bin/sh\necho SLOW-START\n/bin/sleep 271 &\nwait\n' > "$w/release/check-timeouts.sh"
 printf '#!/bin/sh\necho SHOULD-NOT-RUN >> "%s/ran-slow"\nexit 0\n' "$work" > "$w/release/check-versions.sh"
 cp "$here/../../release/run-cheap-checks.sh" "$w/release/run-cheap-checks.sh"
+cp "$here/../../release/run-test-clock.sh" "$here/../../release/test-clock.list" "$w/release/"
 printf 'release/check-timeouts.sh\nrelease/check-versions.sh\n' > "$w/release/cheap-checks.list"
 chmod +x "$w/proto/scripts/shuttle" "$w"/release/*.sh
 rm -f "$work/ran-slow"
