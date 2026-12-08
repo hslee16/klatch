@@ -46,6 +46,21 @@ fn a_subagent_klatch_command_without_a_name_is_denied_with_the_fix_on_stderr() {
 }
 
 #[test]
+fn a_subagent_klatch_command_behind_a_wrapper_or_keyword_is_denied() {
+    let h = home();
+    for c in [
+        "timeout 60 klatch wait r",
+        "nice -n 5 klatch read r",
+        "for x in a b; do klatch read r; done",
+        "if klatch who r; then klatch post r hi; fi",
+        "eval \"klatch post r hi\"",
+    ] {
+        let o = pre(&h, &bash(Some("a1"), c));
+        assert_eq!(o.status.code(), Some(2), "{c}");
+    }
+}
+
+#[test]
 fn a_subagent_klatch_command_that_names_itself_is_untouched() {
     let h = home();
     for c in [
