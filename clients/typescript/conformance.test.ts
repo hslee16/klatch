@@ -262,6 +262,15 @@ describe(title, { skip }, () => {
     assert.deepEqual(await (await store.client("bob")).read("r"), []);
   });
 
+  it("an ack made after close is refused, and the message is given again (#2488)", async () => {
+    const [a, b] = [await store.client("alice"), await store.client("bob")];
+    await a.post("r", "one");
+    const [{ seq }] = await b.read("r", true); // a peek: only an ack moves the cursor
+    await b.close();
+    assert.throws(() => b.ack("r", seq), ProtocolError);
+    assert.deepEqual((await (await store.client("bob")).read("r")).map((m) => m.seq), [seq]);
+  });
+
   it("a refused claim is a waiter on the holder until the release", async () => {
     const [a, b] = [await store.client("alice"), await store.client("bob")];
     assert.deepEqual(await b.claimWaiters("r"), []);

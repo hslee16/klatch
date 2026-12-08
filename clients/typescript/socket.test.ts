@@ -540,6 +540,22 @@ describe("klatch client over the daemon's Unix socket", () => {
       await until(() => d.ended);
     });
 
+    it("refuses an ack made after it, as it refuses a request (#2488)", async () => {
+      const c = await Client.connectSocket(d.path);
+      await c.close();
+      assert.throws(() => c.ack("r", 1), (e: unknown) => e instanceof ProtocolError && e.message === "the session is closed");
+      assert.throws(() => c.ack("r", -1), TypeError); // an ack that could never be sent is still the caller's mistake
+    });
+
+    it("refuses an ack made while it is still waiting (#2488)", async () => {
+      const c = await Client.connectSocket(d.path);
+      const closing = c.close();
+      assert.throws(() => c.ack("r", 1), (e: unknown) => e instanceof ProtocolError && e.message === "the session is closed");
+      await closing;
+      await until(() => d.ended);
+      assert.deepEqual(d.frames().filter((f) => f.type === "ack"), []);
+    });
+
     it("answers 0 again when called twice", async () => {
       const c = await Client.connectSocket(d.path);
       assert.equal(await c.close(), 0);
@@ -585,6 +601,12 @@ describe("klatch client over a gateway process (stdio)", () => {
     assert.deepEqual([c.member, c.attribution, c.clearance], ["p-1", "session", "public"]);
     assert.deepEqual(await c.request("who", { room: "r" }), { method: "who", args: ["a", "b"] });
     assert.equal(await c.close(), 3);
+  });
+
+  it("refuses an ack made after close (#2488)", async () => {
+    const c = await Client.connect(process.execPath, {}, [script]);
+    await c.close();
+    assert.throws(() => c.ack("r", 1), (e: unknown) => e instanceof ProtocolError && e.message === "the session is closed");
   });
 
   it("answers the same exit code when close is called twice", async () => {

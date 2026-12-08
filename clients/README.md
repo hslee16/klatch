@@ -59,6 +59,9 @@ refusal frames); `post` (with optional label, kind and payload), `read` (with op
 resume from a sequence number, then messages, `caught_up` and live pushes, and `ack`; close, which ends the session by closing
 its input. A frame type or field the client does not know is ignored; a frame that is not `"v":1` is a protocol error.
 
+`ack` before you close. After `close`, `ack` raises `ProtocolError` in TypeScript (#2488) and in Python over stdio and a
+socket (over HTTP Python still posts it, #2493); the Rust client is consumed by `close`.
+
 Waiting for a message (`next_message`, `nextMessage` in TypeScript) answers nothing (`None`, `null`) on a timeout and only
 then: the room was quiet. Once the session has ended (the gateway or daemon went away, an HTTP stream could not be
 reopened, or you closed the client) and the messages already received are delivered, the Python and TypeScript clients
