@@ -42,6 +42,21 @@ expect_fail "a test-clock command in CI outside the list"; out_has "ci.yml"
 fresh; printf 'step x cargo test -p klatch --features test-clock --test alpha\n' >> "$r/proto/scripts/gate"
 expect_fail "a test-clock command in the gate outside the list"; out_has "gate"
 
+# a filtered line runs only what it names, so it must name every test-clock test of its file (#2449)
+two() { printf '#[cfg(feature = "test-clock")]\n#[test]\nfn one_test() {}\n\n/// doc\n#[test]\n#[cfg(feature = "test-clock")]\nfn two_test() {}\n\n#[test]\nfn plain_test() {}\n\n#[cfg(feature = "test-clock")]\nfn helper() {}\n' > "$tests/beta.rs"; }
+fresh; two; expect_fail "a filtered line that leaves a test-clock test unrun"; out_has "two_test"
+fresh; two; printf -- '--test alpha\n--test beta -- one_test two_test\n' > "$r/release/test-clock.list"
+expect_ok "a filtered line that names every test-clock test; plain tests and helpers need no name"
+fresh; two; printf -- '--test alpha\n--test beta -- _test\n' > "$r/release/test-clock.list"
+expect_ok "a filter that is part of each name, as cargo matches it"
+fresh; two; printf -- '--test beta\n' >> "$r/release/test-clock.list"; expect_ok "a file also run whole"
+fresh; printf '#![cfg(feature = "test-clock")]\n#[test]\nfn one_test() {}\n#[test]\nfn other() {}\n' > "$tests/beta.rs"
+expect_fail "a filtered line on a file-level gate that leaves a test unrun"; out_has "other"
+fresh; printf '#[cfg(feature = "test-clock")]\nmod inner {\n    #[test]\n    fn one_test() {}\n}\n' > "$tests/beta.rs"
+expect_fail "a filtered line on a file with a gated module, whose tests are not read"; out_has "module"
+fresh; printf -- '--test alpha\n--test beta -- --skip one_test\n' > "$r/release/test-clock.list"
+expect_fail "a flag on a list line, which can hide tests"; out_has "--skip"
+
 # the runner: one cargo call per list line, in proto/, and it stops at the first failure
 fresh; mkdir -p "$work/shim"; cp "$here/run-test-clock.sh" "$r/release/"
 # the stub's own expressions stay unexpanded here
