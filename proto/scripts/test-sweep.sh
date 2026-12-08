@@ -715,6 +715,8 @@ SH
 cat > "$lbin/klatch" <<'SH'
 #!/bin/sh
 echo "$*" >> "$FAKE_DIR/klatch.log"
+[ -n "${FAKE_KLATCH_FAIL:-}" ] && { echo "fake klatch is down" >&2; exit 1; }
+exit 0
 SH
 chmod +x "$lbin/gh" "$lbin/klatch"
 runledger() { # args: the real pr-ledger against the fake gh; output in $fake/out, status in rc
@@ -727,6 +729,32 @@ ghcalls() { grep -c -- "$1" "$fake/gh.log" 2> /dev/null || true; }
 newenv
 runledger --post --only 5
 if grep -q "#5 " "$fake/klatch.log" 2> /dev/null && ! grep -q "#6 " "$fake/klatch.log"; then ok "pr-ledger --post --only lists just the named PRs"; else bad "--only: $(cat "$fake/out") $(cat "$fake/klatch.log" 2>&1)"; fi
+
+# --- #2405: the list counts as posted only after klatch took it, so a failed post is tried again on the next pass
+posts() { grep -c '^post lobby ' "$fake/klatch.log" 2> /dev/null || echo 0; }
+newenv
+FAKE_KLATCH_FAIL=1 runledger --post --only 5
+if [ "$rc" -ne 0 ] && grep -q "klatch post failed: fake klatch is down" "$fake/out" && ! grep -q "posted to lobby" "$fake/out" && [ ! -e "$fake/state" ]; then ok "pr-ledger --post: a failed post exits non-zero and records nothing"; else bad "failed post rc=$rc: $(cat "$fake/out") state=$(cat "$fake/state" 2>&1)"; fi
+runledger --post --only 5
+if [ "$rc" -eq 0 ] && grep -q "^posted to lobby" "$fake/out" && [ "$(posts)" -eq 2 ] && grep -q "#5 conflict" "$fake/state"; then ok "pr-ledger --post: the next pass retries the same list and records it"; else bad "retry rc=$rc posts=$(posts): $(cat "$fake/out")"; fi
+runledger --post --only 5
+if [ "$rc" -eq 0 ] && grep -q "list unchanged since the last post" "$fake/out" && [ "$(posts)" -eq 2 ]; then ok "pr-ledger --post: once posted, the same list is not posted again"; else bad "repeat rc=$rc posts=$(posts): $(cat "$fake/out")"; fi
+before="$(cat "$fake/state")"
+FAKE_KLATCH_FAIL=1 runledger --post --only 6
+if [ "$rc" -ne 0 ] && [ "$(cat "$fake/state")" = "$before" ]; then ok "pr-ledger --post: a failed post of a new list keeps the last posted one"; else bad "kept state rc=$rc: $(cat "$fake/state")"; fi
+runledger --post --only 6
+if [ "$rc" -eq 0 ] && [ "$(posts)" -eq 4 ] && grep -q "#6 conflict" "$fake/state"; then ok "pr-ledger --post: the new list is posted once klatch is back"; else bad "new list rc=$rc posts=$(posts): $(cat "$fake/out")"; fi
+
+newenv
+env PATH="$lbin:$PATH" KLATCH="$fake/no-such-klatch" FAKE_DIR="$fake" FAKE_NOW="$now" python3 -I "$here/pr-ledger" --state-file "$fake/state" --post --only 5 > "$fake/out" 2>&1
+rc=$?
+if [ "$rc" -ne 0 ] && grep -q "^klatch post failed: " "$fake/out" && ! grep -q Traceback "$fake/out" && [ ! -e "$fake/state" ]; then ok "pr-ledger --post: a klatch that cannot be run is a failed post, said in one line"; else bad "no klatch rc=$rc: $(cat "$fake/out")"; fi
+
+# the other order of failure: the post went out but cannot be remembered. It is said, and the pass is not clean
+newenv
+mkdir "$fake/state"
+runledger --post --only 5
+if [ "$rc" -ne 0 ] && [ "$(posts)" -eq 1 ] && grep -q "posted to lobby, but could not record it" "$fake/out" && ! grep -q Traceback "$fake/out"; then ok "pr-ledger --post: a state file that cannot be written is said, after the post"; else bad "unwritable state rc=$rc posts=$(posts): $(cat "$fake/out")"; fi
 
 # a plain pass: each stage is right, and the calls are few: both lists once, one check-runs call per open PR that is not a
 # draft, the pull itself only when its checks are all green (for mergeable_state), the ticket only for a merged PR

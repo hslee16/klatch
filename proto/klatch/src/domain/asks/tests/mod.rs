@@ -31,5 +31,6 @@ fn claim(path: &str) -> Claim {
 mod deadlines;
 mod moves;
 mod open;
+mod order;
 mod outcomes;
 mod words;
