@@ -218,6 +218,41 @@ fn two_keys_map_to_two_members_and_cannot_impersonate_each_other() {
     );
 }
 
+/// #2347: the `member` of `could_answer` names the member being checked, not the caller, so the method can be called
+/// over ssh. Who may check whom is unchanged: a member checks itself, and a check of another member is the admin act.
+#[test]
+fn a_key_can_ask_could_answer_about_itself_and_not_about_another_member() {
+    let home = Home::new();
+    seed(&home, &[("a", "member-a"), ("b", "member-b")]);
+    let asked = session(
+        &home,
+        &["--ssh-key", "b"],
+        &[request(
+            "p",
+            "post",
+            r#"{"room":"r","body":"seeking: a review"}"#,
+        )],
+    );
+    assert!(response_ok(&asked, "p"), "{}", asked.stderr);
+    let check = |id: &str, member: &str| {
+        request(
+            id,
+            "could_answer",
+            &format!(r#"{{"room":"r","member":"{member}","ask":1}}"#),
+        )
+    };
+    let r = session(
+        &home,
+        &["--ssh-key", "a"],
+        &[check("self", "member-a"), check("other", "member-b")],
+    );
+    assert!(r.ok, "{}", r.stderr);
+    assert!(response_ok(&r, "self"));
+    assert_eq!(refusal_rule(&r, "self"), None);
+    assert!(!response_ok(&r, "other"));
+    assert_eq!(refusal_rule(&r, "other").as_deref(), Some("admin-scope"));
+}
+
 #[test]
 fn an_unmapped_label_does_not_start_and_says_which_rule_and_what_to_do() {
     let home = Home::new();
