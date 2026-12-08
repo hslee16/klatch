@@ -535,7 +535,8 @@ class SessionEnd(SocketCase):
     def ending_with_messages(self):
         """A client that has the answer to `subscribe`, then two messages, then the end of the session."""
         msgs = [{"type": "message", "room": "r", "seq": n, "body": str(n)} for n in (1, 2)]
-        d = self.serve(answer=lambda f: [ok(f["id"], {"head": 2}), *msgs])
+        # one write: the client cannot have the answer, and the test drop the session, before the messages are sent (#2462)
+        d = self.serve(answer=lambda f: [b"".join(map(frame_line, [ok(f["id"], {"head": 2}), *msgs]))])
         c = self.connect(d)
         c.subscribe("r")
         d.drop_clients()
