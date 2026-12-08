@@ -10,6 +10,14 @@ use rusqlite::params;
 
 impl MemberStore for SqliteStore {
     fn note_session(&self, session_id: &str, member: &str, now: i64) -> Result<()> {
+        #[cfg(test)]
+        {
+            // taken in its own statement, so the borrow has ended when the hook runs
+            let hook = self.before_note_session.borrow_mut().take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         self.write(
             "INSERT INTO sessions(session_id,member,ts) VALUES(?1,?2,?3)
              ON CONFLICT(session_id) DO UPDATE SET member=?2, ts=?3",

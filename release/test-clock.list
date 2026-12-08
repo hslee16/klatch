@@ -1,0 +1,15 @@
+# The tests that need the test-clock build (#2447). ONE list that both the gate (proto/scripts/gate, step "test-clock build
+# tests") and CI (the test job) run through release/run-test-clock.sh, so a change that turns CI red on one of these turns the
+# gate red. Each line is added to `cargo test -p klatch --features test-clock --locked`; `#` lines and blank lines are skipped.
+# release/check-test-clock.sh fails when a file in proto/klatch/tests has test-clock tests and is neither run here nor named
+# in a `not-run <name> @@ <reason>` line, or when a filtered line leaves a test-clock test of its file unrun (#2449).
+
+# a panic never prints what it carried
+--test no_plaintext
+# a used credential outlives its idle timeout, up to its cap (#1353)
+--test worker -- a_credential_that_is_used_outlives_its_idle_timeout_up_to_its_cap
+# the admin audit golden; it prints the store schema number, so every schema step changes it (#2120)
+--test golden_admin_audit
+
+# the test build honours KLATCH_NOW and says it is a test build (#2449)
+--test clock

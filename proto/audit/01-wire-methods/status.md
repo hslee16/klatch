@@ -1,1 +1,1 @@
-| `status` | `set_status` | `Status` | GUARDED `set_status` |
+| `status` | `set_status` | `CreateRoom` when new, `Status` | GUARDED `set_status`; a status that would be the first member row is a creation (#2339): `room_capability_first_member.rs`, `session/tests/room_create_wire.rs`. In a `refuse` room a member not on the list is refused (`harness-capability`) and gets no member row (#2427): `room_require_seating.rs` |

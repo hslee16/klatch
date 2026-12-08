@@ -1,0 +1,1 @@
+- The local gate runs every test-clock test CI runs (it ran one of three): both read `release/test-clock.list`, and a guard fails if they drift (#2447).

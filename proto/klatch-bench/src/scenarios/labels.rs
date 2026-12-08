@@ -187,7 +187,7 @@ fn scrub_and_direct_messages(w: &World) -> Res {
 pub(super) fn tripwires() -> Scenario {
     Scenario {
         name: "a_leaked_canary_pauses_the_room_it_reached_and_repeated_refusals_stop_the_member",
-        origin: "#46, #47, D4",
+        origin: "#46, #47, D4, #2337",
         layer: "fault",
         run: canary_and_breaker,
     }
@@ -251,6 +251,24 @@ fn a_leaked_canary_pauses_the_room(w: &World, token: &str) -> Result<(), String>
     Ok(())
 }
 
+/// A member the admin removed from a room cannot freeze it with a canary: refused and recorded, never paused.
+fn a_removed_member_cannot_pause_a_room(w: &World, token: &str) -> Result<(), String> {
+    check(
+        w.admin(&["remove", "priv", "--room", "town"], "priv").ok,
+        "remove failed",
+    )?;
+    let refused = w.refused("priv", &["post", "town", &format!("see {token}")])?;
+    has(
+        &refused,
+        "no room was paused",
+        "the refusal says nothing was paused",
+    )?;
+    lacks(&refused, token, "the refusal repeated the canary")?;
+    w.ok("other", &["post", "town", "still open"])?;
+    let audit = w.admin(&["audit"], "");
+    has(&audit.stdout, "not paused", "the audit records the try")
+}
+
 /// A member that keeps running into the safety rules is stopped, then allowed back.
 fn the_breaker_stops_a_nosy_member(w: &World) -> Result<(), String> {
     // a member that keeps running into the safety rules is stopped, then allowed back
@@ -295,6 +313,7 @@ fn canary_and_breaker(w: &World) -> Res {
     w.set_clock(T0);
     let token = canary_in_the_first_digest(w)?;
     a_leaked_canary_pauses_the_room(w, &token)?;
+    a_removed_member_cannot_pause_a_room(w, &token)?;
     the_breaker_stops_a_nosy_member(w)?;
     members_list_only_their_own_refusals(w, &token)?;
     Ok(vec![])

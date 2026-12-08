@@ -3,7 +3,7 @@
 //   KLATCH_BIN=/path/to/klatch node --experimental-strip-types --test conformance.test.ts
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, afterEach, describe, it } from "node:test";
@@ -251,6 +251,24 @@ describe(title, { skip }, () => {
     const b2 = await store.client("bob");
     await b2.subscribe("r", 4);
     assert.deepEqual((await b2.collect(true)).messages.map((m) => m.seq), [5]);
+  });
+
+  it("an ack made just before close reaches the gateway (#2472)", async () => {
+    const [a, b] = [await store.client("alice"), await store.client("bob")];
+    await a.post("r", "one");
+    const [{ seq }] = await b.read("r", true);
+    b.ack("r", seq);
+    await b.close();
+    assert.deepEqual(await (await store.client("bob")).read("r"), []);
+  });
+
+  it("an ack made after close is refused, and the message is given again (#2488)", async () => {
+    const [a, b] = [await store.client("alice"), await store.client("bob")];
+    await a.post("r", "one");
+    const [{ seq }] = await b.read("r", true); // a peek: only an ack moves the cursor
+    await b.close();
+    assert.throws(() => b.ack("r", seq), ProtocolError);
+    assert.deepEqual((await (await store.client("bob")).read("r")).map((m) => m.seq), [seq]);
   });
 
   it("a refused claim is a waiter on the holder until the release", async () => {
@@ -562,4 +580,28 @@ describe("klatch client socket reset", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+// A binary that cannot be started is an `error` event on the child, which Node throws when nothing listens: the host
+// process died and `connect` never settled (#2411). It must reject, as Python and Rust do. Needs no klatch binary.
+describe("klatch client stdio spawn failure", () => {
+  for (const [what, code, mode] of [
+    ["a binary that does not exist", "ENOENT", null],
+    ["a file that is not executable", "EACCES", 0o644],
+  ] as const) {
+    it(`${what} rejects connect with the spawn error`, { skip: process.platform === "win32" }, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "klatch-spawn-ts-"));
+      const path = join(dir, "klatch");
+      if (mode !== null) writeFileSync(path, "not a program\n", { mode });
+      try {
+        await assert.rejects(Client.connect(path, { PATH: "/usr/bin:/bin" }), (e: NodeJS.ErrnoException) => {
+          assert.equal(e.code, code);
+          assert.equal(e.path, path);
+          return true;
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 });

@@ -154,6 +154,27 @@ pub fn the_session_that_holds_a_member_name_can_be_looked_up<S: Store>(make: fn(
     );
     assert_eq!(s.session_of_member("bob").unwrap(), None);
 }
+/// A session is named inside `atomically` (#2348): its lookups and its note run there, and a failed step keeps nothing.
+pub fn a_session_is_looked_up_and_noted_in_one_transaction<S: Store>(make: fn() -> S) {
+    let s = make();
+    s.atomically(&mut || {
+        assert_eq!(s.session_of_member("alice")?, None);
+        s.note_session("sess-1", "alice", 10)?;
+        assert_eq!(s.member_of_session("sess-1")?.as_deref(), Some("alice"));
+        Ok(())
+    })
+    .unwrap();
+    let failed = s.atomically(&mut || {
+        s.note_session("sess-2", "bob", 11)?;
+        Err(Error::Invalid("stop".into()))
+    });
+    assert!(failed.is_err());
+    assert_eq!(s.member_of_session("sess-2").unwrap(), None);
+    assert_eq!(
+        s.member_of_session("sess-1").unwrap().as_deref(),
+        Some("alice")
+    );
+}
 pub fn room_state_pause_and_blocks_are_remembered_and_audited<S: Store>(make: fn() -> S) {
     let s = make();
     assert_eq!(s.room_state("r").unwrap(), None);

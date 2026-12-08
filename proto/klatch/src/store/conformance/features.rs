@@ -15,6 +15,7 @@ pub(in crate::store) fn probe<S: Store>(feature: Feature, make: fn() -> S) {
         Sessions => {
             members::a_session_is_remembered_as_its_member_and_the_last_note_wins(make);
             members::the_session_that_holds_a_member_name_can_be_looked_up(make);
+            members::a_session_is_looked_up_and_noted_in_one_transaction(make);
         }
         MemberNotes => {
             members::a_status_is_stored_per_member_and_room_and_replaced_by_the_next(make);
@@ -60,6 +61,7 @@ pub(in crate::store) fn probe<S: Store>(feature: Feature, make: fn() -> S) {
             reviews::the_listing_is_newest_first_and_keeps_resolved_items(make);
             reviews::a_crossing_item_keeps_its_target_requester_and_outcome(make);
             reviews::a_deny_or_a_plain_item_is_never_due_to_be_applied(make);
+            reviews::a_release_keeps_its_post_and_its_mark_together_or_neither(make);
             reviews::a_crossing_is_told_to_its_requester_once_while_waiting_and_once_for_its_outcome(make);
             reviews::a_flag_is_kept_on_a_waiting_item_and_a_verdict_replaces_it(make);
             reviews::pending_pages_by_cursor_and_waiting_crossings_are_counted_per_requester(make);

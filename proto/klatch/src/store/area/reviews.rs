@@ -73,7 +73,9 @@ pub trait ReviewStore {
             .count())
     }
 
-    /// Record the verdict word and a short detail for a pending item; false when it was not pending.
+    /// Record the verdict word, a short detail and the redacted text (empty unless the verdict supplies one) for a
+    /// pending item; false when it was not pending, and then nothing of the resolution is kept. A store writes all of it
+    /// in one step: the text that is released must be the one its own verdict carried (#2503).
     fn resolve_review(&self, _resolution: &ReviewResolution, _now: i64) -> Result<bool> {
         Ok(false)
     }
@@ -84,17 +86,16 @@ pub trait ReviewStore {
         Ok(())
     }
 
-    /// Keep the text a `redact` verdict supplied, on a waiting item (#497).
-    fn set_review_text(&self, _id: i64, _text: &str) -> Result<()> {
-        Ok(())
-    }
-
     /// Every item, newest first, resolved or not: what a listing shows.
     fn reviews(&self, _limit: usize) -> Result<Vec<QueuedReview>> {
         Ok(Vec::new())
     }
 
     /// Crossings whose verdict is allow or redact and has not been applied yet, oldest first.
+    ///
+    /// A release reads this, posts, marks and audits inside `PolicyStore::atomically` (#2504), so a store that declares
+    /// `Feature::Reviews` must support it: a second releaser must not see an item the first is applying, and a failed or
+    /// interrupted step must keep neither the post nor the mark. A store without it releases nothing.
     fn unapplied_reviews(&self, _limit: usize) -> Result<Vec<QueuedReview>> {
         Ok(Vec::new())
     }

@@ -66,7 +66,11 @@ pub fn parse_parked(body: &str, now: i64) -> Option<Parked> {
         Some(i) => (&rest[..i], Some(rest[i + ", back by ".len()..].trim())),
         None => (rest, None),
     };
-    let wanted = when.and_then(|w| length(w).map(|n| now + n).or_else(|| parse_utc(w)));
+    let wanted = when.and_then(|w| {
+        length(w)
+            .map(|n| now.saturating_add(n))
+            .or_else(|| parse_utc(w))
+    });
     let back_by = match wanted {
         Some(t) if t > now => t.min(now + PARKED_MAX_SECS),
         _ => now + PARKED_DEFAULT_SECS,
@@ -157,5 +161,20 @@ mod tests {
             back_by: NOW + 60,
         };
         assert_eq!(bare.phrase(NOW), "parked, back in 1m");
+    }
+
+    /// #2381: a length too long for the clock is beyond the maximum like any other long one, never an overflow.
+    #[test]
+    fn a_huge_length_parks_for_the_maximum() {
+        for when in ["9223372036854775807m", "999999999999999999d"] {
+            let p = parse_parked(&format!("parked: x, back by {when}"), NOW).unwrap();
+            assert_eq!(p.back_by, NOW + PARKED_MAX_SECS, "{when}");
+        }
+    }
+
+    #[test]
+    fn a_huge_year_is_no_time_at_all() {
+        let p = parse_parked("parked: x, back by 999999999999-01-01", NOW).unwrap();
+        assert_eq!(p.back_by, NOW + PARKED_DEFAULT_SECS);
     }
 }

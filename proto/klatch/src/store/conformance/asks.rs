@@ -43,6 +43,17 @@ pub fn a_reply_or_a_close_ends_an_open_ask<S: Store>(make: fn() -> S) {
         .unwrap();
     assert!(s.open_asks("r", 4).unwrap().is_empty());
 }
+pub fn an_exit_notice_is_news_once_for_each_member_room_and_ask<S: Store>(make: fn() -> S) {
+    let s = make();
+    let bob = || Seat::new("r", "bob");
+    assert_eq!(s.first_exit_notices(bob(), &[1, 3]).unwrap(), vec![1, 3]);
+    assert_eq!(s.first_exit_notices(bob(), &[1, 3, 5]).unwrap(), vec![5]);
+    assert!(s.first_exit_notices(bob(), &[1]).unwrap().is_empty());
+    let carol = s.first_exit_notices(Seat::new("r", "carol"), &[1]);
+    assert_eq!(carol.unwrap(), vec![1]);
+    let other = s.first_exit_notices(Seat::new("q", "bob"), &[1]);
+    assert_eq!(other.unwrap(), vec![1]);
+}
 pub fn stale_asks_report_my_unclaimed_old_asks_once<S: Store>(make: fn() -> S) {
     let s = make();
     let a = s

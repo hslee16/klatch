@@ -9,4 +9,4 @@ A direct message seats its recipient and is not the recipient's presence (#2326;
 
 **Pruning.** Each message used to keep the recipient's seat young. A never-seen seat is now aged from its join time, and a seat in a direct-message room is kept while it holds unread mail no older than the retention, or the recipient would lose the message from its digest. Once that mail is older than the retention the seat goes, as in any room.
 
-**Not changed.** `import_cursor` still stamps a restored seat as seen at the restore time (item for #1579); it has no caller in a shipped command.
+**Not changed here.** The seat `import_cursor` creates was left as it was; the design item for #2423 changes it.

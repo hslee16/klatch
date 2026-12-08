@@ -1,6 +1,6 @@
 //! #1726 (DESIGN items 84 and 184, owner decision 2026-12-02): the board's PR lifecycle and merge queue fold VERIFIED
 //! gh-watch lines from the feed room for the facts GitHub owns (a PR opened, a PR merged). Verified means the sender is
-//! the member named `gh-watch` and holds a live credential a human issued. The order of trust is a verified feed line,
+//! the member named `gh-watch`, holds a live credential a human issued and posted that message with it (#2338). The order of trust is a verified feed line,
 //! then an integrator or human word, then a builder word; an unverified builder word keeps working as before, and
 //! `ready:` stays a builder word. Every credential here is a test credential issued in the test's own in-memory store.
 
@@ -15,12 +15,13 @@ fn ivy() -> Principal {
     Principal::unattributed("ivy")
 }
 
+/// gh-watch posting with its credential: the message itself is attributed `Verified` (#2338).
 fn watcher() -> Principal {
-    Principal::unattributed("gh-watch")
+    Principal::verified("gh-watch")
 }
 
 fn carol() -> Principal {
-    Principal::unattributed("carol")
+    Principal::verified("carol")
 }
 
 fn spec(member: &str) -> CredentialSpec<'_> {
@@ -144,6 +145,31 @@ fn the_same_lines_from_a_gh_watch_without_a_credential_change_nothing() {
 }
 
 #[test]
+fn an_unattributed_post_under_the_credentialed_gh_watch_name_changes_nothing() {
+    let w = verified();
+    let typed = Principal::unattributed("gh-watch");
+    w.feed(&typed, "PR #7 merged");
+    w.feed(&typed, "PR #12 opened");
+    assert_eq!(w.prs().len(), 1, "{}", w.text());
+    assert_eq!(w.prs()[0].number, 7);
+    assert_eq!(w.state(7), Some(QueueState::Waiting));
+    assert!(!w.text().contains(CLAIM), "{}", w.text());
+    // the same name typed in the lobby is a claim like any other unverified word
+    w.say(&typed, LOBBY, "merged: #7");
+    assert_eq!(w.prs().len(), 1, "{}", w.text());
+    assert_eq!(w.state(7), Some(QueueState::Waiting));
+    assert!(w.text().contains(CLAIM), "{}", w.text());
+}
+
+#[test]
+fn an_unattributed_merged_line_does_not_suppress_a_verified_opened_line() {
+    let w = verified();
+    w.feed(&Principal::unattributed("gh-watch"), "PR #12 merged");
+    w.feed(&watcher(), "PR #12 opened");
+    assert!(w.prs().iter().any(|p| p.number == 12), "{}", w.text());
+}
+
+#[test]
 fn a_credentialed_member_with_another_name_posting_a_feed_line_is_not_the_feed() {
     let w = verified();
     w.g.join(&carol(), FEED).unwrap();
@@ -157,7 +183,7 @@ fn a_credentialed_member_with_another_name_posting_a_feed_line_is_not_the_feed()
 fn a_look_alike_name_is_not_gh_watch() {
     let w = verified();
     for name in ["gh-watch2", "Gh-watch", "gh_watch", "ghwatch", "gh-watch."] {
-        let p = Principal::unattributed(name);
+        let p = Principal::verified(name);
         w.g.join(&p, FEED).unwrap();
         w.g.admin_issue_credential(&admin(), &spec(name)).unwrap();
         w.feed(&p, "PR #7 merged");

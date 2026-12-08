@@ -37,7 +37,12 @@ impl<S: Store> Gateway<S> {
         {
             return Err(Error::Invalid(format!("bad anchor: \"{}\"", shown(a))));
         }
-        self.refuse_text(who, (room, "claim"), reason)?;
+        let op = Operation::Claim {
+            room: room.into(),
+            path: path.into(),
+        };
+        let may_pause = || self.may_write(who, &op);
+        self.refuse_text(who, (room, "claim"), (reason, &may_pause))?;
         if ttl <= 0 {
             return Err(Error::Invalid("ttl must be positive".into()));
         }
@@ -47,13 +52,7 @@ impl<S: Store> Gateway<S> {
                 crate::domain::CLAIM_MAX_SECS
             )));
         }
-        self.authorize(
-            who,
-            &Operation::Claim {
-                room: room.into(),
-                path: path.into(),
-            },
-        )?;
+        self.authorize(who, &op)?;
         let ttl = crate::domain::claim_ttl(path, Some(ttl));
         // before the attempt deletes expired rows: a holder the probe finds alive keeps its claim (#304)
         self.settle_leases(&who.member)?;
@@ -156,13 +155,21 @@ impl<S: Store> Gateway<S> {
                 "a release note is at most 300 characters".into(),
             ));
         }
-        self.refuse_text(who, (room, "release"), note)?;
+        let op = Operation::release(room, path);
+        let may_pause = || self.may_write(who, &op);
+        self.refuse_text(who, (room, "release"), (note, &may_pause))?;
         let note = flat_note;
-        self.authorize(who, &Operation::release(room, path))?;
+        self.authorize(who, &op)?;
         self.store
             .note_yield_release(room, &who.member, path, self.now())?;
+        // only a releaser that could end a PR may change a merged note that stands on it (#2443)
+        let confirming =
+            path.starts_with("pr:") && self.release_confirms(&who.member, who.attribution)?;
         self.store.release_with(
-            &Release::new((room, &who.member), path, note.trim()),
+            &Release::new((room, &who.member), path, note.trim())
+                .attributed(who.attribution)
+                .confirming(confirming)
+                .opened(self.pr_opened(room, path)?),
             self.now(),
         )
     }
@@ -183,6 +190,7 @@ impl<S: Store> Gateway<S> {
     /// Release every claim the caller holds, in every room (its session ended, #277). Only ever the caller's own.
     pub fn release_all(&self, who: &Principal) -> Result<usize> {
         check_member(who)?;
+        self.check_not_replaced(who)?;
         self.store.release_member_claims(&who.member, self.now())
     }
 

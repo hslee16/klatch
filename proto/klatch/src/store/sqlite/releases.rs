@@ -136,9 +136,21 @@ impl SqliteStore {
             owner,
             path,
             note,
+            attribution,
+            confirming,
+            opened,
         } = *release;
         self.immediate(|| {
             self.do_release(ClaimKey { room, owner, path }, Some(now))?;
+            // a standing merged note of a PR is what says it is over: a releaser that could not have said so leaves
+            // it as it is, and its own note is not kept (#2443)
+            if !confirming
+                && self
+                    .merged_pr_note(room, path)?
+                    .is_some_and(|ts| opened.is_none_or(|o| o <= ts))
+            {
+                return Ok(());
+            }
             if note.is_empty() {
                 self.exec(
                     "DELETE FROM claim_notes WHERE room=?1 AND path=?2",
@@ -146,13 +158,31 @@ impl SqliteStore {
                 )?;
             } else {
                 self.exec(
-                    "INSERT INTO claim_notes(room,path,owner,note,ts) VALUES(?1,?2,?3,?4,?5)
-                         ON CONFLICT(room,path) DO UPDATE SET owner=?3, note=?4, ts=?5",
-                    params![room, path, owner, note, now],
+                    "INSERT INTO claim_notes(room,path,owner,note,ts,attribution) VALUES(?1,?2,?3,?4,?5,?6)
+                         ON CONFLICT(room,path) DO UPDATE SET owner=?3, note=?4, ts=?5, attribution=?6",
+                    params![
+                        room,
+                        path,
+                        owner,
+                        note,
+                        now,
+                        super::rows::attribution_text(attribution)
+                    ],
                 )?;
             }
             Ok(())
         })
+    }
+
+    /// When the note on `path` was left, if it is a merged note of a PR.
+    pub(super) fn merged_pr_note(&self, room: &str, path: &str) -> Result<Option<i64>> {
+        if !path.starts_with("pr:") {
+            return Ok(None);
+        }
+        Ok(self
+            .last_release(room, path)?
+            .filter(|n| crate::domain::is_merged_note(&n.note))
+            .map(|n| n.ts))
     }
 
     /// Release the passive claims of `member` in every room (#1401): one `passive_released` event for each that was

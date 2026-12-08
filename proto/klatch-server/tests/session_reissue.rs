@@ -1,0 +1,131 @@
+//! An open session and a reissue of its member's credential (#2344): a WebSocket or an event stream proved one token when
+//! it was opened. After that credential is revoked and another is issued under the same name, with the session idle all
+//! the while, the old session must neither act nor receive. A throwaway store and server per test.
+
+mod tls_common;
+
+use serde_json::{Value, json};
+use tls_common::wire::*;
+use tls_common::ws::*;
+
+/// Revoke alice's credential and issue her another; the new token.
+fn replace_alice(rig: &PlainRig) -> String {
+    revoke_credential(&rig.dir, "alice");
+    issue_credential(&rig.dir, "alice")
+}
+
+fn texts(frames: &[Frame]) -> Vec<Value> {
+    frames
+        .iter()
+        .filter_map(|f| match f {
+            Frame::Text(t) => serde_json::from_str(t).ok(),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_idle_unsubscribed_websocket_is_refused_and_closed_after_a_revoke_and_reissue() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = plain_server(&[]);
+    let mut old = rig.net.ws_open("alice", &rig.tokens[0]);
+    old.recv().unwrap();
+    assert_eq!(old.request("join", json!({"room": "rev"}))["ok"], true);
+
+    let new_token = replace_alice(&rig);
+
+    old.text(&json!({"v":1,"type":"request","id":"after","method":"post","params":{"room":"rev","body":"from the old socket"}}).to_string());
+    let frames = old.until_end();
+    let said = texts(&frames);
+    assert!(
+        said.iter().any(|f| f["type"] == "refusal"
+            && f["request"] == "after"
+            && f["rule"] == "credential"),
+        "{frames:?}"
+    );
+    assert!(!said.iter().any(|f| f["ok"] == true), "{frames:?}");
+    assert!(
+        frames
+            .iter()
+            .any(|f| matches!(f, Frame::Close(Some(1008), _))),
+        "{frames:?}"
+    );
+
+    // the new credential works and finds nothing the old socket wrote
+    let mut new = rig.net.ws_open("alice", &new_token);
+    new.recv().unwrap();
+    let history = new.request("history", json!({"room": "rev", "last": 5}));
+    assert_eq!(history["ok"], true, "{history}");
+    assert!(!history.to_string().contains("from the old socket"));
+}
+
+#[test]
+fn a_subscribed_websocket_receives_nothing_posted_after_a_revoke_and_reissue() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = plain_server(&[]);
+    let mut old = rig.net.ws_open("alice", &rig.tokens[0]);
+    let mut bob = rig.net.ws_open("bob", &rig.tokens[1]);
+    old.recv().unwrap();
+    bob.recv().unwrap();
+    for c in [&mut old, &mut bob] {
+        assert_eq!(c.request("join", json!({"room": "rev"}))["ok"], true);
+    }
+    assert_eq!(
+        old.request("subscribe", json!({"room": "rev", "from_seq": 0}))["ok"],
+        true
+    );
+
+    replace_alice(&rig);
+    bob.post("rev", "after the reissue");
+
+    let frames = old.until_end();
+    let said = format!("{:?}", texts(&frames));
+    assert!(!said.contains("after the reissue"), "{said}");
+}
+
+#[test]
+fn an_event_stream_is_refused_and_receives_nothing_after_a_revoke_and_reissue() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = plain_server(&[]);
+    let mut old = Sse::open(&rig.net, "alice", &rig.tokens[0]);
+    assert_eq!(old.recv().unwrap()["attribution"], "verified");
+    assert_eq!(old.request("join", json!({"room": "rev"}))["ok"], true);
+
+    let new_token = replace_alice(&rig);
+
+    // the old token opens and posts nothing any more
+    let answer = status_of(
+        &rig.net,
+        ("GET", "/v1/stream"),
+        &[
+            ("X-Klatch-Member", "alice"),
+            ("Authorization", &format!("Bearer {}", rig.tokens[0])),
+        ],
+        b"",
+    );
+    assert_eq!(answer, 401);
+    // whoever holds the new one cannot drive the old session either: it stays the session of the old token
+    let bearer = format!("Bearer {new_token}");
+    let session = old.session.clone();
+    let frame = json!({"v":1,"type":"request","id":"x1","method":"post","params":{"room":"rev","body":"into the old stream"}});
+    let status = status_of(
+        &rig.net,
+        ("POST", "/v1/frames"),
+        &[
+            ("X-Klatch-Member", "alice"),
+            ("Authorization", &bearer),
+            ("X-Klatch-Session", &session),
+        ],
+        format!("{frame}\n").as_bytes(),
+    );
+    assert_eq!(status, 202);
+    let got = loop {
+        let f = old.recv().expect("the answer");
+        if f["id"] == "x1" {
+            break f;
+        }
+    };
+    assert_eq!(got["ok"], false, "{got}");
+    assert_eq!(got["error"]["code"], "refused", "{got}");
+    assert!(got.to_string().contains("was replaced"), "{got}");
+}

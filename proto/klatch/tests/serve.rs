@@ -166,3 +166,21 @@ fn no_wire_method_reaches_a_floor() {
         );
     }
 }
+
+/// #2341: the same through the binary. A third member's `ack` frame is refused and does not list it in the room.
+#[test]
+fn serve_stdio_refuses_an_ack_from_a_third_member_of_a_dm() {
+    let h = Home::new();
+    h.ok("alice", &["dm", "bob", "x"]);
+    let f = h.serve(
+        "carol",
+        &[r#"{"v":1,"type":"ack","room":"dm.alice.bob","seq":1}"#],
+    );
+    assert!(
+        f.iter()
+            .any(|x| matches!(x, ServerFrame::Refusal { rule, .. } if rule == "dm-members")),
+        "{f:?}"
+    );
+    let who = h.ok("alice", &["who", "dm.alice.bob", "--all"]);
+    assert!(!who.contains("carol"), "{who}");
+}

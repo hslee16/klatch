@@ -198,9 +198,10 @@ impl<S: Store> Gateway<S> {
         seqs: &[i64],
     ) -> Result<()> {
         self.admit(who, room, Operation::read(room, channel == Shown::Read))?;
-        if self.is_librarian(&who.member)? {
+        if self.is_new_room(room)? || self.is_librarian(&who.member)? {
             return Ok(());
         }
+        self.check_seat(who, (room, "read"))?;
         let at = Seat::new(room, &who.member);
         let mut shown: Vec<i64> = seqs.to_vec();
         // a canary is never shown to a reader, and must not stop the position behind it: it counts as shown when a later

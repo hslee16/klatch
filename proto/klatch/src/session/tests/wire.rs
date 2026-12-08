@@ -530,6 +530,27 @@ fn acks_and_unknown_frames_are_accepted_silently() {
     assert_eq!(f.len(), 1, "only hello: {f:?}");
 }
 
+/// #2341: an `ack` frame in another pair's direct message is refused with the rule, and makes no member row.
+#[test]
+fn an_ack_frame_in_another_pairs_dm_is_refused_and_makes_no_member() {
+    let g = gateway();
+    let (room, _) = g.dm(&alice(), "bob", "x", None).unwrap();
+    let carol = Principal::unattributed("carol");
+    let f = run(
+        &g,
+        &carol,
+        &[json!({"v":1,"type":"ack","room":room,"seq":1})],
+    );
+    assert!(
+        f.iter().any(|x| matches!(
+            x,
+            ServerFrame::Refusal { rule, request: None, .. } if rule == "dm-members"
+        )),
+        "{f:?}"
+    );
+    assert_eq!(g.who(&alice(), &room).unwrap().len(), 2);
+}
+
 pub(super) struct DownStore;
 impl MessageStore for DownStore {
     fn join(&self, _: &str, _: &str, _: i64) -> Result<()> {
@@ -548,8 +569,12 @@ impl MessageStore for DownStore {
         Err(Error::Backend("down".into()))
     }
 
-    fn head(&self, _: &str) -> Result<i64> {
-        Err(Error::Backend("down".into()))
+    // a read asks first whether the room was ever made (#2339), so room `full` answers that and the read itself fails
+    fn head(&self, room: &str) -> Result<i64> {
+        match room {
+            "full" => Ok(1),
+            _ => Err(Error::Backend("down".into())),
+        }
     }
 
     fn advance_cursor(&self, _: Seat, _: Seq, _: i64) -> Result<()> {
@@ -614,7 +639,7 @@ fn store_failures_become_failed_responses_and_the_session_survives() {
         &alice(),
         &[
             req("1", "post", json!({"room":"r","body":"x"})),
-            req("2", "read", json!({"room":"r"})),
+            req("2", "read", json!({"room":"full"})),
             req("3", "who", json!({"room":"r"})),
         ],
     );

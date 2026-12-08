@@ -112,11 +112,23 @@ impl<S: Store> Gateway<S> {
     }
 
     /// Record the reviewer's verdict (allow, redact or deny) on a waiting item. It is final: only a waiting item
-    /// takes a verdict, so a deny cannot be overridden, and a deferral is not a verdict.
+    /// takes a verdict, so a deny cannot be overridden, and a deferral is not a verdict, nor is a redaction that is
+    /// empty or only whitespace (#2512) or larger than a post may hold (#2522): the item stays waiting. One that loses to
+    /// a verdict
+    /// recorded meanwhile answers as a missing id and is not audited (#2345).
     pub fn review_verdict(&self, who: &Principal, id: i64, verdict: &Verdict) -> Result<()> {
         self.admit_review(who, &Operation::ReviewVerdict { id })?;
         if *verdict == Verdict::Defer {
             return Err(Error::Invalid("a verdict is allow, redact or deny".into()));
+        }
+        if verdict.is_blank_redaction() {
+            return Err(Error::Invalid(
+                "a redaction cannot be empty: give the text to release in its place, or deny"
+                    .into(),
+            ));
+        }
+        if let Verdict::Redact(text) = verdict {
+            self.check_post_size(text)?;
         }
         let waiting = self.store.pending_reviews(usize::MAX >> 1)?;
         // an item in a room the reviewer cannot read, source or target, answers exactly as a missing id does: a
@@ -125,15 +137,18 @@ impl<S: Store> Gateway<S> {
             .into_iter()
             .find(|q| q.id == id)
             .filter(|q| self.check_clearance(who, &q.room).is_ok() && self.may_see_target(who, q));
+        let missing = || Error::Invalid(format!("no waiting review {id}"));
         let Some(q) = q else {
-            return Err(Error::Invalid(format!("no waiting review {id}")));
+            return Err(missing());
         };
         let why = match verdict {
             Verdict::Deny(why) => why.as_str(),
             _ => "",
         };
         let note = format!("by {}: {}", who.member, why);
-        record(&self.store, &q, (verdict, &note), (REVIEWER, self.now()))?;
+        if !record(&self.store, &q, (verdict, &note), (REVIEWER, self.now()))? {
+            return Err(missing());
+        }
         self.release_pending(&who.member).map(|_| ())
     }
 }

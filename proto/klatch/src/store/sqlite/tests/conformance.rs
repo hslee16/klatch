@@ -220,6 +220,11 @@ fn members_the_session_that_holds_a_member_name_can_be_looked_up() {
 }
 
 #[test]
+fn members_a_session_is_looked_up_and_noted_in_one_transaction() {
+    c::members::a_session_is_looked_up_and_noted_in_one_transaction(store);
+}
+
+#[test]
 fn members_room_state_pause_and_blocks_are_remembered_and_audited() {
     c::members::room_state_pause_and_blocks_are_remembered_and_audited(store);
 }
@@ -287,6 +292,16 @@ fn claims_a_lapse_after_a_reclaim_shows_no_stale_release_note() {
 #[test]
 fn claims_a_note_of_another_owner_survives_a_reclaim_by_the_first() {
     c::claims::a_note_of_another_owner_survives_a_reclaim_by_the_first(store);
+}
+
+#[test]
+fn claims_a_merged_note_of_a_pr_is_changed_only_by_a_confirming_release() {
+    c::claims::a_merged_note_of_a_pr_is_changed_only_by_a_confirming_release(store);
+}
+
+#[test]
+fn claims_a_release_note_keeps_how_its_releaser_was_attributed() {
+    c::claims::a_release_note_keeps_how_its_releaser_was_attributed(store);
 }
 
 #[test]
@@ -367,6 +382,11 @@ fn asks_an_ask_and_its_answer_are_found_however_deep_they_are_in_the_room() {
 #[test]
 fn asks_a_reply_or_a_close_ends_an_open_ask() {
     c::asks::a_reply_or_a_close_ends_an_open_ask(store);
+}
+
+#[test]
+fn asks_an_exit_notice_is_news_once_for_each_member_room_and_ask() {
+    c::asks::an_exit_notice_is_news_once_for_each_member_room_and_ask(store);
 }
 
 #[test]

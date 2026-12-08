@@ -81,6 +81,9 @@ pub struct SqliteStore {
     /// Test hook: how many of the next summary row writes fail (#1709).
     #[cfg(test)]
     fail_summaries: std::cell::Cell<u32>,
+    /// Test hook: run once as the next `note_session` begins, before its write, to force an interleaving (#2348).
+    #[cfg(test)]
+    pub(crate) before_note_session: std::cell::RefCell<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 /// A refusal audit row waiting for a flush: `(action, target, ts, failed)`; `failed` once a flush of it has failed,

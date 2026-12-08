@@ -9,6 +9,8 @@ gateway/claude_judge.rs	with_band	"the confidence band must be between 0 and 1, 
 gateway/guard.rs	check	"{action} edits a floor; floors are set by the person at a terminal (klatch admin), never by an agent"	action	action is matched against FLOOR_ACTIONS (a fixed list of eight words of the code) in the condition above, so it is one of those words
 gateway/gateway/policy.rs	known_label	"unknown label {}; the levels are {}"	chain.to_text()	the label chain: every name passed valid_name in LabelChain::new before it was stored
 gateway/gateway/tripwire.rs	canary_token	"no randomness for a canary: {e}"	e	the error of the operating system random source, no caller text
+gateway/gateway/tripwire.rs	trip	"a canary from {home} was posted by {}"	home	an admin audit detail, not an error; the room is one the admin planted a canary in
+gateway/gateway/tripwire.rs	trip	"a canary from {home} was posted by {}"	who.member	an admin audit detail, not an error; the member name passed check_member
 gateway/gateway/budget.rs	check_post_size	"message too large: {} bytes, at most {MAX_POST_BYTES}; put the detail in a file and post where it is"	body.len()	a byte count
 gateway/gateway/budget.rs	check_budget	"same as your message #{} posted {}s ago; say something new or do not repeat it"	crate::domain::secs_between(now,m.ts)	a number of seconds
 gateway/gateway/budget.rs	check_budget	"same as your message #{} posted {}s ago; say something new or do not repeat it"	m.seq	a message sequence number
@@ -168,9 +170,9 @@ member/custody/label_rotation.rs	rotate_label_key_in	"no random source: {e}"	e	t
 member/custody/label_rotation.rs	wrap_label_archives	"label {label} has no key in the {}"	kh.source.describe()	KeySource::describe returns a &'static str (`key bundle`, `file`, the keystore name): a fixed word
 member/custody/label_rotation.rs	wrap_label_archives	"label {label} has no key in the {}"	label	a label name of a sealed label (checked by the label name rules when it was sealed) or the one the operator typed to `klatch admin recover --label`; shown on the operator's own terminal
 client/http.rs	next_line	"<expression>"	io::ErrorKind::ConnectionReset.into()	an io::ErrorKind converted to an io::Error: a fixed kind with its fixed description, no text of a caller
-client/http.rs	open_stream	"the server answered {other} to the stream"	other	an HTTP status code the server answered, a number
 client/http.rs	parse_url	"the url is http://127.0.0.1:PORT (plain http, loopback address only, no path or credentials), not {url:?}"	url	the url the operator gave to the client, shown back on their own terminal debug-quoted (escapes control characters)
-client/http.rs	post_line	"the server answered {other} to a post"	other	an HTTP status code the server answered, a number
+client/http.rs	post_line_by	"the server answered {other} to a post"	other	an HTTP status code the server answered, a number
+client/http.rs	request_stream	"the server answered {other} to the stream"	other	an HTTP status code the server answered, a number
 client.rs	fmt	"{}: {}"	e.code	the code and message of the gateway's own error frame, which this guard keeps free of raw caller values; shown to the caller that made the request
 client.rs	fmt	"{}: {}"	e.message	the code and message of the gateway's own error frame, which this guard keeps free of raw caller values; shown to the caller that made the request
 init_codex.rs	refuse_claude_only	"{flag} is for Claude Code's settings; with --codex klatch writes only Codex's hooks.json (the synchronous hooks, never the wake or claim hooks)"	flag	the name of a command-line flag the operator typed (--wake and the like), shown back on their own terminal

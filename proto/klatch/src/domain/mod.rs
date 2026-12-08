@@ -17,6 +17,8 @@ mod claim_age;
 mod convention;
 mod convention_words;
 mod could_answer;
+mod credential_urls;
+mod credential_words;
 mod credentials;
 mod cycle_notice;
 mod declared_harness;
@@ -88,7 +90,7 @@ pub use ask_routing::{
     AskRoute, Candidate, ESCALATED, LAPSED, ROUTE_MAX, ROUTED, RouteKind, RoutingCounts, TAKEN,
     affinity as route_affinity, pick as pick_routes,
 };
-pub use asker_gone::{Served, exited_asker_notes, gone_asker_notes, served_by};
+pub use asker_gone::{Served, exited_served, gone_asker_notes, served_by};
 pub use asks::{
     ASK_LEASE_DEFAULT_SECS, ASK_LEASE_MAX_SECS, ASK_PREFIX, ASK_WORDS, AskRoom, CLAIM_DEFAULT_SECS,
     CLAIM_MAX_SECS, Clarification, CloseOutcome, HUMAN_CLOSER, MovedDm, NO_CAPABLE_AFTER, OpenAsk,
@@ -118,7 +120,9 @@ pub use machine_status::{
     MACHINE_STATUS_WINDOW_SECS, MachineClass, SESSION_END_STATUS, is_machine_status, machine_owned,
 };
 pub use parked::{PARKED_DEFAULT_SECS, PARKED_MAX_SECS, PARKED_PREFIX, Parked, parse_parked};
-pub use pr_lifecycle::{MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, is_merged_note, open_prs};
+pub use pr_lifecycle::{
+    MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, is_merged_note, last_opened, open_prs,
+};
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,
     Task, WORKING_PREFIX, open_tasks,
@@ -195,9 +199,9 @@ pub use model_bin::{model_bin, model_bin_here};
 pub(crate) use text::safe_name_bytes;
 pub use text::{
     CLAIM_ALLOWED_HIDDEN, MAX_AUDIT_TARGET, MAX_PAYLOAD_BYTES, RESERVED_NAMES, TRUNCATED,
-    body_flat, claim_key, claim_overlaps, claim_refused, edge_space, flat, hidden_format,
-    is_reserved_name, mentions, norm, overlaps, reserved_with_invisible, safe_clip, safe_line,
-    safe_pieces, secs_between, shown, shown_path, unshowable, valid_kind, valid_name,
+    body_flat, body_pieces, claim_key, claim_overlaps, claim_refused, edge_space, flat,
+    hidden_format, is_reserved_name, mentions, norm, overlaps, reserved_with_invisible, safe_clip,
+    safe_line, safe_pieces, secs_between, shown, shown_path, unshowable, valid_kind, valid_name,
 };
 #[cfg(kani)]
 pub(crate) use toolguard::clean_bytes;

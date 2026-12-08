@@ -193,6 +193,13 @@ pub struct Release<'a> {
     pub owner: &'a str,
     pub path: &'a str,
     pub note: &'a str,
+    /// How the releaser was attributed, kept with the note (#2436).
+    pub attribution: crate::domain::Attribution,
+    /// Whether the releaser could end a PR by its release note (#2443). Only such a release replaces or removes a
+    /// merged note that stands on a `pr:` path.
+    pub confirming: bool,
+    /// When the PR of a `pr:` path was last said to be open: a merged note older than that no longer stands.
+    pub opened: Option<i64>,
 }
 
 impl<'a> Release<'a> {
@@ -202,7 +209,28 @@ impl<'a> Release<'a> {
             owner,
             path,
             note,
+            attribution: crate::domain::Attribution::Unattributed,
+            confirming: false,
+            opened: None,
         }
+    }
+
+    /// Say how the releaser was attributed; without it a release is not proof of who made it.
+    pub fn attributed(mut self, attribution: crate::domain::Attribution) -> Self {
+        self.attribution = attribution;
+        self
+    }
+
+    /// Say that the releaser could end a PR, so its release may replace a standing merged note.
+    pub fn confirming(mut self, confirming: bool) -> Self {
+        self.confirming = confirming;
+        self
+    }
+
+    /// Say when the PR was last said to be open.
+    pub fn opened(mut self, opened: Option<i64>) -> Self {
+        self.opened = opened;
+        self
     }
 }
 
@@ -348,12 +376,15 @@ impl QueuedReview {
     }
 }
 
-/// A verdict on a queued review: which item, the verdict word and the reason recorded with it.
+/// A verdict on a queued review: which item, the verdict word, the reason recorded with it and, for `redact`, the text
+/// it lets across. All of it is one write (#2503).
 #[derive(Debug, Clone, Copy)]
 pub struct ReviewResolution<'a> {
     pub id: i64,
     pub verdict: &'a str,
     pub detail: &'a str,
+    /// The text a `redact` verdict supplied (#497), else empty.
+    pub redacted: &'a str,
 }
 
 impl<'a> ReviewResolution<'a> {
@@ -362,6 +393,15 @@ impl<'a> ReviewResolution<'a> {
             id,
             verdict,
             detail,
+            redacted: "",
+        }
+    }
+
+    /// The same verdict with the text a `redact` lets across.
+    pub fn redacting(self, text: &'a str) -> Self {
+        Self {
+            redacted: text,
+            ..self
         }
     }
 }

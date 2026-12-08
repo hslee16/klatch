@@ -136,6 +136,11 @@ impl ClaimStore for SpyStore {
 }
 
 impl AskStore for SpyStore {
+    fn first_exit_notices(&self, at: Seat, asks: &[i64]) -> Result<Vec<i64>> {
+        self.gate()?;
+        self.inner.first_exit_notices(at, asks)
+    }
+
     fn stale_asks(&self, at: Seat, now: i64, after: i64) -> Result<Vec<crate::domain::OpenAsk>> {
         self.gate()?;
         self.inner.stale_asks(at, now, after)

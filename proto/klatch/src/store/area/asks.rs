@@ -96,6 +96,13 @@ pub trait AskStore: MessageStore + ClaimStore {
         Ok(Vec::new())
     }
 
+    /// Of the asks `asks` that `at.member` serves, those it has not been told before that their asker's process
+    /// exited (#2379); remembers what it returned. The default has no memory, so nothing is news: it must never
+    /// repeat one, which would end every wait of that helper at once. The timeout's note still names the asker.
+    fn first_exit_notices(&self, _at: Seat, _asks: &[i64]) -> Result<Vec<i64>> {
+        Ok(Vec::new())
+    }
+
     /// `member`'s own open asks that have had no claim for at least `after` seconds and were not reported to
     /// it before; remembers what it returned. The default remembers nothing and reports them every time.
     fn stale_asks(&self, at: Seat, now: i64, after: i64) -> Result<Vec<OpenAsk>> {

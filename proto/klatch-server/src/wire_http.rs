@@ -157,13 +157,14 @@ fn bearer_token(value: &str) -> Option<&str> {
 pub(crate) fn authenticate(backend: &SharedBackend, head: &Head) -> Option<Principal> {
     let member = head.header(MEMBER_HEADER)?;
     let token = bearer_token(head.header("authorization")?)?;
-    backend.verify_credential(member, token).ok()?;
-    // the principal is built the way every credential becomes one
-    LocalIdentity
+    let checked = backend.verify_credential(member, token).ok()?;
+    // the principal is built the way every credential becomes one, and keeps the token it proved (#2344)
+    let who = LocalIdentity
         .resolve(&PeerEvidence::Credential {
             member: member.to_string(),
         })
-        .ok()
+        .ok()?;
+    Some(who.with_proof_of(&checked))
 }
 
 pub(crate) fn unauthorized() -> Response {

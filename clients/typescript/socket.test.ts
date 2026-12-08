@@ -7,7 +7,7 @@
 // `close` does, so the internals can be reorganised without a change in behaviour. The real daemon is exercised by
 // conformance.test.ts. Every wait has a deadline.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -383,6 +383,76 @@ describe("klatch client over the daemon's Unix socket", () => {
       assert.deepEqual(await (await connect()).collect(true, 200), { messages: [], caughtUp: null });
     });
 
+    const caught = (room: string, seq = 0) => ({ type: "caught_up", room, seq });
+    const said = (room: string, seq: number) => ({ type: "message", room, seq, body: "x" });
+
+    // The n-th request is answered with `answers[n]` around its `ok`: `before` it, or after it. Each answer is sent from
+    // one request, so the order on the wire is fixed.
+    async function scripted(...answers: { before?: Out[]; after?: Out[] }[]): Promise<Client> {
+      d.answer = (f) => {
+        const { before = [], after = [] } = answers.shift()!;
+        return [...before, ok(f.id, { head: 0 }), ...after];
+      };
+      return await connect();
+    }
+
+    it("collect waits for a room subscribed after another caught up", async () => {
+      const c = await scripted({ after: [caught("a")] }, { after: [said("b", 1), caught("b")] });
+      await c.subscribe("a");
+      assert.equal((await c.collect(true, 5_000)).caughtUp?.room, "a");
+      await c.subscribe("b");
+      const got = await c.collect(true, 5_000);
+      assert.deepEqual(got.messages.map((m) => m.room), ["b"]);
+      assert.equal(got.caughtUp?.room, "b");
+    });
+
+    it("collect waits for every room subscribed", async () => {
+      const c = await scripted({}, { after: [caught("a"), said("b", 1), caught("b")] });
+      await c.subscribe("a");
+      await c.subscribe("b");
+      const got = await c.collect(true, 5_000);
+      assert.deepEqual(got.messages.map((m) => m.room), ["b"]);
+      assert.equal(got.caughtUp?.room, "b");
+    });
+
+    it("caughtUp is null while a subscribed room is still replaying", async () => {
+      const c = await scripted({ after: [caught("a")] }, {});
+      await c.subscribe("a");
+      await c.collect(true, 5_000);
+      await c.subscribe("b");
+      assert.equal((await c.collect()).caughtUp, null);
+      assert.equal((await c.collect(true, 200)).caughtUp, null);
+    });
+
+    it("a mark of the replaced stream does not end the wait after a resubscribe", async () => {
+      const c = await scripted({}, { before: [caught("r", 1)], after: [said("r", 2), caught("r", 2)] });
+      await c.subscribe("r");
+      await c.subscribe("r");
+      const got = await c.collect(true, 5_000);
+      assert.deepEqual(got.messages.map((m) => m.seq), [2]);
+      assert.equal(got.caughtUp?.seq, 2);
+    });
+
+    it("collect does not wait for a room that was unsubscribed", async () => {
+      const c = await scripted({}, {}, { after: [caught("b")] });
+      await c.subscribe("a");
+      await c.unsubscribe("a");
+      await c.subscribe("b");
+      assert.equal((await c.collect(true, 5_000)).caughtUp?.room, "b");
+    });
+
+    it("a refused subscribe leaves nothing to wait for", async () => {
+      d.answer = (f) =>
+        f.params.room === "no"
+          ? [{ type: "response", id: f.id, ok: false, error: { code: "not_found", message: "m" } }]
+          : [ok(f.id, { head: 0 }), caught("a")];
+      const c = await connect();
+      await c.subscribe("a");
+      await c.collect(true, 5_000);
+      await assert.rejects(c.subscribe("no"), ApiError);
+      assert.equal((await c.collect(true, 5_000)).caughtUp?.room, "a");
+    });
+
     it("nextMessage pops in order and is null on timeout", async () => {
       d.answer = (f) => [ok(f.id, { head: 2 }), msg(1), msg(2)];
       const c = await connect();
@@ -392,10 +462,74 @@ describe("klatch client over the daemon's Unix socket", () => {
       assert.equal(await c.nextMessage(200), null);
     });
 
-    it("nextMessage is null when the gateway has gone", async () => {
+  });
+
+  // a session that ended is not a quiet room (#2412): null means a timeout and nothing else
+  describe("the end of the session", () => {
+    const msg = (seq: number) => ({ type: "message", room: "r", seq, body: String(seq) });
+    const gone = (e: unknown) => e instanceof ProtocolError && /the gateway closed the session/.test(e.message);
+
+    async function dropped(): Promise<Client> {
       const c = await connect();
       d.dropClients();
-      assert.equal(await c.nextMessage(5_000), null);
+      return c;
+    }
+
+    /** A client that has the answer to `subscribe`, then two messages, then the end of the session. */
+    async function endingWithMessages(): Promise<Client> {
+      d.answer = (f) => [ok(f.id, { head: 2 }), msg(1), msg(2)];
+      const c = await connect();
+      await c.subscribe("r");
+      d.dropClients();
+      return c;
+    }
+
+    it("nextMessage rejects when the gateway has gone, and every time after", async () => {
+      const c = await dropped();
+      await assert.rejects(c.nextMessage(5_000), gone);
+      const started = Date.now();
+      await assert.rejects(c.nextMessage(20_000), gone);
+      assert.ok(Date.now() - started < 5_000);
+    });
+
+    it("rejects every call that is waiting when the session ends", async () => {
+      const c = await connect();
+      const waiting = [c.nextMessage(5_000), c.nextMessage(5_000)].map((p) => assert.rejects(p, gone));
+      d.dropClients();
+      await Promise.all(waiting);
+    });
+
+    it("collect until caught up rejects when the gateway has gone", async () => {
+      const c = await dropped();
+      await assert.rejects(c.collect(true, 5_000), gone);
+      await assert.rejects(c.collect(true, 5_000), gone);
+    });
+
+    it("rejects a request at once after the end was seen", async () => {
+      const c = await dropped();
+      await assert.rejects(c.nextMessage(5_000), gone);
+      const started = Date.now();
+      await assert.rejects(c.request("who", { room: "r" }), ProtocolError);
+      assert.ok(Date.now() - started < 5_000);
+    });
+
+    it("delivers the messages that arrived before the end first", async () => {
+      const c = await endingWithMessages();
+      assert.equal((await c.nextMessage(5_000))?.seq, 1);
+      assert.equal((await c.nextMessage(5_000))?.seq, 2);
+      await assert.rejects(c.nextMessage(5_000), gone);
+    });
+
+    it("keeps the messages of a collect that rejected for the next one", async () => {
+      const c = await endingWithMessages();
+      await assert.rejects(c.collect(true, 5_000), gone);
+      assert.deepEqual((await c.collect()).messages.map((m) => m.seq), [1, 2]);
+    });
+
+    it("says the session is closed after close", async () => {
+      const c = await connect();
+      await c.close();
+      await assert.rejects(c.nextMessage(5_000), (e: unknown) => e instanceof ProtocolError && /the session is closed/.test(e.message));
     });
   });
 
@@ -404,6 +538,22 @@ describe("klatch client over the daemon's Unix socket", () => {
       const c = await Client.connectSocket(d.path);
       assert.equal(await c.close(), 0);
       await until(() => d.ended);
+    });
+
+    it("refuses an ack made after it, as it refuses a request (#2488)", async () => {
+      const c = await Client.connectSocket(d.path);
+      await c.close();
+      assert.throws(() => c.ack("r", 1), (e: unknown) => e instanceof ProtocolError && e.message === "the session is closed");
+      assert.throws(() => c.ack("r", -1), TypeError); // an ack that could never be sent is still the caller's mistake
+    });
+
+    it("refuses an ack made while it is still waiting (#2488)", async () => {
+      const c = await Client.connectSocket(d.path);
+      const closing = c.close();
+      assert.throws(() => c.ack("r", 1), (e: unknown) => e instanceof ProtocolError && e.message === "the session is closed");
+      await closing;
+      await until(() => d.ended);
+      assert.deepEqual(d.frames().filter((f) => f.type === "ack"), []);
     });
 
     it("answers 0 again when called twice", async () => {
@@ -453,14 +603,107 @@ describe("klatch client over a gateway process (stdio)", () => {
     assert.equal(await c.close(), 3);
   });
 
+  it("refuses an ack made after close (#2488)", async () => {
+    const c = await Client.connect(process.execPath, {}, [script]);
+    await c.close();
+    assert.throws(() => c.ack("r", 1), (e: unknown) => e instanceof ProtocolError && e.message === "the session is closed");
+  });
+
   it("answers the same exit code when close is called twice", async () => {
     const c = await Client.connect(process.execPath, {}, [script]);
     assert.equal(await c.close(), 3);
     assert.equal(await c.close(), 3);
   });
 
+  it("rejects nextMessage when the process exits mid session", async () => {
+    writeFileSync(script, GATEWAY + "\nsetTimeout(() => process.exit(0), 200);\n");
+    const c = await Client.connect(process.execPath, {}, [script]);
+    await assert.rejects(c.nextMessage(10_000), ProtocolError);
+    await c.close();
+  });
+
   it("rejects the connect with a ProtocolError when the process exits at once", async () => {
     writeFileSync(script, "process.exit(0);\n");
     await assert.rejects(Client.connect(process.execPath, {}, [script]), ProtocolError);
+  });
+});
+
+// A gateway for the cleanup tests (#2414). It records its pid, says `argv[3]` (a frame type) first and, unless
+// `argv[4]` is "exit-on-eof", lives on after its input ends. "grandchild" leaves a process holding its output open.
+const STUCK = `
+const { spawn } = require("node:child_process");
+const [pidFile, first, mode] = process.argv.slice(2);
+const pids = [process.pid];
+if (mode === "grandchild") {
+  const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: ["ignore", "inherit", "ignore"], detached: true });
+  g.unref();
+  pids.push(g.pid);
+}
+require("node:fs").writeFileSync(pidFile, pids.join(" "));
+process.stdout.write(JSON.stringify({ v: 1, type: first, member: "p-1", attribution: "session", clearance: "public" }) + "\\n");
+process.stdin.resume();
+process.stdin.on("end", () => (mode === "stay" ? setTimeout(() => {}, 60000) : process.exit(3)));
+`;
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What `p` settled with within 30 seconds; the test fails if it is still waiting, instead of hanging. */
+async function settled(p: Promise<unknown>): Promise<unknown> {
+  const abort = new AbortController();
+  const hung = sleep(30_000, "hung", { signal: abort.signal }).catch(() => "aborted");
+  const got = await Promise.race([p.catch((e) => e), hung]);
+  abort.abort();
+  assert.notEqual(got, "hung", "it never returned");
+  return got;
+}
+
+// A failed hello leaves no child behind, and `close` never waits forever (#2414).
+describe("klatch client stdio child cleanup", { skip: process.platform === "win32" }, () => {
+  let dir: string;
+  let script: string;
+  let pidFile: string;
+  const pids = (): number[] => readFileSync(pidFile, "utf8").split(" ").map(Number);
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "kc-2414-"));
+    script = join(dir, "gateway.cjs");
+    pidFile = join(dir, "pids");
+    writeFileSync(script, STUCK);
+  });
+  afterEach(() => {
+    if (existsSync(pidFile)) for (const pid of pids()) if (alive(pid)) process.kill(pid, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const connect = (first: string, mode: string) => Client.connect(process.execPath, {}, [script, pidFile, first, mode]);
+
+  for (const [what, mode] of [
+    ["ends a child that exits with its input", "exit-on-eof"],
+    ["kills a child that ignores the end of its input", "stay"],
+    ["does not wait for a grandchild that holds the output", "grandchild"],
+  ]) {
+    it(`a failed hello ${what}`, async () => {
+      const error = await settled(connect("heartbeat", mode));
+      assert.ok(error instanceof ProtocolError, String(error));
+      assert.equal(error.message, "the first frame is hello");
+      assert.equal(alive(pids()[0]), false, "the child outlived the failed hello");
+    });
+  }
+
+  it("close kills a child that ignores the end of its input", async () => {
+    const c = await connect("hello", "stay");
+    assert.equal(await settled(c.close()), -1);
+    assert.equal(alive(pids()[0]), false);
+  });
+
+  it("close does not wait for a grandchild that holds the output", async () => {
+    const c = await connect("hello", "grandchild");
+    assert.equal(await settled(c.close()), 3);
   });
 });

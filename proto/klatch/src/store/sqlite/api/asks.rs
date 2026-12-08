@@ -105,6 +105,22 @@ impl AskStore for SqliteStore {
         })
     }
 
+    /// Kept with `stale_asks`' reports: that table holds (room, member, ask) once. The two cannot meet, since a
+    /// stale report is about the member's own ask and this one is about another member's.
+    fn first_exit_notices(&self, at: Seat, asks: &[i64]) -> Result<Vec<i64>> {
+        let Seat { room, member } = at;
+        self.immediate(|| {
+            let mut news = Vec::new();
+            for seq in asks {
+                let sql = "INSERT OR IGNORE INTO asks_reported(room,member,seq) VALUES(?1,?2,?3)";
+                if self.exec(sql, params![room, member, seq])? == 1 {
+                    news.push(*seq);
+                }
+            }
+            Ok(news)
+        })
+    }
+
     fn stale_asks(&self, at: Seat, now: i64, after: i64) -> Result<Vec<OpenAsk>> {
         let Seat { room, member } = at;
         self.immediate(|| {

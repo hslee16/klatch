@@ -1,0 +1,1 @@
+- Rust client: `close()` and drop over stdio now kill a gateway process still running 10 seconds after its input is closed, as the Python and TypeScript clients do, instead of waiting for it forever. So a `Client::connect` whose first frame is not `hello` returns its error even when the process does not end by itself. `close()` answers -1 for a process it killed (#2463).

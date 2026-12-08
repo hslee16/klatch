@@ -1,0 +1,10 @@
+A session is bound to the token it proved, not to the member's name (#2344, follow-up of #161; no schema or wire change; 2026-12-08).
+The per-request check of the design item for #161 read the member's current credential row. A reissue writes that same row (`revoked=0`, a new token hash), so a session that asked for nothing while its credential was revoked or expired passed every check again once a new one was issued: a leaked token's open WebSocket could read and post as the member after the human had replaced the credential. A daemon connection has no age limit at all.
+
+  A `Principal` verified by a token now carries that token's hash (`Principal::bound_to`, set by `check_credential`; the daemon, HTTP and key-bundle edges carry it over). It is held in memory only, is never printed and is not stored anywhere new. The one live check (`credential_ended`) refuses, with the rule `credential` as for a revoke, when the member's row holds another hash or there is no row. So what already happens to a revoked session happens to a replaced one (a WebSocket closes with 1008 at its next request or poll). A renewal moves only the expiry, so it keeps the binding.
+
+  The acts a session end may make after its credential ended (`release_all`, `release_passive_claims`, the `SessionEnd` hook record, `end_credential`) are keyed by the member name, so they alone also refuse (or, for `end_credential`, do nothing for) a replaced token: an old session's end must not free the new one's claims or revoke its credential. They are unchanged for a credential that ended and was not replaced. A session end and a deliberate revoke are treated alike: both are followed, on reissue, by a different token.
+
+  Considered and left out: comparing the issue time (two issues in one second are equal) and a generation column (a schema change the hash makes unnecessary). A principal verified another way (an ssh forced key, a certificate) proved no token and is judged by the member row as before.
+
+  Not done: an ended or replaced session that asks for nothing stays connected until it next asks, polls or reaches its age limit.

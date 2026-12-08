@@ -1,1 +1,1 @@
-| `wait` | `wait_poll`, `wait_seen` | GUARDED `wait_poll`, `wait_seen` Since #1318 a woken ask shows its refs as `read` does. |
+| `wait` | `wait_poll`, `wait_seen`, `first_exit_notices` | GUARDED `wait_poll`, `wait_seen`, `first_exit_notices` Since #1318 a woken ask shows its refs as `read` does. No call writes a member row in a room with no message and no member (#2339): `room_capability_first_member.rs`. In a `refuse` room a member not on the list is refused (`harness-capability`) and gets no member row (#2427): `room_require_seating.rs` |

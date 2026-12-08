@@ -1,7 +1,7 @@
 //! Lease rules driven by the liveness probe (#304, DESIGN section 29 item 4). A claim's time to live was built for
-//! minutes; a tool call can run for hours, during which no hook fires. So when someone asks (a claim attempt, a
-//! claims listing, `who`), the gateway asks the probe about every other member that holds a claim and moves the
-//! expiry of that member's claims by the verdict:
+//! minutes; a tool call can run for hours, during which no hook fires. So when someone asks (a claim attempt, passive
+//! ones included, a claims listing, `who`), the gateway asks the probe about every other member that holds a claim and
+//! moves the expiry of that member's claims by the verdict:
 //!
 //! - working, waiting on a tool, waiting on a human: the claims hold (pushed out to a horizon, and an expired row
 //!   nobody has taken yet is put back);
@@ -174,6 +174,23 @@ impl<S: Store> Gateway<S> {
         let now_ms = u64::try_from(self.now()).unwrap_or(0) * 1000;
         let seen = source.observe(member, &session, now_ms);
         Ok(seen.is_some_and(|o| o.verdict == Verdict::Gone))
+    }
+
+    /// Of the asks `asks` of `room`, those the caller has not been told before that the asker's process exited
+    /// (#2379, the memory behind `klatch wait` ending early once); remembers what it returns. It writes only the
+    /// caller's own record and asks what a wait asks of the room. A librarian leaves no trace, so none is news to it.
+    pub fn first_exit_notices(
+        &self,
+        who: &Principal,
+        room: &str,
+        asks: &[i64],
+    ) -> Result<Vec<i64>> {
+        self.admit(who, room, Operation::read(room, false))?;
+        if self.is_librarian(&who.member)? {
+            return Ok(Vec::new());
+        }
+        self.store
+            .first_exit_notices(crate::store::Seat::new(room, &who.member), asks)
     }
 
     /// The askers among `served` (members of the room with a recorded session) whose process the probe finds gone,

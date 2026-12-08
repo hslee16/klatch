@@ -290,6 +290,17 @@ pub fn ask_deadline(text: &str) -> Option<i64> {
     parse_utc(&text[start..end])
 }
 
+/// The last year a date may name. The text is any member's, and the seconds of an unbounded year overflow (#2381).
+const MAX_YEAR: i64 = 9999;
+
+/// A date or clock field: ASCII digits only. `i64::from_str` alone also takes a sign.
+fn digits(field: &str) -> Option<i64> {
+    if !field.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    field.parse().ok()
+}
+
 /// A UTC moment written `YYYY-MM-DD` (the end of that day) or `YYYY-MM-DD HH:MM`, as Unix seconds.
 pub(crate) fn parse_utc(s: &str) -> Option<i64> {
     let (date, time) = match s.split_once(' ') {
@@ -299,7 +310,7 @@ pub(crate) fn parse_utc(s: &str) -> Option<i64> {
     let secs_in_day = match time {
         Some(t) => {
             let (h, m) = t.split_once(':')?;
-            let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
+            let (h, m) = (digits(h)?, digits(m)?);
             if h > 23 || m > 59 {
                 return None;
             }
@@ -322,15 +333,15 @@ fn days_in_month(y: i64, m: i64) -> i64 {
 }
 
 fn is_real_day(y: i64, m: i64, d: i64) -> bool {
-    (1..=12).contains(&m) && (1..=days_in_month(y, m)).contains(&d)
+    y <= MAX_YEAR && (1..=12).contains(&m) && (1..=days_in_month(y, m)).contains(&d)
 }
 
 /// The three numbers of a `Y-M-D` date, and none when there are not exactly three.
 fn ymd(date: &str) -> Option<(i64, i64, i64)> {
     let mut parts = date.split('-');
-    let y = parts.next()?.parse().ok()?;
-    let m = parts.next()?.parse().ok()?;
-    let d = parts.next()?.parse().ok()?;
+    let y = digits(parts.next()?)?;
+    let m = digits(parts.next()?)?;
+    let d = digits(parts.next()?)?;
     parts.next().is_none().then_some((y, m, d))
 }
 

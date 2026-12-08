@@ -41,13 +41,17 @@ class _HttpTransport:
     one frame line exactly. The writer POSTs each line to `/v1/frames` with that header; the answer comes on the
     stream, as it does on the daemon's connection. When the stream ends without a `close()` (the server went away, a
     reset), the reader opens a new one, drops the `hello` of the new session and resubscribes every room that was
-    subscribed from the last `seq` seen in it, so the caller sees no gap and no repeat."""
+    subscribed from the last `seq` seen in it, so the caller sees no gap and no repeat. `shut()` ends whatever the
+    reader is waiting on during that (the stream request, the wait before the next attempt, a resubscribe's answer);
+    only a connect in progress runs to its end, bounded by `connect_timeout` (#2476)."""
 
     def __init__(self, target, patience):
         self.host, self.port, self.member, self.token = target.host, target.port, target.member, target.token
         self.connect_timeout = patience.connect_timeout
         self.reconnect_attempts, self.reconnect_delay = patience.reconnect_attempts, patience.reconnect_delay
         self.closed = False
+        self._closing = threading.Event()  # set by `shut()`: ends the wait before the next reconnect attempt
+        self._awaiting = None  # the socket of a request the reader awaits the answer of; `shut()` shuts it
         self.session = None
         self._conn = None
         self._stream = None
@@ -55,6 +59,7 @@ class _HttpTransport:
         self.hello_wanted = True
         self._fail = None  # an error to raise on the next read (a test hook: the platform's reset is not portable)
         self._subs = {}  # room -> the from_seq to resume from
+        self._asked = {}  # request id -> (room, from_seq) of a subscribe not answered yet
         self._rid = 0
         self.reader = _HttpReader(self)
         self.writer = _HttpWriter(self)
@@ -80,14 +85,38 @@ class _HttpTransport:
         try:
             conn.request("GET", "/v1/stream", headers={**self._headers(), "Accept": "text/event-stream"})
             sock = conn.sock  # the response closes the connection's reference to it; close() needs the socket itself
+            self._await(sock)
             resp = conn.getresponse()
             session = self._session_of(resp)
             sock.settimeout(None)  # heartbeats keep a healthy stream busy; close() unblocks the read
         except BaseException:
             conn.close()
             raise
+        finally:
+            self._answered()
         with self._lock:
-            self._conn, self._stream, self.session = (conn, sock), resp, session
+            if not self.closed:  # `shut()` sets it before it takes the lock, so one of the two closes the stream
+                self._conn, self._stream, self.session = (conn, sock), resp, session
+                return
+        self._drop(conn, sock)
+        raise OSError("the session is closed")
+
+    def _await(self, sock):
+        """The reader is about to wait for an answer on `sock`: let `shut()` reach it. OSError once the session is closed."""
+        with self._lock:
+            if self.closed:
+                raise OSError("the session is closed")
+            self._awaiting = sock
+
+    def _answered(self):
+        with self._lock:
+            self._awaiting = None
+
+    @staticmethod
+    def _drop(conn, sock):
+        with contextlib.suppress(OSError):
+            sock.shutdown(socket.SHUT_RDWR)
+        conn.close()
 
     def fail_next_read(self, error):
         self._fail = error
@@ -99,7 +128,7 @@ class _HttpTransport:
         stream = self._stream
         return stream.readline() if stream is not None else b""
 
-    def _post_once(self, body):
+    def _post_once(self, body, by_reader=False):
         """One POST of `body` to `/v1/frames`; the status the server answered."""
         conn = http.client.HTTPConnection(self.host, self.port, timeout=self.connect_timeout)
         try:
@@ -109,19 +138,23 @@ class _HttpTransport:
                 body=body,
                 headers={**self._headers(), "X-Klatch-Session": self.session or "", "Content-Type": "application/x-ndjson"},
             )
+            if by_reader:  # nobody else can end the reader's wait; a caller's post is the caller's own to wait for
+                self._await(conn.sock)
             resp = conn.getresponse()
             resp.read()
             return resp.status
         finally:
+            if by_reader:
+                self._answered()
             conn.close()
 
     def _inbox_full_and_worth_a_retry(self, status, attempt):
         return status == 429 and attempt < 39 and not self.closed
 
-    def post(self, text):
+    def post(self, text, by_reader=False):
         body = text.encode("utf-8")
         for attempt in range(40):
-            status = self._post_once(body)
+            status = self._post_once(body, by_reader)
             if status == 202:
                 return
             if not self._inbox_full_and_worth_a_retry(status, attempt):
@@ -140,7 +173,8 @@ class _HttpTransport:
         return None
 
     def note_sent(self, line):
-        """Remember what the session subscribes to, to resubscribe after a reconnect."""
+        """Note a request about to be posted. A subscribe is only asked for until the gateway answers it ok; an
+        unsubscribe forgets the room at once, with any subscribe of it still waiting for its answer."""
         frame = self._request_frame(line)
         if frame is None:
             return
@@ -148,11 +182,34 @@ class _HttpTransport:
         room = params.get("room")
         method = frame.get("method")
         if method == "subscribe" and isinstance(room, str):
-            self._subs[room] = params.get("from_seq", 0)
+            with self._lock:
+                self._asked[frame.get("id")] = (room, params.get("from_seq", 0))
         elif method == "unsubscribe":
+            self._forget(room)
+
+    def _forget(self, room):
+        with self._lock:
             self._subs.pop(room, None)
+            for rid in [rid for rid, (asked, _) in self._asked.items() if asked == room]:
+                del self._asked[rid]
+
+    def note_failed(self, line):
+        """The post of a line failed: a subscribe it held was not made."""
+        frame = self._request_frame(line)
+        if frame is not None:
+            with self._lock:
+                self._asked.pop(frame.get("id"), None)
+
+    def _note_answer(self, frame):
+        """The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473)."""
+        with self._lock:
+            asked = self._asked.pop(frame.get("id"), None)
+            if asked is not None and frame.get("ok") is True:
+                self._subs[asked[0]] = asked[1]
 
     def note_seen(self, frame):
+        if frame.get("type") == "response":
+            return self._note_answer(frame)
         if frame.get("type") != "message":
             return
         room, seq = frame.get("room"), frame.get("seq")
@@ -167,33 +224,35 @@ class _HttpTransport:
                 return False
             try:
                 self.open_stream()
-                break
-            except (OSError, ProtocolError, ApiError):
-                time.sleep(self.reconnect_delay * (attempt + 1))
-        else:
-            return False
-        return True
+                return True
+            except (OSError, ProtocolError, ApiError, http.client.HTTPException):
+                pass
+            # outside the `except`: the error would keep the refused response, and so its connection, for the wait
+            self._closing.wait(self.reconnect_delay * (attempt + 1))
+        return False
 
     def resubscribe(self):
         for room, seq in list(self._subs.items()):
             self._rid += 1
             line = encode_line({"type": "request", "id": f"r{self._rid}", "method": "subscribe", "params": {"room": room, "from_seq": seq}})
             try:
-                self.post(line)
-            except OSError:
+                self.post(line, by_reader=True)
+            except (OSError, http.client.HTTPException):
                 return
 
     def _release(self):
         with self._lock:
             conn, self._conn, self._stream = self._conn, None, None
         if conn is not None:
-            conn, sock = conn
-            with contextlib.suppress(OSError):
-                sock.shutdown(socket.SHUT_RDWR)
-            conn.close()
+            self._drop(*conn)
 
     def shut(self):
         self.closed = True
+        self._closing.set()
+        with self._lock:
+            if self._awaiting is not None:
+                with contextlib.suppress(OSError):
+                    self._awaiting.shutdown(socket.SHUT_RDWR)  # the reader's read of the answer ends at once
         self._release()
 
 
@@ -202,8 +261,12 @@ class _HttpWriter:
         self._t = transport
 
     def write(self, text):
-        self._t.note_sent(text)
-        self._t.post(text)  # an OSError here is the caller's ProtocolError (`Client._send`)
+        self._t.note_sent(text)  # before the post: the answer can be read before the post returns
+        try:
+            self._t.post(text)  # an OSError here is the caller's ProtocolError (`Client._send`)
+        except BaseException:
+            self._t.note_failed(text)
+            raise
 
     def flush(self):
         pass

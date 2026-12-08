@@ -148,14 +148,6 @@ impl SqliteStore {
         .map(|_| ())
     }
 
-    pub(super) fn set_review_text_row(&self, id: i64, text: &str) -> Result<()> {
-        self.exec(
-            "UPDATE review_queue SET redacted=?2 WHERE id=?1 AND resolved IS NULL",
-            params![id, text],
-        )
-        .map(|_| ())
-    }
-
     pub(super) fn mark_review_applied_row(&self, id: i64, outcome: &str) -> Result<()> {
         self.exec(
             "UPDATE review_queue SET applied=?2 WHERE id=?1",
@@ -173,12 +165,13 @@ impl SqliteStore {
             id,
             verdict,
             detail,
+            redacted,
         } = *resolution;
         let changed = self
             .conn
             .execute(
-                "UPDATE review_queue SET verdict=?2, detail=?3, resolved=?4 WHERE id=?1 AND resolved IS NULL",
-                params![id, verdict, detail, now],
+                "UPDATE review_queue SET verdict=?2, detail=?3, resolved=?4, redacted=?5 WHERE id=?1 AND resolved IS NULL",
+                params![id, verdict, detail, now, redacted],
             )
             .map_err(be)?;
         Ok(changed == 1)

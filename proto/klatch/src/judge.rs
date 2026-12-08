@@ -10,8 +10,8 @@ use super::*;
 use clap::Subcommand;
 use klatch::domain::{Breaker, Judge, LabelChain, Narrowed};
 use klatch::gateway::{
-    BelowCeiling, ClaudeConfig, ClaudeJudge, DEFAULT_CONFIDENCE_BAND, ProcessRunner, RealRunner,
-    drain, rules_judge,
+    BelowCeiling, ClaudeConfig, ClaudeJudge, DEFAULT_CONFIDENCE_BAND, Drained, ProcessRunner,
+    RealRunner, drain, rules_judge,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -59,6 +59,23 @@ fn parse_band(s: &str) -> Result<f64, String> {
         .ok_or_else(|| "the confidence band must be a number from 0 to 1".to_string())
 }
 
+/// The line one pass prints.
+fn summary(out: &Drained) -> String {
+    let line = format!(
+        "judged {} item(s): {} allowed, {} redacted, {} denied; {} left queued",
+        out.decided(),
+        out.allowed,
+        out.redacted,
+        out.denied,
+        out.deferred
+    );
+    // only when it happened, so the usual line is unchanged (#2345)
+    match out.skipped {
+        0 => line,
+        n => format!("{line}; {n} already decided by someone else"),
+    }
+}
+
 /// One pass: open the store, run the queue past the judge, then apply recorded verdicts with the floors checked
 /// again. The store is opened afresh so a long loop never holds a stale handle.
 fn pass(hosted: Option<&dyn Judge>) -> Result<()> {
@@ -71,14 +88,7 @@ fn pass(hosted: Option<&dyn Judge>) -> Result<()> {
     };
     let gateway = Gateway::new(store, CliClock, AllowAll);
     let released = gateway.release_crossings(&Principal::unattributed("judge"))?;
-    println!(
-        "judged {} item(s): {} allowed, {} redacted, {} denied; {} left queued",
-        out.decided(),
-        out.allowed,
-        out.redacted,
-        out.denied,
-        out.deferred
-    );
+    println!("{}", summary(&out));
     println!("applied {} crossing verdict(s)", released.len());
     Ok(())
 }
@@ -183,6 +193,23 @@ pub fn run(cmd: JudgeCmd) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_summary_names_items_decided_by_someone_else_only_when_there_are_any() {
+        // #2345
+        let mut out = Drained {
+            allowed: 1,
+            deferred: 2,
+            ..Drained::default()
+        };
+        let usual = "judged 1 item(s): 1 allowed, 0 redacted, 0 denied; 2 left queued";
+        assert_eq!(summary(&out), usual);
+        out.skipped = 3;
+        assert_eq!(
+            summary(&out),
+            format!("{usual}; 3 already decided by someone else")
+        );
+    }
 
     #[derive(clap::Parser)]
     struct Probe {

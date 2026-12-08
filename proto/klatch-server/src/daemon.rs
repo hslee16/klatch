@@ -451,11 +451,12 @@ fn identify(params: &Value, backend: &SharedBackend) -> Result<Principal, String
             let verified = backend
                 .verify_credential(member, token)
                 .map_err(|e| e.to_string())?;
-            // the principal is built the way every credential becomes one
+            // the principal is built the way every credential becomes one, and keeps the token it proved (#2344)
             LocalIdentity
                 .resolve(&PeerEvidence::Credential {
-                    member: verified.member,
+                    member: verified.member.clone(),
                 })
+                .map(|who| who.with_proof_of(&verified))
                 .map_err(|e| e.to_string())
         }
         _ => Err("identify takes a name, or a member and a token".into()),

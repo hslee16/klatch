@@ -44,6 +44,10 @@ Property tests, model checks and bounded proofs are separate (DESIGN item 66).
 5. **The guard.** `Guard::check` is asked once per operation (`the_guard_sees_every_guarded_method_exactly_once_per_call`).
    Every gateway an agent can reach is wrapped in `ForbidFloors`.
 6. **Receiver budget and the scrubber** on content (`budget.rs`, `rate_limit.rs`, `scrub.rs`).
+   The text floors (credential, canary, private term) run before step 1 on the writes that carry text. A canary hit
+   is refused, recorded and audited for any caller, and pauses the room only when `may_write` says steps 2 to 5 would
+   allow the write there, a new room may be made by the caller, and for a release note the caller is cleared and holds
+   the claim (#2337; `canary_authz.rs`). A crossing being released pauses its target without that question.
 
 ## Gateway methods
 

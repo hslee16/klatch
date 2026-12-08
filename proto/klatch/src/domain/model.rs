@@ -209,12 +209,15 @@ pub struct CrossingStatus {
     pub why: String,
 }
 
-/// The latest release of a path that carried a note: who released it, what they said, and when.
+/// The latest release of a path that carried a note: who released it, what they said, when, and whether that release
+/// itself was proven to be the owner's (#2436).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseNote {
     pub owner: String,
     pub note: String,
     pub ts: i64,
+    /// How the releaser was attributed at the release. A record written before this was kept reads as unattributed.
+    pub attribution: Attribution,
 }
 
 /// What changed in other members' claims since a member was last shown them: claims it has not seen (or
@@ -238,6 +241,18 @@ pub enum Attribution {
 pub struct Principal {
     pub member: String,
     pub attribution: Attribution,
+    /// The token this principal proved, when a credential is how it was verified (#2344).
+    proved: Option<ProvedToken>,
+}
+
+/// The hash of a token a principal proved. It is never printed.
+#[derive(Clone, PartialEq, Eq)]
+struct ProvedToken(Vec<u8>);
+
+impl std::fmt::Debug for ProvedToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<redacted>")
+    }
 }
 
 impl Principal {
@@ -245,6 +260,7 @@ impl Principal {
         Self {
             member: member.into(),
             attribution: Attribution::Verified,
+            proved: None,
         }
     }
 
@@ -252,7 +268,34 @@ impl Principal {
         Self {
             member: member.into(),
             attribution: Attribution::Unattributed,
+            proved: None,
         }
+    }
+
+    /// Bind the principal to the token it proved, by that token's hash: it then acts only while that token is the
+    /// member's credential, not merely while the member has one (#2344).
+    #[must_use]
+    pub fn bound_to(mut self, token_hash: &[u8]) -> Self {
+        self.proved = Some(ProvedToken(token_hash.to_vec()));
+        self
+    }
+
+    /// Carry over what `checked` proved, for an edge that builds its principal from evidence after the token check.
+    #[must_use]
+    pub fn with_proof_of(mut self, checked: &Principal) -> Self {
+        self.proved = checked.proved.clone();
+        self
+    }
+
+    /// Whether this principal proved a token that is not the one behind `current_hash`. False for a principal that
+    /// proved no token.
+    pub fn proved_other_than(&self, current_hash: &[u8]) -> bool {
+        self.proved.as_ref().is_some_and(|p| p.0 != current_hash)
+    }
+
+    /// Whether this principal was verified by a token.
+    pub fn proved_a_token(&self) -> bool {
+        self.proved.is_some()
     }
 }
 

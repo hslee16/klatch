@@ -1,0 +1,1 @@
+- TypeScript client: `Client.connect` rejects with the spawn error (`ENOENT`, `EACCES`) when the binary cannot be started, instead of crashing the host process with an uncaught exception (#2411).

@@ -76,11 +76,15 @@ impl<S: Store> Gateway<S> {
 
     /// Whether `room` has never been used: no member and no message. A direct-message room is made by `dm`, which has
     /// its own rules, so it is never a creation here.
-    fn is_new_room(&self, room: &str) -> Result<bool> {
-        if self.dm_pair(room)?.is_some() {
-            return Ok(false);
-        }
-        Ok(self.store.head(room)? == 0 && self.store.members(room)?.is_empty())
+    ///
+    /// A call that only looks or moves the caller's own position (a read, a wait, a wake, an `ack`) asks this and
+    /// writes nothing when it is true (#2339): a member row would make the name count as a room, and the `post` that
+    /// follows would skip `check_creation` and the record of the creation. Those calls are frequent, so the message count is
+    /// asked first and a room with messages costs one query.
+    pub(super) fn is_new_room(&self, room: &str) -> Result<bool> {
+        Ok(self.store.head(room)? == 0
+            && self.store.members(room)?.is_empty()
+            && self.dm_pair(room)?.is_none())
     }
 
     /// Before an act that would make `room`: ask the guard. Returns whether it would be a creation.
@@ -92,11 +96,33 @@ impl<S: Store> Gateway<S> {
         Ok(true)
     }
 
-    /// After the act: keep who made the room.
-    pub(super) fn note_creation(&self, who: &Principal, room: &str, created: bool) -> Result<()> {
-        if !created {
-            return Ok(());
+    /// Run `write`, the first write of an act that `check_creation` answered `would_create` for, and keep who made the
+    /// room. Two members can both be told that a name is new (#2508), so for them the room is looked at again under the
+    /// store's write lock, and its first row, its grantor and its audit row are one transaction: the second member finds
+    /// the room made and only uses it. A room that exists is written as before.
+    pub(super) fn write_noting_creation<T>(
+        &self,
+        (who, room): (&Principal, &str),
+        would_create: bool,
+        write: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        if !would_create {
+            return write();
         }
+        let (mut write, mut written) = (Some(write), None);
+        self.store.atomically(&mut || {
+            let creates = self.is_new_room(room)?;
+            written = write.take().map(|write| write()).transpose()?;
+            if creates {
+                self.note_creation(who, room)?;
+            }
+            Ok(())
+        })?;
+        written.ok_or_else(|| Error::Backend("the store did not run the write".into()))
+    }
+
+    /// Keep who made the room: its grantor and the audit row.
+    fn note_creation(&self, who: &Principal, room: &str) -> Result<()> {
         self.open_room_grants(room, &who.member)?;
         let detail = format!("created by {}", who.member);
         self.store
@@ -164,3 +190,6 @@ pub fn invite_text(from: &str, member: &str, room: &str) -> String {
         "invite: @{member}, {from} invites you to room {room}. To accept, run `klatch join {room}`; to ignore it, do nothing."
     )
 }
+
+#[cfg(test)]
+mod race_tests;

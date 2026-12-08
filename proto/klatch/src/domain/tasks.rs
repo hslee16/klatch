@@ -4,7 +4,8 @@
 //! `finished: <task>` ends it. A task is keyed by its owner and a short title; nothing is stored.
 
 use crate::domain::parked::span;
-use crate::domain::{Message, valid_name};
+use crate::domain::text::whole_pieces;
+use crate::domain::{Message, body_pieces, flat, valid_name};
 
 /// A message starting with this text starts or renews its sender's task.
 pub const WORKING_PREFIX: &str = "working:";
@@ -57,16 +58,21 @@ pub struct Task {
 }
 
 fn flatten(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+    pieces_of(s).concat()
 }
 
-/// `s` on one line, cut to 200 characters unless `full`.
+/// `s` on one line with runs of space collapsed, then escaped as a message body is (#2352), as `body_pieces`.
+fn pieces_of(s: &str) -> Vec<String> {
+    let one = flat(s).split_whitespace().collect::<Vec<_>>().join(" ");
+    body_pieces(&one)
+}
+
+/// `s` on one line, cut to 200 characters unless `full`; an escape is kept whole or dropped.
 fn clipped(s: &str, full: bool) -> String {
-    let text = flatten(s);
-    if full || text.chars().count() <= 200 {
-        text
-    } else {
-        format!("{}...", text.chars().take(200).collect::<String>())
+    let max = if full { usize::MAX } else { 200 };
+    match whole_pieces(pieces_of(s), max) {
+        (text, false) => text,
+        (cut, true) => format!("{cut}..."),
     }
 }
 
@@ -268,6 +274,48 @@ mod tests {
             .map(|(i, (who, body))| msg(i as i64 + 1, who, body, 100 * (i as i64 + 1)))
             .collect();
         open_tasks(&messages)
+    }
+
+    /// #2352: a task line is shown on a terminal and to a model, so it follows the body rule (#1803).
+    #[test]
+    fn a_task_line_escapes_hidden_characters_and_controls() {
+        let t = Task {
+            owner: "alice".into(),
+            title: "t\u{202e}i\u{1b}[2J".into(),
+            what: "t".into(),
+            started: 0,
+            last: 5,
+            checkpoint: Some(Checkpoint {
+                text: "c\u{e0041}p \u{2764}\u{fe0f}\nnext".into(),
+                ts: 5,
+            }),
+            machine: Some(Checkpoint {
+                text: "m\u{200b}c".into(),
+                ts: 5,
+            }),
+            undeclared: false,
+            from: None,
+            orphaned: false,
+        };
+        for full in [false, true] {
+            let line = t.line(10, full);
+            for hidden in ['\u{202e}', '\u{1b}', '\u{e0041}', '\u{200b}', '\n'] {
+                assert!(!line.contains(hidden), "{line:?}");
+            }
+            for shown in [
+                "t\\u{202e}i [2J",
+                "c\\u{e0041}p \u{2764}\u{fe0f} next",
+                "m\\u{200b}c",
+            ] {
+                assert!(line.contains(shown), "{shown}: {line:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cut_checkpoint_never_splits_an_escape() {
+        let said = clipped(&format!("{}\u{202e}tail", "x".repeat(196)), false);
+        assert_eq!(said, format!("{}...", "x".repeat(196)));
     }
 
     #[test]

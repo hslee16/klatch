@@ -34,7 +34,8 @@ type KeyProbe = (Option<String>, Result<KeyState, String>);
 /// at fault (#1701).
 pub(super) enum KeyState {
     Missing,
-    Opens,
+    /// The key opens the store, which has this schema version (#2386).
+    Opens(i64),
     /// The key exists but the store could not be opened for another reason (permissions, a lock, a damaged file): the
     /// reason, never the key.
     DoesNotOpen(String),
@@ -53,19 +54,27 @@ fn probe_key(db: &Path) -> Option<KeyProbe> {
             .get(&key.name)
             .map(|k| match k {
                 None => KeyState::Missing,
-                Some(k) => {
-                    match klatch::store::SqliteStore::read_policy_has(&asked, &k, "doctor-probe") {
-                        Ok(_) => KeyState::Opens,
-                        Err(e) if klatch::store::SqliteStore::is_wrong_key_error(&e) => {
-                            KeyState::WrongKey(e.to_string())
-                        }
-                        Err(e) => KeyState::DoesNotOpen(e.to_string()),
+                Some(k) => match try_store(&asked, &k) {
+                    Ok(schema) => KeyState::Opens(schema),
+                    Err(e) if klatch::store::SqliteStore::is_wrong_key_error(&e) => {
+                        KeyState::WrongKey(e.to_string())
                     }
-                }
+                    Err(e) => KeyState::DoesNotOpen(e.to_string()),
+                },
             })
             .map_err(|e| e.to_string());
         (key.warning.clone(), found)
     })
+}
+
+/// The schema version of the store opened read-only with `key`. A store of a schema this klatch knows must also answer
+/// one lookup; a newer one is not asked, because its tables may not be the ones this klatch knows (#2386).
+fn try_store(db: &Path, key: &Key) -> klatch::domain::Result<i64> {
+    let schema = klatch::store::SqliteStore::read_schema_version(db, key)?;
+    if schema <= klatch::store::SCHEMA_VERSION {
+        klatch::store::SqliteStore::read_policy_has(db, key, "doctor-probe")?;
+    }
+    Ok(schema)
 }
 
 /// The place of a key kept in files under `dir` (`KLATCH_KEY_DIR`).
@@ -140,10 +149,19 @@ pub(super) fn check_store(r: &mut Report, home: Option<&Path>) {
         );
         return;
     };
+    if let Some(blocked) = (!db.exists())
+        .then(|| klatch::store::modes::blocks_creation(&db))
+        .flatten()
+    {
+        report_blocked(r, &db, &blocked);
+        return;
+    }
     if let Some((status, line, fix)) = unkeyed_store(&db) {
         r.add(status, line, fix);
         return;
     }
+    // asked before the store is opened: closing a descriptor of the file would drop an open connection's locks
+    let unwritable = klatch::store::modes::not_writable(&db);
     let Some((warning, found)) = probe_key(&db) else {
         r.add(
             Status::Fail,
@@ -155,7 +173,69 @@ pub(super) fn check_store(r: &mut Report, home: Option<&Path>) {
     if let Some(w) = &warning {
         r.add(Status::Warn, format!("keystore: {w}"), None);
     }
-    report_key(r, &db, &key_place(warning.is_some()), found);
+    report_store(r, &db, &key_place(warning.is_some()), found, &unwritable);
+}
+
+/// The store line when there is no store and `blocked` keeps one from being made (#2386).
+pub(super) fn report_blocked(r: &mut Report, db: &Path, blocked: &Path) {
+    r.add(
+        Status::Fail,
+        format!(
+            "store: no store yet at {}, and it cannot be created: {} is not a directory you can write",
+            shown_path(db),
+            shown_path(blocked)
+        ),
+        Some("make that directory yours and writable, or set KLATCH_HOME to one that is"),
+    );
+}
+
+/// The store line for an encrypted store, given what its key does and what of it cannot be written (#2386). A newer
+/// schema is said first, since no permission change helps it; a fault of the key is said by `report_key`.
+pub(super) fn report_store(
+    r: &mut Report,
+    db: &Path,
+    place: &str,
+    found: Result<KeyState, String>,
+    unwritable: &[(PathBuf, String)],
+) {
+    let opening = match &found {
+        Ok(KeyState::Opens(schema)) if *schema <= klatch::store::SCHEMA_VERSION => None,
+        Ok(KeyState::DoesNotOpen(why)) => Some(why.as_str()),
+        _ => return report_key(r, db, place, found),
+    };
+    if unwritable.is_empty() {
+        return report_key(r, db, place, found);
+    }
+    report_unwritable(r, db, unwritable, opening);
+}
+
+fn report_unwritable(
+    r: &mut Report,
+    db: &Path,
+    unwritable: &[(PathBuf, String)],
+    opening: Option<&str>,
+) {
+    let named: Vec<String> = unwritable
+        .iter()
+        .map(|(p, why)| format!("{} ({why})", shown_path(p)))
+        .collect();
+    let fix: Vec<String> = unwritable
+        .iter()
+        .map(|(p, _)| format!("chmod u+w {}", shown_path(p)))
+        .collect();
+    let opening = opening.map_or(String::new(), |why| format!("; opening it said: {why}"));
+    r.add(
+        Status::Fail,
+        format!(
+            "store: the store at {} cannot be written, so commands that write to it fail: {}{opening}",
+            shown_path(db),
+            named.join(", ")
+        ),
+        Some(&format!(
+            "{}; if that is refused or not enough, check the owner, and for a read-only volume or an immutable flag",
+            fix.join("; ")
+        )),
+    );
 }
 
 /// Who can read the store directory and its files (#2148): the store is encrypted, but its sizes and activity times are
@@ -216,7 +296,7 @@ pub(super) fn report_key(r: &mut Report, db: &Path, place: &str, found: Result<K
             format!("store: the store at {} could not be opened (the key in {place} was found): {why}; growth, proof and passphrase checks were skipped", shown_path(db)),
             Some("check the file's permissions and owner, and that no other program holds it open; the key is not known to be at fault"),
         ),
-        Ok(KeyState::Opens) => r.add(Status::Ok, format!("store: {}, encrypted; the key is in {place}", shown_path(db)), None),
+        Ok(KeyState::Opens(schema)) => report_opened(r, db, place, schema),
         Ok(KeyState::Missing) => r.add(
             Status::Fail,
             format!("store: {} is encrypted and its key is not in {place}", shown_path(db)),
@@ -224,6 +304,35 @@ pub(super) fn report_key(r: &mut Report, db: &Path, place: &str, found: Result<K
         ),
         Err(e) => r.add(Status::Fail, format!("store: the key in {place} could not be read: {e}"), Some("check the keystore, or klatch admin recover")),
     }
+}
+
+/// The store line for a store the key opens (#2386): a failure when a newer klatch wrote it, because every command of
+/// this one refuses it; ok otherwise, saying so when the next command will migrate it.
+fn report_opened(r: &mut Report, db: &Path, place: &str, schema: i64) {
+    use klatch::store::SCHEMA_VERSION as KNOWN;
+    if schema > KNOWN {
+        r.add(
+            Status::Fail,
+            format!("store: {} was written by a newer klatch (schema {schema}, this one knows {KNOWN}); every command of this klatch refuses to open it", shown_path(db)),
+            Some("upgrade this klatch (the hooks run the one `klatch init` installed, which may not be the one that migrated the store)"),
+        );
+        return;
+    }
+    let pending = if schema < KNOWN {
+        format!(
+            "; it has schema {schema} and the next command that opens it migrates it to {KNOWN}, after which an older klatch cannot open it"
+        )
+    } else {
+        String::new()
+    };
+    r.add(
+        Status::Ok,
+        format!(
+            "store: {}, encrypted; the key is in {place}{pending}",
+            shown_path(db)
+        ),
+        None,
+    );
 }
 
 /// The archive files `klatch admin archive` made (#487): each must open with the store key and pass SQLCipher's page

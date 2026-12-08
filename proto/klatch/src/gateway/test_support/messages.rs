@@ -15,6 +15,10 @@ impl MessageStore for SpyStore {
 
     fn post_as(&self, message: &NewMessage, now: i64) -> Result<Posted> {
         self.gate()?;
+        let hook = self.before_post.borrow_mut().take();
+        if let Some(hook) = hook {
+            hook();
+        }
         self.inner.post_as(message, now)
     }
 

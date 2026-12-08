@@ -1,1 +1,1 @@
-| `wake` | `wake_mark`, `wakeable`, `wake_summary` | GUARDED, one each |
+| `wake` | `wake_mark`, `wakeable`, `wake_summary` | GUARDED, one each; none writes a member row in a room with no message and no member (#2339): `room_capability_first_member.rs`. In a `refuse` room a member not on the list is refused (`harness-capability`) and gets no member row (#2427): `room_require_seating.rs` |

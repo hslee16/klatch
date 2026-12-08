@@ -31,6 +31,24 @@ pub(super) fn be(e: rusqlite::Error) -> Error {
     }
 }
 
+/// `path` as an SQLite URI that opens it as a file nothing changes. Every byte that is not plainly a path character
+/// is escaped, so a `?`, `#` or `%` in a name stays part of the name.
+pub(super) fn immutable_uri(path: &Path) -> String {
+    let mut uri = String::from("file:");
+    if path.is_absolute() {
+        uri.push_str("//");
+    }
+    for &b in path.as_os_str().as_encoded_bytes() {
+        if b.is_ascii_alphanumeric() || b"/._-".contains(&b) {
+            uri.push(char::from(b));
+        } else {
+            uri.push_str(&format!("%{b:02X}"));
+        }
+    }
+    uri.push_str("?immutable=1");
+    uri
+}
+
 /// Run `op` again after a short, growing pause for as long as it fails with `Error::Busy` and `busy` has not run out;
 /// any other result, or a Busy after the limit, is returned as it is. Split from `open_with_timeout` so a test can
 /// drive it with an `op` that is busy on demand.
@@ -81,11 +99,31 @@ impl SqliteStore {
         retry_while_busy(busy, || Self::try_open(path, key, busy))
     }
 
-    /// The connection every read-only probe uses (#1709): opened with `SQLITE_OPEN_READ_ONLY` and nothing else, so it
-    /// cannot write and cannot create the file.
+    /// The connection every read-only probe uses (#1709): opened with `SQLITE_OPEN_READ_ONLY`, so it cannot write and
+    /// cannot create the file. A database that this user's modes make read-only and that has no `-wal` is opened as
+    /// immutable (#2386): otherwise SQLite makes `-wal` and `-shm` with the database's read-only mode, and they keep
+    /// the store unwritable after the database is made writable again. With no `-wal` the file holds every commit.
     pub(super) fn open_probe(path: &Path) -> Result<Connection> {
+        use rusqlite::OpenFlags;
+        let mut wal = path.as_os_str().to_os_string();
+        wal.push("-wal");
+        let mut name = path.to_path_buf();
+        let mut flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
+        if crate::store::modes::denied_by_mode(path) && !Path::new(&wal).exists() {
+            name = immutable_uri(path).into();
+            flags |= OpenFlags::SQLITE_OPEN_URI;
+        }
         crate::store::sqlcipher_ready();
-        Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(be)
+        Connection::open_with_flags(name, flags).map_err(be)
+    }
+
+    /// The schema version of the store (#2386), for `klatch doctor`: read-only, no migration.
+    pub fn read_schema_version(path: &Path, key: &Key) -> Result<i64> {
+        let conn = Self::open_probe(path)?;
+        // a writer holding the store for a moment is waited for, as in `read_policy_has` (#1701)
+        conn.busy_timeout(Duration::from_millis(1000)).map_err(be)?;
+        Self::unlock(&conn, key)?;
+        user_version(&conn)
     }
 
     /// Row counts of the tables that only grow: live messages (tombstones left by archiving are not counted), the
@@ -316,6 +354,8 @@ impl SqliteStore {
             fail_summaries: std::cell::Cell::default(),
             #[cfg(test)]
             selects: std::cell::Cell::default(),
+            #[cfg(test)]
+            before_note_session: std::cell::RefCell::default(),
         })
     }
 }

@@ -70,29 +70,36 @@ impl<S: Store> Gateway<S> {
         self.store.rooms_of(&who.member)
     }
 
-    /// Set the caller's own status in a room (for example `done`). Short, one line, no control characters.
+    /// Set the caller's own status in a room (for example `done`). Short, one line, no control characters. A status is
+    /// stored on a member row, so on a name no one has used this makes the room and needs what making it needs (#2339).
     pub fn set_status(&self, who: &Principal, room: &str, status: &str) -> Result<()> {
         check_member(who)?;
         check_room(room)?;
         check_status(status)?;
-        self.refuse_text(who, (room, "status"), status)?;
-        self.authorize(
-            who,
-            &Operation::Status {
-                room: room.into(),
-                status: status.into(),
-            },
-        )?;
-        self.store
-            .set_status(Seat::new(room, &who.member), status.trim(), self.now())
+        let op = Operation::Status {
+            room: room.into(),
+            status: status.into(),
+        };
+        let may_pause = || self.may_write(who, &op);
+        self.refuse_text(who, (room, "status"), (status, &may_pause))?;
+        self.authorize(who, &op)?;
+        self.check_seat(who, (room, "status"))?;
+        let created = self.check_creation(who, room)?;
+        self.write_noting_creation((who, room), created, || {
+            self.store
+                .set_status(Seat::new(room, &who.member), status.trim(), self.now())
+        })
     }
 
     /// Record that one of the caller's hook events ran, and how many bytes it printed (never the content).
     pub fn record_hook_run(&self, who: &Principal, event: &str, bytes: usize) -> Result<()> {
         check_member(who)?;
         check_event_name(event)?;
-        // the end of a session may record itself after its credential idled out; no other event may (#835)
-        if event != "SessionEnd" {
+        // the end of a session may record itself after its credential idled out; no other event may (#835), and not
+        // once another credential took its place (#2344)
+        if event == "SessionEnd" {
+            self.check_not_replaced(who)?;
+        } else {
             // every other hook event proves the session is alive, so it renews the credential (#1027)
             self.check_own_record_live_and_renew(who)?;
         }

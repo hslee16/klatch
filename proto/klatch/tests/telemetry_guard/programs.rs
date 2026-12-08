@@ -13,6 +13,7 @@ pub const TEST_ONLY_SPAWNERS: &[&str] = &[
     "src/keys/linux/survivor_tests.rs",
     "src/member/custody/survivor_tests.rs",
     "src/member/identity/survivor_tests.rs",
+    "src/store/encrypt/restore_tests.rs",
 ];
 
 /// Shipped modules that may run a program chosen at run time because they choose it from a fixed list of absolute paths
