@@ -34,6 +34,7 @@ impl ReviewStore for SpyStore {
     }
 
     fn set_review_text(&self, id: i64, text: &str) -> Result<()> {
+        self.run_before_verdict_write();
         self.inner.set_review_text(id, text)
     }
 
@@ -62,6 +63,7 @@ impl ReviewStore for SpyStore {
     }
 
     fn resolve_review(&self, resolution: &ReviewResolution, now: i64) -> Result<bool> {
+        self.run_before_verdict_write();
         self.inner.resolve_review(resolution, now)
     }
 }

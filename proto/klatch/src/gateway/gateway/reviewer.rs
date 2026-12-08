@@ -112,7 +112,8 @@ impl<S: Store> Gateway<S> {
     }
 
     /// Record the reviewer's verdict (allow, redact or deny) on a waiting item. It is final: only a waiting item
-    /// takes a verdict, so a deny cannot be overridden, and a deferral is not a verdict.
+    /// takes a verdict, so a deny cannot be overridden, and a deferral is not a verdict. One that loses to a verdict
+    /// recorded meanwhile answers as a missing id and is not audited (#2345).
     pub fn review_verdict(&self, who: &Principal, id: i64, verdict: &Verdict) -> Result<()> {
         self.admit_review(who, &Operation::ReviewVerdict { id })?;
         if *verdict == Verdict::Defer {
@@ -125,15 +126,18 @@ impl<S: Store> Gateway<S> {
             .into_iter()
             .find(|q| q.id == id)
             .filter(|q| self.check_clearance(who, &q.room).is_ok() && self.may_see_target(who, q));
+        let missing = || Error::Invalid(format!("no waiting review {id}"));
         let Some(q) = q else {
-            return Err(Error::Invalid(format!("no waiting review {id}")));
+            return Err(missing());
         };
         let why = match verdict {
             Verdict::Deny(why) => why.as_str(),
             _ => "",
         };
         let note = format!("by {}: {}", who.member, why);
-        record(&self.store, &q, (verdict, &note), (REVIEWER, self.now()))?;
+        if !record(&self.store, &q, (verdict, &note), (REVIEWER, self.now()))? {
+            return Err(missing());
+        }
         self.release_pending(&who.member).map(|_| ())
     }
 }
