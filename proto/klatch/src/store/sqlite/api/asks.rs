@@ -2,9 +2,8 @@
 
 use super::super::SqliteStore;
 use crate::domain::{AskRoom, OpenAsk, Result};
-use crate::store::AskStore;
 use crate::store::Seat;
-use crate::store::area::AskReports;
+use crate::store::{AskReports, AskStore};
 use rusqlite::params;
 
 impl AskStore for SqliteStore {
