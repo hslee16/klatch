@@ -284,7 +284,7 @@ export class Client {
    * deadline. An `ack` the gateway could not read is refused before it is sent (`ack` throws), so a refusal of the line
    * while a request waits is always that request's (#1887). */
   async request(method: string, params: Record<string, unknown> = {}): Promise<Record<string, any>> {
-    if (this.ended) throw new ProtocolError("the session is closed");
+    this.assertNotClosed();
     const id = `c${++this.nextId}`;
     this.refusals = [];
     this.inFlight.set(id, null);
@@ -555,10 +555,16 @@ export class Client {
   /** Acknowledge the room up to `seq`. An ack is never answered; over HTTP one whose post fails raises a process warning
    * named `KlatchAckWarning`, and no later call fails for it. Throws TypeError, sending nothing, for a `room` that is not a string without a lone
    * surrogate, a `seq` that is not a safe non-negative integer, or a line over the gateway's limit: the gateway would
-   * refuse such a line, an ack is never answered, and the refusal would look like the next request's (#1887). */
+   * refuse such a line, an ack is never answered, and the refusal would look like the next request's (#1887).
+   * Once `close()` has been called it throws ProtocolError, as `request` does: ack before you close (#2488). */
   ack(room: string, seq: number) {
     assertAckReadable(room, seq);
+    this.assertNotClosed();
     this.send({ type: "ack", room, seq });
+  }
+
+  private assertNotClosed() {
+    if (this.ended) throw new ProtocolError("the session is closed");
   }
 
   private stillWaitingForCaughtUp(untilCaughtUp: boolean, end: number): boolean {

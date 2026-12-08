@@ -438,6 +438,19 @@ describe("klatch client over HTTP and server-sent events", () => {
     assert.equal(server.rooms.get("lobby")?.length, 1);
   });
 
+  it("refuses an ack made during or after close(), sending nothing and warning of nothing (#2488)", async () => {
+    const c = await connect();
+    await ackWarnings(async (seen) => {
+      const closing = c.close();
+      assert.throws(() => c.ack("lobby", 5), (e: unknown) => e instanceof ProtocolError && e.message === "the session is closed");
+      await closing;
+      assert.throws(() => c.ack("lobby", 6), (e: unknown) => e instanceof ProtocolError && e.message === "the session is closed");
+      await sleep(50);
+      assert.deepEqual(server.acks, []);
+      assert.equal(seen.length, 0);
+    });
+  });
+
   it("warns of an ack that fails while close() waits for it (#2472)", async () => {
     const c = await connect();
     server.fails = (f) => f.type === "ack";
