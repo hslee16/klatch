@@ -52,6 +52,9 @@ impl<S: Store> Gateway<S> {
             crate::domain::claim_scope(&path, false, self.store.member_scope(member)?.as_deref());
         let request = ClaimRequest::new((&room, member), &path, PASSIVE_CLAIM_SECS, PASSIVE_REASON)
             .scoped(&scope);
+        // as for an explicit claim, and only once there is an attempt to make: it deletes expired rows in every room,
+        // and a holder the probe finds alive keeps its claim (#304, #2346)
+        self.settle_leases(member)?;
         Ok(match self.store.take_passive_claim(&request, now)? {
             PassiveTaken::Granted => PassiveOutcome::Granted,
             PassiveTaken::Renewed => PassiveOutcome::Renewed,
