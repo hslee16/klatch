@@ -19,6 +19,7 @@ fn bounded(s: &Setup, args: &[&str]) -> Output {
     // not a database, so every command that opens the store fails
     std::fs::write(store.join("rooms.db"), b"not a database, just bytes").unwrap();
     let child = Command::new(env!("CARGO_BIN_EXE_klatch"))
+        .env_remove("KLATCH_IDENTITY_FILE")
         .env_clear()
         .current_dir(s.project())
         .env("HOME", s.home())
