@@ -212,6 +212,8 @@ proto/scripts/team stop                  # kill all workers and revoke their cre
 proto/scripts/team smoke                 # one tiny Haiku worker in a throwaway home first
 ```
 
+**The worker allowlist is not a sandbox (#2406).** Workers run in `dontAsk` mode with a list of tool rules, which stops the direct form of a command that no rule names. It does not contain a worker. A worker can write files and run `cargo` (a `build.rs`, a test) or a script, and that is arbitrary code under your account: your files, your `gh` login (so it can merge a pull request whose check is green, or do anything else that login can, including changing branch protection if it administers the repository), the other workers' key bundles and your network. "Never merge" in the brief is an instruction, not a control. Run a team only on tasks and room members you would trust with that, or run the launcher in a sandbox, container or separate user with a token that cannot merge.
+
 Settings are environment variables listed at the top of the script (budget `TEAM_MAX_BUDGET`, wall clock `TEAM_MAX_SECONDS`, `TEAM_MODEL`, `TEAM_ROOM`, `TEAM_LAUNCHER`). `proto/scripts/test-team.sh` tests it with a fake klatch and a fake claude.
 
 ## CodeScene components (code health, #1441)

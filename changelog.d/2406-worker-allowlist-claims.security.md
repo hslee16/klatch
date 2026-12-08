@@ -1,0 +1,1 @@
+- Documented that the `proto/scripts/team` worker allowlist is not a sandbox: a worker can run arbitrary code as the person who launched it, with that person's `gh` login. The earlier "no shell, curl or rm" wording is gone; no permission rule changed (part of #2406). `team --help` now prints its whole header.

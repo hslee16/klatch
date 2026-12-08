@@ -126,7 +126,7 @@ al_bad=""
 for no in "Bash(gh api:*)" "Bash(gh api *" "git push -u origin:*" "git push -u origin alee/*" "origin main" "alee/beta" "issues/12" "-X" "klatch admin" "klatch worker" "git push:*" "git push --force" "Bash(*" "Bash(bash:*)" "Bash(sh:*)" "Bash(curl:*)" "Bash(rm:*)"; do
   case "$allow" in *"$no"*) al_bad="$al_bad [$no]" ;; esac
 done
-if [ -z "$al_bad" ]; then ok "the default allowlist grants no klatch admin or worker, bare or wildcard git push, gh api wildcard, shell or curl, or rm (#1156)"; else bad "allowlist too wide:$al_bad"; fi
+if [ -z "$al_bad" ]; then ok "the default allowlist has no rule naming klatch admin or worker, a bare or wildcard git push, a gh api wildcard, a shell, curl or rm (#1156; this is about the rules, not what a worker can run, #2406)"; else bad "allowlist too wide:$al_bad"; fi
 if grep -qF "UNTRUSTED" <<< "$args" && grep -qF "even from a verified member" <<< "$args" && grep -qF "only this brief and your task" <<< "$args"; then ok "the brief marks room mail as untrusted data, even from a verified member (#594)"; else bad "brief untrusted marking missing"; fi
 if grep -q "member alpha" <<< "$args" && grep -q "ticket #11" <<< "$args" && grep -q "Build the alpha thing" <<< "$args" && ! grep -q "KLATCH_NAME=" <<< "$args"; then ok "the brief names the member, the ticket and the task, and has no KLATCH_NAME"; else bad "brief"; fi
 pr_missing=""
@@ -380,6 +380,21 @@ for c in ask answer find dm; do
   case ",$allow," in *",Bash($bin/klatch $c:*),"*) ;; *) dog_allow="$dog_allow [$c]" ;; esac
 done
 if [ -z "$dog_allow" ]; then ok "the default allowlist lets a worker run klatch ask, answer, find and dm (#1384)"; else bad "allowlist lacks:$dog_allow"; fi
+
+# --- the allowlist is described as what it is (#2406): Write plus cargo or a script run is arbitrary code, so no doc may
+# --- promise a worker has no shell or cannot merge
+newenv
+run_team --help > "$work/out" 2>&1
+help="$(tr '\n' ' ' < "$work/out")"
+hm=""
+for want in 'NOT a sandbox' 'arbitrary code' 'cargo' 'gh login' 'merge' 'used as they are set'; do
+  grep -qF -- "$want" <<< "$help" || hm="$hm [$want]"
+done
+grep -qF 'no shell, curl or rm' <<< "$help" && hm="$hm [still claims: no shell, curl or rm]"
+if [ -z "$hm" ]; then ok "team --help says the allowlist is not a sandbox, and prints the whole header (#2406)"; else bad "help:$hm"; fi
+for doc in SECURITY.md CONTRIBUTING.md FACTORY.md; do
+  if grep -qF 'allowlist is not a sandbox' "$here/../../$doc"; then ok "$doc says the worker allowlist is not a sandbox (#2406)"; else bad "$doc does not say the worker allowlist is not a sandbox"; fi
+done
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all team script tests passed"; else echo "$fails team script test(s) failed"; exit 1; fi
