@@ -51,6 +51,8 @@ class FakeServer {
   postsRefused = 0;
   /** A post holding a frame this answers true for is answered 500 and not handled. */
   fails: (frame: any) => boolean = () => false;
+  /** A request this answers true for is answered with an error on the stream and not run. */
+  refuses: (frame: any) => boolean = () => false;
   opened = 0;
   /** While true, a stream is not answered: its response waits in `held` for `answerHeld`. */
   holdStreams = false;
@@ -139,6 +141,7 @@ class FakeServer {
   private handle(session: Session, frame: any) {
     if (frame.type !== "request") return;
     const { method, params, id } = frame;
+    if (this.refuses(frame)) return void session.res.write(sse({ v: 1, type: "response", id, ok: false, error: { code: "refused", message: "no" } }));
     const { result, replay } = this.act(method, params, session);
     session.res.write(sse({ v: 1, type: "response", id, ok: true, result }));
     if (method !== "subscribe") return;
@@ -279,6 +282,62 @@ describe("klatch client over HTTP and server-sent events", () => {
     server.dropStreams();
     await until(() => server.opened >= 2);
     assert.equal(server.subscribes().length, 1);
+  });
+
+  /** Drop the stream; what was subscribed on the new session once `room` is live again on it. */
+  async function resubscribed(c: Client, room: string) {
+    const before = server.subscribes().length;
+    server.dropStreams();
+    await until(() => [...server.sessions].some(([id, s]) => id !== "s1" && s.subs.has(room)));
+    server.say(room, "after");
+    assert.equal((await c.nextMessage(WAIT))?.body, "after");
+    await sleep(100); // the resubscribes go out one after another: time for any that should not
+    return server.subscribes().slice(before);
+  }
+
+  it("does not resubscribe a room whose subscribe post failed (#2473)", async () => {
+    const c = await connect();
+    c.requestTimeoutMs = WAIT;
+    server.fails = (f) => f.params?.room === "bad";
+    await assert.rejects(c.subscribe("bad", 0), /answered 500/);
+    server.fails = () => false;
+    await c.subscribe("lobby", 0);
+    assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 0 }]);
+  });
+
+  it("does not resubscribe a room whose subscribe was answered with an error (#2473)", async () => {
+    const c = await connect();
+    c.requestTimeoutMs = WAIT;
+    server.refuses = (f) => f.params?.room === "bad";
+    await assert.rejects(c.subscribe("bad", 0), ApiError);
+    server.refuses = () => false;
+    await c.subscribe("lobby", 0);
+    assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 0 }]);
+  });
+
+  for (const how of ["fails", "refuses"] as const) {
+    it(`keeps the resume point of the first subscribe when a second one ${how} (#2473)`, async () => {
+      server.say("lobby", "one");
+      const c = await connect();
+      c.requestTimeoutMs = WAIT;
+      await c.subscribe("lobby", 0);
+      assert.equal((await c.nextMessage(WAIT))?.seq, 1);
+      server[how] = (f) => f.method === "subscribe";
+      await assert.rejects(c.subscribe("lobby", 0));
+      server[how] = () => false;
+      assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 1 }]);
+    });
+  }
+
+  it("does not bring a room back when it was unsubscribed before the subscribe was answered (#2473)", async () => {
+    const c = await connect();
+    c.requestTimeoutMs = WAIT;
+    await c.subscribe("lobby", 0);
+    // both lines are written before either is answered
+    const subscribing = c.subscribe("gone", 0);
+    const unsubscribing = c.unsubscribe("gone");
+    await Promise.allSettled([subscribing, unsubscribing]);
+    assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 0 }]);
   });
 
   it("treats an error injected into the stream as a dropped stream, not a crash", async () => {

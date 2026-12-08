@@ -55,6 +55,7 @@ class _HttpTransport:
         self.hello_wanted = True
         self._fail = None  # an error to raise on the next read (a test hook: the platform's reset is not portable)
         self._subs = {}  # room -> the from_seq to resume from
+        self._asked = {}  # request id -> (room, from_seq) of a subscribe not answered yet
         self._rid = 0
         self.reader = _HttpReader(self)
         self.writer = _HttpWriter(self)
@@ -150,7 +151,8 @@ class _HttpTransport:
         return None
 
     def note_sent(self, line):
-        """Remember what the session subscribes to, to resubscribe after a reconnect."""
+        """Note a request about to be posted. A subscribe is only asked for until the gateway answers it ok; an
+        unsubscribe forgets the room at once, with any subscribe of it still waiting for its answer."""
         frame = self._request_frame(line)
         if frame is None:
             return
@@ -158,11 +160,34 @@ class _HttpTransport:
         room = params.get("room")
         method = frame.get("method")
         if method == "subscribe" and isinstance(room, str):
-            self._subs[room] = params.get("from_seq", 0)
+            with self._lock:
+                self._asked[frame.get("id")] = (room, params.get("from_seq", 0))
         elif method == "unsubscribe":
+            self._forget(room)
+
+    def _forget(self, room):
+        with self._lock:
             self._subs.pop(room, None)
+            for rid in [rid for rid, (asked, _) in self._asked.items() if asked == room]:
+                del self._asked[rid]
+
+    def note_failed(self, line):
+        """The post of a line failed: a subscribe it held was not made."""
+        frame = self._request_frame(line)
+        if frame is not None:
+            with self._lock:
+                self._asked.pop(frame.get("id"), None)
+
+    def _note_answer(self, frame):
+        """The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473)."""
+        with self._lock:
+            asked = self._asked.pop(frame.get("id"), None)
+            if asked is not None and frame.get("ok") is True:
+                self._subs[asked[0]] = asked[1]
 
     def note_seen(self, frame):
+        if frame.get("type") == "response":
+            return self._note_answer(frame)
         if frame.get("type") != "message":
             return
         room, seq = frame.get("room"), frame.get("seq")
@@ -209,8 +234,12 @@ class _HttpWriter:
         self._t = transport
 
     def write(self, text):
-        self._t.note_sent(text)
-        self._t.post(text)  # an OSError here is the caller's ProtocolError (`Client._send`)
+        self._t.note_sent(text)  # before the post: the answer can be read before the post returns
+        try:
+            self._t.post(text)  # an OSError here is the caller's ProtocolError (`Client._send`)
+        except BaseException:
+            self._t.note_failed(text)
+            raise
 
     def flush(self):
         pass
