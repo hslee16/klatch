@@ -19,14 +19,51 @@ impl SqliteStore {
     /// Set the expiry of `member`'s claims to `until` where it is earlier (`extend`) or later (otherwise). An
     /// `ask:<N>` claim keeps its own short lease and is left alone, and so does `merge:main` when it is extended: a
     /// holder the probe sees waiting on a tool is not merging, and the claim must not outlive its lease (#865). Returns how many rows changed.
+    /// An extension is not news to anyone (#2382); a lease cut short still is, since the claim ends sooner than shown.
     pub(super) fn retime_claims(&self, member: &str, until: i64, extend: bool) -> Result<usize> {
-        let sql = if extend {
-            "UPDATE claims SET expires=?2 WHERE owner=?1 AND expires<?2 AND path NOT LIKE 'ask:%'
-             AND path<>'merge:main'"
+        let run = |sql: &str| self.exec(sql, params![member, until]);
+        if extend {
+            self.retime_quietly(member, || {
+                run(
+                    "UPDATE claims SET expires=?2 WHERE owner=?1 AND expires<?2 AND path NOT LIKE 'ask:%'
+                     AND path<>'merge:main'",
+                )
+            })
         } else {
-            "UPDATE claims SET expires=?2 WHERE owner=?1 AND expires>?2 AND path NOT LIKE 'ask:%'"
-        };
-        self.exec(sql, params![member, until])
+            run(
+                "UPDATE claims SET expires=?2 WHERE owner=?1 AND expires>?2 AND path NOT LIKE 'ask:%'",
+            )
+        }
+    }
+
+    /// Run `f`, which moves the expiry of claims `member` holds, and move what others were last shown
+    /// (`claims_seen`) with each claim it moved, in one transaction: a digest reports a claim whose expiry differs
+    /// from the one shown, and klatch moving a lease is not a changed claim (#2382, DESIGN item 52). Only a row that
+    /// showed the expiry as it was before `f` moves, so news a member has not had yet (a new claim, a claim made
+    /// again, a lease cut short) is still told. `f` must not delete a claim.
+    pub(super) fn retime_quietly<T>(
+        &self,
+        member: &str,
+        f: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.immediate(|| {
+            let before: Vec<(String, String, i64)> = self.rows(
+                "SELECT room,path,expires FROM claims WHERE owner=?1",
+                params![member],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            let out = f()?;
+            for (room, path, was) in before {
+                self.exec(
+                    "UPDATE claims_seen SET expires=c.expires FROM claims AS c
+                     WHERE c.room=?1 AND c.owner=?2 AND c.path=?3 AND c.expires<>?4
+                       AND claims_seen.room=?1 AND claims_seen.owner=?2 AND claims_seen.path=?3
+                       AND claims_seen.expires=?4",
+                    params![room, member, path, was],
+                )?;
+            }
+            Ok(out)
+        })
     }
 }
 
