@@ -1,10 +1,12 @@
 //! A date written next to a birth label: `1990-06-17`, `17/06/1990`, `17.06.1990`, `June 17, 1990`.
 
+use super::super::folding::unmarked;
 use super::scan::{digits, run_start};
 
+/// Stored lower case and without accents (`folding::unmarked`).
 const MONTHS: &[&str] = &[
     "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec", "janv",
-    "févr", "enero", "märz", "juni", "juli",
+    "fevr", "enero", "marz", "juni", "juli",
 ];
 
 fn sep(b: &[u8], i: usize) -> bool {
@@ -38,5 +40,15 @@ pub(super) fn has_date(w: &str) -> bool {
     let b = w.as_bytes();
     let numeric = (0..b.len()).any(|i| run_start(b, i) && (year_first(b, i) || year_last(b, i)));
     let has_year = || (0..b.len()).any(|i| run_start(b, i) && year(b, i));
-    numeric || (has_year() && MONTHS.iter().any(|m| w.contains(m)))
+    numeric || (has_year() && names_month(w))
+}
+
+fn names_month(w: &str) -> bool {
+    let read = unmarked(w);
+    MONTHS.iter().any(|m| read.contains(m))
+}
+
+#[cfg(test)]
+pub(in super::super) fn month_names() -> &'static [&'static str] {
+    MONTHS
 }
