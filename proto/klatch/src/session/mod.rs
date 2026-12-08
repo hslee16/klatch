@@ -8,6 +8,7 @@ pub(crate) mod cancellable;
 mod fixed;
 mod frames;
 mod guarded;
+mod input;
 pub mod mcp;
 mod methods;
 pub mod policy;
@@ -15,10 +16,10 @@ mod role_methods;
 
 use crate::domain::Principal;
 use crate::gateway::{Connection, Gateway, Identity, Subscription};
-use crate::protocol::{ClientFrame, DecodeError, FrameReader, PROTOCOL_VERSION, ServerFrame};
+use crate::protocol::{
+    ClientFrame, DecodeError, PROTOCOL_VERSION, ServerFrame, decode_client_line,
+};
 use crate::store::Store;
-use crate::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
-use crate::sync::thread;
 pub use backend::{Backend, CancelHook, NoCancel, Outcome};
 use frames::{Out, attribution, decode_refusal, failure, message_frame, ok, stream_refusal};
 #[doc(hidden)]
@@ -30,6 +31,9 @@ pub fn failure_frames(id: String, e: &crate::domain::Error) -> Vec<ServerFrame> 
     failure(id, e)
 }
 pub use guarded::Closer;
+#[cfg(test)]
+pub(crate) use input::{INPUT_BUDGET, cost, spawn_within};
+pub(crate) use input::{Input, collect, read_in_background, spawn_reader};
 use methods::{RoomParams, params};
 use serde::Deserialize;
 use serde_json::json;
@@ -117,8 +121,12 @@ pub struct StreamRequest<'a> {
     pub follow: bool,
 }
 
-/// A request or acknowledgement read from the input, or why it could not be read.
-type Item = Result<ClientFrame, DecodeError>;
+/// A line of the input, not yet decoded (`decode` does that when the session gets to it), or why it could not be read.
+type Item = Result<String, DecodeError>;
+
+fn decode(item: Item) -> Result<ClientFrame, DecodeError> {
+    item.and_then(|line| decode_client_line(&line))
+}
 
 /// One session: a gateway, the principal it acts for and its settings.
 pub struct Session<'a, B: Backend + ?Sized> {
@@ -229,7 +237,7 @@ impl<'a, B: Backend + ?Sized> Session<'a, B> {
     }
 
     /// The session loop over an input already being read and an output that has had its `hello`.
-    fn run<W: Write>(&self, rx: &Receiver<Item>, out: &mut Out<W>) -> io::Result<()> {
+    fn run<W: Write>(&self, rx: &Input, out: &mut Out<W>) -> io::Result<()> {
         let mut subs: Vec<Subscription> = Vec::new();
         let mut open = true;
         // The store is polled when a request came in, the store's change token moved, or the poll period ran out:
@@ -275,7 +283,7 @@ impl<'a, B: Backend + ?Sized> Session<'a, B> {
         subs: &mut Vec<Subscription>,
         out: &mut Out<W>,
     ) -> io::Result<()> {
-        match item {
+        match decode(item) {
             Ok(ClientFrame::Request {
                 id, method, params, ..
             }) => {
@@ -522,45 +530,6 @@ impl Pacer {
     }
 }
 
-/// Read the input on a helper thread, so the session can handle requests and poll the store meanwhile.
-pub(crate) fn read_in_background<R: BufRead + Send + 'static>(input: R) -> Receiver<Item> {
-    spawn_reader(input).0
-}
-
-/// The same, with the handle of the reader thread, for a session that can stop the input and join the thread (#146).
-pub(crate) fn spawn_reader<R: BufRead + Send + 'static>(
-    input: R,
-) -> (Receiver<Item>, thread::JoinHandle<()>) {
-    let (tx, rx) = channel();
-    let handle = thread::spawn(move || {
-        let mut reader = FrameReader::new(input);
-        while let Some(item) = reader.next_client() {
-            if tx.send(item).is_err() {
-                break;
-            }
-        }
-    });
-    (rx, handle)
-}
-
-/// What arrived within `wait`, and (in `open`) whether the input is still open.
-pub(crate) fn collect(rx: &Receiver<Item>, wait: Duration, open: &mut bool) -> Vec<Item> {
-    let mut items = Vec::new();
-    match crate::sync::recv_within(rx, wait) {
-        Ok(item) => items.push(item),
-        Err(RecvTimeoutError::Timeout) => {}
-        Err(RecvTimeoutError::Disconnected) => *open = false,
-    }
-    while *open {
-        match rx.try_recv() {
-            Ok(item) => items.push(item),
-            Err(TryRecvError::Empty) => break,
-            Err(TryRecvError::Disconnected) => *open = false,
-        }
-    }
-    items
-}
-
 #[cfg(test)]
 mod acp_cancel_tests;
 #[cfg(test)]
@@ -589,7 +558,7 @@ fn refuse_lost<W: Write>(
     out: &mut Out<W>,
 ) -> io::Result<()> {
     for item in items {
-        if let Ok(ClientFrame::Request { id, .. }) = item {
+        if let Ok(ClientFrame::Request { id, .. }) = decode(item) {
             out.send_all(&failure(id, lost))?;
         }
     }

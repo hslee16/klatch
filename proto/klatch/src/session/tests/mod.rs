@@ -103,6 +103,7 @@ mod facilitator_wire;
 mod fixed_member;
 mod grant;
 mod guarded;
+mod input_bound;
 mod live;
 mod mute;
 mod my_role_wire;

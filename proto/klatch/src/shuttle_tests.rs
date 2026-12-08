@@ -65,7 +65,7 @@ fn the_session_reader_delivers_every_frame_once_in_order_then_reports_the_input_
         let mut rounds = 0;
         while open {
             for item in crate::session::collect(&rx, Duration::from_millis(1), &mut open) {
-                match item {
+                match item.and_then(|line| crate::protocol::decode_client_line(&line)) {
                     Ok(crate::protocol::ClientFrame::Ack { seq, .. }) => seqs.push(seq),
                     other => panic!("unexpected item {other:?}"),
                 }
@@ -169,12 +169,38 @@ fn the_session_reader_ends_quietly_when_the_session_stops_listening_mid_stream()
     // send; a failed send must end it, not panic it.
     explore(|| {
         let (rx, reader) = crate::session::spawn_reader(ack_lines(4));
-        let first = rx.recv().expect("the first frame arrives");
-        assert!(first.is_ok());
+        let mut open = true;
+        while crate::session::collect(&rx, Duration::from_millis(1), &mut open).is_empty() {}
         drop(rx);
         reader
             .join()
             .expect("the reader thread panicked when nobody was listening");
+    });
+}
+
+#[test]
+fn a_session_reader_waiting_for_room_ends_when_the_session_stops_listening() {
+    // A budget of one line (#2396): the reader may be waiting for room when the session drops its end.
+    explore(|| {
+        let (rx, reader) = crate::session::spawn_within(ack_lines(4), 1);
+        drop(rx);
+        reader
+            .join()
+            .expect("the reader thread panicked when nobody was listening");
+    });
+}
+
+#[test]
+fn a_session_reader_with_room_for_one_line_still_delivers_every_line() {
+    // Each line waits for the batch before it to be given back (#2396): no wake-up may be lost.
+    explore(|| {
+        let (rx, reader) = crate::session::spawn_within(ack_lines(3), 1);
+        let (mut got, mut open) = (0, true);
+        while open {
+            got += crate::session::collect(&rx, Duration::from_millis(1), &mut open).len();
+        }
+        assert_eq!(got, 3);
+        reader.join().expect("the reader thread panicked");
     });
 }
 

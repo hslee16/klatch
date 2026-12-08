@@ -768,6 +768,39 @@ fn garbage_in_a_posted_frame_gets_an_error_frame_on_the_stream_and_the_session_g
 }
 
 #[test]
+fn a_session_whose_stream_is_never_read_answers_429_instead_of_taking_posts_without_limit() {
+    let dir = Dir::new();
+    let token = {
+        let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        issue_credential(&dir, "alice")
+    };
+    let server = Server::started(&dir, &[]);
+    // never read after its hello
+    let sse = Sse::open(server.addr, "alice", &token);
+    let frame = json!({"v":1,"type":"request","id":"x","method":"no_such_method","params":{}});
+    let body = format!("{frame}\n").repeat(1_000);
+    let bearer = format!("Bearer {token}");
+    let headers = [
+        ("X-Klatch-Member", "alice"),
+        ("Authorization", bearer.as_str()),
+        ("X-Klatch-Session", sse.session.as_str()),
+    ];
+    // 400 posts are far more than the answers the output side holds and the input the session may queue
+    let refused = (0..400)
+        .map(|_| {
+            exchange(
+                server.addr,
+                ("POST", "/v1/frames"),
+                &headers,
+                body.as_bytes(),
+            )
+            .status
+        })
+        .find(|status| *status != 202);
+    assert_eq!(refused, Some(429), "the posts were never refused as busy");
+}
+
+#[test]
 fn routes_methods_and_sizes_are_limited() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let dir = Dir::new();
