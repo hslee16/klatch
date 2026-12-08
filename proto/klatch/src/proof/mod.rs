@@ -494,17 +494,15 @@ pub fn recovery_proof_for_restore(
     check_shown_whole(what)?;
     let key = crate::member::custody::current_key(db)
         .map_err(|e| ProofError::Store(e.to_string()))?
-        .ok_or_else(|| {
-            ProofError::Rejected(
-                match crate::member::custody::nothing_to_check_a_code_against(db) {
-                    Some(why) => format!("this store has no key. {}", no_store_way_out(db, why)),
-                    None => {
-                        "this store has no key; restore the key first with `klatch admin recover`"
-                            .into()
-                    }
-                },
-            )
-        })?;
+        .ok_or_else(
+            || match crate::member::custody::nothing_to_check_a_code_against(db) {
+                Some(why) => ProofError::Rejected(no_store_way_out(db, why)),
+                None => ProofError::Rejected(
+                    "this store has no key; restore the key first with `klatch admin recover`"
+                        .into(),
+                ),
+            },
+        )?;
     charge_file_limit(db)?;
     note_if_wrong(
         db,
@@ -588,10 +586,11 @@ pub fn recovery_proof_for_recover(
 }
 
 /// What to say where a recovery code cannot be checked (`why`), with the way to bring a backup back there (#2367).
-fn no_store_way_out(db: &std::path::Path, why: &str) -> String {
-    let store = crate::domain::shown_path(db);
+fn no_store_way_out(db: &std::path::Path, why: &'static str) -> String {
     format!(
-        "A recovery code cannot be checked at {store}: {why}. So nothing was counted or changed. To bring back a backup here: move away any file at that path and any beside it ending in -wal, -journal or -shm, copy the backup file to {store}, then run `klatch admin recover` (it checks the code against the copy). Do this before any other klatch command uses this store, because that would make a new store and a new key"
+        "A recovery code cannot be checked at {0}: {1}. So nothing was counted or changed. To bring back a backup here: move away any file at that path and any beside it ending in -wal, -journal or -shm, copy the backup file to {0}, then run `klatch admin recover` (it checks the code against the copy). Do this before any other klatch command uses this store, because that would make a new store and a new key",
+        crate::domain::shown_path(db),
+        crate::domain::shown(why)
     )
 }
 
