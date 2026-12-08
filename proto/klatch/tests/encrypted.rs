@@ -217,6 +217,34 @@ fn another_file_of_the_old_name_stops_the_conversion_before_a_backup_is_written(
 }
 
 #[test]
+fn a_backup_a_person_made_under_the_old_name_survives_the_next_command() {
+    let h = Home::new();
+    h.ok("alice", &["post", "r", "kept"]);
+    let (db, old) = (h.0.join("rooms.db"), h.0.join("rooms.db.old"));
+    std::fs::copy(&db, &old).unwrap();
+    let before = std::fs::read(&old).unwrap();
+    let o = h.run("alice", &["read", "r", "--peek"]);
+    assert!(o.status.success());
+    assert_eq!(std::fs::read(&old).ok(), Some(before));
+}
+
+#[test]
+fn a_plaintext_leftover_is_removed_and_the_command_says_so_with_no_terminal() {
+    let h = Home::new();
+    h.ok("alice", &["post", "r", "kept"]);
+    let old = h.0.join("rooms.db.old");
+    std::fs::write(&old, FIXTURE_V2).unwrap();
+    let o = h.run("alice", &["read", "r", "--peek"]);
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(o.status.success(), "{err}");
+    assert!(!old.exists());
+    assert!(
+        err.contains("rooms.db.old") && err.contains("removed"),
+        "no notice: {err}"
+    );
+}
+
+#[test]
 fn an_encrypted_store_whose_key_is_gone_is_refused_and_no_new_key_is_made() {
     let h = Home::new();
     h.ok("alice", &["post", "r", "kept"]);
