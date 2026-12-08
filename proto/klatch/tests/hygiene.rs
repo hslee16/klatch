@@ -1,6 +1,8 @@
 //! Cryptographic hygiene (#162, R36): no home-grown primitives anywhere in the workspace, and `unsafe` only where it
 //! has been looked at. A grep, not a proof: it catches the careless case, and review catches the rest.
 
+mod net_scan;
+
 use std::path::{Path, PathBuf};
 
 fn workspace_root() -> PathBuf {
@@ -53,11 +55,6 @@ fn sources() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// Source with the test modules cut off, so a test may name what the code may not.
-fn code_only(text: &str) -> &str {
-    text.split("#[cfg(test)]").next().unwrap_or(text)
-}
-
 /// The name in a `fn name(` or `fn name<` on this line, if there is one.
 fn fn_name(line: &str) -> Option<&str> {
     let rest = line.split("fn ").nth(1)?;
@@ -65,13 +62,23 @@ fn fn_name(line: &str) -> Option<&str> {
     Some(rest[..end].trim())
 }
 
-/// The non-comment lines of the shipped code of one file, numbered from 1 and trimmed at the start.
-fn code_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
-    code_only(text)
+/// The non-comment lines of the shipped code of one file, numbered from 1 and trimmed at the start. What a
+/// `#[cfg(test)]` gates is left out, so a test may name what the code may not; the code after it is read (#2465).
+fn code_lines(text: &str) -> Vec<(usize, String)> {
+    net_scan::shipped_code(text)
         .lines()
         .enumerate()
-        .map(|(n, line)| (n + 1, line.trim_start()))
+        .map(|(n, line)| (n + 1, line.trim_start().to_string()))
         .filter(|(_, t)| !t.starts_with("//"))
+        .collect()
+}
+
+/// The lines of one file that define something named like a primitive, or an S-box table.
+fn home_grown_lines(text: &str) -> Vec<(usize, String)> {
+    code_lines(text)
+        .into_iter()
+        .filter(|(_, t)| fn_name(t).is_some_and(is_home_grown_name) || is_sbox(t))
+        .collect()
 }
 
 const FORBIDDEN: [&str; 19] = [
@@ -116,10 +123,11 @@ fn is_sbox(t: &str) -> bool {
 fn nothing_defines_its_own_cipher_hash_mac_or_key_derivation() {
     let mut found = Vec::new();
     for (path, text) in sources() {
-        let named = code_lines(&text)
-            .filter(|(_, t)| fn_name(t).is_some_and(is_home_grown_name))
-            .chain(code_lines(&text).filter(|(_, t)| is_sbox(t)));
-        found.extend(named.map(|(n, t)| format!("{}:{}: {}", path.display(), n, t)));
+        found.extend(
+            home_grown_lines(&text)
+                .into_iter()
+                .map(|(n, t)| format!("{}:{}: {}", path.display(), n, t)),
+        );
     }
     assert!(found.is_empty(), "home-grown crypto?\n{}", found.join("\n"));
 }
@@ -164,6 +172,18 @@ fn is_unsafe(t: &str) -> bool {
     t.contains("unsafe {") || t.contains("unsafe fn") || t.contains("unsafe impl")
 }
 
+/// The `file:line` of every unreviewed use of `unsafe` in the file `rel`.
+fn unreviewed_unsafe(rel: &str, text: &str) -> Vec<String> {
+    if UNSAFE_ALLOWED.iter().any(|a| rel.contains(a)) {
+        return Vec::new();
+    }
+    code_lines(text)
+        .into_iter()
+        .filter(|(_, t)| is_unsafe(t))
+        .map(|(n, _)| format!("{rel}:{n}"))
+        .collect()
+}
+
 #[test]
 fn unsafe_code_is_only_where_it_was_reviewed() {
     let mut found = Vec::new();
@@ -173,16 +193,55 @@ fn unsafe_code_is_only_where_it_was_reviewed() {
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        if UNSAFE_ALLOWED.iter().any(|a| rel.contains(a)) {
-            continue;
-        }
-        found.extend(
-            code_lines(&text)
-                .filter(|(_, t)| is_unsafe(t))
-                .map(|(n, _)| format!("{rel}:{n}")),
-        );
+        found.extend(unreviewed_unsafe(&rel, &text));
     }
     assert!(found.is_empty(), "unreviewed unsafe code: {found:?}");
+}
+
+/// Items a `#[cfg(test)]` gates, each followed in a planted file by shipped code (#2465).
+const TEST_ITEMS: [&str; 6] = [
+    "#[cfg(test)]\nconst N: u8 = 1;\n",
+    "#[cfg(test)]\nuse a::b;\n",
+    "#[cfg(test)]\nfn t() {}\n",
+    "#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n",
+    "#[cfg(test)]\n#[path = \"x_tests.rs\"]\nmod tests;\n",
+    "// a comment that only names #[cfg(test)]\n",
+];
+
+#[test]
+fn unsafe_after_a_test_only_item_is_found() {
+    for item in TEST_ITEMS {
+        let text = format!("fn a() {{}}\n{item}fn f() {{ unsafe {{ g() }} }}\n");
+        let line = text.lines().count();
+        assert_eq!(
+            unreviewed_unsafe("klatch/src/x.rs", &text),
+            [format!("klatch/src/x.rs:{line}")],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_primitive_after_a_test_only_item_is_found() {
+    for item in TEST_ITEMS {
+        for planted in ["fn encrypt(x: u8) {}", "const SBOX: [u8; 1] = [0];"] {
+            let text = format!("fn a() {{}}\n{item}{planted}\n");
+            let line = text.lines().count();
+            assert_eq!(
+                home_grown_lines(&text),
+                [(line, planted.to_string())],
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn what_a_test_only_item_holds_is_still_left_out() {
+    let text = "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn encrypt() { unsafe { g() } }\n    const SBOX: u8 = 0;\n}\n\
+                #[cfg(test)]\nunsafe fn seal() {}\nfn b() {}\n";
+    assert!(unreviewed_unsafe("klatch/src/x.rs", text).is_empty());
+    assert!(home_grown_lines(text).is_empty());
 }
 
 #[test]

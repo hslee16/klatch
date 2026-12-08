@@ -1,0 +1,1 @@
+- The test guards against unreviewed `unsafe` and home-grown crypto now read the code that follows a `#[cfg(test)]` item; before, they stopped at the first one in each file (#2465). No violation was found.

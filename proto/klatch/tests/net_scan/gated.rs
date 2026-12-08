@@ -8,7 +8,7 @@
 //! group gates nothing, and so does one that reaches a `$` (a macro body is not valid Rust before its expansion), and
 //! a `#[cfg(test)]` inside a `macro_rules!` definition (#1904). A raw identifier (`r#fn`) is a name, never a keyword (#1896).
 
-use super::lex::{Kind, Tok, close_of, id, is_p, is_sep, kw, tokens_are};
+use super::lex::{Kind, Tok, close_of, id, is_p, is_sep, kw, tokenize, tokens_are};
 
 /// The tokens of `#[cfg(test)]`.
 const CFG_TEST: [&str; 7] = ["#", "[", "cfg", "(", "test", ")", "]"];
@@ -60,6 +60,32 @@ pub fn test_item_ranges(t: &[Tok]) -> Vec<(usize, usize)> {
         j = end.max(j + 1);
     }
     ranges
+}
+
+/// The text of a source file with the items a `#[cfg(test)]` gates blanked out, wherever they stand (#1833, #2465): what
+/// the tests of a module name is not what the shipped code does, but code that follows a test-only item is shipped. A line
+/// keeps its place (a blank line stands for a gated one), so line numbers are those of the file. A line that holds both a
+/// gated and a shipped token is kept.
+pub fn shipped_code(text: &str) -> String {
+    let tokens = tokenize(text);
+    let ranges = test_item_ranges(&tokens);
+    let mut has_shipped = std::collections::BTreeSet::new();
+    let mut has_gated = std::collections::BTreeSet::new();
+    for (k, tok) in tokens.iter().enumerate() {
+        if ranges.iter().any(|&(first, last)| first <= k && k <= last) {
+            has_gated.insert(tok.line);
+        } else {
+            has_shipped.insert(tok.line);
+        }
+    }
+    text.lines()
+        .enumerate()
+        .map(|(n, line)| {
+            let gated_only = has_gated.contains(&(n + 1)) && !has_shipped.contains(&(n + 1));
+            if gated_only { "" } else { line }
+        })
+        .collect::<Vec<&str>>()
+        .join("\n")
 }
 
 /// Whether token `j` is strictly inside one of the `(open, close)` groups.
