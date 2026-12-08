@@ -14,6 +14,7 @@
 //! The work grows in step with the text (#2350): a matcher never reads the rest of the text, or of a long word,
 //! again for each prefix or label it finds. Bounding the work this way cuts nothing short.
 
+use super::credential_urls::without_url_references;
 use super::credential_words::{Word, value_edge, word_from, words};
 use super::screen::letterforms::straight;
 
@@ -64,11 +65,13 @@ pub fn credential_kind(text: &str) -> Option<&'static str> {
 /// The match on the text as it stands, with no decoding.
 fn plain_kind(text: &str) -> Option<&'static str> {
     examined(text.len());
+    // The label rules do not read a label word inside a URL password that is only a reference (#2514).
+    let labels = || without_url_references(text);
     shape_kind(text)
         .or_else(|| url_or_command_password(&blank_templates(text)).then_some("a password"))
-        .or_else(|| labelled_secret(text).then_some("a labelled secret"))
+        .or_else(|| labelled_secret(&labels()).then_some("a labelled secret"))
         .or_else(|| secret_field(text).then_some("a labelled secret"))
-        .or_else(|| assigned_secret(text).then_some("a labelled secret"))
+        .or_else(|| assigned_secret(&labels()).then_some("a labelled secret"))
 }
 
 /// The fixed shapes on a copy with full-width, mathematical and other letter forms read as ASCII (#2351), the same
@@ -1006,6 +1009,10 @@ mod same_tests;
 #[cfg(test)]
 #[path = "credentials_format_tests.rs"]
 mod format_tests;
+
+#[cfg(test)]
+#[path = "credentials_url_tests.rs"]
+mod url_tests;
 
 #[cfg(test)]
 #[path = "credentials_work_tests.rs"]

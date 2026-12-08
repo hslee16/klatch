@@ -17,6 +17,7 @@ mod claim_age;
 mod convention;
 mod convention_words;
 mod could_answer;
+mod credential_urls;
 mod credential_words;
 mod credentials;
 mod cycle_notice;
