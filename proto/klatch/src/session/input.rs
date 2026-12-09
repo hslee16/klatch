@@ -19,7 +19,7 @@ use std::time::Duration;
 
 /// What the lines a session holds may cost, queued and in the batch being answered together. One line more than this is
 /// held in the reader's hand, and a line that alone costs more is let through when nothing else is held.
-pub(crate) const INPUT_BUDGET: usize = 8 * 1024 * 1024;
+pub(crate) const INPUT_BUDGET: usize = 16 * 1024 * 1024;
 
 /// What a line costs beside its own bytes, so that a flood of tiny lines is bounded too.
 const LINE_OVERHEAD: usize = 128;
