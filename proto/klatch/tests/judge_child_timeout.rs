@@ -17,7 +17,7 @@ fn run_script_bounded(
         program: "sh".into(),
         args: vec![],
         env: vec![("PATH".into(), "/bin:/usr/bin".into())],
-        cwd: std::env::temp_dir(),
+        cwd: std::env::current_dir().unwrap(),
         stdin: stdin.into(),
     };
     let (tx, rx) = std::sync::mpsc::channel();
