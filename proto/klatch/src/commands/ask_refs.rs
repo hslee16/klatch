@@ -115,30 +115,12 @@ fn read_snippet(path: &str) -> Result<String> {
     })
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod special_file_tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
-
-    /// A fresh empty directory under the system temp dir, removed on drop.
-    struct Tmp(std::path::PathBuf);
-    impl Tmp {
-        fn new(name: &str) -> Tmp {
-            let p = std::env::temp_dir().join(format!("klatch-2389-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&p);
-            std::fs::create_dir_all(&p).unwrap();
-            Tmp(p)
-        }
-        fn path(&self) -> &std::path::Path {
-            &self.0
-        }
-    }
-    impl Drop for Tmp {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     /// Run `read_snippet` on a thread so a regression (a hang in `open`) fails the test instead of hanging the run.
     fn read_guarded(path: String) -> Result<String> {
@@ -154,8 +136,8 @@ mod special_file_tests {
     /// #2389: a fifo with no writer is refused at once, with a fixed message that does not echo the path raw.
     #[test]
     fn a_fifo_is_refused_without_blocking() {
-        let dir = Tmp::new("fifo");
-        let fifo = dir.path().join("snip\u{1b}[2Jfifo");
+        let dir = crate::test_dir::TestDir::new("fifo");
+        let fifo = dir.join("snip\u{1b}[2Jfifo");
         let ok = std::process::Command::new("mkfifo")
             .arg(&fifo)
             .status()
@@ -171,20 +153,21 @@ mod special_file_tests {
     /// #2389: a directory and a device are refused the same way.
     #[test]
     fn a_directory_and_a_device_are_refused() {
-        let dir = Tmp::new("dir");
-        for p in [dir.path().to_str().unwrap(), "/dev/null"] {
-            let e = read_guarded(p.to_string()).unwrap_err().to_string();
-            assert!(e.contains("not a readable plain file"), "{p}: {e}");
+        let dir = crate::test_dir::TestDir::new("dir");
+        let paths = [dir.to_str().unwrap().to_string(), "/dev/null".to_string()];
+        for p in paths {
+            let e = read_guarded(p).unwrap_err().to_string();
+            assert!(e.contains("not a readable plain file"), "{e:?}");
         }
     }
 
     /// #2389: a regular file, and a symlink to one, still read.
     #[test]
     fn a_regular_file_and_a_symlink_to_one_still_read() {
-        let dir = Tmp::new("file");
-        let f = dir.path().join("snip.txt");
+        let dir = crate::test_dir::TestDir::new("file");
+        let f = dir.join("snip.txt");
         std::fs::write(&f, "hello").unwrap();
-        let l = dir.path().join("link.txt");
+        let l = dir.join("link.txt");
         std::os::unix::fs::symlink(&f, &l).unwrap();
         assert_eq!(read_guarded(f.to_str().unwrap().into()).unwrap(), "hello");
         assert_eq!(read_guarded(l.to_str().unwrap().into()).unwrap(), "hello");
