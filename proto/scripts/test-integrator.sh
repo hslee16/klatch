@@ -449,6 +449,19 @@ newworld; mkpr 7 code.txt 'l1\nl2\nPR\nl4\nl5\n'; echo "someone/fork" > "$fake/r
 runint --once > "$fake/out" 2>&1
 if [ "$(posts)" = 'dropped: #7 error' ] && [ "$(calls 'pr merge')" -eq 0 ] && [ ! -e "$fake/gate.log" ]; then ok "a PR whose branch is in another repository is dropped with error and nothing is run"; else bad "fork: $(posts)"; fi
 
+# ---- the state directory (#2407): a caller-supplied INTEGRATOR_STATE is never removed; a self-made one is ----
+newworld; mkpr 7 code.txt 'l1\nl2\nPR\nl4\nl5\n'
+st="$work/caller-state-$n"; mkdir -p "$st"; echo keep > "$st/sentinel"
+INTEGRATOR_STATE="$st" runint --once > "$fake/out" 2>&1
+if [ -f "$st/sentinel" ] && [ "$(cat "$st/sentinel")" = keep ]; then ok "a caller-supplied state directory survives a normal run"; else bad "state dir lost after a run: $(cat "$fake/out")"; fi
+rm -rf "$st"; mkdir -p "$st"; echo keep > "$st/sentinel"; echo events > "$st/ev.tsv"
+INTEGRATOR_STATE="$st" runint --dry-run > "$fake/out" 2>&1
+if [ -f "$st/sentinel" ] && [ "$(cat "$st/ev.tsv")" = events ]; then ok "a --dry-run leaves a caller-supplied state directory exactly as it was"; else bad "dry run changed the state dir: $(ls "$st")"; fi
+tdir="$work/tmpd-$n"; mkdir -p "$tdir"
+TMPDIR="$tdir" runint --once > "$fake/out" 2>&1
+if [ -z "$(find "$tdir" -mindepth 1 -maxdepth 1 -name 'integrator-run*')" ]; then ok "a state directory the script made itself is still removed"; else bad "self-made state dir left: $(ls "$tdir")"; fi
+rm -rf "$st"
+
 # ---- --dry-run (#1075): says what it would do, reads only, changes nothing ----
 # every call the fake gh and the fake klatch saw must be a read
 only_reads() {

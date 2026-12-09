@@ -302,8 +302,17 @@ case "$lease$reconcile_secs$park_min$check_wait$verify_wait" in *[!0-9]*) say "t
 repo="${INTEGRATOR_REPO:-}"
 [ -n "$repo" ] || { say "set INTEGRATOR_REPO to a dedicated clone of $slug (see INTEGRATOR.md); this process switches its branches"; exit 1; }
 cd "$repo" || { say "cannot enter $repo"; exit 1; }
-run="${INTEGRATOR_STATE:-$(mktemp -d "${TMPDIR:-/tmp}/integrator-run.XXXXXX")}" || { say "cannot make a state directory"; exit 1; }
-mkdir -p "$run"
+# The state directory is removed at exit only when this script made it (a mktemp, #2407). A directory the caller supplied
+# through INTEGRATOR_STATE is theirs: it is used by a real run (its three log files are truncated) but never removed, and a
+# --dry-run never touches it at all (it gets a temp directory of its own).
+run_made=0
+if [ -n "${INTEGRATOR_STATE:-}" ] && [ "$dry" -eq 0 ]; then
+  run="$INTEGRATOR_STATE"
+  mkdir -p "$run" || { say "cannot make the state directory $run"; exit 1; }
+else
+  run="$(mktemp -d "${TMPDIR:-/tmp}/integrator-run.XXXXXX")" || { say "cannot make a state directory"; exit 1; }
+  run_made=1
+fi
 : > "$run/ev.tsv"; : > "$run/checks.log"; : > "$run/main-checks.log"
 
 docs_re='^(DESIGN.md|CHANGELOG.md|VERSIONING.md|RESEARCH-NOTES.md|proto/klatch-bench/src/scenarios/mod.rs)$' # as pr-sweep
@@ -320,7 +329,8 @@ cleanup() {
   stop_forwarder
   [ -n "$cur" ] && git merge --abort > /dev/null 2>&1
   if [ "$held" -eq 1 ]; then "$klatch" release "$room" merge:main > /dev/null 2>&1; held=0; fi
-  rm -rf "$run"
+  # only a directory this script made, never an empty name, "/", $HOME or a non-directory (#2407)
+  if [ "$run_made" -eq 1 ] && [ -n "$run" ] && [ "$run" != / ] && [ "$run" != "${HOME:-}" ] && [ -d "$run" ]; then rm -rf "$run"; fi
 }
 dropped_terms=0
 on_signal() {
