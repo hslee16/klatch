@@ -584,11 +584,16 @@ export class Client {
    * named `KlatchAckWarning`, and no later call fails for it. Throws TypeError, sending nothing, for a `room` that is not a string without a lone
    * surrogate, a `seq` that is not a safe non-negative integer, or a line over the gateway's limit: the gateway would
    * refuse such a line, an ack is never answered, and the refusal would look like the next request's (#1887).
-   * Once `close()` has been called it throws ProtocolError, as `request` does: ack before you close (#2488). */
+   * Once `close()` has been called, or the gateway has gone away and the end was seen (a read or `nextMessage` saw it), it
+   * throws ProtocolError, as `request` does; a write that fails before the end is seen is a `KlatchAckWarning` (#2488, #2494). */
   ack(room: string, seq: number) {
     assertAckReadable(room, seq);
     this.assertNotClosed();
-    this.writable.write(encodeLine({ type: "ack", room, seq }));
+    if (this.streamEnded) throw new ProtocolError("the gateway closed the session");
+    this.writable.write(encodeLine({ type: "ack", room, seq }), (err?: Error | null) => {
+      // a write that fails before the end of the session is seen can only be a warning (#2494); over HTTP `sendFailed` speaks
+      if (err && this.http === null && !this.streamEnded) this.sendFailed(null, err.message);
+    });
   }
 
   private assertNotClosed() {
