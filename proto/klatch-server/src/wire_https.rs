@@ -81,18 +81,21 @@ struct Raw<'a> {
     stall: Option<&'a str>,
 }
 
-/// The smallest stall time: twice the event stream's heartbeat. A debug build with the test knob may go down to one.
+/// The smallest stall time: the larger of twice the event stream's heartbeat and five seconds over the longest
+/// `klatch_wait` (#2398: a wait moves no byte on the client socket while it lasts). A debug build with the test knob may go
+/// down to one.
 fn stall_floor(short_limits: bool) -> u64 {
     if short_limits && cfg!(debug_assertions) {
         1
     } else {
-        2 * SessionConfig::default().heartbeat.as_secs()
+        (2 * SessionConfig::default().heartbeat.as_secs())
+            .max(klatch::session::mcp::MAX_WAIT_SECS as u64 + 5)
     }
 }
 
 /// The limits the options ask for, within their bounds: a handshake of 1 to 60 seconds, a stall of 1 to 86400 seconds and
-/// at least twice the event stream's heartbeat (a quieter limit would cut a stream that is only waiting for its next
-/// heartbeat; `short_limits` lowers that floor, for tests), and no more handshakes than connections.
+/// at least twice the event stream's heartbeat and over the longest `klatch_wait` (a quieter limit would cut a stream
+/// that is only waiting for its next heartbeat, or a wait in progress; `short_limits` lowers that floor, for tests), and no more handshakes than connections.
 fn limits_of(raw: &Raw, max_connections: usize, short_limits: bool) -> Result<Limits> {
     let mut limits = Limits::defaults(max_connections);
     if let Some(text) = raw.max_handshakes {
@@ -122,7 +125,7 @@ fn limits_of(raw: &Raw, max_connections: usize, short_limits: bool) -> Result<Li
         let floor = stall_floor(short_limits);
         if secs < floor {
             bail!(
-                "--stall-secs {secs} is below twice the event stream heartbeat ({floor} seconds): a stream that is only waiting for its next heartbeat would be cut; use {floor} or more"
+                "--stall-secs {secs} is below {floor} seconds, the longer of twice the event stream heartbeat and the longest klatch_wait plus five: a stream waiting for its next heartbeat, or a klatch_wait in progress, would be cut; use {floor} or more"
             );
         }
         limits.stall = Duration::from_secs(secs);
@@ -519,16 +522,23 @@ mod tests {
     }
 
     #[test]
-    fn a_stall_time_under_twice_the_heartbeat_needs_the_test_knob_and_only_a_debug_build_has_it() {
-        let heartbeat = SessionConfig::default().heartbeat.as_secs();
-        let too_short = (2 * heartbeat - 1).to_string();
-        let too_short: &'static str = Box::leak(too_short.into_boxed_str());
-        let e = refusal(&["--stall-secs", too_short], false);
+    fn the_stall_floor_is_above_the_longest_mcp_wait_and_twice_the_heartbeat() {
+        // #2398: a `klatch_wait` moves no byte on the client socket for its whole duration, so a stall time at or under
+        // the longest wait would cut a wait in progress.
+        let floor = stall_floor(false);
         assert!(
-            e.contains("heartbeat") && e.contains(&(2 * heartbeat).to_string()),
+            floor > klatch::session::mcp::MAX_WAIT_SECS as u64,
+            "{floor}"
+        );
+        assert!(floor >= 2 * SessionConfig::default().heartbeat.as_secs());
+        assert!(crate::tls_limits::DEFAULT_STALL.as_secs() >= floor);
+        let below: &'static str = Box::leak((floor - 1).to_string().into_boxed_str());
+        let e = refusal(&["--stall-secs", below], false);
+        assert!(
+            e.contains("klatch_wait") && e.contains(&floor.to_string()),
             "{e}"
         );
-        let exact: &'static str = Box::leak((2 * heartbeat).to_string().into_boxed_str());
+        let exact: &'static str = Box::leak(floor.to_string().into_boxed_str());
         assert!(parse_with(&with(&["ca.pem", "--stall-secs", exact]), false).is_ok());
         // the knob lowers only that minimum, and only where the build has it
         let with_knob = parse_with(&with(&["ca.pem", "--stall-secs", "2"]), true);

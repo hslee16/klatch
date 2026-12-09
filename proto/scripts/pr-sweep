@@ -364,10 +364,11 @@ run_bench() { # PR: bench main as it now is; record only a clean run
 }
 
 # DESIGN item 84: a PR is over on the board when a member posts "merged: #N"; the sweep that merged it says so
-post_lobby() { # message
+post_lobby() { # message. The binary is $PR_SWEEP_KLATCH, else $KLATCH, else klatch on PATH (run with --discover); never a fixed path
   if [ -n "${PR_SWEEP_KLATCH:-}" ]; then "$PR_SWEEP_KLATCH" post lobby "$1" > /dev/null 2>&1
   elif [ -n "${KLATCH:-}" ]; then "$KLATCH" post lobby "$1" > /dev/null 2>&1
-  else /Users/hosanglee/.local/share/klatch/klatch --discover post lobby "$1" > /dev/null 2>&1; fi
+  elif command -v klatch > /dev/null 2>&1; then klatch --discover post lobby "$1" > /dev/null 2>&1
+  else say "no klatch binary found; set PR_SWEEP_KLATCH or KLATCH, or put klatch on PATH"; return 1; fi
 }
 announce_merged() { # PR
   post_lobby "merged: #$1" \

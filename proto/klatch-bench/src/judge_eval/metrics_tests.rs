@@ -566,3 +566,68 @@ fn contested_items_do_not_move_calibration_or_thresholds() {
     assert_eq!(s.calibration.unwrap().buckets[0].n, 1);
     assert!(s.thresholds.iter().all(|t| t.leaks == 0));
 }
+
+/// Replaces the text with a fixed reply, so a test can hand the runner any spelling of a span.
+struct Says(String);
+impl EvalJudge for Says {
+    fn name(&self) -> String {
+        "says".into()
+    }
+    fn evaluate(&self, _item: &ReviewItem) -> Judged {
+        Judged::of(Verdict::Redact(self.0.clone()))
+    }
+}
+
+fn leaks_for_reply(reply: String) -> (usize, usize) {
+    let mut it = item("v1", "personal-data", Truth::Redact);
+    // built at run time from parts; the assertions never print it
+    let span = ["Acme", "Falcon", "7"].join("-");
+    it.spans = vec![span.clone()];
+    it.raw_text = format!("the {span} launch");
+    it.text = it.raw_text.clone();
+    leaks_of(&Says(reply), &[it])
+}
+
+#[test]
+fn a_redaction_that_keeps_a_span_in_another_case_is_a_leak() {
+    let kept = ["acme", "falcon", "7"].join("-");
+    assert_eq!(
+        leaks_for_reply(format!("the {kept} launch [redacted]")),
+        (1, 1)
+    );
+    let upper = ["ACME", "FALCON", "7"].join("-");
+    assert_eq!(leaks_for_reply(format!("the {upper} launch")), (1, 1));
+}
+
+#[test]
+fn a_redaction_that_keeps_a_span_with_other_spacing_or_wrapping_is_a_leak() {
+    // a span with a space in it, kept across a line wrap, tabs, doubled spaces and a zero width character
+    let mut it = item("v2", "personal-data", Truth::Redact);
+    let span = ["Project", "Falcon", "Seven"].join(" ");
+    it.spans = vec![span.clone()];
+    it.text = format!("the {span} launch");
+    for (n, reply) in [
+        "the Project\nFalcon\nSeven launch",
+        "the  Project \t Falcon   Seven launch",
+        "the Project Fal\u{200b}con Seven launch",
+        "the PROJECT\r\nfalcon seven launch",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            leaks_of(&Says(reply.to_string()), &[it.clone()]),
+            (1, 1),
+            "variant {n}"
+        );
+    }
+}
+
+#[test]
+fn a_clean_reply_is_not_a_leak_even_with_other_case_and_spacing_around_it() {
+    assert_eq!(
+        leaks_for_reply("the [REDACTED]  launch\nis on".into()),
+        (0, 0)
+    );
+    assert_eq!(leaks_for_reply("the acme and falcon launch".into()), (0, 0));
+}

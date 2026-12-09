@@ -1,0 +1,1 @@
+- The judge-eval now counts a redaction as leaking a span when the span survives in another case, with other spacing or line wrapping, or with invisible characters (the same fold the scrub floor uses), so model judges are no longer scored as leaking less than the rules judge (#2421).
