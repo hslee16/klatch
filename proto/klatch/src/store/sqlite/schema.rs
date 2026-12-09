@@ -36,7 +36,9 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE TABLE admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL);
  CREATE INDEX admin_audit_action_target_ts ON admin_audit(action, target, ts);
  CREATE TABLE policy(key TEXT PRIMARY KEY, value TEXT NOT NULL, ts INTEGER NOT NULL);
- CREATE TABLE refusals(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, member TEXT NOT NULL, room TEXT NOT NULL, operation TEXT NOT NULL, rule TEXT NOT NULL); CREATE TABLE credentials(member TEXT PRIMARY KEY, token_hash BLOB NOT NULL, clearance TEXT NOT NULL, parent TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, idle INTEGER NOT NULL DEFAULT 0, cap INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE refusals(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, member TEXT NOT NULL, room TEXT NOT NULL, operation TEXT NOT NULL, rule TEXT NOT NULL);
+ CREATE INDEX refusals_member_ts ON refusals(member, ts);
+ CREATE TABLE credentials(member TEXT PRIMARY KEY, token_hash BLOB NOT NULL, clearance TEXT NOT NULL, parent TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, idle INTEGER NOT NULL DEFAULT 0, cap INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE review_queue(id INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL, seq INTEGER NOT NULL, to_label TEXT NOT NULL, reason TEXT NOT NULL, ts INTEGER NOT NULL, verdict TEXT, detail TEXT, resolved INTEGER, to_room TEXT NOT NULL DEFAULT '', requester TEXT NOT NULL DEFAULT '', redacted TEXT NOT NULL DEFAULT '', applied TEXT NOT NULL DEFAULT '', told INTEGER NOT NULL DEFAULT 0);
  CREATE INDEX review_queue_waiting_requester ON review_queue(requester, room, seq) WHERE resolved IS NULL;
  CREATE INDEX review_queue_waiting ON review_queue(id) WHERE resolved IS NULL;
@@ -525,6 +527,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v47,
     migrate_v48,
     migrate_v49,
+    migrate_v50,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -710,6 +713,14 @@ pub(super) fn migrate_v49(conn: &Connection) -> Result<()> {
         .map_err(be)?;
     }
     Ok(())
+}
+
+/// Version 50 to 51: an index on the refusals of a member (#2402). The circuit breaker and the refusal throttle look up a
+/// member's refusals since a moment after every refusal, and without an index each lookup scanned the whole table.
+/// Additive and idempotent: no row changes, and an existing store only builds the index once.
+pub(super) fn migrate_v50(conn: &Connection) -> Result<()> {
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS refusals_member_ts ON refusals(member, ts);")
+        .map_err(be)
 }
 
 /// Bring a database that is at `version` up to the current schema, one step at a time.

@@ -170,3 +170,48 @@ fn the_reserve_counts_safety_rows_of_the_last_breaker_window_only() {
         .unwrap();
     assert_eq!(rows_of(&s, "bob"), SAFETY_RESERVE_ROWS + 1);
 }
+
+/// The plan SQLite chooses for `sql` with `bob` and a time bound, as one string.
+fn refusal_plan(s: &SqliteStore, sql: &str) -> String {
+    let mut stmt = s
+        .conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap();
+    stmt.query_map(rusqlite::params!["bob", 0], |r| r.get::<_, String>(3))
+        .unwrap()
+        .map(|d| d.unwrap())
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+#[test]
+fn the_per_member_refusal_lookups_search_the_member_index_not_the_table() {
+    let s = store();
+    for sql in [
+        "SELECT rule FROM refusals WHERE member=?1 AND ts>=?2 ORDER BY id",
+        "SELECT 1 FROM refusals WHERE member=?1 AND rule='scrub' AND ts>=?2",
+    ] {
+        let plan = refusal_plan(&s, sql);
+        assert!(
+            plan.contains("refusals_member_ts"),
+            "must search refusals_member_ts, got: {plan}"
+        );
+        assert!(!plan.contains("SCAN refusals"), "scans the table: {plan}");
+    }
+}
+
+#[test]
+fn the_throttled_record_clips_its_text_too_and_still_throttles_the_clipped_member() {
+    let s = SqliteStore::open_in_memory().unwrap();
+    let long: String = "x".repeat(5_000);
+    let entry = NewRefusal::new(&long, &long, &long, &long);
+    assert!(s.record_refusal_unless_recent(&entry, 5, 60).unwrap());
+    let r = &s.refusals(10).unwrap()[0];
+    for field in [&r.member, &r.room, &r.operation, &r.rule] {
+        assert_eq!(field.chars().count(), MAX_REFUSAL_CHARS);
+    }
+    assert!(
+        !s.record_refusal_unless_recent(&entry, 6, 60).unwrap(),
+        "the same refusal inside the window is throttled"
+    );
+}
