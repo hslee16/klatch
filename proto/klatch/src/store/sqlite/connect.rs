@@ -14,7 +14,8 @@ const WRONG_KEY_MESSAGE: &str =
     "cannot open the store: wrong key, or the file is not an encrypted klatch store";
 
 /// What an open says when the store file is empty and a log is beside it (#2460).
-const EMPTY_STORE_WITH_LOG_MESSAGE: &str = "the store file is empty but its write-ahead log is not, so the store was truncated or lost; nothing was changed. Run `klatch doctor` to look, and `klatch admin restore` to bring the store back from a backup";
+const EMPTY_STORE_WITH_LOG_MESSAGE: &str =
+    "store file is empty but its log is not; run `klatch doctor`, then `klatch admin restore`";
 
 /// An empty store file with a non-empty `-wal` beside it is a truncation, not a new store: SQLite would remove the log
 /// of an empty database and klatch would then create a schema over the loss. Refuse before anything is opened.
@@ -24,7 +25,7 @@ fn refuse_empty_store_with_log(path: &Path) -> Result<()> {
     let empty = std::fs::metadata(path).is_ok_and(|m| m.len() == 0);
     let has_log = std::fs::metadata(&wal).is_ok_and(|m| m.len() > 0);
     if empty && has_log {
-        return Err(Error::Backend(EMPTY_STORE_WITH_LOG_MESSAGE.into()));
+        return Err(Error::Backend(shown(EMPTY_STORE_WITH_LOG_MESSAGE)));
     }
     Ok(())
 }
