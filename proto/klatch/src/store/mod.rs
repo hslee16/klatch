@@ -291,6 +291,28 @@ impl<'a> NewAudit<'a> {
     }
 }
 
+/// A member keeps this many safety-rule refusal rows within [`SAFETY_RESERVE_WINDOW_SECS`] even when the global window of
+/// refusal rows is full (#2343), so the circuit breaker (which stops a member at the same count) is never blinded.
+pub const SAFETY_RESERVE_ROWS: usize = 5;
+/// The window of [`SAFETY_RESERVE_ROWS`], in seconds: the window of the circuit breaker.
+pub const SAFETY_RESERVE_WINDOW_SECS: i64 = 300;
+
+/// The rules that mean a member ran into a safety rule, as opposed to a limit or an admin stop. The circuit breaker
+/// counts these, and a full refusal window still keeps a row of one (#2343).
+pub fn is_safety_rule(rule: &str) -> bool {
+    [
+        "clearance",
+        "label",
+        "credentials",
+        "canary",
+        "member-fixed",
+        "dm-",
+    ]
+    .iter()
+    .any(|r| rule == *r || (r.ends_with('-') && rule.starts_with(r)))
+        || rule.starts_with("scrub:")
+}
+
 /// A refused call to keep a record of: who, where, which operation and the rule. Never the refused text.
 #[derive(Debug, Clone, Copy)]
 pub struct NewRefusal<'a> {
