@@ -184,3 +184,78 @@ fn a_file_of_binary_junk_is_ignored_line_by_line() {
     assert!(out.contains("== from the gh-watch file you named"), "{out}");
     assert!(out.len() < 12 * 1024, "{} bytes", out.len());
 }
+
+/// What anyone who can open an issue adds to the log, one INFO line per issue.
+const FLOOD: &str = "2026-12-03T10:06:00Z INFO issue #9 opened by mallory: filler filler filler filler filler filler filler\n";
+
+/// `head`, then enough issue lines to make more than `bytes` bytes after it.
+fn flooded(h: &Home, head: &str, bytes: usize) -> String {
+    let mut log = head.to_string();
+    log.push_str(&FLOOD.repeat(bytes / FLOOD.len() + 1));
+    let f = with_main(h, "flood.log", log.as_bytes());
+    h.ok("alice", &["summary", "--with-main", f.to_str().unwrap()])
+}
+
+/// #2533: later lines must not push an unresolved red alert out of sight.
+#[test]
+fn a_red_alert_older_than_the_tail_is_still_shown() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    let out = flooded(&h, LOG, 1024 * 1024);
+    assert_has(&out, &["main: red (alert at 2026-12-03T10:05:00Z)"]);
+}
+
+#[test]
+fn a_push_older_than_the_tail_still_clears_an_older_red_alert() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    let head = format!(
+        "{LOG}2026-12-03T10:05:30Z INFO main moved to def5678 (2 commits, pushed by bob); open PRs may now conflict\n"
+    );
+    let out = flooded(&h, &head, 1024 * 1024);
+    assert_has(
+        &out,
+        &["no red alert since main moved at 2026-12-03T10:05:30Z"],
+    );
+    assert_lacks(&out, &["main: red"]);
+}
+
+/// The red line lies across the point where the last 256 KiB starts, so the tail parser drops it as a partial line.
+#[test]
+fn a_red_alert_cut_in_two_by_the_tail_boundary_is_still_shown() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    let red = "2026-12-03T10:05:00Z ALERT check test failed on main at abc1234: main is red\n";
+    let mut after = FLOOD.repeat((256 * 1024 - 20) / FLOOD.len());
+    // blank lines make the size exact: the cut falls 20 bytes before the end of the red line
+    after.push_str(&"\n".repeat(256 * 1024 - 20 - after.len()));
+    let log = format!("{}{red}{after}", FLOOD.repeat(10));
+    let f = with_main(&h, "cut.log", log.as_bytes());
+    let out = h.ok("alice", &["summary", "--with-main", f.to_str().unwrap()]);
+    assert_has(&out, &["main: red (alert at 2026-12-03T10:05:00Z)"]);
+}
+
+#[test]
+fn a_long_file_read_to_its_start_with_no_main_event_says_so() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    let out = flooded(&h, "", 1024 * 1024);
+    assert_has(&out, &["main: no main events in this file"]);
+}
+
+/// The search backwards is bounded. Past the bound the main line itself says that it does not know.
+#[test]
+fn past_the_search_bound_the_main_line_says_older_events_were_not_read() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    let out = flooded(&h, LOG, 16 * 1024 * 1024);
+    let main = out
+        .lines()
+        .find(|l| l.trim_start().starts_with("main:"))
+        .expect("a main line");
+    assert!(
+        main.contains("unknown") && main.contains("16 MiB") && main.contains("older not read"),
+        "{out}"
+    );
+    assert_lacks(&out, &["no main events in this file"]);
+}

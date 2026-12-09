@@ -312,6 +312,52 @@ fn every_push_line_the_receiver_can_write_counts() {
     }
 }
 
+fn searched(text: &[u8], starts_mid_file: bool) -> MainLog {
+    let mut log = MainLog {
+        truncated: true,
+        ..Default::default()
+    };
+    log.search_older(text, starts_mid_file);
+    log
+}
+
+/// #2533: the search takes the newest main event, and a line is held to the same shape and cap as in the tail.
+#[test]
+fn the_older_search_takes_the_newest_main_event_of_the_exact_shape() {
+    let push = format!(
+        "{TS} INFO main moved to def5678 (2 commits, pushed by bob); open PRs may now conflict\n"
+    );
+    let after_push = searched(format!("{RED}{push}").as_bytes(), false);
+    assert!(matches!(after_push.main, Some(MainEvent::Moved(_))));
+    let forged = format!(
+        "{RED}\u{fffd}\n{TS} INFO issue #9 opened by m: x: main is red\n{TS} ALERT {}: main is red\n{TS} INFO main moved",
+        "check ".repeat(400)
+    );
+    let log = searched(forged.as_bytes(), false);
+    assert_eq!(
+        log.main,
+        Some(MainEvent::Red("2026-12-03T10:00:00Z".to_string()))
+    );
+    assert!(!log.older_unread);
+}
+
+#[test]
+fn the_older_search_drops_a_partial_first_line_and_says_what_it_did_not_read() {
+    // the window starts in the middle of the file: its first line may be the end of a longer one
+    let cut = searched(RED.as_bytes(), true);
+    assert_eq!(cut.main, None);
+    assert!(cut.older_unread);
+    let whole = searched(b"junk\n", false);
+    assert!(!whole.older_unread);
+    assert!(render_main("f", &whole).contains("no main events in this file"));
+    let out = render_main(&"p".repeat(200), &cut);
+    assert!(
+        out.contains("main: unknown (no main event in the last 16 MiB; older not read)"),
+        "{out}"
+    );
+    assert!(out.contains("merges: last 256 KiB only"), "{out}");
+}
+
 /// A frozen copy of the parser as it was before the health refactor (#1441), kept as a differential oracle: the
 /// refactored `parse_main_log` must give the same `MainLog` for any bytes. One deliberate change since: the push line
 /// is read as an exact shape from its start (#2356), written here word by word, independently of the parser.
