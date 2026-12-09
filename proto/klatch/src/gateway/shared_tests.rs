@@ -192,3 +192,27 @@ fn a_request_that_panics_fails_that_call_and_leaves_the_owner_serving() {
     assert!(matches!(r, Err(Error::Backend(_))), "{r:?}");
     assert!(t.post(ROOM, "still here").is_ok());
 }
+
+#[test]
+fn a_poll_that_panics_on_the_owner_leaves_the_callers_subscription_intact() {
+    use super::subscription::poll_on_owner;
+    let (gw, _db) = shared("shared-poll-panic");
+    let t = as_member(&gw, "a");
+    t.join(ROOM).unwrap();
+    t.post(ROOM, "one").unwrap();
+    let mut sub = t.subscribe(ROOM, 0).unwrap();
+    let before = sub.clone();
+    let r = poll_on_owner(&mut sub, |moved| {
+        gw.run_for_tests(
+            move |_| -> (crate::domain::Result<crate::gateway::Batch>, _) {
+                let _owned = moved;
+                panic!("boom")
+            },
+        )
+    });
+    assert!(matches!(r, Err(Error::Backend(_))), "{r:?}");
+    assert_eq!(sub, before, "the failed poll replaced the subscription");
+    let batch = t.poll(&mut sub, 10).unwrap();
+    assert_eq!(batch.messages.len(), 1);
+    assert_ne!(sub, before, "a normal poll still advances it");
+}

@@ -1,0 +1,1 @@
+- A poll that fails or panics on the shared gateway owner no longer replaces the caller's subscription with an empty one; the room, window and position are kept (#2394).
