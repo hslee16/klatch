@@ -191,7 +191,6 @@ impl ArchiveRun<'_> {
         let db = self.ctx.db;
         let ran = rooms.and_then(|()| {
             custody::settle_archive_keys(db, &custody::key_home(db), &self.key, &self.made)
-                .map_err(Into::into)
         });
         let failed = if ran.is_err() {
             ", then the run failed"
