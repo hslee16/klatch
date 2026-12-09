@@ -61,10 +61,7 @@ fn refuse(home: &Path, key_dir: &Path, temp_roots: &[PathBuf]) -> Option<String>
 const IDENTITY_VARS: [&str; 2] = ["KLATCH_NAME", "KLATCH_IDENTITY_FILE"];
 
 /// This program run again with the identity variables cleared. Standard streams are inherited.
-fn scrubbed(
-    exe: PathBuf,
-    args: impl Iterator<Item = std::ffi::OsString>,
-) -> std::process::Command {
+fn scrubbed(exe: PathBuf, args: impl Iterator<Item = std::ffi::OsString>) -> std::process::Command {
     let mut cmd = std::process::Command::new(exe);
     cmd.args(args);
     for v in IDENTITY_VARS {
