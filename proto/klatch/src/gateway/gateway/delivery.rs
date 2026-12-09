@@ -60,6 +60,16 @@ impl<S: Store> Gateway<S> {
         Ok(self.split_view(who, room, messages)?.0)
     }
 
+    /// `in_view` over the asks a digest already read (#2651).
+    pub(super) fn in_view_of(
+        &self,
+        who: &Principal,
+        asks: &RoomAsks,
+        messages: Vec<Message>,
+    ) -> Result<Vec<Message>> {
+        Ok(self.split_view_of(who, asks, messages)?.0)
+    }
+
     /// `in_view` with the messages it held back: what a narrowed view hides from a member is counted, never shown (#673).
     pub(super) fn split_view(
         &self,
@@ -67,11 +77,22 @@ impl<S: Store> Gateway<S> {
         room: &str,
         messages: Vec<Message>,
     ) -> Result<(Vec<Message>, Vec<Message>)> {
+        self.split_view_of(who, &RoomAsks::new(room, self.now()), messages)
+    }
+
+    /// `split_view` over the asks a digest already read: a narrowed view does not read the room's asks again (#2651).
+    pub(super) fn split_view_of(
+        &self,
+        who: &Principal,
+        asks: &RoomAsks,
+        messages: Vec<Message>,
+    ) -> Result<(Vec<Message>, Vec<Message>)> {
+        let room = asks.room;
         if self.delivery_view(who)? == DeliveryView::All || self.dm_pair(room)?.is_some() {
             return Ok((messages, Vec::new()));
         }
         let mine = self.store.member_scope(&who.member)?;
-        let routed = self.routed_asks(room, &who.member)?;
+        let routed = self.routed_asks_in(asks, &who.member)?;
         let mut scopes: HashMap<String, Option<String>> = HashMap::new();
         let mut kept = Vec::new();
         let mut hidden = Vec::new();
@@ -110,7 +131,7 @@ impl<S: Store> Gateway<S> {
             .store
             .wake_poll(Seat::new(room, &who.member), self.now())?;
         let unread = Self::without_canary(unread);
-        self.hidden_count(who, room, unread)
+        self.hidden_count(who, &RoomAsks::new(room, self.now()), unread)
     }
 
     /// The count and newest `seq` of what the view hides from `messages`. A muted room reports none: mute already
@@ -118,13 +139,13 @@ impl<S: Store> Gateway<S> {
     pub(super) fn hidden_count(
         &self,
         who: &Principal,
-        room: &str,
+        asks: &RoomAsks,
         messages: Vec<Message>,
     ) -> Result<Option<(usize, i64)>> {
-        if self.store.is_muted(Seat::new(room, &who.member))? {
+        if self.store.is_muted(Seat::new(asks.room, &who.member))? {
             return Ok(None);
         }
-        let hidden = self.split_view(who, room, messages)?.1;
+        let hidden = self.split_view_of(who, asks, messages)?.1;
         Ok(hidden
             .iter()
             .map(|m| m.seq)

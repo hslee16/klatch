@@ -59,3 +59,26 @@ fn a_muted_member_is_still_shown_the_ask_routed_to_it() {
         "muted chatter stays held back"
     );
 }
+
+#[test]
+fn a_narrowed_view_shares_the_digests_read_of_the_asks_and_hides_the_same_messages() {
+    let g = busy_room();
+    let carol = Principal::unattributed("carol");
+    g.set_scope(&alice(), "git:a").unwrap();
+    g.set_scope(&carol, "git:c").unwrap();
+    g.set_delivery_view(&carol, DeliveryView::Scope).unwrap();
+    let before = reads(&g);
+    let d = g.digest(&carol).unwrap();
+    assert_eq!(reads(&g) - before, 1, "the view checks reuse the one read");
+    let bodies: Vec<&str> = d.rooms[0]
+        .messages
+        .iter()
+        .map(|m| m.body.as_str())
+        .collect();
+    assert_eq!(
+        bodies,
+        ["seeking: a retry limit"],
+        "only the routed ask passes"
+    );
+    assert_eq!(d.rooms[0].outside_view.map(|(n, _)| n), Some(1));
+}
