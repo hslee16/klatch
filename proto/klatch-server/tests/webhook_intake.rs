@@ -146,12 +146,18 @@ impl Server {
         let stderr_text = Arc::new(Mutex::new(String::new()));
         let rx = read_json_lines(stdout, stdout_text.clone());
         let prx = read_address(stderr, stderr_text.clone());
-        let addr: SocketAddr = prx
-            .recv_timeout(Duration::from_secs(20))
-            .expect("the server reports its address")
-            .parse()
-            .unwrap();
-        assert!(addr.ip().is_loopback());
+        let reported = prx.recv_timeout(Duration::from_secs(20));
+        let addr = reported
+            .as_ref()
+            .ok()
+            .and_then(|a| a.parse::<SocketAddr>().ok())
+            .filter(|a| a.ip().is_loopback());
+        let Some(addr) = addr else {
+            // The child is still a bare Child here: end it before the test fails (#2496).
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the server reports a loopback address: {reported:?}");
+        };
         let stdin = child.stdin.take();
         let mut server = Server {
             child,
@@ -274,6 +280,14 @@ impl Server {
         let out = self.stdout_text.lock().unwrap().clone();
         let err = self.stderr_text.lock().unwrap().clone();
         (out, err)
+    }
+}
+
+/// A failing test drops its server: end and reap this child, and only this one (#2496).
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -544,4 +558,25 @@ fn without_the_webhook_option_no_socket_is_opened() {
         .unwrap();
     let _ = child.wait();
     assert!(!err.contains("webhook"), "{err}");
+}
+
+/// Whether a process with this id still exists (`kill -0`).
+fn alive(pid: u32) -> bool {
+    Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+#[test]
+fn a_dropped_server_does_not_outlive_its_test_even_with_its_input_open() {
+    // A failing test drops its Server; a child that does not see end of input (hung, or held) must still end (#2496).
+    let home = Home::new();
+    let mut s = Server::start(&home.0);
+    let pid = s.child.id();
+    std::mem::forget(s.stdin.take());
+    drop(s);
+    assert!(!alive(pid), "the server child {pid} was left running");
 }
