@@ -1,0 +1,1 @@
+- A claim, claims, who or passive claim call now reads the process table once for all claim holders, not again for each holder; which claims settle is unchanged (#2499).

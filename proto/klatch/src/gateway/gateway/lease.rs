@@ -86,6 +86,15 @@ pub trait LeaseSource {
     /// registry cannot say which record is the member's (several claim the session id, #1706); either way the lease is
     /// left alone.
     fn observe(&self, member: &str, session_id: &str, now_ms: u64) -> Option<Observed>;
+
+    /// `observe` for each `(member, session)` pair of one pass, in order. A source that pays for a read of the
+    /// process table overrides it to read once for the pass (#2499); the default asks one by one.
+    fn observe_all(&self, holders: &[(String, String)], now_ms: u64) -> Vec<Option<Observed>> {
+        holders
+            .iter()
+            .map(|(m, s)| self.observe(m, s, now_ms))
+            .collect()
+    }
 }
 
 pub fn lease_action(seen: Observed, now: i64, p: &LeasePolicy) -> LeaseAction {
@@ -272,25 +281,30 @@ impl<S: Store> Gateway<S> {
         let policy = self.lease_policy()?;
         let now = self.now();
         let now_ms = u64::try_from(now).unwrap_or(0) * 1000;
+        let mut holders: Vec<(String, String)> = Vec::new();
         for owner in self.store.claim_owners()? {
             if owner == asker {
                 continue;
             }
-            let Some(session) = self.store.session_of_member(&owner)? else {
+            if let Some(session) = self.store.session_of_member(&owner)? {
+                holders.push((owner, session));
+            }
+        }
+        let seen_all = source.observe_all(&holders, now_ms);
+        for ((owner, _), seen) in holders.iter().zip(seen_all) {
+            let Some(seen) = seen else {
                 continue;
             };
-            let Some(seen) = source.observe(&owner, &session, now_ms) else {
-                continue;
-            };
+            let owner = owner.as_str();
             match lease_action(seen, now, &policy) {
                 LeaseAction::Extend(until) => {
-                    self.store.retime_member_claims(&owner, until, true)?;
+                    self.store.retime_member_claims(owner, until, true)?;
                 }
                 LeaseAction::Shorten(until) => {
-                    self.store.retime_member_claims(&owner, until, false)?;
+                    self.store.retime_member_claims(owner, until, false)?;
                 }
                 LeaseAction::Release => {
-                    self.store.release_member_claims(&owner, now)?;
+                    self.store.release_member_claims(owner, now)?;
                 }
                 LeaseAction::Leave => {}
             }

@@ -54,28 +54,74 @@ impl Host for AtTime<'_> {
     }
 }
 
-impl SysLeaseSource {
-    /// The pids in a readable process table; `None` when it cannot be read (the listing is then ranked by age alone).
-    fn alive(&self) -> Option<std::collections::HashSet<u32>> {
-        Some(self.host.procs()?.iter().map(|p| p.pid).collect())
-    }
-}
-
 impl LeaseSource for SysLeaseSource {
-    fn observe(&self, _member: &str, session_id: &str, now_ms: u64) -> Option<Observed> {
+    fn observe(&self, member: &str, session_id: &str, now_ms: u64) -> Option<Observed> {
+        self.observe_all(&[(member.to_string(), session_id.to_string())], now_ms)
+            .pop()
+            .flatten()
+    }
+
+    /// One read of the process table for the whole pass, shared by every holder (#2499).
+    fn observe_all(&self, holders: &[(String, String)], now_ms: u64) -> Vec<Option<Observed>> {
         let host = AtTime {
             inner: &self.host,
             now_ms,
         };
-        observe_in(
-            &self.registry,
-            &PsTable,
-            &host,
-            self.domain,
-            session_id,
-            &self.alive(),
-        )
+        let sessions: Vec<&str> = holders.iter().map(|(_, s)| s.as_str()).collect();
+        observe_many_in(&self.registry, &PsTable, &host, self.domain, &sessions)
     }
+}
+
+/// A host whose process listing was read once and is handed out again.
+struct Listed<'a> {
+    inner: &'a dyn Host,
+    rows: Option<Vec<ProcRow>>,
+}
+
+impl Host for Listed<'_> {
+    fn now_ms(&self) -> u64 {
+        self.inner.now_ms()
+    }
+    fn procs(&self) -> Option<Vec<ProcRow>> {
+        self.rows.clone()
+    }
+    fn turn(&self, pid: u32) -> Turn {
+        self.inner.turn(pid)
+    }
+    fn transcript(&self, rec: &Record) -> Option<FileMeta> {
+        self.inner.transcript(rec)
+    }
+    fn task_output(&self, rec: &Record) -> Option<FileMeta> {
+        self.inner.task_output(rec)
+    }
+}
+
+/// `observe_in` for several sessions with one pin of the process table and one listing of it (#2499). Each answer is
+/// the one `observe_in` gives for that session alone.
+fn observe_many_in(
+    registry: &FsRegistry,
+    procs: &dyn ProcessTable,
+    host: &dyn Host,
+    domain: &str,
+    sessions: &[&str],
+) -> Vec<Option<Observed>> {
+    if sessions.is_empty() {
+        return Vec::new();
+    }
+    let pinned = procs.pin();
+    let procs: &dyn ProcessTable = pinned.as_deref().unwrap_or(procs);
+    let listed = Listed {
+        inner: host,
+        rows: host.procs(),
+    };
+    let alive = listed
+        .rows
+        .as_ref()
+        .map(|rows| rows.iter().map(|p| p.pid).collect());
+    sessions
+        .iter()
+        .map(|s| observe_in(registry, procs, &listed, domain, s, &alive))
+        .collect()
 }
 
 /// What the registry, the process table and the host say about `session_id`, as the lease rules need it (#1706).
@@ -154,6 +200,9 @@ mod at_time_tests;
 
 #[cfg(test)]
 mod observe_tests;
+
+#[cfg(test)]
+mod batch_tests;
 
 #[cfg(test)]
 mod tests {
