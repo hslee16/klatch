@@ -185,18 +185,36 @@ impl<'a, B: Backend + ?Sized> Session<'a, B> {
     /// Look at `check` before each batch of requests and on every tick of an idle session (#1083). When it returns an
     /// error the requests that arrived are answered with that error, a refusal naming no request is sent, and the
     /// session ends. An ssh session uses it so that unmapping its key ends it; `Busy` is a store that was momentarily
-    /// locked and is looked at again on the next tick.
+    /// locked: the look is taken again after a tick, and until one answers no request runs and nothing is delivered
+    /// (#2587).
     #[must_use]
     pub fn rechecked(mut self, check: &'a dyn Fn() -> crate::domain::Result<()>) -> Self {
         self.recheck = Some(check);
         self
     }
 
-    /// The reason the session's binding is gone, if it is.
-    fn binding_lost(&self) -> Option<crate::domain::Error> {
-        match self.recheck?() {
-            Err(crate::domain::Error::Busy(_)) | Ok(()) => None,
-            Err(e) => Some(e),
+    /// The reason the session's binding is gone, if it is. `Busy` says neither, so the look is repeated every `pause`
+    /// until it answers (#2587). The input is not collected meanwhile, so what waits stays inside its budget; heartbeats
+    /// go on, and an output that has gone away ends the wait with an error.
+    fn binding_lost<W: Write>(
+        &self,
+        pause: Duration,
+        out: &mut Out<W>,
+    ) -> io::Result<Option<crate::domain::Error>> {
+        let Some(check) = self.recheck else {
+            return Ok(None);
+        };
+        loop {
+            match check() {
+                Ok(()) => return Ok(None),
+                Err(crate::domain::Error::Busy(_)) => {}
+                Err(e) => return Ok(Some(e)),
+            }
+            if out.last.elapsed() >= self.config.heartbeat {
+                self.heartbeat(out)?;
+            }
+            crate::sync::thread::sleep(pause);
+            out.healthy()?;
         }
     }
 
@@ -248,7 +266,7 @@ impl<'a, B: Backend + ?Sized> Session<'a, B> {
             let forced = !items.is_empty() || !open;
             // an output that has gone away ends the session even when it has nothing to send (#146)
             out.healthy()?;
-            if let Some(lost) = self.binding_lost() {
+            if let Some(lost) = self.binding_lost(pacer.tick, out)? {
                 return refuse_lost(items, &lost, out);
             }
             for item in items {
