@@ -1,0 +1,1 @@
+- TypeScript client: `ack()` after the gateway or daemon has gone away (the end of the session was seen) now throws `ProtocolError`, as the Python client does; a write that fails before the end is seen raises a `KlatchAckWarning` (#2494).
