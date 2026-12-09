@@ -564,7 +564,10 @@ pub fn recovery_proof_for_restore_onto_nothing(
     }
     charge_file_limit(db)?;
     let typed = prompt
-        .secret(&format!("recovery code to approve `{what}`"))
+        .secret(&format!(
+            "recovery code to approve `{}`",
+            crate::domain::shown(what)
+        ))
         .map_err(ProofError::at_a_code_prompt)?;
     let proved = match crate::keys::restore(&typed) {
         // a code that is not one, and a code of another store, are told the same way
@@ -573,28 +576,17 @@ pub fn recovery_proof_for_restore_onto_nothing(
             Ok(OpenCheck::Whole) => Ok((AdminProof(()), key)),
             Ok(OpenCheck::WrongKey) => Err(ProofError::WrongCode),
             Ok(OpenCheck::Damaged(n)) => Err(ProofError::Rejected(format!(
-                "that recovery code opens the backup, but {n} of its pages are damaged, so it was not restored and nothing was changed (the attempt is on record, {})",
-                failed_attempt_note_short(db)
+                "that recovery code opens the backup, but {} of its pages are damaged, so it was not restored and nothing was changed (the attempt is on record; `klatch doctor` shows the count)",
+                crate::domain::shown(n.to_string())
             ))),
             Err(e) => Err(ProofError::Store(e.to_string())),
         },
     };
-    if matches!(proved, Err(ProofError::WrongCode)) {
-        eprintln!("{}", failed_attempt_note(db));
-    }
-    proved
-}
-
-/// "N recovery attempt(s) on record" for a message that already says what happened.
-fn failed_attempt_note_short(db: &std::path::Path) -> String {
-    format!("{} on record", attempts_phrase(filelimit::attempts(db)))
+    note_if_wrong(db, proved)
 }
 
 /// A wrong code is said on stderr with the count on record, so failed guesses that never settle are not silent (#1636).
-fn note_if_wrong(
-    db: &std::path::Path,
-    proved: Result<AdminProof, ProofError>,
-) -> Result<AdminProof, ProofError> {
+fn note_if_wrong<T>(db: &std::path::Path, proved: Result<T, ProofError>) -> Result<T, ProofError> {
     if matches!(proved, Err(ProofError::WrongCode)) {
         eprintln!("{}", failed_attempt_note(db));
     }

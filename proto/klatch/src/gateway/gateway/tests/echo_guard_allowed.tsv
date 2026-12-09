@@ -201,7 +201,7 @@ domain/ask_refs.rs	check_value	"ref {n}: the value is over {MAX_VALUE_BYTES} byt
 domain/text.rs		"<shadows shown>"	shown	the definition of the real shown: it escapes what it is given (the guard's own helper)
 domain/cascade_judge.rs	new	"the {name} threshold must be a number from 0 to 1"	name	the name is one of three literals (deny, allow, redact) of the loop just above
 store/features.rs	require_features	"this store does not declare these features: {}"	names.join(", ")	the names of the store features the code requires (literal constants), listed when one is missing
-store/encrypt.rs	check_opens	"{} damaged pages"	problems.len()	a count, a version or a row total, a number
+store/encrypt.rs	check_opens	"{n} damaged pages"	n	a count, a version or a row total, a number
 store/encrypt.rs	copy_once	"table {t} has {a} rows and its copy {b}"	a	a count, a version or a row total, a number
 store/encrypt.rs	copy_once	"table {t} has {a} rows and its copy {b}"	b	a count, a version or a row total, a number
 store/encrypt.rs	copy_once	"table {t} has {a} rows and its copy {b}"	t	a table name of the store's own schema (read from the database it is copying), not text of a caller; shown to the operator that runs the encryption
