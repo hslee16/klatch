@@ -121,24 +121,49 @@ fn drop_second_name(path: &Path, old: &Path) -> Result<()> {
     std::fs::remove_file(old).map_err(|e| io("removing the second name of the store", e))
 }
 
-/// Whether the file under the second name can be what a conversion left: a regular file that still begins as a plain
-/// database, or whose first sector is zeros, which is what a scrub that stopped part way leaves (it overwrites from
-/// the start). A copy of an encrypted store, or any other file, is neither.
-fn can_be_leftover(old: &Path) -> bool {
-    // asked first: opening a pipe would wait for its writer
-    std::fs::metadata(old).is_ok_and(|m| m.is_file())
-        && (is_plaintext(old) || begins_with_a_zero_sector(old))
+const RECORD_TAG: &str = "klatch conversion record 1";
+
+/// What a conversion writes, durably, before the swap (#2561): the identity of the plaintext file it is about to keep
+/// under the second name (device, inode and length; a scrub keeps the length). Only a file this names is destroyed
+/// later, so a plaintext database a person put at that name is never taken for a leftover. A leftover of a build that
+/// wrote no record is not named by anything and stays where it is.
+fn record_body(file: &Path) -> Result<String> {
+    let m = std::fs::symlink_metadata(file).map_err(|e| io("reading the plaintext store", e))?;
+    Ok(format!(
+        "{RECORD_TAG}\n{} {} {}\n",
+        m.dev(),
+        m.ino(),
+        m.len()
+    ))
 }
 
-/// The smallest sector a disk writes, and the smallest page a database has.
-const SECTOR: usize = 512;
+/// Write the record naming the plaintext database at `file` and put it on disk, with the directory entry, before the
+/// caller does anything that keeps that file under the second name.
+fn write_record(rec: &Path, file: &Path, dir: &File) -> Result<()> {
+    let body = record_body(file)?;
+    let mut f = File::create(rec).map_err(|e| io("writing the conversion record", e))?;
+    f.write_all(body.as_bytes())
+        .and_then(|_| f.sync_all())
+        .map_err(|e| io("writing the conversion record", e))?;
+    dir.sync_all()
+        .map_err(|e| io("flushing the conversion record", e))
+}
 
-fn begins_with_a_zero_sector(path: &Path) -> bool {
-    let mut head = [0u8; SECTOR];
-    File::open(path)
-        .and_then(|mut f| f.read_exact(&mut head))
-        .is_ok()
-        && head == [0u8; SECTOR]
+/// Whether the record at `rec` names the regular file at `old`. A missing, unreadable or foreign record names nothing.
+fn record_names(rec: &Path, old: &Path) -> bool {
+    // asked first: opening a pipe would wait for its writer
+    if !std::fs::symlink_metadata(old).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let Ok(body) = std::fs::read_to_string(rec) else {
+        return false;
+    };
+    record_body(old).is_ok_and(|now| now == body)
+}
+
+/// Remove the record once what it names is gone, or when it names nothing.
+fn drop_record(rec: &Path) {
+    let _ = std::fs::remove_file(rec);
 }
 
 /// The copy is encrypted from its first page, so a plain database under its name is not a copy klatch was writing, and
@@ -184,7 +209,12 @@ pub fn check_old_name(path: &Path) -> Result<()> {
 /// every open; a file under the second name that no conversion left does not make openers take the lock.
 pub fn ensure_encrypted(path: &Path, key: &Key) -> Result<Outcome> {
     let (enc, old) = (sidecar(path, ".encrypting"), sidecar(path, ".old"));
-    if !is_plaintext(path) && !same_file(path, &old) && !can_be_leftover(&old) {
+    let rec = sidecar(path, ".converting");
+    if !is_plaintext(path)
+        && !same_file(path, &old)
+        && !record_names(&rec, &old)
+        && std::fs::symlink_metadata(&rec).is_err()
+    {
         return Ok(Outcome::Nothing);
     }
     let lock = lock_dir(path)?;
@@ -197,17 +227,21 @@ pub fn ensure_encrypted(path: &Path, key: &Key) -> Result<Outcome> {
         refuse_plaintext_copy_name(&enc)?;
         // under the lock nobody else is writing the copy: a leftover one is from a run that died
         let _ = std::fs::remove_file(&enc);
+        drop_record(&rec);
         // the plaintext stays locked against every other process until the swap and the scrub are done (#373)
         let (tables, rows, held) = convert(path, &enc, key)?;
+        write_record(&rec, path, &lock)?;
         swap(path, &enc, &old)?;
         flush_names(&lock);
         scrub_and_remove(&old)?;
+        drop_record(&rec);
         drop(held);
         return Ok(Outcome::Encrypted { tables, rows });
     }
-    if can_be_leftover(&old) {
+    if record_names(&rec, &old) {
         flush_names(&lock);
         scrub_and_remove(&old)?;
+        drop_record(&rec);
         // written even with no terminal: a file was destroyed
         eprintln!(
             "klatch: overwrote and removed {}, the plaintext a conversion that did not finish left beside the encrypted store",
@@ -215,6 +249,8 @@ pub fn ensure_encrypted(path: &Path, key: &Key) -> Result<Outcome> {
         );
         return Ok(Outcome::Scrubbed);
     }
+    // the record names nothing now: what it named is gone, or never reached the second name
+    drop_record(&rec);
     Ok(Outcome::Nothing)
 }
 

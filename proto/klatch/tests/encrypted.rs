@@ -234,14 +234,38 @@ fn a_plaintext_leftover_is_removed_and_the_command_says_so_with_no_terminal() {
     h.ok("alice", &["post", "r", "kept"]);
     let old = h.0.join("rooms.db.old");
     std::fs::write(&old, FIXTURE_V2).unwrap();
+    // the record a conversion writes before its swap
+    let m = std::fs::metadata(&old).unwrap();
+    std::fs::write(
+        h.0.join("rooms.db.converting"),
+        format!(
+            "klatch conversion record 1\n{} {} {}\n",
+            m.dev(),
+            m.ino(),
+            m.len()
+        ),
+    )
+    .unwrap();
     let o = h.run("alice", &["read", "r", "--peek"]);
     let err = String::from_utf8_lossy(&o.stderr).into_owned();
     assert!(o.status.success(), "{err}");
     assert!(!old.exists());
+    assert!(!h.0.join("rooms.db.converting").exists());
     assert!(
         err.contains("rooms.db.old") && err.contains("removed"),
         "no notice: {err}"
     );
+}
+
+#[test]
+fn a_plaintext_database_a_person_put_under_the_old_name_survives_the_next_command() {
+    let h = Home::new();
+    h.ok("alice", &["post", "r", "kept"]);
+    let old = h.0.join("rooms.db.old");
+    std::fs::write(&old, FIXTURE_V2).unwrap();
+    let o = h.run("alice", &["read", "r", "--peek"]);
+    assert!(o.status.success());
+    assert_eq!(std::fs::read(&old).unwrap(), FIXTURE_V2);
 }
 
 #[test]
