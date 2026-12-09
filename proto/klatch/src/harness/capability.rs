@@ -106,10 +106,10 @@ impl Support {
     pub fn say(&self) -> String {
         match self {
             Support::Supported(v) => format!(
-                "claude {v} supports asyncRewake (the oldest measured is {ASYNC_REWAKE_FLOOR}), so a wake hook can run here (this does not say that one is installed)"
+                "the claude on the PATH is {v}, which supports asyncRewake (the oldest measured is {ASYNC_REWAKE_FLOOR}), so a wake hook can run here (this does not say that one is installed)"
             ),
             Support::Unsupported(v) => format!(
-                "claude {v} is older than {ASYNC_REWAKE_FLOOR}, the oldest on which asyncRewake was measured, so klatch turns its wake watcher off (the other hooks still deliver at the next prompt or tool call; an idle session sees nothing until then)"
+                "the claude on the PATH is {v}, older than {ASYNC_REWAKE_FLOOR}, the oldest on which asyncRewake was measured, so klatch turns its wake watcher off (the other hooks still deliver at the next prompt or tool call; an idle session sees nothing until then)"
             ),
             Support::Unknown(why) => format!("{why}, so the wake hook is left as it is"),
         }
