@@ -236,3 +236,34 @@ fn digest_claims(g: &Gateway<SpyStore>, who: &Principal) -> Vec<String> {
         .map(|c| c.path)
         .collect()
 }
+
+/// A source that counts passes (#2499).
+#[derive(Clone, Default)]
+struct Passes(Rc<std::cell::Cell<u32>>, Rc<std::cell::Cell<usize>>);
+
+impl LeaseSource for Passes {
+    fn observe(&self, _: &str, _: &str, _: u64) -> Option<Observed> {
+        None
+    }
+    fn observe_all(&self, holders: &[(String, String)], _: u64) -> Vec<Option<Observed>> {
+        self.0.set(self.0.get() + 1);
+        self.1.set(holders.len());
+        holders.iter().map(|_| None).collect()
+    }
+}
+
+#[test]
+fn one_settle_asks_the_source_once_for_every_holder() {
+    let (g, _t) = timed();
+    let passes = Passes::default();
+    let g = g.with_leases(passes.clone());
+    for (sess, who, path) in [("sa", "alice", "p"), ("sc", "carol", "q")] {
+        g.store_for_tests().note_session(sess, who, 0).unwrap();
+        let me = Principal::unattributed(who);
+        g.claim(&me, "r", &ClaimSpec::new(path, 100, "")).unwrap();
+    }
+    let before = passes.0.get();
+    g.claims(&bob(), "r").unwrap();
+    assert_eq!(passes.0.get() - before, 1);
+    assert_eq!(passes.1.get(), 2);
+}
