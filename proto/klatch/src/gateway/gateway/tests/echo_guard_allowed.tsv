@@ -254,3 +254,4 @@ gateway/gateway/admin.rs	admin_close_ask	"#{n} is not an open ask in {}"	n	an in
 member/identity.rs	refuse_unreadable	"<expression>"	why.into()	the Unreadable enum, one of three fixed texts and nothing of the input (#2384)
 member/identity.rs	refuse_unreadable	"klatch: {why}"	why	the Unreadable enum, one of three fixed texts and nothing of the input (#2384)
 member/hook_input.rs	fmt	"{}, so klatch will not guess which session this is"	self.why()	a fixed text per variant, nothing of the input (#2384)
+gateway/gateway/tripwire.rs	trip	" was posted by {};"	who.member	an admin audit match key, not an error and not shown to a caller; the member name passed check_member

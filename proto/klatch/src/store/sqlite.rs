@@ -9,6 +9,7 @@ mod archive;
 mod archive_keys;
 mod asks;
 mod backup;
+mod bounded_audit;
 mod claim_chain;
 mod claim_events;
 mod claim_lapses;

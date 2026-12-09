@@ -51,6 +51,15 @@ impl PolicyStore for SqliteStore {
         self.mark_sealed_converting(label, now)
     }
 
+    fn record_audit_bounded(
+        &self,
+        entry: &NewAudit,
+        bound: &crate::store::AuditBound,
+        now: i64,
+    ) -> Result<bool> {
+        self.write_audit_bounded(entry, bound, now)
+    }
+
     fn audit_log(&self, limit: usize) -> Result<Vec<AuditRecord>> {
         self.rows(
             "SELECT ts,action,target,detail FROM admin_audit ORDER BY id DESC LIMIT ?1",

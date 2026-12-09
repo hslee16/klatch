@@ -260,6 +260,20 @@ pub struct NewAudit<'a> {
     pub detail: &'a str,
 }
 
+/// How an audit row is bounded (#2442): of the rows of its `class` (rows whose detail contains `class`) in the last
+/// `window_secs`, at most `total` are kept, and one for each `same` (rows whose detail contains `same`, the row's own
+/// member and room). A row over a bound is not written; it is added to the count row of its minute (`summary_action`,
+/// target empty, detail `N <summary_noun>`), which is stored.
+#[derive(Debug, Clone, Copy)]
+pub struct AuditBound<'a> {
+    pub class: &'a str,
+    pub same: &'a str,
+    pub window_secs: i64,
+    pub total: u64,
+    pub summary_action: &'a str,
+    pub summary_noun: &'a str,
+}
+
 /// The audit action of the server's counts-only note of ignored forwarded identity headers (#1490). It is an
 /// operational note, not an administrative act: the default audit view leaves it out and says how many it hid, so that
 /// a row every ten minutes (which a client can cause) never pushes a real act out of the latest ones.

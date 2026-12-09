@@ -11,6 +11,7 @@ mod archive_files;
 mod archive_rekey;
 mod ask_routing;
 mod audit_census;
+mod bounded_audit;
 mod change_token;
 mod claim_age;
 mod claim_events;

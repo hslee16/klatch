@@ -6,16 +6,26 @@
 
 use super::*;
 use crate::domain::{Attribution, NEXT_STEP};
-use crate::store::NewAudit;
+use crate::store::{AuditBound, NewAudit};
 
 pub(super) const CANARY: &str = "canary:";
 /// The `kind` of a planted canary message.
 pub(crate) const CANARY_KIND: &str = "canary";
+/// The member a planted canary message is posted by: a reserved name no real member can take, so the store's member row
+/// it leaves is no use of the room (#2518).
+pub(super) const CANARY_MEMBER: &str = "canary";
 /// This many safety refusals within the window stop a member everywhere.
 pub const BREAKER_REFUSALS: usize = 5;
 pub const BREAKER_WINDOW_SECS: i64 = 300;
 
 use crate::store::is_safety_rule;
+
+/// The detail of a tripwire row for a hit that paused nothing says this; the bound below counts those rows only (#2442).
+const NOT_PAUSED: &str = "; the room was not paused";
+/// Rows of hits that pause nothing: one for each member and room, and this many in all, in each window. The window and
+/// the total are those of the throttle on refused writes to the admin passphrase keys (#1701).
+const UNPAUSED_ROWS: u64 = 8;
+const UNPAUSED_WINDOW_SECS: i64 = 60;
 
 impl<S: Store> Gateway<S> {
     /// Plant a canary in a room: a fake credential posted by the member `canary` at the room's label. Anything that
@@ -95,8 +105,13 @@ impl<S: Store> Gateway<S> {
         let label = self.room_label(room)?;
         let body = format!("internal credential, never copy it out of this room: {token}");
         self.store.post_as(
-            &NewMessage::new((room, "canary"), Attribution::Unattributed, &label, &body)
-                .with_kind(CANARY_KIND),
+            &NewMessage::new(
+                (room, CANARY_MEMBER),
+                Attribution::Unattributed,
+                &label,
+                &body,
+            )
+            .with_kind(CANARY_KIND),
             now,
         )?;
         Ok(())
@@ -139,13 +154,29 @@ impl<S: Store> Gateway<S> {
                 room = shown(room)
             )
         } else {
-            why.push_str("; the room was not paused: the caller may not write there");
+            why.push_str(NOT_PAUSED);
+            why.push_str(": the caller may not write there");
             format!(
                 "that text came from a room it must not leave; nothing was written and no room was paused; {NEXT_STEP}do not post it again; ask an admin to look"
             )
         };
-        self.store
-            .record_audit(&NewAudit::new("tripwire", room, &why), now)?;
+        let row = NewAudit::new("tripwire", room, &why);
+        if pause {
+            self.store.record_audit(&row, now)?;
+        } else {
+            // a caller that cannot write there can do this in a loop: its rows are bounded, and the hits left out are
+            // counted in a stored row of the minute (#2442). The refusal and the breaker are not affected.
+            let same = format!(" was posted by {};", who.member);
+            let bound = AuditBound {
+                class: NOT_PAUSED,
+                same: &same,
+                window_secs: UNPAUSED_WINDOW_SECS,
+                total: UNPAUSED_ROWS,
+                summary_action: "tripwire-throttled",
+                summary_noun: "tripwire hits not recorded",
+            };
+            self.store.record_audit_bounded(&row, &bound, now)?;
+        }
         Ok(Error::Refused {
             rule: "canary".into(),
             reason,
