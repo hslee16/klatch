@@ -41,6 +41,7 @@ mod members;
 mod messages;
 mod migration_property;
 mod migrations;
+mod empty_store_with_log;
 mod open_retry;
 mod path_echo;
 mod plaintext;

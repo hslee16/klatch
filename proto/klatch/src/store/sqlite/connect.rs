@@ -13,6 +13,22 @@ use std::time::Duration;
 const WRONG_KEY_MESSAGE: &str =
     "cannot open the store: wrong key, or the file is not an encrypted klatch store";
 
+/// What an open says when the store file is empty and a log is beside it (#2460).
+const EMPTY_STORE_WITH_LOG_MESSAGE: &str = "the store file is empty but its write-ahead log is not, so the store was truncated or lost; nothing was changed. Run `klatch doctor` to look, and `klatch admin restore` to bring the store back from a backup";
+
+/// An empty store file with a non-empty `-wal` beside it is a truncation, not a new store: SQLite would remove the log
+/// of an empty database and klatch would then create a schema over the loss. Refuse before anything is opened.
+fn refuse_empty_store_with_log(path: &Path) -> Result<()> {
+    let mut wal = path.as_os_str().to_os_string();
+    wal.push("-wal");
+    let empty = std::fs::metadata(path).is_ok_and(|m| m.len() == 0);
+    let has_log = std::fs::metadata(&wal).is_ok_and(|m| m.len() > 0);
+    if empty && has_log {
+        return Err(Error::Backend(EMPTY_STORE_WITH_LOG_MESSAGE.into()));
+    }
+    Ok(())
+}
+
 /// A rusqlite error as a store error. SQLite writes the file path into the text of an open failure ("unable to open
 /// database file: <path>"), and the path may come from a flag, an environment variable or a file name, so the whole text
 /// goes through `shown` (#1811): no control, bidi or invisible character reaches a terminal or a log. A plain message
@@ -240,6 +256,7 @@ impl SqliteStore {
 
     pub(super) fn try_open(path: &Path, key: &Key, busy: Duration) -> Result<Self> {
         crate::store::sqlcipher_ready();
+        refuse_empty_store_with_log(path)?;
         // the file is made 0600 before SQLite makes it, so it and its sidecar files are never open to others (#2148)
         crate::store::modes::precreate_private(path);
         let conn = Connection::open(path).map_err(be)?;
