@@ -375,6 +375,31 @@ class HttpClient(unittest.TestCase):
                 setattr(self.server, how, lambda f: False)
                 self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 1}])
 
+    def test_a_room_whose_unsubscribe_post_failed_is_still_resubscribed(self):
+        c = self.connect()
+        c.subscribe("lobby", 0)
+        self.server.fails = lambda f: f["method"] == "unsubscribe"
+        with self.assertRaisesRegex(kc.ProtocolError, "answered 500"):
+            c.unsubscribe("lobby")
+        self.server.fails = lambda f: False
+        self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 0}])
+
+    def test_a_room_whose_unsubscribe_was_answered_with_an_error_is_still_resubscribed(self):
+        c = self.connect()
+        c.subscribe("lobby", 0)
+        self.server.refuses = lambda f: f["method"] == "unsubscribe"
+        with self.assertRaises(kc.ApiError):
+            c.unsubscribe("lobby")
+        self.server.refuses = lambda f: False
+        self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 0}])
+
+    def test_a_subscribe_after_an_unsubscribe_survives_the_unsubscribe_answer(self):
+        c = self.connect()
+        c.subscribe("lobby", 0)
+        c.unsubscribe("lobby")
+        c.subscribe("lobby", 0)
+        self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 0}])
+
     def test_an_error_injected_into_the_reader_is_a_dropped_stream_not_a_crash(self):
         raised = []
         old = threading.excepthook

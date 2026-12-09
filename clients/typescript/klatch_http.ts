@@ -113,6 +113,7 @@ export class HttpTransport {
   private ready: Promise<void> = Promise.resolve();
   private subs = new Map<string, number>(); // room -> the from_seq to resume from
   private asked = new Map<string, { room: string; fromSeq: number }>(); // subscribes not answered yet, by request id
+  private leaving = new Map<string, { room: string; before: string[] }>(); // unsubscribes not answered yet, by request id, with the ids of the room's subscribes still asked when each was sent
   private rid = 0;
   private done!: (code: number) => void;
   readonly exited = new Promise<number>((resolve) => (this.done = resolve));
@@ -225,31 +226,41 @@ export class HttpTransport {
     }
   }
 
-  /** A subscribe is only asked for until the gateway answers it ok; an unsubscribe forgets the room at once, with any
-   * subscribe of it still waiting for its answer. */
+  /** A subscribe is only asked for until the gateway answers it ok; an unsubscribe forgets the room only once the gateway
+   * answers it ok (#2484), and then also any subscribe of the room that was still waiting for its answer when the
+   * unsubscribe was sent. */
   private noteSent(text: string) {
     for (const f of requestFrames(text)) {
       if (f.method === "subscribe" && typeof f.params?.room === "string") this.asked.set(f.id, { room: f.params.room, fromSeq: f.params.from_seq ?? 0 });
-      else if (f.method === "unsubscribe") this.forget(f.params?.room);
+      else if (f.method === "unsubscribe" && typeof f.params?.room === "string") {
+        const room: string = f.params.room;
+        const before = [...this.asked].filter(([, a]) => a.room === room).map(([id]) => id);
+        this.leaving.set(f.id, { room, before });
+      }
     }
   }
 
-  private forget(room: string) {
-    this.subs.delete(room);
-    for (const [id, a] of this.asked) if (a.room === room) this.asked.delete(id);
-  }
-
   private sendFailed(e: Error, id: string | null) {
-    if (id !== null) this.asked.delete(id);
+    if (id !== null) {
+      this.asked.delete(id);
+      this.leaving.delete(id);
+    }
     this.onSendError(e, id);
   }
 
   /** The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473). */
   private noteAnswer(f: any) {
     const a = this.asked.get(f.id);
-    if (a === undefined) return;
-    this.asked.delete(f.id);
-    if (f.ok === true) this.subs.set(a.room, a.fromSeq);
+    if (a !== undefined) {
+      this.asked.delete(f.id);
+      if (f.ok === true) this.subs.set(a.room, a.fromSeq);
+    }
+    const l = this.leaving.get(f.id);
+    if (l === undefined) return;
+    this.leaving.delete(f.id);
+    if (f.ok !== true) return;
+    this.subs.delete(l.room);
+    for (const id of l.before) this.asked.delete(id);
   }
 
   private noteSeen(frameLine: string) {

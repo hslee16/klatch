@@ -600,3 +600,56 @@ fn a_subscribe_whose_answer_was_lost_with_the_stream_is_not_resubscribed() {
     let answers = vec![answered("c2", true)];
     assert_eq!(resubscribes(&lines, vec![], answers), only("ok", 0));
 }
+
+// ---- a room is forgotten once its unsubscribe succeeded (#2484) --------------------------------------------------
+
+#[test]
+fn a_room_whose_unsubscribe_post_failed_is_still_resubscribed() {
+    let lines = [subscribe_line("c1", "r", 0), unsubscribe_line("c2", "r")];
+    let answers = vec![answered("c1", true)];
+    assert_eq!(resubscribes(&lines, vec![202, 500], answers), only("r", 0));
+}
+
+#[test]
+fn a_room_whose_unsubscribe_was_answered_with_an_error_is_still_resubscribed() {
+    let lines = [subscribe_line("c1", "r", 0), unsubscribe_line("c2", "r")];
+    let answers = vec![answered("c1", true), answered("c2", false)];
+    assert_eq!(resubscribes(&lines, vec![], answers), only("r", 0));
+}
+
+#[test]
+fn a_room_whose_unsubscribe_was_answered_ok_is_not_resubscribed() {
+    let lines = [
+        subscribe_line("c1", "r", 0),
+        unsubscribe_line("c2", "r"),
+        subscribe_line("c3", "ok", 0),
+    ];
+    let answers = vec![
+        answered("c1", true),
+        answered("c2", true),
+        answered("c3", true),
+    ];
+    assert_eq!(resubscribes(&lines, vec![], answers), only("ok", 0));
+}
+
+#[test]
+fn a_room_whose_unsubscribe_answer_was_lost_with_the_stream_is_resubscribed() {
+    let lines = [subscribe_line("c1", "r", 0), unsubscribe_line("c2", "r")];
+    let answers = vec![answered("c1", true)];
+    assert_eq!(resubscribes(&lines, vec![], answers), only("r", 0));
+}
+
+#[test]
+fn a_subscribe_after_an_unsubscribe_survives_the_unsubscribe_answer() {
+    let lines = [
+        subscribe_line("c1", "r", 0),
+        unsubscribe_line("c2", "r"),
+        subscribe_line("c3", "r", 5),
+    ];
+    let answers = vec![
+        answered("c1", true),
+        answered("c2", true),
+        answered("c3", true),
+    ];
+    assert_eq!(resubscribes(&lines, vec![], answers), only("r", 5));
+}

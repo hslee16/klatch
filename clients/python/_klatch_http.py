@@ -60,6 +60,7 @@ class _HttpTransport:
         self._fail = None  # an error to raise on the next read (a test hook: the platform's reset is not portable)
         self._subs = {}  # room -> the from_seq to resume from
         self._asked = {}  # request id -> (room, from_seq) of a subscribe not answered yet
+        self._leaving = {}  # request id -> (room, ids of its subscribes still asked) of an unsubscribe not answered yet
         self._rid = 0
         self.reader = _HttpReader(self)
         self.writer = _HttpWriter(self)
@@ -174,7 +175,8 @@ class _HttpTransport:
 
     def note_sent(self, line):
         """Note a request about to be posted. A subscribe is only asked for until the gateway answers it ok; an
-        unsubscribe forgets the room at once, with any subscribe of it still waiting for its answer."""
+        unsubscribe forgets the room only once the gateway answers it ok (#2484), and then also any subscribe of the
+        room that was still waiting for its answer when the unsubscribe was sent."""
         frame = self._request_frame(line)
         if frame is None:
             return
@@ -185,27 +187,31 @@ class _HttpTransport:
             with self._lock:
                 self._asked[frame.get("id")] = (room, params.get("from_seq", 0))
         elif method == "unsubscribe":
-            self._forget(room)
-
-    def _forget(self, room):
-        with self._lock:
-            self._subs.pop(room, None)
-            for rid in [rid for rid, (asked, _) in self._asked.items() if asked == room]:
-                del self._asked[rid]
+            with self._lock:
+                before = [rid for rid, (asked, _) in self._asked.items() if asked == room]
+                self._leaving[frame.get("id")] = (room, before)
 
     def note_failed(self, line):
-        """The post of a line failed: a subscribe it held was not made."""
+        """The post of a line failed: a subscribe it held was not made, an unsubscribe it held left the room as it was."""
         frame = self._request_frame(line)
         if frame is not None:
             with self._lock:
                 self._asked.pop(frame.get("id"), None)
+                self._leaving.pop(frame.get("id"), None)
 
     def _note_answer(self, frame):
         """The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473)."""
         with self._lock:
             asked = self._asked.pop(frame.get("id"), None)
-            if asked is not None and frame.get("ok") is True:
+            ok = frame.get("ok") is True
+            if asked is not None and ok:
                 self._subs[asked[0]] = asked[1]
+            leaving = self._leaving.pop(frame.get("id"), None)
+            if leaving is not None and ok:
+                room, before = leaving
+                self._subs.pop(room, None)
+                for rid in before:
+                    self._asked.pop(rid, None)
 
     def note_seen(self, frame):
         if frame.get("type") == "response":
