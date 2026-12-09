@@ -1,5 +1,6 @@
 //! The daemon tests (#1633, split from `daemon.rs`).
 
+use super::accept::next_connection_with;
 use super::peer::{PeerCred, WrongUid};
 use super::*;
 
@@ -369,4 +370,22 @@ fn clear_path_errors_are_escaped() {
     drop(UnixListener::bind(&stale).unwrap());
     std::fs::set_permissions(&stale_dir.0, std::fs::Permissions::from_mode(0o500)).unwrap();
     clean(&err(clear_path(&stale)));
+}
+
+/// #2399: an accept that fails for any reason but "nothing waiting" (descriptor limit, aborted connection) must pause
+/// before the loop tries again, or the thread spins; an empty queue must not pause (the poll already waits).
+#[test]
+fn a_failed_accept_pauses_and_an_empty_queue_does_not() {
+    use std::cell::Cell;
+    let pauses = Cell::new(0u32);
+    let pause = || pauses.set(pauses.get() + 1);
+    let failing = || -> std::io::Result<UnixStream> { Err(std::io::Error::from_raw_os_error(24)) };
+    assert!(next_connection_with(failing, pause).is_none());
+    assert_eq!(pauses.get(), 1, "EMFILE must pause once");
+    let empty = || -> std::io::Result<UnixStream> { Err(std::io::ErrorKind::WouldBlock.into()) };
+    assert!(next_connection_with(empty, pause).is_none());
+    assert_eq!(pauses.get(), 1, "WouldBlock must not pause");
+    let (a, _b) = UnixStream::pair().unwrap();
+    assert!(next_connection_with(|| Ok(a), pause).is_some());
+    assert_eq!(pauses.get(), 1, "a connection must not pause");
 }
