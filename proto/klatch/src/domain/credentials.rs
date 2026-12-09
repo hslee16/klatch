@@ -239,8 +239,21 @@ fn joined_lines(text: &str) -> Option<String> {
     changed.then(|| lines.join("\n"))
 }
 
-/// Tokens of 16 to 4096 bytes with the byte offset each starts at (at most 256 of them).
+/// Tokens of 16 to 4096 bytes with the byte offset each starts at (at most 256 of them). The screen's own reader.
 pub(super) fn long_tokens(text: &str) -> Vec<(usize, &str)> {
+    let mut out = every_long_token(text);
+    out.truncate(MAX_DECODABLE_TOKENS);
+    out
+}
+
+/// What a text that holds more than `MAX_DECODABLE_TOKENS` tokens that decode to text is refused as (#2432).
+const TOO_MANY_ENCODED: &str = "too many encoded words to check for a credential";
+
+/// How many tokens that decode to printable text one scan reads. Each costs one more pass over the text.
+const MAX_DECODABLE_TOKENS: usize = 256;
+
+/// Every token of 16 to 4096 bytes with the byte offset each starts at. Reading them is linear in the text.
+fn every_long_token(text: &str) -> Vec<(usize, &str)> {
     let sep = |c: char| {
         c.is_whitespace()
             || matches!(
@@ -266,7 +279,6 @@ pub(super) fn long_tokens(text: &str) -> Vec<(usize, &str)> {
             _ => {}
         }
     }
-    out.truncate(256);
     out
 }
 
@@ -319,11 +331,20 @@ pub(super) fn hex_decode(v: &str) -> Option<Vec<u8>> {
 /// A long token that is base64 or hex of a credential, or a credential written backwards: the token is swapped
 /// for its decoding in place (so a label before it still counts) and matched as plain text.
 fn decoded_kind(text: &str) -> Option<&'static str> {
-    for (at, tok) in long_tokens(text) {
+    let mut decodable = 0;
+    for (at, tok) in every_long_token(text) {
         let decodings = [
             base64_decode(tok).and_then(printable),
             hex_decode(tok).and_then(printable),
         ];
+        // Only a token that decodes to text costs another pass over the text, so only it counts against the cap; past
+        // the cap the text is refused, not passed unread (#2432).
+        if decodings.iter().any(Option::is_some) {
+            decodable += 1;
+            if decodable > MAX_DECODABLE_TOKENS {
+                return Some(TOO_MANY_ENCODED);
+            }
+        }
         for decoded in decodings.into_iter().flatten() {
             let variant = format!("{}{}{}", &text[..at], decoded, &text[at + tok.len()..]);
             if let Some(kind) = plain_kind(&variant) {
@@ -763,6 +784,27 @@ fn real_password(p: &str) -> bool {
     p.len() >= 3 && !placeholder(p)
 }
 
+/// `real_password` for a password in a URL or a command, where a `$name` that mixes upper case, lower case and a
+/// digit is a password and not a reference (`$tr0ngPass9`, #2351, owner decision 2026-12-08). Every other `$name`
+/// stays a reference, and so does any `$name` after a label; `${name}` is the way out for a template.
+fn credential_password(p: &str) -> bool {
+    real_password(p) || (p.len() >= 3 && mixed_dollar_name(p))
+}
+
+/// `$` and a name that holds an upper case letter, a lower case letter and a digit, with at most the few marks a
+/// sentence adds after it. A braced name, an expansion or a name that goes on as a path is not one.
+fn mixed_dollar_name(p: &str) -> bool {
+    let Some(rest) = p.strip_prefix('$') else {
+        return false;
+    };
+    let (name, tail) = rest.split_at(name_len(rest));
+    tail.len() <= 3
+        && tail.chars().all(|c| "!?*#%=".contains(c))
+        && name.chars().any(|c| c.is_ascii_uppercase())
+        && name.chars().any(|c| c.is_ascii_lowercase())
+        && name.chars().any(|c| c.is_ascii_digit())
+}
+
 /// `scheme://user:PASSWORD@host` anywhere in the text.
 fn url_password(text: &str) -> bool {
     text.match_indices("://").any(|(i, _)| {
@@ -774,7 +816,7 @@ fn url_password(text: &str) -> bool {
         authority
             .rsplit_once('@')
             .and_then(|(info, _)| info.split_once(':'))
-            .is_some_and(|(_, pw)| real_password(pw))
+            .is_some_and(|(_, pw)| credential_password(pw))
             || unescaped_userinfo_password(rest)
     })
 }
@@ -801,7 +843,7 @@ fn unescaped_userinfo_password(rest: &str) -> bool {
     let pw = &after[..stop];
     let after_digits = pw.trim_start_matches(|c: char| c.is_ascii_digit());
     let a_port = after_digits.len() < pw.len() && after_digits.starts_with(['?', '#']);
-    user_len > 0 && after[stop..].starts_with('@') && !a_port && real_password(pw)
+    user_len > 0 && after[stop..].starts_with('@') && !a_port && credential_password(pw)
 }
 
 /// `-u user:PASSWORD` or `--user user:PASSWORD` in a text that mentions curl.
@@ -811,7 +853,7 @@ fn curl_user_password(text: &str, words: &[&str]) -> bool {
             matches!(w[0], "-u" | "--user")
                 && w[1]
                     .split_once(':')
-                    .is_some_and(|(_, pw)| real_password(trim_value(pw)))
+                    .is_some_and(|(_, pw)| credential_password(trim_value(pw)))
         })
 }
 
@@ -820,7 +862,7 @@ fn mysql_flag_password(text: &str, words: &[&str]) -> bool {
     text.contains("mysql")
         && words.iter().any(|w| {
             w.strip_prefix("-p").is_some_and(|pw| {
-                !pw.starts_with('-') && pw.len() >= 4 && real_password(trim_value(pw))
+                !pw.starts_with('-') && pw.len() >= 4 && credential_password(trim_value(pw))
             })
         })
 }
@@ -829,7 +871,7 @@ fn mysql_flag_password(text: &str, words: &[&str]) -> bool {
 fn password_flag(words: &[&str]) -> bool {
     words.iter().any(|w| {
         w.strip_prefix("--password=")
-            .is_some_and(|pw| real_password(trim_value(pw)))
+            .is_some_and(|pw| credential_password(trim_value(pw)))
     })
 }
 
@@ -1017,6 +1059,10 @@ mod url_tests;
 #[cfg(test)]
 #[path = "credentials_work_tests.rs"]
 mod work_tests;
+
+#[cfg(test)]
+#[path = "credentials_decisions_tests.rs"]
+mod decisions_tests;
 
 #[cfg(test)]
 mod tests {
