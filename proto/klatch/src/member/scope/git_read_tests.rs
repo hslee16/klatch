@@ -14,16 +14,11 @@ fn within_five_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static
         .expect("the read blocked (a FIFO was opened for reading)")
 }
 
+#[cfg(test)]
 #[cfg(unix)]
 fn mkfifo(path: &Path) {
-    // `sh` is on the no-telemetry program list; a unit test may use it, and no unsafe site is added (#1636)
-    let ok = std::process::Command::new("sh")
-        .args(["-c", "mkfifo \"$0\""])
-        .arg(path)
-        .status()
-        .unwrap()
-        .success();
-    assert!(ok, "mkfifo");
+    let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
 }
 
 fn worktree(tag: &str) -> (TestDir, std::path::PathBuf) {
