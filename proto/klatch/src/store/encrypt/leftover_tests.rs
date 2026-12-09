@@ -16,6 +16,15 @@ fn store(dir: &Path) -> PathBuf {
     path
 }
 
+/// What a conversion that died after the swap leaves: `content` under the second name, and the record that names it.
+fn leave(path: &Path, content: &[u8]) -> PathBuf {
+    let old = sidecar(path, ".old");
+    std::fs::write(&old, content).unwrap();
+    let dir = File::open(path.parent().unwrap()).unwrap();
+    write_record(&sidecar(path, ".converting"), &old, &dir).unwrap();
+    old
+}
+
 /// Open the store with `content` under the name `ext`, and check that the file is still there, byte for byte.
 fn assert_kept(tag: &str, ext: &str, content: &[u8]) {
     let dir = TestDir::new(&format!("left-{tag}"));
@@ -83,10 +92,9 @@ fn a_directory_of_the_old_name_does_not_stop_the_open() {
 fn a_scrub_that_stopped_after_the_first_sector_is_finished() {
     let dir = TestDir::new("left-half");
     let path = store(&dir);
-    let old = sidecar(&path, ".old");
     let mut half = vec![0u8; 8192];
     half.extend_from_slice(b"rows of the plaintext store not yet overwritten");
-    std::fs::write(&old, half).unwrap();
+    let old = leave(&path, &half);
     assert_eq!(
         ensure_encrypted(&path, &insecure_test_key()).unwrap(),
         Outcome::Scrubbed
@@ -99,10 +107,10 @@ fn the_copy_name_beside_an_encrypted_store_is_not_touched() {
     assert_kept("enc-own", ".encrypting", b"someone's own file");
     let dir = TestDir::new("left-enc-with-old");
     let path = store(&dir);
-    let (enc, old) = (sidecar(&path, ".encrypting"), sidecar(&path, ".old"));
+    let enc = sidecar(&path, ".encrypting");
     std::fs::write(&enc, b"someone's own file").unwrap();
     // a real leftover beside it is still scrubbed
-    std::fs::write(&old, [PLAIN_HEADER.as_slice(), &[1u8; 500]].concat()).unwrap();
+    let old = leave(&path, &[PLAIN_HEADER.as_slice(), &[1u8; 500]].concat());
     assert_eq!(
         ensure_encrypted(&path, &insecure_test_key()).unwrap(),
         Outcome::Scrubbed
@@ -164,4 +172,73 @@ fn a_file_that_is_kept_does_not_make_an_open_take_the_exclusive_lock() {
     drop(other);
     opener.join().unwrap();
     assert_eq!(answer, Ok(true));
+}
+
+// The record of a conversion (#2561): only what it names is destroyed.
+
+fn plaintext_bytes() -> Vec<u8> {
+    [PLAIN_HEADER.as_slice(), &[9u8; 600]].concat()
+}
+
+#[test]
+fn a_plaintext_database_a_person_put_under_the_old_name_is_kept() {
+    // `mv rooms.db rooms.db.old` on an old plaintext install, to start fresh
+    assert_kept("person-plain", ".old", &plaintext_bytes());
+}
+
+#[test]
+fn a_plaintext_database_under_the_old_name_is_kept_beside_a_store_that_does_not_open() {
+    let dir = TestDir::new("left-damaged");
+    let path = store(&dir);
+    std::fs::write(&path, vec![0x5Au8; 4096]).unwrap();
+    let old = sidecar(&path, ".old");
+    std::fs::write(&old, plaintext_bytes()).unwrap();
+    ensure_encrypted(&path, &insecure_test_key()).unwrap();
+    assert_eq!(std::fs::read(&old).unwrap(), plaintext_bytes());
+}
+
+#[test]
+fn a_record_does_not_name_another_file_that_has_the_old_name_now() {
+    let dir = TestDir::new("left-replaced");
+    let path = store(&dir);
+    let old = leave(&path, &plaintext_bytes());
+    // the person moves the named file away and puts a plaintext database of their own under the name
+    std::fs::remove_file(&old).unwrap();
+    std::fs::write(&old, [PLAIN_HEADER.as_slice(), &[3u8; 700]].concat()).unwrap();
+    let before = std::fs::read(&old).unwrap();
+    assert_eq!(
+        ensure_encrypted(&path, &insecure_test_key()).unwrap(),
+        Outcome::Nothing
+    );
+    assert_eq!(std::fs::read(&old).unwrap(), before);
+    assert!(
+        !sidecar(&path, ".converting").exists(),
+        "a record that names nothing was kept"
+    );
+}
+
+#[test]
+fn a_finished_conversion_leaves_no_record_and_no_second_name() {
+    let dir = TestDir::new("left-done");
+    let path = dir.join("rooms.db");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch("CREATE TABLE t(a TEXT); INSERT INTO t VALUES ('x');")
+        .unwrap();
+    drop(c);
+    ensure_encrypted(&path, &insecure_test_key()).unwrap();
+    assert!(!sidecar(&path, ".converting").exists());
+    assert!(!sidecar(&path, ".old").exists());
+}
+
+#[test]
+fn a_record_left_by_a_run_that_died_before_the_swap_is_removed() {
+    let dir = TestDir::new("left-stale");
+    let path = store(&dir);
+    let rec = sidecar(&path, ".converting");
+    std::fs::write(&rec, "klatch conversion record 1\n1 2 3\n").unwrap();
+    assert_eq!(
+        ensure_encrypted(&path, &insecure_test_key()).unwrap(),
+        Outcome::Nothing
+    );
+    assert!(!rec.exists());
 }
