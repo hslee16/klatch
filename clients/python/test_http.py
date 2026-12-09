@@ -532,6 +532,15 @@ class HttpClient(unittest.TestCase):
         self.assertEqual(self.server.opened, 1)  # a close is not a reconnect
         self.assertEqual(c.close(), 0)
 
+    def test_ack_after_close_is_a_protocol_error_and_is_not_posted(self):
+        c = self.connect()
+        c.close()
+        before = len(self.server.requests)
+        with self.assertRaises(kc.ProtocolError) as cm:
+            c.ack("lobby", 1)
+        self.assertEqual(str(cm.exception), "the session is closed")
+        self.assertEqual(len(self.server.requests), before)
+
     def test_close_during_a_reconnect_keeps_no_stream_and_resubscribes_nothing(self):
         c = self.connect()
         c.subscribe("lobby", 0)
