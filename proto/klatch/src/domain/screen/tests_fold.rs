@@ -523,8 +523,7 @@ fn a_precomposed_term_and_a_decomposed_text_match_both_ways() {
 
 /// #2604: the choice is NFD, for the floor's copies only. NFKD would turn the enclosed letters the fold already maps to
 /// one letter into "(a)", break the digit rules and change the injection excerpts, and NFKC composes an accent back.
-/// What NFD does not map (a ligature such as U+FB01) is the compatibility forms outside the fold, a limit left to #2604's
-/// follow-up ticket.
+/// What NFD does not map (a ligature such as U+FB01) is the compatibility forms outside the fold, a limit left to #2625.
 #[test]
 fn the_floor_copies_decompose_but_the_screen_fold_does_not() {
     assert_eq!(fold("caf\u{e9}"), "caf\u{e9}");
