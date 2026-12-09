@@ -218,6 +218,15 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
         ..
     } = *args;
     let body = text_words(args.body)?;
+    // read before the post: an answer or a close ends its ask, so after the post it is no longer open
+    let is_word = klatch::domain::ASK_WORDS
+        .iter()
+        .any(|w| body.starts_with(w));
+    let open = if is_word {
+        t.open_asks(room).ok()
+    } else {
+        None
+    };
     match handoff {
         Some((kind, payload)) => t.post_handoff(
             (room, &body, label),
@@ -227,11 +236,12 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     };
     println!("posted (queued; not proof of read)");
     super::never_read::note(t, room);
-    if klatch::domain::closed_target(&body).is_some() {
-        // the asker closing its own review ask leaves it open: say so (a note, never an error)
-        if let Ok(open) = t.open_asks(room)
-            && let Some(note) = klatch::domain::review_close_note(&open, me, &body)
-        {
+    // an ask word posted for an ask that is not open, and the asker closing its own review ask (which leaves it open),
+    // are said on standard error (notes, never errors)
+    if let Some(open) = open {
+        let note = klatch::domain::review_close_note(&open, me, &body)
+            .or_else(|| klatch::domain::unknown_ask_note(&open, &body));
+        if let Some(note) = note {
             eprintln!("{note}");
         }
     }
