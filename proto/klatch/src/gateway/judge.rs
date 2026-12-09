@@ -217,16 +217,22 @@ pub(crate) fn record<S: Store>(
         _ => "",
     };
     let resolution = ReviewResolution::new(q.id, v.word(), reason).redacting(text);
-    if !store.resolve_review(&resolution, now)? {
-        return Ok(false);
-    }
     let target = format!("{}#{}", q.room, q.seq);
     let note = format!("{} to {}: {}", v.word(), q.to_label, reason);
-    store.record_audit(
-        &NewAudit::new(action, &target, note.trim_end_matches(": ")),
-        now,
-    )?;
-    Ok(true)
+    // the verdict and the row naming who ruled are one write transaction: a store that cannot write the row keeps no
+    // verdict, so an allow or redact is never released with no `judge` or `reviewer` row behind it (#2513)
+    let mut took = false;
+    store.atomically(&mut || {
+        took = store.resolve_review(&resolution, now)?;
+        if !took {
+            return Ok(());
+        }
+        store.record_audit(
+            &NewAudit::new(action, &target, note.trim_end_matches(": ")),
+            now,
+        )
+    })?;
+    Ok(took)
 }
 
 #[cfg(test)]

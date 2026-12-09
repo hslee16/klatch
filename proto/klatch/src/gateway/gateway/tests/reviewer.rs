@@ -340,3 +340,34 @@ fn a_reviewer_verdict_that_lost_to_another_is_refused_and_not_audited() {
         assert_eq!((row.verdict.as_str(), row.redacted.as_str()), ("allow", ""));
     }
 }
+
+// A verdict and its audit row are one write transaction (#2513): when the audit row cannot be written the verdict is
+// not kept, so no allow or redact is released later with no `reviewer` row naming who ruled.
+#[test]
+fn a_reviewer_verdict_whose_audit_row_fails_is_not_kept() {
+    for mine in [
+        Verdict::Deny("leaks".into()),
+        Verdict::Allow,
+        Verdict::Redact("[x]".into()),
+    ] {
+        let (g, _) = with_reviewer();
+        let id = g.review_next(&rev()).unwrap().expect("one waits").id;
+        g.store.fail_verdict_audit.set(true);
+        assert!(g.review_verdict(&rev(), id, &mine).is_err(), "{mine:?}");
+        g.store.fail_verdict_audit.set(false);
+        let row = &g.store.reviews(10).unwrap()[0];
+        assert_eq!(
+            (row.verdict.as_str(), row.redacted.as_str()),
+            ("", ""),
+            "{mine:?} stands with no audit row"
+        );
+        assert_eq!(g.store.pending_reviews(10).unwrap().len(), 1, "{mine:?}");
+        // the same verdict, tried again with the store back, is recorded with its row
+        g.review_verdict(&rev(), id, &mine).unwrap();
+        let audited = g.admin_audit(&admin(), 100).unwrap();
+        assert!(
+            audited.iter().any(|l| l.action == "reviewer"),
+            "{audited:?}"
+        );
+    }
+}
