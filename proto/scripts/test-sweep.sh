@@ -694,10 +694,15 @@ forkpr() { # number repo-json: an open PR whose head is elsewhere (#2403)
 case "$2" in
   *pulls?state=open*) [ -n "${FAKE_FORKS:-}" ] && { echo "[$(forkpr 31 '{"full_name":"evil/klatch"}'),$(forkpr 32 null)]"; exit 0; } ;;
 esac
+case "$*" in
+  *jobs/5/rerun) echo "gh: Resource not accessible (HTTP 403)" >&2; exit 1 ;;
+esac
 case "$2" in
   */pulls/31) echo '{"head":{"sha":"s31","repo":{"full_name":"evil/klatch"}},"mergeable_state":"dirty"}'; exit 0 ;;
   */pulls/32) echo '{"head":{"sha":"s32","repo":null},"mergeable_state":"dirty"}'; exit 0 ;;
   */pulls/33) echo '{"head":{"sha":"s33","repo":{"full_name":"hslee16/klatch"}}}'; exit 0 ;;
+  */pulls/34) echo '{"head":{"sha":"s34","repo":{"full_name":"hslee16/klatch"}}}'; exit 0 ;;
+  */s34/check-runs) echo '{"check_runs":[{"id":4,"name":"a","conclusion":"cancelled"},{"id":5,"name":"b","conclusion":"cancelled"},{"id":6,"name":"c","conclusion":"cancelled"}]}'; exit 0 ;;
   */s33/check-runs) echo '{"check_runs":[{"id":3,"name":"build","conclusion":"cancelled"}]}'; exit 0 ;;
 esac
 case "$2" in
@@ -803,6 +808,11 @@ done
 newenv
 runledger --rerun-cancelled 33
 if [ "$rc" -eq 0 ] && [ "$(ghcalls 'jobs/3/rerun')" -eq 1 ]; then ok "pr-ledger --rerun-cancelled still reruns a PR of this repository"; else bad "own rerun rc=$rc: $(cat "$fake/out") $(cat "$fake/gh.log")"; fi
+# --- pr-ledger (#2409): a rerun whose request failed is reported as failed, not counted, and the other reruns still go out
+newenv
+runledger --rerun-cancelled 34
+if [ "$rc" -ne 0 ] && grep -q "^reran 2 cancelled job(s) on #34" "$fake/out" && grep -q "rerun of job 5 failed: gh: Resource not accessible (HTTP 403)" "$fake/out" \
+  && grep -q "1 rerun(s) failed on #34" "$fake/out" && [ "$(ghcalls 'jobs/4/rerun')" -eq 1 ] && [ "$(ghcalls 'jobs/5/rerun')" -eq 1 ] && [ "$(ghcalls 'jobs/6/rerun')" -eq 1 ]; then ok "pr-ledger --rerun-cancelled does not count a failed rerun, reports it, still tries the rest, and exits non-zero"; else bad "failed rerun rc=$rc: $(cat "$fake/out") $(cat "$fake/gh.log")"; fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all sweep script tests passed"; else echo "$fails sweep script test(s) failed"; exit 1; fi
