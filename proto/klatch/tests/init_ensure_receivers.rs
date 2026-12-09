@@ -380,6 +380,50 @@ fn the_runtime_refuses_a_path_outside_and_never_runs_it() {
     assert!(!other.path().join("ran-outside.txt").exists());
 }
 
+/// A stub under a directory with the given name (#2390).
+fn stub_in(s: &Setup, dir: &str, name: &str) -> PathBuf {
+    let d = s.project().join(dir);
+    std::fs::create_dir_all(&d).unwrap();
+    let p = d.join(name);
+    std::fs::write(&p, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::canonicalize(&p).unwrap()
+}
+
+#[test]
+fn a_directory_named_forward_is_fine_but_a_forwarder_file_name_or_argument_is_not() {
+    for dir in ["forward-tools", "Forwarder"] {
+        let s = Setup::new();
+        let p = stub_in(&s, dir, "ensure.sh");
+        let o = s.init(&with(&["--ensure-receivers", p.to_str().unwrap()]), "");
+        assert!(o.status.success(), "{dir}: {}", text(&o));
+        assert_eq!(ensure_cmds(&s, "Stop").len(), 1, "{dir}");
+        let o = run_hook(&s, "SessionStart", &[], &[p.to_str().unwrap()]);
+        assert!(
+            !out(&o).contains("names the forwarder"),
+            "{dir}: {}",
+            out(&o)
+        );
+    }
+    let s = Setup::new();
+    let p = stub_in(&s, "forward-tools", "gh-watch-forward");
+    let o = s.init(&with(&["--ensure-receivers", p.to_str().unwrap()]), "");
+    assert!(!o.status.success());
+    assert!(text(&o).contains("names the forwarder"), "{}", text(&o));
+    let p = stub_in(&s, "forward-tools", "ensure.sh");
+    let o = s.init(
+        &with(&[
+            "--ensure-receivers",
+            p.to_str().unwrap(),
+            "--ensure-arg",
+            "forward",
+        ]),
+        "",
+    );
+    assert!(!o.status.success());
+    assert!(text(&o).contains("names the forwarder"), "{}", text(&o));
+}
+
 #[test]
 fn the_runtime_refuses_a_forwarder_and_an_unknown_event() {
     let s = Setup::new();
