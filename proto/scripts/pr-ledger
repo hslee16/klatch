@@ -292,15 +292,27 @@ def rerun_cancelled(repo, number):
         raise SystemExit("pr-ledger: #%d is not rerun: its head is in another repository, or a deleted fork" % number)
     sha = pr["head"]["sha"]
     reran = 0
+    failed = []
     for run in gh("repos/%s/commits/%s/check-runs" % (repo, sha))["check_runs"]:
         if run["conclusion"] == "cancelled":
             try:
-                subprocess.run(["gh", "api", "-X", "POST", "repos/%s/actions/jobs/%d/rerun" % (repo, run["id"])],
-                               capture_output=True, text=True, timeout=gh_timeout())
+                done = subprocess.run(["gh", "api", "-X", "POST", "repos/%s/actions/jobs/%d/rerun" % (repo, run["id"])],
+                                      capture_output=True, text=True, timeout=gh_timeout())
             except subprocess.TimeoutExpired:
                 raise GhFailed("the rerun of job %d timed out" % run["id"])
+            except OSError as e:
+                failed.append((run["id"], str(e)))
+                continue
+            if done.returncode != 0:
+                failed.append((run["id"], (done.stderr or "").strip().splitlines()[-1:] or ["gh failed"]))
+                continue
             reran += 1
     print("reran %d cancelled job(s) on #%d" % (reran, number))
+    for job, why in failed:
+        print("rerun of job %d failed: %s" % (job, why if isinstance(why, str) else why[0]))
+    if failed:
+        print("pr-ledger: %d rerun(s) failed on #%d" % (len(failed), number))
+        raise SystemExit(1)
 
 
 def main():
