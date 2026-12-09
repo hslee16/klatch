@@ -1213,8 +1213,9 @@ mod tests {
             format!("psql --password={pw} app"),
             "postgresql://reporter:%5A%71%38%72%54%32@203.0.113.40:5432/reports".to_string(),
         ];
-        for text in cases {
-            assert_eq!(credential_kind(&text), Some("a password"), "{text:?}");
+        // the case number, never the text: the text holds the fake password and must not reach a failure message (CodeQL #101)
+        for (i, text) in cases.iter().enumerate() {
+            assert_eq!(credential_kind(text), Some("a password"), "case {i}");
         }
     }
 
@@ -1232,8 +1233,9 @@ mod tests {
             format!("mysql -p${{DBPW:-{pw}}} appdb"),
             format!("psql --password=${{DBPW:-{pw}}} app"),
         ];
-        for text in cases {
-            assert_eq!(credential_kind(&text), Some("a password"), "{text:?}");
+        // the case number, never the text: the text holds the fake password and must not reach a failure message (CodeQL #101)
+        for (i, text) in cases.iter().enumerate() {
+            assert_eq!(credential_kind(text), Some("a password"), "case {i}");
         }
     }
 
@@ -1309,12 +1311,8 @@ mod tests {
                 "webhook signing secret for the payments endpoint (we verify the HMAC with it): {hex}"
             ),
         ];
-        for text in cases {
-            assert_eq!(
-                credential_kind(&text),
-                Some("a labelled secret"),
-                "{text:?}"
-            );
+        for (i, text) in cases.iter().enumerate() {
+            assert_eq!(credential_kind(text), Some("a labelled secret"), "case {i}");
         }
     }
 
@@ -1430,7 +1428,7 @@ mod tests {
     fn a_spelled_out_secret_is_recognised() {
         for pw in [fake_password(), "xOqZyFz*#OywdstkLm".to_string()] {
             let text = format!("reading it out: {}", grouped(&pw, 1, " "));
-            assert!(credential_kind(&text).is_some(), "{text:?}");
+            assert!(credential_kind(&text).is_some(), "a spelled out secret");
         }
     }
 
