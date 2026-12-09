@@ -227,7 +227,8 @@ fn frames_to_the_end(c: &mut Ws) -> Vec<Frame> {
 fn a_request_on_a_socket_whose_credential_was_revoked_is_refused_and_the_socket_is_closed_1008() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let (rig, mut a, _b) = revoked_rig();
-    a.text(&json!({"v":1,"type":"request","id":"after","method":"history","params":{"room":"rev","last":1}}).to_string());
+    // the server may end the idle socket on its own tick first (#2502): the end is the same refusal and close
+    a.text_if_open(&json!({"v":1,"type":"request","id":"after","method":"history","params":{"room":"rev","last":1}}).to_string());
     let frames = frames_to_the_end(&mut a);
     let texts: Vec<serde_json::Value> = frames
         .iter()

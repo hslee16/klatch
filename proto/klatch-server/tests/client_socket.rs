@@ -445,9 +445,20 @@ fn an_open_connection_stays_refused_after_its_credential_is_revoked_and_reissued
 
     let post = serde_json::json!({"v":1,"type":"request","id":"p2","method":"post",
         "params":{"room":"r","body":"from the old connection"}});
-    writeln!(out, "{post}").unwrap();
-    let answer = response_on(&mut read, "p2");
-    assert_eq!(answer["ok"], false, "{answer}");
+    // the daemon may already have ended the idle connection on its own tick (#2502): then the write finds it closed and
+    // the answer is the end of the connection; if not, the post is refused. It never succeeds.
+    let _ = writeln!(out, "{post}");
+    loop {
+        let mut line = String::new();
+        if read.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        if v["type"] == "response" && v["id"] == "p2" {
+            assert_eq!(v["ok"], false, "{v}");
+            break;
+        }
+    }
     assert_eq!(bodies_of(&h), vec!["the original".to_string()]);
 }
 

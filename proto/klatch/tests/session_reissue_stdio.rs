@@ -70,11 +70,22 @@ fn an_open_stdio_session_stays_refused_after_its_credential_is_revoked_and_reiss
         "post",
         r#"{"room":"r","body":"from the old session"}"#,
     );
-    writeln!(stdin, "{post}").unwrap();
-    let answer = response(&mut stdout, "p1");
-    assert_eq!(answer["ok"], false, "{answer}");
-    assert_eq!(answer["error"]["code"], "refused", "{answer}");
-    assert!(answer.to_string().contains("was replaced"), "{answer}");
+    // the session may already have ended on its own tick (#2502): the write finds the pipe closed and the output ends;
+    // if not, the post is refused as replaced. It never succeeds.
+    let _ = writeln!(stdin, "{post}");
+    loop {
+        let mut line = String::new();
+        if stdout.read_line(&mut line).unwrap() == 0 {
+            break;
+        }
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        if v["type"] == "response" && v["id"] == "p1" {
+            assert_eq!(v["ok"], false, "{v}");
+            assert_eq!(v["error"]["code"], "refused", "{v}");
+            assert!(v.to_string().contains("was replaced"), "{v}");
+            break;
+        }
+    }
     drop(stdin);
     child.wait().unwrap();
 
