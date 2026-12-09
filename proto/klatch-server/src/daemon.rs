@@ -23,7 +23,8 @@
 //! joining connection's thread, never on the owner, and a measured version is kept for a minute (#2385).
 //!
 //! **Limits.** A frame is at most `MAX_LINE_BYTES`; a connection that sends no first frame within `--first-frame-secs`
-//! is closed (a connection that has spoken is never closed for silence: a subscriber waits for pushes); at most
+//! is closed, and so is one whose first frame is not complete by then (one deadline from the start, not a timeout per
+//! read, #2400); a connection that has spoken is never closed for silence: a subscriber waits for pushes; at most
 //! `--max-connections` connections at once, and the excess gets one refusal frame and is closed; output goes through the
 //! session's bounded queue.
 
@@ -36,7 +37,7 @@ use klatch::gateway::{SharedBackend, SharedGateway};
 use klatch::protocol::{ErrorBody, MAX_LINE_BYTES, PROTOCOL_VERSION, ServerFrame, encode_line};
 use klatch::session::{Backend, Session, SessionConfig, hello_frame};
 use serde_json::{Value, json};
-use std::io::{self, BufRead, BufReader, Cursor, Read, Write};
+use std::io::{self, BufReader, Cursor, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
@@ -400,23 +401,6 @@ fn refuse_excess(mut stream: UnixStream) {
     let _ = stream.shutdown(Shutdown::Both);
 }
 
-/// The first line of a connection: at most `cap` bytes up to and including the newline. `None` when the peer closed
-/// before sending anything; `InvalidData` when the line is longer than `cap`.
-fn first_line(reader: &mut impl BufRead, cap: usize) -> io::Result<Option<Vec<u8>>> {
-    let mut line = Vec::new();
-    reader.take(cap as u64 + 1).read_until(b'\n', &mut line)?;
-    if line.is_empty() {
-        return Ok(None);
-    }
-    if line.len() > cap && line.last() != Some(&b'\n') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "a frame is over the size limit",
-        ));
-    }
-    Ok(Some(line))
-}
-
 /// What a first request asked for.
 enum First {
     /// An `identify` request.
@@ -491,12 +475,13 @@ fn serve_one(stream: UnixStream, evidence: PeerEvidence, shared: &Shared) {
 }
 
 /// The first line of a connection, or `None` when the connection is over before one came: closed, too large (told so),
-/// or silent for `first_frame`.
+/// or not complete within `first_frame` of the start (a deadline for the frame, not a timeout per read, #2400).
 fn read_first(
     out: &mut UnixStream,
     reader: &mut BufReader<UnixStream>,
+    first_frame: Duration,
 ) -> io::Result<Option<Vec<u8>>> {
-    match first_line(reader, MAX_LINE_BYTES) {
+    match first_line_within(reader, first_frame, MAX_LINE_BYTES) {
         Ok(line) => Ok(line),
         Err(e) if e.kind() == io::ErrorKind::InvalidData => {
             let big = "a frame is over the size limit; the connection is closed";
@@ -565,9 +550,8 @@ fn serve_inner(stream: UnixStream, evidence: &PeerEvidence, shared: &Shared) -> 
     let started = unidentified(evidence);
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     write_frame(&mut out, &hello_frame(&started))?;
-    unless_gone(stream.set_read_timeout(Some(shared.first_frame)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
-    let Some(first) = read_first(&mut out, &mut reader)? else {
+    let Some(first) = read_first(&mut out, &mut reader, shared.first_frame)? else {
         return Ok(());
     };
     // no read waits for ever: macOS can lose the wakeup a peer's half-close owes it (`daemon_recheck.rs`, #2579)
@@ -595,6 +579,9 @@ fn serve_inner(stream: UnixStream, evidence: &PeerEvidence, shared: &Shared) -> 
 
 #[path = "daemon_accept.rs"]
 mod accept;
+#[path = "daemon_first.rs"]
+mod first;
+use first::first_line_within;
 #[cfg(test)]
 #[path = "daemon_tests.rs"]
 mod tests;

@@ -1,6 +1,7 @@
 //! The daemon tests (#1633, split from `daemon.rs`).
 
 use super::accept::next_connection_with;
+use super::first::{first_line, first_line_within};
 use super::peer::{PeerCred, WrongUid};
 use super::*;
 
@@ -271,19 +272,67 @@ fn a_socket_path_longer_than_the_limit_is_refused_and_the_limit_is_named() {
 #[test]
 fn the_first_line_is_capped_and_a_closed_peer_has_none() {
     let mut r = Cursor::new(b"abc\nrest".to_vec());
-    assert_eq!(first_line(&mut r, 10).unwrap().unwrap(), b"abc\n");
+    assert_eq!(
+        first_line(&mut r, 10, || Ok(())).unwrap().unwrap(),
+        b"abc\n"
+    );
     let mut r = Cursor::new(Vec::new());
-    assert!(first_line(&mut r, 10).unwrap().is_none());
+    assert!(first_line(&mut r, 10, || Ok(())).unwrap().is_none());
     let mut r = Cursor::new(vec![b'x'; 100]);
     assert_eq!(
-        first_line(&mut r, 10).unwrap_err().kind(),
+        first_line(&mut r, 10, || Ok(())).unwrap_err().kind(),
         io::ErrorKind::InvalidData
     );
     // exactly the cap, with its newline, is fine
     let mut line = vec![b'x'; 9];
     line.push(b'\n');
     let mut r = Cursor::new(line);
-    assert!(first_line(&mut r, 10).unwrap().is_some());
+    assert!(first_line(&mut r, 10, || Ok(())).unwrap().is_some());
+}
+
+/// #2400: a peer that sends a byte just inside the per-read time is closed at the deadline for the whole frame.
+#[test]
+fn a_slow_drip_first_frame_is_closed_at_the_deadline_not_held_open() {
+    let (mine, theirs) = UnixStream::pair().unwrap();
+    let window = Duration::from_millis(400);
+    let dripper = std::thread::spawn(move || {
+        let mut theirs = theirs;
+        // a byte every 150 ms: always inside a 400 ms per-read timeout, never a newline
+        for _ in 0..16 {
+            if theirs.write_all(b"x").is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
+    });
+    let started = std::time::Instant::now();
+    let mut reader = BufReader::new(mine);
+    let err = first_line_within(&mut reader, window, 1024).unwrap_err();
+    let took = started.elapsed();
+    assert!(timed_out(&err), "{err}");
+    assert!(
+        took >= window && took < Duration::from_millis(900),
+        "{took:?}"
+    );
+    drop(reader);
+    dripper.join().unwrap();
+}
+
+/// A frame that completes inside the deadline is read whole, whatever the pieces.
+#[test]
+fn a_first_frame_that_arrives_in_pieces_inside_the_deadline_is_read() {
+    let (mine, theirs) = UnixStream::pair().unwrap();
+    let writer = std::thread::spawn(move || {
+        let mut theirs = theirs;
+        for part in [&b"ab"[..], b"cd", b"\n"] {
+            theirs.write_all(part).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let mut reader = BufReader::new(mine);
+    let line = first_line_within(&mut reader, Duration::from_secs(1), 1024).unwrap();
+    assert_eq!(line.unwrap(), b"abcd\n");
+    writer.join().unwrap();
 }
 
 #[test]
