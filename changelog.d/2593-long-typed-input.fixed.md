@@ -1,0 +1,1 @@
+- On macOS, a hidden prompt (passphrase, recovery code, scrub term) no longer hangs when 1024 bytes or more are typed or pasted: Enter was dropped by the terminal, and so were Ctrl-C and Ctrl-D. A line of exactly 1024 bytes is now read, and a longer one is refused, as on Linux (#2593).

@@ -112,13 +112,59 @@ fn a_term_typed_at_the_terminal_that_is_not_utf8_is_refused_as_a_scrub_term() {
     assert_refused_as_a_term(&h, &r, "quokka");
 }
 
-/// Linux only: macOS keeps at most 1024 bytes of a typed line, so an over-long one never reaches the reader there.
-#[cfg(target_os = "linux")]
+/// macOS keeps at most 1024 bytes of a line in canonical mode and drops the rest, newline included, so a long typed
+/// line used to never complete there (#2593). The harness kills the command after 120 seconds.
 #[test]
 fn a_term_typed_at_the_terminal_past_the_line_limit_is_refused_as_a_scrub_term() {
     let h = Home::new();
     h.set_passphrase();
-    let long = "z".repeat(2000);
-    let r = run_on_pty(admin_cmd(&h, &["scrub-add", "n"]), &[PASS, &long]);
-    assert_refused_as_a_term(&h, &r, "zzzzzz");
+    for length in [1025, 5000] {
+        let long = "z".repeat(length);
+        let r = run_on_pty(admin_cmd(&h, &["scrub-add", "n"]), &[PASS, &long]);
+        assert_refused_as_a_term(&h, &r, "zzzzzz");
+        assert_has(&r.text, &["longer than 1024 bytes"]);
+    }
+}
+
+/// A line of exactly the limit is read whole: it is judged as a term, as the same line on standard input is, and not
+/// refused as too long (#2593).
+#[test]
+fn a_term_typed_at_the_terminal_of_exactly_the_line_limit_is_read() {
+    let h = Home::new();
+    h.set_passphrase();
+    let limit = "z".repeat(1024);
+    let typed = run_on_pty(admin_cmd(&h, &["scrub-add", "n"]), &[PASS, &limit]);
+    let piped = run_on_pty_piped(admin_cmd(&h, &["scrub-add", "m"]), &[PASS], &limit);
+    assert_eq!(typed.ok(), piped.ok(), "{}\n{}", typed.text, piped.text);
+    assert!(!typed.text.contains("longer than"), "{}", typed.text);
+    assert!(!typed.text.contains("zzzzzz"), "{}", typed.text);
+}
+
+/// The keys that edit a typed line work at the hidden prompt: kill line (Ctrl-U), erase (DEL), erase word (Ctrl-W),
+/// also after a line too long to take (#2593).
+#[test]
+fn the_editing_keys_work_at_the_hidden_prompt() {
+    let h = Home::new();
+    h.set_passphrase();
+    let typed = format!(
+        "{}\x15quokka-zqX\x7f7731 two\x17internal codename",
+        "j".repeat(3000)
+    );
+    let r = run_on_pty(admin_cmd(&h, &["scrub-add", "n"]), &[PASS, &typed]);
+    assert!(r.ok(), "{}", r.text);
+    assert!(!r.text.contains("quokka"), "{}", r.text);
+    let rules = listed(&h);
+    assert!(rules.contains(TERM), "{rules}");
+    assert!(!rules.contains("jjjj"), "{rules}");
+}
+
+#[test]
+fn ctrl_c_then_enter_stops_the_read_after_a_long_line() {
+    let h = Home::new();
+    h.set_passphrase();
+    let typed = format!("{}\x03", "z".repeat(3000));
+    let r = run_on_pty(admin_cmd(&h, &["scrub-add", "n"]), &[PASS, &typed]);
+    assert!(!r.ok(), "{}", r.text);
+    assert!(!r.text.contains("zzzzzz"), "{}", r.text);
+    assert!(!listed(&h).contains("zzzz"), "a rule was added");
 }
