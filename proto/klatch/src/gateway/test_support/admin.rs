@@ -117,6 +117,15 @@ impl PolicyStore for SpyStore {
         self.inner.mark_label_sealed_converting(label, now)
     }
 
+    fn record_audit_bounded(
+        &self,
+        entry: &crate::store::NewAudit,
+        bound: &crate::store::AuditBound,
+        now: i64,
+    ) -> Result<bool> {
+        self.inner.record_audit_bounded(entry, bound, now)
+    }
+
     fn atomically(&self, act: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         let hook = self.before_atomically.borrow_mut().take();
         if let Some(hook) = hook {

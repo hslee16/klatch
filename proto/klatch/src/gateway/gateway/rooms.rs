@@ -11,6 +11,9 @@ use crate::store::NewAudit;
 
 const POLICY: &str = "room-creation";
 const GRANT: &str = "room-cap:";
+/// How many canary messages a room may hold and still count as unused: one per label act, in practice one. A room with
+/// more is looked on as used, the safe side (the creation check is skipped, not added).
+const MAX_PLANTED: usize = 32;
 
 impl<S: Store> Gateway<S> {
     /// Only the human: require the capability to create rooms and invite (`on`), or leave it open to everyone.
@@ -82,9 +85,33 @@ impl<S: Store> Gateway<S> {
     /// follows would skip `check_creation` and the record of the creation. Those calls are frequent, so the message count is
     /// asked first and a room with messages costs one query.
     pub(super) fn is_new_room(&self, room: &str) -> Result<bool> {
-        Ok(self.store.head(room)? == 0
-            && self.store.members(room)?.is_empty()
+        Ok(self.holds_no_message_but_canaries(room)?
+            && self
+                .store
+                .members(room)?
+                .iter()
+                .all(|m| m.name == super::tripwire::CANARY_MEMBER)
             && self.dm_pair(room)?.is_none())
+    }
+
+    /// Whether `room` has no message, or only the canary messages the human's label act planted, and no member but the `canary` the store seats for them (#2518): that act is
+    /// not a use of the room, so a canary alone must not make an unused name count as an existing room. If it did, the
+    /// next member would skip the creation check, the `create-room` record and the grantor, and the grants an older
+    /// room of the name left would stay (#2339). A room of more than `MAX_PLANTED` messages costs one query, a smaller one two.
+    fn holds_no_message_but_canaries(&self, room: &str) -> Result<bool> {
+        let head = self.store.head(room)?;
+        if head == 0 {
+            return Ok(true);
+        }
+        if head > MAX_PLANTED as i64 {
+            return Ok(false);
+        }
+        let first = self.store.tail(room, 0, MAX_PLANTED)?;
+        // seq is dense: fewer rows than the head means some were archived or removed, which is a use of the room
+        Ok(first.len() as i64 == head
+            && first
+                .iter()
+                .all(|m| m.kind.as_deref() == Some(super::tripwire::CANARY_KIND)))
     }
 
     /// Before an act that would make `room`: ask the guard. Returns whether it would be a creation.

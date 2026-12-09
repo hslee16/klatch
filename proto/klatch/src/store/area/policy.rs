@@ -47,6 +47,17 @@ pub trait PolicyStore {
         unsupported("an audit")
     }
 
+    /// Keep the audit row unless `bound` says it is over a bound; whether it was kept (#2442). The look, the write and
+    /// the count of a row left out are one step, so concurrent processes cannot each keep a row over the bound.
+    fn record_audit_bounded(
+        &self,
+        _entry: &NewAudit,
+        _bound: &crate::store::AuditBound,
+        _now: i64,
+    ) -> Result<bool> {
+        unsupported("an audit")
+    }
+
     fn audit_log(&self, _limit: usize) -> Result<Vec<AuditRecord>> {
         unsupported("an audit")
     }

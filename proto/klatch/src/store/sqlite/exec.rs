@@ -283,22 +283,25 @@ impl SqliteStore {
             self.fail_summaries.set(self.fail_summaries.get() - 1);
             return Err(crate::domain::Error::Backend("injected".into()));
         }
+        self.write_count_row((THROTTLED_ACTION, "refusals throttled"), minute, n)
+    }
+
+    /// The same row for any counted action: `noun` follows the count in the detail (`3 refusals throttled`). The
+    /// tripwire's count of hits left out is one of these (#2442).
+    pub(super) fn write_count_row(
+        &self,
+        (action, noun): (&str, &str),
+        minute: i64,
+        n: u64,
+    ) -> Result<()> {
         self.immediate(|| {
             let changed = self.exec(
-                "UPDATE admin_audit SET detail=(CAST(substr(detail,1,instr(detail,' ')-1) AS INTEGER)+?3)||' refusals throttled' \
+                "UPDATE admin_audit SET detail=(CAST(substr(detail,1,instr(detail,' ')-1) AS INTEGER)+?3)||' '||?4 \
                  WHERE action=?1 AND target='' AND ts=?2",
-                params![THROTTLED_ACTION, minute, n as i64],
+                params![action, minute, n as i64, noun],
             )?;
             if changed == 0 {
-                self.exec(
-                    AUDIT_SQL,
-                    params![
-                        minute,
-                        THROTTLED_ACTION,
-                        "",
-                        format!("{n} refusals throttled")
-                    ],
-                )?;
+                self.exec(AUDIT_SQL, params![minute, action, "", format!("{n} {noun}")])?;
             }
             Ok(())
         })
