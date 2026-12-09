@@ -17,6 +17,13 @@
 # cases. Set HEGEL_SEED yourself to use another. `proto/scripts/install-git-hook` makes a pre-push hook that runs this
 # (opt in; never installed by default). Set GATE_LOG=<file> to append the full output of each release and shell check (#1081).
 # A release or shell check that runs longer than GATE_CHECK_TIMEOUT_SECS (default 600) is killed and fails the gate, naming it (#2169).
+#
+# Keeping the machine usable (#2629): several gates at once have pushed the load average past 100 on 12 cores. The gate runs at
+# nice +10, caps CARGO_BUILD_JOBS (a third of the cores, 2 to 6, unless you set it) and the test threads of cargo test and
+# nextest (half the cores), takes a machine-wide lock so only one gate or whole-lib run (proto/scripts/heavy CMD...) runs at a
+# time (it waits up to KLATCH_HEAVY_WAIT_SECS, default 1200, names the holder, never kills it, and then fails with a clear message),
+# and waits up to KLATCH_LOAD_WAIT_SECS (default 600) while the load average is above KLATCH_LOAD_MAX (default 2 x cores).
+# KLATCH_FULL_SPEED=1 turns all of it off. CI does not use any of this. Detail: proto/scripts/lowload.sh, CONTRIBUTING.md.
 set -uo pipefail
 
 usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/gate [--long] [--allow-dirty]"; }
@@ -90,6 +97,7 @@ log="$(mktemp "${TMPDIR:-/tmp}/klatch-gate.XXXXXX")"
 # #2629: one gate at a time on this machine (across worktrees): wait for the lock, never kill its holder, give up with a clear
 # message after KLATCH_HEAVY_WAIT_SECS (default 1200). The lock is released on exit and on INT, TERM and HUP. A gate started by
 # another script that holds the lock (test-scripts.sh) passes through. KLATCH_FULL_SPEED=1 skips it.
+# shellcheck disable=SC2016
 lowload_lock_trap 'rm -f "$log"'
 lowload_lock_acquire "gate in $root" || exit 1
 # #2629: and start only when the machine is not already overloaded by other work (bounded, then it goes on and says so)

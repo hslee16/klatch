@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2154,SC2115
+# (single-quoted scripts for child shells; pid_a and pid_t are set through eval; the fifo dir is a fresh temp dir)
 # Tests for proto/scripts/lowload.sh (#2629): the helper the gate and test-scripts.sh source so a build or a test run does not
 # use the whole machine. Each case runs in a child bash so the helper's environment and traps stay out of this script.
 # Nothing here builds, touches a real lock, a real home or the network.

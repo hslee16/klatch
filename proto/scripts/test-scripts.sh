@@ -11,6 +11,7 @@ gate="$here/gate"
 . "$here/lowload.sh"
 lowload_apply
 work="$(mktemp -d "${TMPDIR:-/tmp}/klatch-gate-test.XXXXXX")"
+# shellcheck disable=SC2016
 lowload_lock_trap 'rm -rf "$work"'
 lowload_lock_acquire "test-scripts.sh in $here" || exit 1
 lowload_load_guard
@@ -76,7 +77,7 @@ kill -9 "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
 if ( unset KLATCH_HEAVY_LOCK_HOLDER; KLATCH_FULL_SPEED=0 KLATCH_HEAVY_LOCK_DIR="$work/gate.lock.d" run_gate "--test properties" ); then bad "setup: the gate should have failed at the properties step"; fi
 if grep -q "stale" "$work/out" && grep -q "FAILED at step" "$work/out" && [ ! -e "$work/gate.lock.d" ]; then ok "a gate takes over a lock whose holder is gone, and releases it when it fails (#2629)"; else bad "gate stale lock: $(cat "$work/out"); lock: $(ls "$work/gate.lock.d" 2>&1)"; fi
 ( unset KLATCH_HEAVY_LOCK_HOLDER; KLATCH_FULL_SPEED=0 KLATCH_HEAVY_LOCK_DIR="$work/gate.lock.d" run_gate "--test properties" ) > /dev/null
-[ ! -e "$work/gate.lock.d" ] && ok "the lock is not left behind after a gate that passes through every step up to a failure (#2629)" || bad "lock left after second run"
+if [ ! -e "$work/gate.lock.d" ]; then ok "the lock is not left behind after a gate that passes through every step up to a failure (#2629)"; else bad "lock left after second run"; fi
 
 # #1471: the coordbench tests are a gate step of their own; a failing runner fails the gate there, a passing one lets it pass
 if GATE_COORDBENCH_RUNNER="$work/cb-bad.py" run_gate ""; then bad "the gate passed although the coordbench runner failed"; else

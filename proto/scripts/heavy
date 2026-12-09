@@ -12,7 +12,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lowload.sh"
 [ "$#" -gt 0 ] || { echo "Usage: proto/scripts/heavy COMMAND [ARGS...]" >&2; exit 2; }
 lowload_apply
-lowload_lock_trap
+lowload_lock_trap ""
 lowload_lock_acquire "$*" || exit 1
 lowload_load_guard
 "$@"
