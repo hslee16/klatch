@@ -1,0 +1,1 @@
+- A member scope derived from a directory is now written only when the member has no scope, in one statement, so it can no longer overwrite a scope another process declared between the read and the write (#2509).

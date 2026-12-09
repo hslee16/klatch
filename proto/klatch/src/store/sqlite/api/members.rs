@@ -61,6 +61,14 @@ impl MemberStore for SqliteStore {
         )
     }
 
+    fn set_member_scope_if_absent(&self, member: &str, scope: &str, now: i64) -> Result<()> {
+        self.write(
+            "INSERT INTO member_scope(member,scope,ts) VALUES(?1,?2,?3)
+             ON CONFLICT(member) DO NOTHING",
+            params![member, scope, now],
+        )
+    }
+
     fn member_attrs(&self, member: &str) -> Result<Option<MemberAttrs>> {
         self.optional(
             "SELECT member_id,repository,directory FROM member_attrs WHERE member=?1",

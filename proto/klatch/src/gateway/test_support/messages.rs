@@ -255,6 +255,11 @@ impl MemberStore for SpyStore {
         self.inner.set_member_scope(member, scope, now)
     }
 
+    fn set_member_scope_if_absent(&self, member: &str, scope: &str, now: i64) -> Result<()> {
+        self.gate()?;
+        self.inner.set_member_scope_if_absent(member, scope, now)
+    }
+
     fn member_attrs(&self, member: &str) -> Result<Option<crate::domain::MemberAttrs>> {
         self.gate()?;
         self.inner.member_attrs(member)
