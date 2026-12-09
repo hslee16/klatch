@@ -56,6 +56,10 @@
 # supervision stops). That is all it can do: nothing beyond `ensure` (no kill, no credential, no forwarder). Run it on a store
 # whose members you trust. The pid file is checked against the process command line (it must name gh-watch-receiver), so a
 # reused pid is not taken for the receiver; the lock holder must name this script, so a reused pid does not block supervision.
+# Signals (#2588): the loop runs each pass in a child shell and only waits for it. Bash (5.2 here, 3.2 in #1099) can lose a
+# trapped signal that arrives while it parses a command substitution ("trap: line 2: unexpected EOF while looking for
+# matching"), so the shell that holds the trap runs none while it loops. A stop is told to the pass with STATE/stop.PID, and the klatch call of the
+# pass (its pid in STATE/kpid.PID) is killed; a running `ensure` is waited for.
 # SIGINT is ignored by a background job started with & from a non-interactive shell; stop it with TERM (or HUP).
 # Files: the state dir and out dir must be owned by you (else exit 1) and are set to mode 700; a state dir that is a symlink
 # is refused. A backward clock jump drops restart times and a backoff dated after now.
@@ -68,7 +72,7 @@ usage() { sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; echo; e
 die() { echo "gh-watch-supervise: $*" >&2; exit "${2:-1}"; }
 
 orig_args=("$@") # the option parsing below shifts them away; the TERM re-exec (#2169) needs them
-stopping=0 # set by the INT, TERM and HUP trap of the loop: a stop in progress is not a failure to report
+stopping=0 # set by the INT, TERM and HUP trap of the loop
 once=0 out_dir="${GH_WATCH_DIR:-${XDG_STATE_HOME:-${HOME:?}/.local/state}/klatch-gh-watch}" port=8787 secret_file=""
 klatch_bin="" member="" room="" post_min="" claim_ttl="" claim_renew="" no_claim=0 feed_room="" feed_rate="" identity_file=""
 while [ $# -gt 0 ]; do
@@ -195,6 +199,11 @@ release_lock() { [ "$(readlink "$lock" 2> /dev/null)" = "$$" ] && rm -f "$lock";
 
 kill_tree() { local c; for c in $(pgrep -P "$1" 2> /dev/null); do kill -9 "$c" 2> /dev/null; done; kill -9 "$1" 2> /dev/null; }
 
+# the stop of the loop as a pass sees it (a pass is a child shell, so the trap's variable never changes in it): the file the
+# trap writes, or a loop shell that is gone. A stop in progress is not a failure to report. $$ is the loop shell in a child too
+stop_file="$state/stop.$$" call_file="$state/kpid.$$"
+stop_wanted() { [ -e "$stop_file" ] || ! kill -0 "$$" 2> /dev/null; }
+
 # a klatch call that cannot hang the supervisor: output in kout; 0 ok, 1 failed, 124 killed after GHWS_KLATCH_TIMEOUT_SECS
 kout=""
 kcall() {
@@ -202,10 +211,13 @@ kcall() {
   rm -f "$state/ktimeout"
   KLATCH_NAME=gh-watch-supervisor "$klatch_bin" "$@" > "$of" 2> /dev/null < /dev/null &
   cp=$!
+  # the trap writes the stop file and then reads this one; here it is the other way round, so one of the two kills the call
+  echo "$cp" > "$call_file"
+  ! stop_wanted || kill_tree "$cp"
   ( /bin/sleep "$ktimeout"; : > "$state/ktimeout"; kill_tree "$cp" ) > /dev/null 2>&1 &
   wd=$!
   wait "$cp" 2> /dev/null; rc=$?
-  [ "$stopping" -eq 0 ] || kill_tree "$cp" # a stop arrived during the call: do not leave klatch running
+  rm -f "$call_file"
   # the watchdog first (its sleep ending must not run the kill), then its sleep
   wc="$(pgrep -P "$wd" 2> /dev/null)"; kill -9 "$wd" 2> /dev/null; for wk in $wc; do kill -9 "$wk" 2> /dev/null; done
   wait "$wd" 2> /dev/null
@@ -260,7 +272,7 @@ stuck_lapse() {
   local line rc=0 re="lapsed_claim room $room claim watch:gh holder ([^ ]+) lapsed ([0-9]+)s"
   kcall stuck "$room" || rc=$?
   if [ "$rc" -eq 124 ]; then
-    [ "$stopping" -eq 0 ] || return 2
+    ! stop_wanted || return 2
     note "timeout" ALERT "klatch call timed out after $ktimeout s, not restarting"; return 2; fi
   [ "$rc" -eq 0 ] || return 1
   while IFS= read -r line; do
@@ -351,7 +363,7 @@ tick() {
   now="$(now_s)"
   if [ -e "$off_file" ]; then note "off" INFO "off file present, no restart"; return 0; fi
   read_claim
-  [ "$stopping" -eq 0 ] || return 0 # a stop during the call is a clean shutdown, not an unreadable claim
+  ! stop_wanted || return 0 # a stop during the call is a clean shutdown, not an unreadable claim
   case "$cstate" in
     err) note "unreadable" ALERT "claim state unreadable, not restarting"; return 0 ;;
     timeout) note "timeout" ALERT "klatch call timed out after $ktimeout s, not restarting"; return 0 ;;
@@ -383,6 +395,7 @@ tick() {
   fi
   if ! crash_fresh "$now"; then
     lrc=0; stuck_lapse || lrc=$?
+    ! stop_wanted || return 0 # no restart and no report once a stop was asked for
     [ "$lrc" -ne 2 ] || return 0 # klatch stuck hung: already reported once; not "no lapse seen" on top of it
     [ "$lrc" -ne 0 ] || set_crash "$now"
   fi
@@ -411,13 +424,27 @@ if [ "$(sh -c 'kill -TERM $$ 2> /dev/null; echo ignored')" = ignored ]; then
   echo "gh-watch-supervise: warning: SIGTERM is ignored in this shell and could not be reset (no perl); stop it with kill -9 (#2169)" >&2
 fi
 take_lock || die "another supervisor is running on $state (pid $(readlink "$lock" 2> /dev/null))"
-trap release_lock EXIT
-trap 'stopping=1' INT TERM HUP
-# a new run starts without old evidence; the claim and the pid decide again
-rm -f "$state/crash" "$state/held" "$state/said"
+# a new run starts without old evidence; the claim and the pid decide again (and a killed run's file with our pid goes too)
+rm -f "$state/crash" "$state/held" "$state/said" "$stop_file" "$call_file"
+# shellcheck disable=SC2329 # called from the trap
+on_stop() {
+  local k=""
+  stopping=1
+  : > "$stop_file"
+  # a hung klatch call must not hold the stop back
+  if [ -f "$call_file" ] && read -r k < "$call_file" && [ -n "$k" ]; then kill_tree "$k"; fi
+}
+# shellcheck disable=SC2329 # called from the EXIT trap
+on_exit() { rm -f "$stop_file" "$call_file"; release_lock; }
+trap on_exit EXIT
+# from here on: no command substitution outside the functions above (#2588, see Signals in the header)
+trap on_stop INT TERM HUP
 ticks=0
 while [ "$stopping" -eq 0 ]; do
-  rc=0; tick || rc=$?
+  tick & pass=$!
+  rc=0; wait "$pass" || rc=$?
+  # a signal ends the wait before the pass ends: wait again, so that nothing of the pass is left behind
+  while kill -0 "$pass" 2> /dev/null; do rc=0; wait "$pass" || rc=$?; done
   [ "$rc" -eq 3 ] && exit 3
   ticks=$((ticks + 1))
   [ "$max_ticks" -gt 0 ] && [ "$ticks" -ge "$max_ticks" ] && exit 0
