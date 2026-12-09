@@ -412,6 +412,19 @@ mod tests {
     }
 
     #[test]
+    fn a_stream_refusal_round_trips_its_room_and_other_refusals_omit_the_key() {
+        let line = r#"{"v":1,"type":"refusal","room":"r","rule":"stream.backend","reason":"x"}"#;
+        let f = decode_server_line(line).unwrap();
+        assert!(
+            matches!(&f, ServerFrame::Refusal { room: Some(r), request: None, .. } if r == "r")
+        );
+        assert!(encode_line(&f).contains(r#""room":"r""#));
+        let plain =
+            decode_server_line(r#"{"v":1,"type":"refusal","rule":"x","reason":"y"}"#).unwrap();
+        assert!(!encode_line(&plain).contains("room"));
+    }
+
+    #[test]
     fn an_oversize_line_is_rejected_by_the_decoder() {
         let long = format!(
             r#"{{"v":1,"type":"heartbeat","ts":1,"pad":"{}"}}"#,

@@ -373,6 +373,7 @@ impl Client {
     pub fn subscribe(&mut self, room: &str, from_seq: u64) -> Result<u64> {
         let r = self.request("subscribe", json!({"room": room, "from_seq": from_seq}))?;
         // Marked on the answer, not before: a caught_up that arrives ahead of it belongs to the stream being replaced.
+        self.forget_ended(room);
         self.replaying.insert(room.to_string());
         Ok(r["head"].as_u64().unwrap_or(0))
     }
@@ -381,6 +382,7 @@ impl Client {
     pub fn unsubscribe(&mut self, room: &str) -> Result<()> {
         self.request("unsubscribe", json!({"room": room}))?;
         self.replaying.remove(room);
+        self.forget_ended(room);
         Ok(())
     }
 

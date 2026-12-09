@@ -21,7 +21,9 @@ use crate::protocol::{
 };
 use crate::store::Store;
 pub use backend::{Backend, CancelHook, NoCancel, Outcome};
-use frames::{Out, attribution, decode_refusal, failure, message_frame, ok, stream_refusal};
+use frames::{
+    Out, attribution, decode_refusal, failure, message_frame, ok, stream_refusal, stream_refusal_in,
+};
 #[doc(hidden)]
 pub use methods::Call;
 
@@ -461,7 +463,7 @@ impl<'a, B: Backend + ?Sized> Session<'a, B> {
             let batch = match self.gateway.poll(sub, self.who, self.config.batch) {
                 Ok(batch) => batch,
                 Err(e) => {
-                    let Some(frame) = stream_refusal(&e) else {
+                    let Some(frame) = stream_refusal_in(&e, Some(sub.room())) else {
                         return Ok((sent, false));
                     };
                     out.send(&frame)?;

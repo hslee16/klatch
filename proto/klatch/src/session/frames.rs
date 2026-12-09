@@ -55,6 +55,11 @@ impl<W: Write> Out<W> {
 
 /// A refusal for a stream failure. Transient lock contention (`Busy`) is retried and never reported.
 pub(crate) fn stream_refusal(e: &Error) -> Option<ServerFrame> {
+    stream_refusal_in(e, None)
+}
+
+/// The same, naming the room whose subscription the failure ended (#2468).
+pub(crate) fn stream_refusal_in(e: &Error, room: Option<&str>) -> Option<ServerFrame> {
     let (rule, reason) = match e {
         Error::Busy(_) => return None,
         Error::Refused { rule, reason } => (rule.clone(), reason.clone()),
@@ -66,6 +71,7 @@ pub(crate) fn stream_refusal(e: &Error) -> Option<ServerFrame> {
     Some(ServerFrame::Refusal {
         v: PROTOCOL_VERSION,
         request: None,
+        room: room.map(str::to_string),
         rule,
         reason,
     })
@@ -148,6 +154,7 @@ pub(crate) fn decode_refusal(e: &DecodeError) -> ServerFrame {
     ServerFrame::Refusal {
         v: PROTOCOL_VERSION,
         request: None,
+        room: None,
         rule: rule.into(),
         reason,
     }
@@ -196,6 +203,7 @@ pub(crate) fn failure(id: String, e: &Error) -> Vec<ServerFrame> {
         frames.push(ServerFrame::Refusal {
             v: PROTOCOL_VERSION,
             request: Some(id.clone()),
+            room: None,
             rule: rule.clone(),
             reason: reason.clone(),
         });

@@ -98,6 +98,7 @@ fn write_queue<W: Write>(mut output: W, frames: Receiver<Vec<u8>>, shared: &Shar
         let refusal = ServerFrame::Refusal {
             v: PROTOCOL_VERSION,
             request: None,
+            room: None,
             rule: SLOW_CONSUMER.to_string(),
             reason: "the consumer stopped reading its stream, so the session was closed"
                 .to_string(),
