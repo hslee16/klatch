@@ -154,7 +154,7 @@ a note, if it is not installed), the test-clock tests (the list CI runs too, `re
 each, one fixed seed), the repository's own checks (release numbers agree, the installer, the README quickstart,
 shellcheck), and the fast subset of the coordbench tests (`experiments/coordbench/run_tests.py`; CI runs none of them, #1471;
 about 75 seconds, no network, no model, no credential; the full suite is `KLATCH_BIN=proto/target/debug/klatch python3 -I
-experiments/coordbench/run_tests.py --all`, about ten minutes, run it when you change the harness). The Hegel seed comes from the commit you are on, so a failure repeats exactly and each commit tries
+experiments/coordbench/run_tests.py --all`, about ten minutes, run it when you change the harness), then the non-timing bench scenarios (`klatch-bench --layer functional` and `--layer fault`, about a minute once built, no network; CI runs none of them, #2438; the scale layer and the timing budgets stay manual, see the table above). The Hegel seed comes from the commit you are on, so a failure repeats exactly and each commit tries
 different cases; when a Hegel step fails the gate prints the exact `HEGEL_SEED=... cargo test` command to replay it.
 
 It is stricter than CI on purpose, because CI stays light (see above): CI runs the cheap subset on every pull request

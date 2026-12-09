@@ -1,0 +1,1 @@
+- The gate runs the non-timing bench scenario layers (functional and fault) as step 13 of 16, so a behaviour change that breaks a scenario fails before the pull request instead of being found later (#2438). The scale layer and timing budgets stay manual; CI is unchanged.
