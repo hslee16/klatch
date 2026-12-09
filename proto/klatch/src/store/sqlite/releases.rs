@@ -95,39 +95,43 @@ impl SqliteStore {
 
     /// Release a claim; `now` is the moment when the caller knows it (the hold time is recorded from it).
     pub(super) fn do_release(&self, key: ClaimKey<'_>, now: Option<i64>) -> Result<()> {
-        let ClaimKey { room, owner, path } = key;
-        let before: Option<(i64, i64)> = self
-            .optional(
-                "SELECT since,expires FROM claims WHERE room=?1 AND path=?2 AND owner=?3",
+        // one transaction (#2376): a release that finds no claim rolls back and leaves the ask lease, and a crash or
+        // Busy cannot leave a live claim with no lease
+        self.immediate(|| {
+            let ClaimKey { room, owner, path } = key;
+            let before: Option<(i64, i64)> = self
+                .optional(
+                    "SELECT since,expires FROM claims WHERE room=?1 AND path=?2 AND owner=?3",
+                    params![room, path, owner],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap_or(None);
+            let n = self.exec(
+                "DELETE FROM claims WHERE room=?1 AND path=?2 AND owner=?3",
                 params![room, path, owner],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .unwrap_or(None);
-        if let Some(seq) = path
-            .strip_prefix("ask:")
-            .and_then(|n| n.parse::<i64>().ok())
-        {
-            // A release on purpose is not a lapse.
-            self.exec(
-                "DELETE FROM ask_leases WHERE room=?1 AND seq=?2 AND owner=?3",
-                params![room, seq, owner],
             )?;
-        }
-        let n = self.exec(
-            "DELETE FROM claims WHERE room=?1 AND path=?2 AND owner=?3",
-            params![room, path, owner],
-        )?;
-        if n == 0 {
-            return Err(Error::NotFound(format!(
-                "no claim by {} on {}",
-                crate::domain::shown(owner),
-                crate::domain::shown(path)
-            )));
-        }
-        if let Some((since, expires)) = before {
-            self.record_ended(Ended::at(room, path, (since, expires), now), "holder");
-        }
-        Ok(())
+            if n == 0 {
+                return Err(Error::NotFound(format!(
+                    "no claim by {} on {}",
+                    crate::domain::shown(owner),
+                    crate::domain::shown(path)
+                )));
+            }
+            if let Some(seq) = path
+                .strip_prefix("ask:")
+                .and_then(|n| n.parse::<i64>().ok())
+            {
+                // A release on purpose is not a lapse.
+                self.exec(
+                    "DELETE FROM ask_leases WHERE room=?1 AND seq=?2 AND owner=?3",
+                    params![room, seq, owner],
+                )?;
+            }
+            if let Some((since, expires)) = before {
+                self.record_ended(Ended::at(room, path, (since, expires), now), "holder");
+            }
+            Ok(())
+        })
     }
 
     pub(super) fn do_release_with(&self, release: &Release, now: i64) -> Result<()> {
