@@ -96,8 +96,9 @@ pub(crate) enum WorkCmd {
     Summary {
         /// One room; without one, the first few of the rooms you have joined
         room: Option<String>,
-        /// A gh-watch log file to parse (gh-watch.log in the gh-watch state directory). Only this file is read, only
-        /// its last 256 KiB, as untrusted data; nothing is looked up by default and nothing is fetched
+        /// A gh-watch log file to parse (gh-watch.log in the gh-watch state directory). Only this file is read, as
+        /// untrusted data: merges from its last 256 KiB, the last main event from at most its last 16 MiB. Nothing is
+        /// looked up by default and nothing is fetched
         #[arg(long, value_name = "FILE")]
         with_main: Option<String>,
     },
