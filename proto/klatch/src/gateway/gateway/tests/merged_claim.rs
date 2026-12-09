@@ -512,3 +512,43 @@ fn a_merged_note_older_than_the_reopening_word_may_be_replaced_by_anyone() {
         text(&g)
     );
 }
+
+/// ivy as the holder of a credential issued to the integrator name (#2437).
+fn credentialed_ivy_world() -> Gateway<SpyStore> {
+    let g = world();
+    g.admin_issue_credential(&admin(), &spec("ivy")).unwrap();
+    g
+}
+
+#[test]
+fn a_typed_integrator_word_under_a_credentialed_integrator_name_does_not_count() {
+    let g = credentialed_ivy_world();
+    g.post(&ivy(), "r", "integrating: #7").unwrap();
+    assert_eq!(state(&g), Some(QueueState::Waiting));
+    g.post(&ivy(), "r", "halted: main red after #7").unwrap();
+    assert!(g.board(&bob(), "r").unwrap().halt.is_none());
+    g.post(&ivy(), "r", "merged: #7").unwrap();
+    assert_eq!(prs(&g), 1, "{}", text(&g));
+    assert_eq!(state(&g), Some(QueueState::Waiting));
+}
+
+#[test]
+fn an_integrator_word_posted_with_the_credential_counts() {
+    let g = credentialed_ivy_world();
+    let verified = Principal::verified("ivy");
+    g.post(&verified, "r", "integrating: #7").unwrap();
+    assert_eq!(state(&g), Some(QueueState::Integrating));
+    g.post(&verified, "r", "halted: main red after #7").unwrap();
+    assert!(g.board(&bob(), "r").unwrap().halt.is_some());
+    g.post(&verified, "r", "merged: #7").unwrap();
+    assert_eq!(prs(&g), 0, "{}", text(&g));
+}
+
+#[test]
+fn a_typed_integrator_merged_release_note_under_a_credentialed_name_does_not_end_the_pr() {
+    let (g, _t) = timed_world();
+    g.admin_issue_credential(&admin(), &spec("ivy")).unwrap();
+    hold(&g, &ivy());
+    release_merged(&g, &ivy(), "merged");
+    assert_eq!(prs(&g), 1, "{}", text(&g));
+}
