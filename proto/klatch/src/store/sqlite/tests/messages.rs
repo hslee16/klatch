@@ -130,3 +130,55 @@ fn a_database_from_before_handoffs_gains_the_columns_and_keeps_its_messages() {
         ("old", None, None)
     );
 }
+
+fn cursor_of(s: &SqliteStore) -> i64 {
+    s.conn
+        .query_row(
+            "SELECT last_seq FROM members WHERE room='r' AND name='alice'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_read_cursor_another_writer_raised_is_not_lowered_by_a_stale_advance() {
+    // #2377: the advance used `last_seq=?3`, so a cursor raised after the rows were selected moved backwards.
+    let s = store();
+    s.join("r", "alice", 1).unwrap();
+    for i in 0..3 {
+        s.post(Seat::new("r", "bob"), "m", 2 + i).unwrap();
+    }
+    s.conn
+        .execute(
+            "UPDATE members SET last_seq=3 WHERE room='r' AND name='alice'",
+            [],
+        )
+        .unwrap();
+    s.write_read_cursor("r", "alice", 1, 9).unwrap();
+    assert_eq!(
+        cursor_of(&s),
+        3,
+        "a stale advance must not lower the cursor"
+    );
+    s.write_read_cursor("r", "alice", 5, 10).unwrap();
+    assert_eq!(cursor_of(&s), 5, "a higher advance still raises it");
+}
+
+#[test]
+fn a_read_that_fails_at_the_advance_leaves_no_half_done_presence_write() {
+    // #2377: the touch, the selects and the cursor write are one transaction, so a failed cursor write rolls the
+    // presence refresh back with it.
+    let s = store();
+    s.join("r", "alice", 1).unwrap();
+    s.post(Seat::new("r", "bob"), "one", 2).unwrap();
+    s.conn
+        .execute_batch(
+            "CREATE TRIGGER no_cursor BEFORE UPDATE OF last_seq ON members
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+    assert!(s.read(Seat::new("r", "alice"), true, 50).is_err());
+    assert_eq!(s.last_seen("r", "alice").unwrap(), Some(1));
+    assert!(s.conn.is_autocommit(), "no transaction is left open");
+}
