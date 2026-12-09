@@ -323,3 +323,49 @@ fn the_look_for_a_pair_record_and_its_write_are_one_transaction() {
         "another process wrote the record between the look and the write: {outcome:?}"
     );
 }
+
+// ---- #2342: a refused dm leaves no pair record behind ----
+
+fn pair_record(g: &Gateway<SpyStore>, room: &str) -> Option<String> {
+    g.store.policy_get(&format!("dm:{room}")).unwrap()
+}
+
+#[test]
+fn a_refused_dm_leaves_no_pair_record() {
+    let g = open();
+    let room = crate::domain::dm_room("alice", "bob");
+    let refused = g
+        .dm(&alice(), "bob", "key AKIAIOSFODNN7EXAMPLE", None)
+        .unwrap_err();
+    assert_eq!(rule_of(refused), "credentials");
+    assert_eq!(pair_record(&g, &room), None, "refused text");
+    g.admin_set_clearance(&admin(), "alice", "private").unwrap();
+    g.admin_set_clearance(&admin(), "bob", "internal").unwrap();
+    let refused = g.dm(&alice(), "bob", "x", Some("private")).unwrap_err();
+    assert_eq!(rule_of(refused), "label");
+    assert_eq!(pair_record(&g, &room), None, "label above the ceiling");
+    g.admin_pause(&admin(), true).unwrap();
+    let refused = g.dm(&alice(), "bob", "x", None).unwrap_err();
+    assert_eq!(rule_of(refused), "admin-pause");
+    assert_eq!(pair_record(&g, &room), None, "paused gateway");
+    assert_eq!(
+        pair_record(&g, &crate::domain::dm_room("alice", "x1")),
+        None
+    );
+    g.admin_pause(&admin(), false).unwrap();
+    // the refusals are kept as refusals, and an allowed dm still works afterwards
+    let (made, _) = g.dm(&alice(), "bob", "fine", None).unwrap();
+    assert_eq!(made, room);
+    assert_eq!(pair_record(&g, &room).as_deref(), Some("alice,bob"));
+}
+
+#[test]
+fn a_refused_first_dm_keeps_the_record_of_an_existing_pair() {
+    let g = open();
+    let (room, _) = g.dm(&alice(), "bob", "first", None).unwrap();
+    let refused = g
+        .dm(&alice(), "bob", "key AKIAIOSFODNN7EXAMPLE", None)
+        .unwrap_err();
+    assert_eq!(rule_of(refused), "credentials");
+    assert_eq!(pair_record(&g, &room).as_deref(), Some("alice,bob"));
+}

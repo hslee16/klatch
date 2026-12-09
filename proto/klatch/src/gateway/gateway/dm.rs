@@ -55,24 +55,28 @@ impl<S: Store> Gateway<S> {
     /// (#2349). Two pairs of dotted names can make one room name, so a record that names one member of the call is not
     /// enough: the text would reach the other member of the recorded pair instead of `to`. The look and the write are
     /// one step, so of two such pairs starting at once the second cannot replace the first one's record.
-    fn claim_dm_pair(&self, who: &Principal, to: &str, room: &str) -> Result<()> {
+    /// Returns whether this call wrote the record, so a refused first message can take it back (#2342).
+    fn claim_dm_pair(&self, who: &Principal, to: &str, room: &str) -> Result<bool> {
         let (a, b) = if who.member.as_str() <= to {
             (who.member.as_str(), to)
         } else {
             (to, who.member.as_str())
         };
         let (key, pair) = (format!("dm:{room}"), format!("{a},{b}"));
-        let mut other = false;
+        let (mut other, mut made) = (false, false);
         self.store
             .atomically(&mut || match self.store.policy_get(&key)? {
                 Some(standing) => {
-                    other = standing != pair;
+                    (other, made) = (standing != pair, false);
                     Ok(())
                 }
-                None => self.store.policy_set(&key, Some(&pair), self.now()),
+                None => {
+                    made = true;
+                    self.store.policy_set(&key, Some(&pair), self.now())
+                }
             })?;
         if !other {
-            return Ok(());
+            return Ok(made);
         }
         let refused = Error::Refused {
             rule: "dm-members".into(),
@@ -145,7 +149,10 @@ impl<S: Store> Gateway<S> {
         }
     }
 
-    /// Record the pair, post, and seat both members: what every direct message does once it is allowed.
+    /// Record the pair, post, and seat both members: what every direct message does once it is allowed. The record
+    /// and the post are one write transaction (#2342): when the post is refused (stops, role, credential, rate, text)
+    /// a record this call made is taken back, so a refused dm leaves no pair record, whatever the recipient name. The
+    /// refusal's own record is kept, as for any refused post. Any other error rolls the step back.
     fn send_dm(
         &self,
         who: &Principal,
@@ -154,13 +161,42 @@ impl<S: Store> Gateway<S> {
         body: &str,
         label: Option<&str>,
     ) -> Result<Posted> {
-        self.claim_dm_pair(who, to, room)?;
-        // taken before the post, so the recipient's seat is never newer than the first message and receipts list it
-        let before = self.now();
-        let posted = self.post_labeled(who, (room, body, label))?;
-        self.store.join(room, &who.member, self.now())?;
-        // a seat, not presence: the recipient ran nothing (#2326)
-        self.store.seat(Seat::new(room, to), before)?;
-        Ok(posted)
+        let (mut sent, mut refused) = (None, None);
+        self.store.atomically(&mut || {
+            (sent, refused) = (None, None);
+            let made = match self.claim_dm_pair(who, to, room) {
+                Ok(made) => made,
+                // kept like the facilitator's refusals: the record of it is written, and nothing else
+                Err(e @ Error::Refused { .. }) => {
+                    refused = Some(e);
+                    return Ok(());
+                }
+                Err(e) => return Err(e),
+            };
+            // taken before the post, so the recipient's seat is never newer than the first message and receipts list it
+            let before = self.now();
+            match self.post_labeled(who, (room, body, label)) {
+                Ok(posted) => {
+                    self.store.join(room, &who.member, self.now())?;
+                    // a seat, not presence: the recipient ran nothing (#2326)
+                    self.store.seat(Seat::new(room, to), before)?;
+                    sent = Some(posted);
+                }
+                Err(e @ Error::Refused { .. }) => {
+                    if made {
+                        self.store
+                            .policy_set(&format!("dm:{room}"), None, self.now())?;
+                    }
+                    refused = Some(e);
+                }
+                Err(e) => return Err(e),
+            }
+            Ok(())
+        })?;
+        match (sent, refused) {
+            (Some(posted), _) => Ok(posted),
+            (None, Some(e)) => Err(e),
+            (None, None) => Err(Error::Backend("the store did not run the send".into())),
+        }
     }
 }
