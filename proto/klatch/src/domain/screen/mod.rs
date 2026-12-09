@@ -34,6 +34,12 @@ use scrub::scrub_hit;
 
 use super::LabelChain;
 
+/// The copy of a text to compare a span against (#2421): case, white space (line wraps, tabs, runs), invisible
+/// characters, accents and lookalike letters folded, as the scrub floor reads a text. Never stored or delivered.
+pub fn match_fold(text: &str) -> String {
+    folding::fold_lower(text)
+}
+
 /// Text longer than this is not given to the new checks (the credential scanner and the scrub list still read all of
 /// it). A message past the bound is held for the reviewer like any text the rules do not match.
 pub const MAX_SCREEN_BYTES: usize = 64 * 1024;
