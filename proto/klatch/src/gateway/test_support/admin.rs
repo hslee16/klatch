@@ -61,7 +61,6 @@ impl ReviewStore for SpyStore {
     }
 
     fn resolve_review(&self, resolution: &ReviewResolution, now: i64) -> Result<bool> {
-        self.run_before_verdict_write();
         self.inner.resolve_review(resolution, now)
     }
 }
@@ -127,6 +126,8 @@ impl PolicyStore for SpyStore {
     }
 
     fn atomically(&self, act: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+        // a verdict is written inside this transaction (#2513), so a test that races it pauses here, before the lock
+        self.run_before_verdict_write();
         let hook = self.before_atomically.borrow_mut().take();
         if let Some(hook) = hook {
             hook();
@@ -173,6 +174,9 @@ impl PolicyStore for SpyStore {
 
     fn record_audit(&self, entry: &NewAudit, now: i64) -> Result<()> {
         if self.fail_crossing_audit.get() && entry.action == "crossing" {
+            return Err(Error::Backend("store down".into()));
+        }
+        if self.fail_verdict_audit.get() && matches!(entry.action, "reviewer" | "judge") {
             return Err(Error::Backend("store down".into()));
         }
         self.inner.record_audit(entry, now)

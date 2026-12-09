@@ -35,7 +35,7 @@ pub struct SpyStore {
     /// The labels of each key ring handed to the store, oldest first (#1506): the owner thread of a shared gateway
     /// writes it, so a test on another thread reads what the store held and when.
     pub key_rings: Arc<Mutex<Vec<Vec<String>>>>,
-    /// Called once just before the write of a verdict reaches the store, with the store behind the spy: a test
+    /// Called once just before the write transaction of a verdict is asked for, with the store behind the spy: a test
     /// uses it to land another verdict between the look at the waiting queue and that write (#2345).
     pub before_verdict_write: RefCell<Option<VerdictHook>>,
     /// Called once just before a post reaches the store: a test uses it to run another releaser between the read of
@@ -47,6 +47,8 @@ pub struct SpyStore {
     /// it stops between the post and the record of it (#2504).
     pub fail_mark_applied: Cell<bool>,
     pub fail_crossing_audit: Cell<bool>,
+    /// Fail the audit row of a reviewer or judge verdict (#2513).
+    pub fail_verdict_audit: Cell<bool>,
 }
 
 type OnceHook = Box<dyn FnOnce()>;
@@ -81,6 +83,7 @@ impl SpyStore {
             before_atomically: RefCell::new(None),
             fail_mark_applied: Cell::new(false),
             fail_crossing_audit: Cell::new(false),
+            fail_verdict_audit: Cell::new(false),
         }
     }
     /// The claim event record as the stats report reads it (#1386).
