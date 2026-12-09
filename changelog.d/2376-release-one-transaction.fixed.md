@@ -1,0 +1,1 @@
+- A plain release now runs as one transaction and deletes the ask lease only after the claim row was deleted, so a release that finds no claim keeps the lease that tells the asker of a lapse (#2376).

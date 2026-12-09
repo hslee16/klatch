@@ -552,3 +552,35 @@ fn housekeeping_keeps_a_lapse_row_inside_the_window() {
     s.prune_members(1_000_000, 200).unwrap();
     assert_eq!(rows(&s), 1);
 }
+
+fn lease_rows(s: &SqliteStore) -> i64 {
+    s.conn
+        .query_row("SELECT COUNT(*) FROM ask_leases", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_release_that_finds_no_claim_keeps_the_swept_asks_lease_row() {
+    let s = store();
+    take(&s, ("r", "bob", "ask:7"), 100, 0);
+    take(&s, ("r", "alice", "x"), 50_000, 150);
+    let held = s.claims("r", 150).unwrap();
+    assert!(held.iter().all(|c| c.path != "ask:7"), "swept");
+    assert_eq!(lease_rows(&s), 1);
+    for release in [
+        s.release("r", "bob", "ask:7"),
+        s.release_at("r", "bob", "ask:7", 160),
+    ] {
+        assert!(matches!(release, Err(crate::domain::Error::NotFound(_))));
+    }
+    assert_eq!(lease_rows(&s), 1, "the lease is the record of the lapse");
+}
+
+#[test]
+fn a_release_that_finds_the_claim_removes_its_lease_with_it() {
+    let s = store();
+    take(&s, ("r", "bob", "ask:7"), 100, 0);
+    assert_eq!(lease_rows(&s), 1);
+    s.release("r", "bob", "ask:7").unwrap();
+    assert_eq!(lease_rows(&s), 0);
+}
