@@ -252,29 +252,30 @@ fn first_post_unread_is_zero_when_a_hook_digest_showed_the_room_though_messages_
 // ---- #2349: two pairs can make one room name, so the record, not the name, says who a dm is between ----
 
 #[test]
-fn a_dm_never_lands_in_a_room_recorded_for_another_recipient() {
+fn pairs_that_joined_alike_before_the_hash_each_get_their_own_room() {
     let g = open();
-    // `b.c.b` with `c.b`, and `b.c.b` with `b.c`, both make `dm.b.c.b.c.b`
+    // `b.c.b` with `c.b`, and `b.c.b` with `b.c`, both made `dm.b.c.b.c.b` before the hashed name
     let (me, first, second) = (Principal::unattributed("b.c.b"), "c.b", "b.c");
-    assert_eq!(
-        crate::domain::dm_room(&me.member, first),
-        crate::domain::dm_room(&me.member, second)
-    );
-    let (room, _) = g.dm(&me, first, "for the first", None).unwrap();
-    let err = g.dm(&me, second, "for the second", None).unwrap_err();
-    assert_eq!(rule_of(err), "dm-members");
-    // the first recipient does not get it, and the second gets no seat in a room it cannot read
+    let (room1, _) = g.dm(&me, first, "for the first", None).unwrap();
+    let (room2, _) = g.dm(&me, second, "for the second", None).unwrap();
+    assert_ne!(room1, room2);
     let first = Principal::unattributed(first);
-    let got = g.read(&first, &room, false).unwrap();
+    let got = g.read(&first, &room1, false).unwrap();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].body, "for the first");
-    assert!(g.who(&me, &room).unwrap().iter().all(|m| m.name != second));
+    assert_eq!(
+        rule_of(g.read(&first, &room2, false).unwrap_err()),
+        "dm-members"
+    );
 }
 
 #[test]
-fn a_refused_collision_is_on_the_refusal_record_and_changes_no_pair() {
+fn a_room_recorded_for_another_pair_still_refuses_a_dm() {
     let g = open();
-    g.dm(&Principal::unattributed("a.b"), "c", "x", None)
+    // a forged or colliding record on the very name this pair maps to
+    let room = crate::domain::dm_room("a", "b.c");
+    g.store
+        .policy_set(&format!("dm:{room}"), Some("x,y"), 1)
         .unwrap();
     let a = Principal::unattributed("a");
     assert_eq!(
@@ -283,8 +284,11 @@ fn a_refused_collision_is_on_the_refusal_record_and_changes_no_pair() {
     );
     assert_eq!(g.store.refusal_rules_since("a", 0).unwrap(), ["dm-members"]);
     assert_eq!(
-        g.store.policy_get("dm:dm.a.b.c").unwrap().as_deref(),
-        Some("a.b,c")
+        g.store
+            .policy_get(&format!("dm:{room}"))
+            .unwrap()
+            .as_deref(),
+        Some("x,y")
     );
 }
 
@@ -303,8 +307,9 @@ fn the_look_for_a_pair_record_and_its_write_are_one_transaction() {
     let rival = open_at(100);
     let rival_result = Rc::new(std::cell::RefCell::new(None));
     let seen = rival_result.clone();
+    let pair_key = format!("dm:{}", crate::domain::dm_room("a.b", "c"));
     *g.store.before_policy_set.borrow_mut() = Some(Box::new(move |k| {
-        if k == "dm:dm.a.b.c" {
+        if k == pair_key {
             *seen.borrow_mut() = Some(rival.policy_set(k, Some("a,b.c"), 1));
         }
     }));
