@@ -258,7 +258,45 @@ pub fn ensure_encrypted(path: &Path, key: &Key) -> Result<Outcome> {
 /// rename that put the encrypted file in its place. Best effort: a file system that cannot flush a directory must not
 /// stop the store from opening.
 fn flush_names(dir: &File) {
+    #[cfg(test)]
+    synced::note_dir();
     let _ = dir.sync_all();
+}
+
+/// Put the contents of the file at `path` on disk, so a rename of it cannot reach the disk before them (#2568).
+fn flush_file(path: &Path) -> Result<()> {
+    #[cfg(test)]
+    synced::note_file(path);
+    File::open(path)
+        .and_then(|f| f.sync_all())
+        .map_err(|e| io("flushing the copy of the backup", e))
+}
+
+/// A test seam: what was flushed, in this thread.
+#[cfg(test)]
+pub(crate) mod synced {
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+
+    thread_local! {
+        static LOG: RefCell<(Vec<PathBuf>, usize)> = const { RefCell::new((Vec::new(), 0)) };
+    }
+
+    pub(super) fn note_file(p: &Path) {
+        LOG.with(|l| l.borrow_mut().0.push(p.to_path_buf()));
+    }
+    pub(super) fn note_dir() {
+        LOG.with(|l| l.borrow_mut().1 += 1);
+    }
+    pub(crate) fn clear() {
+        LOG.with(|l| *l.borrow_mut() = (Vec::new(), 0));
+    }
+    pub(crate) fn files() -> Vec<PathBuf> {
+        LOG.with(|l| l.borrow().0.clone())
+    }
+    pub(crate) fn dirs() -> usize {
+        LOG.with(|l| l.borrow().1)
+    }
 }
 
 /// How many times a copy is made again because another process wrote to the plaintext between the copy and the lock
@@ -811,6 +849,8 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<Replaced> {
     let outcome = (|| -> Result<Replaced> {
         std::fs::copy(backup, &restoring).map_err(|e| io("reading the backup", e))?;
         check_opens(&restoring, key)?;
+        // the contents reach the disk before the rename that gives them the store's name (#2568)
+        flush_file(&restoring)?;
         // `_held` keeps everyone else off the replaced store until the backup is in place
         let (replaced, _held, made) = if db.exists() {
             set_aside(db, key)?
@@ -831,6 +871,7 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<Replaced> {
             unlink(made.as_slice());
             io("putting the backup in place", e)
         })?;
+        flush_names(&lock);
         Ok(replaced)
     })();
     if outcome.is_err() {
@@ -861,6 +902,8 @@ pub fn restore_backup_onto_nothing(
     let outcome = (|| -> Result<()> {
         std::fs::copy(backup, &restoring).map_err(|e| io("reading the backup", e))?;
         check_opens(&restoring, key)?;
+        // the contents reach the disk before the rename that gives them the store's name (#2568)
+        flush_file(&restoring)?;
         if std::fs::symlink_metadata(db).is_ok() {
             return Err(not_restored(
                 "restoring the store: nothing was restored: something is at the store's name now; restore is not used to replace a store",

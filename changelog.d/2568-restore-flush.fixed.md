@@ -1,0 +1,1 @@
+- admin restore: the copy of the backup is flushed to disk before it is renamed to the store's name, and the directory is flushed after the rename, so a power loss just after a restore reports success cannot leave the store's name holding an empty or short file (#2568).
