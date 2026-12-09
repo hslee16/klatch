@@ -232,10 +232,7 @@ pub(crate) fn record<S: Store>(
             now,
         )
     })?;
-    if !took {
-        return Ok(false);
-    }
-    Ok(true)
+    Ok(took)
 }
 
 #[cfg(test)]
