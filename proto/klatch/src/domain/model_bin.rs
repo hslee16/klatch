@@ -13,8 +13,8 @@ use super::text::shown;
 const COMMAND: &str = "klatch";
 
 /// How `exe` is named in model-facing text. Pure over its inputs (`home` is the HOME of the process, `path_var` its
-/// PATH), so it spawns nothing. A PATH entry that is not an absolute directory is skipped: it would resolve against
-/// the working directory, not to a fixed binary.
+/// PATH), so it spawns nothing. The first executable `klatch` on PATH decides: the bare name
+/// is used only when that one is `exe` (a relative entry never is, it resolves against the working directory).
 pub fn model_bin(exe: &Path, home: Option<&Path>, path_var: Option<&OsStr>) -> String {
     if on_path(exe, path_var) {
         return COMMAND.to_string();
@@ -27,8 +27,10 @@ pub fn model_bin(exe: &Path, home: Option<&Path>, path_var: Option<&OsStr>) -> S
     shown(exe.to_string_lossy())
 }
 
-/// Whether the name `klatch` resolves, in an absolute PATH directory, to the same file as `exe` (compared
-/// canonicalized, so a symlink to the binary counts).
+/// Whether the name `klatch` resolves to the same file as `exe` (compared canonicalized, so a symlink to the binary
+/// counts). A shell runs the FIRST executable `klatch` on PATH, so only that entry decides (#2391): an earlier
+/// directory holding a different `klatch` shadows this one. A relative or empty entry is searched in order too (the
+/// shell would run it) but is never this binary, since it resolves against the working directory.
 fn on_path(exe: &Path, path_var: Option<&OsStr>) -> bool {
     let Some(path_var) = path_var else {
         return false;
@@ -36,9 +38,33 @@ fn on_path(exe: &Path, path_var: Option<&OsStr>) -> bool {
     let Ok(exe) = exe.canonicalize() else {
         return false;
     };
-    std::env::split_paths(path_var)
-        .filter(|dir| dir.is_absolute())
-        .any(|dir| dir.join(COMMAND).canonicalize().is_ok_and(|c| c == exe))
+    for dir in std::env::split_paths(path_var) {
+        let candidate = dir.join(COMMAND);
+        if !is_executable_file(&candidate) {
+            continue;
+        }
+        return dir.is_absolute() && candidate.canonicalize().is_ok_and(|c| c == exe);
+    }
+    false
+}
+
+/// Whether `p` is a regular file the shell would run.
+fn is_executable_file(p: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(p) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
 }
 
 /// [`model_bin`] for the running process: `current_exe`, the `HOME` and `PATH` environment variables.
@@ -67,6 +93,51 @@ mod tests {
     fn touch(p: &Path) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, b"x").unwrap();
+        make_executable(p);
+    }
+
+    fn make_executable(p: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn an_earlier_different_klatch_shadows_this_one() {
+        let (_t, d) = scratch("shadow");
+        let exe = d.join("mine").join(COMMAND);
+        touch(&exe);
+        touch(&d.join("first").join(COMMAND));
+        let path = std::env::join_paths([d.join("first"), d.join("mine")]).unwrap();
+        assert_eq!(model_bin(&exe, None, Some(&path)), exe.to_string_lossy());
+        // the same two directories the other way round: this binary runs first, so the bare name is right
+        let path = std::env::join_paths([d.join("mine"), d.join("first")]).unwrap();
+        assert_eq!(model_bin(&exe, None, Some(&path)), "klatch");
+    }
+
+    #[test]
+    fn an_earlier_relative_klatch_shadows_this_one() {
+        let (_t, d) = scratch("relshadow");
+        let exe = d.join("mine").join(COMMAND);
+        touch(&exe);
+        let rel = pathdiff(&d.join("other"));
+        touch(&d.join("other").join(COMMAND));
+        let path = std::env::join_paths([PathBuf::from(rel), d.join("mine")]).unwrap();
+        assert_eq!(model_bin(&exe, None, Some(&path)), exe.to_string_lossy());
+    }
+
+    #[test]
+    fn a_non_executable_klatch_does_not_shadow() {
+        let (_t, d) = scratch("noexec");
+        let exe = d.join("mine").join(COMMAND);
+        touch(&exe);
+        touch(&d.join("first").join(COMMAND));
+        std::fs::set_permissions(
+            d.join("first").join(COMMAND),
+            std::os::unix::fs::PermissionsExt::from_mode(0o644),
+        )
+        .unwrap();
+        let path = std::env::join_paths([d.join("first"), d.join("mine")]).unwrap();
+        assert_eq!(model_bin(&exe, None, Some(&path)), "klatch");
     }
 
     fn assert_clean(t: &str) {
