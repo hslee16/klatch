@@ -352,6 +352,19 @@ class HttpClient(unittest.TestCase):
         c.subscribe("lobby", 0)
         self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 0}])
 
+    def test_a_subscribe_beyond_the_room_head_resubscribes_from_the_head(self):
+        c = self.connect()
+        c.subscribe("lobby", 1000)
+        self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 0}])
+
+    def test_a_subscribe_inside_the_room_head_keeps_its_from_seq(self):
+        c = self.connect()
+        self.server.say("lobby", "one")
+        self.server.say("lobby", "two")
+        c.subscribe("lobby", 1)
+        self.assertEqual(c.next_message(timeout=WAIT)["body"], "two")
+        self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 2}])
+
     def test_a_subscribe_answered_with_an_error_is_not_resubscribed(self):
         c = self.connect()
         self.server.refuses = lambda f: f["params"].get("room") == "bad"

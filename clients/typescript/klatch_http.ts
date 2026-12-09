@@ -258,12 +258,15 @@ export class HttpTransport {
     this.onSendError(e, id);
   }
 
-  /** The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473). */
+  /** The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473). A from_seq beyond the head the gateway answers with is the head (#2648). */
   private noteAnswer(f: any) {
     const a = this.asked.get(f.id);
     if (a !== undefined) {
       this.asked.delete(f.id);
-      if (f.ok === true) this.subs.set(a.room, a.fromSeq);
+      if (f.ok === true) {
+        const head = f.result?.head;
+        this.subs.set(a.room, typeof head === "number" ? Math.min(a.fromSeq, head) : a.fromSeq);
+      }
     }
     const l = this.leaving.get(f.id);
     if (l === undefined) return;

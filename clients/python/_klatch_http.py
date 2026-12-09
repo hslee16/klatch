@@ -200,12 +200,18 @@ class _HttpTransport:
                 self._leaving.pop(frame.get("id"), None)
 
     def _note_answer(self, frame):
-        """The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473)."""
+        """The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473). A `from_seq` beyond the
+        head the gateway answers with is the head, as the gateway reads it (#2648): resuming from the number asked would skip
+        what is posted while the stream is down."""
         with self._lock:
             asked = self._asked.pop(frame.get("id"), None)
             ok = frame.get("ok") is True
             if asked is not None and ok:
-                self._subs[asked[0]] = asked[1]
+                head = (frame.get("result") or {}).get("head")
+                from_seq = asked[1]
+                if isinstance(head, int) and not isinstance(head, bool) and isinstance(from_seq, int):
+                    from_seq = min(from_seq, head)
+                self._subs[asked[0]] = from_seq
             leaving = self._leaving.pop(frame.get("id"), None)
             if leaving is not None and ok:
                 room, before = leaving
