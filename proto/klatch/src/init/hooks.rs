@@ -160,7 +160,9 @@ pub fn hook_program(command: &str) -> &str {
     }
 }
 
-/// The klatch binary the hooks in the project and user settings run: the first program that exists. Read only.
+/// The klatch binary the hooks in the project and user settings run, if it passes `vetted_klatch` (#2357): the first
+/// program that does. Read only. The result is the vetted file with its links resolved, so a link swapped in after
+/// the check cannot change what is named.
 pub fn installed_binary(project_dir: &Path, home: Option<&Path>) -> Option<PathBuf> {
     let mut files = vec![project_dir.join(".claude").join("settings.local.json")];
     files.extend(home.map(|h| h.join(".claude").join("settings.json")));
@@ -168,9 +170,40 @@ pub fn installed_binary(project_dir: &Path, home: Option<&Path>) -> Option<PathB
         let value: Value = serde_json::from_str(&read_settings_text(file).ok()?).ok()?;
         installed_hooks(&value)
             .iter()
-            .map(|(_, cmd, _)| PathBuf::from(hook_program(cmd)))
-            .find(|program| program.is_file())
+            .find_map(|(_, cmd, _)| vetted_klatch(Path::new(hook_program(cmd)), project_dir))
     })
+}
+
+/// The path a failure note may tell a caller to run, or none. The project's settings are repository content, so a
+/// program they name is only named when it is (owner decision of 2026-12-08 on #2357): absolute, named `klatch`
+/// (as written and where its links end), a regular file, not writable by its group or by anyone, and outside the
+/// project (where its links end). Anything else, including a missing path, is refused without a word. The checks
+/// look at the resolved file by metadata, never open it (a FIFO would block), and the answer is that resolved path.
+/// Nothing is run here; a file swapped between this check and the caller's use is not something a note can prevent.
+fn vetted_klatch(program: &Path, project_dir: &Path) -> Option<PathBuf> {
+    if !program.is_absolute() || program.file_name()? != "klatch" {
+        return None;
+    }
+    let resolved = std::fs::canonicalize(program).ok()?;
+    if resolved.file_name()? != "klatch"
+        || resolved.starts_with(std::fs::canonicalize(project_dir).ok()?)
+    {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(&resolved).ok()?;
+    (meta.is_file() && !group_or_world_writable(&meta)).then_some(resolved)
+}
+
+#[cfg(unix)]
+fn group_or_world_writable(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o022 != 0
+}
+
+/// Without Unix modes nothing can be shown safe, so nothing is.
+#[cfg(not(unix))]
+fn group_or_world_writable(_: &std::fs::Metadata) -> bool {
+    true
 }
 
 /// A line telling a caller which klatch is the installed one when the binary that ran (`exe`) is another, for a
