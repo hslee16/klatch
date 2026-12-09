@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -245,6 +246,30 @@ class LauncherStateTests(unittest.TestCase):
         self.assertIn("watch:gh", r.stdout)
         self.assertIn("90 s", r.stdout)
         self.assertIn("run gh-watch ensure again", r.stdout)
+
+    def test_ensure_wait_is_not_ended_by_a_title_that_says_watcher_claim(self):
+        """#2534: the wait for the claim verdict matches the receiver's own fixed lines, not free text from GitHub."""
+        fake = os.path.join(self.t, "klatch")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\nsleep 3\necho "Error: refused: watch:gh is claimed by o for another 5s" >&2\nexit 1\n')
+        os.chmod(fake, 0o755)
+        home = os.path.join(self.t, "khome")
+        os.mkdir(home)
+        env = {"PATH": self.bin + ":/usr/bin:/bin", "HOME": self.t, "TMPDIR": self.t, "KLATCH_HOME": home}
+        log = os.path.join(self.state, "gh-watch.log")
+
+        def event_line():
+            time.sleep(1)
+            with open(log, "a") as f:
+                f.write("2026-12-09T00:00:00Z INFO pull_request #1 opened: a watcher claim title\n")
+
+        t = threading.Thread(target=event_line)
+        t.start()
+        r = subprocess.run([LAUNCHER, "ensure", "--out-dir", self.state, "--port", str(self.port), "--klatch-bin", fake,
+                            "--as-member", "m", "--room", "r"], env=env, capture_output=True, text=True, timeout=60)
+        t.join()
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("receiver: down", r.stdout)
 
     def test_ensure_reports_other_failures_from_serve_out(self):
         env = {"PATH": self.bin + ":/usr/bin:/bin", "HOME": self.t, "TMPDIR": self.t}

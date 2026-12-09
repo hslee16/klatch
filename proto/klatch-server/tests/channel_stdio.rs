@@ -156,6 +156,14 @@ impl Server {
     }
 }
 
+/// A failing test drops its server: end and reap this child, and only this one (#2496).
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 fn join_lobby(server: &mut Server) {
     let r = server.call("klatch_join", json!({"room": "lobby"}));
     assert_ne!(r["isError"], json!(true), "{r}");
@@ -374,4 +382,25 @@ fn an_unknown_subcommand_is_refused() {
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
+}
+
+/// Whether a process with this id still exists (`kill -0`).
+fn alive(pid: u32) -> bool {
+    Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+#[test]
+fn a_dropped_server_does_not_outlive_its_test_even_with_its_input_open() {
+    // A failing test drops its Server; a child that does not see end of input (hung, or held) must still end (#2496).
+    let home = Home::new();
+    let mut s = Server::start(&home.0, "dropper");
+    let pid = s.child.id();
+    std::mem::forget(s.stdin.take());
+    drop(s);
+    assert!(!alive(pid), "the server child {pid} was left running");
 }
