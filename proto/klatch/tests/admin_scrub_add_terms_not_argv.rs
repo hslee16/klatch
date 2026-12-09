@@ -79,3 +79,46 @@ fn a_term_that_runs_past_the_line_limit_is_refused_without_being_kept() {
     assert!(!r.text.contains("zzzzzz"), "{}", r.text);
     assert!(!listed(&h).contains("zzzz"), "a rule was added");
 }
+
+/// A term that cannot be read is refused as a scrub term, not as a "wrong passphrase" (#2570), and what was read is not
+/// printed. The refusal comes after the passphrase was accepted.
+fn assert_refused_as_a_term(h: &Home, r: &PtyRun, piece: &str) {
+    assert!(!r.ok(), "{}", r.text);
+    assert_has(&r.text, &["the scrub term", "nothing was changed"]);
+    assert!(!r.text.contains("wrong passphrase"), "{}", r.text);
+    assert!(!r.text.contains(piece), "echoed the term:\n{}", r.text);
+    assert!(!listed(h).contains(piece), "a rule was added");
+}
+
+/// A term whose last byte is not UTF-8.
+const NOT_UTF8: &[u8] = b"quokka-zq7731 \xff";
+
+#[test]
+fn a_term_on_standard_input_that_is_not_utf8_is_refused_as_a_scrub_term() {
+    let h = Home::new();
+    h.set_passphrase();
+    let r = run_on_pty_piped_bytes(admin_cmd(&h, &["scrub-add", "n"]), &[PASS], NOT_UTF8);
+    assert_refused_as_a_term(&h, &r, "quokka");
+}
+
+#[test]
+fn a_term_typed_at_the_terminal_that_is_not_utf8_is_refused_as_a_scrub_term() {
+    let h = Home::new();
+    h.set_passphrase();
+    let r = run_on_pty_bytes(
+        admin_cmd(&h, &["scrub-add", "n"]),
+        &[PASS.as_bytes(), NOT_UTF8],
+    );
+    assert_refused_as_a_term(&h, &r, "quokka");
+}
+
+/// Linux only: macOS keeps at most 1024 bytes of a typed line, so an over-long one never reaches the reader there.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_term_typed_at_the_terminal_past_the_line_limit_is_refused_as_a_scrub_term() {
+    let h = Home::new();
+    h.set_passphrase();
+    let long = "z".repeat(2000);
+    let r = run_on_pty(admin_cmd(&h, &["scrub-add", "n"]), &[PASS, &long]);
+    assert_refused_as_a_term(&h, &r, "zzzzzz");
+}
