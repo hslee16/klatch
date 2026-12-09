@@ -203,6 +203,7 @@ kill_tree() { local c; for c in $(pgrep -P "$1" 2> /dev/null); do kill -9 "$c" 2
 # trap writes, or a loop shell that is gone. A stop in progress is not a failure to report. $$ is the loop shell in a child too
 stop_file="$state/stop.$$" call_file="$state/kpid.$$"
 stop_wanted() { [ -e "$stop_file" ] || ! kill -0 "$$" 2> /dev/null; }
+rm -f "$stop_file" "$call_file" # left by a killed run that had our pid
 
 # a klatch call that cannot hang the supervisor: output in kout; 0 ok, 1 failed, 124 killed after GHWS_KLATCH_TIMEOUT_SECS
 kout=""
@@ -424,8 +425,8 @@ if [ "$(sh -c 'kill -TERM $$ 2> /dev/null; echo ignored')" = ignored ]; then
   echo "gh-watch-supervise: warning: SIGTERM is ignored in this shell and could not be reset (no perl); stop it with kill -9 (#2169)" >&2
 fi
 take_lock || die "another supervisor is running on $state (pid $(readlink "$lock" 2> /dev/null))"
-# a new run starts without old evidence; the claim and the pid decide again (and a killed run's file with our pid goes too)
-rm -f "$state/crash" "$state/held" "$state/said" "$stop_file" "$call_file"
+# a new run starts without old evidence; the claim and the pid decide again
+rm -f "$state/crash" "$state/held" "$state/said"
 # shellcheck disable=SC2329 # called from the trap
 on_stop() {
   local k=""

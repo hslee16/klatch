@@ -265,6 +265,11 @@ export GHWS_KLATCH_TIMEOUT_SECS
 t0=$SECONDS; tick; took=$((SECONDS - t0))
 if [ "$took" -lt 10 ] && [ "$(ensures)" -eq 0 ] && log_has 'klatch call timed out after 1 s'; then ok "klatch stuck that hangs is killed after the timeout too"; else bad "stuck hang: took=${took}s ensures=$(ensures) $(log)"; fi
 
+# a stop file left by a killed run whose pid this process got again must not silence a pass (#2588). exec keeps the pid
+newworld; pid_alive; claim_live 60; mkdir -p "$st"
+sh -c ': > "$1/stop.$$"; shift; exec "$@"' _ "$st" "$sup" --once "${args[@]}" > "$fake/out" 2>&1
+if [ -e "$st/held" ]; then ok "a stop file left under the same pid is cleared when a run starts"; else bad "stale stop file: state=$(ls "$st") out=$(cat "$fake/out")"; fi
+
 # ---- stuck evidence works after a restart too, whatever the poll interval ----
 newworld; pid_alive; claim_live 60; tick; pid_dead; claim_live 30; at 100010; claim_none; at 100090
 claim_live 90; at 100100
