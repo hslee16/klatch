@@ -53,6 +53,12 @@ if run_gate "--test properties"; then bad "the gate passed although a property f
   if grep -q "FAILED at step" "$work/out" && grep -q "HEGEL_SEED=$want_seed" "$work/out" && grep -q "reproduce_failure" "$work/out"; then ok "a failing property prints the seed to replay it (derived from the commit) and mentions the blob"; else bad "replay hint: $(cat "$work/out")"; fi
 fi
 
+# #2629: the gate caps test threads and cargo jobs by default; KLATCH_FULL_SPEED=1 restores the plain commands
+run_gate "--test properties" > /dev/null
+if grep -q "nextest run --workspace --locked --test-threads [0-9]" "$work/log" && grep -q "test --workspace --doc --locked -- --test-threads=[0-9]" "$work/log" && grep -q -- "--test crypto -- --test-threads=[0-9]" "$work/log"; then ok "the gate passes a test thread cap to nextest, the doctests and the property tests (#2629)"; else bad "thread cap missing: $(cat "$work/log")"; fi
+KLATCH_FULL_SPEED=1 run_gate "--test properties" > /dev/null
+if ! grep -q -- "--test-threads" "$work/log" && grep -q "^nextest run --workspace --locked | " "$work/log"; then ok "KLATCH_FULL_SPEED=1 runs the gate's cargo commands without a thread cap (#2629)"; else bad "full speed log: $(cat "$work/log")"; fi
+
 # #1471: the coordbench tests are a gate step of their own; a failing runner fails the gate there, a passing one lets it pass
 if GATE_COORDBENCH_RUNNER="$work/cb-bad.py" run_gate ""; then bad "the gate passed although the coordbench runner failed"; else
   if grep -q "FAILED at step 12: coordbench tests" "$work/out" && grep -q "stub coordbench failure" "$work/out" && ! grep -q "GATE PASSED" "$work/out"; then ok "a failing coordbench runner fails the gate at step 12 and shows its output (#1471)"; else bad "coordbench step: $(tail -n 12 "$work/out")"; fi
