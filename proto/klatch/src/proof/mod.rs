@@ -63,8 +63,11 @@ pub enum ProofError {
     NoTerminal,
     /// The read was stopped (end of input or Ctrl-C).
     Aborted,
-    /// Too many wrong attempts: wait this many seconds.
+    /// Too many wrong attempts on one terminal, whose count passphrases and recovery codes share: wait this many
+    /// seconds.
     Locked(i64),
+    /// The wait of the file limit of `recover` and `restore`, where only recovery codes are tried (#2569).
+    LockedRecovery(i64),
     /// A wrong or empty passphrase.
     Wrong,
     /// A recovery code that was refused: the same text whatever was wrong with it (#2551).
@@ -92,7 +95,10 @@ impl std::fmt::Display for ProofError {
             ),
             ProofError::Aborted => write!(f, "no passphrase was entered; nothing was done"),
             ProofError::Locked(s) => {
-                write!(f, "too many wrong passphrases; try again in {s} seconds")
+                write!(f, "too many wrong attempts; try again in {s} seconds")
+            }
+            ProofError::LockedRecovery(s) => {
+                write!(f, "too many recovery attempts; try again in {s} seconds")
             }
             ProofError::Wrong => write!(f, "wrong passphrase; nothing was done"),
             ProofError::WrongCode => write!(f, "wrong recovery code; nothing was done"),
@@ -537,12 +543,12 @@ fn note_if_wrong(
     proved
 }
 
-/// Charge one attempt to the file limit of a store that cannot be read; a wait not over is `Locked`.
+/// Charge one attempt to the file limit of a store that cannot be read; a wait not over is `LockedRecovery`.
 fn charge_file_limit(db: &std::path::Path) -> Result<(), ProofError> {
     use filelimit::Charge;
     let now = crate::member::now();
     filelimit::charge(db, now).map_err(|c| match c {
-        Charge::Wait(s) => ProofError::Locked(s),
+        Charge::Wait(s) => ProofError::LockedRecovery(s),
         Charge::Io(e) => ProofError::Store(format!(
             "cannot keep the count of recovery attempts, so none is allowed: {e}"
         )),

@@ -5,7 +5,7 @@ admin passphrase to approve `admin pause [store <HOME>/rooms.db]`:
 Error: wrong passphrase; nothing was done
 admin passphrase to approve `admin pause [store <HOME>/rooms.db]`: 
 Error: wrong passphrase; nothing was done
-Error: too many wrong passphrases; try again in <N> seconds
+Error: too many wrong attempts; try again in <N> seconds
 (ended: refused)
 
 ### a terminal of its own is not locked by that

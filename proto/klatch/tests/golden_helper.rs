@@ -66,8 +66,8 @@ fn a_changed_golden_fails_with_a_readable_diff_and_a_missing_one_says_how_to_wri
 fn the_wait_of_a_lockout_is_scrubbed_in_text_and_in_audit_rows() {
     let s = Scrub::new();
     assert_eq!(
-        s.apply("too many wrong passphrases; try again in 28 seconds\n"),
-        "too many wrong passphrases; try again in <N> seconds\n"
+        s.apply("too many wrong attempts; try again in 28 seconds\n"),
+        "too many wrong attempts; try again in <N> seconds\n"
     );
     assert_eq!(
         s.apply("proof-locked wait 28s terminal=ttys001/s9\n"),

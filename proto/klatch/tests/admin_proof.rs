@@ -209,7 +209,7 @@ fn three_wrong_passphrases_lock_even_the_right_one_out_for_a_while() {
     let h = Home::new();
     h.set_passphrase();
     let r = repeated_on_one_pty(admin_cmd(&h, &["pause"]), 4, &[WRONG, WRONG, WRONG, PASS]);
-    assert_has(&r.text, &["too many wrong passphrases"]);
+    assert_has(&r.text, &["too many wrong attempts"]);
     assert_eq!(
         r.text.matches("admin passphrase to approve").count(),
         3,
@@ -244,7 +244,7 @@ fn the_lock_holds_when_the_same_terminal_is_reached_through_dev_tty() {
         sh.current_dir(d);
     }
     let r = run_on_pty(sh, &[WRONG, WRONG, WRONG, PASS]);
-    assert_has(&r.text, &["too many wrong passphrases"]);
+    assert_has(&r.text, &["too many wrong attempts"]);
     assert_eq!(
         r.text.matches("admin passphrase to approve").count(),
         3,
@@ -330,7 +330,7 @@ fn a_pty_of_its_own_gets_its_own_failure_count_and_cannot_lock_another_terminal(
     h.set_passphrase();
     // an agent's pty fails three times and is locked
     let r = repeated_on_one_pty(admin_cmd(&h, &["resume"]), 4, &[WRONG, WRONG, WRONG]);
-    assert_has(&r.text, &["too many wrong passphrases"]);
+    assert_has(&r.text, &["too many wrong attempts"]);
     // the human's terminal (another pty) is asked and its passphrase is accepted
     let r = run_on_pty(admin_cmd(&h, &["resume"]), &[PASS]);
     assert!(
