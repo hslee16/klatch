@@ -10,6 +10,8 @@ use anyhow::{Context, Result, bail};
 mod attr_tests;
 #[cfg(test)]
 mod edge_tests;
+#[cfg(test)]
+mod git_read_tests;
 
 /// FNV-1a, a hash that is the same on every run and platform (a scope id must be).
 pub(crate) fn fnv1a(text: &str) -> u64 {
@@ -35,6 +37,35 @@ pub(crate) fn scope_for_dir(dir: &str) -> Option<String> {
     crate::domain::valid_scope(&scope).then_some(scope)
 }
 
+/// The most a `.git` pointer or a `commondir` file may hold (#2393); real ones are a path of a line.
+const MAX_GIT_POINTER_BYTES: u64 = 4096;
+
+/// The text of a small regular file, or `None` (the caller then treats it as absent, and no path is printed, so
+/// nothing here can echo one raw; use `shown_path` if a message is ever added). A FIFO, device, symlink or directory
+/// is refused without blocking: the file is opened non-blocking and without following a link, and the opened handle,
+/// not the name, is checked to be a regular file (so a swap after a stat is caught). One byte over the cap is read so
+/// a file that grew, or an oversized one, is refused rather than truncated into a different path.
+fn read_small(path: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+    }
+    let file = opts.open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_GIT_POINTER_BYTES {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(MAX_GIT_POINTER_BYTES + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() as u64 <= MAX_GIT_POINTER_BYTES).then_some(text)
+}
+
 /// The git directory every worktree of the repository containing `base` shares, if `base` is in one. Read from the
 /// files git lays out (no git process is run, so nothing in the directory can execute): walk up to the first `.git`;
 /// a directory is the common directory itself; a file says `gitdir: <path>` (a linked worktree or a submodule), and
@@ -51,15 +82,15 @@ fn git_common_dir(base: &std::path::Path) -> Option<std::path::PathBuf> {
         if !meta.is_file() {
             return None;
         }
-        let text = std::fs::read_to_string(&dot_git).ok()?;
+        let text = read_small(&dot_git)?;
         let target = text.lines().next()?.trim().strip_prefix("gitdir:")?.trim();
         if target.is_empty() {
             return None;
         }
         let gitdir = std::fs::canonicalize(dir.join(target)).ok()?;
-        return match std::fs::read_to_string(gitdir.join("commondir")) {
-            Ok(rel) => std::fs::canonicalize(gitdir.join(rel.trim())).ok(),
-            Err(_) => Some(gitdir),
+        return match read_small(&gitdir.join("commondir")) {
+            Some(rel) => std::fs::canonicalize(gitdir.join(rel.trim())).ok(),
+            None => Some(gitdir),
         };
     }
     None
