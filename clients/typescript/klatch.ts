@@ -101,7 +101,7 @@ export class Client {
   private pendingMessages: Message[] = [];
   private caughtUp = new Map<string, Frame>(); // room -> its latest caught_up frame, the latest to arrive last
   private replaying = new Set<string>(); // rooms subscribed whose caught_up has not arrived
-  private ended = new Set<string>(); // rooms a refusal naming them ended, until subscribed or unsubscribed again (#2468)
+  private endedRoomSet = new Set<string>(); // rooms a refusal naming them ended, until subscribed or unsubscribed again (#2468)
   private endedReplaying = new Set<string>(); // those of them that were still replaying: they never caught up
   private exited: Promise<number>;
 
@@ -311,18 +311,18 @@ export class Client {
     if (this.inFlight.size === 0 && this.watchers.size === 0) this.unseen.push(frame);
     if (typeof frame.room === "string") {
       if (this.replaying.delete(frame.room)) this.endedReplaying.add(frame.room);
-      this.ended.add(frame.room);
+      this.endedRoomSet.add(frame.room);
     }
   }
 
   /** The rooms whose stream the gateway ended with a refusal naming them (#2468), sorted, until `subscribe` or
    * `unsubscribe` of that room. `collect` stops waiting for them, and returns no `caughtUp` while one never caught up. */
   endedRooms(): string[] {
-    return [...this.ended].sort();
+    return [...this.endedRoomSet].sort();
   }
 
   private forgetEnded(room: string) {
-    this.ended.delete(room);
+    this.endedRoomSet.delete(room);
     this.endedReplaying.delete(room);
   }
 
