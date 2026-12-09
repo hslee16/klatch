@@ -17,10 +17,11 @@ impl<S: Store> Gateway<S> {
     pub(super) fn digest_messages(
         &self,
         who: &Principal,
-        room: &str,
+        asks: &RoomAsks,
         now: i64,
     ) -> Result<(Vec<Message>, Hidden)> {
-        self.sweep_ask_routes(room);
+        let room = asks.room;
+        self.sweep_ask_routes_in(asks);
         let messages = self.store.hook_read(Seat::new(room, &who.member), now)?;
         let outside = self.hidden_count(who, room, messages.clone())?;
         let messages = self.in_view(who, room, messages)?;
@@ -29,7 +30,7 @@ impl<S: Store> Gateway<S> {
             return Ok((messages, outside));
         }
         // a mute holds back what is not addressed to the member; an ask routed to it is addressed (#1407)
-        let routed = self.routed_asks(room, &who.member)?;
+        let routed = self.routed_asks_in(asks, &who.member)?;
         Ok((
             messages
                 .into_iter()
@@ -46,11 +47,11 @@ impl<S: Store> Gateway<S> {
     pub(super) fn addressed_seqs(
         &self,
         who: &Principal,
-        room: &str,
+        asks: &RoomAsks,
         messages: &[Message],
     ) -> Result<Vec<i64>> {
-        let dm = self.dm_pair(room)?.is_some();
-        let routed = self.routed_asks(room, &who.member)?;
+        let dm = self.dm_pair(asks.room)?.is_some();
+        let routed = self.routed_asks_in(asks, &who.member)?;
         Ok(messages
             .iter()
             .filter(|m| {
@@ -64,8 +65,9 @@ impl<S: Store> Gateway<S> {
 
     /// The stop-waiting notes derived from the room as it is now (#789): see `domain::derived_asks_notes`. Nothing is
     /// stored, so the same lines come at every digest while the condition holds. A room with no open ask has none.
-    pub(super) fn asks_notes(&self, room: &str, me: &str, now: i64) -> Result<Vec<String>> {
-        let asks = self.store.open_asks(room, now)?;
+    pub(super) fn asks_notes(&self, open: &RoomAsks, me: &str, now: i64) -> Result<Vec<String>> {
+        let room = open.room;
+        let asks = open.get(&self.store)?;
         if asks.is_empty() {
             return Ok(Vec::new());
         }
@@ -77,12 +79,12 @@ impl<S: Store> Gateway<S> {
             (head - window).max(0),
             crate::domain::SERVED_WINDOW,
         )?);
-        let served = crate::domain::served_by(&recent, (&asks, &claims), (me, now));
+        let served = crate::domain::served_by(&recent, (asks, &claims), (me, now));
         let members = self.store.members(room)?;
         let exited = self.exited_askers(&served, &members, now)?;
         Ok(crate::domain::derived_asks_notes(
             &crate::domain::AsksView {
-                asks: &asks,
+                asks,
                 claims: &claims,
                 served: &served,
                 members: &members,
@@ -140,10 +142,12 @@ impl<S: Store> Gateway<S> {
     /// The digest of one room the guard allows: its messages, claim changes, asks and notices.
     fn digest_room(&self, walk: Walk, room: String) -> Result<RoomDigest> {
         let Walk { who, backlog, now } = walk;
-        let (messages, outside_view) = self.digest_messages(who, &room, now)?;
-        let addressed = self.addressed_seqs(who, &room, &messages)?;
+        // the room's open asks are read once, the first time any of the steps below needs them (#2562)
+        let open = RoomAsks::new(&room, now);
+        let (messages, outside_view) = self.digest_messages(who, &open, now)?;
+        let addressed = self.addressed_seqs(who, &open, &messages)?;
         // asks for the member, direct messages and the like come before chatter when the digest is full (#1405)
-        let ranks = self.importances(who, &room, &messages)?;
+        let ranks = self.importances_in(who, &open, &messages)?;
         let dm_peer = self.dm_peer(who, &room)?;
         let move_to_dm = if dm_peer.is_none() {
             self.long_exchange(who, &room, &messages)?
@@ -152,13 +156,16 @@ impl<S: Store> Gateway<S> {
         };
         let changes = self.store.claim_changes(&room, &who.member, now)?;
         let stale_after = self.settings_of(&room)?.stale_secs;
-        let reports = self
-            .store
-            .ask_reports(Seat::new(&room, &who.member), now, stale_after)?;
+        let reports = self.store.ask_reports_over(
+            Seat::new(&room, &who.member),
+            now,
+            stale_after,
+            open.get(&self.store)?,
+        )?;
         let aged = self.store.claim_ages(&room, &who.member, now)?;
         let cycles = self.store.deadlock_notices(&room, &who.member, now)?;
         // a note that holds is said once and again only when it changes (#1417); a session start says it again
-        let mut asks_notes = self.asks_notes(&room, &who.member, now)?;
+        let mut asks_notes = self.asks_notes(&open, &who.member, now)?;
         let fp = crate::domain::notes_fingerprint(&asks_notes);
         let seat = Seat::new(&room, &who.member);
         if !self
@@ -175,7 +182,7 @@ impl<S: Store> Gateway<S> {
         } else {
             Vec::new()
         };
-        let backlog = self.room_backlog(walk, &room, &messages)?;
+        let backlog = self.room_backlog(walk, &open, &messages)?;
         Ok(RoomDigest {
             room,
             messages,
@@ -203,24 +210,25 @@ impl<S: Store> Gateway<S> {
     fn room_backlog(
         &self,
         walk: Walk,
-        room: &str,
+        open: &RoomAsks,
         messages: &[Message],
     ) -> Result<Vec<crate::domain::OpenAsk>> {
         let Walk {
             who,
             backlog: wanted,
-            now,
+            ..
         } = walk;
+        let room = open.room;
         let mut backlog: Vec<crate::domain::OpenAsk> = if wanted {
-            self.store
-                .open_asks(room, now)?
-                .into_iter()
+            open.get(&self.store)?
+                .iter()
                 .filter(|a| a.sender != who.member && !a.claimed)
+                .cloned()
                 .collect()
         } else {
             Vec::new()
         };
-        let late = self.untold_escalations(room, &who.member, 1)?;
+        let late = self.untold_escalations_in(open, &who.member, 1)?;
         if !late.is_empty() {
             let told: Vec<i64> = late.iter().map(|a| a.seq).collect();
             for a in late {

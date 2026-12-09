@@ -124,12 +124,22 @@ impl AskStore for SqliteStore {
     }
 
     fn ask_reports(&self, at: Seat, now: i64, stale_after: i64) -> Result<AskReports> {
+        let open = self.open_asks(at.room, now)?;
+        self.ask_reports_over(at, now, stale_after, &open)
+    }
+
+    fn ask_reports_over(
+        &self,
+        at: Seat,
+        now: i64,
+        stale_after: i64,
+        seen: &[OpenAsk],
+    ) -> Result<AskReports> {
         self.record_when_due(
             || {
-                let open = self.open_asks(at.room, now)?;
-                Ok(self.stale_due(at, &open, (now, stale_after))?
-                    || self.escalation_due(at, &open)?
-                    || self.lapse_due(at, &open, now)?)
+                Ok(self.stale_due(at, seen, (now, stale_after))?
+                    || self.escalation_due(at, seen)?
+                    || self.lapse_due(at, seen, now)?)
             },
             || {
                 let open = self.open_asks(at.room, now)?;

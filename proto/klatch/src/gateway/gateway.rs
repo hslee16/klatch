@@ -24,6 +24,7 @@ mod admin;
 mod anchors;
 mod ask_refs;
 mod ask_routing;
+use ask_routing::RoomAsks;
 mod github_anchor;
 pub use anchors::{AnchorAdapter, valid_anchor};
 use github_anchor::{normalize_anchor, parse_events};

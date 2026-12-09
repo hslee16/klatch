@@ -40,6 +40,7 @@ mod crossing_throttle;
 mod dead_holder;
 mod delivery_view;
 mod digest;
+mod digest_ask_reads;
 mod digest_lock;
 mod dm;
 mod dm_nudge;

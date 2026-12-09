@@ -152,6 +152,19 @@ pub trait AskStore: MessageStore + ClaimStore {
         })
     }
 
+    /// `ask_reports` for a caller that has already read the room's open asks as of `now` (`open`, from `open_asks`),
+    /// so the room is not read again to find them (#2562). A store that records the reports reads them again under
+    /// its own lock, so a record is decided on what is open then. The default ignores `open`.
+    fn ask_reports_over(
+        &self,
+        at: Seat,
+        now: i64,
+        stale_after: i64,
+        _open: &[OpenAsk],
+    ) -> Result<AskReports> {
+        self.ask_reports(at, now, stale_after)
+    }
+
     /// Record that ask `seq` of `room` was routed (#1407): the members it is addressed to, each with its kind, and the
     /// `routed` event with their count (zero is a real answer: nobody capable). Only the first call for an ask
     /// records anything; whether it did. Ids, member names and numbers, never text. The default records nothing.

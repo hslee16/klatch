@@ -148,7 +148,19 @@ impl AskStore for SpyStore {
 
     fn open_asks(&self, room: &str, now: i64) -> Result<Vec<crate::domain::OpenAsk>> {
         self.gate()?;
+        self.open_ask_reads.set(self.open_ask_reads.get() + 1);
         self.inner.open_asks(room, now)
+    }
+
+    fn ask_reports_over(
+        &self,
+        at: Seat,
+        now: i64,
+        stale_after: i64,
+        open: &[crate::domain::OpenAsk],
+    ) -> Result<crate::store::AskReports> {
+        self.gate()?;
+        self.inner.ask_reports_over(at, now, stale_after, open)
     }
 
     fn lapsed_asks(
