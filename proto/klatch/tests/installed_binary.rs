@@ -184,8 +184,8 @@ fn a_fifo_named_klatch_is_never_named_and_does_not_hang() {
     let s = Setup::new();
     let fifo = s.home().join("bin").join("klatch");
     std::fs::create_dir_all(fifo.parent().unwrap()).unwrap();
-    let made = Command::new("mkfifo").arg(&fifo).status().unwrap();
-    assert!(made.success());
+    let path = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o755) }, 0);
     install_in(&s.project_settings(), &fifo);
     names_no_binary(&s);
 }
