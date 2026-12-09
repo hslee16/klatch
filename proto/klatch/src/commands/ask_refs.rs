@@ -138,11 +138,8 @@ mod special_file_tests {
     fn a_fifo_is_refused_without_blocking() {
         let dir = crate::test_dir::TestDir::new("fifo");
         let fifo = dir.join("snip\u{1b}[2Jfifo");
-        let ok = std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap();
-        assert!(ok.success());
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         let e = read_guarded(fifo.to_str().unwrap().to_string())
             .unwrap_err()
             .to_string();
