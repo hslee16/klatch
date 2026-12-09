@@ -684,7 +684,7 @@ fn a_version_42_database_gains_the_machine_status_counts_and_keeps_its_data() {
         |s| joined_and_posted(s, "working: x"),
         "DROP TABLE machine_status_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 50);
+    assert_eq!(SCHEMA_VERSION, 51);
     let columns: String = s
         .conn
         .query_row(
@@ -714,7 +714,7 @@ fn a_version_43_database_gains_the_ask_routing_tables_and_keeps_its_data() {
         |s| joined_and_posted(s, "seeking: x"),
         "DROP TABLE ask_routes; DROP TABLE ask_route_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 50);
+    assert_eq!(SCHEMA_VERSION, 51);
     assert_tables(&s, &["ask_routes", "ask_route_events"]);
     assert!(s.ask_routes("r").unwrap().is_empty(), "starts empty");
     assert!(s.route_ask("r", 1, &[], 3).unwrap());
@@ -733,7 +733,7 @@ fn a_version_44_database_gains_the_claim_lapses_table_empty_and_keeps_its_data()
         seed,
         "DROP TABLE claim_lapses;",
     );
-    assert_eq!(SCHEMA_VERSION, 50);
+    assert_eq!(SCHEMA_VERSION, 51);
     assert_eq!(
         count(&s, "SELECT COUNT(*) FROM claim_lapses"),
         0,
@@ -761,7 +761,7 @@ fn a_version_47_database_gains_done_ts_empty_and_starts_recording_a_done() {
         seed,
         "ALTER TABLE members DROP COLUMN done_ts;",
     );
-    assert_eq!(SCHEMA_VERSION, 50);
+    assert_eq!(SCHEMA_VERSION, 51);
     let bob = s
         .members("r")
         .unwrap()
@@ -787,7 +787,7 @@ fn a_version_48_database_gains_the_note_fingerprints_empty_and_starts_rememberin
         |s| s.join("r", "bob", 1).unwrap(),
         "ALTER TABLE members DROP COLUMN notes_fp; ALTER TABLE members DROP COLUMN refused_fp;",
     );
-    assert_eq!(SCHEMA_VERSION, 50);
+    assert_eq!(SCHEMA_VERSION, 51);
     let seat = Seat::new("r", "bob");
     assert!(s.note_due(seat, NoteKind::Asks, 7, false).unwrap(), "first");
     assert!(!s.note_due(seat, NoteKind::Asks, 7, false).unwrap(), "same");
@@ -819,7 +819,7 @@ fn a_version_49_database_keeps_its_release_notes_which_read_as_unattributed() {
         },
         "ALTER TABLE claim_notes DROP COLUMN attribution;",
     );
-    assert_eq!(SCHEMA_VERSION, 50);
+    assert_eq!(SCHEMA_VERSION, 51);
     let old = s.last_release("r", "pr:7").unwrap().unwrap();
     assert_eq!(
         (old.owner.as_str(), old.note.as_str(), old.ts),
@@ -831,4 +831,24 @@ fn a_version_49_database_keeps_its_release_notes_which_read_as_unattributed() {
         Attribution::Unattributed,
         "nothing recorded how it was released, so it is not proof"
     );
+}
+
+#[test]
+fn a_version_50_database_gains_the_refusals_member_index_and_keeps_its_refusals() {
+    let (s, _db) = migrated_from(
+        "migrate-v50-refusals-member-ts",
+        50,
+        |s| {
+            s.conn
+                .execute(
+                    "INSERT INTO refusals(ts,member,room,operation,rule) VALUES(5,'bob','r','post','scrub')",
+                    [],
+                )
+                .unwrap();
+        },
+        "DROP INDEX refusals_member_ts;",
+    );
+    assert_eq!(SCHEMA_VERSION, 51);
+    assert_eq!(objects_named(&s, "index", "refusals_member_ts"), 1);
+    assert_eq!(s.refusal_rules_since("bob", 0).unwrap(), vec!["scrub"]);
 }

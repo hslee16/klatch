@@ -236,7 +236,14 @@ impl PolicyStore for SqliteStore {
                 "INSERT INTO refusals(ts,member,room,operation,rule)
                  SELECT ?1,?2,?3,?4,?5
                  WHERE NOT EXISTS (SELECT 1 FROM refusals WHERE member=?2 AND rule=?5 AND ts>=?6)",
-                params![now, member, room, operation, rule, now - window_secs],
+                params![
+                    now,
+                    clip(member),
+                    clip(room),
+                    clip(operation),
+                    clip(rule),
+                    now - window_secs
+                ],
             )
         })?;
         Ok(kept > 0)
