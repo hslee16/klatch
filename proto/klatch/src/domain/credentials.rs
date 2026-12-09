@@ -788,7 +788,25 @@ fn real_password(p: &str) -> bool {
 /// digit is a password and not a reference (`$tr0ngPass9`, #2351, owner decision 2026-12-08). Every other `$name`
 /// stays a reference, and so does any `$name` after a label; `${name}` is the way out for a template.
 fn credential_password(p: &str) -> bool {
-    real_password(p) || (p.len() >= 3 && mixed_dollar_name(p))
+    real_password(p) || (p.len() >= 3 && mixed_dollar_name(p)) || expansion_default_password(p)
+}
+
+/// `${NAME:-word}`, `${NAME-word}`, `${NAME:=word}`, `${NAME=word}`, `${NAME:+word}` or `${NAME+word}` with a
+/// literal word that is a password (#2521). A word that is empty, holds another `$` or a backtick, or is a
+/// placeholder passes, and so does `${NAME:?message}` (a message, not a value).
+fn expansion_default_password(p: &str) -> bool {
+    let Some(rest) = p.strip_prefix("${") else {
+        return false;
+    };
+    let rest = &rest[name_len(rest)..];
+    let word = [":-", ":=", ":+", "-", "=", "+"]
+        .iter()
+        .find_map(|op| rest.strip_prefix(op));
+    let Some(word) = word.and_then(|w| w.split_once('}')).map(|(w, _)| w) else {
+        return false;
+    };
+    let word = trim_value(word);
+    !word.contains(['$', '`', '{']) && real_password(word)
 }
 
 /// `$` and a name that holds an upper case letter, a lower case letter and a digit, with at most the few marks a
@@ -1197,6 +1215,44 @@ mod tests {
         ];
         for text in cases {
             assert_eq!(credential_kind(&text), Some("a password"), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_literal_default_in_a_shell_expansion_is_a_password() {
+        let pw = format!("{}{}", "Zq8r", "T2mK9");
+        let cases = [
+            format!("postgres://app:${{DB_PASSWORD-{pw}}}@db.example.com/x"),
+            format!("postgres://app:${{DBPW:-{pw}}}@db.example.com/x"),
+            format!("postgres://app:${{DBPW:={pw}}}@db.example.com/x"),
+            format!("postgres://app:${{DBPW={pw}}}@db.example.com/x"),
+            format!("postgres://app:${{DBPW:+{pw}}}@db.example.com/x"),
+            format!("postgres://app:${{DBPW+{pw}}}@db.example.com/x"),
+            format!("curl -u deploy:${{TOK:-{pw}}} https://x.example.com"),
+            format!("mysql -p${{DBPW:-{pw}}} appdb"),
+            format!("psql --password=${{DBPW:-{pw}}} app"),
+        ];
+        for text in cases {
+            assert_eq!(credential_kind(&text), Some("a password"), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_expansion_default_that_is_not_a_literal_password_passes() {
+        let cases = [
+            "postgres://app:${DBPW:-}@db.example.com/x",
+            "postgres://app:${DBPW:-<password>}@db.example.com/x",
+            "postgres://app:${DBPW:-password}@db.example.com/x",
+            "postgres://app:${DBPW:-${OTHER}}@db.example.com/x",
+            "postgres://app:${DBPW:-$OTHER}@db.example.com/x",
+            "postgres://app:${DBPW:-********}@db.example.com/x",
+            "postgres://app:${DBPW:?must be set}@db.example.com/x",
+            "postgres://app:${DBPW}@db.example.com/x",
+            "cd ${HOME:-/tmp} && ls",
+            "mysql -p${DBPW:-ab} appdb",
+        ];
+        for text in cases {
+            assert_eq!(credential_kind(text), None, "{text:?}");
         }
     }
 
