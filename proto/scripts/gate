@@ -17,6 +17,13 @@
 # cases. Set HEGEL_SEED yourself to use another. `proto/scripts/install-git-hook` makes a pre-push hook that runs this
 # (opt in; never installed by default). Set GATE_LOG=<file> to append the full output of each release and shell check (#1081).
 # A release or shell check that runs longer than GATE_CHECK_TIMEOUT_SECS (default 600) is killed and fails the gate, naming it (#2169).
+#
+# Keeping the machine usable (#2629): several gates at once have pushed the load average past 100 on 12 cores. The gate runs at
+# nice +10, caps CARGO_BUILD_JOBS (a third of the cores, 2 to 6, unless you set it) and the test threads of cargo test and
+# nextest (half the cores), takes a machine-wide lock so only one gate or whole-lib run (proto/scripts/heavy CMD...) runs at a
+# time (it waits up to KLATCH_HEAVY_WAIT_SECS, default 1200, names the holder, never kills it, and then fails with a clear message),
+# and waits up to KLATCH_LOAD_WAIT_SECS (default 600) while the load average is above KLATCH_LOAD_MAX (default 2 x cores).
+# KLATCH_FULL_SPEED=1 turns all of it off. CI does not use any of this. Detail: proto/scripts/lowload.sh, CONTRIBUTING.md.
 set -uo pipefail
 
 usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/gate [--long] [--allow-dirty]"; }
@@ -43,6 +50,17 @@ fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
+# #2629: run at a lower priority and with capped build jobs and test threads, so gates started side by side do not overload the
+# machine; KLATCH_FULL_SPEED=1 turns all of it off (see lowload.sh)
+# shellcheck source=proto/scripts/lowload.sh
+. "$here/lowload.sh"
+lowload_apply
+tt_cargo=() # the thread cap for `cargo test` and for nextest, both empty at full speed
+tt_nextest=()
+if [ -n "${LOWLOAD_TEST_THREADS:-}" ]; then
+  tt_cargo=(-- --test-threads="$LOWLOAD_TEST_THREADS")
+  tt_nextest=(--test-threads "$LOWLOAD_TEST_THREADS")
+fi
 # rustup puts cargo in ~/.cargo/bin; add it only if cargo is not already on the PATH (so the one you chose wins)
 command -v cargo > /dev/null 2>&1 || export PATH="$HOME/.cargo/bin:$PATH"
 
@@ -76,7 +94,14 @@ export HEGEL_SEED="${HEGEL_SEED:-$((16#$sha))}"
 cases=500
 [ "$long" -eq 1 ] && cases=5000
 log="$(mktemp "${TMPDIR:-/tmp}/klatch-gate.XXXXXX")"
-trap 'rm -f "$log"' EXIT
+# #2629: one gate at a time on this machine (across worktrees): wait for the lock, never kill its holder, give up with a clear
+# message after KLATCH_HEAVY_WAIT_SECS (default 1200). The lock is released on exit and on INT, TERM and HUP. A gate started by
+# another script that holds the lock (test-scripts.sh) passes through. KLATCH_FULL_SPEED=1 skips it.
+# shellcheck disable=SC2016
+lowload_lock_trap 'rm -f "$log"'
+lowload_lock_acquire "gate in $root" || exit 1
+# #2629: and start only when the machine is not already overloaded by other work (bounded, then it goes on and says so)
+lowload_load_guard
 
 total=16
 n=0
@@ -142,9 +167,9 @@ step "jev-http feature"             no    "$proto" bash -c 'cargo clippy -p klat
 # falls back to cargo test and says so (cargo install cargo-nextest --locked, or brew install cargo-nextest).
 workspace_tests() {
   if cargo nextest --version > /dev/null 2>&1; then
-    cargo nextest run --workspace --locked && cargo test --workspace --doc --locked
+    cargo nextest run --workspace --locked ${tt_nextest[@]+"${tt_nextest[@]}"} && cargo test --workspace --doc --locked ${tt_cargo[@]+"${tt_cargo[@]}"}
   else
-    cargo test --workspace --locked
+    cargo test --workspace --locked ${tt_cargo[@]+"${tt_cargo[@]}"}
   fi
 }
 if ! cargo nextest --version > /dev/null 2>&1; then
@@ -153,7 +178,7 @@ fi
 step "workspace tests"              hegel "$proto" workspace_tests
 # a credentialed worker runs this gate with KLATCH_IDENTITY_FILE set (#613); set a throwaway one on purpose and run
 # the suites that build their own homes, to prove they are immune to it
-step "immune to an inherited bundle" no   "$proto" env KLATCH_IDENTITY_FILE=/nonexistent/gate-bogus.bundle cargo test -p klatch --locked --test caller --test anchor --test board --test lobby --test claim_target --test clarify
+step "immune to an inherited bundle" no   "$proto" env KLATCH_IDENTITY_FILE=/nonexistent/gate-bogus.bundle cargo test -p klatch --locked --test caller --test anchor --test board --test lobby --test claim_target --test clarify ${tt_cargo[@]+"${tt_cargo[@]}"}
 # cargo-deny reads the advisory database and the licence policy; a machine without it skips the step and says so
 if cargo deny --version > /dev/null 2>&1; then
   step "cargo deny"                 no    "$proto" cargo deny --manifest-path Cargo.toml check
@@ -162,7 +187,7 @@ else
 fi
 # The tests that need the test-clock build come from release/test-clock.list, the list CI runs too (#2447).
 step "test-clock build tests"       no    "$root" release/run-test-clock.sh
-step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" cargo test -p klatch --locked --test properties --test models --test crypto
+step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" cargo test -p klatch --locked --test properties --test models --test crypto ${tt_cargo[@]+"${tt_cargo[@]}"}
 # Shuttle smoke (#406): 200 random schedules of each std-thread test, in its own target dir (so a cold first run builds
 # for about 40 s, then it is seconds). The long run and the mutation check are by hand: proto/scripts/shuttle
 step "shuttle smoke (200 schedules)" no   "$root" proto/scripts/shuttle smoke
@@ -230,6 +255,7 @@ repo_checks() {
   cheap_release_checks \
     && check bash -c 'cd clients/python && python3 -m unittest discover' \
     && check python3 -m unittest discover -s clients/recipes -p 'test_*.py' \
+    && check proto/scripts/test-lowload.sh \
     && check proto/scripts/test-team.sh \
     && check proto/scripts/test-sweep.sh \
     && check proto/scripts/test-gh-watch.sh \
@@ -253,7 +279,7 @@ repo_checks() {
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/check-integration-examples.sh \
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/launcher-demo.sh \
     && { ! command -v actionlint > /dev/null 2>&1 || check actionlint; } \
-    && { ! command -v shellcheck > /dev/null 2>&1 || check shellcheck install/*.sh release/*.sh clients/recipes/*.sh experiments/gates/check-binary.sh experiments/gates/test-check-binary.sh experiments/variance/test-repeat.sh experiments/dm-adoption/run.sh experiments/dm-adoption/test-dm-adoption.sh proto/scripts/gate proto/scripts/install-git-hook proto/scripts/test-scripts.sh proto/scripts/team proto/scripts/test-team.sh proto/scripts/pr-sweep proto/scripts/test-sweep.sh proto/scripts/gh-watch proto/scripts/test-gh-watch.sh proto/scripts/test-codescene-components.sh proto/scripts/test-merge-union.sh proto/scripts/authz-audit proto/scripts/fmt-after-merge proto/scripts/test-fmt-after-merge.sh proto/scripts/quint-check proto/scripts/shuttle proto/scripts/integrator proto/scripts/test-integrator.sh proto/scripts/test-integrator-shadow.sh proto/scripts/ask-supervisor proto/scripts/test-ask-supervisor.sh proto/scripts/gh-watch-supervise proto/scripts/test-gh-watch-supervise.sh proto/scripts/test-coordinator-check.sh proto/scripts/test-dogfood-report.sh proto/scripts/codex-live-check proto/scripts/test-codex-live-check.sh proto/scripts/status-room-plan proto/scripts/test-status-room-plan.sh proto/scripts/project-history proto/scripts/test-project-history.sh; }
+    && { ! command -v shellcheck > /dev/null 2>&1 || check shellcheck install/*.sh release/*.sh clients/recipes/*.sh experiments/gates/check-binary.sh experiments/gates/test-check-binary.sh experiments/variance/test-repeat.sh experiments/dm-adoption/run.sh experiments/dm-adoption/test-dm-adoption.sh proto/scripts/gate proto/scripts/lowload.sh proto/scripts/heavy proto/scripts/test-lowload.sh proto/scripts/install-git-hook proto/scripts/test-scripts.sh proto/scripts/team proto/scripts/test-team.sh proto/scripts/pr-sweep proto/scripts/test-sweep.sh proto/scripts/gh-watch proto/scripts/test-gh-watch.sh proto/scripts/test-codescene-components.sh proto/scripts/test-merge-union.sh proto/scripts/authz-audit proto/scripts/fmt-after-merge proto/scripts/test-fmt-after-merge.sh proto/scripts/quint-check proto/scripts/shuttle proto/scripts/integrator proto/scripts/test-integrator.sh proto/scripts/test-integrator-shadow.sh proto/scripts/ask-supervisor proto/scripts/test-ask-supervisor.sh proto/scripts/gh-watch-supervise proto/scripts/test-gh-watch-supervise.sh proto/scripts/test-coordinator-check.sh proto/scripts/test-dogfood-report.sh proto/scripts/codex-live-check proto/scripts/test-codex-live-check.sh proto/scripts/status-room-plan proto/scripts/test-status-room-plan.sh proto/scripts/project-history proto/scripts/test-project-history.sh; }
 }
 step "release and shell checks"     no    "$root" repo_checks
 
