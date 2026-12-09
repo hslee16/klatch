@@ -512,7 +512,7 @@ pub fn run_command(
     inv: &Invocation,
     timeout: std::time::Duration,
 ) -> Result<ProcessOutput, String> {
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::process::Stdio;
     let mut child = cmd
         .args(&inv.args)
@@ -524,38 +524,71 @@ pub fn run_command(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut stdout = child.stdout.take().ok_or("no stdout")?;
-    let mut stderr = child.stderr.take().ok_or("no stderr")?;
-    let out = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = stdout.read_to_string(&mut s);
-        s
-    });
-    let err = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = stderr.read_to_string(&mut s);
-        s
-    });
+    let stdout = child.stdout.take().ok_or("no stdout")?;
+    let stderr = child.stderr.take().ok_or("no stderr")?;
+    // one deadline for the whole supervision: the stdin write, the wait and both reads all end by it
+    let deadline = std::time::Instant::now() + timeout;
+    let out = read_capped(stdout);
+    let err = read_capped(stderr);
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(inv.stdin.as_bytes());
+        // on its own thread: a child that never reads would block a write past the pipe buffer; killing the child
+        // on timeout breaks the pipe and ends the thread
+        let bytes = inv.stdin.clone().into_bytes();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        });
     }
-    let started = std::time::Instant::now();
+    let timed_out = |child: &mut std::process::Child| {
+        let _ = child.kill();
+        let _ = child.wait();
+        format!("timed out after {} s", timeout.as_secs())
+    };
     let status = loop {
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
             break s;
         }
-        if started.elapsed() > timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("timed out after {} s", timeout.as_secs()));
+        if std::time::Instant::now() >= deadline {
+            return Err(timed_out(&mut child));
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(std::time::Duration::from_millis(20));
     };
-    Ok(ProcessOutput {
-        code: status.code(),
-        stdout: out.join().unwrap_or_default(),
-        stderr: err.join().unwrap_or_default(),
-    })
+    // the child has exited, but a process it started may still hold a pipe: wait for end of file only until the deadline
+    let left = |d: std::time::Instant| d.saturating_duration_since(std::time::Instant::now());
+    let stdout = out.recv_timeout(left(deadline));
+    let stderr = err.recv_timeout(left(deadline));
+    match (stdout, stderr) {
+        (Ok(stdout), Ok(stderr)) => Ok(ProcessOutput {
+            code: status.code(),
+            stdout,
+            stderr,
+        }),
+        _ => Err(format!("timed out after {} s", timeout.as_secs())),
+    }
+}
+
+/// The most of a child's stdout or stderr kept in memory; the rest is read and dropped so the child never blocks on a
+/// full pipe.
+pub const MAX_CHILD_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
+
+/// Reads `r` to end of file on its own thread, keeping at most `MAX_CHILD_OUTPUT_BYTES`; the text arrives on the
+/// returned channel, so the caller waits with a deadline and never joins.
+fn read_capped<R: std::io::Read + Send + 'static>(mut r: R) -> std::sync::mpsc::Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut kept: Vec<u8> = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            match r.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let room = MAX_CHILD_OUTPUT_BYTES.saturating_sub(kept.len());
+                    kept.extend_from_slice(&buf[..n.min(room)]);
+                }
+            }
+        }
+        let _ = tx.send(String::from_utf8_lossy(&kept).into_owned());
+    });
+    rx
 }
 
 #[cfg(test)]
