@@ -26,10 +26,14 @@ fn a_request_after_the_binding_went_is_refused_and_the_session_ends() {
     let check = || Err(gone());
     let config = SessionConfig::default();
     let mut out = Vec::new();
+    // The request is queued before the session first looks. With the reader still running, a tick can come first and
+    // end the session with `p` never read (#2583); that order is the idle test below.
+    let (rx, reader) = crate::session::input::spawn_reader(Cursor::new(input));
+    reader.join().unwrap();
     Session::new(&g, &who, &config)
         .fixed_member()
         .rechecked(&check)
-        .serve(Cursor::new(input), &mut out)
+        .run(&rx, &mut crate::session::Out::new(&mut out))
         .unwrap();
     let frames = decode(out);
     assert!(!response(&frames, "p").0);

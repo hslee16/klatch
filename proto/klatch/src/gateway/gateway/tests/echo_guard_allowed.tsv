@@ -98,7 +98,8 @@ run.rs	run	"<expression>"	e.to_string()	the error of writing the run archive (a 
 run.rs	write_archive	"no random source: {e}"	e	e is a keys error (a fixed enum text), not caller text; shown on the operator's terminal
 proof/tty.rs	notice	"{text}"	text	the notice ask_new builds from its fixed sentence and the attempt counts; printed to the admin's own terminal
 proof/mod.rs	ask_new	"{why}; nothing was changed"	why	the sentence of check_new (a length rule with its constants, a space rule) or a literal of ask_new: the passphrase typed is never repeated; shown on the admin's own terminal
-proof/mod.rs	fmt	"too many wrong passphrases; try again in {s} seconds"	s	a count of seconds, a number
+proof/mod.rs	fmt	"too many wrong attempts; try again in {s} seconds"	s	a count of seconds, a number
+proof/mod.rs	fmt	"too many recovery attempts; try again in {s} seconds"	s	a count of seconds, a number
 proof/mod.rs	fmt	"{e}"	e	the Display of a store or file error of the proof, not text of a caller; shown on the admin's own terminal
 proof/mod.rs	fmt	"{why}"	why	the sentence of check_new (a length rule with its constants, a space rule) or a literal of ask_new: the passphrase typed is never repeated; shown on the admin's own terminal
 proof/mod.rs	note_if_wrong	"{}"	failed_attempt_note(db)	failed_attempt_note is a literal sentence with a count (attempts_phrase) and shown_path of the limit file

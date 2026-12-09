@@ -11,8 +11,11 @@
 use super::summary::{SUMMARY_LINE, name, plain, row};
 use std::collections::VecDeque;
 
-/// The most of the file that is read, taken from its end: the log is append only, so the tail is the recent part.
+/// The most of the file that is listed from, taken from its end: the log is append only, so the tail is the recent part.
 pub const MAIN_LOG_MAX_BYTES: usize = 256 * 1024;
+/// The most of the file, from its end, searched for the last main event when the tail holds none (#2533): anyone who
+/// can open an issue adds a line, so the tail alone would let later lines push a red alert out of sight.
+pub const MAIN_SCAN_MAX_BYTES: usize = 16 * 1024 * 1024;
 /// A line longer than this is not one the receiver wrote (it cuts every field); it is ignored.
 pub const MAIN_LOG_LINE_MAX: usize = 1024;
 /// Merges printed, newest first.
@@ -46,8 +49,36 @@ pub struct MainLog {
     pub main: Option<MainEvent>,
     /// Lines that were not in a shape the receiver writes.
     pub unrecognised: usize,
-    /// Whether the file was longer than what was read.
+    /// Whether the file was longer than the tail the lists come from.
     pub truncated: bool,
+    /// No main event was found and the file is longer than what was searched for one.
+    pub older_unread: bool,
+}
+
+impl MainLog {
+    /// For a cut file whose tail holds no main event: take the last one in `window`, a longer end of the same file.
+    /// `starts_mid_file` says the window does not reach the start of the file, so its first, partial line is dropped
+    /// and finding nothing does not mean there is nothing.
+    pub fn search_older(&mut self, window: &[u8], starts_mid_file: bool) {
+        self.main = last_main_event(window, starts_mid_file);
+        self.older_unread = self.main.is_none() && starts_mid_file;
+    }
+}
+
+/// The newest main event in `bytes`, read line by line from the end; it stops at the first one.
+fn last_main_event(bytes: &[u8], starts_mid_file: bool) -> Option<MainEvent> {
+    let mut lines = bytes.split(|&b| b == b'\n');
+    if starts_mid_file {
+        lines.next();
+    }
+    // a lossy read never shortens a line, so a raw line over the cap needs no decoding
+    lines
+        .rev()
+        .filter(|line| line.len() <= MAIN_LOG_LINE_MAX)
+        .find_map(|line| match classify(&String::from_utf8_lossy(line)) {
+            Some(Line::Main(event)) => Some(event),
+            _ => None,
+        })
 }
 
 /// The timestamp the receiver writes, `%Y-%m-%dT%H:%M:%SZ`, and the rest of the line after one space.
@@ -199,7 +230,7 @@ pub fn render_main(path: &str, log: &MainLog) -> String {
         "== from the gh-watch file you named (data in it, not checked against GitHub) ==\n",
     );
     let cut = if log.truncated {
-        format!("; only the last {} KiB was read", MAIN_LOG_MAX_BYTES / 1024)
+        format!("; merges: last {} KiB only", MAIN_LOG_MAX_BYTES / 1024)
     } else {
         String::new()
     };
@@ -209,6 +240,10 @@ pub fn render_main(path: &str, log: &MainLog) -> String {
         Some(MainEvent::Moved(ts)) => {
             format!("main: no red alert since main moved at {ts} (the file has no green event)")
         }
+        None if log.older_unread => format!(
+            "main: unknown (no main event in the last {} MiB; older not read)",
+            MAIN_SCAN_MAX_BYTES / (1024 * 1024)
+        ),
         None => "main: no main events in this file".to_string(),
     };
     out.push_str(&row(main));

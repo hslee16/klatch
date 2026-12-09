@@ -1,5 +1,6 @@
-//! A refused recovery code is called a wrong recovery code, never a wrong passphrase (#2551). Only the text differs:
-//! what is charged and what is let in are pinned in `tests`.
+//! A refused recovery code is called a wrong recovery code, never a wrong passphrase (#2551), and the wait of an
+//! attempt limit does not speak of passphrases where none was typed (#2569). Only the text differs: what is charged
+//! and what is let in are pinned in `tests`.
 
 use super::tests::{Typed, at, store, with_pass};
 use super::*;
@@ -64,4 +65,51 @@ fn a_wrong_passphrase_is_still_called_a_wrong_passphrase() {
     assert_eq!(e.to_string(), text);
     let e = prove(&s, &mut RefusedEntry, at(2), &Unlock::new(), "a test").unwrap_err();
     assert_eq!(e.to_string(), text);
+}
+
+/// The wait of the per-terminal count, which passphrases and recovery codes share (#2569).
+fn says_wrong_attempts(e: ProofError) {
+    assert_eq!(
+        e.to_string(),
+        "too many wrong attempts; try again in 30 seconds"
+    );
+}
+
+#[test]
+fn the_wait_after_wrong_codes_at_reset_names_neither_kind_of_attempt() {
+    let s = store();
+    with_pass(&s);
+    let code = |typed: &str| {
+        reset(
+            &s,
+            "KLATCH-ABCD",
+            &mut Typed::new(&[typed]),
+            at(100),
+            &Unlock::new(),
+        )
+        .unwrap_err()
+    };
+    for _ in 0..limit::FREE {
+        code("KLATCH-ZZZZ");
+    }
+    says_wrong_attempts(code("KLATCH-ABCD"));
+    // the passphrase prompt of the same terminal waits on the same count, and no passphrase was typed
+    let e = prove(&s, &mut Typed::new(&[]), at(100), &Unlock::new(), "a test").unwrap_err();
+    says_wrong_attempts(e);
+}
+
+#[test]
+fn the_wait_of_the_file_limit_of_recover_and_restore_is_about_recovery_attempts() {
+    // `recover` and `restore` both charge this limit before a code is checked; it counts every attempt
+    let d = crate::store::test_dir::TestDir::new("2569-file-limit");
+    let db = d.join("rooms.db");
+    for _ in 0..limit::FREE {
+        charge_file_limit(&db).unwrap();
+    }
+    let text = charge_file_limit(&db).unwrap_err().to_string();
+    let secs = text
+        .strip_prefix("too many recovery attempts; try again in ")
+        .and_then(|t| t.strip_suffix(" seconds"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!((1..=30).contains(&secs.parse::<i64>().unwrap()), "{text}");
 }

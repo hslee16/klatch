@@ -1,6 +1,8 @@
 //! #1083: an ssh session that is already open ends when the human unmaps its key. A child `klatch serve --stdio
 //! --ssh-key a` is held open (its input stays open), the key is unmapped through the library as the human would at a
-//! terminal, and the next request is refused and the child exits by itself. No ssh and no network are involved.
+//! terminal, and the child refuses and exits by itself without running anything more. It looks before each batch of
+//! requests and on every idle tick, so the next request is either refused by name or never read (#2583). No ssh and no
+//! network are involved.
 
 #[path = "common/mod.rs"]
 mod common;
@@ -10,7 +12,7 @@ use klatch::domain::Principal;
 use klatch::gateway::{AllowAll, Gateway};
 use klatch::member::{CliClock, custody, db_path};
 use klatch::protocol::{ServerFrame, decode_server_line};
-use std::io::{BufRead as _, Write as _};
+use std::io::{BufRead as _, ErrorKind, Write as _};
 use std::process::{Child, ChildStdin, Command, Stdio};
 
 fn with_store<T>(home: &Home, f: impl FnOnce(&Gateway<klatch::store::SqliteStore>) -> T) -> T {
@@ -40,10 +42,10 @@ fn spawn_session(home: &Home) -> Child {
 }
 
 /// Send one post of `body` to room r as request `id`.
-fn send_post(stdin: &mut ChildStdin, id: &str, body: &str) {
+fn send_post(stdin: &mut ChildStdin, id: &str, body: &str) -> std::io::Result<()> {
     let params = format!(r#"{{"room":"r","body":"{body}"}}"#);
-    writeln!(stdin, "{}", request(id, "post", &params)).unwrap();
-    stdin.flush().unwrap();
+    writeln!(stdin, "{}", request(id, "post", &params))?;
+    stdin.flush()
 }
 
 #[test]
@@ -71,7 +73,7 @@ fn an_open_session_ends_with_a_refusal_when_its_key_is_unmapped() {
     };
     let answers = |id: &'static str| move |f: &ServerFrame| matches!(f, ServerFrame::Response { id: i, .. } if i == id);
 
-    send_post(&mut stdin, "p1", "while mapped");
+    send_post(&mut stdin, "p1", "while mapped").unwrap();
     let frames = until(&answers("p1"));
     assert!(
         matches!(frames.last(), Some(ServerFrame::Response { ok: true, .. })),
@@ -83,19 +85,35 @@ fn an_open_session_ends_with_a_refusal_when_its_key_is_unmapped() {
         g.admin_set_ssh_key(&human, "a", "member-a", false).unwrap()
     });
 
-    send_post(&mut stdin, "p2", "after unmap");
-    let frames = until(&answers("p2"));
-    assert!(
-        frames.iter().any(|f| matches!(
+    // p2 races the idle tick: a session that has already ended leaves a closed pipe
+    if let Err(e) = send_post(&mut stdin, "p2", "after unmap") {
+        assert_eq!(e.kind(), ErrorKind::BrokenPipe, "{e:?}");
+    }
+    // a refusal naming no request is the session's last frame; an accepted p2 also stops the read, to fail below
+    let mut frames = until(&|f| {
+        matches!(f, ServerFrame::Refusal { request: None, .. })
+            || matches!(f, ServerFrame::Response { id, ok: true, .. } if id == "p2")
+    });
+    frames.retain(|f| !matches!(f, ServerFrame::Heartbeat { .. }));
+    let unmapped = |f: &ServerFrame, named: Option<&str>| {
+        matches!(
             f,
-            ServerFrame::Refusal { request: Some(i), rule, .. } if i == "p2" && rule == "ssh-key-unmapped"
-        )),
-        "{frames:?}"
-    );
-    assert!(matches!(
-        frames.last(),
-        Some(ServerFrame::Response { ok: false, .. })
-    ));
+            ServerFrame::Refusal { request, rule, .. }
+                if request.as_deref() == named && rule == "ssh-key-unmapped"
+        )
+    };
+    match frames.as_slice() {
+        // the tick came first: p2 was never read, so it has no answer
+        [end] => assert!(unmapped(end, None), "{frames:?}"),
+        // p2 came first: it is refused by name, then the session ends
+        [refused, ServerFrame::Response { id, ok: false, .. }, end] => assert!(
+            id == "p2" && unmapped(refused, Some("p2")) && unmapped(end, None),
+            "{frames:?}"
+        ),
+        _ => panic!("{frames:?}"),
+    }
+    let rest = until(&|_| false);
+    assert!(rest.is_empty(), "{rest:?}");
 
     // the session ends by itself with its input still open
     let status = child.wait().unwrap();
