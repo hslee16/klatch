@@ -653,3 +653,23 @@ fn a_subscribe_after_an_unsubscribe_survives_the_unsubscribe_answer() {
     ];
     assert_eq!(resubscribes(&lines, vec![], answers), only("r", 5));
 }
+
+// ---- a resume point beyond the room head is the head (#2420) ------------------------------------------------------
+
+fn answered_with_head(id: &str, head: u64) -> Value {
+    json!({"v": 1, "type": "response", "id": id, "ok": true, "result": {"head": head}})
+}
+
+#[test]
+fn a_subscribe_beyond_the_room_head_resubscribes_from_the_head() {
+    let lines = [subscribe_line("c1", "r", u64::MAX)];
+    let got = resubscribes(&lines, vec![], vec![answered_with_head("c1", 5)]);
+    assert_eq!(got, only("r", 5));
+}
+
+#[test]
+fn a_subscribe_inside_the_room_head_keeps_its_from_seq() {
+    let lines = [subscribe_line("c1", "r", 3)];
+    let got = resubscribes(&lines, vec![], vec![answered_with_head("c1", 5)]);
+    assert_eq!(got, only("r", 3));
+}

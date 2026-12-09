@@ -1,0 +1,1 @@
+- Rust client over HTTP: a subscribe whose `from_seq` is beyond the room head (new messages only, such as `u64::MAX`) now resumes from the head the gateway answered with after a reconnect, so messages posted during the outage are no longer skipped (#2420).

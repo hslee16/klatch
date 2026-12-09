@@ -394,7 +394,9 @@ impl Shared {
         }
     }
 
-    /// The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473).
+    /// The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473). A
+    /// `from_seq` beyond the head the gateway answers with is the head, as the gateway reads it (#2420): resuming from
+    /// the number asked would skip what is posted while the stream is down.
     fn note_answer(&self, frame: &Value) {
         let Some(id) = frame["id"].as_str() else {
             return;
@@ -404,7 +406,8 @@ impl Shared {
         if let Some((room, from)) = st.asked.remove(id)
             && ok
         {
-            st.subs.insert(room, from);
+            let head = frame["result"]["head"].as_u64();
+            st.subs.insert(room, head.map_or(from, |h| from.min(h)));
         }
         if let Some((room, before)) = st.leaving.remove(id)
             && ok
