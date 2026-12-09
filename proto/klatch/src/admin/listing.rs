@@ -1,6 +1,10 @@
-//! The read-only listings: the audit, the refusals and the review queue. Pointers and outcomes, never text.
+//! The read-only listings: the audit, the refusals and the review queue. Pointers and outcomes, never message text.
+//! The audit detail can hold a reviewer's or a judge's deny reason, so every text field is shown with `body_flat`
+//! (#2525): one line, hidden and reordering characters escaped, and a backslash left alone, so the paths and targets
+//! the store already keeps escaped are not escaped twice.
 
 use super::*;
+use klatch::domain::body_flat;
 
 /// One listing line: how long ago, then the other fields, tab separated.
 fn aged_line(now: i64, ts: i64, fields: &[&str]) -> String {
@@ -21,6 +25,15 @@ pub(super) fn valid_action(name: &str) -> std::result::Result<String, String> {
     }
 }
 
+/// One audit row, of `admin audit` and of the role command `act audit`: one function, so what it escapes cannot differ.
+pub(crate) fn audit_line(now: i64, a: &klatch::domain::AuditRecord) -> String {
+    aged_line(
+        now,
+        a.ts,
+        &[&a.action, &body_flat(&a.target), &body_flat(&a.detail)],
+    )
+}
+
 /// The lines of the audit listing: the rows, newest first, then (default view only) one fixed line when operational
 /// `forwarded-ignored` rows were left out (#1490). `only` is the exact action to show; it is checked again below the
 /// transport, so a caller other than clap cannot send a bad name to a query.
@@ -31,11 +44,7 @@ fn audit_lines(
     only: Option<&str>,
 ) -> Result<Vec<String>> {
     let page = t.admin_audit_page(limit, only)?;
-    let mut lines: Vec<String> = page
-        .rows
-        .iter()
-        .map(|a| aged_line(now, a.ts, &[&a.action, &flat(&a.target), &flat(&a.detail)]))
-        .collect();
+    let mut lines: Vec<String> = page.rows.iter().map(|a| audit_line(now, a)).collect();
     if page.hidden > 0 {
         let action = klatch::store::FORWARDED_IGNORED_ACTION;
         lines.push(format!(
@@ -89,26 +98,31 @@ fn or_else<'a>(value: &'a str, fallback: &'a str) -> &'a str {
 /// The verdict word, or `waiting` with the rules' flag when there is one (a waiting row's detail is that flag).
 fn waiting_or_verdict(r: &klatch::store::QueuedReview) -> String {
     match (r.verdict.is_empty(), r.detail.is_empty()) {
-        (true, false) => format!("waiting [{}]", flat(&r.detail)),
+        (true, false) => format!("waiting [{}]", body_flat(&r.detail)),
         (true, true) => "waiting".to_string(),
         _ => r.verdict.clone(),
     }
 }
 
+/// One line of `admin review-queue`, tab separated.
+fn queue_line(now: i64, r: &klatch::store::QueuedReview) -> String {
+    format!(
+        "{}\t{}s ago\t{}#{}\t{}\t{}\t{}\t{}",
+        r.id,
+        klatch::domain::secs_between(now, r.ts),
+        body_flat(&r.room),
+        r.seq,
+        body_flat(or_else(&r.to_room, &r.to_label)),
+        waiting_or_verdict(r),
+        or_else(&r.applied, "-"),
+        body_flat(&r.requester)
+    )
+}
+
 pub(super) fn review_queue(t: &dyn Transport, limit: usize) -> Result<()> {
     let now = now();
     for r in t.review_queue(limit)? {
-        println!(
-            "{}\t{}s ago\t{}#{}\t{}\t{}\t{}\t{}",
-            r.id,
-            klatch::domain::secs_between(now, r.ts),
-            flat(&r.room),
-            r.seq,
-            or_else(&r.to_room, &r.to_label),
-            waiting_or_verdict(&r),
-            or_else(&r.applied, "-"),
-            flat(&r.requester)
-        );
+        println!("{}", queue_line(now, &r));
     }
     Ok(())
 }
@@ -269,5 +283,88 @@ mod tests {
     fn an_empty_field_falls_back() {
         assert_eq!(or_else("", "waiting"), "waiting");
         assert_eq!(or_else("ok", "waiting"), "ok");
+    }
+
+    /// The planted text: a right-to-left override, a zero width space and a tag character (#2525).
+    const PLANTED: &str = "a\u{202e}b\u{200b}c\u{e0041}d";
+    const SHOWN: &str = "a\\u{202e}b\\u{200b}c\\u{e0041}d";
+
+    fn assert_escaped(line: &str, fields: usize) {
+        for hidden in ['\u{202e}', '\u{200b}', '\u{e0041}'] {
+            assert!(!line.contains(hidden), "{line:?}");
+        }
+        assert_eq!(line.matches(SHOWN).count(), fields, "{line:?}");
+    }
+
+    fn after_an_audit_row(target: &str, detail: &str) -> impl Transport {
+        use klatch::store::{NewAudit, PolicyStore};
+        let store = klatch::store::SqliteStore::open_in_memory().unwrap();
+        store
+            .record_audit(&NewAudit::new("reviewer", target, detail), 50)
+            .unwrap();
+        let g = std::rc::Rc::new(klatch::gateway::Gateway::new(
+            store,
+            klatch::gateway::SystemClock,
+            klatch::gateway::AllowAll,
+        ));
+        klatch::gateway::Direct::new(g, klatch::domain::Principal::verified("human"))
+    }
+
+    #[test]
+    fn the_audit_listing_escapes_hidden_characters_in_the_target_and_detail() {
+        let t = after_an_audit_row(PLANTED, PLANTED);
+        let lines = audit_lines(&t, 100, 10, None).unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_escaped(&lines[0], 2);
+    }
+
+    /// A path is stored already escaped (`audit_path`, #1809): showing it adds no second layer, and a backslash,
+    /// Japanese text and an emoji sequence read as before.
+    #[test]
+    fn the_audit_listing_keeps_an_escaped_path_and_ordinary_text_as_stored() {
+        let detail =
+            "C:\\backups\\a \\u{5c}u{202e} \u{65e5}\u{3000}\u{672c} \u{1f468}\u{200d}\u{1f469}";
+        let t = after_an_audit_row("r=internal", detail);
+        let lines = audit_lines(&t, 100, 10, None).unwrap();
+        assert!(
+            lines[0].ends_with(&format!("\treviewer\tr=internal\t{detail}")),
+            "{:?}",
+            lines[0]
+        );
+    }
+
+    #[test]
+    fn the_review_queue_line_escapes_hidden_characters_in_every_text_field() {
+        use klatch::store::QueuedReview;
+        let mut row = QueuedReview {
+            room: PLANTED.into(),
+            to_room: PLANTED.into(),
+            requester: PLANTED.into(),
+            detail: PLANTED.into(),
+            ..QueuedReview::default()
+        };
+        assert_escaped(&queue_line(100, &row), 4);
+        // a plain item names the label instead of a target room
+        row.to_room.clear();
+        row.to_label = PLANTED.into();
+        assert_escaped(&queue_line(100, &row), 4);
+    }
+
+    #[test]
+    fn an_ordinary_review_queue_line_keeps_its_layout() {
+        use klatch::store::QueuedReview;
+        let row = QueuedReview {
+            id: 3,
+            room: "vault".into(),
+            seq: 7,
+            ts: 40,
+            to_label: "public".into(),
+            requester: "alice".into(),
+            ..QueuedReview::default()
+        };
+        assert_eq!(
+            queue_line(100, &row),
+            "3\t60s ago\tvault#7\tpublic\twaiting\t-\talice"
+        );
     }
 }
