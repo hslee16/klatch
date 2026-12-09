@@ -1,0 +1,1 @@
+- The subagent guard now refuses a klatch command written with a backslash line continuation, a leading redirection (`>out.txt klatch who`), `env -S 'klatch who'`, `setsid`, `caffeinate` or `coproc`, and no longer refuses a heredoc body line that merely starts with `klatch` (a heredoc fed to a shell is still read).

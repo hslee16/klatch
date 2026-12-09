@@ -13,8 +13,8 @@ pub fn invokes_klatch_unnamed(command: &str) -> bool {
 const MAX_DEPTH: usize = 4;
 
 /// Shell words that may stand before a command word. Only exact words, and only before the command word.
-const KEYWORDS: [&str; 9] = [
-    "!", "{", "if", "elif", "then", "else", "do", "while", "until",
+const KEYWORDS: [&str; 10] = [
+    "!", "{", "if", "elif", "then", "else", "do", "while", "until", "coproc",
 ];
 
 /// A program that runs the command given after its own arguments.
@@ -42,10 +42,10 @@ const fn wrapper(name: &'static str, short: &'static str) -> Wrapper {
 
 const TIMEOUT_LONG: &[&str] = &["--signal", "--kill-after"];
 
-const WRAPPERS: [Wrapper; 13] = [
+const WRAPPERS: [Wrapper; 15] = [
     Wrapper {
-        long: &["--unset", "--chdir"],
-        ..wrapper("env", "uCP")
+        long: &["--unset", "--chdir", "--split-string"],
+        ..wrapper("env", "uCPS")
     },
     Wrapper {
         lookup: "vV",
@@ -91,6 +91,8 @@ const WRAPPERS: [Wrapper; 13] = [
         ..wrapper("stdbuf", "ioe")
     },
     wrapper("gstdbuf", "ioe"),
+    wrapper("setsid", ""),
+    wrapper("caffeinate", "tw"),
 ];
 
 impl Wrapper {
@@ -136,11 +138,20 @@ const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
 /// (a command word is klatch, a word names the member) over the whole text.
 fn scan(command: &str, depth: usize) -> (bool, bool) {
     let (mut klatch, mut named) = (false, false);
-    for words in segments(command) {
+    let (commands, bodies) = segments(command);
+    for words in &commands {
         named |= words.iter().any(|w| names_member(w));
-        let (k, n) = scan_simple(&words, depth);
+        let (k, n) = scan_simple(words, depth);
         klatch |= k;
         named |= n;
+    }
+    // a heredoc body is text, unless the command it feeds is a shell
+    for (at, body) in bodies {
+        if depth < MAX_DEPTH && runs_a_shell(&commands[at]) {
+            let (k, n) = scan(&body, depth + 1);
+            klatch |= k;
+            named |= n;
+        }
     }
     (klatch, named)
 }
@@ -154,16 +165,63 @@ fn basename(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
 }
 
-/// The basename of the command word of one simple command, with `rest` left at its arguments. Assignments, keywords
-/// and wrappers with their options, option values and operands are passed over. None when no command runs.
-fn command_word<'a>(rest: &mut impl Iterator<Item = &'a str>) -> Option<&'a str> {
+/// What `command_word` found.
+enum Found<'a> {
+    /// The basename of the command word.
+    Word(&'a str),
+    /// `env -S 'text'`: env splits the text into words and runs them.
+    EnvSplit(String),
+}
+
+/// A redirection word that stands before a command word: `>out`, `2>err`, `<in`, `>>log`, or the bare operator whose
+/// target is the next word. Returns how many more words it takes (0 or 1).
+fn redirection(word: &str) -> Option<usize> {
+    let op = word.trim_start_matches(|c: char| c.is_ascii_digit());
+    let target = op
+        .strip_prefix(">>")
+        .or_else(|| op.strip_prefix(['>', '<']))?;
+    Some(usize::from(target.is_empty()))
+}
+
+/// The value of `env -S` in `flag` (a short cluster such as `-S` or `-Sx`, or `--split-string[=x]`); None when the
+/// flag is not a split-string option. Some(None) when the value is the next word.
+fn split_string_value(flag: &str) -> Option<Option<&str>> {
+    if let Some(long) = flag.strip_prefix("--") {
+        return match long.strip_prefix("split-string") {
+            Some("") => Some(None),
+            Some(v) => v.strip_prefix('=').map(Some),
+            None => None,
+        };
+    }
+    let letters = flag.strip_prefix('-')?;
+    let (at, _) = letters.char_indices().find(|&(_, c)| c == 'S')?;
+    let value = &letters[at + 1..];
+    Some((!value.is_empty()).then_some(value))
+}
+
+/// The command word of one simple command, with `rest` left at its arguments. Assignments, keywords, leading
+/// redirections and wrappers with their options, option values and operands are passed over. None when no command
+/// runs.
+fn command_word<'a>(rest: &mut impl Iterator<Item = &'a str>) -> Option<Found<'a>> {
     let mut current: Option<&Wrapper> = None;
     let mut operands = 0;
     while let Some(word) = rest.next() {
         if is_leading_word(word) {
             continue;
         }
+        if let Some(extra) = redirection(word) {
+            if extra > 0 {
+                rest.next();
+            }
+            continue;
+        }
         if word.starts_with('-') && word.len() > 1 {
+            if current.is_some_and(|w| w.name == "env")
+                && let Some(value) = split_string_value(word)
+            {
+                let text = value.or_else(|| rest.next())?;
+                return Some(Found::EnvSplit(text.to_string()));
+            }
             match current.map_or(Flag::Alone, |w| w.option(word)) {
                 Flag::Alone => {}
                 Flag::TakesNext => {
@@ -176,7 +234,7 @@ fn command_word<'a>(rest: &mut impl Iterator<Item = &'a str>) -> Option<&'a str>
         } else {
             let base = basename(word);
             let Some(found) = WRAPPERS.iter().find(|w| w.name == base) else {
-                return Some(base);
+                return Some(Found::Word(base));
             };
             current = Some(found);
             operands = found.operands;
@@ -189,12 +247,30 @@ fn command_word<'a>(rest: &mut impl Iterator<Item = &'a str>) -> Option<&'a str>
 fn scan_simple(words: &[String], depth: usize) -> (bool, bool) {
     let mut rest = words.iter().map(String::as_str);
     match command_word(&mut rest) {
-        Some("klatch") => (true, false),
-        Some(shell) if depth < MAX_DEPTH && SHELLS.contains(&shell) => scan_dash_c(rest, depth),
+        Some(Found::Word("klatch")) => (true, false),
+        Some(Found::Word(shell)) if depth < MAX_DEPTH && SHELLS.contains(&shell) => {
+            scan_dash_c(rest, depth)
+        }
         // `eval` joins its arguments and runs the result as shell text
-        Some("eval") if depth < MAX_DEPTH => scan(&rest.collect::<Vec<_>>().join(" "), depth + 1),
+        Some(Found::Word("eval")) if depth < MAX_DEPTH => {
+            scan(&rest.collect::<Vec<_>>().join(" "), depth + 1)
+        }
+        // `env -S 'text' args`: the words of the text, then the rest, are the command
+        Some(Found::EnvSplit(text)) if depth < MAX_DEPTH => {
+            let mut inner: Vec<String> = segments(&text).0.into_iter().flatten().collect();
+            inner.extend(rest.map(str::to_string));
+            let named = inner.iter().any(|w| names_member(w));
+            let (k, n) = scan_simple(&inner, depth + 1);
+            (k, n || named)
+        }
         _ => (false, false),
     }
+}
+
+/// True when the command word of `words` is a shell: a heredoc given to it is a script it runs.
+fn runs_a_shell(words: &[String]) -> bool {
+    matches!(command_word(&mut words.iter().map(String::as_str)),
+        Some(Found::Word(w)) if SHELLS.contains(&w))
 }
 
 /// `bash -c 'klatch ...'`: the command is the word after the flags that include c.
@@ -235,8 +311,9 @@ fn is_assignment(word: &str) -> bool {
 
 /// The simple commands of a shell text as lists of words with quotes removed. Quoted text is one word and its
 /// separators do not split; an unquoted `;`, `&`, `|`, newline, parenthesis or backtick ends a command. Not a shell:
-/// it never expands anything and reads only enough to find the command word of each part.
-fn segments(command: &str) -> Vec<Vec<String>> {
+/// it never expands anything and reads only enough to find the command word of each part. Also the heredoc bodies, each
+/// with the index of the command it feeds. A backslash before a newline is removed, as a shell does.
+fn segments(command: &str) -> (Vec<Vec<String>>, Vec<(usize, String)>) {
     let mut split = Splitter::default();
     let mut chars = command.chars();
     while let Some(c) = chars.next() {
@@ -253,6 +330,9 @@ struct Splitter {
     word: String,
     in_word: bool,
     quote: Option<char>,
+    /// Heredocs opened on the current line: (delimiter, tabs are stripped from the lines, the command that owns it).
+    pending: Vec<(String, bool, Option<usize>)>,
+    bodies: Vec<(usize, String)>,
 }
 
 impl Splitter {
@@ -267,13 +347,82 @@ impl Splitter {
         self.end_word();
         if !self.words.is_empty() {
             self.out.push(std::mem::take(&mut self.words));
+            for p in &mut self.pending {
+                p.2.get_or_insert(self.out.len() - 1);
+            }
         }
     }
 
-    /// The character after a backslash, taken literally.
+    /// The character after a backslash, taken literally; a backslash and a newline vanish.
     fn escaped(&mut self, chars: &mut std::str::Chars) {
-        if let Some(n) = chars.next() {
+        if let Some(n) = chars.next()
+            && n != '\n'
+        {
             self.word.push(n);
+        }
+    }
+
+    /// After a `<`: `<[-]WORD` makes `<<[-]WORD` a heredoc; remember its delimiter and read it. False (nothing read)
+    /// when it is not a heredoc: a here-string `<<<`, or a `<<` that no delimiter word follows (`$((1<<2))`).
+    fn open_heredoc(&mut self, chars: &mut std::str::Chars) -> bool {
+        let mut look = chars.clone();
+        if look.next() != Some('<') {
+            return false;
+        }
+        let tabs = look.clone().next() == Some('-');
+        if tabs {
+            look.next();
+        }
+        while matches!(look.clone().next(), Some(' ' | '\t')) {
+            look.next();
+        }
+        if !look
+            .clone()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || matches!(c, '_' | '\'' | '"' | '\\'))
+        {
+            return false;
+        }
+        let (mut delim, mut quote) = (String::new(), None);
+        while let Some(c) = look.clone().next() {
+            match quote {
+                Some(q) if c == q => quote = None,
+                Some(_) => delim.push(c),
+                None if c == '\'' || c == '"' => quote = Some(c),
+                None if c == '\\' => {}
+                None if c.is_whitespace() || ";|&<>()".contains(c) => break,
+                None => delim.push(c),
+            }
+            look.next();
+        }
+        *chars = look;
+        self.pending.push((delim, tabs, None));
+        true
+    }
+
+    /// After the newline that ends a line with heredocs: read their bodies up to each delimiter line.
+    fn read_bodies(&mut self, chars: &mut std::str::Chars) {
+        for (delim, tabs, owner) in std::mem::take(&mut self.pending) {
+            let mut body = String::new();
+            while !chars.as_str().is_empty() {
+                let rest = chars.as_str();
+                let end = rest.find('\n').unwrap_or(rest.len());
+                let line = rest[..end].to_string();
+                chars.by_ref().take(line.chars().count() + 1).for_each(drop);
+                let text = if tabs {
+                    line.trim_start_matches('\t')
+                } else {
+                    &line
+                };
+                if text == delim {
+                    break;
+                }
+                body.push_str(&line);
+                body.push('\n');
+            }
+            if let Some(at) = owner {
+                self.bodies.push((at, body));
+            }
         }
     }
 
@@ -292,12 +441,20 @@ impl Splitter {
                 self.quote = Some(c);
                 self.in_word = true;
             }
+            '\\' if chars.clone().next() == Some('\n') => {
+                chars.next();
+            }
             '\\' => {
                 self.in_word = true;
                 self.escaped(chars);
             }
+            '<' if self.open_heredoc(chars) => {}
             c if c.is_whitespace() && c != '\n' => self.end_word(),
-            ';' | '&' | '|' | '\n' | '(' | ')' | '`' => self.end_command(),
+            '\n' => {
+                self.end_command();
+                self.read_bodies(chars);
+            }
+            ';' | '&' | '|' | '(' | ')' | '`' => self.end_command(),
             c => {
                 self.in_word = true;
                 self.word.push(c);
@@ -305,9 +462,9 @@ impl Splitter {
         }
     }
 
-    fn finish(mut self) -> Vec<Vec<String>> {
+    fn finish(mut self) -> (Vec<Vec<String>>, Vec<(usize, String)>) {
         self.end_command();
-        self.out
+        (self.out, self.bodies)
     }
 }
 
@@ -544,5 +701,133 @@ mod tests {
             &["echo 'a; klatch post'", "echo \"a | klatch post\""],
             false,
         );
+    }
+
+    #[test]
+    fn a_backslash_line_continuation_is_joined_as_a_shell_does() {
+        check(
+            &[
+                "cd x && \\\nklatch who",
+                "timeout 5 \\\n klatch who",
+                "kla\\\ntch who lobby",
+                "echo hi && \\\n\\\nklatch who",
+                "bash -c \"cd x && \\\nklatch who\"",
+            ],
+            true,
+        );
+        check(
+            &[
+                "cd x && \\\nKLATCH_NAME=a klatch who",
+                "cd x && \\\ngrep klatch README.md",
+                "echo a \\\n klatch",
+            ],
+            false,
+        );
+    }
+
+    #[test]
+    fn a_leading_redirection_does_not_hide_klatch() {
+        check(
+            &[
+                ">out.txt klatch who",
+                "> out.txt klatch who",
+                "2>err.txt klatch who lobby",
+                "<in.txt klatch post lobby -",
+                ">>log klatch who",
+                ">out.txt timeout 5 klatch who",
+                "FOO=1 >out klatch who",
+            ],
+            true,
+        );
+        check(
+            &[
+                ">out.txt KLATCH_NAME=a klatch who",
+                ">out.txt grep klatch README.md",
+                "> out.txt echo klatch",
+                ">out.txt",
+            ],
+            false,
+        );
+    }
+
+    #[test]
+    fn env_split_string_is_looked_into() {
+        check(
+            &[
+                "env -S 'klatch who'",
+                "env -S 'klatch who' lobby",
+                "env -Sklatch who",
+                "env --split-string 'klatch who lobby'",
+                "env --split-string='klatch who lobby'",
+                "env -i -S 'FOO=1 klatch who'",
+                "timeout 5 env -S 'klatch wait lobby'",
+            ],
+            true,
+        );
+        check(
+            &[
+                "env -S 'KLATCH_NAME=a klatch who'",
+                "env -S 'cargo test -p klatch'",
+                "env -S 'grep klatch README.md'",
+                "echo env -S klatch",
+            ],
+            false,
+        );
+    }
+
+    #[test]
+    fn more_wrappers_are_looked_through() {
+        check(
+            &[
+                "setsid klatch wait lobby",
+                "setsid -f klatch wait lobby",
+                "setsid --fork --wait klatch wait lobby",
+                "caffeinate klatch wait lobby",
+                "caffeinate -i klatch wait lobby",
+                "caffeinate -t 60 klatch wait lobby",
+                "caffeinate -dimsu -w 123 klatch wait lobby",
+                "coproc klatch wait lobby",
+                "nohup setsid caffeinate -i klatch wait lobby",
+            ],
+            true,
+        );
+        check(
+            &[
+                "setsid grep klatch README.md",
+                "caffeinate -t 60 cargo test -p klatch",
+                "KLATCH_NAME=a setsid klatch wait lobby",
+                "echo setsid klatch",
+                "echo coproc klatch",
+                "caffeinate -t 60",
+            ],
+            false,
+        );
+    }
+
+    #[test]
+    fn a_heredoc_body_is_text_not_commands() {
+        check(
+            &[
+                "cat <<'EOF'\nklatch post lobby hi\nEOF",
+                "cat <<EOF\nklatch post lobby hi\nEOF",
+                "cat <<-EOF\n\tklatch post lobby hi\n\tEOF",
+                "cat > notes.txt <<\"END\"\nwhile klatch wait lobby; do :; done\nEND",
+                "cat <<EOF\nklatch who\nEOF\ncargo test",
+                "git commit -F - <<'EOF'\nklatch: fix the guard\nEOF",
+            ],
+            false,
+        );
+        check(
+            &[
+                "cat <<'EOF'\nhi\nEOF\nklatch who lobby",
+                "cat <<EOF && klatch who lobby\nhi\nEOF",
+                "bash <<'EOF'\nklatch who lobby\nEOF",
+                "sh <<EOF\ncd x\nklatch who lobby\nEOF",
+                "echo $((1<<2)); klatch who lobby",
+                "cat <<<klatch; klatch who lobby",
+            ],
+            true,
+        );
+        check(&["bash <<'EOF'\nKLATCH_NAME=a klatch who\nEOF"], false);
     }
 }
