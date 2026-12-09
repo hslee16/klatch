@@ -205,6 +205,17 @@ impl<S: Store> Gateway<S> {
         Ok(who.proved_a_token() && replaced(who, self.store.credential(&who.member)?.as_ref()))
     }
 
+    /// Whether the credential the principal proved still works, for the tick of an idle session (#2502): the refusal
+    /// of rule `credential` once it was revoked, expired or replaced, `Ok` otherwise. It is the read every request
+    /// makes (`check_credential_live`) without the renewal, so looking never extends a credential's life; a store
+    /// failure is an error (`Busy` included), never an `Ok`.
+    pub fn check_credential(&self, who: &Principal) -> Result<()> {
+        match self.credential_ended(who)? {
+            Some(why) => Err(credential_refusal(why)),
+            None => Ok(()),
+        }
+    }
+
     /// The one check the acts a session end makes after its own credential ended still meet (see AFTER_END in
     /// `tests/zero_trust.rs`): they are keyed by the member name, so after a reissue they would act on what the new
     /// session holds.

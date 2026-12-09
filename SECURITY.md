@@ -176,11 +176,16 @@ Supported versions: the newest release only, the current practice and not a poli
   connections (`--ws-max-per-member`, 1 up to `--max-connections`), the refusal being the `503` a full server gives anyone
   (it names nobody), and a connection ends after an hour whatever it does (`--ws-max-age-secs`, 60 to 86400; a client
   reconnects and resumes with `from_seq`). A socket whose credential is revoked or expires is closed (1008) when the
-  gateway refuses its next request or poll. A session is bound to the token it proved, not to the member name (#2344):
+  gateway refuses its next request or poll, or, if it is idle, when the server looks at the credential on its tick (below). A session is bound to the token it proved, not to the member name (#2344):
   after a revoke or an expiry and a new issue under the same name, a session opened with the old token (WebSocket, event
   stream, daemon socket, or a `klatch` process holding the old key bundle) stays refused, whether or not it asked for
   anything in between, and its end releases no claim and ends no credential of the new one. A session proven by an ssh
-  forced key proved no token and follows the key mapping. `GET /v1/stream` has the same two limits, counted apart from the WebSocket's and counted under the
+  forced key proved no token and follows the key mapping. An idle session does not wait to be refused (#2502): on its tick
+  the server looks at the token it proved and, once that credential was revoked, replaced, expired or ended by the worker's
+  own session end, sends one `refusal` of rule `credential` and ends the session (WebSocket 1008, event stream and daemon
+  socket shut, `klatch serve --stdio` exits), so the per-member slot is free again within about a second (`SessionConfig::credential_look`,
+  one read of one row per session per second at most, none for a principal that proved no token, held and repeated while the store is busy; it
+  renews nothing). A session with a request waiting is judged by the gateway as before. `GET /v1/stream` has the same two limits, counted apart from the WebSocket's and counted under the
   member the verified credential names (never a header or a name the client chose): at most `--stream-max-per-member`
   streams per member (default 4, 1 up to `--max-connections`; the same `503` that names nobody) and a stream ends after
   `--stream-max-age-secs` (default 3600, 60 to 86400; the client reconnects and resumes with `from_seq`) (#1517). Before
@@ -484,10 +489,10 @@ cost, no new dependency). It has these checks, in this order, and the first to m
 private key blocks; keys and tokens of well-known shapes (npm, AWS access keys, GitHub, GitLab, Slack, Stripe, Google
 API keys and access tokens, Hugging Face, Azure storage keys, bearer tokens and basic authorization headers, JSON web
 tokens), also written in full-width and similar letter forms; a password inside a URL or a command; a value next to a
-label such as a password or secret field (a password that is itself a plain `$name` is read as a reference and passes,
-#2351; a label word inside a URL password that is only a reference is not a label, #2514; a literal written as the default
+label such as a password or secret field (a password that is itself a plain `$name` is read as a reference and passes, except in a URL or a command, where a name that mixes
+upper case, lower case and a digit, such as `$tr0ngPass9`, is a password and `${name}` is the way out for a template, #2351; a label word inside a URL password that is only a reference is not a label, #2514; a literal written as the default
 of a `${...}` expansion is mostly not seen, #2521); and the same wrapped to dodge a scan (zero-width characters, a value spaced out or cut over lines, base64
-or hex, written backwards). It does not depend on a label. (2) The scrub list: the private terms the administrator
+or hex, written backwards; at most 256 words of a text that decode to printable text are read, and a text with more is refused with that reason, never passed unread, #2432). It does not depend on a label. (2) The scrub list: the private terms the administrator
 listed, matched as a case-insensitive substring, and also through lookalike letters (a Cyrillic o in a Latin word; full-width, mathematical, circled, negative circled, squared, negative squared, regional indicator and small-capital letter forms, and a short list of Lisu letters, #1829),
 invisible characters and a line break or extra space between words (a filler or blank that renders as nothing or a space, such as U+3164, U+115F, U+1160, U+FFA0, U+2800, U+180E, U+200B, U+2063, the Khmer inherent vowels U+17B4 and U+17B5 and the invisible math operators U+2061, U+2062 and U+2064, is read both as a space and as nothing, in the text and in the listed term alike: a term `cafe noir` is caught in `cafe<U+3164>noir`, and a term typed with the blank, `cafe<U+3164>noir`, is caught in plain `cafe noir`, #1881; the joiners U+200C, U+200D, U+2060 and U+FEFF and the soft hyphen are only dropped) (the refusal floor, `FloorText`, also refuses a term of eight or more characters that has a digit, space or symbol and four letters when it is written backwards as a whole word, #1821; a letters-only term such as `reward` is not, because another word may spell it backwards, `drawer`), only when the readers are below the agent cap
 (`private` by default). Every Unicode decimal digit is folded to its ASCII digit on both sides of the comparison (#1860), so a term written in

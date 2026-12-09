@@ -57,6 +57,19 @@ fn refuse(home: &Path, key_dir: &Path, temp_roots: &[PathBuf]) -> Option<String>
     None
 }
 
+/// The variables that name an identity or redirect the store's key.
+const IDENTITY_VARS: [&str; 2] = ["KLATCH_NAME", "KLATCH_IDENTITY_FILE"];
+
+/// This program run again with the identity variables cleared. Standard streams are inherited.
+fn scrubbed(exe: PathBuf, args: impl Iterator<Item = std::ffi::OsString>) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(args);
+    for v in IDENTITY_VARS {
+        cmd.env_remove(v);
+    }
+    cmd
+}
+
 fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     let member = args
@@ -73,10 +86,11 @@ fn main() -> anyhow::Result<()> {
     if let Some(why) = refuse(&home, &key_dir, &roots) {
         anyhow::bail!("{why}");
     }
-    // the identity of this process comes from the environment only: nothing else may redirect the store
-    unsafe {
-        std::env::remove_var("KLATCH_NAME");
-        std::env::remove_var("KLATCH_IDENTITY_FILE");
+    // the identity of this process comes from the environment only: nothing else may redirect the store. A process
+    // cannot clear its own environment without `unsafe`, so run again as a child that starts without them (#2481).
+    if IDENTITY_VARS.iter().any(|v| std::env::var_os(v).is_some()) {
+        let status = scrubbed(std::env::current_exe()?, std::env::args_os().skip(1)).status()?;
+        std::process::exit(status.code().unwrap_or(1));
     }
     let store = klatch::member::custody::open_store(&klatch::member::db_path()?)?;
     let gateway =
@@ -97,6 +111,15 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_child_starts_without_the_identity_variables() {
+        let cmd = scrubbed(PathBuf::from("x"), ["m".into()].into_iter());
+        for v in IDENTITY_VARS {
+            let set = cmd.get_envs().find(|(k, _)| *k == v);
+            assert_eq!(set, Some((std::ffi::OsStr::new(v), None)), "{v}");
+        }
+    }
 
     fn roots() -> Vec<PathBuf> {
         vec![PathBuf::from("/tmp")]

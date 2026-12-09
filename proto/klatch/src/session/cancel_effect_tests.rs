@@ -168,6 +168,9 @@ impl Backend for AlwaysCancels {
     fn poll(&self, sub: &mut Subscription, who: &Principal, max: usize) -> Result<Batch> {
         Backend::poll(&self.0, sub, who, max)
     }
+    fn check_credential(&self, who: &Principal) -> Result<()> {
+        Backend::check_credential(&self.0, who)
+    }
     fn handle(&self, who: &Principal, call: Call) -> Vec<ServerFrame> {
         Backend::handle(&self.0, who, call)
     }

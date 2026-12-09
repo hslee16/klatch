@@ -97,6 +97,7 @@ mod ask_scope;
 mod attributes;
 mod claim_waiters;
 mod could_answer;
+mod credential_look;
 mod crossings_wire;
 mod dm;
 mod facilitator_wire;

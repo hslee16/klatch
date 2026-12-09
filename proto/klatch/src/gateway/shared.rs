@@ -395,6 +395,11 @@ impl Backend for SharedBackend {
         *sub = back;
         batch
     }
+    fn check_credential(&self, who: &Principal) -> Result<()> {
+        let (who, keyed) = (who.clone(), who.clone());
+        self.gateway
+            .call_backend_as((Some(&keyed), &None), move |b, _| b.check_credential(&who))?
+    }
     fn handle(&self, who: &Principal, call: Call) -> Vec<ServerFrame> {
         let id = call.id.clone();
         let who = who.clone();

@@ -2,8 +2,8 @@
 //! questions. Copied from the old code; do not tidy or "fix" them.
 
 use super::{
-    BLOB_LABELS, LABELS, SECRET_FIELDS, SHAPES, Shape, alnum, blank_templates, placeholder,
-    real_password, value_char, whole_label,
+    BLOB_LABELS, LABELS, SECRET_FIELDS, SHAPES, Shape, alnum, blank_templates, credential_password,
+    placeholder, value_char, whole_label,
 };
 
 fn trim_value(word: &str) -> &str {
@@ -93,7 +93,7 @@ pub(super) fn unescaped_userinfo_password(rest: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '~' | '%' | '+' | '-'));
     let after_digits = pw.trim_start_matches(|c: char| c.is_ascii_digit());
     let a_port = after_digits.len() < pw.len() && after_digits.starts_with(['?', '#']);
-    plain_user && !pw.contains('/') && !a_port && real_password(pw)
+    plain_user && !pw.contains('/') && !a_port && credential_password(pw)
 }
 
 /// A value that reads as a secret after a label: long enough, not a placeholder, and with a digit or a symbol
