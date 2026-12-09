@@ -351,6 +351,12 @@ describe("klatch client over HTTP and server-sent events", () => {
     assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 0 }]);
   });
 
+  it("resubscribes a room subscribed beyond its head from the head (#2648)", async () => {
+    const c = await connect();
+    await c.subscribe("lobby", 1000);
+    assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 0 }]);
+  });
+
   it("does not resubscribe a room whose subscribe was answered with an error (#2473)", async () => {
     const c = await connect();
     c.requestTimeoutMs = WAIT;
