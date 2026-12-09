@@ -63,12 +63,23 @@ impl<S: Store> Gateway<S> {
         room: &str,
         messages: &[Message],
     ) -> Result<Vec<(i64, Importance)>> {
+        self.importances_in(who, &RoomAsks::new(room, self.now()), messages)
+    }
+
+    /// `importances` over the asks a digest already read (#2562).
+    pub(super) fn importances_in(
+        &self,
+        who: &Principal,
+        asks: &RoomAsks,
+        messages: &[Message],
+    ) -> Result<Vec<(i64, Importance)>> {
+        let room = asks.room;
         let me = who.member.as_str();
         let in_dm = self.dm_peer(who, room)?.is_some();
-        let answerable = self.answerable_asks(who, room, messages)?;
+        let answerable = self.answerable_asks(who, asks, messages)?;
         // asks the gateway addressed to the caller (#1407): routed by could_answer and the ask's structured fields, or
         // escalated to it as a coordinator
-        let routed: HashSet<i64> = self.routed_asks(room, me)?.into_iter().collect();
+        let routed: HashSet<i64> = self.routed_asks_in(asks, me)?.into_iter().collect();
         let own_asks = self.own_asks_pointed_at(room, me, messages)?;
         let coordinators = self.coordinators_among(messages);
         let reach = Reach {
@@ -89,20 +100,26 @@ impl<S: Store> Gateway<S> {
     fn answerable_asks(
         &self,
         who: &Principal,
-        room: &str,
+        asks: &RoomAsks,
         messages: &[Message],
     ) -> Result<HashSet<i64>> {
+        let room = asks.room;
         let me = who.member.as_str();
         let mut answerable: HashSet<i64> = HashSet::new();
         if messages
             .iter()
             .any(|m| m.sender != me && crate::domain::is_ask(&m.body))
         {
-            let open = self.store.open_asks(room, self.now())?;
+            let open = asks.get(&self.store)?;
+            let now = self.now();
+            // `could_answer` for the caller itself, with the guard asked once and the ask taken from the read above
+            // rather than found by a read of the room for each (#2562)
+            let allowed = self.authorize(who, &Operation::read(room, false)).is_ok();
             for a in open.iter().filter(|a| a.sender != me) {
-                if messages.iter().any(|m| m.seq == a.seq)
+                if allowed
+                    && messages.iter().any(|m| m.seq == a.seq)
                     && self
-                        .could_answer(who, room, me, a.seq)
+                        .could_answer_of((room, me), (a.seq, Some(a)), now)
                         .is_ok_and(|c| c.could())
                 {
                     answerable.insert(a.seq);

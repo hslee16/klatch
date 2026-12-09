@@ -32,6 +32,34 @@ const ON: &str = "on";
 /// share the ask's scope. Everything else (the label, a stop, its role) still refuses it.
 const COORDINATOR_MAY: [&str; 2] = ["busy", "scope"];
 
+/// The open asks of one room at one moment, read from the store the first time something asks for them and shared
+/// after that (#2562). A digest of a room needs them in several places, and each read tests the body prefix of every
+/// message of the room. What the digest records in between (routing events, reports) does not change which asks are
+/// open, so one read serves them all; a later digest reads again.
+pub(super) struct RoomAsks<'a> {
+    pub(super) room: &'a str,
+    now: i64,
+    cell: std::cell::OnceCell<Vec<OpenAsk>>,
+}
+
+impl<'a> RoomAsks<'a> {
+    pub(super) fn new(room: &'a str, now: i64) -> Self {
+        Self {
+            room,
+            now,
+            cell: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub(super) fn get(&self, store: &impl crate::store::AskStore) -> Result<&[OpenAsk]> {
+        if let Some(read) = self.cell.get() {
+            return Ok(read);
+        }
+        let read = store.open_asks(self.room, self.now)?;
+        Ok(self.cell.get_or_init(|| read))
+    }
+}
+
 impl<S: Store> Gateway<S> {
     /// Who the asks of `room` are addressed to, by ask and member. A read like `open_asks`, guarded the same way, and it
     /// carries names and numbers only. Closed asks stay listed until the record ages out (30 days).
@@ -139,6 +167,12 @@ impl<S: Store> Gateway<S> {
     /// The open asks of `room` addressed to `member` that are still unclaimed: a claimed ask is taken, and routing to
     /// anyone else stops. The member's own rows are read first, so a room that never routed costs one query.
     pub(super) fn routed_asks(&self, room: &str, member: &str) -> Result<Vec<i64>> {
+        self.routed_asks_in(&RoomAsks::new(room, self.now()), member)
+    }
+
+    /// `routed_asks` over the asks a digest already read (#2562): the room's messages are not read again.
+    pub(super) fn routed_asks_in(&self, asks: &RoomAsks, member: &str) -> Result<Vec<i64>> {
+        let room = asks.room;
         let mine: Vec<i64> = self
             .store
             .ask_routes(room)?
@@ -149,7 +183,7 @@ impl<S: Store> Gateway<S> {
         if mine.is_empty() {
             return Ok(mine);
         }
-        let open = self.store.open_asks(room, self.now())?;
+        let open = asks.get(&self.store)?;
         Ok(mine
             .into_iter()
             .filter(|n| open.iter().any(|a| a.seq == *n && !a.claimed))
@@ -164,15 +198,25 @@ impl<S: Store> Gateway<S> {
         member: &str,
         bit: i64,
     ) -> Result<Vec<OpenAsk>> {
-        let seqs = self.store.untold_routes(room, member, bit)?;
+        self.untold_escalations_in(&RoomAsks::new(room, self.now()), member, bit)
+    }
+
+    /// `untold_escalations` over the asks a digest already read (#2562).
+    pub(super) fn untold_escalations_in(
+        &self,
+        asks: &RoomAsks,
+        member: &str,
+        bit: i64,
+    ) -> Result<Vec<OpenAsk>> {
+        let seqs = self.store.untold_routes(asks.room, member, bit)?;
         if seqs.is_empty() {
             return Ok(Vec::new());
         }
-        Ok(self
-            .store
-            .open_asks(room, self.now())?
-            .into_iter()
+        Ok(asks
+            .get(&self.store)?
+            .iter()
             .filter(|a| a.sender != member && !a.claimed && seqs.contains(&a.seq))
+            .cloned()
             .collect())
     }
 
@@ -180,18 +224,25 @@ impl<S: Store> Gateway<S> {
     /// claim holds it now), and escalated (nobody took it within the room's ask lease, or its claim lapsed: the
     /// coordinators are addressed too). Run where the room is looked at; an error is dropped, as in `route_ask_now`.
     pub(super) fn sweep_ask_routes(&self, room: &str) {
-        let _ = self.try_sweep(room);
+        let _ = self.try_sweep(&RoomAsks::new(room, self.now()));
     }
 
-    fn try_sweep(&self, room: &str) -> Result<()> {
+    /// `sweep_ask_routes` over the asks a digest already read (#2562). A sweep records routing events only, so it
+    /// leaves the open asks as they were.
+    pub(super) fn sweep_ask_routes_in(&self, asks: &RoomAsks) {
+        let _ = self.try_sweep(asks);
+    }
+
+    fn try_sweep(&self, open: &RoomAsks) -> Result<()> {
+        let room = open.room;
         let events = self.store.route_events(room)?;
         if events.is_empty() || !self.routing_on(room)? {
             return Ok(());
         }
         let now = self.now();
         let lease = self.settings_of(room)?.ask_lease_secs;
-        let asks = self.store.open_asks(room, now)?;
-        for ask in &asks {
+        let asks = open.get(&self.store)?;
+        for ask in asks {
             let mine: Vec<&(i64, String, i64)> =
                 events.iter().filter(|(s, _, _)| *s == ask.seq).collect();
             let Some(&&(_, _, routed_at)) = mine.iter().find(|(_, o, _)| o == ROUTED) else {

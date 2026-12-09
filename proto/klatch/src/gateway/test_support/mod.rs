@@ -20,6 +20,9 @@ pub struct SpyStore {
     /// How many times the full unread list was loaded (`read`), so a test can see a path that must not load it (#1415).
     pub reads: Cell<usize>,
     pub fail: Cell<bool>,
+    /// How many times a room's open asks were read (`open_asks`), each a test of the body prefix of every message of
+    /// the room, so a test can see a digest read them once (#2562).
+    pub open_ask_reads: Cell<usize>,
     /// Fail only the message id to room lookup (#1328), so a test can see a post fail closed on it alone.
     pub fail_message_room: Cell<bool>,
     /// Called with the key just before a policy write reaches the store: a test uses it to make another connection
@@ -68,6 +71,7 @@ impl SpyStore {
             calls: Cell::new(0),
             reads: Cell::new(0),
             fail: Cell::new(false),
+            open_ask_reads: Cell::new(0),
             fail_message_room: Cell::new(false),
             before_policy_set: RefCell::new(None),
             in_refusal_window: RefCell::new(None),
