@@ -1,0 +1,1 @@
+- Decoding HTML character references before the injection screen is linear in the text: the search for the closing `;` looks at 11 bytes instead of the rest of the text, so 64 KiB of `&` no longer takes about 120 ms (#2360; no schema change).
