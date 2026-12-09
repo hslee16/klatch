@@ -622,23 +622,29 @@ fn hold_damaged_alone(db: &Path) -> Result<Connection> {
     }
 }
 
-/// How many damaged stores may be kept beside one store before a restore asks for room.
-const KEPT_DAMAGED: u32 = 100;
+/// How many replaced stores of one kind may be kept beside one store before a restore asks for room.
+const KEPT_COPIES: u32 = 100;
+
+/// The names under which replaced stores of one kind (`suffix`) are kept: `<db><suffix>`, then `-2`, `-3` and so on.
+fn kept_names<'a>(db: &'a Path, suffix: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
+    (1..=KEPT_COPIES).map(move |n| match n {
+        1 => sidecar(db, suffix),
+        n => sidecar(db, &format!("{suffix}-{n}")),
+    })
+}
+
+/// Whether nothing has the name, nor the name of a log or shared memory file that SQLite would take for its own.
+fn is_free_name(name: &Path) -> bool {
+    ["", "-wal", "-shm", "-journal"]
+        .iter()
+        .all(|ext| std::fs::symlink_metadata(sidecar(name, ext)).is_err())
+}
 
 /// Give the damaged store and its logs a second name each (hard links, so nothing is moved or copied yet), under a
-/// name that no restore ever removes or reuses.
+/// name that no restore ever removes or overwrites.
 fn keep_damaged(db: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
-    let free = |a: &Path| {
-        ["", "-wal", "-shm", "-journal"]
-            .iter()
-            .all(|ext| std::fs::symlink_metadata(sidecar(a, ext)).is_err())
-    };
-    let aside = (1..=KEPT_DAMAGED)
-        .map(|n| match n {
-            1 => sidecar(db, ".damaged"),
-            n => sidecar(db, &format!(".damaged-{n}")),
-        })
-        .find(|a| free(a))
+    let aside = kept_names(db, ".damaged")
+        .find(|a| is_free_name(a))
         .ok_or_else(|| {
             io(
                 "keeping the damaged store",
@@ -660,6 +666,25 @@ fn keep_damaged(db: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
     Ok((aside, made))
 }
 
+/// Give the store a second name to be kept under when the backup takes its first one. Nothing is moved, so the store's
+/// name never stands empty, where the next open would make a new store (#2366). A name that already is this store was
+/// left by a restore that died before the swap, and is used again; a name that holds anything else is never taken.
+/// Returns the name, and the link if this call made it.
+fn keep_before_restore(db: &Path) -> Result<(PathBuf, Option<PathBuf>)> {
+    let names = || kept_names(db, ".before-restore");
+    if let Some(left) = names().find(|a| same_file(db, a)) {
+        return Ok((left, None));
+    }
+    let aside = names().find(|a| is_free_name(a)).ok_or_else(|| {
+        io(
+            "keeping the current store",
+            "nothing was restored: too many copies from before earlier restores are kept beside it; move some away",
+        )
+    })?;
+    std::fs::hard_link(db, &aside).map_err(|e| io("keeping the current store", e))?;
+    Ok((aside.clone(), Some(aside)))
+}
+
 /// Take back the second names of a restore that stops: the files keep their first ones.
 fn unlink(made: &[PathBuf]) {
     for link in made {
@@ -672,27 +697,53 @@ fn unlink(made: &[PathBuf]) {
 pub enum Replaced {
     /// There was none.
     Nothing,
-    /// It opened, and is kept as one file here until the next restore.
+    /// It opened, and is kept as one file here; no later restore removes or overwrites it.
     Kept(PathBuf),
     /// It did not open with the key (damaged, or under another key): kept here as it was, its logs beside it, and no
     /// later restore touches it.
     Damaged(PathBuf),
 }
 
+/// A test seam: code to run in the instant before the backup is renamed to the store's name, where a process that dies
+/// leaves whatever the restore has done so far (#2366).
+#[cfg(test)]
+pub(crate) mod before_swap {
+    use std::cell::RefCell;
+
+    type Hook = Box<dyn FnMut()>;
+
+    thread_local! {
+        static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) fn set(f: impl FnMut() + 'static) {
+        HOOK.with(|h| *h.borrow_mut() = Some(Box::new(f)));
+    }
+
+    pub(super) fn run() {
+        HOOK.with(|h| {
+            if let Some(f) = h.borrow_mut().as_mut() {
+                f();
+            }
+        });
+    }
+}
+
 /// Replace the store at `db` with the backup at `backup`. The backup is checked first (it must open with `key`);
-/// the store it replaces is folded into one file and kept beside it as `<db>.before-restore`, still encrypted, so a
-/// mistaken restore can be undone. A current store that cannot be read is what a restore is for: it is not folded but
+/// the store it replaces is folded into one file and kept beside it as `<db>.before-restore` (then `-2` and so on),
+/// still encrypted, so a mistaken restore can be undone. The backup is renamed over the store's name, which therefore
+/// holds a store at every step (#2366). A current store that cannot be read is what a restore is for: it is not folded but
 /// kept as it is, with its logs, as `<db>.damaged` (#2365). Refused while anyone else has the store open: they would
 /// go on reading and writing the replaced file. A refused restore changes nothing.
 pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<Replaced> {
     let restoring = sidecar(db, ".restoring");
-    let _lock = lock_dir(db)?;
+    let lock = lock_dir(db)?;
     let _ = std::fs::remove_file(&restoring);
     let outcome = (|| -> Result<Replaced> {
         std::fs::copy(backup, &restoring).map_err(|e| io("reading the backup", e))?;
         check_opens(&restoring, key)?;
         // `_held` keeps everyone else off the replaced store until the backup is in place
-        let (replaced, _held) = if db.exists() {
+        let (replaced, _held, made) = if db.exists() {
             set_aside(db, key)?
         } else if ["-wal", "-journal"]
             .iter()
@@ -701,9 +752,16 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<Replaced> {
             // SQLite would apply it to the backup, and whoever wrote it may still be running
             return Err(not_restored(ORPHAN_LOG));
         } else {
-            (Replaced::Nothing, None)
+            (Replaced::Nothing, None, None)
         };
-        std::fs::rename(&restoring, db).map_err(|e| io("putting the backup in place", e))?;
+        // the second name is on disk before the first one is taken over
+        flush_names(&lock);
+        #[cfg(test)]
+        before_swap::run();
+        std::fs::rename(&restoring, db).map_err(|e| {
+            unlink(made.as_slice());
+            io("putting the backup in place", e)
+        })?;
         Ok(replaced)
     })();
     if outcome.is_err() {
@@ -712,8 +770,12 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<Replaced> {
     outcome
 }
 
-/// Take the current store out of the way of the backup, holding it alone: the connection returned keeps it so.
-fn set_aside(db: &Path, key: &Key) -> Result<(Replaced, Option<Connection>)> {
+/// What `set_aside` did: what becomes of the store, the connection that holds it alone, and the second name to take
+/// back if the swap fails (a damaged store's names stay: its logs are only under them).
+type SetAside = (Replaced, Option<Connection>, Option<PathBuf>);
+
+/// Give the current store the name it is kept under, holding it alone: the connection returned keeps it so.
+fn set_aside(db: &Path, key: &Key) -> Result<SetAside> {
     // an empty file is not given to SQLite first, which removes the log beside one
     let held = match is_empty_file(db) {
         true => None,
@@ -736,20 +798,20 @@ fn set_aside(db: &Path, key: &Key) -> Result<(Replaced, Option<Connection>)> {
                 _ => {}
             }
         }
-        return Ok((Replaced::Damaged(aside), Some(held)));
+        return Ok((Replaced::Damaged(aside), Some(held), None));
     };
     // its log is folded in, so the kept copy is whole
     for ext in ["-wal", "-shm"] {
         let _ = std::fs::remove_file(sidecar(db, ext));
     }
-    let aside = sidecar(db, ".before-restore");
-    let _ = std::fs::remove_file(&aside);
-    std::fs::rename(db, &aside).map_err(|e| io("keeping the current store", e))?;
-    Ok((Replaced::Kept(aside), Some(held)))
+    let (aside, made) = keep_before_restore(db)?;
+    Ok((Replaced::Kept(aside), Some(held), made))
 }
 
 #[cfg(test)]
 mod leftover_tests;
+#[cfg(test)]
+mod restore_crash_tests;
 #[cfg(test)]
 mod restore_damaged_tests;
 #[cfg(test)]
