@@ -102,6 +102,9 @@ pub fn parse(args: &[&str]) -> Result<Options> {
 mod peer;
 pub use peer::local_evidence;
 use peer::peer_cred;
+#[path = "daemon_recheck.rs"]
+mod recheck;
+use recheck::{RECHECK, Rechecked, rechecked, timed_out};
 
 // ---------------------------------------------------------------------------------------------------------------
 // the socket file
@@ -412,13 +415,6 @@ fn first_line(reader: &mut impl BufRead, cap: usize) -> io::Result<Option<Vec<u8
     Ok(Some(line))
 }
 
-fn timed_out(e: &io::Error) -> bool {
-    matches!(
-        e.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-    )
-}
-
 /// What a first request asked for.
 enum First {
     /// An `identify` request.
@@ -544,7 +540,7 @@ fn identify_answer(id: String, outcome: Result<&Principal, String>) -> ServerFra
 fn serve_identified(
     (id, params): (String, Value),
     shared: &Shared,
-    (stream, mut out, reader): (UnixStream, UnixStream, BufReader<UnixStream>),
+    (stream, mut out, reader): (UnixStream, UnixStream, Rechecked<UnixStream>),
     closer: klatch::session::Closer,
 ) -> io::Result<()> {
     let who = match identify(&params, &shared.backend) {
@@ -572,7 +568,9 @@ fn serve_inner(stream: UnixStream, evidence: &PeerEvidence, shared: &Shared) -> 
     let Some(first) = read_first(&mut out, &mut reader)? else {
         return Ok(());
     };
-    stream.set_read_timeout(None)?;
+    // no read waits for ever: macOS can lose the wakeup a peer's half-close owes it (`daemon_recheck.rs`, #2579)
+    stream.set_read_timeout(Some(RECHECK))?;
+    let reader = rechecked(reader);
     stream.set_write_timeout(None)?;
     let closer = {
         let c = stream.try_clone()?;

@@ -158,6 +158,11 @@ impl Drop for Daemon {
     }
 }
 
+/// The longest one wait for a response, a stream or the end of a connection may take. The socket's own read timeout is
+/// no bound on such a wait: an open session sends a heartbeat every 15 seconds, so each read ends in time and the wait
+/// does not (#2579).
+const WAIT: Duration = Duration::from_secs(60);
+
 /// One scripted connection.
 struct Conn {
     w: UnixStream,
@@ -219,8 +224,18 @@ impl Conn {
             Ok(0) => None,
             Ok(_) => Some(serde_json::from_str(&line).unwrap_or_else(|e| panic!("{line:?}: {e}"))),
             Err(e) if matches!(e.kind(), std::io::ErrorKind::ConnectionReset) => None,
-            Err(e) => panic!("read: {e}"),
+            Err(e) => panic!("read: {e}; frames seen: {:?}", self.extra),
         }
+    }
+
+    /// `recv`, as one step of a wait for `what` that has to be over by `until`.
+    fn recv_before(&mut self, until: Instant, what: &str) -> Option<Value> {
+        assert!(
+            Instant::now() < until,
+            "no {what} within {WAIT:?}; frames seen: {:?}",
+            self.extra
+        );
+        self.recv()
     }
 
     /// Send a request and return its response; other frames are kept in `extra`.
@@ -228,10 +243,12 @@ impl Conn {
         self.next += 1;
         let id = format!("r{}", self.next);
         self.send(&json!({"v":1,"type":"request","id":id,"method":method,"params":params}));
+        let until = Instant::now() + WAIT;
+        let what = format!("response to {method} ({id})");
         loop {
             let f = self
-                .recv()
-                .unwrap_or_else(|| panic!("closed before the response to {method}"));
+                .recv_before(until, &what)
+                .unwrap_or_else(|| panic!("closed before the {what}"));
             if f["type"] == "response" && f["id"] == id.as_str() {
                 return f;
             }
@@ -241,11 +258,11 @@ impl Conn {
 
     /// Frames until the connection closes.
     fn rest(&mut self) -> Vec<Value> {
-        let mut all = std::mem::take(&mut self.extra);
-        while let Some(f) = self.recv() {
-            all.push(f);
+        let until = Instant::now() + WAIT;
+        while let Some(f) = self.recv_before(until, "end of the connection") {
+            self.extra.push(f);
         }
-        all
+        std::mem::take(&mut self.extra)
     }
 
     fn post(&mut self, room: &str, body: &str) -> i64 {
@@ -284,8 +301,9 @@ fn two_concurrent_connections_share_one_gateway_with_dense_sequence_numbers() {
     let r = c.request("subscribe", json!({"room": "r", "from_seq": 0}));
     assert_eq!(r["ok"], true, "{r}");
     let mut got = Vec::new();
+    let until = Instant::now() + WAIT;
     while got.len() < 20 {
-        let f = c.recv().expect("stream");
+        let f = c.recv_before(until, "20th message").expect("stream");
         if f["type"] == "message" {
             assert_eq!(f["attribution"], "unattributed");
             got.push(f["seq"].as_i64().unwrap());
@@ -880,6 +898,38 @@ fn the_same_scenario_through_the_daemon_and_through_the_session_loop_gives_the_s
     // bob's posts follow alice's: the sequence numbers go on from 5, in both
     assert_eq!(post_seqs(&over_daemon.0), [1, 2, 3, 4]);
     assert_eq!(post_seqs(&over_daemon.1), [5, 6, 7, 8]);
+}
+
+/// A client that has sent its last request shuts its write side and reads to the end, as both shipped socket clients do
+/// when they close. The daemon has to see that end every time: macOS can fail to wake a read that was blocked when the
+/// peer half-closed, which left the session open for ever (#2579). It is a race, so it takes many connections to meet.
+#[test]
+fn a_client_that_half_closes_is_always_seen_to_have_finished() {
+    let dir = Dir::new();
+    let d = Daemon::started(&dir, &[]);
+    std::thread::scope(|scope| {
+        for t in 0..8u64 {
+            let sock = &d.sock;
+            scope.spawn(move || {
+                for round in 0..500u64 {
+                    let mut c = Conn::named(sock, &format!("m{t}"));
+                    c.send(&json!({"v":1,"type":"request","id":"last","method":"no_such_method","params":{}}));
+                    // from nothing to a quarter of a millisecond, so that some half-closes meet the daemon's read as it
+                    // goes back to sleep
+                    let pause = Instant::now() + Duration::from_micros((round * 37 + t * 11) % 250);
+                    while Instant::now() < pause {
+                        std::hint::spin_loop();
+                    }
+                    c.w.shutdown(std::net::Shutdown::Write).unwrap();
+                    let frames = c.rest();
+                    assert!(
+                        frames.iter().any(|f| f["id"] == "last"),
+                        "thread {t} round {round}: {frames:?}"
+                    );
+                }
+            });
+        }
+    });
 }
 
 fn padded_request(id: usize, pad: usize) -> Vec<u8> {
