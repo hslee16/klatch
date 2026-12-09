@@ -177,8 +177,10 @@ fn init_for_codex_names_hooks_json_escaped_when_it_writes_and_when_it_refuses() 
 #[test]
 fn the_note_about_another_installed_binary_names_both_paths_escaped() {
     let s = Scratch::new("init-other");
-    let project = s.nasty();
-    let installed = project.join("klatch");
+    // the installed binary must be outside the project (#2357), so the hostile directory holds it, not the project
+    let project = s.0.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let installed = s.nasty().join("klatch");
     std::fs::write(&installed, "").unwrap();
     let cmd = format!(
         "'{}' --discover hook --event PostToolUse",
