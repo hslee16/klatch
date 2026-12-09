@@ -565,8 +565,26 @@ impl MessageStore for DownStore {
         Err(Error::Busy("locked".into()))
     }
 
-    fn tail(&self, _: &str, _: i64, _: usize) -> Result<Vec<Message>> {
-        Err(Error::Backend("down".into()))
+    // a room with a message asks the first messages too, to tell a real one from the canary the label act plants
+    // (#2518): room `full` answers with one real message and every other room is down
+    fn tail(&self, room: &str, _: i64, _: usize) -> Result<Vec<Message>> {
+        match room {
+            "full" => Ok(vec![Message {
+                id: "m1".into(),
+                seq: 1,
+                sender: "alice".into(),
+                attribution: crate::domain::Attribution::Unattributed,
+                label: "public".into(),
+                body: "hello".into(),
+                ts: 1,
+                kind: None,
+                payload: None,
+                advisory: false,
+                scope: None,
+                refs: Vec::new(),
+            }]),
+            _ => Err(Error::Backend("down".into())),
+        }
     }
 
     // a read asks first whether the room was ever made (#2339), so room `full` answers that and the read itself fails

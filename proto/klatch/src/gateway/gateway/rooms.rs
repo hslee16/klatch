@@ -97,17 +97,21 @@ impl<S: Store> Gateway<S> {
     /// Whether `room` has no message, or only the canary messages the human's label act planted, and no member but the `canary` the store seats for them (#2518): that act is
     /// not a use of the room, so a canary alone must not make an unused name count as an existing room. If it did, the
     /// next member would skip the creation check, the `create-room` record and the grantor, and the grants an older
-    /// room of the name left would stay (#2339). A room with a first message that is no canary costs two queries.
+    /// room of the name left would stay (#2339). A room of more than `MAX_PLANTED` messages costs one query, a smaller one two.
     fn holds_no_message_but_canaries(&self, room: &str) -> Result<bool> {
-        if self.store.head(room)? == 0 {
+        let head = self.store.head(room)?;
+        if head == 0 {
             return Ok(true);
         }
-        let is_canary = |m: &Message| m.kind.as_deref() == Some(super::tripwire::CANARY_KIND);
-        if !self.store.tail(room, 0, 1)?.iter().all(is_canary) {
+        if head > MAX_PLANTED as i64 {
             return Ok(false);
         }
-        let first = self.store.tail(room, 0, MAX_PLANTED + 1)?;
-        Ok(first.len() <= MAX_PLANTED && first.iter().all(is_canary))
+        let first = self.store.tail(room, 0, MAX_PLANTED)?;
+        // seq is dense: fewer rows than the head means some were archived or removed, which is a use of the room
+        Ok(first.len() as i64 == head
+            && first
+                .iter()
+                .all(|m| m.kind.as_deref() == Some(super::tripwire::CANARY_KIND)))
     }
 
     /// Before an act that would make `room`: ask the guard. Returns whether it would be a creation.
