@@ -88,7 +88,12 @@ pub fn resolve(path: &str, repo: &Path, exe_dir: Option<&Path>) -> Result<PathBu
         ));
     }
     let name = real.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if names_forwarder(name) || names_forwarder(path) {
+    let given = Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    // the file names only, never a directory component (#2390)
+    if names_forwarder(name) || names_forwarder(given) {
         return Err(format!(
             "the command {} names the forwarder; the forwarder needs the human's token and is never started by a hook",
             klatch::domain::shown(path)
