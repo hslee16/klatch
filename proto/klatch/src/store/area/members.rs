@@ -85,6 +85,13 @@ pub trait MemberStore {
         Ok(())
     }
 
+    /// Remember a member's scope only when it has none, in one statement, so a scope declared by another process
+    /// between a caller's read and this write is never overwritten by a derived one (#2509). The default stores
+    /// nothing.
+    fn set_member_scope_if_absent(&self, _member: &str, _scope: &str, _now: i64) -> Result<()> {
+        Ok(())
+    }
+
     /// The attributes klatch observed for a member (#181), if any. The default knows none.
     fn member_attrs(&self, _member: &str) -> Result<Option<MemberAttrs>> {
         Ok(None)

@@ -159,7 +159,7 @@ pub(crate) fn ensure_member_scope(
         (None, Some(_)) => Ok(()),
         (None, None) => {
             if let Some(scope) = dir.and_then(scope_for_dir) {
-                store.set_member_scope(member, &scope, now)?;
+                store.set_member_scope_if_absent(member, &scope, now)?;
             }
             Ok(())
         }
@@ -316,5 +316,33 @@ mod scope_dir_tests {
             Some("bot:grok")
         );
         assert!(ensure_member_scope(&s, "alice", (Some("has space"), None), 4).is_err());
+    }
+
+    #[test]
+    fn a_derived_scope_never_overwrites_one_declared_after_the_read() {
+        let dir = tmp("store-race");
+        let s = SqliteStore::open(&dir.join("t.db"), &crate::store::insecure_test_key()).unwrap();
+        // The caller read "no scope"; another process declares; then the derived write lands.
+        assert_eq!(s.member_scope("alice").unwrap(), None);
+        s.set_member_scope("alice", "bot:declared", 1).unwrap();
+        s.set_member_scope_if_absent("alice", "git:derived-00000000", 2)
+            .unwrap();
+        assert_eq!(
+            s.member_scope("alice").unwrap().as_deref(),
+            Some("bot:declared")
+        );
+        // With no row the derived scope is written.
+        s.set_member_scope_if_absent("bob", "git:derived-00000000", 3)
+            .unwrap();
+        assert_eq!(
+            s.member_scope("bob").unwrap().as_deref(),
+            Some("git:derived-00000000")
+        );
+        // A declaration still replaces a derived one.
+        s.set_member_scope("bob", "bot:declared", 4).unwrap();
+        assert_eq!(
+            s.member_scope("bob").unwrap().as_deref(),
+            Some("bot:declared")
+        );
     }
 }
