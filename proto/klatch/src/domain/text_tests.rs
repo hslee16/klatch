@@ -285,6 +285,109 @@ fn a_name_inside_another_word_or_name_is_not_a_mention() {
     }
 }
 
+/// The rule before #2361, kept as the reference the new one is compared with.
+fn mentions_before_2361(body: &str, member: &str) -> bool {
+    let target = format!("@{member}");
+    body.match_indices(&target).any(|(i, _)| {
+        let before = body[..i].chars().next_back();
+        let rest = &body[i + target.len()..];
+        let nc = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+        let after_ok = match rest.chars().next() {
+            None => true,
+            Some('.') => rest[1..].chars().next().is_none_or(|n| !nc(n)),
+            Some(c) => !nc(c),
+        };
+        before.is_none_or(|c| !nc(c)) && after_ok
+    })
+}
+
+#[test]
+fn a_name_before_an_ellipsis_is_a_mention() {
+    let yes = [
+        "@bob... can you look at this?",
+        "ping @bob..",
+        "@bob...",
+        "@bob... later",
+        "@bob.. ok",
+        "hi @bob....",
+        "(@bob...)",
+        "@bob...,",
+    ];
+    for body in yes {
+        assert!(mentions(body, "bob"), "{body:?}");
+    }
+}
+
+#[test]
+fn dots_that_run_into_a_name_character_are_still_not_a_mention() {
+    let no = [
+        "@bob..x",
+        "@bob...x",
+        "@bob.smith",
+        "@bob..-",
+        "@bob.._",
+        "@bob..9",
+        "a@bob...",
+        "x.@bob... ",
+    ];
+    for body in no {
+        // `x.@bob... ` has a dot before the at sign: a name character, so not a mention.
+        assert!(!mentions(body, "bob"), "{body:?}");
+    }
+}
+
+#[test]
+fn single_dot_and_address_cases_are_unchanged() {
+    for body in ["@bob.", "@bob,", "hi @bob. Next", "@bob"] {
+        assert!(mentions(body, "bob"), "{body:?}");
+    }
+    for body in [
+        "@bob.smith",
+        "a@b.c",
+        "me@bob.com",
+        "mail a@bob.example now",
+        "@bob.1",
+    ] {
+        assert!(!mentions(body, "bob"), "{body:?}");
+    }
+    assert!(!mentions("a@b.c", "b"));
+}
+
+#[test]
+fn the_new_rule_agrees_with_the_old_one_except_for_ellipsis() {
+    let pieces = [
+        "@bob", "@bobby", "@", " ", ".", "..", "...", ",", "-", "_", "x", "9", "a", "\n", "é",
+        "bob", "!",
+    ];
+    // every body of up to four pieces
+    let mut bodies: Vec<String> = vec![String::new()];
+    let mut frontier = bodies.clone();
+    for _ in 0..4 {
+        let mut next = Vec::new();
+        for b in &frontier {
+            for p in pieces {
+                next.push(format!("{b}{p}"));
+            }
+        }
+        bodies.extend(next.iter().cloned());
+        frontier = next;
+    }
+    let mut differing = 0;
+    for body in &bodies {
+        let (old, new) = (mentions_before_2361(body, "bob"), mentions(body, "bob"));
+        if old != new {
+            differing += 1;
+            // Only a gain, and only where a run of two or more dots follows an `@bob` and then ends the name.
+            assert!(!old && new, "{body:?} lost a mention");
+            assert!(
+                body.contains("@bob.."),
+                "{body:?} changed without an ellipsis"
+            );
+        }
+    }
+    assert!(differing > 0, "the table never reached an ellipsis case");
+}
+
 #[test]
 fn flat_removes_line_breaks() {
     assert_eq!(flat("a\r\nb\nc"), "a  b c");
