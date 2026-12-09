@@ -18,7 +18,7 @@ Usage:
   pr-ledger --record-bench PR --bench-ledger FILE                      record that a merged PR was benched
   pr-ledger --bench-ledger FILE                                        list, treating a merged PR not in FILE as merged-not-benched
 
-`--post` runs `klatch post lobby` with the binary in $KLATCH, or /Users/hosanglee/.local/share/klatch/klatch --discover.
+`--post` runs `klatch post lobby` with the binary in $KLATCH, or `klatch --discover` found on PATH.
 The list is written to the state file only after that post succeeds, so a failed post exits non-zero and is tried again on
 the next pass (#2405). If the post succeeds and the write fails, that also exits non-zero and the next pass posts again.
 
@@ -31,6 +31,7 @@ import datetime as dt
 import json
 import re
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -144,7 +145,12 @@ def record_bench(path, pr):
 
 
 def klatch_post(text):
-    cmd = [os.environ.get("KLATCH")] if os.environ.get("KLATCH") else ["/Users/hosanglee/.local/share/klatch/klatch", "--discover"]
+    if os.environ.get("KLATCH"):
+        cmd = [os.environ["KLATCH"]]
+    elif shutil.which("klatch"):
+        cmd = ["klatch", "--discover"]
+    else:
+        raise SystemExit("klatch post failed: no klatch binary found; set KLATCH, or put klatch on PATH")
     try:
         out = subprocess.run(cmd + ["post", "lobby", text], capture_output=True, text=True)
     except OSError as e:

@@ -198,6 +198,27 @@ mp=$(line_of '^klatch post lobby merged: #13')
 if [ -n "$mp" ] && [ "$m" -lt "$mp" ]; then ok "after the merge the sweep posts \"merged: #13\" to the lobby"; else bad "no merged post after the merge: $(cat "$log")"; fi
 if [ "$(calls '^klatch post lobby merged:')" -eq 1 ]; then ok "exactly one merged post per merge"; else bad "merged posts: $(cat "$log")"; fi
 
+# --- #2408: with PR_SWEEP_KLATCH and KLATCH unset the sweep never runs a path under a person's home directory;
+# it finds klatch on PATH, and says so in one fixed line when there is none
+runsweep_nobin() { # PATH-dir (then the sweep's arguments): the real sweep with no klatch variable set, an empty HOME, and only that directory (plus the system) on PATH
+  env -u PR_SWEEP_KLATCH -u KLATCH HOME="$work/emptyhome" PATH="$1:/usr/bin:/bin" FAKE_DIR="$fake" PR_SWEEP_LEDGER="$bin/ledger" PR_SWEEP_GATE="$bin/gate" PR_SWEEP_BENCH="$bin/bench" \
+    PR_SWEEP_REPO="$work/repo" TMPDIR="$work/tmp$n" PR_SWEEP_POLL_SECS=0 PR_SWEEP_SETTLE_SECS=0 PR_SWEEP_WAIT_TRIES=3 \
+    PR_SWEEP_GH_TIMEOUT="${PR_SWEEP_GH_TIMEOUT:-2}" PR_SWEEP_GH_RETRY_SLEEP=0 \
+    "$sweep" "${@:2}" > "$fake/out" 2>&1
+  rc=$?
+}
+mkdir -p "$work/emptyhome" "$work/bin-noklatch"
+for f in "$bin"/*; do [ "$(basename "$f")" = klatch ] || cp -p "$f" "$work/bin-noklatch/"; done
+if ! grep -q '/Users/' "$sweep"; then ok "pr-sweep names no path under a person's home directory"; else bad "pr-sweep still names a home path: $(grep -n '/Users/' "$sweep")"; fi
+newenv
+printf '#13   ready                feat-13            #706      merge, then run the bench\n' > "$fake/ledger.txt"
+runsweep_nobin "$work/bin-noklatch"
+if grep -qx 'pr-sweep: no klatch binary found; set PR_SWEEP_KLATCH or KLATCH, or put klatch on PATH' "$fake/out" && grep -q 'could not post "merged: #13" to the lobby' "$fake/out" && [ "$(calls '^klatch ')" -eq 0 ]; then ok "with no klatch to run, the merged post fails with one fixed message that names the variables"; else bad "no-klatch message: $(cat "$fake/out") $(cat "$log")"; fi
+newenv
+printf '#13   ready                feat-13            #706      merge, then run the bench\n' > "$fake/ledger.txt"
+runsweep_nobin "$bin"
+if [ "$(calls '^klatch --discover post lobby merged: #13')" -eq 1 ]; then ok "with no variable set the sweep posts through klatch found on PATH"; else bad "PATH klatch: $(cat "$fake/out") $(cat "$log")"; fi
+
 # --- ready but the ticket is already closed: no second close
 newenv
 echo closed > "$fake/issue-706"
@@ -749,6 +770,20 @@ FAKE_KLATCH_FAIL=1 runledger --post --only 6
 if [ "$rc" -ne 0 ] && [ "$(cat "$fake/state")" = "$before" ]; then ok "pr-ledger --post: a failed post of a new list keeps the last posted one"; else bad "kept state rc=$rc: $(cat "$fake/state")"; fi
 runledger --post --only 6
 if [ "$rc" -eq 0 ] && [ "$(posts)" -eq 4 ] && grep -q "#6 conflict" "$fake/state"; then ok "pr-ledger --post: the new list is posted once klatch is back"; else bad "new list rc=$rc posts=$(posts): $(cat "$fake/out")"; fi
+
+# --- #2408: no fallback to a path under a person's home directory; klatch on PATH, else one fixed message
+if ! grep -q '/Users/' "$here/pr-ledger"; then ok "pr-ledger names no path under a person's home directory"; else bad "pr-ledger still names a home path: $(grep -n '/Users/' "$here/pr-ledger")"; fi
+newenv
+mkdir -p "$fake/emptyhome" "$fake/nobin"
+cp -p "$lbin/gh" "$fake/nobin/gh"
+py="$(command -v python3)"
+env -u KLATCH HOME="$fake/emptyhome" PATH="$fake/nobin:/usr/bin:/bin" FAKE_DIR="$fake" FAKE_NOW="$now" "$py" -I "$here/pr-ledger" --state-file "$fake/state" --post --only 5 > "$fake/out" 2>&1
+rc=$?
+if [ "$rc" -ne 0 ] && [ "$(cat "$fake/out")" = "klatch post failed: no klatch binary found; set KLATCH, or put klatch on PATH" ] && [ ! -e "$fake/state" ]; then ok "pr-ledger --post: with no klatch to run it says so in one fixed line"; else bad "no klatch binary rc=$rc: $(cat "$fake/out")"; fi
+newenv
+env -u KLATCH HOME="$fake/emptyhome" PATH="$lbin:$PATH" FAKE_DIR="$fake" FAKE_NOW="$now" "$py" -I "$here/pr-ledger" --state-file "$fake/state" --post --only 5 > "$fake/out" 2>&1
+rc=$?
+if [ "$rc" -eq 0 ] && grep -q '^--discover post lobby ' "$fake/klatch.log"; then ok "pr-ledger --post: with KLATCH unset it posts through klatch found on PATH"; else bad "PATH klatch rc=$rc: $(cat "$fake/out") $(cat "$fake/klatch.log" 2>&1)"; fi
 
 newenv
 env PATH="$lbin:$PATH" KLATCH="$fake/no-such-klatch" FAKE_DIR="$fake" FAKE_NOW="$now" python3 -I "$here/pr-ledger" --state-file "$fake/state" --post --only 5 > "$fake/out" 2>&1

@@ -1,0 +1,1 @@
+- `pr-sweep` and `pr-ledger` no longer fall back to a klatch binary under one person's home directory: with `PR_SWEEP_KLATCH` and `KLATCH` unset they run `klatch --discover` from PATH, and when there is none they say "no klatch binary found" and name the variables to set (#2408).
