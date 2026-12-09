@@ -134,16 +134,19 @@ pub(super) fn session_start(ctx: &Ctx, args: &HookArgs) -> Result<(String, Optio
     {
         boards.push(room.to_string());
     }
-    // A session that joins is also taught how to use the lobby, in a few hundred bytes (DESIGN section 25.11).
-    let taught = if !args.no_join || !boards.is_empty() {
+    // A session that joins is also taught how to use the lobby, in a few hundred bytes (DESIGN section 25.11). One
+    // the lobby refused and that has no earlier seat there is in no lobby, so it is not (#2457).
+    let briefs = !args.no_join || !boards.is_empty();
+    let outside = lobby_refused && !d.rooms.iter().any(|r| r.room == DEFAULT_ROOM);
+    let taught = if briefs && !outside {
         convention(&klatch::domain::model_bin_here()?)
     } else {
         String::new()
     };
     // The convention, the briefing and the digest share one hook budget (#557, #1409). The convention is whole; the
     // briefing is bounded by its own budget; the digest keeps the rest, and addressed messages first.
-    // Only a session that is taught the lobby gets a briefing; a hook that does not join keeps the digest as it was.
-    let briefing = if taught.is_empty() {
+    // A hook that does not join and names no board keeps the digest as it was.
+    let briefing = if !briefs {
         String::new()
     } else {
         let rooms = briefed_rooms(&d, joined_new, &boards);
@@ -164,8 +167,8 @@ pub(super) fn session_start(ctx: &Ctx, args: &HookArgs) -> Result<(String, Optio
     ));
     text.push_str(&taught);
     text.push_str(&briefing);
-    // A room named by `--board` that is not briefed (taught is empty: the hook does not join) keeps its board.
-    if taught.is_empty() {
+    // A room named by `--board` that is not briefed keeps its board.
+    if !briefs {
         for room in &boards {
             let left = budget::HOOK_MAX_BYTES.saturating_sub(printed_len(&text));
             text.push_str(&board_within(&board_text(t, room, d.now)?, room, left));

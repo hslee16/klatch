@@ -421,7 +421,7 @@ fn a_session_start_the_lobby_refuses_still_digests_the_other_rooms_and_says_so_i
     alice_has_mail(&h);
     let out = start_of_alice(&h);
     assert_lacks(&out, &["could not read the rooms", "joined lobby"]);
-    assert_has(&out, &[LOBBY_REFUSED, "r 1 new", "[klatch convention"]);
+    assert_has(&out, &[LOBBY_REFUSED, "r 1 new"]);
     assert_eq!(out.matches(LOBBY_REFUSED).count(), 1, "{out}");
     let who = h.ok("seed", &["who", "lobby"]);
     assert!(!who.contains("alice"), "{who}");
@@ -447,7 +447,7 @@ fn a_session_start_of_a_member_seated_before_the_requirement_keeps_its_lobby_mai
     require(&h, "lobby", REQUIRE);
     let out = start_of_alice(&h);
     assert_lacks(&out, &["could not read the rooms", "not joined"]);
-    assert_has(&out, &[LOBBY_REFUSED, "1 new in lobby"]);
+    assert_has(&out, &[LOBBY_REFUSED, "1 new in lobby", CONVENTION]);
 }
 
 /// #2453: a start that is admitted says nothing about a refusal.
@@ -458,4 +458,47 @@ fn a_session_start_the_lobby_admits_says_nothing_about_a_refusal() {
     let out = start_of_alice(&h);
     assert_lacks(&out, &[LOBBY_REFUSED]);
     assert_has(&out, &["joined lobby as alice"]);
+}
+
+const CONVENTION: &str = "[klatch convention";
+
+/// #2457: a start that is not in the lobby is not taught to post, wait or claim there.
+#[test]
+fn a_session_start_the_lobby_refuses_teaches_no_lobby_convention() {
+    let h = Home::new();
+    require(&h, "lobby", REQUIRE);
+    alice_has_mail(&h);
+    let out = start_of_alice(&h);
+    assert_has(&out, &[LOBBY_REFUSED, "r 1 new"]);
+    assert_lacks(
+        &out,
+        &[CONVENTION, "You share the room", "post lobby", "wait lobby"],
+    );
+}
+
+/// #2457: `--board` still shows its room to such a start, and still without the lobby convention.
+#[test]
+fn a_session_start_the_lobby_refuses_keeps_the_board_it_was_asked_to_show() {
+    let h = Home::new();
+    require(&h, "lobby", REQUIRE);
+    h.ok(
+        "bob",
+        &["post", "side", "seeking: decision: side-board-ask"],
+    );
+    let out = h.ok(
+        "alice",
+        &["hook", "--event", "SessionStart", "--board", "side"],
+    );
+    assert_has(&out, &[LOBBY_REFUSED, "side-board-ask"]);
+    assert_lacks(&out, &[CONVENTION]);
+}
+
+/// #2457: a seated member with nothing new in the lobby is still in it, so it is still taught.
+#[test]
+fn a_seated_member_with_no_lobby_mail_is_still_taught_the_convention() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    require(&h, "lobby", REQUIRE);
+    let out = start_of_alice(&h);
+    assert_has(&out, &[LOBBY_REFUSED, CONVENTION]);
 }
