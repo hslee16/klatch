@@ -4,9 +4,12 @@ use super::*;
 use crate::domain::Attribution;
 
 impl<S: Store> Gateway<S> {
-    /// Whether `who` ends a PR by standing alone: the human or an integrator. Read now, like a role.
+    /// Whether `who` ends a PR by standing alone: the human, or an integrator whose name holds no live credential.
+    /// A credentialed integrator is counted with the other credentialed members, only for a message posted with the
+    /// credential, since anyone may type the name (#2437). Read now, like a role.
     fn merges_by_role(&self, who: &str) -> Result<bool> {
-        Ok(who == "admin" || self.role_of(who)? == Some(Role::Integrator))
+        Ok(who == "admin"
+            || (self.role_of(who)? == Some(Role::Integrator) && !self.is_credentialed(who)?))
     }
 
     /// Whether a merged release note of `who`, attributed as `attribution`, ends a PR: the rule of the word. A role

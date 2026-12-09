@@ -27,8 +27,8 @@ fn log(entries: &[(&str, &str)]) -> Vec<Message> {
 }
 
 /// `ivy` is the integrator and `admin` the human; nobody else is trusted.
-fn trusted(who: &str) -> bool {
-    who == "ivy" || who == "admin"
+fn trusted(m: &Message) -> bool {
+    m.sender == "ivy" || m.sender == "admin"
 }
 
 /// `carol` holds a live credential: her `merged:` word confirms, and nothing else of hers counts (#2034).
