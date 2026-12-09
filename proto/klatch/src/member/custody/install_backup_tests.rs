@@ -6,7 +6,8 @@ use super::*;
 use crate::keys::{FileKeys, KeySource};
 use crate::store::areas::*;
 use crate::store::{Seat, SqliteStore, insecure_test_key as stored_with};
-use std::sync::{Arc, Mutex};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 fn scratch(tag: &str) -> crate::store::test_dir::TestDir {
     crate::store::test_dir::TestDir::new(&format!("install-backup-{tag}"))
@@ -100,12 +101,12 @@ fn the_store_and_the_key_come_together_and_no_second_key_is_left() {
 fn before_the_swap_the_store_is_not_there_and_no_main_key_is() {
     let f = fixture("before");
     let db = f.dir.join("rooms.db");
-    let kh = Arc::new(file_home(&f.dir.to_path_buf()));
-    let seen = Arc::new(Mutex::new(None));
+    let kh = Rc::new(file_home(&f.dir));
+    let seen = Rc::new(RefCell::new(None));
     {
         let (db, kh, seen) = (db.clone(), kh.clone(), seen.clone());
         crate::store::encrypt::before_swap::set(move || {
-            *seen.lock().unwrap() = Some((
+            *seen.borrow_mut() = Some((
                 db.exists(),
                 kh.source.get(&kh.name).unwrap().is_some(),
                 kh.source.get(&next_name(&kh.name)).unwrap().is_some(),
@@ -114,7 +115,7 @@ fn before_the_swap_the_store_is_not_there_and_no_main_key_is() {
     }
     install_backup_and_key_in(&db, &kh, &f.backup, &stored_with()).unwrap();
     // no store, no main key; the key is waiting under its second name for the store that is about to come
-    assert_eq!(*seen.lock().unwrap(), Some((false, false, true)));
+    assert_eq!(*seen.borrow_mut(), Some((false, false, true)));
 }
 
 #[test]
@@ -135,7 +136,7 @@ fn a_death_between_the_swap_and_the_key_leaves_a_store_that_the_next_open_makes_
     assert!(r.is_err());
     // the store is there and holds the backup; only the second name holds its key
     assert_eq!(bodies(&db), ["kept"]);
-    let kh = file_home(&f.dir.to_path_buf());
+    let kh = file_home(&f.dir);
     assert_eq!(kh.source.get(&kh.name).unwrap(), None);
     assert!(kh.source.get(&next_name(&kh.name)).unwrap().is_some());
     // an ordinary open does not make a new key, and does not call the store lost: it finishes the install
@@ -164,7 +165,7 @@ fn a_key_that_cannot_be_stored_leaves_nothing_at_all() {
     assert!(r.is_err());
     assert!(!db.exists(), "a store came without its key");
     assert!(!db.with_extension("db.restoring").exists());
-    let kh = file_home(&f.dir.to_path_buf());
+    let kh = file_home(&f.dir);
     assert_eq!(kh.source.get(&kh.name).unwrap(), None);
     assert_eq!(kh.source.get(&next_name(&kh.name)).unwrap(), None);
 }
@@ -173,7 +174,7 @@ fn a_key_that_cannot_be_stored_leaves_nothing_at_all() {
 fn a_backup_that_does_not_open_with_the_key_leaves_nothing_at_all() {
     let f = fixture("wrongkey");
     let db = f.dir.join("rooms.db");
-    let kh = file_home(&f.dir.to_path_buf());
+    let kh = file_home(&f.dir);
     let other = crate::keys::Key::from_bytes([0x11; 32]);
     assert!(install_backup_and_key_in(&db, &kh, &f.backup, &other).is_err());
     assert!(!db.exists());
@@ -187,7 +188,7 @@ fn it_never_replaces_a_store_or_a_key() {
     let f = fixture("store");
     let db = f.dir.join("rooms.db");
     std::fs::write(&db, b"not yours to replace").unwrap();
-    let kh = file_home(&f.dir.to_path_buf());
+    let kh = file_home(&f.dir);
     assert!(install_backup_and_key_in(&db, &kh, &f.backup, &stored_with()).is_err());
     assert_eq!(std::fs::read(&db).unwrap(), b"not yours to replace");
     assert_eq!(kh.source.get(&kh.name).unwrap(), None);
@@ -195,7 +196,7 @@ fn it_never_replaces_a_store_or_a_key() {
     // a key
     let g = fixture("key");
     let db = g.dir.join("rooms.db");
-    let kh = file_home(&g.dir.to_path_buf());
+    let kh = file_home(&g.dir);
     let present = crate::keys::Key::from_bytes([0x22; 32]);
     kh.source.put(&kh.name, &present).unwrap();
     assert!(install_backup_and_key_in(&db, &kh, &g.backup, &stored_with()).is_err());
@@ -205,7 +206,7 @@ fn it_never_replaces_a_store_or_a_key() {
     let h = fixture("log");
     let db = h.dir.join("rooms.db");
     std::fs::write(h.dir.join("rooms.db-wal"), b"x").unwrap();
-    let kh = file_home(&h.dir.to_path_buf());
+    let kh = file_home(&h.dir);
     assert!(install_backup_and_key_in(&db, &kh, &h.backup, &stored_with()).is_err());
     assert!(!db.exists());
     assert_eq!(kh.source.get(&kh.name).unwrap(), None);
@@ -215,7 +216,7 @@ fn it_never_replaces_a_store_or_a_key() {
 fn the_empty_machine_is_no_key_and_nothing_at_the_store_path() {
     let f = fixture("empty");
     let db = f.dir.join("rooms.db");
-    let kh = file_home(&f.dir.to_path_buf());
+    let kh = file_home(&f.dir);
     assert!(is_empty_machine_in(&db, &kh));
     std::fs::write(&db, b"").unwrap();
     assert!(!is_empty_machine_in(&db, &kh));
