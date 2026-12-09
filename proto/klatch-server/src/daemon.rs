@@ -104,7 +104,7 @@ pub use peer::local_evidence;
 use peer::peer_cred;
 #[path = "daemon_recheck.rs"]
 mod recheck;
-use recheck::{RECHECK, Rechecked, rechecked, timed_out};
+use recheck::{RECHECK, Rechecked, rechecked, timed_out, unless_gone};
 
 // ---------------------------------------------------------------------------------------------------------------
 // the socket file
@@ -563,15 +563,15 @@ fn serve_inner(stream: UnixStream, evidence: &PeerEvidence, shared: &Shared) -> 
     let started = unidentified(evidence);
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     write_frame(&mut out, &hello_frame(&started))?;
-    stream.set_read_timeout(Some(shared.first_frame))?;
+    unless_gone(stream.set_read_timeout(Some(shared.first_frame)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let Some(first) = read_first(&mut out, &mut reader)? else {
         return Ok(());
     };
     // no read waits for ever: macOS can lose the wakeup a peer's half-close owes it (`daemon_recheck.rs`, #2579)
-    stream.set_read_timeout(Some(RECHECK))?;
+    unless_gone(stream.set_read_timeout(Some(RECHECK)))?;
     let reader = rechecked(reader);
-    stream.set_write_timeout(None)?;
+    unless_gone(stream.set_write_timeout(None))?;
     let closer = {
         let c = stream.try_clone()?;
         Box::new(move || {
