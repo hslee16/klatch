@@ -552,3 +552,62 @@ fn uninstall_does_not_print_the_next_steps() {
     let o = s.init(&["--uninstall", "--scope", "project", "--yes"], "");
     assert!(!out(&o).contains("klatch doctor"), "{}", out(&o));
 }
+
+// ---- the diff never prints settings outside hooks (#2358) ----
+
+fn secret() -> String {
+    ["Zq8", "rT2!"].concat()
+}
+
+fn settings_with_env(s: &Setup) {
+    let p = s.project_settings();
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    let v = serde_json::json!({"env": {"SOME_API_TOKEN": secret()}, "model": "x"});
+    std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+}
+
+#[test]
+fn the_init_diff_hides_an_env_secret_and_still_shows_the_hooks() {
+    let s = Setup::new();
+    settings_with_env(&s);
+    let o = s.init(&["--scope", "project", "--yes"], "");
+    let text = out(&o);
+    assert!(
+        !text.contains(&secret()),
+        "the diff echoed a settings value"
+    );
+    assert!(
+        !text.contains("SOME_API_TOKEN"),
+        "an unchanged env key was printed"
+    );
+    assert!(
+        text.contains("+ ") && text.contains("SessionStart"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_consent_and_uninstall_diffs_hide_an_env_secret() {
+    let s = Setup::new();
+    settings_with_env(&s);
+    s.init(&["--scope", "project", "--yes"], "");
+    let o = s.klatch(
+        "consent",
+        &["join", "off", "--scope", "project", "--yes"],
+        "",
+    );
+    assert!(
+        !out(&o).contains(&secret()),
+        "consent echoed a settings value"
+    );
+    let o = s.init(&["--uninstall", "--scope", "project", "--yes"], "");
+    let text = out(&o);
+    assert!(
+        !text.contains(&secret()),
+        "uninstall echoed a settings value"
+    );
+    assert!(
+        text.contains("- ") && text.contains("SessionStart"),
+        "{text}"
+    );
+}

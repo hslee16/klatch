@@ -304,7 +304,7 @@ pub(crate) fn apply(plan: Plan, yes: bool, io: &mut Io) -> anyhow::Result<()> {
         .unwrap_or_default();
     let new = serde_json::to_string_pretty(&merged)?;
     writeln!(io.out, "{} ({label}):", shown_path(&path))?;
-    write!(io.out, "{}", diff(&old, &new))?;
+    write!(io.out, "{}", settings_diff(&old, &new))?;
     if !yes && !io.ask(&format!("Write {}?", shown_path(&path)), false)? {
         writeln!(io.out, "skipped {}", shown_path(&path))?;
         return Ok(());
@@ -410,7 +410,7 @@ pub(crate) fn remove_from(
             serde_json::to_string_pretty(&old)?,
             serde_json::to_string_pretty(&new)?,
         );
-        write!(io.out, "{}", diff(&old, &new))?;
+        write!(io.out, "{}", settings_diff(&old, &new))?;
         if !yes
             && !io.ask(
                 &format!("Remove klatch's hooks from {}?", shown_path(&path)),
