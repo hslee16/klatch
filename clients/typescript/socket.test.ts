@@ -520,6 +520,29 @@ describe("klatch client over the daemon's Unix socket", () => {
       return c;
     }
 
+    it("ack throws once the gateway has gone and the end was seen, and sends nothing (#2494)", async () => {
+      const c = await dropped();
+      await assert.rejects(c.nextMessage(5_000), gone);
+      assert.throws(() => c.ack("r", 1), gone);
+      assert.throws(() => c.ack("r", -1), TypeError);
+    });
+
+    it("an ack whose write fails before the end is seen is a KlatchAckWarning, not a throw (#2494)", async () => {
+      const c = await connect();
+      const real = (c as any).writable;
+      (c as any).writable = { write: (_: string, cb: (e: Error) => void) => cb(new Error("EPIPE")), end: () => real.end() };
+      const warned: Error[] = [];
+      const on = (w: Error) => { if (w.name === "KlatchAckWarning") warned.push(w); };
+      process.on("warning", on);
+      try {
+        c.ack("r", 1);
+        await until(() => warned.length > 0);
+      } finally {
+        process.off("warning", on);
+      }
+      assert.match(warned[0].message, /an ack was not delivered: EPIPE/);
+    });
+
     it("nextMessage rejects when the gateway has gone, and every time after", async () => {
       const c = await dropped();
       await assert.rejects(c.nextMessage(5_000), gone);

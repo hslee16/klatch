@@ -26,7 +26,10 @@ impl<S: Store> Gateway<S> {
         if words.is_empty() {
             return Ok((Vec::new(), merge_holder, None));
         }
+        // an integrator word counts by role; when the integrator name holds a live credential it must also have been
+        // posted with it, since anyone may type the name (#2437)
         let mut vouched: Vec<String> = Vec::new();
+        let mut vouched_verified: Vec<String> = Vec::new();
         let mut asked: Vec<&str> = Vec::new();
         for m in words
             .iter()
@@ -37,8 +40,14 @@ impl<S: Store> Gateway<S> {
                 continue;
             }
             asked.push(who);
-            if who == "admin" || self.role_of(who)? == Some(Role::Integrator) {
+            if who == "admin" {
                 vouched.push(who.to_string());
+            } else if self.role_of(who)? == Some(Role::Integrator) {
+                if self.is_credentialed(who)? {
+                    vouched_verified.push(who.to_string());
+                } else {
+                    vouched.push(who.to_string());
+                }
             }
         }
         // a `merged:` word also ends a PR from a credentialed member (#2034); asked once per sender, read now like a role
@@ -56,7 +65,11 @@ impl<S: Store> Gateway<S> {
                 }
             }
         }
-        let trusted = |who: &str| vouched.iter().any(|v| v == who);
+        let trusted = |m: &Message| {
+            vouched.contains(&m.sender)
+                || (m.attribution == crate::domain::Attribution::Verified
+                    && vouched_verified.contains(&m.sender))
+        };
         // only a message posted with the credential speaks for its member (#2338)
         let confirms = |m: &Message| {
             m.attribution == crate::domain::Attribution::Verified

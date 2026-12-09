@@ -158,6 +158,9 @@ struct State {
     subs: HashMap<String, u64>,
     /// request id -> the room and `from_seq` of a subscribe not answered yet
     asked: HashMap<String, (String, u64)>,
+    /// request id -> the room of an unsubscribe not answered yet, and the ids of the subscribes of it that were
+    /// waiting for their answer when it was sent
+    leaving: HashMap<String, (String, Vec<String>)>,
 }
 
 impl Shared {
@@ -338,7 +341,8 @@ impl Shared {
     }
 
     /// Note a request about to be posted. A subscribe is only asked for until the gateway answers it ok; an
-    /// unsubscribe forgets the room at once, with any subscribe of it still waiting for its answer.
+    /// unsubscribe forgets the room only once the gateway answers it ok (#2484), and then also any subscribe of the
+    /// room that was still waiting for its answer when the unsubscribe was sent.
     fn note_sent(&self, line: &str) {
         let Some(frame) = request_frame(line) else {
             return;
@@ -362,22 +366,31 @@ impl Shared {
                 }
             }
             Some("unsubscribe") => {
-                let mut st = self.lock();
-                st.subs.remove(&room);
-                st.asked.retain(|_, (asked, _)| *asked != room);
+                if let Some(id) = frame.get("id").and_then(Value::as_str) {
+                    let mut st = self.lock();
+                    let before: Vec<String> = st
+                        .asked
+                        .iter()
+                        .filter(|(_, (asked, _))| *asked == room)
+                        .map(|(id, _)| id.clone())
+                        .collect();
+                    st.leaving.insert(id.to_string(), (room, before));
+                }
             }
             _ => {}
         }
     }
 
-    /// The post of a line failed: a subscribe it held was not made.
+    /// The post of a line failed: a subscribe it held was not made, an unsubscribe it held left the room as it was.
     fn note_failed(&self, line: &str) {
         if let Some(id) = request_frame(line)
             .as_ref()
             .and_then(|f| f.get("id"))
             .and_then(Value::as_str)
         {
-            self.lock().asked.remove(id);
+            let mut st = self.lock();
+            st.asked.remove(id);
+            st.leaving.remove(id);
         }
     }
 
@@ -387,10 +400,19 @@ impl Shared {
             return;
         };
         let mut st = self.lock();
+        let ok = frame["ok"] == true;
         if let Some((room, from)) = st.asked.remove(id)
-            && frame["ok"] == true
+            && ok
         {
             st.subs.insert(room, from);
+        }
+        if let Some((room, before)) = st.leaving.remove(id)
+            && ok
+        {
+            st.subs.remove(&room);
+            for id in before {
+                st.asked.remove(&id);
+            }
         }
     }
 
