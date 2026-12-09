@@ -1,0 +1,1 @@
+- `init`, `consent` and `init --uninstall` no longer print the whole settings file: the diff shows only changed lines with two lines of `hooks` context, and a changed value outside `hooks` shows its key and `(value hidden)`, so an `env` token is never echoed (#2358).
