@@ -189,6 +189,7 @@ EOF
 
 # --- isolation (#2406): an OS sandbox profile per worker and a limited GitHub token
 rpath() { (cd "$1" 2> /dev/null && pwd -P) || printf '%s' "$1"; }
+# shellcheck disable=SC1003  # the backslash pattern is intended
 sb_quote_ok() { case "$1" in *'"'* | *'\'* | *$'\n'*) die "path '$1' has a quote, backslash or newline; cannot be put in a sandbox profile" 2 ;; esac; }
 
 # Fails closed, before any credential is issued: dies with exit 2 unless the worker can be isolated and has a token.
@@ -226,7 +227,7 @@ write_sandbox_profile() { # name worktree
   local writable=("$wt" "$gd" "$tmp" "$h/.cargo" "$h/.rustup" "$h/.claude" "$h/.claude.json" "$h/.cache" "$h/Library/Caches" "${KLATCH_HOME:-$h/.klatch}" "/dev")
   [ -n "${KLATCH_KEY_DIR:-}" ] && writable+=("$KLATCH_KEY_DIR")
   [ -n "${CARGO_TARGET_DIR:-}" ] && writable+=("$CARGO_TARGET_DIR")
-  local IFS_save="$IFS" extra; IFS=:; for w in ${TEAM_SANDBOX_WRITABLE:-}; do [ -n "$w" ] && writable+=("$w"); done; IFS="$IFS_save"
+  local IFS_save="$IFS"; IFS=:; for w in ${TEAM_SANDBOX_WRITABLE:-}; do [ -n "$w" ] && writable+=("$w"); done; IFS="$IFS_save"
   for w in "$bd" "$wt" "$gd" "$tmp" "$h" "${writable[@]}"; do sb_quote_ok "$w"; done
   {
     echo '(version 1)'

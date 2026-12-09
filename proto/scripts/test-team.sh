@@ -416,7 +416,7 @@ sandbox_tasks="$work/sbtasks.txt"; printf 'gamma | 21 | Do the gamma thing.\n' >
 tok="$work/worker.token"; printf 'limited-token-123\n' > "$tok"; chmod 600 "$tok"
 issued() { cat "$fake/klatch.log" 2> /dev/null | grep -c '^worker issue'; true; }
 newenv
-TEAM_ISOLATION= run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+TEAM_ISOLATION="" run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'TEAM_WORKER_GH_TOKEN_FILE' "$work/out" && [ "$(issued)" -eq 0 ]; then ok "isolation is the default: with no token file the launcher refuses before it issues a credential (#2406)"; else bad "default refusal rc=$rc issued=$(issued): $(cat "$work/out")"; fi
 newenv
 chmod 644 "$tok"
