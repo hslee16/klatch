@@ -126,6 +126,28 @@ pub(super) fn recovery_proof(db: &Path, act: &super::route::Keystore) -> Result<
     }
 }
 
+/// The proof for `restore FILE` where there is no key and nothing at the store path (#2367): the recovery code
+/// approves it only if it opens the backup. The key it makes comes back with the proof.
+pub(super) fn recovery_proof_onto_nothing(
+    db: &Path,
+    file: &Path,
+) -> Result<(AdminProof, klatch::keys::Key)> {
+    eprintln!(
+        "there is no store and no key here, so the admin passphrase cannot be checked; this act is approved by the recovery code (which must open the backup) and the typed confirmation instead"
+    );
+    let what = format!(
+        "admin restore {} [store {}]",
+        plain(&file.to_string_lossy()),
+        plain(&db.to_string_lossy())
+    );
+    Ok(proof::recovery_proof_for_restore_onto_nothing(
+        db,
+        file,
+        &mut TtyPrompt,
+        &what,
+    )?)
+}
+
 /// `klatch admin init-passphrase`: set the first passphrase, or change the one set (the old one is asked for first).
 pub(crate) fn init_passphrase(db: &Path) -> Result<()> {
     let store = custody::open_store(db)?;

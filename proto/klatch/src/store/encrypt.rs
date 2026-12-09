@@ -471,6 +471,25 @@ fn swap(path: &Path, enc: &Path, old: &Path) -> Result<()> {
 
 /// Whether the encrypted file at `path` opens with `key` and passes SQLCipher's page check. Changes nothing.
 pub(crate) fn check_opens(path: &Path, key: &Key) -> Result<()> {
+    match open_check(path, key)? {
+        OpenCheck::Whole => Ok(()),
+        OpenCheck::WrongKey => Err(io("checking the copy", "it does not open with this key")),
+        OpenCheck::Damaged(n) => Err(io("checking the copy", format!("{n} damaged pages"))),
+    }
+}
+
+/// What `open_check` found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum OpenCheck {
+    /// It opens and every page passes.
+    Whole,
+    /// It does not open with the key: not a store, or under another key.
+    WrongKey,
+    /// It opens, and this many pages fail the check.
+    Damaged(usize),
+}
+
+fn open_check(path: &Path, key: &Key) -> Result<OpenCheck> {
     let sql = |e: rusqlite::Error| io("checking the copy", e);
     super::sqlcipher_ready();
     let c = Connection::open_with_flags(
@@ -480,22 +499,36 @@ pub(crate) fn check_opens(path: &Path, key: &Key) -> Result<()> {
     .map_err(sql)?;
     c.pragma_update(None, "key", key.sqlcipher_pragma().as_str())
         .map_err(|e| io("checking the copy", e))?;
-    c.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+    if c.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
         r.get::<_, i64>(0)
     })
-    .map_err(|_| io("checking the copy", "it does not open with this key"))?;
+    .is_err()
+    {
+        return Ok(OpenCheck::WrongKey);
+    }
     let problems: Vec<String> = c
         .prepare("PRAGMA cipher_integrity_check")
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
         .map_err(sql)?;
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(io(
-            "checking the copy",
-            format!("{} damaged pages", problems.len()),
-        ))
-    }
+    Ok(match problems.len() {
+        0 => OpenCheck::Whole,
+        n => OpenCheck::Damaged(n),
+    })
+}
+
+/// Whether the backup at `backup` opens with `key` and passes the page check that a restore runs on it: the proof
+/// that a recovery code is the backup's (#2367). The backup is looked at as a private copy beside `db`, which is
+/// removed again, so the file named is never opened by SQLite itself (it could create a log beside it). Changes
+/// nothing else.
+pub fn check_backup(db: &Path, backup: &Path, key: &Key) -> Result<OpenCheck> {
+    let _lock = lock_dir(db)?;
+    let copy = sidecar(db, ".proving");
+    let _ = std::fs::remove_file(&copy);
+    let seen = std::fs::copy(backup, &copy)
+        .map_err(|e| io("reading the backup", e))
+        .and_then(|_| open_check(&copy, key));
+    let _ = std::fs::remove_file(&copy);
+    seen
 }
 
 const IN_USE: &str = "restoring the store: nothing was restored: another klatch has the store open; stop it (a server, an MCP server, a `klatch wait`, a worker) and run this again";
@@ -763,6 +796,56 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<Replaced> {
             io("putting the backup in place", e)
         })?;
         Ok(replaced)
+    })();
+    if outcome.is_err() {
+        let _ = std::fs::remove_file(&restoring);
+    }
+    outcome
+}
+
+/// Put the backup at `backup` where there is no store, as the store of `key`, with the key stored as one step (#2367).
+/// The order survives a death at any instant: the backup is copied and checked first (nothing changed if it fails);
+/// then `pending` stores the key under a second name (the `-next` one that a rotation uses); the copy is renamed to the
+/// store's name; then `promote` makes the key the main one. A death before the rename leaves a second key and no store
+/// (harmless: the retry takes its place); a death after it leaves a store whose key is under the second name, which
+/// the next open finishes (`custody::open_store`). At no instant is there a store without a key anywhere, or a key
+/// that is the main one for a store that is not there. Refused, with nothing changed, where anything is at the
+/// store's name or a log of one is left. The caller proved the code; this checks the backup again under the lock.
+pub fn restore_backup_onto_nothing(
+    db: &Path,
+    backup: &Path,
+    key: &Key,
+    pending: &dyn Fn() -> anyhow::Result<()>,
+    undo_pending: &dyn Fn(),
+    promote: &dyn Fn() -> anyhow::Result<()>,
+) -> Result<()> {
+    let restoring = sidecar(db, ".restoring");
+    let lock = lock_dir(db)?;
+    let _ = std::fs::remove_file(&restoring);
+    let outcome = (|| -> Result<()> {
+        std::fs::copy(backup, &restoring).map_err(|e| io("reading the backup", e))?;
+        check_opens(&restoring, key)?;
+        if std::fs::symlink_metadata(db).is_ok() {
+            return Err(not_restored(
+                "restoring the store: nothing was restored: something is at the store's name now; restore is not used to replace a store",
+            ));
+        }
+        if ["-wal", "-journal", "-shm"]
+            .iter()
+            .any(|ext| std::fs::symlink_metadata(sidecar(db, ext)).is_ok())
+        {
+            return Err(not_restored(ORPHAN_LOG));
+        }
+        pending().map_err(|e| io("storing the key", e))?;
+        flush_names(&lock);
+        #[cfg(test)]
+        before_swap::run();
+        if let Err(e) = std::fs::rename(&restoring, db) {
+            undo_pending();
+            return Err(io("putting the backup in place", e));
+        }
+        flush_names(&lock);
+        promote().map_err(|e| io("storing the key", e))
     })();
     if outcome.is_err() {
         let _ = std::fs::remove_file(&restoring);

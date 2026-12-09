@@ -239,6 +239,40 @@ fn restore(ctx: &KeyCtx, file: &Path) -> Result<()> {
     Ok(())
 }
 
+/// `restore FILE` on an empty machine (#2367): no key and nothing at the store path, and the proof has shown that the
+/// recovery code opens the backup. The store and the key are installed together (the order of the writes is that of
+/// `custody::install_backup_and_key`), nothing is replaced, and the act is asked of the guard first like every
+/// keystore act. The audit row goes into the store that now exists.
+pub(super) fn restore_onto_nothing(
+    db: &Path,
+    proof: &klatch::proof::AdminProof,
+    file: &Path,
+    key: &klatch::keys::Key,
+) -> Result<()> {
+    let ctx = KeyCtx {
+        db,
+        who: proof.principal(),
+    };
+    Gateway::new(
+        SqliteStore::open_in_memory()?,
+        CliClock,
+        RequireHuman::new(AllowAll),
+    )
+    .admin_authorize(&ctx.who, "restore", "")?;
+    custody::install_backup_and_key(db, file, key)?;
+    ctx.note("restore", &audit_path(file))?;
+    println!("{}", restore_onto_nothing_done(file));
+    Ok(())
+}
+
+/// The line after a restore onto an empty machine; the path is the `--file` flag (#1805).
+fn restore_onto_nothing_done(file: &Path) -> String {
+    format!(
+        "restored {}; there was no store and no key, so the backup is now the store and the recovery code's key is its key",
+        klatch::domain::shown_path(file)
+    )
+}
+
 fn rotate_key(ctx: &KeyCtx) -> Result<()> {
     let key = custody::rotate_key(ctx.db)?;
     ctx.note("rotate-key", "")?;
@@ -286,6 +320,7 @@ mod path_echo_tests {
             &nasty_gone(),
             &Replaced::Damaged(nasty_gone()),
         ));
+        clean(&super::restore_onto_nothing_done(&nasty_gone()));
         clean(&super::archive_note("run-1", &nasty_gone()));
     }
 }
