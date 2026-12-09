@@ -17,6 +17,9 @@ use super::{Prompt, ProofError};
 use std::os::fd::{AsRawFd, OwnedFd};
 use zeroize::Zeroizing;
 
+#[cfg(target_os = "macos")]
+mod line_edit;
+
 /// The longest line read; a longer one is refused without being kept.
 const MAX_LINE: usize = 1024;
 
@@ -207,6 +210,9 @@ impl Silent {
         let mut quiet = saved;
         quiet.c_lflag &= !(libc::ECHO | libc::ISIG);
         quiet.c_lflag |= libc::ICANON;
+        // macOS drops the end of a line over 1024 bytes in canonical mode, so the keys are edited here (#2593)
+        #[cfg(target_os = "macos")]
+        line_edit::key_by_key(&mut quiet);
         // TCSAFLUSH also throws away anything typed (or injected) before this moment
         if unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &quiet) } != 0 {
             return Err(ProofError::NoTerminal);
@@ -246,15 +252,91 @@ impl Drop for Silent {
     }
 }
 
+/// One line as the prompt takes it from what the terminal's reads return.
+struct Entry {
+    /// Allocated to its largest size first, so it never reallocates and leaves a copy behind, and wiped when dropped.
+    line: Zeroizing<Vec<u8>>,
+    overflow: bool,
+    echo: bool,
+}
+
+impl Entry {
+    fn new(echo: bool) -> Self {
+        Self {
+            line: Zeroizing::new(Vec::with_capacity(MAX_LINE)),
+            overflow: false,
+            echo,
+        }
+    }
+
+    /// Take what one read returned (nothing means end of input). `Some` ends the prompt.
+    fn take(&mut self, read: &[u8]) -> Option<Result<(), ProofError>> {
+        if read.is_empty() {
+            return Some(Err(ProofError::Aborted));
+        }
+        for &b in read {
+            match b {
+                b'\n' => return Some(Ok(())),
+                // Ctrl-C or Ctrl-D typed as a character: stop
+                3 | 4 if !self.echo => return Some(Err(ProofError::Aborted)),
+                _ if self.line.len() >= MAX_LINE => self.overflow = true,
+                _ => self.line.push(b),
+            }
+        }
+        None
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    fn line(&self) -> &[u8] {
+        &self.line
+    }
+}
+
+/// One byte from the terminal; `None` at end of input or on an error.
+fn read_byte(fd: i32) -> Option<u8> {
+    let mut b = 0u8;
+    // SAFETY: reads one byte into a live local.
+    let n = unsafe { libc::read(fd, (&mut b as *mut u8).cast(), 1) };
+    (n > 0).then_some(b)
+}
+
+/// Read until the line ends, with the terminal in canonical mode: the kernel edits the line.
+fn read_canonical(fd: i32, entry: &mut Entry) -> Result<(), ProofError> {
+    loop {
+        let b = read_byte(fd);
+        if let Some(done) = entry.take(b.as_slice()) {
+            return done;
+        }
+    }
+}
+
+/// Read a hidden line. `quiet` is the terminal as the prompt set it.
+#[cfg(not(target_os = "macos"))]
+fn read_hidden(_quiet: &Silent, fd: i32, entry: &mut Entry) -> Result<(), ProofError> {
+    read_canonical(fd, entry)
+}
+
+/// Read a hidden line key by key and edit it here (`line_edit`).
+#[cfg(target_os = "macos")]
+fn read_hidden(quiet: &Silent, fd: i32, entry: &mut Entry) -> Result<(), ProofError> {
+    let mut edit = line_edit::LineEdit::new(quiet.saved);
+    loop {
+        // a terminal that gives nothing more is end of input, with whatever was typed thrown away
+        let Some(key) = read_byte(fd) else {
+            return Err(ProofError::Aborted);
+        };
+        if let Some(done) = edit.press(key).and_then(|read| entry.take(read)) {
+            return done;
+        }
+    }
+}
+
 /// Read one line from the terminal. With `echo` off the typed text is not shown (a secret); on, it is (a confirmation).
-/// The buffer is allocated to its largest size first, so it never reallocates and leaves a copy behind, and it is
-/// wiped when dropped.
 fn read_tty_line(label: &str, echo: bool) -> Result<Zeroizing<Vec<u8>>, ProofError> {
     let tty = open_tty()?;
-    let mut line = Zeroizing::new(Vec::<u8>::with_capacity(MAX_LINE));
-    let mut overflow = false;
+    let mut entry = Entry::new(echo);
     {
-        let _quiet = if echo {
+        let quiet = if echo {
             None
         } else {
             Some(Silent::on(tty.fd)?)
@@ -265,32 +347,20 @@ fn read_tty_line(label: &str, echo: bool) -> Result<Zeroizing<Vec<u8>>, ProofErr
             unsafe { libc::tcflush(tty.fd, libc::TCIFLUSH) };
         }
         write_all(tty.fd, &format!("{label}: "));
-        loop {
-            let mut b = 0u8;
-            // SAFETY: reads one byte into a live local.
-            let n = unsafe { libc::read(tty.fd, (&mut b as *mut u8).cast(), 1) };
-            if n <= 0 {
-                write_all(tty.fd, "\n");
-                return Err(ProofError::Aborted);
-            }
-            match b {
-                b'\n' => break,
-                // Ctrl-C or Ctrl-D typed as a character: stop
-                3 | 4 if !echo => {
-                    write_all(tty.fd, "\n");
-                    return Err(ProofError::Aborted);
-                }
-                _ if line.len() >= MAX_LINE => overflow = true,
-                _ => line.push(b),
-            }
-        }
-        if !echo {
+        let read = match &quiet {
+            Some(quiet) => read_hidden(quiet, tty.fd, &mut entry),
+            None => read_canonical(tty.fd, &mut entry),
+        };
+        // a hidden Enter is not shown, and an abort has not ended the line
+        if !echo || read.is_err() {
             write_all(tty.fd, "\n");
         }
+        read?;
     }
-    if overflow {
+    if entry.overflow {
         return Err(ProofError::Wrong);
     }
+    let mut line = entry.line;
     while line.last() == Some(&b'\r') {
         line.pop();
     }

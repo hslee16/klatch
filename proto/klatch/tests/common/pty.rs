@@ -269,8 +269,19 @@ impl Typist<'_> {
         let line = [self.typed[self.next], b"\n"].concat();
         self.next += 1;
         self.answered_at = text.len();
+        write_whole(mfd, &line);
+    }
+}
+
+/// Write all of `bytes` to the master: a terminal takes a long line in pieces, as its reader empties it (#2593).
+fn write_whole(mfd: i32, mut bytes: &[u8]) {
+    while !bytes.is_empty() {
         // SAFETY: writes a live slice to the master.
-        unsafe { libc::write(mfd, line.as_ptr().cast(), line.len()) };
+        let n = unsafe { libc::write(mfd, bytes.as_ptr().cast(), bytes.len()) };
+        if n <= 0 {
+            return;
+        }
+        bytes = &bytes[n as usize..];
     }
 }
 
@@ -347,6 +358,7 @@ fn run_with(mut cmd: Command, setup: Setup) -> PtyRun {
             Ok(())
         });
     }
+    let before = settings(master.as_raw_fd());
     let mut child = cmd.spawn().expect("spawn on a pty");
     if let (Some(text), Some(mut stdin)) = (setup.stdin_bytes, child.stdin.take()) {
         use std::io::Write;
@@ -375,6 +387,9 @@ fn run_with(mut cmd: Command, setup: Setup) -> PtyRun {
     }
     read_child_pipes(&mut child, &mut piped_stdout);
     let status = child.wait().expect("wait");
+    // however a command ends, it leaves the terminal it was typed at as it found it (#2593)
+    let after = settings(master.as_raw_fd());
+    assert_eq!(before, after, "the terminal was left changed:\n{text}");
     PtyRun {
         status,
         text,
@@ -417,8 +432,18 @@ fn drain(fd: i32, into: &mut String, wait_ms: i32) {
     }
 }
 
+/// The settings of a terminal that a prompt changes, to compare before and after a command (#2593). `PENDIN` is the
+/// kernel's own note that input must be read again, not a setting.
+fn settings(fd: i32) -> (libc::tcflag_t, libc::tcflag_t, Vec<libc::cc_t>) {
+    // SAFETY: termios is plain data; tcgetattr fills it.
+    let mut t: libc::termios = unsafe { std::mem::zeroed() };
+    assert_eq!(unsafe { libc::tcgetattr(fd, &mut t) }, 0);
+    (t.c_iflag, t.c_lflag & !libc::PENDIN, t.c_cc.to_vec())
+}
+
 /// Run `cmd` on a pty, wait for its first prompt, send the child `signal`, wait for it to end, and report the
-/// terminal's local flags as they were left (#1278), with whether the child ended on that signal.
+/// terminal's local flags as they were left (#1278), with whether the child ended on that signal. Panics unless every
+/// setting is as it was before the command started.
 pub fn run_on_pty_signalled(mut cmd: Command, signal: i32) -> (bool, libc::tcflag_t) {
     let (master, slave) = pty();
     cmd.stdin(Stdio::from(slave.try_clone().unwrap()))
@@ -432,6 +457,7 @@ pub fn run_on_pty_signalled(mut cmd: Command, signal: i32) -> (bool, libc::tcfla
             Ok(())
         });
     }
+    let before = settings(master.as_raw_fd());
     let mut child = cmd.spawn().expect("spawn on a pty");
     drop(cmd);
     let mfd = master.as_raw_fd();
@@ -460,9 +486,8 @@ pub fn run_on_pty_signalled(mut cmd: Command, signal: i32) -> (bool, libc::tcfla
     // SAFETY: kill on our own child.
     unsafe { libc::kill(child.id() as i32, signal) };
     let status = child.wait().expect("wait");
-    // SAFETY: termios is plain data; tcgetattr fills it.
-    let mut t: libc::termios = unsafe { std::mem::zeroed() };
-    assert_eq!(unsafe { libc::tcgetattr(mfd, &mut t) }, 0);
+    let after = settings(mfd);
+    assert_eq!(before, after, "signal {signal} left the terminal changed");
     use std::os::unix::process::ExitStatusExt;
-    (status.signal() == Some(signal), t.c_lflag)
+    (status.signal() == Some(signal), after.1)
 }
