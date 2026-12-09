@@ -63,6 +63,9 @@ pub enum ProofError {
     NoTerminal,
     /// The read was stopped (end of input or Ctrl-C).
     Aborted,
+    /// The read was stopped at a prompt that is not for the passphrase: what was asked for, and what was not done
+    /// (#2594). Built only by the `at_a_*` methods.
+    Stopped(&'static str, &'static str),
     /// Too many wrong attempts on one terminal, whose count passphrases and recovery codes share: wait this many
     /// seconds.
     Locked(i64),
@@ -94,6 +97,7 @@ impl std::fmt::Display for ProofError {
                 "this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal"
             ),
             ProofError::Aborted => write!(f, "no passphrase was entered; nothing was done"),
+            ProofError::Stopped(what, undone) => write!(f, "no {what} was entered; {undone}"),
             ProofError::Locked(s) => {
                 write!(f, "too many wrong attempts; try again in {s} seconds")
             }
@@ -116,6 +120,29 @@ impl ProofError {
     fn at_a_code_prompt(self) -> Self {
         match self {
             ProofError::Wrong => ProofError::WrongCode,
+            ProofError::Aborted => ProofError::Stopped("recovery code", "nothing was done"),
+            other => other,
+        }
+    }
+
+    /// The same for the scrub term: a stopped read says so in its words (#2594). An entry the terminal refuses is
+    /// worded by `read_scrub_term`, which knows the limit.
+    fn at_a_scrub_prompt(self) -> Self {
+        match self {
+            ProofError::Aborted => ProofError::Stopped("scrub term", "nothing was changed"),
+            other => other,
+        }
+    }
+
+    /// The same for the typed-back confirmation: a line that is not UTF-8 or too long is "not confirmed", never a
+    /// "wrong passphrase" (#2594). What was typed is not repeated.
+    fn at_a_confirmation(self) -> Self {
+        match self {
+            ProofError::Aborted => ProofError::Stopped("confirmation", "nothing was changed"),
+            ProofError::Wrong => ProofError::Rejected(format!(
+                "not confirmed: what was typed is not UTF-8 text, or is longer than {} bytes; nothing was changed",
+                tty::MAX_LINE
+            )),
             other => other,
         }
     }
@@ -729,6 +756,8 @@ mod alarm_faults;
 mod alarm_recovery_tests;
 #[cfg(test)]
 mod alarm_tests;
+#[cfg(test)]
+mod entry_wording_tests;
 #[cfg(test)]
 mod refusal_tests;
 #[cfg(test)]
