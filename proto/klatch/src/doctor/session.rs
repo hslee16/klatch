@@ -78,7 +78,7 @@ pub(super) fn check_session(r: &mut Report) {
             Status::Ok,
             format!(
                 "session: this process runs in the session {}",
-                found.name.as_deref().unwrap_or(&found.session_id)
+                klatch::domain::shown(found.name.as_deref().unwrap_or(&found.session_id))
             ),
             None,
         ),

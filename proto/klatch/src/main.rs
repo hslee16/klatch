@@ -664,9 +664,9 @@ fn print_live_sessions(found: &klatch::harness::Sessions) {
         println!(
             "{}\t{}\t{}\t{}",
             r.pid,
-            r.name.as_deref().unwrap_or("-"),
-            r.cwd,
-            r.session_id
+            klatch::domain::shown(r.name.as_deref().unwrap_or("-")),
+            klatch::domain::shown(&r.cwd),
+            klatch::domain::shown(&r.session_id)
         );
     }
     if found.live.is_empty() {
@@ -694,8 +694,8 @@ fn print_ignored_sessions(found: &klatch::harness::Sessions) {
             "ignored\t{}\t{}\t{}\t{}",
             r.pid,
             liveness_reason(why),
-            r.name.as_deref().unwrap_or("-"),
-            r.cwd
+            klatch::domain::shown(r.name.as_deref().unwrap_or("-")),
+            klatch::domain::shown(&r.cwd)
         );
     }
     println!("unreadable\t{}", found.malformed);

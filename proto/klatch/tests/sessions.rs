@@ -169,3 +169,64 @@ fn a_running_session_is_listed_with_its_directory_and_name_and_a_reused_pid_is_n
         "{text}"
     );
 }
+
+/// A record whose name, cwd and session id hold control characters (built with JSON escapes, so the file is valid).
+fn hostile_record(pid: u32, start: &str) -> String {
+    format!(
+        r#"{{"pid":{pid},"sessionId":"sid\n4242\tadmin","cwd":"/work/p\u0007roj","name":"n\u001b]0;evil\u0007\nx","procStart":"{start}","pidDomain":"{}"}}"#,
+        domain()
+    )
+}
+
+fn no_raw_control_bytes(text: &str) {
+    let rows = text.trim_end_matches('\n').lines().count();
+    assert!(
+        text.bytes()
+            .all(|b| b == b'\n' || b == b'\t' || (0x20..0x7f).contains(&b)),
+        "{text:?}"
+    );
+    assert_eq!(rows, 1, "one record is one row: {text:?}");
+}
+
+#[test]
+fn registry_values_with_control_characters_are_shown_escaped_not_interpreted() {
+    let s = Setup::new();
+    let dir = registry(&s);
+    let mut live = fake_claude(&s.home());
+    let pid = live.id();
+    wait_until_visible(pid);
+    std::fs::write(
+        dir.join(format!("{pid}.json")),
+        hostile_record(pid, &utc_start(pid)),
+    )
+    .unwrap();
+    let o = sessions(&s, &[]);
+    live.kill().unwrap();
+    live.wait().unwrap();
+    let text = out(&o);
+    no_raw_control_bytes(&text);
+    assert!(
+        text.contains("\\u{1b}") && text.contains("\\u{7}"),
+        "{text}"
+    );
+    assert_eq!(text.matches('\t').count(), 3, "no forged column: {text:?}");
+}
+
+#[test]
+fn ignored_records_with_control_characters_are_shown_escaped_with_all() {
+    let s = Setup::new();
+    let dir = registry(&s);
+    std::fs::write(
+        dir.join("4194010.json"),
+        hostile_record(4_194_010, "Fri Nov 6 03:04:05 2026"),
+    )
+    .unwrap();
+    let text = out(&sessions(&s, &["--all"]));
+    let ignored: Vec<&str> = text.lines().filter(|l| l.starts_with("ignored")).collect();
+    assert_eq!(ignored.len(), 1, "{text:?}");
+    no_raw_control_bytes(&format!("{}\n", ignored[0]));
+    assert!(
+        ignored[0].contains("\\u{1b}") && ignored[0].contains("\\u{7}"),
+        "{text}"
+    );
+}
