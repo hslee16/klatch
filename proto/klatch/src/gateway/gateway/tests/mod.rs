@@ -48,6 +48,7 @@ mod dm_presence;
 mod echo_guard;
 mod error_name_echo;
 mod facilitator;
+mod facilitator_dm_once;
 mod feed_fold;
 mod floors;
 mod forwarded_note;

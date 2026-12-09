@@ -102,22 +102,65 @@ impl<S: Store> Gateway<S> {
         }
         let room = dm_room(&who.member, to);
         // a facilitator's one DM (#902): the form, the state and the capability are judged before anything is made
-        let facilitator = self.is_facilitator(&who.member)?;
-        let created = if facilitator {
-            self.check_facilitator_dm(who, NeedInfo::new(to, &room, body))?
-        } else {
-            false
-        };
-        self.claim_dm_pair(who, to, &room)?;
+        if self.is_facilitator(&who.member)? {
+            return self.facilitator_dm(who, (to, &room), body, label);
+        }
+        let posted = self.send_dm(who, to, &room, body, label)?;
+        Ok((room, posted))
+    }
+
+    /// A facilitator's need-info message. The look at the earlier need-info and at whether the room is new, the pair
+    /// record, the post and the audit rows are one write transaction (#2517): of two sends at the same moment the
+    /// second waits for the lock and then sees the first, so the ask has one need-info and the room one creation row.
+    /// A refusal is kept (its record is written inside the step) and returned after the commit; any other error rolls
+    /// the step back.
+    fn facilitator_dm(
+        &self,
+        who: &Principal,
+        (to, room): (&str, &str),
+        body: &str,
+        label: Option<&str>,
+    ) -> Result<(String, Posted)> {
+        let mut sent = None;
+        let mut refused = None;
+        self.store.atomically(&mut || {
+            (sent, refused) = (None, None);
+            let step = || {
+                let created = self.check_facilitator_dm(who, NeedInfo::new(to, room, body))?;
+                let posted = self.send_dm(who, to, room, body, label)?;
+                self.audit_facilitator_dm(who, NeedInfo::new(to, room, body), created)?;
+                Ok(posted)
+            };
+            match step() {
+                Ok(posted) => sent = Some(posted),
+                Err(e @ Error::Refused { .. }) => refused = Some(e),
+                Err(e) => return Err(e),
+            }
+            Ok(())
+        })?;
+        match (sent, refused) {
+            (Some(posted), _) => Ok((room.to_string(), posted)),
+            (None, Some(e)) => Err(e),
+            (None, None) => Err(Error::Backend("the store did not run the send".into())),
+        }
+    }
+
+    /// Record the pair, post, and seat both members: what every direct message does once it is allowed.
+    fn send_dm(
+        &self,
+        who: &Principal,
+        to: &str,
+        room: &str,
+        body: &str,
+        label: Option<&str>,
+    ) -> Result<Posted> {
+        self.claim_dm_pair(who, to, room)?;
         // taken before the post, so the recipient's seat is never newer than the first message and receipts list it
         let before = self.now();
-        let posted = self.post_labeled(who, (&room, body, label))?;
-        self.store.join(&room, &who.member, self.now())?;
+        let posted = self.post_labeled(who, (room, body, label))?;
+        self.store.join(room, &who.member, self.now())?;
         // a seat, not presence: the recipient ran nothing (#2326)
-        self.store.seat(Seat::new(&room, to), before)?;
-        if facilitator {
-            self.audit_facilitator_dm(who, NeedInfo::new(to, &room, body), created)?;
-        }
-        Ok((room, posted))
+        self.store.seat(Seat::new(room, to), before)?;
+        Ok(posted)
     }
 }
