@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use super::super::credentials::strip_invisible;
 use super::super::invisible::is_blank;
-use super::{letterforms, marks};
+use super::{letterforms, letterforms_multi, marks};
 
 /// The text without invisible characters or combining marks, with full-width forms, the letter forms NFKC maps to
 /// ASCII and the decimal digits of every script folded (`letterforms`, `digits`), a lookalike Cyrillic, Greek or
@@ -138,7 +138,12 @@ fn blanks_read_as_spaces(text: &str, blank_space: bool) -> Cow<'_, str> {
 /// One word without combining marks or blanks, its letter forms and digits folded, written into `word`.
 fn straighten(w: &str, word: &mut String) {
     word.clear();
-    word.extend(w.chars().filter(kept).map(letterforms::straight));
+    for c in w.chars().filter(kept) {
+        match letterforms_multi::compat_letters(c) {
+            Some(letters) if !c.is_ascii() => word.push_str(letters),
+            _ => word.push(letterforms::straight(c)),
+        }
+    }
 }
 
 fn kept(c: &char) -> bool {
