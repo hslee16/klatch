@@ -386,7 +386,8 @@ class FeedOracleTests(unittest.TestCase):
             return not fails[i % 60]
 
         feed = mod.Feed(post, Clock(ticks), rate=pick(rng, (1, 2, 5, 12)), log=logs.append)
-        keys = [("pr", n, k) for n in range(1, 4) for k in ("opened", "merged")]
+        # lines the feed does not keep (#2577 keeps opened, ready, merged and green, which the frozen copy does not)
+        keys = [("pr", n, k) for n in range(1, 4) for k in ("checks", "other")]
         for step in range(40):
             items = [(pick(rng, keys), "line %d" % rng.randrange(5)) for _ in range(rng.randrange(0, 4))]
             feed.offer(items)

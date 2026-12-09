@@ -176,9 +176,9 @@ class FeedBoundsTests(unittest.TestCase):
         self.assertIn("feed post failed", self.logged[0])
         results[0] = True
         f.offer([(("pr", 1, "opened"), "a")])
-        self.assertEqual(calls, ["a", "b", "a"], "a failed post is retried by the next event")
+        self.assertEqual(calls, ["a", "b", "a", "b"], "a failed post is retried by the next event, kept ones too")
         f.offer([(("pr", 1, "opened"), "a")])
-        self.assertEqual(len(calls), 3, "a post that worked is remembered")
+        self.assertEqual(len(calls), 4, "a post that worked is remembered")
 
     def test_a_failing_post_does_not_raise(self):
         def boom(text):
@@ -241,13 +241,13 @@ class FeedGreenRetryTests(unittest.TestCase):
         f.offer([])
         self.assertEqual(self.calls, ["g1", "g2", "g1"], "a line that keeps failing does not block the others")
 
-    def test_only_green_lines_are_kept(self):
+    def test_only_once_per_event_lines_are_kept(self):
         f = self.feed()
         self.broken = {"a", "b", "c"}
         f.offer([(("pr", 1, "opened"), "a"), (("pr", 1, "checks"), "b"), (("main", "abc1234", "red"), "c")])
         self.broken = set()
         f.offer([])
-        self.assertEqual(self.calls, ["a", "b", "c"])
+        self.assertEqual(self.calls, ["a", "b", "c", "a"], "only the opened line is offered again")
 
     def test_a_kept_line_that_is_not_true_now_waits(self):
         f = self.feed()
@@ -268,6 +268,66 @@ class FeedGreenRetryTests(unittest.TestCase):
         del self.calls[:]
         f.offer([])
         self.assertEqual(self.calls, ["g%d" % n for n in range(5, total)])
+
+
+class FeedLifecycleRetryTests(unittest.TestCase):
+    """The opened, ready for review and merged lines come from one webhook each, so the feed keeps them too (#2577)."""
+
+    def setUp(self):
+        self.now, self.calls, self.broken = [1000.0], [], set()
+
+    def feed(self, rate=10):
+        return ghfeed.Feed(lambda line: self.calls.append(line) or line not in self.broken, lambda: self.now[0],
+                           rate=rate)
+
+    def test_a_failed_line_of_each_kind_is_offered_again_and_posted_once(self):
+        for kind in ("opened", "ready", "merged"):
+            del self.calls[:]
+            f = self.feed()
+            self.broken = {kind}
+            f.offer([(("pr", 1, kind), kind)])
+            self.broken = set()
+            for _ in range(3):
+                f.offer([])
+            self.assertEqual(self.calls, [kind, kind], kind)
+
+    def test_a_merged_line_dropped_by_the_rate_cap_is_posted_in_a_later_window(self):
+        f = self.feed(rate=1)
+        f.offer([(("main", "abc1234", "red"), "red"), (("pr", 1, "merged"), "m1")])
+        self.now[0] += ghfeed.WINDOW + 1
+        f.offer([])
+        self.assertEqual(self.calls, ["red", "m1"])
+
+    def test_a_kept_opened_or_ready_line_is_dropped_when_merged_for_the_same_pr_is_offered(self):
+        f = self.feed()
+        self.broken = {"o1", "r1", "o2"}
+        f.offer([(("pr", 1, "opened"), "o1"), (("pr", 1, "ready"), "r1"), (("pr", 2, "opened"), "o2")])
+        self.broken = set()
+        del self.calls[:]
+        f.offer([(("pr", 1, "merged"), "m1")])
+        self.assertEqual(self.calls, ["m1", "o2"], "the other PR keeps its line; nothing folds PR 1 back to open")
+        f.offer([])
+        self.assertEqual(self.calls, ["m1", "o2"])
+
+    def test_an_opened_line_is_not_posted_after_a_merged_line_of_the_same_pr_was_posted_or_kept(self):
+        f = self.feed()
+        f.offer([(("pr", 1, "merged"), "m1")])
+        f.offer([(("pr", 1, "opened"), "o1")])
+        self.assertEqual(self.calls, ["m1"])
+        g = self.feed()
+        del self.calls[:]
+        self.broken = {"m2"}
+        g.offer([(("pr", 2, "merged"), "m2")])
+        g.offer([(("pr", 2, "opened"), "o2")])
+        self.assertEqual(self.calls, ["m2", "m2"], "only the merged retry; the opened line never goes out")
+
+    def test_a_kept_non_green_line_does_not_wait_for_the_head_check(self):
+        f = self.feed()
+        self.broken = {"o1"}
+        f.offer([(("pr", 1, "opened"), "o1")])
+        self.broken = set()
+        f.offer([], lambda key: key[2] != "green")
+        self.assertEqual(self.calls, ["o1", "o1"])
 
 
 class FeedReceiverTests(receiver_tests.ReceiverTests):
@@ -361,7 +421,7 @@ class FeedReceiverTests(receiver_tests.ReceiverTests):
         _, port = self.feed_receiver(rc=1)
         for n in range(3):
             self.post(port, "pull_request", pr(title="SECRET-PAYLOAD-TEXT"), delivery="z%d" % n)
-        self.assertEqual(len(self.posts("feed")), 3, "each event is tried again, none was remembered")
+        self.assertEqual(len(self.posts("feed")), 5, "each event is tried again, none was remembered; kept lines retry")
         failed = [l for l in self.log() if "feed post failed" in l]
         self.assertEqual(len(failed), 1)
         self.assertNotIn("SECRET-PAYLOAD-TEXT", failed[0])

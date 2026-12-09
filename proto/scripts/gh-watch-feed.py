@@ -10,8 +10,10 @@ green, main red), so agents do not write those lines by hand into the lobby. It 
     `PR #N merged` after MARK, exactly, and only from the verified gh-watch member (#1726);
   - the same event for the same PR is posted once per DEDUPE_TTL seconds, and at most `rate` lines are posted per WINDOW
     seconds, however fast the webhooks arrive (a dropped line is counted in the log);
-  - a failed or dropped line is not queued, with one exception: the digest produces a checks green line only once per PR
-    and head, so the feed keeps it (at most PENDING_MAX, in memory) and offers it again with later events (#2542);
+  - a failed or dropped line is not queued, with one exception: the opened, ready for review, merged and checks green
+    lines each come from one webhook (green once per PR and head), so the feed keeps them (at most PENDING_MAX, in
+    memory) and offers them again with later events (#2542, #2577); a kept opened or ready line is dropped when the
+    merged line of the same PR is offered or already posted, so a late line never folds a merged PR back to open;
   - nothing here runs a program or opens a connection: the receiver hands each line to its one klatch post.
 """
 import collections
@@ -164,8 +166,15 @@ def _field_differs(head, repo, field):
     return mine is not None and theirs is not None and mine != theirs
 
 
-def _is_green(key):
-    return len(key) == 4 and key[0] == "pr" and key[2] == "green"
+def _is_kept(key):
+    """Keys of lines that one webhook produces once and no later event repeats: opened, ready, merged, checks green."""
+    return key[:1] == ("pr",) and (key[2:3] in (("opened",), ("ready",), ("merged",)) and len(key) == 3
+                                   or key[2:3] == ("green",) and len(key) == 4)
+
+
+def _stale(key, known):
+    """An opened or ready line must not follow the merged line of the same PR (the board would fold it back to open)."""
+    return key[:1] == ("pr",) and key[2:3] in (("opened",), ("ready",)) and ("pr", key[1], "merged") in known
 
 
 class Feed:
@@ -217,8 +226,8 @@ class Feed:
             self.seen.popitem(last=False)
 
     def _keep(self, key, line):
-        """Hold a line that was not posted, if no later event would produce it again (checks green)."""
-        if not _is_green(key):
+        """Hold a line that was not posted, if no later event would produce it again."""
+        if not _is_kept(key):
             return
         self.pending[key] = line
         while len(self.pending) > PENDING_MAX:
@@ -234,8 +243,16 @@ class Feed:
         self._post_failed()
         return False
 
+    def _forget_before_merged(self, key):
+        if key[:1] == ("pr",) and key[2:3] == ("merged",):
+            for kind in ("opened", "ready"):
+                self.pending.pop(("pr", key[1], kind), None)
+
     def _offer_one(self, key, line):
         now = self.clock()
+        self._forget_before_merged(key)
+        if _stale(key, self.seen) or _stale(key, self.pending):
+            return
         if self._recently_posted(key, now):
             return
         if not self._in_window(now):
@@ -250,7 +267,7 @@ class Feed:
         costs one try per event) and sends that line to the back so it does not block the others."""
         for key in keys:
             line = self.pending.get(key)
-            if line is None or not holds(key):
+            if line is None or not holds(key) or _stale(key, self.seen):
                 continue
             now = self.clock()
             if not self._in_window(now):
