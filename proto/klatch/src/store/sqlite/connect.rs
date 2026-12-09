@@ -239,7 +239,6 @@ impl SqliteStore {
     }
 
     pub(super) fn try_open(path: &Path, key: &Key, busy: Duration) -> Result<Self> {
-        crate::store::sqlcipher_ready();
         // a database this user cannot write is refused before SQLite touches it: SQLite would make `-wal` and `-shm`
         // with its read-only mode, and they would keep the store unwritable after it is made writable (#2538)
         if path.is_file() && crate::store::modes::denied_by_mode(path) {
@@ -249,6 +248,7 @@ impl SqliteStore {
             )));
         }
         // the file is made 0600 before SQLite makes it, so it and its sidecar files are never open to others (#2148)
+        crate::store::sqlcipher_ready();
         crate::store::modes::precreate_private(path);
         let conn = Connection::open(path).map_err(be)?;
         Self::unlock(&conn, key)?;
