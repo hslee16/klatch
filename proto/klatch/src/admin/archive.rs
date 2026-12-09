@@ -184,17 +184,37 @@ impl ArchiveRun<'_> {
         let _ = custody::settle_archive_keys(db, &custody::key_home(db), &self.key, &self.made);
     }
 
-    /// A key rotation that finished while this ran never saw these files (#629).
-    fn finish(&self) -> Result<()> {
+    /// End the run, `rooms` being how the rooms went: settle the keys and write the audit row, which a run that failed
+    /// part way gets too, since the messages it had moved stay moved (#2566). A key rotation that finished while this
+    /// ran never saw these files (#629); after a failed room `settle_after_failure` has done that already.
+    fn finish(&self, rooms: Result<()>) -> Result<()> {
         let db = self.ctx.db;
-        custody::settle_archive_keys(db, &custody::key_home(db), &self.key, &self.made)?;
-        self.ctx
-            .note("archive", &format!("{} messages", self.total))?;
+        let ran = rooms.and_then(|()| {
+            custody::settle_archive_keys(db, &custody::key_home(db), &self.key, &self.made)
+                .map_err(Into::into)
+        });
+        let failed = if ran.is_err() {
+            ", then the run failed"
+        } else {
+            ""
+        };
+        let noted = self
+            .ctx
+            .note("archive", &format!("{} messages{failed}", self.total));
+        first_error(ran, noted)?;
         if self.total == 0 {
             println!("nothing is older than its retention");
         }
         Ok(())
     }
+}
+
+/// The error of the run, which an audit row that could not be written must not replace; that is said beside it.
+fn first_error(ran: Result<()>, noted: Result<()>) -> Result<()> {
+    if let (Err(_), Err(why)) = (&ran, &noted) {
+        eprintln!("klatch: the audit row of this failed run was not written: {why}");
+    }
+    ran.and(noted)
 }
 
 /// The rooms to archive with their days, all read before any is moved, so a bad setting stops the whole run. A room
@@ -236,10 +256,10 @@ fn archive(ctx: &KeyCtx, room: Option<String>, all_rooms: bool) -> Result<()> {
         store,
         key,
     };
-    for (r, days) in due_rooms(&run.store, rooms, all_rooms)? {
-        run.archive_room(&r, days)?;
-    }
-    run.finish()
+    let moved = due_rooms(&run.store, rooms, all_rooms)?
+        .into_iter()
+        .try_for_each(|(r, days)| run.archive_room(&r, days));
+    run.finish(moved)
 }
 
 /// What `admin archives` totals up over the files it lists.
@@ -433,13 +453,57 @@ mod tests {
         run.store.rekey(&newer).unwrap();
         let kh = custody::key_home(&e.db());
         kh.source.put(&kh.name, &newer).unwrap();
-        run.finish().unwrap();
+        run.finish(Ok(())).unwrap();
         let listed = klatch::store::list_archives(&e.archive_dir(), &newer).unwrap();
         assert_eq!(listed.len(), 1);
         assert!(matches!(
             listed[0].state,
             klatch::store::ArchiveState::Ok { messages: 2, .. }
         ));
+    }
+
+    /// The rooms went through and the files could not follow a newer key: the run fails, and the audit still has the
+    /// messages it moved (#2566).
+    #[test]
+    fn a_run_whose_files_cannot_follow_a_newer_key_is_still_audited() {
+        use super::super::command_tests::{Env, this_test};
+        let Some(e) = Env::begin(this_test!(), "settle-refused") else {
+            return;
+        };
+        e.old_messages("lobby", 2);
+        let ctx = KeyCtx {
+            db: &e.db(),
+            who: Principal::verified("human"),
+        };
+        let mut run = ArchiveRun {
+            ctx: &ctx,
+            store: e.store(),
+            key: e.key(),
+            dir: archive_dir(&e.db()),
+            at: now(),
+            total: 0,
+            made: Vec::new(),
+        };
+        run.archive_room("lobby", 1).unwrap();
+        std::fs::write(&run.made[0], b"not an archive").unwrap();
+        let newer = Key::generate().unwrap();
+        run.store.rekey(&newer).unwrap();
+        let kh = custody::key_home(&e.db());
+        kh.source.put(&kh.name, &newer).unwrap();
+        run.finish(Ok(())).unwrap_err();
+        let rows = e.store().audit_log(10).unwrap();
+        let details: Vec<&str> = rows.iter().map(|r| r.detail.as_str()).collect();
+        assert_eq!(details, ["2 messages, then the run failed"]);
+    }
+
+    #[test]
+    fn an_unwritten_audit_row_never_replaces_the_error_of_the_run() {
+        let bad = |why: &str| -> Result<()> { Err(anyhow::anyhow!("{why}")) };
+        let said = |r: Result<()>| r.unwrap_err().to_string();
+        assert_eq!(said(first_error(bad("run"), bad("row"))), "run");
+        assert_eq!(said(first_error(bad("run"), Ok(()))), "run");
+        assert_eq!(said(first_error(Ok(()), bad("row"))), "row");
+        assert!(first_error(Ok(()), Ok(())).is_ok());
     }
 
     /// A run that fails on its file (one is already there) still moves a file of its own that a finished rotation
