@@ -346,6 +346,30 @@ fn archive_moves_old_messages_into_a_private_file_and_audits_it() {
     assert_eq!(e.details_of("archive"), vec!["3 messages".to_string()]);
 }
 
+/// A run that fails on a later room has already moved the earlier ones, and the audit says so (#2566).
+#[test]
+fn archive_that_fails_on_a_later_room_still_audits_what_it_moved() {
+    let Some(e) = Env::begin(this_test!(), "archive-partial") else {
+        return;
+    };
+    e.old_messages("alpha", 3);
+    e.old_messages("beta", 2);
+    e.retention("*", "1").unwrap();
+    // the file name carries the second of the run: take every one `beta` could get
+    std::fs::create_dir_all(e.archive_dir()).unwrap();
+    let from = now();
+    for at in from..from + 120 {
+        std::fs::write(e.archive_dir().join(format!("beta-{at}.db")), b"taken").unwrap();
+    }
+    let err = e.archive_all().unwrap_err().to_string();
+    assert!(err.contains("already exists"), "{err}");
+    assert_eq!((e.live("alpha"), e.live("beta")), (0, 2));
+    assert_eq!(
+        e.details_of("archive"),
+        vec!["3 messages, then the run failed".to_string()]
+    );
+}
+
 #[test]
 fn archive_of_one_room_without_retention_is_refused_and_names_the_fix() {
     let Some(e) = Env::begin(this_test!(), "archive-none") else {
