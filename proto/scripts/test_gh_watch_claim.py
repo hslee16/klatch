@@ -318,8 +318,12 @@ class RealKlatchClaimTests(receiver_tests.ReceiverTests):
         binary then prints a `klatch: this is ..., but the installed klatch is ...` line before its error (#513)."""
         d = os.path.join(self.t, "dirty")
         os.makedirs(os.path.join(d, ".claude"), exist_ok=True)
-        other = os.path.join(self.t, "klatch-other")
+        # The note names another klatch only when it passes the rule of #2357: absolute, named klatch, a regular
+        # file, not group or world writable, outside the project.
+        os.makedirs(os.path.join(self.t, "other-bin"), exist_ok=True)
+        other = os.path.join(self.t, "other-bin", "klatch")
         open(other, "w").close()
+        os.chmod(other, 0o755)
         with open(os.path.join(d, ".claude", "settings.local.json"), "w") as f:
             json.dump({"hooks": {"SessionStart": [{"hooks": [{"type": "command",
                        "command": other + " --discover hook --event SessionStart"}]}]}}, f)
