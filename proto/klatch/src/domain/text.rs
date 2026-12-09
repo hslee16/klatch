@@ -38,7 +38,12 @@ pub fn mentions(body: &str, member: &str) -> bool {
         let rest = &body[i + target.len()..];
         let after_ok = match rest.chars().next() {
             None => true,
-            Some('.') => rest[1..].chars().next().is_none_or(|n| !name_char(n)),
+            // A run of dots (a full stop, an ellipsis) ends the name when nothing name-like follows it (#2361).
+            Some('.') => rest
+                .trim_start_matches('.')
+                .chars()
+                .next()
+                .is_none_or(|n| !(n.is_ascii_alphanumeric() || matches!(n, '-' | '_'))),
             Some(c) => !name_char(c),
         };
         before.is_none_or(|c| !name_char(c)) && after_ok

@@ -1,0 +1,1 @@
+- `@name` followed by an ellipsis (`@bob... later`, `ping @bob..`) is now a mention, so the message counts as addressed (#2361).
