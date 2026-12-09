@@ -453,6 +453,10 @@ def caught(room, seq=0):
     return {"type": "caught_up", "room": room, "seq": seq}
 
 
+def dropped(room):
+    return {"type": "refusal", "room": room, "rule": "stream.backend", "reason": "store failed"}
+
+
 def said(room, seq):
     return {"type": "message", "room": room, "seq": seq, "body": "x"}
 
@@ -538,6 +542,37 @@ class Stream(SocketCase):
         got = c.collect(until_caught_up=True, timeout=5)
         self.assertEqual([m["seq"] for m in got["messages"]], [2])
         self.assertEqual(got["caught_up"]["seq"], 2)
+
+    def test_a_stream_refusal_naming_a_room_ends_the_wait_for_it_and_is_reported(self):
+        c = self.scripted([caught("a")], [dropped("b")])
+        c.subscribe("a")
+        c.subscribe("b")
+        started = time.monotonic()
+        got = c.collect(until_caught_up=True, timeout=5)
+        self.assertLess(time.monotonic() - started, 4, "the wait ended with the refusal")
+        self.assertIsNone(got["caught_up"], "a room never caught up")
+        self.assertEqual(c.ended_rooms(), ["b"])
+        self.assertEqual(c.refusals[-1]["room"], "b")
+
+    def test_a_refusal_without_a_room_ends_no_wait(self):
+        c = self.scripted([{"type": "refusal", "rule": "stream.backend", "reason": "x"}, caught("a")])
+        c.subscribe("a")
+        self.assertEqual(c.collect(until_caught_up=True, timeout=5)["caught_up"]["room"], "a")
+        self.assertEqual(c.ended_rooms(), [])
+
+    def test_subscribe_and_unsubscribe_clear_the_ended_mark_of_a_room(self):
+        c = self.scripted([dropped("b")], [caught("b", 4)], [dropped("c")], [])
+        c.subscribe("b")
+        c.collect(until_caught_up=True, timeout=5)
+        self.assertEqual(c.ended_rooms(), ["b"])
+        c.subscribe("b")
+        self.assertEqual(c.ended_rooms(), [])
+        self.assertEqual(c.collect(until_caught_up=True, timeout=5)["caught_up"]["seq"], 4)
+        c.subscribe("c")
+        c.collect(until_caught_up=True, timeout=5)
+        self.assertEqual(c.ended_rooms(), ["c"])
+        c.unsubscribe("c")
+        self.assertEqual(c.ended_rooms(), [])
 
     def test_collect_does_not_wait_for_a_room_that_was_unsubscribed(self):
         c = self.scripted([], [], [caught("b")])

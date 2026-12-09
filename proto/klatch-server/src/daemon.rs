@@ -379,6 +379,7 @@ fn refusal(rule: &str, reason: &str) -> ServerFrame {
     ServerFrame::Refusal {
         v: PROTOCOL_VERSION,
         request: None,
+        room: None,
         rule: rule.into(),
         reason: reason.into(),
     }

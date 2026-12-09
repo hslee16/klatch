@@ -1,0 +1,1 @@
+- A refusal that ends a room's stream now carries an optional `room`; the Rust, Python and TypeScript clients stop waiting for that room in `collect`, return no `caught_up` while it never caught up, and list it in `ended_rooms` / `endedRooms` until the next `subscribe` or `unsubscribe` of it (#2468).

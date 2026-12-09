@@ -433,6 +433,42 @@ describe("klatch client over the daemon's Unix socket", () => {
       assert.equal(got.caughtUp?.seq, 2);
     });
 
+    const dropped = (room: string) => ({ type: "refusal", room, rule: "stream.backend", reason: "store failed" });
+
+    it("a stream refusal naming a room ends the wait for it and is reported", async () => {
+      const c = await scripted({ after: [caught("a")] }, { after: [dropped("b")] });
+      await c.subscribe("a");
+      await c.subscribe("b");
+      const started = Date.now();
+      const got = await c.collect(true, 5_000);
+      assert.ok(Date.now() - started < 4_000, "the wait ended with the refusal");
+      assert.equal(got.caughtUp, null);
+      assert.deepEqual(c.endedRooms(), ["b"]);
+      assert.equal(c.refusals.at(-1)?.room, "b");
+    });
+
+    it("a refusal without a room ends no wait", async () => {
+      const c = await scripted({ after: [{ type: "refusal", rule: "stream.backend", reason: "x" }, caught("a")] });
+      await c.subscribe("a");
+      assert.equal((await c.collect(true, 5_000)).caughtUp?.room, "a");
+      assert.deepEqual(c.endedRooms(), []);
+    });
+
+    it("subscribe and unsubscribe clear the ended mark of a room", async () => {
+      const c = await scripted({ after: [dropped("b")] }, { after: [caught("b", 4)] }, { after: [dropped("c")] }, {});
+      await c.subscribe("b");
+      await c.collect(true, 5_000);
+      assert.deepEqual(c.endedRooms(), ["b"]);
+      await c.subscribe("b");
+      assert.deepEqual(c.endedRooms(), []);
+      assert.equal((await c.collect(true, 5_000)).caughtUp?.seq, 4);
+      await c.subscribe("c");
+      await c.collect(true, 5_000);
+      assert.deepEqual(c.endedRooms(), ["c"]);
+      await c.unsubscribe("c");
+      assert.deepEqual(c.endedRooms(), []);
+    });
+
     it("collect does not wait for a room that was unsubscribed", async () => {
       const c = await scripted({}, {}, { after: [caught("b")] });
       await c.subscribe("a");
