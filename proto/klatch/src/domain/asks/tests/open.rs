@@ -204,3 +204,41 @@ fn the_human_admin_closes_an_ask_of_every_class_and_no_other_member_closes_a_pla
     }
     assert!(!close_counts("asker", "seeking: help", "other"));
 }
+
+#[test]
+fn unknown_ask_note_names_a_word_whose_number_is_not_an_open_ask() {
+    let ask = |seq| OpenAsk {
+        seq,
+        sender: "w".into(),
+        text: "seeking: help".into(),
+        ..OpenAsk::default()
+    };
+    let open = [ask(3)];
+    for body in [
+        "answer to #9: done",
+        "closed #9",
+        "closed #9 ok",
+        "declined #9 cannot: no",
+        "declined #9 busy: later",
+        "failed #9: broke",
+        "partial #9: half",
+        "need-info #9: which?",
+        "info #9: this one",
+    ] {
+        let note = unknown_ask_note(&open, body).expect(body);
+        assert!(note.contains("#9") && note.contains("ordinary"), "{note}");
+        assert!(!note.contains(body), "{note}");
+    }
+    // an open ask, a plain message, a word with no number and the asker's own words stay silent
+    for body in [
+        "answer to #3: done",
+        "closed #3",
+        "need-info #3: which?",
+        "hello",
+        "answer to #x: done",
+        "reopen #9: again",
+        "seeking: help",
+    ] {
+        assert!(unknown_ask_note(&open, body).is_none(), "{body}");
+    }
+}

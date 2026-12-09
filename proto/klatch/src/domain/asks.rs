@@ -532,6 +532,27 @@ pub fn review_close_note(open: &[OpenAsk], me: &str, body: &str) -> Option<Strin
     ))
 }
 
+/// The ask number an answer, close, decline, failure, partial or clarification word at the start of `body` names.
+fn word_target(body: &str) -> Option<i64> {
+    answer_target(body)
+        .or_else(|| closed_target(body))
+        .or_else(|| parse_outcome(body).map(|(_, n, _)| n))
+        .or_else(|| parse_clarification(body).map(|(_, n, _)| n))
+}
+
+/// The note for a post of `body` whose ask word names a number that is not an open ask of the room (a typo, a number
+/// not posted yet, or an ask already answered or closed): the word counts for nothing. Fixed text and the parsed number only,
+/// never the words of the caller. `None` for anything else, so the post stays silent and never fails.
+pub fn unknown_ask_note(open: &[OpenAsk], body: &str) -> Option<String> {
+    let n = word_target(body)?;
+    if open.iter().any(|a| a.seq == n) {
+        return None;
+    }
+    Some(format!(
+        "klatch: #{n} is not an open ask in this room (answered, closed or no such number), so this message is an ordinary message."
+    ))
+}
+
 /// The ask number in `reopen #<N>:` at the start of a body.
 pub fn reopen_target(body: &str) -> Option<i64> {
     let (n, after) = number(body.strip_prefix("reopen #")?)?;

@@ -97,3 +97,27 @@ fn answering_an_ask_that_is_not_open_is_refused_and_posts_nothing() {
     let read = h.ok("alice", &["read", "lobby"]);
     assert!(!read.contains("again"), "{read}");
 }
+
+#[test]
+fn a_post_whose_ask_word_names_no_open_ask_says_so_on_stderr_and_still_posts() {
+    let h = Home::new();
+    room_with_two(&h);
+    let n = number_in(&h.ok("alice", &["ask", "lobby", "slugify?"]));
+    for text in [
+        "answer to #99: typo",
+        "closed #99",
+        "declined #99 cannot: no",
+        "need-info #99: which?",
+    ] {
+        let o = h.run("bob", &["post", "lobby", text]);
+        assert!(o.status.success(), "{text}");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(err.contains("#99 is not an open ask"), "{text}: {err}");
+        assert!(!err.contains("typo") && !err.contains("which?"), "{err}");
+    }
+    let o = h.run("bob", &["post", "lobby", &format!("answer to #{n}: ok")]);
+    assert!(o.status.success());
+    assert!(!String::from_utf8_lossy(&o.stderr).contains("not an open ask"));
+    let o = h.run("bob", &["post", "lobby", "hello"]);
+    assert!(String::from_utf8_lossy(&o.stderr).is_empty());
+}

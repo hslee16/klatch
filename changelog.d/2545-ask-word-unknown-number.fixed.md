@@ -1,0 +1,1 @@
+- `klatch post` now says on standard error (a note, never an error) when an answer, close, decline, failure, partial or need-info word names a number that is not an open ask of the room; the message is still posted as an ordinary message (#2545).
