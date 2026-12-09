@@ -55,8 +55,8 @@ fn sources() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// What the unsafe guard reads: the shipped sources and each crate's build script, which runs on the machine that
-/// builds (#2471). Not `examples/`, `tests/` or `fuzz/`.
+/// What the unsafe guard reads: the shipped sources, each crate's build script, which runs on the machine that
+/// builds (#2471), and each crate's `examples/` (#2481). Not `tests/` or `fuzz/`.
 fn unsafe_sources() -> Vec<(PathBuf, String)> {
     let mut all = sources();
     for entry in std::fs::read_dir(workspace_root()).unwrap().flatten() {
@@ -64,6 +64,14 @@ fn unsafe_sources() -> Vec<(PathBuf, String)> {
         if is_crate(&entry.path()) && script.exists() {
             let text = std::fs::read_to_string(&script).unwrap();
             all.push((script, text));
+        }
+        if is_crate(&entry.path()) {
+            let mut examples = Vec::new();
+            walk(&entry.path().join("examples"), &mut examples);
+            for p in examples {
+                let t = std::fs::read_to_string(&p).unwrap_or_default();
+                all.push((p, t));
+            }
         }
     }
     all
@@ -285,6 +293,15 @@ fn the_unsafe_guard_reads_build_scripts() {
     assert!(
         read.contains(&workspace_root().join("klatch/build.rs")),
         "build.rs runs on the machine that builds: its unsafe is reviewed too"
+    );
+}
+
+#[test]
+fn the_unsafe_guard_reads_examples() {
+    let read: Vec<PathBuf> = unsafe_sources().into_iter().map(|(p, _)| p).collect();
+    assert!(
+        read.contains(&workspace_root().join("klatch-server/examples/issue_test_credential.rs")),
+        "an example is code that runs on a developer machine: its unsafe is reviewed too (#2481)"
     );
 }
 
