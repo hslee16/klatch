@@ -86,6 +86,23 @@ fn a_wrong_code_on_standard_input_is_refused_without_echo() {
     assert!(!r.text.contains("ZZZZ"), "{}", r.text);
 }
 
+/// A refused code is called a wrong recovery code on `recover`: no passphrase was asked for (#2551). The wrong one is
+/// the well formed code of another store; the other is a line too long to be any code.
+#[test]
+fn a_refused_code_is_not_reported_as_a_wrong_passphrase() {
+    let (h, _code) = home_with_lost_key();
+    let other = recovery_code_of(&Home::new());
+    let too_long = "Z".repeat(5000);
+    let typed = run_on_pty(admin_cmd(&h, &["recover"]), &[&other, "recover"]);
+    let piped = run_on_pty_piped(admin_cmd(&h, &["recover"]), &["recover"], &other);
+    let overlong = run_on_pty_piped(admin_cmd(&h, &["recover"]), &["recover"], &too_long);
+    for r in [typed, piped, overlong] {
+        assert!(!r.ok(), "{}", r.text);
+        assert_has(&r.text, &["Error: wrong recovery code; nothing was done"]);
+        assert!(!r.text.contains("wrong passphrase"), "{}", r.text);
+    }
+}
+
 #[test]
 fn no_code_on_standard_input_says_how_to_give_it() {
     let (h, _code) = home_with_lost_key();

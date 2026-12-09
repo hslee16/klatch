@@ -147,7 +147,7 @@ fn a_wrong_recovery_code_counts_like_a_wrong_passphrase() {
         &Unlock::new(),
     )
     .unwrap_err();
-    assert_eq!(e, ProofError::Wrong);
+    assert_eq!(e, ProofError::WrongCode);
     assert_eq!(alarms(&s).len(), 1, "{:?}", actions(&s));
 }
 

@@ -102,6 +102,9 @@ pub fn parse(args: &[&str]) -> Result<Options> {
 mod peer;
 pub use peer::local_evidence;
 use peer::peer_cred;
+#[path = "daemon_recheck.rs"]
+mod recheck;
+use recheck::{RECHECK, Rechecked, rechecked, timed_out, unless_gone};
 
 // ---------------------------------------------------------------------------------------------------------------
 // the socket file
@@ -412,13 +415,6 @@ fn first_line(reader: &mut impl BufRead, cap: usize) -> io::Result<Option<Vec<u8
     Ok(Some(line))
 }
 
-fn timed_out(e: &io::Error) -> bool {
-    matches!(
-        e.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-    )
-}
-
 /// What a first request asked for.
 enum First {
     /// An `identify` request.
@@ -544,7 +540,7 @@ fn identify_answer(id: String, outcome: Result<&Principal, String>) -> ServerFra
 fn serve_identified(
     (id, params): (String, Value),
     shared: &Shared,
-    (stream, mut out, reader): (UnixStream, UnixStream, BufReader<UnixStream>),
+    (stream, mut out, reader): (UnixStream, UnixStream, Rechecked<UnixStream>),
     closer: klatch::session::Closer,
 ) -> io::Result<()> {
     let who = match identify(&params, &shared.backend) {
@@ -567,13 +563,15 @@ fn serve_inner(stream: UnixStream, evidence: &PeerEvidence, shared: &Shared) -> 
     let started = unidentified(evidence);
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     write_frame(&mut out, &hello_frame(&started))?;
-    stream.set_read_timeout(Some(shared.first_frame))?;
+    unless_gone(stream.set_read_timeout(Some(shared.first_frame)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let Some(first) = read_first(&mut out, &mut reader)? else {
         return Ok(());
     };
-    stream.set_read_timeout(None)?;
-    stream.set_write_timeout(None)?;
+    // no read waits for ever: macOS can lose the wakeup a peer's half-close owes it (`daemon_recheck.rs`, #2579)
+    unless_gone(stream.set_read_timeout(Some(RECHECK)))?;
+    let reader = rechecked(reader);
+    unless_gone(stream.set_write_timeout(None))?;
     let closer = {
         let c = stream.try_clone()?;
         Box::new(move || {

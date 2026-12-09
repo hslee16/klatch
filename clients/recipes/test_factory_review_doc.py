@@ -115,7 +115,8 @@ class ReviewQueue(unittest.TestCase):
         self.assertNotRegex(a, r"gh pr (edit|close|ready|review)")
         self.assertNotRegex(a, r"gh api[^,\n]*\*")
         self.assertIn("gh pr create", a)
-        # the only merge in the list is the local `git merge`, which cannot reach main: a push is only to the worker's branch
+        # the only merge rule is the local `git merge`, and the only push rule is the worker's branch. This pins the rules; it
+        # does not say a worker cannot merge: code run through cargo or a script can (#2406)
         self.assertEqual(re.findall(r"merge", a), ["merge"])
         self.assertIn("git merge", a)
         self.assertNotRegex(a, r"git push[^,\n]*\*")

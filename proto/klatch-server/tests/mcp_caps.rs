@@ -2,6 +2,10 @@
 //! `klatch_wait` keeps its connection for up to 55 seconds, so the route counts a member's exchanges in flight and refuses
 //! the one over `--mcp-max-per-member` (default 4) with the `503 busy` a full server gives anyone. The server runs against
 //! a temporary store on loopback; every read has a timeout.
+//!
+//! A client cannot tell from the connection whether the server has counted its exchange yet: silence is also what a server
+//! that has not read the request gives. So the servers here are asked to write a line for each place taken, and a test
+//! that goes on to meet the cap waits for that line (#2572).
 
 mod tls_common;
 
@@ -14,6 +18,9 @@ use tls_common::*;
 const SLACK: Duration = Duration::from_secs(10);
 const PING: &str = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
 const NAMES: [&str; 2] = ["alice", "bob"];
+/// Ask the server to say when it takes a place, and what it then writes.
+const SAY: [(&str, &str); 1] = [("KLATCH_TEST_MCP_PLACE_LINE", "1")];
+const TAKEN: &str = "klatch-server: test: mcp place taken\n";
 
 fn wait_call(timeout: u32) -> String {
     serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
@@ -87,10 +94,23 @@ fn pings_soon(net: &Net, who: usize, tokens: &[String]) -> bool {
     false
 }
 
+/// Send `text`, an exchange that does not end by itself, and return once the server has taken a place for it. Only for
+/// a server whose other exchanges are all answered, so the new line is this one's.
+fn held(net: &Net, dir: &Dir, text: &str) -> Conn {
+    let before = dir.log().matches(TAKEN).count();
+    let c = send(net, text);
+    let until = Instant::now() + SLACK;
+    while dir.log().matches(TAKEN).count() == before {
+        assert!(Instant::now() < until, "no place taken:\n{}", dir.log());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    c
+}
+
 /// A `klatch_wait` of the longest bound that the server has taken: nothing is answered while it waits.
-fn held_wait(net: &Net, member: &str, token: &str) -> Conn {
+fn held_wait(net: &Net, dir: &Dir, member: &str, token: &str) -> Conn {
     let body = wait_call(55);
-    let mut c = send(net, &(mcp_head(member, token, "", body.len()) + &body));
+    let mut c = held(net, dir, &(mcp_head(member, token, "", body.len()) + &body));
     let early = read_for(&mut c, Duration::from_millis(600));
     assert!(early.is_empty(), "the wait was answered at once: {early:?}");
     c
@@ -100,9 +120,9 @@ fn held_wait(net: &Net, member: &str, token: &str) -> Conn {
 fn a_member_cannot_fill_the_listener_with_waits_and_the_refusal_names_nobody() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     // six slots, the default cap per member of four
-    let rig = plain_server(&["--max-connections", "6"]);
+    let rig = plain_server_env(&["--max-connections", "6"], &SAY);
     let held: Vec<Conn> = (0..4)
-        .map(|_| held_wait(&rig.net, "alice", &rig.tokens[0]))
+        .map(|_| held_wait(&rig.net, &rig.dir, "alice", &rig.tokens[0]))
         .collect();
     let refused = answer(&rig.net, "alice", &rig.tokens[0], &wait_call(55));
     assert_eq!(status(&refused), 503, "alice's fifth wait: {refused:?}");
@@ -119,7 +139,7 @@ fn a_member_cannot_fill_the_listener_with_waits_and_the_refusal_names_nobody() {
 #[test]
 fn a_place_comes_back_with_the_end_of_the_exchange() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
-    let rig = plain_server(&["--mcp-max-per-member", "1"]);
+    let rig = plain_server_env(&["--mcp-max-per-member", "1"], &SAY);
     // one after another never meets the cap: the place is given back before the answer is sent
     for round in 0..8 {
         assert_eq!(ping(&rig.net, 0, &rig.tokens), 200, "round {round}");
@@ -129,7 +149,7 @@ fn a_place_comes_back_with_the_end_of_the_exchange() {
     assert_eq!(status(&short), 200, "{short:?}");
     assert_eq!(ping(&rig.net, 0, &rig.tokens), 200);
     // a wait whose client leaves
-    let wait = held_wait(&rig.net, "alice", &rig.tokens[0]);
+    let wait = held_wait(&rig.net, &rig.dir, "alice", &rig.tokens[0]);
     assert_eq!(ping(&rig.net, 0, &rig.tokens), 503);
     drop(wait);
     assert!(pings_soon(&rig.net, 0, &rig.tokens), "place not given back");
@@ -138,7 +158,7 @@ fn a_place_comes_back_with_the_end_of_the_exchange() {
 #[test]
 fn only_the_proven_member_is_counted_and_a_refused_request_keeps_no_place() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
-    let rig = plain_server(&["--mcp-max-per-member", "1"]);
+    let rig = plain_server_env(&["--mcp-max-per-member", "1"], &SAY);
     // no proof, no place: bob's token under alice's name and the reverse
     for _ in 0..3 {
         assert_eq!(
@@ -156,7 +176,7 @@ fn only_the_proven_member_is_counted_and_a_refused_request_keeps_no_place() {
     assert_eq!(status(&answer(&rig.net, "alice", &rig.tokens[0], "{")), 400);
     assert_eq!(ping(&rig.net, 0, &rig.tokens), 200);
     // alice at her cap is refused whatever a forwarded header says, and bob has a place of his own
-    let held = held_wait(&rig.net, "alice", &rig.tokens[0]);
+    let held = held_wait(&rig.net, &rig.dir, "alice", &rig.tokens[0]);
     let mut forged = send(
         &rig.net,
         &(mcp_head(
@@ -174,8 +194,9 @@ fn only_the_proven_member_is_counted_and_a_refused_request_keeps_no_place() {
 #[test]
 fn a_body_still_being_sent_holds_the_place() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
-    let rig = plain_server(&["--mcp-max-per-member", "1"]);
-    let mut slow = send(&rig.net, &mcp_head("alice", &rig.tokens[0], "", PING.len()));
+    let rig = plain_server_env(&["--mcp-max-per-member", "1"], &SAY);
+    let head = mcp_head("alice", &rig.tokens[0], "", PING.len());
+    let mut slow = held(&rig.net, &rig.dir, &head);
     let early = read_for(&mut slow, Duration::from_millis(600));
     assert!(early.is_empty(), "{early:?}");
     assert_eq!(ping(&rig.net, 0, &rig.tokens), 503);
@@ -188,16 +209,19 @@ fn a_body_still_being_sent_holds_the_place() {
 #[test]
 fn mcp_and_the_event_streams_are_counted_apart() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
-    let rig = plain_server(&["--mcp-max-per-member", "1", "--stream-max-per-member", "1"]);
+    let rig = plain_server_env(
+        &["--mcp-max-per-member", "1", "--stream-max-per-member", "1"],
+        &SAY,
+    );
     let _stream = Sse::open(&rig.net, "alice", &rig.tokens[0]);
-    let _wait = held_wait(&rig.net, "alice", &rig.tokens[0]);
+    let _wait = held_wait(&rig.net, &rig.dir, "alice", &rig.tokens[0]);
 }
 
 #[test]
 fn over_tls_the_cap_holds_too() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
-    let rig = tls_server_with(&["--mcp-max-per-member", "1"]);
-    let wait = held_wait(&rig.net, "alice", &rig.tokens[0]);
+    let rig = tls_server_env(&["--mcp-max-per-member", "1"], &SAY);
+    let wait = held_wait(&rig.net, &rig.dir, "alice", &rig.tokens[0]);
     assert_eq!(ping(&rig.net, 0, &rig.tokens), 503);
     assert_eq!(ping(&rig.net, 1, &rig.tokens), 200);
     drop(wait);

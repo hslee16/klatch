@@ -323,13 +323,18 @@ pub struct PlainRig {
 /// Start `klatch-server http` with `extra` options (in a debug build with the knob for short limits set, as every server
 /// of these tests is) and issue a credential to alice and to bob.
 pub fn plain_server(extra: &[&str]) -> PlainRig {
+    plain_server_env(extra, &[])
+}
+
+/// [`plain_server`] with more environment variables for the server (a test knob of a debug build).
+pub fn plain_server_env(extra: &[&str], env: &[(&str, &str)]) -> PlainRig {
     let dir = super::Dir::new();
     let tokens = [
         super::wire::issue_credential(&dir, "alice"),
         super::wire::issue_credential(&dir, "bob"),
     ];
     let args: Vec<String> = extra.iter().map(|s| s.to_string()).collect();
-    let server = super::Server::started(&dir, "http", &args);
+    let server = super::Server::started_env(&dir, "http", &args, env);
     let net = Net {
         addr: server.addr,
         tls: None,

@@ -22,15 +22,21 @@
 # default 2), TEAM_MAX_SECONDS (wall clock cap; default 3600; claude has no turn cap flag), TEAM_MODEL (optional),
 # TEAM_PERMISSION_MODE (default dontAsk: nobody is there to answer a prompt, so anything not on the allowlist is
 # denied; bypassPermissions only when asked, #594), TEAM_ALLOWED_TOOLS (comma separated tool rules replacing the default
-# allowlist: the klatch commands a worker needs by absolute path, git, `gh pr create/view/checks`, a plain GET of the worker's own ticket, the build and test tools,
-# file edits; no klatch admin or worker, git push only of its own alee/NAME, no gh api with a method or body, no shell, curl or rm), TEAM_WAKE=1 (also install the
+# allowlist: rules for the klatch commands a worker needs by absolute path, git, `gh pr create/view/checks`, a plain GET
+# of the worker's own ticket, the build and test tools and file edits; no rule names klatch admin or worker, a push
+# other than of its own alee/NAME, gh api with a method or body, a shell, curl or rm), TEAM_WAKE=1 (also install the
 # asyncRewake wake watcher). RELAUNCH (#1011, #591): a worker that ends (budget, watchdog, crash or a finished turn)
 # while `klatch read ROOM --count` reports unread mail for it is relaunched with a fresh credential and the unread
 # digest as its prompt: at most TEAM_MAX_RESTARTS times (default 3; 0 turns it off), never past TEAM_MAX_TOTAL_USD,
 # TEAM_RESTART_PAUSE_SECS apart (default 30) so a crash loop cannot drain the budget; `team stop` ends it. KLATCH_HOME and KLATCH_KEY_DIR are the room's and are used as they are set.
+#
+# The allowlist is NOT a sandbox (#2406). A worker can write files and run cargo (build.rs, tests) or a script, which is
+# arbitrary code as you: your files, the other workers' key bundles and your gh login (so it can merge, or call any API
+# that login can). Give workers only tasks, room members and an account you would trust with that, or run the whole
+# launcher in a sandbox or under a separate user.
 set -uo pipefail
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/team start TASKS_FILE | resume NAME | status | logs NAME [LINES] | stop [NAME...] | smoke"; }
+usage() { sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/team start TASKS_FILE | resume NAME | status | logs NAME [LINES] | stop [NAME...] | smoke"; }
 die() { echo "team: $*" >&2; exit "${2:-1}"; }
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -49,12 +55,16 @@ total_cap="${TEAM_MAX_TOTAL_USD:-}"
 max_restarts="${TEAM_MAX_RESTARTS:-3}"
 restart_pause="${TEAM_RESTART_PAUSE_SECS:-30}"
 mode="${TEAM_PERMISSION_MODE:-dontAsk}"
-# What a worker may run when no one can answer a prompt (#594). A worker that room mail talks into something else
-# finds it denied. The klatch rules name the binary by its absolute path, as the brief does.
+# What runs without a prompt when no one can answer one (#594). It stops the direct form of a command that no rule
+# names, such as a bare `curl` that room mail asks for. It is NOT a boundary (#2406): Write and Edit are bare rules (they
+# are not limited to the worktree), and cargo or a script the worker wrote runs anything. Rules match command text only.
+# The klatch rules name the binary by its absolute path, as the brief does.
+# Whether the three `proto/scripts` rules below match the script paths the brief names is doubtful: #2567.
 # Rules match the command text with * standing for any text, and the rule cannot see flag order, so a wildcard on push
 # or gh api would also cover `git push origin alee/x:main`, `gh api -X DELETE` or a -f body (#1156). So the two risky
 # commands are exact strings built per worker (no *): `git push -u origin alee/NAME` and a plain (GET) `gh api` of the
-# worker's own ticket and its comments. `gh pr create/view/checks` cannot merge or edit, so those take arguments.
+# worker's own ticket and its comments. `gh pr create/view/checks` cannot merge or edit, so those take arguments. This
+# narrows the rules themselves, not what code run through cargo or a script can do.
 default_allowed() { # name ticket
   local k="$klatch" out="Read,Write,Edit,Glob,Grep" c n="$1" t="$2"
   for c in join post claim release read wait who board claims history ask answer find dm; do out="$out,Bash($k $c:*)"; done

@@ -104,6 +104,12 @@ class State:
         entry["done"] = True
         return True
 
+    def is_green(self, number, short_sha):
+        """True while every required check has passed on the head of this PR that starts with `short_sha`."""
+        return bool(self.required) and any(
+            n == number and sha.startswith(short_sha) and self.required <= entry["ok"]
+            for (n, sha), entry in self.heads.items())
+
     def set_draft(self, number, draft):
         if draft:
             self.drafts[number] = True

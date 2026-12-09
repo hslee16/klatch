@@ -16,7 +16,7 @@ mod archive;
 mod export;
 mod keys;
 mod listing;
-pub(crate) use listing::refusal_lines;
+pub(crate) use listing::{audit_line, refusal_lines};
 pub(crate) mod prove;
 mod route;
 mod shell;

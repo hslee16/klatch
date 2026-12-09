@@ -80,6 +80,34 @@ fn open_connections_are_closed_when_the_accept_loop_stops() {
     assert!(closed, "an open connection was left open at stop");
 }
 
+/// #2584: on macOS a socket whose peer has closed refuses every option. That is no failure, and what the peer wrote
+/// before it closed is still there to be read, up to the end.
+#[test]
+fn a_peer_that_wrote_and_closed_is_still_read_to_the_end() {
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    theirs.write_all(b"last words\n").unwrap();
+    drop(theirs);
+    unless_gone(ours.set_read_timeout(Some(RECHECK))).unwrap();
+    unless_gone(ours.set_write_timeout(None)).unwrap();
+    let mut all = String::new();
+    rechecked(BufReader::new(ours))
+        .read_to_string(&mut all)
+        .unwrap();
+    assert_eq!(all, "last words\n");
+}
+
+#[test]
+fn a_socket_option_that_fails_for_another_reason_comes_through() {
+    let bad = Err(io::Error::from_raw_os_error(libc::EBADF));
+    assert_eq!(
+        unless_gone(bad).unwrap_err().raw_os_error(),
+        Some(libc::EBADF)
+    );
+    // the standard library's own refusal of a zero timeout is a mistake here, not a closed peer
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    assert!(unless_gone(ours.set_read_timeout(Some(Duration::ZERO))).is_err());
+}
+
 /// A private (0700) directory that goes when the test ends, even on a failed assertion. The tests here do not use
 /// `bind`, which sets the process-wide umask for a moment and would race the tests that create directories.
 struct TestDir(PathBuf);

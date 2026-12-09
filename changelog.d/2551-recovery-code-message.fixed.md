@@ -1,0 +1,1 @@
+- A refused recovery code on `admin recover`, `admin restore` of a store that cannot be read and `admin reset-passphrase` now says "wrong recovery code; nothing was done" instead of "wrong passphrase" (#2551). What is accepted, counted and locked out is unchanged.

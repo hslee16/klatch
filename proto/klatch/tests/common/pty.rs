@@ -135,7 +135,25 @@ pub fn run_on_pty_stdout_piped(cmd: Command, typed: &[&str]) -> PtyRun {
 /// As `run_on_pty`, but standard input is a PIPE carrying `stdin_text` while the terminal is still the child's
 /// controlling terminal and its output: an agent that shares the human's terminal and pipes its own input (#1233).
 pub fn run_on_pty_piped(cmd: Command, typed: &[&str], stdin_text: &str) -> PtyRun {
-    run_with(cmd, Setup::new(typed, Layout::Plain).stdin_text(stdin_text))
+    run_with(
+        cmd,
+        Setup::new(typed, Layout::Plain).stdin_bytes(stdin_text.as_bytes()),
+    )
+}
+
+/// As `run_on_pty`, for typed lines that need not be UTF-8 (#2570).
+pub fn run_on_pty_bytes(cmd: Command, typed: &[&[u8]]) -> PtyRun {
+    let mut setup = Setup::new(&[], Layout::Plain);
+    setup.typed = typed.to_vec();
+    run_with(cmd, setup)
+}
+
+/// As `run_on_pty_piped`, for standard input that need not be UTF-8 (#2570).
+pub fn run_on_pty_piped_bytes(cmd: Command, typed: &[&str], stdin_bytes: &[u8]) -> PtyRun {
+    run_with(
+        cmd,
+        Setup::new(typed, Layout::Plain).stdin_bytes(stdin_bytes),
+    )
 }
 
 /// Whether the output so far ends in a prompt the child is waiting at (see the module note).
@@ -178,8 +196,8 @@ impl Layout {
 
 /// How a command is run on a pty: what is typed, and which of its descriptors are not the terminal.
 struct Setup<'a> {
-    typed: &'a [&'a str],
-    stdin_text: Option<&'a str>,
+    typed: Vec<&'a [u8]>,
+    stdin_bytes: Option<&'a [u8]>,
     out_piped: bool,
     layout: Layout,
 }
@@ -187,8 +205,8 @@ struct Setup<'a> {
 impl<'a> Setup<'a> {
     fn new(typed: &'a [&'a str], layout: Layout) -> Self {
         Setup {
-            typed,
-            stdin_text: None,
+            typed: typed.iter().map(|line| line.as_bytes()).collect(),
+            stdin_bytes: None,
             out_piped: false,
             layout,
         }
@@ -199,8 +217,8 @@ impl<'a> Setup<'a> {
         self
     }
 
-    fn stdin_text(mut self, text: &'a str) -> Self {
-        self.stdin_text = Some(text);
+    fn stdin_bytes(mut self, bytes: &'a [u8]) -> Self {
+        self.stdin_bytes = Some(bytes);
         self
     }
 }
@@ -224,7 +242,7 @@ fn wire_stdio(
         (None, true) => cmd.stdout(Stdio::piped()),
         (None, false) => cmd.stdout(clone(slave)),
     };
-    match (setup.layout, b_slave, setup.stdin_text) {
+    match (setup.layout, b_slave, setup.stdin_bytes) {
         (Layout::Split, Some(b), _) => cmd.stdin(clone(b)),
         (_, _, Some(_)) => cmd.stdin(Stdio::piped()),
         _ => cmd.stdin(clone(slave)),
@@ -233,7 +251,7 @@ fn wire_stdio(
 
 /// Types the next line each time the output ends in a prompt that is new since the last line typed.
 struct Typist<'a> {
-    typed: &'a [&'a str],
+    typed: &'a [&'a [u8]],
     next: usize,
     answered_at: usize,
 }
@@ -248,7 +266,7 @@ impl Typist<'_> {
         if !self.has_something_to_answer(text) {
             return;
         }
-        let line = format!("{}\n", self.typed[self.next]);
+        let line = [self.typed[self.next], b"\n"].concat();
         self.next += 1;
         self.answered_at = text.len();
         // SAFETY: writes a live slice to the master.
@@ -278,7 +296,7 @@ fn poll_in(fd: i32, wait_ms: i32) -> i32 {
 fn pump(
     child: &mut std::process::Child,
     terminals: (i32, &Option<OwnedFd>),
-    typed: &[&str],
+    typed: &[&[u8]],
     piped_stdout: &mut String,
 ) -> String {
     let (mfd, b_master) = terminals;
@@ -330,9 +348,9 @@ fn run_with(mut cmd: Command, setup: Setup) -> PtyRun {
         });
     }
     let mut child = cmd.spawn().expect("spawn on a pty");
-    if let (Some(text), Some(mut stdin)) = (setup.stdin_text, child.stdin.take()) {
+    if let (Some(text), Some(mut stdin)) = (setup.stdin_bytes, child.stdin.take()) {
         use std::io::Write;
-        let _ = stdin.write_all(text.as_bytes());
+        let _ = stdin.write_all(text);
     }
     // the command holds clones of the slave until it is dropped; the master reads end only when none is left
     drop(cmd);
@@ -349,7 +367,7 @@ fn run_with(mut cmd: Command, setup: Setup) -> PtyRun {
     let text = pump(
         &mut child,
         (master.as_raw_fd(), &b_master),
-        setup.typed,
+        &setup.typed,
         &mut piped_stdout,
     );
     if let Some(b) = &b_master {

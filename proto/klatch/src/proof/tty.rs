@@ -323,12 +323,16 @@ pub fn read_recovery_code() -> Result<Zeroizing<String>, ProofError> {
     read_private_line(
         "recovery code (typed, not shown)",
         "no recovery code was read from standard input; give it as one line on standard input (`klatch admin recover < code-file`) or run the command in a terminal and type it when asked",
-        ProofError::Wrong,
+        ProofError::WrongCode,
     )
+    .map_err(ProofError::at_a_code_prompt)
 }
 
 /// The scrub term for `admin scrub-add` (#2269): private text, never an argument, read the way the recovery code is (a
 /// terminal asks with echo off; a pipe or a file gives one line). The text of a refusal never holds what was read.
+///
+/// An entry that cannot be taken (not UTF-8, or too long at a terminal) comes back from the reader as `Wrong`, which
+/// does not know what was asked for; here it is the scrub term, never a "wrong passphrase" (#2570).
 pub fn read_scrub_term() -> Result<Zeroizing<String>, ProofError> {
     read_private_line(
         "scrub term (typed, not shown)",
@@ -337,6 +341,12 @@ pub fn read_scrub_term() -> Result<Zeroizing<String>, ProofError> {
             "the scrub term is longer than {MAX_LINE} characters; nothing was changed"
         )),
     )
+    .map_err(|e| match e {
+        ProofError::Wrong => ProofError::Rejected(format!(
+            "the scrub term is not UTF-8 text, or is longer than {MAX_LINE} bytes; nothing was changed"
+        )),
+        other => other,
+    })
 }
 
 /// One private line: standard input when it is a terminal (asked with echo off), else one line of a pipe or a file.
