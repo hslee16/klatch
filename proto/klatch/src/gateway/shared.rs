@@ -383,17 +383,15 @@ impl Backend for SharedBackend {
     }
     /// The subscription lives with the caller and goes to the owner for the length of one poll.
     fn poll(&self, sub: &mut Subscription, who: &Principal, max: usize) -> Result<Batch> {
-        let mut moved = std::mem::replace(sub, Subscription::new("", 0, 0));
         let who = who.clone();
         let keyed = who.clone();
-        let (batch, back) = self
-            .gateway
-            .call_backend_as((Some(&keyed), &None), move |b, _| {
-                let batch = b.poll(&mut moved, &who, max);
-                (batch, moved)
-            })?;
-        *sub = back;
-        batch
+        super::subscription::poll_on_owner(sub, |mut moved| {
+            self.gateway
+                .call_backend_as((Some(&keyed), &None), move |b, _| {
+                    let batch = b.poll(&mut moved, &who, max);
+                    (batch, moved)
+                })
+        })
     }
     fn check_credential(&self, who: &Principal) -> Result<()> {
         let (who, keyed) = (who.clone(), who.clone());

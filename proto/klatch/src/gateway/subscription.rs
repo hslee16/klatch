@@ -16,6 +16,7 @@ pub struct Batch {
     pub caught_up: Option<i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Subscription {
     room: String,
     from_seq: i64,
@@ -24,6 +25,17 @@ pub struct Subscription {
     after: Option<i64>,
     acked: i64,
     caught_up: bool,
+}
+
+/// One poll on another thread (the shared owner): the owner works on a clone and the caller's copy is replaced only
+/// when the owner replied. A request that fails or panics there leaves the caller's subscription as it was (#2394).
+pub(crate) fn poll_on_owner(
+    sub: &mut Subscription,
+    owner: impl FnOnce(Subscription) -> Result<(Result<Batch>, Subscription)>,
+) -> Result<Batch> {
+    let (batch, back) = owner(sub.clone())?;
+    *sub = back;
+    batch
 }
 
 impl Subscription {
