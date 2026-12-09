@@ -1,0 +1,1 @@
+- The command text given to a model names the absolute path of the running klatch when an earlier PATH directory holds a different `klatch`; the bare `klatch` is used only when the first `klatch` on PATH is this binary (#2391).
