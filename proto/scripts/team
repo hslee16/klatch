@@ -77,7 +77,9 @@ token_file="${TEAM_WORKER_GH_TOKEN_FILE:-}"
 # names, such as a bare `curl` that room mail asks for. It is NOT a boundary (#2406): Write and Edit are bare rules (they
 # are not limited to the worktree), and cargo or a script the worker wrote runs anything. Rules match command text only.
 # The klatch rules name the binary by its absolute path, as the brief does.
-# Whether the three `proto/scripts` rules below match the script paths the brief names is doubtful: #2567.
+# A rule `Bash(P:*)` matches `P` or `P` plus a space and arguments, so a prefix ending mid-word (`proto/scripts`) matches no
+# script path (#2567). The two scripts the brief names are therefore listed by exact path in the three forms a worker types:
+# relative, bash-prefixed and absolute under its worktree. No other proto/scripts script (pr-sweep, integrator) is allowed.
 # Rules match the command text with * standing for any text, and the rule cannot see flag order, so a wildcard on push
 # or gh api would also cover `git push origin alee/x:main`, `gh api -X DELETE` or a -f body (#1156). So the two risky
 # commands are exact strings built per worker (no *): `git push -u origin alee/NAME` and a plain (GET) `gh api` of the
@@ -88,10 +90,13 @@ default_allowed() { # name ticket
   for c in join post claim release read wait who board claims history ask answer find dm; do out="$out,Bash($k $c:*)"; done
   for c in "git add" "git commit" "git status" "git diff" "git log" "git show" "git fetch" "git merge" "git checkout" "git branch" \
     "git worktree" "git rev-parse" "gh pr create" "gh pr view" "gh pr checks" "cargo" "rustc" "rustfmt" \
-    "python3 -I proto/scripts" "bash proto/scripts" "proto/scripts" "release/changelog-fragments.sh" "release/design-fragments.sh" \
+    "release/changelog-fragments.sh" "release/design-fragments.sh" \
     "ls" "cat" "grep" "mkdir" "export PATH" "kill -9" "echo"; do
     out="$out,Bash($c:*)"
   done
+  local wt="$dir/worktrees/$n"
+  out="$out,Bash(proto/scripts/gate:*),Bash(bash proto/scripts/gate:*),Bash($wt/proto/scripts/gate:*),Bash(bash $wt/proto/scripts/gate:*)"
+  out="$out,Bash(python3 -I proto/scripts/pr-ledger:*),Bash(python3 -I $wt/proto/scripts/pr-ledger:*)"
   out="$out,Bash(git push -u origin alee/$n)"
   case "$t" in '' | -) ;; *) out="$out,Bash(gh api repos/hslee16/klatch/issues/$t),Bash(gh api repos/hslee16/klatch/issues/$t/comments)" ;; esac
   printf '%s' "$out"

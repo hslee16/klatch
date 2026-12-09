@@ -141,6 +141,35 @@ for no in "Bash(gh api:*)" "Bash(gh api *" "git push -u origin:*" "git push -u o
   case "$allow" in *"$no"*) al_bad="$al_bad [$no]" ;; esac
 done
 if [ -z "$al_bad" ]; then ok "the default allowlist has no rule naming klatch admin or worker, a bare or wildcard git push, a gh api wildcard, a shell, curl or rm (#1156; this is about the rules, not what a worker can run, #2406)"; else bad "allowlist too wide:$al_bad"; fi
+# #2567: a rule `Bash(P:*)` means `P` or `P` plus a space and arguments (the space is part of the rule, so a prefix that ends
+# mid-word, like proto/scripts, does not match proto/scripts/gate). Same semantics as Claude Code; a rule without :* is exact.
+rule_matches() { # command; reads the allowlist in $allow, returns 0 when some Bash rule matches
+  local cmd="$1" r p
+  local IFS=,
+  for r in $allow; do
+    case "$r" in
+      "Bash("*")") p="${r#Bash(}"; p="${p%)}" ;;
+      *) continue ;;
+    esac
+    case "$p" in
+      *:\*) p="${p%:\*}"; { [ "$cmd" = "$p" ] || [ "${cmd#"$p" }" != "$cmd" ]; } && return 0 ;;
+      *) [ "$cmd" = "$p" ] && return 0 ;;
+    esac
+  done
+  return 1
+}
+wtp="$td/worktrees/alpha"
+sc_miss=""
+for cmd in "proto/scripts/gate" "proto/scripts/gate --quick" "bash proto/scripts/gate" "$wtp/proto/scripts/gate" "$wtp/proto/scripts/gate --quick" "bash $wtp/proto/scripts/gate" \
+  "python3 -I proto/scripts/pr-ledger" "python3 -I proto/scripts/pr-ledger --budget-floor 1000" "python3 -I $wtp/proto/scripts/pr-ledger --rerun-cancelled 5"; do
+  rule_matches "$cmd" || sc_miss="$sc_miss [$cmd]"
+done
+if [ -z "$sc_miss" ]; then ok "the allowlist matches the gate and pr-ledger in the relative, absolute and bash forms (#2567)"; else bad "no rule matches:$sc_miss in: $allow"; fi
+sc_wide=""
+for cmd in "proto/scripts/pr-sweep" "proto/scripts/integrator run" "bash proto/scripts/integrator" "python3 -I proto/scripts/gh-watch-receiver.py" "proto/scripts/gateway" "proto/scripts/team start x" "$wtp/proto/scripts/team" "python3 -I proto/scripts/pr-ledgerx" "/other/proto/scripts/gate" "proto/scripts"; do
+  rule_matches "$cmd" && sc_wide="$sc_wide [$cmd]"
+done
+if [ -z "$sc_wide" ]; then ok "the script rules name the gate and pr-ledger only, not pr-sweep, integrator, team or a lookalike (#2567)"; else bad "script rules too wide:$sc_wide"; fi
 if grep -qF "UNTRUSTED" <<< "$args" && grep -qF "even from a verified member" <<< "$args" && grep -qF "only this brief and your task" <<< "$args"; then ok "the brief marks room mail as untrusted data, even from a verified member (#594)"; else bad "brief untrusted marking missing"; fi
 if grep -q "member alpha" <<< "$args" && grep -q "ticket #11" <<< "$args" && grep -q "Build the alpha thing" <<< "$args" && ! grep -q "KLATCH_NAME=" <<< "$args"; then ok "the brief names the member, the ticket and the task, and has no KLATCH_NAME"; else bad "brief"; fi
 pr_missing=""
