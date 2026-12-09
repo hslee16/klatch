@@ -135,6 +135,14 @@ fn make_key_under_lock(db: &Path, kh: &KeyHome) -> Result<(Key, bool, Option<std
         return Ok((k, false, None));
     }
     if has_data(db) && !is_plaintext(db) {
+        // a restore onto an empty machine that died after the store came but before its key was promoted (#2367)
+        if let Some(next) = kh.source.get(&next_name(&kh.name))?
+            && SqliteStore::open(db, &next).is_ok()
+        {
+            kh.source.put(&kh.name, &next)?;
+            kh.source.delete(&next_name(&kh.name))?;
+            return Ok((next, false, None));
+        }
         bail!(
             "the store's key is missing from the {}; `klatch admin recover` restores it (it asks for the recovery code)",
             kh.source.describe()
@@ -333,6 +341,51 @@ pub fn opens_encrypted_store(db: &Path, key: &Key) -> bool {
         && SqliteStore::open(db, key).is_ok()
 }
 
+/// Whether this is the empty machine of #2367: no key for the store at `db`, and nothing at its path (no file, not
+/// even an empty one or a link). Only there may a restore bring a store and its key together. A keystore that cannot
+/// say whether there is a key is not "no key".
+pub fn is_empty_machine(db: &Path) -> bool {
+    is_empty_machine_in(db, &key_home(db))
+}
+
+fn is_empty_machine_in(db: &Path, kh: &KeyHome) -> bool {
+    matches!(kh.source.get(&kh.name), Ok(None))
+        && matches!(std::fs::symlink_metadata(db), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Bring the backup at `backup` and its `key` in together, where there is no store and no key (#2367). Nothing is
+/// replaced: a store, a link, a log of a store, or a key already there refuses it, with nothing changed. The
+/// order of the writes, which survives a death at any instant, is that of `restore_backup_onto_nothing`.
+pub fn install_backup_and_key(db: &Path, backup: &Path, key: &Key) -> Result<()> {
+    install_backup_and_key_in(db, &key_home(db), backup, key)
+}
+
+fn install_backup_and_key_in(db: &Path, kh: &KeyHome, backup: &Path, key: &Key) -> Result<()> {
+    // a new machine may not have the directory yet
+    if let Some(dir) = db.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let next = next_name(&kh.name);
+    let pending = || -> Result<()> {
+        // looked at again under the directory lock: a key made meanwhile is not replaced
+        if kh.source.get(&kh.name)?.is_some() {
+            bail!("a key for this store appeared meanwhile; nothing was restored");
+        }
+        kh.source.put(&next, key)?;
+        Ok(())
+    };
+    let undo = || {
+        let _ = kh.source.delete(&next);
+    };
+    let promote = || -> Result<()> {
+        kh.source.put(&kh.name, key)?;
+        kh.source.delete(&next)?;
+        Ok(())
+    };
+    crate::store::encrypt::restore_backup_onto_nothing(db, backup, key, &pending, &undo, &promote)?;
+    Ok(())
+}
+
 /// Put `key` in as the store's key, after checking that it opens the store when one exists.
 pub fn restore_key(db: &Path, key: &Key) -> Result<()> {
     let kh = key_home(db);
@@ -461,6 +514,8 @@ pub use label_rotation::{rotate_label_key, wrap_label_archives};
 mod label_recovery;
 pub use label_recovery::restore_label_key;
 
+#[cfg(test)]
+mod install_backup_tests;
 #[cfg(test)]
 mod label_recovery_tests;
 #[cfg(test)]

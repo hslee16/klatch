@@ -532,6 +532,64 @@ pub fn recovery_proof_for_restore(
     )
 }
 
+/// The proof for `admin restore FILE` on an empty machine (no key, nothing at the store path, #2367): the recovery
+/// code typed is accepted only if the key it makes opens the backup, after the full page check a restore runs on a
+/// backup. The key comes back with the proof, to be installed with the backup. The failure limit is the one of every
+/// recovery attempt (a file beside the store path, `filelimit`), charged before the code is asked for, so an attempt
+/// that is killed still counts. A file that cannot be a backup (missing, empty, a plaintext database) is refused first
+/// and counted for nothing, because no code could be tried against it. A backup that has damaged pages is refused
+/// and says so, not "wrong" (the attempt stays charged: it was made).
+pub fn recovery_proof_for_restore_onto_nothing(
+    db: &std::path::Path,
+    backup: &std::path::Path,
+    prompt: &mut dyn Prompt,
+    what: &str,
+) -> Result<(AdminProof, crate::keys::Key), ProofError> {
+    use crate::store::encrypt::{OpenCheck, check_backup};
+    check_shown_whole(what)?;
+    if let Some(why) = crate::member::custody::nothing_to_check_a_code_against(backup) {
+        return Err(ProofError::Rejected(format!(
+            "{} cannot be restored: {}. So no recovery code was asked for, and nothing was counted or changed",
+            crate::domain::shown_path(backup),
+            crate::domain::shown(why)
+        )));
+    }
+    if let Some(dir) = db.parent().filter(|d| !d.as_os_str().is_empty()) {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .map_err(|e| ProofError::Store(format!("cannot make the store directory: {e}")))?;
+    }
+    charge_file_limit(db)?;
+    let typed = prompt
+        .secret(&format!("recovery code to approve `{what}`"))
+        .map_err(ProofError::at_a_code_prompt)?;
+    let proved = match crate::keys::restore(&typed) {
+        // a code that is not one, and a code of another store, are told the same way
+        Err(_) => Err(ProofError::WrongCode),
+        Ok(key) => match check_backup(db, backup, &key) {
+            Ok(OpenCheck::Whole) => Ok((AdminProof(()), key)),
+            Ok(OpenCheck::WrongKey) => Err(ProofError::WrongCode),
+            Ok(OpenCheck::Damaged(n)) => Err(ProofError::Rejected(format!(
+                "that recovery code opens the backup, but {n} of its pages are damaged, so it was not restored and nothing was changed (the attempt is on record, {})",
+                failed_attempt_note_short(db)
+            ))),
+            Err(e) => Err(ProofError::Store(e.to_string())),
+        },
+    };
+    if matches!(proved, Err(ProofError::WrongCode)) {
+        eprintln!("{}", failed_attempt_note(db));
+    }
+    proved
+}
+
+/// "N recovery attempt(s) on record" for a message that already says what happened.
+fn failed_attempt_note_short(db: &std::path::Path) -> String {
+    format!("{} on record", attempts_phrase(filelimit::attempts(db)))
+}
+
 /// A wrong code is said on stderr with the count on record, so failed guesses that never settle are not silent (#1636).
 fn note_if_wrong(
     db: &std::path::Path,
@@ -610,7 +668,7 @@ pub fn recovery_proof_for_recover(
 /// What to say where a recovery code cannot be checked (`why`), with the way to bring a backup back there (#2367).
 fn no_store_way_out(db: &std::path::Path, why: &'static str) -> String {
     format!(
-        "A recovery code cannot be checked at {0}: {1}. So nothing was counted or changed. To bring back a backup here: move away any file at that path and any beside it ending in -wal, -journal or -shm, copy the backup file to {0}, then run `klatch admin recover` (it checks the code against the copy). Do this before any other klatch command uses this store, because that would make a new store and a new key",
+        "A recovery code cannot be checked at {0}: {1}. So nothing was counted or changed. To bring back a backup here: where there is no store file and no key, run `klatch admin restore FILE` (it asks for the recovery code and installs the backup with its key). Otherwise move away any file at that path and any beside it ending in -wal, -journal or -shm, copy the backup file to {0}, then run `klatch admin recover` (it checks the code against the copy). Do this before any other klatch command uses this store, because that would make a new store and a new key",
         crate::domain::shown_path(db),
         crate::domain::shown(why)
     )
