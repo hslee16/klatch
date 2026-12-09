@@ -1,0 +1,90 @@
+//! The hosted judge's child supervision honours its timeout (#2395). Every child is a `sh` script in this test, never
+//! the real `claude` binary, so nothing here calls a model or the network. Each run is on its own thread and the test
+//! waits with `recv_timeout`, so a supervision that blocks fails the test instead of hanging the run.
+
+use klatch::gateway::{Invocation, ProcessOutput, run_command};
+use std::time::Duration;
+
+fn run_script_bounded(
+    script: &str,
+    stdin: &str,
+    timeout: Duration,
+    limit: Duration,
+) -> Result<ProcessOutput, String> {
+    let mut cmd = std::process::Command::new("sh");
+    cmd.arg("-c").arg(script);
+    let inv = Invocation {
+        program: "sh".into(),
+        args: vec![],
+        env: vec![("PATH".into(), "/bin:/usr/bin".into())],
+        cwd: std::env::current_dir().unwrap(),
+        stdin: stdin.into(),
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(run_command(cmd, &inv, timeout));
+    });
+    rx.recv_timeout(limit)
+        .expect("run_command did not return within the bound: supervision blocks past its timeout")
+}
+
+#[test]
+fn a_normal_child_returns_its_output() {
+    let out = run_script_bounded(
+        "cat; echo err >&2",
+        "hello",
+        Duration::from_secs(10),
+        Duration::from_secs(20),
+    )
+    .unwrap();
+    assert_eq!(out.stdout, "hello");
+    assert_eq!(out.stderr.trim(), "err");
+    assert_eq!(out.code, Some(0));
+}
+
+#[test]
+fn a_child_that_never_reads_its_stdin_is_stopped_at_the_timeout() {
+    // larger than a pipe buffer, so a blocking write before the wait loop would hang
+    let big = "x".repeat(4 * 1024 * 1024);
+    let r = run_script_bounded(
+        "sleep 30",
+        &big,
+        Duration::from_millis(500),
+        Duration::from_secs(10),
+    );
+    assert!(r.unwrap_err().contains("timed out"));
+}
+
+#[test]
+fn a_descendant_holding_the_pipe_open_does_not_stall_past_the_timeout() {
+    let r = run_script_bounded(
+        "sleep 5 & echo started",
+        "",
+        Duration::from_millis(500),
+        Duration::from_secs(10),
+    );
+    assert!(r.unwrap_err().contains("timed out"));
+}
+
+#[test]
+fn a_child_that_drips_output_is_stopped_at_the_timeout() {
+    let r = run_script_bounded(
+        "while true; do echo x; sleep 0.1; done",
+        "",
+        Duration::from_millis(500),
+        Duration::from_secs(10),
+    );
+    assert!(r.unwrap_err().contains("timed out"));
+}
+
+#[test]
+fn the_bytes_kept_from_a_child_are_bounded() {
+    let out = run_script_bounded(
+        "yes x | head -c 20000000",
+        "",
+        Duration::from_secs(20),
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    assert!(out.stdout.len() <= 8 * 1024 * 1024);
+}
