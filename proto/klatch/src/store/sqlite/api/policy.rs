@@ -6,6 +6,7 @@ use crate::store::Census;
 use crate::store::PolicyStore;
 use crate::store::area::{audit_target, is_proof_key, normalize_key};
 use crate::store::{NewAudit, NewRefusal};
+use crate::store::{SAFETY_RESERVE_ROWS, SAFETY_RESERVE_WINDOW_SECS, is_safety_rule};
 use rusqlite::{Row, params};
 
 /// The most refusal rows kept in one window (#2255): a flood past it is counted in the audit summary of the minute and
@@ -16,6 +17,21 @@ pub(in crate::store::sqlite) const REFUSAL_WINDOW_SECS: i64 = 60;
 /// The most characters of each stored field of a refusal (member, room, operation, rule): a member name is at most 40
 /// bytes, so only text that is not a name is cut (#2255).
 pub(in crate::store::sqlite) const MAX_REFUSAL_CHARS: usize = 80;
+
+impl SqliteStore {
+    /// How many safety-rule refusal rows `member` has in the last [`SAFETY_RESERVE_WINDOW_SECS`] (#2343). The scan is
+    /// bounded by the rows of that window, never the whole table: it starts at the newest row older than the window
+    /// (found walking back by the primary key, so at most the rows of the window) and reads only the rows after it.
+    fn safety_rows_since(&self, member: &str, now: i64) -> Result<usize> {
+        let rules = self.rows(
+            "SELECT rule FROM refusals WHERE member=?1
+               AND id > COALESCE((SELECT id FROM refusals WHERE ts < ?2 ORDER BY id DESC LIMIT 1), 0)",
+            params![clip(member), now - SAFETY_RESERVE_WINDOW_SECS],
+            |r| r.get::<_, String>(0),
+        )?;
+        Ok(rules.iter().filter(|r| is_safety_rule(r)).count())
+    }
+}
 
 impl PolicyStore for SqliteStore {
     fn record_audit(&self, entry: &NewAudit, now: i64) -> Result<()> {
@@ -158,11 +174,11 @@ impl PolicyStore for SqliteStore {
             operation,
             rule,
         } = *entry;
-        // one statement under the write lock: the look at how many rows the window holds and the insert cannot be
-        // separated. The row that is MAX_REFUSAL_ROWS from the newest is older than the window exactly when the window
-        // holds fewer than that many (by the primary key, so no scan of the table)
+        // under the write lock: the look at how many rows the window holds and the insert cannot be separated. The row
+        // that is MAX_REFUSAL_ROWS from the newest is older than the window exactly when the window holds fewer than
+        // that many (by the primary key, so no scan of the table)
         let kept = self.immediate(|| {
-            self.exec(
+            let kept = self.exec(
                 "INSERT INTO refusals(ts,member,room,operation,rule)
                  SELECT ?1,?2,?3,?4,?5
                  WHERE COALESCE((SELECT ts FROM refusals ORDER BY id DESC LIMIT 1 OFFSET ?6), -9223372036854775807) < ?7",
@@ -175,7 +191,16 @@ impl PolicyStore for SqliteStore {
                     (MAX_REFUSAL_ROWS - 1) as i64,
                     now - REFUSAL_WINDOW_SECS
                 ],
-            )
+            )?;
+            // a full window still keeps a safety refusal of a member with fewer than SAFETY_RESERVE_ROWS in the
+            // breaker window, so the breaker is never blinded by a flood of other refusals (#2343)
+            if kept == 0 && is_safety_rule(rule) && self.safety_rows_since(member, now)? < SAFETY_RESERVE_ROWS {
+                return self.exec(
+                    "INSERT INTO refusals(ts,member,room,operation,rule) VALUES(?1,?2,?3,?4,?5)",
+                    params![now, clip(member), clip(room), clip(operation), clip(rule)],
+                );
+            }
+            Ok(kept)
         })?;
         if kept == 0 {
             // counted in the audit summary of the minute, never stored (#2255)
