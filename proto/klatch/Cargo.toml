@@ -72,6 +72,9 @@ client-http = ["client"]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(shuttle)'] }
 
 [dependencies]
+# The scrub floor's Unicode normalisation (#2604): NFD of the term and the text, so a precomposed letter and the same
+# letter typed with a separate combining mark match. Tables only (MIT OR Apache-2.0, Unicode-3.0 data); no `std` feature.
+unicode-normalization = { version = "0.1.25", default-features = false }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 anyhow = { workspace = true, optional = true }

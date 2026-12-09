@@ -2,6 +2,7 @@
 //! maps to ASCII, lookalike letters, case, and the floor's two views of a text.
 
 use super::super::credentials::strip_invisible;
+use super::folding::fold_lower;
 use super::tests_fold_data::NFKC_RUNS;
 use super::*;
 
@@ -95,7 +96,7 @@ fn combining_marks_are_dropped_from_the_matching_copy() {
     assert_eq!(
         fold("caf\u{e9}"),
         "caf\u{e9}",
-        "a precomposed letter is not decomposed"
+        "the screen's fold does not decompose; the floor's copies do (#2604)"
     );
 }
 
@@ -499,4 +500,36 @@ fn reversal_needs_six_characters_and_reads_the_term_folded() {
         ),
         Some(Screened::Hold("scrub:c:reversed".into()))
     );
+}
+
+/// #2604: a private term written with a precomposed accented letter was bypassed by typing the accent as a separate
+/// combining mark (or the reverse); both sides are now normalised (NFD, then the marks are dropped).
+#[test]
+fn a_precomposed_term_and_a_decomposed_text_match_both_ways() {
+    for (text, term) in [
+        ("say cafe\u{301} now", "caf\u{e9}"),
+        ("say caf\u{e9} now", "cafe\u{301}"),
+        ("say cafe\u{301} now", "cafe\u{301}"),
+        ("say CAFE\u{301} now", "caf\u{e9}"),
+        ("say na\u{ef}ve", "nai\u{308}ve"),
+        ("say \u{1e9b}\u{323}x", "s\u{323}x"),
+        ("say \u{c5}ngstr\u{f6}m", "A\u{30a}ngstro\u{308}m"),
+        ("say \u{ac00}\u{11a8}", "\u{1100}\u{1161}\u{11a8}"),
+    ] {
+        assert!(hits(text, term), "{text:?} {term:?}");
+    }
+    assert!(!hits("say caf now", "caf\u{e9}x"));
+}
+
+/// #2604: the choice is NFD, for the floor's copies only. NFKD would turn the enclosed letters the fold already maps to
+/// one letter into "(a)", break the digit rules and change the injection excerpts, and NFKC composes an accent back.
+/// What NFD does not map (a ligature such as U+FB01) is the compatibility forms outside the fold, a limit left to #2604's
+/// follow-up ticket.
+#[test]
+fn the_floor_copies_decompose_but_the_screen_fold_does_not() {
+    assert_eq!(fold("caf\u{e9}"), "caf\u{e9}");
+    assert_eq!(fold_lower("CAF\u{c9}"), "cafe");
+    assert_eq!(fold_lower("\u{249c}b"), "ab");
+    assert_eq!(fold_lower("\u{438}\u{306}"), "\u{438}");
+    assert_eq!(fold_lower("\u{439}"), "\u{438}");
 }
