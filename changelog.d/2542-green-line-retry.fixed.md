@@ -1,0 +1,1 @@
+- gh-watch feed: a "checks green" line whose post failed or that the rate cap dropped is offered again with later webhooks, within the same cap, instead of being lost (#2542). It is held while the head is no longer green; at most 32 are held, in memory only.

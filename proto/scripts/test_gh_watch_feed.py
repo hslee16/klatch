@@ -186,6 +186,90 @@ class FeedBoundsTests(unittest.TestCase):
         ghfeed.Feed(boom, lambda: 1.0).offer([(("pr", 1, "opened"), "a")])
 
 
+def green(n, sha="abc1234"):
+    return (("pr", n, "green", sha), "g%d" % n)
+
+
+class FeedGreenRetryTests(unittest.TestCase):
+    """A checks green line is produced once per head (#1337), so the feed keeps one that was not posted (#2542)."""
+
+    def setUp(self):
+        self.now, self.calls, self.logged, self.broken = [1000.0], [], [], set()
+
+    def feed(self, rate=10):
+        return ghfeed.Feed(lambda line: self.calls.append(line) or line not in self.broken, lambda: self.now[0],
+                           rate=rate, log=self.logged.append)
+
+    def test_a_failed_green_line_is_offered_again_with_the_next_event_and_posted_once(self):
+        f = self.feed()
+        self.broken = {"g1"}
+        f.offer([green(1)])
+        self.broken = set()
+        for _ in range(3):
+            f.offer([])
+        self.assertEqual(self.calls, ["g1", "g1"])
+
+    def test_a_green_line_dropped_by_the_rate_cap_is_posted_in_a_later_window(self):
+        f = self.feed(rate=1)
+        f.offer([(("pr", 9, "opened"), "a"), green(1)])
+        f.offer([])
+        self.assertEqual(self.calls, ["a"], "the cap still holds")
+        self.assertEqual(len(self.logged), 1)
+        self.now[0] += ghfeed.WINDOW + 1
+        f.offer([])
+        f.offer([])
+        self.assertEqual(self.calls, ["a", "g1"])
+
+    def test_new_lines_are_posted_before_kept_ones(self):
+        f = self.feed(rate=1)
+        f.offer([(("pr", 9, "opened"), "a"), green(1)])
+        self.now[0] += ghfeed.WINDOW + 1
+        f.offer([(("main", "abc1234", "red"), "red")])
+        self.assertEqual(self.calls, ["a", "red"])
+        self.now[0] += ghfeed.WINDOW + 1
+        f.offer([])
+        self.assertEqual(self.calls, ["a", "red", "g1"])
+
+    def test_one_failing_retry_per_event_and_the_others_get_their_turn(self):
+        f = self.feed()
+        self.broken = {"g1", "g2"}
+        f.offer([green(1), green(2)])
+        del self.calls[:]
+        f.offer([])
+        self.assertEqual(self.calls, ["g1"], "a klatch that fails is tried once per event")
+        self.broken = {"g1"}
+        f.offer([])
+        self.assertEqual(self.calls, ["g1", "g2", "g1"], "a line that keeps failing does not block the others")
+
+    def test_only_green_lines_are_kept(self):
+        f = self.feed()
+        self.broken = {"a", "b", "c"}
+        f.offer([(("pr", 1, "opened"), "a"), (("pr", 1, "checks"), "b"), (("main", "abc1234", "red"), "c")])
+        self.broken = set()
+        f.offer([])
+        self.assertEqual(self.calls, ["a", "b", "c"])
+
+    def test_a_kept_line_that_is_not_true_now_waits(self):
+        f = self.feed()
+        self.broken = {"g1"}
+        f.offer([green(1)])
+        self.broken = set()
+        f.offer([], lambda key: False)
+        self.assertEqual(self.calls, ["g1"])
+        f.offer([], lambda key: True)
+        self.assertEqual(self.calls, ["g1", "g1"])
+
+    def test_the_kept_lines_are_bounded_and_the_oldest_go_first(self):
+        f = self.feed(rate=10 ** 6)
+        total = ghfeed.PENDING_MAX + 5
+        self.broken = {"g%d" % n for n in range(total)}
+        f.offer([green(n) for n in range(total)])
+        self.broken = set()
+        del self.calls[:]
+        f.offer([])
+        self.assertEqual(self.calls, ["g%d" % n for n in range(5, total)])
+
+
 class FeedReceiverTests(receiver_tests.ReceiverTests):
     """The feed through the receiver with a fake klatch binary (#1404). Inherited tests are skipped."""
 
@@ -281,6 +365,53 @@ class FeedReceiverTests(receiver_tests.ReceiverTests):
         failed = [l for l in self.log() if "feed post failed" in l]
         self.assertEqual(len(failed), 1)
         self.assertNotIn("SECRET-PAYLOAD-TEXT", failed[0])
+
+    def flaky_green_receiver(self):
+        """A receiver with `unit` and `lint` required and a klatch that refuses feed posts while `broken` exists."""
+        os.makedirs(self.out, mode=0o700, exist_ok=True)
+        req = os.path.join(self.out, "required-checks.txt")
+        with open(req, "w") as f:
+            f.write("unit\nlint\n")
+        os.chmod(req, 0o600)
+        self.broken = os.path.join(self.t, "broken")
+        self.calls_file = os.path.join(self.t, "calls")
+        fake = os.path.join(self.t, "klatch")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\nprintf "%%s|%%s|%%s|%%s\\n" "$KLATCH_NAME" "$1" "$2" "$3" >> "%s"\n'
+                    '[ "$2" = feed ] && [ -e "%s" ] && exit 1\nexit 0\n' % (self.calls_file, self.broken))
+        os.chmod(fake, 0o755)
+        open(self.broken, "w").close()
+        _, port = self.start("--klatch-bin", fake, "--as-member", "gh-watch", "--room", "factory-status",
+                             "--feed-room", "feed", "--no-claim")
+        return port
+
+    def run_check(self, port, name, delivery, conclusion="success"):
+        self.post(port, "check_run", check_run(conclusion, "alee/x", prs=[7], name=name), delivery=delivery)
+
+    def greens(self):
+        return [c for c in self.posts("feed") if "checks green" in c[3]]
+
+    def test_a_refused_green_line_is_posted_by_a_later_event_and_logged_once(self):
+        port = self.flaky_green_receiver()
+        self.run_check(port, "unit", "q1")
+        self.run_check(port, "lint", "q2")
+        self.assertEqual(len(self.greens()), 1)
+        os.unlink(self.broken)
+        self.post(port, "push", push(), delivery="q3")
+        self.post(port, "push", push(), delivery="q4")
+        self.assertEqual(len(self.greens()), 2, "refused once, then posted once")
+        self.assertEqual(len([l for l in self.log() if "required checks green" in l]), 1)
+
+    def test_a_kept_green_line_waits_while_a_required_check_is_failed_on_that_head(self):
+        port = self.flaky_green_receiver()
+        self.run_check(port, "unit", "r1")
+        self.run_check(port, "lint", "r2")
+        os.unlink(self.broken)
+        self.run_check(port, "lint", "r3", "failure")
+        self.post(port, "push", push(), delivery="r4")
+        self.assertEqual(len(self.greens()), 1, "not offered while the head is not green")
+        self.run_check(port, "lint", "r5")
+        self.assertEqual(len(self.greens()), 2)
 
     def test_a_replayed_delivery_id_posts_nothing_even_for_a_new_pr(self):
         _, port = self.feed_receiver()
