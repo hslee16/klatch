@@ -90,6 +90,12 @@ pub trait Backend {
     fn first_post_unread(&self, _who: &Principal, _room: &str) -> Result<usize> {
         Ok(0)
     }
+    /// Whether the credential the principal proved still works, for a session that is idle (#2502): `Ok` while it does,
+    /// else the refusal of rule `credential` (revoked, expired, or replaced by another). It renews nothing, so an idle
+    /// session never keeps its own credential alive by being looked at. `Busy` is a store momentarily locked: it says
+    /// neither, and the caller looks again. A principal that proved no credential is never refused. There is no default:
+    /// a backend that forgot this would answer that every credential is still good (the #485 rule).
+    fn check_credential(&self, who: &Principal) -> Result<()>;
     /// Prove a member from the text of its credential token: `Verified` when it is live, else the refusal. Nothing
     /// weaker is ever returned for a bad token.
     fn verify_credential(&self, member: &str, token: &str) -> Result<Principal>;
@@ -122,6 +128,9 @@ impl<S: Store> Backend for Gateway<S> {
     }
     fn poll(&self, sub: &mut Subscription, who: &Principal, max: usize) -> Result<Batch> {
         sub.poll(self, who, max)
+    }
+    fn check_credential(&self, who: &Principal) -> Result<()> {
+        Gateway::check_credential(self, who)
     }
     fn handle(&self, who: &Principal, call: Call) -> Vec<ServerFrame> {
         handle(self, who, call, None)

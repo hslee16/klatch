@@ -176,11 +176,16 @@ Supported versions: the newest release only, the current practice and not a poli
   connections (`--ws-max-per-member`, 1 up to `--max-connections`), the refusal being the `503` a full server gives anyone
   (it names nobody), and a connection ends after an hour whatever it does (`--ws-max-age-secs`, 60 to 86400; a client
   reconnects and resumes with `from_seq`). A socket whose credential is revoked or expires is closed (1008) when the
-  gateway refuses its next request or poll. A session is bound to the token it proved, not to the member name (#2344):
+  gateway refuses its next request or poll, or, if it is idle, when the server looks at the credential on its tick (below). A session is bound to the token it proved, not to the member name (#2344):
   after a revoke or an expiry and a new issue under the same name, a session opened with the old token (WebSocket, event
   stream, daemon socket, or a `klatch` process holding the old key bundle) stays refused, whether or not it asked for
   anything in between, and its end releases no claim and ends no credential of the new one. A session proven by an ssh
-  forced key proved no token and follows the key mapping. `GET /v1/stream` has the same two limits, counted apart from the WebSocket's and counted under the
+  forced key proved no token and follows the key mapping. An idle session does not wait to be refused (#2502): on its tick
+  the server looks at the token it proved and, once that credential was revoked, replaced, expired or ended by the worker's
+  own session end, sends one `refusal` of rule `credential` and ends the session (WebSocket 1008, event stream and daemon
+  socket shut, `klatch serve --stdio` exits), so the per-member slot is free again within about a second (`SessionConfig::credential_look`,
+  one read of one row per session per second at most, none for a principal that proved no token, held and repeated while the store is busy; it
+  renews nothing). A session with a request waiting is judged by the gateway as before. `GET /v1/stream` has the same two limits, counted apart from the WebSocket's and counted under the
   member the verified credential names (never a header or a name the client chose): at most `--stream-max-per-member`
   streams per member (default 4, 1 up to `--max-connections`; the same `503` that names nobody) and a stream ends after
   `--stream-max-age-secs` (default 3600, 60 to 86400; the client reconnects and resumes with `from_seq`) (#1517). Before

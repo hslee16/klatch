@@ -450,3 +450,43 @@ fn an_open_connection_stays_refused_after_its_credential_is_revoked_and_reissued
     assert_eq!(answer["ok"], false, "{answer}");
     assert_eq!(bodies_of(&h), vec!["the original".to_string()]);
 }
+
+#[test]
+fn an_idle_connection_is_ended_by_the_daemon_when_its_credential_is_revoked() {
+    // nothing is sent after the identify and nothing is polled: the daemon looks at the credential on its own tick and
+    // ends the session, so a connection with no age limit does not outlive its credential (#2502)
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let h = home();
+    let token = issue_credential(&h, "w-1");
+    let mut out = UnixStream::connect(h.socket()).unwrap();
+    out.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let mut read = BufReader::new(out.try_clone().unwrap());
+    out.write_all(&recorded_exchange("w-1", &token, "the original"))
+        .unwrap();
+    assert_eq!(response_on(&mut read, "i1")["ok"], true);
+    assert_eq!(response_on(&mut read, "p1")["ok"], true);
+
+    let store = klatch::member::custody::open_store(&klatch::member::db_path().unwrap()).unwrap();
+    let gateway =
+        klatch::gateway::Gateway::new(store, klatch::member::CliClock, klatch::gateway::AllowAll);
+    gateway
+        .admin_revoke_credential(&klatch::domain::Principal::unattributed("launcher"), "w-1")
+        .unwrap();
+    drop(gateway);
+
+    let mut seen = Vec::new();
+    loop {
+        let mut line = String::new();
+        // an end of the connection is the read returning nothing; a connection kept open fails the read at its timeout
+        let n = read.read_line(&mut line).expect("the daemon kept it open");
+        if n == 0 {
+            break;
+        }
+        seen.push(serde_json::from_str::<serde_json::Value>(&line).unwrap());
+    }
+    assert!(
+        seen.iter()
+            .any(|f| f["type"] == "refusal" && f["rule"] == "credential" && f["request"].is_null()),
+        "{seen:?}"
+    );
+}

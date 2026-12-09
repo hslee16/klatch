@@ -71,6 +71,11 @@ pub struct SessionConfig {
     /// How long a guarded session waits for a full outgoing queue to move before it closes the session with a
     /// `stream.slow_consumer` refusal (#147).
     pub stall: Duration,
+    /// The longest an idle session goes without looking at the credential it proved (#2502). The look is one read of the
+    /// store, taken on the session's tick but never more often than this, so a connection costs the server at most one
+    /// such read per period however short its tick is. It bounds how long a revoked or ended credential keeps a session
+    /// (and its slot) open.
+    pub credential_look: Duration,
 }
 
 impl Default for SessionConfig {
@@ -82,6 +87,7 @@ impl Default for SessionConfig {
             batch: 64,
             outgoing: 1024,
             stall: Duration::from_secs(30),
+            credential_look: Duration::from_secs(1),
         }
     }
 }
@@ -204,8 +210,38 @@ impl<'a, B: Backend + ?Sized> Session<'a, B> {
         let Some(check) = self.recheck else {
             return Ok(None);
         };
+        self.answered(&|| check(), pause, out)
+    }
+
+    /// The reason the credential this session proved no longer works, if it does not (#2502). Only an idle tick asks
+    /// (a request meets the same check in the gateway), and only a principal a credential could have verified: any
+    /// other costs no read. The look is taken at most once per `SessionConfig::credential_look`, counted from the last
+    /// look that answered; a `Busy` one is repeated like the binding's, so a locked store neither ends a session nor
+    /// lets it go on unlooked-at.
+    fn credential_lost<W: Write>(
+        &self,
+        pause: Duration,
+        (out, last_look): (&mut Out<W>, &mut Option<std::time::Instant>),
+    ) -> io::Result<Option<crate::domain::Error>> {
+        if self.who.attribution != crate::domain::Attribution::Verified
+            || last_look.is_some_and(|at| at.elapsed() < self.config.credential_look)
+        {
+            return Ok(None);
+        }
+        let lost = self.answered(&|| self.gateway.check_credential(self.who), pause, out)?;
+        *last_look = Some(std::time::Instant::now());
+        Ok(lost)
+    }
+
+    /// Repeat `look` every `pause` while it says `Busy`; what it answers otherwise. Heartbeats go on meanwhile.
+    fn answered<W: Write>(
+        &self,
+        look: &dyn Fn() -> crate::domain::Result<()>,
+        pause: Duration,
+        out: &mut Out<W>,
+    ) -> io::Result<Option<crate::domain::Error>> {
         loop {
-            match check() {
+            match look() {
                 Ok(()) => return Ok(None),
                 Err(crate::domain::Error::Busy(_)) => {}
                 Err(e) => return Ok(Some(e)),
@@ -261,12 +297,20 @@ impl<'a, B: Backend + ?Sized> Session<'a, B> {
         // The store is polled when a request came in, the store's change token moved, or the poll period ran out:
         // an idle session looks at one cheap token per tick instead of querying every room (#148).
         let mut pacer = Pacer::new(self.gateway.change_token(), self.config.poll);
+        let mut last_look = None;
         while open {
             let items = collect(rx, pacer.tick, &mut open);
             let forced = !items.is_empty() || !open;
             // an output that has gone away ends the session even when it has nothing to send (#146)
             out.healthy()?;
             if let Some(lost) = self.binding_lost(pacer.tick, out)? {
+                return refuse_lost(items, &lost, out);
+            }
+            // an idle tick: nothing arrived to be judged by the gateway, so look at the credential here (#2502)
+            if items.is_empty()
+                && open
+                && let Some(lost) = self.credential_lost(pacer.tick, (out, &mut last_look))?
+            {
                 return refuse_lost(items, &lost, out);
             }
             for item in items {
