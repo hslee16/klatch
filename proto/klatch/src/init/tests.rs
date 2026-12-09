@@ -380,3 +380,19 @@ fn the_next_steps_tell_the_human_to_set_the_admin_passphrase_themselves() {
     );
     assert!(t.contains("doctor") && !t.contains('\u{2014}'), "{t}");
 }
+
+#[test]
+fn a_changed_value_outside_hooks_shows_its_key_and_no_value() {
+    let fake = ["Zq8", "rT2!"].concat();
+    let old = format!("{{\n  \"env\": {{\n    \"TOKEN\": \"{fake}\"\n  }},\n  \"hooks\": {{}}\n}}");
+    let new = old
+        .replace(&fake, "other")
+        .replace("\"hooks\": {}", "\"hooks\": {\n    \"A\": 1\n  }");
+    let d = settings_diff(&old, &new);
+    assert!(
+        !d.contains(&fake) && !d.contains("other"),
+        "a value was printed"
+    );
+    assert!(d.contains("\"TOKEN\": (value hidden)"), "{d}");
+    assert!(d.contains("+     \"A\": 1"), "{d}");
+}

@@ -329,7 +329,7 @@ fn write_changes(changes: Vec<Change>, yes: bool, io: &mut Io) -> anyhow::Result
             continue;
         }
         writeln!(io.out, "{} ({label}):", shown_path(&path))?;
-        let diff = init::diff(
+        let diff = init::settings_diff(
             &serde_json::to_string_pretty(&old)?,
             &serde_json::to_string_pretty(&new)?,
         );
