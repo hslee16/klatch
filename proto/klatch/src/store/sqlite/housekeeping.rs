@@ -152,6 +152,12 @@ impl SqliteStore {
             "DELETE FROM member_trail WHERE member=?1",
             "DELETE FROM machine_checkpoints WHERE member=?1",
             "DELETE FROM ask_routes WHERE member=?1",
+            // a reused name must not inherit the old parent, scope, attributes or delivery records (#2378)
+            "DELETE FROM member_parent WHERE member=?1",
+            "DELETE FROM member_scope WHERE member=?1",
+            "DELETE FROM member_attrs WHERE member=?1",
+            "DELETE FROM read_shown WHERE member=?1",
+            "DELETE FROM asks_lapse_reported WHERE member=?1",
         ] {
             self.exec(sql, params![name])?;
         }
@@ -175,6 +181,9 @@ impl SqliteStore {
                 "DELETE FROM claim_lapses WHERE room=?1 AND owner=?2",
                 "DELETE FROM members WHERE room=?1 AND name=?2",
                 "DELETE FROM machine_checkpoints WHERE room=?1 AND member=?2",
+                // room-keyed rows of a removed member (#2378); the per-member rows stay, the name may be in other rooms
+                "DELETE FROM read_shown WHERE room=?1 AND member=?2",
+                "DELETE FROM asks_lapse_reported WHERE room=?1 AND member=?2",
             ] {
                 self.exec(sql, params![room, member])?;
             }
