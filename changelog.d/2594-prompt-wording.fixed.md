@@ -1,0 +1,1 @@
+- A Ctrl-C or end of input at the scrub term, recovery code or typed confirmation prompt now says what was not entered, and a typed confirmation that is not UTF-8 or too long says "not confirmed", not "wrong passphrase"; the over-long scrub term refusal counts bytes (#2594).

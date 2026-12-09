@@ -112,6 +112,20 @@ fn a_term_typed_at_the_terminal_that_is_not_utf8_is_refused_as_a_scrub_term() {
     assert_refused_as_a_term(&h, &r, "quokka");
 }
 
+/// End of input at the scrub term prompt says no scrub term was entered, not that no passphrase was (#2594).
+#[test]
+fn end_of_input_at_the_scrub_term_prompt_names_the_term() {
+    let h = Home::new();
+    h.set_passphrase();
+    let r = run_on_pty_bytes(
+        admin_cmd(&h, &["scrub-add", "n"]),
+        &[PASS.as_bytes(), b"\x04"],
+    );
+    assert!(!r.ok(), "{}", r.text);
+    assert_has(&r.text, &["no scrub term was entered; nothing was changed"]);
+    assert!(!r.text.contains("no passphrase was entered"), "{}", r.text);
+}
+
 /// macOS keeps at most 1024 bytes of a line in canonical mode and drops the rest, newline included, so a long typed
 /// line used to never complete there (#2593). The harness kills the command after 120 seconds.
 #[test]
