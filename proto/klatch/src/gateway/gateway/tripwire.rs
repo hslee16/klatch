@@ -8,7 +8,7 @@ use super::*;
 use crate::domain::{Attribution, NEXT_STEP};
 use crate::store::NewAudit;
 
-const CANARY: &str = "canary:";
+pub(super) const CANARY: &str = "canary:";
 /// The `kind` of a planted canary message.
 pub(crate) const CANARY_KIND: &str = "canary";
 /// This many safety refusals within the window stop a member everywhere.

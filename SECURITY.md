@@ -453,6 +453,17 @@ item. A drain run is bounded by the cap times the number of members. The
 walk fails with an error, and leaves the queue as it is, if a store hands back a page that does not move forward.
 The cap is per member name, not per owner: one owner with many identities has many caps (#1745).
 
+**What a release asks again (#2340, #2446, #2526, #2527, #2528).** A release writes under the requester's name straight into
+the store, so it asks again what a post would. It blocks for good (`blocked:stopped`, no refusal record) when the
+requester may no longer post in the target (stops, run, clearance, role, membership) or may no longer read the source
+(removed from it, clearance lowered below it, or a run room whose run ended); access that comes back later does not
+revive a blocked item. It does not block on the state of the requester's credential, because a normal end of a session
+sets the same flag as a revoke. It waits, and stays due for a later run, while the requester is at its per-member rate
+limit or the target room is at its burst limit; a waiting item holds up none after it, and an identical repeat is not
+refused, because judges that redact to a placeholder make identical released bodies normal. If the name of the source
+room would itself be refused in the lower room (a credential shape, a canary or a private term), the message is released
+without naming the source (kind `crossed`, no payload).
+
 **One message, several items; one ruling each (#1751).** One message can wait once per requester and target room (the
 dedupe key is the message, the label, the requester and the target room), so the judge and the reviewer are shown the
 same text once for each such item and may rule differently on each: a message allowed into one room can be denied into
