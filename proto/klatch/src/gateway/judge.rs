@@ -98,6 +98,11 @@ fn drain_one<S: Store>(
     now: i64,
     out: &mut Drained,
 ) -> Result<()> {
+    // A reviewer may have ruled since this item's page was loaded: do not show the judge (or send out) its text (#2505).
+    if !still_waiting(store, q.id)? {
+        out.skipped += 1;
+        return Ok(());
+    }
     let (verdict, detail, note) = match load_item(store, q)? {
         Some(item) => {
             let (verdict, note) = judge.judge_noted(&item);
@@ -599,6 +604,46 @@ mod tests {
                 "{word}"
             );
         }
+    }
+
+    /// Counts its calls, and on the first has a reviewer deny item 2, as one arriving between two items does.
+    struct DeniesTheNext<'a> {
+        store: &'a SqliteStore,
+        calls: std::cell::RefCell<Vec<i64>>,
+    }
+    impl Judge for DeniesTheNext<'_> {
+        fn judge(&self, item: &ReviewItem) -> Verdict {
+            self.calls.borrow_mut().push(item.id);
+            if item.id == 1 {
+                let r = crate::store::ReviewResolution::new(2, "deny", "by rev: no");
+                assert!(self.store.resolve_review(&r, 9).unwrap());
+            }
+            Verdict::Allow
+        }
+    }
+
+    #[test]
+    fn an_item_decided_after_its_page_loaded_is_not_shown_to_the_judge() {
+        // #2505
+        let s = queued();
+        s.post(crate::store::Seat::new("r", "alice"), "second", 4)
+            .unwrap();
+        s.enqueue_review(&NewReview::new("r", 2, "public", "crosses"), 5)
+            .unwrap();
+        let j = DeniesTheNext {
+            store: &s,
+            calls: Default::default(),
+        };
+        let out = drain(&s, &j, 10).unwrap();
+        assert_eq!(*j.calls.borrow(), vec![1]);
+        assert_eq!(
+            out,
+            Drained {
+                allowed: 1,
+                skipped: 1,
+                ..Drained::default()
+            }
+        );
     }
 
     #[test]
