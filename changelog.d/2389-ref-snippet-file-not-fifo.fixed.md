@@ -1,0 +1,1 @@
+- `klatch ask --ref-snippet-file` refuses a fifo, a device or a directory at once instead of blocking forever on a fifo with no writer; a regular file (or a symlink to one) still reads.

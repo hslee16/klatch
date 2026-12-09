@@ -72,12 +72,26 @@ fn one_ref(
 fn read_snippet(path: &str) -> Result<String> {
     use std::io::Read;
     let cap = klatch::domain::MAX_SNIPPET_BYTES;
+    let refuse = || {
+        anyhow::anyhow!(
+            "cannot read snippet file {}: not a readable plain file",
+            klatch::domain::shown(path)
+        )
+    };
+    // stat before open: opening a fifo with no writer would wait forever (#2389)
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return Err(refuse());
+    }
     let file = std::fs::File::open(path).map_err(|e| {
         anyhow::anyhow!(
             "cannot read snippet file {}: {e}",
             klatch::domain::shown(path)
         )
     })?;
+    // the path may have been swapped for a special file since the stat; check the opened handle too
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(refuse());
+    }
     let mut bytes = Vec::new();
     file.take(cap as u64 + 1)
         .read_to_end(&mut bytes)
@@ -99,6 +113,62 @@ fn read_snippet(path: &str) -> Result<String> {
             klatch::domain::shown(path)
         )
     })
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod special_file_tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// Run `read_snippet` on a thread so a regression (a hang in `open`) fails the test instead of hanging the run.
+    fn read_guarded(path: String) -> Result<String> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_snippet(&path).map_err(|e| e.to_string()));
+        });
+        rx.recv_timeout(Duration::from_secs(5))
+            .expect("read_snippet hung (a fifo with no writer?)")
+            .map_err(anyhow::Error::msg)
+    }
+
+    /// #2389: a fifo with no writer is refused at once, with a fixed message that does not echo the path raw.
+    #[test]
+    fn a_fifo_is_refused_without_blocking() {
+        let dir = crate::test_dir::TestDir::new("fifo");
+        let fifo = dir.join("snip\u{1b}[2Jfifo");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let e = read_guarded(fifo.to_str().unwrap().to_string())
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("not a readable plain file"), "{e}");
+        assert!(!e.chars().any(|c| c.is_control()), "{e:?}");
+    }
+
+    /// #2389: a directory and a device are refused the same way.
+    #[test]
+    fn a_directory_and_a_device_are_refused() {
+        let dir = crate::test_dir::TestDir::new("dir");
+        let paths = [dir.to_str().unwrap().to_string(), "/dev/null".to_string()];
+        for p in paths {
+            let e = read_guarded(p).unwrap_err().to_string();
+            assert!(e.contains("not a readable plain file"), "{e:?}");
+        }
+    }
+
+    /// #2389: a regular file, and a symlink to one, still read.
+    #[test]
+    fn a_regular_file_and_a_symlink_to_one_still_read() {
+        let dir = crate::test_dir::TestDir::new("file");
+        let f = dir.join("snip.txt");
+        std::fs::write(&f, "hello").unwrap();
+        let l = dir.join("link.txt");
+        std::os::unix::fs::symlink(&f, &l).unwrap();
+        assert_eq!(read_guarded(f.to_str().unwrap().into()).unwrap(), "hello");
+        assert_eq!(read_guarded(l.to_str().unwrap().into()).unwrap(), "hello");
+    }
 }
 
 #[cfg(test)]
