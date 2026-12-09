@@ -117,6 +117,11 @@ if [ "${#tmp_root}" -gt 47 ]; then
   echo "mutants: TMPDIR is ${#tmp_root} bytes ($tmp_root); the limit is 47. The runner adds /klm.XXXXXX (11 bytes) and the tests need the result at most 58 bytes (sockets, golden files that name a project path); a longer one fails the baseline so the run would report zero mutants. Set TMPDIR to a short directory, for example TMPDIR=/tmp/mut" >&2
   exit 2
 fi
+# a TMPDIR that is not a directory would end in a df failure and a shell syntax error below (#2641)
+if [ ! -d "$tmp_root" ]; then
+  echo "mutants: TMPDIR $tmp_root is not a directory; set TMPDIR to an existing short directory, for example mkdir -p /tmp/mut and TMPDIR=/tmp/mut" >&2
+  exit 2
+fi
 # each module copy needs 1 to 2 GB and a runaway mutant can write far more (#683): refuse to start on a nearly full disk
 min_free_gb="${MUTANTS_MIN_FREE_GB:-40}"
 free_gb=$(($(df -Pk "$tmp_root" | awk 'NR == 2 { print $4 }') / 1048576))

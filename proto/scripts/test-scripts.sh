@@ -394,8 +394,16 @@ if env TMPDIR="$over_tmp" HOME="$work" PATH="/usr/bin:/bin" "$mutants" gateway-p
 fi
 short_tmp="/tmp/$(printf 'd%.0s' $(seq 1 42))"   # exactly 47 bytes
 if [ "${#short_tmp}" -ne 47 ]; then bad "test setup: short_tmp is ${#short_tmp} bytes"; fi
+mkdir -p "$short_tmp"   # a real directory, or the not-a-directory refusal (#2641) would answer first
 env TMPDIR="$short_tmp" HOME="$work" PATH="/usr/bin:/bin" "$mutants" gateway-policy > "$work/out" 2>&1
 if ! grep -q "TMPDIR is" "$work/out"; then ok "mutants accepts a TMPDIR of exactly 47 bytes (it goes on to the next check)"; else bad "mutants refused 47 bytes: $(cat "$work/out")"; fi
+rmdir "$short_tmp"
+# a short TMPDIR that does not exist, or is a file, is refused in one line instead of a df and shell syntax error (#2641)
+for bad_tmp in "/tmp/klt-nodir-$$" "$work/out"; do
+  if env TMPDIR="$bad_tmp" HOME="$work" PATH="/usr/bin:/bin" "$mutants" gateway-policy > "$work/out2" 2>&1; then bad "mutants accepted TMPDIR=$bad_tmp"; else
+    if grep -q "TMPDIR $bad_tmp is not a directory" "$work/out2" && ! grep -q "syntax error\|unbound" "$work/out2" && [ "$(wc -l < "$work/out2" | tr -d ' ')" = 1 ]; then ok "mutants refuses a TMPDIR that is not a directory in one line"; else bad "mutants not-a-directory text: $(cat "$work/out2")"; fi
+  fi
+done
 
 # the mutants runner refuses to start on a nearly full disk (#683) and gives each module a private short TMPDIR that it
 # removes afterwards (a shim cargo-mutants records the TMPDIR it was started with)
