@@ -144,3 +144,9 @@ fn every_request_of_an_input_larger_than_the_budget_is_answered_in_order() {
     let sent: Vec<String> = (0..lines.len()).map(|n| n.to_string()).collect();
     assert_eq!(ids, sent);
 }
+
+/// The owner raised the per-session input cap to 16 MiB (#2603); PROTOCOL.md names the same figure.
+#[test]
+fn the_input_budget_is_sixteen_mebibytes() {
+    assert_eq!(INPUT_BUDGET, 16 * 1024 * 1024);
+}

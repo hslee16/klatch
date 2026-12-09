@@ -144,10 +144,12 @@ impl Harness for ClaudeCode {
         }
         match self.wake_support() {
             Support::Supported(_) => None,
-            Support::Unsupported(v) => {
-                Some(format!("claude {v} is older than {ASYNC_REWAKE_FLOOR}"))
+            Support::Unsupported(v) => Some(format!(
+                "the claude on the PATH is {v}, older than {ASYNC_REWAKE_FLOOR}"
+            )),
+            Support::Unknown(why) => {
+                Some(format!("{why}; the claude on the PATH is the one measured"))
             }
-            Support::Unknown(why) => Some(why.clone()),
         }
     }
     fn level(&self, c: Capability) -> Level {
@@ -431,13 +433,13 @@ mod tests {
         ));
         let said = negotiate(&req, &late).say("r", &late, &req);
         assert!(
-            said.contains("lacks wake (claude --version did not answer within 5 seconds)"),
+            said.contains("lacks wake (claude --version did not answer within 5 seconds; the claude on the PATH is the one measured)"),
             "{said}"
         );
         let old = ClaudeCode::new(Support::Unsupported(Version(2, 0, 7)));
         let said = negotiate(&req, &old).say("r", &old, &req);
         assert!(
-            said.contains("wake (claude 2.0.7 is older than 2.1.319)"),
+            said.contains("wake (the claude on the PATH is 2.0.7, older than 2.1.319)"),
             "{said}"
         );
         let generic = Generic;

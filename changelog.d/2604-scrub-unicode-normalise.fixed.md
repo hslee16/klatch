@@ -1,0 +1,1 @@
+- The scrub floor now normalises Unicode (NFD, through the `unicode-normalization` crate, MIT OR Apache-2.0 with Unicode-3.0 data) on both the private term and the text, so a term written with an accented letter is no longer bypassed by typing the accent as a separate combining mark, or the reverse (#2604). The injection screen and the PII rules are unchanged.

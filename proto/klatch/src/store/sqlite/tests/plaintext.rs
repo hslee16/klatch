@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::store::encrypt::{Outcome, ensure_encrypted, scrub_and_remove};
+use std::os::unix::fs::MetadataExt;
 
 const PROTOTYPE_V0: &[u8] = include_bytes!("../../../../fixtures/store/prototype-v0.db");
 const RELEASE_V2: &[u8] = include_bytes!("../../../../fixtures/store/prototype-v2.db");
@@ -150,6 +151,21 @@ fn a_crash_after_the_swap_leaves_a_plaintext_link_that_the_next_run_scrubs() {
     // what a run killed between the swap and the scrub leaves: the old plaintext under a second name
     let old = format!("{}.old", path.display());
     std::fs::write(&old, RELEASE_V2).unwrap();
+    // the record the conversion wrote before its swap
+    let (m, rec) = (
+        std::fs::metadata(&old).unwrap(),
+        format!("{}.converting", path.display()),
+    );
+    std::fs::write(
+        &rec,
+        format!(
+            "klatch conversion record 1\n{} {} {}\n",
+            m.dev(),
+            m.ino(),
+            m.len()
+        ),
+    )
+    .unwrap();
     assert_eq!(ensure_encrypted(&path, &key()).unwrap(), Outcome::Scrubbed);
     assert!(!std::path::Path::new(&old).exists());
     assert_eq!(
