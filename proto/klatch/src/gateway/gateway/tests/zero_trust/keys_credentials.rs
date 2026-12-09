@@ -32,6 +32,7 @@ pub(super) const OWN_RECORD: &[(&str, &str)] = &[
     ("sealed_labels", "a policy lookup the CLI uses to find which keys to load; takes no principal"),
     ("sealed_labels_within", "the same, limited to what one member's clearance reaches; takes no principal"),
     ("end_credential", "a worker revokes only its own credential, and only as a verified principal"),
+    ("check_credential", "a look at whether the caller's own credential still works, for an idle session's tick (#2502): it reads, renews nothing and grants nothing"),
     ("verify_credential", "authentication itself: it takes proof of identity instead of a principal, and records a failure"),
     ("check_sealable", "validates a label name for sealing (known, not the lowest); a policy lookup that changes nothing and takes no principal"),
     ("use_label_keys", "the keys this process holds, in memory only"),
@@ -55,5 +56,6 @@ pub(super) const AFTER_END: &[(&str, OwnCall, Option<&str>)] = &[
     ("note_session", |g, w| g.note_session(w, "sess-1"), None),
     ("note_member_fixed", |g, w| { g.note_member_fixed(w); Ok(()) }, Some("it only keeps a refusal row about the caller; a session whose credential ended has the same refusal to keep, and the row grants no authority")),
     ("record_hook_run", |g, w| g.record_hook_run(w, "SessionEnd", 0), Some("only the `SessionEnd` event: a session whose credential idled out must still be able to record that it ended; any other event is refused (checked separately)")),
+    ("check_credential", |g, w| g.check_credential(w), None),
     ("end_credential", |g, w| g.end_credential(w).map(|_| ()), Some("it only revokes the caller's own credential and does nothing when none is live, so a second call adds no authority")),
 ];
