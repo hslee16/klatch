@@ -1,0 +1,1 @@
+- The daemon accept loop rests for 20 ms when `accept` fails for a reason other than an empty queue (for example the descriptor limit), instead of retrying at once and using a full core until a connection closed (#2399).

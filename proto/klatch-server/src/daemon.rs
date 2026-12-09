@@ -276,9 +276,10 @@ struct Shared {
 
 type Open = Registry<UnixStream>;
 
-/// The next waiting connection, or `None` when there is none (or the accept failed: it is tried again after the wait).
+/// The next waiting connection, or `None` when there is none (an accept that failed rests first, #2399).
 fn next_connection(listener: &UnixListener) -> Option<UnixStream> {
-    listener.accept().ok().map(|(stream, _)| stream)
+    let pause = || std::thread::sleep(accept::ACCEPT_ERROR_PAUSE);
+    accept::next_connection_with(|| listener.accept().map(|(stream, _)| stream), pause)
 }
 
 /// Decide what an accepted connection is: its slot, who it is, and the socket to serve. `None` closes it (a peer the
@@ -592,6 +593,8 @@ fn serve_inner(stream: UnixStream, evidence: &PeerEvidence, shared: &Shared) -> 
     }
 }
 
+#[path = "daemon_accept.rs"]
+mod accept;
 #[cfg(test)]
 #[path = "daemon_tests.rs"]
 mod tests;
