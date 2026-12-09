@@ -1,0 +1,1 @@
+- The hygiene unsafe guard reads each crate's `examples/` too, and the `issue_test_credential` example no longer needs `unsafe`: it runs itself again as a child without `KLATCH_NAME` and `KLATCH_IDENTITY_FILE` (#2481).
