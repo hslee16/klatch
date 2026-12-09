@@ -324,7 +324,11 @@ Supported versions: the newest release only, the current practice and not a poli
   files, the other workers' key bundles, the network and your `gh` login. The branch protection on `main` limits that
   code only as far as the login does: a required check without a required review does not stop it from merging a green
   pull request, and a login that administers the repository can change the protection. A real limit needs something
-  outside the allowlist (a sandbox, container or separate user, and a token that cannot merge); klatch ships none.
+  outside the allowlist, and since #2406 `proto/scripts/team` ships a macOS one by default: each worker runs under a
+  `sandbox-exec` profile (no launcher gh login, ssh keys, keychain files or other workers' bundles; writes only in its
+  worktree and its tools' state) with its own limited GitHub token that the launcher checks does not administer the
+  repository. Not covered: open network, a readable and writable room store, no Linux sandbox, and a token that can still
+  push branches; `TEAM_ISOLATION=none` turns it off. CONTRIBUTING.md, "Isolating workers".
 - **Identity.** A member name is as strong as the process that typed it. A clearance rests on that name, so it is as
   spoofable as the name unless the member holds a worker key bundle. A process with no key bundle acts as Unattributed
   under a typed or discovered name, by design (#161). A key bundle proves a member, not its harness: workers, wire joins

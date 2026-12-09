@@ -30,10 +30,23 @@
 # digest as its prompt: at most TEAM_MAX_RESTARTS times (default 3; 0 turns it off), never past TEAM_MAX_TOTAL_USD,
 # TEAM_RESTART_PAUSE_SECS apart (default 30) so a crash loop cannot drain the budget; `team stop` ends it. KLATCH_HOME and KLATCH_KEY_DIR are the room's and are used as they are set.
 #
-# The allowlist is NOT a sandbox (#2406). A worker can write files and run cargo (build.rs, tests) or a script, which is
+# ISOLATION (#2406, owner decision 2026-12-08): each worker's claude runs under an OS sandbox (macOS sandbox-exec; a worker
+# profile in run/NAME.sb) and with its OWN limited GitHub token, so code a worker builds or runs cannot reach the launcher's
+# gh login, ssh keys, the keychain tool or the other workers' bundles, and cannot write outside its worktree, the repository's
+# .git, the cargo and claude state and a temp dir. TEAM_ISOLATION (default sandbox; none only for a trusted team, it says
+# so loudly), TEAM_SANDBOX_EXEC (default sandbox-exec), TEAM_SANDBOX_TMP (the writable temp dir; default TMPDIR),
+# TEAM_SANDBOX_WRITABLE (extra writable paths, colon separated), TEAM_WORKER_GH_TOKEN_FILE (REQUIRED with isolation: a
+# mode 600 file holding a token a person made for workers; the launcher refuses a token that administers the repository
+# or cannot be checked), TEAM_GH (default gh), TEAM_GH_REPO (default hslee16/klatch). The token is never written into a
+# script, brief or argument; only its file path is. Credentials stay a human step: a person creates the token (see
+# CONTRIBUTING.md, "Isolating workers") and runs `klatch worker issue` through this launcher. The sandbox profile denies
+# /usr/bin/security, so give the worker ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the launcher's environment
+# instead of the keychain login.
+#
+# The allowlist ITSELF is NOT a sandbox (#2406). A worker can write files and run cargo (build.rs, tests) or a script, which is
 # arbitrary code as you: your files, the other workers' key bundles and your gh login (so it can merge, or call any API
-# that login can). Give workers only tasks, room members and an account you would trust with that, or run the whole
-# launcher in a sandbox or under a separate user.
+# that login can) when isolation is none. Give such workers only tasks, room members and an account you would trust with
+# that. With isolation (the default) the OS sandbox and the limited token are the boundary, not the list.
 set -uo pipefail
 
 usage() { sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/team start TASKS_FILE | resume NAME | status | logs NAME [LINES] | stop [NAME...] | smoke"; }
@@ -55,6 +68,11 @@ total_cap="${TEAM_MAX_TOTAL_USD:-}"
 max_restarts="${TEAM_MAX_RESTARTS:-3}"
 restart_pause="${TEAM_RESTART_PAUSE_SECS:-30}"
 mode="${TEAM_PERMISSION_MODE:-dontAsk}"
+isolation="${TEAM_ISOLATION:-sandbox}"
+gh="${TEAM_GH:-gh}"
+gh_repo="${TEAM_GH_REPO:-hslee16/klatch}"
+sandbox_exec="${TEAM_SANDBOX_EXEC:-sandbox-exec}"
+token_file="${TEAM_WORKER_GH_TOKEN_FILE:-}"
 # What runs without a prompt when no one can answer one (#594). It stops the direct form of a command that no rule
 # names, such as a bare `curl` that room mail asks for. It is NOT a boundary (#2406): Write and Edit are bare rules (they
 # are not limited to the worktree), and cargo or a script the worker wrote runs anything. Rules match command text only.
@@ -78,6 +96,7 @@ default_allowed() { # name ticket
   case "$t" in '' | -) ;; *) out="$out,Bash(gh api repos/hslee16/klatch/issues/$t),Bash(gh api repos/hslee16/klatch/issues/$t/comments)" ;; esac
   printf '%s' "$out"
 }
+case "$isolation" in sandbox | none) ;; *) die "TEAM_ISOLATION must be sandbox or none; got '$isolation'" 2 ;; esac
 case "$mode" in acceptEdits|auto|bypassPermissions|manual|dontAsk|plan) ;; *) die "TEAM_PERMISSION_MODE must be one of acceptEdits, auto, bypassPermissions, manual, dontAsk, plan; got '$mode'" 2 ;; esac
 run="$dir/run"
 bundles="$dir/bundles"
@@ -167,6 +186,64 @@ Post a summary in the room (PR number, what you built, what you did not, tickets
 EOF
 }
 
+
+# --- isolation (#2406): an OS sandbox profile per worker and a limited GitHub token
+rpath() { (cd "$1" 2> /dev/null && pwd -P) || printf '%s' "$1"; }
+# shellcheck disable=SC1003  # the backslash pattern is intended
+sb_quote_ok() { case "$1" in *'"'* | *'\'* | *$'\n'*) die "path '$1' has a quote, backslash or newline; cannot be put in a sandbox profile" 2 ;; esac; }
+
+# Fails closed, before any credential is issued: dies with exit 2 unless the worker can be isolated and has a token.
+preflight_isolation() {
+  if [ "$isolation" = none ]; then
+    echo "team: WARNING: TEAM_ISOLATION=none: NO isolation. Workers run as you (your files, your gh login, the keychain, the other workers' bundles); the allowlist is not a sandbox (#2406)." >&2
+    return 0
+  fi
+  command -v "$sandbox_exec" > /dev/null 2>&1 || die "isolation needs a sandbox tool but there is no '$sandbox_exec' on this machine (macOS sandbox-exec; set TEAM_SANDBOX_EXEC, or TEAM_ISOLATION=none to run unsandboxed, not for untrusted input; Linux is not supported yet)" 2
+  [ -n "$token_file" ] || die "isolation needs a limited GitHub token for workers: set TEAM_WORKER_GH_TOKEN_FILE to a mode 600 file holding a token a person made for workers (CONTRIBUTING.md, \"Isolating workers\"). Workers never get your gh login." 2
+  [ -f "$token_file" ] || die "TEAM_WORKER_GH_TOKEN_FILE '$token_file' is not a file" 2
+  local m; m="$(stat -f '%Lp' "$token_file" 2> /dev/null || stat -c '%a' "$token_file")"
+  [ "$m" = 600 ] || [ "$m" = 400 ] || die "the worker token file must be mode 600 (it is $m); run: chmod 600 '$token_file'" 2
+  local tok; tok="$(tr -d '[:space:]' < "$token_file")"
+  [ -n "$tok" ] || die "the worker token file '$token_file' is empty" 2
+  private_dir "$run"; private_dir "$run/check.gh"
+  local admin
+  admin="$(GH_TOKEN="$tok" GITHUB_TOKEN="$tok" GH_CONFIG_DIR="$run/check.gh" "$gh" api "repos/$gh_repo" --jq .permissions.admin 2> /dev/null)" \
+    || die "could not check the worker token against $gh_repo (gh api failed); refusing a token that cannot be checked" 2
+  case "$admin" in
+    false) ;;
+    true) die "the worker token administers $gh_repo; make a token without Administration (and, ideally, without write on main's protection)" 2 ;;
+    *) die "unexpected answer checking the worker token against $gh_repo; refusing" 2 ;;
+  esac
+}
+
+# The sandbox profile for one worker (SBPL, later rules win). Reads: everything except the launcher's credentials and the
+# other workers' bundles. Writes: only the worktree, the repository's .git, cargo, claude and cache state, the klatch home
+# and key dir, a temp dir and the paths TEAM_SANDBOX_WRITABLE names.
+write_sandbox_profile() { # name worktree
+  local name="$1" wt="$2" r="$run/$1" f="$run/$1.sb" bd gd tmp w h="$HOME"
+  bd="$(rpath "$bundles")"; wt="$(rpath "$wt")"
+  gd="$(git -C "$repo" rev-parse --git-common-dir)"; case "$gd" in /*) ;; *) gd="$repo/$gd" ;; esac; gd="$(rpath "$gd")"
+  tmp="$(rpath "${TEAM_SANDBOX_TMP:-${TMPDIR:-/tmp}}")"
+  local writable=("$wt" "$gd" "$tmp" "$h/.cargo" "$h/.rustup" "$h/.claude" "$h/.claude.json" "$h/.cache" "$h/Library/Caches" "${KLATCH_HOME:-$h/.klatch}" "/dev")
+  [ -n "${KLATCH_KEY_DIR:-}" ] && writable+=("$KLATCH_KEY_DIR")
+  [ -n "${CARGO_TARGET_DIR:-}" ] && writable+=("$CARGO_TARGET_DIR")
+  local IFS_save="$IFS"; IFS=:; for w in ${TEAM_SANDBOX_WRITABLE:-}; do [ -n "$w" ] && writable+=("$w"); done; IFS="$IFS_save"
+  for w in "$bd" "$wt" "$gd" "$tmp" "$h" "${writable[@]}"; do sb_quote_ok "$w"; done
+  {
+    echo '(version 1)'
+    echo '(allow default)'
+    echo ';; the launcher'"'"'s credentials and the other workers'"'"' bundles are unreadable (#2406)'
+    printf '(deny file-read* (subpath "%s"))\n' "$bd"
+    printf '(allow file-read* (literal "%s/%s.bundle"))\n' "$bd" "$name"
+    for w in ".config/gh" ".ssh" ".aws" ".gnupg" "Library/Keychains"; do printf '(deny file-read* (subpath "%s/%s"))\n' "$h" "$w"; done
+    echo '(deny process-exec (literal "/usr/bin/security"))'
+    echo ';; writes only where a worker legitimately works'
+    echo '(deny file-write*)'
+    for w in "${writable[@]}"; do printf '(allow file-write* (subpath "%s"))\n' "$w"; done
+    printf '(deny file-write* (subpath "%s"))\n' "$bd"
+  } > "$f"
+}
+
 # --- the settings file: the klatch hooks, written out explicitly so a worker never depends on a user's settings
 settings_json() { # name -> JSON on stdout
   python3 - "$klatch" "${TEAM_WAKE:-0}" <<'PY'
@@ -191,11 +268,20 @@ write_runner() { # name worktree ticket
     printf 'cd %q || exit 1\n' "$wt"
     printf 'export KLATCH_IDENTITY_FILE=%q KLATCH_HOME=%q\n' "$bundles/$name.bundle" "${KLATCH_HOME:-$HOME/.klatch}"
     echo 'unset KLATCH_NAME KLATCH_DISCOVER'
+    if [ "$isolation" = sandbox ]; then
+      # the limited token, read from its file when the runner starts (its value is in no file of ours); an empty private
+      # gh config dir so the launcher's gh login is not found (#2406)
+      printf 'GH_TOKEN="$(tr -d "[:space:]" < %q)"; export GH_TOKEN GITHUB_TOKEN="$GH_TOKEN" GH_CONFIG_DIR=%q\n' "$token_file" "$r.gh"
+    fi
     printf 'args=(-p "$(cat %q)" --output-format stream-json --verbose --settings %q --setting-sources project\n' "$r.task" "$r.settings.json"
     printf '  --append-system-prompt "$(cat %q)" --max-budget-usd %q --permission-mode %q\n' "$r.brief" "$budget" "$mode"
     printf '  --allowedTools %q)\n' "${TEAM_ALLOWED_TOOLS:-$(default_allowed "$name" "$ticket")}"
     [ -n "${TEAM_MODEL:-}" ] && printf 'args+=(--model %q)\n' "$TEAM_MODEL"
-    printf '%q "${args[@]}" > %q 2>&1 < /dev/null &\n' "$claude" "$r.log"
+    if [ "$isolation" = sandbox ]; then
+      printf '%q -f %q %q "${args[@]}" > %q 2>&1 < /dev/null &\n' "$sandbox_exec" "$r.sb" "$claude" "$r.log"
+    else
+      printf '%q "${args[@]}" > %q 2>&1 < /dev/null &\n' "$claude" "$r.log"
+    fi
     echo 'cpid=$!'
     printf '( /bin/sleep %q; kill -9 "$cpid" 2> /dev/null ) &\n' "$max_secs"
     echo 'wd=$!'
@@ -268,6 +354,7 @@ ensure_worktree() { # name; creates the worker's worktree on branch alee/<name> 
 launch() { # name ticket: the task file is already written; brief, hooks, runner, background process
   local name="$1" r="$run/$1"
   brief "$name" "$2" > "$r.brief"
+  if [ "$isolation" = sandbox ]; then private_dir "$r.gh"; write_sandbox_profile "$name" "$dir/worktrees/$name"; fi
   settings_json > "$r.settings.json"
   write_runner "$name" "$dir/worktrees/$name" "$2"
   nohup "$r.sh" > "$r.runner.log" 2>&1 < /dev/null &
@@ -307,6 +394,7 @@ cmd_start() {
   git -C "$repo" rev-parse --git-dir > /dev/null 2>&1 || die "$repo is not a git repository (set TEAM_REPO)"
   private_dir "$dir"; private_dir "$bundles"; mkdir -p "$run"
   check_team_budget "${#tasks_names[@]}"
+  preflight_isolation
   local i failed=0
   for i in "${!tasks_names[@]}"; do
     start_one "${tasks_names[$i]}" "${tasks_tickets[$i]}" "${tasks_prompts[$i]}" || failed=1
@@ -335,6 +423,7 @@ cmd_resume() {
   [ -x "$klatch" ] || skip "no klatch binary at $klatch"
   command -v "$claude" > /dev/null 2>&1 || skip "no claude command ($claude)"
   why="$(check_team_budget 1 2>&1)" || skip "team budget: ${why#team: }" 2
+  why="$(preflight_isolation 2>&1)" || skip "isolation: ${why#team: }" 2
   local ticket holder rc=0; ticket="$(cat "$r.ticket" 2> /dev/null || echo -)"
   if [ "$ticket" != "-" ]; then
     holder="$(ticket_holder "$name" "$ticket")" || rc=$?
