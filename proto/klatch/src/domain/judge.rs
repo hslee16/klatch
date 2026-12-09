@@ -57,6 +57,12 @@ impl Verdict {
     pub fn is_oversize_redaction(&self) -> bool {
         matches!(self, Verdict::Redact(text) if text.len() > MAX_POST_BYTES)
     }
+
+    /// Whether this is a deny whose reason is larger than a post may be. The reason is held whole in the queue row
+    /// and the audit, so it is bounded as a post is, and refused rather than cut (#2578).
+    pub fn is_oversize_deny(&self) -> bool {
+        matches!(self, Verdict::Deny(why) if why.len() > MAX_POST_BYTES)
+    }
 }
 
 /// One function: take a queued item, return a verdict. Channel safety only.

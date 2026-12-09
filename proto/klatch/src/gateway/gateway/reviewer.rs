@@ -7,7 +7,7 @@
 use super::roles::RoleChange;
 use super::*;
 use crate::domain::{ReviewItem, Verdict};
-use crate::gateway::judge::{PendingPages, load_item, record};
+use crate::gateway::judge::{PendingPages, load_item, oversize_deny_reason, record};
 use crate::store::QueuedReview;
 
 /// The frozen pre-refactor reviewer view, the differential oracle of `tests/reviewer_diff.rs` (#1441).
@@ -129,6 +129,9 @@ impl<S: Store> Gateway<S> {
         }
         if let Verdict::Redact(text) = verdict {
             self.check_post_size(text)?;
+        }
+        if verdict.is_oversize_deny() {
+            return Err(oversize_deny_reason());
         }
         let waiting = self.store.pending_reviews(usize::MAX >> 1)?;
         // an item in a room the reviewer cannot read, source or target, answers exactly as a missing id does: a

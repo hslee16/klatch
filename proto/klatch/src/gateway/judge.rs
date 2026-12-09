@@ -107,7 +107,10 @@ fn drain_one<S: Store>(
         Some(item) => {
             let (verdict, note) = judge.judge_noted(&item);
             // bad output from any judge decides nothing: the item stays queued for the reviewer (#2512, #2522)
-            if verdict.is_blank_redaction() || verdict.is_oversize_redaction() {
+            if verdict.is_blank_redaction()
+                || verdict.is_oversize_redaction()
+                || verdict.is_oversize_deny()
+            {
                 (Verdict::Defer, String::new(), None)
             } else {
                 (verdict, String::new(), note)
@@ -198,6 +201,14 @@ pub fn rules_judge<S: Store>(store: &S) -> Result<RulesJudge> {
     Ok(RulesJudge::new(terms, chain))
 }
 
+/// The refusal of a deny reason over the size a post may be (#2578). Fixed text: the reason is never echoed.
+pub(crate) fn oversize_deny_reason() -> crate::domain::Error {
+    crate::domain::Error::Invalid(format!(
+        "deny reason too large: at most {} bytes",
+        crate::domain::budget::MAX_POST_BYTES
+    ))
+}
+
 /// Keep the verdict word and a reason; never the text, which the audit must not hold. `action` says who ruled.
 /// `false` when the item no longer waited: the earlier verdict stands and nothing is audited (#2345).
 pub(crate) fn record<S: Store>(
@@ -206,6 +217,9 @@ pub(crate) fn record<S: Store>(
     (v, detail): (&Verdict, &str),
     (action, now): (&str, i64),
 ) -> Result<bool> {
+    if v.is_oversize_deny() {
+        return Err(oversize_deny_reason());
+    }
     let reason = match v {
         Verdict::Deny(why) if detail.is_empty() => why.as_str(),
         _ => detail,
@@ -556,6 +570,43 @@ mod tests {
                 ..Drained::default()
             }
         );
+        assert_eq!(s.pending_reviews(10).unwrap().len(), 1);
+        assert!(s.audit_log(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_judge_deny_reason_over_the_limit_decides_nothing_and_the_item_stays_queued() {
+        // #2578: any judge, whatever it is built on
+        let s = queued();
+        let long = "x".repeat(crate::domain::budget::MAX_POST_BYTES + 1);
+        let out = drain(&s, &Says(Verdict::Deny(long)), 10).unwrap();
+        assert_eq!(
+            out,
+            Drained {
+                deferred: 1,
+                ..Drained::default()
+            }
+        );
+        assert_eq!(s.pending_reviews(10).unwrap().len(), 1);
+        assert!(s.audit_log(10).unwrap().is_empty());
+        let most = "x".repeat(crate::domain::budget::MAX_POST_BYTES);
+        let out = drain(&s, &Says(Verdict::Deny(most)), 10).unwrap();
+        assert_eq!(
+            out,
+            Drained {
+                denied: 1,
+                ..Drained::default()
+            }
+        );
+    }
+
+    #[test]
+    fn record_refuses_an_oversize_deny_reason_with_a_fixed_text() {
+        let s = queued();
+        let q = s.pending_reviews(10).unwrap().remove(0);
+        let long = "secret".repeat(crate::domain::budget::MAX_POST_BYTES);
+        let e = record(&s, &q, (&Verdict::Deny(long), ""), ("judge", 10)).unwrap_err();
+        assert!(!e.to_string().contains("secret"), "{e}");
         assert_eq!(s.pending_reviews(10).unwrap().len(), 1);
         assert!(s.audit_log(10).unwrap().is_empty());
     }
