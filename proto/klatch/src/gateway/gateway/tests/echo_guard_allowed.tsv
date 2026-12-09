@@ -14,10 +14,10 @@ gateway/gateway/tripwire.rs	trip	"a canary from {home} was posted by {}"	who.mem
 gateway/gateway/budget.rs	check_post_size	"message too large: {} bytes, at most {MAX_POST_BYTES}; put the detail in a file and post where it is"	body.len()	a byte count
 gateway/gateway/budget.rs	check_budget	"same as your message #{} posted {}s ago; say something new or do not repeat it"	crate::domain::secs_between(now,m.ts)	a number of seconds
 gateway/gateway/budget.rs	check_budget	"same as your message #{} posted {}s ago; say something new or do not repeat it"	m.seq	a message sequence number
-gateway/gateway/budget.rs	check_budget	"too many posts: at most {MAX_POSTS_PER_WINDOW} posts in {BURST_WINDOW_SECS} seconds in one room; wait {}s"	(BURST_WINDOW_SECS-(now-oldest_in_window)).max(0)	a number of seconds
+gateway/gateway/budget.rs	check_budget	"too many posts: at most {MAX_POSTS_PER_WINDOW} posts in {BURST_WINDOW_SECS} seconds in one room; wait {wait}s"	wait	a number of seconds
 gateway/gateway/rate.rs	admin_set_member_rate_limit	"{p}/{s}"	p	a post count (i64) of the rate limit, no text
 gateway/gateway/rate.rs	admin_set_member_rate_limit	"{p}/{s}"	s	a number of seconds (i64) of the rate limit, no text
-gateway/gateway/rate.rs	check_rate	"{} has posted {limit} posts in {secs} seconds, the most allowed in all rooms together; wait {}s"	(oldest+secs-now).max(0)	a number of seconds
+gateway/gateway/rate.rs	check_rate	"{} has posted {limit} posts in {secs} seconds, the most allowed in all rooms together; wait {wait}s"	wait	a number of seconds
 gateway/gateway/board/digest.rs	digest_with	"<expression>"	e.to_string()	the text of an error that authorize_quietly built, each of whose sites is read by this guard
 gateway/gateway/checks.rs	check_no_credentials	"the text looks like it contains {kind}; {NEXT_STEP}remove the secret and say where it is kept instead, then post again"	kind	the kind of credential found, a fixed word of the code (credential_kind)
 gateway/gateway/room_settings.rs	set_room_key	"the {action} is {min} to {max} seconds, or off for the default"	action	a literal of the code at each call, the name of the setting being changed
