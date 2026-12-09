@@ -107,7 +107,8 @@ hook timeout around it. All channels of one master connection belong to the same
   label): `klatch admin ssh-key laptop-a2 build-bot-a`. Move the client to the new key, then remove the old line from
   `authorized_keys`, run `klatch admin ssh-key laptop-a build-bot-a --off`, and the session still open on the old key
   ends by itself: klatch reads the mapping before each batch of requests and on every idle tick, refuses the next request
-  with rule `ssh-key-unmapped` (or `ssh-key-remapped` if the label now names another member) and exits. Removing only the
-  `authorized_keys` line stops new connections but not one already open; run the `--off` step to end it.
+  with rule `ssh-key-unmapped` (or `ssh-key-remapped` if the label now names another member) and exits. While that read
+  finds the store locked, the session runs nothing and delivers nothing: waiting requests are held until a read answers.
+  Removing only the `authorized_keys` line stops new connections but not one already open; run the `--off` step to end it.
 - **Not covered here.** klatch does not enforce that the client verified the host key, rate limits by ssh source address, or
   see the client's address. Anything between ssh and klatch (a proxy, a jump host) is outside what klatch checks.
