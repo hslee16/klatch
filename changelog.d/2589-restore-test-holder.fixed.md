@@ -1,0 +1,1 @@
+- Tests only: `a_damaged_store_another_process_has_open_is_not_replaced` no longer fails now and then with an empty kept log. Its helper process could still close the store cleanly while it was being killed (macOS), which folds the log into the store and removes it; `klatch admin restore` was not at fault and no committed data was lost (#2589).

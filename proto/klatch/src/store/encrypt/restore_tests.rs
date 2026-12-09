@@ -160,8 +160,8 @@ fn a_restore_where_there_is_no_store_puts_the_backup_in_place() {
 
 const HOLDER_DIR: &str = "KLATCH_TEST_RESTORE_HOLDER";
 
-/// The other process of the test below: it opens the store, commits, says so and then holds the store until its
-/// standard input closes or it is killed.
+/// The other process of the tests below: it opens the store, commits, says so and then holds the store until it is
+/// killed or its standard input closes. It never closes the store, it only ever dies with it open.
 #[test]
 fn the_other_process_that_holds_the_store() {
     let Some(db) = std::env::var_os(HOLDER_DIR) else {
@@ -171,8 +171,9 @@ fn the_other_process_that_holds_the_store() {
     post(&s, "from the other process", 4);
     println!("\nholding");
     let mut line = String::new();
-    std::io::stdin().read_line(&mut line).unwrap();
-    drop(s);
+    let _ = std::io::stdin().read_line(&mut line);
+    // `exit` runs no destructor, so `s` is not closed (#2589)
+    std::process::exit(0);
 }
 
 /// Start that process on the store at `db` and return once it holds the store.
@@ -223,6 +224,25 @@ pub(super) fn another_process_is_refused(db: &Path) -> bool {
         .output()
         .unwrap();
     out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed")
+}
+
+/// The holder stands for a process that dies, so however its input ends it must leave the store and its log as they
+/// are. `Child::wait` closes the input, and on macOS a killed process with several threads can still run after
+/// `kill` returned: a holder that closed the store then folded its log in and removed it (#2589).
+#[test]
+fn a_holder_whose_input_ends_does_not_close_the_store() {
+    let f = fixture("holder-input");
+    let mut child = another_process_holding(&f.db);
+    let on_disk = || {
+        (
+            std::fs::read(&f.db).unwrap(),
+            std::fs::read(sidecar(&f.db, "-wal")).ok(),
+        )
+    };
+    let held = on_disk();
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
+    assert!(on_disk() == held, "the holder closed the store as it left");
 }
 
 /// Another process, as a server or `klatch wait` is: the restore is refused while it lives. Once it was killed its

@@ -203,6 +203,12 @@ fn a_damaged_store_another_process_has_open_is_not_replaced() {
         assert_eq!(at_the_path, broken, "{kind}");
         assert_eq!(log_after.unwrap(), log, "{kind}");
         assert!(!f.kept("").exists(), "{kind}");
+        // the holder died with the store open: its log is still there, as it was (#2589)
+        assert_eq!(
+            std::fs::read(sidecar(&f.db, "-wal")).unwrap(),
+            log,
+            "{kind}"
+        );
         // nobody holds it now
         f.restore().unwrap_or_else(|e| panic!("{kind}: {e}"));
         assert_eq!(std::fs::read(f.kept("-wal")).unwrap(), log, "{kind}");
