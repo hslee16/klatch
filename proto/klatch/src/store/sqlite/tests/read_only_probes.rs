@@ -177,3 +177,26 @@ fn a_read_only_database_is_probed_without_files_beside_it() {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     }
 }
+
+/// The ordinary open refuses a database this user cannot write before SQLite touches it, so it leaves no read-only
+/// `-wal` or `-shm` behind to keep the store unwritable once the database is writable again (#2538).
+#[cfg(unix)]
+#[test]
+fn opening_a_read_only_database_leaves_no_files_and_the_store_opens_after_chmod() {
+    use std::os::unix::fs::PermissionsExt;
+    if crate::harness::this_uid() == 0 {
+        return; // root may write it, so there is nothing to refuse
+    }
+    let d = crate::store::test_dir::TestDir::new("open-readonly");
+    let db = d.join("rooms.db");
+    drop(SqliteStore::open(&db, &key()).unwrap());
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o400)).unwrap();
+    let err = SqliteStore::open(&db, &key()).err().expect("refused");
+    assert!(
+        err.to_string().contains("not writable"),
+        "the refusal names the cause: {err}"
+    );
+    assert_eq!(std::fs::read_dir(d.join("")).unwrap().count(), 1);
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o600)).unwrap();
+    SqliteStore::open(&db, &key()).expect("writable again, so it opens");
+}
