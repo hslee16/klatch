@@ -8,6 +8,7 @@
 #   lowload_run CMD...   run an external command at nice +10 (unless lowload_apply already did)
 #   lowload_lock_acquire LABEL   take the machine-wide heavy-run lock, waiting for its holder up to KLATCH_HEAVY_WAIT_SECS (default
 #                        1200); returns 1 with a clear message when the wait runs out. Never kills the holder.
+#   lowload_load_guard   before a heavy phase: wait (bounded) while the 1-minute load average is above 2 x cores, then go on
 #   lowload_lock_trap [CMD]      release the lock (after running CMD) when this shell ends by exit, INT, TERM or HUP
 #   lowload_lock_release         release it now (only if this shell took it)
 #
@@ -18,6 +19,10 @@
 #   KLATCH_LOWLOAD_CORES      pretend the machine has this many cores (tests)
 #   KLATCH_HEAVY_WAIT_SECS    how long to wait for the lock (default 1200)
 #   KLATCH_HEAVY_POLL_SECS    how often to look at it (default 5)
+#   KLATCH_LOAD_MAX           the load average above which a start waits (default 2 x cores)
+#   KLATCH_LOAD_WAIT_SECS     the longest it waits (default 600; 0 turns the guard off); it then goes on and says so
+#   KLATCH_LOAD_POLL_SECS     how often it looks (default 10)
+#   KLATCH_LOAD_SOURCE        a file holding a number, read instead of the real load average (tests)
 #   KLATCH_HEAVY_LOCK_DIR     the lock directory (default /tmp/klatch-heavy-<uid>.lock.d, the same for every worktree and shell)
 #
 # The lock is a directory made with mkdir, which is atomic (macOS has no flock). It holds `pid` (the holder) and `info` (who and
@@ -154,4 +159,38 @@ lowload_lock_trap() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
+}
+
+# lowload_loadavg: the 1-minute load average, as a number
+lowload_loadavg() {
+  local v
+  if [ -n "${KLATCH_LOAD_SOURCE:-}" ]; then cat "$KLATCH_LOAD_SOURCE" 2> /dev/null; return 0; fi
+  if [ -r /proc/loadavg ]; then v="$(cut -d' ' -f1 /proc/loadavg)"; else v="$(uptime | sed -e 's/.*load averages*: *//' -e 's/[ ,].*//')"; fi
+  echo "${v//,/.}"
+}
+
+# lowload_load_guard: wait while the machine is busy, so a heavy phase does not start on top of other work. It looks before the
+# phase starts, once: a gate started by a run that already looked (LOWLOAD_GUARDED) never waits for the load its parent caused.
+lowload_load_guard() {
+  lowload_off && return 0
+  [ "${LOWLOAD_GUARDED:-}" = 1 ] && return 0
+  local wait_s="${KLATCH_LOAD_WAIT_SECS:-600}" poll="${KLATCH_LOAD_POLL_SECS:-10}" max load began=$SECONDS said=0
+  case "$wait_s" in '' | *[!0-9]*) wait_s=600 ;; esac
+  [ "$wait_s" -eq 0 ] && return 0
+  export LOWLOAD_GUARDED=1
+  max="${KLATCH_LOAD_MAX:-$((2 * $(lowload_cores)))}"
+  while :; do
+    load="$(lowload_loadavg)"
+    # a load that cannot be read counts as quiet
+    awk -v l="${load:-0}" -v m="$max" 'BEGIN { exit !(l + 0 > m + 0) }' || return 0
+    if [ "$said" -eq 0 ]; then
+      echo "lowload: the 1-minute load average is $load (above $max, KLATCH_LOAD_MAX); waiting up to ${wait_s}s (KLATCH_LOAD_WAIT_SECS) for it to drop before starting, KLATCH_FULL_SPEED=1 skips this" >&2
+      said=1
+    fi
+    if [ $((SECONDS - began)) -ge "$wait_s" ]; then
+      echo "lowload: the load average is still $load after ${wait_s}s; proceeding anyway" >&2
+      return 0
+    fi
+    sleep "$poll"
+  done
 }

@@ -13,6 +13,7 @@ lowload_apply
 work="$(mktemp -d "${TMPDIR:-/tmp}/klatch-gate-test.XXXXXX")"
 lowload_lock_trap 'rm -rf "$work"'
 lowload_lock_acquire "test-scripts.sh in $here" || exit 1
+lowload_load_guard
 fails=0
 ok() { printf '  ok    %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }

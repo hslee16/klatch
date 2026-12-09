@@ -92,6 +92,8 @@ log="$(mktemp "${TMPDIR:-/tmp}/klatch-gate.XXXXXX")"
 # another script that holds the lock (test-scripts.sh) passes through. KLATCH_FULL_SPEED=1 skips it.
 lowload_lock_trap 'rm -f "$log"'
 lowload_lock_acquire "gate in $root" || exit 1
+# #2629: and start only when the machine is not already overloaded by other work (bounded, then it goes on and says so)
+lowload_load_guard
 
 total=16
 n=0

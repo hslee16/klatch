@@ -122,6 +122,37 @@ out="$(KLATCH_HEAVY_LOCK_DIR="$work/lock.d" "$here/heavy" sh -c 'test -d "$KLATC
 if [ "$rc" -eq 7 ] && grep -q locked-while-running <<< "$out" && [ ! -e "$work/lock.d" ]; then ok "heavy runs the command under the lock, returns its exit status and releases the lock"; else bad "heavy: rc=$rc out=$out"; fi
 if KLATCH_HEAVY_LOCK_DIR="$work/lock.d" "$here/heavy" > /dev/null 2>&1; then bad "heavy without a command succeeded"; else ok "heavy without a command is a usage error"; fi
 
+# --- part 3: the load guard ---
+guard() { # env assignments are the caller's; runs lowload_load_guard in a clean child
+  env -u KLATCH_FULL_SPEED -u LOWLOAD_GUARDED KLATCH_LOWLOAD_CORES=4 KLATCH_LOAD_POLL_SECS=0.2 "$@" bash -c 'source "$1"; lowload_load_guard; echo "rc=$?"' _ "$lib" 2>&1
+}
+echo 3.5 > "$work/load"
+t0=$SECONDS
+out="$(guard KLATCH_LOAD_SOURCE="$work/load" KLATCH_LOAD_WAIT_SECS=30)"
+if [ $((SECONDS - t0)) -le 2 ] && [ "$out" = "rc=0" ]; then ok "a load under 2 x cores (8 on 4 cores) starts at once and prints nothing"; else bad "quiet machine: $out"; fi
+echo 20 > "$work/load"
+( /bin/sleep 1.5; echo 2 > "$work/load" ) & mover=$!
+t0=$SECONDS
+out="$(guard KLATCH_LOAD_SOURCE="$work/load" KLATCH_LOAD_WAIT_SECS=30)"
+wait "$mover"
+if [ "$(grep -c 'load average' <<< "$out")" -eq 1 ] && grep -q "20" <<< "$out" && grep -q "KLATCH_LOAD_MAX" <<< "$out" && grep -q "rc=0" <<< "$out" && [ $((SECONDS - t0)) -ge 1 ] && [ $((SECONDS - t0)) -le 10 ]; then ok "a busy machine makes the start wait with one status line, then it proceeds when the load drops"; else bad "busy then quiet: $out"; fi
+echo 20 > "$work/load"
+t0=$SECONDS
+out="$(guard KLATCH_LOAD_SOURCE="$work/load" KLATCH_LOAD_WAIT_SECS=1)"
+if grep -q "rc=0" <<< "$out" && grep -q "proceeding" <<< "$out" && [ $((SECONDS - t0)) -le 6 ]; then ok "the wait is bounded: after KLATCH_LOAD_WAIT_SECS it says so and proceeds"; else bad "bounded load wait: $out"; fi
+out="$(guard KLATCH_LOAD_SOURCE="$work/load" KLATCH_LOAD_WAIT_SECS=30 KLATCH_LOAD_MAX=25)"
+if [ "$out" = "rc=0" ]; then ok "KLATCH_LOAD_MAX sets the threshold"; else bad "load max: $out"; fi
+out="$(guard KLATCH_LOAD_SOURCE="$work/load" KLATCH_LOAD_WAIT_SECS=0)"
+if [ "$out" = "rc=0" ]; then ok "KLATCH_LOAD_WAIT_SECS=0 turns the guard off"; else bad "wait 0: $out"; fi
+out="$(KLATCH_FULL_SPEED=1 KLATCH_LOAD_SOURCE="$work/load" KLATCH_LOAD_WAIT_SECS=30 bash -c 'source "$1"; lowload_load_guard; echo "rc=$?"' _ "$lib" 2>&1)"
+if [ "$out" = "rc=0" ]; then ok "KLATCH_FULL_SPEED=1 skips the guard"; else bad "full speed guard: $out"; fi
+out="$(guard KLATCH_LOAD_SOURCE="$work/load" KLATCH_LOAD_WAIT_SECS=30 LOWLOAD_GUARDED=1 | tail -1)"
+out2="$(env -u KLATCH_FULL_SPEED KLATCH_LOWLOAD_CORES=4 LOWLOAD_GUARDED=1 KLATCH_LOAD_SOURCE="$work/load" KLATCH_LOAD_WAIT_SECS=30 bash -c 'source "$1"; lowload_load_guard; echo "rc=$?"' _ "$lib" 2>&1)"
+if [ "$out2" = "rc=0" ]; then ok "a run started by a guarded run (a nested gate) does not wait for load its parent caused"; else bad "nested guard: $out2"; fi
+# the real source: uptime or /proc/loadavg gives a number
+got="$(bash -c 'source "$1"; lowload_loadavg' _ "$lib")"
+if grep -Eq '^[0-9]+(\.[0-9]+)?$' <<< "$got"; then ok "the real load average source gives a number ($got)"; else bad "loadavg: [$got]"; fi
+
 # CI runs cargo directly, never the gate or this helper
 if ! grep -rEq 'lowload|scripts/gate' "$here/../../.github/workflows"; then ok "no CI workflow uses the helper or the gate, so CI is unchanged"; else bad "a workflow references lowload or the gate"; fi
 

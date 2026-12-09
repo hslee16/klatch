@@ -14,4 +14,5 @@ here="$(cd "$(dirname "$0")" && pwd)"
 lowload_apply
 lowload_lock_trap
 lowload_lock_acquire "$*" || exit 1
+lowload_load_guard
 "$@"
