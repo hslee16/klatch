@@ -376,10 +376,10 @@ fn each_limit_is_refused_at_the_extreme_and_just_over_its_bound_with_the_flag_na
 }
 
 #[test]
-fn a_stall_time_under_twice_the_heartbeat_is_refused_for_the_server_an_operator_runs() {
+fn a_stall_time_under_the_longest_wait_is_refused_for_the_server_an_operator_runs() {
     let dir = Dir::new();
     let (files, _) = files_for(&dir, 0o600);
     let mut args = listen("127.0.0.1:0", &files);
-    args.extend(["--stall-secs", "29"].map(String::from));
-    assert_refused_strict(&dir, &args, "heartbeat");
+    args.extend(["--stall-secs", "59"].map(String::from));
+    assert_refused_strict(&dir, &args, "klatch_wait");
 }
