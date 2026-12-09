@@ -114,23 +114,31 @@ impl<S: Store> Gateway<S> {
         Ok(parse_limit(&text))
     }
 
-    /// Refuse a post from a member that has used up its limit; called before the post is stored.
-    pub(super) fn check_rate(&self, who: &Principal, room: &str) -> Result<()> {
-        let Some((limit, secs)) = self.rate_limit_for(&who.member)? else {
-            return Ok(());
+    /// Whether `member` has used up its limit now: its posts and seconds, and the seconds until the oldest counted
+    /// post leaves the window. A look only: no refusal is recorded.
+    pub(super) fn rate_wait(&self, member: &str) -> Result<Option<(usize, i64, i64)>> {
+        let Some((limit, secs)) = self.rate_limit_for(member)? else {
+            return Ok(None);
         };
         let now = self.now();
-        let recent = self.store.posts_since(&who.member, now - secs + 1)?;
+        let recent = self.store.posts_since(member, now - secs + 1)?;
         if recent.len() < limit {
-            return Ok(());
+            return Ok(None);
         }
         let oldest = recent.iter().copied().min().unwrap_or(now);
+        Ok(Some((limit, secs, (oldest + secs - now).max(1))))
+    }
+
+    /// Refuse a post from a member that has used up its limit; called before the post is stored.
+    pub(super) fn check_rate(&self, who: &Principal, room: &str) -> Result<()> {
+        let Some((limit, secs, wait)) = self.rate_wait(&who.member)? else {
+            return Ok(());
+        };
         let e = Error::Refused {
             rule: "rate-limit".into(),
             reason: format!(
-                "{} has posted {limit} posts in {secs} seconds, the most allowed in all rooms together; wait {}s",
-                shown(&who.member),
-                (oldest + secs - now).max(1)
+                "{} has posted {limit} posts in {secs} seconds, the most allowed in all rooms together; wait {wait}s",
+                shown(&who.member)
             ),
         };
         self.note_refusal(who, (room, "post"), &e);

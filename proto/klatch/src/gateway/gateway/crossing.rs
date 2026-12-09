@@ -3,8 +3,10 @@
 //! nothing crosses by accident. The request is checked against the floors, queued as a pointer, and held until a
 //! verdict (the judge or the reviewer) comes back; `allow` and `redact` then post the text into the target room and
 //! `deny` posts nothing. The floors are checked again at release, so a term added between the request and the verdict
-//! still stops it, and so is the requester's right to post in the target, so a stop made in between holds (#2340).
-//! Every outcome is audited without the text. Each item is looked up, posted, marked and audited in one write
+//! still stops it, and so are the requester's right to post in the target (#2340) and to read the source (#2446), so
+//! a stop made in between holds. A release also waits for the limits a post waits for: the requester's rate limit
+//! (#2526) and the burst limit of the target room (#2527). A waiting item stays due and is tried again by the next
+//! run; it blocks nothing and the items after it are released in their turn. Every outcome is audited without the text. Each item is looked up, posted, marked and audited in one write
 //! transaction, so two processes releasing at once, or one that dies half way, never post it twice or lose it (#2504).
 
 use super::*;
@@ -14,6 +16,22 @@ use crate::store::{NewAudit, NewMessage, NewReview, QueuedReview};
 
 /// What a call to `release_crossings` did to one item.
 pub type Applied = (i64, &'static str);
+
+/// What the checks of one due item decided.
+enum Step {
+    /// The word to mark it with and the sequence number of the post, if it was posted.
+    Done(String, Option<i64>),
+    /// It must wait for a limit; nothing is written and it stays due.
+    Wait,
+}
+
+/// What one look at the queue did.
+enum Next {
+    Applied(Applied),
+    /// The oldest item not yet passed over must wait (its id).
+    Waiting(i64),
+    Nothing,
+}
 
 /// How many crossings one member may have waiting for a verdict at once (#1736). Raisable or lowerable by the human
 /// through the policy key `crossing:cap` (`admin_set_crossing_cap`).
@@ -159,34 +177,48 @@ impl<S: Store> Gateway<S> {
         self.release_pending(&who.member)
     }
 
-    /// The release itself, for a caller that has already been guarded: `by` is recorded as the releaser.
+    /// The release itself, for a caller that has already been guarded: `by` is recorded as the releaser. An item that
+    /// must wait (`Step::Wait`) is looked at once in a run and then passed over, so a run ends, a waiting item holds
+    /// up none after it, and a run looks past at most `DRAIN_LIMIT` waiting items.
     pub(super) fn release_pending(&self, by: &str) -> Result<Vec<Applied>> {
         let mut out = Vec::new();
-        while out.len() < crate::gateway::DRAIN_LIMIT {
+        let mut waiting: Vec<i64> = Vec::new();
+        while out.len() < crate::gateway::DRAIN_LIMIT && waiting.len() < crate::gateway::DRAIN_LIMIT
+        {
             // a look without the write lock, so a run with nothing due waits for no writer
-            if self.store.unapplied_reviews(1)?.is_empty() {
+            if self.store.unapplied_reviews(waiting.len() + 1)?.len() <= waiting.len() {
                 break;
             }
-            let Some(applied) = self.release_next(by)? else {
-                break;
-            };
-            out.push(applied);
+            match self.release_next(by, &waiting)? {
+                Next::Applied(applied) => out.push(applied),
+                Next::Waiting(id) => waiting.push(id),
+                Next::Nothing => break,
+            }
         }
         Ok(out)
     }
 
-    /// Apply the oldest due item, if there still is one. The look, the checks, the post, the mark and the audit row are
-    /// one write transaction (#2504): another releaser waits for it and then no longer finds the item, and a process
-    /// that stops anywhere inside keeps none of it, so the item is still due. The notifier is told after the commit,
-    /// when others can read the message.
-    fn release_next(&self, by: &str) -> Result<Option<Applied>> {
-        let mut done = None;
+    /// Apply the oldest due item that this run has not passed over, if there still is one. The look, the checks, the
+    /// post, the mark and the audit row are one write transaction (#2504): another releaser waits for it and then no
+    /// longer finds the item, and a process that stops anywhere inside keeps none of it, so the item is still due. An
+    /// item that waits writes nothing. The notifier is told after the commit, when others can read the message.
+    fn release_next(&self, by: &str, passed: &[i64]) -> Result<Next> {
+        let mut done = Next::Nothing;
+        let mut posted = None;
         self.store.atomically(&mut || {
-            done = None;
-            let Some(q) = self.store.unapplied_reviews(1)?.pop() else {
+            done = Next::Nothing;
+            posted = None;
+            let due = self.store.unapplied_reviews(passed.len() + 1)?;
+            let Some(q) = due.into_iter().find(|q| !passed.contains(&q.id)) else {
                 return Ok(());
             };
-            let (outcome, posted) = self.apply_one(&q)?;
+            let (outcome, seq) = match self.apply_one(&q)? {
+                Step::Wait => {
+                    done = Next::Waiting(q.id);
+                    return Ok(());
+                }
+                Step::Done(outcome, seq) => (outcome, seq),
+            };
             self.store.mark_review_applied(q.id, &outcome)?;
             let word = if outcome == RELEASED {
                 RELEASED
@@ -194,24 +226,21 @@ impl<S: Store> Gateway<S> {
                 BLOCKED
             };
             self.audit_crossing(&q, word, by)?;
-            done = Some((
-                (q.id, word),
-                posted.map(|seq| (q.to_room, seq, q.requester)),
-            ));
+            done = Next::Applied((q.id, word));
+            posted = seq.map(|seq| (q.to_room, seq, q.requester));
             Ok(())
         })?;
-        let Some((applied, posted)) = done else {
-            return Ok(None);
-        };
         if let Some((room, seq, sender)) = posted {
             self.notifier.posted(&room, seq, &sender);
         }
-        Ok(Some(applied))
+        Ok(done)
     }
 
-    /// Post one due item, or say what stops it: the word to mark it with, and the sequence number of a post.
-    fn apply_one(&self, q: &QueuedReview) -> Result<(String, Option<i64>)> {
-        let stopped_by = |category| Ok((blocked(category), None));
+    /// Post one due item, or say what stops it: the word to mark it with and the sequence number of a post, or that it
+    /// must wait for a limit a post waits for (#2526, #2527). The blocking checks come first, so an item that can
+    /// never be released is blocked whatever it would otherwise wait for.
+    fn apply_one(&self, q: &QueuedReview) -> Result<Step> {
+        let stopped_by = |category| Ok(Step::Done(blocked(category), None));
         let Some(text) = self.text_to_release(q)? else {
             return stopped_by("gone");
         };
@@ -231,19 +260,32 @@ impl<S: Store> Gateway<S> {
         if let Err(e) = self.refuse_text(&asker, (&q.to_room, "crossing"), (&text, &may_pause)) {
             return stopped_by(category_of(&e));
         }
-        if !self.may_still_post(&asker, &q.to_room)? {
+        // the requester asked as a reader of the source and a poster in the target; neither may have been lost since
+        // (#2340, #2446). A credential that ended since is not a loss: a normal end of a session sets the same flag.
+        if !self.may_still_read(&asker, &q.room)? || !self.may_still_post(&asker, &q.to_room)? {
             return stopped_by("stopped");
         }
+        // the limits a post waits for: the item stays due and is tried again by a later run (#2526, #2527)
+        if self.rate_wait(&q.requester)?.is_some()
+            || self.room_burst_wait(&q.requester, &q.to_room)?.is_some()
+        {
+            return Ok(Step::Wait);
+        }
         let label = self.room_label(&q.to_room)?;
-        // the handoff names the source by room and sequence number, never by its text (#679)
+        // the handoff names the source by room and sequence number, never by its text (#679), unless the name of the
+        // room is itself something the floors refuse in the lower room: then it crosses without the name (#2528)
         let source = format!("{}#{}", q.room, q.seq);
         let message = NewMessage::new(
             (&q.to_room, &q.requester),
             Attribution::Unattributed,
             &label,
             &text,
-        )
-        .with_handoff(CROSSED_KIND, &source);
+        );
+        let message = if self.name_may_cross(&q.room, &q.to_room)? {
+            message.with_handoff(CROSSED_KIND, &source)
+        } else {
+            message.with_kind(CROSSED_KIND)
+        };
         let posted = match self.store.post_as(&message, self.now()) {
             Ok(posted) => posted,
             // text the store refuses as invalid (it starts with the prefix of sealed text, which an unsealed room never
@@ -252,7 +294,7 @@ impl<S: Store> Gateway<S> {
             Err(Error::Invalid(_)) => return stopped_by("sealed-text"),
             Err(e) => return Err(e),
         };
-        Ok((RELEASED.into(), Some(posted.seq)))
+        Ok(Step::Done(RELEASED.into(), Some(posted.seq)))
     }
 
     /// Whether the requester may post in the target now, as when it asked (#2340): the stops, the run, direct-message,
@@ -266,6 +308,37 @@ impl<S: Store> Gateway<S> {
                 .rooms_of(&asker.member)?
                 .iter()
                 .any(|r| r == room)),
+            Err(Error::Refused { .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether the requester may still read the source room, as when it asked (#2446): the stops, the run (a room of
+    /// a run that has ended is not readable), direct-message, clearance and guard rules. A loss blocks the item for
+    /// good, even when the access comes back. No refusal is recorded. A check that fails to run is an error, so the
+    /// item stays unapplied.
+    fn may_still_read(&self, asker: &Principal, room: &str) -> Result<bool> {
+        match self.authorize_quietly(asker, &Operation::read(room, false)) {
+            Ok(()) => Ok(true),
+            Err(Error::Refused { .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether the name of the source room may be written into the lower room (#2528): it may not when the floors
+    /// would refuse it there, that is, it has the shape of a credential, carries a canary or matches a private term.
+    /// A look only: nothing is recorded and no room is paused, because the name is not the requester's text.
+    fn name_may_cross(&self, source: &str, target: &str) -> Result<bool> {
+        if check_no_credentials(source).is_err() {
+            return Ok(false);
+        }
+        for (key, home) in self.store.policy_list(super::tripwire::CANARY)? {
+            if home != target && source.contains(key.trim_start_matches(super::tripwire::CANARY)) {
+                return Ok(false);
+            }
+        }
+        match self.check_scrub(target, source) {
+            Ok(()) => Ok(true),
             Err(Error::Refused { .. }) => Ok(false),
             Err(e) => Err(e),
         }
@@ -392,7 +465,7 @@ fn status_of(q: &QueuedReview) -> (&'static str, &'static str) {
         ),
         (_, _, Some("stopped")) => (
             "blocked",
-            "you could no longer post in the target room when it was released (stopped): it was closed or paused, or you were removed, stopped or are no longer a member; once you can post there, join it and ask again",
+            "you could no longer read the source room or post in the target room when it was released (stopped): the target was closed or paused, you were removed from either room, stopped, no longer a member of the target, or your clearance no longer reaches the source; once you can read the source and post in the target, join the target and ask again",
         ),
         (_, _, Some(_)) => (
             "blocked",

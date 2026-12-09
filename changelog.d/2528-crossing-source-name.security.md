@@ -1,0 +1,1 @@
+- A crossing from a room whose name has the shape of a credential, carries a canary or matches a private term is released without naming the source room (kind crossed, no payload) (#2528).
