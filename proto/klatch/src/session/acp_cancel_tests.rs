@@ -46,6 +46,9 @@ impl Backend for SlowLooks {
     fn poll(&self, sub: &mut Subscription, who: &Principal, max: usize) -> Result<Batch> {
         Backend::poll(&self.inner, sub, who, max)
     }
+    fn check_credential(&self, who: &Principal) -> Result<()> {
+        Backend::check_credential(&self.inner, who)
+    }
     fn handle(&self, who: &Principal, call: Call) -> Vec<ServerFrame> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let _ = self.started.send(());

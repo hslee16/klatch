@@ -166,6 +166,12 @@ impl Ws {
         self.send(true, TEXT, s.as_bytes());
     }
 
+    /// `text` for a test that races the server's own end of an idle session (#2502): the socket may already be closed, which
+    /// the test treats as the session having ended, so a failed write is not an error here.
+    pub fn text_if_open(&mut self, s: &str) {
+        let _ = self.send_raw(&encode(true, TEXT, s.as_bytes(), true));
+    }
+
     /// A close frame with a status code.
     pub fn close(&mut self, code: u16) {
         self.send(true, CLOSE, &code.to_be_bytes());

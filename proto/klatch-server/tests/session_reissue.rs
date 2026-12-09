@@ -34,13 +34,13 @@ fn an_idle_unsubscribed_websocket_is_refused_and_closed_after_a_revoke_and_reiss
 
     let new_token = replace_alice(&rig);
 
-    old.text(&json!({"v":1,"type":"request","id":"after","method":"post","params":{"room":"rev","body":"from the old socket"}}).to_string());
+    // the server may end the idle socket on its own tick before this is read (#2502); either way it is refused and closed
+    old.text_if_open(&json!({"v":1,"type":"request","id":"after","method":"post","params":{"room":"rev","body":"from the old socket"}}).to_string());
     let frames = old.until_end();
     let said = texts(&frames);
     assert!(
-        said.iter().any(|f| f["type"] == "refusal"
-            && f["request"] == "after"
-            && f["rule"] == "credential"),
+        said.iter()
+            .any(|f| f["type"] == "refusal" && f["rule"] == "credential"),
         "{frames:?}"
     );
     assert!(!said.iter().any(|f| f["ok"] == true), "{frames:?}");
@@ -118,14 +118,29 @@ fn an_event_stream_is_refused_and_receives_nothing_after_a_revoke_and_reissue() 
         ],
         format!("{frame}\n").as_bytes(),
     );
-    assert_eq!(status, 202);
-    let got = loop {
-        let f = old.recv().expect("the answer");
-        if f["id"] == "x1" {
-            break f;
+    // the server may already have ended the idle old session on its tick (#2502): then there is no session to drive (404);
+    // if it has not yet, the post is taken and the old session answers it with a refusal or ends first. Either way the
+    // new credential did not make the old session act.
+    assert!(status == 202 || status == 404, "{status}");
+    if status == 202 {
+        while let Some(f) = old.recv() {
+            if f["id"] == "x1" {
+                assert_eq!(f["ok"], false, "{f}");
+                assert_eq!(f["error"]["code"], "refused", "{f}");
+                assert!(f.to_string().contains("was replaced"), "{f}");
+                break;
+            }
+            // the end of the session by the idle look comes as a refusal that names no request
+            if f["type"] == "refusal" && f["rule"] == "credential" {
+                break;
+            }
         }
-    };
-    assert_eq!(got["ok"], false, "{got}");
-    assert_eq!(got["error"]["code"], "refused", "{got}");
-    assert!(got.to_string().contains("was replaced"), "{got}");
+    }
+    let mut new = Sse::open(&rig.net, "alice", &new_token);
+    new.recv().unwrap();
+    let history = new.request("history", json!({"room": "rev", "last": 5}));
+    assert!(
+        !history.to_string().contains("into the old stream"),
+        "{history}"
+    );
 }
