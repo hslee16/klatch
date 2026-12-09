@@ -175,6 +175,16 @@ fn exchange(stream: &Stream, who: &Principal, message: &Value, shared: &Shared) 
     json_reply(200, "OK", text)
 }
 
+/// A line for the tests of the cap (#2572): a client cannot see when the server has counted its exchange. Only a debug
+/// build with the test knobs writes it, and only with `KLATCH_TEST_MCP_PLACE_LINE` set; it says nothing of the request.
+fn say_place_taken() {
+    if crate::wire_ws_caps::short_limits()
+        && std::env::var_os("KLATCH_TEST_MCP_PLACE_LINE").is_some()
+    {
+        eprintln!("klatch-server: test: mcp place taken");
+    }
+}
+
 /// `POST /mcp`: the whole exchange, the bytes to send back.
 pub fn post(mut req: Pending, shared: &Shared) -> Vec<u8> {
     let who = match admit(&req, shared) {
@@ -185,6 +195,7 @@ pub fn post(mut req: Pending, shared: &Shared) -> Vec<u8> {
     let Some(_place) = shared.mcp_open.claim(&who.member, shared.ws.mcp_per_member) else {
         return Response::new(503, "busy").bytes();
     };
+    say_place_taken();
     let body = match req.body() {
         Ok(body) => body,
         Err(refusal) => return refusal.bytes(),

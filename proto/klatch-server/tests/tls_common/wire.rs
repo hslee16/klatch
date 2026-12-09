@@ -272,6 +272,11 @@ pub fn tls_server() -> TlsRig {
 
 /// [`tls_server`] with more options for the server (limits, deadlines).
 pub fn tls_server_with(extra: &[&str]) -> TlsRig {
+    tls_server_env(extra, &[])
+}
+
+/// [`tls_server_with`] and more environment variables for the server (a test knob of a debug build).
+pub fn tls_server_env(extra: &[&str], env: &[(&str, &str)]) -> TlsRig {
     let dir = Dir::new();
     let (server_ca, client_ca) = (Ca::new("server ca"), Ca::new("client ca"));
     let files = server_files(
@@ -286,7 +291,7 @@ pub fn tls_server_with(extra: &[&str]) -> TlsRig {
     ];
     let mut args = tls_args(&files);
     args.extend(extra.iter().map(|s| s.to_string()));
-    let server = Server::started(&dir, "https", &args);
+    let server = Server::started_env(&dir, "https", &args, env);
     let leaf = client_ca.issue("worker", Use::Client);
     let net = Net {
         addr: server.addr,

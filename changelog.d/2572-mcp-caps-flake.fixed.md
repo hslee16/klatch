@@ -1,0 +1,1 @@
+- The tests of the `POST /mcp` cap per member no longer fail on a loaded machine: they wait for the server to say it has taken a place instead of 600 ms of silence (#2572). The cap itself was not at fault. A debug build writes that line only with the test knobs and `KLATCH_TEST_MCP_PLACE_LINE` set; a release build never does.
