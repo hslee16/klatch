@@ -1,0 +1,1 @@
+- `read` with advance now runs as one transaction and never lowers a member's read cursor, so two overlapping reads by the same member can no longer skip or repeat messages (#2377).

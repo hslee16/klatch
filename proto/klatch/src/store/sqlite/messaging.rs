@@ -160,28 +160,44 @@ impl SqliteStore {
         .map(|_| ())
     }
 
+    /// Raise the member's read cursor to `cursor` and refresh its presence; never lower it (#2377), as every other
+    /// cursor writer does.
+    pub(super) fn write_read_cursor(
+        &self,
+        room: &str,
+        member: &str,
+        cursor: i64,
+        now: i64,
+    ) -> Result<()> {
+        self.exec(
+            "UPDATE members SET last_seq=MAX(COALESCE(last_seq,0),?3), last_seen=?4 WHERE room=?1 AND name=?2",
+            params![room, member, cursor, now],
+        )
+        .map(|_| ())
+    }
+
+    /// One write transaction: the presence refresh, the rows and the cursor come from one snapshot (#2377).
     pub(super) fn do_read(&self, at: Seat, advance: bool, now: i64) -> Result<Vec<Message>> {
         let Seat { room, member } = at;
-        self.touch(room, member, now)?;
-        let (rows, last) = self.unread_after(room, member)?;
-        if advance {
-            // Advance to the last message actually returned, never to the room's current maximum:
-            // a message posted between the select above and this update would otherwise be skipped
-            // for good. Own messages after the last returned one are simply filtered again next time.
-            // what a capped read showed out of order counts as taken too (#1405)
-            let beyond = self
-                .shown_past(Seat::new(room, member), &["read"], last)?
-                .into_iter()
-                .max()
-                .unwrap_or(0);
-            let cursor = rows.last().map_or(last, |m| m.seq.max(last)).max(beyond);
-            self.exec(
-                "UPDATE members SET last_seq=?3, last_seen=?4 WHERE room=?1 AND name=?2",
-                params![room, member, cursor, now],
-            )?;
-            self.forget_passed_shown(room, member)?;
-        }
-        Ok(rows)
+        self.immediate(|| {
+            self.touch(room, member, now)?;
+            let (rows, last) = self.unread_after(room, member)?;
+            if advance {
+                // Advance to the last message actually returned, never to the room's current maximum:
+                // a message posted after the select would otherwise be skipped for good. Own messages after
+                // the last returned one are simply filtered again next time.
+                // what a capped read showed out of order counts as taken too (#1405)
+                let beyond = self
+                    .shown_past(Seat::new(room, member), &["read"], last)?
+                    .into_iter()
+                    .max()
+                    .unwrap_or(0);
+                let cursor = rows.last().map_or(last, |m| m.seq.max(last)).max(beyond);
+                self.write_read_cursor(room, member, cursor, now)?;
+                self.forget_passed_shown(room, member)?;
+            }
+            Ok(rows)
+        })
     }
 
     pub(super) fn do_wait_poll(&self, room: &str, member: &str, now: i64) -> Result<Vec<Message>> {
