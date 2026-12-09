@@ -21,6 +21,16 @@ pub(super) fn timed_out(e: &io::Error) -> bool {
     )
 }
 
+/// Setting a socket's timeout, where a peer that has already closed is no failure (#2584). macOS refuses every option on
+/// a socket that is shut both ways (EINVAL, as in #1150), while what the peer wrote before closing still waits to be
+/// read. A read of such a socket cannot sleep and a write to it fails at once, so neither needs the timeout.
+pub(super) fn unless_gone(set: io::Result<()>) -> io::Result<()> {
+    match set {
+        Err(e) if e.raw_os_error() == Some(libc::EINVAL) => Ok(()),
+        other => other,
+    }
+}
+
 /// Reads again when the socket's timeout passes with nothing to read; everything else comes through.
 pub(super) struct Recheck<R>(R);
 

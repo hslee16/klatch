@@ -932,6 +932,42 @@ fn a_client_that_half_closes_is_always_seen_to_have_finished() {
     });
 }
 
+/// A client that writes a request and closes the socket without reading the answer still has it run (#2584): macOS
+/// refuses a socket option once the peer has closed, and the daemon gave the connection up on that before it read the
+/// request. Whether the close comes before the daemon sets its options is a race, so it takes several connections.
+#[test]
+fn the_request_of_a_client_that_closes_at_once_is_still_run() {
+    const CLIENTS: usize = 20;
+    let dir = Dir::new();
+    let d = Daemon::started(&dir, &[]);
+    let (mut watcher, _) = Conn::hello(&d.sock);
+    assert_eq!(watcher.request("join", json!({"room": "r"}))["ok"], true);
+    for n in 0..CLIENTS {
+        let (mut c, _) = Conn::hello(&d.sock);
+        c.send(&json!({"v":1,"type":"request","id":"p","method":"post",
+            "params":{"room":"r","body":format!("gone-{n}")}}));
+        // dropping both halves closes the socket, with the answer unread
+    }
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let r = watcher.request("history", json!({"room": "r", "last": CLIENTS}));
+        assert_eq!(r["ok"], true, "{r}");
+        let history = r["result"].to_string();
+        let missing: Vec<usize> = (0..CLIENTS)
+            .filter(|n| !history.contains(&format!("\"gone-{n}\"")))
+            .collect();
+        if missing.is_empty() {
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "{} of {CLIENTS} requests were never run: {missing:?}",
+            missing.len()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn padded_request(id: usize, pad: usize) -> Vec<u8> {
     let frame = json!({"v":1,"type":"request","id":id.to_string(),"method":"no_such_method",
         "params":{"pad":"x".repeat(pad)}});
