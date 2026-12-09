@@ -57,7 +57,7 @@ fi
 if GATE_COORDBENCH_RUNNER="$work/cb-bad.py" run_gate ""; then bad "the gate passed although the coordbench runner failed"; else
   if grep -q "FAILED at step 12: coordbench tests" "$work/out" && grep -q "stub coordbench failure" "$work/out" && ! grep -q "GATE PASSED" "$work/out"; then ok "a failing coordbench runner fails the gate at step 12 and shows its output (#1471)"; else bad "coordbench step: $(tail -n 12 "$work/out")"; fi
 fi
-if run_gate "" && grep -q "coordbench tests (fast subset)" "$work/out" && grep -q "\[12/15\]" "$work/out"; then ok "the gate has 15 steps and step 12 is the coordbench tests (#1471)"; else bad "step list: $(cat "$work/out")"; fi
+if run_gate "" && grep -q "coordbench tests (fast subset)" "$work/out" && grep -q "\[12/16\]" "$work/out"; then ok "the gate has 16 steps and step 12 is the coordbench tests (#1471)"; else bad "step list: $(cat "$work/out")"; fi
 
 # #1615: a fresh worktree has no klatch-bench binary, which the store-export tests need: the gate builds it before the runner
 run_gate ""
@@ -66,6 +66,12 @@ rl="$(grep -n "^COORDBENCH-RUNNER" "$work/log" | sed -n 1p | cut -d: -f1)"
 if [ -n "$bl" ] && [ -n "$rl" ] && [ "$bl" -lt "$rl" ]; then ok "the gate builds klatch-bench before the coordbench runner starts (#1615)"; else bad "klatch-bench build order: build line=$bl runner line=$rl: $(cat "$work/log")"; fi
 if run_gate "build -p klatch-bench"; then bad "the gate passed although the klatch-bench build failed (#1615)"; else
   if grep -q "FAILED at step 12: coordbench tests" "$work/out" && grep -q "fake failure in: build -p klatch-bench" "$work/out" && ! grep -q "stub coordbench runner" "$work/out"; then ok "a failing klatch-bench build fails the gate at step 12 and the runner does not start (#1615)"; else bad "bench build failure: $(tail -n 12 "$work/out")"; fi
+fi
+
+# #2438: the non-timing bench layers (functional and fault) are a gate step of their own, step 13; scale is the timing layer and stays manual
+if run_gate "" && grep -q "bench scenarios (functional, fault)" "$work/out" && grep -q "\[13/16\]" "$work/out" && grep -q "^run -p klatch-bench --locked -- --layer functional" "$work/log" && grep -q "^run -p klatch-bench --locked -- --layer fault" "$work/log" && ! grep -q -- "--layer scale" "$work/log"; then ok "the gate has 16 steps and step 13 runs the functional and fault bench layers, not scale (#2438)"; else bad "bench step: $(cat "$work/out") // $(cat "$work/log")"; fi
+if run_gate "--layer fault"; then bad "the gate passed although a bench layer failed (#2438)"; else
+  if grep -q "FAILED at step 13: bench scenarios" "$work/out" && ! grep -q "GATE PASSED" "$work/out"; then ok "a failing bench layer fails the gate at step 13 (#2438)"; else bad "bench failure: $(tail -n 12 "$work/out")"; fi
 fi
 
 # #1596: SIGHUP ignored on entry (nohup) is warned about at the top of the gate; a normal start prints no warning

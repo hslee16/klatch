@@ -78,7 +78,7 @@ cases=500
 log="$(mktemp "${TMPDIR:-/tmp}/klatch-gate.XXXXXX")"
 trap 'rm -f "$log"' EXIT
 
-total=15
+total=16
 n=0
 started=$SECONDS
 replay_hint() {
@@ -269,6 +269,17 @@ coordbench_tests() {
   env KLATCH_BIN="$proto/target/debug/klatch" python3 -I "${GATE_COORDBENCH_RUNNER:-experiments/coordbench/run_tests.py}"
 }
 step "coordbench tests (fast subset)" no  "$root" coordbench_tests
+
+# The bench scenarios (#2438): nothing ran them, and five failed on main after four deliberate changes, each merged with its own
+# tests green. The owner decided (2026-12-08) on a gate step, local only (CI stays light). It runs the non-timing layers,
+# functional and fault, which pass or fail on behaviour; the scale layer and the timing budgets (--budgets) stay manual
+# (CONTRIBUTING.md). The klatch binary the scenarios drive was built by the release and shell checks above; the bench
+# runs in the debug profile, the same one the gate builds.
+bench_scenarios() {
+  cargo run -p klatch-bench --locked -- --layer functional || return 1
+  cargo run -p klatch-bench --locked -- --layer fault
+}
+step "bench scenarios (functional, fault)" no "$proto" bench_scenarios
 
 # CI steps the gate did not run (#1034). Each runs here too; the two that need a tool the machine may lack skip with a message,
 # as cargo deny does. The gate refuses a dirty tree, so the dry run packages the commit; --allow-dirty is passed on only

@@ -21,7 +21,7 @@ use zeroize::Zeroizing;
 mod line_edit;
 
 /// The longest line read; a longer one is refused without being kept.
-const MAX_LINE: usize = 1024;
+pub(super) const MAX_LINE: usize = 1024;
 
 pub struct TtyPrompt;
 
@@ -380,8 +380,8 @@ impl Prompt for TtyPrompt {
     }
 
     fn line(&mut self, label: &str) -> Result<String, ProofError> {
-        let line = read_tty_line(label, true)?;
-        String::from_utf8(line.to_vec()).map_err(|_| ProofError::Wrong)
+        let line = read_tty_line(label, true).map_err(ProofError::at_a_confirmation)?;
+        String::from_utf8(line.to_vec()).map_err(|_| ProofError::Wrong.at_a_confirmation())
     }
 }
 
@@ -408,10 +408,10 @@ pub fn read_scrub_term() -> Result<Zeroizing<String>, ProofError> {
         "scrub term (typed, not shown)",
         "no scrub term was read from standard input; give it as one line on standard input (`klatch admin scrub-add NAME < term-file`) or run the command in a terminal and type it when asked",
         ProofError::Rejected(format!(
-            "the scrub term is longer than {MAX_LINE} characters; nothing was changed"
+            "the scrub term is longer than {MAX_LINE} bytes; nothing was changed"
         )),
     )
-    .map_err(|e| match e {
+    .map_err(|e| match e.at_a_scrub_prompt() {
         ProofError::Wrong => ProofError::Rejected(format!(
             "the scrub term is not UTF-8 text, or is longer than {MAX_LINE} bytes; nothing was changed"
         )),

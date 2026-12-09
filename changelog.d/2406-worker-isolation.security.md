@@ -1,0 +1,1 @@
+- `proto/scripts/team` runs each worker under an OS sandbox (macOS `sandbox-exec`, a profile per worker) with its own limited GitHub token read from `TEAM_WORKER_GH_TOKEN_FILE`; the launcher refuses to start without a sandbox tool and a mode 600 token that does not administer the repository, and `TEAM_ISOLATION=none` opts out loudly (#2406).
