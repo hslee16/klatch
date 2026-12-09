@@ -5,7 +5,7 @@
 
 use super::*;
 use clap::Subcommand;
-use klatch::domain::Verdict;
+use klatch::domain::{Verdict, body_flat};
 
 #[cfg(test)]
 mod command_tests;
@@ -124,15 +124,7 @@ fn audit_listing(t: &dyn Transport, limit: usize) -> Result<Vec<String>> {
     let mut lines: Vec<String> = page
         .rows
         .iter()
-        .map(|a| {
-            format!(
-                "{}s ago\t{}\t{}\t{}",
-                klatch::domain::secs_between(now, a.ts),
-                a.action,
-                flat(&a.target),
-                flat(&a.detail)
-            )
-        })
+        .map(|a| crate::admin::audit_line(now, a))
         .collect();
     if page.hidden > 0 {
         let action = klatch::store::FORWARDED_IGNORED_ACTION;
@@ -156,19 +148,20 @@ fn refusals(t: &dyn Transport, limit: usize) -> Result<()> {
     Ok(())
 }
 
-/// The line above a review item's text. The target room appears only for a crossing, after the label, flat.
+/// The line above a review item's text. The target room appears only for a crossing, after the label. Every text
+/// field is shown with `body_flat` (#2525), as the text below it is.
 fn review_header(i: &klatch::domain::ReviewItem) -> String {
     let into = match i.to_room.is_empty() {
         true => String::new(),
-        false => format!("\tinto room {}", flat(&i.to_room)),
+        false => format!("\tinto room {}", body_flat(&i.to_room)),
     };
     format!(
         "review {}\troom {}\tseq {}\tto {}{into}\t{}",
         i.id,
-        flat(&i.room),
+        body_flat(&i.room),
         i.seq,
-        flat(&i.to_label),
-        flat(&i.reason)
+        body_flat(&i.to_label),
+        body_flat(&i.reason)
     )
 }
 
@@ -177,7 +170,7 @@ fn review_header(i: &klatch::domain::ReviewItem) -> String {
 /// character (an escape sequence, a bell, a carriage return) as a space and every character that hides or reorders text
 /// (bidi controls, zero width and tag characters) as a \u{..} escape.
 fn review_text(i: &klatch::domain::ReviewItem) -> String {
-    klatch::domain::body_flat(&i.text)
+    body_flat(&i.text)
 }
 
 pub(crate) fn review(t: &dyn Transport, cmd: ReviewCmd) -> Result<()> {

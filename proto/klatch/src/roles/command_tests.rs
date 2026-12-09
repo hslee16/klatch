@@ -366,3 +366,59 @@ fn act_refusals_escapes_bidi_zero_width_and_tag_characters() {
         assert!(all.contains(shown), "{shown}: {all:?}");
     }
 }
+
+/// #2525: a reviewer's deny reason is another member's text, and `act audit` shows it from the audit detail.
+#[test]
+fn act_audit_escapes_hidden_characters_of_a_reviewers_deny_reason() {
+    let w = World::new("audit-text");
+    let t = w.admin_agent();
+    let human = World::human();
+    w.human
+        .admin_set_room_label(&human, "vault", "private")
+        .unwrap();
+    for member in ["alice", "rev"] {
+        w.human
+            .admin_set_clearance(&human, member, "private")
+            .unwrap();
+    }
+    w.human.admin_set_reviewer(&human, "rev", true).unwrap();
+    let alice = w.as_member("alice");
+    alice.join("vault").unwrap();
+    let seq = alice.post("vault", "the plan is blue").unwrap();
+    let id = alice.request_crossing("vault", seq.seq, "r").unwrap();
+    let why = "no a\u{202e}b\u{200b}c\u{e0041}d in C:\\x".to_string();
+    w.as_member("rev")
+        .review_verdict(id, &Verdict::Deny(why))
+        .unwrap();
+    let lines = audit_listing(&t, 20).unwrap();
+    let row = lines
+        .iter()
+        .find(|l| l.contains("\treviewer\t"))
+        .unwrap_or_else(|| panic!("{lines:#?}"));
+    for hidden in ['\u{202e}', '\u{200b}', '\u{e0041}'] {
+        assert!(!row.contains(hidden), "{row:?}");
+    }
+    assert!(
+        row.ends_with("by rev: no a\\u{202e}b\\u{200b}c\\u{e0041}d in C:\\x"),
+        "{row:?}"
+    );
+}
+
+#[test]
+fn the_review_header_escapes_hidden_characters_in_every_text_field() {
+    let planted = "a\u{202e}b\u{200b}c\u{e0041}d";
+    let mut i = item_with_text("t");
+    i.room = planted.into();
+    i.to_label = planted.into();
+    i.to_room = planted.into();
+    i.reason = planted.into();
+    let header = review_header(&i);
+    for hidden in ['\u{202e}', '\u{200b}', '\u{e0041}'] {
+        assert!(!header.contains(hidden), "{header:?}");
+    }
+    assert_eq!(
+        header.matches("a\\u{202e}b\\u{200b}c\\u{e0041}d").count(),
+        4,
+        "{header:?}"
+    );
+}
