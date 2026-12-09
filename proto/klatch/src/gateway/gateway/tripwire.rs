@@ -15,20 +15,7 @@ pub(crate) const CANARY_KIND: &str = "canary";
 pub const BREAKER_REFUSALS: usize = 5;
 pub const BREAKER_WINDOW_SECS: i64 = 300;
 
-/// The rules that mean a member ran into a safety rule, as opposed to a limit or an admin stop.
-fn is_safety_rule(rule: &str) -> bool {
-    [
-        "clearance",
-        "label",
-        "credentials",
-        "canary",
-        "member-fixed",
-        "dm-",
-    ]
-    .iter()
-    .any(|r| rule == *r || (r.ends_with('-') && rule.starts_with(r)))
-        || rule.starts_with("scrub:")
-}
+use crate::store::is_safety_rule;
 
 impl<S: Store> Gateway<S> {
     /// Plant a canary in a room: a fake credential posted by the member `canary` at the room's label. Anything that
