@@ -86,6 +86,9 @@ function requestId(line: string): string | null {
 /** What is told of a failed post: why, and the id of the request it held (null for an ack). */
 export type SendErrorHandler = (e: Error, requestId: string | null) => void;
 
+/** What is told of requests posted on a session whose stream ended: their answers cannot arrive (#2540). */
+export type SessionLostHandler = (ids: string[]) => void;
+
 /** The session a stream response opens, or the error its status or headers call for. */
 function sessionOf(res: IncomingMessage): string {
   if (res.statusCode === 401) throw new ApiError("identity.refused", "the server refused the credential");
@@ -114,6 +117,7 @@ export class HttpTransport {
   private subs = new Map<string, number>(); // room -> the from_seq to resume from
   private asked = new Map<string, { room: string; fromSeq: number }>(); // subscribes not answered yet, by request id
   private leaving = new Map<string, { room: string; before: string[] }>(); // unsubscribes not answered yet, by request id, with the ids of the room's subscribes still asked when each was sent
+  private posted = new Set<string>(); // requests the server took (202) and has not answered on the stream yet
   private rid = 0;
   private done!: (code: number) => void;
   readonly exited = new Promise<number>((resolve) => (this.done = resolve));
@@ -121,12 +125,14 @@ export class HttpTransport {
   private target: HttpTarget;
   private patience: HttpPatience;
   private onSendError: SendErrorHandler;
+  private onSessionLost: SessionLostHandler;
 
   // plain fields, not parameter properties: the tests run with Node's type stripping, which does not support them
-  constructor(target: HttpTarget, patience: HttpPatience, onSendError: SendErrorHandler) {
+  constructor(target: HttpTarget, patience: HttpPatience, onSendError: SendErrorHandler, onSessionLost: SessionLostHandler) {
     this.target = target;
     this.patience = patience;
     this.onSendError = onSendError;
+    this.onSessionLost = onSessionLost;
     this.output = new Writable({
       write: (chunk, _enc, cb) => {
         const text = String(chunk);
@@ -175,6 +181,10 @@ export class HttpTransport {
     const end = () => {
       if (this.stream !== res) return;
       this.stream = null;
+      // the new session never answers what the old one was asked: say so now, or it waits for a later line's refusal (#2540)
+      const lost = [...this.posted];
+      this.posted.clear();
+      if (lost.length > 0) this.onSessionLost(lost);
       void this.reconnect();
     };
     res.on("data", (chunk: string) => {
@@ -270,7 +280,10 @@ export class HttpTransport {
     } catch {
       return; // not JSON: the client reports it as an _error frame
     }
-    if (f?.type === "response") return this.noteAnswer(f);
+    if (f?.type === "response") {
+      this.posted.delete(f.id);
+      return this.noteAnswer(f);
+    }
     if (f?.type !== "message" || !Number.isInteger(f.seq)) return;
     if (this.subs.has(f.room)) this.subs.set(f.room, f.seq);
   }
@@ -316,7 +329,11 @@ export class HttpTransport {
     for (let attempt = 0; ; attempt++) {
       await this.awaitOpenSession();
       const status = await this.postOnce(text);
-      if (status === 202) return;
+      if (status === 202) {
+        const id = requestId(text);
+        if (id !== null && !this.closed) this.posted.add(id);
+        return;
+      }
       if (!this.inboxFullAndWorthARetry(status, attempt)) throw new Error(`the server answered ${status} to a post`);
       await sleep(50);
     }

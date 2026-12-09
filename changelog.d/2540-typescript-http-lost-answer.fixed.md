@@ -1,0 +1,1 @@
+- TypeScript client over HTTP: a request posted on a stream that then dropped now fails with `ProtocolError` when the stream ends, so the refusal of a later unreadable line is no longer given to it (#2540).
