@@ -484,6 +484,8 @@ class Client:
         instead: TypeError, never naming the value, for a room that is not text without a lone surrogate, a seq that is
         not a non-negative integer (a bool is not one), or a line over `MAX_LINE_BYTES`."""
         assert_ack_readable(room, seq)
+        if self._closed:  # over HTTP the write would still be posted on the session `close()` dropped (#2493)
+            raise ProtocolError("the session is closed")
         self._send({"type": "ack", "room": room, "seq": seq})
 
     # ---- the stream ----

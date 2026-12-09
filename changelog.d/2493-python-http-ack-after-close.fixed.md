@@ -1,0 +1,1 @@
+- Python client over HTTP: `ack()` after `close()` now raises `ProtocolError("the session is closed")` at once, as over stdio and a socket, instead of posting on the session `close()` dropped (#2493).
