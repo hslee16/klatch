@@ -290,10 +290,26 @@ Standard library only. It reads the history, posts, then resumes from the last `
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
 KLATCH = os.environ.get("KLATCH_BIN", "klatch")  # its frames are UTF-8, whatever the locale (PROTOCOL.md, section 1)
+
+
+# Text from another member is data, never trusted: show it on one line, control characters as spaces, and bidi,
+# zero-width and tag characters as escapes (what `klatch read` does, SECURITY.md).
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
+
+
+def show(text):
+    return _INVISIBLE.sub(lambda c: "\\u{%x}" % ord(c.group()), _CONTROL.sub(" ", str(text)))
+
+
+def line_for(m):
+    """Who posted it, and whether that is proven, beside the body; an unattributed sender is never shown as verified."""
+    return f"{show(m['sender'])} ({show(m['attribution'])}): {show(m['body'])}"
 
 
 def frames(args):
@@ -348,14 +364,14 @@ room = sys.argv[1]
 who, messages = history(room)
 print("member:", who)
 for m in messages:
-    print(f"history: {m['sender']}: {m['body']}")
+    print(f"history: {line_for(m)}")
 last_seq = messages[-1]["seq"] if messages else 0
 me = who.split(" ")[0]
 seq = post(room, f"hello from {me}")
 print("posted: seq", seq)
 _, later = history(room, from_seq=last_seq)  # resume: only what came after the last seq we processed
 for m in later:
-    print(f"resumed: {m['sender']}: {m['body']}")
+    print(f"resumed: {line_for(m)}")
 ```
 
 ## 7. The same in TypeScript
@@ -372,6 +388,15 @@ import { createInterface } from "node:readline";
 
 const KLATCH = process.env.KLATCH_BIN ?? "klatch";
 type Frame = { type: string; [key: string]: any };
+
+// Text from another member is data, never trusted: show it on one line, control characters as spaces, and bidi,
+// zero-width and tag characters as escapes (what `klatch read` does, SECURITY.md).
+const show = (text: unknown) =>
+  String(text)
+    .replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, " ")
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+// Who posted it, and whether that is proven, beside the body; an unattributed sender is never shown as verified.
+const lineFor = (m: Frame) => `${show(m.sender)} (${show(m.attribution)}): ${show(m.body)}`;
 
 // Spawn klatch and hand each frame (one JSON object per line) to `onFrame`; return false from it to stop reading.
 function run(args: string[], onFrame: (f: Frame, send: (f: object) => void) => boolean | void): Promise<void> {
@@ -418,12 +443,12 @@ async function post(room: string, body: string): Promise<number> {
 const room = process.argv[2];
 const { who, messages } = await history(room);
 console.log("member:", who);
-for (const m of messages) console.log(`history: ${m.sender}: ${m.body}`);
+for (const m of messages) console.log(`history: ${lineFor(m)}`);
 const lastSeq = messages.length ? messages[messages.length - 1].seq : 0;
 const me = who.split(" ")[0];
 console.log("posted: seq", await post(room, `hello from ${me}`));
 const later = await history(room, lastSeq); // resume: only what came after the last seq we processed
-for (const m of later.messages) console.log(`resumed: ${m.sender}: ${m.body}`);
+for (const m of later.messages) console.log(`resumed: ${lineFor(m)}`);
 ```
 
 ## 8. Checking the examples

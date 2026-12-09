@@ -31,9 +31,9 @@ run_example() { # run_example <label> <member> <command...>
   shift 2
   local out
   out="$(KLATCH_NAME="$member" "$@" lobby 2>&1)" || { printf '%s\n' "$out" >&2; fail "$label exited with an error"; }
-  expect "$out" "history: alice: hello from alice" "$label reads the history"
+  expect "$out" "history: alice (unattributed): hello from alice" "$label reads the history"
   expect "$out" "posted: seq" "$label posts"
-  expect "$out" "resumed: $member: hello from $member" "$label resumes and sees only its own post"
+  expect "$out" "resumed: $member (unattributed): hello from $member" "$label resumes and sees only its own post"
 }
 
 [ -f "$EX/room_bot.py" ] || fail "no $EX/room_bot.py"
