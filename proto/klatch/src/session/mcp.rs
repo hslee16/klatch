@@ -25,7 +25,8 @@ use crate::domain::budget::{
     WAIT_MAX_MESSAGES,
 };
 const DEFAULT_WAIT_SECS: i64 = 30;
-const MAX_WAIT_SECS: i64 = 55;
+/// The longest `klatch_wait` in seconds. `klatch-server https` derives the floor of `--stall-secs` from it (#2398).
+pub const MAX_WAIT_SECS: i64 = 55;
 /// The most rooms one `klatch_wait` may name: the byte and message budget is shared over them with a floor of one message and
 /// 1000 bytes each, so this keeps the floors inside the budget (#1395).
 const MAX_WAIT_ROOMS: usize = 8;

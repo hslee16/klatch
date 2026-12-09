@@ -1,0 +1,1 @@
+- `klatch-server https --stall-secs` now refuses a value under 60 seconds (the longest `klatch_wait`, 55, plus five; still never under twice the heartbeat), so the TLS bridge no longer cuts a `klatch_wait` that is quietly waiting (#2398; no schema or wire change; 2026-12-09). The floor is derived from the one `MAX_WAIT_SECS` constant, and the refusal message says why.
