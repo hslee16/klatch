@@ -445,7 +445,7 @@ cmd_ensure() {
         fresh_log="$(tail -c +"$((log_before + 1))" "$out_dir/gh-watch.log" 2>/dev/null)"
         # Only the receiver's own fixed lines count: "TIMESTAMP INFO|ALERT watcher claim NAME ..." or "... second receiver
         # refused: ...". A substring test would match free text from GitHub (a title) logged during the wait (#2534).
-        if printf '%s\n' "$fresh_log" | grep -Eq '^[^ ]+ (INFO|ALERT) (watcher claim [^ ]+ (taken|lost|not held)|second receiver refused:)'; then break; fi
+        if grep -Eq '^[^ ]+ (INFO|ALERT) (watcher claim [^ ]+ (taken|lost|not held)|second receiver refused:)' <<< "$fresh_log"; then break; fi
         i=$((i + 1)); sleep 0.1
       done ;;
     esac
