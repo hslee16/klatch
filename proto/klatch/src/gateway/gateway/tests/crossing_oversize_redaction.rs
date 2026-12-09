@@ -90,3 +90,27 @@ fn an_oversize_redaction_already_recorded_is_blocked_at_release_and_the_next_ite
     assert_eq!(told.state, "blocked");
     assert!(told.why.contains("(too-large)"), "{}", told.why);
 }
+
+#[test]
+fn an_oversize_deny_reason_is_refused_and_the_item_stays_waiting() {
+    // #2578: a reason is held whole in the queue row and the audit, so it is bounded like a post
+    let (g, first, _) = two_waiting();
+    let audits = g.admin_audit(&admin(), 50).unwrap().len();
+    for long in oversize() {
+        let e = g
+            .review_verdict(&rev(), first, &Verdict::Deny(long.clone()))
+            .expect_err("an oversize deny reason was taken");
+        assert!(
+            matches!(&e, Error::Invalid(why) if why.contains("too large") && !why.contains(&long[..64])),
+            "{e}"
+        );
+    }
+    let next = g.review_next(&rev()).unwrap().expect("it still waits");
+    assert_eq!(next.id, first);
+    assert_eq!(g.admin_audit(&admin(), 50).unwrap().len(), audits);
+    assert_eq!(g.my_crossings(&alice(), 5).unwrap()[0].state, "waiting");
+    // exactly the most a post may hold is taken
+    g.review_verdict(&rev(), first, &Verdict::Deny("y".repeat(MAX_POST_BYTES)))
+        .unwrap();
+    assert!(g.review_next(&rev()).unwrap().is_none_or(|n| n.id != first));
+}
