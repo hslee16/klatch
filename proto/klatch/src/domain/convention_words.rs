@@ -104,7 +104,7 @@ fn queue_ready(body: &str) -> bool {
 fn queue_state(body: &str, want: QueueState) -> bool {
     let q = merge_queue(
         &[msg(1, "a", "ready: #7"), msg(2, "ivy", body)],
-        &|w| w == "ivy",
+        &|m| m.sender == "ivy",
         &|_| false,
     );
     q.first().map(|e| e.state) == Some(want)
@@ -112,7 +112,7 @@ fn queue_state(body: &str, want: QueueState) -> bool {
 
 /// The halt that `body` from the integrator `ivy` shows, as its reason and PR number.
 fn halt_of(body: &str) -> Option<(HaltReason, u64)> {
-    merge_halt(&[msg(1, "ivy", body)], &|w| w == "ivy").map(|h| (h.reason, h.number))
+    merge_halt(&[msg(1, "ivy", body)], &|m| m.sender == "ivy").map(|h| (h.reason, h.number))
 }
 
 macro_rules! word {
@@ -194,7 +194,7 @@ pub static CONVENTION_WORDS: &[ConventionWord] = &[
                 msg(2, "ivy", "merged: #7"),
                 msg(3, "ivy", b),
             ],
-            &|w| w == "ivy",
+            &|m| m.sender == "ivy",
             &|_| false,
         );
         q.first().map(|e| e.state) == Some(QueueState::Reverted)

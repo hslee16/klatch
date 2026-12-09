@@ -267,12 +267,12 @@ fn arranged(entries: Vec<QueueEntry>) -> Vec<QueueEntry> {
 }
 
 /// The queue in `messages`: active entries in the order they were enqueued with their positions, then the last
-/// `QUEUE_ENDED_SHOWN` ended ones, newest first. `trusted` says which senders may post the state words (the integrator
-/// role and the human); `confirms` says which other `merged:` messages also end a PR (verified messages of credentialed
+/// `QUEUE_ENDED_SHOWN` ended ones, newest first. `trusted` says which messages may post the state words (the integrator
+/// role and the human; a credentialed integrator only with the credential, #2437); `confirms` says which other `merged:` messages also end a PR (verified messages of credentialed
 /// members, #2034 and #2338). The owner is left unset.
 pub fn merge_queue(
     messages: &[Message],
-    trusted: &dyn Fn(&str) -> bool,
+    trusted: &dyn Fn(&Message) -> bool,
     confirms: &dyn Fn(&Message) -> bool,
 ) -> Vec<QueueEntry> {
     let mut ordered: Vec<&Message> = messages.iter().collect();
@@ -285,7 +285,7 @@ pub fn merge_queue(
         if word == READY_PREFIX {
             apply_ready(&mut entries, number, m);
         } else if let Some(i) = entries.iter().position(|e| e.number == number) {
-            let vouched = trusted(&m.sender);
+            let vouched = trusted(m);
             let confirms = vouched || confirms(m);
             apply_state(
                 &mut entries,
@@ -352,12 +352,12 @@ fn halted(body: &str) -> Option<(HaltReason, u64)> {
 /// The integrator's current halt in `messages`, if any: the newest `halted:` word from a trusted sender that no later
 /// trusted state word (`integrating:`, `checking:`, `merged:`, `dropped:`, `reverted:`) has followed, since those
 /// words mean the integrator is running again.
-pub fn merge_halt(messages: &[Message], trusted: &dyn Fn(&str) -> bool) -> Option<Halt> {
+pub fn merge_halt(messages: &[Message], trusted: &dyn Fn(&Message) -> bool) -> Option<Halt> {
     let mut ordered: Vec<&Message> = messages.iter().collect();
     ordered.sort_by_key(|m| m.seq);
     let mut halt = None;
     for m in ordered {
-        if !trusted(&m.sender) {
+        if !trusted(m) {
             continue;
         }
         if let Some((reason, number)) = halted(&m.body) {
