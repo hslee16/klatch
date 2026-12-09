@@ -187,3 +187,39 @@ fn a_restore_is_refused_when_every_name_for_a_kept_copy_is_taken() {
     assert_eq!(std::fs::read(f.kept("")).unwrap(), b"1");
     assert!(!sidecar(&f.db, ".restoring").exists());
 }
+
+/// The copy's contents are on disk before it takes the store's name, and the name is flushed after (#2568).
+#[test]
+fn the_copy_is_flushed_before_the_rename_and_the_directory_after() {
+    for onto_nothing in [false, true] {
+        let f = fixture(if onto_nothing {
+            "flush-nothing"
+        } else {
+            "flush"
+        });
+        if onto_nothing {
+            std::fs::remove_file(&f.db).unwrap();
+        }
+        let restoring = sidecar(&f.db, ".restoring");
+        synced::clear();
+        before_swap::set(move || {
+            assert!(
+                synced::files().contains(&restoring),
+                "the copy was not flushed before the rename: {:?}",
+                synced::files()
+            );
+            assert_eq!(synced::dirs(), 1, "names flushed before the swap only once");
+        });
+        if onto_nothing {
+            restore_backup_onto_nothing(&f.db, &f.backup, &key(), &|| Ok(()), &|| {}, &|| Ok(()))
+                .unwrap();
+        } else {
+            f.restore().unwrap();
+        }
+        assert!(
+            synced::dirs() >= 2,
+            "the directory was not flushed after the rename"
+        );
+        assert_eq!(bodies_at(&f.db), ["before"]);
+    }
+}
