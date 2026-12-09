@@ -90,13 +90,20 @@ fn percent(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The character a reference stands for (`&#73;`, `&#x49;`, and the five of XML plus the no-break space), and the
-/// number of bytes it took, when `rest` starts with one.
-fn reference(rest: &str) -> Option<(char, usize)> {
-    let body = rest.strip_prefix('&')?;
-    let end = body.find(';').filter(|e| *e <= 10)?;
-    let name = &body[..end];
-    let c = if let Some(num) = name.strip_prefix('#') {
+/// The longest entity name (the text between `&` and `;`) that can stand for a character, in bytes.
+const MAX_NAME: usize = 10;
+
+/// The bytes of `body` (the text after an `&`) in which a closing `;` can still make a reference: the name and the `;`
+/// itself. Looking past it would scan the whole remaining text once per `&`, which is quadratic (#2360). Works on
+/// bytes, so it never cuts a character in two.
+pub(super) fn window(body: &str) -> &[u8] {
+    let bytes = body.as_bytes();
+    &bytes[..bytes.len().min(MAX_NAME + 1)]
+}
+
+/// The character an entity name (`#73`, `#x49`, `amp`) stands for.
+pub(super) fn named(name: &str) -> Option<char> {
+    Some(if let Some(num) = name.strip_prefix('#') {
         let code = match num.strip_prefix(['x', 'X']) {
             Some(h)
                 if !h.is_empty() && h.len() <= 6 && h.bytes().all(|b| b.is_ascii_hexdigit()) =>
@@ -122,12 +129,20 @@ fn reference(rest: &str) -> Option<(char, usize)> {
             "nbsp" => ' ',
             _ => return None,
         }
-    };
-    Some((c, end + 2))
+    })
+}
+
+/// The character a reference stands for (`&#73;`, `&#x49;`, and the five of XML plus the no-break space), and the
+/// number of bytes it took, when `rest` starts with one.
+fn reference(rest: &str) -> Option<(char, usize)> {
+    let body = rest.strip_prefix('&')?;
+    let end = window(body).iter().position(|b| *b == b';')?;
+    // `;` is ASCII, so `end` is a character boundary.
+    Some((named(&body[..end])?, end + 2))
 }
 
 /// HTML character references as the characters they stand for.
-fn entities(text: &str) -> String {
+pub(super) fn entities(text: &str) -> String {
     if !text.contains('&') {
         return text.to_string();
     }
