@@ -1,0 +1,1 @@
+- Finding the scope of a directory no longer blocks on a `.git` or `commondir` that is a FIFO, and no longer reads one without a limit: both are opened without blocking, must be regular files, and are refused above 4 KiB (a refused `commondir` falls back to the git directory itself) (#2393).
