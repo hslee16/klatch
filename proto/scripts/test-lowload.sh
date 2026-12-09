@@ -6,7 +6,7 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 lib="$here/lowload.sh"
 work="$(mktemp -d "${TMPDIR:-/tmp}/klatch-lowload-test.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
+trap 'kill -9 "${pid_a:-0}" "${pid_t:-0}" 2> /dev/null; rm -rf "$work"' EXIT
 fails=0
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fails=$((fails + 1)); }
@@ -39,6 +39,88 @@ got="$(KLATCH_FULL_SPEED=1 bash -c 'source "$1"; lowload_apply; echo "nice=$(ps 
 if [ "$got" = "nice=$base_nice jobs=unset threads=unset" ]; then ok "KLATCH_FULL_SPEED=1 changes nothing: same nice, no jobs cap, no thread cap"; else bad "full speed: [$got] (base nice $base_nice)"; fi
 got="$(KLATCH_FULL_SPEED=1 bash -c 'source "$1"; lowload_run sh -c "ps -o nice= -p \$\$ | tr -d \" \""' _ "$lib")"
 if [ "$got" = "$base_nice" ]; then ok "KLATCH_FULL_SPEED=1 makes lowload_run run the command as it is"; else bad "full speed run: [$got]"; fi
+
+# --- part 2: the cross-process heavy-run lock ---
+# holder LOCKDIR NAME: a child bash that takes the lock, writes NAME.held, then waits on the fifo NAME.release (or a signal)
+fifo_dir="$work/fifos"; mkdir -p "$fifo_dir"
+start_holder() { # name, extra env assignments...
+  local name="$1"; shift
+  mkfifo "$fifo_dir/$name.release"
+  env "$@" KLATCH_HEAVY_LOCK_DIR="$work/lock.d" bash -c '
+    source "$1"; lowload_lock_trap
+    lowload_lock_acquire "holder $2" || exit 9
+    : > "$3/$2.held"
+    ( read -r _ < "$3/$2.release" ) &
+    wait $!
+  ' _ "$lib" "$name" "$fifo_dir" > "$work/$name.out" 2>&1 &
+  eval "pid_$name=$!"
+  local i=0
+  while [ ! -e "$fifo_dir/$name.held" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+}
+release_holder() { printf 'go\n' > "$fifo_dir/$1.release"; }
+rm -rf "$work/lock.d"
+start_holder a
+if [ -d "$work/lock.d" ] && [ "$(cat "$work/lock.d/pid")" = "$pid_a" ]; then ok "the holder takes the lock and records its pid"; else bad "lock not taken: $(cat "$work/a.out" 2>&1) pid=$pid_a"; fi
+t0=$SECONDS
+out="$(KLATCH_HEAVY_WAIT_SECS=2 KLATCH_HEAVY_POLL_SECS=0.2 sub 'lowload_lock_acquire "second"' 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ] && [ $((SECONDS - t0)) -le 6 ]; then ok "a second runner does not get the lock while the first holds it, and gives up after the bounded wait"; else bad "second runner rc=$rc after $((SECONDS - t0))s: $out"; fi
+if grep -q "pid $pid_a" <<< "$out" && grep -Eq "since [0-9]{2}:[0-9]{2}:[0-9]{2}" <<< "$out" && grep -q "holder a" <<< "$out" && grep -q "nothing was killed" <<< "$out" && grep -q "KLATCH_FULL_SPEED=1" <<< "$out"; then ok "the failure says who holds the lock and since when, that nothing was killed, and how to skip the wait"; else bad "wait message: $out"; fi
+if [ "$(grep -c 'waiting for the heavy-run lock' <<< "$out")" -eq 1 ]; then ok "the wait prints one status line, not one per poll"; else bad "status lines: $out"; fi
+if kill -0 "$pid_a" 2> /dev/null; then ok "the holder was never killed by the runner that gave up"; else bad "the holder died"; fi
+# a runner that waits gets the lock when the holder lets go
+( KLATCH_HEAVY_WAIT_SECS=20 KLATCH_HEAVY_POLL_SECS=0.2 sub 'lowload_lock_trap; lowload_lock_acquire "waiter" && echo got-it' > "$work/waiter.out" 2>&1 ) &
+waiter=$!
+release_holder a
+wait "$pid_a" 2> /dev/null
+wait "$waiter"
+if grep -q got-it "$work/waiter.out"; then ok "a waiting runner takes the lock once the holder is done"; else bad "waiter: $(cat "$work/waiter.out")"; fi
+if [ ! -e "$work/lock.d" ]; then ok "the lock is gone after the holder and the waiter finish"; else bad "lock left behind: $(ls "$work/lock.d")"; fi
+
+# a lock left by a process that is gone is taken over, and says so
+mkdir -p "$work/lock.d"; sh -c 'exit 0' & dead=$!; wait "$dead"
+printf '%s\n' "$dead" > "$work/lock.d/pid"; printf 'pid=%s since=01:02:03 label=old\n' "$dead" > "$work/lock.d/info"
+out="$(KLATCH_HEAVY_WAIT_SECS=5 sub 'lowload_lock_acquire "taker" && cat "$KLATCH_HEAVY_LOCK_DIR/pid"' 2>&1)"
+if grep -q "stale" <<< "$out" && grep -Eq "pid $dead" <<< "$out"; then ok "a lock whose holder is gone is taken over, and the takeover is reported"; else bad "stale takeover: $out"; fi
+# a lock with no pid file that is older than a few seconds is stale too; a fresh one is not
+rm -rf "$work/lock.d"; mkdir "$work/lock.d"; touch -t 200001010000 "$work/lock.d"
+if KLATCH_HEAVY_WAIT_SECS=5 sub 'lowload_lock_acquire x' > /dev/null 2>&1; then ok "an old lock directory with no pid file is taken over"; else bad "old pidless lock not taken"; fi
+rm -rf "$work/lock.d"; mkdir "$work/lock.d"
+if KLATCH_HEAVY_WAIT_SECS=1 KLATCH_HEAVY_POLL_SECS=0.2 sub 'lowload_lock_acquire x' > /dev/null 2>&1; then bad "a lock directory that was just made was taken over"; else ok "a lock directory that was just made, with no pid file yet, counts as held"; fi
+rm -rf "$work/lock.d"
+
+# the trap releases the lock on normal exit, on SIGTERM and on SIGHUP
+# (SIGINT is not tested by signal: a background job starts with SIGINT ignored; the trap is the same one)
+for how in exit TERM HUP; do
+  rm -rf "$work/lock.d" "$fifo_dir"/*; start_holder t
+  if [ ! -d "$work/lock.d" ]; then bad "release on $how: holder did not take the lock"; continue; fi
+  if [ "$how" = exit ]; then release_holder t; else kill -"$how" "$pid_t"; fi
+  wait "$pid_t" 2> /dev/null
+  [ "$how" = exit ] || release_holder t # frees the reader the holder left behind
+  if [ ! -e "$work/lock.d" ]; then ok "the lock is released when the holder ends by $how"; else bad "lock left after $how"; fi
+done
+
+# a child of the holder (a nested gate) shares the lock instead of waiting on its parent
+rm -rf "$work/lock.d" "$fifo_dir"/*
+cat > "$work/child.sh" <<'CHILD'
+source "$1"
+lowload_lock_acquire child && echo child-ok
+lowload_lock_release
+CHILD
+got="$(KLATCH_HEAVY_WAIT_SECS=2 sub 'lowload_lock_trap; lowload_lock_acquire parent && bash '"$work"'/child.sh '"$lib"'; [ -d "$KLATCH_HEAVY_LOCK_DIR" ] && echo still-held' 2>&1)"
+if grep -q child-ok <<< "$got" && grep -q still-held <<< "$got"; then ok "a child process of the holder passes through, and its release leaves the parent's lock in place"; else bad "reentrancy: $got"; fi
+
+# the off switch: no lock is taken, and a held lock is not waited on or touched
+rm -rf "$work/lock.d" "$fifo_dir"/*; start_holder a
+t0=$SECONDS
+out="$(KLATCH_FULL_SPEED=1 KLATCH_HEAVY_WAIT_SECS=30 KLATCH_HEAVY_LOCK_DIR="$work/lock.d" bash -c 'source "$1"; lowload_lock_acquire full && echo skipped; lowload_lock_release' _ "$lib" 2>&1)"
+if grep -q skipped <<< "$out" && [ $((SECONDS - t0)) -le 3 ] && [ "$(cat "$work/lock.d/pid")" = "$pid_a" ]; then ok "KLATCH_FULL_SPEED=1 skips the lock: no wait, and another runner's lock is left alone"; else bad "full speed lock: $out"; fi
+release_holder a; wait "$pid_a" 2> /dev/null
+
+# proto/scripts/heavy: a whole-lib run under the lock
+rm -rf "$work/lock.d"
+out="$(KLATCH_HEAVY_LOCK_DIR="$work/lock.d" "$here/heavy" sh -c 'test -d "$KLATCH_HEAVY_LOCK_DIR" && echo locked-while-running; exit 7' 2>&1)"; rc=$?
+if [ "$rc" -eq 7 ] && grep -q locked-while-running <<< "$out" && [ ! -e "$work/lock.d" ]; then ok "heavy runs the command under the lock, returns its exit status and releases the lock"; else bad "heavy: rc=$rc out=$out"; fi
+if KLATCH_HEAVY_LOCK_DIR="$work/lock.d" "$here/heavy" > /dev/null 2>&1; then bad "heavy without a command succeeded"; else ok "heavy without a command is a usage error"; fi
 
 # CI runs cargo directly, never the gate or this helper
 if ! grep -rEq 'lowload|scripts/gate' "$here/../../.github/workflows"; then ok "no CI workflow uses the helper or the gate, so CI is unchanged"; else bad "a workflow references lowload or the gate"; fi

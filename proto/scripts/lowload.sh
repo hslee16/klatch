@@ -6,12 +6,23 @@
 #   lowload_apply        lower this shell's priority (nice +10), default CARGO_BUILD_JOBS to a third of the cores (2 to 6), and set
 #                        LOWLOAD_TEST_THREADS to half the cores (at least 2) for the caller to pass to `cargo test` and nextest
 #   lowload_run CMD...   run an external command at nice +10 (unless lowload_apply already did)
+#   lowload_lock_acquire LABEL   take the machine-wide heavy-run lock, waiting for its holder up to KLATCH_HEAVY_WAIT_SECS (default
+#                        1200); returns 1 with a clear message when the wait runs out. Never kills the holder.
+#   lowload_lock_trap [CMD]      release the lock (after running CMD) when this shell ends by exit, INT, TERM or HUP
+#   lowload_lock_release         release it now (only if this shell took it)
 #
 # Knobs (all optional):
 #   KLATCH_FULL_SPEED=1       every function below does nothing: today's behaviour, exactly
 #   CARGO_BUILD_JOBS          kept when set
 #   KLATCH_TEST_THREADS       the test thread cap, instead of half the cores
 #   KLATCH_LOWLOAD_CORES      pretend the machine has this many cores (tests)
+#   KLATCH_HEAVY_WAIT_SECS    how long to wait for the lock (default 1200)
+#   KLATCH_HEAVY_POLL_SECS    how often to look at it (default 5)
+#   KLATCH_HEAVY_LOCK_DIR     the lock directory (default /tmp/klatch-heavy-<uid>.lock.d, the same for every worktree and shell)
+#
+# The lock is a directory made with mkdir, which is atomic (macOS has no flock). It holds `pid` (the holder) and `info` (who and
+# since when). A holder that is gone (kill -0 fails) leaves a stale lock, which the next runner takes over. A child of the holder,
+# such as a gate started by test-scripts.sh, sees KLATCH_HEAVY_LOCK_HOLDER and passes through instead of waiting on its parent.
 
 # lowload_cores: the number of cores
 lowload_cores() {
@@ -25,7 +36,8 @@ lowload_off() { [ "${KLATCH_FULL_SPEED:-}" = 1 ]; }
 
 # lowload_apply: see the header
 lowload_apply() {
-  lowload_off && return 0
+  # at full speed a cap inherited from a parent that did not run at full speed is dropped too
+  if lowload_off; then unset LOWLOAD_TEST_THREADS; return 0; fi
   local cores cur jobs threads
   cores="$(lowload_cores)"
   if [ "${LOWLOAD_NICED:-}" != 1 ]; then
@@ -54,4 +66,92 @@ lowload_apply() {
 # lowload_run CMD...: an external command at nice +10 (a shell function cannot be started by nice: call lowload_apply instead)
 lowload_run() {
   if lowload_off || [ "${LOWLOAD_NICED:-}" = 1 ]; then "$@"; else nice -n 10 "$@"; fi
+}
+
+lowload_lock_dir() { echo "${KLATCH_HEAVY_LOCK_DIR:-/tmp/klatch-heavy-$(id -u).lock.d}"; }
+
+# lowload_lock_owned: this shell took the lock and it is still ours
+lowload_lock_owned() {
+  [ "${LOWLOAD_LOCK_TAKEN:-}" = "$$" ] && [ "$(cat "$(lowload_lock_dir)/pid" 2> /dev/null)" = "$$" ]
+}
+
+# lowload_lock_describe DIR: "pid N (LABEL) since HH:MM:SS", from the files the holder wrote
+lowload_lock_describe() {
+  local d="$1" pid info label since
+  pid="$(cat "$d/pid" 2> /dev/null)"
+  info="$(cat "$d/info" 2> /dev/null)"
+  label="${info#*label=}"; [ "$label" = "$info" ] && label="unknown"
+  since="${info#*since=}"; since="${since%% *}"; [ "$since" = "$info" ] && since="unknown"
+  echo "pid ${pid:-unknown} ($label) since $since"
+}
+
+# lowload_lock_stale DIR: the holder is gone (or the lock never got a pid and is over 10 seconds old)
+lowload_lock_stale() {
+  local d="$1" pid age
+  pid="$(cat "$d/pid" 2> /dev/null)"
+  case "$pid" in
+    '')
+      # between mkdir and the pid write a lock is young; an old one without a pid was abandoned
+      age=$(($(date +%s) - $(stat -f %m "$d" 2> /dev/null || stat -c %Y "$d" 2> /dev/null || date +%s)))
+      [ "$age" -gt 10 ]
+      ;;
+    *[!0-9]*) return 0 ;;
+    *) ! kill -0 "$pid" 2> /dev/null ;;
+  esac
+}
+
+# lowload_lock_acquire LABEL
+lowload_lock_acquire() {
+  lowload_off && return 0
+  local label="${1:-heavy run}" d wait_s poll waited=0 said=0 moved began=$SECONDS
+  d="$(lowload_lock_dir)"
+  wait_s="${KLATCH_HEAVY_WAIT_SECS:-1200}"; poll="${KLATCH_HEAVY_POLL_SECS:-5}"
+  case "$wait_s" in '' | *[!0-9]*) echo "lowload: KLATCH_HEAVY_WAIT_SECS must be a whole number of seconds" >&2; return 1 ;; esac
+  # a child of the holder shares its lock
+  if [ -n "${KLATCH_HEAVY_LOCK_HOLDER:-}" ] && [ "$(cat "$d/pid" 2> /dev/null)" = "$KLATCH_HEAVY_LOCK_HOLDER" ] \
+    && kill -0 "$KLATCH_HEAVY_LOCK_HOLDER" 2> /dev/null; then
+    return 0
+  fi
+  while :; do
+    if mkdir "$d" 2> /dev/null; then
+      printf '%s\n' "$$" > "$d/pid"
+      printf 'pid=%s since=%s epoch=%s cwd=%s label=%s\n' "$$" "$(date +%H:%M:%S)" "$(date +%s)" "$PWD" "$label" > "$d/info"
+      LOWLOAD_LOCK_TAKEN="$$"
+      KLATCH_HEAVY_LOCK_HOLDER="$$"
+      export KLATCH_HEAVY_LOCK_HOLDER
+      return 0
+    fi
+    if lowload_lock_stale "$d"; then
+      echo "lowload: taking over a stale heavy-run lock: $(lowload_lock_describe "$d") is gone" >&2
+      # rename first (atomic, so one taker wins), then delete the renamed copy
+      moved="$d.stale.$$"
+      mv "$d" "$moved" 2> /dev/null && rm -rf "$moved"
+      continue
+    fi
+    if [ "$said" -eq 0 ]; then
+      echo "lowload: waiting for the heavy-run lock held by $(lowload_lock_describe "$d"); waiting up to ${wait_s}s (KLATCH_HEAVY_WAIT_SECS), KLATCH_FULL_SPEED=1 skips it" >&2
+      said=1
+    fi
+    if [ "$waited" -ge "$wait_s" ]; then
+      echo "lowload: gave up after ${wait_s}s: the heavy-run lock is still held by $(lowload_lock_describe "$d"); nothing was killed. Wait for it, raise KLATCH_HEAVY_WAIT_SECS, or run with KLATCH_FULL_SPEED=1 to skip the lock" >&2
+      return 1
+    fi
+    sleep "$poll"
+    waited=$((SECONDS - began))
+  done
+}
+
+# lowload_lock_release
+lowload_lock_release() {
+  if lowload_lock_owned; then rm -rf "$(lowload_lock_dir)"; LOWLOAD_LOCK_TAKEN=""; fi
+  return 0
+}
+
+# lowload_lock_trap [CMD]: release on every way out; INT, TERM and HUP become an exit so the EXIT trap runs
+lowload_lock_trap() {
+  # shellcheck disable=SC2064
+  trap "${1:+$1; }lowload_lock_release" EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
 }

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Run one heavy command (a whole-lib `cargo test`, a build) under the same low-priority settings and the same machine-wide
+# lock as the gate (#2629), so it does not run on top of another builder's gate:
+#
+#   proto/scripts/heavy cargo test -p klatch --lib
+#
+# It waits for the lock (KLATCH_HEAVY_WAIT_SECS, default 1200), never kills the holder, runs the command at nice +10 with
+# CARGO_BUILD_JOBS capped, and exits with the command's status. KLATCH_FULL_SPEED=1 runs the command as it is. See lowload.sh.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=proto/scripts/lowload.sh
+. "$here/lowload.sh"
+[ "$#" -gt 0 ] || { echo "Usage: proto/scripts/heavy COMMAND [ARGS...]" >&2; exit 2; }
+lowload_apply
+lowload_lock_trap
+lowload_lock_acquire "$*" || exit 1
+"$@"

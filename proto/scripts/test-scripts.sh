@@ -6,8 +6,13 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 gate="$here/gate"
+# #2629: this script runs the gate many times; take the heavy-run lock once (the nested gates pass through) and run at a low priority
+# shellcheck source=proto/scripts/lowload.sh
+. "$here/lowload.sh"
+lowload_apply
 work="$(mktemp -d "${TMPDIR:-/tmp}/klatch-gate-test.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
+lowload_lock_trap 'rm -rf "$work"'
+lowload_lock_acquire "test-scripts.sh in $here" || exit 1
 fails=0
 ok() { printf '  ok    %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
@@ -54,10 +59,23 @@ if run_gate "--test properties"; then bad "the gate passed although a property f
 fi
 
 # #2629: the gate caps test threads and cargo jobs by default; KLATCH_FULL_SPEED=1 restores the plain commands
-run_gate "--test properties" > /dev/null
+KLATCH_FULL_SPEED=0 run_gate "--test properties" > /dev/null
 if grep -q "nextest run --workspace --locked --test-threads [0-9]" "$work/log" && grep -q "test --workspace --doc --locked -- --test-threads=[0-9]" "$work/log" && grep -q -- "--test crypto -- --test-threads=[0-9]" "$work/log"; then ok "the gate passes a test thread cap to nextest, the doctests and the property tests (#2629)"; else bad "thread cap missing: $(cat "$work/log")"; fi
 KLATCH_FULL_SPEED=1 run_gate "--test properties" > /dev/null
 if ! grep -q -- "--test-threads" "$work/log" && grep -q "^nextest run --workspace --locked | " "$work/log"; then ok "KLATCH_FULL_SPEED=1 runs the gate's cargo commands without a thread cap (#2629)"; else bad "full speed log: $(cat "$work/log")"; fi
+
+# #2629: a gate waits for the heavy-run lock another process holds, never kills it, and fails clearly instead of hanging; it
+# releases its own lock when it ends. (The lock this script holds is hidden from these runs so the gate takes its own.)
+/bin/sleep 60 & holder=$!
+mkdir -p "$work/gate.lock.d"; printf '%s\n' "$holder" > "$work/gate.lock.d/pid"; printf 'pid=%s since=01:02:03 label=another gate\n' "$holder" > "$work/gate.lock.d/info"
+if ( unset KLATCH_HEAVY_LOCK_HOLDER; KLATCH_FULL_SPEED=0 KLATCH_HEAVY_LOCK_DIR="$work/gate.lock.d" KLATCH_HEAVY_WAIT_SECS=1 KLATCH_HEAVY_POLL_SECS=0.2 run_gate "" ); then bad "the gate ran although another process holds the heavy-run lock (#2629)"; else
+  if grep -q "held by pid $holder" "$work/out" && grep -q "nothing was killed" "$work/out" && [ ! -s "$work/log" ] && kill -0 "$holder" 2> /dev/null; then ok "a gate gives up with a clear message while another process holds the lock, runs nothing and kills nobody (#2629)"; else bad "gate lock wait: $(cat "$work/out") // $(cat "$work/log")"; fi
+fi
+kill -9 "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
+if ( unset KLATCH_HEAVY_LOCK_HOLDER; KLATCH_FULL_SPEED=0 KLATCH_HEAVY_LOCK_DIR="$work/gate.lock.d" run_gate "--test properties" ); then bad "setup: the gate should have failed at the properties step"; fi
+if grep -q "stale" "$work/out" && grep -q "FAILED at step" "$work/out" && [ ! -e "$work/gate.lock.d" ]; then ok "a gate takes over a lock whose holder is gone, and releases it when it fails (#2629)"; else bad "gate stale lock: $(cat "$work/out"); lock: $(ls "$work/gate.lock.d" 2>&1)"; fi
+( unset KLATCH_HEAVY_LOCK_HOLDER; KLATCH_FULL_SPEED=0 KLATCH_HEAVY_LOCK_DIR="$work/gate.lock.d" run_gate "--test properties" ) > /dev/null
+[ ! -e "$work/gate.lock.d" ] && ok "the lock is not left behind after a gate that passes through every step up to a failure (#2629)" || bad "lock left after second run"
 
 # #1471: the coordbench tests are a gate step of their own; a failing runner fails the gate there, a passing one lets it pass
 if GATE_COORDBENCH_RUNNER="$work/cb-bad.py" run_gate ""; then bad "the gate passed although the coordbench runner failed"; else

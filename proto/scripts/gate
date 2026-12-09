@@ -87,7 +87,11 @@ export HEGEL_SEED="${HEGEL_SEED:-$((16#$sha))}"
 cases=500
 [ "$long" -eq 1 ] && cases=5000
 log="$(mktemp "${TMPDIR:-/tmp}/klatch-gate.XXXXXX")"
-trap 'rm -f "$log"' EXIT
+# #2629: one gate at a time on this machine (across worktrees): wait for the lock, never kill its holder, give up with a clear
+# message after KLATCH_HEAVY_WAIT_SECS (default 1200). The lock is released on exit and on INT, TERM and HUP. A gate started by
+# another script that holds the lock (test-scripts.sh) passes through. KLATCH_FULL_SPEED=1 skips it.
+lowload_lock_trap 'rm -f "$log"'
+lowload_lock_acquire "gate in $root" || exit 1
 
 total=16
 n=0
@@ -265,7 +269,7 @@ repo_checks() {
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/check-integration-examples.sh \
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/launcher-demo.sh \
     && { ! command -v actionlint > /dev/null 2>&1 || check actionlint; } \
-    && { ! command -v shellcheck > /dev/null 2>&1 || check shellcheck install/*.sh release/*.sh clients/recipes/*.sh experiments/gates/check-binary.sh experiments/gates/test-check-binary.sh experiments/variance/test-repeat.sh experiments/dm-adoption/run.sh experiments/dm-adoption/test-dm-adoption.sh proto/scripts/gate proto/scripts/lowload.sh proto/scripts/test-lowload.sh proto/scripts/install-git-hook proto/scripts/test-scripts.sh proto/scripts/team proto/scripts/test-team.sh proto/scripts/pr-sweep proto/scripts/test-sweep.sh proto/scripts/gh-watch proto/scripts/test-gh-watch.sh proto/scripts/test-codescene-components.sh proto/scripts/test-merge-union.sh proto/scripts/authz-audit proto/scripts/fmt-after-merge proto/scripts/test-fmt-after-merge.sh proto/scripts/quint-check proto/scripts/shuttle proto/scripts/integrator proto/scripts/test-integrator.sh proto/scripts/test-integrator-shadow.sh proto/scripts/ask-supervisor proto/scripts/test-ask-supervisor.sh proto/scripts/gh-watch-supervise proto/scripts/test-gh-watch-supervise.sh proto/scripts/test-coordinator-check.sh proto/scripts/test-dogfood-report.sh proto/scripts/codex-live-check proto/scripts/test-codex-live-check.sh proto/scripts/status-room-plan proto/scripts/test-status-room-plan.sh proto/scripts/project-history proto/scripts/test-project-history.sh; }
+    && { ! command -v shellcheck > /dev/null 2>&1 || check shellcheck install/*.sh release/*.sh clients/recipes/*.sh experiments/gates/check-binary.sh experiments/gates/test-check-binary.sh experiments/variance/test-repeat.sh experiments/dm-adoption/run.sh experiments/dm-adoption/test-dm-adoption.sh proto/scripts/gate proto/scripts/lowload.sh proto/scripts/heavy proto/scripts/test-lowload.sh proto/scripts/install-git-hook proto/scripts/test-scripts.sh proto/scripts/team proto/scripts/test-team.sh proto/scripts/pr-sweep proto/scripts/test-sweep.sh proto/scripts/gh-watch proto/scripts/test-gh-watch.sh proto/scripts/test-codescene-components.sh proto/scripts/test-merge-union.sh proto/scripts/authz-audit proto/scripts/fmt-after-merge proto/scripts/test-fmt-after-merge.sh proto/scripts/quint-check proto/scripts/shuttle proto/scripts/integrator proto/scripts/test-integrator.sh proto/scripts/test-integrator-shadow.sh proto/scripts/ask-supervisor proto/scripts/test-ask-supervisor.sh proto/scripts/gh-watch-supervise proto/scripts/test-gh-watch-supervise.sh proto/scripts/test-coordinator-check.sh proto/scripts/test-dogfood-report.sh proto/scripts/codex-live-check proto/scripts/test-codex-live-check.sh proto/scripts/status-room-plan proto/scripts/test-status-room-plan.sh proto/scripts/project-history proto/scripts/test-project-history.sh; }
 }
 step "release and shell checks"     no    "$root" repo_checks
 
