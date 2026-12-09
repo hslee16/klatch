@@ -128,6 +128,10 @@ pub struct Client {
     caught_up: Option<u64>,
     /// Rooms subscribed whose `caught_up` has not arrived.
     replaying: HashSet<String>,
+    /// Rooms whose stream a refusal naming them ended, until the caller subscribes or unsubscribes again (#2468).
+    ended: std::collections::BTreeSet<String>,
+    /// Those of `ended` that were still replaying: they never caught up, so `collect` reports no `caught_up`.
+    ended_replaying: HashSet<String>,
 }
 
 /// The reader thread's body: decode each line of the session's output and send it, then send `None` once at the end.
@@ -241,6 +245,8 @@ impl Client {
             refusals: Vec::new(),
             pending: Vec::new(),
             caught_up: None,
+            ended: std::collections::BTreeSet::new(),
+            ended_replaying: HashSet::new(),
             replaying: HashSet::new(),
         };
         c.hello()?;
@@ -319,7 +325,17 @@ impl Client {
                 self.replaying.remove(&room);
                 self.caught_up = Some(seq);
             }
-            ServerFrame::Refusal { rule, reason, .. } => self.refusals.push((rule, reason)),
+            ServerFrame::Refusal {
+                room, rule, reason, ..
+            } => {
+                if let Some(room) = room {
+                    if self.replaying.remove(&room) {
+                        self.ended_replaying.insert(room.clone());
+                    }
+                    self.ended.insert(room);
+                }
+                self.refusals.push((rule, reason));
+            }
             _ => {}
         }
     }
@@ -395,13 +411,27 @@ impl Client {
         }
         Ok(Collected {
             messages: std::mem::take(&mut self.pending),
-            caught_up: self.caught_up.filter(|_| self.replaying.is_empty()),
+            caught_up: self
+                .caught_up
+                .filter(|_| self.replaying.is_empty() && self.ended_replaying.is_empty()),
         })
+    }
+
+    /// The rooms whose stream the gateway ended with a refusal naming them (#2468), until the caller subscribes or
+    /// unsubscribes that room again. `collect` stops waiting for them and reports no `caught_up` while one never caught up.
+    pub fn ended_rooms(&self) -> Vec<String> {
+        self.ended.iter().cloned().collect()
+    }
+
+    fn forget_ended(&mut self, room: &str) {
+        self.ended.remove(room);
+        self.ended_replaying.remove(room);
     }
 
     /// Whether `collect` should keep waiting for the replays to finish before `end`.
     fn still_waiting_for_caught_up(&self, until_caught_up: bool, end: Instant) -> bool {
-        let unfinished = !self.replaying.is_empty() || self.caught_up.is_none();
+        let unfinished = !self.replaying.is_empty()
+            || (self.caught_up.is_none() && self.ended_replaying.is_empty());
         until_caught_up && unfinished && Instant::now() < end
     }
 
@@ -580,5 +610,56 @@ mod caught_up_tests {
         c.collect(true, WAIT).unwrap();
         assert!(c.subscribe("no", 0).is_err());
         assert_eq!(c.collect(true, WAIT).unwrap().caught_up, Some(7));
+    }
+
+    fn dropped(room: &str) -> String {
+        format!(
+            r#"{{"v":1,"type":"refusal","room":"{room}","rule":"stream.backend","reason":"store failed"}}"#
+        )
+    }
+
+    #[test]
+    fn a_room_whose_stream_was_refused_before_caught_up_is_not_waited_for_and_is_reported() {
+        let mut c = scripted(&[ok(1), ok(2), caught("a", 7), dropped("b")]);
+        c.subscribe("a", 0).unwrap();
+        c.subscribe("b", 0).unwrap();
+        let started = Instant::now();
+        let got = c.collect(true, WAIT).unwrap();
+        assert!(started.elapsed() < WAIT, "the wait ended with the refusal");
+        assert_eq!(got.caught_up, None, "a room never caught up");
+        assert_eq!(c.ended_rooms(), vec!["b".to_string()]);
+    }
+
+    #[test]
+    fn a_refusal_without_a_room_ends_no_wait() {
+        let refusal = r#"{"v":1,"type":"refusal","rule":"stream.backend","reason":"x"}"#;
+        let mut c = scripted(&[ok(1), refusal.to_string(), caught("a", 7)]);
+        c.subscribe("a", 0).unwrap();
+        assert_eq!(c.collect(true, WAIT).unwrap().caught_up, Some(7));
+        assert!(c.ended_rooms().is_empty());
+    }
+
+    #[test]
+    fn subscribing_or_unsubscribing_a_room_clears_its_ended_mark() {
+        let mut c = scripted(&[
+            ok(1),
+            dropped("b"),
+            ok(2),
+            caught("b", 4),
+            ok(3),
+            dropped("c"),
+            ok(4),
+        ]);
+        c.subscribe("b", 0).unwrap();
+        c.collect(true, WAIT).unwrap();
+        assert_eq!(c.ended_rooms(), vec!["b".to_string()]);
+        c.subscribe("b", 0).unwrap();
+        assert!(c.ended_rooms().is_empty());
+        assert_eq!(c.collect(true, WAIT).unwrap().caught_up, Some(4));
+        c.subscribe("c", 0).unwrap();
+        c.collect(true, WAIT).unwrap();
+        assert_eq!(c.ended_rooms(), vec!["c".to_string()]);
+        c.unsubscribe("c").unwrap();
+        assert!(c.ended_rooms().is_empty());
     }
 }

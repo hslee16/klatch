@@ -166,6 +166,8 @@ class Client:
         self._pending_messages = []
         self._caught_up = {}  # room -> its latest caught_up frame, the latest to arrive last
         self._replaying = set()  # rooms subscribed whose caught_up has not arrived
+        self._ended_rooms = set()  # rooms a refusal naming them ended, until subscribed or unsubscribed again (#2468)
+        self._ended_replaying = set()  # those of them that were still replaying: they never caught up
         self._pumper = threading.Thread(target=self._pump, daemon=True)
         self._pumper.start()
         hello = self._frame(timeout=10)
@@ -222,6 +224,21 @@ class Client:
             self._note_caught_up(frame)
         elif kind == "refusal":
             self.refusals.append(frame)
+            room = frame.get("room")
+            if isinstance(room, str):
+                if room in self._replaying:
+                    self._replaying.discard(room)
+                    self._ended_replaying.add(room)
+                self._ended_rooms.add(room)
+
+    def ended_rooms(self):
+        """The rooms whose stream the gateway ended with a refusal naming them (#2468), sorted, until `subscribe` or
+        `unsubscribe` of that room. `collect` stops waiting for them, and returns no `caught_up` while one never caught up."""
+        return sorted(self._ended_rooms)
+
+    def _forget_ended(self, room):
+        self._ended_rooms.discard(room)
+        self._ended_replaying.discard(room)
 
     def _note_caught_up(self, frame):
         """That room's replay is over; its frame becomes the latest."""
@@ -453,12 +470,14 @@ class Client:
         head = self.request("subscribe", room=room, from_seq=from_seq)["head"]
         # Marked on the answer, not before: a caught_up that arrives ahead of it belongs to the stream being replaced.
         self._caught_up.pop(room, None)
+        self._forget_ended(room)
         self._replaying.add(room)
         return head
 
     def unsubscribe(self, room):
         self.request("unsubscribe", room=room)
         self._replaying.discard(room)
+        self._forget_ended(room)
 
     def ack(self, room, seq):
         """Acknowledge `room` up to `seq`. An ack is never answered, so one the gateway could not read is refused here
@@ -472,7 +491,7 @@ class Client:
     def collect(self, until_caught_up=False, timeout=10):
         """Messages received so far, of every room; with `until_caught_up`, wait first until every room subscribed has
         finished its replay (#2413). `caught_up` is the latest `caught_up` frame, or None while any subscribed room is
-        still replaying (so also when `timeout` ran out first). A session that ends during that wait raises
+        still replaying or ended by a refusal before it caught up (so also when `timeout` ran out first). A session that ends during that wait raises
         ProtocolError; the messages received stay for the next call."""
         end = time.monotonic() + timeout
         while self._still_waiting_for_caught_up(until_caught_up, end):
@@ -481,11 +500,11 @@ class Client:
                 break
             self._note(frame)
         messages, self._pending_messages = self._pending_messages, []
-        caught_up = None if self._replaying else next(reversed(list(self._caught_up.values())), None)
+        caught_up = None if self._replaying or self._ended_replaying else next(reversed(list(self._caught_up.values())), None)
         return {"messages": messages, "caught_up": caught_up}
 
     def _still_waiting_for_caught_up(self, until_caught_up, end):
-        unfinished = self._replaying or not self._caught_up
+        unfinished = self._replaying or (not self._caught_up and not self._ended_replaying)
         return until_caught_up and unfinished and time.monotonic() < end
 
     def next_message(self, timeout=10):

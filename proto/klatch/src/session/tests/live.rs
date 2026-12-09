@@ -493,6 +493,26 @@ fn a_busy_store_is_retried_silently_and_the_stream_catches_up() {
 }
 
 #[test]
+fn a_stream_refusal_names_the_room_whose_subscription_ended() {
+    let flags = Arc::new(Flaky {
+        fail: AtomicBool::new(false),
+        busy: AtomicBool::new(false),
+    });
+    let live = Live::start_with(alice(), fast(), Some(flags.clone()));
+    live.send(req("s", "subscribe", json!({"room":"r","from_seq":0})));
+    live.wait_for("caught_up", caught_up);
+    flags.fail.store(true, Ordering::SeqCst);
+    live.other().post(&bob(), "r", "x").unwrap();
+    live.wait_for("a refusal naming the room", |f| {
+        f.iter().any(|x| {
+            matches!(x, ServerFrame::Refusal { rule, room: Some(r), request: None, .. }
+                if rule == "stream.backend" && r == "r")
+        })
+    });
+    live.end();
+}
+
+#[test]
 fn a_store_failure_mid_stream_refuses_drops_the_subscription_and_allows_resubscribing() {
     let flags = Arc::new(Flaky {
         fail: AtomicBool::new(false),
