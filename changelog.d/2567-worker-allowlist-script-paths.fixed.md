@@ -1,0 +1,1 @@
+- `proto/scripts/team`: the default worker allowlist now matches `proto/scripts/gate` and `python3 -I proto/scripts/pr-ledger` (relative, `bash`-prefixed and absolute under the worktree); the old `proto/scripts` prefix rules matched no script path (#2567).
