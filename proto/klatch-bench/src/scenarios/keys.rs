@@ -15,6 +15,12 @@ pub(super) fn all() -> Vec<Scenario> {
             run: backup_and_export,
         },
         Scenario {
+            name: "a_backup_and_its_recovery_code_bring_the_store_back_on_an_empty_machine",
+            origin: "#2367",
+            layer: "fault",
+            run: empty_machine_restore,
+        },
+        Scenario {
             name: "a_sealed_label_needs_its_own_key_and_the_key_comes_back_from_its_recovery_code",
             origin: "#160, D3, D4",
             layer: "fault",
@@ -153,6 +159,59 @@ fn lost_key(w: &World) -> Res {
         "the data did not come back",
     )?;
     Ok(vec![])
+}
+
+/// The new or wiped machine (#2367): only a backup file and the recovery code are left. `restore` takes the code only
+/// if it opens the backup, with the failure limit, and puts the store and the key back together.
+fn empty_machine_restore(w: &World) -> Res {
+    w.set_clock(T0);
+    w.ok("alice", &["post", "vault", "the launch code is hunter2"])?;
+    let code = w.admin(&["recovery"], "recovery");
+    check(code.ok, format!("recovery failed: {}", code.stderr))?;
+    let code_line = code
+        .stdout
+        .lines()
+        .find(|l| l.starts_with("KLATCH-"))
+        .ok_or("no recovery code printed")?
+        .to_string();
+    let file = w.home.join("carried.db");
+    let file_s = file.to_string_lossy().into_owned();
+    let made = w.admin(&["backup", &file_s], "");
+    check(made.ok, format!("backup failed: {}", made.stderr))?;
+    // wipe the machine: no store, no logs, no key
+    for entry in std::fs::read_dir(&w.home)
+        .map_err(|e| e.to_string())?
+        .flatten()
+    {
+        if entry.file_name().to_string_lossy().starts_with("rooms.db") {
+            std::fs::remove_file(entry.path()).map_err(|e| e.to_string())?;
+        }
+    }
+    for k in key_files(w) {
+        std::fs::remove_file(k).map_err(|e| e.to_string())?;
+    }
+    // a wrong code is refused, counted, and changes nothing
+    let wrong = w.admin_keyless_typing(&["restore", &file_s], &["KLATCH-AAAA-AAAA", "restore"]);
+    check(!wrong.ok, "a wrong code restored a backup")?;
+    check(!w.has_store(), "a wrong code made a store")?;
+    check(key_files(w).is_empty(), "a wrong code put a key in place")?;
+    has(&wrong.stderr, "wrong", "a wrong code was not called wrong")?;
+    let started = Instant::now();
+    let right = w.admin_keyless_typing(&["restore", &file_s], &[&code_line, "restore"]);
+    let restore_ms = ms(started);
+    check(right.ok, format!("restore failed: {}", right.stderr))?;
+    check(w.has_store(), "no store came back")?;
+    check(
+        key_files(w).len() == 1,
+        "the key did not come back with the store",
+    )?;
+    has(
+        &w.ok("bob", &["read", "vault"])?,
+        "hunter2",
+        "the data did not come back",
+    )?;
+    check(key_files(w).len() == 1, "a command made another key")?;
+    Ok(vec![("empty_machine_restore_ms".into(), restore_ms)])
 }
 
 fn rotation(w: &World) -> Res {

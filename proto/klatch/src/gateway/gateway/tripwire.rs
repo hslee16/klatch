@@ -8,7 +8,7 @@ use super::*;
 use crate::domain::{Attribution, NEXT_STEP};
 use crate::store::{AuditBound, NewAudit};
 
-const CANARY: &str = "canary:";
+pub(super) const CANARY: &str = "canary:";
 /// The `kind` of a planted canary message.
 pub(crate) const CANARY_KIND: &str = "canary";
 /// The member a planted canary message is posted by: a reserved name no real member can take, so the store's member row

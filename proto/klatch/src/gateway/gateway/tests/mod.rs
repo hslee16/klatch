@@ -34,6 +34,7 @@ mod crossing;
 mod crossing_empty_redaction;
 mod crossing_oversize_redaction;
 mod crossing_release_once;
+mod crossing_release_rechecks;
 mod crossing_release_stops;
 mod crossing_throttle;
 mod dead_holder;

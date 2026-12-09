@@ -522,6 +522,13 @@ fn run_store_less(
     typed_target: Option<String>,
     what: &str,
 ) -> Result<()> {
+    // an empty machine (no key, nothing at the store path): the code is checked against the backup, and the store
+    // and the key come in together (#2367)
+    if let route::Keystore::Key(route::KeyAct::Restore { file }) = &k
+        && custody::is_empty_machine(db)
+    {
+        return run_restore_onto_nothing(db, file, typed_target, what);
+    }
     let mut k = k;
     if let route::Keystore::Key(route::KeyAct::Recover { code, .. }) = &mut k {
         *code = Some(klatch::proof::read_recovery_code().map_err(anyhow::Error::from)?);
@@ -535,6 +542,22 @@ fn run_store_less(
         klatch::proof::settle_recovery_attempts(db, &store);
     }
     done
+}
+
+/// `restore FILE` where there is no key and nothing at the store path (#2367).
+fn run_restore_onto_nothing(
+    db: &std::path::Path,
+    file: &std::path::Path,
+    typed_target: Option<String>,
+    what: &str,
+) -> Result<()> {
+    let (proof, key) = prove::recovery_proof_onto_nothing(db, file)?;
+    confirm(typed_target, what)?;
+    keys::restore_onto_nothing(db, &proof, file, &key)?;
+    if let Ok(store) = custody::open_store(db) {
+        klatch::proof::settle_recovery_attempts(db, &store);
+    }
+    Ok(())
 }
 
 /// Every other act: the passphrase proof, then the typed confirmation, then the act.
