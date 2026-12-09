@@ -163,3 +163,74 @@ fn an_acknowledgement_makes_a_muted_feed_seat_but_never_mutes_an_existing_unmute
         "a seat made by an acknowledgement starts muted"
     );
 }
+
+/// Seed every per-member table the ticket (#2378) names for `member` in room `r`.
+fn seed_member_rows(s: &SqliteStore, member: &str) {
+    s.note_parent(member, "old-parent", 1).unwrap();
+    s.set_member_scope(member, "src/", 1).unwrap();
+    s.note_member_attrs(
+        member,
+        &crate::domain::MemberAttrs::new("id", "repo", "dir"),
+        1,
+    )
+    .unwrap();
+    s.conn
+        .execute(
+            "INSERT INTO read_shown(room,member,channel,seq) VALUES('r',?1,'c',1)",
+            params![member],
+        )
+        .unwrap();
+    s.report_lapse_once(("r", member), 1, 2).unwrap();
+}
+
+fn member_row_counts(s: &SqliteStore, member: &str) -> [i64; 5] {
+    let count = |t: &str| -> i64 {
+        s.conn
+            .query_row(
+                &format!("SELECT COUNT(*) FROM {t} WHERE member=?1"),
+                params![member],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    [
+        count("member_parent"),
+        count("member_scope"),
+        count("member_attrs"),
+        count("read_shown"),
+        count("asks_lapse_reported"),
+    ]
+}
+
+#[test]
+fn pruning_takes_the_parent_scope_attrs_shown_and_lapse_rows_and_a_reused_name_starts_fresh() {
+    let s = SqliteStore::open(&temp_db("prune-rows"), &crate::store::insecure_test_key()).unwrap();
+    s.join("r", "gone", 1).unwrap();
+    s.join("r", "kept", 1).unwrap();
+    seed_member_rows(&s, "gone");
+    seed_member_rows(&s, "kept");
+    assert_eq!(member_row_counts(&s, "gone"), [1; 5]);
+    // only `gone` is old enough
+    s.touch("r", "kept", 1000).unwrap();
+    s.prune_members(100, 1000).unwrap();
+    assert_eq!(member_row_counts(&s, "gone"), [0; 5]);
+    assert_eq!(member_row_counts(&s, "kept"), [1; 5]);
+    assert_eq!(s.parent_of("gone").unwrap(), None);
+    // the name is reused: no stale parent, and a fresh one is recorded
+    s.join("r", "gone", 2000).unwrap();
+    s.note_parent("gone", "new-parent", 2000).unwrap();
+    assert_eq!(s.parent_of("gone").unwrap().as_deref(), Some("new-parent"));
+}
+
+#[test]
+fn removing_a_member_takes_its_room_keyed_rows_only() {
+    let s = SqliteStore::open(&temp_db("remove-rows"), &crate::store::insecure_test_key()).unwrap();
+    s.join("r", "gone", 1).unwrap();
+    s.join("r", "kept", 1).unwrap();
+    seed_member_rows(&s, "gone");
+    seed_member_rows(&s, "kept");
+    s.remove_member("r", "gone", 5).unwrap();
+    let c = member_row_counts(&s, "gone");
+    assert_eq!(&c[3..], &[0, 0], "read_shown and asks_lapse_reported go");
+    assert_eq!(member_row_counts(&s, "kept"), [1; 5]);
+}
