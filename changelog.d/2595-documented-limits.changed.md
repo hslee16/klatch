@@ -1,0 +1,2 @@
+- PROTOCOL.md says that a request on the daemon socket is known to have run only when its response arrived, and that a room's harness requirement governs seating only (#2595, #2452).
+- `klatch doctor` and a `wake` requirement refusal say that the `claude` on the PATH was the one measured (#2385).

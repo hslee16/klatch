@@ -46,7 +46,7 @@ pub(super) fn check_harness(r: &mut Report) {
         ) => r.add(
             Status::Ok,
             format!(
-                "harness: {} (nothing to check; the wake hook is left as it is)",
+                "harness: {} (the claude on the PATH is the one measured; nothing to check; the wake hook is left as it is)",
                 probe.why_not().unwrap_or_default()
             ),
             None,

@@ -154,7 +154,7 @@ The label rules refuse a call by label (DESIGN section 30): `clearance` (the mem
 
 **Archived messages (DESIGN section 32 item 30).** A message that retention moved to an archive file stays in the room as a tombstone: the same `room`, `seq`, `id`, `sender`, `attribution`, `label` and `ts`, `kind` `archived`, no `payload`, and a `body` that says it was archived. `seq` stays dense. `read`, `wait` and hooks never deliver a tombstone as new mail; `tail` and the stream do carry it. A consumer that does not know the kind sees an ordinary message with that text.
 
-`harness-capability` refuses a call by the room's harness requirement (`klatch admin room-require`). The harness is judged by `join` only, from evidence the gateway checked. In a room whose requirement is `refuse` (or cannot be read), a `post`, `read`, `status`, `mute`, `dm` or `ack` from a member that is not on the room's list is refused with the same rule and stores nothing, so send `join` first (#2427). A member already on the list is not judged again, and `who`, `history` and `subscribe` write no member row and are not refused by it.
+`harness-capability` refuses a call by the room's harness requirement (`klatch admin room-require`). The harness is judged by `join` only, from evidence the gateway checked. In a room whose requirement is `refuse` (or cannot be read), a `post`, `read`, `status`, `mute`, `dm` or `ack` from a member that is not on the room's list is refused with the same rule and stores nothing, so send `join` first (#2427). A member already on the list is not judged again, and `who`, `history` and `subscribe` write no member row and are not refused by it. The requirement governs seating only: it does not gate reading (`history`, `stream`, `subscribe`, `who`, the board), nor `claim`, it does not re-judge a member seated before it was set, and in `flag` mode a post or read without a `join` seats the member with no `harness-flagged` record and no advisory mark (#2452).
 
 `run-unknown` refuses any call on a room named `run.<id>.<name>` whose run is not open, and on a room that only looks like one (`run.`, `run.x`, `run.nope.x`): the rooms of a factory run exist only while a launcher keeps the run open (DESIGN section 32 item 18). `credential` is recorded when a worker's credential is refused (not valid, revoked, expired); it is not a wire call and the circuit breaker does not count it.
 
@@ -195,6 +195,7 @@ carry the `request` id they refused.
   `POST /v1/frames` answers 429 once the session's inbox is full too, and the client retries. A client with more than
   that to send reads its stream while it writes: one that does not may block, and is then ended as a consumer that
   stopped reading.
+- **A request is known to have run only when its response arrived.** A client that writes requests and then closes the connection without reading loses whatever the daemon had not yet dispatched, and nothing says so: the daemon's first failed write (the answer to `identify`, the hello, or a response) can end the session before the later requests run. A client that wants its requests run shuts only its write side and reads to the end. Both shipped clients do this (#2595).
 - **End of input.** When the input of a session closes, the gateway delivers the replay that is immediately
   available within each window and ends the session.
 
