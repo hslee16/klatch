@@ -1,0 +1,1 @@
+A canary message planted by the human's label act on a name no one had used no longer makes that name count as an existing room (#2518): the first member to join or post there now meets the room-creation capability check and the `create-room` record, becomes its grantor, and old grants of that name are cleared (#2339).

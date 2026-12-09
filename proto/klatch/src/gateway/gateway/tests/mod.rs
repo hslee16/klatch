@@ -105,6 +105,7 @@ mod stream;
 mod stuck;
 mod tasks;
 mod tripwire;
+mod tripwire_bound;
 mod wake;
 mod worker_credentials;
 mod zero_trust;
