@@ -18,18 +18,30 @@ pub(super) fn fold(text: &str) -> String {
 /// `fold` then Unicode lower-casing (so `CAFE` with an accent matches `cafe` with one), then the combining marks that
 /// lower-casing itself can add (the Turkish capital I with dot becomes `i` and U+0307) dropped again.
 pub(super) fn fold_lower(text: &str) -> String {
-    lowered(fold(text))
+    lowered(fold(&decomposed(text)))
+}
+
+/// The text in canonical decomposition (NFD, #2604), for the scrub floor's copies only: a precomposed letter becomes its
+/// base and a combining mark, which `fold` then drops, so a term typed with an accent matches the text typed with the
+/// accent as a separate mark and the reverse. The injection screen and the PII rules keep the precomposed letters (their
+/// phrase lists and excerpts read them; `unmarked`). The text is returned as it is when it is all ASCII.
+fn decomposed(text: &str) -> Cow<'_, str> {
+    use unicode_normalization::UnicodeNormalization;
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(text.nfd().collect())
 }
 
 /// The skeleton: every lookalike letter mapped in every word, so a term in another script is found when a few of its
 /// letters were swapped for Latin ones (the swapped word has Latin letters, so `fold` alone would map the rest to Latin).
 pub(super) fn skeleton(text: &str) -> String {
-    lowered(fold_with(text, true, false))
+    lowered(fold_with(&decomposed(text), true, false))
 }
 
 /// `fold_lower` with the blank-rendering separators read as a space instead of dropped (#1827).
 pub(super) fn spaced_lower(text: &str) -> String {
-    lowered(fold_with(text, false, true))
+    lowered(fold_with(&decomposed(text), false, true))
 }
 
 /// Unicode lower-casing that keeps every character's place and byte length, so an offset into the copy is the same

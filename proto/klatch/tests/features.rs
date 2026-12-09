@@ -67,12 +67,15 @@ fn the_client_feature_has_no_engine_dependencies() {
 
 #[test]
 fn with_no_features_only_the_domain_types_remain() {
-    let deps = crates(&tree(&["--no-default-features"]));
-    assert_eq!(
-        deps,
-        vec!["klatch".to_string()],
-        "no dependencies expected: {deps:?}"
-    );
+    let mut deps = crates(&tree(&["--no-default-features"]));
+    deps.sort();
+    // The scrub floor lives in the domain and normalises Unicode (#2604): that crate and its one helper are the only
+    // dependencies a build with no features has.
+    let mut want: Vec<String> = ["klatch", "tinyvec", "unicode-normalization"]
+        .map(String::from)
+        .into();
+    want.sort();
+    assert_eq!(deps, want, "unexpected dependencies: {deps:?}");
 }
 
 #[test]

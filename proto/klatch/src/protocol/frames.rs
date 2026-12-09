@@ -83,6 +83,9 @@ pub enum ServerFrame {
         v: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request: Option<String>,
+        /// The room whose subscription a stream refusal ended (#2468); absent on every other refusal.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        room: Option<String>,
         rule: String,
         reason: String,
     },

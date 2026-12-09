@@ -101,6 +101,8 @@ export class Client {
   private pendingMessages: Message[] = [];
   private caughtUp = new Map<string, Frame>(); // room -> its latest caught_up frame, the latest to arrive last
   private replaying = new Set<string>(); // rooms subscribed whose caught_up has not arrived
+  private endedRoomSet = new Set<string>(); // rooms a refusal naming them ended, until subscribed or unsubscribed again (#2468)
+  private endedReplaying = new Set<string>(); // those of them that were still replaying: they never caught up
   private exited: Promise<number>;
 
   private http: HttpTransport | null = null;
@@ -307,6 +309,21 @@ export class Client {
     if (owner !== undefined) owner.refusals.push(frame);
     else for (const p of this.inFlight.values()) p.refusals.push(frame);
     if (this.inFlight.size === 0 && this.watchers.size === 0) this.unseen.push(frame);
+    if (typeof frame.room === "string") {
+      if (this.replaying.delete(frame.room)) this.endedReplaying.add(frame.room);
+      this.endedRoomSet.add(frame.room);
+    }
+  }
+
+  /** The rooms whose stream the gateway ended with a refusal naming them (#2468), sorted, until `subscribe` or
+   * `unsubscribe` of that room. `collect` stops waiting for them, and returns no `caughtUp` while one never caught up. */
+  endedRooms(): string[] {
+    return [...this.endedRoomSet].sort();
+  }
+
+  private forgetEnded(room: string) {
+    this.endedRoomSet.delete(room);
+    this.endedReplaying.delete(room);
   }
 
   /** That room's replay is over; its frame becomes the latest. */
@@ -570,6 +587,7 @@ export class Client {
     // Marked as the answer arrives, not before: a caught_up ahead of it belongs to the stream being replaced.
     const { head } = await this.exchange("subscribe", { room, from_seq: fromSeq }, () => {
       this.caughtUp.delete(room);
+      this.forgetEnded(room);
       this.replaying.add(room);
     });
     return head;
@@ -577,7 +595,10 @@ export class Client {
 
   /** Stop the stream for a room; harmless if there is none. */
   async unsubscribe(room: string) {
-    await this.exchange("unsubscribe", { room }, () => this.replaying.delete(room));
+    await this.exchange("unsubscribe", { room }, () => {
+      this.replaying.delete(room);
+      this.forgetEnded(room);
+    });
   }
 
   /** Acknowledge the room up to `seq`. An ack is never answered; over HTTP one whose post fails raises a process warning
@@ -601,7 +622,7 @@ export class Client {
   }
 
   private stillWaitingForCaughtUp(untilCaughtUp: boolean, end: number): boolean {
-    const unfinished = this.replaying.size > 0 || this.caughtUp.size === 0;
+    const unfinished = this.replaying.size > 0 || (this.caughtUp.size === 0 && this.endedReplaying.size === 0);
     return untilCaughtUp && unfinished && Date.now() < end;
   }
 
@@ -627,8 +648,8 @@ export class Client {
   }
 
   /** Messages received so far, of every room; with `untilCaughtUp`, wait first until every room subscribed has finished
-   * its replay (#2413). `caughtUp` is the latest `caught_up` frame, or null while any subscribed room is still replaying
-   * (so also when `timeoutMs` ran out first). A session that ends during that wait rejects with a ProtocolError; the
+   * its replay (#2413). `caughtUp` is the latest `caught_up` frame, or null while any subscribed room is still replaying or ended by a
+   * refusal before it caught up (so also when `timeoutMs` ran out first). A session that ends during that wait rejects with a ProtocolError; the
    * messages received stay for the next call. */
   async collect(untilCaughtUp = false, timeoutMs = 10_000) {
     const end = Date.now() + timeoutMs;
@@ -638,7 +659,7 @@ export class Client {
     const messages = this.pendingMessages;
     this.pendingMessages = [];
     const latest = [...this.caughtUp.values()].at(-1) ?? null;
-    return { messages, caughtUp: this.replaying.size > 0 ? null : latest };
+    return { messages, caughtUp: this.replaying.size > 0 || this.endedReplaying.size > 0 ? null : latest };
   }
 
   /** The next message of a subscription, waiting for it; null on timeout and only then. Once the session has ended (the

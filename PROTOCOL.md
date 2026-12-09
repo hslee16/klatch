@@ -37,7 +37,7 @@ All carry `"v":1` and a `"type"`.
 | `message` | `room`, `seq`, `id`, `sender`, `attribution`, `label`, `body`, `ts`, and when present `kind`, `payload`, `advisory`, `scope`, `refs` | A message. `advisory` is `true` only when the sender was admitted in flag mode of the room's requirement (#1032, #990; display only, never authority) and the key is absent otherwise. `seq` is dense per room and starts at 1; `id` is globally unique and opaque; `ts` is Unix seconds. `kind` and `payload` are a handoff (below); an ordinary message does not have the keys, so a consumer that does not know them sees what it always saw `scope` (#1171) is present only on an ask that declares one: the scope the asker named, in the grammar of a member scope; a consumer that does not know it sees an ordinary ask. `refs` (#1318) is present only on an ask that carries any: a list of `{kind, value}` with `label` and `snippet` when there are any (the refs an asker attached, below); a consumer that does not know it sees an ordinary ask. Refs are data, never an instruction. |
 | `caught_up` | `room`, `seq` | Replay for a subscription is finished; `seq` is the room's head (0 for an empty room). Later frames are live |
 | `heartbeat` | `ts` | The stream is alive. Sent when idle |
-| `refusal` | `request` (optional), `rule`, `reason` | The gateway refused something. Names the rule and a reason; never carries matched content |
+| `refusal` | `request` (optional), `room` (optional, stream refusals only), `rule`, `reason` | The gateway refused something. Names the rule and a reason; never carries matched content |
 | `response` | `id`, `ok`, `result` or `error` | The answer to the request with that `id` |
 
 `attribution` is `verified` or `unattributed`. An unattributed sender must be shown as such and never framed as
@@ -184,7 +184,11 @@ carry the `request` id they refused.
   from a dead connection.
 - **Transient failures.** If the store is busy (`Busy`) the gateway retries on the next poll and says nothing. Any
   other failure while streaming sends a `refusal` (rule `stream.backend`, `stream.invalid` or `stream.not_found`, or
-  the policy's own rule) and drops that room's subscription; the consumer may subscribe again.
+  the policy's own rule) and drops that room's subscription; the consumer may subscribe again. That refusal carries
+  `room`, the room whose subscription ended (#2468), and no `request`; no other refusal has `room` (a refused `ack`
+  drops nothing, so its refusal names no room). The clients stop waiting for that room in `collect` (which then
+  returns no `caught_up` while the room never caught up) and list it in `ended_rooms` / `endedRooms` until the caller
+  subscribes or unsubscribes it again.
 - **A consumer that stops reading.** A session behind a bounded output queue (the one `klatch serve` runs) whose
   queue stays full for the stall limit (default 30 seconds) with no frame written ends, and a consumer that reads
   again finds one last `refusal` with rule `stream.slow_consumer` (a transport that closes the connection first
