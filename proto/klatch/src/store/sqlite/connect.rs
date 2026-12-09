@@ -2,7 +2,7 @@
 
 use super::schema::{SCHEMA, has_table, user_version};
 use super::{SCHEMA_VERSION, SqliteStore, schema};
-use crate::domain::{Error, Result, shown};
+use crate::domain::{Error, Result, shown, shown_path};
 use crate::keys::Key;
 use crate::store::Census;
 use rusqlite::Connection;
@@ -245,7 +245,7 @@ impl SqliteStore {
         if path.is_file() && crate::store::modes::denied_by_mode(path) {
             return Err(Error::Backend(format!(
                 "the store {} is not writable by this user (its mode is read-only); `klatch doctor` names what to chmod",
-                path.display()
+                shown_path(path)
             )));
         }
         // the file is made 0600 before SQLite makes it, so it and its sidecar files are never open to others (#2148)
