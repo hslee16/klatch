@@ -1,0 +1,1 @@
+- A session now holds at most 16 MiB of unanswered input before it stops reading (it was 8 MiB), so a client can write a larger batch before it reads its answers (#2603).
