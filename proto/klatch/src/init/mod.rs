@@ -309,11 +309,44 @@ pub(crate) fn apply(plan: Plan, yes: bool, io: &mut Io) -> anyhow::Result<()> {
         writeln!(io.out, "skipped {}", shown_path(&path))?;
         return Ok(());
     }
-    write_settings(&path, &new, io)
+    write_settings(&path, &existing, &new, io)
 }
 
-/// Write a settings file whole or not at all, keeping its mode (#1722); see `atomic`.
-pub(crate) fn write_settings(path: &Path, text: &str, io: &mut Io) -> anyhow::Result<()> {
+/// Refuse when the file is no longer what the plan was built from (#2387): another program (a live session recording
+/// a permission rule, an editor) changed it while a prompt was open, and writing the plan would drop that change.
+/// The file is left as it is; the human runs the command again.
+pub(crate) fn ensure_unchanged(path: &Path, read_then: &Option<Value>) -> Result<(), Changed> {
+    if read_settings(path).ok().as_ref() == Some(read_then) {
+        return Ok(());
+    }
+    Err(Changed(path.to_path_buf()))
+}
+
+/// Why a write was refused after the question (#2387): the file is not what the plan read, or can no longer be read.
+#[derive(Debug)]
+pub(crate) struct Changed(PathBuf);
+
+impl std::fmt::Display for Changed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} changed while the question was open; nothing was written. Run the command again.",
+            shown_path(&self.0)
+        )
+    }
+}
+
+impl std::error::Error for Changed {}
+
+/// Write a settings file whole or not at all, keeping its mode (#1722); see `atomic`. `read_then` is what the plan
+/// was built from; a file that differs now is not written (#2387).
+pub(crate) fn write_settings(
+    path: &Path,
+    read_then: &Option<Value>,
+    text: &str,
+    io: &mut Io,
+) -> anyhow::Result<()> {
+    ensure_unchanged(path, read_then)?;
     atomic::write_keeping_mode(path, &format!("{text}\n"))?;
     writeln!(io.out, "wrote {}", shown_path(path))?;
     Ok(())
@@ -406,6 +439,7 @@ pub(crate) fn remove_from(
         };
         writeln!(io.out, "{} ({label}):", shown_path(&path))?;
         let empty = is_empty_object(&new);
+        let old_value = Some(old.clone());
         let (old, new) = (
             serde_json::to_string_pretty(&old)?,
             serde_json::to_string_pretty(&new)?,
@@ -421,9 +455,10 @@ pub(crate) fn remove_from(
             continue;
         }
         if empty && !is_symlink(&path) {
+            ensure_unchanged(&path, &old_value)?;
             delete_empty_settings(&path, io)?;
         } else {
-            write_settings(&path, &new, io)?;
+            write_settings(&path, &old_value, &new, io)?;
         }
     }
     writeln!(
@@ -511,6 +546,8 @@ mod optional;
 #[cfg(test)]
 mod path_echo_tests;
 mod pre_edit;
+#[cfg(test)]
+mod recheck_tests;
 #[cfg(test)]
 mod tests;
 pub use diff::*;

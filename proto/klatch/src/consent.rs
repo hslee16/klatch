@@ -338,7 +338,7 @@ fn write_changes(changes: Vec<Change>, yes: bool, io: &mut Io) -> anyhow::Result
             writeln!(io.out, "skipped {}", shown_path(&path))?;
             continue;
         }
-        init::write_settings(&path, &serde_json::to_string_pretty(&new)?, io)?;
+        init::write_settings(&path, &Some(old), &serde_json::to_string_pretty(&new)?, io)?;
         wrote = true;
     }
     if wrote {
