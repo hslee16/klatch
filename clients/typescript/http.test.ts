@@ -59,6 +59,10 @@ class FakeServer {
   fails: (frame: any) => boolean = () => false;
   /** A request this answers true for is answered with an error on the stream and not run. */
   refuses: (frame: any) => boolean = () => false;
+  /** A request this answers true for is taken (202) and never answered, as when its answer is lost with the stream. */
+  silent: (frame: any) => boolean = () => false;
+  /** A request this answers true for is refused as an unreadable line: a refusal with no `request`, and no answer. */
+  unreadable: (frame: any) => boolean = () => false;
   opened = 0;
   /** While true, a stream is not answered: its response waits in `held` for `answerHeld`. */
   holdStreams = false;
@@ -149,6 +153,8 @@ class FakeServer {
   private handle(session: Session, frame: any) {
     if (frame.type !== "request") return;
     const { method, params, id } = frame;
+    if (this.silent(frame)) return;
+    if (this.unreadable(frame)) return void session.res.write(sse({ v: 1, type: "refusal", rule: "protocol.decode", reason: "unreadable" }));
     if (this.refuses(frame)) return void session.res.write(sse({ v: 1, type: "response", id, ok: false, error: { code: "refused", message: "no" } }));
     const { result, replay } = this.act(method, params, session);
     session.res.write(sse({ v: 1, type: "response", id, ok: true, result }));
@@ -281,6 +287,38 @@ describe("klatch client over HTTP and server-sent events", () => {
     assert.equal((await c.nextMessage(WAIT))?.seq, 3);
     assert.equal(await c.nextMessage(300), null);
     assert.equal((await c.post("lobby", "four")).seq, 4);
+  });
+
+  it("fails a request whose answer was lost with the stream, and a later unreadable line is refused on its own (#2540)", async () => {
+    const c = await connect({ reconnectDelayMs: 10 });
+    server.silent = (f) => f.method === "lost";
+    server.unreadable = (f) => f.method === "bad";
+    const lost = c.request("lost").then(
+      () => assert.fail("answered"),
+      (e) => e,
+    );
+    await until(() => server.requests.some((r) => r.body.includes('"lost"')));
+    server.dropStreams();
+    await until(() => server.opened >= 2);
+    const bad = c.request("bad").then(
+      () => assert.fail("answered"),
+      (e) => e,
+    );
+    const [e, refused] = await Promise.all([lost, bad]);
+    assert.ok(e instanceof ProtocolError && !(e instanceof ApiError), String(e));
+    assert.ok(refused instanceof ApiError && refused.code === "protocol.decode", String(refused));
+    assert.equal((await c.post("lobby", "after")).seq, 1);
+  });
+
+  it("does not fail a request that was still waiting to be posted when the stream dropped (#2540)", async () => {
+    const c = await connect({ connectTimeoutMs: 60_000 });
+    server.holdStreams = true;
+    server.dropStreams();
+    await until(() => server.held.length === 1);
+    const later = c.post("lobby", "queued"); // its post waits for the new session
+    await sleep(50);
+    server.answerHeld();
+    assert.equal((await later).seq, 1);
   });
 
   it("does not resubscribe a room that was unsubscribed", async () => {

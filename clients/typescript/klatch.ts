@@ -203,6 +203,7 @@ export class Client {
         reconnectDelayMs: options.reconnectDelayMs ?? 200,
       },
       (e, id) => client?.sendFailed(id, e.message),
+      (ids) => client?.sessionLost(ids),
     );
     await transport.open(false);
     client = new Client(transport.input, transport.output, transport.exited, null);
@@ -278,6 +279,16 @@ export class Client {
     const p = this.inFlight.get(id);
     this.inFlight.delete(id);
     p?.fail(new ProtocolError(`the session is closed: ${reason}`));
+  }
+
+  /** The stream ended after these requests were posted, so the new session will never answer them (HTTP). Each fails
+   * alone, so the refusal of a later unreadable line is not given to one of them (#2540). */
+  private sessionLost(ids: string[]) {
+    for (const id of ids) {
+      const p = this.inFlight.get(id);
+      this.inFlight.delete(id);
+      p?.fail(new ProtocolError("the stream was lost before the gateway answered; the request may or may not have run"));
+    }
   }
 
   /** No more frames will arrive: every call that is waiting is told, not only the first. */
