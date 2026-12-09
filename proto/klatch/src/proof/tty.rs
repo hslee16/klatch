@@ -331,12 +331,19 @@ fn read_hidden(quiet: &Silent, fd: i32, entry: &mut Entry) -> Result<(), ProofEr
     }
 }
 
+/// Read an echoed line key by key and draw it here (`line_edit::echo`).
+#[cfg(target_os = "macos")]
+fn read_echoed(quiet: &Silent, fd: i32, entry: &mut Entry) -> Result<(), ProofError> {
+    line_edit::echo::read_echoed(quiet.saved, || read_byte(fd), |t| write_all(fd, t), entry)
+}
+
 /// Read one line from the terminal. With `echo` off the typed text is not shown (a secret); on, it is (a confirmation).
 fn read_tty_line(label: &str, echo: bool) -> Result<Zeroizing<Vec<u8>>, ProofError> {
     let tty = open_tty()?;
     let mut entry = Entry::new(echo);
     {
-        let quiet = if echo {
+        // macOS drops the end of a long line in canonical mode, so an echoed line is read key by key too (#2599)
+        let quiet = if echo && !cfg!(target_os = "macos") {
             None
         } else {
             Some(Silent::on(tty.fd)?)
@@ -348,11 +355,13 @@ fn read_tty_line(label: &str, echo: bool) -> Result<Zeroizing<Vec<u8>>, ProofErr
         }
         write_all(tty.fd, &format!("{label}: "));
         let read = match &quiet {
+            #[cfg(target_os = "macos")]
+            Some(quiet) if echo => read_echoed(quiet, tty.fd, &mut entry),
             Some(quiet) => read_hidden(quiet, tty.fd, &mut entry),
             None => read_canonical(tty.fd, &mut entry),
         };
-        // a hidden Enter is not shown, and an abort has not ended the line
-        if !echo || read.is_err() {
+        // an Enter that is not echoed is not shown, and an abort has not ended the line
+        if quiet.is_some() || read.is_err() {
             write_all(tty.fd, "\n");
         }
         read?;

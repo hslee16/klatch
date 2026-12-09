@@ -1,0 +1,2 @@
+On macOS the echoed confirmation prompt reads key by key and draws the typed text itself (#2599; no schema change; 2026-12-09).
+Same cause as #2593: canonical mode keeps at most 1024 bytes of a line, so Enter was dropped. The prompt now uses the hidden prompt editing and draws the text, never sending a raw byte back to the terminal. Redraw is by backspace per character, so a line wrapped over several rows or with wide characters can leave marks on screen after an erase (follow-up filed).
