@@ -11,16 +11,29 @@ impl SqliteStore {
     /// existing file, builds the copy beside the target and checks that it opens before putting it in place, so a
     /// failure leaves nothing half written.
     pub fn backup_to(&self, out: &Path, key: &Key) -> Result<()> {
+        self.backup_to_hooked(out, key, &|_| {})
+    }
+
+    /// `backup_to` with a hook that runs after the copy is checked and before it is put in place; it gets the partial
+    /// path. A test uses it to make a file appear in that window, deterministically (#2374).
+    pub(crate) fn backup_to_hooked(
+        &self,
+        out: &Path,
+        key: &Key,
+        before_place: &dyn Fn(&Path),
+    ) -> Result<()> {
         if out.exists() {
-            return Err(Error::Invalid(format!(
-                "{} already exists; a backup never overwrites a file",
-                shown_path(out)
-            )));
+            return Err(already_exists(out));
         }
+        // one partial per backup: two runs to the same target must not remove or reuse each other's file (#2374,
+        // as #598 did for archives). The process id separates processes, the counter separates threads.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut partial = out.as_os_str().to_owned();
-        partial.push(".partial");
+        partial.push(format!(".{}.{n}.partial", std::process::id()));
         let partial = std::path::PathBuf::from(partial);
-        let _ = std::fs::remove_file(&partial);
+        // created 0600 before SQLite sees it, so the copy is never readable by others, even briefly
+        create_private(&partial)?;
         let result = (|| -> Result<()> {
             self.conn
                 .execute(
@@ -41,13 +54,39 @@ impl SqliteStore {
                 ))
                 .map_err(be)?;
             crate::store::encrypt::check_opens(&partial, key)?;
-            std::fs::rename(&partial, out)
-                .map_err(|e| Error::Backend(format!("putting the backup in place: {e}")))
+            before_place(&partial);
+            // a hard link fails when the target exists, where a rename would silently replace a file that appeared
+            // after the check above
+            std::fs::hard_link(&partial, out).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    already_exists(out)
+                } else {
+                    Error::Backend(format!("putting the backup in place: {e}"))
+                }
+            })
         })();
+        let _ = std::fs::remove_file(&partial);
         if result.is_err() {
             let _ = self.conn.execute_batch("DETACH DATABASE bk");
-            let _ = std::fs::remove_file(&partial);
         }
         result
     }
+}
+
+fn already_exists(out: &Path) -> Error {
+    Error::Invalid(format!(
+        "{} already exists; a backup never overwrites a file",
+        shown_path(out)
+    ))
+}
+
+/// Create `path` empty with mode 0600, failing when it exists.
+fn create_private(path: &Path) -> Result<()> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    opts.open(path)
+        .map(|_| ())
+        .map_err(|e| Error::Backend(format!("creating the backup file: {e}")))
 }
