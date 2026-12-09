@@ -15,7 +15,9 @@ const NOTE_LIMIT: usize = 3;
 /// Lines for the asker `me` about its own open asks that have gone unanswered past the bound: one per ask (at
 /// most `NOTE_LIMIT`, then one line counting the rest). An ask is left out when it waits on its asker (the ball is
 /// in the asker's court), when its working room has news (it is being worked on), or when it names a deadline that
-/// has not come yet (the bound is then the time until that deadline, as for staleness, DESIGN item 44).
+/// has not come yet (the bound is then a tenth of the span from the post to that deadline, never below the default,
+/// as for staleness, `OpenAsk::stale_after`, DESIGN item 44; decided in #1990 and DESIGN item 88, so an ask dated a
+/// week out is told after about 17 hours, not after the week).
 pub fn give_up_notes(asks: &[OpenAsk], me: &str, now: i64) -> Vec<String> {
     let due: Vec<&OpenAsk> = asks
         .iter()
@@ -141,13 +143,22 @@ mod tests {
     }
 
     #[test]
-    fn a_dated_ask_is_bounded_by_its_deadline_not_by_the_default() {
+    fn a_dated_ask_is_bounded_by_a_tenth_of_its_span_not_by_the_default_or_the_deadline() {
         // posted at ts, due two days later: ten minutes in is far inside the bound
         let mut a = ask(1, "me", 600);
         a.ts = 1_700_000_000;
         a.text = "seeking: a report (by 2023-11-16)".into();
         let now = a.ts + 600;
         assert!(give_up_notes(std::slice::from_ref(&a), "me", now).is_empty());
+        // the bound is a tenth of the span, so well before the deadline it is named (the deadline is not the bound)
+        let deadline = crate::domain::asks::ask_deadline(&a.text).unwrap();
+        let tenth = (deadline - a.ts) / 10;
+        assert!(give_up_notes(std::slice::from_ref(&a), "me", a.ts + tenth - 1).is_empty());
+        assert_eq!(
+            give_up_notes(std::slice::from_ref(&a), "me", a.ts + tenth).len(),
+            1
+        );
+        assert!(a.ts + tenth < deadline - 1);
         // once the deadline has passed the default bound applies again
         let late = crate::domain::asks::ask_deadline(&a.text).unwrap() + 1;
         assert_eq!(give_up_notes(&[a], "me", late).len(), 1);
