@@ -180,11 +180,12 @@ pub fn move_to_dm_nudge(peer: &str, n: usize, room: &str, trigger: DmTrigger) ->
 }
 
 /// The room two members share: `dm.<a>.<b>` with the names sorted, or `dm.` and 16 hex digits of a hash of the
-/// pair when that would not fit in a room name.
+/// pair when that would not fit in a room name or when either name contains a dot (`valid_name` allows dots, so
+/// the joined form would be the same for two different pairs, #2349). A pure function, so every caller agrees.
 pub fn dm_room(a: &str, b: &str) -> String {
     let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
     let readable = format!("{DM_PREFIX}{lo}.{hi}");
-    if valid_name(&readable) {
+    if !lo.contains('.') && !hi.contains('.') && valid_name(&readable) {
         return readable;
     }
     // FNV-1a over the pair, with a separator that no name contains
@@ -197,7 +198,7 @@ pub fn dm_room(a: &str, b: &str) -> String {
 
 /// The other member of the direct-message room `room`, read from its name, for `me`, who is one of its two members
 /// (#1192). `None` for any other room, for a room made with the short hashed name, and when the name does not settle
-/// it (a member name with dots could split two ways). The room name is made by `dm`, and `dm.` is reserved, so the
+/// it (a member name with dots gets a hashed room, #2349). The room name is made by `dm`, and `dm.` is reserved, so the
 /// peer is a valid member name.
 pub fn dm_peer_in_room(me: &str, room: &str) -> Option<String> {
     let rest = room.strip_prefix(DM_PREFIX)?;
@@ -483,6 +484,33 @@ mod tests {
         assert!(valid_name(&room) && room.starts_with(DM_PREFIX), "{room}");
         assert_eq!(room, dm_room(&b, &a));
         assert_ne!(room, dm_room(&a, &"c".repeat(40)));
+    }
+
+    #[test]
+    fn pairs_whose_dotted_names_join_alike_get_different_rooms() {
+        // (a.b, c) and (a, b.c) both joined to dm.a.b.c before #2349
+        let (x, y) = (dm_room("a.b", "c"), dm_room("a", "b.c"));
+        assert_ne!(x, y);
+        // the case where the pairs share a member
+        assert_ne!(dm_room("b.c.b", "c.b"), dm_room("b.c", "b.c.b"));
+        for r in [&x, &y] {
+            assert!(valid_name(r) && r.starts_with(DM_PREFIX), "{r}");
+            assert_eq!(r.len(), DM_PREFIX.len() + 16, "{r}");
+            assert!(!r[DM_PREFIX.len()..].contains('.'), "{r}");
+        }
+        assert_eq!(dm_room("a.b", "c"), dm_room("c", "a.b"));
+    }
+
+    #[test]
+    fn a_dotted_pair_has_no_peer_in_its_room_name() {
+        assert_eq!(dm_peer_in_room("a.b", &dm_room("a.b", "c")), None);
+        assert_eq!(dm_peer_in_room("c", &dm_room("a.b", "c")), None);
+    }
+
+    #[test]
+    fn a_pair_without_dots_keeps_its_readable_room() {
+        assert_eq!(dm_room("alice", "bob"), "dm.alice.bob");
+        assert_eq!(dm_room("a-1", "b_2"), "dm.a-1.b_2");
     }
 
     #[test]
