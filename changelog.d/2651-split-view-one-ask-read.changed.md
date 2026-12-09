@@ -1,0 +1,1 @@
+- A hook digest of a member with a narrowed delivery view no longer reads the room's open asks again at each view check: the view checks share the digest's one read, and what the member sees and the hidden count are unchanged (#2651).
