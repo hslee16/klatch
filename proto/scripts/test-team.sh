@@ -20,6 +20,8 @@ sentinel=$((3100 + RANDOM % 4000))
 export TEAM_MAX_SECONDS=$sentinel
 # the relaunch (#1011) is off for the older scenarios, which count credentials; its own scenarios turn it on
 export TEAM_MAX_RESTARTS=0 TEAM_RESTART_PAUSE_SECS=0
+# the older scenarios run without isolation (a fake claude needs none); the isolation scenarios (#2406) turn it on
+export TEAM_ISOLATION=none
 fails=0
 ok() { printf '  ok    %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
@@ -60,13 +62,25 @@ k="$(wc -l < "$d/starts" | tr -d ' ')"
 prev=""
 for a in "$@"; do [ "$prev" = "-p" ] && printf '%s' "$a" > "$d/prompt.$k"; prev="$a"; done
 [ -n "${FAKE_CLAUDE_DRAIN:-}" ] && [ "$k" -ge 2 ] && rm -f "$FAKE_DIR/unread-$name"
-printf 'identity=%s\nhome=%s\nname=%s\ndiscover=%s\n' "${KLATCH_IDENTITY_FILE:-}" "${KLATCH_HOME:-}" "${KLATCH_NAME:-}" "${KLATCH_DISCOVER:-}" > "$d/env"
+printf 'identity=%s\nhome=%s\nname=%s\ndiscover=%s\nghtoken=%s\nghconfig=%s\n' "${KLATCH_IDENTITY_FILE:-}" "${KLATCH_HOME:-}" "${KLATCH_NAME:-}" "${KLATCH_DISCOVER:-}" "${GH_TOKEN:-}" "${GH_CONFIG_DIR:-}" > "$d/env"
 while [ $# -gt 0 ]; do [ "$1" = "--settings" ] && cp "$2" "$d/settings.json"; shift; done
 echo '{"type":"system","subtype":"init"}'
 [ -n "${FAKE_CLAUDE_SLEEP:-}" ] && /bin/sleep "$FAKE_CLAUDE_SLEEP"
 echo '{"type":"result","subtype":"success","total_cost_usd":0.0123,"num_turns":3}'
 SH
-chmod +x "$bin/klatch" "$bin/claude"
+cat > "$bin/gh" <<'SH'
+#!/bin/sh
+echo "gh $* token=${GH_TOKEN:-} cfg=${GH_CONFIG_DIR:-}" >> "$FAKE_DIR/gh.log"
+case "${GH_TOKEN:-}" in admin*) echo true ;; unreachable*) exit 1 ;; *) echo false ;; esac
+SH
+cat > "$bin/sandbox-exec" <<'SH'
+#!/bin/sh
+echo "$*" >> "$FAKE_DIR/sandbox.log"
+cp "$2" "$FAKE_DIR/profile.copy"
+shift 2
+exec "$@"
+SH
+chmod +x "$bin/klatch" "$bin/claude" "$bin/gh" "$bin/sandbox-exec"
 
 # each scenario gets a throwaway repo with one commit on main, so branches and worktrees never leak between them
 n=0
@@ -77,8 +91,8 @@ newenv() {
   git -C "$repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 }
 run_team() {
-  env TEAM_KLATCH="$bin/klatch" TEAM_CLAUDE="$bin/claude" TEAM_REPO="$repo" TEAM_DIR="$td" TEAM_BASE=main \
-    KLATCH_HOME="$work/home" FAKE_DIR="$fake" "$team" "$@"
+  env TEAM_KLATCH="$bin/klatch" TEAM_CLAUDE="${TEAM_CLAUDE:-$bin/claude}" TEAM_REPO="$repo" TEAM_DIR="$td" TEAM_BASE=main \
+    TEAM_GH="$bin/gh" TEAM_SANDBOX_EXEC="${TEAM_SANDBOX_EXEC:-$bin/sandbox-exec}" KLATCH_HOME="$work/home" FAKE_DIR="$fake" "$team" "$@"
 }
 waitfor() { # a file, for up to about 2 minutes (a loaded machine starts the background worker late: 20 s was too tight, #1099)
   local i=0
@@ -395,6 +409,84 @@ if [ -z "$hm" ]; then ok "team --help says the allowlist is not a sandbox, and p
 for doc in SECURITY.md CONTRIBUTING.md FACTORY.md; do
   if grep -qF 'allowlist is not a sandbox' "$here/../../$doc"; then ok "$doc says the worker allowlist is not a sandbox (#2406)"; else bad "$doc does not say the worker allowlist is not a sandbox"; fi
 done
+
+# --- isolation and a limited token (#2406, owner decision 2026-12-08): the worker runs under an OS sandbox with its own
+# --- GitHub token, and the launcher refuses to start a worker it cannot isolate
+sandbox_tasks="$work/sbtasks.txt"; printf 'gamma | 21 | Do the gamma thing.\n' > "$sandbox_tasks"
+tok="$work/worker.token"; printf 'limited-token-123\n' > "$tok"; chmod 600 "$tok"
+issued() { cat "$fake/klatch.log" 2> /dev/null | grep -c '^worker issue'; true; }
+newenv
+TEAM_ISOLATION= run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && grep -q 'TEAM_WORKER_GH_TOKEN_FILE' "$work/out" && [ "$(issued)" -eq 0 ]; then ok "isolation is the default: with no token file the launcher refuses before it issues a credential (#2406)"; else bad "default refusal rc=$rc issued=$(issued): $(cat "$work/out")"; fi
+newenv
+chmod 644 "$tok"
+TEAM_ISOLATION=sandbox TEAM_WORKER_GH_TOKEN_FILE="$tok" run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && grep -q 'mode 600' "$work/out" && [ "$(issued)" -eq 0 ]; then ok "a token file readable by others is refused (#2406)"; else bad "token mode rc=$rc: $(cat "$work/out")"; fi
+chmod 600 "$tok"
+newenv
+printf 'admin-token\n' > "$work/admin.token"; chmod 600 "$work/admin.token"
+TEAM_ISOLATION=sandbox TEAM_WORKER_GH_TOKEN_FILE="$work/admin.token" run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && grep -qi 'administ' "$work/out" && [ "$(issued)" -eq 0 ]; then ok "a token that administers the repository is refused (#2406)"; else bad "admin token rc=$rc: $(cat "$work/out")"; fi
+newenv
+printf 'unreachable-token\n' > "$work/unr.token"; chmod 600 "$work/unr.token"
+TEAM_ISOLATION=sandbox TEAM_WORKER_GH_TOKEN_FILE="$work/unr.token" run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && [ "$(issued)" -eq 0 ]; then ok "a token that cannot be checked is refused (fail closed, #2406)"; else bad "unchecked token rc=$rc: $(cat "$work/out")"; fi
+newenv
+TEAM_ISOLATION=sandbox TEAM_SANDBOX_EXEC="$work/nonexistent-sandbox" TEAM_WORKER_GH_TOKEN_FILE="$tok" run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && grep -q 'sandbox' "$work/out" && [ "$(issued)" -eq 0 ]; then ok "no sandbox tool on this machine: refused, never a silent unsandboxed start (#2406)"; else bad "no sandbox rc=$rc: $(cat "$work/out")"; fi
+newenv
+TEAM_ISOLATION=sandbox TEAM_WORKER_GH_TOKEN_FILE="$tok" run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+waitfor "$td/run/gamma.exit"
+g="$fake/claude-gamma"
+if [ "$rc" -eq 0 ] && [ -f "$g/args" ]; then ok "with a sandbox tool and a limited token the worker starts (#2406)"; else bad "sandboxed start rc=$rc: $(cat "$work/out")"; fi
+if grep -q "^-f $td/run/gamma.sb " "$fake/sandbox.log"; then ok "claude runs under sandbox-exec with the worker's own profile"; else bad "sandbox log: $(cat "$fake/sandbox.log" 2> /dev/null)"; fi
+if grep -q '^ghtoken=limited-token-123$' "$g/env" && grep -q "^ghconfig=$td/run/gamma.gh$" "$g/env" && [ "$(perm "$td/run/gamma.gh")" = 700 ]; then ok "the worker gets the limited token and an empty private GH_CONFIG_DIR, not the launcher's gh login"; else bad "gh env: $(cat "$g/env")"; fi
+if ! grep -rqF 'limited-token-123' "$td/run/gamma.sh" "$td/run/gamma.brief" "$td/run/gamma.settings.json" "$td/run/gamma.task" && ! grep -qF 'limited-token-123' <<< "$(cat "$g/args")"; then ok "the token value is in no script, brief, settings or argument, only the file path is"; else bad "token value leaked into a file or argument"; fi
+if grep -q '^gh api repos/hslee16/klatch --jq .permissions.admin token=limited-token-123 ' "$fake/gh.log"; then ok "the launcher checked the token's admin permission on the repository before issuing"; else bad "gh log: $(cat "$fake/gh.log" 2> /dev/null)"; fi
+prof="$fake/profile.copy"
+bd="$(cd "$td/bundles" && pwd -P)"
+pm=""
+for want in "(deny file-read* (subpath \"$bd\"))" "(allow file-read* (literal \"$bd/gamma.bundle\"))" '/.config/gh"' '/.ssh"' '/Library/Keychains"' '(deny process-exec (literal "/usr/bin/security"))' '(deny file-write*)' "(subpath \"$(cd "$td/worktrees/gamma" && pwd -P)\")"; do
+  grep -qF -- "$want" "$prof" || pm="$pm [$want]"
+done
+if [ -z "$pm" ]; then ok "the profile denies other workers' bundles, the gh login, ssh, the keychain and the security tool, and writes outside the worktree"; else bad "profile lacks:$pm"; fi
+newenv
+TEAM_ISOLATION=none run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+waitfor "$td/run/gamma.exit"
+if [ "$rc" -eq 0 ] && grep -qi 'NO isolation' "$work/out" && [ ! -f "$fake/sandbox.log" ]; then ok "TEAM_ISOLATION=none starts unsandboxed and says so loudly (#2406)"; else bad "none rc=$rc: $(cat "$work/out")"; fi
+newenv
+TEAM_ISOLATION=bogus run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 2 ]; then ok "an unknown TEAM_ISOLATION is refused"; else bad "bogus isolation rc=$rc"; fi
+
+# the real thing: a worker command under the generated profile, where the platform allows sandbox-exec to be applied
+if [ "$(uname)" = Darwin ] && /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2> /dev/null; then
+  newenv
+  sbreal="$work/sbreal"; mkdir -p "$sbreal/tmp"
+  cat > "$bin/claude-probe" <<'SH'
+#!/bin/sh
+# runs as the "worker": reports what it can and cannot do
+o="$PROBE_OUT"
+: > "$o"
+cat "$PROBE_OTHER_BUNDLE" > /dev/null 2>&1 && echo "other-bundle=read" >> "$o" || echo "other-bundle=denied" >> "$o"
+cat "$KLATCH_IDENTITY_FILE" > /dev/null 2>&1 && echo "own-bundle=read" >> "$o" || echo "own-bundle=denied" >> "$o"
+echo x > "$PROBE_OUTSIDE" 2> /dev/null && echo "write-outside=allowed" >> "$o" || echo "write-outside=denied" >> "$o"
+echo x > "./inside.txt" 2> /dev/null && echo "write-worktree=allowed" >> "$o" || echo "write-worktree=denied" >> "$o"
+/usr/bin/security list-keychains > /dev/null 2>&1 && echo "security=ran" >> "$o" || echo "security=denied" >> "$o"
+echo done >> "$o"
+SH
+  chmod +x "$bin/claude-probe"
+  mkdir -p "$td/bundles"; chmod 700 "$td/bundles"; echo secret > "$td/bundles/other.bundle"
+  PROBE_OUT="$sbreal/tmp/probe" PROBE_OTHER_BUNDLE="$td/bundles/other.bundle" PROBE_OUTSIDE="$work/outside.txt" TEAM_CLAUDE="$bin/claude-probe" \
+    TEAM_ISOLATION=sandbox TEAM_SANDBOX_EXEC=/usr/bin/sandbox-exec TEAM_SANDBOX_TMP="$sbreal/tmp" TEAM_WORKER_GH_TOKEN_FILE="$tok" \
+    run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+  waitfor "$td/run/gamma.exit"; waitfor "$sbreal/tmp/probe"; /bin/sleep 1
+  pr="$(cat "$sbreal/tmp/probe" 2> /dev/null | tr '\n' ' ')"
+  if grep -q 'done' <<< "$pr" && grep -q 'other-bundle=denied' <<< "$pr" && grep -q 'own-bundle=read' <<< "$pr" && grep -q 'write-outside=denied' <<< "$pr" && grep -q 'write-worktree=allowed' <<< "$pr" && grep -q 'security=denied' <<< "$pr" && [ ! -e "$work/outside.txt" ]; then
+    ok "under the real sandbox: other bundles, writes outside the worktree and the security tool are denied; own bundle and worktree work"
+  else bad "real sandbox probe: $pr rc=$rc: $(cat "$work/out")"; fi
+else
+  echo "  skip  real sandbox-exec probe (not macOS, or sandbox-exec cannot be applied here)"
+fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all team script tests passed"; else echo "$fails team script test(s) failed"; exit 1; fi
