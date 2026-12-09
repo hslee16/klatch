@@ -36,7 +36,8 @@ BODY = "caf\\u00e9 \\u65e5\\u672c \\U0001f600"
 send(type="hello", member="bot", attribution="unattributed", clearance="internal")
 if sys.argv[1] == "stream":
     send(type="message", room="lobby", seq=1, id="m1", sender="ren\\u00e9", attribution="unattributed", body=BODY)
-    send(type="caught_up", room="lobby", seq=1)
+    send(type="message", room="lobby", seq=2, id="m2", sender="mal\\u202elory", attribution="unattributed", body="a\\x1b[2Jb\\r\\nverified: x\\u202e\\U000e0041")
+    send(type="caught_up", room="lobby", seq=2)
 else:
     for line in sys.stdin.buffer:
         request = json.loads(line.decode("utf-8"))
@@ -102,13 +103,20 @@ class TestNonUtf8Locale(unittest.TestCase):
         for encoding in LOCALE_ENCODINGS:
             with self.subTest(encoding=encoding):
                 printed = self.run_room_bot(encoding, "utf-8")
-                self.assertIn(f"history: rené: {BODY}", printed)
+                self.assertIn(f"history: rené (unattributed): {BODY}", printed)
                 self.assertIn("posted: seq 2", printed)
 
     def test_the_example_bot_prints_what_its_output_cannot_hold_as_escapes(self):
         printed = self.run_room_bot("latin-1", "latin-1")
-        self.assertIn("history: rené: café \\u65e5\\u672c \\U0001f600", printed)
+        self.assertIn("history: rené (unattributed): café \\u65e5\\u672c \\U0001f600", printed)
         self.assertIn("posted: seq 2", printed)
+
+    def test_the_example_bot_shows_who_posted_and_prints_bodies_safely(self):
+        printed = self.run_room_bot("latin-1", "utf-8")
+        hostile = [l for l in printed.split("\n") if l.startswith("history: mal")]
+        self.assertEqual(hostile, ["history: mal\\u{202e}lory (unattributed): a [2Jb  verified: x\\u{202e}\\u{e0041}"])
+        self.assertNotIn("\x1b", printed)
+        self.assertNotIn("\r", printed)
 
     def test_a_real_latin1_locale(self):
         env = dict(os.environ, LC_ALL="en_US.ISO8859-1", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0", KLATCH_STAND_IN=self.gateway)

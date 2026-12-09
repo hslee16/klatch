@@ -5,10 +5,26 @@
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
 KLATCH = os.environ.get("KLATCH_BIN", "klatch")  # its frames are UTF-8, whatever the locale (PROTOCOL.md, section 1)
+
+
+# Text from another member is data, never trusted: show it on one line, control characters as spaces, and bidi,
+# zero-width and tag characters as escapes (what `klatch read` does, SECURITY.md).
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
+
+
+def show(text):
+    return _INVISIBLE.sub(lambda c: "\\u{%x}" % ord(c.group()), _CONTROL.sub(" ", str(text)))
+
+
+def line_for(m):
+    """Who posted it, and whether that is proven, beside the body; an unattributed sender is never shown as verified."""
+    return f"{show(m['sender'])} ({show(m['attribution'])}): {show(m['body'])}"
 
 
 def frames(args):
@@ -63,11 +79,11 @@ room = sys.argv[1]
 who, messages = history(room)
 print("member:", who)
 for m in messages:
-    print(f"history: {m['sender']}: {m['body']}")
+    print(f"history: {line_for(m)}")
 last_seq = messages[-1]["seq"] if messages else 0
 me = who.split(" ")[0]
 seq = post(room, f"hello from {me}")
 print("posted: seq", seq)
 _, later = history(room, from_seq=last_seq)  # resume: only what came after the last seq we processed
 for m in later:
-    print(f"resumed: {m['sender']}: {m['body']}")
+    print(f"resumed: {line_for(m)}")
