@@ -399,9 +399,12 @@ if ! grep -q "TMPDIR is" "$work/out"; then ok "mutants accepts a TMPDIR of exact
 
 # the mutants runner refuses to start on a nearly full disk (#683) and gives each module a private short TMPDIR that it
 # removes afterwards (a shim cargo-mutants records the TMPDIR it was started with)
-if env HOME="$work" PATH="/usr/bin:/bin" MUTANTS_MIN_FREE_GB=999999999 "$mutants" gateway-policy > "$work/out" 2>&1; then bad "mutants started with too little free disk"; else
+# a short TMPDIR, so the TMPDIR length check (#2305) does not refuse first under the default macOS TMPDIR (#2466)
+disk_tmp="$(mktemp -d /tmp/klt.XXXXXX)"   # a real directory under 47 bytes: the runner runs df on it
+if env TMPDIR="$disk_tmp" HOME="$work" PATH="/usr/bin:/bin" MUTANTS_MIN_FREE_GB=999999999 "$mutants" gateway-policy > "$work/out" 2>&1; then bad "mutants started with too little free disk"; else
   if grep -q "GB free" "$work/out" && grep -q "MUTANTS_MIN_FREE_GB" "$work/out"; then ok "mutants refuses to start when the disk is below the free space limit and says why"; else bad "mutants disk refusal text: $(cat "$work/out")"; fi
 fi
+rmdir "$disk_tmp"
 mshim="$work/mshim"; mkdir -p "$mshim"
 cat > "$mshim/cargo-mutants" <<'SH'
 #!/bin/sh
