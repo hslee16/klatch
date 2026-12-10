@@ -580,3 +580,31 @@ fn a_dropped_server_does_not_outlive_its_test_even_with_its_input_open() {
     drop(s);
     assert!(!alive(pid), "the server child {pid} was left running");
 }
+
+/// #2722: silent connections (opened, nothing sent) held by another local user must not queue a real delivery behind
+/// them. Three are held here, fewer than the pool, and the delivery is answered and notified well inside the 5 s limit
+/// a serial intake would spend on each of them (15 s in all).
+#[test]
+fn silent_connections_do_not_starve_a_real_delivery() {
+    let home = Home::new();
+    let mut s = Server::start(&home.0);
+    let silent: Vec<TcpStream> = (0..3)
+        .map(|_| TcpStream::connect(s.addr).unwrap())
+        .collect();
+    let started = Instant::now();
+    let (status, _) = s.deliver("pull_request", "pull_request_opened");
+    let took = started.elapsed();
+    assert_eq!(status, 200, "answered after {took:?}");
+    assert!(
+        took < Duration::from_secs(3),
+        "a delivery waited {took:?} behind silent connections"
+    );
+    let events = s.wait_for_events(1, WAIT);
+    assert_eq!(events.len(), 1, "{events:?}");
+    // handled once, even when the same delivery is sent again while the silent connections are still open
+    let (again, text) = s.deliver("pull_request", "pull_request_opened");
+    assert_eq!(again, 200);
+    assert!(text.contains("duplicate"), "{text}");
+    assert_eq!(s.events(QUIET).len(), 1);
+    drop(silent);
+}
