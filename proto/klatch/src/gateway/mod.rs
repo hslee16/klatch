@@ -4,7 +4,7 @@
 
 mod claude_judge;
 #[cfg(unix)]
-mod claude_judge_kill;
+pub(crate) mod claude_judge_kill;
 mod clock;
 // The Gateway itself keeps its own file; it was the crate's namesake before the crates became modules.
 #[allow(clippy::module_inception)]

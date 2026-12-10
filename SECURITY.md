@@ -189,7 +189,13 @@ Supported versions: the newest release only, the current practice and not a poli
   member the verified credential names (never a header or a name the client chose): at most `--stream-max-per-member`
   streams per member (default 4, 1 up to `--max-connections`; the same `503` that names nobody) and a stream ends after
   `--stream-max-age-secs` (default 3600, 60 to 86400; the client reconnects and resumes with `from_seq`) (#1517). Before
-  the credential is verified only the global cap and the head limits apply (#1493). `POST /mcp` is capped per
+  the credential is verified the head limits apply, and on `klatch-server http` a connection that has not yet sent
+  its request head takes a place in a pool of its own, a quarter of `--max-connections` and at most 8 (a default open to
+  review), so silent connections cannot take the session cap from members (#2401); on `https` the handshake pool does
+  the same (#1493). A connection over the pool is refused with the `503` a full server gives anyone; one older than
+  half the head deadline (2.5 s) may be closed to make room, as for the handshake pool. A peer that keeps the pool
+  full of fresh connections still keeps newcomers out. The webhook intake of `klatch-server channel --webhook` has no
+  such pool and serves one connection at a time (its own ticket). `POST /mcp` is capped per
   member too, because a `klatch_wait` holds its connection for up to 55 seconds: at most `--mcp-max-per-member` requests
   in flight (default 4, 1 up to `--max-connections`, counted apart; the same `503`) (#2397). `POST /v1/frames` is one
   exchange under a 5 second deadline and is not capped per member. The per-member `503` is sent after the request
