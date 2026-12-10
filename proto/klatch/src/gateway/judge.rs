@@ -201,11 +201,11 @@ pub fn rules_judge<S: Store>(store: &S) -> Result<RulesJudge> {
     Ok(RulesJudge::new(terms, chain))
 }
 
-/// The refusal of a deny reason over the size a post may be (#2578). Fixed text: the reason is never echoed.
+/// The refusal of a deny reason over `MAX_DENY_REASON_BYTES` (#2578, #2674). Fixed text: the reason is never echoed.
 pub(crate) fn oversize_deny_reason() -> crate::domain::Error {
     crate::domain::Error::Invalid(format!(
         "deny reason too large: at most {} bytes",
-        crate::domain::budget::MAX_POST_BYTES
+        crate::domain::budget::MAX_DENY_REASON_BYTES
     ))
 }
 
@@ -578,7 +578,7 @@ mod tests {
     fn a_judge_deny_reason_over_the_limit_decides_nothing_and_the_item_stays_queued() {
         // #2578: any judge, whatever it is built on
         let s = queued();
-        let long = "x".repeat(crate::domain::budget::MAX_POST_BYTES + 1);
+        let long = "x".repeat(crate::domain::budget::MAX_DENY_REASON_BYTES + 1);
         let out = drain(&s, &Says(Verdict::Deny(long)), 10).unwrap();
         assert_eq!(
             out,
@@ -589,7 +589,7 @@ mod tests {
         );
         assert_eq!(s.pending_reviews(10).unwrap().len(), 1);
         assert!(s.audit_log(10).unwrap().is_empty());
-        let most = "x".repeat(crate::domain::budget::MAX_POST_BYTES);
+        let most = "x".repeat(crate::domain::budget::MAX_DENY_REASON_BYTES);
         let out = drain(&s, &Says(Verdict::Deny(most)), 10).unwrap();
         assert_eq!(
             out,
@@ -604,7 +604,7 @@ mod tests {
     fn record_refuses_an_oversize_deny_reason_with_a_fixed_text() {
         let s = queued();
         let q = s.pending_reviews(10).unwrap().remove(0);
-        let long = "secret".repeat(crate::domain::budget::MAX_POST_BYTES);
+        let long = "secret".repeat(crate::domain::budget::MAX_DENY_REASON_BYTES);
         let e = record(&s, &q, (&Verdict::Deny(long), ""), ("judge", 10)).unwrap_err();
         assert!(!e.to_string().contains("secret"), "{e}");
         assert_eq!(s.pending_reviews(10).unwrap().len(), 1);

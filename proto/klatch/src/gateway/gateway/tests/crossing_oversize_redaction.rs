@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::domain::Verdict;
-use crate::domain::budget::MAX_POST_BYTES;
+use crate::domain::budget::{MAX_DENY_REASON_BYTES, MAX_POST_BYTES};
 use crate::store::{ReviewResolution, SqliteStore};
 
 fn rev() -> Principal {
@@ -93,15 +93,20 @@ fn an_oversize_redaction_already_recorded_is_blocked_at_release_and_the_next_ite
 
 #[test]
 fn an_oversize_deny_reason_is_refused_and_the_item_stays_waiting() {
-    // #2578: a reason is held whole in the queue row and the audit, so it is bounded like a post
+    // #2578, #2674: a reason is held whole in the queue row and the audit, so it has a limit of its own, far below a post
+    assert_eq!(MAX_DENY_REASON_BYTES, 1024);
     let (g, first, _) = two_waiting();
     let audits = g.admin_audit(&admin(), 50).unwrap().len();
-    for long in oversize() {
+    let over = [
+        "x".repeat(MAX_DENY_REASON_BYTES + 1),
+        "\u{e9}".repeat(MAX_DENY_REASON_BYTES / 2 + 1),
+    ];
+    for long in over {
         let e = g
             .review_verdict(&rev(), first, &Verdict::Deny(long.clone()))
             .expect_err("an oversize deny reason was taken");
         assert!(
-            matches!(&e, Error::Invalid(why) if why.contains("too large") && !why.contains(&long[..64])),
+            matches!(&e, Error::Invalid(why) if why.contains("too large") && why.contains("1024") && !why.contains(&long[..64])),
             "{e}"
         );
     }
@@ -109,8 +114,21 @@ fn an_oversize_deny_reason_is_refused_and_the_item_stays_waiting() {
     assert_eq!(next.id, first);
     assert_eq!(g.admin_audit(&admin(), 50).unwrap().len(), audits);
     assert_eq!(g.my_crossings(&alice(), 5).unwrap()[0].state, "waiting");
-    // exactly the most a post may hold is taken
-    g.review_verdict(&rev(), first, &Verdict::Deny("y".repeat(MAX_POST_BYTES)))
-        .unwrap();
+    // exactly the limit is taken
+    g.review_verdict(
+        &rev(),
+        first,
+        &Verdict::Deny("y".repeat(MAX_DENY_REASON_BYTES)),
+    )
+    .unwrap();
     assert!(g.review_next(&rev()).unwrap().is_none_or(|n| n.id != first));
+}
+
+#[test]
+fn a_redaction_over_the_reason_limit_is_still_taken_up_to_a_post() {
+    let (g, first, _) = two_waiting();
+    let text = "z".repeat(MAX_DENY_REASON_BYTES + 1);
+    g.review_verdict(&rev(), first, &Verdict::Redact(text.clone()))
+        .unwrap();
+    assert_eq!(in_open(&g), [text]);
 }
