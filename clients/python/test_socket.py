@@ -554,6 +554,15 @@ class Stream(SocketCase):
         self.assertEqual(c.ended_rooms(), ["b"])
         self.assertEqual(c.refusals[-1]["room"], "b")
 
+    def test_last_frame_age_grows_while_silent_and_resets_on_a_heartbeat(self):
+        c = self.scripted([{"type": "heartbeat"}])
+        self.assertLess(c.last_frame_age(), 5)
+        time.sleep(0.4)
+        self.assertGreaterEqual(c.last_frame_age(), 0.4, "nothing arrived, so the age grew")
+        c.subscribe("a")  # the answer carries a heartbeat after its ok
+        time.sleep(0.1)
+        self.assertLess(c.last_frame_age(), 0.35, "a frame arrived, so the age restarted")
+
     def test_a_refusal_without_a_room_ends_no_wait(self):
         c = self.scripted([{"type": "refusal", "rule": "stream.backend", "reason": "x"}, caught("a")])
         c.subscribe("a")

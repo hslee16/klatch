@@ -162,6 +162,7 @@ class Client:
         self._next_id = 0
         self._closed = False
         self._ended = False  # the end of the stream has been reached
+        self._last_frame_at = time.monotonic()  # when the latest frame arrived, heartbeats included (#2459)
         self.refusals = []
         self._pending_messages = []
         self._caught_up = {}  # room -> its latest caught_up frame, the latest to arrive last
@@ -194,6 +195,7 @@ class Client:
             except ProtocolError as e:
                 frame = {"type": "_error", "error": str(e)}
             if frame is not None:
+                self._last_frame_at = time.monotonic()
                 self._frames.put(frame)
 
     def _frame(self, timeout):
@@ -230,6 +232,12 @@ class Client:
                     self._replaying.discard(room)
                     self._ended_replaying.add(room)
                 self._ended_rooms.add(room)
+
+    def last_frame_age(self):
+        """Seconds since the latest frame of any kind arrived (a heartbeat counts), or since the session opened when none has
+        since. Read only and the same in every client: a long age on a stream that should be carrying heartbeats (PROTOCOL.md,
+        section 6) means a silent dead connection, and the caller decides how long a silence is too long (#2459)."""
+        return time.monotonic() - self._last_frame_at
 
     def ended_rooms(self):
         """The rooms whose stream the gateway ended with a refusal naming them (#2468), sorted, until `subscribe` or

@@ -101,6 +101,7 @@ export class Client {
   private pendingMessages: Message[] = [];
   private caughtUp = new Map<string, Frame>(); // room -> its latest caught_up frame, the latest to arrive last
   private replaying = new Set<string>(); // rooms subscribed whose caught_up has not arrived
+  private lastFrameAt = performance.now(); // when the latest frame arrived, heartbeats included (#2459)
   private endedRoomSet = new Set<string>(); // rooms a refusal naming them ended, until subscribed or unsubscribed again (#2468)
   private endedReplaying = new Set<string>(); // those of them that were still replaying: they never caught up
   private exited: Promise<number>;
@@ -240,6 +241,7 @@ export class Client {
   /** Route a frame as it arrives: the first to `hello`, a response to the request with its id, anything else to the
    * state every call reads. No call takes a frame that is another's (#2410). */
   private push(frame: Frame) {
+    this.lastFrameAt = performance.now();
     if (this.greet !== null) return this.takeGreeting(frame);
     if (frame.type === "response") return this.answer(frame);
     if (refusesTheLine(frame) && this.inFlight.size > 0) return this.refuseOldest(frame);
@@ -324,6 +326,14 @@ export class Client {
       if (this.replaying.delete(frame.room)) this.endedReplaying.add(frame.room);
       this.endedRoomSet.add(frame.room);
     }
+  }
+
+  /** Milliseconds since the latest frame of any kind arrived (a heartbeat counts), or since the session opened when none
+   * has since. Read only and the same in every client (Python `last_frame_age` in seconds, Rust `last_frame_age` as a
+   * Duration): a long age on a stream that should be carrying heartbeats (PROTOCOL.md, section 6) means a silent dead
+   * connection, and the caller decides how long a silence is too long (#2459). */
+  lastFrameAgeMs(): number {
+    return performance.now() - this.lastFrameAt;
   }
 
   /** The rooms whose stream the gateway ended with a refusal naming them (#2468), sorted, until `subscribe` or

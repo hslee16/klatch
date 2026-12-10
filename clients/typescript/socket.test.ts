@@ -447,6 +447,16 @@ describe("klatch client over the daemon's Unix socket", () => {
       assert.equal(c.refusals.at(-1)?.room, "b");
     });
 
+    it("lastFrameAgeMs grows while silent and resets on a heartbeat", async () => {
+      const c = await scripted({ after: [{ type: "heartbeat" }] });
+      assert.ok(c.lastFrameAgeMs() < 5_000);
+      await new Promise((r) => setTimeout(r, 400));
+      assert.ok(c.lastFrameAgeMs() >= 390, "nothing arrived, so the age grew");
+      await c.subscribe("a"); // the answer carries a heartbeat after its ok
+      await new Promise((r) => setTimeout(r, 100));
+      assert.ok(c.lastFrameAgeMs() < 350, "a frame arrived, so the age restarted");
+    });
+
     it("a refusal without a room ends no wait", async () => {
       const c = await scripted({ after: [{ type: "refusal", rule: "stream.backend", reason: "x" }, caught("a")] });
       await c.subscribe("a");
