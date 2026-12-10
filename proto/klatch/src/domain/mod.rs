@@ -204,7 +204,8 @@ pub use text::{
     CLAIM_ALLOWED_HIDDEN, MAX_AUDIT_TARGET, MAX_PAYLOAD_BYTES, RESERVED_NAMES, TRUNCATED,
     body_flat, body_pieces, claim_key, claim_overlaps, claim_refused, edge_space, flat,
     hidden_format, is_reserved_name, mentions, norm, overlaps, reserved_with_invisible, safe_clip,
-    safe_line, safe_pieces, secs_between, shown, shown_path, unshowable, valid_kind, valid_name,
+    safe_line, safe_pieces, secs_between, shown, shown_full, shown_path, unshowable, valid_kind,
+    valid_name,
 };
 #[cfg(kani)]
 pub(crate) use toolguard::clean_bytes;

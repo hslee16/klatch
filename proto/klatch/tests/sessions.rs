@@ -230,3 +230,62 @@ fn ignored_records_with_control_characters_are_shown_escaped_with_all() {
         "{text}"
     );
 }
+
+/// A record with a given cwd and name (JSON-escaped by serde), for the full display tests.
+fn record_with(pid: u32, start: &str, cwd: &str, name: &str) -> String {
+    serde_json::json!({
+        "pid": pid, "sessionId": format!("sess-{pid}"), "cwd": cwd, "name": name,
+        "procStart": start, "pidDomain": domain(),
+    })
+    .to_string()
+}
+
+fn listed_row(setup: &Setup, cwd: &str, name: &str) -> String {
+    let dir = registry(setup);
+    let mut live = fake_claude(&setup.home());
+    let pid = live.id();
+    wait_until_visible(pid);
+    std::fs::write(
+        dir.join(format!("{pid}.json")),
+        record_with(pid, &utc_start(pid), cwd, name),
+    )
+    .unwrap();
+    let o = sessions(setup, &[]);
+    live.kill().unwrap();
+    live.wait().unwrap();
+    out(&o)
+}
+
+#[test]
+fn a_long_directory_and_a_non_ascii_one_are_listed_whole() {
+    let long = format!("/work/{}", "d".repeat(300));
+    let s = Setup::new();
+    let text = listed_row(&s, &long, "n");
+    let cols: Vec<&str> = text.trim_end_matches('\n').split('\t').collect();
+    assert_eq!(cols.len(), 4, "{text:?}");
+    assert_eq!(cols[2], long);
+    let jp = "/work/\u{65e5}\u{672c}\u{8a9e}";
+    let s = Setup::new();
+    let text = listed_row(&s, jp, "\u{540d}\u{524d}");
+    let cols: Vec<&str> = text.trim_end_matches('\n').split('\t').collect();
+    assert_eq!((cols[1], cols[2]), ("\u{540d}\u{524d}", jp), "{text:?}");
+}
+
+#[test]
+fn escapes_bidi_tab_and_newline_in_a_directory_stay_escaped_in_the_full_display() {
+    let s = Setup::new();
+    let text = listed_row(&s, "/a\u{1b}[2J\u{202e}b\tc\nd", "n");
+    assert_eq!(text.matches('\n').count(), 1, "{text:?}");
+    assert_eq!(text.matches('\t').count(), 3, "{text:?}");
+    assert!(
+        text.contains("\\u{1b}")
+            && text.contains("\\u{202e}")
+            && text.contains("\\u{9}")
+            && text.contains("\\u{a}"),
+        "{text:?}"
+    );
+    assert!(
+        !text.contains('\u{1b}') && !text.contains('\u{202e}'),
+        "{text:?}"
+    );
+}
