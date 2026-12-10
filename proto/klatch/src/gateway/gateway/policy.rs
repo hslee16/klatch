@@ -213,6 +213,15 @@ impl<S: Store> Gateway<S> {
                 label = shown(label)
             )));
         }
+        if label.len() > crate::keys::MAX_SEALABLE_LABEL_LEN {
+            return Err(Error::Invalid(format!(
+                "label {} is too long to seal: its key name, and the name a rotation keeps its new key under, must fit \
+                 the {} character key name limit, so a sealed label has at most {} characters",
+                shown(label),
+                crate::keys::MAX_KEY_NAME_LEN,
+                crate::keys::MAX_SEALABLE_LABEL_LEN
+            )));
+        }
         if let Some(other) = crate::keys::label_key_conflict(chain.names(), label) {
             return Err(Error::Invalid(key_name_conflict(label, other)));
         }

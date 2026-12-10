@@ -420,6 +420,29 @@ fn a_label_named_like_another_labels_rotation_name_cannot_be_sealed_or_rotated()
 }
 
 #[test]
+fn a_label_whose_key_names_would_pass_the_key_name_limit_cannot_be_sealed() {
+    // the longest label whose rotation key name still fits is sealable; one character more is refused (#2372)
+    let longest = "a".repeat(crate::keys::MAX_SEALABLE_LABEL_LEN);
+    let too_long = "b".repeat(crate::keys::MAX_SEALABLE_LABEL_LEN + 1);
+    let g = with_chain(&["low", &longest, &too_long, "high"]);
+    assert!(g.check_sealable(&longest).is_ok());
+    let err = g.check_sealable(&too_long).unwrap_err().to_string();
+    assert!(
+        err.contains("too long") && err.contains("key name"),
+        "{err}"
+    );
+    // and the names a sealed label of the longest length uses are all valid key names
+    let store = crate::keys::store_key_name(std::path::Path::new("/nonexistent-2372"));
+    let name = crate::keys::label_key_name(&store, &longest);
+    let rotation = format!("{name}-next");
+    let src = crate::keys::MemoryKeys::default();
+    let key = crate::keys::Key::from_bytes([1; crate::keys::KEY_LEN]);
+    use crate::keys::KeySource;
+    src.put(&name, &key).unwrap();
+    src.put(&rotation, &key).unwrap();
+}
+
+#[test]
 fn the_chain_command_refuses_labels_whose_keys_would_collide_and_stores_nothing() {
     let g = open();
     for names in [
