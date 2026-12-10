@@ -1,0 +1,1 @@
+- A connection that cannot read a damaged or wrongly keyed store no longer checkpoints its log into the file when it closes; the log and the file are left as they were (#2667).
