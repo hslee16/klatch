@@ -13,6 +13,10 @@
 
 pub mod domain;
 
+// Used only by the members of the command line (`member`, `harness`), which need `libc`.
+#[cfg(feature = "cli")]
+mod bounded_read;
+
 // The thread primitives (std, or Shuttle's under `--cfg shuttle`) and `within` (#406).
 pub mod sync;
 

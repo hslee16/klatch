@@ -75,6 +75,7 @@ const SCANNED_FILES: &[&str] = &[
     "run.rs",
     "worker.rs",
     "anchor.rs",
+    "bounded_read.rs",
     "roles.rs",
     "judge.rs",
 ];
