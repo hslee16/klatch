@@ -6,6 +6,7 @@ receiver and feed modules live in gh_watch_testlib.py."""
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -515,6 +516,75 @@ exit 0
         r = self.launcher("clean-hooks")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("admin:repo_hook", r.stdout + r.stderr)
+
+    # --- clean-hooks clears the stale marker once it verified no stale hook is left (#2707) ---
+    def marker(self):
+        return os.path.join(self.state, "forwarder.stale")
+
+    def write_marker(self):
+        with open(self.marker(), "w") as f:
+            f.write(self.LINE + "\n")
+
+    def status_with_receiver_up(self):
+        """`gh-watch status` with a fake ps (no forwarder), a listening socket and this process as the receiver pid."""
+        with open(os.path.join(self.bin, "ps"), "w") as f:
+            f.write("#!/bin/sh\necho /sbin/launchd\n")
+        os.chmod(os.path.join(self.bin, "ps"), 0o755)
+        with open(os.path.join(self.bin, "launchctl"), "w") as f:
+            f.write("#!/bin/sh\nexit 1\n")
+        os.chmod(os.path.join(self.bin, "launchctl"), 0o755)
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(5)
+        self.addCleanup(srv.close)
+        with open(os.path.join(self.state, "gh-watch.pid"), "w") as f:
+            f.write("%d\n" % os.getpid())
+        return subprocess.run([LAUNCHER, "status", "--out-dir", self.state, "--port", str(srv.getsockname()[1])],
+                              env=self.env, capture_output=True, text=True, timeout=30)
+
+    def test_clean_hooks_removes_the_marker_when_no_stale_hook_is_left(self):
+        self.write_marker()
+        self.set_hooks([self.hook(5, name="cli", url="https://example.com/hook"), self.hook(6, name="web")])
+        r = self.launcher("clean-hooks")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.marker()), "the marker lingers")
+        self.assertIn("forwarder.stale", r.stdout)
+        self.assertFalse(any("DELETE" in c for c in self.calls()), self.calls())
+        s = self.status_with_receiver_up()
+        self.assertEqual(s.returncode, 4, s.stdout + s.stderr)
+        self.assertNotIn("stale webhook", s.stdout)
+
+    def test_clean_hooks_keeps_the_marker_while_a_stale_hook_remains(self):
+        self.write_marker()
+        self.set_hooks([self.hook(222)])
+        r = self.launcher("clean-hooks")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(self.marker()))
+        self.assertIn("gh api -X DELETE repos/hslee16/klatch/hooks/222", r.stdout)
+        self.assertIn("marker", r.stdout)
+        s = self.status_with_receiver_up()
+        self.assertEqual(s.returncode, 5, s.stdout + s.stderr)
+
+    def test_clean_hooks_keeps_the_marker_when_gh_fails(self):
+        self.write_marker()
+        with open(os.path.join(self.bin, "gh"), "w") as f:
+            f.write('#!/bin/sh\necho "HTTP 403" >&2\nexit 1\n')
+        r = self.launcher("clean-hooks")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertTrue(os.path.exists(self.marker()))
+
+    def test_clean_hooks_keeps_the_marker_when_the_answer_is_not_json(self):
+        self.write_marker()
+        with open(self.hooks, "w") as f:
+            f.write("not json")
+        r = self.launcher("clean-hooks")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertTrue(os.path.exists(self.marker()))
+
+    def test_clean_hooks_without_a_marker_still_says_no_stale(self):
+        r = self.launcher("clean-hooks")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("no stale", r.stdout)
 
     def test_other_subcommands_still_run_no_gh(self):
         for cmd in ("status", "install-launchd", "forward-command"):
