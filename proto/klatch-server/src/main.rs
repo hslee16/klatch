@@ -10,6 +10,7 @@ mod channel;
 mod conn_guard;
 mod crl_sig;
 mod daemon;
+mod daemon_fds;
 mod der;
 #[cfg(test)]
 mod der_cert_tests;

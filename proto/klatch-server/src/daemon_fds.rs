@@ -84,4 +84,23 @@ mod tests {
     fn the_real_limit_is_readable() {
         assert!(soft_limit().is_none_or(|n| n > 0));
     }
+
+    /// #2714: `http` refuses a `--max-connections` the (injected) soft limit cannot carry, and starts one it can.
+    #[test]
+    fn http_refuses_a_value_the_limit_cannot_carry() {
+        use crate::wire_http::parse_with_limit;
+        let args = ["--listen", "127.0.0.1:1", "--max-connections", "100"];
+        let e = format!(
+            "{:#}",
+            parse_with_limit(&args, Some(256)).expect_err("refused")
+        );
+        assert!(
+            e.contains("--max-connections 100") && e.contains("256"),
+            "{e}"
+        );
+        assert_eq!(
+            parse_with_limit(&args, Some(1024)).unwrap().max_connections,
+            100
+        );
+    }
 }
