@@ -558,27 +558,61 @@ fn the_missing_process_table_is_one_fixed_line_and_a_present_one_says_nothing() 
 }
 
 /// #1692 item 5 (mutant M6): `run_ps` itself waits for the reader at least `HAND_OVER` past the deadline. `ps` prints the
-/// table and exits about 50 ms before the 1 s deadline, but a child holds the pipe until 70 ms after `ps` is gone: the reader
-/// ends after the deadline, within the 100 ms hand-over. `recv_output` alone is pinned above; this pins the call in
-/// `run_ps`. It is a timing test, so a run that a busy machine spoiled is tried again (the mutant fails every time).
+/// table and exits 50 ms before the 1 s deadline, but a child of it holds the pipe until 25 ms after the deadline: the
+/// reader ends after the deadline, within the 100 ms hand-over. `recv_output` alone is pinned above; this pins the call in
+/// `run_ps`.
+///
+/// #2631: both moments are set by this test, from one clock read just before the call, by opening and closing two FIFOs
+/// that the stand-in waits on. The stand-in used to `sleep 0.95` and poll `kill -0` every 10 ms, which a busy machine
+/// stretched past the 50 ms of slack (its own start alone could). Now a slow start of the stand-in has the whole second
+/// to spare. What is left is the wake-up of two sleeping threads (25 ms either way). The deadline is never earlier than
+/// the start plus the timeout, so a release before it (a spawn that took 25 ms) only makes the run pass without telling
+/// the mutant from the code; a run that a busy machine spoiled the other way is tried again (the mutant fails every
+/// time). The releasing threads are not joined: when the stand-in never started they wait for ever on a FIFO, and the
+/// test must not.
 #[test]
 fn run_ps_gives_a_ps_that_exited_cleanly_the_hand_over_to_finish_its_output() {
     let d = dir("hand-over-run");
     fs_write(&d.join("t"), TABLE);
-    let ps = fake_ps(
-        &d,
-        &format!(
-            "(while kill -0 $$ 2>/dev/null; do sleep 0.01; done; sleep 0.07) &\ncat '{}'\nsleep 0.95\nexit 0\n",
-            d.join("t").display()
-        ),
-    );
+    let timeout = Duration::from_secs(1);
     let limits = Limits {
-        timeout: Duration::from_secs(1),
+        timeout,
         cap: 1 << 20,
     };
-    let program = ps.program.as_deref().unwrap();
+    let mkfifo = |path: &std::path::Path| {
+        let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
+    };
+    // opens the write end of `fifo` at `at` (it meets the stand-in's open of the read end) and closes it (end of file)
+    let release = |fifo: PathBuf, at: Instant| {
+        std::thread::spawn(move || {
+            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+            drop(std::fs::OpenOptions::new().write(true).open(&fifo));
+        });
+    };
     let got = (0..5)
-        .find_map(|_| run_ps(program, &ps.pre_args, &["-A"], limits))
+        .find_map(|attempt| {
+            let (exit, hold) = (
+                d.join(format!("exit{attempt}")),
+                d.join(format!("hold{attempt}")),
+            );
+            mkfifo(&exit);
+            mkfifo(&hold);
+            let ps = fake_ps(
+                &d,
+                &format!(
+                    "(read _ < '{}') &\ncat '{}'\nread _ < '{}'\nexit 0\n",
+                    hold.display(),
+                    d.join("t").display(),
+                    exit.display()
+                ),
+            );
+            let program = ps.program.as_deref().unwrap();
+            let start = Instant::now();
+            release(exit, start + timeout - Duration::from_millis(50));
+            release(hold, start + timeout + Duration::from_millis(25));
+            run_ps(program, &ps.pre_args, &["-A"], limits)
+        })
         .expect("no run of five was given the hand-over");
     assert_eq!(got, TABLE);
 }
