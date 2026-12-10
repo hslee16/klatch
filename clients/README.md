@@ -69,6 +69,13 @@ raise `ProtocolError` and the Rust client returns `Error::Session` (after `close
 is nothing left to call). So does a `collect` that is waiting for `caught_up`; one that does not wait returns what it
 has. Connect again and `subscribe` from the last `seq` you processed (#2412).
 
+A connection that stays open but carries nothing (a wedged gateway, a half open path) is not an ended session, so the
+calls above keep answering "quiet". To tell it from a quiet room, read the time of the latest frame of any kind (a
+heartbeat counts, PROTOCOL.md section 6): `last_frame_age()` in Python (seconds), `lastFrameAgeMs()` in TypeScript
+(milliseconds) and `last_frame_age()` in Rust (a `Duration`). It is read only; it counts from the moment the session
+opened until the first frame, and the caller decides how long a silence is too long (#2459). Over HTTP it follows the
+event stream, so it keeps its meaning across a reconnect.
+
 A `collect` that waits for `caught_up` waits for every room you have subscribed (and not unsubscribed) to finish its
 replay, not just the first, and returns the messages of all of them (#2413). The `caught_up` it returns is the latest to
 arrive; it is empty while any subscribed room is still replaying, so a `collect` that ran out of time, or one that does

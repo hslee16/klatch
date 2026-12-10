@@ -9,6 +9,7 @@ use crate::domain::shown_path;
 use crate::protocol::{
     Attribution, ClientFrame, PROTOCOL_VERSION, ServerFrame, decode_server_line, encode_line,
 };
+use crate::sync::Mutex;
 use crate::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use crate::sync::thread;
 use serde_json::{Map, Value, json};
@@ -16,6 +17,7 @@ use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod methods;
@@ -121,6 +123,8 @@ pub struct Client {
     /// Ends a transport with no child (a socket), once.
     shutdown: Option<Shutdown>,
     frames: Receiver<Option<std::result::Result<ServerFrame, String>>>,
+    /// When the latest frame arrived, heartbeats included (#2459); the reader thread sets it.
+    last_frame_at: Arc<Mutex<Instant>>,
     next_id: u64,
     refusals: Vec<(String, String)>,
     pending: Vec<Message>,
@@ -140,12 +144,22 @@ pub(crate) fn pump_frames<R: Read>(
     output: R,
     tx: Sender<Option<std::result::Result<ServerFrame, String>>>,
 ) {
+    pump_frames_stamped(output, tx, &|| {});
+}
+
+/// `pump_frames`, calling `arrived` as each frame line is read, before it is sent (#2459).
+fn pump_frames_stamped<R: Read>(
+    output: R,
+    tx: Sender<Option<std::result::Result<ServerFrame, String>>>,
+    arrived: &dyn Fn(),
+) {
     for line in BufReader::new(output).lines() {
         let Ok(line) = line else { break };
         if line.trim().is_empty() {
             continue;
         }
         let frame = decode_server_line(&line).map_err(|e| format!("{e:?}"));
+        arrived();
         if tx.send(Some(frame)).is_err() {
             return;
         }
@@ -232,7 +246,13 @@ impl Client {
             shutdown,
         } = link;
         let (tx, frames) = channel();
-        thread::spawn(move || pump_frames(reader, tx));
+        let last_frame_at = Arc::new(Mutex::new(Instant::now()));
+        let stamp = Arc::clone(&last_frame_at);
+        thread::spawn(move || {
+            pump_frames_stamped(reader, tx, &|| {
+                *stamp.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+            })
+        });
         let mut c = Self {
             member: String::new(),
             attribution: String::new(),
@@ -241,6 +261,7 @@ impl Client {
             writer,
             shutdown,
             frames,
+            last_frame_at,
             next_id: 0,
             refusals: Vec::new(),
             pending: Vec::new(),
@@ -415,6 +436,17 @@ impl Client {
                 .caught_up
                 .filter(|_| self.replaying.is_empty() && self.ended_replaying.is_empty()),
         })
+    }
+
+    /// How long ago the latest frame of any kind arrived (a heartbeat counts), or since the session opened when none has
+    /// since. Read only and the same in every client (Python `last_frame_age` in seconds, TypeScript `lastFrameAgeMs`): a
+    /// long age on a stream that should be carrying heartbeats (PROTOCOL.md, section 6) means a silent dead connection,
+    /// and the caller decides how long a silence is too long (#2459).
+    pub fn last_frame_age(&self) -> Duration {
+        self.last_frame_at
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .elapsed()
     }
 
     /// The rooms whose stream the gateway ended with a refusal naming them (#2468), until the caller subscribes or
@@ -628,6 +660,55 @@ mod caught_up_tests {
         assert!(started.elapsed() < WAIT, "the wait ended with the refusal");
         assert_eq!(got.caught_up, None, "a room never caught up");
         assert_eq!(c.ended_rooms(), vec!["b".to_string()]);
+    }
+
+    /// A reader fed line by line from the test, so a frame arrives exactly when the test says (#2459).
+    struct Fed(std::sync::mpsc::Receiver<Vec<u8>>, Vec<u8>);
+
+    impl Read for Fed {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.1.is_empty() {
+                match self.0.recv() {
+                    Ok(bytes) => self.1 = bytes,
+                    Err(_) => return Ok(0),
+                }
+            }
+            let n = buf.len().min(self.1.len());
+            buf[..n].copy_from_slice(&self.1[..n]);
+            self.1.drain(..n);
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn last_frame_age_grows_while_silent_and_resets_on_a_heartbeat() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let hello = r#"{"v":1,"type":"hello","member":"m","attribution":"unattributed","clearance":"public"}"#;
+        tx.send(format!("{hello}\n").into_bytes()).unwrap();
+        let mut c = Client::over(
+            Fed(rx, Vec::new()),
+            std::io::sink(),
+            Box::new(|| {}),
+            &Identity::none(),
+        )
+        .unwrap();
+        assert!(c.last_frame_age() < WAIT);
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(
+            c.last_frame_age() >= Duration::from_millis(600),
+            "nothing arrived, so the age grew"
+        );
+        tx.send(b"{\"v\":1,\"type\":\"heartbeat\",\"ts\":0}\n".to_vec())
+            .unwrap();
+        assert!(
+            c.next_message(Duration::from_millis(100))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            c.last_frame_age() < Duration::from_millis(500),
+            "a frame arrived, so the age restarted"
+        );
     }
 
     #[test]
