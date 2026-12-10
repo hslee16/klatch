@@ -132,7 +132,9 @@ curl -H "X-Klatch-Member: w-1" -H "Authorization: Bearer $TOKEN" -H "X-Klatch-Se
   arrives on the stream. `404` for a session that ended or is not yours.
 - Resume: open a new stream and `subscribe` with `from_seq` = the last `seq` seen; the numbers are the store's.
 - Credentials only: no typed names. Every refusal is `401 unauthorized`. Limits: 16 KiB headers, 1 MiB bodies, 5 s per
-  request, `--max-connections` (default 32, the excess `503`). Tests: `tests/http_wire.rs`; design `design/items/1059-http-sse-wire.md`.
+  request, `--max-connections` (default 32, the excess `503`). Connections that have not sent a request head yet have a pool of
+  their own (a quarter of `--max-connections`, at most 8: a default open to review; the excess `503`; #2401), so silent
+  connections cannot starve members; see `src/wire_http_preauth.rs`. Tests: `tests/http_wire.rs`; design `design/items/1059-http-sse-wire.md`.
 - Not yet: client library support (see the ticket linked from the PR), TLS and remote use.
 
 ## MCP over Streamable HTTP (phase 4, #1060)

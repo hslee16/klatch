@@ -50,6 +50,7 @@ mod webhook_translate;
 #[cfg(test)]
 mod webhook_translate_tests;
 mod wire_http;
+mod wire_http_preauth;
 mod wire_https;
 mod wire_sessions;
 mod wire_sse;
