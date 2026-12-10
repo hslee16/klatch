@@ -31,10 +31,6 @@ fn refs_show_in_the_ask_the_asks_list_the_board_and_read_and_a_snippet_in_read()
         "alice",
         &[
             "ask",
-            "lobby",
-            "fix",
-            "the",
-            "parser",
             "--ref",
             "pr:o/r#12",
             "--ref-label",
@@ -49,6 +45,10 @@ fn refs_show_in_the_ask_the_asks_list_the_board_and_read_and_a_snippet_in_read()
             snippet,
             "--ref",
             "figma-frame:login page",
+            "lobby",
+            "fix",
+            "the",
+            "parser",
         ],
     );
     assert!(said.contains("3 refs"), "{said}");
@@ -80,7 +80,7 @@ fn an_ask_without_refs_shows_none_and_an_unknown_kind_is_accepted() {
     assert!(!h.ok("bob", &["asks", "lobby"]).contains("ref "));
     h.ok(
         "alice",
-        &["ask", "lobby", "odd", "--ref", "whatever-kind:a b c"],
+        &["ask", "--ref", "whatever-kind:a b c", "lobby", "odd"],
     );
     assert!(
         h.ok("bob", &["asks", "lobby"])
@@ -95,26 +95,27 @@ fn refs_are_refused_not_cut_and_nothing_is_posted() {
         "alice",
         &[
             "ask",
-            "lobby",
-            "x",
             "--ref",
             "url:https://u:pw@example.com/x",
+            "lobby",
+            "x",
         ],
     );
     assert!(creds.contains("credential"), "{creds}");
     assert!(!creds.contains("pw@"), "{creds}");
-    let bad_kind = h.fail("alice", &["ask", "lobby", "x", "--ref", "Bad:thing"]);
+    let bad_kind = h.fail("alice", &["ask", "--ref", "Bad:thing", "lobby", "x"]);
     assert!(bad_kind.contains("kind"), "{bad_kind}");
-    let no_colon = h.fail("alice", &["ask", "lobby", "x", "--ref", "justtext"]);
+    let no_colon = h.fail("alice", &["ask", "--ref", "justtext", "lobby", "x"]);
     assert!(no_colon.contains("KIND:VALUE"), "{no_colon}");
-    let path = h.fail("alice", &["ask", "lobby", "x", "--ref", "path:../secret"]);
+    let path = h.fail("alice", &["ask", "--ref", "path:../secret", "lobby", "x"]);
     assert!(path.contains("path"), "{path}");
-    let mut many = vec!["ask", "lobby", "x"];
+    let mut many = vec!["ask"];
     let refs: Vec<String> = (0..33).map(|i| format!("other:v{i}")).collect();
     for r in &refs {
         many.push("--ref");
         many.push(r);
     }
+    many.extend(["lobby", "x"]);
     let over = h.fail("alice", &many);
     assert!(over.contains("32"), "{over}");
     let big = h.0.join("big.log");
@@ -123,12 +124,12 @@ fn refs_are_refused_not_cut_and_nothing_is_posted() {
         "alice",
         &[
             "ask",
-            "lobby",
-            "x",
             "--ref",
             "log:x",
             "--ref-snippet-file",
             big.to_str().unwrap(),
+            "lobby",
+            "x",
         ],
     );
     assert!(too_big.contains("snippet"), "{too_big}");
@@ -136,16 +137,16 @@ fn refs_are_refused_not_cut_and_nothing_is_posted() {
         "alice",
         &[
             "ask",
-            "lobby",
-            "x",
             "--ref",
             "log:x",
             "--ref-snippet-file",
             "/no/such/file",
+            "lobby",
+            "x",
         ],
     );
     assert!(missing.contains("/no/such/file"), "{missing}");
-    let stray = h.fail("alice", &["ask", "lobby", "x", "--ref-label", "orphan"]);
+    let stray = h.fail("alice", &["ask", "--ref-label", "orphan", "lobby", "x"]);
     assert!(stray.contains("--ref"), "{stray}");
     assert!(h.ok("bob", &["read", "lobby", "--peek"]).trim().is_empty());
 }
@@ -153,7 +154,7 @@ fn refs_are_refused_not_cut_and_nothing_is_posted() {
 #[test]
 fn a_dm_ask_carries_no_refs_and_says_so() {
     let h = world();
-    let dm = h.fail("alice", &["ask", "--to", "bob", "x", "--ref", "pr:#1"]);
+    let dm = h.fail("alice", &["ask", "--ref", "pr:#1", "--to", "bob", "x"]);
     assert!(dm.contains("--ref") && dm.contains("room ask"), "{dm}");
 }
 
@@ -164,15 +165,15 @@ fn find_matches_an_answered_ask_by_its_refs() {
         "alice",
         &[
             "ask",
+            "--ref",
+            "ci-run:nightly-4411",
+            "--ref",
+            "doc:flaky-tests.md",
             "lobby",
             "why",
             "is",
             "it",
             "red",
-            "--ref",
-            "ci-run:nightly-4411",
-            "--ref",
-            "doc:flaky-tests.md",
         ],
     );
     h.ok("bob", &["post", "lobby", "answer to #1: a flaky test"]);
@@ -186,7 +187,7 @@ fn find_matches_an_answered_ask_by_its_refs() {
 #[test]
 fn could_answer_shows_the_refs_and_the_verdict_is_unchanged() {
     let h = world();
-    let n = number_in(&h.ok("alice", &["ask", "lobby", "x", "--ref", "pr:o/r#12"]));
+    let n = number_in(&h.ok("alice", &["ask", "--ref", "pr:o/r#12", "lobby", "x"]));
     let out = h.ok("bob", &["could-answer", "lobby", &n]);
     assert!(out.starts_with("yes"), "{out}");
     assert!(out.contains("ref pr o/r#12"), "{out}");
