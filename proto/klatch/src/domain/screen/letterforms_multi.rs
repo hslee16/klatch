@@ -1,5 +1,5 @@
 //! Compatibility letter forms that fold to several ASCII characters for the scrub floor's matching copy (#2625): the
-//! ligatures (U+FB00 to U+FB06), IJ and the Dz digraphs, roman numerals, the trade mark sign, the square unit signs. Each is a
+//! ligatures (U+FB00 to U+FB06), IJ and the Dz digraphs, roman numerals, the trade mark sign, the square unit signs, circled 10 to 50. Each is a
 //! character whose NFKC form is two or more ASCII letters or digits; the one-letter forms are in `letterforms`.
 //! NFKC is not applied wholesale: it would turn the enclosed letters `letterforms` maps to one letter into "(a)" and break the
 //! digit rules and the injection excerpts. Nothing here changes stored text; `fold` builds a copy for matching only.
@@ -13,8 +13,8 @@ pub(super) fn compat_letters(c: char) -> Option<&'static str> {
 }
 
 /// Sorted by code point. Generated with python unicodedata (Unicode 17.0.0): every non-ASCII character whose NFKC form is two or
-/// more ASCII letters or digits and nothing else, except those that are digits only (circled 10 to 20 and the like): the digit
-/// rules in `digits` leave those unfolded on purpose (#1852), and whether they should fold is the owner's decision (#2625).
+/// more ASCII letters or digits and nothing else, the all-digit ones included (circled 10 to 50, #2656; the owner decided
+/// they fold, which reverses the #1852 choice to leave them).
 const COMPAT_LETTERS: &[(u32, &str)] = &[
     (0x132, "IJ"),
     (0x133, "ij"),
@@ -51,7 +51,48 @@ const COMPAT_LETTERS: &[(u32, &str)] = &[
     (0x2178, "ix"),
     (0x217A, "xi"),
     (0x217B, "xii"),
+    (0x2469, "10"),
+    (0x246A, "11"),
+    (0x246B, "12"),
+    (0x246C, "13"),
+    (0x246D, "14"),
+    (0x246E, "15"),
+    (0x246F, "16"),
+    (0x2470, "17"),
+    (0x2471, "18"),
+    (0x2472, "19"),
+    (0x2473, "20"),
     (0x3250, "PTE"),
+    (0x3251, "21"),
+    (0x3252, "22"),
+    (0x3253, "23"),
+    (0x3254, "24"),
+    (0x3255, "25"),
+    (0x3256, "26"),
+    (0x3257, "27"),
+    (0x3258, "28"),
+    (0x3259, "29"),
+    (0x325A, "30"),
+    (0x325B, "31"),
+    (0x325C, "32"),
+    (0x325D, "33"),
+    (0x325E, "34"),
+    (0x325F, "35"),
+    (0x32B1, "36"),
+    (0x32B2, "37"),
+    (0x32B3, "38"),
+    (0x32B4, "39"),
+    (0x32B5, "40"),
+    (0x32B6, "41"),
+    (0x32B7, "42"),
+    (0x32B8, "43"),
+    (0x32B9, "44"),
+    (0x32BA, "45"),
+    (0x32BB, "46"),
+    (0x32BC, "47"),
+    (0x32BD, "48"),
+    (0x32BE, "49"),
+    (0x32BF, "50"),
     (0x32CC, "Hg"),
     (0x32CD, "erg"),
     (0x32CE, "eV"),

@@ -320,15 +320,39 @@ fn exponents_and_footnote_markers_in_prose_are_not_held() {
 
 #[test]
 fn the_neighbours_of_each_digit_like_range_do_not_fold_to_digits() {
-    // circled ten and up, parenthesized and dotted ten and up, roman numerals, ethiopic digits and their neighbours
+    // parenthesized and dotted ten and up, roman numerals, ethiopic digits and their neighbours; circled ten and up now
+    // fold to digits too (#2656), so they are no longer neighbours that stay unfolded (#1852 had them stay)
     for cp in [
-        0xB4, 0xBA, 0xBC, 0x2071, 0x2073, 0x208A, 0x2469, 0x2473, 0x247D, 0x2487, 0x2491, 0x24EB,
-        0x24F4, 0x24FE, 0x277F, 0x2789, 0x2793, 0x2160, 0x1369,
+        0xB4, 0xBA, 0xBC, 0x2071, 0x2073, 0x208A, 0x247D, 0x2487, 0x2491, 0x24EB, 0x24F4, 0x24FE,
+        0x277F, 0x2789, 0x2793, 0x2160, 0x1369,
     ] {
         let c = char::from_u32(cp).expect("a char");
         assert!(
             !fold(&c.to_string()).chars().all(|d| d.is_ascii_digit()),
             "U+{cp:04X}"
+        );
+    }
+}
+
+/// #2656: circled 10 to 20 fold to their digits as the single circled digits do, so a number written with them is held as
+/// the ASCII number is.
+#[test]
+fn circled_ten_to_twenty_fold_to_digits_and_a_planted_number_with_them_is_held() {
+    for (i, cp) in (0x2469..=0x2473u32).enumerate() {
+        let c = char::from_u32(cp).expect("a char");
+        assert_eq!(fold(&c.to_string()), (10 + i).to_string(), "U+{cp:04X}");
+    }
+    for ascii in PLANTED {
+        let text: String = ascii
+            .chars()
+            .map(|c| match c {
+                '1' => '\u{2460}',
+                _ => c,
+            })
+            .collect();
+        assert_eq!(
+            held(&text, "internal", "public"),
+            held(ascii, "internal", "public")
         );
     }
 }

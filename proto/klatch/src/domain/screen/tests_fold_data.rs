@@ -100,8 +100,8 @@ pub(super) const NFKC_RUNS: &[(u32, &str)] = &[
 ];
 
 /// Non-ASCII characters whose NFKC form is two or more ASCII letters (#2625), as (code point, that form), generated with python
-/// unicodedata (Unicode 17.0.0); the all-digit ones such as circled ten are left out (see `letterforms_multi`). A second copy on
-/// purpose: `letterforms_multi::compat_letters` is checked against it.
+/// unicodedata (Unicode 17.0.0); the all-digit ones (circled 10 to 50, #2656) are checked in `tests_fold` against NFKC itself.
+/// A second copy on purpose: `letterforms_multi::compat_letters` is checked against it.
 pub(super) const NFKC_MULTI: &[(u32, &str)] = &[
     (0x132, "IJ"),
     (0x133, "ij"),
