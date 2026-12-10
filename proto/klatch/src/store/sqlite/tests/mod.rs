@@ -27,6 +27,7 @@ mod conformance;
 mod credentials;
 mod cycle_names;
 mod cycle_notice;
+mod deferred_checkpoint;
 mod digest_lock;
 mod empty_store_with_log;
 mod encryption;
