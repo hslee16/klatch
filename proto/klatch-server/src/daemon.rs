@@ -105,8 +105,7 @@ pub(crate) fn parse_with_limit(args: &[&str], soft: Option<u64>) -> Result<Optio
     })
 }
 
-#[path = "daemon_fds.rs"]
-mod fds;
+use crate::daemon_fds as fds;
 #[path = "daemon_peer.rs"]
 mod peer;
 pub use peer::local_evidence;

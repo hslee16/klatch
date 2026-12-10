@@ -135,6 +135,15 @@ fn limits_of(raw: &Raw, max_connections: usize, short_limits: bool) -> Result<Li
 
 /// [`parse`] with the test knob given.
 pub fn parse_with(args: &[&str], short_limits: bool) -> Result<Options> {
+    parse_with_limit(args, short_limits, crate::daemon_fds::soft_limit())
+}
+
+/// [`parse_with`] with the soft descriptor limit given, so a test needs no change of the process limit (#2714, as #2676).
+pub(crate) fn parse_with_limit(
+    args: &[&str],
+    short_limits: bool,
+    soft: Option<u64>,
+) -> Result<Options> {
     let (mut listen, mut cert, mut key, mut ca) = (None, None, None, None);
     let mut crl: Option<PathBuf> = None;
     let mut intermediates: Option<PathBuf> = None;
@@ -211,6 +220,7 @@ pub fn parse_with(args: &[&str], short_limits: bool) -> Result<Options> {
             "--tls-client-crl needs --tls-client-ca: a CRL revokes client certificates of a client CA, and mutual TLS has no mode without one"
         );
     }
+    crate::daemon_fds::check(max_connections, soft)?;
     Ok(Options {
         limits,
         listen: listen.context("https needs --listen IP:PORT")?,
@@ -402,6 +412,26 @@ mod tests {
             assert!(parse(&args).is_err(), "without option {drop}");
         }
         assert!(parse(&ALL).is_err(), "--tls-client-ca needs a value");
+    }
+
+    /// #2714: a `--max-connections` the (injected) soft limit cannot carry is refused, one it can carry starts.
+    #[test]
+    fn max_connections_beyond_the_descriptor_limit_is_refused() {
+        let args = with(&["ca.pem", "--max-connections", "100"]);
+        let e = format!(
+            "{:#}",
+            parse_with_limit(&args, false, Some(256)).expect_err("refused")
+        );
+        assert!(
+            e.contains("--max-connections 100") && e.contains("256"),
+            "{e}"
+        );
+        assert_eq!(
+            parse_with_limit(&args, false, Some(1024))
+                .unwrap()
+                .max_connections,
+            100
+        );
     }
 
     #[test]

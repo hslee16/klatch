@@ -1,0 +1,1 @@
+- `klatch-server http` and `klatch-server https` refuse a `--max-connections` the soft descriptor limit (RLIMIT_NOFILE) cannot carry at start, with the numbers used, as `daemon` does (#2714, from #2676).

@@ -61,6 +61,11 @@ pub struct Options {
 
 /// Read the options after `http`. The address has no default: a server never picks a place by itself.
 pub fn parse(args: &[&str]) -> Result<Options> {
+    parse_with_limit(args, crate::daemon_fds::soft_limit())
+}
+
+/// [`parse`] with the soft descriptor limit given, so a test needs no change of the process limit (#2714, as #2676).
+pub(crate) fn parse_with_limit(args: &[&str], soft: Option<u64>) -> Result<Options> {
     let mut listen = None;
     let mut max_connections = DEFAULT_MAX_CONNECTIONS;
     let mut ws = crate::wire_ws_caps::Raw::default();
@@ -91,6 +96,7 @@ pub fn parse(args: &[&str]) -> Result<Options> {
             other => bail!("unknown option {} for http", klatch::domain::shown(other)),
         }
     }
+    crate::daemon_fds::check(max_connections, soft)?;
     Ok(Options {
         listen: listen.context("http needs --listen 127.0.0.1:PORT")?,
         max_connections,
