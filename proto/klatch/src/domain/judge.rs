@@ -3,7 +3,7 @@
 //! agent's work (the non-goal in section 3). Klatch works with no judge: `NullJudge` decides nothing, so an item
 //! stays queued, and label enforcement, which is inline and fails closed, never waits on a judge.
 
-use super::budget::MAX_POST_BYTES;
+use super::budget::{MAX_DENY_REASON_BYTES, MAX_POST_BYTES};
 
 /// A queued message as a judge sees it: the message text loaded when the item is judged (the queue keeps no copy)
 /// and why it was queued.
@@ -58,10 +58,10 @@ impl Verdict {
         matches!(self, Verdict::Redact(text) if text.len() > MAX_POST_BYTES)
     }
 
-    /// Whether this is a deny whose reason is larger than a post may be. The reason is held whole in the queue row
-    /// and the audit, so it is bounded as a post is, and refused rather than cut (#2578).
+    /// Whether this is a deny whose reason is over `MAX_DENY_REASON_BYTES`. The reason is held whole in the queue row
+    /// and the audit, so it is bounded, and refused rather than cut (#2578, #2674).
     pub fn is_oversize_deny(&self) -> bool {
-        matches!(self, Verdict::Deny(why) if why.len() > MAX_POST_BYTES)
+        matches!(self, Verdict::Deny(why) if why.len() > MAX_DENY_REASON_BYTES)
     }
 }
 

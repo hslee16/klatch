@@ -3,6 +3,9 @@
 
 /// The largest message body a member may post, in bytes. Longer material belongs in a file the message points to.
 pub const MAX_POST_BYTES: usize = 32 * 1024;
+/// The largest reason a reviewer's deny may carry, in bytes (#2674). A reason is short prose held whole in the review
+/// queue row and the audit, so it has a limit of its own, far below `MAX_POST_BYTES`, which a redaction keeps.
+pub const MAX_DENY_REASON_BYTES: usize = 1024;
 /// Posts one member may make in one room inside `BURST_WINDOW_SECS`.
 pub const MAX_POSTS_PER_WINDOW: usize = 100;
 pub const BURST_WINDOW_SECS: i64 = 60;
