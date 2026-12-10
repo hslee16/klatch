@@ -52,6 +52,7 @@
     "patterns": [
       "proto/klatch/build.rs",
       "proto/klatch/src/anchor.rs",
+      "proto/klatch/src/bounded_read.rs",
       "proto/klatch/src/clap_safe.rs",
       "proto/klatch/src/client.rs",
       "proto/klatch/src/codex.rs",
