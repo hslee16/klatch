@@ -566,14 +566,11 @@ pub fn serve(
     }
 }
 
-/// How many connections the webhook intake reads at once (#2722). A silent connection holds one of these for at most
-/// [`Limits::deadline`], so a few of them cannot keep a real delivery waiting.
+/// How many connections the webhook intake reads at once (#2722).
 pub const POOL_WORKERS: usize = 4;
 
-/// Like [`serve`], with `handlers.len()` worker threads that share the listener, each serving one connection at a time
-/// (reading it, with the deadline of `limits`) through a handler of its own. Returns when `stop` is set and every worker
-/// has finished its connection. What must stay serial (state shared by the handlers) is the handlers' business: they
-/// are expected to take one lock around the step that needs it.
+/// Like [`serve`], with one worker thread per handler, all sharing the listener, each serving one connection at a time
+/// under the deadline of `limits`. What must stay serial is the handlers' business (one lock around that step).
 pub fn serve_pool<H: Handler + Send>(
     listener: &TcpListener,
     limits: &Limits,
