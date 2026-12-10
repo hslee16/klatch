@@ -532,12 +532,14 @@ pub fn review_close_note(open: &[OpenAsk], me: &str, body: &str) -> Option<Strin
     ))
 }
 
-/// The ask number an answer, close, decline, failure, partial or clarification word at the start of `body` names.
+/// The ask number an answer, close, decline, failure, partial, clarification, reopen or moved word at the start of `body` names.
 fn word_target(body: &str) -> Option<i64> {
     answer_target(body)
         .or_else(|| closed_target(body))
         .or_else(|| parse_outcome(body).map(|(_, n, _)| n))
         .or_else(|| parse_clarification(body).map(|(_, n, _)| n))
+        .or_else(|| reopen_target(body))
+        .or_else(|| moved_target(body).map(|(n, _)| n))
 }
 
 /// The note for a post of `body` whose ask word names a number that is not an open ask of the room (a typo, a number
