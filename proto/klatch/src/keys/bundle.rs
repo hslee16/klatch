@@ -108,17 +108,32 @@ fn bad(msg: impl Into<String>) -> Error {
     Error::Bad(msg.into())
 }
 
+/// Create `path` (never replacing a file) and fill it. When the fill fails, the file this call created is removed, so a
+/// failed write leaves no partial key material behind (#2375). A file that already existed is never touched: the
+/// create is what refuses it, before anything is removed.
+fn create_and_fill(
+    path: &Path,
+    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> Result<(), Error> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| at(path, &e))?;
+    fill(&mut file).map_err(|e| {
+        let _ = std::fs::remove_file(path);
+        at(path, &e)
+    })
+}
+
 impl Bundle {
     /// Write the bundle to `path`, readable only by its owner from the first byte, refusing to replace a file.
     pub fn write(&self, path: &Path) -> Result<(), Error> {
         let text = self.text();
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)
-            .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()))
-            .map_err(|e| at(path, &e))
+        create_and_fill(path, |f| {
+            f.write_all(text.as_bytes()).and_then(|()| f.sync_all())
+        })
     }
 
     /// The bundle's file content. Apart from `write` so a test can see that the buffer never grew.
@@ -293,6 +308,30 @@ mod tests {
             store_key: Key::from_bytes([1; 32]),
             label_keys: vec![("private".into(), Key::from_bytes([2; 32]))],
         }
+    }
+
+    #[test]
+    fn a_failed_fill_removes_the_file_this_call_created() {
+        let d = dir("failfill");
+        let p = d.join("b");
+        let r = create_and_fill(&p, |f| {
+            f.write_all(b"klatch-bundle 1\nstore partial")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert!(r.is_err());
+        assert!(!p.exists(), "the partial bundle was left on disk");
+    }
+
+    #[test]
+    fn a_failed_create_leaves_an_existing_file_alone() {
+        let d = dir("existing");
+        let p = d.join("b");
+        std::fs::write(&p, b"mine").unwrap();
+        let r = create_and_fill(&p, |_| panic!("must not fill a file it did not create"));
+        assert!(r.is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), b"mine");
+        assert!(sample().write(&p).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), b"mine");
     }
 
     #[test]
