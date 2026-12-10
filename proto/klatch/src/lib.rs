@@ -13,6 +13,8 @@
 
 pub mod domain;
 
+mod bounded_read;
+
 // The thread primitives (std, or Shuttle's under `--cfg shuttle`) and `within` (#406).
 pub mod sync;
 

@@ -1,4 +1,6 @@
 use super::*;
+use crate::bounded_read::read_capped;
+use std::io::Read;
 use std::time::Duration;
 
 fn dir(tag: &str) -> crate::store::test_dir::TestDir {

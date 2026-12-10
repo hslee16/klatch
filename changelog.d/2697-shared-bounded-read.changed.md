@@ -1,0 +1,1 @@
+- Scope derivation and the own-records reader now share one bounded, non-blocking file read (#2697); no behaviour change.
