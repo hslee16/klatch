@@ -186,8 +186,7 @@ pub(crate) fn serve(mut stream: Stream, head: &Head, first: &[u8], shared: &Shar
     let Some(slot) = shared.ws_open.claim(&who.member, shared.ws.per_member) else {
         return reply_bytes(&mut stream, &Response::new(503, "busy").bytes());
     };
-    connection(stream, &who, shared, &accept);
-    drop(slot);
+    connection(stream, &who, shared, &accept, slot);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -513,7 +512,13 @@ fn closer_of(ws: &Socket, closed: &Arc<AtomicBool>) -> Closer {
 }
 
 /// Answer the upgrade and run the session over the socket until it ends.
-fn connection(stream: Stream, who: &Principal, shared: &Shared, accept: &str) {
+fn connection(
+    stream: Stream,
+    who: &Principal,
+    shared: &Shared,
+    accept: &str,
+    slot: crate::wire_ws_caps::Slot<'_>,
+) {
     let Ok(closer_end) = stream.try_clone() else {
         return;
     };
@@ -554,6 +559,9 @@ fn connection(stream: Stream, who: &Principal, shared: &Shared, accept: &str) {
         let session = Session::over(&shared.backend, who, &shared.config);
         let _ = session.serve_guarded(input, writer, Some(closer));
         wait_until(&done, settings.close_wait);
+        // the member's place is given back before the socket is shut, so a client that sees the end of the connection
+        // and opens another is not refused for a place the server still counts (#2633)
+        drop(slot);
         teardown.fire();
     });
 }

@@ -28,8 +28,35 @@ fn status_of_upgrade(rig: &PlainRig, who: usize) -> u16 {
         .0
 }
 
-/// Try to open a connection for `who` until it is let in (a slot given back is seen by the server a moment after the
-/// client lets go); the number of tries is bounded.
+/// Open a connection for `who`, trying again while the server answers 503 (a slot given back is seen by the server a
+/// moment after the client lets go, and under load that moment is long), and keep it. A probe that is let in and then
+/// dropped holds a slot of its own until the server notices, so a test that goes on to open another connection must keep
+/// the one it got here and not probe and open again (#2633). The number of tries is bounded.
+fn open_soon(rig: &PlainRig, who: usize) -> Option<Ws> {
+    let name = ["alice", "bob"][who];
+    let bearer = format!("Bearer {}", rig.tokens[who]);
+    let until = Instant::now() + SLACK;
+    while Instant::now() < until {
+        let (status, _, r) = rig
+            .net
+            .ws_upgrade(&[("X-Klatch-Member", name), ("Authorization", &bearer)]);
+        if status == 101 {
+            let mut c = Ws {
+                r,
+                next: 0,
+                extra: Vec::new(),
+            };
+            c.set_timeout(Duration::from_secs(15));
+            assert_eq!(c.recv().unwrap()["type"], "hello");
+            return Some(c);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+/// Try to open a connection for `who` until it is let in; the connection is dropped at once. Only for the last thing a
+/// test does: see [`open_soon`].
 fn opens_soon(rig: &PlainRig, who: usize) -> bool {
     let until = Instant::now() + SLACK;
     while Instant::now() < until {
@@ -83,8 +110,9 @@ fn the_default_cap_is_four_and_a_refusal_at_it_is_the_refusal_of_a_full_server_a
 fn a_connection_that_ends_any_way_gives_its_member_slot_back() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let rig = plain_server(&["--ws-max-per-member", "1"]);
+    let mut next = Some(open(&rig, 0));
     for round in 0..3 {
-        let mut c = open(&rig, 0);
+        let mut c = next.take().expect("a connection to end");
         match round {
             0 => {
                 c.close(1000);
@@ -94,12 +122,13 @@ fn a_connection_that_ends_any_way_gives_its_member_slot_back() {
             _ => {}
         }
         drop(c);
-        assert!(opens_soon(&rig, 0), "slot not given back after way {round}");
-        // that connection is dropped at once, and the next round starts from a clean cap
-        let mut again = open(&rig, 0);
+        // the connection that gets in is the proof, and it is kept (a dropped probe would hold the slot a moment longer)
+        let mut again =
+            open_soon(&rig, 0).unwrap_or_else(|| panic!("slot not given back after way {round}"));
+        // that connection ends at once, and the next round starts from a clean cap
         again.close(1000);
         again.until_end();
-        assert!(opens_soon(&rig, 0));
+        next = Some(open_soon(&rig, 0).expect("slot not given back after a clean close"));
     }
 }
 
