@@ -6,7 +6,7 @@
 //! with no display) fails instead of waiting for someone who is not there (#383).
 
 use crate::keys::source::check_name;
-use crate::keys::{Error, KEY_LEN, Key, KeySource, push_hex};
+use crate::keys::{Error, KEY_LEN, Key, KeySource, nibble, push_hex};
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -270,16 +270,6 @@ fn hex(bytes: &[u8]) -> Zeroizing<String> {
     let mut s = Zeroizing::new(String::with_capacity(bytes.len() * 2));
     push_hex(&mut s, bytes);
     s
-}
-
-/// One hex digit, ASCII only: `u8::from_str_radix` also takes a leading `+`, which let `+f+f...` pass for a key.
-fn nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
 }
 
 /// The key in a `lookup` reply: exactly 64 hex digits, whitespace around them ignored. Read as bytes, never sliced as
