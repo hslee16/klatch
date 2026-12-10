@@ -4,13 +4,16 @@
 //! skipped; the answers are the ones a full read of the value would give.
 
 use super::credentials::{
-    Facts, closer, examined, name_char, name_len, placeholder_known, placeholder_mask,
+    Facts, closer, examined, expansion_default_password, name_char, name_len, placeholder_known, placeholder_mask,
 };
 
 /// Punctuation that is not part of a value at either end of it.
 pub(super) fn value_edge(c: char) -> bool {
     matches!(c, '"' | '\'' | '`' | ',' | ';' | ')' | '(' | '.')
 }
+
+/// Most bytes read of a `${...}` expansion after a label.
+const EXPANSION_READ: usize = 256;
 
 /// Where `last_closers` keeps the closing character `c`.
 fn closer_index(c: char) -> Option<usize> {
@@ -127,6 +130,15 @@ impl<'a> Word<'a> {
     pub(super) fn secret_looking(&self, from: usize) -> bool {
         let (a, value) = self.value(from);
         let holds = |last: Option<usize>| last.is_some_and(|i| i >= a);
+        // A `${NAME:-word}` with a literal word is judged like the one in a URL or a command (#2662). Only the front
+        // of the value is read, so many labels in one long word cost no more than a fixed run each.
+        if value.starts_with("${") {
+            let front = &value[..value.floor_char_boundary(EXPANSION_READ)];
+            examined(front.len());
+            if expansion_default_password(front) {
+                return true;
+            }
+        }
         value.len() >= 8
             && !holds(self.last_scheme)
             && !placeholder_known(value, &self.facts(a, value))
