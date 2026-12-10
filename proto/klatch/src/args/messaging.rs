@@ -10,6 +10,9 @@ const DM_HELP: &str = "Send a direct message to one member, in a room only the t
 and both members are joined, so the reply reaches NAME's digest and wake pointer like any other message. Use it \
 when an exchange with one member takes more than a message or two, or is private, instead of filling a shared room.
 
+Flags go before the text: everything after NAME is the message, so `klatch dm NAME --label public hi` sends the words \
+\"--label public hi\" and a text that starts with a dash is still text.
+
 Waiting for the reply: the output of `dm` prints the exact command, `klatch wait dm.<a>.<b>`. The short form \
 `klatch wait dm:NAME` means the same, and mixes with other rooms (`klatch wait lobby dm:NAME`) and filters \
 (`klatch wait dm:NAME:from=NAME`).
@@ -33,20 +36,26 @@ pub(crate) enum MessagingCmd {
     #[command(display_order = 0)]
     Join { room: String },
     /// Send a direct message to one member, in a room only the two of you can use (the human who runs klatch can
-    /// still read it; it is hidden from other members, not from the human)
+    /// still read it; it is hidden from other members, not from the human). Flags go before the text: everything
+    /// after the member is the message
     #[command(display_order = 1, long_about = DM_HELP)]
     Dm {
         member: String,
+        /// The message: everything after the member is text, so flags such as --label go before it
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         body: Vec<String>,
         /// A label lower than the room's ceiling (the lower of the two clearances)
         #[arg(long)]
         label: Option<String>,
     },
     /// Post a message to a room. Give `-` as the text to read it from stdin, so private text is not a process
-    /// argument (visible to `ps`)
+    /// argument (visible to `ps`). Flags go before the text: everything after the room is the message, so
+    /// a `--word` there is posted as words
     #[command(display_order = 2)]
     Post {
         room: String,
+        /// The message: everything after the room is text, so flags such as --label go before it
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         body: Vec<String>,
         /// A label lower than the room's own, for a message that is less sensitive than the room
         #[arg(long)]
@@ -64,13 +73,15 @@ pub(crate) enum MessagingCmd {
     /// them (#1189), seen only by the two of you, and the lobby hears nothing. `--scope S` declares the scope the
     /// ask is about (#1171): `could-answer` then refuses a member that declared a different scope. `--ref KIND:VALUE`
     /// (repeatable) points the ask at something outside klatch (#1318): a ticket, a pull request, a commit, a path, a
-    /// log, a tool, or a klatch message, ask or room; klatch never fetches or opens it
+    /// log, a tool, or a klatch message, ask or room; klatch never fetches or opens it. Flags go before the text:
+    /// everything after the room (or after `--to MEMBER`) is the message
     #[command(
         display_order = 3,
         override_usage = "klatch ask <ROOM> [TEXT]...\n       klatch ask --to <MEMBER> [TEXT]..."
     )]
     Ask {
         /// With --to: the text. Otherwise the room first, then the text
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
         /// Ask this member privately, in your dm with them; no room is named. They answer with
         /// `klatch answer dm:YOU N TEXT`
@@ -101,11 +112,13 @@ pub(crate) enum MessagingCmd {
     },
     /// Answer an open ask in one call: claims `ask:<N>`, posts `answer to #N: <text>`, releases the claim (#241). If
     /// another member holds the claim it says so and posts nothing. ROOM may be `dm:MEMBER` (or the dm room name) to
-    /// answer a private ask (#1189)
+    /// answer a private ask (#1189). Flags go before the text: everything after the number is the message
     #[command(display_order = 4)]
     Answer {
         room: String,
         number: i64,
+        /// The answer: everything after the number is text, so a leading dash or --word is part of it
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         text: Vec<String>,
     },
     /// Read unread messages in a room and advance the cursor
@@ -188,7 +201,12 @@ pub(crate) enum MessagingCmd {
         /// `all` or `scope`; omit to show the current view
         view: Option<String>,
     },
-    /// Set your status in a room (for example "done"), shown by who and the board. `-` reads the text from stdin
+    /// Set your status in a room (for example "done"), shown by who and the board. `-` reads the text from stdin. Flags go before the text: everything after the room is the status
     #[command(display_order = 29)]
-    Status { room: String, status: Vec<String> },
+    Status {
+        room: String,
+        /// The status: everything after the room is text, so a leading dash or --word is part of it
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        status: Vec<String>,
+    },
 }

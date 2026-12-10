@@ -25,7 +25,7 @@ fn a_declared_scope_shows_in_the_ask_the_asks_list_the_board_and_read() {
     let h = world();
     let said = h.ok(
         "alice",
-        &["ask", "lobby", "fix", "the", "parser", "--scope", "git:foo"],
+        &["ask", "--scope", "git:foo", "lobby", "fix", "the", "parser"],
     );
     assert!(said.contains("scope git:foo"), "{said}");
     let asks = h.ok("bob", &["asks", "lobby"]);
@@ -53,7 +53,7 @@ fn could_answer_refuses_a_different_declared_scope_and_only_then() {
     let h = world();
     let n = number_in(&h.ok(
         "alice",
-        &["ask", "lobby", "fix", "it", "--scope", "git:foo"],
+        &["ask", "--scope", "git:foo", "lobby", "fix", "it"],
     ));
     // a member with no scope is not affected
     assert_eq!(h.ok("bob", &["could-answer", "lobby", &n]).trim(), "yes");
@@ -68,9 +68,9 @@ fn could_answer_refuses_a_different_declared_scope_and_only_then() {
 #[test]
 fn a_bad_scope_and_a_scope_with_to_are_refused_and_nothing_is_posted() {
     let h = world();
-    let bad = h.fail("alice", &["ask", "lobby", "x", "--scope", "has space"]);
+    let bad = h.fail("alice", &["ask", "--scope", "has space", "lobby", "x"]);
     assert!(bad.to_lowercase().contains("scope"), "{bad}");
-    let dm = h.fail("alice", &["ask", "--to", "bob", "x", "--scope", "git:foo"]);
+    let dm = h.fail("alice", &["ask", "--scope", "git:foo", "--to", "bob", "x"]);
     assert!(dm.contains("--scope"), "{dm}");
     assert!(h.ok("bob", &["asks", "lobby"]).trim().is_empty());
 }
