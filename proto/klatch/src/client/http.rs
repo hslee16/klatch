@@ -161,6 +161,8 @@ struct State {
     /// request id -> the room of an unsubscribe not answered yet, and the ids of the subscribes of it that were
     /// waiting for their answer when it was sent
     leaving: HashMap<String, (String, Vec<String>)>,
+    /// request id -> the room of a resubscribe not answered yet (#2485)
+    resubs: HashMap<String, String>,
 }
 
 impl Shared {
@@ -397,12 +399,11 @@ impl Shared {
     /// The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473). A
     /// `from_seq` beyond the head the gateway answers with is the head, as the gateway reads it (#2420): resuming from
     /// the number asked would skip what is posted while the stream is down.
-    fn note_answer(&self, frame: &Value) {
-        let Some(id) = frame["id"].as_str() else {
-            return;
-        };
+    fn note_answer(&self, frame: &Value) -> Option<String> {
+        let id = frame["id"].as_str()?;
         let mut st = self.lock();
         let ok = frame["ok"] == true;
+        let refused = st.resubs.remove(id).filter(|_| !ok);
         if let Some((room, from)) = st.asked.remove(id)
             && ok
         {
@@ -417,23 +418,24 @@ impl Shared {
                 st.asked.remove(&id);
             }
         }
+        refused
     }
 
-    fn note_seen(&self, data: &str) {
-        let Ok(frame) = serde_json::from_str::<Value>(data) else {
-            return;
-        };
+    /// Note a frame the reader hands on; the room of a resubscribe the gateway answered with an error, if it is one.
+    fn note_seen(&self, data: &str) -> Option<String> {
+        let frame = serde_json::from_str::<Value>(data).ok()?;
         if frame["type"] == "response" {
             return self.note_answer(&frame);
         }
         if frame["type"] != "message" {
-            return;
+            return None;
         }
         if let (Some(room), Some(seq)) = (frame["room"].as_str(), frame["seq"].as_u64())
             && let Some(from) = self.lock().subs.get_mut(room)
         {
             *from = seq;
         }
+        None
     }
 }
 
@@ -541,6 +543,8 @@ struct SseReader {
     /// The first event of a session after a reconnect is its `hello`, which the caller already has.
     drop_hello: bool,
     rid: u64,
+    /// Refusal lines the reader hands on before its next event: a room that could not be resubscribed (#2485).
+    notices: std::collections::VecDeque<String>,
 }
 
 impl SseReader {
@@ -573,6 +577,9 @@ impl SseReader {
             if self.shared.is_closed() {
                 return None;
             }
+            if let Some(notice) = self.notices.pop_front() {
+                return Some(notice);
+            }
             let data = match self.event() {
                 Ok(data) => data,
                 Err(_) if self.shared.is_closed() => return None,
@@ -594,7 +601,9 @@ impl SseReader {
                 return None;
             }
         }
-        self.shared.note_seen(&data);
+        if let Some(room) = self.shared.note_seen(&data) {
+            self.notices.push_back(unresubscribed(&room));
+        }
         Some(data)
     }
 
@@ -621,26 +630,42 @@ impl SseReader {
         false
     }
 
+    /// Subscribe every remembered room on the new session, in room order. A room whose post fails, or whose subscribe
+    /// the gateway answers with an error, is reported to the caller as a refusal naming it and stays remembered, so the
+    /// next reconnect tries it again; the rooms after it are still tried (#2485).
     fn resubscribe(&mut self) {
-        let subs: Vec<(String, u64)> = self
-            .shared
-            .lock()
-            .subs
-            .iter()
-            .map(|(r, s)| (r.clone(), *s))
-            .collect();
+        let mut subs: Vec<(String, u64)> = {
+            let mut st = self.shared.lock();
+            st.resubs.clear(); // an answer lost with the old stream is never coming
+            st.subs.iter().map(|(r, s)| (r.clone(), *s)).collect()
+        };
+        subs.sort();
         for (room, seq) in subs {
             self.rid += 1;
+            let id = format!("r{}", self.rid);
             let frame = json!({
-                "v": 1, "type": "request", "id": format!("r{}", self.rid),
+                "v": 1, "type": "request", "id": id,
                 "method": "subscribe", "params": {"room": room, "from_seq": seq}
             });
             let line = format!("{frame}\n");
+            self.shared.lock().resubs.insert(id.clone(), room.clone());
             if self.shared.post_line_by(&line, Poster::Reader).is_err() {
-                return;
+                self.shared.lock().resubs.remove(&id);
+                if !self.shared.is_closed() {
+                    self.notices.push_back(unresubscribed(&room));
+                }
             }
         }
     }
+}
+
+/// The refusal frame that names a room that could not be resubscribed: `ended_rooms` lists it (#2485).
+fn unresubscribed(room: &str) -> String {
+    json!({
+        "v": 1, "type": "refusal", "room": room, "rule": "stream.backend",
+        "reason": "the room could not be resubscribed after a reconnect"
+    })
+    .to_string()
 }
 
 impl Read for SseReader {
@@ -735,6 +760,7 @@ impl Client {
             pos: 0,
             drop_hello: false,
             rid: 0,
+            notices: std::collections::VecDeque::new(),
         };
         let writer = PostWriter {
             shared: shared.clone(),

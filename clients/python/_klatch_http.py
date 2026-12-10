@@ -62,6 +62,8 @@ class _HttpTransport:
         self._asked = {}  # request id -> (room, from_seq) of a subscribe not answered yet
         self._leaving = {}  # request id -> (room, ids of its subscribes still asked) of an unsubscribe not answered yet
         self._rid = 0
+        self._resubs = {}  # request id -> room of a resubscribe not answered yet
+        self._notices = []  # frame lines for the reader to hand on: a room that could not be resubscribed (#2485)
         self.reader = _HttpReader(self)
         self.writer = _HttpWriter(self)
 
@@ -206,6 +208,9 @@ class _HttpTransport:
         with self._lock:
             asked = self._asked.pop(frame.get("id"), None)
             ok = frame.get("ok") is True
+            refused = self._resubs.pop(frame.get("id"), None)
+            if refused is not None and not ok:
+                self._notices.append(self._unsubscribed_notice(refused))
             if asked is not None and ok:
                 head = (frame.get("result") or {}).get("head")
                 from_seq = asked[1]
@@ -243,14 +248,32 @@ class _HttpTransport:
             self._closing.wait(self.reconnect_delay * (attempt + 1))
         return False
 
+    @staticmethod
+    def _unsubscribed_notice(room):
+        """The refusal frame that names a room that could not be resubscribed: `ended_rooms()` lists it (#2485)."""
+        reason = "the room could not be resubscribed after a reconnect"
+        return encode_line({"v": 1, "type": "refusal", "room": room, "rule": "stream.backend", "reason": reason}).rstrip("\n")
+
     def resubscribe(self):
+        """Subscribe every remembered room on the new session. A room whose post fails, or whose subscribe the gateway
+        answers with an error, is reported to the reader's caller as a refusal naming it and stays remembered, so the
+        next reconnect tries it again; the rooms after it are still tried (#2485)."""
+        self._resubs.clear()  # an answer lost with the old stream is never coming
         for room, seq in list(self._subs.items()):
             self._rid += 1
-            line = encode_line({"type": "request", "id": f"r{self._rid}", "method": "subscribe", "params": {"room": room, "from_seq": seq}})
+            rid = f"r{self._rid}"
+            line = encode_line({"type": "request", "id": rid, "method": "subscribe", "params": {"room": room, "from_seq": seq}})
+            self._resubs[rid] = room
             try:
                 self.post(line, by_reader=True)
             except (OSError, http.client.HTTPException):
-                return
+                self._resubs.pop(rid, None)
+                if not self.closed:
+                    self._notices.append(self._unsubscribed_notice(room))
+
+    def take_notices(self):
+        notices, self._notices = self._notices, []
+        return notices
 
     def _release(self):
         with self._lock:
@@ -333,6 +356,7 @@ class _HttpReader:
                 events.reset()
             else:
                 return
+            yield from t.take_notices()
 
     def _readline(self):
         try:

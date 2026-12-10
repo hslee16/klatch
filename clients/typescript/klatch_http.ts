@@ -117,6 +117,8 @@ export class HttpTransport {
   private subs = new Map<string, number>(); // room -> the from_seq to resume from
   private asked = new Map<string, { room: string; fromSeq: number }>(); // subscribes not answered yet, by request id
   private leaving = new Map<string, { room: string; before: string[] }>(); // unsubscribes not answered yet, by request id, with the ids of the room's subscribes still asked when each was sent
+  private resubs = new Map<string, string>(); // resubscribes not answered yet, by request id, with their room (#2485)
+  private notices: string[] = []; // refusal lines to hand on after the frame being read: a room that could not be resubscribed
   private posted = new Set<string>(); // requests the server took (202) and has not answered on the stream yet
   private rid = 0;
   private done!: (code: number) => void;
@@ -202,6 +204,7 @@ export class HttpTransport {
     if (event.hello && skipHello) return;
     this.noteSeen(event.frame);
     this.input.write(event.frame + "\n");
+    for (const notice of this.notices.splice(0)) this.input.write(notice + "\n");
   }
 
   private async reconnect() {
@@ -225,13 +228,25 @@ export class HttpTransport {
     this.finish();
   }
 
+  /** The refusal frame that names a room that could not be resubscribed: `endedRooms()` lists it (#2485). */
+  private unresubscribed(room: string): string {
+    return JSON.stringify({ v: PROTOCOL_VERSION, type: "refusal", room, rule: "stream.backend", reason: "the room could not be resubscribed after a reconnect" });
+  }
+
+  /** Subscribe every remembered room on the new session. A room whose post fails, or whose subscribe the gateway answers
+   * with an error, is reported to the caller as a refusal naming it and stays remembered, so the next reconnect tries it
+   * again; the rooms after it are still tried (#2485). */
   private async resubscribe() {
+    this.resubs.clear(); // an answer lost with the old stream is never coming
     for (const [room, from_seq] of [...this.subs]) {
-      const line = JSON.stringify({ v: PROTOCOL_VERSION, type: "request", id: `r${++this.rid}`, method: "subscribe", params: { room, from_seq } }) + "\n";
+      const id = `r${++this.rid}`;
+      const line = JSON.stringify({ v: PROTOCOL_VERSION, type: "request", id, method: "subscribe", params: { room, from_seq } }) + "\n";
+      this.resubs.set(id, room);
       try {
         await this.post(line);
       } catch {
-        return;
+        this.resubs.delete(id);
+        if (!this.closed) this.input.write(this.unresubscribed(room) + "\n");
       }
     }
   }
@@ -260,6 +275,11 @@ export class HttpTransport {
 
   /** The answer to a subscribe: an ok one is a room to resubscribe, an error leaves what was there (#2473). A from_seq beyond the head the gateway answers with is the head (#2648). */
   private noteAnswer(f: any) {
+    const resubscribed = this.resubs.get(f.id);
+    if (resubscribed !== undefined) {
+      this.resubs.delete(f.id);
+      if (f.ok !== true) this.notices.push(this.unresubscribed(resubscribed));
+    }
     const a = this.asked.get(f.id);
     if (a !== undefined) {
       this.asked.delete(f.id);
