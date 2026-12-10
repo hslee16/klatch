@@ -224,6 +224,8 @@ fn unknown_ask_note_names_a_word_whose_number_is_not_an_open_ask() {
         "partial #9: half",
         "need-info #9: which?",
         "info #9: this one",
+        "reopen #9: again",
+        "moved #9: dm with bob",
     ] {
         let note = unknown_ask_note(&open, body).expect(body);
         assert!(note.contains("#9") && note.contains("ordinary"), "{note}");
@@ -236,7 +238,10 @@ fn unknown_ask_note_names_a_word_whose_number_is_not_an_open_ask() {
         "need-info #3: which?",
         "hello",
         "answer to #x: done",
-        "reopen #9: again",
+        "reopen #3: again",
+        "moved #3: dm with bob",
+        "reopen #x: again",
+        "moved #9: not a dm",
         "seeking: help",
     ] {
         assert!(unknown_ask_note(&open, body).is_none(), "{body}");
