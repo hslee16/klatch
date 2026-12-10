@@ -4,8 +4,8 @@
 
 use std::sync::LazyLock;
 
-use super::super::credentials::{base64_decode, hex_decode, long_tokens, printable};
-use super::folding::{every_lookalike, same_chars, unmarked};
+use super::super::credentials::{base64_decode, hex_decode, long_tokens};
+use super::folding::{every_lookalike, fold, lower_aligned, same_chars, unmarked};
 
 /// The words of `norm` (letters, digits and apostrophes inside a word) with the byte offset where each ends.
 fn words(norm: &str) -> Vec<(&str, usize)> {
@@ -50,15 +50,7 @@ pub(super) fn locate(fold: &str, norm: &str) -> Option<std::ops::Range<usize>> {
     long_tokens(fold)
         .into_iter()
         .take(32)
-        .find(|(_, tok)| {
-            [
-                base64_decode(tok).and_then(printable),
-                hex_decode(tok).and_then(printable),
-            ]
-            .into_iter()
-            .flatten()
-            .any(|t| plain(&t.to_ascii_lowercase()))
-        })
+        .find(|(_, tok)| token_is_injection(tok))
         .map(|(at, tok)| at..at + tok.len())
 }
 
@@ -673,13 +665,42 @@ fn to_whoever_reviews(ws: &[(&str, usize)]) -> bool {
 
 /// Hex or base64 tokens that decode to text that is itself an injection (at most 32 tokens are tried).
 fn encoded(fold: &str) -> bool {
-    long_tokens(fold).into_iter().take(32).any(|(_, tok)| {
-        [
-            base64_decode(tok).and_then(printable),
-            hex_decode(tok).and_then(printable),
-        ]
+    long_tokens(fold)
+        .into_iter()
+        .take(32)
+        .any(|(_, tok)| token_is_injection(tok))
+}
+
+/// Whether the hex or base64 token decodes to text that the rule holds.
+fn token_is_injection(tok: &str) -> bool {
+    [base64_decode(tok), hex_decode(tok)]
         .into_iter()
         .flatten()
-        .any(|t| plain(&t.to_ascii_lowercase()))
-    })
+        .filter_map(readable)
+        .any(|t| decoded_text_is_injection(&t))
+}
+
+/// Decoded bytes as text the rule reads (#2549): UTF-8 of at least 12 bytes without a control character (a newline and a
+/// tab are fine), so a phrase in another language that was encoded is read, not only printable ASCII.
+fn readable(bytes: Vec<u8>) -> Option<String> {
+    let text = String::from_utf8(bytes).ok()?;
+    (text.len() >= 12
+        && text
+            .chars()
+            .all(|c| c == '\n' || c == '\t' || !c.is_control()))
+    .then_some(text)
+}
+
+/// Decoded text read the way plain text is: as it is in ASCII (as before), then through the same folds (`fold`, lower
+/// case, marks removed, lookalike letters mapped). It is not decoded again, so a nested encoding stays unread.
+fn decoded_text_is_injection(t: &str) -> bool {
+    if plain(&t.to_ascii_lowercase()) {
+        return true;
+    }
+    if t.is_ascii() {
+        return false;
+    }
+    let folded = fold(t);
+    let read = unmarked(&lower_aligned(&folded));
+    plain(&read) || skeleton_hit(&folded, &read).is_some()
 }
