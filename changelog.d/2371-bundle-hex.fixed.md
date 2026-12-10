@@ -1,0 +1,1 @@
+- A key bundle line whose key text has a sign or any non-hex character (such as `+f` repeated) is now refused, as the Secret Service reply already was (#2371).

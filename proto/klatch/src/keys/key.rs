@@ -55,6 +55,16 @@ pub(crate) fn push_hex(out: &mut String, bytes: &[u8]) {
     }
 }
 
+/// One hex digit, ASCII only: `u8::from_str_radix` also takes a leading `+`, which let `+f+f...` pass for a key.
+pub(crate) fn nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
 /// Open `path` to read key material from: never through a symbolic link, and without blocking (a FIFO with no writer
 /// would hold the program), close-on-exec. Everything about the file is then judged on this descriptor with
 /// `fault_of`, so the file that was checked is the file that is read (#2252).

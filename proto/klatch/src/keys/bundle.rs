@@ -9,7 +9,7 @@
 
 use crate::domain::shown_path;
 use crate::keys::{
-    Error, Fault, KEY_LEN, Key, KeySource, fault_of, is_symlink_refusal, label_key_name,
+    Error, Fault, KEY_LEN, Key, KeySource, fault_of, is_symlink_refusal, label_key_name, nibble,
     open_secret_file, push_hex, read_secret,
 };
 use data_encoding::BASE32_NOPAD;
@@ -96,8 +96,10 @@ fn unhex(s: &str) -> Option<Key> {
         return None;
     }
     let mut out = Zeroizing::new([0u8; KEY_LEN]);
-    for (i, o) in out.iter_mut().enumerate() {
-        *o = u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok()?;
+    // byte-wise, like the Secret Service reply: `from_str_radix` takes a leading `+` and slices text (#2371)
+    let (pairs, _) = s.as_bytes().as_chunks::<2>();
+    for (o, pair) in out.iter_mut().zip(pairs) {
+        *o = nibble(pair[0])? << 4 | nibble(pair[1])?;
     }
     Key::from_slice(&*out)
 }
@@ -290,6 +292,41 @@ mod tests {
             token: Token::generate().unwrap(),
             store_key: Key::from_bytes([1; 32]),
             label_keys: vec![("private".into(), Key::from_bytes([2; 32]))],
+        }
+    }
+
+    #[test]
+    fn key_text_with_a_sign_or_a_non_hex_digit_is_not_a_key() {
+        // `u8::from_str_radix("+f", 16)` is Ok(15): `+f` repeated used to parse as a key (#2371)
+        assert!(unhex(&"+f".repeat(KEY_LEN)).is_none());
+        assert!(unhex(&"-f".repeat(KEY_LEN)).is_none());
+        assert!(unhex(&" f".repeat(KEY_LEN)).is_none());
+        assert!(unhex(&"0x".repeat(KEY_LEN)).is_none());
+        assert!(unhex(&format!("{}\u{ff10}", "f".repeat(KEY_LEN * 2 - 3))).is_none());
+        assert!(unhex(&"0f".repeat(KEY_LEN)).is_some());
+        assert!(unhex(&"Ab".repeat(KEY_LEN)).is_some());
+    }
+
+    #[test]
+    fn a_bundle_with_plus_signed_key_text_is_refused() {
+        let d = dir("plus");
+        let p = d.join("b");
+        sample().write(&p).unwrap();
+        let good = std::fs::read_to_string(&p).unwrap();
+        for (i, from) in [
+            format!("store {}", "01".repeat(32)),
+            format!("label private {}", "02".repeat(32)),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let to = from
+                .replace(&"01".repeat(32), &"+1".repeat(32))
+                .replace(&"02".repeat(32), &"+2".repeat(32));
+            let q = d.join(format!("c{i}"));
+            std::fs::write(&q, good.replace(from, &to)).unwrap();
+            std::fs::set_permissions(&q, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(Bundle::read(&q).is_err(), "case {i} was accepted");
         }
     }
 
