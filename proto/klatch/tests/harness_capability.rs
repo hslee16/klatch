@@ -412,3 +412,92 @@ fn a_pipe_held_open_after_claude_ended_does_not_stretch_the_limit() {
     );
     assert!(took.as_secs() < STUCK_SECS, "{took:?}");
 }
+
+/// Whether process `pid` is gone, asked of `sh` (`kill -0`), polled for up to three seconds.
+fn gone_soon(pid: &str) -> bool {
+    for _ in 0..30 {
+        let alive = Command::new("sh")
+            .arg("-c")
+            .arg(format!("kill -0 {pid} 2>/dev/null"))
+            .status()
+            .unwrap()
+            .success();
+        if !alive {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+
+/// #2554: a `claude` that is a wrapper script and runs the real program as a subprocess (no `exec`). The probe is
+/// stopped at its limit and the subprocess goes with it, because the probe's child is a process group of its own and the
+/// group is killed.
+#[test]
+fn a_subprocess_of_a_wrapper_claude_is_killed_when_the_probe_runs_out_of_time() {
+    let s = Setup::new();
+    let dir = s.home().join("wrapperbin");
+    std::fs::create_dir_all(&dir).unwrap();
+    let claude = dir.join("claude");
+    let pids = s.home().join("wrapper-pids");
+    std::fs::write(
+        &claude,
+        format!(
+            "#!/bin/sh\nsleep 20 &\necho $! >> '{}'\nwait\nprintf '%s\\n' '2.1.325 (Claude Code)'\n",
+            pids.display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let started = Instant::now();
+    let t = doctor_within(&s, Some(&dir), 1000);
+    let took = started.elapsed();
+    assert!(
+        line(&t, "harness:").contains("did not answer within 1 second"),
+        "{t}"
+    );
+    assert!(took.as_secs() < 5, "{took:?}");
+    let text = std::fs::read_to_string(&pids).unwrap();
+    assert!(text.lines().count() >= 1, "no subprocess was started");
+    for pid in text.lines() {
+        assert!(gone_soon(pid), "subprocess {pid} outlived the probe");
+    }
+}
+
+/// #2554: the same when the wrapper itself ended and its subprocess holds the output pipe past the limit.
+#[test]
+fn a_subprocess_holding_the_pipe_after_a_wrapper_claude_ended_is_killed_at_the_limit() {
+    let s = Setup::new();
+    let dir = s.home().join("wrapperbin2");
+    std::fs::create_dir_all(&dir).unwrap();
+    let claude = dir.join("claude");
+    let pids = s.home().join("wrapper2-pids");
+    std::fs::write(
+        &claude,
+        format!(
+            "#!/bin/sh\nsleep 20 &\necho $! >> '{}'\nprintf '%s\\n' '2.1.325 (Claude Code)'\n",
+            pids.display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let t = doctor_within(&s, Some(&dir), 1000);
+    assert!(
+        line(&t, "harness:").contains("did not answer within 1 second"),
+        "{t}"
+    );
+    for pid in std::fs::read_to_string(&pids).unwrap().lines() {
+        assert!(gone_soon(pid), "subprocess {pid} outlived the probe");
+    }
+}
+
+/// #2554: a well-behaved `claude` still answers now that the probe runs it in a group of its own.
+#[test]
+fn a_well_behaved_claude_still_answers_in_its_own_process_group() {
+    let s = Setup::new();
+    let dir = fake_claude(&s.home(), "2.1.325 (Claude Code)");
+    let t = doctor(&s, Some(&dir));
+    assert!(line(&t, "harness:").starts_with("ok"), "{t}");
+}

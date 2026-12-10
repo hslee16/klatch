@@ -214,8 +214,9 @@ const ANSWER_CAP: u64 = 64 * 1024;
 
 /// Run `claude --version` once, for at most `limit`, and say what came of it. A child that is still running at the
 /// limit is killed and reaped before this returns, so a try that got no answer leaves no process behind, in a command
-/// that ends or in a daemon that does not (#2385). What the child itself started is not killed; the read of its output
-/// gives up at the same limit, so such a process cannot stretch it.
+/// that ends or in a daemon that does not (#2385). The child runs in a process group of its own on unix and the group is
+/// killed, so what a wrapper script started goes with it (#2554); elsewhere only the child is killed, and the read of
+/// its output gives up at the same limit, so what it started cannot stretch it.
 ///
 /// A program that is "busy" (ETXTBSY, `ExecutableFileBusy`: some process holds the file open for writing, as a
 /// sibling's fork does for an instant after a script is written, or an updater does while it replaces `claude`; Linux
@@ -229,6 +230,10 @@ fn version_of(claude: &mut Command, limit: Duration) -> ClaudeProbe {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    // its own process group, so that what a wrapper script started can be killed with it (#2554); the child then gets no
+    // terminal Ctrl-C with klatch
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(claude, 0);
     let mut child = loop {
         match claude.spawn() {
             Ok(child) => break child,
@@ -263,6 +268,8 @@ fn version_of(claude: &mut Command, limit: Duration) -> ClaudeProbe {
     let status = match ended {
         Ok(status) => status,
         Err(none) => {
+            #[cfg(unix)]
+            crate::gateway::claude_judge_kill::kill_group(child.id());
             let _ = child.kill();
             let _ = child.wait();
             return none;
@@ -273,7 +280,12 @@ fn version_of(claude: &mut Command, limit: Duration) -> ClaudeProbe {
     }
     match output.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Ok(answer) => ClaudeProbe::Answered(String::from_utf8_lossy(&answer).into_owned()),
-        Err(_) => ClaudeProbe::Silent,
+        Err(_) => {
+            // the child has exited but something it started holds the pipe: the group is still there, and nothing else is in it
+            #[cfg(unix)]
+            crate::gateway::claude_judge_kill::kill_group(child.id());
+            ClaudeProbe::Silent
+        }
     }
 }
 

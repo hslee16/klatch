@@ -1,0 +1,1 @@
+- The `claude --version` probe now starts `claude` in its own process group and, at its limit, kills the whole group, so a wrapper `claude` script's subprocess no longer outlives the probe. The probe's child no longer gets a terminal Ctrl-C with klatch. Unix only; elsewhere only the child is killed.
