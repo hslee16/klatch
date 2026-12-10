@@ -44,6 +44,11 @@ impl LineEdit {
         }
     }
 
+    /// What has been typed so far (nothing once a line was handed out).
+    pub(super) fn typed(&self) -> &[u8] {
+        if self.handed_out { &[] } else { &self.held }
+    }
+
     /// Whether `byte` is the key at `index` of the terminal's settings, and that key is not switched off.
     fn is(&self, byte: u8, index: usize) -> bool {
         let key = self.settings.c_cc[index];
@@ -158,6 +163,8 @@ impl LineEdit {
         matches!(self.held.last(), Some(b' ' | b'\t')) && !self.as_it_is[self.held.len() - 1]
     }
 }
+
+pub(super) mod echo;
 
 #[cfg(test)]
 mod tests;
