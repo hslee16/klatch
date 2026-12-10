@@ -225,6 +225,36 @@ fn a_connection_past_the_maximum_age_is_closed_going_away_even_if_it_answers_eve
     assert!(opens_soon(&rig, 0));
 }
 
+/// #2737: the member's place is given back before the server sends its Close frame, so a client that reconnects the
+/// moment it reads that frame (it does not answer it first) is let in at once: no retry, no 503.
+#[test]
+fn a_client_that_reconnects_on_the_close_frame_of_the_server_is_not_refused_at_a_cap_of_one() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let rig = plain_server(&["--ws-max-per-member", "1", "--ws-max-age-secs", "1"]);
+    let mut c = open(&rig, 0);
+    c.set_timeout(Duration::from_millis(200));
+    let started = Instant::now();
+    loop {
+        match c.got() {
+            Got::Frame(Frame::Ping(p)) => c.send(true, PONG, &p),
+            Got::Frame(Frame::Close(code, _)) => {
+                assert_eq!(code, Some(1001));
+                break;
+            }
+            Got::Frame(_) | Got::Quiet => {}
+            other => panic!("{other:?} before the close frame"),
+        }
+        assert!(started.elapsed() < SLACK, "no close frame");
+    }
+    // the Close frame is read and not answered: the place must already be free
+    assert_eq!(
+        status_of_upgrade(&rig, 0),
+        101,
+        "refused for a place the server still counted after it sent its Close frame"
+    );
+    drop(c);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // a revoked credential
 
