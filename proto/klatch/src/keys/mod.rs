@@ -31,7 +31,7 @@ pub(crate) use key::{
     Fault, fault_of, is_symlink_refusal, nibble, open_secret_file, push_hex, read_secret,
 };
 pub use key::{KEY_LEN, Key};
-pub use labels::{LabelKeys, label_key_conflict, label_key_name};
+pub use labels::{LabelKeys, MAX_SEALABLE_LABEL_LEN, label_key_conflict, label_key_name};
 pub use recovery::{RecoveryError, recovery_code, restore};
 #[cfg(kani)]
 pub(crate) use recovery::{frame_with, unframe_with};
@@ -39,7 +39,8 @@ pub use sealed::{
     RevealError, is_sealed_text, looks_protected, protect, protect_text, reveal, reveal_text,
 };
 pub use source::{
-    Error, KeySource, MemoryKeys, create, default_source, open_or_create, store_key_name,
+    Error, KeySource, MAX_KEY_NAME_LEN, MemoryKeys, create, default_source, open_or_create,
+    store_key_name,
 };
 
 // The macOS key source, built on every system under test so rotation can be tested against a stand-in older keystore.

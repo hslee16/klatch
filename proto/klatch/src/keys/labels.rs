@@ -8,6 +8,11 @@ fn is_key_name_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '-' || c == '_'
 }
 
+/// The most characters a label may have and still be sealed: its key is named `store-<12 hex>.label.<label>`, and the
+/// name a rotation keeps the new key under adds `-next`, and a key name may be 64 characters at most (#2372).
+pub const MAX_SEALABLE_LABEL_LEN: usize =
+    crate::keys::MAX_KEY_NAME_LEN - "store-".len() - 12 - ".label.".len() - "-next".len();
+
 /// The keystore name of `label`'s key for the store whose key is named `store_name`.
 pub fn label_key_name(store_name: &str, label: &str) -> String {
     // label names are short words; anything outside the key-name alphabet is folded so the name stays safe

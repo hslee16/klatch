@@ -42,10 +42,13 @@ pub trait KeySource {
     }
 }
 
+/// The most characters a key name may have.
+pub const MAX_KEY_NAME_LEN: usize = 64;
+
 /// Names are used as file names and keystore labels, so they stay in a small alphabet.
 pub(crate) fn check_name(name: &str) -> Result<(), Error> {
     let ok = !name.is_empty()
-        && name.len() <= 64
+        && name.len() <= MAX_KEY_NAME_LEN
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
