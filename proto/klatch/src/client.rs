@@ -140,6 +140,7 @@ pub struct Client {
 
 /// The reader thread's body: decode each line of the session's output and send it, then send `None` once at the end.
 /// Split out so a test can run it under Shuttle (#406).
+#[cfg(shuttle)]
 pub(crate) fn pump_frames<R: Read>(
     output: R,
     tx: Sender<Option<std::result::Result<ServerFrame, String>>>,
