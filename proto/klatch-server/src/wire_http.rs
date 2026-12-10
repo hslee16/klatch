@@ -22,7 +22,7 @@
 //!
 //! **Limits.** Loopback only (`loopback::bind_loopback` refuses anything else, naming #157 and #161); 16 KiB of
 //! headers, 1 MiB bodies, a 5 second deadline for a request; at most `--max-connections` open connections, the excess
-//! answered `503`; the session's own bounded queue and stall limit (#147) for a stream whose reader stopped. One
+//! answered `503`; connections still without a request head have a pool of their own (`wire_http_preauth.rs`, #2401); the session's own bounded queue and stall limit (#147) for a stream whose reader stopped. One
 //! connection serves one exchange (`Connection: close`), so a client opens one connection for its stream and one per POST.
 //!
 //! This module names no socket type: the listener and the connection come from `loopback`.
@@ -116,6 +116,8 @@ pub(crate) struct Shared {
     pub(crate) stream_open: crate::wire_ws_caps::Open,
     /// `POST /mcp` exchanges in flight per member (#2397), counted apart.
     pub(crate) mcp_open: crate::wire_ws_caps::Open,
+    /// The plain listener's pool of connections that have not sent a head yet (#2401, `wire_http_preauth.rs`).
+    pub(crate) preauth: crate::tls_limits::Handshakes,
 }
 
 impl Shared {
@@ -129,6 +131,7 @@ impl Shared {
             ws_open: Default::default(),
             stream_open: Default::default(),
             mcp_open: Default::default(),
+            preauth: Default::default(),
         }
     }
 }
@@ -205,7 +208,7 @@ pub(crate) fn reply_bytes(stream: &mut Stream, bytes: &[u8]) {
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 
-fn refuse_excess(mut stream: Stream) {
+pub(crate) fn refuse_excess(mut stream: Stream) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
     let _ = stream.write_all(&Response::new(503, "busy").bytes());
     let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -239,8 +242,18 @@ impl Route {
     }
 }
 
-pub(crate) fn serve_connection(mut stream: Stream, shared: &Shared) {
-    let limits = Limits::default();
+pub(crate) fn serve_connection(stream: Stream, shared: &Shared) {
+    serve_gated(stream, shared, None, Limits::default());
+}
+
+/// [`serve_connection`] for a connection that holds a place in the pre-authentication pool (`wire_http_preauth.rs`): the
+/// place is given up as soon as the head is read, because every route checks the credential before it reads more.
+pub(crate) fn serve_gated(
+    mut stream: Stream,
+    shared: &Shared,
+    ticket: Option<crate::tls_limits::Ticket<'_>>,
+    limits: Limits,
+) {
     let deadline = Instant::now() + limits.deadline;
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let (head, first) = match loopback::read_head(&mut stream, &limits, deadline) {
@@ -252,6 +265,7 @@ pub(crate) fn serve_connection(mut stream: Stream, shared: &Shared) {
             return;
         }
     };
+    drop(ticket);
     shared
         .forwarded
         .note(head.headers.iter().map(|(n, _)| n.as_str()));
@@ -465,7 +479,9 @@ pub fn run(opts: &Options) -> Result<()> {
             &crate::daemon::STOP,
             opts.max_connections,
             loopback::Callbacks {
-                handler: &|stream| serve_connection(stream, &shared),
+                handler: &|stream| {
+                    crate::wire_http_preauth::serve(stream, &shared, opts.max_connections)
+                },
                 excess: &refuse_excess,
             },
         )
