@@ -1,0 +1,1 @@
+- The Rust, Python and TypeScript clients expose the time of the latest frame, heartbeats included, through a read-only accessor (`last_frame_age` in Rust and Python, `lastFrameAgeMs` in TypeScript), so a caller can tell a connection that went silent from a quiet room; there is no new timer and no new error, the caller decides what silence means (#2459).
