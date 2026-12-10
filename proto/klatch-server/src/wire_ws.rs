@@ -194,6 +194,19 @@ pub(crate) fn serve(mut stream: Stream, head: &Head, first: &[u8], shared: &Shar
 
 type Socket = Arc<Mutex<WebSocket<Stream>>>;
 
+/// The member's place, shared by what can send a Close frame: it is given back by the first of them, before the frame
+/// goes out, so a client that reconnects on seeing the frame is not refused for a place the server still counts (#2737).
+/// By then the connection takes no more input and only ends; whatever is left of the connection drops the place at the end.
+#[derive(Clone)]
+struct Place(Arc<Mutex<Option<crate::wire_ws_caps::Slot>>>);
+
+impl Place {
+    fn release(&self) {
+        let slot = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(slot);
+    }
+}
+
 /// The protocol state, for the length of one call.
 fn lock(ws: &Mutex<WebSocket<Stream>>) -> MutexGuard<'_, WebSocket<Stream>> {
     ws.lock().unwrap_or_else(|e| e.into_inner())
@@ -274,6 +287,7 @@ struct Reader<'a> {
     last_ping: Instant,
     /// When a close began (either side); the connection ends `close_wait` after.
     closing: Option<Instant>,
+    place: Place,
     /// When the connection was upgraded: it ends at the maximum age, however lively.
     born: Instant,
 }
@@ -378,6 +392,7 @@ impl Reader<'_> {
     /// Close with a status and wait for the other side, for at most the close wait.
     fn refuse(&mut self, code: CloseCode, reason: &'static str) -> Step {
         self.begin_close();
+        self.place.release();
         let _ = lock(&self.ws).close(Some(CloseFrame {
             code,
             reason: reason.into(),
@@ -407,6 +422,7 @@ struct WsWriter {
     ws: Socket,
     fd: RawFd,
     closed: Arc<AtomicBool>,
+    place: Place,
     stall: Duration,
     pending: Vec<u8>,
 }
@@ -445,6 +461,7 @@ impl WsWriter {
                 code: CloseCode::Policy,
                 reason: "the credential is no longer valid".into(),
             };
+            self.place.release();
             let _ = lock(&self.ws).close(Some(frame));
             self.closed.store(true, Ordering::SeqCst);
         }
@@ -499,10 +516,11 @@ fn upgraded(mut stream: Stream, accept: &str) -> Option<(Socket, RawFd)> {
 }
 
 /// What the session does when it ends: a close frame, then the reader takes it from there.
-fn closer_of(ws: &Socket, closed: &Arc<AtomicBool>) -> Closer {
-    let (ws, closed) = (ws.clone(), closed.clone());
+fn closer_of(ws: &Socket, closed: &Arc<AtomicBool>, place: &Place) -> Closer {
+    let (ws, closed, place) = (ws.clone(), closed.clone(), place.clone());
     Box::new(move || {
         closed.store(true, Ordering::SeqCst);
+        place.release();
         let code = Some(CloseFrame {
             code: CloseCode::Normal,
             reason: "".into(),
@@ -517,7 +535,7 @@ fn connection(
     who: &Principal,
     shared: &Shared,
     accept: &str,
-    slot: crate::wire_ws_caps::Slot<'_>,
+    slot: crate::wire_ws_caps::Slot,
 ) {
     let Ok(closer_end) = stream.try_clone() else {
         return;
@@ -528,6 +546,7 @@ fn connection(
     let (closed, done) = (Arc::new(AtomicBool::new(false)), AtomicBool::new(false));
     let (tx, rx) = sync_channel::<Vec<u8>>(INBOX);
     let settings = &shared.ws;
+    let place = Place(Arc::new(Mutex::new(Some(slot))));
     std::thread::scope(|scope| {
         // fires on every way out of this closure, a panic included, before the scope waits for the reader
         let teardown = Teardown(closer_end);
@@ -541,6 +560,7 @@ fn connection(
             last_rx: now,
             last_ping: now,
             closing: None,
+            place: place.clone(),
             born: now,
         };
         scope.spawn(|| {
@@ -551,17 +571,19 @@ fn connection(
             ws: ws.clone(),
             fd,
             closed: closed.clone(),
+            place: place.clone(),
             stall: settings.stall.unwrap_or(shared.config.stall),
             pending: Vec::new(),
         };
-        let closer = closer_of(&ws, &closed);
+        let closer = closer_of(&ws, &closed, &place);
         let input: Box<dyn BufRead + Send> = Box::new(io::BufReader::new(Inbox::new(rx, closed)));
         let session = Session::over(&shared.backend, who, &shared.config);
         let _ = session.serve_guarded(input, writer, Some(closer));
         wait_until(&done, settings.close_wait);
-        // the member's place is given back before the socket is shut, so a client that sees the end of the connection
-        // and opens another is not refused for a place the server still counts (#2633)
-        drop(slot);
+        // the member's place is given back before the socket is shut (and, when the server ends the connection, before
+        // its Close frame), so a client that sees the end and opens another is not refused for a place the server still
+        // counts (#2633, #2737)
+        place.release();
         teardown.fire();
     });
 }

@@ -5,14 +5,14 @@
 //! `--ws-max-age-secs`, on both listeners) and the registry that counts a member's open connections.
 //!
 //! One valid credential must not hold every slot of `--max-connections`: a connection is counted under the member the
-//! credential proved, at the upgrade, and the guard [`Slot`] gives it back whenever the connection function is left, a panic
+//! credential proved, at the upgrade, and the guard [`Slot`] (owned, so a connection can hand it to the part that sends the Close frame) gives it back, before that frame is sent (#2737) and in any case whenever the connection function is left, a panic
 //! included. An MCP exchange is counted the same way after the head's checks, for as long as it runs. The refusal at the cap is the very answer a full server gives anyone (`503 busy`), so it does not say who
 //! holds the slots. A connection also ends at a maximum age (default an hour), however lively: a client reconnects and
 //! resumes with `subscribe` and `from_seq`.
 
 use anyhow::{Result, anyhow};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Connections per member, by default (always at most `--max-connections`).
@@ -256,17 +256,17 @@ pub(crate) fn at_max_age(
 
 /// The places each member holds on one route.
 #[derive(Default)]
-pub(crate) struct Open(Mutex<HashMap<String, usize>>);
+pub(crate) struct Open(Arc<Mutex<HashMap<String, usize>>>);
 
 /// One member's place among the open connections: dropping it gives the place back, on every way out of the connection.
-pub(crate) struct Slot<'a> {
-    open: &'a Open,
+pub(crate) struct Slot {
+    open: Arc<Mutex<HashMap<String, usize>>>,
     member: String,
 }
 
 impl Open {
     /// A place for `member`, or `None` when she already holds `cap`.
-    pub(crate) fn claim<'a>(&'a self, member: &str, cap: usize) -> Option<Slot<'a>> {
+    pub(crate) fn claim(&self, member: &str, cap: usize) -> Option<Slot> {
         let mut held = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let n = held.entry(member.to_string()).or_insert(0);
         if *n >= cap {
@@ -274,15 +274,15 @@ impl Open {
         }
         *n += 1;
         Some(Slot {
-            open: self,
+            open: self.0.clone(),
             member: member.to_string(),
         })
     }
 }
 
-impl Drop for Slot<'_> {
+impl Drop for Slot {
     fn drop(&mut self) {
-        let mut held = self.open.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut held = self.open.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(n) = held.get_mut(&self.member) {
             *n = n.saturating_sub(1);
             if *n == 0 {

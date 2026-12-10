@@ -1,0 +1,1 @@
+- The WebSocket route gives a member's place back before it sends its own Close frame (age limit, idle, protocol error, ended credential, session end), so a client that reconnects the moment it reads that frame is not refused with a 503 for a place the server still counts (#2737).
