@@ -6,6 +6,7 @@ use crate::domain::{Error, Result, shown, shown_path};
 use crate::keys::Key;
 use crate::store::Census;
 use rusqlite::Connection;
+use rusqlite::config::DbConfig;
 use std::path::Path;
 use std::time::Duration;
 
@@ -269,7 +270,13 @@ impl SqliteStore {
         crate::store::sqlcipher_ready();
         crate::store::modes::precreate_private(path);
         let conn = Connection::open(path).map_err(be)?;
+        // a connection that cannot read the store must not write its log into the file when it closes: the log may be
+        // all that is left of a damaged store. Checkpointing on close is deferred until the first successful read (#2667).
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+            .map_err(be)?;
         Self::unlock(&conn, key)?;
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)
+            .map_err(be)?;
         conn.busy_timeout(busy).map_err(be)?;
         conn.pragma_update(None, "journal_mode", "WAL")
             .map_err(be)?;
