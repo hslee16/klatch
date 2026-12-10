@@ -4,7 +4,8 @@
 //! skipped; the answers are the ones a full read of the value would give.
 
 use super::credentials::{
-    Facts, closer, examined, expansion_default_password, name_char, name_len, placeholder_known, placeholder_mask,
+    Facts, closer, examined, expansion_default_password, name_char, name_len, placeholder_known,
+    placeholder_mask,
 };
 
 /// Punctuation that is not part of a value at either end of it.
@@ -133,7 +134,11 @@ impl<'a> Word<'a> {
         // A `${NAME:-word}` with a literal word is judged like the one in a URL or a command (#2662). Only the front
         // of the value is read, so many labels in one long word cost no more than a fixed run each.
         if value.starts_with("${") {
-            let front = &value[..value.floor_char_boundary(EXPANSION_READ)];
+            let cut = (0..=EXPANSION_READ.min(value.len()))
+                .rev()
+                .find(|i| value.is_char_boundary(*i))
+                .unwrap_or(0);
+            let front = &value[..cut];
             examined(front.len());
             if expansion_default_password(front) {
                 return true;
