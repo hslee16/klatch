@@ -61,6 +61,11 @@ pub struct Options {
 
 /// Read the options after `daemon`. The socket path has no default: a daemon never picks a place by itself.
 pub fn parse(args: &[&str]) -> Result<Options> {
+    parse_with_limit(args, fds::soft_limit())
+}
+
+/// [`parse`] with the soft descriptor limit given, so a test needs no change of the process limit (#2676).
+pub(crate) fn parse_with_limit(args: &[&str], soft: Option<u64>) -> Result<Options> {
     let mut socket = None;
     let mut max_connections = DEFAULT_MAX_CONNECTIONS;
     let mut first_frame = DEFAULT_FIRST_FRAME;
@@ -92,6 +97,7 @@ pub fn parse(args: &[&str]) -> Result<Options> {
             other => bail!("unknown option {} for daemon", klatch::domain::shown(other)),
         }
     }
+    fds::check(max_connections, soft)?;
     Ok(Options {
         socket: socket.context("daemon needs --socket PATH")?,
         max_connections,
@@ -99,6 +105,8 @@ pub fn parse(args: &[&str]) -> Result<Options> {
     })
 }
 
+#[path = "daemon_fds.rs"]
+mod fds;
 #[path = "daemon_peer.rs"]
 mod peer;
 pub use peer::local_evidence;

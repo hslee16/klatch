@@ -173,7 +173,7 @@ fn the_name_check_catches_what_it_is_meant_to_and_lets_ordinary_names_through() 
 /// (`tls.rs`). The WebSocket route (#112): one `poll` over one descriptor (`wire_ws.rs`). The key custody (#2252): one
 /// `geteuid` (no arguments, cannot fail) for the owner check of a key file or bundle, judged on the open descriptor
 /// (`keys/key.rs`). Nothing else.
-const UNSAFE_ALLOWED: [&str; 14] = [
+const UNSAFE_ALLOWED: [&str; 15] = [
     "klatch/src/keys/key.rs",
     "klatch-server/src/loopback.rs",
     "klatch-server/src/tls_bridge.rs",
@@ -187,6 +187,7 @@ const UNSAFE_ALLOWED: [&str; 14] = [
     "klatch-server/src/daemon.rs",
     "klatch-server/src/daemon_peer.rs",
     "klatch-server/src/daemon_signals.rs",
+    "klatch-server/src/daemon_fds.rs",
     "klatch/src/harness/",
 ];
 

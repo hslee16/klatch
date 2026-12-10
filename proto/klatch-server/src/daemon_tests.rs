@@ -438,3 +438,21 @@ fn a_failed_accept_pauses_and_an_empty_queue_does_not() {
     assert!(next_connection_with(|| Ok(a), pause).is_some());
     assert_eq!(pauses.get(), 1, "a connection must not pause");
 }
+
+/// #2676: the daemon refuses a `--max-connections` the (injected) soft limit cannot carry, and starts one it can.
+#[test]
+fn max_connections_beyond_the_descriptor_limit_is_refused() {
+    let args = ["--socket", "/tmp/a", "--max-connections", "100"];
+    let e = format!(
+        "{:#}",
+        parse_with_limit(&args, Some(256)).expect_err("refused")
+    );
+    assert!(
+        e.contains("--max-connections 100") && e.contains("256"),
+        "{e}"
+    );
+    assert_eq!(
+        parse_with_limit(&args, Some(1024)).unwrap().max_connections,
+        100
+    );
+}

@@ -102,6 +102,11 @@ does not start if it cannot open the store. SIGTERM or SIGINT close the sessions
   verified, checked as a key bundle is; a bad one ends the connection.
 - **Limits.** 1 MiB frames, a 10 second first-frame timeout (`--first-frame-secs`), 32 concurrent connections
   (`--max-connections`; the excess gets a `daemon.connections` refusal frame).
+  A `--max-connections` the soft descriptor limit (`RLIMIT_NOFILE`) cannot carry is refused at start (#2676): the
+  daemon assumes 5 descriptors per connection (an estimate, not a measurement) and keeps 64 for the store, the listener
+  and the logs, so it needs `5 * N + 64` and the message names the value, the limit, both numbers and the most the limit
+  carries (38 on a limit of 256; the default 32 fits). The limit is never raised: lower the value, or raise it
+  yourself (`ulimit -n`) before starting. The `http` and `https` servers do not check this yet.
 - **Not yet.** The client libraries cannot connect to the socket (#1095); a connection carries no sealed-label keys and
   joins as the generic harness floor (#1096). The tests are in `tests/daemon.rs` (the daemon as a child process, a temp
   store, scripted frames) and the design is `design/items/102-daemon-socket.md`.
