@@ -536,8 +536,10 @@ pub fn serve_concurrent<H, X>(
     });
 }
 
-/// Accept connections one at a time until `stop` is set. The listener is polled (a short pause when nobody is
+/// Accept connections one at a time until `stop` is set (the server itself uses [`serve_pool`]; this serial form is
+/// what the loopback tests drive). The listener is polled (a short pause when nobody is
 /// connecting), so `stop` is noticed within about 20 ms.
+#[cfg(test)]
 pub fn serve(
     listener: &TcpListener,
     limits: &Limits,
@@ -562,4 +564,37 @@ pub fn serve(
             Err(_) => std::thread::sleep(Duration::from_millis(20)),
         }
     }
+}
+
+/// How many connections the webhook intake reads at once (#2722).
+pub const POOL_WORKERS: usize = 4;
+
+/// Like [`serve`], with one worker thread per handler, all sharing the listener, each serving one connection at a time
+/// under the deadline of `limits`. What must stay serial is the handlers' business (one lock around that step).
+pub fn serve_pool<H: Handler + Send>(
+    listener: &TcpListener,
+    limits: &Limits,
+    stop: &AtomicBool,
+    handlers: Vec<H>,
+) {
+    if listener.set_nonblocking(true).is_err() {
+        return;
+    }
+    std::thread::scope(|scope| {
+        for mut handler in handlers {
+            scope.spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            if stream.set_nonblocking(false).is_ok() {
+                                serve_one(&mut stream, limits, &mut handler);
+                            }
+                        }
+                        Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                        Err(_) => std::thread::sleep(Duration::from_millis(20)),
+                    }
+                }
+            });
+        }
+    });
 }

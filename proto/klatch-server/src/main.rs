@@ -195,8 +195,11 @@ fn run_channel(args: &[&str]) -> Result<()> {
             let pump_out = out.clone();
             scope.spawn(move || webhook::pump(queue, &pump_out, (ready, stop)));
             scope.spawn(move || {
-                let mut intake = webhook::Intake::new(h.secret, queue);
-                loopback::serve(&h.listener, &loopback::Limits::default(), stop, &mut intake);
+                let intake = std::sync::Mutex::new(webhook::Intake::new(h.secret, queue));
+                let workers = (0..loopback::POOL_WORKERS)
+                    .map(|_| webhook::Shared(&intake))
+                    .collect();
+                loopback::serve_pool(&h.listener, &loopback::Limits::default(), stop, workers);
             });
         }
         let input = Tap::new(std::io::stdin().lock(), ready);

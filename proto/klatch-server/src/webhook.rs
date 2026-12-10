@@ -362,6 +362,24 @@ fn delivery_id(v: Option<&str>) -> Option<&str> {
     })
 }
 
+/// One worker's view of the shared [`Intake`] (#2722). The workers read their connections at the same time; the
+/// dedupe sets and the tracker are shared, so `route` and `handle` each run under the one lock, one request at a time
+/// (a delivery is handled once, in the order the locks are won). Reading the head and body is outside the lock.
+pub struct Shared<'m, 'a>(pub &'m Mutex<Intake<'a>>);
+
+impl Handler for Shared<'_, '_> {
+    fn route(&mut self, head: &Head) -> Result<(), Response> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).route(head)
+    }
+
+    fn handle(&mut self, request: Request) -> Response {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .handle(request)
+    }
+}
+
 impl<'a> Intake<'a> {
     pub fn new(secret: Secret, queue: &'a Queue) -> Intake<'a> {
         Intake {
