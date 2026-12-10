@@ -97,8 +97,10 @@ fn a_key_file_that_is_not_a_key_is_escaped() {
 fn a_temporary_key_file_that_cannot_be_written_is_escaped() {
     let s = Scratch::new("kf-tmp");
     let dir = s.nasty();
-    std::fs::create_dir(dir.join("store.key.tmp")).unwrap();
-    clean(&msg(FileKeys::new(&dir).put("store", &key())));
+    // the directory is missing, so the temporary file cannot be created (put itself makes the directory first)
+    clean(&msg(super::file::create_temp(
+        &dir.join("gone").join("store.key"),
+    )));
 }
 
 #[test]

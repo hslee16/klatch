@@ -53,6 +53,37 @@ fn read_key_file(mut file: std::fs::File, path: &Path) -> Result<Key, Error> {
         .ok_or_else(|| Error::Bad(format!("{} is not a {KEY_LEN}-byte key", shown_path(path))))
 }
 
+/// A new temporary file beside `path`, owner-only from creation, under a name no other writer can hold: the process
+/// id, a counter and a random part. `create_new` refuses a name that exists, so a collision is retried with another
+/// name and an existing file is never opened, truncated or removed.
+pub(super) fn create_temp(path: &Path) -> Result<(PathBuf, std::fs::File), Error> {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut last = None;
+    for _ in 0..16 {
+        let mut r = [0u8; 8];
+        getrandom::fill(&mut r).map_err(|e| Error::Store(format!("no random number: {e}")))?;
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tag = format!(
+            "{}-{n}-{:016x}.tmp",
+            std::process::id(),
+            u64::from_le_bytes(r)
+        );
+        let tmp = path.with_extension(format!("key.{tag}"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+        {
+            Ok(f) => return Ok((tmp, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
+            Err(e) => return Err(at(&tmp, &e)),
+        }
+    }
+    let e = last.unwrap_or_else(|| std::io::Error::other("no free temporary name"));
+    Err(at(path, &e))
+}
+
 pub struct FileKeys {
     dir: PathBuf,
 }
@@ -102,17 +133,21 @@ impl KeySource for FileKeys {
         let path = self.path(name)?;
         self.ensure_dir()?;
         // written beside the target with the final mode from the first byte, then renamed over it, so there is no
-        // moment with a readable file and a crash leaves either the old key or the new one
-        let tmp = path.with_extension("key.tmp");
-        let _ = std::fs::remove_file(&tmp);
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
-            .and_then(|mut f| f.write_all(key.expose()).and_then(|()| f.sync_all()))
-            .map_err(|e| at(&tmp, &e))?;
-        std::fs::rename(&tmp, &path).map_err(|e| at(&path, &e))
+        // moment with a readable file and a crash leaves either the old key or the new one. The temporary name is
+        // this call's own (process id, a counter and a random part), made with create_new, so a concurrent writer
+        // of the same key never shares it and nothing here removes a file this call did not create (#2370)
+        let (tmp, mut file) = create_temp(&path)?;
+        let written = file
+            .write_all(key.expose())
+            .and_then(|()| file.sync_all())
+            .map_err(|e| at(&tmp, &e));
+        drop(file);
+        let done = written.and_then(|()| std::fs::rename(&tmp, &path).map_err(|e| at(&path, &e)));
+        if done.is_err() {
+            // only the file this call created
+            let _ = std::fs::remove_file(&tmp);
+        }
+        done
     }
 
     fn delete(&self, name: &str) -> Result<(), Error> {
@@ -206,6 +241,65 @@ mod tests {
         src.delete("store").unwrap();
         assert!(src.get("store").unwrap().is_none());
         src.delete("store").unwrap();
+    }
+
+    #[test]
+    fn concurrent_puts_of_one_key_all_succeed_and_never_expose_a_short_file() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, Barrier};
+        let d = dir("race");
+        let dir_path = d.to_path_buf();
+        let key = Key::from_slice(&[7u8; KEY_LEN]).unwrap();
+        // a first put, so the reader only ever sees a complete file or none
+        FileKeys::new(&dir_path).put("store", &key).unwrap();
+        let writers = 4;
+        let rounds = 300;
+        let barrier = Arc::new(Barrier::new(writers));
+        let done = Arc::new(AtomicBool::new(false));
+        let reader = {
+            let (dir_path, done) = (dir_path.clone(), done.clone());
+            std::thread::spawn(move || {
+                let mut bad = 0usize;
+                while !done.load(Ordering::SeqCst) {
+                    match std::fs::read(dir_path.join("store.key")) {
+                        Ok(b) if b.len() != KEY_LEN => bad += 1,
+                        _ => {}
+                    }
+                }
+                bad
+            })
+        };
+        let handles: Vec<_> = (0..writers)
+            .map(|_| {
+                let (dir_path, barrier) = (dir_path.clone(), barrier.clone());
+                std::thread::spawn(move || {
+                    let src = FileKeys::new(&dir_path);
+                    let key = Key::from_slice(&[7u8; KEY_LEN]).unwrap();
+                    barrier.wait();
+                    (0..rounds)
+                        .filter(|_| src.put("store", &key).is_err())
+                        .count()
+                })
+            })
+            .collect();
+        let failed: usize = handles.into_iter().map(|h| h.join().unwrap()).sum();
+        done.store(true, Ordering::SeqCst);
+        let short_reads = reader.join().unwrap();
+        assert_eq!(failed, 0, "puts that returned an error");
+        assert_eq!(short_reads, 0, "reads that saw a file of the wrong length");
+        let bytes = std::fs::read(d.join("store.key")).unwrap();
+        assert!(bytes == [7u8; KEY_LEN], "the final file is not the key");
+        let mode = std::fs::metadata(d.join("store.key")).unwrap().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let names: Vec<String> = std::fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["store.key".to_string()],
+            "a temporary file was left"
+        );
     }
 
     /// Run `f` on another thread and give it `secs` seconds: a read that blocks (a FIFO with no writer) must fail the
