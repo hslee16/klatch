@@ -1,0 +1,1 @@
+- Two processes writing the same key file at once no longer fail or briefly expose a short key: each write now uses its own uniquely named temporary file in the key directory and removes only that file, instead of one shared name that another writer could delete or rename early (#2370).
