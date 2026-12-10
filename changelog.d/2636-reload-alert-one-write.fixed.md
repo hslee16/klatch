@@ -1,0 +1,1 @@
+- The TLS server writes a failed reload line and its ALERT line in one write, so a log reader that sees the one never misses the other (#2636).

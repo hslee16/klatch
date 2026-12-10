@@ -434,10 +434,14 @@ pub fn watch(
         if due && flag.swap(false, Ordering::SeqCst) {
             last = Some(Instant::now());
             if let Some(line) = reload_once(opts, current, &mut slot, stop, &mut in_force) {
-                eprintln!("{line}");
+                // one write for the line and its ALERT: a reader that sees the failed line (a test, a log tail) must
+                // never see it without the ALERT that goes with it (#2636)
+                let mut text = format!("{line}\n");
                 if let Some(alert) = alert_for(&line) {
-                    eprintln!("{alert}");
+                    text.push_str(&alert);
+                    text.push('\n');
                 }
+                let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), text.as_bytes());
             }
         }
     }
