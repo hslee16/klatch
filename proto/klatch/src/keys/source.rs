@@ -133,6 +133,50 @@ impl KeySource for FileFirst {
     }
 }
 
+/// A keystore with a second place a key may also live (Linux: the Secret Service, and the key file that a session
+/// without a bus uses, #2369). One store is used from both kinds of session, so a key the primary lacks is looked
+/// for in the other before it is called missing, a new key goes only to the primary, and a rotation or a revoke
+/// removes the other copy so a revoked key stays readable nowhere. A key found in the other is not copied.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct WithOther {
+    primary: Box<dyn KeySource>,
+    other: Box<dyn KeySource>,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+impl WithOther {
+    pub fn new(primary: Box<dyn KeySource>, other: Box<dyn KeySource>) -> Self {
+        Self { primary, other }
+    }
+}
+
+impl KeySource for WithOther {
+    fn get(&self, name: &str) -> Result<Option<Key>, Error> {
+        // a locked or failing primary is an error, never "missing", so the other is asked only after a plain miss
+        match self.primary.get(name)? {
+            Some(key) => Ok(Some(key)),
+            None => self.other.get(name),
+        }
+    }
+    fn put(&self, name: &str, key: &Key) -> Result<(), Error> {
+        self.primary.put(name, key)
+    }
+    fn delete(&self, name: &str) -> Result<(), Error> {
+        self.primary.delete(name)?;
+        // a copy in the other place must not outlive a revoked key, but a stuck one must not block the revoke
+        let _ = self.other.delete(name);
+        Ok(())
+    }
+    fn describe(&self) -> &'static str {
+        self.primary.describe()
+    }
+    fn retire_older_copies(&self, name: &str) -> Result<(), Error> {
+        // `put` writes only the primary, so the other place may still hold the old key, and a later `get` from a
+        // session that reaches only the other would find it
+        self.other.delete(name)
+    }
+}
+
 /// Make a new key named `name`, store it, and return it with its recovery code. Replaces an existing key: rotate
 /// by calling this and then re-encrypting under the new key.
 pub fn create(source: &dyn KeySource, name: &str) -> Result<(Key, String), Error> {
@@ -179,7 +223,14 @@ pub fn default_source(dir: &std::path::Path, name: &str) -> (Box<dyn KeySource>,
     #[cfg(target_os = "linux")]
     {
         if let Some(s) = crate::keys::linux::SecretService::detect(name) {
-            return (Box::new(s), None);
+            // the same store may be used from a session without a bus, which keeps its key in the file (#2369)
+            return (
+                Box::new(WithOther::new(
+                    Box::new(s),
+                    Box::new(crate::keys::FileKeys::new(dir)),
+                )),
+                None,
+            );
         }
         (
             Box::new(crate::keys::FileKeys::new(dir)),
@@ -425,6 +476,150 @@ mod tests {
                 src.get(bad).is_err() && src.put(bad, &k).is_err() && src.delete(bad).is_err(),
                 "{bad:?}"
             );
+        }
+    }
+
+    /// A handle on a keystore a test keeps, so it can look inside what a `WithOther` was given.
+    struct Shared(std::rc::Rc<MemoryKeys>);
+    impl KeySource for Shared {
+        fn get(&self, n: &str) -> Result<Option<Key>, Error> {
+            self.0.get(n)
+        }
+        fn put(&self, n: &str, k: &Key) -> Result<(), Error> {
+            self.0.put(n, k)
+        }
+        fn delete(&self, n: &str) -> Result<(), Error> {
+            self.0.delete(n)
+        }
+        fn describe(&self) -> &'static str {
+            "shared"
+        }
+    }
+
+    fn pair() -> (WithOther, std::rc::Rc<MemoryKeys>, std::rc::Rc<MemoryKeys>) {
+        let a = std::rc::Rc::new(MemoryKeys::default());
+        let b = std::rc::Rc::new(MemoryKeys::default());
+        let src = WithOther::new(Box::new(Shared(a.clone())), Box::new(Shared(b.clone())));
+        (src, a, b)
+    }
+
+    #[test]
+    fn with_other_finds_a_key_that_only_the_other_source_holds() {
+        let (src, _primary, other) = pair();
+        let key = Key::from_bytes([7; 32]);
+        other.put("store", &key).unwrap();
+        assert_eq!(src.get("store").unwrap().unwrap(), key);
+    }
+
+    #[test]
+    fn with_other_prefers_the_primary_and_never_asks_the_other_then() {
+        let key = Key::from_bytes([8; 32]);
+        let primary = MemoryKeys::default();
+        primary.put("store", &key).unwrap();
+        let src = WithOther::new(Box::new(primary), Box::new(NeverAsked));
+        assert_eq!(src.get("store").unwrap().unwrap(), key);
+    }
+
+    #[test]
+    fn with_other_is_missing_only_when_neither_source_has_the_key() {
+        let (src, _a, _b) = pair();
+        assert!(src.get("store").unwrap().is_none());
+    }
+
+    #[test]
+    fn with_other_does_not_copy_a_found_key_into_the_primary() {
+        let (src, primary, other) = pair();
+        other.put("store", &Key::from_bytes([7; 32])).unwrap();
+        src.get("store").unwrap().unwrap();
+        assert!(primary.get("store").unwrap().is_none());
+    }
+
+    #[test]
+    fn with_other_writes_only_the_primary() {
+        let (src, primary, other) = pair();
+        let key = Key::from_bytes([3; 32]);
+        src.put("store", &key).unwrap();
+        assert_eq!(primary.get("store").unwrap().unwrap(), key);
+        assert!(other.get("store").unwrap().is_none());
+    }
+
+    #[test]
+    fn with_other_rotation_retires_the_old_key_in_the_other_source() {
+        let (src, primary, other) = pair();
+        let old = Key::from_bytes([1; 32]);
+        let new = Key::from_bytes([2; 32]);
+        primary.put("store", &old).unwrap();
+        other.put("store", &old).unwrap();
+        other.put("elsewhere", &old).unwrap();
+        src.put("store", &new).unwrap();
+        src.retire_older_copies("store").unwrap();
+        assert!(other.get("store").unwrap().is_none());
+        assert!(other.get("elsewhere").unwrap().is_some());
+        assert_eq!(src.get("store").unwrap().unwrap(), new);
+    }
+
+    #[test]
+    fn with_other_retire_failure_is_reported_to_the_caller() {
+        let src = WithOther::new(Box::new(MemoryKeys::default()), Box::new(StuckDelete));
+        assert!(matches!(
+            src.retire_older_copies("store"),
+            Err(Error::Store(_))
+        ));
+    }
+
+    #[test]
+    fn with_other_delete_removes_both_copies_and_a_stuck_other_does_not_block_it() {
+        let (src, primary, other) = pair();
+        let key = Key::from_bytes([4; 32]);
+        primary.put("store", &key).unwrap();
+        other.put("store", &key).unwrap();
+        src.delete("store").unwrap();
+        assert!(primary.get("store").unwrap().is_none());
+        assert!(other.get("store").unwrap().is_none());
+        let a = std::rc::Rc::new(MemoryKeys::default());
+        a.put("store", &key).unwrap();
+        let src = WithOther::new(Box::new(Shared(a.clone())), Box::new(StuckDelete));
+        src.delete("store").unwrap();
+        assert!(a.get("store").unwrap().is_none());
+    }
+
+    #[test]
+    fn with_other_a_locked_primary_is_never_read_as_missing() {
+        let other = MemoryKeys::default();
+        other.put("store", &Key::from_bytes([5; 32])).unwrap();
+        let src = WithOther::new(
+            Box::new(LockedKeys(std::cell::Cell::new(false))),
+            Box::new(other),
+        );
+        assert!(matches!(src.get("store"), Err(Error::Locked(_))));
+    }
+
+    #[test]
+    fn with_other_a_failing_other_source_is_not_read_as_missing() {
+        let src = WithOther::new(Box::new(MemoryKeys::default()), Box::new(StuckDelete));
+        assert!(matches!(src.get("store"), Err(Error::Store(_))));
+    }
+
+    #[test]
+    fn with_other_names_itself_as_the_primary() {
+        let (src, _a, _b) = pair();
+        assert_eq!(src.describe(), "shared");
+    }
+
+    /// A source whose every call fails like a stuck keystore.
+    struct StuckDelete;
+    impl KeySource for StuckDelete {
+        fn get(&self, _: &str) -> Result<Option<Key>, Error> {
+            Err(Error::Store("stuck".into()))
+        }
+        fn put(&self, _: &str, _: &Key) -> Result<(), Error> {
+            Err(Error::Store("stuck".into()))
+        }
+        fn delete(&self, _: &str) -> Result<(), Error> {
+            Err(Error::Store("stuck".into()))
+        }
+        fn describe(&self) -> &'static str {
+            "stuck"
         }
     }
 }
