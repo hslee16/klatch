@@ -45,7 +45,7 @@ pub use source::{
 
 // The macOS key source, built on every system under test so rotation can be tested against a stand-in older keystore.
 #[cfg(test)]
-pub(crate) use source::FileFirst;
+pub(crate) use source::{FileFirst, WithOther};
 
 #[cfg(target_os = "macos")]
 pub use macos::Keychain;

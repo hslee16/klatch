@@ -446,11 +446,25 @@ fn rotate_key_in(db: &Path, kh: &KeyHome) -> Result<Key> {
     // rotation is done and must not be undone by a stuck keystore, so a failure is said, not returned (#2250).
     if kh.source.retire_older_copies(&kh.name).is_err() {
         eprintln!(
-            "klatch: the store is under the new key, but the old key could not be removed from the older keystore: delete the login Keychain item (service klatch, account {}) by hand",
-            kh.name
+            "{}",
+            retire_failure_warning(kh.source.older_copy_place(), &kh.name)
         );
     }
     Ok(new)
+}
+
+/// The line said when the old key could not be removed from `place` (`KeySource::older_copy_place`). On macOS the
+/// place is the login Keychain and the text is the one #2250 fixed; elsewhere it names the key store that applies
+/// (#2734). `name` is the key name `store_key_name` makes, never text of a caller; `place` is a fixed phrase.
+fn retire_failure_warning(place: &str, name: &str) -> String {
+    if place == "login Keychain" {
+        return format!(
+            "klatch: the store is under the new key, but the old key could not be removed from the older keystore: delete the login Keychain item (service klatch, account {name}) by hand"
+        );
+    }
+    format!(
+        "klatch: the store is under the new key, but the old key could not be removed from the {place}: delete the key named {name} from it by hand"
+    )
 }
 
 /// After `admin archive` wrote `files` under `used`, the key it read at the start: if a rotation finished in the
