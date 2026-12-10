@@ -1,0 +1,1 @@
+- A sealed label whose main key was lost after an interrupted `rotate-label-key` gets its `-next` key put into the empty main slot on the next load, but only when that key opens every sealed text of the label (at least one); otherwise nothing is written (#2557).
