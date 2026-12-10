@@ -7,7 +7,8 @@
 #                                       last line gh-watch: ok (exit 0), receiver down (3), forwarder down (4) or
 #                                       forwarder down: stale webhook (5; run clean-hooks, #1350)
 #   gh-watch clean-hooks                READ-ONLY `gh api repos/OWNER/REPO/hooks`, run only when you ask: lists a stale
-#                                       development webhook and PRINTS the delete command; it deletes nothing (#1350)
+#                                       development webhook and PRINTS the delete command; it deletes nothing (#1350). When that
+#                                       listing shows none left it removes the forwarder.stale marker (#2707)
 #   gh-watch install-launchd [opts]     PRINT two LaunchAgent plists (receiver, forwarder wrapper) and the launchctl commands;
 #                                       --systemd prints systemd user units instead. Writes nothing, runs nothing (#1343)
 #                                       --klatch-bin PATH --feed-room feed --feed-rate N go to the receiver's plist or unit (#1729)
@@ -378,6 +379,7 @@ cmd_clean_hooks() {
     echo "gh-watch: cannot list the hooks of $repo_slug (needs gh auth refresh -s admin:repo_hook): $json" >&2
     exit 1
   }
+  # The python part exits 10 only when it parsed the listing and found no stale hook (#2707); then the marker goes.
   # shellcheck disable=SC2016  # the $(id -u) in the printed hint is for the human, not expanded here
   python3 -I -c '
 import json, sys
@@ -389,12 +391,25 @@ except ValueError:
 stale = [h for h in hooks if isinstance(h, dict) and h.get("name") == "cli"
          and str((h.get("config") or {}).get("url", "")).split("/")[2:3] in (["webhook-forwarder.github.com"], ["web.github.com"])]
 if not stale:
-    print("no stale development webhook on %s" % repo); raise SystemExit(0)
+    print("no stale development webhook on %s" % repo); raise SystemExit(10)
 print("# Stale development webhook(s) on %s (name cli, GitHub forwarding URL)." % repo)
 print("# Stop the forwarder first (launchctl bootout gui/$(id -u)/dev.klatch.gh-watch-forwarder), then run yourself:")
 for h in stale:
     print("gh api -X DELETE repos/%s/hooks/%d" % (repo, int(h["id"])))
 ' "$repo_slug" <<< "$json"
+  local rc=$?
+  if [ "$rc" -eq 10 ]; then
+    # Verified by the listing above: nothing stale is left, so the marker gh-watch-forward wrote would only mislead status.
+    if [ -e "$out_dir/forwarder.stale" ]; then
+      rm -f "$out_dir/forwarder.stale"
+      echo "gh-watch: removed $out_dir/forwarder.stale (no stale webhook is left)"
+    fi
+    return 0
+  fi
+  if [ "$rc" -eq 0 ] && [ -e "$out_dir/forwarder.stale" ]; then
+    echo "# The marker $out_dir/forwarder.stale stays until a rerun of clean-hooks finds no stale webhook."
+  fi
+  return "$rc"
 }
 
 # Why the receiver did not come up, from what the failed start wrote to serve.out (#1601). A refusal by another holder's
