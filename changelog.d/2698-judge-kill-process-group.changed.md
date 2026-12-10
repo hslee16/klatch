@@ -1,0 +1,1 @@
+- The hosted judge now starts its `claude` child in its own process group and, on a timeout, kills the whole group (the child and anything it started), so a descendant that holds a pipe no longer outlives the timeout. The most kept from one child stream is now 1 MiB (was 8 MiB). Unix only; elsewhere only the child is killed.

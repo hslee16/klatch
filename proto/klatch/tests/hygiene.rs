@@ -172,8 +172,9 @@ fn the_name_check_catches_what_it_is_meant_to_and_lets_ordinary_names_through() 
 /// (`loopback.rs`), `poll` over two descriptors (`tls_bridge.rs`), and `geteuid` for the key file's owner check
 /// (`tls.rs`). The WebSocket route (#112): one `poll` over one descriptor (`wire_ws.rs`). The key custody (#2252): one
 /// `geteuid` (no arguments, cannot fail) for the owner check of a key file or bundle, judged on the open descriptor
-/// (`keys/key.rs`). Nothing else.
-const UNSAFE_ALLOWED: [&str; 15] = [
+/// (`keys/key.rs`). The judge child supervision (#2698): one `kill` of the child's process group on a timeout
+/// (`gateway/claude_judge_kill.rs`). Nothing else.
+const UNSAFE_ALLOWED: [&str; 16] = [
     "klatch/src/keys/key.rs",
     "klatch-server/src/loopback.rs",
     "klatch-server/src/tls_bridge.rs",
@@ -189,6 +190,7 @@ const UNSAFE_ALLOWED: [&str; 15] = [
     "klatch-server/src/daemon_signals.rs",
     "klatch-server/src/daemon_fds.rs",
     "klatch/src/harness/",
+    "klatch/src/gateway/claude_judge_kill.rs",
 ];
 
 /// The lines, numbered from 1, on which the shipped code of one file has the keyword `unsafe`, whatever follows it: a

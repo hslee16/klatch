@@ -5,6 +5,11 @@
 use klatch::gateway::{Invocation, ProcessOutput, run_command};
 use std::time::Duration;
 
+#[path = "../src/store/test_dir.rs"]
+#[allow(dead_code)] // the shared helper has items this test does not use
+mod test_dir;
+use test_dir::TestDir;
+
 fn run_script_bounded(
     script: &str,
     stdin: &str,
@@ -86,5 +91,60 @@ fn the_bytes_kept_from_a_child_are_bounded() {
         Duration::from_secs(30),
     )
     .unwrap();
-    assert!(out.stdout.len() <= 8 * 1024 * 1024);
+    assert!(out.stdout.len() <= 1024 * 1024);
+}
+
+/// Whether process `pid` is gone, asked of `sh` (`kill -0`), polled for up to three seconds.
+fn gone_soon(pid: &str) -> bool {
+    for _ in 0..30 {
+        let alive = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("kill -0 {pid} 2>/dev/null"))
+            .status()
+            .unwrap()
+            .success();
+        if !alive {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+fn descendant_pid(file: &std::path::Path) -> String {
+    for _ in 0..30 {
+        if let Ok(t) = std::fs::read_to_string(file)
+            && t.ends_with('\n')
+        {
+            return t.trim().to_string();
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("the child never wrote its descendant's pid");
+}
+
+#[test]
+fn a_live_child_and_its_descendant_are_both_killed_at_the_timeout() {
+    let dir = TestDir::new("judge2698-live");
+    let file = dir.join("pid");
+    let script = format!("sleep 5 & echo $! > {}; wait", file.display());
+    let r = run_script_bounded(&script, "", Duration::from_secs(1), Duration::from_secs(10));
+    assert!(r.unwrap_err().contains("timed out"));
+    assert!(
+        gone_soon(&descendant_pid(&file)),
+        "the descendant outlived the timeout"
+    );
+}
+
+#[test]
+fn a_descendant_of_an_exited_child_is_killed_when_it_holds_the_pipe_past_the_timeout() {
+    let dir = TestDir::new("judge2698-exited");
+    let file = dir.join("pid");
+    let script = format!("sleep 5 & echo $! > {}", file.display());
+    let r = run_script_bounded(&script, "", Duration::from_secs(1), Duration::from_secs(10));
+    assert!(r.unwrap_err().contains("timed out"));
+    assert!(
+        gone_soon(&descendant_pid(&file)),
+        "the descendant outlived the timeout"
+    );
 }

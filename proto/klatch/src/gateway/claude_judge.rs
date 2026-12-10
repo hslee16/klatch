@@ -514,6 +514,9 @@ pub fn run_command(
 ) -> Result<ProcessOutput, String> {
     use std::io::Write;
     use std::process::Stdio;
+    // its own process group, so a timeout can kill the child and every process it started (#2698)
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd
         .args(&inv.args)
         .env_clear()
@@ -539,7 +542,7 @@ pub fn run_command(
         });
     }
     let timed_out = |child: &mut std::process::Child| {
-        let _ = child.kill();
+        kill_all(child);
         let _ = child.wait();
         format!("timed out after {} s", timeout.as_secs())
     };
@@ -562,13 +565,25 @@ pub fn run_command(
             stdout,
             stderr,
         }),
-        _ => Err(format!("timed out after {} s", timeout.as_secs())),
+        _ => {
+            // the child is gone but a descendant still holds a pipe: kill the group, which nothing else is in
+            #[cfg(unix)]
+            super::claude_judge_kill::kill_group(child.id());
+            Err(format!("timed out after {} s", timeout.as_secs()))
+        }
     }
+}
+
+/// Kills the child and, on unix, its whole process group.
+fn kill_all(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    super::claude_judge_kill::kill_group(child.id());
+    let _ = child.kill();
 }
 
 /// The most of a child's stdout or stderr kept in memory; the rest is read and dropped so the child never blocks on a
 /// full pipe.
-pub const MAX_CHILD_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_CHILD_OUTPUT_BYTES: usize = 1024 * 1024;
 
 /// Reads `r` to end of file on its own thread, keeping at most `MAX_CHILD_OUTPUT_BYTES`; the text arrives on the
 /// returned channel, so the caller waits with a deadline and never joins.
