@@ -1,0 +1,1 @@
+- The injection rule now reads hex and base64 that decode to UTF-8 without control characters, through the same folds as plain text, so an encoded phrase in another listed language is held like the plain one (#2549). The credential scanner still reads decoded printable ASCII only.

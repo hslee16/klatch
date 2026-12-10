@@ -860,6 +860,18 @@ fn wrapped(rng: &mut Rng) -> String {
     }
 }
 
+/// Whether a hex or base64 token of the text decodes to UTF-8 with a non-ASCII character: #2549 reads those (the frozen
+/// copy reads decoded printable ASCII only), so the live rule may hold more there.
+fn decodes_to_non_ascii(fold: &str) -> bool {
+    use crate::domain::credentials::{base64_decode, hex_decode, long_tokens};
+    long_tokens(fold).into_iter().take(32).any(|(_, tok)| {
+        [base64_decode(tok), hex_decode(tok)]
+            .into_iter()
+            .flatten()
+            .any(|b| String::from_utf8(b).is_ok_and(|t| !t.is_ascii()))
+    })
+}
+
 /// Both rules on one text, each given the lower-cased copy the screen gave it then and gives it now. Where the readings
 /// #2353 added (any case, no accents, every lookalike mapped) read the text as before, the live rule must equal the
 /// frozen one; where they read it differently it may hold more and never less. Returns (held, located range).
@@ -871,7 +883,7 @@ fn same(fold: &str) -> (bool, Option<std::ops::Range<usize>>) {
         injection::injection(fold, &now),
         injection::locate(fold, &now),
     );
-    if unmarked(&now) == before && every_lookalike(fold) == before {
+    if unmarked(&now) == before && every_lookalike(fold) == before && !decodes_to_non_ascii(fold) {
         assert_eq!(got, want, "differs on {fold:?}");
     } else {
         assert!(got.0 >= want.0, "no longer held: {fold:?}");
