@@ -10,6 +10,10 @@ lib="$here/lowload.sh"
 work="$(mktemp -d "${TMPDIR:-/tmp}/klatch-lowload-test.XXXXXX")"
 trap 'kill -9 "${pid_a:-0}" "${pid_t:-0}" 2> /dev/null; rm -rf "$work"' EXIT
 fails=0
+# The gate runs this file, so it can start inside a run that has already applied the helper (#2637): drop what that run
+# exported, or the cases below see its caps, its guard marker and its lock instead of a clean start.
+unset CARGO_BUILD_JOBS KLATCH_TEST_THREADS LOWLOAD_TEST_THREADS LOWLOAD_NICED LOWLOAD_GUARDED KLATCH_HEAVY_LOCK_HOLDER \
+  KLATCH_FULL_SPEED KLATCH_LOWLOAD_CORES KLATCH_LOAD_MAX KLATCH_LOAD_WAIT_SECS KLATCH_HEAVY_WAIT_SECS KLATCH_HEAVY_POLL_SECS
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fails=$((fails + 1)); }
 
@@ -20,10 +24,12 @@ sub() { env -u KLATCH_FULL_SPEED -u CARGO_BUILD_JOBS KLATCH_HEAVY_LOCK_DIR="$wor
 # the cap tests below run on a busy machine (load 50); part 1b covers a quiet one
 echo 50 > "$work/busy"; export KLATCH_LOAD_SOURCE="$work/busy"
 base_nice="$(ps -o nice= -p $$ | tr -d ' ')"
+# lowload_apply raises a shell below nice 10 by 10 and leaves one already at 10 or above alone (the gate has done it)
+want_nice=$((base_nice < 10 ? base_nice + 10 : base_nice))
 got="$(sub 'lowload_apply; ps -o nice= -p $$ | tr -d " "')"
-if [ "$got" -eq $((base_nice + 10)) ] 2>/dev/null; then ok "lowload_apply raises this shell's nice value by 10 (a child reads it back: $got)"; else bad "nice: base=$base_nice got=[$got]"; fi
+if [ "$got" -eq "$want_nice" ] 2>/dev/null; then ok "lowload_apply raises this shell's nice value by 10 (a child reads it back: $got)"; else bad "nice: base=$base_nice got=[$got]"; fi
 got="$(sub 'lowload_apply; lowload_run sh -c "ps -o nice= -p \$\$ | tr -d \" \""')"
-if [ "$got" -ge $((base_nice + 10)) ] 2>/dev/null; then ok "a command started with lowload_run runs at nice $got"; else bad "lowload_run nice: [$got]"; fi
+if [ "$got" -ge "$want_nice" ] 2>/dev/null; then ok "a command started with lowload_run runs at nice $got"; else bad "lowload_run nice: [$got]"; fi
 
 for cores in 4 12 24 64; do
   case "$cores" in 4) want=2 ;; 12) want=4 ;; 24) want=6 ;; 64) want=6 ;; esac
@@ -49,7 +55,7 @@ echo 2 > "$work/quiet"   # on 12 cores, low means below 3 (a quarter)
 got="$(KLATCH_LOAD_SOURCE="$work/quiet" KLATCH_LOWLOAD_CORES=12 sub 'lowload_apply; echo "jobs=${CARGO_BUILD_JOBS:-unset} threads=${LOWLOAD_TEST_THREADS:-unset}"')"
 if [ "$got" = "jobs=unset threads=unset" ]; then ok "a quiet machine (load 2 of 12 cores): job and thread caps are lifted"; else bad "quiet caps: [$got]"; fi
 got="$(KLATCH_LOAD_SOURCE="$work/quiet" sub 'lowload_apply; ps -o nice= -p $$ | tr -d " "')"
-if [ "$got" -eq $((base_nice + 10)) ] 2>/dev/null; then ok "nice +10 stays when the load is low"; else bad "quiet nice: [$got]"; fi
+if [ "$got" -eq "$want_nice" ] 2>/dev/null; then ok "nice +10 stays when the load is low"; else bad "quiet nice: [$got]"; fi
 echo 3 > "$work/edge"
 got="$(KLATCH_LOAD_SOURCE="$work/edge" KLATCH_LOWLOAD_CORES=12 sub 'lowload_apply; echo "jobs=${CARGO_BUILD_JOBS:-unset} threads=${LOWLOAD_TEST_THREADS:-unset}"')"
 if [ "$got" = "jobs=4 threads=6" ]; then ok "load exactly a quarter of the cores is not low: caps kept"; else bad "edge caps: [$got]"; fi
@@ -141,8 +147,10 @@ release_holder a; wait "$pid_a" 2> /dev/null
 
 # proto/scripts/heavy: a whole-lib run under the lock
 rm -rf "$work/lock.d"
-out="$(KLATCH_HEAVY_LOCK_DIR="$work/lock.d" "$here/heavy" sh -c 'test -d "$KLATCH_HEAVY_LOCK_DIR" && echo locked-while-running; exit 7' 2>&1)"; rc=$?
-if [ "$rc" -eq 7 ] && grep -q locked-while-running <<< "$out" && [ ! -e "$work/lock.d" ]; then ok "heavy runs the command under the lock, returns its exit status and releases the lock"; else bad "heavy: rc=$rc out=$out"; fi
+t0=$SECONDS
+# the load guard is tested in part 3; left on, the fake busy load above would hold heavy back for its whole 600 s wait
+out="$(KLATCH_LOAD_WAIT_SECS=0 KLATCH_HEAVY_LOCK_DIR="$work/lock.d" "$here/heavy" sh -c 'test -d "$KLATCH_HEAVY_LOCK_DIR" && echo locked-while-running; exit 7' 2>&1)"; rc=$?
+if [ $((SECONDS - t0)) -le 30 ] && [ "$rc" -eq 7 ] && grep -q locked-while-running <<< "$out" && [ ! -e "$work/lock.d" ]; then ok "heavy runs the command under the lock, returns its exit status and releases the lock"; else bad "heavy: rc=$rc out=$out"; fi
 if KLATCH_HEAVY_LOCK_DIR="$work/lock.d" "$here/heavy" > /dev/null 2>&1; then bad "heavy without a command succeeded"; else ok "heavy without a command is a usage error"; fi
 
 # --- part 3: the load guard ---
