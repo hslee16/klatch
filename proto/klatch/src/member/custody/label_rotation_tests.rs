@@ -256,6 +256,69 @@ fn a_second_name_equal_to_the_main_key_is_just_removed_by_the_next_load() {
     assert!(main_key(&kh) == old);
 }
 
+/// A rotation that died after its store transaction, then the main label key lost (#2557).
+fn crashed_with_main_lost(tag: &str) -> (crate::store::test_dir::TestDir, PathBuf, KeyHome, Key) {
+    let d = scratch(tag);
+    let (db, kh) = sealed_store(&d);
+    rotate_label_key_in(&db, &kh, LABEL, &|s| {
+        if s == Step::StoreMoved {
+            Err(crate::domain::Error::Backend("crash".into()).into())
+        } else {
+            Ok(())
+        }
+    })
+    .unwrap_err();
+    let next = next_key(&kh).expect("the second key is kept");
+    kh.source.delete(&label_name()).unwrap();
+    (d, db, kh, next)
+}
+
+#[test]
+fn a_load_promotes_the_second_key_into_an_empty_main_slot_when_it_opens_every_text() {
+    let (_d, db, kh, next) = crashed_with_main_lost("lost-main");
+    assert!(kh.source.get(&label_name()).unwrap().is_none());
+    let ring = label_ring_in(&db, &kh, &[LABEL.to_string()]).unwrap();
+    assert!(
+        ring.get(LABEL) == Some(&next),
+        "the load did not use the second key"
+    );
+    assert!(main_key(&kh) == next, "the key was not promoted");
+    assert!(next_key(&kh).is_none(), "the second name was not removed");
+}
+
+#[test]
+fn a_lost_main_key_is_not_replaced_by_a_second_key_that_opens_only_some_of_the_texts() {
+    let d = scratch("lost-main-wrong");
+    let (db, kh) = sealed_store(&d);
+    kh.source.delete(&label_name()).unwrap();
+    let wrong = Key::generate().unwrap();
+    kh.source.put(&next_name(&label_name()), &wrong).unwrap();
+    label_ring_in(&db, &kh, &[LABEL.to_string()]).unwrap();
+    assert!(
+        kh.source.get(&label_name()).unwrap().is_none(),
+        "wrote a key that opens nothing"
+    );
+    assert!(next_key(&kh).is_some(), "the second key was dropped");
+}
+
+#[test]
+fn a_lost_main_key_is_not_replaced_when_the_label_has_no_sealed_text() {
+    let d = scratch("lost-main-empty");
+    let db = d.join("klatch.db");
+    let kh = file_home(&d);
+    let store = open_store_in(&db, &kh).unwrap();
+    store.policy_set("sealed:secret", Some("1"), 1).unwrap();
+    drop(store);
+    let spare = Key::generate().unwrap();
+    kh.source.put(&next_name(&label_name()), &spare).unwrap();
+    label_ring_in(&db, &kh, &[LABEL.to_string()]).unwrap();
+    assert!(
+        kh.source.get(&label_name()).unwrap().is_none(),
+        "promoted with no text to prove it by"
+    );
+    assert!(next_key(&kh).is_some());
+}
+
 #[test]
 fn a_label_that_is_not_sealed_is_refused_and_nothing_is_made() {
     let d = scratch("unsealed");

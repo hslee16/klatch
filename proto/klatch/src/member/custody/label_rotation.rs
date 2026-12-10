@@ -123,7 +123,9 @@ pub fn wrap_label_archives(db: &Path, label: &str) -> Result<usize> {
 
 /// The label twin of `open_keyed`'s repair: a rotation that died after its transaction but before the new key got the
 /// main name leaves the store under the second key while the main key opens none of it. If the main key opens no
-/// sealed text of `label` and the second key opens all of them, the second key becomes the main one. A second key
+/// sealed text of `label` and the second key opens all of them, the second key becomes the main one. If the main key is
+/// absent altogether (lost), the second key is put into that empty slot when it opens every sealed text of the label, at
+/// least one, and nothing is written otherwise (#2557). A second key
 /// equal to the main one is just removed. Under the exclusive directory lock; best effort, because a process that
 /// cannot take the lock or open the store simply goes on with the key it has.
 pub(super) fn repair_label_key(db: &Path, kh: &KeyHome, label: &str) {
@@ -135,10 +137,11 @@ pub(super) fn repair_label_key(db: &Path, kh: &KeyHome, label: &str) {
     let _ = (|| -> Result<()> {
         let _lock = lock_store_dir(db)?;
         // a rotation may have finished while this waited for the lock
-        let (Some(main), Some(next)) = (kh.source.get(&name)?, kh.source.get(&second)?) else {
+        let Some(next) = kh.source.get(&second)? else {
             return Ok(());
         };
-        if main == next {
+        let main = kh.source.get(&name)?;
+        if main.as_ref() == Some(&next) {
             kh.source.delete(&second)?;
             return Ok(());
         }
@@ -146,6 +149,16 @@ pub(super) fn repair_label_key(db: &Path, kh: &KeyHome, label: &str) {
             return Ok(());
         };
         let store = crate::store::SqliteStore::open(db, &store_key)?;
+        let Some(main) = main else {
+            // the main key is lost (#2557): the second key goes only into the empty slot, and only if it opens every
+            // sealed text of the label (at least one); otherwise nothing is written
+            let (total, _, with_next) = store.label_open_counts(label, &next, &next)?;
+            if total > 0 && with_next == total {
+                kh.source.put(&name, &next)?;
+                kh.source.delete(&second)?;
+            }
+            return Ok(());
+        };
         let (total, with_main, with_next) = store.label_open_counts(label, &main, &next)?;
         if total > 0 && with_main == 0 && with_next == total {
             kh.source.put(&name, &next)?;
