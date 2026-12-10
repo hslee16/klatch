@@ -579,3 +579,35 @@ fn a_backup_that_cannot_be_written_says_so_instead_of_trying_other_names() {
         .to_string();
     assert!(msg.contains("could not make the backup"), "{msg}");
 }
+
+/// The old, exact text that #2250 fixed for macOS.
+const KEYCHAIN_WARNING: &str = "klatch: the store is under the new key, but the old key could not be removed from the older keystore: delete the login Keychain item (service klatch, account store-test) by hand";
+
+#[test]
+fn the_retire_warning_keeps_its_exact_text_for_the_login_keychain() {
+    let d = scratch("warn-mac");
+    let older = std::rc::Rc::new(crate::keys::MemoryKeys::default());
+    let kh = file_first_home(&d, &older);
+    assert_eq!(
+        retire_failure_warning(kh.source.older_copy_place(), NAME),
+        KEYCHAIN_WARNING
+    );
+}
+
+#[test]
+fn the_retire_warning_on_linux_names_the_key_file_and_not_the_keychain() {
+    let d = scratch("warn-linux");
+    // the shape `default_source` makes on Linux when the bus answers: the Secret Service first, the key file other
+    let source = crate::keys::WithOther::new(
+        Box::new(crate::keys::MemoryKeys::default()),
+        Box::new(FileKeys::new(&d.join("keys"))),
+    );
+    let text = retire_failure_warning(source.older_copy_place(), NAME);
+    assert!(text.contains("key file"), "{text}");
+    assert!(!text.contains("Keychain"), "{text}");
+    assert!(text.contains(NAME), "{text}");
+    assert!(
+        !text.contains(d.to_str().unwrap()),
+        "a path was echoed: {text}"
+    );
+}

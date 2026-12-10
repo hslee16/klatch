@@ -40,6 +40,11 @@ pub trait KeySource {
     fn retire_older_copies(&self, _name: &str) -> Result<(), Error> {
         Ok(())
     }
+    /// Where `retire_older_copies` looks, as a fixed phrase for the message said when it fails (#2734): the login
+    /// Keychain on macOS, the key file on Linux next to the Secret Service. Never a path or a caller value.
+    fn older_copy_place(&self) -> &'static str {
+        "older keystore"
+    }
 }
 
 /// The most characters a key name may have.
@@ -131,6 +136,9 @@ impl KeySource for FileFirst {
         // `get` would copy it back into the file if the file were ever missing (#2250)
         self.legacy.delete(name)
     }
+    fn older_copy_place(&self) -> &'static str {
+        "login Keychain"
+    }
 }
 
 /// A keystore with a second place a key may also live (Linux: the Secret Service, and the key file that a session
@@ -174,6 +182,9 @@ impl KeySource for WithOther {
         // `put` writes only the primary, so the other place may still hold the old key, and a later `get` from a
         // session that reaches only the other would find it
         self.other.delete(name)
+    }
+    fn older_copy_place(&self) -> &'static str {
+        self.other.older_copy_place()
     }
 }
 

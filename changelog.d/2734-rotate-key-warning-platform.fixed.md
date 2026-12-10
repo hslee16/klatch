@@ -1,0 +1,1 @@
+- The `rotate-key` warning for an old key that could not be removed from an older keystore no longer says "login Keychain" on Linux: it names the key file there, and the macOS text is unchanged (#2734).

@@ -168,6 +168,10 @@ impl KeySource for FileKeys {
     fn describe(&self) -> &'static str {
         "file"
     }
+
+    fn older_copy_place(&self) -> &'static str {
+        "key file"
+    }
 }
 
 #[cfg(test)]
