@@ -36,7 +36,7 @@ fn straight_wide(c: char) -> char {
         0x24EA => '0',
         0x2460..=0x2468 => from('1', cp - 0x2460),
         // digits outside Nd that stand for one digit (#1859): superscripts, subscripts, parenthesized, dotted, double
-        // circled, negative circled and dingbat circled digits; circled 10 and up, roman numerals and the like stay
+        // circled, negative circled and dingbat circled digits; circled 10 and up are in `letterforms_multi`
         0xB9 => '1',
         0xB2 | 0xB3 => from('0', cp - 0xB0),
         0x2070 | 0x2074..=0x2079 => from('0', cp - 0x2070),

@@ -122,6 +122,43 @@ fn every_compatibility_letter_form_nfkc_maps_to_several_ascii_characters_is_fold
     assert!(NFKC_MULTI.len() > 100, "{}", NFKC_MULTI.len());
 }
 
+/// #2656: every character whose NFKC form is two or more ASCII digits and nothing else (circled 10 to 50) folds to those digits.
+/// The set is computed from NFKC here, so a character a later Unicode version adds is caught.
+fn all_digit_nfkc_forms() -> Vec<(char, String)> {
+    use unicode_normalization::UnicodeNormalization;
+    (0x80..0x11_0000u32)
+        .filter_map(char::from_u32)
+        .filter_map(|c| {
+            let n: String = c.to_string().nfkc().collect();
+            (n.len() >= 2 && n.chars().all(|d| d.is_ascii_digit())).then_some((c, n))
+        })
+        .collect()
+}
+
+#[test]
+fn every_all_digit_nfkc_form_folds_to_its_digits() {
+    let forms = all_digit_nfkc_forms();
+    assert!(forms.len() >= 41, "{}", forms.len());
+    for (c, digits) in &forms {
+        assert_eq!(fold(&c.to_string()), *digits, "{:x}", *c as u32);
+        assert_eq!(fold_lower(&c.to_string()), *digits, "{:x}", *c as u32);
+    }
+}
+
+#[test]
+fn a_circled_number_cannot_hide_digits_of_a_private_term() {
+    for (c, digits) in all_digit_nfkc_forms() {
+        let term = format!("acct{digits}x");
+        assert!(hits(&format!("say acct{c}x now"), &term), "{:x}", c as u32);
+        assert!(
+            hits(&format!("say {term} now"), &format!("acct{c}x")),
+            "{:x}",
+            c as u32
+        );
+    }
+    assert!(!hits("say acct\u{2469}x now", "acct11x"));
+}
+
 #[test]
 fn a_ligature_or_numeral_cannot_hide_letters_in_a_word() {
     assert_eq!(fold_lower("con\u{FB01}dential"), "confidential");
