@@ -4,10 +4,13 @@
 # cores). Bash 3.2 compatible (macOS). CI runs cargo directly and never sources this file.
 #
 #   lowload_apply        lower this shell's priority (nice +10), default CARGO_BUILD_JOBS to a third of the cores (2 to 6), and set
-#                        LOWLOAD_TEST_THREADS to half the cores (at least 2) for the caller to pass to `cargo test` and nextest
+#                        LOWLOAD_TEST_THREADS to half the cores (at least 2) for the caller to pass to `cargo test` and nextest.
+#                        When the load is already low (see LOWLOAD_QUIET_DIVISOR below) the job and thread caps are lifted so a
+#                        lone run is not slowed: CARGO_BUILD_JOBS is left unset and LOWLOAD_TEST_THREADS is not set. nice +10
+#                        stays either way. A CARGO_BUILD_JOBS or KLATCH_TEST_THREADS set by the caller always wins.
 #   lowload_run CMD...   run an external command at nice +10 (unless lowload_apply already did)
 #   lowload_lock_acquire LABEL   take the machine-wide heavy-run lock, waiting for its holder up to KLATCH_HEAVY_WAIT_SECS (default
-#                        1200); returns 1 with a clear message when the wait runs out. Never kills the holder.
+#                        3600, 60 minutes); returns 1 with a clear message when the wait runs out. Never kills the holder.
 #   lowload_load_guard   before a heavy phase: wait (bounded) while the 1-minute load average is above 2 x cores, then go on
 #   lowload_lock_trap [CMD]      release the lock (after running CMD) when this shell ends by exit, INT, TERM or HUP
 #   lowload_lock_release         release it now (only if this shell took it)
@@ -17,7 +20,7 @@
 #   CARGO_BUILD_JOBS          kept when set
 #   KLATCH_TEST_THREADS       the test thread cap, instead of half the cores
 #   KLATCH_LOWLOAD_CORES      pretend the machine has this many cores (tests)
-#   KLATCH_HEAVY_WAIT_SECS    how long to wait for the lock (default 1200)
+#   KLATCH_HEAVY_WAIT_SECS    how long to wait for the lock (default 3600)
 #   KLATCH_HEAVY_POLL_SECS    how often to look at it (default 5)
 #   KLATCH_LOAD_MAX           the load average above which a start waits (default 2 x cores)
 #   KLATCH_LOAD_WAIT_SECS     the longest it waits (default 600; 0 turns the guard off); it then goes on and says so
@@ -29,6 +32,13 @@
 # since when). A holder that is gone (kill -0 fails) leaves a stale lock, which the next runner takes over. A child of the holder,
 # such as a gate started by test-scripts.sh, sees KLATCH_HEAVY_LOCK_HOLDER and passes through instead of waiting on its parent.
 
+# "The load is already low" (#2683): the 1-minute load average, sampled the way the load guard samples it (lowload_loadavg, so
+# KLATCH_LOAD_SOURCE works), is below cores / LOWLOAD_QUIET_DIVISOR, that is below a quarter of the cores. A load that cannot be
+# read is not low. This one constant is the definition; the docs quote it.
+LOWLOAD_QUIET_DIVISOR=4
+# The default wait for the heavy-run lock, in seconds (60 minutes; one holder at a time, #2683)
+LOWLOAD_HEAVY_WAIT_DEFAULT=3600
+
 # lowload_cores: the number of cores
 lowload_cores() {
   local n="${KLATCH_LOWLOAD_CORES:-}"
@@ -39,11 +49,19 @@ lowload_cores() {
 
 lowload_off() { [ "${KLATCH_FULL_SPEED:-}" = 1 ]; }
 
+# lowload_is_quiet: the load is already low (see LOWLOAD_QUIET_DIVISOR); false when it cannot be read
+lowload_is_quiet() {
+  local load
+  load="$(lowload_loadavg)"
+  awk -v l="$load" -v c="$(lowload_cores)" -v d="$LOWLOAD_QUIET_DIVISOR" 'BEGIN { exit !(l != "" && l + 0 < c / d) }'
+}
+
 # lowload_apply: see the header
 lowload_apply() {
   # at full speed a cap inherited from a parent that did not run at full speed is dropped too
   if lowload_off; then unset LOWLOAD_TEST_THREADS; return 0; fi
-  local cores cur jobs threads
+  local cores cur jobs threads quiet=0
+  lowload_is_quiet && quiet=1
   cores="$(lowload_cores)"
   if [ "${LOWLOAD_NICED:-}" != 1 ]; then
     cur="$(ps -o nice= -p $$ 2> /dev/null | tr -d ' ')"
@@ -52,7 +70,7 @@ lowload_apply() {
     if [ "$cur" -lt 10 ]; then renice $((cur + 10)) -p $$ > /dev/null 2>&1 || true; fi
     export LOWLOAD_NICED=1
   fi
-  if [ -z "${CARGO_BUILD_JOBS:-}" ]; then
+  if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ "$quiet" -eq 0 ]; then
     jobs=$((cores / 3))
     [ "$jobs" -lt 2 ] && jobs=2
     [ "$jobs" -gt 6 ] && jobs=6
@@ -60,6 +78,8 @@ lowload_apply() {
   fi
   threads="${KLATCH_TEST_THREADS:-}"
   case "$threads" in '' | *[!0-9]* | 0)
+    # a quiet machine: no thread cap (a cap inherited from a busier parent is dropped)
+    if [ "$quiet" -eq 1 ]; then unset LOWLOAD_TEST_THREADS; return 0; fi
     threads=$((cores / 2))
     [ "$threads" -lt 2 ] && threads=2
     ;;
@@ -110,7 +130,7 @@ lowload_lock_acquire() {
   lowload_off && return 0
   local label="${1:-heavy run}" d wait_s poll waited=0 said=0 moved began=$SECONDS
   d="$(lowload_lock_dir)"
-  wait_s="${KLATCH_HEAVY_WAIT_SECS:-1200}"; poll="${KLATCH_HEAVY_POLL_SECS:-5}"
+  wait_s="${KLATCH_HEAVY_WAIT_SECS:-$LOWLOAD_HEAVY_WAIT_DEFAULT}"; poll="${KLATCH_HEAVY_POLL_SECS:-5}"
   case "$wait_s" in '' | *[!0-9]*) echo "lowload: KLATCH_HEAVY_WAIT_SECS must be a whole number of seconds" >&2; return 1 ;; esac
   # a child of the holder shares its lock
   if [ -n "${KLATCH_HEAVY_LOCK_HOLDER:-}" ] && [ "$(cat "$d/pid" 2> /dev/null)" = "$KLATCH_HEAVY_LOCK_HOLDER" ] \
