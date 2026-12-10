@@ -794,7 +794,7 @@ fn credential_password(p: &str) -> bool {
 /// `${NAME:-word}`, `${NAME-word}`, `${NAME:=word}`, `${NAME=word}`, `${NAME:+word}` or `${NAME+word}` with a
 /// literal word that is a password (#2521). A word that is empty, holds another `$` or a backtick, or is a
 /// placeholder passes, and so does `${NAME:?message}` (a message, not a value).
-fn expansion_default_password(p: &str) -> bool {
+pub(super) fn expansion_default_password(p: &str) -> bool {
     let Some(rest) = p.strip_prefix("${") else {
         return false;
     };
@@ -1081,6 +1081,10 @@ mod work_tests;
 #[cfg(test)]
 #[path = "credentials_decisions_tests.rs"]
 mod decisions_tests;
+
+#[cfg(test)]
+#[path = "credentials_label_default_tests.rs"]
+mod label_default_tests;
 
 #[cfg(test)]
 mod tests {

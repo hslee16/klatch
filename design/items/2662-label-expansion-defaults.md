@@ -1,0 +1,2 @@
+Literal expansion defaults after a bare label are judged as passwords (#2662; no schema change; 2026-12-09)
+Owner decision 2026-12-09: every label value that is a `${...}` expansion with a literal default is judged by its word, in prose and configuration, with the same placeholder rules as the URL, curl -u, mysql -p and --password= positions (#2521). A common development default (`postgres`, `root`, `admin`) in an expansion default is refused, as any non-placeholder word of 3 or more characters. Only the first 256 bytes of such a value are read.
