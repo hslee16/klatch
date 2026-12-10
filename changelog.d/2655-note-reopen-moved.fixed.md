@@ -1,0 +1,1 @@
+- `klatch post` now gives the same standard error note (never an error; the message is still posted) when a `reopen #N:` or `moved #N: dm with NAME` names a number that is not an open ask of the room (#2655).
