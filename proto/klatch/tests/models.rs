@@ -8,15 +8,20 @@
 
 #[path = "models/roles.rs"]
 mod roles;
+#[allow(dead_code)]
+#[path = "../src/store/test_dir.rs"]
+mod test_dir;
 use hegel::TestCase;
 use hegel::generators as gs;
 use klatch::domain::{Error, Principal};
 use klatch::gateway::{AllowAll, ClaimSpec, Clock, Gateway};
+use klatch::keys::{KEY_LEN, Key};
 use klatch::store::SqliteStore;
 use roles::{Held4, ROLES, Try, every_try, parked_expiry, role_spec};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Barrier};
+use test_dir::TestDir;
 
 const ROOM: &str = "r";
 const MEMBERS: [&str; 3] = ["alice", "bob", "carol"];
@@ -538,4 +543,93 @@ fn no_sequence_of_operations_by_a_member_ever_changes_its_own_or_another_members
         assert_eq!(held("sub"), want_sub, "sub's role changed from {role:?}");
         assert_eq!(held("other"), "None", "other gained a role");
     }
+}
+
+// ---- a fresh store file opened by several members at once (#1554, #1639) ------------------------------------------
+//
+// The statement. For a store file that does not exist yet and any n in 2..=8 members, each with its own connection,
+// each starting at the same instant and running any sequence of claims and releases on paths under its own prefix:
+//
+//   P1  every open returns Ok;
+//   P2  every join, claim and release of a held path returns Ok (no member is in another's way, so a failure could
+//       only be a transient one);
+//   P3  afterwards the listed claims are exactly the union of what each member still holds.
+//
+// A thread per member stands for a process per member: each has its own connection, so SQLite's file locks arbitrate
+// as they do between processes, but the one-time SQLCipher start-up of a new process (#1933) is not exercised here.
+// The scheduler is not under Hegel's control, so a failure may not replay from its blob.
+
+#[hegel::test]
+fn members_opening_a_fresh_store_at_once_never_fail(tc: TestCase) {
+    let members = tc.draw(gs::integers::<u8>().min_value(2).max_value(8));
+    // per member: (path 0..3, true to claim and false to release)
+    let mut plans: Vec<Vec<(u8, bool)>> = Vec::new();
+    for _ in 0..members {
+        let steps = tc.draw(gs::integers::<u8>().max_value(6));
+        plans.push(
+            (0..steps)
+                .map(|_| {
+                    (
+                        tc.draw(gs::integers::<u8>().max_value(2)),
+                        tc.draw(gs::booleans()),
+                    )
+                })
+                .collect(),
+        );
+    }
+
+    let dir = TestDir::new("models-fresh-open");
+    let db = dir.join("fresh.db");
+    let start = Arc::new(Barrier::new(plans.len()));
+    let handles: Vec<_> = plans
+        .into_iter()
+        .enumerate()
+        .map(|(t, plan)| {
+            let (db, start) = (db.clone(), start.clone());
+            std::thread::spawn(move || {
+                let me = Principal::unattributed(format!("m{t}").as_str());
+                start.wait();
+                let store = SqliteStore::open(&db, &Key::from_bytes([7; KEY_LEN]))
+                    .unwrap_or_else(|e| panic!("P1: m{t} could not open: {e}"));
+                let gw = Gateway::new(store, TestClock(Arc::new(AtomicI64::new(1_000))), AllowAll);
+                gw.join(&me, ROOM)
+                    .unwrap_or_else(|e| panic!("P2: m{t} could not join: {e}"));
+                let mut held = HashSet::new();
+                for (path, claim) in plan {
+                    let path = format!("m{t}/{path}");
+                    if claim {
+                        gw.claim(&me, ROOM, &ClaimSpec::new(&path, 600, "model"))
+                            .unwrap_or_else(|e| panic!("P2: m{t} could not claim {path}: {e}"));
+                        held.insert(path);
+                    } else if held.remove(&path) {
+                        gw.release(&me, ROOM, &path)
+                            .unwrap_or_else(|e| panic!("P2: m{t} could not release {path}: {e}"));
+                    }
+                }
+                held.into_iter()
+                    .map(|path| (path, format!("m{t}")))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .collect();
+    let mut want: Vec<(String, String)> = handles
+        .into_iter()
+        .flat_map(|h| h.join().expect("a member thread panicked"))
+        .collect();
+    want.sort();
+
+    let store = SqliteStore::open(&db, &Key::from_bytes([7; KEY_LEN])).unwrap();
+    let gw = Gateway::new(store, TestClock(Arc::new(AtomicI64::new(1_000))), AllowAll);
+    let reader = Principal::unattributed("m0");
+    let mut got: Vec<(String, String)> = gw
+        .claims(&reader, ROOM)
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.path, c.owner))
+        .collect();
+    got.sort();
+    assert_eq!(
+        got, want,
+        "P3: the listing differs from what the members hold"
+    );
 }
