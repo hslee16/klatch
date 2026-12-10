@@ -4,7 +4,7 @@
 #
 #   proto/scripts/heavy cargo test -p klatch --lib
 #
-# It waits for the lock (KLATCH_HEAVY_WAIT_SECS, default 1200), never kills the holder, runs the command at nice +10 with
+# It waits for the lock (KLATCH_HEAVY_WAIT_SECS, default 3600), never kills the holder, runs the command at nice +10 with
 # CARGO_BUILD_JOBS capped, and exits with the command's status. KLATCH_FULL_SPEED=1 runs the command as it is. See lowload.sh.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

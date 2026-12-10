@@ -17,6 +17,8 @@ bad() { echo "FAIL: $1"; fails=$((fails + 1)); }
 sub() { env -u KLATCH_FULL_SPEED -u CARGO_BUILD_JOBS KLATCH_HEAVY_LOCK_DIR="$work/lock.d" bash -c 'source "$1"; shift; eval "$1"' _ "$lib" "$1"; }
 
 # --- part 1: nice, jobs, test threads, off switch ---
+# the cap tests below run on a busy machine (load 50); part 1b covers a quiet one
+echo 50 > "$work/busy"; export KLATCH_LOAD_SOURCE="$work/busy"
 base_nice="$(ps -o nice= -p $$ | tr -d ' ')"
 got="$(sub 'lowload_apply; ps -o nice= -p $$ | tr -d " "')"
 if [ "$got" -eq $((base_nice + 10)) ] 2>/dev/null; then ok "lowload_apply raises this shell's nice value by 10 (a child reads it back: $got)"; else bad "nice: base=$base_nice got=[$got]"; fi
@@ -41,6 +43,25 @@ got="$(KLATCH_FULL_SPEED=1 bash -c 'source "$1"; lowload_apply; echo "nice=$(ps 
 if [ "$got" = "nice=$base_nice jobs=unset threads=unset" ]; then ok "KLATCH_FULL_SPEED=1 changes nothing: same nice, no jobs cap, no thread cap"; else bad "full speed: [$got] (base nice $base_nice)"; fi
 got="$(KLATCH_FULL_SPEED=1 bash -c 'source "$1"; lowload_run sh -c "ps -o nice= -p \$\$ | tr -d \" \""' _ "$lib")"
 if [ "$got" = "$base_nice" ]; then ok "KLATCH_FULL_SPEED=1 makes lowload_run run the command as it is"; else bad "full speed run: [$got]"; fi
+
+# --- part 1b: caps are lifted when the load is already low (#2683) ---
+echo 2 > "$work/quiet"   # on 12 cores, low means below 3 (a quarter)
+got="$(KLATCH_LOAD_SOURCE="$work/quiet" KLATCH_LOWLOAD_CORES=12 sub 'lowload_apply; echo "jobs=${CARGO_BUILD_JOBS:-unset} threads=${LOWLOAD_TEST_THREADS:-unset}"')"
+if [ "$got" = "jobs=unset threads=unset" ]; then ok "a quiet machine (load 2 of 12 cores): job and thread caps are lifted"; else bad "quiet caps: [$got]"; fi
+got="$(KLATCH_LOAD_SOURCE="$work/quiet" sub 'lowload_apply; ps -o nice= -p $$ | tr -d " "')"
+if [ "$got" -eq $((base_nice + 10)) ] 2>/dev/null; then ok "nice +10 stays when the load is low"; else bad "quiet nice: [$got]"; fi
+echo 3 > "$work/edge"
+got="$(KLATCH_LOAD_SOURCE="$work/edge" KLATCH_LOWLOAD_CORES=12 sub 'lowload_apply; echo "jobs=${CARGO_BUILD_JOBS:-unset} threads=${LOWLOAD_TEST_THREADS:-unset}"')"
+if [ "$got" = "jobs=4 threads=6" ]; then ok "load exactly a quarter of the cores is not low: caps kept"; else bad "edge caps: [$got]"; fi
+got="$(KLATCH_LOAD_SOURCE="$work/busy" KLATCH_LOWLOAD_CORES=12 sub 'lowload_apply; echo "jobs=${CARGO_BUILD_JOBS:-unset} threads=${LOWLOAD_TEST_THREADS:-unset}"')"
+if [ "$got" = "jobs=4 threads=6" ]; then ok "a busy machine keeps the caps"; else bad "busy caps: [$got]"; fi
+: > "$work/unreadable"
+got="$(KLATCH_LOAD_SOURCE="$work/unreadable" KLATCH_LOWLOAD_CORES=12 sub 'lowload_apply; echo "jobs=${CARGO_BUILD_JOBS:-unset}"')"
+if [ "$got" = "jobs=4" ]; then ok "a load that cannot be read keeps the caps"; else bad "unreadable caps: [$got]"; fi
+got="$(KLATCH_LOAD_SOURCE="$work/quiet" KLATCH_LOWLOAD_CORES=12 KLATCH_TEST_THREADS=3 bash -c 'source "$1"; CARGO_BUILD_JOBS=9; lowload_apply; echo "jobs=$CARGO_BUILD_JOBS threads=${LOWLOAD_TEST_THREADS:-unset}"' _ "$lib")"
+if [ "$got" = "jobs=9 threads=3" ]; then ok "an explicit CARGO_BUILD_JOBS and KLATCH_TEST_THREADS win on a quiet machine"; else bad "quiet override: [$got]"; fi
+got="$(env -u KLATCH_HEAVY_WAIT_SECS bash -c 'source "$1"; echo "${LOWLOAD_HEAVY_WAIT_DEFAULT:-unset}"' _ "$lib")"
+if [ "$got" = "3600" ]; then ok "the default wait for the heavy lock is 3600 s"; else bad "wait default: [$got]"; fi
 
 # --- part 2: the cross-process heavy-run lock ---
 # holder LOCKDIR NAME: a child bash that takes the lock, writes NAME.held, then waits on the fifo NAME.release (or a signal)
