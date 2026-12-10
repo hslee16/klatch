@@ -352,6 +352,32 @@ class HttpClient(unittest.TestCase):
         c.subscribe("lobby", 0)
         self.assertEqual(self.resubscribed(c, "lobby"), [{"room": "lobby", "from_seq": 0}])
 
+    def live_on(self, session, rooms):
+        """Wait until `session` is subscribed to all of `rooms`."""
+        deadline = time.monotonic() + WAIT
+        while not (session in self.server.sessions and set(rooms) <= self.server.sessions[session]["subs"]):
+            self.assertLess(time.monotonic(), deadline, f"{session} never subscribed to {rooms}")
+            time.sleep(0.01)
+
+    def test_a_resubscribe_that_fails_is_reported_and_the_rooms_after_it_are_still_resubscribed_and_it_is_retried(self):
+        for how in ("fails", "refuses"):
+            with self.subTest(how):
+                self.setUp()
+                c = self.connect()
+                for room in ("a", "b", "c"):
+                    c.subscribe(room, 0)
+                setattr(self.server, how, lambda f: f["method"] == "subscribe" and f["params"]["room"] == "b")
+                self.server.drop_streams()
+                self.live_on("s2", ["a", "c"])  # the room after the failed one is subscribed
+                self.assertNotIn("b", self.server.sessions["s2"]["subs"])
+                self.server.say("a", "after")
+                self.assertEqual(c.next_message(timeout=WAIT)["body"], "after")
+                self.assertEqual(c.ended_rooms(), ["b"])  # the caller can tell it from a quiet room
+                self.assertEqual([r["rule"] for r in c.refusals], ["stream.backend"])
+                setattr(self.server, how, lambda f: False)
+                self.server.drop_streams()
+                self.live_on("s3", ["a", "b", "c"])  # the next reconnect retries it
+
     def test_a_subscribe_beyond_the_room_head_resubscribes_from_the_head(self):
         c = self.connect()
         c.subscribe("lobby", 1000)

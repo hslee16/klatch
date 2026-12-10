@@ -123,6 +123,7 @@ fn reader(f: &Fake, opts: HttpOptions) -> SseReader {
         pos: 0,
         drop_hello: false,
         rid: 0,
+        notices: std::collections::VecDeque::new(),
     }
 }
 
@@ -672,4 +673,100 @@ fn a_subscribe_inside_the_room_head_keeps_its_from_seq() {
     let lines = [subscribe_line("c1", "r", 3)];
     let got = resubscribes(&lines, vec![], vec![answered_with_head("c1", 5)]);
     assert_eq!(got, only("r", 3));
+}
+
+// ---- a resubscribe that fails is reported, and the rooms after it are still resubscribed (#2485) -----------------
+
+fn hello() -> Value {
+    json!({"type": "hello"})
+}
+
+/// Subscribe a, b and c (all answered ok), end the first session; the reader resubscribes in the second session
+/// (`second` is what that session sends after its hello), whose posts get `statuses`; the third session ends the run.
+/// Gives the frames the reader handed on and the rooms posted on each reconnect.
+fn resubscribe_run(
+    statuses: Vec<u16>,
+    second: Vec<Value>,
+) -> (Vec<Value>, Vec<String>, Vec<String>) {
+    let lines = ["a", "b", "c"].map(|r| subscribe_line(&format!("c{r}"), r, 0));
+    let mut first = vec![hello()];
+    first.extend(["a", "b", "c"].map(|r| answered(&format!("c{r}"), true)));
+    let mut second_body = vec![hello()];
+    second_body.extend(second);
+    let third = vec![hello(), json!({"type": "message", "room": "end", "seq": 1})];
+    let f = fake(
+        vec![events(&first), events(&second_body), events(&third)],
+        statuses,
+    );
+    let mut r = reader(&f, quick());
+    let mut w = PostWriter {
+        shared: r.shared.clone(),
+        pending: Vec::new(),
+    };
+    for line in &lines {
+        w.write_all(line.as_bytes()).unwrap();
+    }
+    let mut frames = Vec::new();
+    loop {
+        let line = r.next_frame().expect("a frame");
+        let v: Value = serde_json::from_str(&line).unwrap();
+        let end = v["room"] == "end";
+        frames.push(v);
+        if end {
+            break;
+        }
+    }
+    let rooms: Vec<String> = f.posts.lock().unwrap()[3..]
+        .iter()
+        .map(|p| {
+            let v: Value = serde_json::from_str(p.trim()).unwrap();
+            v["params"]["room"].as_str().unwrap().to_string()
+        })
+        .collect();
+    (
+        frames,
+        rooms[..3.min(rooms.len())].to_vec(),
+        rooms[3.min(rooms.len())..].to_vec(),
+    )
+}
+
+fn refused_rooms(frames: &[Value]) -> Vec<String> {
+    frames
+        .iter()
+        .filter(|f| f["type"] == "refusal")
+        .map(|f| f["room"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_resubscribe_whose_post_failed_is_reported_and_the_rooms_after_it_are_still_resubscribed() {
+    // posts: a, b, c of the caller; then the reconnect's a (ok), b (refused), c (ok); then the next reconnect's three
+    let statuses = vec![202, 202, 202, 202, 500, 202];
+    let (frames, first, again) = resubscribe_run(
+        statuses,
+        vec![json!({"type": "message", "room": "x", "seq": 1})],
+    );
+    assert_eq!(first, vec!["a", "b", "c"], "every remembered room is tried");
+    assert_eq!(refused_rooms(&frames), vec!["b"]);
+    let refusal = frames.iter().find(|f| f["type"] == "refusal").unwrap();
+    assert_eq!(refusal["rule"], "stream.backend");
+    assert_eq!(
+        again,
+        vec!["a", "b", "c"],
+        "the failed room is retried on the next reconnect"
+    );
+}
+
+#[test]
+fn a_resubscribe_answered_with_an_error_is_reported_and_retried_on_the_next_reconnect() {
+    // the resubscribes carry the ids r1, r2, r3 (a, b, c in order); the gateway refuses r2
+    let second = vec![
+        answered("r1", true),
+        answered("r2", false),
+        answered("r3", true),
+    ];
+    let (frames, first, again) = resubscribe_run(vec![], second);
+    assert_eq!(first, vec!["a", "b", "c"]);
+    assert_eq!(refused_rooms(&frames), vec!["b"]);
+    assert_eq!(again, vec!["a", "b", "c"]);
 }

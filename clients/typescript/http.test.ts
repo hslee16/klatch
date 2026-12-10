@@ -351,6 +351,24 @@ describe("klatch client over HTTP and server-sent events", () => {
     assert.deepEqual(await resubscribed(c, "lobby"), [{ room: "lobby", from_seq: 0 }]);
   });
 
+  for (const how of ["fails", "refuses"] as const) {
+    it(`reports a resubscribe that ${how}, still resubscribes the rooms after it, and retries it on the next reconnect (#2485)`, async () => {
+      const c = await connect();
+      for (const room of ["a", "b", "c"]) await c.subscribe(room, 0);
+      server[how] = (f) => f.method === "subscribe" && f.params?.room === "b";
+      server.dropStreams();
+      await until(() => server.sessions.get("s2")?.subs.has("c") === true); // the room after the failed one
+      assert.equal(server.sessions.get("s2")!.subs.has("b"), false);
+      server.say("a", "after");
+      assert.equal((await c.nextMessage(WAIT))?.body, "after");
+      assert.deepEqual(c.endedRooms(), ["b"]); // the caller can tell it from a quiet room
+      assert.deepEqual(c.refusals.map((r) => r.rule), ["stream.backend"]);
+      server[how] = () => false;
+      server.dropStreams();
+      await until(() => ["a", "b", "c"].every((r) => server.sessions.get("s3")?.subs.has(r) === true)); // retried
+    });
+  }
+
   it("resubscribes a room subscribed beyond its head from the head (#2648)", async () => {
     const c = await connect();
     await c.subscribe("lobby", 1000);
