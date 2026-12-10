@@ -1,0 +1,1 @@
+- `klatch sessions` now shows the directory, name and session id whole: no cut at 128 bytes and non-ASCII text (a Japanese path) as it is. Control characters, bidi overrides, zero-width and other hidden characters and the backslash are still written as `\u{..}` escapes, so a tab or newline cannot forge a column and a terminal cannot be steered (#2690).

@@ -403,6 +403,24 @@ pub fn shown(value: impl AsRef<str>) -> String {
     out
 }
 
+/// A value of a listing a person reads, such as a `klatch sessions` row (#2690): every control character (tab and
+/// newline included, so a tab-separated row cannot be forged), every `hidden_format` character (bidi overrides,
+/// zero-width and other format characters) and the backslash is written as a `\u{..}` escape; printable text of every
+/// script is kept as it is and nothing is cut. Unlike [`shown`] it is not bounded and not pure ASCII, so it is for a
+/// listing of values the person asked to see whole, never for an error or a message. The classification is
+/// [`unshowable`], the one table of control and hidden characters.
+pub fn shown_full(value: impl AsRef<str>) -> String {
+    let mut out = String::new();
+    for c in value.as_ref().chars() {
+        if unshowable(c) || c == '\\' {
+            out.push_str(&format!("\\u{{{:x}}}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// A path as it may appear in text a person reads (#1805): lossy UTF-8, then [`shown`]. `Path::display` writes control,
 /// bidi and invisible characters as they are, so a path from a flag, an environment variable, a config or a file name
 /// could set a terminal title or reorder the text that follows it. Every print of such a path goes through here. A plain

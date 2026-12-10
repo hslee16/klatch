@@ -636,3 +636,24 @@ fn a_leading_or_trailing_space_of_any_kind_is_found() {
         assert!(!edge_space(p), "{p:?}");
     }
 }
+
+#[test]
+fn shown_full_keeps_printable_non_ascii_and_never_cuts() {
+    let long = "d".repeat(300);
+    assert_eq!(super::shown_full(&long), long);
+    let jp = "/work/\u{65e5}\u{672c}\u{8a9e}/caf\u{e9}";
+    assert_eq!(super::shown_full(jp), jp);
+    assert_eq!(super::shown_full("a b"), "a b");
+}
+
+#[test]
+fn shown_full_escapes_control_hidden_and_backslash_characters() {
+    assert_eq!(super::shown_full("a\u{1b}[31m"), "a\\u{1b}[31m");
+    assert_eq!(
+        super::shown_full("a\u{202e}b\u{200b}c"),
+        "a\\u{202e}b\\u{200b}c"
+    );
+    assert_eq!(super::shown_full("a\tb\nc\r"), "a\\u{9}b\\u{a}c\\u{d}");
+    assert_eq!(super::shown_full("a\\b"), "a\\u{5c}b");
+    assert_eq!(super::shown_full("a\u{2028}b\u{85}"), "a\\u{2028}b\\u{85}");
+}
