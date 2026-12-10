@@ -53,22 +53,28 @@ fn read_key_file(mut file: std::fs::File, path: &Path) -> Result<Key, Error> {
         .ok_or_else(|| Error::Bad(format!("{} is not a {KEY_LEN}-byte key", shown_path(path))))
 }
 
+/// A name beside `path` that is this call's own: the process id, a counter and a random part.
+fn temp_name(path: &Path) -> Result<PathBuf, getrandom::Error> {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut r = [0u8; 8];
+    getrandom::fill(&mut r)?;
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tag = format!(
+        "{}-{n}-{:016x}.tmp",
+        std::process::id(),
+        u64::from_le_bytes(r)
+    );
+    Ok(path.with_extension(["key.", tag.as_str()].concat()))
+}
+
 /// A new temporary file beside `path`, owner-only from creation, under a name no other writer can hold: the process
 /// id, a counter and a random part. `create_new` refuses a name that exists, so a collision is retried with another
 /// name and an existing file is never opened, truncated or removed.
 pub(super) fn create_temp(path: &Path) -> Result<(PathBuf, std::fs::File), Error> {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut last = None;
     for _ in 0..16 {
-        let mut r = [0u8; 8];
-        getrandom::fill(&mut r).map_err(|e| Error::Store(format!("no random number: {e}")))?;
-        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tag = format!(
-            "{}-{n}-{:016x}.tmp",
-            std::process::id(),
-            u64::from_le_bytes(r)
-        );
-        let tmp = path.with_extension(format!("key.{tag}"));
+        let tmp = temp_name(path)
+            .map_err(|_| Error::Store("no random number for a temporary file name".to_string()))?;
         match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
