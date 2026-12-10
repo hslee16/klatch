@@ -194,9 +194,8 @@ pub(crate) fn serve(mut stream: Stream, head: &Head, first: &[u8], shared: &Shar
 
 type Socket = Arc<Mutex<WebSocket<Stream>>>;
 
-/// The member's place, shared by what can send a Close frame: it is given back by the first of them, before the frame
-/// goes out, so a client that reconnects on seeing the frame is not refused for a place the server still counts (#2737).
-/// By then the connection takes no more input and only ends; whatever is left of the connection drops the place at the end.
+/// The member's place, shared by what can send a Close frame: the first of them gives it back before the frame goes out,
+/// so a client that reconnects on seeing the frame is not refused for a place the server still counts (#2737).
 #[derive(Clone)]
 struct Place(Arc<Mutex<Option<crate::wire_ws_caps::Slot>>>);
 
