@@ -1,1 +1,0 @@
-- A scrub deny recorded by the rules judge names the rule `scrub:<name>` once; the audit row and the judge-defer note no longer read `scrub:scrub:<name>` (#1881).

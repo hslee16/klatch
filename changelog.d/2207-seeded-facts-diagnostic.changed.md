@@ -1,1 +1,0 @@
-- coordbench: a failing test_seeded_facts run assertion now prints the outcome, notes, metrics and facts hash of the run (#2207); the flake did not reproduce in 7 runs, 6 under 24 busy loops.

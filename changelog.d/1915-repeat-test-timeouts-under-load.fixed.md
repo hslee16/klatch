@@ -1,1 +1,0 @@
-- `experiments/variance/test-repeat.sh` no longer fails under load: its timeout check uses a 10 second limit and waits, with a bound, for the killed child to die instead of checking once (#1915).

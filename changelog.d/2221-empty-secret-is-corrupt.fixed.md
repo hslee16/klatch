@@ -1,1 +1,0 @@
-- On Linux, a secret service item that exists with an empty secret (KWallet after a crash) is now refused as a bad key, not read as "no key" (#2221).

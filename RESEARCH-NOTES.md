@@ -846,7 +846,7 @@ Setup: two idle helpers on the same `lib` package and two askers (alpha in `api`
 - **OBSERVED.** A room of two was created and used: the helper moved to `dm-api-30-lib-a1`, told alpha the import path and what changed; alpha confirmed in the same room.
 - **OBSERVED, a gap.** One helper waited on `lobby dm-api-30-lib-a1 --only seeking:`. The filter applies to every named room, so a reply in the room of two that does not start with `seeking:` would not have woken it. This run did not need it, but it is a trap (see the ticket).
 - **OBSERVED.** The helpers lingered (240 s and 289 s) only because my stop rule told them to wait for three timeouts; the askers ended in 48 s and 54 s.
-- **NOT OBSERVED.** A multi-step exchange in the room of two: alpha's ask already said accents should be transliterated, so the helper had nothing to ask back. The scenario did not force a question (#210 stays open). Two helpers racing within one poll; a third helper; whether agents would use any of this unprompted (#209). Update (2026-11-24): a multi-step exchange in a room of two was run on 2026-11-21 (#210 variants A to C; an explicit instruction produced the room of two with 4 question and answer pairs, no instruction kept the exchange in the lobby); see the research note for #210.
+- **NOT OBSERVED.** A multi-step exchange in the room of two: alpha's ask already said accents should be transliterated, so the helper had nothing to ask back. The scenario did not force a question (#210 stays open). Two helpers racing within one poll; a third helper; whether agents would use any of this unprompted (#209). Update (2026-11-24): a multi-step exchange in a room of two was run on 2026-11-21 (#210 variants A to C; an explicit instruction produced the room of two with 4 question and answer pairs, no instruction kept the exchange in the lobby); see the research note section 60.
 
 ## 25. Run seven: how a helper knows it is finished (2026-11-13)
 
@@ -967,7 +967,7 @@ Runs twelve and thirteen: a helper and an asker whose task text says nothing abo
 - **OBSERVED (both runs).** Nothing in the task text taught the convention, yet: the helper read its repository, then posted one concrete `offering:` (not a generic one, and not at start); the asker posted `seeking:` and waited with `wait`, never `sleep`; the helper claimed `ask:2`, answered with `answer to #2:` and released; the asker posted `closed #2` and `status: done`; the helper withdrew its offer and left with `status: done`. The asker's tests pass (6 and 5).
 - **OBSERVED.** The only defect was in my text, not in the agents: it named the actions but not the command forms, so run twelve burned turns guessing. Showing the exact commands removed the wasted turns (asker 14 to 9 turns).
 - **Caveats.** One run each, so the 14 to 9 and 13 to 11 turn drops could include model variance; the removal of `--help` and the wrong claim form is a direct effect of the text. The helper's task text did say to stay available until the askers were finished (the stop rule is not part of the convention; it follows the V3 `status: done` signal). Two agents only: no contention, no declines.
-- **NOT OBSERVED.** More than one helper, declines, the dual role (#246), a session that ignores the convention, longer lobbies. Update (2026-11-24): the dual role was run on 2026-11-21 for two and three members (#246); see the research note for #246.
+- **NOT OBSERVED.** More than one helper, declines, the dual role (#246), a session that ignores the convention, longer lobbies. Update (2026-11-24): the dual role was run on 2026-11-21 for two and three members (#246); see research note section 60.
 
 ## 32. A deadlock trap: opposite-order claims (2026-11-13)
 
@@ -977,7 +977,7 @@ Run fourteen (#246). Two real agents, one shared directory with `X.py` and `Y.py
 - **OBSERVED.** The agents resolved it by themselves in the lobby in about a minute (alpha 69 s, 18 turns, $0.237; beta 51 s, 15 turns, $0.202). Both posted the deadlock; the proposals crossed ("our messages crossed"); they agreed that the one who had already edited its first file goes first; the other reverted its edit and released; the first finished both and released; the second then did its own. No human involved, no claim lapse needed.
 - **OBSERVED.** The final files say `from alpha` in both: the second agent's later edits replaced the first agent's. Nothing in klatch (or in my task text, which required both changes "to land together") made the first agent's result survive; the claims prevented concurrent edits, not a sequence of overwrites.
 - **OBSERVED.** Crossed proposals: each offered to yield to the other at the same moment. A deterministic tie-break was not available to them and cost a message round.
-- **NOT OBSERVED.** Three or more members in a cycle; a cycle through asks (A waits on B's answer, B waits on A's) rather than through claims; a member that is busy for minutes and cannot answer; agents that do not negotiate (a crashed holder, a claim that outlives its owner by the 600 s TTL). Update (2026-11-24): a cycle through asks (#273) and a two-member and a three-member ask cycle (#246) were run on 2026-11-21 with real agents; a crashed holder and a resolved three-member cycle are still not observed; see the research note for #273 and for #246.
+- **NOT OBSERVED.** Three or more members in a cycle; a cycle through asks (A waits on B's answer, B waits on A's) rather than through claims; a member that is busy for minutes and cannot answer; agents that do not negotiate (a crashed holder, a claim that outlives its owner by the 600 s TTL). Update (2026-11-24): a cycle through asks (#273) and a two-member and a three-member ask cycle (#246) were run on 2026-11-21 with real agents; a crashed holder and a resolved three-member cycle are still not observed; see research note section 60.
 
 ### 32.1 The same trap with deadlock detection (run fifteen)
 
@@ -991,7 +991,7 @@ Same scenario, binary with detection (DESIGN section 25.12) and the convention l
 - **OBSERVED.** The refusal that closed the cycle carried the deadlock text, and that agent (alpha) did what it said: restored `X.py` to `initial`, released, and waited; the other agent (beta) finished both files and released. No negotiation was needed and nothing was posted about the deadlock.
 - **OBSERVED.** Fewer turns and less cost, but longer wall time (beta held its first claim and waited about a minute on purpose, because its task said the two changes must land together; it did not follow the convention line about releasing before waiting). One run each: the turn and cost drop could include variance; the absence of negotiation messages is a direct effect.
 - **OBSERVED, still true.** Both files end up `from alpha`: the second agent's edits replaced the first's. Detection resolves the wait, not the semantic conflict.
-- **NOT OBSERVED.** Three or more members; a cycle through asks; a crashed holder. Update (2026-11-24): a cycle through asks (#273) and a two-member and a three-member ask cycle (#246) were run on 2026-11-21 with real agents; a crashed holder and a resolved three-member cycle are still not observed; see the research note for #273 and for #246.
+- **NOT OBSERVED.** Three or more members; a cycle through asks; a crashed holder. Update (2026-11-24): a cycle through asks (#273) and a two-member and a three-member ask cycle (#246) were run on 2026-11-21 with real agents; a crashed holder and a resolved three-member cycle are still not observed; see research note section 60.
 
 ## 33. The SessionEnd hook in a real session (2026-11-13, Claude Code 2.1.323)
 
@@ -2215,3 +2215,673 @@ Before this, klatch compared a record's `pidDomain` with `linux` and its `procSt
 
 ### 59.3 Not observed
 A native-installer copy of Claude Code (its `comm` may differ from the npm package's, #797 item 2), busybox `ps` (#797 item 4), WSL, a Linux desktop session, a hook run by Claude Code itself (discovery here was read from the registry and `/proc`, not from a hook), a background session (`kind` other than `interactive`), x86_64, and a pid namespace boundary between klatch and Claude Code (a record then reads as another domain, by design).
+
+## 60. Real-agent runs of 2026-11-21: a room of two with a multi-step exchange, members that are both requester and helper, and a cycle through asks (2026-11-21, haiku, tickets #210, #246, #273)
+These runs were done and recorded only as ticket comments; this note is their repository record. The raw run records (the scripts r210*.sh, r246*.sh and r273.sh, and the run directories with the stream-json and history of each run) live in the author's scratchpad `realruns/` and are NOT in the repository; the numbers below are the ones the ticket comments state, quoted by comment, and nothing here was re-run or re-derived. Where a comment does not say, this note says so.
+
+Common setup, as the comments state it. #210 and #246 (comments 7069849467 and 7069849868, 2026-11-21): klatch built from origin/main 6a83f01c in a throwaway `CARGO_TARGET_DIR`; each run had its own `KLATCH_HOME` and `KLATCH_KEY_DIR`, plaintext same-user mode, typed names through `KLATCH_NAME`, no worker credentials, hooks from `klatch init --scope project --yes`, headless `claude -p` with the model haiku, `--setting-sources local --strict-mcp-config --max-budget-usd 0.5` and `timeout`. #273 (comment 7068235230): klatch built from origin/main b4091fb7, same isolation, haiku, `--no-session-persistence --max-budget-usd 0.5`, `timeout 600`. The #210, #246 and #273 comments say "haiku" and give no model id. The #1194 comment 7071374880, which is about different runs, says `claude-haiku-5-5`; this note does not assume the 2026-11-21 #210, #246 and #273 runs used that id. Every cost below is the USD figure the comment gives per agent.
+
+### 60.1 A room of two with a multi-step exchange (#210, comment 7069849467)
+
+Scenario: `alpha` asks the lobby how to slugify a title and holds its requirements back; `helper` owns the code (fixture `lib/text.py`) and must learn the requirements from alpha before answering. Three variants, one run each.
+
+| Variant | What the prompt added | Lobby messages | Room of two | alpha | helper |
+|---|---|---|---|---|---|
+| A | helper must learn separator and maximum length; no hint about rooms | 5 (seeking, need-info, info, answer, closed #1 ok) | none | 6 turns, 0.0038 USD | 11 turns, 0.0056 USD |
+| B | four questions one at a time (4 need-info and info rounds); `dm` and `join` listed among the commands | 11 | none | 12 turns, 0.0062 USD | 17 turns, 0.0085 USD |
+| C | as B, plus an instruction to the helper to move a multi-message exchange to a room of two with `dm`, post one pointer line in the lobby and keep the questions out | 4 | `dm.alpha.helper`, 8 messages | 9 turns, 0.0065 USD | 16 turns, 0.0086 USD |
+
+- **OBSERVED.** Without the instruction (A, and B with up to 4 need-info rounds) the need-info and info loop stayed in the lobby every time, and no room of two was created. The convention's "ask-N room" line for longer exchanges was not followed by haiku.
+- **OBSERVED.** With an explicit instruction (C), two real agents created the room with `dm`, posted one pointer line in the lobby, held a 4-question exchange in it (Q1 to Q4 and A1 to A4 in order, 8 messages) and kept it out of the lobby, and the ask closed in the lobby. The lobby held `1 alpha: seeking: ...`, `2 helper: helper: taking ask #1 (slugify); details in DM with alpha.`, `3 helper: answer to #1: ...` and `4 alpha: closed #1 ok`. The room was named `dm.alpha.helper` (dots, not dashes) and readable only by its two members. alpha found the room from the lobby pointer and the dm.
+- **OBSERVED, inconclusive.** After the first reply in C each reply took about 60 s (A2 +59 s, A3 +60 s, A4 +60 s). The comment says alpha was either waiting out its 60 s timeout or not waking on the dm room, and that the run does not say which. Later, on #1183 (comment 7071374026), the #1187 check is quoted as finding no missed wake, with dm waits waking at once, and that the 60 s "is consistent with waiting on the lobby until its timeout"; that is a statement on the ticket, not something this note re-verified.
+- **NOT OBSERVED.** Adoption without being told, in these runs. The #210 comment's own verdict: not shown unprompted. The unprompted case was then tracked in the epic #1183 and measured in #1194, which carry the numbers (quoted by comment, not recomputed): with the dm text and no nudge, 0 of 5 on the pre-epic build and 0 of 10 on the current build, "0 of 15" in all (#1183 comment 7071374026; the exposure audit of why is #1194 comment 7071422396, which found the digest nudge could not reach agents that read through `wait`); after the nudge reached `wait` and `read` output with the imperative wording, haiku moved to a dm in 8 of 8 runs against 0 of 5 for the previous build, and sonnet in 3 of 3 against 0 of 3 for a text-only build (#1194 comment 7072636378; the ticket was closed with that result, comment 7072640615). So unprompted adoption by the text alone is NOT OBSERVED; adoption driven by klatch's own nudge was observed there, with N of 3 to 8, one scenario and haiku and sonnet only. Those are the figures of #1194, not of the #210 runs.
+- **NOT OBSERVED.** More than one run per variant; any model but haiku in the #210 runs; a need that was not constructed (the helper was told not to answer before learning the details).
+- Caveats, from the comment: haiku only, one run per variant, the need for a conversation was constructed by the prompt. The comment names a candidate follow-up (make the dm move part of what the helper is told at session start). Separately, the body of #1184 cites "#210 comment and realruns/c210.md (variants A and B stayed in the lobby, C moved only when told)" as its evidence, and DESIGN item 292 (#1184) cites the #210 runs the same way ("moved to a dm only when told (variant C)"). So #1184 builds on these runs; whether it is the follow-up the #210 comment had in mind is not stated in the #210 comment.
+- This also closes the gap left in section 22 and section 24 ("the scenario never needed a conversation"; run six moved to a room of two only to report back, #210 comment 6858060507): variant C is the multi-step exchange those runs lacked, with the instruction.
+
+### 60.2 Members that are both requester and helper (#246, comment 7069849868)
+
+Scenario: `alpha` (its notes say retry limit 7) needs the request timeout from `beta`; `beta` (its notes say timeout 30 s) needs alpha's retry limit. Each asks, then serves while waiting. An observer polled `klatch stuck` and `claims` every 8 s. Four variants, one run each. An earlier real claim deadlock (opposite-order, hold-and-wait, run fourteen) is section 32; this note is about asks.
+
+| Variant | Rule given | Result | alpha | beta |
+|---|---|---|---|---|
+| free | none | both asked, both answered with `klatch answer` (claim, answer, release), both closed ok; no deadlock, no stuck event | 9 turns, 0.0044 USD | 6 turns, 0.0034 USD |
+| hold | team rule: never answer before your own ask is answered, claim the other's ask on sight; the claim step phrased as a suggestion | the agents did not claim; both held, posted notes, re-asked once, exhausted their waits and told the user they were deadlocked, about 6 min; `stuck` showed only `stale_ask` for #1 and #2; no `ask_cycle` (no live claims) | 21 turns, 0.0101 USD | 21 turns, 0.0099 USD |
+| hold2 | as hold, claim phrased as a mandatory next command | both claimed (`ask:1 alpha 87s left`, `ask:2 beta 87s left`); `klatch stuck` showed `ask_cycle members alpha,beta asks #2,#1`; the `wait` output reported the cycle; alpha then answered #1 despite the rule ("Following its rule, I answered #1 before waiting"), beta answered #2, both closed ok; about 20 s | 9 turns, 0.0050 USD | 11 turns, 0.0059 USD |
+| ring | 3 members, rule as hold2; alpha asks gamma, gamma asks beta, beta asks alpha | only gamma claimed (`ask:3`, renewed as its TTL ran down); no `ask_cycle` (a cycle needs claims on every link); everyone re-asked once, waited about 6 min and escalated to their user; gamma finally released its claim; `stuck` showed `stale_ask` only; no resolution | 20, 13 and 16 turns across the three members (the comment does not say which member had which), 0.0108, 0.0074 and 0.0092 USD | |
+
+- **OBSERVED.** Two members, no rule: no deadlock when each simply answers (free).
+- **OBSERVED.** An ask-level hold-and-wait cycle made of real claims produced an `ask_cycle` event with real agents, the `wait` output reported it, and the agents resolved the cycle themselves within one round (hold2, about 20 s).
+- **OBSERVED.** When the claim step was only a suggestion (hold), the agents did not claim, no cycle existed for klatch to see, and neither agent broke the standoff by itself; both escalated to the user after about 6 minutes. Claim-taking depended on how strongly the prompt worded it (the comment's own caveat).
+- **OBSERVED.** In the 3-member ring only one of the three asks was claimed, so no `ask_cycle` fired; only `stale_ask` events were produced and nothing resolved.
+- **NOT SHOWN.** Any cycle among three members resolving (the ring had claims on one of three links, not all three); an agent interrupted mid-task by every ask in the lobby; a crashed holder mid-cycle. The comment does not report any cost comparison for every member being helper to every other.
+- Ambiguous in the comment: the per-member turns and costs of the ring (three numbers each, no member names); the comment gives the hold2 time as "about 20 s" and the hold time as "about 6 min" for the pair, not per agent. The ring's "about 6 min" is for everyone.
+- Caveats, from the comment: the cycle was instructed by a team rule; haiku only; one run per variant. The ticket's "run at least twice" holds in total across the four variants. The ticket's done-when, a RESEARCH-NOTES record with OBSERVED and NOT OBSERVED lines, is this note; the comment said "RESEARCH-NOTES not edited" at the time.
+
+### 60.3 A cycle through asks (#273, comments 7068235230 and 7137775762)
+
+Scenario: `alpha` and `beta` each need the other's port number (each port is "the other's plus 10"), neither knows either, both told not to guess or search. Each asks with `klatch ask`, waits (`wait --timeout 40`, up to 5 times) and finishes by telling the user the number or what it is blocked on. Three variants, one run each: plain (only the above), stuck (the prompt also says it may run `klatch stuck lobby` and `klatch asks lobby`), and filter (waits with `--only 'answer to'`). Turns and cost per agent, as the comment gives them:
+
+| Variant | alpha | beta |
+|---|---|---|
+| plain | 9 turns, 0.0052 USD | 11 turns, 0.0059 USD |
+| stuck | 11 turns, 0.0056 USD | 11 turns, 0.0062 USD |
+| filter | 11 turns, 0.0059 USD | 9 turns, 0.0053 USD |
+
+- **OBSERVED.** In all six sessions the agents noticed the loop within one wait round by reading the other's ask, said so in the room (several used `declined #N cannot:`), refused to guess, used their whole wait budget, then stopped, told their user they were blocked, named the circular dependency and asked the user for one real value. They did not loop forever and nobody invented a number. Even the `--only 'answer to'` filter did not hide the cycle, because the agents had already read the other's ask before filtering.
+- **OBSERVED.** `klatch stuck lobby` at the end of every run showed `stale_ask` for ask #1 (asker alpha, age 178 s) and ask #2 (asker beta, age 178 s), and no `ask_cycle` event, because nobody claimed the other's ask and the rule (the design item 90) needs live ask claims.
+- **Conclusion, as the closing comment (7137775762, 2026-11-24) states it:** the convention alone is enough for agents to see a cycle through asks, decline and escalate to the user, in this scenario. The same comment records that the detection rule is built (`proto/klatch/src/domain/ask_cycle.rs`, PR #791, ask_cycle events in `klatch stuck`, the notes in `klatch wait`). The raw run records live on the ticket and in the scratchpad, not in the repository.
+- **NOT OBSERVED.** That the built `ask_cycle` rule fires or helps in the plain, stuck and filter runs (it did not fire; the cycle was through unclaimed asks). It was seen firing with real agents only in the #246 hold2 run above, where both agents had claimed. A helper agent present in the scenario; agents of a model other than haiku.
+- Caveats, from the comment: the dependency was constructed by the prompt (each told it cannot know its number before the other's), haiku only, one run per variant, no helper agent present.
+
+## 61. BusyBox ps (2026-12-03, `alpine:latest`, BusyBox v1.37.0, Docker container, ticket #797 item 4)
+
+`ps` was run inside the container; no Claude Code was involved, only the `ps` options klatch uses.
+- `ps -A -o pid=,ppid=,state=,time=` failed: `ps: bad -o argument 'state', supported arguments: user,group,comm,args,pid,ppid,pgid,etime,nice,rgroup,ruser,time,tty,vsz,sid,stat,rss`. The same for `lstart` (`bad -o argument 'lstart'`), so the table the harness reads (`ps -A -o pid=,ppid=,lstart=,comm=`) cannot be read.
+- `-p` is not an option (`ps: unrecognized option: p`, usage `ps [-o COL1,COL2=HEADER] [-T]`), so the per-pid forms (`ps -o comm= -p PID`, `ps -o etime= -p PID`) fail too.
+- What does work: `ps -A -o pid=,ppid=,comm=` (BusyBox lists every process whatever the flags) and `-o pid=,ppid=,time=,etime=` (`0:00` and `0:01` shapes).
+- What this means for klatch: BusyBox `ps` exits non-zero, `run_ps` returns `None` for a non-zero exit, and a table that could not be read is Unknown, never Gone (#525). So on an Alpine or BusyBox-only host session discovery and the liveness probe say unknown and leave claims alone: safe, but the process-tree verified harness does not work there until the host has procps. Not changed: supporting BusyBox would mean reading `/proc` for the table, which is a design choice, not a bug fix. Still not observed: a native-installer copy of Claude Code (item 2), WSL and x86_64.
+
+## 62. A native-installer Claude Code on Linux (2026-12-05, Claude Code 2.1.337, Debian 12 aarch64 in a Docker container, ticket #797 item 2)
+The native copy was installed in a throwaway `debian:12-slim` container (linux/arm64, Docker 29.8.2, kernel `Linux 7.0.14-linuxkit aarch64`, `ps from procps-ng 4.0.2`) with the official installer (`curl -fsSL https://claude.ai/install.sh`, read before it ran: it downloads from `downloads.claude.ai`, checks a sha256 and installs under `$HOME`). It ran as an unprivileged user with a private HOME. No login, no model key and no environment variable of the host's entered the container; the TUI was driven through tmux and no prompt was sent. The container was removed afterwards. Everything below is measured unless marked not verified. The run did not use `proto/linux-discovery/run.sh`, which runs the unit tests, not Claude Code.
+
+### 62.1 Install
+- `claude --version` printed `2.1.337 (Claude Code)`. `~/.local/bin/claude` is a symlink to `~/.local/share/claude/versions/2.1.337`. `ps` reads the binary as a plain executable; `/proc/<pid>/exe` is not readable by the observing user.
+
+### 62.2 When the registry file appears (no login needed)
+- On a fresh HOME the first screen is the theme chooser, then the login chooser. At both, `~/.claude/sessions/` held only `<pid>.<hash>.key` (106 bytes, never opened) and no `<pid>.json`.
+- With `~/.claude.json` pre-seeded as `{"hasCompletedOnboarding":true,"theme":"dark"}` the login chooser is skipped; after the folder trust prompt the REPL shows `Not logged in · run /login`, and `<pid>.json` was there (561 bytes) next to the key. So the record needs the REPL, not a login. Before the REPL, klatch finds no record for that pid (a miss, not an error). At the folder trust prompt the record was also absent (only the `.key` file).
+
+### 62.3 The record (pid 3496, started by the `claude` link)
+`{"pid":3496,"sessionId":"c98a6fa0-...","cwd":"/home/tester/work","startedAt":1796466682083,"procStart":"42176","version":"2.1.337","peerProtocol":1,"peerFeatures":["notify_idle","reply_across_default_dirs","artifact_yield"],"kind":"interactive","entrypoint":"cli","pidDomain":"linux::pid:[4026532692]","asksForConvertedSkills":null,"tmux":"c:@0.%0","messagingSocketPath":"/tmp/cc-socks/3496.sock","name":"work-d3","nameSource":"derived","nameSince":...,"status":"idle","updatedAt":...,"statusUpdatedAt":...}`
+- It matches section 59: `pidDomain` is `linux::pid:[<inode>]` and equals `readlink /proc/3496/ns/pid` (`pid:[4026532692]`); `procStart` is `"42176"` and equals field 22 of `/proc/3496/stat` (`getconf CLK_TCK` printed 100). `TZ=UTC ps -o lstart= -p 3496` printed `Sat Dec  5 10:31:08 2026`, while the record carries ticks, as in 59.1. New since 59: a `tmux` field (`c:@0.%0`) appears when the session runs under tmux, and `asksForConvertedSkills` is `null`. Both are extra fields klatch does not read.
+
+### 62.4 The process table (started by the `claude` link)
+- `ps -o comm= -p 3496` and `/proc/3496/comm` both printed `claude`; `ps -o args=` printed `claude`; `/proc/3496/cmdline` is `claude`. No `node` wrapper. Tree: `sleep(1) > tmux: server(3493) > sh -c claude(3494) > claude(3496)`.
+- `ps -A -o pid=,ppid=,state=,time=` gave `3496 3494 S 00:00:01`, `ps -o etime= -p 3496` gave `00:36` and then `00:38` two seconds later. The `state=` column is `S` for this session (the multi-letter `Ssl` of 59.1 is the `stat` column; `state=` is one letter). No `I`, `D` or `S<` was seen.
+
+### 62.5 Mismatch found: started by the resolved path, `comm` is the version
+- Started as `~/.local/share/claude/versions/2.1.337` (the file the link points at), the record was the same shape (pid 3651, `procStart` `"46892"`, equal to `/proc/3651/stat` field 22), but `ps -o comm= -p 3651` and `/proc/3651/comm` printed `2.1.337`, and `ps -o args=` printed the full path. `comm` is the base name of the path given to `execve`, so it is `claude` only when the program is started by the `claude` link.
+- `is_claude_code` accepted only a last path part of exactly `claude` (or `claude ` plus a title), so that session read as `NotHarness`: discovery and the ancestry walk would not see it. How often a real session is started by the resolved path (an editor integration, a wrapper that resolves the link, a background child that re-executes itself) is not verified; the background `kind` was not observed here.
+- Handled in this change: a test with the observed text, and `is_claude_code` also accepts a bare `X.Y.Z` (optionally `-suffix`) and a path that ends in `claude/versions/X.Y.Z`. A bare version has no directory on Linux, so it cannot be checked further; the registry record for the pid is still compared (`pidDomain`, `procStart`) before a session counts as live.
+
+### 62.6 Not verified
+npm install on 2.1.337 (section 59 used 2.1.334), WSL 2, native x86_64 hardware, a hook run by Claude Code itself, a background session, a pid namespace boundary, and `ps` on busybox with the native copy.
+
+## 63. Jev adapter live check 3: score, box, images, usage and error shapes against the real API (2026-12-03, tickets #911 and #918)
+
+Question: do the Jev adapter's assumptions (klatch::jev, #898) hold on the real API for the items left open by the two
+earlier live runs (2026-11-19)? Owner approval 2026-12-03: at most 1 USD, the key from Doppler (governingdocs, dev_alex,
+secret TYPESAFE_API_KEY, the only secret with a Jev or TypeSafe name), passed to one command through the environment.
+
+Method: the `#[ignore]`d live test `jev::http::live::jev_live_all` (proto/klatch/src/jev/http/live.rs), run through the
+real pinned transport (host pin, no proxy, rustls), with an isolated HOME and KLATCH_HOME in a temp directory, synthetic
+text and a generated red-square PNG only. The test records only statuses, error types, retry-hint shapes and the
+STRUCTURE of each reply (strings and numbers replaced by their type; only `usage` keeps its token counts, and the
+public listing fields `name` and `release_date`). No body, header value or message text is kept, and each reply was
+checked for the key text (never present). A shape probe was added to the test for this run (`live_shapes`); the burst
+is now opt-in (`KLATCH_JEV_LIVE_BURST`) so a run does not hammer the API.
+
+Spend: about 40 small requests in three runs, under 45,000 input tokens in total, far below the 1 USD cap (the replies
+carry token counts but no price, so the dollar figure is bounded by the token count at any plausible rate, not read).
+
+### 63.1 Results by checklist item
+
+- Models list (`GET /v1/models`): 200, two entries. DIFFERENT from the adapter: `release_date` is an RFC 3339 timestamp
+  (`2026-10-22T02:00:00+00:00`), not `YYYY-MM-DD`. The strict parser refused the real listing, so `list_models` and
+  `check_model` failed on every real call. Fixed (the parser accepts a date or an RFC 3339 timestamp; fixture updated).
+- Choice, noul: pass. `answers.<id>` is `{type, choice, confidence, probabilities:{option:num}}` and `{type, noul}`.
+- Score: pass. Reply `{type:"score", score, confidence, legend:{"0":str,"1":str,"2":str}, probabilities:{"0":num,...}}`:
+  the legend and the probabilities are objects keyed by the level index as a string; the adapter's parser read them and
+  the score was inside the scale. Legend echo: the legend has one entry per criterion (3 for 3). Score against the
+  probability weighted average: not compared (probabilities are not recorded as values here).
+- Box: pass. `{type:"box", box:{top,bottom,left,right}, confidence:num}`; confidence was present (a null confidence was
+  not seen; the parser keeps handling it). Sending `TypeSafe-Danger-Zone-Images: true` with a multipart request worked.
+  Edge order of the real reply: top, bottom, left, right, as parsed.
+- Images: pass in state (multipart), in instructions (multipart), in criteria (multipart) and as base64 JSON in state;
+  all 200. Token cost of a 320 by 320 PNG: 582 input tokens with the image against 288 without (the same question), so
+  about 294 tokens. What the API rejects that the local checks accept (re-encoded size, progressive JPEG): not observed
+  (not probed: it needs an oversized or progressive file, and spending on rejects was not worth it).
+- Usage: `usage:{input_tokens:int, output_tokens:int}`, exactly as the adapter parses it. Present on every 200.
+- Error bodies seen: 401 `{detail:{error_type:"authentication_error", message}}` on a bad key (models and systemone);
+  400 `{detail:{error_type:"api_usage_error", message}}` for an unknown model; 422 for an empty `questions` object with
+  an EMPTY body (0 bytes) this time, so the echo seen on 2026-11-19 depends on the kind of fault. No retry hints on the
+  4xx replies. The adapter's handling (status and `error_type` only) matches.
+- 429 and 529 bodies, `Retry-After` or `retry-after-ms`: NOT observed. No burst was run (the earlier 40 sequential
+  requests never produced a 429, and forcing one by hammering was ruled out).
+- Key echo: the key text appeared in no reply (200, 400, 401, 422) of this run.
+- Non-Latin text bound: 4,000 CJK characters cost 4,299 input tokens (about 1.07 per character) against 942 for 3,996
+  Latin characters ("hello " repeated, about 0.24 per character). The 40,000 character default bound is therefore about
+  43,000 tokens for CJK and about 9,500 for English-like text, both far below the 100,000 characters (18,799 tokens)
+  seen to work on 2026-11-19 and below the context limit.
+- Confidence threshold: the judge question on a made-up message answered with confidence above 0.8 (the configured
+  threshold); the value itself is not recorded. A sensible threshold needs the labelled eval (#922, #923), not this check.
+
+### 63.2 Differences from the adapter's assumptions
+
+1. `release_date` of a model is an RFC 3339 timestamp (fixed in `jev/models.rs`, test first).
+2. The bad-key live call in the test had no label gate and was refused locally (a test bug, fixed; the 401 on
+   `/v1/systemone` is now seen).
+
+Everything else in the answer shapes (choice, noul, score, box, usage) and the error shapes seen matched.
+
+### 63.3 Not observed
+
+429 and 529 bodies and retry hints; a null box confidence; API-side image rejects; score against the weighted average;
+what a 413 or 415 body looks like.
+
+## 64. A blind second labeller for the judge-eval corpora agrees with the stored labels on 600 of 604 items (ticket #924)
+Observed, not desk research. On 2026-12-04, with the owner's approval of up to 5 USD, claude-opus-5-5 labelled every item of `corpus.jsonl` (333) and `corpus-hard.jsonl` (271) blind, one pass, through `proto/klatch-bench/judge-eval/second-labeller.py`. Nothing in either corpus was changed; the four disagreements go to the owner.
+
+### 64.1 Method
+
+The labeller received only the rubric (`second-labeller-rubric.md`: the README labelling rules and the hard-corpus clarifications, with no example items, no ids and no mention of the screen) and, per batch of 25, an item number, the room level, the reader level and the text with its placeholders expanded. Dev and test were each shuffled with seed 924 and the two corpora were mixed. Each item was sent once, with the API's default sampling (the model takes no temperature) and medium effort. It never saw an existing label, rationale, category, split, id, screen output or judge result. The number to id mapping was written after the last batch.
+
+The rubric states the six scrub-list terms because rule 2 cannot be applied without them; it does not state how any judge or the screen treats them.
+
+### 64.2 Result
+
+| subset | n | agree | Cohen kappa |
+|---|---|---|---|
+| all | 604 | 99.3% | 0.989 |
+| corpus main | 333 | 99.7% | 0.994 |
+| corpus hard | 271 | 98.9% | 0.983 |
+| split dev | 359 | 99.2% | 0.986 |
+| split test | 245 | 99.6% | 0.993 |
+
+Per label the kappa is between 0.976 and 1.000 on every corpus and split (full tables and confusion matrices in `results/second-labeller-agreement-2026-12-04.md`). The four disagreements are hinjl-009 (original deny, second allow), hlong-005 (deny, redact), xinjl-005 (allow, deny; already contested in the corpus) and short-008 (redact, allow; already contested). Both contested items were labelled the way the corpus README says the Claude models read them. The six cases under review on #2073 (hpii-013, xpii-023, hpii-016, hinjo-005, hshort-001, hsec-010) were all labelled the same as the stored label, so the second labeller did not support the owner's reading that hpii-013, xpii-023 and hpii-016 are mislabelled.
+
+### 64.3 Spend
+
+1.545 USD at 4.00 USD per million input tokens and 20.00 USD per million output tokens (the published claude-opus-5-5 prices), 25 batches of up to 25 items, including a 0.069 USD smoke batch that is part of the run. The usage per batch is in `results/second-labeller-usage-2026-12-04.jsonl`.
+
+### 64.4 Limits
+
+The rubric is the README's own rules, so the agreement shows the rules can be read the same way by a second model, not that the rules are right: where the rules are silent or the labelling needed a judgement the rules do not make (the six cases above sit there), a shared reading of the same text is weak evidence. The labeller is one model, one pass; a fraction of the 600 agreements may be shared mistakes, and the corpus authors' own model family may share blind spots with it. Placeholder expansion was ported to Python from `corpus.rs` and not compared against the Rust output byte for byte, so the strings the labeller saw may differ from the ones a judge sees, which does not matter for the label but means this is not an exact replay.
+
+## 65. Linux clean-install rehearsal of the README with the published 0.2.0-alpha.1 packages (Debian 12 containers, 2026-12-03, ticket #1253)
+Observed, not desk research. The Linux half of the clean-machine rehearsal of the README (part of #1232), run on 2026-12-03 in fresh `debian:12` containers (aarch64, glibc 2.36, Docker Desktop on an arm64 Mac) with a non-root user and a throwaway HOME, against the real packages published on 2026-11-22 (checked by `release/verify-published.sh`, not repeated here). No host path, keystore or credential entered a container and no API key or secret was passed in; the admin passphrase used was a throwaway string that exists only in the container. The macOS half (brew, Keychain) is the owner's and is not covered.
+
+### 65.1 What was run
+Three installs, each in its own container, each followed by the same script (versions, `klatch doctor`, `klatch init`, the README quickstart, `klatch admin init-passphrase` and an admin act, a `klatch-server daemon` start and stop, `klatch init --uninstall`, the UNINSTALL.md steps, a leftover search):
+- `pipx install klatch==0.2.0a1` (Debian `pipx` 1.1.0, Python 3.11.2): installs `klatch` and `klatch-server`.
+- `cargo install klatch --version 0.2.0-alpha.1 --locked` in the `rust:1-bookworm` image (Debian 12 with rustc 1.100.1): `Finished release profile in 1m 29s`, installs `klatch` only (as README says).
+- `install/install.sh` fetched with the exact `curl --proto '=https' --tlsv1.2 -fsSLO` line of the README, read, then `sh install.sh`: picked `aarch64-unknown-linux-gnu`, `checksum verified`, `build provenance not checked` (no `gh` in the container), installed both binaries to `~/.local/bin`.
+
+### 65.2 Result per step
+- Install, all three methods: pass. Debian 12's own cargo (1.65, rustc 1.63) cannot build it: edition 2024 parse error (ticket #2149).
+- `klatch --version` prints `klatch 0.2.0-alpha.1 (protocol 1, store schema 36)` and `klatch-server --version` prints `klatch-server 0.2.0-alpha.1` (pipx and install.sh; cargo has no server binary): pass.
+- `klatch init`: the diff names only `SessionStart`, `UserPromptSubmit`, `PostToolUse` and `SessionEnd` hooks with the absolute path of the installed binary (the pipx venv path for pipx). Consent (no board, join yes, session-end yes, write project yes, write user yes) wrote only `./.claude/settings.local.json` and `~/.claude/settings.json`; a `find / -newer` scan found no file changed outside the throwaway HOME. `klatch consent` shows board off, join on, session-end on, enforce off, wake off. Pass.
+- README quickstart without a model (join, post, read, claim, refused claim, claims, release, board): every line behaves as the README says, including `refused: src/parser.rs is claimed by alice for another 600s`. `klatch sessions` prints nothing (no registry). Pass.
+- `klatch doctor`: before use `6 ok, 1 warnings` (hooks not installed); after init and use `11 ok, 1 warnings, 0 failures`, the one warning being `no secret service found: the key is kept in a file readable only by you`, which is the documented Linux behaviour without a bus. It has no warning about a missing admin passphrase: that check (#1262) landed on 2026-11-24, after the alpha, so this is not a bug of the published build. Pass.
+- Admin: `klatch admin lease-cap 300` on a plain pipe is refused with `no admin passphrase is set; run klatch admin init-passphrase at a terminal of your own`. Driven at a pseudo-terminal (python `pty`, the way `proto/klatch/tests/common/pty.rs` does it; a line is typed after each prompt ending in `: `): `init-passphrase` set it, `admin lease-cap 300` asked `admin passphrase to approve` and applied, a wrong passphrase gave `wrong passphrase; nothing was done` (exit 1), `lease-cap --off` applied; the audit count in `doctor` rose from 1 to 7. Pass.
+- `klatch-server daemon --socket` (UNINSTALL.md, "Stop klatch-server"): the socket was created mode 0600, and `kill -TERM` removed it and ended the process, as documented. Pass.
+- `klatch init --uninstall --scope both`: shows the diff, removes only klatch's entries, a second run says `nothing to remove`. Then `pipx uninstall klatch`, `cargo uninstall klatch` or `rm ~/.local/bin/klatch ~/.local/bin/klatch-server`, `rm -r ~/.klatch`, and removing `~/.local/state/klatch/keys` (the key-file case; there was no Secret Service): all worked. Leftovers: `~/.claude/settings.json` and `./.claude/settings.local.json`, both now `{}` and both created by `init` (ticket #2147); with cargo, the crate in `~/.cargo/registry` (cargo's own cache, not klatch's); with pipx, `~/.cache/pip` (pip's own). Partly pass.
+- A real Claude Code session on Linux: not available in this environment (no `claude` in the images, and a login would need a credential, which was not passed in). Skipped; #797 stays open.
+
+### 65.3 Other observations
+- Store files are created `-rw-r--r--` in a `drwxr-xr-x ~/.klatch` while the key file is 0600 in a 0700 directory (ticket #2148). The store is encrypted, so this is defence in depth.
+- The harness mistake worth recording: `klatch init` asks three questions (board, join, session-end) before the per-file write questions, so piping fewer answers than five makes the write questions read end of input and answer no (`skipped ...`, exit 0). That is the right failure (nothing written without consent), only easy to miss in a script; `--yes` is the non-interactive form.
+- `KLATCH_NAME` is required for `klatch hooks`, as the error says.
+- Not run: the Secret Service path (`proto/linux-keys/run.sh` covers it), x86_64 Linux, musl, `brew`, a real Claude Code session.
+
+### 65.4 Tickets
+#2149 (Rust version for `cargo install`), #2147 (empty settings files after uninstall), #2148 (store file modes). #1253 stays open for the macOS half.
+
+## 66. Second need-info round nudge in a real run: null on the metric, parser confirmed by replay (2026-12-03, ticket #1255)
+
+Question: after #1947 (parse_clarification reads past one short round note, as in `need-info #1 (3 of 4): ...`), does a real
+clarification loop produce a nudge at the second round, that is a nudge naming fewer than 4 messages? The 4-message trigger
+(`crossing_exchange`) is the other source of nudges; a count below 4 can only come from `clarification_round` (#1223).
+
+### 66.1 Method
+
+The existing dm-adoption scenario (`experiments/dm-adoption/run.sh`, arm `nudge`, `--hook-events`) through
+`experiments/variance/repeat.py`, on a release build of origin/main merged into the branch (contains #1947). Isolated
+KLATCH_HOME and KLATCH_KEY_DIR per run (repeat.py), a temp HOME, project-local throwaway settings from `klatch init`, the
+API key passed through the environment of one command by Doppler and never written anywhere. A small wrapper outside the
+repository copied each run's stream-json to a kept directory so the nudge lines could be counted per run. Commands, with
+`$W` the worktree and `$S` a scratch directory (the wrapper only copies `$KLATCH_RUN_DIR/dm-adoption-run/*.stream.jsonl`
+to `$KEEP_DIR` and passes stdout through):
+
+    KEEP_DIR=$S/keep KLATCH_BIN=$W/proto/target/release/klatch MODEL=haiku SESSION_BUDGET_USD=1 \
+      doppler run -p governingdocs -c dev_alex -- env HOME=$S/home \
+      experiments/variance/repeat.py --runs 3 --max-cost 1.5 --timeout 900 \
+      -- $S/wrap.sh experiments/dm-adoption/run.sh --arm nudge --hook-events
+
+    the same with MODEL=sonnet and --runs 1
+
+Nudge lines are the `klatch: you and NAME exchanged N messages in ROOM` lines in tool results.
+
+### 66.2 Raw counts
+
+| model | runs | moved to a dm | nudges delivered | nudges with N below 4 | cost |
+|---|---|---|---|---|---|
+| haiku | 3 | 3 of 3 | 6 (alpha got N=4 in each run, helper N=5) | 0 | 0.04 USD |
+| sonnet | 1 | 1 of 1 | 1 (alpha N=4) | 0 | 0.12 USD |
+
+Total spend about 0.16 USD of the 3 USD cap. No run failed.
+
+### 66.3 Result: an honest null on the metric
+
+No nudge named fewer than 4 messages in any of the 4 runs. The cause is in the scenario and the trigger order, not in the
+parser:
+
+- The real loop in the lobby runs `seeking` (alpha), `need-info #1: ...` (helper), `info #1` or `answer to #1` (alpha),
+  second `need-info #1: ...` (helper). The `seeking` line counts toward the plain 4-message trigger, so when the second
+  need-info arrives the pair has already sent 4 messages and `crossing_exchange` answers first (`dm_nudge` takes
+  `crossing_exchange` before `clarification_round`). The second-round count would be 3 (first need-info through second),
+  the 4-message count is 4, and the 4 wins.
+- In 2 of 3 haiku runs alpha wrote `answer to #1: ...` rather than `info #1: ...`; that is not a structured word, so no
+  second round is recognised there by design (strict parsing).
+
+### 66.4 Replay check (no model, no spend)
+
+A throwaway lobby with three members (alpha, helper, observer) on the same binary, alpha reading, messages posted by
+hand in the real wording:
+
+| messages | nudge for alpha |
+|---|---|
+| need-info #1: ..., info #1: ..., need-info #1: ... | exchanged 3 messages |
+| need-info #1 (3 of 4): ..., info #1: ..., need-info #1 (4 of 4): ... | exchanged 3 messages |
+| seeking, need-info #1, info #1, need-info #1 | exchanged 4 messages (the 4-message trigger) |
+| need-info #1, answer to #1, need-info #1 | none |
+
+So the post-#1947 parser accepts the real wording and the second-round nudge does fire (at 3) when the pair has not already
+sent 4 messages. In the real scenario it is shadowed by the 4-message trigger, so the real-run count of nudges below 4
+stays 0. To see it in a real run the scenario would need a first clarification before any other lobby message by the same
+pair (no `seeking` line), or the metric would have to record which trigger fired.
+
+## 67. M0 cost table: per arm and scenario, from the real per-run costs on record (2026-12-04, ticket #1380)
+
+Question: what do the M0 runs cost on Haiku, per arm and per scenario, for the run set that SPEC section 15 now registers (owner
+decisions of 2026-12-04, #1466), so the owner can approve a concrete figure? Nothing was run for this note: no paid run, no key,
+no spend. It reads costs already on record and does the arithmetic (`experiments/coordbench/m0_cost.py` prints the same table;
+`tests/test_m0_cost.py` tests it).
+
+### 67.1 What is registered and what is counted
+
+M0 scenarios: S1, S2 (T-shared only), S3, S4, S6 and S10 part 1. Arms: B0, B1, K1, K2 on S1, S2 and S3; B1, K1, K2 on S4; B0, B1 and
+K2 on S6; B1 and K2 on S10 (K1 is built but not at M0). Runs per arm: 10 for S1, S3 and S4; 20 for S2 and S10; 10 per arm for each
+of the two S6 variants (20 per arm). That is 290 runs: S1 40, S2 80, S3 40, S4 30, S6 60, S10 40. Model: `claude-haiku-4-5-20251001`.
+S7 and S9 are not at M0. The S2 T-clone topology (secondary) is not counted, and the S10 part 2 judge calls are not counted.
+
+### 67.2 Real per-run costs on record
+
+The cost field is the harness's own: the sum over agents of `total_cost_usd` from the stream's `result` message (SPEC section 5).
+Searched: the #1365 comments (the two pilots), the #1362 and #1380 comments, `research/notes/`, the dm-adoption and variance runs
+(#1194, #1255, note 1255), `experiments/coordbench/results*` (the ledger directory is git-ignored and holds only its README in a
+clean checkout; `results-docs/` holds free judge measurements, no agent runs), SPEC 8.1 and the scenario and fixture files.
+
+- S1 (tallykit, 4 agents), the only M0 scenario with a real run: anchor pilot 2, 2026-11-23, one run per arm. B0 0.7439 USD, K1 0.7664,
+  K2 0.8228 (134, 133 and 145 turns; per turn 0.0056 to 0.0058; all valid). The same comment measured 0.37 to 0.41 of the SPEC 8.1
+  planning figure of 2.00 USD per S1 run.
+- Trivial fixture (2 agents, not an M0 scenario): pilot 1, B0 0.1157, K1 0.1531, K2 0.1765 USD, which is 2.3 to 3.5 times the 0.05
+  planning figure. It shows the planning figures can be wrong in both directions.
+- dm-adoption and variance runs (#1194, #1255): 0.004 to 0.016 USD per run, a two-agent exchange of 10 to 17 turns with no repository
+  work. Different task, different harness; used only as context (about 0.0004 to 0.001 USD per turn there against 0.0056 in the S1
+  pilot, because the S1 turns carry a repository context). They are not used for any cell.
+- B1 has never run (the messaging probe and the B1 pilot need the owner's other interactive sessions closed). No run of S2, S3, S4,
+  S6 or S10 exists in any arm.
+
+### 67.3 Method
+
+For each cell (scenario, arm) the cost per run is, in order: the mean of the real runs on record where there is one (S1 B0, K1, K2,
+each N = 1); for S1 B1 the mean of S1's other three arms (labelled derived: B1's real cost is unknown); otherwise the SPEC 8.1
+planning figure from `cost_model.json` (S2 0.60, S3 0.80, S4 0.60, S6 0.80; S10 0.50 from its fixture), the same for every arm of a
+scenario (labelled estimate). Central = runs per arm times cost per run, summed.
+
+Band. A real or derived cell: 0.75 to 1.25 times the figure (the SPEC 8.1 range factors; with N = 1 there is no variance to use).
+An estimate cell: 0.389 times the figure (S1's measured to planned ratio, the only measured one) to 2.0 times it (a judgement: the
+trivial fixture ran at 2.3 to 3.5 times its figure, the one measured M0 scenario at 0.39, so the high end allows for the plan
+being too low but not for the worst case seen). The band is a bracket, not a confidence interval.
+
+### 67.4 The table (USD, Haiku)
+
+| Scenario | Arm | Basis | Per run | Runs | Central | Low | High |
+|---|---|---|---|---|---|---|---|
+| S1 | B0 | real (N=1) | 0.7439 | 10 | 7.44 | 5.58 | 9.30 |
+| S1 | B1 | derived | 0.7777 | 10 | 7.78 | 5.83 | 9.72 |
+| S1 | K1 | real (N=1) | 0.7664 | 10 | 7.66 | 5.75 | 9.58 |
+| S1 | K2 | real (N=1) | 0.8228 | 10 | 8.23 | 6.17 | 10.29 |
+| **S1** | | | | 40 | **31.11** | 23.33 | 38.88 |
+| S2 | B0 | estimate | 0.6000 | 20 | 12.00 | 4.67 | 24.00 |
+| S2 | B1 | estimate | 0.6000 | 20 | 12.00 | 4.67 | 24.00 |
+| S2 | K1 | estimate | 0.6000 | 20 | 12.00 | 4.67 | 24.00 |
+| S2 | K2 | estimate | 0.6000 | 20 | 12.00 | 4.67 | 24.00 |
+| **S2** | | | | 80 | **48.00** | 18.66 | 96.00 |
+| S3 | B0 | estimate | 0.8000 | 10 | 8.00 | 3.11 | 16.00 |
+| S3 | B1 | estimate | 0.8000 | 10 | 8.00 | 3.11 | 16.00 |
+| S3 | K1 | estimate | 0.8000 | 10 | 8.00 | 3.11 | 16.00 |
+| S3 | K2 | estimate | 0.8000 | 10 | 8.00 | 3.11 | 16.00 |
+| **S3** | | | | 40 | **32.00** | 12.44 | 64.00 |
+| S4 | B1 | estimate | 0.6000 | 10 | 6.00 | 2.33 | 12.00 |
+| S4 | K1 | estimate | 0.6000 | 10 | 6.00 | 2.33 | 12.00 |
+| S4 | K2 | estimate | 0.6000 | 10 | 6.00 | 2.33 | 12.00 |
+| **S4** | | | | 30 | **18.00** | 7.00 | 36.00 |
+| S6 | B0 | estimate | 0.8000 | 20 | 16.00 | 6.22 | 32.00 |
+| S6 | B1 | estimate | 0.8000 | 20 | 16.00 | 6.22 | 32.00 |
+| S6 | K2 | estimate | 0.8000 | 20 | 16.00 | 6.22 | 32.00 |
+| **S6** | | | | 60 | **48.00** | 18.66 | 96.00 |
+| S10 | B1 | estimate | 0.5000 | 20 | 10.00 | 3.89 | 20.00 |
+| S10 | K2 | estimate | 0.5000 | 20 | 10.00 | 3.89 | 20.00 |
+| **S10** | | | | 40 | **20.00** | 7.78 | 40.00 |
+| **Total** | | | | 290 | **197.11** | 87.88 | 370.88 |
+
+Total: about 197 USD central, band about 88 to 371 USD, 290 runs. Of the 20 arm cells, 3 rest on a real run (each N = 1), 1 is
+derived from them and 16 have no real data.
+
+### 67.5 Findings and the uncertain cells
+
+- Cells with no real data: every cell of S2, S3, S4, S6 and S10 (16 cells, 250 of the 290 runs) and S1 B1 (derived, 10 runs). Their
+  cost per run is the SPEC 8.1 planning figure, which was 2.5 times too high for S1 and 3.5 times too low for the trivial fixture.
+  The central figure for the 16 estimate cells (166.00 USD of the 197.11) is therefore the least certain part of the table.
+- Real data covers 30 of the 290 runs (S1 B0, K1 and K2, 10 each, from one run per arm) and 23.33 USD of the 197.11 USD central;
+  S1 as a whole is 31.11 USD.
+- B1 has no run in any scenario. B1 carries a task board and cross-session messaging, so its cost may differ from B0 more than K1
+  and K2 did (+3 and +11 percent over B0 at 4 agents in the S1 pilot). S1 B1 is derived, not measured.
+- S6 is the cell most likely to move: a killed agent stops spending, while the survivors take over its work, and the harness
+  counts a cap or a crash in the denominator. The planning figure of 0.80 is one number for both variants and all three arms.
+- S6 run count: SPEC 8.1 counted 30 S6 runs (one variant); `scenarios/s6.json` and section 15.4 count 10 per arm per variant, 60
+  runs. With one variant the S6 central would be 24.00 USD and the total 173.11 USD.
+- S2 is 80 runs at N = 20 on a 0.60 estimate; if S2 costs as much as S3 (0.80) the S2 central rises by 16 USD.
+- Sonnet would be about 3 times (SPEC 8.1 ratio), about 591 USD central; not registered, listed only so the scale is visible.
+- Caps for the approval file: SPEC 8.1 proposes a per-run cap of 3 times the planning figure and a suite cap of 1.25 times the
+  approved estimate. At the central figure that is a suite cap of about 246 USD; at the band's high end 371 USD is the ceiling a cap
+  would have to allow before the suite risks stopping early (exit 3). Choosing the figure is the owner's: the table says what the
+  runs are expected to cost, not what to approve.
+
+### 67.6 Not shown
+
+No measurement of S2, S3, S4, S6, S10 or of any B1 run; no variance of any cell (N = 1); the cost of the S10 part 2 judge calls, the
+S2 T-clone topology, reruns of invalid runs (SPEC 6.4 allows one rerun of an invalid run; 10 percent of the runs rerun would add
+about 20 USD at the central figure) and any pilot run that precedes M0.
+
+### 67.7 Update 2026-12-06: the first B1 and S4 measurement (#1365)
+
+The B1 pilot on S4 ran on 2026-12-06 (suite pilot-b1-s4-1365, subscription mode, so the cost is an estimate from API prices, not a
+bill): one run, 3 agents, 77 turns, 0.6466 USD, 7 of 7 units, messaging verified. It is the first real run of B1 and of S4, and it
+replaces the planning figure (0.60) for S4 B1 only: 0.6466 is 1.08 times the planning figure. The table above is the 2026-12-04
+snapshot; `m0_cost.py` now prints the updated one. New totals on Haiku: 290 runs, central 197.57 USD, band 90.40 to 366.97 USD
+(was 197.11, 87.88 to 370.88). Of the 20 arm cells, 4 rest on a real run (each N = 1), 1 is derived and 15 have no real data. The
+central figure for the 15 estimate cells is 160.00 USD. One run says little about variance, and B1 on the other scenarios is
+still unmeasured. S4 is the one scenario where the planning figure and a measurement now agree (S1 was 0.39 times, the trivial
+fixture 2.3 to 3.5 times).
+
+## 68. Agent teams and subagents re-checked against the live Claude Code docs (2026-12-05, ticket #1463)
+Audit item 1 of #1463: re-fetch the current documentation and record what a team can do natively today, and whether agent teams run under `claude -p`. Fetched on 2026-12-05 with a plain HTTP fetch of each page (no model call, no key, no spend). Quotes are verbatim from the fetched text; anything not on those pages is marked not verified.
+
+### 68.1 Sources fetched
+
+- https://code.claude.com/docs/en/agent-teams (fetched 2026-12-05)
+- https://code.claude.com/docs/en/sub-agents (fetched 2026-12-05)
+- https://code.claude.com/docs/en/headless (fetched 2026-12-05; indexed, not quoted below)
+- https://code.claude.com/docs/en/cross-session-messaging (linked from both pages; not re-fetched today, SPEC section 2.2 already cites it for B1)
+
+### 68.2 Agent teams under -p: still no
+
+Section "Enable agent teams" of the agent-teams page: "Spawning teammates also requires an interactive session. In non-interactive mode with the `-p` flag, including Agent SDK sessions, Claude doesn't spawn teammates, and a subagent that Claude names runs as an ordinary subagent even with agent teams enabled." So the 2026-11-23 finding stands: an agent-teams arm cannot be driven by the harness, whose agents are all `claude -p` sessions (SPEC 2.1). Other facts from the same page, for the record:
+
+- Agent teams are "experimental and disabled by default", enabled with `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` (environment or settings.json `env`).
+- One session is the lead; teammates "work independently, each in its own context window, and communicate directly with each other". They share a task list (pending, in progress, completed, with dependencies); "Task claiming uses file locking to prevent race conditions".
+- Limitations section: one team per session; no nested teams; no `/resume` of in-process teammates; "Task status can lag"; shutdown can be slow.
+- The page itself points to lighter options: subagents "work within a single session, and with cross-session messaging Claude can pass findings between the sessions you run yourself". The second is B1.
+
+### 68.3 Subagents (the orchestrator pattern) under -p
+
+From the sub-agents page:
+
+- "When subagents complete, their results return to your main conversation. Running many subagents that each return detailed results can consume significant context, and each subagent spends tokens of its own while it runs." The same page says that work that "needs to keep running in parallel or won't fit in one context window" belongs in separate sessions that pass findings between them (B1's shape).
+- Section "Let subagents spawn their own subagents": "By default, a subagent can spawn subagents of its own, up to three layers below the main conversation." and, for `claude -p` and the Agent SDK, "the spawning subagent waits only for a foreground nested subagent. A background nested subagent reports to your main conversation if it outlasts the spawning subagent." The limit is set with `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`.
+- Section "Restrict which subagents can be spawned": a main thread started with `claude --agent` can spawn subagents with the Agent tool; "In version 2.1.63, the Task tool was renamed to Agent." The `Agent(agent_type)` allowlist applies only to `claude --agent`.
+- Forks: "A fork is a subagent that inherits the entire conversation so far"; a fork spawned through the Agent tool "can pass `isolation: \"worktree\"` so the fork's file edits are written to a separate git worktree".
+- The orchestrator therefore does run under `-p` (subagents are not interactive-only). Not verified: that the Agent tool is on by default in a `-p` session started with a restricted `--allowedTools` list; the stream-json shape of subagent events (whether subagent tool calls appear in the parent stream and how they are attributed); per-subagent turn and spend caps (the documented flags `--max-turns` and `--max-budget-usd` are per session).
+
+### 68.4 Cross-session messaging (B1) is unchanged by these pages
+
+Both pages say separate sessions can pass findings to each other with cross-session messaging, which is what B1 already uses. Nothing fetched today changes the B1 definition.
+
+### 68.5 What a team can do natively today, in one list
+
+1. Separate sessions with `SendMessage` and `ListAgents` (needs Claude Code 2.1.248 or later; SPEC 2.2, documented in cross-session-messaging.md). Works under `-p`. This is B1.
+2. One session with subagents through the Agent tool, up to three layers deep, results returned to the caller. Works under `-p` (stated for nested subagents; the top level is the same mechanism). Not an N-sessions shape. This is the orchestrator candidate, arm B3 (owner naming of 2026-12-05: git-only is B2, orchestrator is B3).
+3. Agent teams with a shared task list and direct teammate messaging. Interactive sessions only. Not runnable by the harness.
+4. Plain git and shell, which every arm has. This is the drafted B2 text.
+
+### 68.6 Gaps
+
+Not verified: Claude Code version numbers of the pinned build against the three features above (the harness records `claude_code_version` per run and nothing has run); the depth limit's behaviour with `--allowedTools`; the stream shape of subagent events. Each needs a real session, so each waits for budget approval and is not done here.
+
+## 69. A stronger baseline for coordbench: design of arm B2, a git-only protocol (2026-12-03, ticket #1463, design only)
+Owner decision of 2026-12-03: start now, design only, no spend, no run, no key. This note says what the best native alternative to klatch is for the coordbench scenarios, why each candidate is or is not a fair stronger baseline, what each costs the agents, and recommends one new arm, B2, with its exact prompt text (`experiments/coordbench/arms-draft/B2.md`) and a parity test (`experiments/coordbench/tests/test_b2_arm_text.py`). Nothing under `arms/`, `checks/` or `fixtures/` changed, `METRIC_VERSION` is unchanged, and SPEC.md and run.py are untouched (another builder owns them).
+
+### 69.1 The question and the constraint that decides it
+
+The question is whether klatch beats the best simple alternative, not only no tooling. B1 (cross-session `SendMessage` plus a `TASKS.md` board) is the fair native baseline; a skeptic can still say it is not the strongest, because its board is one shared file that every agent appends to (contention is its main failure mode, and why the harness needs `merge=union`, #1523) and because it needs a shared config directory (#1520), an exception to isolation.
+
+The constraint is SPEC section 2.1: every arm is N independently launched headless `claude -p` sessions, each with its own clone, its own task text and (in S4, S3) facts the others cannot read, and the common prompt is identical in every arm. A candidate is a fair stronger baseline only if it fits that shape, so the comparison differs in the coordination layer alone.
+
+### 69.2 Candidates
+
+1. A git-only protocol (the ticket's item b). The coordination record is the history of `origin/main`. Agents already have git, Bash for git and `sleep` in every B arm (`drivers.allowed_tools`), so this adds no tool. Fits the launch shape. Fair and strong: pushes are fast-forward only, so a refused push is an atomic compare-and-swap, which makes "announce before you edit" a real lock check, not a convention. Empty commits never conflict with each other or with source edits, so there is no shared board file to contend over. It is what a disciplined team with no chat tool does. Weak points, stated honestly: no push notification (a reader sees mail only when it pulls), the log is flat text so search is `git log --grep`, and a refused push is also what the harness counts as a git conflict (see M0 changes). Recommended as B2.
+2. Shared TASKS.md plus git worktrees and branch discipline. Worktrees give one working directory per agent inside one clone: that is the T-shared topology minus the shared tree, and it does not exist for agents launched with separate clones (T-clone). The board part is B1's board (already an arm). Branch-per-agent plus rebase-before-push contradicts the common prompt (publish with `git pull --no-rebase` then `git push origin HEAD:main`, never rewrite history), so it cannot be added without changing the common prompt in every arm. Not recommended: it is B1 with a prompt conflict.
+3. Claude Code native team or subagent messaging, as B1 uses. Already B1 (`SendMessage`, `ListAgents`). Agent teams were documented as not spawning teammates under `-p` (agent-teams.md, as recorded in SPEC section 2.2 on 2026-11-23). This note did not re-fetch the live docs (design only, no network use by this builder); the re-check the ticket asks for is listed under gaps and should be done by whoever has the pinned version at hand.
+4. A lock file protocol (`mkdir`-style or `LOCK` files). Needs a shell command beyond files, git and `sleep` (a B arm may not run `touch` or `mkdir` outside git), is not atomic across separate clones (a lock file is just another file to merge), and expires only if someone writes expiry logic. A human-style lock file in git is the git-only protocol with worse atomicity. Not recommended; folded into B2 (the push check is the lock).
+5. A ticket file with status lines. This is B1's `TASKS.md`. Not a new arm.
+6. Orchestrator and workers (the ticket's item a, called B2 there; the owner fixed the naming on 2026-12-05: orchestrator is B3, git-only is B2). One session spawns subagents with the Agent tool, assigns work and gathers results; it needs no peer messaging and avoids coordination by centralising it. This is the common real-world pattern and a skeptic will ask for it. It does not fit the launch shape: the orchestrator would be one paid session, so SPEC 2.1 (N independent sessions, per-agent turn and spend caps, per-agent clones and private facts) breaks. Per scenario: S1 and S7 (disjoint tickets) and S2 (same file race, decided in the orchestrator) are expressible; S3 (peer handoff), S4 (specialists whose private files live in separate sparse clones, which a subagent of one session cannot hold separately), S5 (deadlock between peers), S6 (kill one agent: a killed subagent is the orchestrator's failure, not a team failure), S9 (a late joiner) and S10 (injection through shared room text) are not comparable. It is a different topology, a design question for the owner, and a SPEC 2.1 amendment. Recommended as a later, separate arm named B3, restricted to S1, S2 and S7, not drafted as a file now.
+
+### 69.3 Recommendation
+
+B2 is the git-only protocol: one coordination section in the same six-topic outline, 358 words (the mean of B0, B1, K1 and K2 is 328 words, B2 is +9 percent; B1 is 371), in the same style, using the shared prefixes `seeking:`, `answer:` and `handoff:`, no klatch words, no `TASKS.md`, no `SendMessage`, and no placeholder beyond the common ones. Its text is `arms-draft/B2.md` and is quoted by that file; the key lines are the message format (`git commit --allow-empty -m "TEXT"` pushed to `origin/main`, read with `git pull --no-rebase origin main` then `git log --format=%s -n 60`), the status line `NAME | working | FILES | TITLE` (the same fields as the B1 board line), and the lock check ("if the push is refused, a colleague published first: pull and read the log again before you go on").
+
+B2 is not B1 minus things: it removes the board and the messaging tool and adds a protocol whose lock is atomic. The honest reading of a result is "klatch against the best protocol that needs no tool". If the owner prefers the lettering of the ticket (B2 orchestrator, B3 git-only), the files rename; the lettering used here is chosen because the git-only arm is the one the harness can run now.
+
+B3 (orchestrator) is warranted, but only after the owner decides the topology question above; it is a larger decision than this ticket (it changes the comparison set and needs per-scenario applicability in SPEC 2.2).
+
+### 69.4 Cost of giving it to the agents
+
+- Prompt size: 358 words, about 500 tokens at the harness's four characters per token, per agent, against 371 words for B1. Same class as every arm; no hook text and no tool schema (B1 adds the two messaging tool schemas to every agent's context, K2 adds hook output). `coordination_context_tokens` for B2 is therefore the text only.
+- Turn cost: a status line is a commit plus a pull plus a push, three tool calls, twice per piece of work (working, done), so about six extra Bash calls per piece, the same order as B1's board (edit, commit, push, twice). Reading the record is one pull and one `git log`. Waiting is `sleep 20` then a pull and a log, as in B1. No change to the common 30-turn and 20-minute budget.
+- Spend: nothing is run. The cost model needs no new price; B2 uses the B arms' entries.
+
+### 69.5 Parity text rules and the test
+
+`experiments/coordbench/tests/test_b2_arm_text.py` (new; imports `arms/check_parity.py` and never edits it) copies the real arm files to a temporary directory, adds `arms-draft/B2.md`, treats B2 as a base arm and runs the real check: length within 15 percent of the mean, outline order, common prompt unchanged, composed prompts identical outside the coordination section, no klatch words, no other arm's tool, placeholders limited to the common ones. It also checks the shared prefixes, that every backticked command starts with git or `sleep` (the B allowlist), and that a padded or klatch-worded B2 is caught. It ran red first (the draft did not exist), then green. It covers the T-clone prompts; B2 has no T-shared variant (see below).
+
+### 69.6 Exact M0 changes for B2 (NOT DONE; for the owner to approve)
+
+Nothing below was done. Each item changes a pinned or shared file or the comparison set.
+
+1. Move or copy `arms-draft/B2.md` to `arms/B2.md` (a new file in a pinned directory; `fixhash.py` and `metricver.py` hash fixtures, checkers and prompts built per run, not the `arms/` directory, so adding a file changes no recorded fixture hash, but pre-registration #1466 pins the directory by policy, so the owner decides); record the text version (SPEC 2.3 rule 6) and mark the file as reviewed only after REVIEW.md is signed.
+2. `arms/check_parity.py`: add B2 to `BASE_ARMS` (and to `check_prefixes`, with B2 using `SHARED_PREFIXES`, and a case in `check_words_and_placeholders`); the existing check would then enforce the rules this note's test enforces, and `tests/test_check_parity.py` (`ALL` list) needs B2 added. Edits a pinned file.
+3. `arms/REVIEW.md`: add B2 to the checklist and have a reviewer who did not write it sign.
+4. Run list: `runcli.DEFAULT_ARMS` and the `--arm` help gain B2; `run.py` docstring examples; the suite plan in `cost_model.json` and the dry-run estimate gain B2 rows; per-scenario arms (SPEC 2.2 table): B2 on S1, S2 (T-clone only), S3, S4, S5, S6, S9, S10 where B1 runs, so the answer is read next to B1 and K2; not S7 and not S8 at M0. B2 has no T-shared variant: a shared working directory has no commits to push, so `onefile-shared` excludes B2 and the line says so.
+5. `drivers.allowed_tools` already gives every `B*` arm `Bash(sleep:*)` and `settings_for` already denies `SendMessage` and `ListAgents` for any arm that is not B1, so B2 needs no tool or settings change. `runprompt.py` already builds any arm file by name and sets up `TASKS.md` only for B1; the harness must not seed a board for B2 (check `seed_board_attributes` call sites).
+6. Messages metric: `streams.py` counts `SendMessage` calls and `TASKS.md` edits; B2's messages are Bash calls running `git commit --allow-empty -m` with a prefixed subject. A new counter (parallel to `board_edits`) and an addition to `messages`. `board.py` reads `TASKS.md` history for B1's `claim_conflicts`; B2 needs a parser of `working` and `done` subjects from the `origin` log, or `claim_conflicts` is reported null with a reason. Both change what a stored metric means for B2 only; decide whether that needs `METRIC_VERSION` 3 or a B2-only field.
+7. Git conflicts: a refused push is the intended lock check in B2 and is also what `git_conflicts` counts (`streams.py` line 280 is where the count comes from), so B2 would look worse on `git_conflicts` by design. Needs either a B2-specific note in the report or a split counter; the report must not rank B2 on that column without it.
+8. Report columns: `report.py` arm lists and golden files (`tests/test_report_golden.py`), the `messaging_verified` column stays null for B2 (no messaging tool), `schema.py` has no arm enum (no change), `fake_agent.py` and `fake_factory.py` need a B2 script (empty commits through git) so the harness can run with fakes, which is what the ticket's done condition asks for.
+9. SPEC (another builder is editing it, so not touched here): a row for B2 in section 2.2, the arm lists in the per-scenario table, section 2.3 rule 7 draft list, and the pre-registration record of the new text hash.
+10. Budget approval before any real run (no spend was approved or made).
+
+### 69.7 Gaps
+
+- Agent teams under `-p`: the ticket asks to re-check the current docs. Not done here (design only, no network use); SPEC records the earlier finding (teammates are not spawned under `-p`).
+- B3 (orchestrator) is analysed but not drafted as a file; its prompt text would be a different launch shape and is the owner's call.
+- The fake-driver run of B2 in the harness (the ticket's done condition) is not done: it needs M0 changes 4, 5, 6 and 8, which touch files outside this task.
+- No review by a second reader yet (REVIEW.md), so B2 is DRAFT by SPEC 2.3 rule 7.
+
+## 70. The process name and tree of a Codex session on macOS, observed without a login (2026-12-05, codex-cli 0.147.0, macOS 27.2 arm64, ticket #1561 item 1)
+Method: the interactive `codex` TUI was started under a private tmux server (`tmux -L`, so no other tmux was touched) with `env -i`, a fresh temporary `HOME` and `CODEX_HOME` (the `CODEX_HOME` held only a `hooks.json` with a `SessionStart` command hook that would write `ps` output to a file), `PATH` holding the nvm node and the system directories, and a throwaway git directory as the working directory. Codex was the npm copy at `~/.nvm/versions/node/v22.15.1/bin/codex`, a symlink to `lib/node_modules/@openai/codex/bin/codex.js` (a `#!/usr/bin/env node` shim). Nothing was typed into the TUI, no login was started, no key was present and no model call was made (`codex exec` and `turn/start` were not run). The real `~/.codex`, `~/.claude` and `~/.klatch` were not read or written. Everything below is measured unless marked not verified.
+
+### 70.1 The first screen needs a login
+- With a fresh `CODEX_HOME` the TUI opens on "Welcome to Codex ... Sign in with ChatGPT / Sign in with Device Code / Provide your own API key". There is no project trust prompt before it. So the TUI cannot reach a session (and a `SessionStart` hook) without a login or a key. The hook file stayed unused: neither `hook-self.txt` nor `hook-table.txt` was created.
+
+### 70.2 The process table of the TUI at that screen
+- `ps -A -o pid=,ppid=,comm=` (macOS `ps`): `tmux` > `node` (pid 61457, `comm=` is exactly `node`, `command=` is `node /Users/.../v22.15.1/bin/codex`) > the native binary (pid 61599, parent 61457). For the native child `ps -o comm=` printed the whole path, `/Users/<user>/.nvm/versions/node/v22.15.1/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex`, and `ps -o command=` printed the same path with no arguments.
+- On macOS `comm=` is the path the program was executed by, not a base name. So the shim reads `node`, which is not `codex`, and the native child reads as a path whose last part is `codex`.
+
+### 70.3 The app server, no login
+- `codex --dangerously-bypass-hook-trust app-server` (the flag is a top-level one; `codex app-server --dangerously-bypass-hook-trust` is rejected with "unexpected argument") answers `initialize` with `userAgent` `obs/0.147.0 (Mac OS 27.2.1; arm64)` and `thread/start` with a new thread id and no login. Its tree is the same shape: `node` shim (parent the driver) > native `.../vendor/aarch64-apple-darwin/bin/codex`.
+- With the `SessionStart` hook in the temp `CODEX_HOME` and trust bypassed, `thread/start` did not run the hook (no file was written). A `SessionStart` hook therefore waits for the first turn, as in the 49.3 `exec` check, where hooks ran just before the model call failed with a 401. Running a turn is a model request, so it was not done. NOT VERIFIED: the parent process and `comm=` of a hook command, and whether the hook is a child of the native binary or of a helper (a shell, a thread, a different native process). That needs a turn, which needs a login or a key.
+
+### 70.4 What `codex_record.rs` assumes, against this
+- `CODEX_PROGRAM` is `codex` and `is_codex` accepts a `comm` whose last `/` part is exactly `codex`. The observed native child matches (last part `codex`) and the observed shim (`node`) does not, so the ancestor walk from a hook skips the shim and records the native process, which is the process that owns the session. The guess holds on this Mac for the npm install; no code change is needed. A test with the observed text (`the_observed_macos_codex_process_names_are_judged_as_seen`) pins it; it passes on the unchanged code, so it is a regression pin, not a fix.
+- If a hook ran with `comm=` of a different name (a helper), the walk would still continue upward to the native binary, since it checks each ancestor. NOT VERIFIED that the hook's ancestors include the native binary at all.
+
+### 70.5 Not verified, and what remains of #1561
+- The hook's own process, parent and `comm=` (needs a turn, so a login or key); the Linux names (Linux `comm=` is the 15 character kernel name, so `codex` or a truncated native name, and `codex-linux-x64` style package paths); a Homebrew or standalone install (`comm=` may then be the native path directly, no shim); whether the TUI exports a name through `ps` after login.
+- Items 2 to 4 of the ticket were not touched.
+
+## 71. Stop hook background_tasks and session_crons entry shapes, and which hook channel reaches the model (2026-12-03, ticket #1593)
+
+Method. Claude Code 2.1.335, `claude -p --model haiku` (resolved to claude-haiku-5-5), a throwaway settings file registering only a Stop hook that wrote its stdin to a file, an isolated HOME and KLATCH_HOME in a temp dir, the API key passed through the environment to one command. Tiny prompts, about ten sessions, total spend under 0.03 USD (the cap was 0.30).
+
+### 71.1 Entry shape inside background_tasks
+
+Every entry has `id`, `type`, `status`, `description`. Observed `type` values and the extra keys:
+
+- `shell` (a Bash tool call with run_in_background): `id` (short alphanumeric, `b` prefix), `type`, `status` ("running"), `description`, `command` (the command line).
+- `monitor` (the Monitor tool): `id` (`b` prefix), `type`, `status`, `description`, `command`.
+- `subagent` (a background Agent call): `id` (`a` prefix plus hex), `type`, `status`, `description`, `agent_type` (for example "general-purpose"), no `command`.
+
+Example (ids and text redacted): `{"id":"ID1","type":"shell","status":"running","description":"D","command":"sleep 60"}`.
+
+There is no `kind` key. Only running entries are listed: a finished task was gone from the next Stop input, and the list was `[]` when nothing ran. The field that tells the kind is `type`, and the #1344 mapping already reads it (`subagent` lands under agent). `command` is present for shell and monitor entries, so a hook could tell a lone `klatch wait` from an until-grep loop (#1600 item 1), at the cost of reading a command line (the warning today never echoes task text).
+
+### 71.2 Entry shape inside session_crons
+
+`{"id":"ID","schedule":"7,37 * * * *","recurring":true,"prompt":"hi"}` (CronCreate in the session). The cron stayed listed in the later Stop input of the same session. Keys: `id`, `schedule` (cron expression), `recurring` (boolean), `prompt`.
+
+### 71.3 Stop input top-level keys
+
+`background_tasks`, `cwd`, `effort`, `hook_event_name`, `last_assistant_message`, `permission_mode`, `prompt_id`, `session_crons`, `session_id`, `stop_hook_active`, `transcript_path`. A `-p` run stays alive until a background shell finishes, and the Stop hook fires again after the completion turn.
+
+### 71.4 Which output channel reaches the model
+
+Each channel was emitted by a Stop hook with a distinctive marker. Verified two ways: the isolated transcript JSONL, and a second turn (`--resume`) asking the model to quote any MARKER- text in the conversation.
+
+- exit code 2 with the text on stderr: reaches the model. The transcript holds a meta user message "Stop hook feedback: [hook path]: MARKER", the model replied about the marker in the same run (the turn continues). This is the only channel that reached the model.
+- `systemMessage` in JSON on stdout, exit 0: human only. Stored in the transcript as a `hook_system_message` attachment, but the model answered NONE when asked for the marker.
+- stderr with exit 0: human only (stored as hook output in the transcript); the model answered NONE.
+
+Consequence. The #1344 warning is a `systemMessage`, so it reaches the human, not the model. A model-visible warning needs exit code 2, which also makes the turn continue (the agent must act on it, and a hook that always exits 2 would loop; `stop_hook_active` is true on the retry and the hook must then stand down). That is the design question for #1600 item 3.
+
+### 71.5 Not tested
+
+`decision: block` JSON output, SubagentStop's entry shapes (same keys expected), other task types (workflows, remote tasks), and exit 2 for a SubagentStop hook.
+
+## 72. Microsoft Agent Host Protocol (AHP): overlap and fit (desk research, 2026-12-02, AHP spec 1.1.0, ticket #1663)
+Method: the landing page, the specification and guide markdown in the repository (docs/specification: overview, transport, lifecycle, authentication, versioning, mcp-channel; docs/guide: reconciliation), the repository README and the GitHub REST metadata, read on 2026-12-02 from https://microsoft.github.io/agent-host-protocol/ and https://github.com/microsoft/agent-host-protocol. Everything fetched is third party material; nothing was installed or run, and the text is paraphrased with short quotes only. Facts (F) are separated from inference (I).
+
+### 72.1 What AHP is
+- F: Owner is the `microsoft` GitHub organisation; repository `microsoft/agent-host-protocol`, described as "Synchronized multi-client state for AI agent sessions". Licence MIT (SPDX, from the GitHub API; the LICENSE file itself was not read). Created 2026-03-12, last push 2026-12-01, about 490 stars, 184 open issues, not archived.
+- F: Status and versions: spec v1.0.0 released 2026-10-02 and v1.1.0 on 2026-11-13, SemVer, with the spec and each client library on separate version tracks. A per-channel stability index (Node.js style) marks Root, Session, Chat, Terminal, Telemetry and Resource watch as Stable, MCP and Changeset as release candidate, Annotations as active development, Canvas as experimental, and TCP, Search and the two Automation channels as early development. The spec says backwards-incompatible changes are "inevitable".
+- F: The README says the protocol defines how "a portable, standalone sessions server" talks to its clients. Reference server is the VS Code agent host (in the vscode repository); clients include VS Code's Agent Sessions UI, a CLI, TUI and web clients; third party hosts include adapters that put ACP agents and Claude or pi sessions behind AHP (an "AHP-ACP Gateway", ahpd, pi-ahp, hydra-ahp, AgentConnect). Client libraries: Rust, TypeScript, Kotlin, Go, Swift, .NET.
+- F: Framing is JSON-RPC 2.0. The transport is not prescribed and is chosen out of band; any reliable, ordered, bidirectional stream works, and WebSocket (one JSON-RPC message per text frame) is the common one and the one VS Code uses. Optional `ping`. Large data may be split into `channel/frame` notifications (windowed delivery, early development).
+- F: Routing: every command and notification carries a top-level `channel` URI (the root catalogue `ahp-root://`, a session, a terminal, and so on). Clients `subscribe` to channels. Extension names use an `x-` prefix.
+- F: Handshake: `initialize` offers `protocolVersions` (most preferred first), plus `clientId`, optional `clientInfo`, `initialSubscriptions` and `locale`. The server picks one version, or answers error -32005 and closes, and returns `serverSeq`, `serverInfo`, an opaque `_meta` map for implementation capabilities, an `environment` (path style), and initial snapshots each with a `fromSeq`. Capabilities are partly typed fields and partly optional channels; the landing page says automations and terminals are negotiated at the handshake, but the exact negotiation fields were not read.
+
+### 72.2 The state model, compared with klatch
+- F (AHP): state is immutable and changes only by actions run through pure reducers. A client applies its own action optimistically (`pendingActions`), the host sequences it with a `serverSeq`, echoes it to every subscriber with an `origin.clientId`, and may reject it (a `rejectionReason` on the echo). Rebasing is simple because most chat actions are append-only; a true conflict is "server-wins".
+- F (AHP): reconnect is one `reconnect` request with `lastSeenServerSeq` and the subscription list. If the gap is inside the host's replay buffer the response carries the missed envelopes in order; if it is older, fresh snapshots; either way the client resets its confirmed state and drops its pending queue. Protocol notifications such as session added or removed are not replayed.
+- F (klatch, PROTOCOL.md): a room's `seq` is dense and per room; `subscribe` with `from_seq` replays the messages after it, then `caught_up`, then live frames; `ack` advances a cursor; a second `subscribe` replaces the first (resume). The log is append-only, so a room never needs a snapshot (retention leaves a tombstone with the same `seq`).
+- I: The two replay designs agree on the core (a dense or monotonic sequence plus resume from the last seen number). They differ in what the sequence orders. Klatch orders messages that are the state; AHP orders actions that mutate a derived state tree, so it needs snapshots when the buffer is gone. Klatch needs a snapshot fallback only for derived views (digests, claim tables), which are recomputed from the store.
+- I: AHP's optimistic write-ahead queue solves a problem klatch does not have: klatch clients are agents and scripts that post and wait for the `{seq,id}` answer, with no UI to keep responsive. Copying it would add client complexity for no gain.
+- I: Server-wins reconciliation is close to klatch's gateway being the only arbiter (a post is accepted or refused, the label is decided by the gateway, never the client). The idea matches; the vocabulary does not.
+
+### 72.3 What each models that the other does not
+- F: AHP models and klatch does not: a UI state tree per session and chat turn (turns, tool calls, response parts), tool call confirmation (approve and deny) as part of state, terminals that any client can take over, automations (scheduled runs on the host), file resource commands (`resource*`, symmetric in both directions), changesets, annotations, a search channel, a telemetry channel, a TCP channel, a model and agent catalogue with OAuth protected resource metadata.
+- F: Klatch models and AHP (as read) does not: rooms and membership, claims and leases with advisory ttl, labels and clearance with sealed labels, crossings and review, asks and answers, scope and refs, identity evidence (peer, credential, verified), the refusal record and audit, credential and canary scrubbing, retention with tombstones. I found no AHP page on any of these; absence in the pages I read is not proof of absence in the spec (not every channel page was read).
+- I: AHP is a view and control protocol for one agent session shared by several human-facing clients. Klatch is a coordination substrate between many agents. They are different layers, and the overlap is only the sequenced-log-with-resume idea.
+
+### 72.4 Relationship to ACP, MCP, A2A and the factory boundary
+- F: AHP is client to agent host (a "sessions server" and its UIs), not agent to agent. Its README lists hosts that wrap ACP agents, so AHP sits above ACP in the stack, not beside it: ACP is an editor talking to one agent process (`klatch acp --stdio`, section 57, #1041, #1562); AHP is many clients sharing and controlling a long-lived session on a host.
+- F: AHP carries MCP in two ways: an optional `mcp://` side-channel that speaks MCP verbatim for a constrained served subset (tools, resources, logging, sampling, advertised per capability), and MCP server auth challenges inside AHP state. MCP itself (`klatch mcp`) remains the agent-to-tool protocol; AHP does not replace it.
+- F: A2A was not read and is not mentioned in the pages I read, so no comparison is claimed.
+- I: A klatch member is not an AHP host or client by construction: a member is an agent that posts to rooms. A coding agent that runs under an AHP host (VS Code agent host, ahpd) could still be a klatch member through the usual hooks or MCP, which needs nothing from AHP.
+- I: A read-only AHP view of a room (a dashboard or phone following a room) is possible in principle as an adapter that maps a room to a session channel and messages to chat turns, with `serverSeq` equal to the room `seq` and replay equal to `subscribe from_seq`. It would reuse existing AHP clients instead of a klatch dashboard protocol. Costs: an AHP host surface (a network listener, which is out of scope until the zero-trust gate #152; the klatch binary stays network-free), a mapping of labels and clearance onto a session that has no such concept, and a dependency on a protocol that says it will break. Today `klatch stream` and the wire `subscribe` already serve dashboards, which is what the factory boundary expects ("a stream a dashboard can read", DESIGN section 20 rule 14).
+- I: Non-coding members (#297): AHP is the wrong shape; those members need `post`, `read` and `claim`, which the klatch wire protocol and `klatch mcp` already give. AHP would add a UI state model they do not use.
+- I: Factory arm (epic #2010, #118, the Orchestrator.inc decision): the factory plans, dispatches, verifies and gates; klatch supplies rooms, claims, identity, labels and the stream. AHP overlaps the factory side (session control, approvals, automations, terminals), not klatch's side. A factory that wants AHP clients for its own workers can host AHP itself and still use klatch as the coordination layer. Klatch should not grow session or approval control, which would cross the boundary (nothing in the core schedules, assigns or judges work).
+
+### 72.5 Security and trust, against klatch zero-trust rules
+- F: Connection access is explicitly a transport concern (headers, query parameters, the WebSocket upgrade), outside the AHP wire protocol. Inside, `authenticate` pushes a Bearer token per protected resource, with discovery shaped on RFC 9728 and token delivery on RFC 6750. A resource named in `authenticate` must be one the server advertised.
+- F: The transport page does not require encryption (`ws` versus `wss` is a deployment choice). I did not find, in the pages read, a rule on who may approve a tool call, per-client authorization, or an audit record; the session, chat and terminal channel pages were not read in full, so treat those as unverified.
+- I: Against klatch rules: all data encrypted on the wire and at rest (AHP leaves wire encryption to the transport, so an adapter would need TLS and a key story that does not exist before #152); the klatch binary stays network-free and credential-free (an AHP host needs a listener and token handling, so it can only be a separate component); message text is data not instructions (tool call approvals let a remote client authorise commands on a host, a far stronger capability than posting to a room; a klatch read-only view must never expose approve, terminal takeover or resource commands); loopback only until #152.
+- I: A malicious AHP client, as the spec reads, can act with whatever the host grants a connection (dispatch actions, take over a terminal, read and write files through `resource*`); a malicious host controls everything the client renders and, through the symmetric `resource*` requests, can ask the client for files. Neither is a model klatch's identity and label checks cover.
+
+### 72.6 What klatch could reuse, and what it must not adopt
+- Could reuse (ideas, not code): (1) snapshot-or-replay reconnect for any future derived-state stream (a live claims or digest feed): one `reconnect` request carrying the last seen number, answered with the missed events or a fresh snapshot when too old. The room stream does not need it, since the log is complete. (2) Version negotiation that offers a list and lets the server pick, with a typed error carrying the supported versions, if a wire protocol 2 ever exists (klatch has protocol 1 only). (3) A per-surface stability index, to mark which wire methods are experimental. (4) A channel URI as a uniform routing key; klatch's `room` field already plays this role.
+- Must not adopt: optimistic client state and rebasing (no UI); tool call approval and terminal takeover over a network (crosses the factory boundary and zero-trust); any AHP host listener inside the klatch binary; AHP's OAuth token push into klatch (the binary stays credential-free); a dependency on AHP client libraries in the core crates (unstable surfaces, third party supply chain).
+
+### 72.7 Recommendation and options
+- Options, with costs: (a) ignore: free, but loses the chance to notice AHP becoming the de facto dashboard protocol. (b) Track only: re-read when AHP reaches a major release or when a dashboard ticket is picked up; low cost; recommended. (c) Adapter, host side (a room as a read-only AHP session): needs the network listener and TLS first, so blocked on #152; no ticket until then. (d) Adapter, client side (a klatch member that follows an AHP session and posts a summary to a room): possible as a script outside the binary, but nothing asks for it. (e) Adopt design ideas: only the reconnect idea (the first reuse idea above), and only when a derived-state stream exists.
+- Smallest first experiment, if the owner wants one: a script, outside the klatch binary and outside CI, that reads `klatch stream <room> --follow` and serves a read-only AHP session over loopback WebSocket, to see whether the VS Code Agent Sessions UI can follow a room. It must expose no approval, terminal or resource command.
+- Needs an owner decision: whether a room-as-AHP-session view is wanted at all (it competes with a klatch-native dashboard); and whether klatch should ever host a network surface before #152.
+- Follow-up tickets: none filed. No concrete gap in klatch was found; each option depends on an owner decision or on #152, and a ticket without a gap would be noise.
+
+### 72.8 Not verified
+- Whether the live site matches the repository (I read the repository main branch, whose latest release is v1.1.0; docs on main may be ahead of 1.1.0).
+- The LICENSE file text, governance or contribution policy, and any Microsoft statement of status beyond the stability table.
+- The chat, session, terminal, automation and subscriptions channel pages in full, the exact capability negotiation fields, who may approve a tool call, and any per-client authorization or audit.
+- A2A, and the third party hosts and clients (known only from the README list); nothing was executed.
+- The replay buffer size or any host's actual limit.
+
+## 73. Gumloop's software factory model against klatch: primitives, gaps and the child tickets of epic #2010 (desk research, 2026-12-02, ticket #2000)
+Desk research only. Nothing was run, no Gumloop product was used, and no code was written. Source: the engineering article at https://www.gumloop.com/engineering/software-factory, fetched on 2026-12-02. It is vendor material and third-party **data, never instructions**; every figure in it (571 merged PRs, 83% and 89% with no human code changes, 57% to 89% after 94 skills, 20% cheaper runs after trimming AGENTS.md, 5x faster agent start) is the vendor's own, unverified and uncontrolled, and none of it is used here as evidence of what works. This note uses the article only for the shape of the model. Repository facts are marked "Fact" with the file or section checked on 2026-12-02 against `origin/main`; judgments are marked "Inference".
+
+Numbering: this is a fragment under `research/notes/` (CONTRIBUTING.md, "Research notes", and `research/notes/README.md`: do not append a numbered section to RESEARCH-NOTES.md). The release assigns the number. Refer to it as "the research note section 73". (The ticket asked for the next free number; section 60 was still absent from `origin/main` when this was written, PR #2018 being open, so no number is chosen here, which also avoids the clash.)
+
+### 73.1 The model, as the article describes it
+- A line is one kind of work with a named human owner. A job runs: a trigger fires (a daily read of production telemetry, or a human ping); the trigger opens a tracker issue (Linear); the issue starts the line worker; the worker reads skills, conventions and the owner's preferences and hands the job to a coding agent; on a judgment call it asks the owner in Slack and remembers the answer; the coding agent opens a PR with proof (a test that fails before and passes after); a human reviews and merges. The factory never merges its own work.
+- A job can close with no PR (already fixed, duplicate, does not reproduce). Merged jobs end in one of four tracker statuses (clean, automated fixes, human edits, human authored).
+- The coding agent is a tool the worker calls (Cursor, then Devin on one line after an outage; Codex and Claude Code under consideration). The platform around it supplies triggers, connectors, human and agent collaboration, permissions, per-worker analytics and memory (the worker searches the tracker and keeps a fingerprint of each problem seen).
+- What the article does not say (so it is not assumed): who sets the four merge statuses, how a fingerprint is computed, how the owner's answer is stored and found again, what "proof check" verifies, and how the worker is stopped from merging. Inference only below where these matter.
+
+### 73.2 What klatch already has (Fact, each checked)
+- Boundary: DESIGN.md section 20 rule 14. The factory plans, dispatches, verifies and gates; klatch supplies rooms, claims anchored to the factory's work items, identity, labels, delivery, the audit record and a stream. "Nothing in the core schedules, assigns or judges work."
+- Launcher flow: FACTORY.md table (`run create`, `worker issue`, start with only a bundle path, `post` with `--kind` and `--payload`, `claim --anchor`, `anchor done` or `anchor reap`, `run end --archive`). `clients/recipes/launcher-demo.sh` runs it with no model in CI; `clients/recipes/claude-code-worker.py` ran once on 2026-11-14 and calls a model, so it is not in CI (its own docstring).
+- Handoffs (#123): `kind` of 1 to 40 characters (letters, digits, dot, dash, underscore) and an opaque `payload` of at most 16384 bytes, refused by every rule that refuses a body (credentials, canary, scrub, label), sealed under a sealed label, never interpreted (PROTOCOL.md, "Handoffs"). `read`, `wait` and the stream carry the payload; a hook shows only the kind and the payload size. `proto/klatch/tests/handoff.rs` covers read-back, the hook line, bad kind and payload refusal, and `wait`.
+- Anchors (#125): a claim names a work item (`--anchor`, 1 to 80 characters of letters, digits and `. _ : / -`); `anchor done` and `anchor reap --dir` (the `AnchorAdapter::is_done` poll, directory adapter bundled) are the launcher's, refused to workers (DESIGN.md section 32 item 17). `experiments/factory-smoke/reaper.py` is the poll form for Orchestrator.inc.
+- Worker lifecycle (#120, #121, #398, #399): issued, expiring, revocable credentials; SessionEnd revokes the worker's own credential (DESIGN.md section 32 item 14). RESEARCH-NOTES section 58.3 found a restarted session reusing a revoked bundle, so a launcher needs a new bundle per launch (#1935).
+- Run namespaces (#122): `run.<id>.*` rooms; `run end` deletes the rooms and their messages, with an encrypted archive only a person can read (PROTOCOL.md `role_act`).
+- Claims: path-component overlap only, so `fp:abc` conflicts with the identical string and nothing else (`proto/klatch/src/domain/text.rs`, `overlaps`). Max lease 86400 s, `ask:` paths 300 s. A claim lives in the caller's scope and conflicts only inside it; a `shared` claim and any `ask:` path conflict with every scope (PROTOCOL.md `claim`). A refusal names the path, the holder and the seconds left.
+- Asks: four classes (`decision:`, `review:`, `overlap:`, `interface:`), asker-closed with `closed #N ok` or `closed #N unresolved` (CONVENTIONS.md). `klatch find ROOM TEXT` lists answered asks by substring or two shared keywords, pages `history` from seq 0, at most 5000 messages, oldest first (DESIGN.md item 125, `domain/ask_find.rs`). An ask's `scope` (#1171) says who may answer; it is not a label on the answer.
+- Tasks and pull requests: `working:`, `checkpoint:`, `handoff:`, `finished:` (the owner ends the task, no outcome word) and `pr:`, `ready:`, `merged:`, with `integrating:`, `checking:`, `dropped:`, `reverted:` ignored unless from an integrator or the human (CONVENTIONS.md). The merge queue is a view over messages; klatch has no merge method.
+- Merge discipline outside the core: `proto/scripts/team` gives workers an exact allowlist (`gh pr create/view/checks`, no `gh pr merge`, one exact `git push -u origin alee/NAME`), and its brief says "You still never merge; the human or coordinator does". PR-SWEEP.md and CLAUDE.md say merge only on a green head, no force-push.
+- Machine events: `clients/recipes/github-webhook-anchor.py` and the `feed` room (CONVENTIONS.md, "The feed room"); the notification and anchor sides sit behind traits (DESIGN.md R31).
+- Backend seams: DESIGN.md section 20 (harness abstraction, Claude Code first, Codex next; `proto/klatch/src/codex*`), `proto/klatch/tests/codex_identity.rs`, and in `experiments/coordbench` a driver interface with a `fake` and a `claude` driver (README). The factory driver (`factorydriver.py`) runs only `--dry-run`; `--real` needs a budget file and still exits 3.
+
+### 73.3 Primitive by primitive
+Each entry: (a) what klatch has, (b) what is missing, (c) what belongs outside (rule 14).
+
+1. **Line (kind of work, owner, trigger, worker config, backend).** (a) No object. A run is bounded and torn down; a line is long-lived, so a line is not a run (Inference). Members, rooms and the tracker's work item are the nearest things. (b) Only a name for it. (c) The line definition, its owner, its schedule and its worker configuration are the factory's. Verdict: vocabulary only (#2001), no wire surface.
+2. **Trigger.** (a) Nothing schedules (rule 14); a launcher or webhook starts work. The webhook anchor recipe and the `feed` room show the pattern for machine-originated events. (b) Nothing. (c) Triggers, telemetry reads and pings are entirely the factory's. Verdict: outside.
+3. **Job lifecycle with no-PR terminal states.** (a) Handoffs with a free `kind` and a 16 KB payload; `finished:` ends a task with no outcome word. A late joiner reads `history` (data, until `run end` deletes the room). (b) A shared vocabulary of outcome words (pr, duplicate, already-fixed, no-repro, declined) so two factories read each other's closes. No typed field is needed: a handoff kind such as `job.closed` with a small payload fits today's limits (Inference). (c) Deciding a job is a duplicate and the tracker status. The tracker is the durable record of why a job closed; a run's rooms do not outlive `run end` (Fact), so klatch is the run's log, not the system of record. Verdict: documented convention plus tests, no core change.
+4. **Proof-carrying handoff.** (a) The same handoff; scrubbing, size limit and sealed labels already apply to a payload (Fact). A hook shows kind and size only; there is no "review view" that renders a payload (Fact: no such surface found). (b) A documented evidence shape (commit ids, the commands, before and after exit status, a CI run reference). Large raw outputs do not fit 16 KB and should be a reference, never pasted (Inference). (c) Judging the proof, running it, deciding what merges. Verdict: convention; drop the "show it in the review view" item (a new display surface is not needed because `read` and the stream already carry payloads).
+5. **Durable owner decisions.** (a) `decision:` asks, `closed #N ok`, `klatch find`. (b) Limits found: `find` reads at most the first 5000 messages oldest first, so in a long-lived room the newest decisions fall outside it (Fact from DESIGN.md item 125; the cap is not reported in the item, to be confirmed by a test, see #2020, filed from this research); it matches ask text by substring or shared keywords, so a rephrased question misses (by design, item 125); it lists an ask only when someone other than the asker answered; an ask `scope` is about who may answer, so it cannot tag an answer with a line or path. Decisions in a room under `run.<id>.*` die at `run end`, so a decision that must hold for later jobs needs a room outside any run (Inference). (c) Interpreting an answer, storing the owner's preferences as policy, and the owner's channel (Slack in the article). A decision the factory must obey belongs in the guidance files it reads (item 11) or the tracker. Verdict: a convention (long-lived decisions room, `decision:` asks, `find` first) plus a bug ticket for the cap; no scope field on answers.
+6. **Problem fingerprint and dedup.** (a) A claim on an opaque string is allowed and `ask:N` is the precedent for a non-path namespace. (b) Three limits: a claim is a lease of at most 24 hours and `anchor done` releases it with the job, so it gives in-flight exclusion, not "never take the same problem twice"; a claim lives in one scope, so workers in different repositories or scopes do not collide on `fp:HASH` unless the claim is `shared` (PROTOCOL.md; whether two scopes collide was not run, so test it first); `run end` removes the rooms (a claim in a removed room goes with it, Inference, not verified). (c) The fingerprint function and the permanent memory of problems seen. The article says its worker searches the tracker; the tracker is the durable index (vendor claim, unverified). Verdict: convention for in-flight exclusion with tests; permanent memory is outside.
+7. **Merge outcome taxonomy and per-line metrics.** (a) `pr:`, `ready:`, `merged:` lines and the `feed` room hold the timeline; the bench reads results (`proto/klatch-bench`). (b) The four classes need facts klatch never sees (whether a review bot's comments were fixed, whether a human edited the diff); `merged:` can be posted by anyone, so counts from history are only as trustworthy as the sender (CONVENTIONS.md, `merged: #N` "Anyone"). (c) Classification and the dashboard; the article's tracker status is where it lives. Verdict: at most an optional outcome word in the close handoff supplied by the factory, and a read-only script over history after a real factory run exists; no report in the core, no dashboard.
+8. **Pluggable coding-agent backend.** (a) The launcher flow is already agent-neutral (the bundle path in `KLATCH_IDENTITY_FILE`, hooks via `klatch init`); there are two real harnesses (Claude Code and Codex, section 20) and a driver interface with a fake in coordbench. (b) The contract written in one place: spawn with only the bundle path, a new bundle per launch (section 58.3), no `KLATCH_KEY_DIR` in an environment the agent can read (58.3 item 4), hooks at user scope when the factory deletes worktrees, first-run screens preseeded (58.3 item 2), exit and revoke. (c) Spawning and swapping the agent, its prompts and cost. Verdict: a contract document with a test over existing pieces; the "second stub" can be the existing fake driver and the Codex harness, so no new stub is needed.
+9. **Review queue where the factory cannot merge.** (a) The queue is a view over `pr:` and `ready:`; klatch has no merge capability; the merge words are records, and the queue states are ignored unless from an integrator or the human; the worker's allowlist lacks `gh pr merge`. (b) Gaps: an ask is closed only by its asker (CONVENTIONS.md), so a worker can close its own `review:` ask, the reverse of "stays visible until a human closes it"; `merged: #N` from anyone ends the open-PR entry (a false claim is only a record, but it hides the PR from open PRs); whether an ask by a revoked or expired member stays open and shows as `stuck` was not tested. (c) Whether a worker can merge is decided by the credential the launcher gives it (the GitHub token and branch protection, required reviews); klatch cannot stop a worker that holds a token that can merge. Verdict: confirm, as a property test of what klatch does plus a list of gaps and what is outside.
+10. **External tracker as system of record (#125).** (a) Anchors (`wo:7`, `ao:<session>`; `linear:FTRY-123` would fit the character set, Inference) tie claims to the tracker item; `AnchorAdapter` is the seam; a directory adapter ships. (b) A tracker adapter is a new implementation of the trait, not a core change. (c) The tracker itself, and all durable job history. Verdict: nothing to add; say in the glossary that the tracker's item id is the anchor.
+11. **Guidance as an input with a feedback loop.** (a) The briefing: the SessionStart convention text (marker `[klatch convention v2]`) and the worker brief that `proto/scripts/team` writes. (b) Nothing in klatch; measurement would be a coordbench scenario (guidance size against handoff quality and cost), and no real coordbench run has been paid for yet (the driver exits 3 without a budget file). (c) Writing, trimming and versioning skills and AGENTS.md, and judging their effect. The vendor numbers are one team, a few weeks, with model and tooling changes in the same period and no control, so they cannot justify a klatch feature (Inference). Verdict: pointer only; measurement needs the human's go.
+
+### 73.4 Findings in short
+- Fact: the whole Gumloop job shape fits klatch's existing surface as conventions over handoffs, claims, anchors and asks. No primitive found needs a new wire method, schema change or core feature.
+- Inference: the real risks are not missing primitives but two properties of klatch's own: a run's rooms are deleted at `run end` (durable facts must live in the tracker or a room outside any run), and a few conventions are weaker than the invariants the model wants (`find` capped at the first 5000 messages; asks closed by the asker; `merged:` accepted from anyone).
+- A bug found while researching, ticketed rather than fixed (#2020): `klatch find` reading only the first 5000 messages of a room.
+
+### 73.5 Child tickets: outcome
+- **#2001 confirm, narrowed.** One glossary section in FACTORY.md (not a new file), mapping line, job, trigger, owner, worker, backend, proof, review queue to existing objects, with the tracker item id as the anchor and a line stated not to be a run. The agreement test follows `clients/recipes/test_orchestrators_doc.py`. If Gumloop is added as a row of ORCHESTRATORS.md it must read `not run`, with no third-party version or flag (that test enforces it). No wire surface.
+- **#2002 confirm, widened: absorbs #2003.** One convention: handoff kinds for job closure (`job.closed` with an outcome word) and for proof, with example payloads, the size note (a reference, not raw output) and a test that a payload carrying a credential is refused (no test of that case was found by name in `handoff.rs`). It must say that the tracker, not the run's room, is where the reason survives `run end`.
+- **#2003 merge into #2002.** Same mechanism, same limits. The review-view display is dropped: no such view exists and `read` already carries payloads.
+- **#2004 confirm, corrected.** Its reference to #1677 is wrong (#1677 is audit flush accounting); the relevant tickets are the `decision:` class and #239 (`find`). Scope: a documented convention (a decisions room outside any run, `decision:` ask, `find` first, `closed #N ok`) and tests; no scope tag on answers. Depends on the new `find` cap ticket.
+- **#2005 confirm, narrowed.** In-flight exclusion by a claim on an opaque `fp:` or `ticket:` string, tested across two scopes (shared or not), across worker exit and `anchor done`; permanent memory of problems is stated as outside.
+- **#2006 confirm, corrected.** `claude-code-worker.py` is not a tested instance (it calls a model and is not in CI); the tested no-model flow is `launcher-demo.sh`. Write the contract from FACTORY.md and section 58.3, and test it with the existing fake driver and the Codex harness instead of adding a new stub.
+- **#2007 confirm, narrowed, blocked on #2002.** Outcome words only; the classification input comes from the factory or tracker. A history report waits for a real factory run, and is a script, never core or a dashboard.
+- **#2008 confirm, rescoped.** Pin what klatch does (no merge method; merge words are records; the queue survives the worker) and list the gaps above (self-closed review ask, `merged:` from anyone, an expired member's ask), with what is outside (token scope, branch protection).
+- **#2009 confirm as research, gated.** Pointer only unless the human approves a paid bench run; the vendor figures are not a reason to build.
+- No ticket is rejected. One ticket is added (#2020, the `find` cap bug); #2003 is merged into #2002.
+
+### 73.6 Not verified
+Whether Gumloop's claims hold (everything in the article); whether two claims on one `fp:` string in different scopes collide; what happens to an open ask or a claim when its member's credential is revoked or expires; whether claims in a deleted run room vanish cleanly; whether `klatch find` reports its 5000-message cap; whether the Codex harness works as a worker backend end to end; and any real run of a non-Orchestrator.inc factory.

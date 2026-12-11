@@ -1,2 +1,0 @@
-- `klatch admin restore` now refuses, changing nothing, while any other connection has the store open (a server, an MCP server, a `klatch wait`, a worker), even an idle one. Before, it swapped the file under them: their later writes were lost and the `rooms.db.before-restore` copy could lack the latest commits (#2362). Stop them and run the restore again.
-- `klatch admin restore` also refuses when there is no store but a non-empty `-wal` or `-journal` file of one is left where it was, instead of putting the backup beside it (#2362).

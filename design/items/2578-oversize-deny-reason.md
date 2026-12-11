@@ -1,3 +1,0 @@
-A deny reason is bounded like a post, and refused rather than cut (#2578; no schema or wire change; 2026-12-09).
-
-The reason is held whole in the review queue row and in the audit detail, so an unbounded one made the audit listing unreadable. It is checked against `MAX_DENY_REASON_BYTES` (1,024 bytes, #2674; it began as `MAX_POST_BYTES`, the limit a redaction keeps, #2522), counted in bytes. The reviewer verdict is an invalid request with a fixed text that never echoes the reason, and the item stays waiting; any judge that returns one defers in the drain, and `record` itself refuses it, so no path stores one. The verdict and the audit row stay one atomic write. The hosted judge keeps cutting its own reason to 200 characters. The owner chose the 1,024 byte limit (#2674).

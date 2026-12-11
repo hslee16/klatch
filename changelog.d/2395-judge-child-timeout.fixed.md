@@ -1,1 +1,0 @@
-- The hosted judge's child supervision now keeps one deadline: stdin is written on its own thread, the output reads wait only until the deadline (a process the child started that holds a pipe open no longer stalls `klatch judge run`), and each stream keeps at most 8 MiB (#2395).

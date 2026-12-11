@@ -1,1 +1,0 @@
-- `klatch find` now reads the newest 5000 messages of a room instead of the oldest 5000, so recent answered asks in a long-lived room are found, and it says on stderr when older messages were not searched (#2020).

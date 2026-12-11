@@ -1,1 +1,0 @@
-- coordbench: `m0_plan.py` prints the M0 runbook (ordered commands, per-command cost and caps, approval file template) and `m0_rehearsal.py` runs the whole M0 plan with fake agents and checks the 290 runs and 19 Holm tests; neither spends money or reads a key (#1380).

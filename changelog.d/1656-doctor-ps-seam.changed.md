@@ -1,1 +1,0 @@
-- `klatch doctor` reports a missing `ps` through a seam its test drives: a doctor that stops checking the process table now fails a behaviour test, not a source pin (#1656).

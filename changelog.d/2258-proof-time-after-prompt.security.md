@@ -1,1 +1,0 @@
-- The admin proof failure limit now takes its time after the prompt returns, so a prompt held open does not stamp its attempt (and its audit row) in the past and shorten the wait that follows (#2258).

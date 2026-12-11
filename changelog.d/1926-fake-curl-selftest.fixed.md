@@ -1,1 +1,0 @@
-- install.sh test: the fake curl is pinned by a self-test that runs it with each bad call (missing option, unknown option, extra url, foreign url, missing file) and asserts it refuses (#1926).

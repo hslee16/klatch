@@ -1,1 +1,0 @@
-- The credential scanner now refuses `$name` as a password in a URL or a command when the name mixes upper case, lower case and a digit, such as `postgres://app:$tr0ngPass9@host` (#2351, owner decision 2026-12-08). A template such as `$dbPass2` is refused there too; write `${dbPass2}`. Every other `$name` is still a reference, and nothing changes after a label.

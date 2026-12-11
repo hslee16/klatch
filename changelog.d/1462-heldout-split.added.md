@@ -1,1 +1,0 @@
-- coordbench: held-out scenario scaffold and loader (#1462): `run.py --heldout NAME` runs only in a `release-<version>` suite, refuses retired scenarios and tuning runs of held-out ones, and records the seed and a `heldout` flag; SPEC section 16 gives the dev and held-out split, the retirement rule and what a held-out result may claim. No held-out scenario is written yet.

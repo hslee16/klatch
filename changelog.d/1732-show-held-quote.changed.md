@@ -1,1 +1,0 @@
-- `klatch review next` shows the words the injection rule held, as `quoted data: "..."` on the item's reason line beside `screen:injection` (one line, escaped, capped at 240 characters, never a credential). What the screen holds and denies is unchanged, and there is still no quote-aware exemption (#1732).

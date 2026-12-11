@@ -1,1 +1,0 @@
-- gh-watch writes `required checks green on PR #N at SHA (K required)` once per PR head when every check in `required-checks.txt` passed, and the same event as a feed line (#1337). `integrator-shadow.py run --require-green` merges a queued PR in the dry run only after that line.

@@ -1,1 +1,0 @@
-- Internal cleanup of the rules screen: the matching copy (fold), the scrub floor's reading (`FloorText`), the rules judge's scrub match with its reversed hold, and the outward checks (internal hosts, private addresses, confidentiality phrases) each moved to a module of their own with smaller functions, no behaviour change.

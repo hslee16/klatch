@@ -1,1 +1,0 @@
-- On macOS, the typed confirmation (an echoed prompt) no longer hangs when 1024 bytes or more are typed or pasted: Enter was dropped by the terminal. The line is now edited and shown by klatch itself (control bytes show as ^X, other non-text bytes as ?), and a line over the limit is refused, as on Linux (#2599).

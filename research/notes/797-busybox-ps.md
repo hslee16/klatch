@@ -1,7 +1,0 @@
-BusyBox ps (2026-12-03, `alpine:latest`, BusyBox v1.37.0, Docker container, ticket #797 item 4)
-
-`ps` was run inside the container; no Claude Code was involved, only the `ps` options klatch uses.
-- `ps -A -o pid=,ppid=,state=,time=` failed: `ps: bad -o argument 'state', supported arguments: user,group,comm,args,pid,ppid,pgid,etime,nice,rgroup,ruser,time,tty,vsz,sid,stat,rss`. The same for `lstart` (`bad -o argument 'lstart'`), so the table the harness reads (`ps -A -o pid=,ppid=,lstart=,comm=`) cannot be read.
-- `-p` is not an option (`ps: unrecognized option: p`, usage `ps [-o COL1,COL2=HEADER] [-T]`), so the per-pid forms (`ps -o comm= -p PID`, `ps -o etime= -p PID`) fail too.
-- What does work: `ps -A -o pid=,ppid=,comm=` (BusyBox lists every process whatever the flags) and `-o pid=,ppid=,time=,etime=` (`0:00` and `0:01` shapes).
-- What this means for klatch: BusyBox `ps` exits non-zero, `run_ps` returns `None` for a non-zero exit, and a table that could not be read is Unknown, never Gone (#525). So on an Alpine or BusyBox-only host session discovery and the liveness probe say unknown and leave claims alone: safe, but the process-tree verified harness does not work there until the host has procps. Not changed: supporting BusyBox would mean reading `/proc` for the table, which is a design choice, not a bug fix. Still not observed: a native-installer copy of Claude Code (item 2), WSL and x86_64.

@@ -1,1 +1,0 @@
-- `klatch consent stop-warn on` (and the other consent switches) on a settings file with no klatch PostToolUse hook now refuses with a line naming the missing hook and changes nothing, instead of reporting success after installing nothing (#1600). `klatch init` is unchanged: it adds the hooks first.

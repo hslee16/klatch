@@ -1,1 +1,0 @@
-- TypeScript client over HTTP: a post that fails now fails only the request it carried, even while other calls wait. A failed `ack` no longer makes the next request throw although that request was accepted; it raises a process warning named `KlatchAckWarning` instead (#2415).

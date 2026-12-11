@@ -1,1 +1,0 @@
-- The scrub floor and the digit rules now fold every character whose NFKC form is only digits (circled 10 to 50, U+2469 to U+2473, U+3251 to U+325F, U+32B1 to U+32BF) to those digits, so a private term with digits cannot be hidden with them; the owner decided this, which reverses the #1852 choice to leave circled ten and up unfolded (#2656).

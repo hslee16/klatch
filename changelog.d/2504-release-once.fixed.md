@@ -1,1 +1,0 @@
-- A crossing is released once (#2504). A reviewer's verdict and `klatch judge run` at the same time could both post it, and a process that died between the post and its record posted it again. The post, the mark and the audit row are now one write transaction. For authors of other stores: one with `Feature::Reviews` must support `PolicyStore::atomically`.

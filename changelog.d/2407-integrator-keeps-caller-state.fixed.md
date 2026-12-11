@@ -1,1 +1,0 @@
-- The integrator script no longer deletes a state directory you supply through `INTEGRATOR_STATE`: it removes only a temp directory it made itself, and `--dry-run` always uses its own temp directory and leaves yours untouched.

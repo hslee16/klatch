@@ -1,1 +1,0 @@
-- coordbench: a real agent session gets its prompt on stdin, not in argv, so `ps -ww` no longer shows another agent's prompt or the paths it names (#1532). The environment and the settings path are unchanged.

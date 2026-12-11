@@ -1,1 +1,0 @@
-- Design note (no code change): five Linux key custody candidates were measured in a container for holding the admin key against a same-user process without a daemon; none of the same-user-reachable ones (kernel keyring, Secret Service, unauthenticated TPM blob) stopped it, and only a separate-uid helper did (#2199).

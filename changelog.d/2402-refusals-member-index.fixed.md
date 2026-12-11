@@ -1,1 +1,0 @@
-- The refusals table now has an index on member and time (store schema 51, `migrate_v50`, additive and idempotent), so the circuit breaker and the refusal throttle no longer scan the whole table on every refusal. The throttled refusal write also clips its text like the plain one.

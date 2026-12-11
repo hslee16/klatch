@@ -1,1 +1,0 @@
-- `ack` (the wire acknowledgement frame) now passes the same checks as `head`: the administrative stops (removed member, pause, breaker), the run check, the direct-message pair and the clearance. A refused one is recorded, answers a refusal frame and writes no member row (#2341).

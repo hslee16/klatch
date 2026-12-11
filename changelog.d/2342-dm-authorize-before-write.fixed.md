@@ -1,1 +1,0 @@
-- A refused `klatch dm` no longer leaves the direct-message record behind (#2342): the pair record and the first post are one transaction, so a dm refused by a stop, role, credential, label or rate rule adds no `dm:` row, and cannot suppress the move-to-dm nudge or the long-exchange event for that pair.

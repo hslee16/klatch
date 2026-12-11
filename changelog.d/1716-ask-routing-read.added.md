@@ -1,1 +1,0 @@
-- `klatch admin room-ask-routing ROOM` with no value reads the ask routing switch of one room back (on or off) and changes nothing. It is a guarded admin read like `rate-limit --list`: the human only, not a floor, no audit row (#1716).

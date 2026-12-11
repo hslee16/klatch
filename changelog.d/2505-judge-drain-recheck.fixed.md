@@ -1,1 +1,0 @@
-- The judge drain checks that an item still waits just before showing it to the judge, so an item a reviewer decided after its page was loaded is counted as skipped and its text is no longer sent to a hosted judge (#2505).

@@ -1,1 +1,0 @@
-- A crossing release waits out the target room's burst limit and stays due; an identical repeat is still released, because judges that redact to a placeholder make identical bodies normal (#2527).

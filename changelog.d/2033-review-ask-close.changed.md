@@ -1,1 +1,0 @@
-- An ask of class `review:` is now ended by `closed #N` (also `ok` and `unresolved`) only from a member other than its asker; the asker's own close leaves it open and prints a note, so a worker cannot empty the review queue by closing its own review ask. Other classes keep asker-closes (#2033).

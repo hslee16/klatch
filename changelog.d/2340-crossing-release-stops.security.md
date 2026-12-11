@@ -1,2 +1,0 @@
-- A crossing is now released only if its requester may still post in the target room: a closed, paused or tripwire-paused room, a removed or breaker-stopped requester, a lost clearance or role, or a requester no longer a member blocks that crossing for good (category `stopped`) and no member row is put back (#2340).
-- A canary in the text of a crossing being released pauses the target room only when the requester could still post there (#2340).

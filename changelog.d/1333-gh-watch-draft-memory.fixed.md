@@ -1,1 +1,0 @@
-- The GitHub watcher receiver now remembers which pull requests are drafts across a restart: it keeps them in `drafts.json` in its out dir (atomic write, mode 0600) and tolerates a missing or corrupt file (#1333).

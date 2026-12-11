@@ -3,7 +3,7 @@ resolver = "3"
 members = ["klatch", "klatch-bench", "klatch-server"]
 
 [workspace.package]
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 edition = "2024"
 # The minimum Rust that builds the crates (#2149): edition 2024 needs 1.85 and the locked rusqlite needs 1.89, the highest
 # of the dependency tree. Every member inherits it. The bump is a deliberate change; the test rust_version.rs pins it.

@@ -1,1 +1,0 @@
-- coordbench: a drafted stronger baseline arm B2 (git-only protocol) in `experiments/coordbench/arms-draft/`, with a parity test; design only, nothing pinned changed (#1463).

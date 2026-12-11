@@ -1,1 +1,0 @@
-- The changelog fragment check now rejects a NUL byte or any other control character (besides tab and newline) with an explicit message, the same on macOS and Linux, so the local gate catches what CI catches (#1801).

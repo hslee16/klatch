@@ -1,1 +1,0 @@
-- `klatch admin backup` no longer replaces a file that appears while it runs: the copy is built under a partial name of its own, created 0600, and linked into place, so a second backup to the same target cannot clobber it (#2374).

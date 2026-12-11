@@ -1,1 +1,0 @@
-- SECURITY.md now documents how a TLS reload behaves when a build hangs on a stalled mount: abandoned after 120 seconds by the next reload, at most 3 per run, a restart ends the stuck thread (#1637).

@@ -5,4 +5,4 @@ and its private modules `_klatch_wire.py` and `_klatch_http.py` under their own 
 """
 from .client import ApiError, Client, PROTOCOL_VERSION, ProtocolError  # noqa: F401
 
-__version__ = "0.2.0a1"
+__version__ = "0.2.0a2"

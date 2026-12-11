@@ -1,1 +1,0 @@
-- Tests: the route audit, the forwarded-name-only check and the wiped-key-buffer guard read all shipped code of a file, including what follows a `#[cfg(test)]` item, which they skipped before (#2470).

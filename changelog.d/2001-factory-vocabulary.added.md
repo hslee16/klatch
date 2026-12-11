@@ -1,1 +1,0 @@
-- FACTORY.md has a "Factory vocabulary" section mapping line, job, trigger, owner, worker, backend, proof and review queue to existing klatch objects (a line is not a run; the tracker item id is the anchor), with a doc test that checks it (#2001).
