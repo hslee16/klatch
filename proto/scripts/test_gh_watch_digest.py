@@ -154,6 +154,33 @@ class DigestTests(unittest.TestCase):
             self.assertNotRegex(text, r"[\x00-\x1f\x7f‮ ]")
             self.assertLessEqual(len(text), 400)
 
+    def test_a_failing_workflow_from_a_fork_main_is_not_main_red(self):
+        # #2751: a fork PR made from the fork's own `main` carries our default branch name
+        p = workflow_run("failure", "main")
+        p["workflow_run"]["head_repository"] = {"full_name": "mallory/klatch"}
+        self.assertEqual(self.d("workflow_run", p), [])
+        p["workflow_run"]["head_repository"] = {"full_name": "hslee16/klatch"}
+        (sev, text), = self.d("workflow_run", p)
+        self.assertEqual(sev, "ALERT")
+        self.assertIn("main is red", text)
+
+    def test_a_failing_check_on_a_fork_pr_from_main_is_a_pr_line(self):
+        p = check_run("failure", "main", prs=[7])
+        p["repository"] = dict(p["repository"], id=1)
+        p["check_run"]["pull_requests"][0]["head"] = {"repo": {"id": 2}}
+        (sev, text), = self.d("check_run", p)
+        self.assertEqual(sev, "ALERT")
+        self.assertIn("on PR #7", text)
+        self.assertNotIn("main is red", text)
+
+    def test_a_passing_check_on_a_fork_pr_from_main_completes_the_green_line(self):
+        state = ghw.State()
+        state.required = frozenset({"test"})
+        p = check_run("success", "main", prs=[7])
+        p["check_run"]["check_suite"]["head_repository"] = {"full_name": "mallory/klatch"}
+        (sev, text), = self.d("check_run", p, state)
+        self.assertEqual((sev, text), ("INFO", "required checks green on PR #7 at %s (1 required)" % SHA[:7]))
+
     def test_garbage_payload_does_not_raise(self):
         self.assertEqual(self.d("pull_request", {"action": "opened"}), [])
         self.assertEqual(self.d("push", "not a dict"), [])

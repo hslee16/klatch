@@ -130,7 +130,7 @@ def _run_items(event, payload, state, clean):
     if not _failed_completion(obj, payload.get("action")):
         return []
     name = state.check_label(clean(obj.get("name")))
-    if _head_branch(event, obj) == _default_branch(payload) and _own_head(obj, payload):
+    if _head_branch(event, obj) == _default_branch(payload) and state.own_head(obj, payload):
         return _main_red_items(event, obj, name)
     return _pr_check_items(obj, state, name)
 
@@ -141,29 +141,6 @@ def _events(event, payload, state, clean):
     if event in ("check_run", "workflow_run"):
         return _run_items(event, payload, state, clean) + _green_items(state)
     return []
-
-
-def _own_head(obj, payload):
-    """False when the payload says the commit comes from another repository: a failing check on a fork PR made from the
-    fork's own `main` is not main red. Compares what the payload carries (`head_repository` of a workflow run, the head
-    repository of each pull request a check names, by full name or id) with the repository itself. A check_run that
-    names no head repository and no pull request cannot be told apart; that is a known limit (PR-SWEEP.md)."""
-    repo = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
-    heads = [obj.get("head_repository"), _get(obj, "check_suite", "head_repository")]
-    for item in _list(obj.get("pull_requests")):
-        heads.append(_get(item, "head", "repo"))
-    return not any(_differs(head, repo) for head in heads)
-
-
-def _differs(head, repo):
-    """True when `head` is a repository mapping that names a different repository than `repo`."""
-    return isinstance(head, dict) and any(_field_differs(head, repo, field) for field in ("full_name", "id"))
-
-
-def _field_differs(head, repo, field):
-    """True when both mappings carry `field` and the values differ."""
-    mine, theirs = head.get(field), repo.get(field)
-    return mine is not None and theirs is not None and mine != theirs
 
 
 def _is_kept(key):

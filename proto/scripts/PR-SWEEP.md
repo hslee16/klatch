@@ -156,7 +156,7 @@ Add `--feed-room feed` (needs `--klatch-bin`; `gh-watch serve` passes it on) and
 - **Refused at start:** `--feed-room` without `--klatch-bin` or with any name other than `feed` (only that room starts muted), or `--feed-rate` outside 1 to 600.
 - **A refused post:** if `klatch post` fails (a label, a revoked credential), the log gets one fixed `INFO feed post failed` line per window and the event is not remembered, so a later event that produces the same line tries it again. The opened, ready and merged lines come from one event each and are not retried.
 - **The green line is kept (#2542):** the digest produces `PR #N checks green at SHA` only once per PR and head, so when that post fails or the rate cap drops it the feed holds it and offers it again with the next accepted webhook of any kind, after that event's own lines and within the same cap. Retries stop at the first failure (one failed try per event). It waits while a required check on that head has since failed, and is posted when the head is green again. At most 32 lines are held, oldest dropped first, in memory only: a receiver restart loses them, and with no further webhook nothing is retried. `gh-watch.log` still gets its green line once.
-- **Known limits:** a failing `check_run` that names no head repository and no pull request cannot be told from a fork PR's check on the fork's own `main` (a `workflow_run` and a `check_run` that names its pull requests are compared with this repository). `--feed-room` is not accepted by `gh-watch-supervise` or `install-launchd`, so a feed started by hand goes off after a supervised restart (ticket filed).
+- **Known limits:** a failing `check_run` that names no head repository and no pull request cannot be told from a fork PR's check on the fork's own `main` (a `workflow_run` and a `check_run` that names its pull requests are compared with this repository, by the one rule the digest and the feed share). `--feed-room` is not accepted by `gh-watch-supervise` or `install-launchd`, so a feed started by hand goes off after a supervised restart (ticket filed).
 
 ### The watcher restart rule (#1342)
 
@@ -204,7 +204,7 @@ Each line of `gh-watch.log` is `TIME SEVERITY text`, written and flushed one lin
 |---|---|
 | `pull_request` opened, reopened, ready_for_review, synchronize, closed (merged or not) | INFO |
 | `pull_request` with `mergeable_state` `dirty` on an open PR | ALERT: the PR conflicts with its base |
-| `check_run` or `workflow_run` completed `failure`, `timed_out` or `startup_failure` on the default branch | ALERT: main is red |
+| `check_run` or `workflow_run` completed `failure`, `timed_out` or `startup_failure` on the default branch of this repository (a fork's own `main` is not it) | ALERT: main is red |
 | the same on a branch with an open pull request that was not last seen as a draft | ALERT: a check failed on PR #N |
 | a failed check or workflow whose name is not in `required-checks.txt` (when that file lists any) | INFO instead of ALERT, text ends `(not required)`; applies to the two rows above |
 | `push` to the default branch | INFO: `main moved to SHA; open PRs may now conflict` |

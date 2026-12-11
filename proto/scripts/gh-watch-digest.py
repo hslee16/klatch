@@ -43,6 +43,31 @@ def get(obj, *path):
     return obj
 
 
+def own_head(obj, payload):
+    """False when the payload says the commit comes from another repository: a check on a fork PR made from the fork's
+    own `main` says nothing about our main (#1404, #2751). Compares what the payload carries (`head_repository` of a
+    workflow run, the head repository of each pull request a check names, by full name or id) with the repository
+    itself. A check_run that names no head repository and no pull request cannot be told apart; that is a known limit
+    (PR-SWEEP.md). The one rule for the digest and the feed."""
+    repo = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
+    heads = [obj.get("head_repository"), get(obj, "check_suite", "head_repository")]
+    items = obj.get("pull_requests")
+    for item in items if isinstance(items, list) else []:
+        heads.append(get(item, "head", "repo"))
+    return not any(_differs(head, repo) for head in heads)
+
+
+def _differs(head, repo):
+    """True when `head` is a repository mapping that names a different repository than `repo`."""
+    return isinstance(head, dict) and any(_field_differs(head, repo, field) for field in ("full_name", "id"))
+
+
+def _field_differs(head, repo, field):
+    """True when both mappings carry `field` and the values differ."""
+    mine, theirs = head.get(field), repo.get(field)
+    return mine is not None and theirs is not None and mine != theirs
+
+
 def _pr_number(item):
     n = item.get("number") if isinstance(item, dict) else None
     return n if isinstance(n, int) and not isinstance(n, bool) else None
@@ -57,6 +82,9 @@ def pr_numbers(items):
 class State:
     """The little the digest remembers: which PR numbers were last seen as drafts (a failed check on a draft is not an
     alert). A PR never seen is treated as not a draft."""
+
+    # the feed gets this module's rule through the State it is handed
+    own_head = staticmethod(own_head)
 
     def __init__(self):
         self.drafts = collections.OrderedDict()
@@ -215,8 +243,9 @@ def _run(ev):
     if obj is None:
         return []
     branch = get(obj, "check_suite", "head_branch") if event == "check_run" else obj.get("head_branch")
+    on_main = branch == main and own_head(obj, ev.payload)
     if obj.get("conclusion") in PASS_CONCLUSIONS:
-        return [] if branch == main else _greens(obj, state)
+        return [] if on_main else _greens(obj, state)
     if obj.get("conclusion") not in FAIL_CONCLUSIONS:
         return []
     name = clean(obj.get("name"))
@@ -225,7 +254,7 @@ def _run(ev):
     label = state.check_label(name)
     # a failed check that is not in the configured required list is context (INFO), not an alert
     sev, note = ("ALERT", "") if state.is_required(name) else ("INFO", " (not required)")
-    if branch == main:
+    if on_main:
         sha = sha7(obj.get("head_sha")) or "?"
         return [(sev, "%s %s %s on %s at %s: main is red%s" % (what, name, concl, clean(main),
                                                                 short(obj.get("head_sha")), note),
