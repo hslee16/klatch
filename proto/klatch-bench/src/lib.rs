@@ -586,6 +586,20 @@ fn build_plain_binary() -> Result<std::path::PathBuf, String> {
     }
 }
 
+/// Runs `build` unless `built` exists and is newer than every one of `inputs` (see `workspace_binary_is_fresh`). Used
+/// for `bench-bin`, which only `build_args` ever writes, so a fresh binary there has the right features.
+fn build_unless_fresh(
+    built: &std::path::Path,
+    inputs: &[std::path::PathBuf],
+    build: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if workspace_binary_is_fresh(built, inputs) && built.exists() {
+        Ok(())
+    } else {
+        build()
+    }
+}
+
 fn build_binary() -> Result<std::path::PathBuf, String> {
     let layout = BuildLayout::of_running_bench()?;
     // The bench drives a test build (`--features test-clock`, which lets it set klatch's clock), built into its own
@@ -593,7 +607,10 @@ fn build_binary() -> Result<std::path::PathBuf, String> {
     let dir = layout.target.join("bench-bin");
     let built = dir.join(&layout.name).join(exe_name("klatch"));
     let args = build_args(&layout.name, &dir);
-    let bin = obtain_binary(&dir, &built, || run_cargo(args, &built))?;
+    let inputs = klatch_inputs();
+    let bin = obtain_binary(&dir, &built, || {
+        build_unless_fresh(&built, &inputs, || run_cargo(args, &built))
+    })?;
     let version = std::process::Command::new(&bin)
         .arg("--version")
         .output()
@@ -1206,6 +1223,30 @@ mod build_args_tests {
             "no lib.rs"
         );
         assert!(real.iter().any(|p| p.ends_with("Cargo.lock")));
+    }
+
+    /// The test-clock build is skipped when its binary is fresh: nextest runs one process per test, and each ran a cargo
+    /// build under the exclusive lock, so the tests queued behind one another (a staircase in CI).
+    #[test]
+    fn a_fresh_binary_is_not_rebuilt_and_a_stale_or_absent_one_is() {
+        let (bin, inputs) = timed_files("fresh-skip", 10, &[100, 50]);
+        let mut ran = 0;
+        super::build_unless_fresh(&bin, &inputs, || {
+            ran += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(ran, 0, "a fresh binary must not be rebuilt");
+        let (bin, inputs) = timed_files("fresh-stale", 10, &[100, 5]);
+        super::build_unless_fresh(&bin, &inputs, || {
+            ran += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(ran, 1, "a stale binary must be rebuilt");
+        std::fs::remove_file(&bin).unwrap();
+        let err = super::build_unless_fresh(&bin, &inputs, || Err("boom".into()));
+        assert_eq!(err, Err("boom".to_string()), "a build error is passed on");
     }
 
     /// The plain binary must not be a test-clock build, whatever built it last.
