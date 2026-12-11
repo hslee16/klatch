@@ -88,9 +88,9 @@ R40 makes external review a gate for an unmarked release.
 
 ### The same-user limits, as decided (taken from the tickets named)
 
-- #371, #318, #1261, #1581: spikes #2198 (macOS) and #2199 (Linux, `design/items/2199-linux-key-custody-no-daemon.md`)
+- #371, #318, #1261, #1581: spikes #2198 (macOS) and #2199 (Linux, design item 519 in `DESIGN.md`)
   found no mechanism short of a signed helper (tied to #424) or a separate-uid helper that holds against a same-user
-  process. The key-custody options are in `design/items/318-key-custody-options.md`. Owner decisions 2026-12-04:
+  process. The key-custody options are in design item 326 in `DESIGN.md`. Owner decisions 2026-12-04:
   Q5 no passphrase-wrapped store key, Q6 recovery code unchanged, Q7 no external KMS in the first release (a stated
   future direction).
 - Per the owner decision 2026-12-05 (after #2198): a per-read human prompt is enough of a gate for the admin key on macOS in the
@@ -104,7 +104,7 @@ R40 makes external review a gate for an unmarked release.
   ID (#424) and not built.
 - A same-user process that holds the store key can rewrite the admin passphrase verifier and rows, and a change made by
   SQL on the open store is not audited (#1261, #1581). Linux has no mechanism that holds against a same-user process
-  without a daemon: only a separate-user helper held (`design/items/2199-linux-key-custody-no-daemon.md`). A hostile
+  without a daemon: only a separate-user helper held (design item 519 in `DESIGN.md`). A hostile
   process under the same account is out of scope for the first release; a signed helper or external review revisits it.
 - The #371, #1261 and #1581 tickets were still open at the time of writing (each closes when the SECURITY.md text above
   lands); #318 was closed on 2026-12-05 as an accepted limit.
@@ -323,7 +323,7 @@ The owner decisions below are taken from the tickets and `SECURITY.md`; they wer
 Other limits stated in `SECURITY.md` "What is not protected" and "Known limits of the source guards": the guard tests
 read source text and cannot see macro output, `cfg_attr` paths or symbols resolved at run time; the admin passphrase
 does not stop a relayed terminal; the default channel-safety screening is a coarse filter with a measured miss rate.
-The key-custody design record is `design/items/318-key-custody-options.md`.
+The key-custody design record is design item 326 in `DESIGN.md`.
 
 ## Out of scope
 
