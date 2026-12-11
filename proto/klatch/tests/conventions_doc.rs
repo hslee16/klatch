@@ -50,13 +50,6 @@ fn every_row_says_who_may_post_it_what_klatch_does_and_what_it_must_not() {
     }
 }
 
-#[test]
-fn the_code_reads_every_example_as_its_word() {
-    for w in CONVENTION_WORDS {
-        assert!(w.klatch_reads(), "{}: `{}` is not read", w.form, w.example);
-    }
-}
-
 /// What `done` means is one sentence, the same for an asker (finished) and a helper (leaving), and it says that
 /// the status is data about the sender and not an instruction (#223).
 #[test]

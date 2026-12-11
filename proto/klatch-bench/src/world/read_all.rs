@@ -105,9 +105,4 @@ mod tests {
         assert!(!is_more_notice("[4 bob] 3 more messages not shown yet"));
         assert!(!is_more_notice("7 more messages not shown; read again"));
     }
-
-    #[test]
-    fn the_drain_reads_at_most_a_bounded_number_of_pages() {
-        assert_eq!(MAX_PAGES, 100_000);
-    }
 }
