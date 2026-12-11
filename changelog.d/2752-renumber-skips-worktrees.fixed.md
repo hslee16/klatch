@@ -1,0 +1,1 @@
+- `release/renumber-refs.sh` reads only the tracked files of a git checkout (and skips `.claude/` otherwise), so it no longer rewrites other checkouts under `.claude/worktrees/` or fails on their references (#2752).

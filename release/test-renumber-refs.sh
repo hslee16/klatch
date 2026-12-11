@@ -37,4 +37,47 @@ if grep -q '#14' "$work/err"; then ok "names the ticket with no item"; else bad 
 if [ "$(snapshot)" = "$before" ]; then ok "a failure changes nothing"; else bad "tree changed on failure"; fi
 
 if "$here/renumber-refs.sh" "$work/nonexistent" "$t" > /dev/null 2>&1; then bad "a missing map passed"; else ok "a missing map file exits non-zero"; fi
+
+# #2752: .claude/ holds other agents' checkouts; neither their files nor their ticket numbers may count.
+full_map() { printf 'item 105 <- #12 (12-a.md)\nitem 106 <- #14 (14-b.md)\nsection 54 <- #13 (13-c.md)\n' > "$work/map"; }
+other() { # a nested checkout under .claude/worktrees with one mapped reference and one with no item
+  mkdir -p "$t/.claude/worktrees/other"
+  printf 'the design item for #12 and the design item for #5\n' > "$t/.claude/worktrees/other/notes.md"
+}
+fresh; full_map; other; before="$(cksum < "$t/.claude/worktrees/other/notes.md")"
+if "$here/renumber-refs.sh" "$work/map" "$t" > "$work/out" 2> "$work/err"; then ok "no git: a reference under .claude/ does not block the run"; else bad "no git: blocked by .claude/: $(cat "$work/err")"; fi
+printf 'the design item for #12\n' > "$t/.claude/worktrees/other/notes.md"; before="$(cksum < "$t/.claude/worktrees/other/notes.md")"
+"$here/renumber-refs.sh" "$work/map" "$t" > "$work/out" 2> "$work/err" || bad "no git: failed: $(cat "$work/err")"
+if [ "$(cksum < "$t/.claude/worktrees/other/notes.md")" = "$before" ]; then ok "no git: leaves .claude/ alone"; else bad "no git: rewrote .claude/"; fi
+
+# In a git checkout only tracked files are scanned. The fixture ignores the machine's git config.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+untouched() {
+  cksum "$t/.claude/worktrees/other/notes.md" "$t/scratch/untracked.md" "$t/release/fixture.md" "$t/proto/target/gen.md" "$t/data.jsonl"
+}
+checkout() { # a fixture checkout with tracked files, then an untracked nested checkout and an untracked file
+  fresh; full_map
+  mkdir -p "$t/.claude/skills" "$t/scratch"
+  printf 'the design item for #12\n' > "$t/.claude/skills/s.md"
+  git -C "$t" init -q
+  git -C "$t" add -A -f
+  git -C "$t" config grep.lineNumber true
+  git -C "$t" config grep.column true
+  other
+  git -C "$t/.claude/worktrees/other" init -q
+  printf 'the design item for #12 and the design item for #5\n' > "$t/scratch/untracked.md"
+}
+checkout; before="$(untouched)"
+if "$here/renumber-refs.sh" "$work/map" "$t" > "$work/out" 2> "$work/err"; then ok "git: an untracked reference does not block the run"; else bad "git: blocked by an untracked file: $(cat "$work/err")"; fi
+if [ "$(untouched)" = "$before" ]; then ok "git: leaves untracked files and the excluded paths alone"; else bad "git: rewrote an untracked or excluded file"; fi
+if grep -q 'design item 105' "$t/docs/a.md" && grep -q 'design item 106' "$t/proto/src/x.rs" && grep -q 'design item 105' "$t/.claude/skills/s.md"; then ok "git: rewrites tracked files, tracked .claude/ files too"; else bad "git: tracked files not rewritten: $(cat "$work/out")"; fi
+checkout
+printf 'the design item for #12\n' > "$t/.claude/worktrees/other/notes.md"; printf 'the design item for #12\n' > "$t/scratch/untracked.md"
+before="$(untouched)"
+"$here/renumber-refs.sh" "$work/map" "$t" > "$work/out" 2> "$work/err" || bad "git: failed: $(cat "$work/err")"
+if [ "$(untouched)" = "$before" ]; then ok "git: leaves untracked references alone also when they have an item"; else bad "git: rewrote an untracked file"; fi
+
+fresh; printf 'gitdir:%s\n' "$work/gone" > "$t/.git"
+if "$here/renumber-refs.sh" "$work/map" "$t" > "$work/out" 2> "$work/err"; then bad "git: a checkout git cannot read passed: $(cat "$work/out")"; else ok "git: a checkout git cannot read exits non-zero"; fi
 exit "$fails"

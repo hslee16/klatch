@@ -6,7 +6,9 @@
 # MAPFILE holds the summary lines that `release/design-fragments.sh assemble` and `release/research-fragments.sh assemble`
 # print on stderr ("item N <- #T (file)" and "section N <- #T (file)"); other lines are ignored. Every
 # "design item for #T" becomes "design item N" and every "research note for #T" becomes "research note section N", in the
-# text files under root, except .git, target, node_modules, release/ (its tests carry fixtures) and *.jsonl (data).
+# text files under root, except target, node_modules, release/ (its tests carry fixtures) and *.jsonl (data). When root is
+# the top of a git checkout only tracked files are read (git add a new file first); otherwise every file outside .git and
+# .claude. Either way the untracked checkouts under .claude/worktrees are never read or written (#2752).
 # Each change is printed as file:line. If a referenced ticket has no number in the map, nothing is changed, the tickets are
 # named on stderr and the exit status is 1. A reference to the literal text "#NNN" is not a reference.
 set -euo pipefail
@@ -21,11 +23,23 @@ root="$(cd "$root" && pwd)"
 design_map() { sed -nE 's/^item ([0-9]+) <- #([0-9]+) .*/\2 \1/p' "$map"; }
 research_map() { sed -nE 's/^section ([0-9]+) <- #([0-9]+) .*/\2 \1/p' "$map"; }
 
-scan() { # prints "file<TAB>kind<TAB>ticket" for every reference
+pattern='(design item|research note) for #[0-9]+'
+matches() { # prints "file:reference" for every reference
   cd "$root"
-  grep -rIEo --exclude-dir=.git --exclude-dir=target --exclude-dir=node_modules --exclude-dir=release --exclude='*.jsonl' \
-    '(design item|research note) for #[0-9]+' . 2> /dev/null \
-    | sed -E 's/^([^:]*):(design item|research note) for #([0-9]+)$/\1\t\2\t\3/' || true
+  if [ -e .git ]; then
+    # the flags override a user's grep.* settings, which would change the output format
+    local rc=0
+    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -c core.quotePath=false grep --no-color --no-line-number \
+      --no-column -IEo "$pattern" -- . ':(exclude,glob)**/target/**' ':(exclude,glob)**/node_modules/**' \
+      ':(exclude,glob)**/release/**' ':(exclude)*.jsonl' || rc=$?
+    [ "$rc" -le 1 ] || { echo "renumber-refs: git grep failed in $root (nothing was changed)" >&2; return "$rc"; }
+  else
+    grep -rIEo --exclude-dir=.git --exclude-dir=.claude --exclude-dir=target --exclude-dir=node_modules \
+      --exclude-dir=release --exclude='*.jsonl' "$pattern" . 2> /dev/null || true
+  fi
+}
+scan() { # prints "file<TAB>kind<TAB>ticket" for every reference
+  matches | sed -E 's/^([^:]*):(design item|research note) for #([0-9]+)$/\1\t\2\t\3/'
 }
 
 refs="$(scan)"
