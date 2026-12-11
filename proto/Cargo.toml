@@ -27,3 +27,7 @@ serde_json = "1"
 opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
+# Zeroizing the Argon2 working memory (19 MiB per hash) byte by byte, unoptimised, cost seconds per test that opens many
+# bundles or checks many passphrases. Only how the crate is compiled in the dev and test profiles changes.
+[profile.dev.package.zeroize]
+opt-level = 3
