@@ -21,12 +21,12 @@ fn fill(head: &str, unit: &str, len: usize) -> String {
 /// The bytes looked at to scan `text`, which carries no credential.
 fn work(text: &str) -> usize {
     EXAMINED.with(|e| e.set(0));
-    assert_eq!(
-        credential_kind(text),
-        None,
-        "{}",
-        &text[..text.floor_char_boundary(60)]
-    );
+    // `str::floor_char_boundary` is unstable before Rust 1.91 and the declared minimum is 1.89.
+    let cut = (0..=60.min(text.len()))
+        .rev()
+        .find(|i| text.is_char_boundary(*i))
+        .unwrap_or(0);
+    assert_eq!(credential_kind(text), None, "{}", &text[..cut]);
     EXAMINED.with(std::cell::Cell::get)
 }
 
