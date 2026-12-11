@@ -189,8 +189,9 @@ and KLATCH_KEY_DIR, in $kit/project. Now run these yourself (the script never ru
    $kit/run codex fork --last           # optional, as is an app-server session
 
    Note: CODEX_THREAD_ID is not in the hook environment (recordings show only CODEX_HOME and CODEX_MANAGED_*), so
-   "session_id equals CODEX_THREAD_ID" (#341) cannot be shown from the hooks; whether the adapter relies on session_id
-   alone is the owner's decision (#2297 item 4).
+   "session_id equals CODEX_THREAD_ID" (#341) cannot be shown from the hooks.
+   klatch names a hook's session by its session_id (CODEX_THREAD_ID is used only when a readable input has none).
+   What a command the agent runs sees was not observed by this kit (INTEGRATION.md section 10).
 
 4. Collect what to attach (nothing is sent anywhere; it prints what it gathered):
    $me collect '$kit'

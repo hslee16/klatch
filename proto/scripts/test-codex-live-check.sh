@@ -96,6 +96,7 @@ if grep -q "codex exec --skip-git-repo-check 'reply with the single word ok'" "$
 if grep -qi "wait for the interactive process to exit" "$work/prep.out" && grep -q "active writer" "$work/prep.out"; then ok "the steps say to wait for the interactive process to exit before exec resume"; else bad "no wait note"; fi
 if grep -qi "choose Skip" "$work/prep.out" && grep -q "npm install -g @openai/codex" "$work/prep.out"; then ok "the steps warn to skip Codex's update prompt"; else bad "no update prompt warning"; fi
 if grep -q "CODEX_THREAD_ID is not in the hook environment" "$work/prep.out"; then ok "the notes say CODEX_THREAD_ID is absent from hooks"; else bad "no CODEX_THREAD_ID note"; fi
+if grep -q "klatch names a hook's session by its session_id" "$work/prep.out" && ! grep -q "whether the adapter relies on session_id" "$work/prep.out"; then ok "the notes say what the adapter does with a hook's session_id"; else bad "stale session_id note: $(grep -A3 'CODEX_THREAD_ID is not' "$work/prep.out")"; fi
 
 # 4. collect: redaction, and only the named files
 mkdir -p "$kit/klatch-home/harness/codex"
