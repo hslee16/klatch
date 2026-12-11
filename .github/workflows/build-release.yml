@@ -314,10 +314,10 @@ jobs:
         run: |
           set -euo pipefail
           actual=$("$KLATCH_BIN" --version)
-          # `klatch <version> (protocol <n>, store schema <n>)`
+          # `klatch <version> (commit <sha or unknown>, protocol <n>, store schema <n>)` (the commit is #1651)
           case "$actual" in
-            "klatch $VERSION (protocol "*", store schema "*")") ;;
-            *) echo "version prints '$actual', wanted 'klatch $VERSION (protocol N, store schema N)'" >&2; exit 1 ;;
+            "klatch $VERSION (commit "*", protocol "*", store schema "*")") ;;
+            *) echo "version prints '$actual', wanted 'klatch $VERSION (commit SHA, protocol N, store schema N)'" >&2; exit 1 ;;
           esac
           clients/recipes/launcher-demo.sh
 
