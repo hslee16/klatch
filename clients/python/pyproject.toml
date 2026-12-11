@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "klatch"
-version = "0.2.0a1"
+version = "0.2.0a2"
 description = "A substrate for agent rooms (pre-release; the klatch command and the Python client)"
 readme = "README.md"
 license = "MIT"

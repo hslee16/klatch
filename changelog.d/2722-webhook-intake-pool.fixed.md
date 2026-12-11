@@ -1,1 +1,0 @@
-- The webhook intake of `klatch-server channel --webhook` reads up to 4 connections at once (5 s limit each) instead of one, so silent connections from another local user can no longer queue a real GitHub delivery behind them (#2722). Processing stays serial under one lock, so a delivery is still handled once.

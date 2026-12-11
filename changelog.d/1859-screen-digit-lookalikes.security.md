@@ -1,1 +1,0 @@
-- The rules screen reads superscript, subscript, parenthesized, dotted, double circled, negative circled and dingbat circled digits 0 to 9 as the digit they show, so a phone, card or other number written with them is held as the ASCII number is. Circled and parenthesized numbers of 10 and up, roman numerals and non-decimal number characters are still not read as digits (#1859).

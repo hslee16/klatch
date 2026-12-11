@@ -1,1 +1,0 @@
-- The channel-safety section of SECURITY.md now lists four decided limits of the rules screen (#2073).

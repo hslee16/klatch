@@ -1,1 +1,0 @@
-- coordbench: the run's internal billing attribute is named `spend_route` (it was `billing_mode`), so the CodeQL alert py/clear-text-storage-sensitive-data #84 on the ledger header write, which keyed on that name, is cleared; the approval file key and the record field `billing_mode` are unchanged.

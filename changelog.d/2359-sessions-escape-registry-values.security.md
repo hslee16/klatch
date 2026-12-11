@@ -1,1 +1,0 @@
-- `klatch sessions` and the doctor session line show a registry session's name, directory and session id escaped, so a control character or escape sequence in one can no longer reach the terminal or forge a row (#2359).

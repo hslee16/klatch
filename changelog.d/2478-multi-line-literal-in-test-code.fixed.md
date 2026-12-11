@@ -1,1 +1,0 @@
-- The source guards no longer read the later lines of a multi-line string literal in test code as shipped code, so test text can neither satisfy a presence check nor trip a ban (#2478).

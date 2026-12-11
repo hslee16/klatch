@@ -1,1 +1,0 @@
-- The echo guard scanner is pinned not to panic on a cut or malformed source: the two cuts of #1844, a sampled cut after an opening bracket in every scanned file, malformed snippets with an unclosed group, and 20000 seeded token soups (#1844).

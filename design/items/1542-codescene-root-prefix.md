@@ -1,6 +1,0 @@
-CodeScene components: root prefix, honest 404 text, csv is on-prem only (#1542; no schema change; 2026-12-02).
-The components PUT returned 404 on a real Cloud account while the GET of the same path worked, so the old message (no such project id) misled. Built offline against a fake server: `--root-prefix DIR` on csv, json and apply (default empty, slashes around it ignored, so patterns can begin with the repository root CodeScene puts first in every path), a PUT 404 message that says the endpoint refused the method or path (a GET 404 still names the project id), and help text plus CONTRIBUTING stating that the CSV import is on-prem only, CodeScene Cloud has no CSV import, and apply is unverified on Cloud.
-
-Not built: a check that compares the components against a real file list of an analysis needs a live token and spend-free account access, so it is skipped; whether the Cloud PUT is enabled needs a question to CodeScene support (owner). No Rust, storage or network behaviour of klatch changes.
-
-Update 2026-12-05 (owner decision): the `apply` subcommand and its PUT handling were removed; `--root-prefix` remains on csv, json and check, and the hand-entry route plus the offline check are the supported path.

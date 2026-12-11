@@ -1,1 +1,0 @@
-- `klatch admin stats` no longer counts an ask as closed when its asker closed it and then reopened it with `reopen #N:`: the report now applies the reopen the way the board does, through one shared rule (#2048).

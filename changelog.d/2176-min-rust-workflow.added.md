@@ -1,1 +1,0 @@
-- A manual workflow, Min Rust, builds the workspace and compiles its tests with exactly the declared `rust-version` (#2176).

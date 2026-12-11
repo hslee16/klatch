@@ -1,1 +1,0 @@
-- The crates declare `rust-version = "1.89"` (edition 2024 needs 1.85, the locked rusqlite needs 1.89), and the README says so next to the `cargo install` line. The change takes effect from the next release: the already published 0.2.0-alpha.1 crate carries no `rust-version`, so an old cargo still fails on its edition key there (#2149).

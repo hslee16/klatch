@@ -1,1 +1,0 @@
-- `pr-ledger --rerun-cancelled` no longer counts a rerun whose request failed (a 403, a missing job, an error exit): it says "reran N" for the ones that went out, names each failed job, still tries the rest, and exits non-zero so `pr-sweep` reports "could not rerun" (#2409).

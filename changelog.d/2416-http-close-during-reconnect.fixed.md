@@ -1,1 +1,0 @@
-- TypeScript and Python clients over HTTP: `close()` while the client was reopening a dropped stream could leave the new stream, and its session on the server, open. Neither client keeps it now. The TypeScript client also drops the unanswered stream request and ends the wait between two attempts, so neither keeps a Node process alive after `close()` (#2416).

@@ -1,1 +1,0 @@
-- A deny reason larger than a post may be (32768 bytes) is no longer taken (#2578). `klatch review verdict N deny` with such a reason, or the same over the wire, is refused with a fixed message that does not repeat the reason, and the item stays waiting; a judge that returns one defers.

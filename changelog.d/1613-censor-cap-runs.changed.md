@@ -1,1 +1,0 @@
-- The coordbench report now treats `spend-cap` and `turn-cap` runs as censored, like `timeout`: they count in the censored total next to the wall median, and the wall time and spend tests are repeated without them as a sensitivity line. Stored metrics and `metric_version` are unchanged (#1613).

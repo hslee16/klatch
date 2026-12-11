@@ -1,1 +1,0 @@
-- The network guards read a source of many unterminated raw string openers in linear time and refuse a `#[path]` inside an inline `mod` (it is resolved against a directory the scan does not track) (#1787).

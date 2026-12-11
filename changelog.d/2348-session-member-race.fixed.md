@@ -1,1 +1,0 @@
-- Two sessions that start at the same moment under one name no longer become the same member: a session is named in one write transaction, and the second takes the name with a part of its session id added (#2348).

@@ -1,2 +1,0 @@
-A name before an ellipsis is a mention (#2361; no schema or wire change; 2026-12-09).
-What the ticket asks. After `@member`, one full stop was accepted only when no name character followed, and the dot is itself a name character, so two or more dots made the mention fail. The fix skips a run of dots and requires that what follows is not a letter, digit, dash or underscore. Only the ellipsis cases change; `@bob.smith`, `@bob..x`, addresses and single full stops are decided as before, and a test compares the new rule with the old one over every body of up to four pieces.

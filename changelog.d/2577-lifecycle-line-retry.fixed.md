@@ -1,1 +1,0 @@
-- gh-watch feed: an "opened", "ready for review" or "merged" line whose post failed or that the rate cap dropped is offered again with later webhooks, like the "checks green" line (#2577). A kept "opened" or "ready" line is dropped when the "merged" line of the same PR is offered or was posted, so a late line cannot fold a merged PR back to open.

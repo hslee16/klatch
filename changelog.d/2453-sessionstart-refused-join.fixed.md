@@ -1,1 +1,0 @@
-- A session start whose lobby join is refused by a harness requirement now goes on without joining, digests the other rooms and says the lobby refused the join, instead of reporting that the rooms could not be read (#2453).

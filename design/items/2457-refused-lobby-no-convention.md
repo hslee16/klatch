@@ -1,4 +1,0 @@
-A start the lobby refused, with no seat there, is not taught the lobby convention (#2457; no schema change; 2026-12-07).
-The design item for #2453 let the refused start print the convention as a pause does. Its commands all name `lobby`, where a member without a seat is refused `post`, `wait` and `status` (the design item for #2427), so it now follows section 25.11: the text is for a session start that joins. No new text; the one line about the refusal stays. This replaces "the convention is still printed" in the item for #2453.
-
-    A member seated before the requirement is in the lobby and is taught as before (its seat is read from the digest, as the briefing reads it). A paused start is unchanged: the pause is the admin's, temporary, and covers every room. The briefing, the other rooms line and `--board` are unchanged. The other rooms the member is in are not taught a convention of their own, as before for any session.

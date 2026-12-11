@@ -1,1 +1,0 @@
-- A redact verdict larger than a post may be (32768 bytes) is no longer taken, so a crossing cannot release a message a post refuses (#2522). `klatch review verdict N redact` with such text, or the same over the wire, is refused and the item stays waiting; a judge that returns one defers; one recorded earlier and not yet applied is blocked as `too-large`.

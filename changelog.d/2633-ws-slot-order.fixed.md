@@ -1,1 +1,0 @@
-- The WebSocket server now gives a member's connection place back before it shuts the socket, so a client that sees a connection end and opens another is not refused (503) for a place the server still counted (#2633). The test of this no longer probes and opens again, which held a second place for a moment under load.

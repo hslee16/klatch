@@ -1,1 +1,0 @@
-- The two example bots (`clients/examples/room_bot.py` and `room_bot.ts`, and their copies in INTEGRATION.md) now print each message as `sender (attribution): body`, so an unattributed sender is never shown like a verified one, and print sender and body as data: one line, control characters as spaces, bidi, zero-width and tag characters as `\u{..}` escapes (#2418).

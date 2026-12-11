@@ -11,7 +11,7 @@ const CAP: usize = 9999;
 const KINDS: [&str; 4] = ["shell", "monitor", "agent", "other"];
 
 /// The fixed kind a task entry counts under. A live probe (#1593, 2026-12-03) showed the field is `type`, with the
-/// values `shell`, `monitor` and `subagent` (the research note for #1593). `kind` and the other words stay accepted as
+/// values `shell`, `monitor` and `subagent` (the research note section 71). `kind` and the other words stay accepted as
 /// a harmless fallback; a string under `type` or else `kind` is matched against fixed words, and anything else (no
 /// field, a number, an unknown word) is "other". The word itself is never kept.
 fn kind_of(entry: &Value) -> &'static str {

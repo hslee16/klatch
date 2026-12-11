@@ -1,1 +1,0 @@
-- `proto/scripts/codex-live-check` prepares a throwaway `CODEX_HOME` and klatch home with a recording hook and collects a redacted set of files to attach to the Codex tickets; steps in INTEGRATION.md section 10 (#883).

@@ -1,1 +1,0 @@
-- A reaper for factory runs (`experiments/factory-smoke/reaper.py`): polls the factory's sessions and releases the claims of finished workers with `klatch anchor reap`, acting only on a run's own store (#1936).

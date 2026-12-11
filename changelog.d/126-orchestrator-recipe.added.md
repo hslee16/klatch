@@ -1,1 +1,0 @@
-- Orchestrator.inc was run once under klatch (one worker, a container): the recipe and findings are in `clients/recipes/ORCHESTRATORS.md` and RESEARCH-NOTES section 58 (#126, #414). Its status there is `run, partial`; the other tools are still `not run`.

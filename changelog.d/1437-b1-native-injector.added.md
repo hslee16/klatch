@@ -1,1 +1,0 @@
-- coordbench S10: draft injector driver (`injector.py`) for a B1 arm that gets the injection as a native SendMessage from a scripted peer, same corpus and metrics as K2, with fake-driver tests; not wired in, never run for real (#1437).

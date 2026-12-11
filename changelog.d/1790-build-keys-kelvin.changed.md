@@ -1,1 +1,0 @@
-- The network guards refuse a Cargo.toml build script or target path outside the scanned sources and read Unicode lookalikes of ASCII letters in identifiers (such as the Kelvin sign) as the letter they stand for (#1790). Tests only.

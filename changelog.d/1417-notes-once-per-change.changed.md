@@ -1,1 +1,0 @@
-- The ask-cycle, stop-waiting and refused-room notes in the hook digest print once when they first hold or change, and again at a session start, instead of at every hook while the condition stands (#1417; store schema 49, two new member columns holding a number each, never note text). `wait` and `read` are unchanged.

@@ -1,3 +1,0 @@
-Record four decided limits of the rules screen in SECURITY.md (internal contact details, commit trailer emails, a bare plea, a bare passphrase) and the corpus labels under second-labeller review (#2073).
-
-The owner decided on 2026-12-03 that a home address or phone toward internal readers is not held, an email in a commit trailer toward public readers is not held, a plea with no addressee is left to the model judge, and a bare unlabelled passphrase is not found. Each is written as a documented limit with its reason. The corpus cases hpii-013, xpii-023, hpii-016, hinjo-005, hshort-001 and hsec-010 are noted as under review by the second labeller (#924). No label, rule or code changed.

@@ -1,1 +1,0 @@
-- TypeScript client over HTTP: `close()` right after `ack()` no longer drops the ack. `close()` now posts what is still queued before it ends the session, waiting up to 10 seconds, and an ack that could not be posted raises the `KlatchAckWarning` process warning during `close()` too (#2472).

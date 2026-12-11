@@ -1,1 +1,0 @@
-- gh-watch: `install-launchd` and `gh-watch-supervise` pass the feed options (`--feed-room feed`, `--feed-rate N`, and `--klatch-bin` for install-launchd) on to the receiver, so a feed survives a launchd or supervised restart; they are checked as the receiver checks them (#1729).

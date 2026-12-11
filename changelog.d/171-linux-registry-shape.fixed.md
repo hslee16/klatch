@@ -1,1 +1,0 @@
-- Session discovery works with the registry a real Claude Code writes on Linux: a record states `pidDomain` as `linux::pid:[<pid namespace>]` and `procStart` as the process start in clock ticks (`/proc/<pid>/stat`), which klatch read as another domain before (#171, RESEARCH-NOTES 59).

@@ -1,1 +1,0 @@
-- `worker issue` (and every other `Bundle::write`) now removes the bundle file it created when the write fails part way, so no partial key material is left behind; a file that already existed is never removed (#2375).

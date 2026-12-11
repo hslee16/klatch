@@ -1,1 +1,0 @@
-- The process table read no longer refuses a run when more than 16 healthy reads run in parallel in one process: the reader bound now counts only readers that outlive their run (#1692).

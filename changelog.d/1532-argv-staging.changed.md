@@ -1,1 +1,0 @@
-- coordbench: the claude agent's `--settings` argument is now a numbered path in a staging directory (`scratch/settings/NN.json`) that the sandbox denies the agent for reading, so `ps` and /proc argv show no agent directory token; tests scan argv and a fake `ps -Aww` run (#1532)

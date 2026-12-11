@@ -1,1 +1,0 @@
-- Contributor and agent documents now call for a history check at session start and before filing, starting, closing or re-scoping a ticket (#2320).

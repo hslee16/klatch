@@ -1,1 +1,0 @@
-- `gh-watch clean-hooks` removes the `forwarder.stale` marker once its read-only hook listing shows no stale webhook is left, so `gh-watch status` stops reporting one before the forwarder restarts; with a stale hook left or gh failing the marker stays (#2707).

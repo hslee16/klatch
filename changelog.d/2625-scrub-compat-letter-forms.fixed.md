@@ -1,1 +1,0 @@
-- The scrub floor now folds the compatibility letter forms whose NFKC form is several ASCII letters (the ligatures U+FB00 to U+FB06, IJ and the Dz digraphs, roman numerals, the trade mark sign, the square unit signs), so one can no longer hide "fi" in a private term with U+FB01 (#2625). The all-digit forms (circled ten and up) stay unfolded, as before.
