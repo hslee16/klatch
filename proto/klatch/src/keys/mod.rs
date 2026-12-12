@@ -29,6 +29,7 @@ pub use bundle::{Bundle, BundleKeys, Token};
 pub use file::FileKeys;
 pub(crate) use key::{
     Fault, fault_of, is_symlink_refusal, nibble, open_secret_file, push_hex, read_secret,
+    read_secret_sized,
 };
 pub use key::{KEY_LEN, Key};
 pub use labels::{LabelKeys, MAX_SEALABLE_LABEL_LEN, label_key_conflict, label_key_name};

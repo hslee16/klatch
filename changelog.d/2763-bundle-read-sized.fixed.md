@@ -1,0 +1,1 @@
+- Reading a key bundle no longer zero-fills and wipes a mebibyte per read: the buffer is sized from the open file's length (capped at the bundle limit, plus one byte to see a longer file); a file that grows between the length and the read is still an error, not a truncation (#2763).

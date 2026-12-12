@@ -10,7 +10,7 @@
 use crate::domain::shown_path;
 use crate::keys::{
     Error, Fault, KEY_LEN, Key, KeySource, fault_of, is_symlink_refusal, label_key_name, nibble,
-    open_secret_file, push_hex, read_secret,
+    open_secret_file, push_hex, read_secret_sized,
 };
 use data_encoding::BASE32_NOPAD;
 use sha2::{Digest, Sha256};
@@ -199,7 +199,8 @@ impl Bundle {
             }
             None => {}
         }
-        let raw = read_secret(&mut file, BUNDLE_MAX).map_err(|e| match e.kind() {
+        let len = file.metadata().map(|m| m.len()).map_err(|e| at(path, &e))?;
+        let raw = read_secret_sized(&mut file, BUNDLE_MAX, len).map_err(|e| match e.kind() {
             std::io::ErrorKind::InvalidData => bad("the key bundle is too large to be one"),
             _ => at(path, &e),
         })?;
