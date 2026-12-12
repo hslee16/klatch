@@ -1,0 +1,1 @@
+- `shuttle mutations` puts a planted bug back when the run is stopped by SIGTERM or SIGHUP (it only did on Ctrl-C), the stale `ids.rs` plant is replaced by one that matches the code, and `SHUTTLE_ONLY=text` runs only the plants whose name contains the text (#2753).

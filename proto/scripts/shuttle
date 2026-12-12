@@ -7,13 +7,14 @@
 #   proto/scripts/shuttle smoke        200 schedules per test (what the gate runs)
 #   proto/scripts/shuttle long         200000 schedules per test (a minute or two)
 #   proto/scripts/shuttle mutations    plant each race or ordering bug in the real code: its test must FAIL, then revert
+#   SHUTTLE_ONLY="reader" proto/scripts/shuttle mutations   only the plants whose name contains the text
 #   SHUTTLE_SEED=7 SHUTTLE_ITERS=50000 proto/scripts/shuttle    another seed or budget
 #
 # The build goes to proto/target/shuttle (RUSTFLAGS differ, so it never touches the normal build). The ordinary unit
 # tests do not run under --cfg shuttle (Shuttle's atomics panic outside a Shuttle run), so only `shuttle_tests::` runs.
 # A failure prints the failing schedule; replay it with shuttle::replay (see the Shuttle docs) or rerun with the seed.
 set -uo pipefail
-case "${1:-}" in -h | --help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+case "${1:-}" in -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 here="$(cd "$(dirname "$0")" && pwd)"
 command -v cargo > /dev/null 2>&1 || export PATH="$HOME/.cargo/bin:$PATH"
 proto="$here/.."
@@ -32,14 +33,18 @@ if [ "$mode" != mutations ]; then
   exit "${PIPESTATUS[0]}"
 fi
 
-# Each mutation: file, exact text to replace, replacement, test filter. The file is restored even on an interrupt.
+# Each mutation: file, exact text to replace, replacement, test filter. The file is restored on Ctrl-C, SIGTERM and SIGHUP (#2753); SIGKILL cannot be caught.
 python3 -I - << 'EOF'
-import os, subprocess, sys
+import os, signal, subprocess, sys
+
+# a stopped run (kill, a closed terminal, a harness stopping a background task) must still run the `finally` below (#2753)
+for _sig in (signal.SIGTERM, signal.SIGHUP):
+    signal.signal(_sig, lambda *_: sys.exit(1))
 
 plants = [
-    ("race: the id counter is read then written, not one fetch_add",
-     "klatch/src/store/ids.rs", "let counter = COUNTER.fetch_add(1, Ordering::Relaxed) as u128;",
-     "let counter = { let c = COUNTER.load(Ordering::Relaxed); COUNTER.store(c + 1, Ordering::Relaxed); c } as u128;",
+    ("race: every id gets the same random part, so two threads in one millisecond mint the same id",
+     "klatch/src/store/ids.rs", "bytes.iter().fold(0u128, |acc, b| (acc << 8) | *b as u128)",
+     "{ let _ = bytes; 0u128 }",
      "shuttle_tests::message_ids"),
     ("ordering: the session reader treats an empty channel as a closed input",
      "klatch/src/session/mod.rs", "            Err(TryRecvError::Empty) => break,",
@@ -87,6 +92,12 @@ plants = [
      "shuttle_tests::the_client_reader_ends_quietly"),
 ]
 env = {**os.environ}
+only = os.environ.get("SHUTTLE_ONLY", "")
+if only:
+    plants = [p for p in plants if only in p[0]]
+    if not plants:
+        print("no plant matches SHUTTLE_ONLY=%r" % only)
+        sys.exit(2)
 bad = 0
 for name, path, old, new, flt in plants:
     src = open(path).read()
