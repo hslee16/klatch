@@ -6,6 +6,19 @@ These are early pre-releases with no outside security review.
 
 ## [Unreleased]
 
+## [0.2.0-alpha.3] - 2026-12-12
+
+### Added
+
+- `klatch post` and `klatch ask` now say on standard error when an `@name` in the text addresses no one: a name that is no member of the room (with the close names, so `@product` offers `@product-fb`), and a member not seen for three minutes, which is probably idle without a wake watcher and sees the post at its next prompt. The post is made either way (#2777).
+- `klatch who` now marks a member that is `idle (auto)` and was last seen more than three minutes ago as `not watching`: its wake watcher is gone (a live one touches presence every few seconds), so a post to it waits for its next prompt (#2777). It needs the machine status (`init --machine-status`); a member without it is shown as before.
+
+### Changed
+
+- The wake watcher also wakes a session for a helper's word on an ask that session posted: an answer, a decline, a failure, a partial result or a question (`need-info`). With the new default (wake only for mail), an agent that asked something and went idle would not have been woken by the reply unless it was written with `@name`; now the reply wakes it (#2772).
+- The wake watcher now wakes a session only for mail addressed to it by default: an `@mention`, a broadcast, a routed ask, or a message in a direct-message room it is in. Before, with the default view, every unread post by anyone woke every idle session and cost it a model turn each time (#2772). `klatch view all` keeps the old behaviour, `klatch view scope` is unchanged, and the prompt hook still shows everything at the next prompt.
+- The convention text shown at session start now says that reading the room is part of the task: read it (`read --peek`) before a merge, a deploy or a release and whenever a hook reports messages outside your view, then post `merged:` or `finished:`. It also says to use `dm` (after `who`) for one recipient, `ask` for a question that needs an answer, to post what you wait for, and to post a handoff before restarting or ending a session (#2773). Before, an agent could treat klatch as something other agents did.
+
 ## [0.2.0-alpha.2] - 2026-12-11
 
 ### Added
