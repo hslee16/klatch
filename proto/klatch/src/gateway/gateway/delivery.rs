@@ -104,7 +104,7 @@ impl<S: Store> Gateway<S> {
     }
 
     /// The numbers of the asks `member` posted in `room`.
-    fn own_ask_seqs(&self, room: &str, member: &str) -> Result<Vec<i64>> {
+    pub(super) fn own_ask_seqs(&self, room: &str, member: &str) -> Result<Vec<i64>> {
         Ok(self
             .store
             .words(room, &[crate::domain::ASK_PREFIX])?

@@ -27,6 +27,7 @@ mod error;
 mod evidence;
 mod feed_fold;
 mod mention_notes;
+mod wake_why;
 pub use feed_fold::{
     FEED_MARK, FEED_SENDER, FEED_TITLE, FeedFact, fed_words, feed_fact, interleave,
 };
@@ -223,3 +224,4 @@ pub use usage_stats::{
 pub use wait_filter::{Filter as WaitFilter, resolve_dm_targets, room_filters};
 pub use wake_cap::{cut_to, fit_prefix, mentioning};
 pub use wake_path::{PROMPTING_MODES, WakePath, wake_path};
+pub use wake_why::WakeWhy;

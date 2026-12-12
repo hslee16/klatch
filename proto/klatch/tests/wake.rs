@@ -9,7 +9,8 @@ fn text(b: &[u8]) -> String {
 }
 
 #[test]
-fn an_unread_message_wakes_with_exit_two_and_a_pointer_that_carries_no_content() {
+fn an_unread_message_wakes_with_exit_two_and_a_pointer_that_names_the_sender_but_carries_no_content()
+ {
     let h = Home::new();
     h.ok("alice", &["join", "r"]);
     h.ok(
@@ -20,11 +21,35 @@ fn an_unread_message_wakes_with_exit_two_and_a_pointer_that_carries_no_content()
     assert_eq!(o.status.code(), Some(2));
     let err = text(&o.stderr);
     assert!(err.contains("--discover read r"), "{err}");
+    assert!(!err.contains("secret plan"), "content leaked: {err}");
     assert!(
-        !err.contains("secret plan") && !err.contains("bob"),
-        "content or sender leaked: {err}"
+        err.contains("message from bob"),
+        "the sender is named: {err}"
     );
+    assert!(err.contains("1 mention of you"), "{err}");
     assert_eq!(err.lines().count(), 1, "{err}");
+}
+
+#[test]
+fn a_reply_on_the_members_own_ask_is_named_as_such() {
+    let h = Home::new();
+    h.ok("alice", &["join", "r"]);
+    let asked = h.ok("alice", &["ask", "r", "interface: what does f return"]);
+    let n: String = asked
+        .split('#')
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    h.ok(
+        "bob",
+        &["post", "r", &format!("answer to #{n}: a secret string")],
+    );
+    let err = text(&h.run("alice", &["wake", "--timeout", "5"]).stderr);
+    assert!(err.contains("message from bob"), "{err}");
+    assert!(err.contains(&format!("a reply on your ask #{n}")), "{err}");
+    assert!(!err.contains("secret string"), "content leaked: {err}");
 }
 
 #[test]
@@ -167,7 +192,8 @@ fn the_pointer_says_what_happened_and_what_shows_it_and_does_not_demand_a_comman
     h.ok("alice", &["join", "r"]);
     h.ok("bob", &["post", "r", "x @alice"]);
     let err = text(&h.run("alice", &["wake", "--timeout", "5"]).stderr);
-    assert!(err.contains("unread in room r"), "{err}");
+    assert!(err.contains("in room r"), "{err}");
+    assert!(err.contains("1 unread"), "{err}");
     assert!(err.contains("the prompt hook shows them"), "{err}");
     // a command that works from a hook's process: the binary by path, finding the session by itself
     assert!(err.contains("klatch --discover read r"), "{err}");
@@ -201,11 +227,10 @@ fn the_pointer_changes_with_every_wake_so_claude_code_cannot_drop_it_as_a_repeat
         "{second}"
     );
     // the pointer names the klatch binary by its absolute path in backticks, and a checkout path can hold "two" or "bob"
-    // (a directory called network, #1835): only the text outside that command is checked for the body and the sender
+    // (a directory called network, #1835): only the text outside that command is checked for the body; the sender is
+    // named on purpose (a member name, never the text)
     let outside_the_command: String = second.split('`').step_by(2).collect();
-    assert!(
-        !outside_the_command.contains("two") && !outside_the_command.contains("bob"),
-        "{second}"
-    );
+    assert!(!outside_the_command.contains("two"), "{second}");
+    assert!(second.contains("message from bob"), "{second}");
     assert_eq!(second.lines().count(), 1, "{second}");
 }

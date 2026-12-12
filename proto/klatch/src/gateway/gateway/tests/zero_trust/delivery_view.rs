@@ -11,6 +11,7 @@ pub(super) const GUARDED: &[(&str, Call)] = &[
     ("wake_mark", |g, w| refused(g.wake_mark(w, "r"))),
     ("wakeable", |g, w| refused(g.wakeable(w, "r"))),
     ("wake_summary", |g, w| refused(g.wake_summary(w, "r"))),
+    ("wake_why", |g, w| refused(g.wake_why(w, "r"))),
     ("outside_view", |g, w| refused(g.outside_view(w, "r"))),
     ("admin_set_room_stale", |g, w| refused(g.admin_set_room_stale(w, "r", Some(120)))),
     ("admin_set_room_ask_lease", |g, w| refused(g.admin_set_room_ask_lease(w, "r", Some(120)))),

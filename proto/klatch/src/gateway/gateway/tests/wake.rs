@@ -220,3 +220,41 @@ fn resetting_a_chosen_view_returns_the_member_to_the_default() {
         .unwrap();
     assert_eq!(g.delivery_view(&alice()).unwrap(), DeliveryView::Default);
 }
+
+#[test]
+fn the_wake_says_why_by_kind_without_any_text() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    let ask = g
+        .post(&alice(), "r", "seeking: interface: what does f return")
+        .unwrap()
+        .seq;
+    g.post(&bob(), "r", "status chatter").unwrap();
+    g.post(&bob(), "r", "@alice look at this").unwrap();
+    g.post(&bob(), "r", "@all the build is red").unwrap();
+    g.post(&bob(), "r", &format!("answer to #{ask}: a string"))
+        .unwrap();
+    let why = g.wake_why(&alice(), "r").unwrap();
+    assert_eq!(why.mentions, 1);
+    assert_eq!(why.broadcasts, 1);
+    assert_eq!(why.on_own_ask, vec![ask]);
+    assert!(why.routed.is_empty());
+    assert_eq!(why.from, vec!["bob".to_string()], "each sender once");
+    let phrase = why.phrase();
+    assert!(
+        !phrase.contains("chatter") && !phrase.contains("string"),
+        "{phrase}"
+    );
+}
+
+#[test]
+fn a_member_that_chose_all_gets_no_reason_for_plain_chatter() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    g.set_delivery_view(&alice(), DeliveryView::All).unwrap();
+    g.post(&bob(), "r", "status chatter").unwrap();
+    assert_eq!(g.wakeable(&alice(), "r").unwrap(), 1);
+    let why = g.wake_why(&alice(), "r").unwrap();
+    assert!(why.is_empty(), "no kind of mail for the member");
+    assert_eq!(why.from, vec!["bob".to_string()], "but the sender is known");
+}

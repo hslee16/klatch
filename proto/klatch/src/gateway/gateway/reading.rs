@@ -117,9 +117,9 @@ impl<S: Store> Gateway<S> {
         Ok(self.wake_summary(who, room)?.0)
     }
 
-    /// `wakeable` plus the newest wakeable seq (0 when none), so a watcher can word a pointer that differs every
-    /// time (Claude Code drops a nudge identical to a recent one, #550).
-    pub fn wake_summary(&self, who: &Principal, room: &str) -> Result<(usize, i64)> {
+    /// The unread messages of the room that may wake the caller (the view and the default narrowing applied); moves no
+    /// cursor. The one place the wake's candidates are read, for the count and for the reason.
+    fn wake_unread(&self, who: &Principal, room: &str) -> Result<Vec<Message>> {
         self.admit(who, room, Operation::read(room, false))?;
         self.sweep_ask_routes(room);
         let unread = if self.is_new_room(room)? || self.is_librarian(&who.member)? {
@@ -130,7 +130,45 @@ impl<S: Store> Gateway<S> {
                 .wake_poll(Seat::new(room, &who.member), self.now())?
         };
         let unread = Self::without_canary(unread);
-        let unread = self.wake_visible(who, room, unread)?;
+        self.wake_visible(who, room, unread)
+    }
+
+    /// Why the caller would be woken by the room's unread messages, by kind (#2772): counts and ask numbers only, never
+    /// text or a sender. Empty when the wake comes from a view the member chose and not from mail for it.
+    pub fn wake_why(&self, who: &Principal, room: &str) -> Result<crate::domain::WakeWhy> {
+        let unread = self.wake_unread(who, room)?;
+        let routed = self.routed_asks(room, &who.member)?;
+        let own = if unread
+            .iter()
+            .any(|m| crate::domain::helper_word_target(&m.body).is_some())
+        {
+            self.own_ask_seqs(room, &who.member)?
+        } else {
+            Vec::new()
+        };
+        let mut why = crate::domain::WakeWhy::default();
+        for m in &unread {
+            if crate::domain::valid_name(&m.sender) && !why.from.contains(&m.sender) {
+                why.from.push(m.sender.clone());
+            }
+            if let Some(n) = crate::domain::helper_word_target(&m.body).filter(|n| own.contains(n))
+            {
+                why.on_own_ask.push(n);
+            } else if routed.contains(&m.seq) {
+                why.routed.push(m.seq);
+            } else if crate::domain::mentions(&m.body, &who.member) {
+                why.mentions += 1;
+            } else if super::delivery::is_broadcast(m) {
+                why.broadcasts += 1;
+            }
+        }
+        Ok(why)
+    }
+
+    /// `wakeable` plus the newest wakeable seq (0 when none), so a watcher can word a pointer that differs every
+    /// time (Claude Code drops a nudge identical to a recent one, #550).
+    pub fn wake_summary(&self, who: &Principal, room: &str) -> Result<(usize, i64)> {
+        let unread = self.wake_unread(who, room)?;
         let muted = self.store.is_muted(Seat::new(room, &who.member))?;
         // an ask routed to the caller wakes it even in a muted room (#1407)
         let routed = if muted {
