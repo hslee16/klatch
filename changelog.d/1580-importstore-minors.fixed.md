@@ -1,1 +1,0 @@
-- `ImportStore::import_message` refuses the `archived` kind and a time that is negative or more than a day ahead of the clock (#1580), so an import cannot plant a tombstone with no archive or a future-dated message that counts against its sender's rate limit forever.

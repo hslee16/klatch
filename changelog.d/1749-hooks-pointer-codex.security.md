@@ -1,1 +1,0 @@
-- The no-hooks pointer scan now also reads Codex's `hooks.json` (in `CODEX_HOME`, else `~/.codex`), so a Codex member whose klatch hooks `klatch init --codex` installed no longer gets a false pointer to the Claude Code command (#1749).

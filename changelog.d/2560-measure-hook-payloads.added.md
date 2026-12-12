@@ -1,1 +1,0 @@
-- `klatch-bench` has a `hook-payload-shape` tool that measures `PreToolUse` input sizes and key order from captured inputs and Claude Code transcripts. Measurement only: nothing is blocked and no behaviour changed (#2560).

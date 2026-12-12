@@ -1,1 +1,0 @@
-- The echo guard has a second, cheap scan over `proto/klatch/src` and `proto/klatch-server/src`: a `.display()` inside `format!`, `bail!`, `anyhow!`, the print and write macros, a log macro or `with_context` must be `shown_path(..)` or listed with a reason, since `Path::display` never escapes control and bidi characters (#1806).

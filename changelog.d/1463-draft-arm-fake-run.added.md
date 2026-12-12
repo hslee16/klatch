@@ -1,1 +1,0 @@
-- coordbench: `run.py --draft-arms-dir` runs a draft arm text (the git-only B2) under the fake driver without touching the pinned `arms/`, `draftarms.py parity` runs the arm parity check for it, and a research note re-checks the agent-teams docs (still no teammates under `-p`) with a design item for the orchestrator baseline (#1463).

@@ -332,7 +332,7 @@ mod tests {
     fn a_native_copy_started_by_its_versioned_path_is_the_harness() {
         // The native installer links `~/.local/bin/claude` to `~/.local/share/claude/versions/<semver>`. Started by the
         // link, `comm` is `claude`; started by the resolved path, procps on Linux printed `2.1.337` (observed
-        // 2026-12-05, Claude Code 2.1.337, research note for #797) and macOS prints that path.
+        // 2026-12-05, Claude Code 2.1.337, research note section 62) and macOS prints that path.
         assert!(is_claude_code("2.1.337"));
         assert!(is_claude_code(
             "/home/u/.local/share/claude/versions/2.1.337"

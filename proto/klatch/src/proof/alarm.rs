@@ -16,7 +16,7 @@
 //!
 //! Why 50: one terminal that never gives up makes about 103 guesses a day (3 free, waits of 30 to 480 seconds, then
 //! 900 each), a program with a new terminal per three guesses is limited only by how fast it verifies, and a person
-//! mistypes a handful of times a day. See the design item for #1310.
+//! mistypes a handful of times a day. See the design item 363.
 
 use crate::store::Census;
 use crate::store::NewAudit;

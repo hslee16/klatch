@@ -1,1 +1,0 @@
-- The guard test that keeps the identity evidence level display only now scans the whole non-test code of klatch, klatch-server and klatch-bench (it used to stop at the first `#[cfg(test)]` and skip every file with "test" in its name), blanks only the test items, and treats the grantor and reviewer sources as authority code (#2260).

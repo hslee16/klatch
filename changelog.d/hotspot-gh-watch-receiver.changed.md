@@ -1,1 +1,0 @@
-- Split the gh-watch receiver (`proto/scripts/gh-watch-receiver.py`) into small functions and two modules loaded next to it, the digest (`gh-watch-digest.py`) and the watcher claim (`gh-watch-claim.py`); the entry point, endpoints, signature check, log lines, exit codes and flags are unchanged, and the source test now covers the loaded modules too; no behaviour change.

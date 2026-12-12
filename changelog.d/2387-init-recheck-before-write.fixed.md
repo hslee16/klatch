@@ -1,1 +1,0 @@
-- `klatch init`, `klatch init --uninstall` and `klatch consent` no longer overwrite a settings file that changed while their question was open (for example a rule a live session recorded): they re-read the file just before writing, refuse with "changed while the question was open; nothing was written. Run the command again." and leave the file as it is (#2387).

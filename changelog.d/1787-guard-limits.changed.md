@@ -1,1 +1,0 @@
-- SECURITY.md now lists the known limits of the network and telemetry source guards (paths through other files, macros, `cfg_attr`, `include!(concat!(..))`, unlisted libc names, `daemon_peer.rs`, resolver-name false positives) and says plainly that they are a tripwire, not a proof; no guard behaviour changed (#1787).

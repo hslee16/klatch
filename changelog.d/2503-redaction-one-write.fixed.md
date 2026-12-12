@@ -1,1 +1,0 @@
-- A redacted crossing releases only the text of the verdict that stands (#2503). The redaction and the `redact` verdict are now one write; before, a second redactor that lost could leave its text on the item and have it released. For authors of other stores: `ReviewStore::set_review_text` is gone and `resolve_review` must keep `ReviewResolution::redacted`.

@@ -1,1 +1,0 @@
-- A lone `-` as the message text (`klatch post ROOM -`, `dm`, `ask`, `answer`, `status`, `claim --reason -`) reads the text from stdin, so private text need not be a process argument visible to `ps` (#2247). Text as an argument still works; SECURITY.md says plainly that it is visible to other users of the machine.

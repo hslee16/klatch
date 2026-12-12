@@ -1,0 +1,1 @@
+- `klatch view default` clears a chosen delivery view, so a member that set `scope` or `all` can return to the default (the hook shows everything; the wake counts only mail for the member). `klatch view` now prints `view: default (...)` for a member that never chose, instead of `view: all` (#2781).

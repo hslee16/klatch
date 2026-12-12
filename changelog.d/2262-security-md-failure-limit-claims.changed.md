@@ -1,1 +1,0 @@
-- SECURITY.md now says that `recover` and `restore` share the passphrase failure schedule in a file beside the store (it said they had no limit), that ask references are stored unsealed, and that text given as an argument is visible to `ps`; a document test reads the constants and the SQL from the source so the text cannot drift (#2262).

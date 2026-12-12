@@ -1,1 +1,0 @@
-- A Secret Service item whose value is 64 bytes of multibyte text no longer makes every klatch command panic (and print the value in the panic message); the reply is read as bytes and refused unless it is exactly 64 ASCII hex digits, so a value such as `+f+f...` is no longer accepted as a key either (#2249).

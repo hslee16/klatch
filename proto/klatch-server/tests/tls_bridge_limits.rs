@@ -284,8 +284,28 @@ fn big_history(t: &TlsRig, volume: usize) -> Vec<String> {
     let mut poster = member_in(t, "hist-first");
     for (r, room) in rooms.iter().enumerate() {
         assert_eq!(poster.request("join", json!({"room": room}))["ok"], true);
-        for i in (r * PER_ROOM)..((r + 1) * PER_ROOM).min(count) {
-            poster.post(room, &format!("{i:05}:{}", "z".repeat(FRAME_BYTES - 6)));
+        // The frames go up in batches of a few dozen per request (one TLS connection and one round trip per batch, not
+        // per frame), and every one is answered before the next batch: the same posts, the same order.
+        let ids: Vec<usize> = ((r * PER_ROOM)..((r + 1) * PER_ROOM).min(count)).collect();
+        for chunk in ids.chunks(30) {
+            let mut lines = String::new();
+            for i in chunk {
+                let body = format!("{i:05}:{}", "z".repeat(FRAME_BYTES - 6));
+                lines.push_str(&frame_line(&format!("h{i}"), room, &body));
+            }
+            let h = [
+                ("X-Klatch-Member", poster.member.as_str()),
+                ("Authorization", poster.bearer.as_str()),
+                ("X-Klatch-Session", poster.session.as_str()),
+            ];
+            assert_eq!(
+                status_of(&poster.net, ("POST", "/v1/frames"), &h, lines.as_bytes()),
+                202
+            );
+            for i in chunk {
+                let r = response_to(&mut poster, &format!("h{i}"));
+                assert_eq!(r["ok"], true, "{r}");
+            }
         }
     }
     rooms

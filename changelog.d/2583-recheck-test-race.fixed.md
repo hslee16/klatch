@@ -1,1 +1,0 @@
-- Two tests of the ssh session's mapping recheck no longer fail when the idle tick runs before the request arrives. Product behaviour is unchanged: an unmapped key still loses its session and nothing is run after the unmap (#2583).

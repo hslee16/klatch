@@ -1,2 +1,0 @@
-Literal defaults in shell expansions are judged as passwords (#2521; no schema change; 2026-12-09)
-A value of the form `${NAME:-word}` (also `-`, `:=`, `=`, `:+`, `+`) in a URL password or command password position is judged by its word, with the same placeholder rules as any password value. Not decided here: the same word after a bare label in prose or configuration (`password: ${X:-word}`), where the label rule already catches the colon forms by accident, and whether a common development default such as `postgres` should pass.

@@ -1,1 +1,0 @@
-- A `project-history` skill and `proto/scripts/project-history`: agents search issue and pull request history (relore, local daemon, REST only) before filing or evaluating tickets (#2307).

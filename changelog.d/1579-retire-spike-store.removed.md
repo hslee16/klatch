@@ -1,1 +1,0 @@
-- The in-memory spike store (#73) is retired: its second-backend conformance run and its claim to be a backend are gone, and no import is built for it. A test-only `MinimalStore` (the eleven required methods) stays as a fixture for the trait-default tests and the faulty doubles. Nothing a user runs changes (#1579).

@@ -1,1 +1,0 @@
-- SECURITY.md now says what the code does on macOS: klatch reaches the Keychain in process through the `security-framework` crate and never starts the `security` tool, so there is no child process or command line for a key to appear on (#2266). A document test keeps the statement and the code in step.

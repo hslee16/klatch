@@ -1,1 +1,0 @@
-- The Python client build now requires hatchling 1.27 or newer, the first release that accepts the `license-files` array form (#2419).

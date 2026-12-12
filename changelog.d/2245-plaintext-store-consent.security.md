@@ -1,1 +1,0 @@
-- A plaintext database found at the store path is no longer adopted and encrypted silently (#2245): klatch refuses and makes no key, and an old store is converted only when one command runs with `KLATCH_MIGRATE_PLAINTEXT=1`, which first writes a 0600 plaintext backup next to the store and prints a notice. `klatch doctor` says how.

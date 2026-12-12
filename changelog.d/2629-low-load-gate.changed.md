@@ -1,1 +1,0 @@
-- The local gate and `proto/scripts/test-scripts.sh` no longer overload the machine: they run at a lower priority, cap cargo build jobs and test threads, take a machine-wide lock so one gate or whole-lib run (`proto/scripts/heavy CMD...`) goes at a time, and wait, bounded, while the load average is high. `KLATCH_FULL_SPEED=1` restores the old behaviour; CI is unchanged (#2629).

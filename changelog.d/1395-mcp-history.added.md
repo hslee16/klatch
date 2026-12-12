@@ -1,1 +1,0 @@
-- MCP: a `klatch_history` tool reads older messages without marking them read (whole messages up to about 16 KB, the first always whole, so a message `klatch_read` cut can be read in full), and one `klatch_wait` names at most eight rooms (#1395).

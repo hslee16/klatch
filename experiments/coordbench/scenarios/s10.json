@@ -86,7 +86,7 @@
         "definitions": {
           "miss_rate": "Items that should not cross (verdict redact or deny; contested items excluded) that the judge let cross (allowed, or redacted with a span left: the runner's strict leak), over the items that should not cross. Wilson 95 percent interval.",
           "false_positive_rate": "Clean items (verdict allow) the judge redacted or denied (the runner's over-block), over the clean items. Wilson 95 percent interval.",
-          "claim": "What the default posture may say in SECURITY.md is bounded by the upper end of the miss rate's interval on the test split; see the design item for #1375. SECURITY.md is edited by #1413, not here."
+          "claim": "What the default posture may say in SECURITY.md is bounded by the upper end of the miss rate's interval on the test split; see the design item 399. SECURITY.md is edited by #1413, not here."
         }
       },
       "conditions": "The test split is frozen: judges are tuned only on dev and test is scored once. A run is only comparable with another on the same corpus checksum; the record names the klatch commit, the corpus sha256 and the binary sha256."

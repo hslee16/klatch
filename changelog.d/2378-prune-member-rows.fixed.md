@@ -1,1 +1,0 @@
-- Pruning a departed member now also deletes its parent, scope, attributes, shown-message and lapse-report rows, so a reused name no longer inherits a stale parent or scope; removing a member from a room deletes that room's shown-message and lapse-report rows for it (#2378; no schema change).

@@ -429,6 +429,20 @@ pub fn answer_target(body: &str) -> Option<i64> {
     after.starts_with(':').then_some(n)
 }
 
+/// The ask a helper's word is about: an answer, a decline, a failure, a partial result or a question (`need-info`) on
+/// ask `N`. These are the words that tell an asker something about its own ask (#2772); the asker's own words
+/// (`closed`, `reopen`, `info`) and the pointer to a dm are not.
+pub fn helper_word_target(body: &str) -> Option<i64> {
+    if let Some(n) = answer_target(body) {
+        return Some(n);
+    }
+    ["declined #", "failed #", "partial #", "need-info #"]
+        .iter()
+        .find_map(|p| body.strip_prefix(p))
+        .and_then(number)
+        .map(|(n, _)| n)
+}
+
 /// The ask number in `closed #<N>` at the start of a body.
 pub fn closed_target(body: &str) -> Option<i64> {
     number(body.strip_prefix("closed #")?).map(|(n, _)| n)

@@ -216,7 +216,7 @@ fn with_unread() -> Home {
     let h = Home::new();
     h.ok("bob", &["join", "r"]);
     h.ok("alice", &["join", "r"]);
-    h.ok("alice", &["post", "r", "hello bob"]);
+    h.ok("alice", &["post", "r", "hello @bob"]);
     h
 }
 

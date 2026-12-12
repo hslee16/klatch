@@ -1,1 +1,0 @@
-- The judge and the reviewer write a verdict audit row only when their verdict was recorded (#2345). A judge pass counts an item someone else decided during its call as already decided (and says so in its summary line when there are any); a reviewer verdict that loses to one recorded meanwhile answers `no waiting review N`.

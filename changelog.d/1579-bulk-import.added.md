@@ -1,1 +1,0 @@
-- `ImportStore::import_messages(room, messages)` imports a batch in one transaction, all or nothing, with the rules of `import_message` applied to each message in order (#1579). Cursors, claims, asks and an in-memory store import remain undone.

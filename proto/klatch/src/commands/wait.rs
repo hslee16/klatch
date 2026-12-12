@@ -454,7 +454,8 @@ pub(super) fn wake_lock(me: &str) -> Result<WakeLock> {
 }
 
 /// Watch the member's rooms for unread messages. The first one ends it with exit 2 and a pointer that carries no
-/// message text and no sender (the model reads standard error as the reason it woke, and message text is data); at
+/// message text (the model reads standard error as the reason it woke, and message text is data); it names the senders
+/// and the kind of mail, which are validated member names and fixed words; at
 /// the timeout it ends quietly with exit 0. It reads nothing: the hook shows the messages as it always does.
 pub(super) fn wake(t: &dyn Transport, (me, timeout): (&str, u64)) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(timeout.min(MAX_WAKE_SECONDS));
@@ -488,8 +489,10 @@ fn wake_pointer(
 ) -> Result<String> {
     // What the view holds back is counted first: marking moves the wake cursor past it.
     let outside = t.outside_view(room).ok().flatten();
+    // who and why, read before the mark moves the wake cursor; a failure gives the plain pointer
+    let why = t.wake_why(room).unwrap_or_default();
     t.wake_mark(room)?;
-    let mut pointer = klatch::member::wake_pointer_for(Some(me), room, unread, newest);
+    let mut pointer = klatch::member::wake_pointer_why(Some(me), room, unread, newest, &why);
     if let Some((n, last)) = outside {
         pointer.push(' ');
         pointer.push_str(&klatch::domain::outside_view_line(room, n, last));

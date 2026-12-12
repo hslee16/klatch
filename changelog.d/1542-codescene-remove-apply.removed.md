@@ -1,1 +1,0 @@
-- `proto/scripts/codescene-components apply` is removed: the CodeScene Cloud components PUT returned 404 even for an empty list, so components are entered in the UI editor from `.codescene/components.json`; `csv`, `json` and the offline `check` remain (#1542).

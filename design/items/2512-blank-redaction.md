@@ -1,5 +1,0 @@
-A blank redaction is not a verdict, and a release never posts a blank body (#2512; no schema or wire change; 2026-12-08).
-
-A post refuses an empty or whitespace-only body (#145), but a release writes to the store directly, so a redact verdict with such text put an empty message in the target room. It is treated as bad output, the same as a redact verdict with no text at all, which the wire and the hosted judge already refused. The reviewer's verdict is an invalid request and the item stays waiting. The hosted judge's reply is a parse failure, so a defer with no note. A blank redaction from any other judge is a defer in the drain, so nothing is recorded or audited. It is not turned into a deny: a deny is final, and the reviewer can still give a real verdict.
-
-The release applies the same rule as a backstop: a blank redaction already recorded and not yet applied is marked `blocked:empty`, audited like any blocked crossing, and does not stop the items after it (as for sealed-looking text, #2256). The test for blank is the one a post uses (`str::trim`).

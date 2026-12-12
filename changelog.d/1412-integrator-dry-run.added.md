@@ -1,1 +1,0 @@
-- `proto/scripts/integrator-shadow.py`: a dry run of the integrator-driven merge flow. `run` posts `would:` words (claim, queue, hold, merge, revert, release) to the lobby from the merge queue and the GitHub watcher log and merges nothing; `compare` reports where those decisions agree or disagree with the real merges (#1412).

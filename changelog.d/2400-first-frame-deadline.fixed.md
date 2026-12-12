@@ -1,1 +1,0 @@
-- The daemon now closes a connection whose first frame is not complete within `--first-frame-secs` of the connection starting; before, the timeout restarted on every read, so a peer sending a byte just inside it held a connection slot indefinitely (#2400).

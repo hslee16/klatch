@@ -1,1 +1,0 @@
-- A reviewer deny reason is limited to 1,024 bytes (`MAX_DENY_REASON_BYTES`), down from the 32 KiB a post may hold; a longer one is refused as before, and a redaction keeps the post limit (#2674).

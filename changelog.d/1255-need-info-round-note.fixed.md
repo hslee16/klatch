@@ -1,1 +1,0 @@
-- A clarification word may carry a short round note before the colon (`need-info #1 (3 of 4): ...`), as real agents write it, so the ask shows `needs info` and the second-round dm nudge can fire (#1255).

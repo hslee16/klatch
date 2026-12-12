@@ -1,1 +1,0 @@
-- coordbench: `pilot_b1.py` launches the B1-on-S4 pilot only with a human-made approval file bound to that pilot and carrying the owner's other-sessions-closed confirmation dated today; arms/PILOT.md gains a "B1 on S4" block (#1365).

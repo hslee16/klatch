@@ -16,6 +16,11 @@ pub trait Delivery {
     fn wakeable(&self, room: &str) -> Result<usize>;
     /// The wakeable count and the newest wakeable seq (0 when none).
     fn wake_summary(&self, room: &str) -> Result<(usize, i64)>;
+    /// Why the caller would be woken (#2772): who sent what counts and what kind of mail it is. The default knows
+    /// nothing, so a transport without it gets the plain pointer.
+    fn wake_why(&self, _room: &str) -> Result<crate::domain::WakeWhy> {
+        Ok(crate::domain::WakeWhy::default())
+    }
     /// How many unread messages the caller's narrowed view holds back in a room, and the newest seq (#673).
     fn outside_view(&self, room: &str) -> Result<Option<(usize, i64)>>;
     /// Record that a watcher pointed at what is unread in the room; it stays unread and `wait` still sees it.
@@ -43,6 +48,9 @@ impl<S: Store> Delivery for Direct<S> {
     }
     fn wake_summary(&self, room: &str) -> Result<(usize, i64)> {
         self.gateway.wake_summary(&self.principal, room)
+    }
+    fn wake_why(&self, room: &str) -> Result<crate::domain::WakeWhy> {
+        self.gateway.wake_why(&self.principal, room)
     }
     fn outside_view(&self, room: &str) -> Result<Option<(usize, i64)>> {
         self.gateway.outside_view(&self.principal, room)
@@ -72,6 +80,7 @@ impl Delivery for SharedTransport {
         wait_poll(room: &str) -> Result<Vec<crate::domain::Message>>;
         wakeable(room: &str) -> Result<usize>;
         wake_summary(room: &str) -> Result<(usize, i64)>;
+        wake_why(room: &str) -> Result<crate::domain::WakeWhy>;
         outside_view(room: &str) -> Result<Option<(usize, i64)>>;
         wake_mark(room: &str) -> Result<()>;
         wait_seen(room: &str, seq: i64) -> Result<()>;

@@ -1,1 +1,0 @@
-- A crossing release waits for the requester's per-member rate limit: the item stays due and is released by a later run, and the items after it are not held up (#2526).

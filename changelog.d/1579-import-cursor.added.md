@@ -1,1 +1,0 @@
-- `ImportStore::import_cursor` restores a member's read cursor in a room for a migration or restore (#1579): forward only, idempotent, and refused past the room's head so it never skips an unimported message. Claims and asks are not carried; they expire by TTL. The design for the caller, `klatch admin copy-store`, is a design item; it is not built.

@@ -1,1 +1,0 @@
-- The credential scanner now refuses a literal password written as the default of a shell expansion in a connection URL or command, such as `postgres://app:${DBPW:-Zq8rT2mK9}@db/x`, `curl -u user:${T:-word}` or `mysql -p${P:-word}` (`:-`, `-`, `:=`, `=`, `:+`, `+`; #2521). An empty default, a reference, a placeholder, a nested expansion and `${NAME:?message}` still pass.

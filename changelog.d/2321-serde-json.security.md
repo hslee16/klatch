@@ -1,1 +1,0 @@
-- serde_json is updated to 1.0.157, which fixes two advisories: a stack overflow when parsing untrusted JSON (RUSTSEC-2026-0650) and a `RawValue` deserialized from a `Map` that skipped JSON validation (RUSTSEC-2026-0649) (#2321).

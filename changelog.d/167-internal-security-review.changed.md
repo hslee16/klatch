@@ -1,1 +1,0 @@
-- Add the internal adversarial security review of epic #152 (research/internal-security-review-2026-12-05.md) with its findings filed as tickets #2245 to #2262.

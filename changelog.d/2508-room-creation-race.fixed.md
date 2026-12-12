@@ -1,1 +1,0 @@
-- Two members whose first acts on one new room overlap are no longer both treated as its creator: the first row, the grantor and the `create-room` audit row are written in one transaction, so the second member only uses the room and cannot take the grantor or clear a room grant (#2508).

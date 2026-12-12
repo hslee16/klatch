@@ -1,1 +1,0 @@
-- `klatch admin archive` that fails part way (a later room under `--all-rooms`, or the key settling at the end) now writes its `archive` audit row, `N messages, then the run failed`, with the count it had already moved. Before, those messages left the store with no audit row (#2566).

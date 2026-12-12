@@ -1,1 +1,0 @@
-- FACTORY.md documents in-flight job exclusion by a claim on an opaque `fp:` or `ticket:` string: scope rules (`--member-scope`, `--shared`), the 86400 second lease, release by `anchor done`; permanent never-twice memory is the tracker's (#2005). No wire change.

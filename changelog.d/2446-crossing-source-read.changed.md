@@ -1,1 +1,0 @@
-- A crossing release asks again whether the requester may still read the source room (removed from it, clearance lowered below it, or a run room whose run ended) and blocks it as `blocked:stopped` for good; a credential that ended since does not block (#2446).

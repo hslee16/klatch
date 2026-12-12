@@ -1,1 +1,0 @@
-- The credential scanner now finds a password containing `#` or `?` in a connection URL, and the rules screen holds text addressed to "whoever reviews this", a note to the judge not to block, and a street address with a connector word (`Rua das Flores 18`) (#2073).

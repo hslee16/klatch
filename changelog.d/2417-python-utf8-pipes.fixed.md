@@ -1,1 +1,0 @@
-- Python client: the stdio transport reads and writes UTF-8, as PROTOCOL.md section 1 says, instead of the locale's encoding. Under a non-UTF-8 locale a non-ASCII body no longer arrives garbled or ends the session. The example bot does the same, and prints a character its console cannot show as an escape (#2417).

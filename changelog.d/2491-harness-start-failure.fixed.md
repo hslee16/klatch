@@ -1,1 +1,0 @@
-- Tests of the Rust client over `klatch-server` (http and daemon): a server that does not start now fails its test with the reason and the server's stderr, and is stopped, instead of aborting the whole test run (and, over http, being left running) (#2491).

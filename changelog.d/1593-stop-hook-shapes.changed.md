@@ -1,1 +1,0 @@
-- The stop warning's task kinds were checked against a live Claude Code Stop hook input: entries carry `type` (`shell`, `monitor`, `subagent`), which the mapping already read; a fixture test and the research note for #1593 record the shapes and that only exit code 2 reaches the model (#1593).
