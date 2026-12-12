@@ -146,3 +146,50 @@ fn a_scope_view_still_wakes_for_its_own_scope_and_mail() {
 fn carol() -> Principal {
     Principal::unattributed("carol")
 }
+
+#[test]
+fn an_answer_to_the_members_own_ask_wakes_it_without_a_mention() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    let seq = g
+        .post(&alice(), "r", "seeking: interface: what does f return")
+        .unwrap()
+        .seq;
+    g.post(&bob(), "r", "status chatter").unwrap();
+    assert_eq!(g.wakeable(&alice(), "r").unwrap(), 0);
+    g.post(&bob(), "r", &format!("answer to #{seq}: a string"))
+        .unwrap();
+    assert_eq!(g.wakeable(&alice(), "r").unwrap(), 1);
+}
+
+#[test]
+fn a_decline_a_question_and_a_partial_on_the_members_own_ask_wake_it() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    let seq = g.post(&alice(), "r", "seeking: review: PR #9").unwrap().seq;
+    for (i, word) in [
+        "declined #{} busy: later",
+        "need-info #{}: which file",
+        "partial #{}: half done",
+    ]
+    .iter()
+    .enumerate()
+    {
+        g.post(&bob(), "r", &word.replace("{}", &seq.to_string()))
+            .unwrap();
+        assert_eq!(g.wakeable(&alice(), "r").unwrap(), i + 1, "{word}");
+    }
+}
+
+#[test]
+fn an_answer_to_someone_elses_ask_does_not_wake_the_member() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    let seq = g
+        .post(&bob(), "r", "seeking: interface: what does f return")
+        .unwrap()
+        .seq;
+    g.post(&carol(), "r", &format!("answer to #{seq}: a string"))
+        .unwrap();
+    assert_eq!(g.wakeable(&alice(), "r").unwrap(), 0);
+}

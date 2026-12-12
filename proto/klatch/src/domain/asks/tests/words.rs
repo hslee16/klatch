@@ -127,3 +127,16 @@ fn latest_close_of_a_review_ask_is_another_members_close_not_the_askers() {
     m.push(msg(3, "human", "closed #1 unresolved", 7));
     assert_eq!(latest_close(&m, &ask), Some(CloseOutcome::Unresolved));
 }
+
+#[test]
+fn a_helper_word_names_the_ask_it_is_about_and_the_askers_own_words_do_not() {
+    assert_eq!(helper_word_target("answer to #7: yes"), Some(7));
+    assert_eq!(helper_word_target("declined #8 busy: later"), Some(8));
+    assert_eq!(helper_word_target("failed #9: no luck"), Some(9));
+    assert_eq!(helper_word_target("partial #10: half"), Some(10));
+    assert_eq!(helper_word_target("need-info #11: which file"), Some(11));
+    assert_eq!(helper_word_target("closed #7 ok"), None);
+    assert_eq!(helper_word_target("reopen #7: why"), None);
+    assert_eq!(helper_word_target("info #11: this file"), None);
+    assert_eq!(helper_word_target("see answer to #7: yes"), None);
+}

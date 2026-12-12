@@ -75,16 +75,38 @@ impl<S: Store> Gateway<S> {
             Some(v) if v == "scope" => self.in_view(who, room, messages),
             _ => {
                 let routed = self.routed_asks_in(&RoomAsks::new(room, self.now()), &who.member)?;
-                Ok(messages
-                    .into_iter()
-                    .filter(|m| {
-                        crate::domain::mentions(&m.body, &who.member)
-                            || is_broadcast(m)
-                            || routed.contains(&m.seq)
-                    })
-                    .collect())
+                // a helper's word on an ask the member posted is news it waits for (#2772); the asks are read only
+                // when one of the messages has such a word
+                let mut own: Option<Vec<i64>> = None;
+                let mut keep = Vec::new();
+                for m in messages {
+                    let mut wanted = crate::domain::mentions(&m.body, &who.member)
+                        || is_broadcast(&m)
+                        || routed.contains(&m.seq);
+                    if !wanted && let Some(n) = crate::domain::helper_word_target(&m.body) {
+                        if own.is_none() {
+                            own = Some(self.own_ask_seqs(room, &who.member)?);
+                        }
+                        wanted = own.as_ref().is_some_and(|o| o.contains(&n));
+                    }
+                    if wanted {
+                        keep.push(m);
+                    }
+                }
+                Ok(keep)
             }
         }
+    }
+
+    /// The numbers of the asks `member` posted in `room`.
+    fn own_ask_seqs(&self, room: &str, member: &str) -> Result<Vec<i64>> {
+        Ok(self
+            .store
+            .words(room, &[crate::domain::ASK_PREFIX])?
+            .into_iter()
+            .filter(|m| m.sender == member)
+            .map(|m| m.seq)
+            .collect())
     }
 
     /// The messages the caller's view lets through. Addressed messages always pass, so a narrowed view never hides
