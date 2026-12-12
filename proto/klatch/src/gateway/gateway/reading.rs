@@ -130,7 +130,7 @@ impl<S: Store> Gateway<S> {
                 .wake_poll(Seat::new(room, &who.member), self.now())?
         };
         let unread = Self::without_canary(unread);
-        let unread = self.in_view(who, room, unread)?;
+        let unread = self.wake_visible(who, room, unread)?;
         let muted = self.store.is_muted(Seat::new(room, &who.member))?;
         // an ask routed to the caller wakes it even in a muted room (#1407)
         let routed = if muted {

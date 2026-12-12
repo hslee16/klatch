@@ -1,9 +1,11 @@
 use super::*;
+use crate::gateway::DeliveryView;
 
 #[test]
 fn unread_messages_from_others_count_and_your_own_do_not() {
     let g = open();
     g.join(&alice(), "r").unwrap();
+    g.set_delivery_view(&alice(), DeliveryView::All).unwrap();
     g.post(&alice(), "r", "mine").unwrap();
     assert_eq!(g.wakeable(&alice(), "r").unwrap(), 0);
     g.post(&bob(), "r", "one").unwrap();
@@ -63,6 +65,7 @@ fn counting_refreshes_presence_so_a_waiting_session_is_not_taken_for_gone() {
 fn a_wake_mark_stops_the_next_wake_but_not_a_wait_or_a_read() {
     let g = open();
     g.join(&alice(), "r").unwrap();
+    g.set_delivery_view(&alice(), DeliveryView::All).unwrap();
     g.post(&bob(), "r", "one").unwrap();
     assert_eq!(g.wakeable(&alice(), "r").unwrap(), 1);
     g.wake_mark(&alice(), "r").unwrap();
@@ -77,8 +80,69 @@ fn a_wake_mark_stops_the_next_wake_but_not_a_wait_or_a_read() {
 fn a_wake_summary_gives_the_count_and_the_newest_seq_and_zero_when_nothing_is_unread() {
     let g = open();
     g.join(&alice(), "r").unwrap();
+    g.set_delivery_view(&alice(), DeliveryView::All).unwrap();
     assert_eq!(g.wake_summary(&alice(), "r").unwrap(), (0, 0));
     g.post(&bob(), "r", "one").unwrap();
     let last = g.post(&bob(), "r", "two").unwrap().seq;
     assert_eq!(g.wake_summary(&alice(), "r").unwrap(), (2, last));
+}
+
+// #2772: a wake costs the session a model turn, so by default only mail for the member wakes it. An explicit
+// `view all` keeps the old behaviour, and the prompt hook (which is already a turn) still shows everything.
+#[test]
+fn by_default_only_mail_for_the_member_wakes_it() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    g.post(&bob(), "r", "status chatter").unwrap();
+    assert_eq!(
+        g.wakeable(&alice(), "r").unwrap(),
+        0,
+        "chatter wakes no one"
+    );
+    g.post(&bob(), "r", "@alice look at this").unwrap();
+    g.post(&bob(), "r", "@all the build is red").unwrap();
+    assert_eq!(g.wakeable(&alice(), "r").unwrap(), 2);
+    assert_eq!(
+        g.read(&alice(), "r", true).unwrap().len(),
+        3,
+        "the chatter stays unread for the prompt hook"
+    );
+}
+
+#[test]
+fn a_direct_message_wakes_without_a_mention() {
+    let g = open();
+    g.join(&alice(), "lobby").unwrap();
+    g.dm(&bob(), "alice", "have you a minute", None).unwrap();
+    let room = crate::domain::dm_room("alice", "bob");
+    assert_eq!(g.wakeable(&alice(), &room).unwrap(), 1);
+}
+
+#[test]
+fn an_explicit_all_view_wakes_for_every_message() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    g.set_delivery_view(&alice(), DeliveryView::All).unwrap();
+    g.post(&bob(), "r", "status chatter").unwrap();
+    assert_eq!(g.wakeable(&alice(), "r").unwrap(), 1);
+    assert_eq!(g.delivery_view(&alice()).unwrap(), DeliveryView::All);
+}
+
+#[test]
+fn a_scope_view_still_wakes_for_its_own_scope_and_mail() {
+    let g = open();
+    g.set_scope(&alice(), "git:a").unwrap();
+    g.set_scope(&bob(), "git:a").unwrap();
+    g.set_scope(&carol(), "git:b").unwrap();
+    for p in [alice(), bob(), carol()] {
+        g.join(&p, "r").unwrap();
+    }
+    g.set_delivery_view(&alice(), DeliveryView::Scope).unwrap();
+    g.post(&bob(), "r", "same repository").unwrap();
+    g.post(&carol(), "r", "other repository chatter").unwrap();
+    assert_eq!(g.wakeable(&alice(), "r").unwrap(), 1);
+}
+
+fn carol() -> Principal {
+    Principal::unattributed("carol")
 }
