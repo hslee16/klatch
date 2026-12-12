@@ -38,6 +38,9 @@ MD
   printf '| A key bundle proves a member and not its harness, so a worker is the generic floor | #880 |\n' > "$t/proto/audit/07-gaps-found-and-ticketed/a-key.md"
   printf '| A thing that was broken | fixed in #1196 |\n' > "$t/proto/audit/07-gaps-found-and-ticketed/b-fixed.md"
   printf '| Descriptive row, not a limit | #181 |\n' > "$t/proto/audit/07-gaps-found-and-ticketed/c-desc.md"
+  # #2754: the word "fixed" inside an open limit's text is not a fix marker
+  printf '| An unprefixed room name is not checked. | #2901 |\n| A fixed seed makes tokens guessable. | #2902 |\n' > "$t/proto/audit/07-gaps-found-and-ticketed/d-words.md"
+  printf '| A gap closed in the text (fixed here, #1196) | #1196 |\n' > "$t/proto/audit/07-gaps-found-and-ticketed/e-fixedhere.md"
 }
 run() { "$here/release-notes.sh" "$@" > "$work/out" 2> "$work/err"; }
 
@@ -48,6 +51,8 @@ grep -q 'hostile process running as you' "$work/out" && grep -q 'Claim text is n
 grep -q 'Root can do anything' "$work/out" && ok "a wrapped SECURITY.md bullet is joined" || bad "wrapped bullet cut"
 grep -q 'key bundle proves a member' "$work/out" && grep -q '#880' "$work/out" && ok "an open gap row is listed with its ticket" || bad "open gap missing"
 grep -q 'A thing that was broken' "$work/out" && bad "a fixed gap row is listed" || ok "a fixed gap row is left out"
+grep -q 'unprefixed room name' "$work/out" && grep -q 'fixed seed makes tokens' "$work/out" && ok "an open limit whose text contains the letters fixed is still listed (#2754)" || bad "an open limit with 'fixed' in its words was dropped"
+grep -q 'A gap closed in the text' "$work/out" && bad "a row marked (fixed here, #N) is listed" || ok "a row marked (fixed here, #N) is left out"
 grep -q 'Descriptive row' "$work/out" && bad "a skipped ticket's row is listed" || ok "a descriptive row (#181) is left out"
 if grep -q '{{' "$work/out"; then bad "a placeholder is left"; else ok "no placeholder is left"; fi
 if grep -q $'\xe2\x80\x94' "$work/out"; then bad "an em dash is in the notes"; else ok "no em dash"; fi
@@ -62,7 +67,7 @@ grep -q 'What is not protected' "$work/err" && ok "the failure names the section
 fresh; rm -rf "$t/proto/audit/07-gaps-found-and-ticketed"
 if run 0.2.0-alpha.1 --date 2026-12-01 --root "$t"; then bad "a missing gap directory passed"; else ok "a missing gap directory fails"; fi
 
-fresh; rm -f "$t/proto/audit/07-gaps-found-and-ticketed/a-key.md" "$t/proto/audit/07-gaps-found-and-ticketed/c-desc.md"
+fresh; rm -f "$t/proto/audit/07-gaps-found-and-ticketed/a-key.md" "$t/proto/audit/07-gaps-found-and-ticketed/c-desc.md" "$t/proto/audit/07-gaps-found-and-ticketed/d-words.md"
 if run 0.2.0-alpha.1 --date 2026-12-01 --root "$t"; then bad "no open gap rows passed"; else ok "no open gap rows fails (the extraction is broken)"; fi
 
 fresh; sed -i.bak 's/^Root can do anything\./Root can do anything {{X}}/' "$t/SECURITY.md"; sed -i.bak 's/running klatch. Root/running klatch {{X}}. Root/' "$t/SECURITY.md"; rm -f "$t/SECURITY.md.bak"

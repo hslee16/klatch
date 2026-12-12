@@ -100,10 +100,13 @@ sec_lines = ["- " + " ".join(b) for b in bullets]
 if not sec_lines:
     die('SECURITY.md "What is not protected" has no bullets')
 
-# audit gap rows that are still open: the ticket cell does not say "fixed"
+# audit gap rows that are still open: neither cell carries a fix marker (a ticket cell that starts with "fixed", or "fixed here" or
+# "fixed in #N" anywhere); the bare letters "fixed" inside an open limit's words ("a fixed seed", "unprefixed") are not a marker (#2754)
 gap_dir = os.path.join(root, "proto", "audit", "07-gaps-found-and-ticketed")
 if not os.path.isdir(gap_dir):
     die("no audit gap directory: %s" % gap_dir)
+FIXED_MARK = re.compile(r"^fixed\b", re.I)
+FIXED_HERE = re.compile(r"\bfixed (here|in #\d+)", re.I)
 gap_lines = []
 for name in sorted(os.listdir(gap_dir)):
     if name.startswith("_") or not name.endswith(".md"):
@@ -116,7 +119,7 @@ for name in sorted(os.listdir(gap_dir)):
         if len(cells) < 2:
             continue
         gap, ticket = cells[0], cells[-1]
-        if re.search(r"fixed", gap + " " + ticket, re.I) or set(re.findall(r"#(\d+)", ticket)) & SKIP_TICKETS:
+        if FIXED_MARK.search(ticket) or FIXED_HERE.search(gap + " " + ticket) or set(re.findall(r"#(\d+)", ticket)) & SKIP_TICKETS:
             continue
         gap_lines.append("- %s (%s)" % (first_sentence(gap).rstrip(".") + ".", ticket))
 if not gap_lines:
