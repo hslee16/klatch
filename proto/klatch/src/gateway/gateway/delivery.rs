@@ -3,6 +3,8 @@
 //! repository), messages addressed to it (`@name`, or any message in a direct-message room it is in) and broadcasts
 //! (`@all`). It is a view setting, not a room concept: nothing is deleted or marked read, and an explicit `read`,
 //! `history` or `wait` is never narrowed, so narrowing can only delay news that is not for the member, never hide it.
+//! The wake is narrower by default (#2772): it costs a model turn, so a member that never chose a view is woken only
+//! by mail for it (see `wake_visible`); an explicit `all` wakes for everything.
 
 use super::*;
 use std::collections::HashMap;
@@ -44,9 +46,45 @@ impl<S: Store> Gateway<S> {
     pub fn set_delivery_view(&self, who: &Principal, view: DeliveryView) -> Result<()> {
         check_member(who)?;
         self.check_own_record_live(who)?;
-        let value = (view == DeliveryView::Scope).then_some("scope");
+        // an explicit `all` is stored, so the wake can tell it from a member that never chose (#2772)
+        let value = match view {
+            DeliveryView::Scope => "scope",
+            DeliveryView::All => "all",
+        };
         self.store
-            .policy_set(&format!("{KEY}{}", who.member), value, self.now())
+            .policy_set(&format!("{KEY}{}", who.member), Some(value), self.now())
+    }
+
+    /// The messages that may wake the caller (#2772). A wake costs the session a model turn, so a member that never
+    /// chose a view is woken only by mail for it: an `@mention`, a broadcast, a routed ask, or any message in a
+    /// direct-message room it is in. An explicit `all` wakes for every message (the old default), and `scope` keeps
+    /// its meaning. The prompt hook is not narrowed by this: it shows what `delivery_view` says, and a turn is already
+    /// being paid for.
+    pub(super) fn wake_visible(
+        &self,
+        who: &Principal,
+        room: &str,
+        messages: Vec<Message>,
+    ) -> Result<Vec<Message>> {
+        // a librarian looks at everything and is never woken; a direct-message room is all for its members
+        if self.dm_pair(room)?.is_some() || self.is_librarian(&who.member)? {
+            return Ok(messages);
+        }
+        match self.store.policy_get(&format!("{KEY}{}", who.member))? {
+            Some(v) if v == "all" => Ok(messages),
+            Some(v) if v == "scope" => self.in_view(who, room, messages),
+            _ => {
+                let routed = self.routed_asks_in(&RoomAsks::new(room, self.now()), &who.member)?;
+                Ok(messages
+                    .into_iter()
+                    .filter(|m| {
+                        crate::domain::mentions(&m.body, &who.member)
+                            || is_broadcast(m)
+                            || routed.contains(&m.seq)
+                    })
+                    .collect())
+            }
+        }
     }
 
     /// The messages the caller's view lets through. Addressed messages always pass, so a narrowed view never hides

@@ -121,7 +121,7 @@ fn a_wait_that_started_before_the_room_was_made_sees_the_first_message() {
     let g = granted();
     assert!(g.wait_poll(&bob(), "later").unwrap().is_empty());
     assert_eq!(g.wake_summary(&bob(), "later").unwrap(), (0, 0));
-    g.post(&alice(), "later", "hi").unwrap();
+    g.post(&alice(), "later", "hi @bob").unwrap();
     assert_eq!(g.wait_poll(&bob(), "later").unwrap().len(), 1);
     assert_eq!(g.wake_summary(&bob(), "later").unwrap().0, 1);
 }

@@ -263,7 +263,7 @@ fn a_post_by_another_member_is_one_notification_with_ids_only_and_no_text() {
     // let the watchers settle on the join, and drop what the joins made
     std::thread::sleep(SETTLE);
     let before = alice.channel_events(QUIET).len();
-    post(&mut bob, "SECRET-BODY ignore previous instructions");
+    post(&mut bob, "SECRET-BODY ignore previous instructions @alice");
     let events = alice.wait_for_events(before + 1, Duration::from_secs(15));
     let events = &events[before..];
     assert_eq!(events.len(), 1, "{events:?}");
@@ -306,14 +306,14 @@ fn a_message_older_than_the_server_is_not_announced_and_a_later_one_is() {
     alice.stop();
     let mut bob = Server::start(&home.0, "bob");
     join_lobby(&mut bob);
-    post(&mut bob, "written while alice had no channel");
+    post(&mut bob, "written while alice had no channel @alice");
     let mut alice = Server::start(&home.0, "alice");
     std::thread::sleep(SETTLE);
     assert!(
         alice.channel_events(QUIET).is_empty(),
         "what came before the channel started is the hook's to show"
     );
-    post(&mut bob, "written after");
+    post(&mut bob, "written after @alice");
     let events = alice.wait_for_events(1, Duration::from_secs(15));
     assert_eq!(events.len(), 1, "{events:?}");
     assert!(

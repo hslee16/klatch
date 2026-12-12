@@ -60,7 +60,7 @@ fn with_no_notifier_a_post_works_as_before() {
 fn a_notifier_that_reports_success_does_not_mark_the_message_delivered() {
     let (g, log) = with_fake();
     g.join(&bob(), "r").unwrap();
-    g.post(&alice(), "r", "hello").unwrap();
+    g.post(&alice(), "r", "hello @bob").unwrap();
     assert_eq!(log.borrow().len(), 1, "the notifier was told: an attempt");
     assert_eq!(g.wakeable(&bob(), "r").unwrap(), 1, "still unread for bob");
     let digest = g.digest(&bob()).unwrap();
