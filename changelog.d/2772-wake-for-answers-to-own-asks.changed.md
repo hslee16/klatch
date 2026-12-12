@@ -1,0 +1,1 @@
+- The wake watcher also wakes a session for a helper's word on an ask that session posted: an answer, a decline, a failure, a partial result or a question (`need-info`). With the new default (wake only for mail), an agent that asked something and went idle would not have been woken by the reply unless it was written with `@name`; now the reply wakes it (#2772).
