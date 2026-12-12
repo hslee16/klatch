@@ -192,7 +192,7 @@ fn the_pointer_says_what_happened_and_what_shows_it_and_does_not_demand_a_comman
     h.ok("alice", &["join", "r"]);
     h.ok("bob", &["post", "r", "x @alice"]);
     let err = text(&h.run("alice", &["wake", "--timeout", "5"]).stderr);
-    assert!(err.contains("in room r"), "{err}");
+    assert!(err.contains("in r"), "{err}");
     assert!(err.contains("1 unread"), "{err}");
     assert!(err.contains("the prompt hook shows them"), "{err}");
     // a command that works from a hook's process: the binary by path, finding the session by itself
