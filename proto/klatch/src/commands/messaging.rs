@@ -147,22 +147,25 @@ pub(super) fn mute(t: &dyn Transport, room: &str, muted: bool) -> Result<()> {
 pub(super) fn view_cmd(t: &dyn Transport, view: Option<&str>) -> Result<()> {
     use klatch::gateway::DeliveryView;
     let word = |v: DeliveryView| match v {
+        DeliveryView::Default => {
+            "default (the hook shows everything; the wake counts only mail for you)"
+        }
         DeliveryView::All => "all",
         DeliveryView::Scope => "scope",
     };
     match view {
         None => println!("view: {}", word(t.delivery_view()?)),
-        Some(v @ ("all" | "scope")) => {
-            let new = if v == "all" {
-                DeliveryView::All
-            } else {
-                DeliveryView::Scope
+        Some(v @ ("all" | "scope" | "default")) => {
+            let new = match v {
+                "all" => DeliveryView::All,
+                "scope" => DeliveryView::Scope,
+                _ => DeliveryView::Default,
             };
             t.set_delivery_view(new)?;
             println!("view: {v} (read and history still show everything)");
         }
         Some(other) => bail!(
-            "unknown view {}: use all or scope",
+            "unknown view {}: use all, scope or default",
             klatch::domain::shown(other)
         ),
     }

@@ -198,7 +198,7 @@ pub(crate) enum MessagingCmd {
     /// scope, messages addressed to you as @your-name, and broadcasts, `post --kind broadcast` or the older @all). `read` and `history` still show all
     #[command(display_order = 26)]
     View {
-        /// `all` or `scope`; omit to show the current view
+        /// `all`, `scope` or `default` (clear what you chose); omit to show the current view
         view: Option<String>,
     },
     /// Set your status in a room (for example "done"), shown by who and the board. `-` reads the text from stdin. Flags go before the text: everything after the room is the status
