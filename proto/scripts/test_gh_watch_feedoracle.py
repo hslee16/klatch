@@ -361,10 +361,10 @@ class FeedOracleTests(unittest.TestCase):
         for seed in range(2000):
             rng = random.Random(seed)
             head, repo = pick(rng, REPOS), pick(rng, REPOS[:6])
-            self.assertEqual(ghfeed._differs(head, repo), old._differs(head, repo), (head, repo))
+            self.assertEqual(ghw.DIGEST._differs(head, repo), old._differs(head, repo), (head, repo))
             obj = rand_run_obj(rng, pick(rng, ("check_run", "workflow_run")))
             payload = {"repository": pick(rng, REPOS)}
-            self.assertEqual(ghfeed._own_head(obj, payload), old._own_head(obj, payload), (obj, payload))
+            self.assertEqual(ghw.DIGEST.own_head(obj, payload), old._own_head(obj, payload), (obj, payload))
 
     def drive(self, mod, seed):
         rng = random.Random(seed)
