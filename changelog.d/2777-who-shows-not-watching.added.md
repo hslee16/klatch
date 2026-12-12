@@ -1,0 +1,1 @@
+- `klatch who` now marks a member that is `idle (auto)` and was last seen more than three minutes ago as `not watching`: its wake watcher is gone (a live one touches presence every few seconds), so a post to it waits for its next prompt (#2777). It needs the machine status (`init --machine-status`); a member without it is shown as before.
