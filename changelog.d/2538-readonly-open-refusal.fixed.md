@@ -1,1 +1,0 @@
-- A command or hook run while the store's database file is read-only now refuses at once, before SQLite makes read-only `-wal` and `-shm` files that kept the store unwritable after `chmod 600` (#2538).

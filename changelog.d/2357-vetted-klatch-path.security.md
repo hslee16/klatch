@@ -1,1 +1,0 @@
-- The note a failing command prints ("the installed klatch is X") names a klatch path only when it is absolute, named `klatch`, a regular file, not group or world writable and outside the project, so a cloned repository can no longer make it point at a program it ships (#2357).

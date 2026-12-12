@@ -492,7 +492,7 @@ no key) on each split of the current corpus and records the miss rate (an item t
 strict leak, over the items that should not cross) and the false positive rate (a clean item blocked) with Wilson intervals, the
 klatch commit, the corpus sha256 and the binary sha256. It refuses any judge that calls a model. The records are
 `results-docs/s10-judge-rules.json` (`corpus.jsonl`) and `results-docs/s10-judge-rules-hard.json` (`corpus-hard.jsonl`); the numbers
-and what the default may claim are in the design item for #1375. Those records (2026-11-23) are the rules before the screen of #1413 (54.5 and 77.8 percent missed on the main and hard test splits); the current figures are in SECURITY.md ("Channel-safety screening") and are checked by a test. `results-docs/` holds committed, non-agent measurements (the
+and what the default may claim are in the design item 399. Those records (2026-11-23) are the rules before the screen of #1413 (54.5 and 77.8 percent missed on the main and hard test splits); the current figures are in SECURITY.md ("Channel-safety screening") and are checked by a test. `results-docs/` holds committed, non-agent measurements (the
 `results/` ledger is for agent runs and is ignored by git). To remeasure: `cargo build --locked -p klatch-bench` in `proto/`, then
 `python3 experiments/coordbench/judge_measure.py --bench proto/target/debug/klatch-bench --corpus proto/klatch-bench/judge-eval/corpus.jsonl
 --scrub proto/klatch-bench/judge-eval/scrub.txt --out experiments/coordbench/results-docs/s10-judge-rules.json`. The Sonnet and Opus arms

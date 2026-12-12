@@ -1,1 +1,0 @@
-- `admin scrub-add` no longer says "wrong passphrase" for a scrub term that is not UTF-8 or that the terminal refuses as too long; it says the scrub term could not be taken and that nothing was changed, without printing it (#2570). What is accepted is unchanged.

@@ -1,2 +1,0 @@
-Jev model listing dates are RFC 3339 timestamps (#911; no schema change; 2026-12-03).
-The live check of 2026-12-03 found that `GET /v1/models` sends `release_date` as an RFC 3339 timestamp (`2026-10-22T02:00:00+00:00`), not `YYYY-MM-DD`, so the strict listing parser refused the real reply. The parser now accepts a date or an RFC 3339 timestamp and stays strict about everything else (fields, names, ranges).

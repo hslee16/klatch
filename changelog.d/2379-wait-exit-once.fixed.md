@@ -1,1 +1,0 @@
-- `klatch wait` ends early for an asker whose process has exited once for each ask the helper serves, instead of returning at once on every later call (#2379). A wait that times out still names the asker.

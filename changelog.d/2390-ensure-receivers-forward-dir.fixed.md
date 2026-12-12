@@ -1,1 +1,0 @@
-- `ensure-receivers` no longer refuses a receiver command because a directory in its path contains "forward"; the forwarder check applies to the given and resolved file names and to the arguments only (#2390).

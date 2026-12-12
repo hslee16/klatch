@@ -1,2 +1,0 @@
-Refuse an empty store file that has a log (#2460)
-What the ticket asks: an ordinary open of a truncated store (zero bytes, with a non-empty -wal) took it as a new store and SQLite removed the log. Done: try_open refuses before opening anything, with a fixed message naming klatch doctor and klatch admin restore. Not done: the close-time checkpoint of a malformed store (SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE until the first read), filed as a follow-up for the owner. No schema change (version 51).

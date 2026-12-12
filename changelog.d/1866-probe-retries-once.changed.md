@@ -1,1 +1,0 @@
-- The `claude --version` capability probe (join and `klatch doctor`) now retries once when it gets no answer (slow under load, or could not be run), and only then refuses or reports with the existing reason. A `claude` that is not on the PATH is not retried. Total probe time is at most two limits plus a 50 ms pause (about 10 seconds in production) (#1866, #1878).

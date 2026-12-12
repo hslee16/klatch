@@ -1,1 +1,0 @@
-- SECURITY.md now says that `klatch doctor` warns with the count of unsettled recovery attempts; it said doctor did not read that file (#2537).

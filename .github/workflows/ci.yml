@@ -16,16 +16,14 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  # The required check `test (ubuntu-latest)` is split into parallel jobs so the wall time is the longest of them, not the sum:
+  # `lint` (format, clippy, builds, the publish dry run), `shard` (the nextest suite in 3 partitions), `extras` (doctests and
+  # the test-clock tests). The job named `test (ubuntu-latest)` at the end only aggregates them, so branch protection and
+  # gh-watch still see one pass or fail for the head commit.
+  lint:
+    name: lint (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS is off on pull requests (#861): its runner is often never assigned and the job is cancelled after
-        # 15 minutes. The local gate runs on macOS and build-release.yml builds there. Add macos-latest back to run it.
-        os: [ubuntu-latest]
     defaults:
       run:
         working-directory: proto
@@ -37,29 +35,87 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: proto
+          shared-key: lint
       - name: Format check
         run: cargo fmt --all --check
       - name: Clippy (warnings are errors)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
         run: cargo build --workspace --locked
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
-        with:
-          tool: nextest
-      - name: Unit and integration tests
-        run: |
-          cargo nextest run --workspace --locked
-          cargo test --workspace --doc --locked
       - name: The client feature and the bare build compile on their own
         run: |
           cargo build -p klatch --no-default-features --features client --locked
           cargo build -p klatch --no-default-features --locked
       - name: The package is publishable to crates.io (dry run, nothing is uploaded)
         run: cargo publish --dry-run --locked -p klatch
+
+  # The workspace suite in three partitions (count partitioning: each test runs in exactly one shard). Every shard builds the
+  # test binaries itself and shares one cache key.
+  shard:
+    name: shard ${{ matrix.partition }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: proto
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: proto
+          shared-key: shard
+          save-if: ${{ matrix.partition == 1 }}
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: nextest
+      - name: Unit and integration tests (one partition)
+        run: cargo nextest run --workspace --locked --partition count:${{ matrix.partition }}/3
+
+  extras:
+    name: extras (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: proto
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: proto
+          shared-key: extras
+      - name: Doctests
+        run: cargo test --workspace --doc --locked
       # one list shared with the gate (release/test-clock.list, #2447)
       - name: Tests that need the test-clock build (one list shared with the gate)
         working-directory: .
         run: release/run-test-clock.sh
+
+  # The required check. It reports one result: it fails if any job it needs failed, was cancelled or was skipped.
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    needs: [lint, shard, extras]
+    if: ${{ always() }}
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+    steps:
+      - name: Every job this check stands for passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "a job did not succeed: $r" >&2; exit 1; }
+          done
 
   # The second job (#1349): the client suites and the repository checks, in parallel with `test` so the critical path is the
   # longer of the two. It builds the klatch binary on its own (a distinct cache key, so the two jobs do not fight over one

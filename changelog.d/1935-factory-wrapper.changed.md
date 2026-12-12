@@ -1,1 +1,0 @@
-- The factory `claude` wrapper (`experiments/factory-smoke/claude-wrapper.sh`) takes a new klatch bundle for every launch, so a restarted session no longer runs with a revoked identity, and it keeps the pool and key directory out of the agent environment (#1935).

@@ -1,1 +1,0 @@
-- The Python client conformance tests skip, instead of erroring, when `proto/target/debug/klatch` is not built; a test runs the suite with no binary and expects skips (#1914).

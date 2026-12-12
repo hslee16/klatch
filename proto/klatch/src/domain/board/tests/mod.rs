@@ -6,6 +6,7 @@ use crate::domain::{Attribution, MemberInfo, MemberPlace, Message, OpenAsk, Park
 mod notes;
 mod offers;
 mod render;
+mod watching;
 mod who;
 
 /// A message with this seq, (sender, body) and timestamp.

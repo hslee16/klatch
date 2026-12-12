@@ -41,10 +41,29 @@ binary built for the previous copy (#1292), so expect a full build each time.
 Run `release/check-versions.sh`; CI runs it on every pull request, and each registry job repeats the check against the
 tag, so a mismatch stops the release before anything is published.
 
+What the 0.2.0-alpha.2 prep ran into, so check these before opening the pull request:
+
+- Assembling deletes the fragment files, so a document or test that cites `design/items/N-name.md` or
+  `research/notes/N-name.md` by path then points at nothing (the reviewer pack test `security_review_pack` failed on
+  this). Cite the numbered item in `DESIGN.md` instead. `rehearse-assemble.sh` does not catch it; the full test run does.
+- `renumber-refs.sh` fails when a "design item for #T" or "research note for #T" names a ticket that was assembled in an
+  earlier release (it has no fragment now). Point those at the existing number by hand, in the fragments and in the tree.
+  One research fragment can carry several tickets (the note for #210 also holds #246 and #273).
+- The new fragments are checked by `release_scope_docs`, which forbids phrases such as "nothing is built" in
+  `DESIGN.md`. Reword the fragment text, not the test.
+- CI stops at the first failing test, so run the whole `klatch` crate locally (`cargo nextest run -p klatch
+  --no-fail-fast`) before you push the prep, not just the tests named above.
+
 ## 2. Merge, tag, approve
 
-1. CI green, merge to `main`. Before tagging, run the manual `Min Rust` workflow (`gh workflow run min-rust.yml`): it
-   builds with the declared `rust-version` (#2176), which nothing else does.
+1. CI green, merge to `main`. Before tagging, run both manual workflows on `main` and wait for them to pass:
+   `Min Rust` (`gh workflow run min-rust.yml`), which builds with the declared `rust-version` (#2176), and `Release dry
+   run` (`gh workflow run release-dry-run.yml`), which runs the real build half of a release, including the smoke test of
+   the built binaries, for all six targets. Nothing else runs either. Both found a real fault in the 0.2.0-alpha.2
+   release: a test using `str::floor_char_boundary` (unstable before Rust 1.91) broke the build on the declared 1.89, and
+   the smoke test in `build-release.yml` still expected the old `klatch --version` line without the commit (#1651). Both
+   showed up only after the tag, one of them in a failed release run. A failure found before the tag costs a pull
+   request; found after it, a deleted tag and a new run.
 2. Create a GitHub **pre-release** (while every version is a pre-release) with the tag `v<PyPI spelling>`, from `main`.
    The release body is the output of `release/release-notes.sh <version> > notes.md` (the scope sentence, the macOS
    quarantine note, the supported platforms, the known limits from SECURITY.md "What is not protected" and the open rows
@@ -64,6 +83,12 @@ before anything is built (#2404), so what is published is always the tag's commi
 means the retry uses the workflow files as they were at the tag: if the fix has to be in a workflow, release the next
 number. A tag made before this rule holds workflow files without the check, so check the ref yourself when you retry it.
 
+**A run that failed before the `release` environment was approved published nothing.** Then the same number may be used
+again: fix the fault in a pull request, merge it, re-run `Min Rust` and `Release dry run` on `main`, delete the GitHub
+release and its tag (`gh release delete <tag> --cleanup-tag --yes`), and create the release again at the new `main`.
+First check that no registry has the version (`npm view @klatch/client@<version>`, the PyPI project page, crates.io); if
+any does, go to the next number instead, as above. 0.2.0-alpha.2 was released this way.
+
 ## 3. Verify
 
 - PyPI shows the version with an sdist, a pure-Python wheel and four platform wheels; `pip install klatch==<version>`
@@ -78,7 +103,12 @@ yanked), the GitHub release (published, a pre-release, all six archives, six SBO
 signature, through REST), the tap formula on `main`, and a clean install from PyPI into a throwaway virtual environment
 that runs `klatch --version` and `klatch-server --help`. It needs no credential. `--report` writes the results as
 markdown to paste on the release epic. It does not check the cosign signature or provenance of an archive (use the
-SECURITY.md commands on a download) or the tap pull request's CI.
+SECURITY.md commands on a download) or the tap pull request's CI. The `tap-formula` check reads
+`raw.githubusercontent.com`, which serves the old formula for about five minutes after the tap pull request merges; if it
+fails right after the merge, confirm with `gh api repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb` and run the
+script again later. The `pypi` check can also fail in the first minutes after the publish job ends (the project page
+already listed all six files for 0.2.0-alpha.2 while `pip index versions` did not; it passed on the next run), and so can
+`npm-version` until the staged package is approved on npmjs.com.
 
 ## 4. Homebrew
 

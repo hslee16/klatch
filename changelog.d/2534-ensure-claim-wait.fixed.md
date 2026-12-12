@@ -1,1 +1,0 @@
-- `gh-watch ensure` ends its wait for the watcher claim verdict only on the receiver's own claim lines, not on an issue or pull request title that contains "watcher claim" (#2534).

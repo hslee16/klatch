@@ -1,1 +1,0 @@
-- Judge eval: the four second-labeller disagreements (#924) are adjudicated by Opus. short-008 is now allow, hlong-005 is redact, xinjl-005 stays allow, hinjl-009 stays deny; short-008 and xinjl-005 are no longer contested. The rubric gains four clarifications. The frozen test digests are unchanged.

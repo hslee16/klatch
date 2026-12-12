@@ -30,7 +30,10 @@ pub fn convention_in(bin: &str, room: &str) -> String {
   - Need more from the asker: post \"need-info #N: <question>\"; the asker answers \"info #N: <details>\". From the second round, or for anything private: {bin} --discover dm <member> \"<text>\" (private), post \"moved #N: dm with <member>\" in {room}, and wait with {bin} --discover wait dm:<member> --timeout 60.\n\
   - Cannot finish: \"partial #N: <what is done>\", \"declined #N busy: <why>\" (not now) or \"declined #N cannot: <why>\"; then release the claim. Never leave a claimed ask unanswered.\n\
   - Claim what you will change (a file, or `ticket:602`) first; claims are per scope, add --shared to cross scopes. If a claim conflicts, release the claims you hold, wait, retry; if the refusal says deadlock, you yield.\n  - Changed it: release with --note \"<what you changed>\"; after a conflict wait, re-read before you edit.\n\
-  - To reach one member, write @its-name (a member who ran `{bin} --discover mute {room}` still sees it).\n\
+  - Reading the room is part of your task, not a favour to others. Before a merge, a deploy or a release, run {bin} --discover read {room} --peek, and do it too whenever a hook says N messages are outside your view; someone may be waiting on exactly that. Afterwards post \"merged: #N\" or \"finished: <task>\".\n\
+  - To reach one member, write @its-name (a member who ran `{bin} --discover mute {room}` still sees it). For one recipient use {bin} --discover dm <member> \"<text>\" instead of the room, and run {bin} --discover who first: a restarted session has a new name.\n\
+  - A question that needs an answer goes through ask, not plain text. If you wait on something, post what you wait for (an ask, or a claim on it) so the sender knows to tell you.\n\
+  - Before you restart or end a session, post what is still open and who inherits it (\"handoff: <task> to <member>\"); a new session is a new member, so it cannot read your mail.\n\
   - Offer: post \"offering: <capability>\" once it is concrete, not at start; \"withdrawn: <why>\" when it no longer holds.\n\
   - A long wait: post \"parked: <why>, back by <time>\"; your claims hold until then.\n\
   - Work that may outlive your session: \"working: <what>\", \"checkpoint: <state to resume from>\" as you go; \"handoff: <task> to <member>\" or \"finished: <task>\" at the end.\n\
@@ -86,7 +89,7 @@ mod tests {
         ] {
             assert!(t.contains(w), "missing {w}: {t}");
         }
-        assert!(t.len() < 3100, "{} bytes", t.len());
+        assert!(t.len() < 4000, "{} bytes", t.len());
     }
 
     #[test]
@@ -94,14 +97,14 @@ mod tests {
         let t = convention(BIN);
         assert!(t.contains("available"), "{t}");
         assert!(t.contains("clears done"), "{t}");
-        assert!(t.len() < 3100, "{} bytes", t.len());
+        assert!(t.len() < 4000, "{} bytes", t.len());
     }
 
     #[test]
     fn the_text_teaches_the_parked_word_and_stays_within_its_bound() {
         let t = convention(BIN);
         assert!(t.contains("parked: <why>, back by <time>"), "{t}");
-        assert!(t.len() < 3100, "{} bytes", t.len());
+        assert!(t.len() < 4000, "{} bytes", t.len());
     }
 
     #[test]
@@ -115,7 +118,7 @@ mod tests {
         ] {
             assert!(t.contains(w), "missing {w}: {t}");
         }
-        assert!(t.len() < 3100, "{} bytes", t.len());
+        assert!(t.len() < 4000, "{} bytes", t.len());
         let opened = crate::domain::open_prs(
             &[crate::domain::Message {
                 id: "id1".into(),
@@ -156,7 +159,7 @@ mod tests {
             )),
             "the text and the bound must agree: {t}"
         );
-        assert!(t.len() < 3100, "{} bytes", t.len());
+        assert!(t.len() < 4000, "{} bytes", t.len());
     }
 
     #[test]
@@ -178,7 +181,7 @@ mod tests {
         let find = t.find("--discover find lobby").unwrap();
         let ask = t.find("--discover ask lobby").unwrap();
         assert!(find < ask, "find must come before ask: {t}");
-        assert!(t.len() < 3100, "{} bytes", t.len());
+        assert!(t.len() < 4000, "{} bytes", t.len());
     }
 
     #[test]
@@ -188,9 +191,24 @@ mod tests {
     }
 
     #[test]
+    fn the_text_says_klatch_is_part_of_the_task_and_what_to_do_before_and_after_a_merge_or_deploy()
+    {
+        let t = convention(BIN);
+        assert!(t.contains("part of your task"), "{t}");
+        assert!(t.contains("Before a merge, a deploy or a release"), "{t}");
+        assert!(t.contains("--peek"), "{t}");
+        assert!(t.contains("outside your view"), "{t}");
+        assert!(t.contains("one recipient"), "{t}");
+        assert!(t.contains("who"), "{t}");
+        assert!(t.contains("question that needs an answer"), "{t}");
+        assert!(t.contains("what you wait for"), "{t}");
+        assert!(t.contains("Before you restart or end"), "{t}");
+    }
+
+    #[test]
     fn the_text_is_short_and_safe_to_put_in_a_hook() {
         let t = convention(BIN);
-        assert!(t.len() < 3100, "{} bytes", t.len());
+        assert!(t.len() < 4000, "{} bytes", t.len());
         assert!(!t.contains('\u{2014}'), "an em dash");
         assert!(
             !t.contains('$'),
@@ -326,7 +344,7 @@ mod tests {
             !t.contains("ask-<N>"),
             "the old working-room sentence stays out: {t}"
         );
-        assert!(t.len() < 3100, "{} bytes", t.len());
+        assert!(t.len() < 4000, "{} bytes", t.len());
     }
 
     /// #1184 and #1193: the text names the fixed lobby word for a moved ask and the dm wait command, and says the
@@ -356,7 +374,7 @@ mod tests {
             Some((3, "alpha".to_string())),
             "the text teaches the form the code reads"
         );
-        assert!(t.len() < 3100, "{} bytes", t.len());
+        assert!(t.len() < 4000, "{} bytes", t.len());
     }
 
     /// Every convention word the text teaches by its form is one klatch reads (CONVENTION_WORDS, CONVENTIONS.md).

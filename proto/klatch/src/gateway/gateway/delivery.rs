@@ -3,6 +3,8 @@
 //! repository), messages addressed to it (`@name`, or any message in a direct-message room it is in) and broadcasts
 //! (`@all`). It is a view setting, not a room concept: nothing is deleted or marked read, and an explicit `read`,
 //! `history` or `wait` is never narrowed, so narrowing can only delay news that is not for the member, never hide it.
+//! The wake is narrower by default (#2772): it costs a model turn, so a member that never chose a view is woken only
+//! by mail for it (see `wake_visible`); an explicit `all` wakes for everything.
 
 use super::*;
 use std::collections::HashMap;
@@ -23,6 +25,8 @@ pub(super) fn is_broadcast(m: &Message) -> bool {
 /// What a member is shown without asking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeliveryView {
+    /// Nothing chosen: the hook shows everything and the wake counts only mail for the member (#2772).
+    Default,
     All,
     Scope,
 }
@@ -35,7 +39,8 @@ impl<S: Store> Gateway<S> {
         Ok(
             match self.store.policy_get(&format!("{KEY}{}", who.member))? {
                 Some(v) if v == "scope" => DeliveryView::Scope,
-                _ => DeliveryView::All,
+                Some(v) if v == "all" => DeliveryView::All,
+                _ => DeliveryView::Default,
             },
         )
     }
@@ -44,9 +49,69 @@ impl<S: Store> Gateway<S> {
     pub fn set_delivery_view(&self, who: &Principal, view: DeliveryView) -> Result<()> {
         check_member(who)?;
         self.check_own_record_live(who)?;
-        let value = (view == DeliveryView::Scope).then_some("scope");
+        // an explicit `all` is stored, so the wake can tell it from a member that never chose (#2772)
+        // `Default` removes the stored value: the member is as if it never chose (#2781)
+        let value = match view {
+            DeliveryView::Scope => Some("scope"),
+            DeliveryView::All => Some("all"),
+            DeliveryView::Default => None,
+        };
         self.store
             .policy_set(&format!("{KEY}{}", who.member), value, self.now())
+    }
+
+    /// The messages that may wake the caller (#2772). A wake costs the session a model turn, so a member that never
+    /// chose a view is woken only by mail for it: an `@mention`, a broadcast, a routed ask, or any message in a
+    /// direct-message room it is in. An explicit `all` wakes for every message (the old default), and `scope` keeps
+    /// its meaning. The prompt hook is not narrowed by this: it shows what `delivery_view` says, and a turn is already
+    /// being paid for.
+    pub(super) fn wake_visible(
+        &self,
+        who: &Principal,
+        room: &str,
+        messages: Vec<Message>,
+    ) -> Result<Vec<Message>> {
+        // a librarian looks at everything and is never woken; a direct-message room is all for its members
+        if self.dm_pair(room)?.is_some() || self.is_librarian(&who.member)? {
+            return Ok(messages);
+        }
+        match self.store.policy_get(&format!("{KEY}{}", who.member))? {
+            Some(v) if v == "all" => Ok(messages),
+            Some(v) if v == "scope" => self.in_view(who, room, messages),
+            _ => {
+                let routed = self.routed_asks_in(&RoomAsks::new(room, self.now()), &who.member)?;
+                // a helper's word on an ask the member posted is news it waits for (#2772); the asks are read only
+                // when one of the messages has such a word
+                let mut own: Option<Vec<i64>> = None;
+                let mut keep = Vec::new();
+                for m in messages {
+                    let mut wanted = crate::domain::mentions(&m.body, &who.member)
+                        || is_broadcast(&m)
+                        || routed.contains(&m.seq);
+                    if !wanted && let Some(n) = crate::domain::helper_word_target(&m.body) {
+                        if own.is_none() {
+                            own = Some(self.own_ask_seqs(room, &who.member)?);
+                        }
+                        wanted = own.as_ref().is_some_and(|o| o.contains(&n));
+                    }
+                    if wanted {
+                        keep.push(m);
+                    }
+                }
+                Ok(keep)
+            }
+        }
+    }
+
+    /// The numbers of the asks `member` posted in `room`.
+    pub(super) fn own_ask_seqs(&self, room: &str, member: &str) -> Result<Vec<i64>> {
+        Ok(self
+            .store
+            .words(room, &[crate::domain::ASK_PREFIX])?
+            .into_iter()
+            .filter(|m| m.sender == member)
+            .map(|m| m.seq)
+            .collect())
     }
 
     /// The messages the caller's view lets through. Addressed messages always pass, so a narrowed view never hides
@@ -88,7 +153,7 @@ impl<S: Store> Gateway<S> {
         messages: Vec<Message>,
     ) -> Result<(Vec<Message>, Vec<Message>)> {
         let room = asks.room;
-        if self.delivery_view(who)? == DeliveryView::All || self.dm_pair(room)?.is_some() {
+        if self.delivery_view(who)? != DeliveryView::Scope || self.dm_pair(room)?.is_some() {
             return Ok((messages, Vec::new()));
         }
         let mine = self.store.member_scope(&who.member)?;

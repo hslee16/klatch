@@ -194,11 +194,11 @@ pub(crate) enum MessagingCmd {
     /// Unmute a room
     #[command(display_order = 25)]
     Unmute { room: String },
-    /// Show or set what your hook and wake show without being asked: `all` (the default) or `scope` (only your own
+    /// Show or set what your hook and wake show without being asked: `all` (the default for the hook; the wake, by default, counts only mail for you: an @mention, a broadcast, a routed ask or a direct message) or `scope` (only your own
     /// scope, messages addressed to you as @your-name, and broadcasts, `post --kind broadcast` or the older @all). `read` and `history` still show all
     #[command(display_order = 26)]
     View {
-        /// `all` or `scope`; omit to show the current view
+        /// `all`, `scope` or `default` (clear what you chose); omit to show the current view
         view: Option<String>,
     },
     /// Set your status in a room (for example "done"), shown by who and the board. `-` reads the text from stdin. Flags go before the text: everything after the room is the status

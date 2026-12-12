@@ -1,1 +1,0 @@
-- Two need-info direct messages of one facilitator sent at the same moment no longer both go through (#2517). The look at the earlier need-info for the ask, the pair record, the post and the audit rows are now one write transaction, so the second send waits and is refused, and the asker gets one message and the log one `facilitator-dm` row per ask.

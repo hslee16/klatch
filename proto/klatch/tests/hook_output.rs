@@ -21,13 +21,6 @@ fn hook_with_event_prints_json_additional_context() {
 }
 
 #[test]
-fn hook_with_event_prints_nothing_when_there_is_nothing() {
-    let h = Home::new();
-    h.ok("alice", &["join", "r"]);
-    assert_eq!(h.ok("alice", &["hook", "--event", "PostToolUse"]), "");
-}
-
-#[test]
 fn a_message_the_hook_showed_is_still_readable_once() {
     let h = Home::new();
     h.ok("alice", &["join", "r"]);

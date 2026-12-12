@@ -1,1 +1,0 @@
-- `admin seal-label` now refuses a label too long for its key names (over 34 characters) with a clear message, instead of failing with "bad key name" or sealing a label that can never be rotated (#2372).

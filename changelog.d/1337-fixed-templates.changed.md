@@ -1,1 +1,0 @@
-- gh-watch posts fixed templates only (#1337): the status room notes and the feed lines carry a severity, an event word, a PR or run number, a required-list check name and a hex short sha, never a title, author, branch, label or commit message from a webhook payload. `gh-watch.log` keeps its richer lines. The feed lines lost their title and author.

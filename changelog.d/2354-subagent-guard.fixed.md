@@ -1,1 +1,0 @@
-- The hook that refuses an unnamed klatch command from a subagent now sees klatch behind `timeout`, `stdbuf`, a wrapper's argument (`nice -n 5`, `sudo -u bob`), a shell keyword (`if`, `do`, `while`, `{`) and inside `eval`. `command -v klatch` and `sudo -u klatch ...` are no longer refused (#2354).

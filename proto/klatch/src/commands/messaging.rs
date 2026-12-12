@@ -147,22 +147,25 @@ pub(super) fn mute(t: &dyn Transport, room: &str, muted: bool) -> Result<()> {
 pub(super) fn view_cmd(t: &dyn Transport, view: Option<&str>) -> Result<()> {
     use klatch::gateway::DeliveryView;
     let word = |v: DeliveryView| match v {
+        DeliveryView::Default => {
+            "default (the hook shows everything; the wake counts only mail for you)"
+        }
         DeliveryView::All => "all",
         DeliveryView::Scope => "scope",
     };
     match view {
         None => println!("view: {}", word(t.delivery_view()?)),
-        Some(v @ ("all" | "scope")) => {
-            let new = if v == "all" {
-                DeliveryView::All
-            } else {
-                DeliveryView::Scope
+        Some(v @ ("all" | "scope" | "default")) => {
+            let new = match v {
+                "all" => DeliveryView::All,
+                "scope" => DeliveryView::Scope,
+                _ => DeliveryView::Default,
             };
             t.set_delivery_view(new)?;
             println!("view: {v} (read and history still show everything)");
         }
         Some(other) => bail!(
-            "unknown view {}: use all or scope",
+            "unknown view {}: use all, scope or default",
             klatch::domain::shown(other)
         ),
     }
@@ -194,6 +197,19 @@ fn ask_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64)) {
     ];
     for note in notes.into_iter().flatten() {
         eprintln!("{note}");
+    }
+}
+
+/// The notes on the `@name`s of a post (#2777), on standard error: a name that is no member, and a member not seen for
+/// a while. Only read when the text has an `@`; a failure to read the members says nothing.
+fn mention_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64), body: &str) {
+    if !body.contains('@') {
+        return;
+    }
+    if let Ok(members) = t.who(room) {
+        for note in klatch::domain::mention_notes(body, me, &members, now) {
+            eprintln!("{note}");
+        }
     }
 }
 
@@ -236,6 +252,7 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     };
     println!("posted (queued; not proof of read)");
     super::never_read::note(t, room);
+    mention_notes(t, room, (me, now), &body);
     // an ask word posted for an ask that is not open, and the asker closing its own review ask (which leaves it open),
     // are said on standard error (notes, never errors)
     if let Some(open) = open {
@@ -286,6 +303,7 @@ pub(super) fn ask(
         posted.seq
     );
     super::never_read::note(ctx.t, room);
+    mention_notes(ctx.t, room, (ctx.me, ctx.now), &body);
     ask_notes(ctx.t, room, (ctx.me, ctx.now));
     Ok(())
 }

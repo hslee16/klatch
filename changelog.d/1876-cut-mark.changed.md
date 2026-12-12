@@ -1,1 +1,0 @@
-- A cut claim path in `klatch summary`, the card, the edit guard and the hook lines now ends in a mark that starts with a bare backslash (`\...`, `\..` in the summary), so it can no longer look like an uncut path that ends in dots (#1876).

@@ -1,1 +1,0 @@
-- The board counts an integrator word (`integrating:`, `checking:`, `dropped:`, `reverted:`, `merged:`, `halted:`) from a name that holds a live credential only when the message was posted with that credential; a typed post under the name no longer counts. No change for an integrator name without a credential (#2437).

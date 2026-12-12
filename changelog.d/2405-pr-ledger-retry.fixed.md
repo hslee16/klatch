@@ -1,1 +1,0 @@
-- `pr-ledger --post` (also run by `pr-sweep`) now records the list of PRs needing a step only after the lobby post succeeds, so a failed post is tried again on the next pass instead of being reported as "unchanged" (#2405).

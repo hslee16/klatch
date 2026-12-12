@@ -1,1 +1,0 @@
-- `klatch-server daemon` on macOS could miss that a client had closed its side of the socket, leaving the session open and sending heartbeats, so a client waiting for the daemon to finish waited for ever. The session now looks again every half second (#2579).

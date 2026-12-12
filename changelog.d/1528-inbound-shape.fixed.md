@@ -1,1 +1,0 @@
-- coordbench: an inbound native message is now recognised from its real recorded shape (a command_lifecycle started event, no text; #1528), so B1 streams report inbound_events and the new inbound_unsized_events instead of 0; the text size stays unknown, schema sizes (item 1) still need a paid one-turn run.

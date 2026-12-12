@@ -1,1 +1,0 @@
-- klatch-server: a client that half-closes in the middle of a request (in the head or the body, over http and https) is now answered with a 400; a connection that closes before sending anything still gets no answer (#1635).

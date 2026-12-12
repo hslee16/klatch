@@ -1,1 +1,0 @@
-- Claim paths and reasons may hold U+3000 (the ideographic space) and the ideographic variation selectors U+E0100 to U+E01EF, so Japanese names can be claimed; everything that reorders or hides text is still refused (#1872).

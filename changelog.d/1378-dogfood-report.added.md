@@ -1,1 +1,0 @@
-- proto/scripts/dogfood-report prints the DOGFOOD.md section 6 table from a `klatch admin stats --json` export, flags every zero counter with "reason needed", and refuses malformed input or anything that is not counts (#1378).

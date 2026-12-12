@@ -1,1 +1,0 @@
-- Pinned by a test (#1314): a Claude Code session whose registry record is gone (the harness removes it at exit) reads as not probeable, so a session that ended without a SessionEnd hook keeps its claims until their TTL; the ticket records what a person must check.

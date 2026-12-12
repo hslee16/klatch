@@ -1,1 +1,0 @@
-- Internal cleanup of the Python client: the frame codec and its error types now live in `_klatch_wire.py` and the HTTP transport in `_klatch_http.py`, beside `klatch_client.py`; the sdist and both kinds of wheel carry them. `import klatch_client`, `import klatch` and every public name, signature and error are unchanged; no behaviour change.

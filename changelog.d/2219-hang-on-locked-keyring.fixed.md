@@ -1,1 +1,0 @@
-- On Linux, a keyring that hangs because its collection is locked or not exposed (KeePassXC does this) is now reported as locked, with no new key made, instead of silently falling back to a key file (#2219).

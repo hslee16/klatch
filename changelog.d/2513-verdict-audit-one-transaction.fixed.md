@@ -1,1 +1,0 @@
-- A reviewer or judge verdict and its audit row are now one write transaction (#2513). Before, a failed audit write left the verdict standing, and an allow or redact was still released, with no `reviewer` or `judge` row naming who ruled. Now the verdict is not kept and the caller gets the error, so it can try again.

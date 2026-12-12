@@ -1,1 +1,0 @@
-- A direct message between members whose names contain a dot now uses a hashed room name (`dm.` and 16 hex digits), so two different pairs no longer share one room (#2349). Existing dm rooms of dotted names stay stored and readable under their old names; new messages go to the new room.

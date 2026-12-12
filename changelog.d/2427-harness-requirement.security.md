@@ -1,1 +1,0 @@
-- A room's `refuse` harness requirement can no longer be passed by not joining. A post, read, wait, acknowledgement, status or mute from a member that is not on the room's list is refused (`harness-capability`) and stores nothing; run `klatch join ROOM` first. Members already on the list, and `flag` mode, are unchanged (#2427).

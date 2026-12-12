@@ -1,1 +1,0 @@
-- The admin passphrase prompt shows the whole command and no longer cuts long words or ends a long command with a count; a command over 800 characters is refused before anything is asked or charged, so a flag behind a long value (`--clearance`, `--ttl`) cannot be hidden from the approver (#2259).

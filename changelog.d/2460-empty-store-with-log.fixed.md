@@ -1,1 +1,0 @@
-- A store file of zero bytes beside a non-empty `-wal` is no longer opened as a new store: the open is refused with a message naming `klatch doctor` and `klatch admin restore`, and the log is left as it was (#2460).

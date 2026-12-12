@@ -143,6 +143,13 @@ fn who_line(m: &MemberInfo, now: Now) -> String {
     if let Some(p) = m.parked.as_ref().filter(|p| p.holds(now.0)) {
         out.push_str(&format!("\t{}", body_flat(&p.phrase(now.0))));
     }
+    // a live wake watcher touches presence every few seconds: an idle session last seen minutes ago has none (#2777)
+    if m.status.as_deref() == Some("idle (auto)")
+        && m.last_seen != crate::domain::NEVER_SEEN
+        && crate::domain::secs_between(now.0, m.last_seen) > crate::domain::QUIET_SECS
+    {
+        out.push_str("\tnot watching: idle, so a post waits for its next prompt");
+    }
     if m.advisory {
         out.push_str("\tadvisory: harness lacks a capability this room asked for");
     }

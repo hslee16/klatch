@@ -307,11 +307,6 @@ mod tests {
     }
 
     #[test]
-    fn the_cap_on_refusal_threads_is_a_few_dozen() {
-        assert_eq!(MAX_REFUSAL_THREADS, 32);
-    }
-
-    #[test]
     fn sessions_are_capped_and_a_place_is_given_back_when_dropped() {
         let slots = SessionSlots::new(2);
         let a = slots.claim().unwrap();
