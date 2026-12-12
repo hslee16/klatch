@@ -122,7 +122,21 @@ pub(crate) fn read_secret(
     r: &mut impl std::io::Read,
     cap: usize,
 ) -> std::io::Result<Zeroizing<Vec<u8>>> {
-    let mut buf = Zeroizing::new(vec![0u8; cap + 1]);
+    read_secret_sized(r, cap, cap as u64)
+}
+
+/// `read_secret` for a source whose length is known (the open file's length): the buffer is `min(len_hint, cap) + 1`
+/// bytes, not `cap + 1`, so a bundle of a few hundred bytes does not zero-fill and later wipe a mebibyte on every read
+/// (#2763). The one extra byte still shows a source longer than expected. A source that grew after its length was
+/// read fills the buffer and is an `InvalidData` error, never a truncation: the buffer is not grown, because growing
+/// it would leave an unwiped copy of the first part (#2248, #2273). A source that shrank reads what is left.
+pub(crate) fn read_secret_sized(
+    r: &mut impl std::io::Read,
+    cap: usize,
+    len_hint: u64,
+) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    let size = len_hint.min(cap as u64) as usize + 1;
+    let mut buf = Zeroizing::new(vec![0u8; size]);
     let mut filled = 0;
     while filled < buf.len() {
         match r.read(&mut buf[filled..]) {
@@ -132,7 +146,7 @@ pub(crate) fn read_secret(
             Err(e) => return Err(e),
         }
     }
-    if filled > cap {
+    if filled == buf.len() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "longer than a key file can be",
@@ -281,6 +295,64 @@ mod tests {
         // cap + 1 bytes fill the buffer; one more call would meet the script's end and report that instead
         let err = read_secret(&mut Script(vec![Ok(9)]), 8).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    /// A reader that records how long a buffer each call was given (what the buffer cost is about) and serves `data`.
+    struct Spy {
+        data: Vec<u8>,
+        offered: Vec<usize>,
+    }
+
+    impl std::io::Read for Spy {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.offered.push(buf.len());
+            let n = buf.len().min(self.data.len());
+            buf[..n].copy_from_slice(&self.data[..n]);
+            self.data.drain(..n);
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn a_sized_read_allocates_the_hint_and_not_the_cap() {
+        // #2763: a bundle of a few hundred bytes must not cost a 1 MiB zero-fill and wipe on every read
+        let mut r = Spy {
+            data: vec![7u8; 300],
+            offered: vec![],
+        };
+        let got = read_secret_sized(&mut r, 1 << 20, 300).unwrap();
+        assert_eq!(got.len(), 300);
+        assert_eq!(
+            r.offered[0], 301,
+            "one byte more than the file, to see a longer one"
+        );
+    }
+
+    #[test]
+    fn a_hint_above_the_cap_is_clamped_to_the_cap() {
+        let mut r = Spy {
+            data: vec![7u8; 4],
+            offered: vec![],
+        };
+        read_secret_sized(&mut r, 8, 1 << 40).unwrap();
+        assert_eq!(r.offered[0], 9);
+        let err = read_secret_sized(&mut &[9u8; 9][..], 8, 1 << 40).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn a_file_that_grew_after_its_length_was_read_is_an_error_not_a_truncation() {
+        // the length said 4, the file now holds 10: the first 5 bytes must not be returned as the whole secret
+        let err = read_secret_sized(&mut &[9u8; 10][..], 64, 4).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        let err = read_secret_sized(&mut &[9u8; 1][..], 64, 0).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn a_file_that_shrank_after_its_length_was_read_reads_what_is_there() {
+        let got = read_secret_sized(&mut &[9u8; 3][..], 64, 10).unwrap();
+        assert_eq!(&got[..], &[9u8; 3][..]);
     }
 
     #[test]
