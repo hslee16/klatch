@@ -42,6 +42,8 @@ echo "$ASKSUP_ASK $ASKSUP_MEMBER active=$ASKSUP_ACTIVE room=$ASKSUP_ROOM text=${
 [ -n "${ASKSUP_COST_FILE:-}" ] && [ -e "$FAKE_DIR/cost-value" ] && cp "$FAKE_DIR/cost-value" "$ASKSUP_COST_FILE"
 [ -e "$FAKE_DIR/launch-fails" ] && exit 3
 [ -e "$FAKE_DIR/launch-quick" ] && exit 0
+# #2750: a helper that has a process tree four levels deep (launcher, agent, tool shell, tool process)
+[ -e "$FAKE_DIR/deep" ] && bash -c 'bash -c "bash -c \"exec /bin/sleep 4711\" & wait" & wait' &
 while [ ! -e "$FAKE_DIR/stop-$ASKSUP_MEMBER" ]; do /bin/sleep 0.2; done
 exit 0
 SH
@@ -249,6 +251,22 @@ hp="$(pgrep -f "$bin/launch" | sed -n 1p)"
 gone=0; for _ in $(seq 1 100); do if [ -n "$hp" ] && ! kill -0 "$hp" 2> /dev/null; then gone=1; break; fi; /bin/sleep 0.2; done
 if [ "$s" -eq 1 ] && [ "$gone" -eq 1 ] && waitfor "$fake/out" 'time limit' 5; then ok "a helper that runs past ASKSUP_HELPER_SECS is killed (kill -9) and the supervisor says so"; else bad "time limit s=$s gone=$gone hp=$hp out=$(tail -3 "$fake/out")"; fi
 kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30
+
+# ---- #2750: the time limit and the stop reach processes deeper than grandchildren ----
+for how in limit term; do
+  pkill -9 -f '/bin/sleep 4711' 2> /dev/null
+  newworld; rm -f "$fake/launch-quick"; touch "$fake/deep"; ask 5 alice; yes_for 5 helper1
+  if [ "$how" = limit ]; then ASKSUP_HELPER_SECS=2 run_bg; else run_bg; fi
+  waitfor "$fake/launches.log" '^5 helper1' 60 && s=1 || s=0
+  /bin/sleep 1
+  deep_up="$(pgrep -f '/bin/sleep 4711' | wc -l | tr -d ' ')"
+  if [ "$how" = limit ]; then waitfor "$fake/out" 'time limit' 15 > /dev/null; else kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30; fi
+  /bin/sleep 1
+  left="$(pgrep -f '/bin/sleep 4711' | wc -l | tr -d ' ')"
+  if [ "$s" -eq 1 ] && [ "$deep_up" -ge 1 ] && [ "$left" -eq 0 ]; then ok "the $how kills a helper's whole tree, also processes four levels deep"; else bad "deep tree $how s=$s up=$deep_up left=$left"; fi
+  pkill -9 -f '/bin/sleep 4711' 2> /dev/null
+  kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30
+done
 
 # ---- signals ----
 newworld; rm -f "$fake/launch-quick"; ask 5 alice; yes_for 5 helper1
