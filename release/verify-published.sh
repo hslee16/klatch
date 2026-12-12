@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Post-publish verification from the public side (#1249, RELEASING.md section 3): given a version, check PyPI, npm,
-# crates.io, the GitHub release, the Homebrew tap formula, then install into a temporary prefix and run the binaries.
+# crates.io, the GitHub release, the Homebrew tap formula (read over REST), then install into a temporary prefix and run the binaries.
 #
 #   release/verify-published.sh [--skip-install] [--report FILE] <semver>      (for example 0.2.0-alpha.1)
 #
@@ -53,10 +53,13 @@ fetch() { curl -fsSL -A "$ua" --max-time 30 "$1"; }
 
 echo "verify-published: klatch $version (tag $tag, PyPI $pypi)"
 
-# PyPI: the version is in the index (pre-releases need --pre)
-if out="$(python3 -m pip index versions klatch --pre 2> /dev/null)"; then
-  if sed -n 's/^Available versions: *//p' <<< "$out" | tr ',' '\n' | tr -d ' ' | grep -x "$pypi" > /dev/null; then pass pypi "klatch $pypi is on PyPI"; else fail pypi "klatch $pypi is not in 'pip index versions klatch'"; fi
-else fail pypi "pip index versions klatch failed (pip too old, or no network)"; fi
+# PyPI: the version is listed with files by the JSON API. `pip index versions` lags the JSON API by minutes right after a publish
+# (#2765), so it is not the check; the install below still goes through pip and says so when it fails
+if out="$(fetch "https://pypi.org/pypi/klatch/$pypi/json" 2> /dev/null)"; then
+  nfiles="$(printf '%s' "$out" | python3 -I -c 'import json,sys
+print(len(json.load(sys.stdin).get("urls", [])))' 2> /dev/null || echo 0)"
+  if [ "$nfiles" -gt 0 ]; then pass pypi "klatch $pypi is on PyPI with $nfiles files"; else fail pypi "PyPI lists klatch $pypi with no files"; fi
+else fail pypi "PyPI has no klatch $pypi (https://pypi.org/pypi/klatch/$pypi/json)"; fi
 
 # npm: the version exists, is the latest, and carries provenance
 got="$(npm view "@klatch/client@$version" version 2> /dev/null || true)"
@@ -93,24 +96,26 @@ else
   fail github-assets "no release to read the files from"
 fi
 
-# Homebrew tap: the formula on main names this version and this tag's four archives
-if out="$(fetch "https://raw.githubusercontent.com/hslee16/homebrew-klatch/main/Formula/klatch.rb" 2> /dev/null)"; then
+# Homebrew tap: the formula on main, read over REST once for both checks below. raw.githubusercontent.com serves the old formula
+# for several minutes after the tap pull request merges (#2765); the REST contents API shows the merge at once.
+here="$(cd "$(dirname "$0")" && pwd)"
+tapfile="$(mktemp "${TMPDIR:-/tmp}/klatch-tapformula.XXXXXX")"
+if gh api "repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb" -H "Accept: application/vnd.github.raw+json" > "$tapfile" 2> /dev/null && [ -s "$tapfile" ]; then
+  out="$(cat "$tapfile")"
   urls="$(printf '%s\n' "$out" | grep -cF "/$tag/klatch-$version-" || true)"
   # no version line is the norm (brew audit --strict rejects it, #1297): the version is what the four URLs carry; a line, if there is one, must agree
   vlines="$(printf '%s\n' "$out" | sed -n 's/^ *version "\(.*\)" *$/\1/p')"
   if [ "$urls" -ne 4 ]; then fail tap-formula "the tap formula does not name the four $tag URLs for klatch $version (found $urls)"
   elif [ -n "$vlines" ] && [ "$vlines" != "$version" ]; then fail tap-formula "the tap formula has a version line '$vlines', expected none or '$version'"
   else pass tap-formula "the tap formula names the four $tag URLs for klatch $version${vlines:+ (and a matching version line)} (its CI result is on the tap pull request)"; fi
-else fail tap-formula "could not fetch Formula/klatch.rb from hslee16/homebrew-klatch main"; fi
-
-# Homebrew tap drift: the tap formula, read over REST, equals the staged copy in this repository (release/homebrew/klatch.rb)
-# in everything but the version, URLs and hashes (#1260), with no klatch-server allowance: after the release both must match (#1287)
-here="$(cd "$(dirname "$0")" && pwd)"
-tapfile="$(mktemp "${TMPDIR:-/tmp}/klatch-tapformula.XXXXXX")"
-if gh api "repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb" -H "Accept: application/vnd.github.raw+json" > "$tapfile" 2> /dev/null && [ -s "$tapfile" ]; then
+  # Homebrew tap drift: the tap formula equals the staged copy in this repository (release/homebrew/klatch.rb) in everything but the
+  # version, URLs and hashes (#1260), with no klatch-server allowance: after the release both must match (#1287)
   if drift="$("$here/compare-formula.sh" "$here/homebrew/klatch.rb" "$tapfile" 2>&1)"; then pass tap-drift "the tap formula equals release/homebrew/klatch.rb apart from the version, URLs and hashes"
   else fail tap-drift "the tap formula differs from release/homebrew/klatch.rb: $(printf '%s\n' "$drift" | grep '^[-+][^-+]' | head -3 | tr '\n' ' ')"; fi
-else fail tap-drift "could not read Formula/klatch.rb from hslee16/homebrew-klatch over REST (gh api)"; fi
+else
+  fail tap-formula "could not read Formula/klatch.rb from hslee16/homebrew-klatch over REST (gh api)"
+  fail tap-drift "could not read Formula/klatch.rb from hslee16/homebrew-klatch over REST (gh api)"
+fi
 rm -f "$tapfile"
 
 # a clean install from PyPI into a throwaway virtual environment, then run both binaries
@@ -139,5 +144,12 @@ if [ -n "$report" ]; then
   } > "$report"
 fi
 
-if [ "$failed" -ne 0 ]; then echo "verify-published: FAILED, read the FAIL lines above" >&2; exit 1; fi
+if [ "$failed" -ne 0 ]; then
+  echo "verify-published: FAILED, read the FAIL lines above" >&2
+  # a read right after a publish can lag a CDN or an index; say so, and do not call the release failed on one early run (#2765)
+  if grep -qE "^FAIL	(pypi|install-klatch|install-klatch-server)	" "$results"; then
+    echo "verify-published: a PyPI or install FAIL in the first minutes after publishing may only be an index delay; run this again in a few minutes before treating the release as failed" >&2
+  fi
+  exit 1
+fi
 echo "verify-published: every check passed"

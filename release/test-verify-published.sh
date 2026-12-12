@@ -70,10 +70,12 @@ exec "$REAL_PY" "$@"
 SH
 chmod +x "$bin"/*
 
-v=0.2.0-alpha.1; tag=v0.2.0a1; pv=0.2.0a1; base=https://github.com/hslee16/klatch/releases/download/$tag
+v=0.2.0-alpha.1; tag=v0.2.0a1; pv=0.2.0a1
+# the staged formula as the tap would carry it for this test's release: version, tag and the four archive URLs
+tapify() { sed -e "s/0\.1\.0-dev\.2/$v/g" -e "s/v0\.1\.0\.dev2/$tag/g" "$1" | sed -E "s#/download/v[0-9a-z.]+/klatch-[0-9a-z.-]+-(aarch64|x86_64)-#/download/$tag/klatch-$v-\\1-#"; }
 fresh() {
   rm -rf "$web" "$work/tmp" "$work/log"; mkdir -p "$web" "$work/tmp"; : > "$work/log"
-  printf 'klatch (%s)\nAvailable versions: %s, 0.1.0.dev2\n' "$pv" "$pv" > "$web/pip_index"
+  printf '{"info":{"version":"%s"},"urls":[{"filename":"klatch-%s.tar.gz"},{"filename":"klatch-%s-py3-none-any.whl"}]}\n' "$pv" "$pv" "$pv" > "$web/curl_$(key "https://pypi.org/pypi/klatch/$pv/json")"
   printf '%s\n' "$v" > "$web/npm_$(key "@klatch/client@$v" version)"
   printf '%s\n' "$v" > "$web/npm_$(key "@klatch/client" dist-tags.latest)"
   printf 'https://slsa.dev/provenance/v1\n' > "$web/npm_$(key "@klatch/client@$v" dist.attestations.provenance.predicateType)"
@@ -87,16 +89,11 @@ import json, sys
 names = [n.strip('"') for n in sys.argv[1].split(',')]
 print(json.dumps({"tag_name": sys.argv[2], "draft": False, "prerelease": True, "assets": [{"name": n} for n in names]}))
 PY
-  {
-    echo 'class Klatch < Formula'
-    [ -n "${FORMULA_VERSION_LINE:-}" ] && echo "  version \"$v\""
-    for t in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
-      echo "  url \"$base/klatch-$v-$t.tar.gz\""
-    done
-    echo 'end'
-  } > "$web/curl_$(key "https://raw.githubusercontent.com/hslee16/homebrew-klatch/main/Formula/klatch.rb")"
   # the tap formula as a REST read returns it: the staged copy with this release's version (drift is checked, #1260)
-  sed -e "s/0\.1\.0-dev\.2/$v/g" -e "s/v0\.1\.0\.dev2/$tag/g" "$here/homebrew/klatch.rb" > "$web/gh_$(key repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb)"
+  sed -e "s/0\.1\.0-dev\.2/$v/g" -e "s/v0\.1\.0\.dev2/$tag/g" "$here/homebrew/klatch.rb" | sed -E "s#/download/v[0-9a-z.]+/klatch-[0-9a-z.-]+-(aarch64|x86_64)-#/download/$tag/klatch-$v-\\1-#" > "$web/gh_$(key repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb)"
+  [ -z "${FORMULA_VERSION_LINE:-}" ] || sed -i.bak "/^class Klatch/a\\
+  version \"$v\"" "$web/gh_$(key repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb)"
+  rm -f "$web"/*.bak
   printf '%s\n' "$v" > "$web/installed_version"
   : > "$web/has_server"
 }
@@ -112,6 +109,8 @@ done
 grep -q '^gh api' "$work/log" && ! grep -q '^gh [^a]' "$work/log" && ok "gh was used for api calls only (REST)" || bad "gh calls: $(grep '^gh' "$work/log")"
 grep -q 'graphql' "$work/log" && bad "GraphQL was used" || ok "no GraphQL"
 grep -q 'pip install' "$work/log" && grep -q -- '--pre' "$work/log" && grep -q "klatch==$pv" "$work/log" && ok "pip installs klatch==$pv with --pre" || bad "pip log: $(grep pip "$work/log")"
+grep -q 'raw.githubusercontent' "$work/log" && bad "the tap formula was read from raw.githubusercontent.com (a CDN that lags, #2765)" || ok "the tap formula is read over REST, not from raw.githubusercontent.com"
+grep -q 'pip index' "$work/log" && bad "pip index versions was used for the PyPI check (it lags, #2765)" || ok "PyPI is read from the JSON API, not pip index"
 grep -q 'sleep' "$here/verify-published.sh" && bad "the script sleeps" || ok "no sleep in the script (#1101)"
 
 # the report file
@@ -124,7 +123,9 @@ failcase() { # description label then a mutation in the caller
   [ "$(status "$2")" = FAIL ] && ok "$1: $2 is FAIL" || bad "$1: $2 is '$(status "$2")'"
   [ "$(status pypi)" != "" ] && [ "$(status tap-formula)" != "" ] && ok "$1: the other checks still ran" || bad "$1: checks stopped early"
 }
-fresh; printf 'klatch (0.1.0.dev2)\nAvailable versions: 0.1.0.dev2\n' > "$web/pip_index"; failcase "PyPI lacks the version" pypi
+fresh; rm "$web/curl_$(key "https://pypi.org/pypi/klatch/$pv/json")"; failcase "PyPI lacks the version" pypi
+grep -q 'index delay' "$work/err" && ok "a PyPI FAIL says it may be an index delay and to run again" || bad "no delay hint: $(cat "$work/err")"
+fresh; printf '{"info":{"version":"%s"},"urls":[]}\n' "$pv" > "$web/curl_$(key "https://pypi.org/pypi/klatch/$pv/json")"; failcase "PyPI lists the version with no files" pypi
 fresh; rm "$web/npm_$(key "@klatch/client@$v" version)"; failcase "npm lacks the version" npm-version
 fresh; printf '0.1.0-dev.2\n' > "$web/npm_$(key "@klatch/client" dist-tags.latest)"; failcase "npm latest is another version" npm-latest
 fresh; rm "$web/npm_$(key "@klatch/client@$v" dist.attestations.provenance.predicateType)"; failcase "npm has no provenance" npm-provenance
@@ -139,16 +140,16 @@ json.dump(d, open(p, "w"))
 PY
 failcase "an SBOM is missing" github-assets
 grep -q 'x86_64-unknown-linux-musl.cdx.json' "$work/out" && ok "the missing asset is named" || bad "missing asset not named"
-fresh; sed -i.bak -e 's#/download/'"$tag"'/klatch-'"$v"'-#/download/v0.1.0.dev2/klatch-0.1.0-dev.2-#' "$web/curl_$(key "https://raw.githubusercontent.com/hslee16/homebrew-klatch/main/Formula/klatch.rb")"; rm -f "$web"/*.bak; failcase "the tap formula is not bumped (its URLs name another release)" tap-formula
+fresh; sed -i.bak -e 's#/download/'"$tag"'/klatch-'"$v"'-#/download/v0.1.0.dev2/klatch-0.1.0-dev.2-#' "$web/gh_$(key repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb)"; rm -f "$web"/*.bak; failcase "the tap formula is not bumped (its URLs name another release)" tap-formula
 # a formula with no version line (brew audit --strict rejects the redundant line, #1297) passes; one with the line passes too
 fresh
 if run $v; then ok "a tap formula with no version line passes"; else bad "no version line: $(cat "$work/out" "$work/err")"; fi
-grep -q '^  version ' "$web/curl_$(key "https://raw.githubusercontent.com/hslee16/homebrew-klatch/main/Formula/klatch.rb")" && bad "the default fixture still has a version line" || ok "the default fixture has no version line"
+grep -q '^  version ' "$web/gh_$(key repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb)" && bad "the default fixture still has a version line" || ok "the default fixture has no version line"
 grep -q "$tag" "$work/out" && ok "the pass line names the $tag URLs" || bad "no tag named: $(grep tap-formula "$work/out")"
 FORMULA_VERSION_LINE=1 fresh
 if run $v && [ "$(status tap-formula)" = PASS ]; then ok "a tap formula with the version line passes"; else bad "version line: $(cat "$work/out" "$work/err")"; fi
 fresh; sed -i.bak '/^class Klatch/a\
-  version "0.1.0-dev.2"' "$web/curl_$(key "https://raw.githubusercontent.com/hslee16/homebrew-klatch/main/Formula/klatch.rb")"; rm -f "$web"/*.bak
+  version "0.1.0-dev.2"' "$web/gh_$(key repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb)"; rm -f "$web"/*.bak
 failcase "a version line naming another release" tap-formula
 tapf="$web/gh_$(key repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb)"
 fresh; sed -i.bak 's/^  license "MIT"$/  license "Apache-2.0"/' "$tapf"; rm -f "$web"/*.bak; failcase "the tap formula drifted from the staged copy" tap-drift
@@ -159,11 +160,11 @@ mkdir -p "$work/rel/homebrew"; cp "$here/verify-published.sh" "$here/compare-for
 sed -e 's/^    bin.install "klatch"$/    bin.install "klatch", "klatch-server"/' \
   -e '/shell_output("#{bin}\/klatch --version")$/a\
     assert_match "usage: klatch-server", shell_output("#{bin}/klatch-server --help")' "$here/homebrew/klatch.rb" > "$work/rel/homebrew/klatch.rb"
-sed -e "s/0\.1\.0-dev\.2/$v/g" -e "s/v0\.1\.0\.dev2/$tag/g" "$work/rel/homebrew/klatch.rb" > "$tapf"
+tapify "$work/rel/homebrew/klatch.rb" > "$tapf"
 vp() { env PATH="$bin:$PATH" FAKE_WEB="$web" FAKE_LOG="$work/log" REAL_PY="$REAL_PY" TMPDIR="$work/tmp" "$work/rel/verify-published.sh" "$@" > "$work/out" 2> "$work/err"; }
 if vp $v; then ok "a published tap equal to the staged copy passes the strict check"; else bad "equal tap failed: $(cat "$work/out")"; fi
 [ "$(status tap-drift)" = PASS ] && ok "tap-drift is PASS when the tap equals the staged copy" || bad "tap-drift is '$(status tap-drift)'"
-sed -e "s/0\.1\.0-dev\.2/$v/g" -e "s/v0\.1\.0\.dev2/$tag/g" "$here/homebrew/klatch.rb" | sed -e 's/^    bin.install "klatch", "klatch-server"$/    bin.install "klatch"/' -e '/klatch-server --help/d' > "$tapf"
+tapify "$here/homebrew/klatch.rb" | sed -e 's/^    bin.install "klatch", "klatch-server"$/    bin.install "klatch"/' -e '/klatch-server --help/d' > "$tapf"
 if vp $v; then bad "a tap without the klatch-server lines passed the strict check"; else ok "a tap without the klatch-server lines fails the strict check"; fi
 [ "$(status tap-drift)" = FAIL ] && ok "tap-drift is FAIL, no allowance after release" || bad "tap-drift is '$(status tap-drift)'"
 fresh; printf '0.1.0-dev.2\n' > "$web/installed_version"; failcase "the installed klatch prints another version" install-klatch

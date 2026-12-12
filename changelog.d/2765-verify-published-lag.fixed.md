@@ -1,0 +1,1 @@
+- `release/verify-published.sh` reads the tap formula over REST and PyPI from its JSON API (with its files), so the first run after a release no longer shows a FAIL that clears itself, and a PyPI or install FAIL says it may be an index delay and to run again (#2765).
