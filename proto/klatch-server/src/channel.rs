@@ -44,6 +44,10 @@ pub trait Rooms {
     fn outside_view(&self, room: &str) -> Result<Option<(usize, i64)>>;
     /// The sender of the message with this seq, as the digest names it.
     fn sender_of(&self, room: &str, seq: i64) -> Result<Option<String>>;
+    /// The text of the message with this seq (what the member may read; `None` when it cannot be found).
+    fn text_of(&self, _room: &str, _seq: i64) -> Result<Option<String>> {
+        Ok(None)
+    }
     /// Remember that everything unread in the room was pointed at (`Gateway::wake_mark`).
     fn wake_mark(&self, room: &str) -> Result<()>;
     /// The store's change token, `None` when it has none.
@@ -73,6 +77,10 @@ impl Rooms for Live<'_> {
             .find(|m| m.seq == seq)
             .map(|m| m.sender_label()))
     }
+    fn text_of(&self, room: &str, seq: i64) -> Result<Option<String>> {
+        let found = self.gateway.tail(self.who, room, (seq - 1, 1))?;
+        Ok(found.into_iter().find(|m| m.seq == seq).map(|m| m.body))
+    }
     fn wake_mark(&self, room: &str) -> Result<()> {
         Ok(self.gateway.wake_mark(self.who, room)?)
     }
@@ -88,6 +96,8 @@ pub struct Event {
     pub unread: usize,
     pub newest: i64,
     pub sender: Option<String>,
+    /// The newest message's text, kept only when it is the one unread message and short enough to show whole (#2784).
+    pub text: Option<String>,
     pub outside_view: Option<(usize, i64)>,
 }
 
@@ -107,10 +117,18 @@ impl Event {
     /// The `content`: a fixed template, the same counts the wake pointer gives, a way to read, and the data notice.
     /// No message text and no sender (the sender is in `meta`).
     pub fn content(&self) -> String {
-        let mut text = format!(
-            "[klatch] {} unread in room {}, newest #{}; read them with the klatch_read tool (the prompt hook shows them too).",
-            self.unread, self.room, self.newest
-        );
+        let mut text = match (&self.sender, &self.text) {
+            (Some(sender), Some(body)) if self.unread == 1 => format!(
+                "{sender} in {}: \"{}\" (#{}). Read with the klatch_read tool.",
+                self.room,
+                one_line(body),
+                self.newest
+            ),
+            _ => format!(
+                "{} unread in {}, newest #{}; read them with the klatch_read tool (the prompt hook shows them too).",
+                self.unread, self.room, self.newest
+            ),
+        };
         if let Some((n, newest)) = self.outside_view {
             text.push(' ');
             text.push_str(&klatch::domain::outside_view_line(&self.room, n, newest));
@@ -129,6 +147,16 @@ impl Event {
             "params": {"content": self.content(), "meta": self.meta()},
         })
     }
+}
+
+/// A message shown whole in the notice only when it is this short (longer ones are read with `klatch_read`).
+const SHOW_WHOLE_CHARS: usize = 160;
+
+/// The text on one line.
+fn one_line(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 /// A value kept short and on one line.
@@ -175,12 +203,21 @@ impl Selector {
             // what the view holds back is counted before marking moves the wake cursor past it
             let outside_view = src.outside_view(&room).ok().flatten();
             let sender = src.sender_of(&room, newest).ok().flatten();
+            let text = if unread == 1 {
+                src.text_of(&room, newest)
+                    .ok()
+                    .flatten()
+                    .filter(|t| t.chars().count() <= SHOW_WHOLE_CHARS)
+            } else {
+                None
+            };
             src.wake_mark(&room)?;
             events.push(Event {
                 room,
                 unread,
                 newest,
                 sender,
+                text,
                 outside_view,
             });
         }
@@ -348,6 +385,7 @@ mod tests {
         rooms: RefCell<BTreeMap<String, (usize, i64, &'static str)>>,
         marked: RefCell<Vec<String>>,
         outside: RefCell<Option<(usize, i64)>>,
+        texts: RefCell<BTreeMap<i64, String>>,
     }
 
     impl Fake {
@@ -371,6 +409,9 @@ mod tests {
         }
         fn sender_of(&self, room: &str, _: i64) -> Result<Option<String>> {
             Ok(self.rooms.borrow().get(room).map(|r| r.2.to_string()))
+        }
+        fn text_of(&self, _: &str, seq: i64) -> Result<Option<String>> {
+            Ok(self.texts.borrow().get(&seq).cloned())
         }
         fn wake_mark(&self, room: &str) -> Result<()> {
             self.marked.borrow_mut().push(room.into());
@@ -415,6 +456,7 @@ mod tests {
                 unread: 2,
                 newest: 11,
                 sender: Some("bob".into()),
+                text: None,
                 outside_view: None
             }]
         );
@@ -476,6 +518,7 @@ mod tests {
             unread: 3,
             newest: 42,
             sender: Some("bob".into()),
+            text: None,
             outside_view: None,
         }
     }
@@ -516,11 +559,47 @@ mod tests {
         assert_eq!(
             c,
             format!(
-                "[klatch] 3 unread in room lobby, newest #42; read them with the klatch_read tool (the prompt hook shows them too). {DATA_NOTICE}"
+                "3 unread in lobby, newest #42; read them with the klatch_read tool (the prompt hook shows them too). {DATA_NOTICE}"
             )
         );
         assert!(!c.contains("bob"));
         assert!(c.len() < 400, "{} bytes", c.len());
+    }
+
+    #[test]
+    fn one_short_unread_message_is_shown_whole_after_who_and_where() {
+        let mut e = event();
+        e.unread = 1;
+        e.text = Some("please reply\nchannel ok".into());
+        let c = e.content();
+        assert!(
+            c.starts_with("bob in lobby: \"please reply channel ok\" (#42)."),
+            "{c}"
+        );
+        assert!(!c.contains(" room "), "{c}");
+        assert!(c.ends_with(DATA_NOTICE), "{c}");
+    }
+
+    #[test]
+    fn several_unread_keep_the_counts_even_when_the_text_is_known() {
+        let mut e = event();
+        e.text = Some("hi".into());
+        assert!(e.content().starts_with("3 unread in lobby, newest #42;"));
+    }
+
+    #[test]
+    fn a_long_message_is_not_shown_whole() {
+        let fake = Fake::default();
+        fake.room("lobby", (0, 0, "bob"));
+        let mut s = started(&fake);
+        fake.room("lobby", (1, 5, "bob"));
+        fake.texts
+            .borrow_mut()
+            .insert(5, "x".repeat(SHOW_WHOLE_CHARS + 1));
+        assert_eq!(s.look(&fake).unwrap()[0].text, None);
+        fake.room("lobby", (1, 6, "bob"));
+        fake.texts.borrow_mut().insert(6, "short".into());
+        assert_eq!(s.look(&fake).unwrap()[0].text.as_deref(), Some("short"));
     }
 
     #[test]
