@@ -1,0 +1,1 @@
+- INTEGRATION.md says which delivery route to use for which permission mode (bypassing, prompting, headless), and records what was observed for the wake hook and the channel in interactive sessions (#676).
