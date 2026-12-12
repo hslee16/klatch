@@ -22,7 +22,8 @@ One release is one number, spelled three ways (`0.1.0-dev.2` for the crate and n
   next numbered sections in ticket order and deletes them. It prints the number each ticket got (keep that output too)
 - References: run `release/renumber-refs.sh MAPFILE`, where MAPFILE holds the two assemble outputs (`... 2> map.txt`,
   appended for the second). It rewrites every "design item for #T" to "design item N" and every "research note for #T" to
-  "research note section N" across the tree (not release/, target/, node_modules or `*.jsonl`), prints each change, and
+  "research note section N" in the tracked files (not release/, target/, node_modules or `*.jsonl`; `git add` a new file
+  first, so untracked checkouts under `.claude/worktrees/` are left alone), prints each change, and
   fails without changing anything if a referenced ticket has no item or section. Run it before collecting the changelog
   entries, so those carry the numbers. Afterwards no "design item for #" or "research note for #" with a number remains
 - `README.md`: the version in the `cargo install` line and the pre-release notice
