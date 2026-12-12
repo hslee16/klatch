@@ -13,7 +13,8 @@ mod tasks;
 use crate::domain::{OpenAsk, flat};
 pub use members::{
     BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS, MemberStatus, STATUS_PREFIX,
-    ask_reach_note, dm_wake_note, nudge_skipped_note, render_who, short_dir_name, statuses,
+    age_phrase, ask_reach_note, dm_wake_note, nudge_skipped_note, render_who, short_dir_name,
+    statuses,
 };
 pub use offers::{OFFER_PREFIX, OFFER_TTL_SECS, Offer, WITHDRAW_PREFIX, current_offers, is_offer};
 

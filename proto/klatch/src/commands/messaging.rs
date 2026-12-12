@@ -197,6 +197,19 @@ fn ask_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64)) {
     }
 }
 
+/// The notes on the `@name`s of a post (#2777), on standard error: a name that is no member, and a member not seen for
+/// a while. Only read when the text has an `@`; a failure to read the members says nothing.
+fn mention_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64), body: &str) {
+    if !body.contains('@') {
+        return;
+    }
+    if let Ok(members) = t.who(room) {
+        for note in klatch::domain::mention_notes(body, me, &members, now) {
+            eprintln!("{note}");
+        }
+    }
+}
+
 /// What `post` sends and who it is: the caller and the client clock are for the note about an ask nobody can see.
 pub(super) struct PostArgs<'a> {
     pub(super) room: &'a str,
@@ -236,6 +249,7 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     };
     println!("posted (queued; not proof of read)");
     super::never_read::note(t, room);
+    mention_notes(t, room, (me, now), &body);
     // an ask word posted for an ask that is not open, and the asker closing its own review ask (which leaves it open),
     // are said on standard error (notes, never errors)
     if let Some(open) = open {
@@ -286,6 +300,7 @@ pub(super) fn ask(
         posted.seq
     );
     super::never_read::note(ctx.t, room);
+    mention_notes(ctx.t, room, (ctx.me, ctx.now), &body);
     ask_notes(ctx.t, room, (ctx.me, ctx.now));
     Ok(())
 }
