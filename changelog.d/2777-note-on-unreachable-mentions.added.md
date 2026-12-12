@@ -1,0 +1,1 @@
+- `klatch post` and `klatch ask` now say on standard error when an `@name` in the text addresses no one: a name that is no member of the room (with the close names, so `@product` offers `@product-fb`), and a member not seen for three minutes, which is probably idle without a wake watcher and sees the post at its next prompt. The post is made either way (#2777).

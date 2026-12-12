@@ -26,6 +26,7 @@ mod dm;
 mod error;
 mod evidence;
 mod feed_fold;
+mod mention_notes;
 pub use feed_fold::{
     FEED_MARK, FEED_SENDER, FEED_TITLE, FeedFact, fed_words, feed_fact, interleave,
 };
@@ -197,6 +198,7 @@ pub(crate) mod claim_chars_corpus;
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) mod path_echo_fixture;
+pub use mention_notes::{QUIET_SECS, mention_notes};
 pub use model_bin::{model_bin, model_bin_here};
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
