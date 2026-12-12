@@ -1,0 +1,1 @@
+- `ask-supervisor` kills a helper's whole process tree on its time limit and on a stop, not only its children and grandchildren, so a launcher that runs an agent that runs tool processes is no longer left running after "killed" (#2750).

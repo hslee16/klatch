@@ -164,13 +164,16 @@ nap() { # seconds, in one second slices run in the background and waited for: a 
 # process control
 # ---------------------------------------------------------------------------------------------------------------------
 stopping=0; napid=""; dropped_terms=0; off_said=0
-kill_tree() { # pid: its children first, then it, all with kill -9
+descendants_of() { # pid: every descendant, children before grandchildren; listed first and killed after, so a parent cannot
+  # start another child between the listing and the kill (#2750)
   local c
-  for c in $(pgrep -P "$1" 2> /dev/null); do
-    pkill -9 -P "$c" 2> /dev/null
-    kill -9 "$c" 2> /dev/null
-  done
+  for c in $(pgrep -P "$1" 2> /dev/null); do echo "$c"; descendants_of "$c"; done
+}
+kill_tree() { # pid: it and every process below it, all with kill -9 (#2750: a launcher that runs an agent that runs tools is deeper than a grandchild)
+  local all p
+  all="$(descendants_of "$1")"
   kill -9 "$1" 2> /dev/null
+  for p in $all; do kill -9 "$p" 2> /dev/null; done
 }
 running_ids() { # ids of the helpers with a pid file and no exit file
   local f
