@@ -193,3 +193,30 @@ fn an_answer_to_someone_elses_ask_does_not_wake_the_member() {
         .unwrap();
     assert_eq!(g.wakeable(&alice(), "r").unwrap(), 0);
 }
+
+#[test]
+fn resetting_a_chosen_view_returns_the_member_to_the_default() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    assert_eq!(g.delivery_view(&alice()).unwrap(), DeliveryView::Default);
+    g.set_delivery_view(&alice(), DeliveryView::All).unwrap();
+    assert_eq!(g.delivery_view(&alice()).unwrap(), DeliveryView::All);
+    g.post(&bob(), "r", "status chatter").unwrap();
+    assert_eq!(
+        g.wakeable(&alice(), "r").unwrap(),
+        1,
+        "all wakes for everything"
+    );
+    g.set_delivery_view(&alice(), DeliveryView::Default)
+        .unwrap();
+    assert_eq!(g.delivery_view(&alice()).unwrap(), DeliveryView::Default);
+    assert_eq!(
+        g.wakeable(&alice(), "r").unwrap(),
+        0,
+        "the default wakes only for mail"
+    );
+    g.set_delivery_view(&alice(), DeliveryView::Scope).unwrap();
+    g.set_delivery_view(&alice(), DeliveryView::Default)
+        .unwrap();
+    assert_eq!(g.delivery_view(&alice()).unwrap(), DeliveryView::Default);
+}

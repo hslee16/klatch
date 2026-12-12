@@ -25,6 +25,8 @@ pub(super) fn is_broadcast(m: &Message) -> bool {
 /// What a member is shown without asking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeliveryView {
+    /// Nothing chosen: the hook shows everything and the wake counts only mail for the member (#2772).
+    Default,
     All,
     Scope,
 }
@@ -37,7 +39,8 @@ impl<S: Store> Gateway<S> {
         Ok(
             match self.store.policy_get(&format!("{KEY}{}", who.member))? {
                 Some(v) if v == "scope" => DeliveryView::Scope,
-                _ => DeliveryView::All,
+                Some(v) if v == "all" => DeliveryView::All,
+                _ => DeliveryView::Default,
             },
         )
     }
@@ -47,12 +50,14 @@ impl<S: Store> Gateway<S> {
         check_member(who)?;
         self.check_own_record_live(who)?;
         // an explicit `all` is stored, so the wake can tell it from a member that never chose (#2772)
+        // `Default` removes the stored value: the member is as if it never chose (#2781)
         let value = match view {
-            DeliveryView::Scope => "scope",
-            DeliveryView::All => "all",
+            DeliveryView::Scope => Some("scope"),
+            DeliveryView::All => Some("all"),
+            DeliveryView::Default => None,
         };
         self.store
-            .policy_set(&format!("{KEY}{}", who.member), Some(value), self.now())
+            .policy_set(&format!("{KEY}{}", who.member), value, self.now())
     }
 
     /// The messages that may wake the caller (#2772). A wake costs the session a model turn, so a member that never
@@ -148,7 +153,7 @@ impl<S: Store> Gateway<S> {
         messages: Vec<Message>,
     ) -> Result<(Vec<Message>, Vec<Message>)> {
         let room = asks.room;
-        if self.delivery_view(who)? == DeliveryView::All || self.dm_pair(room)?.is_some() {
+        if self.delivery_view(who)? != DeliveryView::Scope || self.dm_pair(room)?.is_some() {
             return Ok((messages, Vec::new()));
         }
         let mine = self.store.member_scope(&who.member)?;

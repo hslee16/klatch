@@ -34,7 +34,7 @@ fn by_default_a_member_is_shown_everything() {
     g.post(&carol(), "lobby", "from the other repository")
         .unwrap();
     assert_eq!(bodies(&g.digest(&alice()).unwrap()).len(), 1);
-    assert_eq!(g.delivery_view(&alice()).unwrap(), DeliveryView::All);
+    assert_eq!(g.delivery_view(&alice()).unwrap(), DeliveryView::Default);
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn the_wake_count_follows_the_view_too() {
 fn the_view_is_the_members_own_and_can_be_widened_again() {
     let g = lobby();
     g.set_delivery_view(&alice(), DeliveryView::Scope).unwrap();
-    assert_eq!(g.delivery_view(&bob()).unwrap(), DeliveryView::All);
+    assert_eq!(g.delivery_view(&bob()).unwrap(), DeliveryView::Default);
     g.set_delivery_view(&alice(), DeliveryView::All).unwrap();
     g.post(&carol(), "lobby", "other repository chatter")
         .unwrap();
