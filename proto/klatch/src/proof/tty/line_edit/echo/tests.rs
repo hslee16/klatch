@@ -78,3 +78,27 @@ fn redraw_cuts_then_adds() {
     assert_eq!(redraw("abc", "ab"), "\u{8} \u{8}");
     assert_eq!(redraw("abc", "x"), "\u{8} \u{8}\u{8} \u{8}\u{8} \u{8}x");
 }
+
+#[test]
+fn the_shown_text_never_wraps_a_row() {
+    let mut keys = vec![b'a'; 200];
+    keys.push(b'\r');
+    let (_, _, screen) = run(&keys);
+    assert_eq!(screen.chars().count(), SHOWN_MAX);
+    let long = rendered(&[b'^'; 200]);
+    assert_eq!(long.chars().count(), SHOWN_MAX);
+}
+
+#[test]
+fn erasing_a_capped_line_does_not_back_up_over_text_never_shown() {
+    let mut keys = vec![b'a'; 100];
+    keys.extend_from_slice(b"\x7f\x7f");
+    let (_, _, screen) = run(&keys);
+    assert!(!screen.contains('\u{8}'), "{screen:?}");
+}
+
+#[test]
+fn characters_that_may_be_double_width_show_as_a_mark() {
+    assert_eq!(rendered("a\u{4e2d}\u{1f600}b".as_bytes()), "a??b");
+    assert_eq!(rendered("\u{e9}\u{301}".as_bytes()), "\u{e9}?");
+}
