@@ -37,6 +37,11 @@ pub trait Delivery {
     /// The caller's delivery view: what hooks and the wake count show it (#186).
     fn delivery_view(&self) -> Result<crate::gateway::DeliveryView>;
     fn set_delivery_view(&self, view: crate::gateway::DeliveryView) -> Result<()>;
+    /// Run the retry ladder of internal delivery tracking if it has not run lately (#2769); how many steps it took. The
+    /// default does nothing, so a transport that cannot reach the store leaves the ladder to the hooks.
+    fn retry_due(&self) -> Result<usize> {
+        Ok(0)
+    }
 }
 
 impl<S: Store> Delivery for Direct<S> {
@@ -73,6 +78,9 @@ impl<S: Store> Delivery for Direct<S> {
     fn set_delivery_view(&self, view: crate::gateway::DeliveryView) -> Result<()> {
         self.gateway.set_delivery_view(&self.principal, view)
     }
+    fn retry_due(&self) -> Result<usize> {
+        self.gateway.retry_due()
+    }
 }
 
 impl Delivery for SharedTransport {
@@ -87,6 +95,7 @@ impl Delivery for SharedTransport {
         set_muted(room: &str, muted: bool) -> Result<()>;
         delivery_view() -> Result<crate::gateway::DeliveryView>;
         set_delivery_view(view: crate::gateway::DeliveryView) -> Result<()>;
+        retry_due() -> Result<usize>;
     }
 
     /// The store's own token (it moves when another process commits) joined with the count of posts made through the

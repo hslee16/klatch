@@ -465,6 +465,9 @@ pub(super) fn wake(t: &dyn Transport, (me, timeout): (&str, u64)) -> Result<()> 
         if !lock.is_mine() {
             return Ok(());
         }
+        // the watcher is the one process that is awake while every session is idle, so it also runs the retry ladder of
+        // internal delivery tracking (#2769); a failure there never stops a watcher
+        let _ = t.retry_due();
         if let Some((room, unread, newest)) = first_unread_room(t)? {
             // The count and newest seq make the text differ each time: Claude Code drops a repeat (#550).
             // Remember what it pointed at, so the same messages never wake the session again (a watcher

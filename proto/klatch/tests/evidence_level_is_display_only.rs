@@ -45,6 +45,10 @@ const HARNESS_ALLOWED: &[(&str, &str)] = &[
         "the one overlay that fills the harness",
     ),
     (
+        "gateway/gateway/delivery_retry.rs",
+        "picks which wake path the retry ladder tries from the harness row (#2769); a wrong word only changes which retry is tried, it grants nothing and refuses nothing",
+    ),
+    (
         "gateway/gateway/harness_shown.rs",
         "the record source trait and its builder",
     ),
@@ -873,6 +877,10 @@ const DECLARED_READERS: &[(&str, &str)] = &[
     (
         "gateway/gateway/kind.rs",
         "the one overlay that fills it, from the policy row, for a live credential only",
+    ),
+    (
+        "gateway/gateway/delivery_retry.rs",
+        "falls back to the declared harness to pick which wake path the retry ladder tries (#2769); never authority",
     ),
     (
         "gateway/gateway/board/members.rs",

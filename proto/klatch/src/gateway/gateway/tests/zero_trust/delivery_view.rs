@@ -35,6 +35,8 @@ pub(super) const OWN_RECORD: &[(&str, &str)] = &[
     ("set_machine_status", "the caller's own status, set only to a closed class word (working, idle, parked), only in rooms the caller can read and may set a status in, and never over a status the member set itself (#1403)"),
     ("lease_policy", "a policy lookup the lease rules use; takes no principal"),
     ("rate_limit", "a policy lookup the budget check uses on every post; takes no principal"),
+    ("retry_due", "the retry ladder of internal delivery tracking (#2769): a timed check that takes no principal and returns only a count; it reads cursors and writes the attempts table and a watcher's own wake cursor, never message text, and the only output of it is a fixed line the guarded digest gives to the sender or recipient of that message"),
+    ("retry_due_with", "the same check with a wake port the caller passes (a test passes a recording one); takes no principal and returns only a count (#2769)"),
     ("rate_limit_for", "the same lookup for one member's own limit (#972); takes no principal and changes nothing"),
     ("delivery_view", "the caller's own delivery view, a key built from the caller's own name"),
     ("set_delivery_view", "the caller's own delivery view, a key built from the caller's own name"),
@@ -46,6 +48,8 @@ pub(super) const NO_PRINCIPAL: &[&str] = &[
     "lease_policy",
     "rate_limit",
     "rate_limit_for",
+    "retry_due",
+    "retry_due_with",
 ];
 
 #[rustfmt::skip]

@@ -1,0 +1,252 @@
+//! Internal delivery tracking and its retry ladder (#2769), driven with a clock the test sets and a wake port that only
+//! records calls: no wake path starts and nothing sleeps.
+
+use super::*;
+use crate::domain::DeclaredHarness;
+use crate::gateway::WakePort;
+use std::cell::{Cell, RefCell};
+
+const ROOM: &str = "dm.alice.bob";
+const T0: i64 = 1_000;
+
+#[derive(Default)]
+struct Calls(RefCell<Vec<(String, String, i64)>>);
+
+impl WakePort for Calls {
+    fn rewake(&self, room: &str, recipient: &str, seq: i64) -> crate::domain::Result<()> {
+        self.0
+            .borrow_mut()
+            .push((room.into(), recipient.into(), seq));
+        Ok(())
+    }
+}
+
+fn issue(g: &Gateway<SpyStore>, member: &str, harness: DeclaredHarness) {
+    let spec = CredentialSpec {
+        member,
+        clearance: "internal",
+        ttl: 1_000_000,
+        max_life: None,
+        parent: None,
+    };
+    g.admin_issue_credential_declaring(&admin(), &spec, Some(harness))
+        .unwrap();
+}
+
+/// alice has dm'd bob at T0; bob's harness is the one given.
+fn dm_to(harness: DeclaredHarness) -> (Gateway<SpyStore>, Rc<Cell<i64>>) {
+    let (g, t) = timed();
+    issue(&g, "bob", harness);
+    g.dm(&alice(), "bob", "ping", None).unwrap();
+    (g, t)
+}
+
+fn run_at(g: &Gateway<SpyStore>, t: &Rc<Cell<i64>>, after: i64, calls: &Calls) -> usize {
+    t.set(T0 + after);
+    g.retry_due_with(calls).unwrap()
+}
+
+fn rows(g: &Gateway<SpyStore>) -> Vec<(i64, String)> {
+    g.store
+        .attempts_of(ROOM, 1, "bob")
+        .unwrap()
+        .into_iter()
+        .map(|r| (r.attempt, r.outcome))
+        .collect()
+}
+
+#[test]
+fn an_idle_watcher_member_gets_three_rewakes_at_the_due_times_and_the_sender_one_line() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    let calls = Calls::default();
+    // the first run starts the tracking window at "now", so it covers mail posted after it: run once before the post
+    // is not possible here, so the window is opened first
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    assert_eq!(run_at(&g, &t, 119, &calls), 0);
+    assert!(calls.0.borrow().is_empty());
+    assert_eq!(run_at(&g, &t, 120, &calls), 1);
+    assert_eq!(
+        run_at(&g, &t, 120, &calls),
+        0,
+        "the same rung falls due once"
+    );
+    assert_eq!(calls.0.borrow().len(), 1);
+    assert_eq!(run_at(&g, &t, 359, &calls), 0);
+    assert_eq!(run_at(&g, &t, 360, &calls), 1);
+    assert_eq!(run_at(&g, &t, 900, &calls), 1);
+    assert_eq!(
+        calls.0.borrow().iter().map(|c| c.2).collect::<Vec<_>>(),
+        vec![1, 1, 1],
+        "three re-wakes, each of message 1"
+    );
+    assert!(
+        calls.0.borrow().iter().all(|c| c.0 == ROOM && c.1 == "bob"),
+        "only the recipient is woken"
+    );
+    assert!(g.delivery_lines(ROOM, "alice").unwrap().is_empty());
+    assert_eq!(run_at(&g, &t, 901, &calls), 1, "the resolution row");
+    let line = g.delivery_lines(ROOM, "alice").unwrap();
+    assert_eq!(
+        line,
+        vec!["your dm #1 to bob was not acted on after 3 tries over 15 minutes (bob did not act on it). Try another member, or use klatch ask so the board carries it.".to_string()]
+    );
+    assert!(g.delivery_lines(ROOM, "alice").unwrap().is_empty(), "once");
+    assert!(g.delivery_lines(ROOM, "bob").unwrap().is_empty());
+    assert_eq!(run_at(&g, &t, 2_000, &calls), 0, "the resolution is final");
+    assert_eq!(rows(&g).len(), 4);
+}
+
+#[test]
+fn a_codex_member_gets_no_wake_and_the_sender_hears_at_two_minutes() {
+    let (g, t) = dm_to(DeclaredHarness::Codex);
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    let calls = Calls::default();
+    assert_eq!(run_at(&g, &t, 119, &calls), 0);
+    assert_eq!(run_at(&g, &t, 120, &calls), 1);
+    let line = g.delivery_lines(ROOM, "alice").unwrap();
+    assert_eq!(line.len(), 1);
+    assert!(
+        line[0].contains("bob has no way to be woken while idle"),
+        "{line:?}"
+    );
+    assert!(calls.0.borrow().is_empty(), "nothing to wake");
+    assert!(g.delivery_lines(ROOM, "bob").unwrap().is_empty());
+}
+
+#[test]
+fn a_member_that_reads_at_seven_minutes_gets_two_rungs_and_no_line() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    run_at(&g, &t, 360, &calls);
+    t.set(T0 + 420);
+    g.read(&bob(), ROOM, true).unwrap();
+    run_at(&g, &t, 900, &calls);
+    run_at(&g, &t, 1_000, &calls);
+    assert_eq!(calls.0.borrow().len(), 2);
+    assert!(g.delivery_lines(ROOM, "alice").unwrap().is_empty());
+    let outcomes = rows(&g);
+    assert_eq!(outcomes.last().unwrap(), &(4, "closed:read".to_string()));
+}
+
+#[test]
+fn a_post_by_the_recipient_moves_nothing_and_a_wake_pointer_never_counts_as_delivered() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    // the watcher pointed at it (its own cursor), which is a transport write and not a read or a wait
+    g.wake_mark(&bob(), ROOM).unwrap();
+    t.set(T0 + 200);
+    g.dm(&bob(), "alice", "reply on another topic", None)
+        .unwrap();
+    run_at(&g, &t, 360, &calls);
+    assert_eq!(calls.0.borrow().len(), 2, "the second rung still runs");
+}
+
+#[test]
+fn a_mention_is_tracked_and_chatter_is_not() {
+    let (g, t) = timed();
+    issue(&g, "bob", DeclaredHarness::ClaudeCode);
+    g.join(&alice(), "lobby").unwrap();
+    g.join(&bob(), "lobby").unwrap();
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    g.post(&alice(), "lobby", "no one in particular").unwrap();
+    g.post(&alice(), "lobby", "please look @bob").unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    let woke: Vec<i64> = calls.0.borrow().iter().map(|c| c.2).collect();
+    assert_eq!(woke, vec![2], "only the mention");
+}
+
+#[test]
+fn a_second_message_due_inside_the_wake_spacing_waits_for_it() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    t.set(T0 + 130);
+    g.dm(&alice(), "bob", "another", None).unwrap();
+    // message 2 (posted at +130) has its first rung at +250, 130 s after bob was woken for message 1
+    run_at(&g, &t, 250, &calls);
+    assert_eq!(calls.0.borrow().len(), 1, "inside the 5 minute spacing");
+    run_at(&g, &t, 421, &calls);
+    assert!(calls.0.borrow().iter().any(|c| c.2 == 2));
+}
+
+#[test]
+fn a_recipient_that_is_parked_waits_and_a_done_recipient_is_not_retried() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    g.set_status(&bob(), ROOM, "done").unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    assert!(calls.0.borrow().is_empty());
+    assert_eq!(rows(&g), vec![(4, "closed:gone".to_string())]);
+}
+
+#[test]
+fn old_mail_from_before_the_first_run_is_not_tracked() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    let calls = Calls::default();
+    // the first run sets the window to its own time
+    t.set(T0 + 130);
+    g.retry_due_with(&calls).unwrap();
+    run_at(&g, &t, 900, &calls);
+    assert!(calls.0.borrow().is_empty());
+    assert!(rows(&g).is_empty());
+}
+
+#[test]
+fn a_hook_rung_prints_the_still_unread_line_once_and_never_for_a_message_already_read() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    let row = |attempt| crate::domain::delivery::AttemptRow {
+        room: ROOM.into(),
+        seq: 1,
+        recipient: "bob".into(),
+        attempt,
+        ts: T0 + 360,
+        path: "hook".into(),
+        outcome: "tried".into(),
+        told: false,
+    };
+    g.store.record_attempt(&row(2)).unwrap();
+    t.set(T0 + 361);
+    assert_eq!(
+        g.delivery_lines(ROOM, "bob").unwrap(),
+        vec!["still unread: message #1 from alice, posted 6m ago".to_string()]
+    );
+    assert!(g.delivery_lines(ROOM, "bob").unwrap().is_empty());
+    g.store.record_attempt(&row(3)).unwrap();
+    g.read(&bob(), ROOM, true).unwrap();
+    assert!(g.delivery_lines(ROOM, "bob").unwrap().is_empty());
+    assert!(g.delivery_lines(ROOM, "alice").unwrap().is_empty());
+}
+
+#[test]
+fn the_sender_hook_digest_carries_the_end_of_ladder_line_once() {
+    let (g, t) = dm_to(DeclaredHarness::Codex);
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    t.set(T0 + 130);
+    let first = g.digest(&alice()).unwrap();
+    let lines: Vec<&String> = first.rooms.iter().flat_map(|r| &r.asks_notes).collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("your dm #1 to bob was not acted on"));
+    t.set(T0 + 200);
+    let again = g.digest(&alice()).unwrap();
+    assert!(again.rooms.iter().all(|r| r.asks_notes.is_empty()));
+    let to_bob = g.digest(&bob()).unwrap();
+    assert!(to_bob.rooms.iter().all(|r| r.asks_notes.is_empty()));
+}
+
+/// The precondition ticket (#2769, hypothesis: the watcher follows default rooms and not `dm.*`): in code it does not
+/// skip them. The rooms a watcher lists include the dm room and its summary counts the dm, so a missed wake on a dm is
+/// not caused by room selection in the gateway.
+#[test]
+fn the_wake_lists_a_dm_room_and_counts_its_unread_message() {
+    let (g, _t) = timed();
+    g.dm(&alice(), "bob", "ping", None).unwrap();
+    assert_eq!(g.rooms(&bob()).unwrap(), vec![ROOM.to_string()]);
+    assert_eq!(g.wake_summary(&bob(), ROOM).unwrap(), (1, 1));
+}

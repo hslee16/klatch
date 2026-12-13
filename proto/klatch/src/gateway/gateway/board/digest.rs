@@ -105,6 +105,8 @@ impl<S: Store> Gateway<S> {
     /// `digest`, optionally with the backlog of open unclaimed asks from others (for a session start).
     pub fn digest_with(&self, who: &Principal, backlog: bool) -> Result<Digest> {
         check_member(who)?;
+        // the retry ladder of internal delivery tracking (#2769) is checked now and then, from any member's hook
+        let _ = self.retry_due();
         let now = self.now();
         let mut rooms = Vec::new();
         let mut refused = Vec::new();
@@ -174,6 +176,9 @@ impl<S: Store> Gateway<S> {
         {
             asks_notes.clear();
         }
+        // the end-of-ladder line for a message the caller sent and the still unread line for one sent to it (#2769); each
+        // is said once, so it is added after the fingerprint gate above, and tracking never fails a hook
+        asks_notes.extend(self.delivery_lines(&room, &who.member).unwrap_or_default());
         let crossings = self.crossing_notices(&room, &who.member)?;
         let unowned_prs = if backlog {
             let mut prs = self.open_prs_of(&room, now)?;

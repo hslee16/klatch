@@ -1,7 +1,8 @@
 //! The `MemberStore` area of the store seam; `Store` in the parent module combines every area.
 
+use crate::domain::delivery::AttemptRow;
 use crate::domain::{HookRun, MachineCheckpoint, MemberAttrs, MemberInfo, Parked, Result, Trail};
-use crate::domain::{SeatClaim, SeatOutcome, SeatRecord};
+use crate::domain::{Message, SeatClaim, SeatOutcome, SeatRecord};
 use crate::store::{HookEvent, Seat};
 
 /// The notes the hook prints once per change (#1417).
@@ -40,6 +41,60 @@ pub trait MemberStore {
     /// leaves one audit row. The seat stays, unheld.
     fn release_seat(&self, _name: &str, _session: &str, _now: i64) -> Result<bool> {
         Ok(false)
+    }
+
+    /// Write one attempt row (#2769) unless that rung of that message and recipient already has one: `true` when it was
+    /// written, so a rung falls due exactly once even when two checks run at the same time. The default keeps none.
+    fn record_attempt(&self, _row: &AttemptRow) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// The attempt rows of one message and recipient, by attempt number.
+    fn attempts_of(&self, _room: &str, _seq: i64, _recipient: &str) -> Result<Vec<AttemptRow>> {
+        Ok(Vec::new())
+    }
+
+    /// Messages posted in `[from, to]` (seconds) that could be tracked: those of a direct message room, those that
+    /// begin `question:` and those that contain an `@`, newest first, at most `limit`. Archived rows are left out.
+    fn tracking_candidates(
+        &self,
+        _from: i64,
+        _to: i64,
+        _limit: usize,
+    ) -> Result<Vec<(String, Message)>> {
+        Ok(Vec::new())
+    }
+
+    /// Each member's `wait_seq` in a room: how far its own `wait` has returned messages (#2769).
+    fn wait_cursors(&self, _room: &str) -> Result<Vec<(String, i64)>> {
+        Ok(Vec::new())
+    }
+
+    /// Move a member's wake watcher cursor back to just before `seq`, so its watcher points at the message again. It
+    /// never moves the cursor forward and moves no read cursor.
+    fn rewind_wake(&self, _room: &str, _member: &str, _seq: i64) -> Result<()> {
+        Ok(())
+    }
+
+    /// The time of the latest watcher or channel rung tried for `recipient` for any message but `(room, seq)`, if any:
+    /// the rungs of one message are spaced by the ladder, the spacing between wakes is across messages.
+    fn last_wake_attempt(&self, _recipient: &str, _except: (&str, i64)) -> Result<Option<i64>> {
+        Ok(None)
+    }
+
+    /// The rows the member should be told about in a room and have not been: the closing rows of messages it sent
+    /// (`resolved:`), and the hook rungs for messages sent to it, each with the message's sender and time.
+    fn untold_attempts(
+        &self,
+        _room: &str,
+        _member: &str,
+    ) -> Result<Vec<(AttemptRow, String, i64)>> {
+        Ok(Vec::new())
+    }
+
+    /// Mark a row as told.
+    fn mark_attempt_told(&self, _row: &AttemptRow) -> Result<()> {
+        Ok(())
     }
 
     fn members(&self, room: &str) -> Result<Vec<MemberInfo>>;

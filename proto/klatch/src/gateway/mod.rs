@@ -47,7 +47,7 @@ pub use gateway::{
     AnchorAdapter, Archive, ClaimSpec, CredentialInfo, CredentialSpec, DEFAULT_CAP_SECS,
     DEFAULT_CREDENTIAL_MAX_LIFE_SECS, DEFAULT_EXTEND_SECS, DEFAULT_GRACE_SECS, DeliveryView,
     Digest, Gateway, Handoff, HarnessRecords, History, HistoryRange, LeaseAction, LeasePolicy,
-    LeaseSource, MAX_CREDENTIAL_TTL_SECS, Observed, RateLimitEntry, Refused, RunInfo,
+    LeaseSource, MAX_CREDENTIAL_TTL_SECS, Observed, RateLimitEntry, Refused, RunInfo, WakePort,
     check_credential, invite_text, lease_action, run_prefix, valid_run_id,
 };
 pub use guard::{AllowAll, ForbidFloors, Guard, Operation, RequireHuman};

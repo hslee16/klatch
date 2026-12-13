@@ -1,0 +1,270 @@
+//! The retry driver of internal delivery tracking (#2769). Once in a while (any hook, and the wake watcher's loop) it
+//! looks at the recent messages that qualify, folds each recipient's state from the store's cursors, asks the pure
+//! `delivery::next_step` what is due, and does it: writes the attempt row first (so a rung falls due exactly once, even
+//! when two checks run together) and then calls the wake path. The path is a port, so a test records calls and starts
+//! nothing. Nothing here shows a receipt: the sender hears once, at the end of the ladder, in a fixed line.
+
+use super::*;
+use crate::domain::delivery::{
+    AttemptRow, CLOSING_ATTEMPT, Cursors, Facts, Input, Path, RETRY_RUNG_SECS, Step,
+    TRACK_EXPIRY_SECS, WAKE_SPACING_SECS, fold, next_step, parse_resolved, reply_target,
+    resolution_line, resolved_outcome, still_unread_line, track_kind,
+};
+use crate::harness::{WakePath, wake_row};
+use std::collections::HashSet;
+
+const TICK_KEY: &str = "delivery:tick";
+const SINCE_KEY: &str = "delivery:since";
+/// The least time between two runs of the driver from the hooks and the watcher.
+const TICK_SECS: i64 = 10;
+/// How many recent messages one run looks at.
+const CANDIDATE_LIMIT: usize = 200;
+
+/// How the driver wakes a recipient that has a watcher: the one thing it does outside the store. A test passes a fake
+/// that records the calls.
+pub trait WakePort {
+    /// Make the watcher of `recipient` point at message `seq` of `room` again.
+    fn rewake(&self, room: &str, recipient: &str, seq: i64) -> Result<()>;
+}
+
+/// The real port: the watcher keeps its own cursor (`wake_seq`), so moving it back to before the message makes the
+/// watcher it already runs point at the message again.
+struct StorePort<'a, S: Store>(&'a S);
+
+impl<S: Store> WakePort for StorePort<'_, S> {
+    fn rewake(&self, room: &str, recipient: &str, seq: i64) -> Result<()> {
+        self.0.rewind_wake(room, recipient, seq)
+    }
+}
+
+/// The wake path of a member's harness, from the row of `harness::wake_row` (#2324). Only a row whose path wakes an
+/// idle session gives the driver something to retry with: the watcher, or the fallback when the default is the channel
+/// (which this driver does not emit yet). A harness whose idle session nothing can wake (Codex, generic, none known)
+/// has no path, so a message to it resolves at the first check and the sender hears so instead of waiting.
+fn path_of(harness: Option<&str>) -> Path {
+    let row = wake_row(harness.unwrap_or(""));
+    let by = |p: WakePath| match p {
+        WakePath::WakeWatcher if row.wakes_idle => Some(Path::Watcher),
+        _ => None,
+    };
+    by(row.default)
+        .or_else(|| row.fallback.and_then(by))
+        .unwrap_or(Path::None)
+}
+
+impl<S: Store> Gateway<S> {
+    /// Run the driver when it has not run in the last few seconds. Errors are the caller's to ignore: tracking must
+    /// never fail a hook or a watcher.
+    pub fn retry_due(&self) -> Result<usize> {
+        let now = self.now();
+        let last = self
+            .store
+            .policy_get(TICK_KEY)?
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
+        if now - last < TICK_SECS {
+            return Ok(0);
+        }
+        self.store
+            .policy_set(TICK_KEY, Some(&now.to_string()), now)?;
+        self.retry_due_with(&StorePort(&self.store))
+    }
+
+    /// One run of the driver with the given wake port. Returns how many steps it took (rows written).
+    pub fn retry_due_with(&self, port: &dyn WakePort) -> Result<usize> {
+        let now = self.now();
+        // messages posted before the first run are not tracked, so an upgrade fires nothing for old mail
+        let since = match self
+            .store
+            .policy_get(SINCE_KEY)?
+            .and_then(|v| v.parse::<i64>().ok())
+        {
+            Some(s) => s,
+            None => {
+                self.store
+                    .policy_set(SINCE_KEY, Some(&now.to_string()), now)?;
+                now
+            }
+        };
+        let from = since.max(now - TRACK_EXPIRY_SECS + 1);
+        let candidates =
+            self.store
+                .tracking_candidates(from, now - RETRY_RUNG_SECS[0], CANDIDATE_LIMIT)?;
+        let mut woken: HashSet<String> = HashSet::new();
+        let mut steps = 0;
+        for (room, m) in candidates {
+            if !Self::without_canary(vec![m.clone()]).is_empty() {
+                steps += self.retry_message(&room, &m, port, &mut woken)?;
+            }
+        }
+        Ok(steps)
+    }
+
+    fn retry_message(
+        &self,
+        room: &str,
+        m: &Message,
+        port: &dyn WakePort,
+        woken: &mut HashSet<String>,
+    ) -> Result<usize> {
+        let now = self.now();
+        let dm_room = self.dm_pair(room)?.is_some();
+        let mut members = self.store.members(room)?;
+        self.with_harness_shown(&mut members)?;
+        self.with_declared_harness(&mut members)?;
+        let author = match reply_target(&m.body) {
+            Some(n) => self
+                .store
+                .tail(room, n - 1, 1)?
+                .into_iter()
+                .find(|a| a.seq == n)
+                .map(|a| a.sender),
+            None => None,
+        };
+        let cursors = self.store.member_cursors(room)?;
+        let waits = self.store.wait_cursors(room)?;
+        let mut steps = 0;
+        for member in &members {
+            if member.joined > 0 && member.joined > m.ts {
+                continue;
+            }
+            let Some(kind) = track_kind(&Facts {
+                message: m,
+                recipient: &member.name,
+                dm_room,
+                ask_author: author.as_deref(),
+            }) else {
+                continue;
+            };
+            let cursor = cursors.iter().find(|c| c.name == member.name);
+            let muted = cursor.is_some_and(|c| c.muted);
+            let mentioned = crate::domain::mentions(&m.body, &member.name);
+            // a muted room is for mentions only
+            if muted && !mentioned {
+                continue;
+            }
+            let rows = self.store.attempts_of(room, m.seq, &member.name)?;
+            let state = fold(
+                m.seq,
+                mentioned,
+                &Cursors {
+                    read: cursor.map_or(0, |c| c.read),
+                    hook: cursor.map_or(0, |c| c.hook),
+                    wait: waits
+                        .iter()
+                        .find(|(n, _)| *n == member.name)
+                        .map_or(0, |(_, w)| *w),
+                    muted,
+                },
+            );
+            let input = Input {
+                posted: m.ts,
+                state,
+                path: path_of(
+                    member
+                        .harness_shown
+                        .as_deref()
+                        .or(member.declared_harness.as_deref()),
+                ),
+                rungs_done: rows.iter().filter(|r| r.attempt < CLOSING_ATTEMPT).count() as i64,
+                closed: rows.iter().any(|r| r.attempt == CLOSING_ATTEMPT),
+                parked_until: member
+                    .parked
+                    .as_ref()
+                    .filter(|p| p.holds(now))
+                    .map(|p| p.back_by),
+                gone: member.status.as_deref() == Some("done"),
+            };
+            let row = |attempt: i64, path: Path, outcome: String, told: bool| AttemptRow {
+                room: room.to_string(),
+                seq: m.seq,
+                recipient: member.name.clone(),
+                attempt,
+                ts: now,
+                path: path.word().to_string(),
+                outcome,
+                told,
+            };
+            match next_step(&input, now) {
+                Step::Wait { .. } | Step::Close(crate::domain::delivery::Closed::Already) => {}
+                Step::Close(why) => {
+                    let r = row(
+                        CLOSING_ATTEMPT,
+                        Path::None,
+                        format!("closed:{}", why.word()),
+                        true,
+                    );
+                    steps += usize::from(self.store.record_attempt(&r)?);
+                }
+                Step::Skip { n, reason } => {
+                    let r = row(n, input.path, format!("skipped:{reason}"), true);
+                    steps += usize::from(self.store.record_attempt(&r)?);
+                }
+                Step::Resolve { outcome, cause } => {
+                    let o = resolved_outcome(outcome, cause, kind);
+                    steps += usize::from(self.store.record_attempt(&row(
+                        CLOSING_ATTEMPT,
+                        input.path,
+                        o,
+                        false,
+                    ))?);
+                }
+                Step::Rung { n, path, .. } => {
+                    let wakes = matches!(path, Path::Watcher | Path::Channel);
+                    if wakes && !woken.contains(&member.name) {
+                        // at most one wake of a recipient in the spacing, across every sender; messages that fall due in
+                        // the same run share the wake
+                        let recent = self.store.last_wake_attempt(&member.name, (room, m.seq))?;
+                        if recent.is_some_and(|t| now - t < WAKE_SPACING_SECS) {
+                            continue;
+                        }
+                    }
+                    // the row is written first: a second run finds it and does nothing
+                    if self.store.record_attempt(&row(
+                        n,
+                        path,
+                        "tried".into(),
+                        !matches!(path, Path::Hook),
+                    ))? {
+                        steps += 1;
+                        if wakes {
+                            woken.insert(member.name.clone());
+                            // a failed wake leaves the row (the rung was tried); the next rung is the retry
+                            let _ = port.rewake(room, &member.name, m.seq);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(steps)
+    }
+
+    /// The lines the caller gets at its hook in a room, once each: the end-of-ladder line for a message it sent, and the
+    /// still unread line for a message sent to it that its hook path cannot wake it for. Both are fixed templates over
+    /// a validated name and a number.
+    pub(super) fn delivery_lines(&self, room: &str, member: &str) -> Result<Vec<String>> {
+        let now = self.now();
+        let pending = self.store.untold_attempts(room, member)?;
+        if pending.is_empty() {
+            return Ok(Vec::new());
+        }
+        let read = self
+            .store
+            .member_cursors(room)?
+            .into_iter()
+            .find(|c| c.name == member)
+            .map_or(0, |c| c.read);
+        let mut lines = Vec::new();
+        for (row, sender, posted) in pending {
+            if let Some((cause, kind)) = parse_resolved(&row.outcome)
+                && sender == member
+            {
+                lines.push(resolution_line(kind, row.seq, &row.recipient, cause));
+            } else if row.recipient == member && row.seq > read {
+                lines.push(still_unread_line(&sender, row.seq, now - posted));
+            }
+            self.store.mark_attempt_told(&row)?;
+        }
+        Ok(lines)
+    }
+}

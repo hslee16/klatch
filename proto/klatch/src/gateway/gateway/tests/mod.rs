@@ -38,6 +38,7 @@ mod crossing_release_rechecks;
 mod crossing_release_stops;
 mod crossing_throttle;
 mod dead_holder;
+mod delivery_retry;
 mod delivery_view;
 mod digest;
 mod digest_ask_reads;

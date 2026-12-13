@@ -2,14 +2,52 @@
 
 use super::super::machine_checkpoint::{CheckpointWrite, StatusWrite};
 use super::super::{SqliteStore, be};
+use crate::domain::delivery::AttemptRow;
 use crate::domain::{HookRun, MemberAttrs, MemberInfo, Parked, Result};
-use crate::domain::{SeatClaim, SeatOutcome, SeatRecord};
+use crate::domain::{Message, SeatClaim, SeatOutcome, SeatRecord};
 use crate::store::MemberStore;
 use crate::store::NoteKind;
 use crate::store::{HookEvent, Seat};
 use rusqlite::params;
 
 impl MemberStore for SqliteStore {
+    fn record_attempt(&self, row: &AttemptRow) -> Result<bool> {
+        self.do_record_attempt(row)
+    }
+
+    fn attempts_of(&self, room: &str, seq: i64, recipient: &str) -> Result<Vec<AttemptRow>> {
+        self.do_attempts_of(room, seq, recipient)
+    }
+
+    fn tracking_candidates(
+        &self,
+        from: i64,
+        to: i64,
+        limit: usize,
+    ) -> Result<Vec<(String, Message)>> {
+        self.do_tracking_candidates((from, to), limit)
+    }
+
+    fn wait_cursors(&self, room: &str) -> Result<Vec<(String, i64)>> {
+        self.do_wait_cursors(room)
+    }
+
+    fn rewind_wake(&self, room: &str, member: &str, seq: i64) -> Result<()> {
+        self.do_rewind_wake(room, member, seq)
+    }
+
+    fn last_wake_attempt(&self, recipient: &str, except: (&str, i64)) -> Result<Option<i64>> {
+        self.do_last_wake_attempt(recipient, except)
+    }
+
+    fn untold_attempts(&self, room: &str, member: &str) -> Result<Vec<(AttemptRow, String, i64)>> {
+        self.do_untold_attempts(room, member)
+    }
+
+    fn mark_attempt_told(&self, row: &AttemptRow) -> Result<()> {
+        self.do_mark_attempt_told(row)
+    }
+
     fn seat_record(&self, name: &str) -> Result<Option<SeatRecord>> {
         self.do_seat(name)
     }
