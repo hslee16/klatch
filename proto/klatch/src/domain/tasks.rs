@@ -408,7 +408,10 @@ mod tests {
     #[test]
     fn a_finished_line_with_other_text_ends_the_only_open_task_of_its_owner() {
         let t = tasks(&[
-            ("alice", "working: releasing backend v1 then v2; hold deploys"),
+            (
+                "alice",
+                "working: releasing backend v1 then v2; hold deploys",
+            ),
             ("bob", "working: other"),
             ("alice", "finished: backend v2 live, all checks green"),
         ]);
@@ -417,7 +420,8 @@ mod tests {
     }
 
     #[test]
-    fn a_finished_line_with_unmatched_text_ends_nothing_when_the_owner_has_two_tasks_or_names_a_number() {
+    fn a_finished_line_with_unmatched_text_ends_nothing_when_the_owner_has_two_tasks_or_names_a_number()
+     {
         let two = tasks(&[
             ("alice", "working: one"),
             ("alice", "working: two"),
@@ -425,7 +429,11 @@ mod tests {
         ]);
         assert_eq!(two.len(), 2);
         let numbered = tasks(&[("alice", "working: one"), ("alice", "finished #9")]);
-        assert_eq!(numbered.len(), 1, "an unmatched number is explicit and stays strict");
+        assert_eq!(
+            numbered.len(),
+            1,
+            "an unmatched number is explicit and stays strict"
+        );
         let other = tasks(&[("alice", "working: one"), ("bob", "finished: whatever")]);
         assert_eq!(other.len(), 1, "only the owner ends it");
     }
