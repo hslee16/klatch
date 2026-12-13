@@ -1,0 +1,1 @@
+- `who` and the board keep listing a member whose status is a machine one (`working (auto)`, `idle (auto)`, `parked (auto)`) for up to a day after it was last seen, with its age, instead of counting it as "not seen for over 10 minutes" after 10 minutes; a member that ended its session, set its own status or has none keeps the 10 minute rule (#2770).

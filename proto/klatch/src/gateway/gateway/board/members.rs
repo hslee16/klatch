@@ -36,7 +36,7 @@ impl<S: Store> Gateway<S> {
             .map(|m| m.name.clone())
             .collect();
         let (recent, gone): (Vec<_>, Vec<_>) = all.into_iter().partition(|m| {
-            now - m.last_seen <= crate::domain::MEMBER_ACTIVE_SECS
+            !crate::domain::is_quiet(m.status.as_deref(), m.last_seen, now)
                 || m.parked.as_ref().is_some_and(|p| p.holds(now))
         });
         let absent: Vec<String> = gone.iter().map(|m| m.name.clone()).collect();

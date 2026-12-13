@@ -66,3 +66,30 @@ fn a_hook_that_runs_is_a_sign_of_life_and_ends_the_park() {
     g.sign_of_life(&alice()).unwrap();
     assert!(g.who(&bob(), "r").unwrap()[0].parked.is_none());
 }
+
+#[test]
+fn an_idle_machine_status_member_stays_on_the_board_past_ten_minutes_until_the_long_window() {
+    let (g, t) = timed();
+    g.join(&alice(), "r").unwrap();
+    g.set_machine_status(&alice(), "idle").unwrap();
+    t.set(1_000 + 1800);
+    let b = g.board(&bob(), "r").unwrap();
+    assert!(b.members.iter().any(|m| m.name == "alice"), "listed idle");
+    assert_eq!(b.stale_members, 0);
+    t.set(1_000 + crate::domain::MEMBER_RETENTION_SECS + 1);
+    let b = g.board(&bob(), "r").unwrap();
+    assert!(b.members.iter().all(|m| m.name != "alice"));
+    assert_eq!(b.stale_members, 1);
+}
+
+#[test]
+fn a_member_whose_session_ended_is_hidden_after_ten_minutes_as_before() {
+    let (g, t) = timed();
+    g.join(&alice(), "r").unwrap();
+    g.set_machine_status(&alice(), "idle").unwrap();
+    g.set_status(&alice(), "r", crate::domain::SESSION_END_STATUS)
+        .unwrap();
+    t.set(1_000 + 1800);
+    let b = g.board(&bob(), "r").unwrap();
+    assert!(b.members.iter().all(|m| m.name != "alice"));
+}
