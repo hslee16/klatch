@@ -261,6 +261,7 @@ repo_checks() {
     && check proto/scripts/test-gh-watch.sh \
     && check proto/scripts/test-codescene-components.sh \
     && check proto/scripts/test-integrator.sh \
+    && check proto/scripts/test-integrator-batch.sh \
     && check proto/scripts/test-integrator-shadow.sh \
     && check proto/scripts/test-ask-supervisor.sh \
     && check proto/scripts/test-shuttle.sh \

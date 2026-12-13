@@ -162,6 +162,21 @@ elif mode == 'pulls':
             n, h = num(get(p, 'number')), sha(get(p, 'head', 'sha'))
             if n is not None and h is not None:
                 print('%d\t%s' % (n, h))
+elif mode == 'merged':
+    # #868: numbers of the pull requests merged within BENCH_DAYS days (the closed list); only integers are kept
+    import datetime, os
+    cut = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=int(os.environ.get('BENCH_DAYS', '3')))
+    if isinstance(data, list):
+        for p in data:
+            n, m = num(get(p, 'number')), get(p, 'merged_at')
+            if n is None or not isinstance(m, str):
+                continue
+            try:
+                t = datetime.datetime.strptime(m, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc)
+            except ValueError:
+                continue
+            if t >= cut:
+                print(n)
 elif mode == 'perm':
     p = get(data, 'permissions')
     print('admin' if get(p, 'admin') is True else 'push' if get(p, 'push') is True else 'none')
@@ -206,7 +221,35 @@ PY
 )" "$1"
 }
 
+# keep both sides of every conflict hunk; DESIGN.md numbered items at 30 and up are sorted by number (ported from pr-sweep,
+# #868). New design items are fragments in design/items/ (#807) and rarely conflict here, but a PR that still appends a
+# numbered item to DESIGN.md is resolved the same way. A hunk whose two sides carry the same numbered item keeps its markers
+# (#832): that is an edit of one item, not two new items, and the caller then reports a conflict.
+resolve_docs() {
+  python3 -I - "$@" <<'PY'
+import re, sys
+for p in sys.argv[1:]:
+    s = open(p).read()
+    def keep(m):
+        nums = lambda t: {l.split('.')[0] for l in t.split('\n') if re.match(r'^\d+\. \*\*', l)}
+        if p.endswith('DESIGN.md') and nums(m.group(1)) & nums(m.group(2)):
+            return m.group(0)
+        return m.group(1) + m.group(2)
+    s = re.sub(r'<<<<<<< [^\n]*\n(.*?)=======\n(.*?)>>>>>>> [^\n]*\n', keep, s, flags=re.S)
+    if p.endswith('DESIGN.md'):
+        L = s.split('\n')
+        idx = [i for i, l in enumerate(L) if re.match(r'^\d+\. \*\*', l)]
+        tail = [i for i in idx if int(re.match(r'^(\d+)\.', L[i]).group(1)) >= 30]
+        if tail and tail == list(range(tail[0], tail[0] + len(tail))):
+            block = sorted([L[i] for i in tail], key=lambda l: int(re.match(r'^(\d+)\.', l).group(1)))
+            L[tail[0]:tail[-1] + 1] = block
+        s = '\n'.join(L)
+    open(p, 'w').write(s)
+PY
+}
+
 case "${1:-}" in
+  --resolve-docs) shift; resolve_docs "$@"; exit $? ;;
   --normalize) py_filter normalize; exit $? ;;
   --pr) py_filter pr; exit $? ;;
   --pulls) py_filter pulls; exit $? ;;
@@ -221,6 +264,10 @@ dry=0
 mwu=0
 verify_gate=0
 verify_bench=0
+batch=0
+batch_max=6
+max_given=0
+bench_ledger="${INTEGRATOR_BENCH_LEDGER:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --once) once=1 ;;
@@ -228,11 +275,18 @@ while [ $# -gt 0 ]; do
     --merge-without-update) mwu=1 ;;
     --verify-gate) verify_gate=1 ;;
     --verify-bench) verify_bench=1 ;;
+    --batch) batch=1 ;;
+    --max) shift; batch_max="${1:-}"; case "$batch_max" in '' | *[!0-9]*) echo "integrator: --max needs a number" >&2; exit 1 ;; esac
+      if [ "$batch_max" -lt 2 ]; then echo "integrator: --max needs a number of at least 2" >&2; exit 1; fi
+      max_given=1 ;;
+    --bench-ledger) shift; bench_ledger="${1:-}"; [ -n "$bench_ledger" ] || { echo "integrator: --bench-ledger needs a file" >&2; exit 1; } ;;
     *) echo "integrator: unknown argument $1" >&2; exit 1 ;;
   esac
   shift
 done
 
+if [ "$max_given" -eq 1 ] && [ "$batch" -eq 0 ]; then echo "integrator: --max only works with --batch" >&2; exit 1; fi
+if [ "$batch" -eq 1 ] && [ "$mwu" -eq 1 ]; then echo "integrator: --batch cannot be combined with --merge-without-update (a batch is always merged up to date, through its own checks)" >&2; exit 1; fi
 if [ "$mwu" -eq 0 ] && [ $((verify_gate + verify_bench)) -gt 0 ]; then
   echo "integrator: --verify-gate and --verify-bench only work with --merge-without-update" >&2; exit 1
 fi
@@ -383,8 +437,9 @@ post_halted() { # PR, red | unverified
   case "$2" in unverified) post "$(printf 'halted: main not verified after #%d' "$1")" ;;
     *) post "$(printf 'halted: main red after #%d' "$1")" ;; esac
 }
-post_parked() { # what is awaited: gate | checks
+post_parked() { # what is awaited: gate | bench | checks
   case "$2" in gate) post "$(printf 'parked: running the gate for #%d, back by %dm' "$1" "$park_min")" ;;
+    bench) post "$(printf 'parked: running the bench for #%d, back by %dm' "$1" "$park_min")" ;;
     *) post "$(printf 'parked: waiting for checks on #%d, back by %dm' "$1" "$park_min")" ;; esac
 }
 
@@ -537,6 +592,21 @@ code_conflicts() { # base ref, PR ref: 0 none or docs only, 1 a code conflict, 2
 tree_clean() { # base ref, PR ref: 0 only when git merge-tree reports no conflict at all
   git merge-tree --write-tree --name-only "$1" "$2" > /dev/null 2>&1
 }
+# merge REF into the current (throwaway) branch; a conflict in a docs file keeps both sides, any other conflict aborts the
+# merge. $2 is the subject of the docs merge commit. 0 merged, 1 a code conflict (aborted), 2 anything else (aborted)
+merge_ref() {
+  git merge -q --no-edit "$1" > /dev/null 2>&1 && return 0
+  if [ -z "$(git diff --name-only --diff-filter=U)" ]; then git merge --abort > /dev/null 2>&1; return 2; fi
+  if git diff --name-only --diff-filter=U | grep -vE "$docs_re" > /dev/null; then git merge --abort > /dev/null 2>&1; return 1; fi
+  # shellcheck disable=SC2046
+  resolve_docs $(git diff --name-only --diff-filter=U)
+  if git diff --name-only --diff-filter=U | xargs grep -l '^<<<<<<<' > /dev/null 2>&1; then git merge --abort > /dev/null 2>&1; return 1; fi
+  git add -u
+  git commit -q -m "$2
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" > /dev/null 2>&1 || { git merge --abort > /dev/null 2>&1; return 2; }
+  return 0
+}
 fetch_pr() { # PR
   git fetch -q --no-prune origin main "+pull/$1/head:refs/pr-integrator/$1" > /dev/null 2>&1
 }
@@ -591,7 +661,7 @@ wait_checks() { # PR, sha
 
 # one PR through the queue; always ends with one word posted (merged or dropped), except when stopped or the claim is lost
 process_pr() {
-  local n=$1 rc head newhead
+  local n=$1 rc head newhead mr
   cur=$n
   say "#$n: starting"
   pr_read "$n" || { post_dropped "$n" error; cur=""; return; }
@@ -614,17 +684,9 @@ process_pr() {
   [ "$claim_lost" -eq 1 ] && { cur=""; return; }
   if [ "$clean" -eq 0 ] && ! git merge-base --is-ancestor origin/main "refs/pr-integrator/$n" 2> /dev/null; then
     git checkout -q -B "integrator/$n" "refs/pr-integrator/$n" > /dev/null 2>&1 || { post_dropped "$n" error; cur=""; return; }
-    if ! git merge -q --no-edit origin/main > /dev/null 2>&1; then
-      if [ -z "$(git diff --name-only --diff-filter=U)" ]; then git merge --abort > /dev/null 2>&1; post_dropped "$n" error; cur=""; return; fi
-      if git diff --name-only --diff-filter=U | grep -vE "$docs_re" > /dev/null; then git merge --abort > /dev/null 2>&1; post_dropped "$n" conflict; cur=""; return; fi
-      # shellcheck disable=SC2046
-      bash "$here/pr-sweep" --resolve-docs $(git diff --name-only --diff-filter=U)
-      if git diff --name-only --diff-filter=U | xargs grep -l '^<<<<<<<' > /dev/null 2>&1; then git merge --abort > /dev/null 2>&1; post_dropped "$n" conflict; cur=""; return; fi
-      git add -u
-      git commit -q -m "Merge main into the branch (docs conflict)
-
-Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" > /dev/null 2>&1 || { git merge --abort > /dev/null 2>&1; post_dropped "$n" error; cur=""; return; }
-    fi
+    merge_ref origin/main "Merge main into the branch (docs conflict)"; mr=$?
+    if [ "$mr" -eq 1 ]; then post_dropped "$n" conflict; cur=""; return; fi
+    if [ "$mr" -ne 0 ]; then post_dropped "$n" error; cur=""; return; fi
     # #1093: a union-merged registry can be unsorted for rustfmt; format, commit, and re-check the compile before the gate
     if ! bash "$here/fmt-after-merge" > "$run/fmt.log" 2>&1; then say "#$n: fmt-after-merge failed"; tail -5 "$run/fmt.log" >&2; post_dropped "$n" checks-failed; cur=""; return; fi
     post_parked "$n" gate
@@ -658,6 +720,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" > /dev/null 2>&1 || {
     say "#$n: merged"
     [ "$clean" -eq 1 ] && verify_after_merge "$n"
     after_merge "$n"
+    bench_record "$n"
     progress_at=$(date +%s) # #1081: the work that finishes a merge is not hold time
   else
     post_dropped "$n" error
@@ -787,6 +850,250 @@ verify_after_merge() { # PR just merged by this run
        halt "$n" red ;;
     *) halt "$n" unverified ;;
   esac
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the bench ledger (#868, ported from pr-sweep and pr-ledger). With --bench-ledger FILE (or INTEGRATOR_BENCH_LEDGER) a
+# merged PR is benched on main and recorded in FILE, a JSON {"benched": [N, ...]} that pr-ledger reads and writes alike.
+# Only a run that says "N passed, 0 failed" is recorded; any other result puts the PR in FILE.failed and it is not benched
+# again. At start, the PRs merged in the last INTEGRATOR_BENCH_DAYS days (default 3) that are in neither file are benched
+# once (the integrator was down, or something else merged them).
+# ---------------------------------------------------------------------------------------------------------------------
+ledger_py() { # has FILE N | add FILE N...
+  python3 -I -c "$(cat <<'PY'
+import json, os, sys
+op, path = sys.argv[1], sys.argv[2]
+try:
+    with open(path) as f:
+        have = {x for x in json.load(f).get('benched', []) if isinstance(x, int)}
+except (OSError, ValueError, AttributeError):
+    have = set()
+if op == 'has':
+    sys.exit(0 if int(sys.argv[3]) in have else 1)
+have |= {int(a) for a in sys.argv[3:]}
+tmp = path + '.tmp'
+with open(tmp, 'w') as f:
+    json.dump({'benched': sorted(have)}, f)
+os.replace(tmp, path)
+PY
+)" "$@"
+}
+bench_main() { # bench main as it now is: 0 clean, 1 the bench did not say "N passed, 0 failed", 2 main could not be checked out
+  git fetch -q --no-prune origin main > /dev/null 2>&1 || return 2
+  git checkout -q --detach origin/main > /dev/null 2>&1 || return 2
+  run_bench || return 1
+  grep -Eq '(^|[^0-9])[0-9]+ passed, 0 failed' "$run/bench.log"
+}
+bench_record() { # PR...: bench main once for those not yet benched, and record them when it is clean
+  local n pending="" first="" rc
+  [ -n "$bench_ledger" ] || return 0
+  for n in "$@"; do
+    ledger_py has "$bench_ledger" "$n" && continue
+    grep -qx "$n" "$bench_ledger.failed" 2> /dev/null && continue
+    pending="$pending $n"; [ -n "$first" ] || first=$n
+  done
+  [ -n "$pending" ] || return 0
+  [ "$held" -eq 1 ] && post_parked "$first" bench
+  bench_main; rc=$?
+  # shellcheck disable=SC2086
+  case "$rc" in
+    0) ledger_py add "$bench_ledger" $pending; say "bench clean, recorded for$(printf ' #%s' $pending)" ;;
+    2) say "cannot fetch or check out main to bench" ;;
+    *) for n in $pending; do echo "$n" >> "$bench_ledger.failed"; done
+       say "the bench did not say \"N passed, 0 failed\" for$(printf ' #%s' $pending); not recorded" ;;
+  esac
+}
+bench_catchup() { # at start, with the ledger in use
+  local list
+  [ -n "$bench_ledger" ] || return 0
+  list="$(ghx api "repos/$slug/pulls?state=closed&per_page=50&sort=updated&direction=desc" | BENCH_DAYS="${INTEGRATOR_BENCH_DAYS:-3}" py_filter merged | tr '\n' ' ')" || return 0
+  [ -n "${list// /}" ] || return 0
+  if [ -n "$(git status --porcelain 2> /dev/null)" ]; then say "the working tree is not clean; not benching at start"; return 0; fi
+  # shellcheck disable=SC2086
+  bench_record $list
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# batch mode (#868, ported from pr-sweep --batch, #852): several queued PRs through ONE integration, ONE gate and ONE pull
+# request. A branch alee/batch-TIMESTAMP is made from origin/main; each PR that is green on its own head, from this
+# repository, and free of code conflicts with main and with the members before it is merged into it (docs conflicts keep
+# both sides); the gate runs once; one PR is opened and waits for its own checks (main is merged in again, up to 3 times,
+# if it moved); it is merged pinned to the head the checks were green on; each included PR is then verified merged (one
+# GitHub left open, whose head is in main, is commented on and closed); one bench. Nothing else changes: no force push, no
+# push to main, no `git merge` on main, every word is a fixed template of an integer. Fewer than 2 survivors, or a batch
+# gate that failed on this same set, mean the one-at-a-time path. Not combined with --merge-without-update.
+# ---------------------------------------------------------------------------------------------------------------------
+bb=""
+leave_batch() { # back to a throwaway branch on main, and delete the local batch branch (the remote one is the PR's)
+  cur=""
+  [ -n "$bb" ] || return 0
+  git checkout -q -B integrator/batch origin/main > /dev/null 2>&1
+  git branch -D -q "$bb" > /dev/null 2>&1
+  bb=""
+}
+batch_refs() { # PR: its Closes and Refs lines, rebuilt from the keyword class and the number only (body text is data)
+  ghx api "repos/$slug/pulls/$1" --jq '.body // ""' 2> /dev/null \
+    | grep -ioE '(closes|closed|close|fixes|fixed|fix|resolves|resolved|resolve|refs|ref) +#[0-9]{1,9}' \
+    | awk '{ kw = tolower($1); gsub(/[^a-z]/, "", kw); n = $2; sub(/#/, "", n); print ((kw == "ref" || kw == "refs") ? "Refs" : "Closes") " #" n }'
+  return 0
+}
+abandon_batch() { # batch PR, one of a fixed list of reasons: close the batch PR with a comment; its PRs stay queued
+  local bn=$1
+  ghx api "repos/$slug/issues/$bn/comments" -f body="Closed by the integrator: $2. The PRs in it are left for one at a time." > /dev/null
+  ghx api -X PATCH "repos/$slug/pulls/$bn" -f state=closed > /dev/null
+  rm -f "$run/open-$bn"
+  say "batch #$bn closed: $2"
+  printf '%s\n' "$batch_sig" > "$run/batch-failed"
+}
+verify_included() { # batch PR, PR, its head sha: is it merged (its head is in main)? 0 landed
+  local bn=$1 n=$2 sha=$3 i=0 anc=0
+  git merge-base --is-ancestor "$sha" origin/main > /dev/null 2>&1 && anc=1
+  while [ "$i" -lt "$verify_tries" ]; do
+    pr_read "$n" || return 1
+    [ "$pr_merged" = true ] && return 0
+    i=$((i + 1)); nap "$poll"
+  done
+  [ "$anc" -eq 1 ] || return 1
+  ghx api "repos/$slug/issues/$n/comments" -f body="merged via #$bn" > /dev/null || return 1
+  ghx api -X PATCH "repos/$slug/pulls/$n" -f state=closed > /dev/null || return 1
+  say "#$n: still open after the batch merged, although its head is in main; commented and closed it"
+  return 0
+}
+verify_tries="${INTEGRATOR_VERIFY_TRIES:-6}"
+batch_sig=""
+# the queued PRs not taken in the last INTEGRATOR_REQUEUE_SECS, in board order
+queue_ready() {
+  local n d now
+  now=$(date +%s)
+  for n in $(queue); do
+    d="$(cat "$run/done-$n" 2> /dev/null || echo 0)"
+    [ $((now - d)) -lt "$requeue_secs" ] && continue
+    printf '%s\n' "$n"
+  done
+}
+# 0: the batch was handled (merged, abandoned or its PRs dropped), 1: nothing was batched, take the queue one at a time
+# the lists of PR numbers are split on purpose
+# shellcheck disable=SC2086
+process_batch() {
+  local n r cands="" ncand=0 refspecs="" surv="" nsurv=0 examined="" bn url head body tries_left=3 landed="" title scan_max=$((batch_max * 3)) mr
+  local sha_of_ref
+  [ -z "$(git status --porcelain 2> /dev/null)" ] || { say "batch: the working tree of $repo is not clean"; return 1; }
+  for n in $(queue_ready); do
+    pr_read "$n" || continue
+    [ "$pr_state" = open ] || continue
+    { [ "$pr_sha" = - ] || [ "$pr_ref" = - ] || [ "$pr_repo" = - ]; } && continue
+    case "$(printf '%s' "$pr_repo" | tr '[:upper:]' '[:lower:]')" in
+      "$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')") ;;
+      *) say "#$n: a branch of another repository is not integrated"; post_dropped "$n" error; date +%s > "$run/done-$n"; continue ;;
+    esac
+    green_on "$pr_sha" || { say "#$n: not green on its own head (or unreadable); left out of the batch"; continue; }
+    printf '%s\n' "$pr_sha" > "$run/bhead-$n"
+    cands="$cands $n"; ncand=$((ncand + 1))
+    [ "$ncand" -ge "$scan_max" ] && break
+  done
+  cands="${cands# }"
+  if [ "$ncand" -lt 2 ]; then say "batch: fewer than 2 candidates (${cands:-none}); one at a time"; return 1; fi
+  batch_sig=""
+  for n in $cands; do batch_sig="$batch_sig$n:$(cat "$run/bhead-$n") "; refspecs="$refspecs +pull/$n/head:refs/pr-integrator/$n"; done
+  if [ "$(cat "$run/batch-failed" 2> /dev/null)" = "$batch_sig" ]; then
+    say "batch: a batch of this same set ($cands) did not land last time; one at a time"; return 1
+  fi
+  # shellcheck disable=SC2086
+  git fetch -q --no-prune origin main $refspecs > /dev/null 2>&1 || { say "batch: fetch failed; one at a time"; return 1; }
+  bb="alee/batch-$(date +%Y%m%d%H%M%S)"
+  git checkout -q -B "$bb" origin/main > /dev/null 2>&1 || { say "batch: cannot make $bb"; bb=""; return 1; }
+  cur="batch"
+  # PRE-CHECK: a PR that would conflict in code, with main or with the members before it, is dropped BEFORE it touches the branch
+  for n in $cands; do
+    [ "$nsurv" -ge "$batch_max" ] && break # the batch is full; the rest are left for the next pass
+    examined="$examined $n"
+    sha_of_ref="$(git rev-parse "refs/pr-integrator/$n" 2> /dev/null)"
+    if [ "$sha_of_ref" != "$(cat "$run/bhead-$n")" ]; then post_dropped "$n" head-changed; continue; fi
+    code_conflicts origin/main "refs/pr-integrator/$n"; r=$?
+    if [ "$r" -eq 0 ] && [ -n "$surv" ]; then code_conflicts HEAD "refs/pr-integrator/$n"; r=$?; fi
+    if [ "$r" -eq 1 ]; then post_dropped "$n" conflict; continue; fi
+    if [ "$r" -ne 0 ]; then post_dropped "$n" error; continue; fi
+    merge_ref "refs/pr-integrator/$n" "Merge #$n into the batch (docs conflict)"; mr=$?
+    if [ "$mr" -eq 1 ]; then post_dropped "$n" conflict; continue; fi
+    if [ "$mr" -ne 0 ]; then post_dropped "$n" error; continue; fi
+    surv="$surv $n"; nsurv=$((nsurv + 1))
+  done
+  surv="${surv# }"
+  for n in $examined; do date +%s > "$run/done-$n"; done
+  if [ "$nsurv" -lt 2 ]; then
+    say "batch: fewer than 2 PRs survive (${surv:-none}); one at a time"
+    leave_batch; return 1
+  fi
+  title="Batch:"; for n in $surv; do title="$title #$n"; done
+  for n in $surv; do post_integrating "$n"; done
+  [ "$claim_lost" -eq 1 ] && { leave_batch; return 0; }
+  if ! bash "$here/fmt-after-merge" > "$run/fmt.log" 2>&1; then
+    say "batch: fmt-after-merge failed"; printf '%s\n' "$batch_sig" > "$run/batch-failed"; leave_batch; return 1
+  fi
+  set -- $surv
+  post_parked "$1" gate
+  if ! run_gate; then
+    say "batch: the gate failed on the combined branch of$(printf ' #%s' $surv); nothing pushed; one at a time next"
+    printf '%s\n' "$batch_sig" > "$run/batch-failed"; leave_batch; return 1
+  fi
+  git push -q origin "$bb" > /dev/null 2>&1 || { say "batch: push of $bb failed (not forced)"; printf '%s\n' "$batch_sig" > "$run/batch-failed"; leave_batch; return 1; }
+  body="$(printf 'A batch of %d PRs landed through one integration and one gate (integrator --batch, #868). Each was green on its own head and free of code conflicts with main and with the others.\n\nIncluded PRs:\n' "$nsurv")"
+  for n in $surv; do body="$body$(printf -- '\n- #%d' "$n")"; done
+  body="$body$(printf '\n\nReferences copied from each PR, so the tickets still close:\n')"
+  for n in $surv; do body="$body$(printf '\n%s' "$(batch_refs "$n")")"; done
+  body="$body$(printf '\n\n%s' '🤖 Generated with [Claude Code](https://claude.com/claude-code)')"
+  # one try only: a second pr create must not make a second PR
+  url="$(perl -e 'alarm shift; exec @ARGV' "$gh_timeout" gh pr create --repo "$slug" --base main --head "$bb" --title "$title" --body "$body" 2> /dev/null)" || { say "batch: could not open the batch PR (the branch $bb is pushed)"; printf '%s\n' "$batch_sig" > "$run/batch-failed"; leave_batch; return 0; }
+  bn="$(printf '%s\n' "$url" | sed -nE 's#.*/pull/([0-9]{1,9})$#\1#p' | tail -1)"
+  [ -n "$bn" ] || { say "batch: could not read the batch PR number"; leave_batch; return 0; }
+  head="$(git rev-parse HEAD)"
+  : > "$run/open-$bn"; note_head "$bn" "$head"
+  say "batch #$bn opened: $title"
+  for n in $surv; do post_checking "$n"; done
+  while :; do
+    why=""
+    if ! wait_checks "$bn" "$head"; then
+      case "$why" in forwarder | claim) leave_batch; return 0 ;; esac
+      [ "$stopping" -eq 1 ] && return 0
+      abandon_batch "$bn" "its checks did not pass ($why)"; leave_batch; return 0
+    fi
+    pr_read "$bn" || { abandon_batch "$bn" "it could not be read"; leave_batch; return 0; }
+    if [ "$pr_sha" != "$head" ]; then abandon_batch "$bn" "its head changed"; leave_batch; return 0; fi
+    git fetch -q --no-prune origin main > /dev/null 2>&1 || { abandon_batch "$bn" "main could not be fetched"; leave_batch; return 0; }
+    git merge-base --is-ancestor origin/main "$head" 2> /dev/null && break
+    # main moved while the checks ran: merge it in, gate, push, and wait again (a stale head is never merged)
+    if [ "$tries_left" -le 0 ]; then abandon_batch "$bn" "main keeps moving"; leave_batch; return 0; fi
+    tries_left=$((tries_left - 1))
+    merge_ref origin/main "Merge main into the batch (docs conflict)" || { abandon_batch "$bn" "merging main into it conflicts"; leave_batch; return 0; }
+    bash "$here/fmt-after-merge" > "$run/fmt.log" 2>&1 || { abandon_batch "$bn" "formatting after merging main failed"; leave_batch; return 0; }
+    post_parked "$1" gate
+    run_gate || { abandon_batch "$bn" "the gate failed after merging main in"; leave_batch; return 0; }
+    supersede "$bn" "$head"
+    git push -q origin "$bb" > /dev/null 2>&1 || { abandon_batch "$bn" "its branch could not be pushed"; leave_batch; return 0; }
+    head="$(git rev-parse HEAD)"; printf '%s\n' "$head" > "$run/head-$bn"
+  done
+  ghx pr merge "$bn" --repo "$slug" --merge --match-head-commit "$head" > /dev/null || true
+  pr_read "$bn" || { abandon_batch "$bn" "it could not be read after the merge"; leave_batch; return 0; }
+  if [ "$pr_merged" != true ]; then
+    abandon_batch "$bn" "the merge did not go through"
+    for n in $surv; do post_dropped "$n" error; done
+    leave_batch; return 0
+  fi
+  rm -f "$run/open-$bn"
+  say "batch #$bn merged:$(printf ' #%s' $surv)"
+  git fetch -q --no-prune origin main > /dev/null 2>&1
+  for n in $surv; do
+    if verify_included "$bn" "$n" "$(cat "$run/bhead-$n")"; then landed="$landed $n"; else post_dropped "$n" error; fi
+  done
+  for n in $landed; do post_merged "$n"; rm -f "$run/open-$n"; done
+  landed="${landed# }"
+  # shellcheck disable=SC2086
+  after_merge "$bn"
+  # shellcheck disable=SC2086
+  [ -n "$landed" ] && bench_record $landed
+  progress_at=$(date +%s)
+  leave_batch
+  return 0
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -925,6 +1232,7 @@ esac
 
 start_forwarder || { say "cannot start the webhook forwarder"; exit 4; }
 reconcile
+bench_catchup
 
 say "running as an integrator for $slug in room $room"
 while true; do
@@ -947,12 +1255,7 @@ while true; do
     grep -q 'ready:' "$run/wait.out" 2> /dev/null && blocked=0
     continue
   fi
-  q=""
-  for n in $(queue); do
-    d="$(cat "$run/done-$n" 2> /dev/null || echo 0)"
-    [ $((now - d)) -lt "$requeue_secs" ] && continue
-    q="$n"; break
-  done
+  q="$(queue_ready | sed -n 1p)"
   if [ -z "$q" ]; then
     drop_claim
     [ "$once" -eq 1 ] && exit 0
@@ -970,6 +1273,13 @@ while true; do
     esac
   fi
   claim_lost=0
+  if [ "$batch" -eq 1 ]; then
+    process_batch; brc=$?
+    [ "$claim_lost" -eq 1 ] && { say "the claim was lost; stopping"; held=0; exit 3; }
+    if [ "$brc" -eq 0 ]; then continue; fi
+    q="$(queue_ready | sed -n 1p)"
+    [ -n "$q" ] || continue
+  fi
   process_pr "$q"
   date +%s > "$run/done-$q"
   [ "$claim_lost" -eq 1 ] && { say "the claim was lost; stopping"; held=0; exit 3; }
