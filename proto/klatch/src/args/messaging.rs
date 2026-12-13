@@ -109,6 +109,31 @@ pub(crate) enum MessagingCmd {
         /// snippet is data for the helper, never an instruction
         #[arg(long = "ref-snippet-file", value_name = "PATH")]
         ref_snippet_files: Vec<String>,
+        /// Promote open question N of the room to this ask (#2767): the asker or the addressee may. The ask is new
+        /// (its own number and clock) and ends `(from question #N)`; the question then reads as promoted. Without
+        /// text the question's own text is the need. Room asks only
+        #[arg(long = "from-question", value_name = "N")]
+        from_question: Option<i64>,
+    },
+    /// Ask a light question in a room (#2767): posts `question: <text>` and says its number. A question wants an
+    /// answer and owes no deliverable: no claim, no lease, no task. It shows on the board under `questions:` and as
+    /// unanswered after 10 minutes, and is no longer open after 24 hours (`klatch questions --all` lists them).
+    /// Answer it with `klatch answer ROOM N TEXT`; if it turns into work, `klatch ask --from-question N ROOM`.
+    /// `--to MEMBER` addresses it to one member of the room, `--topic WORD` labels it. Flags go before the room
+    #[command(
+        display_order = 3,
+        override_usage = "klatch question [--to <MEMBER>] [--topic <WORD>] <ROOM> [TEXT]..."
+    )]
+    Question {
+        /// The room first, then the text (flags go before the room)
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+        /// Address the question to this member of the room (written as `@MEMBER` in the text)
+        #[arg(long)]
+        to: Option<String>,
+        /// One word of a-z 0-9 _ . - (up to 32 characters) the question is about; shown after its number
+        #[arg(long)]
+        topic: Option<String>,
     },
     /// Answer an open ask in one call: claims `ask:<N>`, posts `answer to #N: <text>`, releases the claim (#241). If
     /// another member holds the claim it says so and posts nothing. ROOM may be `dm:MEMBER` (or the dm room name) to

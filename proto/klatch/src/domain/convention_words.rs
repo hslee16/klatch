@@ -8,9 +8,9 @@
 
 use crate::domain::{
     ASK_LEASE_DEFAULT_SECS, CloseOutcome, DropReason, HaltReason, Message, OutcomeKind, QueueState,
-    answer_target, claim_ttl, close_outcome, closed_target, current_offers, is_ask, merge_halt,
-    merge_queue, moved_target, open_prs, open_tasks, parse_clarification, parse_outcome,
-    parse_parked, reopen_target, statuses,
+    answer_target, claim_ttl, close_outcome, closed_target, current_offers, is_ask, is_question,
+    merge_halt, merge_queue, moved_target, open_prs, open_tasks, parse_clarification,
+    parse_outcome, parse_parked, reopen_target, statuses,
 };
 
 /// One word: how it is written, an example, and the question "does the code read this example as this word".
@@ -128,6 +128,7 @@ macro_rules! word {
 /// Every convention word, in the order CONVENTIONS.md lists them.
 pub static CONVENTION_WORDS: &[ConventionWord] = &[
     word!("seeking:", "seeking: a slugify helper", is_ask),
+    word!("question:", "question: which index is used?", is_question),
     word!("answer to #N:", "answer to #3: use the slug crate", |b| {
         answer_target(b) == Some(3)
     }),

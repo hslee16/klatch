@@ -18,6 +18,8 @@ pub trait Board {
     fn member_card(&self, room: &str, member: &str) -> Result<Option<crate::domain::Card>>;
     /// Asks in a room nobody has answered or closed.
     fn open_asks(&self, room: &str) -> Result<Vec<crate::domain::OpenAsk>>;
+    /// Questions in a room nobody has answered, closed or promoted (#2767); with `all`, also the old and promoted ones.
+    fn open_questions(&self, room: &str, all: bool) -> Result<Vec<crate::domain::OpenQuestion>>;
     /// The stuck cases of a room as structured events, ids and numbers only (#271).
     fn stuck(&self, room: &str) -> Result<Vec<crate::domain::StuckEvent>>;
     /// Whether `member` could answer open ask `ask` in `room` now, and every reason it could not (#671). A read only.
@@ -45,6 +47,9 @@ impl<S: Store> Board for Direct<S> {
     fn open_asks(&self, room: &str) -> Result<Vec<crate::domain::OpenAsk>> {
         self.gateway.open_asks(&self.principal, room)
     }
+    fn open_questions(&self, room: &str, all: bool) -> Result<Vec<crate::domain::OpenQuestion>> {
+        self.gateway.open_questions(&self.principal, room, all)
+    }
     fn stuck(&self, room: &str) -> Result<Vec<crate::domain::StuckEvent>> {
         self.gateway.stuck(&self.principal, room)
     }
@@ -66,6 +71,7 @@ impl Board for SharedTransport {
         board(room: &str) -> Result<crate::domain::Board>;
         member_card(room: &str, member: &str) -> Result<Option<crate::domain::Card>>;
         open_asks(room: &str) -> Result<Vec<crate::domain::OpenAsk>>;
+        open_questions(room: &str, all: bool) -> Result<Vec<crate::domain::OpenQuestion>>;
         stuck(room: &str) -> Result<Vec<crate::domain::StuckEvent>>;
         could_answer(room: &str, member: &str, ask: i64) -> Result<crate::domain::CouldAnswer>;
     }
