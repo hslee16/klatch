@@ -112,12 +112,16 @@ lowload_lock_describe() {
 
 # lowload_lock_stale DIR: the holder is gone (or the lock never got a pid and is over 10 seconds old)
 lowload_lock_stale() {
-  local d="$1" pid age
+  local d="$1" pid age mtime
   pid="$(cat "$d/pid" 2> /dev/null)"
   case "$pid" in
     '')
       # between mkdir and the pid write a lock is young; an old one without a pid was abandoned
-      age=$(($(date +%s) - $(stat -f %m "$d" 2> /dev/null || stat -c %Y "$d" 2> /dev/null || date +%s)))
+      # GNU stat first: on Linux `stat -f %m DIR` is the filesystem form, exits non-zero and prints a block of text first (#2747),
+      # which broke the arithmetic and kept an old pidless lock held; BSD stat (macOS) has no -c and falls through to -f
+      mtime="$(stat -c %Y "$d" 2> /dev/null || stat -f %m "$d" 2> /dev/null || true)"
+      case "$mtime" in '' | *[!0-9]*) mtime="$(date +%s)" ;; esac
+      age=$(($(date +%s) - mtime))
       [ "$age" -gt 10 ]
       ;;
     *[!0-9]*) return 0 ;;
