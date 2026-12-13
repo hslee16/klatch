@@ -22,6 +22,7 @@ mod credential_words;
 mod credentials;
 mod cycle_notice;
 mod declared_harness;
+pub mod delivery;
 mod dm;
 mod error;
 mod evidence;

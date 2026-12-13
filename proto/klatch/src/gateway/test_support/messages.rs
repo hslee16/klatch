@@ -85,6 +85,53 @@ impl MessageStore for SpyStore {
 }
 
 impl MemberStore for SpyStore {
+    fn record_attempt(&self, row: &crate::domain::delivery::AttemptRow) -> Result<bool> {
+        self.inner.record_attempt(row)
+    }
+
+    fn attempts_of(
+        &self,
+        room: &str,
+        seq: i64,
+        recipient: &str,
+    ) -> Result<Vec<crate::domain::delivery::AttemptRow>> {
+        self.inner.attempts_of(room, seq, recipient)
+    }
+
+    fn tracking_candidates(
+        &self,
+        from: i64,
+        to: i64,
+        limit: usize,
+    ) -> Result<Vec<(String, Message)>> {
+        self.inner.tracking_candidates(from, to, limit)
+    }
+
+    fn wait_cursors(&self, room: &str) -> Result<Vec<(String, i64)>> {
+        self.inner.wait_cursors(room)
+    }
+
+    fn rewind_wake(&self, room: &str, member: &str, seq: i64) -> Result<()> {
+        self.inner.rewind_wake(room, member, seq)
+    }
+
+    fn last_wake_attempt(&self, recipient: &str, except: (&str, i64)) -> Result<Option<i64>> {
+        self.inner.last_wake_attempt(recipient, except)
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn untold_attempts(
+        &self,
+        room: &str,
+        member: &str,
+    ) -> Result<Vec<(crate::domain::delivery::AttemptRow, String, i64)>> {
+        self.inner.untold_attempts(room, member)
+    }
+
+    fn mark_attempt_told(&self, row: &crate::domain::delivery::AttemptRow) -> Result<()> {
+        self.inner.mark_attempt_told(row)
+    }
+
     fn members(&self, room: &str) -> Result<Vec<MemberInfo>> {
         self.gate()?;
         self.inner.members(room)

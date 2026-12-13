@@ -16,6 +16,7 @@ mod claim_lapses;
 mod claims;
 mod connect;
 mod credentials;
+mod delivery;
 mod exec;
 mod housekeeping;
 mod integrity;
