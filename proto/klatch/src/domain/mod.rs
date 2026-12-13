@@ -129,9 +129,6 @@ pub use parked::{PARKED_DEFAULT_SECS, PARKED_MAX_SECS, PARKED_PREFIX, Parked, pa
 pub use pr_lifecycle::{
     MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, is_merged_note, last_opened, open_prs,
 };
-pub use seat::{
-    ClaimMode, KIND_PERSISTENT, POLICY_CREDENTIAL, POLICY_SAME_USER, RULE_CREDENTIAL, RULE_HELD,
-    RULE_SUPERSEDED, SEAT_LEASE_SECS, SeatClaim, SeatOutcome, SeatRecord, holder_alive, settle,
 pub use question_hint::{
     HINT_QUIET_SECS, PostHint, classify as classify_post, hint_note, post_hint,
 };
@@ -139,6 +136,10 @@ pub use questions::{
     OpenQuestion, QUESTION_OPEN_SECS, QUESTION_PREFIX, QUESTION_QUIET_SECS, QUESTION_WORDS,
     QuestionText, is_question, open_questions, parse_question, promoted_from, question_body,
     valid_topic,
+};
+pub use seat::{
+    ClaimMode, KIND_PERSISTENT, POLICY_CREDENTIAL, POLICY_SAME_USER, RULE_CREDENTIAL, RULE_HELD,
+    RULE_SUPERSEDED, SEAT_LEASE_SECS, SeatClaim, SeatOutcome, SeatRecord, holder_alive, settle,
 };
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,
