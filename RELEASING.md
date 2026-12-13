@@ -99,17 +99,17 @@ any does, go to the next number instead, as above. 0.2.0-alpha.2 was released th
   with the commands in [SECURITY.md](SECURITY.md) ("Verifying a download").
 
 `release/verify-published.sh [--report FILE] <version>` runs the public-side checks of this list in one go and prints
-PASS, FAIL or SKIP for each: PyPI (`pip index versions`), npm (version, `latest`, provenance), crates.io (present, not
+PASS, FAIL or SKIP for each: PyPI (the JSON API, with its files), npm (version, `latest`, provenance), crates.io (present, not
 yanked), the GitHub release (published, a pre-release, all six archives, six SBOMs, `install.sh`, `SHA256SUMS` and its
 signature, through REST), the tap formula on `main`, and a clean install from PyPI into a throwaway virtual environment
 that runs `klatch --version` and `klatch-server --help`. It needs no credential. `--report` writes the results as
 markdown to paste on the release epic. It does not check the cosign signature or provenance of an archive (use the
-SECURITY.md commands on a download) or the tap pull request's CI. The `tap-formula` check reads
-`raw.githubusercontent.com`, which serves the old formula for about five minutes after the tap pull request merges; if it
-fails right after the merge, confirm with `gh api repos/hslee16/homebrew-klatch/contents/Formula/klatch.rb` and run the
-script again later. The `pypi` check can also fail in the first minutes after the publish job ends (the project page
-already listed all six files for 0.2.0-alpha.2 while `pip index versions` did not; it passed on the next run), and so can
-`npm-version` until the staged package is approved on npmjs.com.
+SECURITY.md commands on a download) or the tap pull request's CI. The `tap-formula` and `tap-drift` checks read the formula
+over the REST contents API, which shows a tap merge at once (they used to read `raw.githubusercontent.com`, which served the
+old formula for about five minutes, #2765). The `pypi` check reads the PyPI JSON API, which already lists the files when
+`pip index versions` does not; the clean install still goes through pip, so `install-klatch` and `install-klatch-server` can
+fail in the first minutes after the publish job ends, and the script then says so and to run it again before calling the
+release failed. `npm-version` can fail too, until the staged package is approved on npmjs.com.
 
 ## 4. Homebrew
 

@@ -36,7 +36,7 @@ impl ScopeFile {
 
 const README_HOSTS: &[&str] = &["github.com", "api.github.com", "raw.githubusercontent.com"];
 const CONTRIBUTING_HOSTS: &[&str] = &["github.com", "api.github.com", "api.codescene.io"];
-const VERIFY_HOSTS: &[&str] = &["crates.io", "raw.githubusercontent.com"];
+const VERIFY_HOSTS: &[&str] = &["crates.io", "pypi.org", "api.github.com"];
 
 /// The named files in scope: `(path, hosts, loopback, whole)`.
 const NAMED: &[(&str, &[&str], bool, bool)] = &[
