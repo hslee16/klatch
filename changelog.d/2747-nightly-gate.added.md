@@ -1,0 +1,1 @@
+- A nightly workflow runs `proto/scripts/gate` on main and files or comments on one tracking issue ("Nightly gate failed on main") when it fails, so a pull request that breaks the gate while CI stays green is found within a day (#2747). Pull request CI is unchanged.
