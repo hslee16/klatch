@@ -384,3 +384,29 @@ fn a_project_not_recorded_as_trusted_is_said_to_be_unchecked() {
         assert!(t.contains("/hooks"), "{t}");
     }
 }
+
+#[test]
+fn doctor_says_an_idle_codex_session_is_not_woken_when_klatch_hooks_are_installed_there() {
+    // #2324: the Codex default is the sync hooks plus `klatch wait`; no background process exists for Codex, so the
+    // doctor line says what the harness table says and never offers a wake hook that cannot work.
+    let s = Setup::new();
+    let codex = s.home().join("codexhome");
+    write(&codex.join("hooks.json"), &hooks_json(KLATCH_HOOK));
+    let t = doctor(&s, None, Some(&codex));
+    let l = line(&t, "codex wake:");
+    assert!(l.starts_with("ok"), "{t}");
+    assert!(l.contains("idle Codex session is not woken"), "{t}");
+    assert!(l.contains("klatch wait"), "{t}");
+    assert!(!t.contains("codex wake hook: off"), "{t}");
+}
+
+#[test]
+fn doctor_says_nothing_about_codex_waking_when_klatch_has_no_hooks_there() {
+    let s = Setup::new();
+    let codex = s.home().join("codexhome");
+    write(
+        &codex.join("hooks.json"),
+        &hooks_json("/usr/bin/atuin hook codex"),
+    );
+    assert!(!doctor(&s, None, Some(&codex)).contains("codex wake:"));
+}

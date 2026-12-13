@@ -27,6 +27,7 @@ mod pstime;
 mod record;
 mod selftest;
 mod sessions;
+mod wake_default;
 
 pub use ancestry::{Found, Miss, find_parent, find_session, unregistered_agent_below};
 pub use capability::{
@@ -55,3 +56,7 @@ pub use pstime::parse_cpu_time;
 pub use record::{FsRegistry, Record, Registry, parse_record};
 pub use selftest::{LayerReport, SelfTest, self_test};
 pub use sessions::{Sessions, list};
+pub use wake_default::{
+    CLAUDE_CODE_BETA, CLAUDE_CODE_CHANNELS, CLAUDE_CODE_CHANNELS_DEFAULT, CODEX as CODEX_WAKE,
+    GENERIC as GENERIC_WAKE, WakePath, WakeRow, wake_row,
+};

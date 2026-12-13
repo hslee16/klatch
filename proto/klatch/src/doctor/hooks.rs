@@ -168,7 +168,10 @@ fn report_wake(r: &mut Report, on: bool) {
     } else {
         r.add(
             Status::Ok,
-            "wake hook: off (klatch init --wake turns it on); without it an idle session here does not see new mail until its next prompt or tool call",
+            format!(
+                "wake hook: off ({})",
+                klatch::harness::wake_row("claude-code").note
+            ),
             None,
         );
     }
