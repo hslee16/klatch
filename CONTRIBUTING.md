@@ -238,6 +238,14 @@ proto/scripts/team smoke                 # one tiny Haiku worker in a throwaway 
 
 Not covered by the sandbox: the network is open; the whole klatch home and key directory stay writable and readable because the worker needs the room store (a worker's code can read the live room, and the store key if it is reached through the keychain API rather than the `security` tool); other workers' worktrees stay readable; there is no Linux sandbox yet; `sandbox-exec` is deprecated by Apple; the token still lets code push any branch and open pull requests. `TEAM_ISOLATION=none` removes all of this and says so on every start.
 
+**Run workers isolated (#2406; owner decision 2026-12-13).** Klatch guides and notifies; the OS or the harness enforces isolation. No tool list is a boundary, because `cargo` (a `build.rs`) and `Write` run arbitrary code. Pick one of these for any worker you do not fully trust, and klatch enforces none of them for you except the macOS `sandbox-exec` default described above:
+
+- **A container** (Docker or similar): mount only the worker's worktree, give it a copy of its own key bundle and nothing else from `~/.klatch` or the key directory, and set no `gh` login in it.
+- **A separate OS user**: run the worker as an account that cannot read your home, your `gh` login, your ssh keys or the klatch store and key directory.
+- **Claude Code sandbox settings**: turn on the harness's own sandbox for the worker's `claude` run (see the Claude Code settings documentation), limiting file writes to the worktree and the network to what the worker needs.
+
+What klatch owns is smaller: the scope of the token a worker holds (a fine-grained token with no Administration, so a worker cannot merge when `main` also requires a review; the launcher refuses a token that administers the repository), the member identity of each worker (a key bundle proves a member, see SECURITY.md), and keeping the store and its key out of a worker's reach, which the isolation you choose has to provide: the macOS profile leaves the klatch home readable, so a container or user should not.
+
 Settings are environment variables listed at the top of the script (budget `TEAM_MAX_BUDGET`, wall clock `TEAM_MAX_SECONDS`, `TEAM_MODEL`, `TEAM_ROOM`, `TEAM_LAUNCHER`). `proto/scripts/test-team.sh` tests it with a fake klatch and a fake claude.
 
 ## CodeScene components (code health, #1441)
