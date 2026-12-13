@@ -212,9 +212,19 @@ fn hand_over(tasks: &mut Vec<Task>, rest: &str, m: &Message) {
     tasks.push(t);
 }
 
-/// `finished: NAME`: the task ends.
+/// `finished: NAME`: the task ends. Text that names no task of the owner still ends the owner's one open task
+/// (#2795), since only one thing can be meant; a `#N` that matches nothing stays strict, and so does an owner with
+/// two or more tasks.
 fn finish(tasks: &mut Vec<Task>, who: &str, name: &str) {
     if let Some(i) = find(tasks, who, name) {
+        tasks.remove(i);
+        return;
+    }
+    if name.trim().starts_with('#') {
+        return;
+    }
+    let mut mine = tasks.iter().enumerate().filter(|(_, t)| t.owner == who);
+    if let (Some((i, _)), None) = (mine.next(), mine.next()) {
         tasks.remove(i);
     }
 }
@@ -393,6 +403,31 @@ mod tests {
             tasks(&[("alice", "working: x"), ("alice", "finished:")]).is_empty(),
             "an empty name ends the latest"
         );
+    }
+
+    #[test]
+    fn a_finished_line_with_other_text_ends_the_only_open_task_of_its_owner() {
+        let t = tasks(&[
+            ("alice", "working: releasing backend v1 then v2; hold deploys"),
+            ("bob", "working: other"),
+            ("alice", "finished: backend v2 live, all checks green"),
+        ]);
+        assert_eq!(t.len(), 1, "{t:?}");
+        assert_eq!(t[0].owner, "bob");
+    }
+
+    #[test]
+    fn a_finished_line_with_unmatched_text_ends_nothing_when_the_owner_has_two_tasks_or_names_a_number() {
+        let two = tasks(&[
+            ("alice", "working: one"),
+            ("alice", "working: two"),
+            ("alice", "finished: something else"),
+        ]);
+        assert_eq!(two.len(), 2);
+        let numbered = tasks(&[("alice", "working: one"), ("alice", "finished #9")]);
+        assert_eq!(numbered.len(), 1, "an unmatched number is explicit and stays strict");
+        let other = tasks(&[("alice", "working: one"), ("bob", "finished: whatever")]);
+        assert_eq!(other.len(), 1, "only the owner ends it");
     }
 
     #[test]
