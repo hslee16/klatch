@@ -1,6 +1,6 @@
 //! The `AskStore` area of the store seam; `Store` in the parent module combines every area.
 
-use crate::domain::{AskRoom, OpenAsk, Result, open_asks};
+use crate::domain::{AskRoom, OpenAsk, OpenQuestion, Result, open_asks};
 use crate::store::Seat;
 use crate::store::{ClaimStore, MessageStore};
 
@@ -58,6 +58,13 @@ pub trait AskStore: MessageStore + ClaimStore {
             self.attach_dm(a)?;
         }
         Ok(asks)
+    }
+
+    /// The questions of `room` nobody has answered, closed or promoted (#2767), oldest first; with `all`, also those
+    /// past the 24 hour window and the promoted ones. Read by prefix at any depth, like `open_asks`.
+    fn open_questions(&self, room: &str, now: i64, all: bool) -> Result<Vec<OpenQuestion>> {
+        let messages = self.words(room, &crate::domain::QUESTION_WORDS)?;
+        Ok(crate::domain::open_questions(&messages, now, all))
     }
 
     /// Remember the scope the asker declared on ask `seq` of `room` (#1171). A second call replaces the first. The

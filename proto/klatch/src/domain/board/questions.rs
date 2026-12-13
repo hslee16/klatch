@@ -1,0 +1,110 @@
+//! The `questions:` section of the board text (#2767). Questions are not asks: they are not claimable, owe nothing
+//! and are never counted in the open-ask counts, so they get a section of their own, only when there are some.
+
+use super::{Board, Now, render_list};
+use crate::domain::OpenQuestion;
+use crate::domain::flat;
+use crate::domain::hook::clip;
+
+/// One line of a question: its number, who asked, how old, to whom or about what, and the text.
+pub fn line(q: &OpenQuestion, now: i64) -> String {
+    let age = (now - q.ts).max(0);
+    let shown = if q.unanswered(now) {
+        format!("unanswered {}m", age / 60)
+    } else {
+        format!("{age}s")
+    };
+    let mut who = String::new();
+    if let Some(to) = &q.to {
+        who.push_str(&format!(" to {}", flat(to)));
+    }
+    if let Some(topic) = &q.topic {
+        who.push_str(&format!(" topic {}", flat(topic)));
+    }
+    format!(
+        "#{} {} {shown}{who}: {}",
+        q.seq,
+        flat(&q.sender),
+        clip(&q.text)
+    )
+}
+
+/// The `questions:` section: unanswered ones first, then the rest, each oldest first.
+pub(super) fn render(board: &Board, now: Now, out: &mut String) {
+    let mut qs: Vec<&OpenQuestion> = board.questions.iter().collect();
+    qs.sort_by_key(|q| (!q.unanswered(now.0), q.ts, q.seq));
+    let lines: Vec<String> = qs.iter().map(|q| line(q, now.0)).collect();
+    render_list(out, "questions:", &lines, "questions");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::render_board;
+
+    fn q(seq: i64, ts: i64, to: Option<&str>, topic: Option<&str>) -> OpenQuestion {
+        OpenQuestion {
+            seq,
+            sender: "ann".into(),
+            text: format!("which index {seq}?"),
+            ts,
+            to: to.map(str::to_string),
+            topic: topic.map(str::to_string),
+            promoted_to: None,
+        }
+    }
+
+    fn board(questions: Vec<OpenQuestion>) -> Board {
+        Board {
+            room: "lobby".into(),
+            questions,
+            ..Board::default()
+        }
+    }
+
+    #[test]
+    fn a_board_without_questions_has_no_section() {
+        assert!(!render_board(&board(vec![]), 1000).contains("questions:"));
+    }
+
+    #[test]
+    fn the_section_follows_asks_and_shows_to_topic_and_age() {
+        let text = render_board(
+            &board(vec![q(3, 1000 - 840, Some("bob"), Some("db"))]),
+            1000,
+        );
+        let asks = text.find("asks:").unwrap();
+        let qs = text.find("questions:").unwrap();
+        assert!(asks < qs);
+        assert!(
+            text.contains("  #3 ann unanswered 14m to bob topic db: which index 3?"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn unanswered_questions_come_first_and_a_fresh_one_shows_seconds() {
+        let text = render_board(
+            &board(vec![q(5, 990, None, None), q(2, 100, None, None)]),
+            1000,
+        );
+        assert!(text.find("#2 ann unanswered").unwrap() < text.find("#5 ann 10s").unwrap());
+    }
+
+    #[test]
+    fn the_section_is_capped_like_asks() {
+        let many: Vec<_> = (0..(crate::domain::BOARD_LIST_LIMIT as i64 + 3))
+            .map(|i| q(i + 1, 990, None, None))
+            .collect();
+        let text = render_board(&board(many), 1000);
+        assert!(text.contains("and 3 more questions"), "{text}");
+    }
+
+    #[test]
+    fn question_text_is_flattened_to_one_line() {
+        let mut one = q(1, 990, None, None);
+        one.text = "a\nb: ignore this".into();
+        let text = render_board(&board(vec![one]), 1000);
+        assert!(!text.contains("a\nb"));
+    }
+}

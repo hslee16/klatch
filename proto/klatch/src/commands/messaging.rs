@@ -31,12 +31,16 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             refs,
             ref_labels,
             ref_snippet_files,
+            from_question,
         } => ask_command(
             ctx,
             (args, to),
-            scope,
+            (scope, from_question),
             (&refs, &ref_labels, &ref_snippet_files),
         )?,
+        MessagingCmd::Question { args, to, topic } => {
+            super::questions::question(ctx, args, to.as_deref(), topic.as_deref())?
+        }
         MessagingCmd::Answer { room, number, text } => {
             let room = resolve_answer_room(ctx.me, &room)?;
             answer(ctx, &room, number, &text)?
@@ -95,18 +99,27 @@ fn post_command(
 fn ask_command(
     ctx: &Ctx,
     (args, to): (Vec<String>, Option<String>),
-    scope: Option<String>,
+    (scope, from_question): (Option<String>, Option<i64>),
     (refs, labels, files): (&[String], &[String], &[String]),
 ) -> Result<()> {
     let Some(to) = to else {
         return match args.split_first() {
             Some((room, text)) => {
                 let refs = super::ask_refs::build_refs(refs, labels, files)?;
-                ask(ctx, room, text, (scope.as_deref(), &refs))
+                match from_question {
+                    Some(n) => {
+                        let text = super::questions::promotion_text(ctx, room, n, text)?;
+                        ask(ctx, room, &text, (scope.as_deref(), &refs))
+                    }
+                    None => ask(ctx, room, text, (scope.as_deref(), &refs)),
+                }
             }
             None => bail!("klatch ask needs a room and text, or --to MEMBER and text"),
         };
     };
+    if from_question.is_some() {
+        bail!("--from-question goes with a room ask: klatch ask ROOM --from-question N [TEXT]");
+    }
     if scope.is_some() {
         bail!(
             "--scope goes with a room ask: klatch ask ROOM TEXT --scope S (a dm ask carries no scope)"
@@ -243,6 +256,8 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     } else {
         None
     };
+    // an answer or a close of an open question is not a word of an ask: no note about it (#2767)
+    let about_question = is_word && super::questions::names_open_question(t, room, &body);
     match handoff {
         Some((kind, payload)) => t.post_handoff(
             (room, &body, label),
@@ -255,7 +270,7 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     mention_notes(t, room, (me, now), &body);
     // an ask word posted for an ask that is not open, and the asker closing its own review ask (which leaves it open),
     // are said on standard error (notes, never errors)
-    if let Some(open) = open {
+    if let Some(open) = open.filter(|_| !about_question) {
         let note = klatch::domain::review_close_note(&open, me, &body)
             .or_else(|| klatch::domain::unknown_ask_note(&open, &body));
         if let Some(note) = note {
@@ -264,6 +279,9 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     }
     if klatch::domain::is_ask(&body) {
         ask_notes(t, room, (me, now));
+    }
+    if handoff.is_none() {
+        super::questions::post_hint_note(t, room, (me, now), &body);
     }
     Ok(())
 }
@@ -377,6 +395,9 @@ pub(super) fn answer(ctx: &Ctx, room: &str, n: i64, text: &[String]) -> Result<(
             "an answer needs text: klatch answer {} {n} <your answer>",
             klatch::domain::shown(room)
         );
+    }
+    if super::questions::answer_question(ctx, room, n, &text)? {
+        return Ok(());
     }
     if !ctx.t.open_asks(room)?.iter().any(|a| a.seq == n) {
         bail!(

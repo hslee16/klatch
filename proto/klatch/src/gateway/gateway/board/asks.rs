@@ -9,6 +9,18 @@ impl<S: Store> Gateway<S> {
         self.store.open_asks(room, self.now())
     }
 
+    /// Questions in a room nobody has answered, closed or promoted (#2767); with `all`, also the old and promoted
+    /// ones. A read like `open_asks`, guarded the same way.
+    pub fn open_questions(
+        &self,
+        who: &Principal,
+        room: &str,
+        all: bool,
+    ) -> Result<Vec<crate::domain::OpenQuestion>> {
+        self.admit(who, room, Operation::read(room, false))?;
+        self.store.open_questions(room, self.now(), all)
+    }
+
     /// The stuck cases of a room as structured events (#271): stale asks, asks nobody capable took, cycles through asks,
     /// cycles of claim waits, a long two-member exchange with no dm (#1191) a live claim whose holder's process is provably gone (#1182) and a claim taken on a path just released after a deadlock yield (#909). A read like `open_asks`, guarded the same way (so a room above the caller's clearance
     /// refuses it), and it carries ids, member names and numbers, never message text.

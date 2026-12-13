@@ -86,6 +86,15 @@ pub(crate) enum WorkCmd {
         /// The room; without one, every room you have joined
         room: Option<String>,
     },
+    /// List the open questions in a room (#2767): unanswered ones first. `--all` also lists those older than 24 hours
+    /// and those promoted to an ask
+    #[command(display_order = 41)]
+    Questions {
+        /// The room; without one, every room you have joined
+        room: Option<String>,
+        #[arg(long)]
+        all: bool,
+    },
     /// One screen for the human (#1414): members with status and last seen, open asks and their age, live claims, stuck
     /// cases, and the commands to step in, printed as text to copy (nothing is run). It posts and changes nothing itself;
     /// its reads are the guarded `board`, `claims` and `stuck` reads (up to 12 rooms), with their usual housekeeping: a room you cannot read, a dm and an ask room are counted, never

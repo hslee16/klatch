@@ -1,0 +1,183 @@
+//! Questions (#2767): `question`, `questions`, promotion to an ask, answering a question and the post-time hint.
+
+use super::*;
+
+/// `klatch question ROOM TEXT [--to MEMBER] [--topic WORD]`: posts `question: ...` and says its number. The same
+/// guarded post as `post`, so the content checks, labels and limits are the ones every post meets.
+pub(super) fn question(
+    ctx: &Ctx,
+    args: Vec<String>,
+    to: Option<&str>,
+    topic: Option<&str>,
+) -> Result<()> {
+    let Some((room, text)) = args.split_first() else {
+        bail!(
+            "klatch question needs a room and text: klatch question ROOM <what you want to know>"
+        );
+    };
+    if let Some(to) = to {
+        if !klatch::domain::valid_name(to) {
+            bail!(
+                "`{}` is not a member name: klatch question ROOM --to MEMBER <text>",
+                klatch::domain::shown(to)
+            );
+        }
+        if to == ctx.me {
+            bail!("you cannot ask yourself a question: klatch question ROOM --to MEMBER <text>");
+        }
+    }
+    if let Some(topic) = topic
+        && !klatch::domain::valid_topic(topic)
+    {
+        bail!("a topic is one word of a-z 0-9 _ . - (up to 32 characters)");
+    }
+    let text = text_words(text)?;
+    let text = text.trim();
+    let text = text
+        .strip_prefix(klatch::domain::QUESTION_PREFIX)
+        .unwrap_or(text)
+        .trim();
+    if text.is_empty() {
+        bail!(
+            "a question needs text: klatch question {} <what you want to know>",
+            klatch::domain::shown(room)
+        );
+    }
+    let body = klatch::domain::question_body(to, topic, text);
+    let posted = ctx.t.post(room, &body)?;
+    println!(
+        "asked question #{} in {room} (queued; no deliverable owed; `klatch wait {room}` for the answer)",
+        posted.seq
+    );
+    super::never_read::note(ctx.t, room);
+    // the `@name` of --to gets the mention notes of any post (#2777)
+    if let Ok(members) = ctx.t.who(room) {
+        for note in klatch::domain::mention_notes(&body, ctx.me, &members, ctx.now) {
+            eprintln!("{note}");
+        }
+    }
+    Ok(())
+}
+
+/// `klatch questions ROOM [--all]`: the open questions, unanswered ones first.
+pub(super) fn questions(ctx: &Ctx, room: &str, all: bool) -> Result<()> {
+    let mut open = ctx.t.open_questions(room, all)?;
+    open.sort_by_key(|q| (!q.unanswered(ctx.now), q.ts, q.seq));
+    if open.is_empty() {
+        println!("no open questions");
+    }
+    for q in &open {
+        let promoted = q
+            .promoted_to
+            .map_or(String::new(), |m| format!(" [promoted to ask #{m}]"));
+        println!("{}{promoted}", klatch::domain::question_line(q, ctx.now));
+    }
+    Ok(())
+}
+
+/// The trailing line of `klatch asks`: how many questions have gone unanswered. Nothing when none, or when the read
+/// fails.
+pub(super) fn unanswered_line(ctx: &Ctx, room: &str) {
+    let Ok(open) = ctx.t.open_questions(room, false) else {
+        return;
+    };
+    let n = open.iter().filter(|q| q.unanswered(ctx.now)).count();
+    if n > 0 {
+        println!(
+            "{n} unanswered question{} (klatch questions {room})",
+            if n == 1 { "" } else { "s" }
+        );
+    }
+}
+
+/// The text of the ask that promotes question `n` of `room`, with the marker the board reads. Refused unless the
+/// question is open and the caller is its asker or its addressee; a second promotion is refused too.
+pub(super) fn promotion_text(
+    ctx: &Ctx,
+    room: &str,
+    seq: i64,
+    text: &[String],
+) -> Result<Vec<String>> {
+    let found = ctx.t.open_questions(room, true)?;
+    let Some(q) = found.iter().find(|q| q.seq == seq) else {
+        bail!(
+            "#{seq} is not an open question in {} (answered, closed or no such number); nothing was posted",
+            klatch::domain::shown(room)
+        );
+    };
+    if let Some(m) = q.promoted_to {
+        bail!(
+            "question #{seq} was already promoted to ask #{}; nothing was posted",
+            klatch::domain::shown(m.to_string())
+        );
+    }
+    if !q.may_promote(ctx.me) {
+        bail!(
+            "only the asker or the addressee may promote question #{seq}; nothing was posted (ask your own: klatch ask ROOM TEXT)"
+        );
+    }
+    let need = text_words(text)?;
+    let need = if need.trim().is_empty() {
+        q.text.clone()
+    } else {
+        need.trim().to_string()
+    };
+    Ok(vec![format!("{need} (from question #{seq})")])
+}
+
+/// `answer` on an open question: posts `answer to #N:` with no claim (a question has none). `false` when `n` is not
+/// an open question of the room, so the caller goes on as for an ask.
+pub(super) fn answer_question(ctx: &Ctx, room: &str, seq: i64, text: &str) -> Result<bool> {
+    let open = ctx.t.open_questions(room, true).unwrap_or_default();
+    let Some(q) = open
+        .iter()
+        .find(|q| q.seq == seq && q.promoted_to.is_none())
+    else {
+        return Ok(false);
+    };
+    if q.sender == ctx.me {
+        bail!(
+            "question #{seq} is yours: an answer from you does not end it; close it with `klatch post {} \"closed #{seq}\"`",
+            klatch::domain::shown(room)
+        );
+    }
+    ctx.t.post(room, &format!("answer to #{seq}: {text}"))?;
+    println!("answered question #{seq} in {room} (queued)");
+    Ok(true)
+}
+
+/// Whether `body` is an answer or a close of an open question of `room`.
+pub(super) fn names_open_question(t: &dyn Transport, room: &str, body: &str) -> bool {
+    let target =
+        klatch::domain::answer_target(body).or_else(|| klatch::domain::closed_target(body));
+    let Some(n) = target else { return false };
+    t.open_questions(room, true)
+        .is_ok_and(|qs| qs.iter().any(|q| q.seq == n))
+}
+
+/// The one-line hint after a plain post that reads as a question to a member or as a request for work, on standard
+/// error. Never an error. The sender's own recent posts in the room set the once-per-five-minutes rule.
+pub(super) fn post_hint_note(t: &dyn Transport, room: &str, (me, now): (&str, i64), body: &str) {
+    if klatch::domain::classify_post(body).is_none() {
+        return;
+    }
+    let dm = room.starts_with(klatch::domain::DM_PREFIX);
+    let range = klatch::gateway::HistoryRange {
+        since: None,
+        last: Some(20),
+    };
+    let recent: Vec<(i64, String)> = t
+        .history(room, range)
+        .map(|h| {
+            h.messages
+                .into_iter()
+                .filter(|m| m.sender == me && m.body != body)
+                .map(|m| (klatch::domain::secs_between(now, m.ts), m.body))
+                .collect()
+        })
+        .unwrap_or_default();
+    let recent: Vec<(i64, &str)> = recent.iter().map(|(a, b)| (*a, b.as_str())).collect();
+    if let Some(hint) = klatch::domain::post_hint(body, dm, &recent) {
+        eprintln!("{}", klatch::domain::hint_note(hint, room));
+    }
+}

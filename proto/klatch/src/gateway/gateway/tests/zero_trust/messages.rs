@@ -28,6 +28,7 @@ pub(super) const GUARDED: &[(&str, Call)] = &[
     ("receipt", |g, w| refused(g.receipt(w, "r", 1))),
     ("board", |g, w| refused(g.board(w, "r"))),
     ("open_asks", |g, w| refused(g.open_asks(w, "r"))),
+    ("open_questions", |g, w| refused(g.open_questions(w, "r", false))),
     ("stuck", |g, w| refused(g.stuck(w, "r"))),
     ("ask_routes", |g, w| refused(g.ask_routes(w, "r"))),
     ("member_card", |g, w| refused(g.member_card(w, "r", "bob"))),
