@@ -214,3 +214,14 @@ fn the_claude_only_options_are_refused_with_codex() {
     }
     assert!(!c.file().exists());
 }
+
+#[test]
+fn init_codex_ends_with_the_codex_row_of_the_harness_table() {
+    // #2324: init and doctor read one table; the closing note is the table row, not a separate string.
+    let c = Codex::new();
+    let o = c.yes(&[]);
+    assert!(o.status.success());
+    let text = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(text.contains("idle Codex session is not woken"), "{text}");
+    assert!(text.contains("klatch wait"), "{text}");
+}

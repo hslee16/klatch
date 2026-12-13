@@ -10,14 +10,21 @@ use std::path::Path;
 /// `codex queue` exists (#545). Reads the Codex files and runs `codex --version` and `codex queue --help`, which need
 /// no login; writes nothing.
 pub(super) fn check_codex(r: &mut Report, home: Option<&Path>, project_dir: &Path) {
-    let found = crate::codex::codex_home(std::env::var_os("CODEX_HOME"), home)
+    let hooks = crate::codex::codex_home(std::env::var_os("CODEX_HOME"), home)
         .map(|dir| crate::codex::hook_findings(&dir, Some(project_dir)))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // klatch hooks are there: say what the harness table says about waking an idle Codex session (#2324)
+    let wake = (!hooks.is_empty())
+        .then(|| format!("codex wake: {}", klatch::harness::wake_row("codex").note));
+    let found = hooks
         .into_iter()
         .chain(std::iter::once(crate::codex::queue_finding()));
     for f in found {
         let status = if f.ok { Status::Ok } else { Status::Warn };
         r.add(status, f.line, f.fix.as_deref());
+    }
+    if let Some(line) = wake {
+        r.add(Status::Ok, line, None);
     }
 }
 

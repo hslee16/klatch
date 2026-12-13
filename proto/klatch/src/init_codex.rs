@@ -12,7 +12,6 @@ const MODE: &str = "--codex";
 
 /// What `init --codex` says after it has written, or found nothing to write.
 const TRUST_STEP: &str = "Codex runs a hook only after you review it: open Codex and trust these in /hooks. klatch cannot write that record and never passes --dangerously-bypass-hook-trust, so until you do, Codex skips them (silently in `codex exec`).
-The wake watcher is not installed for Codex: Codex skips async hooks, so only the synchronous hooks above exist.
 ";
 
 /// Options that only mean something for Claude Code's settings.
@@ -89,5 +88,11 @@ pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()
         io,
     )?;
     write!(io.out, "{TRUST_STEP}")?;
+    // the wake line is the Codex row of the harness table, the same text doctor prints (#2324)
+    writeln!(
+        io.out,
+        "The wake watcher is not installed for Codex: {}.",
+        klatch::harness::wake_row("codex").note
+    )?;
     Ok(())
 }
