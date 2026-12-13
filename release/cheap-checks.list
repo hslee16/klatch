@@ -18,6 +18,7 @@ release/test-research-fragments.sh
 release/test-renumber-refs.sh
 release/test-rehearse-assemble.sh
 release/test-release-notes.sh
+release/test-nightly-gate-report.sh
 release/test-bump-formula.sh
 release/test-compare-formula.sh
 release/test-tag-checks.sh

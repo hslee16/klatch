@@ -1,0 +1,68 @@
+name: Nightly gate
+
+# The local gate (proto/scripts/gate) on main once a night, so a pull request that broke it while CI stayed green is found
+# within a day (#2747). Owner decision 2026-12-13: pull request CI stays light, the gate is NOT run on pull requests. On a
+# failure the run opens one tracking issue ("Nightly gate failed on main") or comments on the open one, naming the failing step
+# and the run URL; when the gate passes again it comments and closes the issue (release/nightly-gate-report.sh, tested by
+# release/test-nightly-gate-report.sh). Run it by hand with the Actions tab, "Run workflow".
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-gate
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # a scheduled run on a fork has no tracking issue to file; the gate itself is the same everywhere
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: proto
+          shared-key: nightly-gate
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: nextest
+      - name: The gate on main
+        id: gate
+        env:
+          # a runner is not a shared laptop: no nice, caps or lock (#2629)
+          KLATCH_FULL_SPEED: "1"
+        run: |
+          set -o pipefail
+          git config --global user.name "nightly gate"
+          git config --global user.email "nightly-gate@users.noreply.github.com"
+          proto/scripts/gate 2>&1 | tee "$RUNNER_TEMP/gate.log"
+      - name: Open or update the tracking issue (gate failed)
+        if: failure() && steps.gate.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: release/nightly-gate-report.sh fail "$RUNNER_TEMP/gate.log"
+      - name: Close the tracking issue (gate passed)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: release/nightly-gate-report.sh pass
