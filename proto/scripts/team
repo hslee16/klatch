@@ -24,7 +24,8 @@
 # denied; bypassPermissions only when asked, #594), TEAM_ALLOWED_TOOLS (comma separated tool rules replacing the default
 # allowlist: rules for the klatch commands a worker needs by absolute path, git, `gh pr create/view/checks`, a plain GET
 # of the worker's own ticket, the build and test tools and file edits; no rule names klatch admin or worker, a push
-# other than of its own alee/NAME, gh api with a method or body, a shell, curl or rm), TEAM_WAKE=1 (also install the
+# other than of its own alee/NAME or gh api with a method or body. That is a statement about the rule text only: cargo
+# (build.rs, tests) and Write or Edit run arbitrary code whatever the list says, so no list is a boundary), TEAM_WAKE=1 (also install the
 # asyncRewake wake watcher). RELAUNCH (#1011, #591): a worker that ends (budget, watchdog, crash or a finished turn)
 # while `klatch read ROOM --count` reports unread mail for it is relaunched with a fresh credential and the unread
 # digest as its prompt: at most TEAM_MAX_RESTARTS times (default 3; 0 turns it off), never past TEAM_MAX_TOTAL_USD,
@@ -84,7 +85,8 @@ token_file="${TEAM_WORKER_GH_TOKEN_FILE:-}"
 # or gh api would also cover `git push origin alee/x:main`, `gh api -X DELETE` or a -f body (#1156). So the two risky
 # commands are exact strings built per worker (no *): `git push -u origin alee/NAME` and a plain (GET) `gh api` of the
 # worker's own ticket and its comments. `gh pr create/view/checks` cannot merge or edit, so those take arguments. This
-# narrows the rules themselves, not what code run through cargo or a script can do.
+# narrows the rules themselves, not what code run through cargo or a script can do. Cargo (build.rs) and Write imply
+# arbitrary code execution, so no list is a boundary; the boundary is the OS or harness (see ISOLATION and CONTRIBUTING.md).
 default_allowed() { # name ticket
   local k="$klatch" out="Read,Write,Edit,Glob,Grep" c n="$1" t="$2"
   for c in join post claim release read wait who board claims history ask answer find dm; do out="$out,Bash($k $c:*)"; done

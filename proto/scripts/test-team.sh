@@ -434,6 +434,11 @@ for want in 'NOT a sandbox' 'arbitrary code' 'cargo' 'gh login' 'merge' 'used as
   grep -qF -- "$want" <<< "$help" || hm="$hm [$want]"
 done
 grep -qF 'no shell, curl or rm' <<< "$help" && hm="$hm [still claims: no shell, curl or rm]"
+grep -qF 'a shell, curl or rm' <<< "$help" && hm="$hm [still lists a shell, curl or rm as withheld]"
+grep -qF 'no list is a boundary' <<< "$help" || hm="$hm [no list is a boundary]"
+da="$(sed -n '/^# What runs without a prompt/,/^default_allowed()/p' "$here/team" | tr '\n' ' ')"
+grep -qiE 'no shell|cannot run a shell|stops a worker from' <<< "$da" && hm="$hm [default_allowed comment claims no shell]"
+grep -qF 'no list is a boundary' <<< "$da" || hm="$hm [default_allowed comment: no list is a boundary]"
 if [ -z "$hm" ]; then ok "team --help says the allowlist is not a sandbox, and prints the whole header (#2406)"; else bad "help:$hm"; fi
 for doc in SECURITY.md CONTRIBUTING.md FACTORY.md; do
   if grep -qF 'allowlist is not a sandbox' "$here/../../$doc"; then ok "$doc says the worker allowlist is not a sandbox (#2406)"; else bad "$doc does not say the worker allowlist is not a sandbox"; fi
