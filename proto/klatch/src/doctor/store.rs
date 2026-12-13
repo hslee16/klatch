@@ -502,13 +502,6 @@ pub(super) fn report_passphrase(r: &mut Report, set: Option<bool>) {
     }
 }
 
-fn nudge_effect(mode: &str) -> Status {
-    match klatch::domain::wake_path(Some(mode)) {
-        klatch::domain::WakePath::Nudge => Status::Ok,
-        klatch::domain::WakePath::HookAndWatcher => Status::Warn,
-    }
-}
-
 /// The permission modes the hooks recorded: member, mode, and when. `None` when the store or its key cannot be read,
 /// which the store line already reports.
 fn recorded_modes(db: &Path) -> Option<Vec<(String, String, i64)>> {
@@ -534,29 +527,7 @@ pub(super) fn check_modes(r: &mut Report, home: Option<&Path>) {
     let Some(modes) = recorded_modes(&db) else {
         return;
     };
-    for (member, mode, _) in &modes {
-        report_mode(r, member, mode);
-    }
-}
-
-fn report_mode(r: &mut Report, member: &str, mode: &str) {
-    match nudge_effect(mode) {
-        Status::Ok => r.add(
-            Status::Ok,
-            format!("member {member}, permission mode {mode}: a socket nudge reaches it (klatch sends none today)"),
-            None,
-        ),
-        _ if mode == "bypassPermissions" => r.add(
-            Status::Warn,
-            format!("member {member}, permission mode {mode}: a socket nudge to it is held by Claude Code (no-mode-asserted) and dropped after about 5 minutes unless a human answers its dialog; the mail stays in the store and the hooks still deliver at its next prompt or tool call, but an idle member does not see it unless its session has a wake hook, which this line cannot tell"),
-            Some("This is how Claude Code treats such a session, not a fault. Setting crossSessionInbound to \"accept\" in the user settings would let nudges through, but it widens what any process of yours can put before a model that bypasses prompts, so only you can decide that (#552); klatch never writes it"),
-        ),
-        _ => r.add(
-            Status::Warn,
-            format!("member {member}, permission mode {mode} is unknown to klatch: it cannot say whether a socket nudge to this member is held"),
-            Some("the hooks still deliver at its next prompt or tool call; report the mode on the klatch tracker so it can be classed"),
-        ),
-    }
+    super::modes::report_modes(r, &modes, super::modes::now_secs());
 }
 
 /// Recovery attempts recorded beside the store and not settled (#1636): failed guesses at the recovery code, which

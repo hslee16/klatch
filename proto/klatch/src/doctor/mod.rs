@@ -6,6 +6,7 @@
 mod channel;
 mod channel_start;
 mod hooks;
+mod modes;
 #[cfg(test)]
 mod path_echo_tests;
 mod session;
@@ -15,7 +16,7 @@ use klatch::domain::shown_path;
 use std::io::Write;
 use std::path::Path;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Status {
     Ok,
     Warn,
