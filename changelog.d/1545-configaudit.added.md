@@ -1,0 +1,1 @@
+- coordbench: `experiments/coordbench/configaudit.py` audits the config directory that B1 agents share (clone paths in `.claude.json`, instruction files, unexpected files) and every B1 record now carries the result as `messaging_verified.config_audit` (#1545).
