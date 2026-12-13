@@ -122,6 +122,22 @@ enum EnsureCmd {
 }
 
 #[derive(Subcommand)]
+enum SeatCmd {
+    /// Claim a seat for this session. A seat a live session holds is refused (the answer names the holder) unless --takeover; a
+    /// seat issued a credential needs that credential. Every claim, takeover and refusal is audited
+    Claim {
+        /// The seat name (1 to 40 characters of letters, digits, '.', '_' or '-')
+        name: String,
+        /// Displace the live holder; its next write is refused with `seat-superseded`
+        #[arg(long)]
+        takeover: bool,
+        /// The session that takes the seat (default: the coding session above this process)
+        #[arg(long)]
+        session: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
     #[command(flatten)]
     Messaging(MessagingCmd),
@@ -306,6 +322,12 @@ enum Cmd {
     /// Check this installation: the binary, the store and its key, the hooks, the session (read only; creates no store, key or settings)
     #[command(display_order = 37)]
     Doctor,
+    /// Seats: a durable name that a session holds (a typed `KLATCH_NAME` is one from its next start; `KLATCH_SEAT=ephemeral` opts out)
+    #[command(display_order = 39)]
+    Seat {
+        #[command(subcommand)]
+        cmd: SeatCmd,
+    },
     /// List the live coding-agent sessions on this machine from the harness registry (read only; never a key file)
     #[command(display_order = 38)]
     Sessions {
@@ -398,6 +420,10 @@ fn failure_line(e: &anyhow::Error, event: &str) -> String {
     if is_read_only(e) {
         return READ_ONLY_NOTICE.to_string();
     }
+    // a refused seat (#2771) has fixed words: no name or session id of the error is echoed to the model
+    if let Some(line) = seat_line(e) {
+        return line.to_string();
+    }
     // a hook that could not tell who it is because of its input names that cause (#2384)
     let why = match e.downcast_ref::<klatch::member::Unreadable>() {
         Some(input) => input.why(),
@@ -411,6 +437,27 @@ fn failure_line(e: &anyhow::Error, event: &str) -> String {
     format!(
         "[klatch] could not read the rooms ({why}); messages may be waiting. Try `klatch read <room>` or tell your user"
     )
+}
+
+/// The fixed line for a seat refusal: which rule, and the one command that settles it. Nothing the error carries.
+fn seat_line(e: &anyhow::Error) -> Option<&'static str> {
+    let Some(klatch::domain::Error::Refused { rule, .. }) =
+        e.downcast_ref::<klatch::domain::Error>()
+    else {
+        return None;
+    };
+    match rule.as_str() {
+        klatch::domain::RULE_SUPERSEDED => Some(
+            "[klatch] seat-superseded: another session took over this seat, so this session is unseated and does not post as it; claim another seat, or `klatch seat claim NAME --takeover` to take it back",
+        ),
+        klatch::domain::RULE_HELD => Some(
+            "[klatch] seat-held: a live session holds this name; `klatch seat claim NAME --takeover` displaces it, or start under another KLATCH_NAME",
+        ),
+        klatch::domain::RULE_CREDENTIAL => Some(
+            "[klatch] seat-credential: this seat can be taken over only by a session that presents its credential",
+        ),
+        _ => None,
+    }
 }
 
 /// A fixed reason for a known cause; the error text itself is only read here, never returned.
@@ -487,6 +534,7 @@ fn main() -> Result<()> {
             | Cmd::EnsureReceivers { .. }
             | Cmd::Convention { .. }
             | Cmd::Sessions { .. }
+            | Cmd::Seat { .. }
     );
     match run_cli(cli) {
         // A hook never fails a session: it says what went wrong where the model reads it, and exits 0. The session
@@ -597,6 +645,14 @@ fn run_cli(cli: Cli) -> Result<()> {
             yes,
         }),
         Cmd::Sessions { all } => run_sessions(all),
+        Cmd::Seat {
+            cmd:
+                SeatCmd::Claim {
+                    name,
+                    takeover,
+                    session,
+                },
+        } => klatch::member::seat::run_claim(&name, takeover, session),
         Cmd::Doctor => run_doctor(),
         Cmd::EnsureReceivers {
             cmd:

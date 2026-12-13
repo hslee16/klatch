@@ -182,6 +182,13 @@ fn name_session(
     Ok(member)
 }
 
+/// Whether a hook's input is the start of a session: the one hook that may say a typed name became a seat.
+fn starts_session(input: Option<&serde_json::Value>) -> bool {
+    input
+        .and_then(|v| v.get("hook_event_name")?.as_str())
+        .is_some_and(|e| e == "SessionStart")
+}
+
 /// The session id in a hook's input, when it is text.
 fn session_id_of(v: &serde_json::Value) -> Option<String> {
     v.get("session_id")?.as_str().map(String::from)
@@ -454,6 +461,7 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     }
     let session_dir = session_dir_of(session.as_ref(), codex.as_ref());
     let codex_session = codex.as_ref().map(|c| c.id.clone());
+    let typed = declared.clone();
     let probe = Probe {
         declared,
         found,
@@ -474,6 +482,20 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     }
     if let Some(n) = notice {
         eprintln!("klatch: {n}");
+    }
+    // A typed name is a persistent seat from its next start (#2771): this session holds it, or is refused and told.
+    if let (true, Some(name), Some(sid)) = (is_hook, typed.as_deref(), stdin_session.as_deref())
+        && crate::domain::valid_name(name)
+        && !super::seat::opted_out()
+        && super::seat::at_hook(
+            store,
+            name,
+            sid,
+            (call.session_end, starts_session(input.value.as_ref())),
+            now(),
+        )? == super::seat::SeatStep::EndOnly
+    {
+        return Ok(None);
     }
     let evidence = settle_name(evidence, store)?;
     Ok(Some(Caller {

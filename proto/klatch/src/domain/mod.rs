@@ -47,6 +47,7 @@ mod merge_claim;
 mod passive_claim;
 pub(crate) mod pre_edit;
 mod priority;
+mod seat;
 mod session_budget;
 pub use merge_claim::{MERGE_CLAIM, MERGE_CLAIM_MAX_SECS, MERGE_PARK_MAX_SECS, is_merge_claim};
 pub use passive_claim::{
@@ -135,6 +136,10 @@ pub use questions::{
     OpenQuestion, QUESTION_OPEN_SECS, QUESTION_PREFIX, QUESTION_QUIET_SECS, QUESTION_WORDS,
     QuestionText, is_question, open_questions, parse_question, promoted_from, question_body,
     valid_topic,
+};
+pub use seat::{
+    ClaimMode, KIND_PERSISTENT, POLICY_CREDENTIAL, POLICY_SAME_USER, RULE_CREDENTIAL, RULE_HELD,
+    RULE_SUPERSEDED, SEAT_LEASE_SECS, SeatClaim, SeatOutcome, SeatRecord, holder_alive, settle,
 };
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,

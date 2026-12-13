@@ -23,6 +23,7 @@ pub mod custody;
 mod hook_input;
 mod identity;
 mod scope;
+pub mod seat;
 
 pub use codex_harness::codex_harness;
 pub use hook_input::Unreadable;

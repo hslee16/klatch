@@ -1,6 +1,7 @@
 //! The `MemberStore` area of the store seam; `Store` in the parent module combines every area.
 
 use crate::domain::{HookRun, MachineCheckpoint, MemberAttrs, MemberInfo, Parked, Result, Trail};
+use crate::domain::{SeatClaim, SeatOutcome, SeatRecord};
 use crate::store::{HookEvent, Seat};
 
 /// The notes the hook prints once per change (#1417).
@@ -13,6 +14,34 @@ pub enum NoteKind {
 }
 
 pub trait MemberStore {
+    /// The seat record of `name` (#2771), if there is one. The default keeps no seats.
+    fn seat_record(&self, _name: &str) -> Result<Option<SeatRecord>> {
+        Ok(None)
+    }
+
+    /// Settle a claim on a seat in one write transaction and keep the audit row (and, for a refusal, the refusal) of
+    /// it. The default keeps no seats: every claim finds the session already holding, at epoch 0.
+    fn claim_seat(&self, _claim: &SeatClaim, _now: i64) -> Result<SeatOutcome> {
+        Ok(SeatOutcome::Held { epoch: 0 })
+    }
+
+    /// The seat `name` when `session` is not its holder (the write of that session is superseded), else `None`. It also
+    /// renews the holder's lease when `session` holds the seat. A name with no seat is nobody's: `None`.
+    fn seat_superseded_by(
+        &self,
+        _name: &str,
+        _session: &str,
+        _now: i64,
+    ) -> Result<Option<SeatRecord>> {
+        Ok(None)
+    }
+
+    /// End the holding of `name` by `session`: only the holder releases, anyone else is refused quietly (`false`) and
+    /// leaves one audit row. The seat stays, unheld.
+    fn release_seat(&self, _name: &str, _session: &str, _now: i64) -> Result<bool> {
+        Ok(false)
+    }
+
     fn members(&self, room: &str) -> Result<Vec<MemberInfo>>;
 
     /// Remember that harness session `session_id` is member `member` (replacing an earlier entry), so a hook that

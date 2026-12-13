@@ -234,7 +234,7 @@ fn an_allowed_difference_that_no_database_shows_is_removed() {
 }
 
 /// The SCHEMA constant of every store schema version, as it stood in main when that version was current.
-const HISTORY: [(usize, &str); 51] = [
+const HISTORY: [(usize, &str); 52] = [
     (1, include_str!("schema_history/v01.sql")),
     (2, include_str!("schema_history/v02.sql")),
     (3, include_str!("schema_history/v03.sql")),
@@ -286,6 +286,7 @@ const HISTORY: [(usize, &str); 51] = [
     (49, include_str!("schema_history/v49.sql")),
     (50, include_str!("schema_history/v50.sql")),
     (51, include_str!("schema_history/v51.sql")),
+    (52, include_str!("schema_history/v52.sql")),
 ];
 
 #[test]
