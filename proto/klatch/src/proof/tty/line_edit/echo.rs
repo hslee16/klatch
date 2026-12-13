@@ -9,9 +9,18 @@ use super::LineEdit;
 use crate::proof::ProofError;
 use crate::proof::tty::Entry;
 
-/// What the terminal shows for the typed bytes: text as it is, controls as `^X`, anything else as `?`. The end of a
-/// UTF-8 character that is not complete yet shows nothing.
+/// The most columns of the typed line that are drawn (#2708). Erasing is a backspace, a space and a backspace per
+/// character, which only works on one row and for one-column characters, so the drawing stays well inside a row and
+/// shows only what is one column wide. No accepted answer is near this length; the rest is still read, just not shown.
+pub(super) const SHOWN_MAX: usize = 40;
+
+/// What the terminal shows for the typed bytes: text as it is, controls as `^X`, anything else as `?`, at most
+/// `SHOWN_MAX` characters. The end of a UTF-8 character that is not complete yet shows nothing.
 pub(super) fn rendered(bytes: &[u8]) -> String {
+    rendered_all(bytes).chars().take(SHOWN_MAX).collect()
+}
+
+fn rendered_all(bytes: &[u8]) -> String {
     let mut out = String::new();
     let mut rest = bytes;
     loop {
@@ -44,7 +53,9 @@ fn push_text(out: &mut String, text: &str) {
                 out.push(((c as u8) ^ 0x40) as char);
             }
             c if c.is_control() => out.push('?'),
-            c => out.push(c),
+            // printable ASCII and Latin letters are one column; anything else may be double width or zero width
+            c if c.is_ascii() || ('\u{a0}'..='\u{24f}').contains(&c) => out.push(c),
+            _ => out.push('?'),
         }
     }
 }
