@@ -18,12 +18,16 @@ pub const TEST_ONLY_SPAWNERS: &[&str] = &[
 ];
 
 /// Shipped modules that may run a program chosen at run time because they choose it from a fixed list of absolute paths
-/// and never look a name up through PATH: the process table reader (#1568); and the ensure-receivers hook (#1341), which
+/// and never look a name up through PATH: the process table reader (#1568); the doctor's channel dry start (#2784), which runs only an absolute path to a file called klatch-server, from the klatch MCP entry, with `--check`; and the ensure-receivers hook (#1341), which
 /// runs the one absolute path the operator gave `klatch init --ensure-receivers` and that it checks at every run to be a
 /// file inside the repository or the klatch install directory after resolving links, never a name looked up through PATH,
 /// never the forwarder, with its output discarded and a bounded run time. Exact path, never a suffix, and the file may
 /// hold exactly one `Command::new(` (checked in `no_telemetry.rs`), so a second spawn needs a new line here.
-pub const FIXED_PATH_SPAWNERS: &[&str] = &["src/harness/ps_snapshot.rs", "src/ensure_receivers.rs"];
+pub const FIXED_PATH_SPAWNERS: &[&str] = &[
+    "src/harness/ps_snapshot.rs",
+    "src/ensure_receivers.rs",
+    "src/doctor/channel_start.rs",
+];
 
 /// Whether the file at `rel` may run a program chosen at run time: it is listed in `exempt` by its exact path and
 /// `parent_text` (the declaring file) declares it under `#[cfg(test)]`.
@@ -47,7 +51,7 @@ pub enum Scope {
 /// The programs klatch starts by literal name, and the only files that may start each (#1783: a name allowed in one file
 /// is not allowed in all). git finds a repository (and the build script reads the commit); ps is the process table of a
 /// unit test; secret-tool and busctl ask the keyring (busctl only whether a locked keyring hid a key, #561); codex is only
-/// `--version` and `queue --help` in `klatch doctor`; claude is `--version` in `klatch doctor` and before `klatch wake`
+/// `--version` and `queue --help` in `klatch doctor`; claude is `--version` and `mcp get klatch` in `klatch doctor`, and `mcp add` in `klatch init --channel` after a yes (#2784), and before `klatch wake`
 /// (#482: no login, no model call) and, only when an operator opts in with `klatch judge run --hosted-judge`, one headless
 /// call per queued item (#960): the one call that reaches a model service; sh runs only in unit tests (a script that must
 /// become executable, a child that exits, a fifo). Every other program is run for a local answer and is not asked to talk
@@ -61,6 +65,7 @@ pub const PROGRAM_FILES: &[(&str, &str, Scope)] = &[
     ("codex", "src/codex.rs", Scope::Shipped),
     ("claude", "src/gateway/claude_judge.rs", Scope::Shipped),
     ("claude", "src/harness/capability.rs", Scope::Shipped),
+    ("claude", "src/init/channel.rs", Scope::Shipped),
     ("sh", "src/harness/process.rs", Scope::InTestItem),
     ("sh", "src/keys/linux.rs", Scope::InTestItem),
     ("sh", "src/proof/filelimit.rs", Scope::InTestItem),

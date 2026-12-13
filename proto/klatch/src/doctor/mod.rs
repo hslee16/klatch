@@ -3,6 +3,8 @@
 //! and why, with the fix. It creates no store, key or settings (SQLite may make `-wal` and `-shm` beside a WAL
 //! store it reads, #1701) and never prints a key.
 
+mod channel;
+mod channel_start;
 mod hooks;
 #[cfg(test)]
 mod path_echo_tests;
@@ -105,12 +107,16 @@ fn run_with(
     store::check_modes(&mut r, home);
     store::check_passphrase(&mut r, home);
     session::check_codex(&mut r, home, project_dir);
-    session::check_harness(&mut r);
+    let claude_answers = session::check_harness(&mut r);
     session::check_process_table_in(&mut r, ps_candidates);
     hooks::check_hooks(&mut r, project_dir, home, exe);
     if this_machine {
         session::check_session(&mut r);
         session::check_registry(&mut r);
+        // `claude` is asked about its MCP entry only when it answered the version probe (a stuck one is left alone)
+        if claude_answers {
+            channel::check_channel(&mut r, channel::find_claude().as_deref());
+        }
     }
     Ok(r.print(out)? == 0)
 }

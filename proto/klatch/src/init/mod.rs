@@ -52,6 +52,8 @@ pub struct Options {
     pub uninstall: bool,
     /// Install into Codex's hooks.json instead of Claude Code's settings (#782).
     pub codex: bool,
+    /// Register the klatch channel MCP server with Claude Code (#2784): `--channel[=SCOPE]`.
+    pub channel: Option<channel::Request>,
 }
 
 /// Where `init` reads answers from and writes its questions and results to.
@@ -84,6 +86,8 @@ struct Choices {
     pre_edit_warn: Switch,
     pre_edit_claims: Switch,
     ensure: Ensure,
+    /// The seat name the project settings carry as `env.KLATCH_NAME` (#2784), when `--channel` is on.
+    channel_name: Option<String>,
 }
 
 /// A settings file and what it would become.
@@ -207,6 +211,7 @@ impl Io<'_> {
             pre_edit_warn: options.pre_edit_warn,
             pre_edit_claims: options.pre_edit_claims,
             ensure: options.ensure_receivers.clone(),
+            channel_name: None,
         })
     }
 }
@@ -273,6 +278,13 @@ fn plan(label: &'static str, path: PathBuf, bin: &str, choices: &Choices) -> any
     set_pre_edit_warn(&mut merged, bin, choices.pre_edit_warn).map_err(refuse)?;
     set_pre_edit_claims(&mut merged, bin, choices.pre_edit_claims).map_err(refuse)?;
     set_ensure_receivers(&mut merged, bin, &choices.ensure).map_err(refuse)?;
+    if let Some(name) = choices
+        .channel_name
+        .as_deref()
+        .filter(|_| label == "project")
+    {
+        channel::set_env_name(&mut merged, name).map_err(refuse)?;
+    }
     Ok(Plan {
         label,
         path,
@@ -508,13 +520,28 @@ pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()
         .ensure
         .resolved(places.project_dir, places.bin)
         .map_err(|e| anyhow::anyhow!("--ensure-receivers: {e}; nothing was written"))?;
+    let channel = options
+        .channel
+        .as_ref()
+        .map(|req| channel::resolve(req, io, options, places))
+        .transpose()?;
+    choices.channel_name = channel.as_ref().map(|c| c.name.clone());
     // Read and merge everything first: a file that cannot be read stops the whole run before anything is written.
-    let plans = targets(choices.scope, places)?
+    let mut plans = targets(choices.scope, places)?
         .into_iter()
         .map(|(label, path)| plan(label, path, bin, &choices))
         .collect::<anyhow::Result<Vec<_>>>()?;
+    if let Some(name) = &choices.channel_name
+        && choices.scope == Scope::User
+    {
+        // hooks go to the user file only; the seat name still belongs to this project
+        plans.push(channel::env_only_plan(places, name)?);
+    }
     for plan in plans {
         apply(plan, options.yes, io)?;
+    }
+    if let Some(resolved) = &channel {
+        channel::register(resolved, options.yes, io)?;
     }
     write!(
         io.out,
@@ -538,6 +565,9 @@ pub(crate) fn next_steps(klatch_home: Option<&std::ffi::OsStr>, home: Option<&Pa
 }
 
 mod atomic;
+pub mod channel;
+#[cfg(test)]
+mod channel_tests;
 mod diff;
 mod ensure;
 mod flags;
