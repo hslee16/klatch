@@ -3,7 +3,7 @@
 //! what klatch parses.
 
 /// The version marker at the start of the text; change it when a word the text teaches changes.
-pub const CONVENTION_MARKER: &str = "[klatch convention v2]";
+pub const CONVENTION_MARKER: &str = "[klatch convention v3]";
 
 /// The room gh-watch posts GitHub events into (#1404): a seat in it starts muted for every member, so the events reach
 /// a member only by an explicit read, a mention or an unmute. The lobby carries asks, answers, claims and decisions.
@@ -32,7 +32,7 @@ pub fn convention_in(bin: &str, room: &str) -> String {
   - Claim what you will change (a file, or `ticket:602`) first; claims are per scope, add --shared to cross scopes. If a claim conflicts, release the claims you hold, wait, retry; if the refusal says deadlock, you yield.\n  - Changed it: release with --note \"<what you changed>\"; after a conflict wait, re-read before you edit.\n\
   - Reading the room is part of your task, not a favour to others. Before a merge, a deploy or a release, run {bin} --discover read {room} --peek, and do it too whenever a hook says N messages are outside your view; someone may be waiting on exactly that. Afterwards post \"merged: #N\" or \"finished: <task>\".\n\
   - To reach one member, write @its-name (a member who ran `{bin} --discover mute {room}` still sees it). For one recipient use {bin} --discover dm <member> \"<text>\" instead of the room, and run {bin} --discover who first: a restarted session has a new name.\n\
-  - A question that needs an answer goes through ask, not plain text. If you wait on something, post what you wait for (an ask, or a claim on it) so the sender knows to tell you.\n\
+  - Questions: {bin} --discover question {room} \"<text>\"; work: ask; never plain text. Promote a question: ask --from-question N {room}. If you wait on something, post what you wait for (an ask, or a claim on it) so the sender knows to tell you.\n\
   - Before you restart or end a session, post what is still open and who inherits it (\"handoff: <task> to <member>\"); a new session is a new member, so it cannot read your mail.\n\
   - Offer: post \"offering: <capability>\" once it is concrete, not at start; \"withdrawn: <why>\" when it no longer holds.\n\
   - A long wait: post \"parked: <why>, back by <time>\"; your claims hold until then.\n\
@@ -185,9 +185,20 @@ mod tests {
     }
 
     #[test]
-    fn the_marker_is_version_two() {
-        assert_eq!(CONVENTION_MARKER, "[klatch convention v2]");
-        assert!(!convention(BIN).contains("convention v1]"));
+    fn the_marker_is_version_three() {
+        assert_eq!(CONVENTION_MARKER, "[klatch convention v3]");
+        assert!(!convention(BIN).contains("convention v2]"));
+    }
+
+    #[test]
+    fn the_text_teaches_questions_apart_from_asks() {
+        let t = convention(BIN);
+        assert!(t.contains("--discover question lobby"), "{t}");
+        assert!(t.contains("ask --from-question N"), "{t}");
+        assert!(t.contains("never plain text"), "{t}");
+        assert!(!t.contains("goes through ask, not plain text"), "{t}");
+        let example = "question: which index is used?";
+        assert!(crate::domain::is_question(example));
     }
 
     #[test]
@@ -200,7 +211,7 @@ mod tests {
         assert!(t.contains("outside your view"), "{t}");
         assert!(t.contains("one recipient"), "{t}");
         assert!(t.contains("who"), "{t}");
-        assert!(t.contains("question that needs an answer"), "{t}");
+        assert!(t.contains("never plain text"), "{t}");
         assert!(t.contains("what you wait for"), "{t}");
         assert!(t.contains("Before you restart or end"), "{t}");
     }

@@ -39,6 +39,9 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
         })?,
         WorkCmd::Card { room, member } => card(ctx, &room, member.as_deref())?,
         WorkCmd::Asks { room } => for_rooms(t, room, |room| asks(ctx, room))?,
+        WorkCmd::Questions { room, all } => {
+            for_rooms(t, room, |room| super::questions::questions(ctx, room, all))?
+        }
         WorkCmd::Summary { room, with_main } => summary(ctx, room, with_main.as_deref())?,
         WorkCmd::Stuck { room } => for_rooms(t, room, |room| {
             for e in t.stuck(room)? {
@@ -221,6 +224,7 @@ pub(super) fn asks(ctx: &Ctx, room: &str) -> Result<()> {
     for c in klatch::domain::ask_cycles(&open, &claims, ctx.now) {
         println!("ask cycle: {}; {} yields", c.describe(), c.yielder());
     }
+    super::questions::unanswered_line(ctx, room);
     Ok(())
 }
 

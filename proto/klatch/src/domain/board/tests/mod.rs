@@ -70,6 +70,7 @@ fn claimed(ask: OpenAsk) -> OpenAsk {
 fn sample() -> Board {
     Board {
         room: "lobby".into(),
+        questions: Vec::new(),
         asks: vec![
             ask(1, ("api-1", "seeking: slugify"), 90),
             claimed(ask(2, ("docs-1", "seeking: the api"), 80)),

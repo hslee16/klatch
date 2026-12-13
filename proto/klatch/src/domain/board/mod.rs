@@ -6,6 +6,8 @@
 mod asks;
 mod members;
 mod offers;
+mod questions;
+pub use questions::line as question_line;
 mod prs;
 mod queue;
 mod tasks;
@@ -37,6 +39,8 @@ impl Now {
 pub struct Board {
     pub room: String,
     pub asks: Vec<OpenAsk>,
+    /// Open questions (#2767), unanswered ones first when drawn; never counted as open asks.
+    pub questions: Vec<crate::domain::OpenQuestion>,
     pub offers: Vec<Offer>,
     pub members: Vec<BoardMember>,
     /// Members not seen for over `MEMBER_ACTIVE_SECS`, counted instead of listed.
@@ -83,6 +87,7 @@ type Render = fn(&Board, Now, &mut String);
 /// (`gateway/gateway/board/mod.rs`).
 const SECTIONS: &[Render] = &[
     asks::render,
+    questions::render,
     offers::render,
     tasks::render,
     prs::render,

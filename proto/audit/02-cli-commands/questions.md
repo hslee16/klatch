@@ -1,0 +1,1 @@
+| `questions` | `open_questions` | GUARDED read like `open_asks`: a room above the caller's clearance refuses it (`zero_trust` classifies `open_questions`); it prints the questions of one room as one line each, flattened and clipped, and posts or changes nothing. Proof: `tests/question.rs` (#2767) |

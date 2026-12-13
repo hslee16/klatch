@@ -27,6 +27,8 @@ mod error;
 mod evidence;
 mod feed_fold;
 mod mention_notes;
+mod question_hint;
+mod questions;
 mod wake_why;
 pub use feed_fold::{
     FEED_MARK, FEED_SENDER, FEED_TITLE, FeedFact, fed_words, feed_fact, interleave,
@@ -108,7 +110,7 @@ pub use board::{
     BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS,
     MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, STATUS_PREFIX, WITHDRAW_PREFIX,
     ask_reach_note, current_offers, dm_wake_note, is_offer, is_quiet, nudge_skipped_note,
-    render_board, render_who, short_dir_name, statuses,
+    question_line, render_board, render_who, short_dir_name, statuses,
 };
 pub use briefing::{
     BRIEFING_MAX_BYTES, BRIEFING_RECENT_MESSAGES, BriefingInput, Standing, StartSource, headline,
@@ -125,6 +127,14 @@ pub use machine_status::{
 pub use parked::{PARKED_DEFAULT_SECS, PARKED_MAX_SECS, PARKED_PREFIX, Parked, parse_parked};
 pub use pr_lifecycle::{
     MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, is_merged_note, last_opened, open_prs,
+};
+pub use question_hint::{
+    HINT_QUIET_SECS, PostHint, classify as classify_post, hint_note, post_hint,
+};
+pub use questions::{
+    OpenQuestion, QUESTION_OPEN_SECS, QUESTION_PREFIX, QUESTION_QUIET_SECS, QUESTION_WORDS,
+    QuestionText, is_question, open_questions, parse_question, promoted_from, question_body,
+    valid_topic,
 };
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,

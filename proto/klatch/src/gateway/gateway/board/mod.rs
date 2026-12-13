@@ -40,6 +40,7 @@ impl<S: Store> Gateway<S> {
             merge_holder,
             halt,
             asks: self.store.open_asks(room, now)?,
+            questions: self.store.open_questions(room, now, false)?,
             offers: self.board_offers(&messages, now, &roster),
             members: roster.members,
             stale_members: roster.stale,

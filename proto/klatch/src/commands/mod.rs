@@ -17,6 +17,7 @@ mod messaging;
 mod never_read;
 mod passive;
 mod pre_edit;
+mod questions;
 mod stop_warn;
 mod summary_main;
 mod tool_input;
