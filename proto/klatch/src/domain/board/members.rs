@@ -9,7 +9,8 @@ use crate::domain::{
     last_seen_phrase,
 };
 
-/// A member not seen for this long is counted on the board, not listed.
+/// A member not seen for this long is counted on the board, not listed (a member with a machine status gets
+/// `MEMBER_RETENTION_SECS` instead, #2770).
 pub const MEMBER_ACTIVE_SECS: i64 = 600;
 /// Members not seen for this long are removed when a session starts (their messages stay).
 pub const MEMBER_RETENTION_SECS: i64 = 86_400;
@@ -113,9 +114,23 @@ fn harness_text(harness: Option<&str>) -> Option<String> {
     (!shown.is_empty()).then_some(shown)
 }
 
-/// Not seen for over `MEMBER_ACTIVE_SECS` and not holding a park.
+/// Not seen for over the member's window and not holding a park. The window is `MEMBER_ACTIVE_SECS`, except for a
+/// member whose status is a machine one (`working (auto)`, `idle (auto)`, `parked (auto)`, #1403): it stopped firing
+/// hooks because its turn ended, not because it left, so it stays listed until `MEMBER_RETENTION_SECS`, the point
+/// where the session-start housekeeping removes it (#2770). `done session ended` is not one of them.
 fn is_stale(m: &MemberInfo, now: Now) -> bool {
-    now.0 - m.last_seen > MEMBER_ACTIVE_SECS && !holds_park(m.parked.as_ref(), now)
+    is_quiet(m.status.as_deref(), m.last_seen, now.0) && !holds_park(m.parked.as_ref(), now)
+}
+
+/// Whether a member last seen at `last_seen` with `status` has been silent past its window (see `is_stale`); a
+/// parked member is the caller's to except.
+pub fn is_quiet(status: Option<&str>, last_seen: i64, now: i64) -> bool {
+    let window = if status.is_some_and(crate::domain::is_machine_status) {
+        MEMBER_RETENTION_SECS
+    } else {
+        MEMBER_ACTIVE_SECS
+    };
+    now - last_seen > window
 }
 
 /// One member's `who` line, without the trailing newline.
