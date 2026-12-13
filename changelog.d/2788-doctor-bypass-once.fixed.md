@@ -1,0 +1,1 @@
+- `klatch doctor` warns once about members in bypassPermissions, naming the count and the live members, instead of once per member, and no longer checks members whose last hook input is over an hour old (it counts them in one line), so the list does not grow by one with every restart (#2788).
