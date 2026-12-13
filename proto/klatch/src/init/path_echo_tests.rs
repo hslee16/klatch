@@ -24,6 +24,7 @@ fn options(yes: bool) -> Options {
         ensure_receivers: Ensure::Keep,
         uninstall: false,
         codex: false,
+        channel: None,
     }
 }
 

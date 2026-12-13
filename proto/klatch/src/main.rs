@@ -252,6 +252,18 @@ enum Cmd {
         /// Remove the ensure-receivers hooks
         #[arg(long)]
         no_ensure_receivers: bool,
+        /// Register the klatch channel MCP server with Claude Code (off by default; #2784). Shows the exact
+        /// `claude mcp add` command and runs it through the claude CLI only after a yes; it never edits Claude Code's
+        /// own files. SCOPE is local, project or user (asked on a terminal when not given). Also sets env.KLATCH_NAME
+        /// in this project's settings, so the hooks and the channel are one member. Needs a terminal or a SCOPE
+        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, value_name = "SCOPE", conflicts_with = "uninstall")]
+        channel: Option<Option<init::channel::McpScope>>,
+        /// The seat name of the channel member (default: this directory's name made safe)
+        #[arg(long, value_name = "NAME", requires = "channel")]
+        name: Option<String>,
+        /// Only print the `claude mcp add` command; never run claude
+        #[arg(long, requires = "channel")]
+        print: bool,
         /// Remove every hook klatch installed (and nothing else) from the settings of --scope; keeps your rooms
         /// and keys
         #[arg(
@@ -539,6 +551,9 @@ fn run_cli(cli: Cli) -> Result<()> {
             ensure_receivers,
             ensure_arg,
             no_ensure_receivers,
+            channel,
+            name,
+            print,
             uninstall,
         } => run_init(&init::Options {
             scope,
@@ -561,6 +576,14 @@ fn run_cli(cli: Cli) -> Result<()> {
             ),
             uninstall,
             codex: cli.who.codex,
+            channel: channel.map(|scope| init::channel::Request {
+                scope,
+                name,
+                print,
+                interactive: std::io::IsTerminal::is_terminal(&std::io::stdin()),
+                claude: init::channel::find_on_path("claude", std::env::var_os("PATH").as_deref()),
+                klatch_home: std::env::var_os("KLATCH_HOME").map(PathBuf::from),
+            }),
         }),
         Cmd::Consent {
             name,

@@ -24,6 +24,10 @@ Build it (`cargo build -p klatch-server` in `proto/`) and add it to `.mcp.json`,
 }
 ```
 
+Registering the entry: `klatch init --channel[=local|project|user] [--name NAME] [--print]` shows the exact `claude mcp add --scope SCOPE --transport stdio klatch -e KLATCH_HOME=... -e KLATCH_NAME=NAME -- klatch-server channel` command and runs it through the `claude` CLI only after a yes (`--print`, or no `claude` on PATH, only prints; klatch never edits `~/.claude.json`). The entry must carry `KLATCH_NAME` (a server without it exits at once and Claude Code only shows `Failed to connect`, visible in `claude mcp list`); init also sets `env.KLATCH_NAME` in the project's `.claude/settings.local.json` so the hooks and the channel are one member. `klatch-server channel --check` validates the name and the store, prints one line and exits 0 or 1; `klatch doctor` runs it for a registered entry. The wake hook is not turned off by the channel: both share one wake cursor, so a message is announced once.
+
+Requirements: a claude.ai or Console login, feature-flag fetching on (`DO_NOT_TRACK=1` turns channels off), an interactive session (ignored under `-p`), and the development flag at every launch: `DO_NOT_TRACK=0 claude --dangerously-load-development-channels server:klatch`.
+
 Start an interactive Claude Code session with the development flag (channels are a research preview; a custom channel
 loads only this way, and only in an interactive session):
 

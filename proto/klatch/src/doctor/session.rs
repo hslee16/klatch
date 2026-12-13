@@ -24,10 +24,11 @@ pub(super) fn check_codex(r: &mut Report, home: Option<&Path>, project_dir: &Pat
 /// The harness probe (#482): what `claude --version` says about the features that depend on the harness version.
 /// A version below the floor is a warning (the wake watcher is off, the rest works); no `claude` on the path is a plain
 /// ok line; an answer that is no version is a warning that turns nothing off.
-pub(super) fn check_harness(r: &mut Report) {
+pub(super) fn check_harness(r: &mut Report) -> bool {
     use klatch::harness::{ClaudeProbe, Support, probe_claude, wake_support_of};
     let probe = probe_claude();
     let support = wake_support_of(&probe);
+    let answered = matches!(probe, ClaudeProbe::Answered(_));
     match (&support, &probe) {
         (Support::Supported(_), _) => {
             r.add(Status::Ok, format!("harness: {}", support.say()), None)
@@ -56,7 +57,8 @@ pub(super) fn check_harness(r: &mut Report) {
             format!("harness: {}", support.say()),
             Some("run `claude --version` yourself; klatch reads the first x.y.z in its answer"),
         ),
-    }
+    };
+    answered
 }
 
 /// The process table (#1629): where no `ps` is at a fixed place (NixOS, Guix) every identity check fails closed, and this
