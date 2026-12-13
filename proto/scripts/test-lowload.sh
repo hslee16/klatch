@@ -113,6 +113,17 @@ if grep -q "stale" <<< "$out" && grep -Eq "pid $dead" <<< "$out"; then ok "a loc
 # a lock with no pid file that is older than a few seconds is stale too; a fresh one is not
 rm -rf "$work/lock.d"; mkdir "$work/lock.d"; touch -t 200001010000 "$work/lock.d"
 if KLATCH_HEAVY_WAIT_SECS=5 sub 'lowload_lock_acquire x' > /dev/null 2>&1; then ok "an old lock directory with no pid file is taken over"; else bad "old pidless lock not taken"; fi
+# GNU stat (Linux): `stat -f %m DIR` is the filesystem form (prints text, exits 1) and only `stat -c %Y` gives the mtime. A fake
+# stat on the PATH behaves that way, so the age is read right on a machine whose stat is BSD too (#2747).
+mkdir -p "$work/gnubin"
+cat > "$work/gnubin/stat" <<'GNU'
+#!/bin/sh
+[ "$1" = -c ] && { [ "$2" = %Y ] && echo 946684800 && exit 0; exit 1; }
+echo "  File: \"$3\""; echo "    ID: 0 Namelen: 255 Type: ext2/ext3"; exit 1
+GNU
+chmod +x "$work/gnubin/stat"
+rm -rf "$work/lock.d"; mkdir "$work/lock.d"
+if PATH="$work/gnubin:$PATH" KLATCH_HEAVY_WAIT_SECS=5 sub 'lowload_lock_acquire x' > /dev/null 2>&1; then ok "an old pidless lock is taken over with a GNU stat"; else bad "old pidless lock not taken with a GNU stat"; fi
 rm -rf "$work/lock.d"; mkdir "$work/lock.d"
 if KLATCH_HEAVY_WAIT_SECS=1 KLATCH_HEAVY_POLL_SECS=0.2 sub 'lowload_lock_acquire x' > /dev/null 2>&1; then bad "a lock directory that was just made was taken over"; else ok "a lock directory that was just made, with no pid file yet, counts as held"; fi
 rm -rf "$work/lock.d"
@@ -185,7 +196,11 @@ got="$(bash -c 'source "$1"; lowload_loadavg' _ "$lib")"
 if grep -Eq '^[0-9]+(\.[0-9]+)?$' <<< "$got"; then ok "the real load average source gives a number ($got)"; else bad "loadavg: [$got]"; fi
 
 # CI runs cargo directly, never the gate or this helper
-if ! grep -rEq 'lowload|scripts/gate' "$here/../../.github/workflows"; then ok "no CI workflow uses the helper or the gate, so CI is unchanged"; else bad "a workflow references lowload or the gate"; fi
+# The one exception is the nightly gate on main (#2747): a scheduled run, never a pull request trigger, at full speed. Any other
+# workflow that names the helper or the gate still fails here.
+others="$(grep -rEl 'lowload|scripts/gate' "$here/../../.github/workflows" | grep -v '/nightly-gate\.yml$' || true)"
+if [ -z "$others" ]; then ok "no CI workflow but the nightly gate uses the helper or the gate, so CI is unchanged"; else bad "a workflow other than nightly-gate.yml references lowload or the gate"; fi
+if ! grep -Eq '^[[:space:]]*pull_request' "$here/../../.github/workflows/nightly-gate.yml"; then ok "the nightly gate does not run on pull requests"; else bad "nightly-gate.yml has a pull_request trigger"; fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all lowload tests passed"; else echo "$fails lowload test(s) failed"; exit 1; fi

@@ -1,0 +1,1 @@
+- The heavy-run lock treated an old lock directory with no pid file as held on Linux (`stat -f %m` is the filesystem form in GNU stat), which failed `test-lowload.sh` in the nightly gate; it now reads the age with `stat -c %Y` first. The lowload test allows exactly `nightly-gate.yml` to name the gate (#2747).
