@@ -1,0 +1,1 @@
+- A `finished:` line whose text does not match the title of the sender's `working:` task now ends the task when the sender has exactly one open task, so a long `working:` title no longer leaves a stale task on the board (#2795).
