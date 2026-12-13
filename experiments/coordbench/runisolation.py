@@ -13,6 +13,7 @@ import os
 import shutil
 import stat
 
+import configaudit
 import isolation
 import messaging
 from runenv import EXCLUDE, append_exclude, sha256_file
@@ -258,6 +259,7 @@ class IsolationSupport:
         mv = messaging.judge(self.arm, sessions, alive)
         if mv:
             mv["config_dir_entries"] = self.config_dir_entries()
+            mv["config_audit"] = configaudit.audit(self.shared_config(), dict(self.agent_dirs))  # #1545: roots are the agents' clone and HOME parents
         self.rec["messaging_verified"] = mv
         if mv and mv["status"] == "failed":
             self.rec["valid"] = False

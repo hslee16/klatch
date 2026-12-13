@@ -330,6 +330,14 @@ class EndToEnd(Harness):
         self.assertEqual(left, {"count": 2, "files": [{"path": "sessions/a.json", "bytes": 2, "sha256": digest},
                                                       {"path": "sessions/b.json", "bytes": 2, "sha256": digest}]})
 
+    def test_the_record_carries_the_config_audit(self):
+        """#1545: the audit runs at the end of every B1 run; session files in the shared directory are not housekeeping."""
+        rec = self.go(ProbeDriver())
+        audit = rec["messaging_verified"]["config_audit"]
+        self.assertEqual(audit["h3_side_channel"]["written_count"], 2)
+        self.assertEqual([x["path"] for x in audit["h3_side_channel"]["unexpected"]], ["sessions/a.json", "sessions/b.json"])
+        self.assertEqual(audit["h1_clone_paths"]["leaks"], [])
+
     def test_a_b1_run_with_an_agent_that_lacks_a_messaging_tool_is_invalid_with_the_reason(self):
         rec = self.go(ProbeDriver(tools_of={"b": ["Bash", "Edit", "SendMessage"]}))
         self.assertFalse(rec["valid"])
