@@ -29,6 +29,7 @@ mod review;
 mod rows;
 mod schema;
 mod seal;
+mod seats;
 mod stats;
 mod tasks;
 pub use archive::{

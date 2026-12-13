@@ -52,6 +52,7 @@ mod refusal_bound;
 mod review;
 mod runs;
 mod schema_equality;
+mod seats;
 mod shown;
 mod stats;
 mod stats_ask_close;

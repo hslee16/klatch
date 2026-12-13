@@ -65,6 +65,11 @@ fn a_changed_cycle_is_said_again_and_a_session_start_says_it_again() {
     let changed = hook(&h, "alice");
     assert!(changed.contains("ask cycle"), "{changed}");
     assert!(!hook(&h, "alice").contains("ask cycle"));
+    // the name is a seat now (#2771): session s2 takes it over, as a restart under the same name does
+    h.ok(
+        "alice",
+        &["seat", "claim", "alice", "--takeover", "--session", "s2"],
+    );
     let o = hook_as_session(
         &h,
         Some("alice"),

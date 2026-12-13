@@ -1,0 +1,228 @@
+//! The seat model (#2771): a seat is a durable name that a session holds. This is the pure part: the record of a seat
+//! and the rule that settles a claim on it. The store keeps the record; no I/O here.
+
+/// How long a holder that has not been heard from still counts as alive (the lease of a harness with no process
+/// evidence): past it a holder is dead and a plain claim displaces it. Inside it a plain claim is refused.
+pub const SEAT_LEASE_SECS: i64 = 120;
+
+/// The kind of a seat. Only `persistent` is created by this slice; the others are stored words for later.
+pub const KIND_PERSISTENT: &str = "persistent";
+/// Who may take a held seat over: the same local user (the default), or only a session that presents the seat's credential.
+pub const POLICY_SAME_USER: &str = "same-user";
+pub const POLICY_CREDENTIAL: &str = "credential";
+
+/// One seat as the store keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeatRecord {
+    pub name: String,
+    pub kind: String,
+    /// The session that holds the seat; empty when it is unheld.
+    pub holder: String,
+    /// Starts at 1 and goes up by one at every change of holder.
+    pub epoch: i64,
+    pub takeover_policy: String,
+    pub created: i64,
+    /// When the holder was last heard from.
+    pub seen: i64,
+}
+
+/// How a session asks for a seat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimMode {
+    /// A typed name at a hook: it takes a free or dead seat and is refused a live one.
+    Implicit,
+    /// `klatch seat claim NAME`: the same, said out loud.
+    Explicit,
+    /// `klatch seat claim NAME --takeover`: it displaces a live holder when the seat's policy allows it.
+    Takeover,
+}
+
+/// What a claim asks of the rule: who, how, and whether the caller proved the seat's credential.
+#[derive(Debug, Clone, Copy)]
+pub struct SeatClaim<'a> {
+    pub name: &'a str,
+    pub session: &'a str,
+    pub mode: ClaimMode,
+    pub proves_credential: bool,
+    /// The session has acted under this name before (a hook of it ran), so a refusal is the loss of a seat it had
+    /// (`seat-superseded`) and not a newcomer finding the name held (`seat-held`).
+    pub was_here: bool,
+}
+
+/// What a claim came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SeatOutcome {
+    /// The seat did not exist; the session holds it at epoch 1.
+    Created { epoch: i64 },
+    /// The session already held it.
+    Held { epoch: i64 },
+    /// The session took it from `previous` (empty when it was unheld) and the epoch went up.
+    Taken { epoch: i64, previous: String },
+    /// The claim was refused under `rule`; `holder` and `seen_ago` say who has it.
+    Refused {
+        rule: &'static str,
+        holder: String,
+        seen_ago: i64,
+    },
+}
+
+/// The refusal of a write by a session that no longer holds its seat.
+pub const RULE_SUPERSEDED: &str = "seat-superseded";
+/// The refusal of a claim on a seat a live session holds.
+pub const RULE_HELD: &str = "seat-held";
+/// The refusal of a claim on a credentialed seat by a caller without its credential.
+pub const RULE_CREDENTIAL: &str = "seat-credential";
+
+/// Whether the holder of `seat` is alive at `now`.
+pub fn holder_alive(seat: &SeatRecord, now: i64) -> bool {
+    !seat.holder.is_empty() && now - seat.seen < SEAT_LEASE_SECS
+}
+
+/// What a claim comes to against the seat as it is now (`None`: no such seat). The store applies the answer.
+pub fn settle(seat: Option<&SeatRecord>, claim: &SeatClaim, now: i64) -> SeatOutcome {
+    let Some(seat) = seat else {
+        return SeatOutcome::Created { epoch: 1 };
+    };
+    if seat.holder == claim.session {
+        return SeatOutcome::Held { epoch: seat.epoch };
+    }
+    let refused = |rule| SeatOutcome::Refused {
+        rule,
+        holder: seat.holder.clone(),
+        seen_ago: (now - seat.seen).max(0),
+    };
+    if seat.takeover_policy == POLICY_CREDENTIAL && !claim.proves_credential {
+        return refused(RULE_CREDENTIAL);
+    }
+    if holder_alive(seat, now) && claim.mode != ClaimMode::Takeover {
+        return refused(if claim.was_here {
+            RULE_SUPERSEDED
+        } else {
+            RULE_HELD
+        });
+    }
+    SeatOutcome::Taken {
+        epoch: seat.epoch + 1,
+        previous: seat.holder.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seat(holder: &str, seen: i64, policy: &str) -> SeatRecord {
+        SeatRecord {
+            name: "landing".into(),
+            kind: KIND_PERSISTENT.into(),
+            holder: holder.into(),
+            epoch: 3,
+            takeover_policy: policy.into(),
+            created: 0,
+            seen,
+        }
+    }
+
+    fn claim(session: &str, mode: ClaimMode, cred: bool) -> SeatClaim<'_> {
+        SeatClaim {
+            name: "landing",
+            session,
+            mode,
+            proves_credential: cred,
+            was_here: false,
+        }
+    }
+
+    #[test]
+    fn a_free_name_is_created_at_epoch_one() {
+        let c = claim("s1", ClaimMode::Implicit, false);
+        assert_eq!(settle(None, &c, 10), SeatOutcome::Created { epoch: 1 });
+    }
+
+    #[test]
+    fn the_holder_claiming_again_changes_nothing() {
+        let s = seat("s1", 5, POLICY_SAME_USER);
+        let c = claim("s1", ClaimMode::Implicit, false);
+        assert_eq!(settle(Some(&s), &c, 6), SeatOutcome::Held { epoch: 3 });
+    }
+
+    #[test]
+    fn a_live_holder_refuses_a_plain_claim_and_is_named() {
+        let s = seat("s1", 100, POLICY_SAME_USER);
+        let c = claim("s2", ClaimMode::Explicit, false);
+        assert_eq!(
+            settle(Some(&s), &c, 140),
+            SeatOutcome::Refused {
+                rule: RULE_HELD,
+                holder: "s1".into(),
+                seen_ago: 40
+            }
+        );
+    }
+
+    #[test]
+    fn a_dead_or_absent_holder_is_displaced_and_the_epoch_goes_up() {
+        let dead = seat("s1", 0, POLICY_SAME_USER);
+        let c = claim("s2", ClaimMode::Implicit, false);
+        let want = SeatOutcome::Taken {
+            epoch: 4,
+            previous: "s1".into(),
+        };
+        assert_eq!(settle(Some(&dead), &c, SEAT_LEASE_SECS), want);
+        let unheld = seat("", 0, POLICY_SAME_USER);
+        assert_eq!(
+            settle(Some(&unheld), &c, 1),
+            SeatOutcome::Taken {
+                epoch: 4,
+                previous: String::new()
+            }
+        );
+    }
+
+    #[test]
+    fn a_session_that_was_here_and_lost_the_seat_is_superseded_not_refused_as_a_newcomer() {
+        let s = seat("s1", 100, POLICY_SAME_USER);
+        let c = SeatClaim {
+            was_here: true,
+            ..claim("s2", ClaimMode::Implicit, false)
+        };
+        assert!(matches!(
+            settle(Some(&s), &c, 101),
+            SeatOutcome::Refused {
+                rule: RULE_SUPERSEDED,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn takeover_displaces_a_live_holder() {
+        let s = seat("s1", 100, POLICY_SAME_USER);
+        let c = claim("s2", ClaimMode::Takeover, false);
+        assert_eq!(
+            settle(Some(&s), &c, 101),
+            SeatOutcome::Taken {
+                epoch: 4,
+                previous: "s1".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_credentialed_seat_needs_its_credential_even_when_unheld() {
+        let s = seat("", 0, POLICY_CREDENTIAL);
+        let no = claim("s2", ClaimMode::Takeover, false);
+        assert!(matches!(
+            settle(Some(&s), &no, 1),
+            SeatOutcome::Refused {
+                rule: RULE_CREDENTIAL,
+                ..
+            }
+        ));
+        let yes = claim("s2", ClaimMode::Takeover, true);
+        assert!(matches!(
+            settle(Some(&s), &yes, 1),
+            SeatOutcome::Taken { epoch: 4, .. }
+        ));
+    }
+}

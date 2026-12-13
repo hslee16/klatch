@@ -45,6 +45,7 @@ mod merge_claim;
 mod passive_claim;
 pub(crate) mod pre_edit;
 mod priority;
+mod seat;
 mod session_budget;
 pub use merge_claim::{MERGE_CLAIM, MERGE_CLAIM_MAX_SECS, MERGE_PARK_MAX_SECS, is_merge_claim};
 pub use passive_claim::{
@@ -125,6 +126,10 @@ pub use machine_status::{
 pub use parked::{PARKED_DEFAULT_SECS, PARKED_MAX_SECS, PARKED_PREFIX, Parked, parse_parked};
 pub use pr_lifecycle::{
     MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, is_merged_note, last_opened, open_prs,
+};
+pub use seat::{
+    ClaimMode, KIND_PERSISTENT, POLICY_CREDENTIAL, POLICY_SAME_USER, RULE_CREDENTIAL, RULE_HELD,
+    RULE_SUPERSEDED, SEAT_LEASE_SECS, SeatClaim, SeatOutcome, SeatRecord, holder_alive, settle,
 };
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,

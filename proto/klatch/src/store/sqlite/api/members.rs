@@ -3,12 +3,34 @@
 use super::super::machine_checkpoint::{CheckpointWrite, StatusWrite};
 use super::super::{SqliteStore, be};
 use crate::domain::{HookRun, MemberAttrs, MemberInfo, Parked, Result};
+use crate::domain::{SeatClaim, SeatOutcome, SeatRecord};
 use crate::store::MemberStore;
 use crate::store::NoteKind;
 use crate::store::{HookEvent, Seat};
 use rusqlite::params;
 
 impl MemberStore for SqliteStore {
+    fn seat_record(&self, name: &str) -> Result<Option<SeatRecord>> {
+        self.do_seat(name)
+    }
+
+    fn claim_seat(&self, claim: &SeatClaim, now: i64) -> Result<SeatOutcome> {
+        self.do_claim_seat(claim, now)
+    }
+
+    fn seat_superseded_by(
+        &self,
+        name: &str,
+        session: &str,
+        now: i64,
+    ) -> Result<Option<SeatRecord>> {
+        self.do_seat_superseded_by(name, session, now)
+    }
+
+    fn release_seat(&self, name: &str, session: &str, now: i64) -> Result<bool> {
+        self.do_release_seat(name, session, now)
+    }
+
     fn note_session(&self, session_id: &str, member: &str, now: i64) -> Result<()> {
         #[cfg(test)]
         {
