@@ -101,6 +101,16 @@ pub fn render_board(board: &Board, now: i64) -> String {
     render_board_within(board, now, crate::domain::budget::BOARD_MAX_BYTES)
 }
 
+/// The board as `render_board` draws it, with every pull request listed, also the ones whose claimed merge it
+/// would count in one line (#2845): what `board --all` shows.
+pub fn render_board_all(board: &Board, now: i64) -> String {
+    let mut all = board.clone();
+    for pr in &mut all.prs {
+        pr.merged_claim_ts = None;
+    }
+    render_board(&all, now)
+}
+
 /// The board text cut to at most `cap` bytes (#1162). The cut drops entry lines (the indented ones) from the end and
 /// keeps every header line, so each section is still named; a last line counts the entries left out and says nothing
 /// else about them. Headers and that line are kept even when they alone exceed a tiny `cap`.

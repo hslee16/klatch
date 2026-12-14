@@ -34,7 +34,12 @@ pub struct OpenPr {
     pub holder: Option<String>,
     /// The member who said `merged: #N` without being one that confirms it (#2034); the PR stays open meanwhile.
     pub merged_claim: Option<String>,
+    /// When that claim was made (#2845); the board collapses the PR once it is older than `MERGED_COLLAPSE_SECS`.
+    pub merged_claim_ts: Option<i64>,
 }
+
+/// How long a PR whose merge was only claimed keeps its own line on the board (#2845); after it the board counts it.
+pub const MERGED_COLLAPSE_SECS: i64 = 24 * 3600;
 
 impl OpenPr {
     /// A PR said to be open by `opener` at `ts`, held by nobody yet.
@@ -46,7 +51,14 @@ impl OpenPr {
             ts,
             holder: None,
             merged_claim: None,
+            merged_claim_ts: None,
         }
+    }
+
+    /// Whether the board counts this PR instead of listing it: its merge was claimed over a day ago (#2845).
+    pub fn collapsed(&self, now: i64) -> bool {
+        self.merged_claim_ts
+            .is_some_and(|ts| crate::domain::secs_between(now, ts) > MERGED_COLLAPSE_SECS)
     }
 
     /// The claim path that holds this PR.
@@ -132,8 +144,11 @@ pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&Message) -> bool) -> Ve
         } else if let Some((number, _)) = m.body.strip_prefix(MERGED_PREFIX).and_then(number_of) {
             if confirms(m) {
                 prs.retain(|p| p.number != number);
-            } else if let Some(p) = prs.iter_mut().find(|p| p.number == number) {
-                p.merged_claim.get_or_insert_with(|| m.sender.clone());
+            } else if let Some(p) = prs.iter_mut().find(|p| p.number == number)
+                && p.merged_claim.is_none()
+            {
+                p.merged_claim = Some(m.sender.clone());
+                p.merged_claim_ts = Some(m.ts);
             }
         }
     }

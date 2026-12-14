@@ -79,6 +79,7 @@ fn board() -> Board {
                 ts: NOW - 60,
                 holder: Some("alice".into()),
                 merged_claim: None,
+                merged_claim_ts: None,
             },
             OpenPr {
                 number: 8,
@@ -87,6 +88,7 @@ fn board() -> Board {
                 ts: NOW - 60,
                 holder: Some("bob".into()),
                 merged_claim: None,
+                merged_claim_ts: None,
             },
         ],
         ..Default::default()

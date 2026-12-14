@@ -182,7 +182,7 @@ impl<S: Store> Gateway<S> {
         let crossings = self.crossing_notices(&room, &who.member)?;
         let unowned_prs = if backlog {
             let mut prs = self.open_prs_of(&room, now)?;
-            prs.retain(|p| p.holder.is_none());
+            prs.retain(|p| p.holder.is_none() && !p.collapsed(now));
             prs
         } else {
             Vec::new()

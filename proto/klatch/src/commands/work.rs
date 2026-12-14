@@ -33,8 +33,16 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
             println!("crossing {id} queued: {room}#{seq} to {to}, waiting for a verdict");
         }
         WorkCmd::Crossings { limit } => crossings(ctx, limit)?,
-        WorkCmd::Board { room } => for_rooms(t, room, |room| {
-            print!("{}", render_board(&t.board(room)?, ctx.now));
+        WorkCmd::Board { room, all } => for_rooms(t, room, |room| {
+            let board = t.board(room)?;
+            print!(
+                "{}",
+                if all {
+                    render_board_all(&board, ctx.now)
+                } else {
+                    render_board(&board, ctx.now)
+                }
+            );
             Ok(())
         })?,
         WorkCmd::Card { room, member } => card(ctx, &room, member.as_deref())?,
