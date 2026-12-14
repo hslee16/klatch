@@ -76,6 +76,7 @@ mod subagent_name;
 mod summary;
 mod tasks;
 mod text;
+pub mod time_left;
 mod toolguard;
 #[cfg(test)]
 mod toolguard_tests;

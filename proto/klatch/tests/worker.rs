@@ -440,3 +440,22 @@ fn the_batch_form_and_the_single_form_cannot_be_mixed_and_the_count_has_a_limit(
     }
     assert!(text(&h.launcher(&["worker", "list"])).trim().is_empty());
 }
+
+/// #2864: the listing says how long each credential has left, in days and hours, for its idle timeout and for its hard
+/// end, beside the seconds the older columns give. The lives are far from a unit boundary, so the seconds the command
+/// itself takes do not change the words.
+#[test]
+fn the_listing_says_how_long_each_credential_has_left() {
+    let h = Home::new();
+    // idle timeout 1 day 5 hours and a half, hard end 2 days 4 hours and a half
+    issue(
+        &h,
+        "w-1",
+        "internal",
+        &["--ttl", "106200", "--max-life", "189000"],
+    );
+    let list = text(&h.launcher(&["worker", "list"]));
+    assert!(list.contains("\tidle ends in 1d 5h"), "{list}");
+    assert!(list.contains("\thard end in 2d 4h"), "{list}");
+    assert!(list.contains("cap in "), "the seconds columns stay: {list}");
+}

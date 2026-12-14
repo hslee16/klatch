@@ -90,6 +90,11 @@ fn the_times_of_a_worker_and_a_run_listing_are_scrubbed() {
         s.apply("w-1\tlive\texpires in 3599s\tcap in 86399s\n"),
         "w-1\tlive\texpires in <N>\tcap in <N>\n"
     );
+    // the words of the time left have spaces in them (#2864): the whole field goes
+    assert_eq!(
+        s.apply("w-1\tlive\tcap in 9s\tidle ends in 2d 3h\thard end in 5h 20m\n"),
+        "w-1\tlive\tcap in <N>\tidle ends in <LEFT>\thard end in <LEFT>\n"
+    );
     assert_eq!(
         s.apply("r1\t0 room(s)\topened 1s ago\n"),
         "r1\t0 room(s)\topened <N>s ago\n"

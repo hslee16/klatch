@@ -2,7 +2,7 @@
 (ended: ok)
 
 ### $ klatch worker list
-w-1	live	clearance internal	parent none	expires in <N>	cap in <N>	last renewed never
+w-1	live	clearance internal	parent none	expires in <N>	cap in <N>	last renewed never	idle ends in <LEFT>	hard end in <LEFT>
 (ended: ok)
 
 ### $ klatch worker revoke w-1

@@ -7,6 +7,7 @@
 use super::*;
 use clap::Subcommand;
 use klatch::domain::DeclaredHarness;
+use klatch::domain::time_left::{hard_end, time_left};
 use klatch::gateway::CredentialSpec;
 use std::path::PathBuf;
 
@@ -182,6 +183,14 @@ fn issue_one(
     Ok(())
 }
 
+/// The time left until `end` for a credential still standing; `ended` for one revoked or past it (#2864).
+fn left(c: &klatch::gateway::CredentialInfo, now: i64, end: i64) -> String {
+    if c.state == "revoked" {
+        return "ended".to_string();
+    }
+    time_left(end - now)
+}
+
 pub fn run(cmd: WorkerCmd) -> Result<()> {
     let db = db_path()?;
     // the passphrase first (#1233): nothing below is reachable without the proof
@@ -228,7 +237,7 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
             let now = now();
             for c in gateway.admin_credentials(&launcher)? {
                 println!(
-                    "{}\t{}\tclearance {}\tparent {}\texpires in {}s\tcap in {}s\tlast renewed {}",
+                    "{}\t{}\tclearance {}\tparent {}\texpires in {}s\tcap in {}s\tlast renewed {}\tidle ends in {}\thard end in {}",
                     c.member,
                     c.state,
                     c.clearance,
@@ -242,7 +251,9 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
                     c.last_renewed.map_or("never".to_string(), |t| format!(
                         "{}s ago",
                         (now - t).max(0)
-                    ))
+                    )),
+                    left(&c, now, c.expires),
+                    left(&c, now, hard_end(c.expires, c.cap)),
                 );
             }
         }
