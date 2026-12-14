@@ -18,6 +18,7 @@ mod claims;
 mod credentials;
 mod crossing_view;
 mod delivery_view;
+mod ended_wire;
 mod factory;
 mod faults;
 mod hook_keeps_newest;

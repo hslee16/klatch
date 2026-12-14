@@ -1,0 +1,1 @@
+- The bench scenario for a live wire whose credential expires (#2831) no longer fails with "Broken pipe" when the session closes after sending its refusal before the next request is written: both live-wire credential scenarios share one wire reader that reads the refusal past a failed write, still failing on no refusal within the bound or on `ok:true`.
