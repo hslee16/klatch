@@ -193,6 +193,7 @@ pub fn rekey_archives_in(file: &Path, old: &Key, new: &Key) -> Result<()> {
 
 fn copy_rekeyed(file: &Path, partial: &Path, old: &Key, new: &Key) -> Result<()> {
     crate::store::sqlcipher_ready();
+    super::backup::create_private_file(partial).map_err(|e| place_failed(partial, &e))?;
     let conn = rusqlite::Connection::open(file).map_err(be)?;
     conn.pragma_update(None, "key", old.sqlcipher_pragma().as_str())
         .map_err(be)?;
@@ -325,6 +326,7 @@ impl SqliteStore {
     /// Copy the due rows of the job into the encrypted `partial` file, remember which went in, and put the archive in
     /// place under its name without replacing anything. Returns how many rows were copied.
     fn copy_due_rows(&self, job: &ArchiveJob<'_>, partial: &Path) -> Result<usize> {
+        super::backup::create_private_file(partial).map_err(|e| place_failed(partial, &e))?;
         let (room, cutoff, key) = (job.room, job.cutoff, job.key);
         self.conn
             .execute(

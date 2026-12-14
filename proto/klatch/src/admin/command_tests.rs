@@ -563,7 +563,7 @@ fn recover_puts_the_key_back_from_its_code_and_audits_it() {
     let code = klatch::keys::recovery_code(&key);
     assert!(custody::current_key(&e.db()).unwrap().is_none());
     e.key_cmd(KeyAct::Recover {
-        code: Some(zeroize::Zeroizing::new(code.clone())),
+        code: Some(code.clone()),
         label: None,
     })
     .unwrap();
@@ -593,7 +593,7 @@ fn recover_with_a_label_puts_back_that_labels_key_only() {
     std::fs::remove_file(file).unwrap();
     let recover = |of: &Key| {
         e.key_cmd(KeyAct::Recover {
-            code: Some(zeroize::Zeroizing::new(klatch::keys::recovery_code(of))),
+            code: Some(klatch::keys::recovery_code(of)),
             label: Some("private".into()),
         })
     };
