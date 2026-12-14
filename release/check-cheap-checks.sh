@@ -8,7 +8,10 @@
 #   - an allowlist entry has no reason,
 #   - proto/scripts/gate does not take its release checks from `release/run-cheap-checks.sh --list`, or
 #     .github/workflows/ci.yml does not call `release/run-cheap-checks.sh`,
-#   - .github/workflows/nightly-gate.yml does not install cargo-deny and cargo-about (#2826).
+#   - .github/workflows/nightly-gate.yml does not install cargo-deny and cargo-about (#2826),
+#   - .github/workflows/bench-paths.yml (the bench fault and scale layers on a pull request that touches wake, view, channel or
+#     hook code or proto/klatch-bench, #2825) is missing, has no `paths:` filter, lacks one of those areas in the filter, lists a
+#     path that matches nothing in the tree, is named like the required check, or is waited on by ci.yml.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "${1:-$here/..}" && pwd)"
@@ -79,6 +82,38 @@ if [ -f "$nightly" ]; then
   done
 else
   err ".github/workflows/nightly-gate.yml is missing (it installs cargo-deny and cargo-about, #2826)"
+fi
+
+# The bench layers on pull requests (#2825): a separate workflow with a path filter, so ci.yml and its required aggregator
+# `test (ubuntu-latest)` are untouched, and a skipped run never holds a merge. The filter must name each area and every
+# entry must still match something, so a rename cannot leave it silently dead.
+bench="$root/.github/workflows/bench-paths.yml"
+if [ ! -f "$bench" ]; then
+  err ".github/workflows/bench-paths.yml is missing (the bench fault and scale layers on pull requests, #2825)"
+else
+  paths="$(awk '/^    paths:[[:space:]]*$/ { on = 1; next } on && /^[[:space:]]*#/ { next } on && /^      - / { sub(/^      - /, ""); gsub(/["'"'"']/, ""); print; next } on { exit }' "$bench")"
+  if [ -z "$paths" ]; then
+    err ".github/workflows/bench-paths.yml has no pull_request paths filter (it would run on every pull request)"
+  else
+    for area in klatch-bench wake delivery scope hook channel; do
+      grep -qF -- "$area" <<< "$paths" || err ".github/workflows/bench-paths.yml paths do not cover $area (#2825)"
+    done
+    while IFS= read -r pat; do
+      base="${pat%/\*\*}"
+      if [[ "$base" == *'*'* ]]; then
+        compgen -G "$root/$base" > /dev/null || err ".github/workflows/bench-paths.yml path $pat matches nothing in the tree"
+      else
+        [ -e "$root/$base" ] || err ".github/workflows/bench-paths.yml path $pat matches nothing in the tree"
+      fi
+    done <<< "$paths"
+  fi
+  # not a required check: nothing named like it, and ci.yml never waits for it
+  if grep -qE '^[[:space:]]+name:[[:space:]]*"?test ' "$bench"; then
+    err ".github/workflows/bench-paths.yml has a job named like the required check test (...): it must not be required"
+  fi
+  if grep -qiE 'bench' "$root/.github/workflows/ci.yml" 2> /dev/null; then
+    err ".github/workflows/ci.yml mentions the bench job: it must not be needed by the required check test (ubuntu-latest)"
+  fi
 fi
 
 [ "$errs" -eq 0 ] || exit 1

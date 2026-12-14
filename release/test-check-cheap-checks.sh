@@ -18,6 +18,20 @@ fresh() {
   printf 'release/run-cheap-checks.sh --list\ncheck release/run-shellcheck.sh\n' > "$r/proto/scripts/gate"
   printf 'run: release/run-cheap-checks.sh\nrun: release/run-shellcheck.sh\n' > "$r/.github/workflows/ci.yml"
   printf '  - name: Install cargo-deny (pinned)\n  - name: Install cargo-about (pinned)\n' > "$r/.github/workflows/nightly-gate.yml"
+  # the path-filtered bench workflow (#2825): the paths exist in the tree, the workflow lists them
+  mkdir -p "$r/proto/klatch-bench/src" "$r/proto/klatch/src/domain" "$r/proto/klatch-server/src/channel"
+  : > "$r/proto/klatch/src/domain/wake_path.rs"; : > "$r/proto/klatch/src/domain/delivery.rs"
+  : > "$r/proto/klatch/src/domain/hook.rs"; : > "$r/proto/klatch/src/domain/scope.rs"; : > "$r/proto/klatch-server/src/channel.rs"
+  bench_yml
+}
+bench_yml() {
+  { printf 'name: Bench on paths\non:\n  pull_request:\n    paths:\n'
+    for p in "proto/klatch-bench/**" "proto/klatch/src/domain/wake_*.rs" "proto/klatch/src/domain/delivery.rs" \
+      "proto/klatch/src/domain/hook.rs" "proto/klatch/src/domain/scope.rs" "proto/klatch-server/src/channel.rs" "proto/klatch-server/src/channel/**"; do
+      printf '      - "%s"\n' "$p"
+    done
+    printf 'jobs:\n  bench:\n    name: bench fault and scale (paths)\n    runs-on: ubuntu-latest\n'
+  } > "$r/.github/workflows/bench-paths.yml"
 }
 run() { "$here/check-cheap-checks.sh" "$r" > "$work/out" 2>&1; }
 expect_ok() { if run; then ok "passes: $1"; else bad "failed: $1: $(cat "$work/out")"; fi; }
@@ -43,6 +57,17 @@ fresh; printf 'run: release/run-cheap-checks.sh\n' > "$r/.github/workflows/ci.ym
 fresh; rm "$r/.github/workflows/nightly-gate.yml"; expect_fail "no nightly gate workflow (#2826)"; out_has "nightly-gate.yml"
 fresh; printf '  - name: Install cargo-about (pinned)\n' > "$r/.github/workflows/nightly-gate.yml"; expect_fail "a nightly gate that does not install cargo-deny (#2826)"; out_has "cargo-deny"
 fresh; printf '  - name: Install cargo-deny (pinned)\n' > "$r/.github/workflows/nightly-gate.yml"; expect_fail "a nightly gate that does not install cargo-about (#2826)"; out_has "cargo-about"
+
+# the path-filtered bench workflow (#2825)
+fresh; rm "$r/.github/workflows/bench-paths.yml"; expect_fail "no bench-paths workflow"; out_has "bench-paths.yml"
+fresh; sed -i.bak '/channel/d' "$r/.github/workflows/bench-paths.yml"; expect_fail "a bench path list without the channel code"; out_has "channel"
+fresh; sed -i.bak '/klatch-bench/d' "$r/.github/workflows/bench-paths.yml"; expect_fail "a bench path list without proto/klatch-bench"; out_has "klatch-bench"
+fresh; sed -i.bak '/scope/d' "$r/.github/workflows/bench-paths.yml"; expect_fail "a bench path list without the view code"; out_has "scope"
+fresh; sed -i.bak '/wake_/d' "$r/.github/workflows/bench-paths.yml"; expect_fail "a bench path list without the wake code"; out_has "wake"
+fresh; rm "$r/proto/klatch/src/domain/hook.rs"; expect_fail "a bench path that matches nothing in the tree"; out_has "hook.rs"
+fresh; sed -i.bak 's/^    paths:$/    branches: [main]/' "$r/.github/workflows/bench-paths.yml"; expect_fail "a bench workflow with no paths filter"; out_has "paths"
+fresh; sed -i.bak 's/name: bench fault/name: test (ubuntu-latest) bench fault/' "$r/.github/workflows/bench-paths.yml"; expect_fail "a bench job named like the required check"; out_has "required"
+fresh; printf '    needs: [lint, bench]\n' >> "$r/.github/workflows/ci.yml"; expect_fail "ci.yml waiting for the bench job"; out_has "ci.yml"
 
 # the runner itself
 printf '# comment\n\ntrue\nfalse\n' > "$work/l"

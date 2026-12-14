@@ -1,0 +1,1 @@
+- A pull request that touches the wake, view, channel or hook code or proto/klatch-bench now runs the bench fault and scale layers (workflow `bench-paths.yml`, not a required check; other pull requests stay light), so a change like #2772 cannot break bench scenarios unnoticed (#2825).
