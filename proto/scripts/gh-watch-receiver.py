@@ -110,6 +110,9 @@ class Sink:
 
     def __post_init__(self):
         os.makedirs(self.out_dir, mode=0o700, exist_ok=True)
+        self.unsent = collections.deque(maxlen=UNSENT_MAX)  # notes the room refused (#1337)
+        self.post_fails, self.first_fail, self.last_fail, self.last_fail_logged = 0, None, None, None
+        self.last_ok = self.last_event = None
         self.fd = os.open(os.path.join(self.out_dir, "gh-watch.log"), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         # the feed room (#1404): GitHub events as marked, bounded data lines, never the lobby
         self.feed = None
@@ -173,7 +176,52 @@ class Sink:
             self.log("ALERT", "identity file refused, posting nothing: %s" % problem)
 
     def post(self, line):
-        self.klatch(["post", self.room, line])
+        """Post one note to the room. A refused or failed post is never lost silently (#1337): it is logged as an ALERT
+        with klatch's own reason, kept (at most UNSENT_MAX, in memory, oldest dropped first) and sent again, oldest
+        first, with the next note; post-state.json records the outcome for `gh-watch status`."""
+        self.unsent.append(line)
+        self._touch_state(event=True)
+        while self.unsent:
+            rc, err = self.klatch(["post", self.room, self.unsent[0]])
+            if rc != 0:
+                self._post_failed(rc, err)
+                return
+            self.unsent.popleft()
+            self._post_worked()
+        self._touch_state()
+
+    def _post_worked(self):
+        if self.post_fails:
+            self.log("INFO", "post to the room works again after %d failed tries" % self.post_fails)
+        self.post_fails, self.first_fail, self.last_fail_logged = 0, None, None
+        self.last_ok = time.time()
+
+    def _post_failed(self, rc, err):
+        now = time.time()
+        self.post_fails += 1
+        self.first_fail = self.first_fail or now
+        self.last_fail = now
+        # one line when it starts and then one per POST_FAIL_LOG_EVERY seconds, so a dead credential is loud, not a flood
+        if self.last_fail_logged is None or now - self.last_fail_logged >= POST_FAIL_LOG_EVERY:
+            self.last_fail_logged = now
+            self.log("ALERT", "post to the room failed (%d since the last one that worked, %d kept unsent), retrying with "
+                     "the next note: %s" % (self.post_fails, len(self.unsent), self._why(rc, err)))
+        self._touch_state()
+
+    @staticmethod
+    def _why(rc, err):
+        """klatch's own first stderr line as inert bounded text (it is the tool's text, not a payload's), else a fixed one."""
+        first = clean(next((ln for ln in err.splitlines() if ln.strip()), ""), 160)
+        return first or ("klatch could not run" if rc == -1 else "klatch exited %d with no message" % rc)
+
+    def _touch_state(self, event=False):
+        """Rewrite post-state.json (atomic, mode 0600): the receiver's own record of the post path, read by `gh-watch
+        status` instead of the store. A failed write is not an error for the receiver."""
+        if event:
+            self.last_event = time.time()
+        state = {"last_ok": self.last_ok, "first_fail": self.first_fail, "last_fail": self.last_fail,
+                 "last_event": self.last_event, "fails": self.post_fails, "unsent": len(self.unsent)}
+        save_json(os.path.join(self.out_dir, POST_STATE_FILE), state)
 
 
 def signature_ok(secret, body, sent):
@@ -191,6 +239,28 @@ def remember(seen, delivery):
     seen[delivery] = True
     while len(seen) > SEEN_MAX:
         seen.popitem(last=False)
+
+
+POST_STATE_FILE = "post-state.json"
+UNSENT_MAX = 32
+POST_FAIL_LOG_EVERY = 600
+
+
+def save_json(path, data):
+    """Write `data` as JSON atomically (temp file in the same directory, mode 0600, then rename). False on failure."""
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
 
 
 DRAFTS_FILE = "drafts.json"

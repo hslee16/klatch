@@ -265,7 +265,83 @@ class ReceiverTests(unittest.TestCase):
     def test_klatch_post_failure_does_not_stop_the_log(self):
         _, port = self.start("--klatch-bin", "/nonexistent/klatch", "--as-member", "m", "--room", "r")
         self.assertEqual(self.post(port, "check_run", check_run())[0], 200)
-        self.assertEqual(len([l for l in self.log() if "watcher claim" not in l]), 1)
+        self.assertEqual(len([l for l in self.log() if "watcher claim" not in l and "post to the room failed" not in l]), 1)
+
+    # --- a refused post is logged, kept and retried, and the receiver's own state says when one last worked (#1337) ---
+
+    def flaky_klatch(self, fail_with="credential has ended"):
+        """A fake klatch that refuses every post while the file `fail` exists, and records each post that works."""
+        rec = os.path.join(self.t, "posted")
+        flag = os.path.join(self.t, "fail")
+        fake = os.path.join(self.t, "klatch-flaky")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\nif [ -e "%s" ]; then echo "%s" >&2; exit 1; fi\n'
+                    'if [ "$1" = post ]; then printf "%%s\\n" "$3" >> "%s"; fi\n' % (flag, fail_with, rec))
+        os.chmod(fake, 0o755)
+        return fake, rec, flag
+
+    def post_state(self):
+        with open(os.path.join(self.out, "post-state.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def wait_log(self, needle):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            hits = [l for l in self.log() if needle in l]
+            if hits:
+                return hits
+            time.sleep(0.05)  # bounded poll, in the test process only
+        self.fail("no log line with %r in %r" % (needle, self.log()))
+
+    def test_a_refused_room_post_is_logged_as_an_alert_with_the_reason(self):
+        fake, _, flag = self.flaky_klatch()
+        open(flag, "w").close()
+        _, port = self.start("--klatch-bin", fake, "--as-member", "m", "--room", "r", "--no-claim")
+        self.assertEqual(self.post(port, "check_run", check_run(), delivery="f1")[0], 200)
+        hit = self.wait_log("post to the room failed")
+        self.assertIn("ALERT", hit[0])
+        self.assertIn("credential has ended", hit[0])
+        state = self.post_state()
+        self.assertEqual(state["fails"], 1)
+        self.assertIsNone(state["last_ok"])
+
+    def test_a_refused_room_post_is_kept_and_sent_with_the_next_note(self):
+        fake, rec, flag = self.flaky_klatch()
+        open(flag, "w").close()
+        _, port = self.start("--klatch-bin", fake, "--as-member", "m", "--room", "r", "--no-claim")
+        self.post(port, "check_run", check_run(name="first"), delivery="f1")
+        self.wait_log("post to the room failed")
+        os.unlink(flag)
+        self.post(port, "check_run", check_run(name="second"), delivery="f2")
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not (os.path.exists(rec) and len(open(rec).read().splitlines()) >= 2):
+            time.sleep(0.05)
+        with open(rec) as f:
+            lines = f.read().splitlines()
+        self.assertEqual(len(lines), 2, lines)
+        self.assertTrue(all("main is red" in l for l in lines), lines)  # the refused note and the new one
+        state = self.post_state()
+        self.assertEqual(state["fails"], 0)
+        self.assertIsNotNone(state["last_ok"])
+        self.wait_log("post to the room works again")
+
+    def test_a_working_room_post_records_its_time_and_logs_no_alert(self):
+        fake, _, _ = self.flaky_klatch()
+        _, port = self.start("--klatch-bin", fake, "--as-member", "m", "--room", "r", "--no-claim")
+        self.post(port, "check_run", check_run(), delivery="f1")
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not os.path.exists(os.path.join(self.out, "post-state.json")):
+            time.sleep(0.05)
+        self.assertIsNotNone(self.post_state()["last_ok"])
+        self.assertFalse([l for l in self.log() if "post to the room failed" in l])
+
+    def test_unsent_notes_are_bounded(self):
+        fake, _, flag = self.flaky_klatch()
+        open(flag, "w").close()
+        _, port = self.start("--klatch-bin", fake, "--as-member", "m", "--room", "r", "--no-claim")
+        for i in range(40):
+            self.post(port, "check_run", check_run(name="c%d" % i), delivery="b%d" % i)
+        self.assertLessEqual(self.post_state()["unsent"], 32)
 
     def test_klatch_bin_needs_member_and_room(self):
         p, _ = self.start("--klatch-bin", "/bin/true", expect_ready=False)
@@ -374,7 +450,7 @@ class ReceiverTests(unittest.TestCase):
     def test_claim_failure_other_than_refusal_keeps_the_log_working(self):
         _, port = self.start("--klatch-bin", "/nonexistent/klatch", "--as-member", "m", "--room", "r")
         self.assertEqual(self.post(port, "push", push())[0], 200)
-        self.assertEqual(len([l for l in self.log() if "watcher claim" not in l]), 1)
+        self.assertEqual(len([l for l in self.log() if "watcher claim" not in l and "post to the room failed" not in l]), 1)
 
     def test_launcher_sigterm_reaches_the_receiver_which_releases(self):
         fake = self.fake_klatch()
