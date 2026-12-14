@@ -31,7 +31,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use klatch::domain::{
     Asker, Claim, Held, Principal, ToolCall, ToolVerdict, body_flat, convention, flat,
-    hook_output_json, judge_tool, patch_targets, render_board, render_who,
+    hook_output_json, judge_tool, patch_targets, render_board, render_board_all, render_who,
 };
 use klatch::gateway::{
     AllowAll, ClaimSpec, Direct, ForbidFloors, Gateway, RequireHuman, Transport,

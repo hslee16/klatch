@@ -76,6 +76,7 @@ mod members;
 mod merge_claim;
 mod merge_queue;
 mod merged_claim;
+mod merged_collapse;
 mod mute;
 mod my_role;
 mod notify;

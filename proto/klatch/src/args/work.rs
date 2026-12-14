@@ -71,6 +71,9 @@ pub(crate) enum WorkCmd {
     Board {
         /// The room; without one, every room you have joined
         room: Option<String>,
+        /// List every pull request, also the ones whose merge was claimed over a day ago, which the board counts
+        #[arg(long)]
+        all: bool,
     },
     /// Show one member's card in a room: its scope and status, the asks it posted, the asks it serves, its claims,
     /// tasks and pull requests (the member defaults to you). Derived from the board and the claims, never stored

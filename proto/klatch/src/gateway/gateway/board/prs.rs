@@ -99,7 +99,10 @@ impl<S: Store> Gateway<S> {
                 if self.release_confirms(&r.owner, r.attribution)? {
                     continue;
                 }
-                pr.merged_claim.get_or_insert(r.owner);
+                if pr.merged_claim.is_none() {
+                    pr.merged_claim = Some(r.owner);
+                    pr.merged_claim_ts = Some(r.ts);
+                }
             }
             open.push(pr);
         }
