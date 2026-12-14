@@ -85,6 +85,22 @@ impl MessageStore for SpyStore {
 }
 
 impl MemberStore for SpyStore {
+    fn seat_record(&self, name: &str) -> Result<Option<crate::domain::SeatRecord>> {
+        self.inner.seat_record(name)
+    }
+
+    fn claim_seat(
+        &self,
+        claim: &crate::domain::SeatClaim,
+        now: i64,
+    ) -> Result<crate::domain::SeatOutcome> {
+        self.inner.claim_seat(claim, now)
+    }
+
+    fn release_seat(&self, name: &str, session: &str, now: i64) -> Result<bool> {
+        self.inner.release_seat(name, session, now)
+    }
+
     fn record_attempt(&self, row: &crate::domain::delivery::AttemptRow) -> Result<bool> {
         self.inner.record_attempt(row)
     }

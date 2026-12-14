@@ -106,6 +106,7 @@ mod room_settings;
 mod runs;
 mod scrub;
 mod scrub_lookalikes;
+mod seat_shown;
 mod ssh_key;
 mod stream;
 mod stuck;

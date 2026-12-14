@@ -17,6 +17,7 @@ fn member(name: &str, last_seen: i64, status: Option<&str>) -> BoardMember {
         evidence: Default::default(),
         harness_shown: None,
         declared_harness: None,
+        seat: None,
     }
 }
 

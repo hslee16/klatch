@@ -161,6 +161,7 @@ impl MemberStore for MinimalStore {
                     evidence: Default::default(),
                     harness_shown: None,
                     declared_harness: None,
+                    seat: None,
                 })
                 .collect()
         }))

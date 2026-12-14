@@ -122,6 +122,8 @@ pub struct MemberInfo {
     /// in the running process. `None` for a member with no live credential or none declared. Display only; never
     /// read by a rule, a refusal, a role, a key or an admin act. The store leaves it `None`; the gateway fills it.
     pub declared_harness: Option<String>,
+    /// The seat the member name is (#2771): its kind and holder, for display only. `None` for an ephemeral name (no seat).
+    pub seat: Option<crate::domain::SeatShown>,
 }
 
 /// What a reader of `who` or the board may learn of where a member works: the derived repository id and the last

@@ -229,6 +229,7 @@ mod tests {
             evidence: Default::default(),
             harness_shown: None,
             declared_harness: None,
+            seat: None,
         }
     }
 

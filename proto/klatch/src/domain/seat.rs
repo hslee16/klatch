@@ -26,6 +26,34 @@ pub struct SeatRecord {
     pub seen: i64,
 }
 
+/// The seat a member name is, as `who` and the board show it (#2771): display only, never read by a rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeatShown {
+    pub kind: String,
+    /// The session that holds the seat; empty when it is unheld.
+    pub holder: String,
+    /// Whether the holder was heard from within the lease.
+    pub live: bool,
+}
+
+/// The most characters of a holder's session id shown: enough to tell sessions apart, short on one line.
+const HOLDER_SHOWN_CHARS: usize = 8;
+
+/// What `who` and the board say of a seat: `persistent, held by session bb9dd9ab`, `persistent, unheld`, or the last
+/// holder when it has not been heard from within the lease. The holder is flattened and cut; display only.
+pub fn seat_phrase(seat: &SeatShown) -> String {
+    let kind = crate::domain::flat(&seat.kind);
+    let short: String = crate::domain::flat(&seat.holder)
+        .chars()
+        .take(HOLDER_SHOWN_CHARS)
+        .collect();
+    match (seat.holder.is_empty(), seat.live) {
+        (true, _) => format!("{kind}, unheld"),
+        (false, true) => format!("{kind}, held by session {short}"),
+        (false, false) => format!("{kind}, last held by session {short} (not heard from lately)"),
+    }
+}
+
 /// How a session asks for a seat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaimMode {

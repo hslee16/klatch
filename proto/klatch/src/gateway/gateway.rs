@@ -49,6 +49,7 @@ mod forwarded_note;
 mod harness_shown;
 mod integrator;
 mod kind;
+mod seat_shown;
 pub use harness_shown::HarnessRecords;
 mod librarian;
 mod policy;
