@@ -17,6 +17,7 @@ fresh() {
   printf '# c\nrelease/check-b.sh @@ needs a built archive\n' > "$r/release/cheap-checks.gate-only"
   printf 'release/run-cheap-checks.sh --list\ncheck release/run-shellcheck.sh\n' > "$r/proto/scripts/gate"
   printf 'run: release/run-cheap-checks.sh\nrun: release/run-shellcheck.sh\n' > "$r/.github/workflows/ci.yml"
+  printf '  - name: Install cargo-deny (pinned)\n  - name: Install cargo-about (pinned)\n' > "$r/.github/workflows/nightly-gate.yml"
 }
 run() { "$here/check-cheap-checks.sh" "$r" > "$work/out" 2>&1; }
 expect_ok() { if run; then ok "passes: $1"; else bad "failed: $1: $(cat "$work/out")"; fi; }
@@ -39,6 +40,9 @@ fresh; printf 'nothing\n' > "$r/proto/scripts/gate"; expect_fail "a gate that do
 fresh; printf 'nothing\n' > "$r/.github/workflows/ci.yml"; expect_fail "a CI workflow that does not call the shared runner"; out_has "ci.yml"
 fresh; printf 'release/run-cheap-checks.sh --list\n' > "$r/proto/scripts/gate"; expect_fail "a gate that does not call the shared shellcheck runner (#2747)"; out_has "run-shellcheck"
 fresh; printf 'run: release/run-cheap-checks.sh\n' > "$r/.github/workflows/ci.yml"; expect_fail "a CI workflow that does not call the shared shellcheck runner (#2747)"; out_has "run-shellcheck"
+fresh; rm "$r/.github/workflows/nightly-gate.yml"; expect_fail "no nightly gate workflow (#2826)"; out_has "nightly-gate.yml"
+fresh; printf '  - name: Install cargo-about (pinned)\n' > "$r/.github/workflows/nightly-gate.yml"; expect_fail "a nightly gate that does not install cargo-deny (#2826)"; out_has "cargo-deny"
+fresh; printf '  - name: Install cargo-deny (pinned)\n' > "$r/.github/workflows/nightly-gate.yml"; expect_fail "a nightly gate that does not install cargo-about (#2826)"; out_has "cargo-about"
 
 # the runner itself
 printf '# comment\n\ntrue\nfalse\n' > "$work/l"

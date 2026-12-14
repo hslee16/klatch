@@ -1,0 +1,1 @@
+- The nightly gate workflow now installs cargo-deny (0.22.3) and cargo-about (0.9.3) as pinned, checksum-verified release assets, so gate steps 7 (cargo deny) and 16 (licence notices) run instead of skipping; release/check-cheap-checks.sh fails if the workflow stops installing either (#2826).

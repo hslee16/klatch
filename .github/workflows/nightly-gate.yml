@@ -46,6 +46,33 @@ jobs:
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
         with:
           tool: nextest
+      # Gate step 7 (cargo deny) and step 16 (licence notices) skip themselves when the tool is missing, so the runner installs
+      # both, pinned and checksum verified the way ci.yml does (#2826); the nightly run is then all 16 steps. The versions
+      # match ci.yml for cargo-about; cargo-deny is the prebuilt release (the CI job uses the Docker action, which the gate cannot).
+      - name: Install cargo-deny (pinned release, checksum verified)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DENY_VERSION: "0.22.3"
+          DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          set -euo pipefail
+          name="cargo-deny-${DENY_VERSION}-x86_64-unknown-linux-musl"
+          gh release download "$DENY_VERSION" -R EmbarkStudios/cargo-deny -p "$name.tar.gz" -D "$RUNNER_TEMP"
+          echo "${DENY_SHA256}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP" "$name/cargo-deny"
+          install -m 0755 "$RUNNER_TEMP/$name/cargo-deny" "$HOME/.cargo/bin/cargo-deny"
+      - name: Install cargo-about (pinned release, checksum verified)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ABOUT_VERSION: "0.9.3"
+          ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+        run: |
+          set -euo pipefail
+          name="cargo-about-${ABOUT_VERSION}-x86_64-unknown-linux-musl"
+          gh release download "$ABOUT_VERSION" -R EmbarkStudios/cargo-about -p "$name.tar.gz" -D "$RUNNER_TEMP"
+          echo "${ABOUT_SHA256}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP" "$name/cargo-about"
+          install -m 0755 "$RUNNER_TEMP/$name/cargo-about" "$HOME/.cargo/bin/cargo-about"
       - name: The gate on main
         id: gate
         env:
