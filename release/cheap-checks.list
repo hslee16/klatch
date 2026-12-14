@@ -20,6 +20,8 @@ release/test-rehearse-assemble.sh
 release/test-release-notes.sh
 release/test-nightly-gate-report.sh
 release/test-portable-stat.sh
+release/check-shellcheck-directives.sh
+release/test-check-shellcheck-directives.sh
 release/test-bump-formula.sh
 release/test-compare-formula.sh
 release/test-tag-checks.sh

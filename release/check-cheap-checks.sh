@@ -62,7 +62,7 @@ grep -qF 'run-cheap-checks.sh --list' "$root/proto/scripts/gate" 2> /dev/null \
 grep -qF 'release/run-cheap-checks.sh' "$root/.github/workflows/ci.yml" 2> /dev/null \
   || err ".github/workflows/ci.yml does not call release/run-cheap-checks.sh"
 
-# shellcheck runs on one list (release/shellcheck.list) in both places, so CI and the gate cannot check different files (#2747)
+# The shell lint runs on one list (release/shellcheck.list) in both places, so CI and the gate cannot check different files (#2747)
 grep -qF 'release/run-shellcheck.sh' "$root/proto/scripts/gate" 2> /dev/null \
   || err "proto/scripts/gate does not run shellcheck through release/run-shellcheck.sh"
 grep -qF 'release/run-shellcheck.sh' "$root/.github/workflows/ci.yml" 2> /dev/null \
