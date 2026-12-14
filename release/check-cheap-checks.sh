@@ -7,7 +7,8 @@
 #   - a script is in both, or an entry names a file that does not exist, or the list names a command twice,
 #   - an allowlist entry has no reason,
 #   - proto/scripts/gate does not take its release checks from `release/run-cheap-checks.sh --list`, or
-#     .github/workflows/ci.yml does not call `release/run-cheap-checks.sh`.
+#     .github/workflows/ci.yml does not call `release/run-cheap-checks.sh`,
+#   - .github/workflows/nightly-gate.yml does not install cargo-deny and cargo-about (#2826).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "${1:-$here/..}" && pwd)"
@@ -67,6 +68,18 @@ grep -qF 'release/run-shellcheck.sh' "$root/proto/scripts/gate" 2> /dev/null \
   || err "proto/scripts/gate does not run shellcheck through release/run-shellcheck.sh"
 grep -qF 'release/run-shellcheck.sh' "$root/.github/workflows/ci.yml" 2> /dev/null \
   || err ".github/workflows/ci.yml does not run shellcheck through release/run-shellcheck.sh"
+
+# The nightly gate installs the tools that gate steps 7 (cargo deny) and 16 (licence notices) skip when missing, so the
+# nightly run is all 16 steps (#2826). Each install step is named "Install <tool>" in the workflow.
+nightly="$root/.github/workflows/nightly-gate.yml"
+if [ -f "$nightly" ]; then
+  for tool in cargo-deny cargo-about; do
+    grep -qE "^[[:space:]]*- name: Install $tool( |\$)" "$nightly" \
+      || err ".github/workflows/nightly-gate.yml does not install $tool (gate steps skip without it, #2826)"
+  done
+else
+  err ".github/workflows/nightly-gate.yml is missing (it installs cargo-deny and cargo-about, #2826)"
+fi
 
 [ "$errs" -eq 0 ] || exit 1
 echo "check-cheap-checks: ok"
