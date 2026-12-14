@@ -734,6 +734,68 @@ and keep the reviewer role for a person or an agent you trust to read what the r
 terms in the scrubber. Assume the held-out figures above, not the dev ones; #1413 stays open until the benchmark metric
 is rerun.
 
+## Cryptographic inventory and agility
+
+This is every cryptographic primitive klatch ships or depends on, read from `proto/Cargo.lock`, the `Cargo.toml` files,
+the call sites and `.github/workflows/release.yml` (#2832). It exists so the day a primitive has to change, nobody has to
+go looking for it. It does not make klatch quantum safe and it is not a claim that klatch needs to be today.
+
+**What a quantum computer changes.** A large enough quantum computer breaks the public-key schemes in use today (RSA,
+ECDSA, ECDH, X25519, Ed25519) with Shor's algorithm. It only weakens symmetric ciphers and hashes (Grover's algorithm
+roughly halves the strength in bits), so AES-256, ChaCha20-Poly1305 with a 256-bit key and SHA-256 are not affected at
+the key sizes klatch uses. NIST published its first post-quantum standards in August 2024 (FIPS 203 for key
+establishment, FIPS 204 and FIPS 205 for signatures). NIST IR 8547, final in October 2026, deprecates and then removes
+RSA, ECDSA and ECDH from NIST standards by 2035. So the rows marked `public-key` are the ones that will have to move;
+the rows marked `symmetric` or `hash` will not.
+
+**How to read the table.** One row per primitive. The `Kind` column is exactly one of `symmetric`, `hash` or `public-key`
+(`symmetric` includes keyed MACs and AEAD ciphers; `hash` includes password hashing). The `Crate` column is the crate in
+`proto/Cargo.lock` that supplies it, or `-` when the primitive lives in a workflow or a tool. A test
+(`proto/klatch/tests/security_md_crypto_inventory.rs`) fails when a public-key crate is in `Cargo.lock` and no row names it,
+when a row names a crate that is gone, or when a kind is not one of the three, so this table cannot quietly go stale.
+
+| Primitive | Crate | Kind | Where it is used | Where it can be swapped |
+|---|---|---|---|---|
+| SQLCipher 4 store encryption: AES-256-CBC with a per-page HMAC-SHA512, under a raw 256-bit key given as `x'...'` | `sqlcipher-src` | symmetric | The store (`store/encrypt.rs`; no `cipher_*` pragma is set, so the SQLCipher 4 defaults of the vendored 4.20.0 apply) | Not in klatch code. A different cipher is a SQLCipher release plus an export to a new file (`sqlcipher_export`, the path that encrypts a plaintext store) |
+| OpenSSL 3 libcrypto, the provider SQLCipher is built against (`bundled-sqlcipher-vendored-openssl`) | `openssl-src` | symmetric | Build time only; SQLCipher calls its AES and HMAC. klatch calls none of its public-key code | The `rusqlite` feature in `proto/Cargo.toml` |
+| Argon2id (19 MiB, 2 passes, 1 lane) | `argon2` | hash | The admin passphrase verifier (`proof/verifier.rs`) | The cost is stored beside each hash and raised in one constant; a stored hash keeps verifying under the cost it records. A different algorithm is a new verifier format |
+| BLAKE2b, the hash inside Argon2 | `blake2` | hash | Only through `argon2` | Follows `argon2` |
+| XChaCha20-Poly1305 (192-bit random nonce) | `chacha20poly1305` | symmetric | The sealed-value format in `keys/sealed.rs` | The value carries a version byte and an algorithm byte, so a second algorithm gets a new id and old values stay readable |
+| SHA-256 | `sha2` | hash | Credential digests (`keys/bundle.rs`), the recovery code check (`keys/recovery.rs`), key file names (`keys/source.rs`), hook fingerprints (`codex/hooks.rs`), admin checks (`admin/mod.rs`), and HMAC below | Digests carry a label such as `klatch credential v1`; a new label is a new version |
+| HMAC-SHA256 | `hmac` | symmetric | Webhook signatures (`klatch-server/src/webhook.rs`) | One function in `webhook.rs` |
+| SHA-1, legacy only | `ring` | hash | The `Sec-WebSocket-Accept` answer RFC 6455 requires (`klatch-server/src/wire_ws.rs`); it proves nothing about anyone and is no security boundary | Fixed by the WebSocket standard |
+| klatch-server TLS 1.2 and 1.3 handshake: key exchange X25519, secp256r1, secp384r1 (ECDH) | `rustls` | public-key | The loopback listeners and the experimental mutual TLS listener (`klatch-server/src/tls.rs`: `rustls::crypto::ring::default_provider()` with `rustls::DEFAULT_VERSIONS`); loopback only, off unless configured | One line in `tls.rs` names the crypto provider; another provider (for example one with a hybrid post-quantum key exchange) is a change there |
+| Certificate and handshake signatures: ECDSA P-256 and P-384, Ed25519, RSA PKCS#1 and PSS (2048 to 8192 bits), plus the bulk ciphers AES-GCM and ChaCha20-Poly1305 | `ring` | public-key | Both TLS sides, through the `ring` provider of `rustls`; also `rcgen` in tests | Same provider line as above |
+| X.509 path validation and client certificate verification (`WebPkiClientVerifier`) | `rustls-webpki` | public-key | klatch-server mutual TLS (`tls.rs`), the Jev client's server check | Follows `rustls` |
+| Jev HTTPS client: `ureq` with `rustls` and the ring provider, TLS 1.2 and 1.3, web PKI roots (`RootCerts::WebPki`, `https_only`) | `ureq` | public-key | `jev/http.rs`, built only with the `jev-http` feature; this is the only klatch path that reaches the public internet | `ureq`'s `rustls-no-provider` feature lets a build supply its own provider; `TlsProvider::Rustls` is set in `agent_config_with_roots` |
+| The web PKI trust anchors (Mozilla root list) the Jev client checks servers against | `webpki-roots` | public-key | `jev/http.rs`, `jev-http` feature only | Replace the crate or pass other `RootCerts` |
+| Test certificate authority and server certificates made at test time | `rcgen` | public-key | Dev dependency only; no shipped binary links it | Not shipped |
+| X.509 parsing used by `rcgen` for test certificates | `x509-parser` | public-key | Lock file only; not in any build of a shipped binary (`cargo tree -e normal -i x509-parser` prints nothing) | Not shipped |
+| SHA256SUMS: SHA-256 checksums of every release file | - | hash | `.github/workflows/release.yml` (`sha256sum`) | One workflow step |
+| cosign keyless signature of SHA256SUMS (`SHA256SUMS.sigstore.json`, Sigstore certificate and transparency log) | - | public-key | `release.yml` (`cosign sign-blob`, cosign v3.1.3 pinned); the signing key and algorithm are chosen by Sigstore, not by klatch | Sigstore's key policy; klatch can only move to a newer cosign |
+| GitHub build provenance attestations of every release file | - | public-key | `release.yml` (`actions/attest-build-provenance`); signed by GitHub through Sigstore | GitHub's choice; verify with `gh attestation verify` |
+| CycloneDX 1.5 SBOM per archive (`cargo-cyclonedx`, pinned by checksum) | - | hash | `build-release.yml`; the SBOM is a plain document, covered by the SHA256SUMS and the attestations, not signed on its own | Not a cryptographic choice |
+| Trusted publishing to PyPI, npm and crates.io: short-lived OIDC tokens issued by GitHub, no stored secret | - | public-key | `release.yml` (`id-token: write`); the token signature scheme is chosen by GitHub | GitHub's and each registry's choice |
+
+**What this means today.**
+
+- The store, the sealed values, the passphrase verifier and the digests are symmetric or hash primitives at sizes a
+  quantum computer does not threaten. Nothing there needs to change for post-quantum reasons.
+- The public-key rows fall into three groups. The TLS listener of `klatch-server` is local, off unless configured, and
+  does not leave the machine unless the owner configures it to. The Jev client is the one path that crosses the
+  internet; it negotiates X25519, secp256r1 or secp384r1 only (the key exchange groups of the locked `rustls` 0.23.46 ring
+  provider), so a recording of that traffic could be read once a quantum computer exists. The release chain is verified when a download is checked, so a signature that falls does not
+  expose an old download but would let a forger sign a new one.
+- Which algorithms the Jev client can negotiate, from the locked `rustls` 0.23.46 and `ureq` 3.5.2: TLS 1.3 with
+  AES-256-GCM, AES-128-GCM or ChaCha20-Poly1305; TLS 1.2 with ECDHE (ECDSA or RSA certificates) and the same three
+  ciphers; key exchange X25519, secp256r1, secp384r1; server signatures ECDSA P-256 and P-384, Ed25519, RSA PKCS#1 and
+  PSS. There is no hybrid post-quantum key exchange in that provider, so the Jev client has none to offer.
+- Agility in one sentence: the sealed-value format and the digest labels are versioned, the Argon2 cost is stored per
+  hash, and the TLS provider is one line in each of two files; the store's cipher and the release signing are not
+  klatch's to change.
+- When a post-quantum standard reaches the locked crates, the change is to the TLS provider (`klatch-server/src/tls.rs`
+  and the `ureq` TLS provider in `jev/http.rs`), then this table and the test beside it.
+
 ## Reporting a problem
 
 Use **Report a vulnerability** on the Security tab of https://github.com/hslee16/klatch (GitHub private vulnerability
