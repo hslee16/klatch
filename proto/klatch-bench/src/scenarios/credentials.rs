@@ -116,18 +116,51 @@ fn own_record_on_a_live_wire(w: &World) -> Result<(), String> {
         .spawn_worker_piped(&bundle, &["serve", "--stdio"])
         .map_err(|e| format!("start serve: {e}"))?;
     let mut stdin = child.stdin.take().ok_or("no stdin")?;
-    let mut out = BufReader::new(child.stdout.take().ok_or("no stdout")?);
+    let out = BufReader::new(child.stdout.take().ok_or("no stdout")?);
+    // Lines are read on a thread so a wait for one is bounded (a wedged server fails the scenario, it does not hang it).
+    let (lines, frames) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in out.lines().map_while(Result::ok) {
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let wait = std::time::Duration::from_secs(20);
     // the server greets with who it took the caller to be before it reads a request
-    let mut hello = String::new();
-    out.read_line(&mut hello).map_err(|e| e.to_string())?;
+    let hello = frames
+        .recv_timeout(wait)
+        .map_err(|e| format!("no hello: {e}"))?;
     has(&hello, "\"verified\"", "the wire did not verify the worker")?;
+    // An idle session looks at its credential about once a second and, finding it ended, says so in a frame that
+    // answers no request and then ends (#2502): a request that crossed that frame is answered by the frame, and the
+    // wire is closed after it. So the answer to a call is its own response, or that ending refusal; the end of the
+    // wire without either is the failure, and so is an ending refusal that does not say how the credential ended.
+    let mut ended = String::new();
     let mut call = |id: &str, method: &str, params: serde_json::Value| -> Result<String, String> {
         let req = serde_json::json!({"v": 1, "type": "request", "id": id, "method": method, "params": params});
-        writeln!(stdin, "{req}").map_err(|e| e.to_string())?;
-        stdin.flush().map_err(|e| e.to_string())?;
-        let mut line = String::new();
-        out.read_line(&mut line).map_err(|e| e.to_string())?;
-        Ok(line)
+        if ended.is_empty() {
+            // a write to a wire that has just ended is the same close, not a different failure
+            let _ = writeln!(stdin, "{req}").and_then(|()| stdin.flush());
+        }
+        loop {
+            if !ended.is_empty() {
+                return Ok(ended.clone());
+            }
+            let Ok(line) = frames.recv_timeout(wait) else {
+                return Err(format!(
+                    "the wire gave no answer to request {id} and no refusal before it ended"
+                ));
+            };
+            let frame: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+            let mine = frame["id"] == id || frame["request"] == id;
+            if mine {
+                return Ok(line);
+            }
+            if frame["type"] == "refusal" && frame["request"].is_null() {
+                ended = line;
+            }
+        }
     };
     let live = call("1", "my_crossings", serde_json::json!({}));
     let revoked = w.run("launcher", &["worker", "revoke", "w-wire"]).ok;
