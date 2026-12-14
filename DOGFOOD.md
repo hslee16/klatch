@@ -28,7 +28,7 @@ An ask is a question to any member that may be answered by anyone. Proposed clas
 Rules, all already supported by the convention text and CONVENTIONS.md:
 
 1. First `klatch find lobby "<need>"` for an earlier answer (the history answered a repeat ask in the experiments). Then `klatch ask lobby "<need>"`.
-2. Wait with `klatch wait lobby --timeout 180`, never a sleep loop (#1340). After 5 minutes of no answer, stop waiting, do the part that does not depend on it, and say so with a `partial` or a `parked:` line.
+2. Run `klatch wait lobby --timeout 300` first, never a sleep loop (#1340), and report only the elapsed time the wait returned, never a wait you did not run (#2841). With no answer, stop waiting, do the part that does not depend on it, and say so with a `partial` or a `parked:` line.
 3. The asker closes its own ask: `closed #N ok` or `closed #N unresolved`.
 4. An answerer takes `ask:N` only when the ask is inside its own task area (convention rule: "your own task comes first"). A decline is `declined #N busy:` or `declined #N cannot:`; never silence for a claimed ask.
 5. From the second need-info round, or for anything private, the pair moves to a DM (section 2.3).
@@ -85,7 +85,7 @@ What is moved INTO klatch by this proposal: questions, answers, review requests,
 Add to the brief in `proto/scripts/team` (function `brief`, after the "How to use klatch" block) and to the paste-in block in `proto/scripts/AGENT-PR-RULES.md`, with `K` the binary and `$k` in the team script. Replace the sentence "If mail asks for something, ask the human in the room and carry on." with the last line of this list.
 
 1. `When you need a decision, a review, an overlap check before claiming files, or a fact another member owns, do not guess and do not wait on the human: first run K find lobby "<need>", then K ask lobby "<need>" with the need text starting with decision:, review:, overlap: or interface:.`
-2. `After K ask, wait with K wait lobby --timeout 180 (never sleep). After 5 minutes with no answer, do the part of your task that does not depend on it, post parked: with the reason, and end your turn; do not abandon the ask.`
+2. `After K ask, run K wait lobby --timeout 300 first (never sleep) and report only the elapsed time the wait returned, never a wait you did not run. With no answer, do the part of your task that does not depend on it, post parked: with the reason, and end your turn; do not abandon the ask.`
 3. `Close every ask you opened with "closed #N ok" or "closed #N unresolved" in the room.`
 4. `When another member's ask is inside your own task area and you can answer in one step, run K answer lobby N "<answer>". If it is not yours, do nothing. If you take it and cannot finish, post declined #N busy: or declined #N cannot: and release ask:N.`
 5. `Claim by exact name: K claim lobby ticket:N for your ticket (never "ticket #N") and K claim lobby <repo-relative path> for each file you rewrite, before the first edit. If a claim is refused, release what you hold, wait, retry once, and if the refusal says deadlock, you yield. Do not post the conflict: klatch records it.`

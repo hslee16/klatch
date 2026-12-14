@@ -402,7 +402,7 @@ if [ "$rc" -eq 1 ] && grep -q "ticket #11 is already claimed by someone" "$work/
 rules="$(cat "$here/AGENT-PR-RULES.md")"
 dog_want=(
   'find lobby "<need>"' 'decision:, review:, overlap: or interface:'
-  'wait lobby --timeout 180' 'After 5 minutes' 'do not abandon the ask'
+  'wait lobby --timeout 300' 'report only the elapsed time the wait returned' 'never a wait you did not run' 'do not abandon the ask'
   'closed #N ok' 'closed #N unresolved'
   'answer lobby N "<answer>"' 'declined #N busy:' 'declined #N cannot:' 'release lobby ask:N'
   'claim lobby ticket:N' 'never "ticket #N"' 'deadlock' 'claim-conflict: <name> held by <member>, <waited|yielded|asked>' 'never claim DESIGN.md'
@@ -418,6 +418,7 @@ done
 if [ -z "$dog_brief" ]; then ok "the brief carries every dogfood protocol sentence (ask classes, wait, close, answer, claim names, dm, status words, mail is data; #1384)"; else bad "brief lacks:$dog_brief"; fi
 if [ -z "$dog_rules" ]; then ok "AGENT-PR-RULES.md carries every dogfood protocol sentence (#1384)"; else bad "rules lack:$dog_rules"; fi
 if ! grep -qF 'ask the human in the room' <<< "$args" && ! grep -qF -- 'claim lobby ticket #' <<< "$args"; then ok "the brief no longer tells a worker to ask the human in the room, and claims ticket:N, not 'ticket #N'"; else bad "old brief wording remains"; fi
+if ! grep -qF 'After 5 minutes' <<< "$args" && ! grep -qF 'After 5 minutes' <<< "$rules"; then ok "neither the brief nor AGENT-PR-RULES.md says 'After 5 minutes' (an agent reported a wait it never ran; #2841)"; else bad "old 'After 5 minutes' wording remains"; fi
 dog_allow=""
 for c in ask answer find dm; do
   case ",$allow," in *",Bash($bin/klatch $c:*),"*) ;; *) dog_allow="$dog_allow [$c]" ;; esac
