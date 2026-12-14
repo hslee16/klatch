@@ -47,7 +47,14 @@ const PUBLIC_KEY_CRATES: &[&str] = &[
 ];
 
 /// Crates that are symmetric or hash primitives klatch calls directly; each needs a row too.
-const OTHER_PRIMITIVE_CRATES: &[&str] = &["argon2", "chacha20poly1305", "sha2", "hmac", "sqlcipher-src", "openssl-src"];
+const OTHER_PRIMITIVE_CRATES: &[&str] = &[
+    "argon2",
+    "chacha20poly1305",
+    "sha2",
+    "hmac",
+    "sqlcipher-src",
+    "openssl-src",
+];
 
 const KINDS: &[&str] = &["symmetric", "hash", "public-key"];
 
@@ -60,7 +67,11 @@ struct Row {
 fn lock_crates() -> BTreeSet<String> {
     read("proto/Cargo.lock")
         .lines()
-        .filter_map(|l| l.strip_prefix("name = \"")?.strip_suffix('"').map(str::to_string))
+        .filter_map(|l| {
+            l.strip_prefix("name = \"")?
+                .strip_suffix('"')
+                .map(str::to_string)
+        })
         .collect()
 }
 
@@ -73,8 +84,17 @@ fn rows() -> Vec<Row> {
         .expect("SECURITY.md has no section \"Cryptographic inventory and agility\"");
     let mut out = Vec::new();
     for line in section.lines().filter(|l| l.starts_with('|')) {
-        let cells: Vec<&str> = line.trim().trim_matches('|').split('|').map(str::trim).collect();
-        if cells.first() == Some(&"Primitive") || cells.iter().all(|c| c.chars().all(|ch| ch == '-' || ch == ':')) {
+        let cells: Vec<&str> = line
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
+        if cells.first() == Some(&"Primitive")
+            || cells
+                .iter()
+                .all(|c| c.chars().all(|ch| ch == '-' || ch == ':'))
+        {
             continue;
         }
         assert_eq!(cells.len(), 5, "a row has five columns: {line}");
@@ -92,7 +112,12 @@ fn every_kind_is_one_of_the_three() {
     let rows = rows();
     assert!(rows.len() >= 10, "the inventory has {} rows", rows.len());
     for r in &rows {
-        assert!(KINDS.contains(&r.kind.as_str()), "row {:?} has kind {:?}", r.primitive, r.kind);
+        assert!(
+            KINDS.contains(&r.kind.as_str()),
+            "row {:?} has kind {:?}",
+            r.primitive,
+            r.kind
+        );
     }
 }
 
@@ -102,7 +127,10 @@ fn every_public_key_crate_in_the_lock_has_a_public_key_row() {
     let rows = rows();
     for c in PUBLIC_KEY_CRATES.iter().filter(|c| lock.contains(**c)) {
         let named = rows.iter().any(|r| r.krate == *c && r.kind == "public-key");
-        assert!(named, "{c} is in Cargo.lock and is public-key cryptography, but no public-key row names it");
+        assert!(
+            named,
+            "{c} is in Cargo.lock and is public-key cryptography, but no public-key row names it"
+        );
     }
 }
 
@@ -111,7 +139,10 @@ fn every_primitive_crate_in_the_lock_has_a_row() {
     let lock = lock_crates();
     let rows = rows();
     for c in OTHER_PRIMITIVE_CRATES.iter().filter(|c| lock.contains(**c)) {
-        assert!(rows.iter().any(|r| r.krate == *c), "{c} is in Cargo.lock but no row names it");
+        assert!(
+            rows.iter().any(|r| r.krate == *c),
+            "{c} is in Cargo.lock but no row names it"
+        );
     }
 }
 
@@ -120,7 +151,12 @@ fn no_row_names_a_crate_the_lock_does_not_have() {
     let lock = lock_crates();
     for r in rows() {
         if r.krate != "-" {
-            assert!(lock.contains(&r.krate), "row {:?} names {:?}, which is not in Cargo.lock", r.primitive, r.krate);
+            assert!(
+                lock.contains(&r.krate),
+                "row {:?} names {:?}, which is not in Cargo.lock",
+                r.primitive,
+                r.krate
+            );
         }
     }
 }
@@ -128,15 +164,34 @@ fn no_row_names_a_crate_the_lock_does_not_have() {
 #[test]
 fn a_symmetric_or_hash_crate_is_never_filed_as_public_key() {
     for r in rows() {
-        let secret_key_crate = OTHER_PRIMITIVE_CRATES.contains(&r.krate.as_str()) || r.krate == "blake2";
-        assert!(!(secret_key_crate && r.kind == "public-key"), "row {:?}: {} is not public-key", r.primitive, r.krate);
+        let secret_key_crate =
+            OTHER_PRIMITIVE_CRATES.contains(&r.krate.as_str()) || r.krate == "blake2";
+        assert!(
+            !(secret_key_crate && r.kind == "public-key"),
+            "row {:?}: {} is not public-key",
+            r.primitive,
+            r.krate
+        );
     }
 }
 
 #[test]
 fn the_release_chain_rows_are_present() {
-    let text = rows().iter().map(|r| r.primitive.to_lowercase()).collect::<Vec<_>>().join("\n");
-    for needle in ["sha256sums", "cosign", "attestation", "cyclonedx", "sqlcipher", "argon2id", "chacha20", "jev"] {
+    let text = rows()
+        .iter()
+        .map(|r| r.primitive.to_lowercase())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for needle in [
+        "sha256sums",
+        "cosign",
+        "attestation",
+        "cyclonedx",
+        "sqlcipher",
+        "argon2id",
+        "chacha20",
+        "jev",
+    ] {
         assert!(text.contains(needle), "no row mentions {needle}");
     }
 }
