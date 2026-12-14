@@ -1,0 +1,1 @@
+- The builder brief (`proto/scripts/team`), `AGENT-PR-RULES.md` and `DOGFOOD.md` no longer say "After 5 minutes" with no answer: they tell an agent to run `klatch wait ROOM --timeout 300` first and report only the elapsed time the wait returned, never a wait it did not run, as the v4 convention already does (#2841).
