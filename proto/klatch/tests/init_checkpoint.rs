@@ -4,11 +4,20 @@ mod common;
 
 use common::*;
 
-const ARGS: [&str; 3] = ["--scope", "project", "--yes"];
+const ARGS: [&str; 4] = ["--scope", "project", "--yes", "--no-machine-status"];
 
 fn with(extra: &[&'static str]) -> Vec<&'static str> {
     let mut v = ARGS.to_vec();
-    v.extend_from_slice(extra);
+    if extra.contains(&"--machine-status") {
+        v.retain(|a| *a != "--no-machine-status");
+    }
+    v.extend(
+        extra
+            .iter()
+            .filter(|a| !v.contains(a))
+            .copied()
+            .collect::<Vec<_>>(),
+    );
     v
 }
 

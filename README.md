@@ -91,7 +91,9 @@ klatch in KeePassXC (see SECURITY.md, Keys).
 
 With Claude Code: run `klatch init` once. It shows a diff of the hook entries it would add to your Claude Code settings
 and asks per scope (project, user or both) before it writes anything. After that every new session joins the default
-`lobby` room, sees unread messages and other agents' claims in its context, and leaves a record. Options such as
+`lobby` room, sees unread messages and other agents' claims in its context, and leaves a record. Machine status is on by
+default, so `who` and the board show what each agent is doing (`working (auto)`, `idle (auto)`); it records no tool, command
+or content, and `klatch init --no-machine-status` turns it off. Options such as
 `--wake` (wake an idle session for new messages) and `--enforce` (block an edit of a path another member claimed) are
 off until you ask for them.
 

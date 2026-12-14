@@ -1,4 +1,4 @@
-//! The machine-derived member status (#1403): the opt-in PostToolUse and Stop hooks set the status shown by `who` and
+//! The machine-derived member status (#1403): the PostToolUse and Stop hooks set the status shown by `who` and
 //! the board from activity, so agents need not post `working:` and `parked:` lines. Fixture hook inputs run through
 //! the real binary. The tool events carry a secret-looking sentinel in the command and the file content; it must
 //! never be stored or shown.
@@ -248,4 +248,37 @@ fn a_scripted_session_needs_far_fewer_room_messages_with_the_machine_status() {
             && states[2].starts_with("idle (auto)"),
         "the state a peer sees followed the session: {states:?}"
     );
+}
+
+/// The median wall time of `n` runs of one hook, in milliseconds.
+fn median_ms(n: usize, mut one: impl FnMut()) -> u128 {
+    let mut t: Vec<u128> = (0..n)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            one();
+            start.elapsed().as_millis()
+        })
+        .collect();
+    t.sort_unstable();
+    t[t.len() / 2]
+}
+
+/// The cost of the hook (#2766): the Stop and PostToolUse hooks with the flag against without it, in a throwaway store.
+/// The numbers print (`cargo test --test machine_status hook_latency -- --nocapture`); the bound is loose on purpose,
+/// so a slow machine does not fail it, while a hook that starts to take seconds does.
+#[test]
+fn hook_latency_with_the_machine_status_flag_stays_small() {
+    let h = Home::new();
+    setup(&h);
+    let mut results = Vec::new();
+    for (name, flag) in [("without", false), ("with", true)] {
+        let stop_ms = median_ms(7, || run(&h, "alice", "Stop", "", flag));
+        let tool_ms = median_ms(7, || tool(&h, "alice", flag));
+        eprintln!(
+            "machine status hook latency {name} flag: Stop {stop_ms} ms, PostToolUse {tool_ms} ms (median of 7)"
+        );
+        results.push((stop_ms, tool_ms));
+    }
+    let (with_stop, with_tool) = results[1];
+    assert!(with_stop < 3000 && with_tool < 3000, "{results:?}");
 }

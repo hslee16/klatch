@@ -25,10 +25,10 @@ Error: a change needs --scope project, user or both (nothing is changed by defau
 (ended: refused)
 
 ### the hook commands after it
-PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint
-SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint
+PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status
+SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status
 SessionStart: <KLATCH> --discover hook --event SessionStart
-Stop: <KLATCH> --discover hook --event Stop --checkpoint
+Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent: a bad name
@@ -37,10 +37,10 @@ Error: unknown consent "nonsense": board, join, session-end, enforce, wake, chec
 (ended: refused)
 
 ### the hook commands after it
-PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint
-SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint
+PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status
+SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status
 SessionStart: <KLATCH> --discover hook --event SessionStart
-Stop: <KLATCH> --discover hook --event Stop --checkpoint
+Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent: a bad value
@@ -49,50 +49,42 @@ Error: checkpoint takes on or off, not "maybe"
 (ended: refused)
 
 ### the hook commands after it
-PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint
-SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint
+PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status
+SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status
 SessionStart: <KLATCH> --discover hook --event SessionStart
-Stop: <KLATCH> --discover hook --event Stop --checkpoint
+Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent: without --yes, answering no
 <PROJECT>/.claude/settings.local.json (project):
             {
               "type": "command",
-+             "command": "<KLATCH> --discover hook --event PostToolUse",
--             "command": "<KLATCH> --discover hook --event PostToolUse --checkpoint",
++             "command": "<KLATCH> --discover hook --event PostToolUse --machine-status",
+-             "command": "<KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status",
               "timeout": 30
             }
   ...
             {
               "type": "command",
-+             "command": "<KLATCH> --discover hook --event SessionEnd",
--             "command": "<KLATCH> --discover hook --event SessionEnd --checkpoint",
++             "command": "<KLATCH> --discover hook --event SessionEnd --machine-status",
+-             "command": "<KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status",
               "timeout": 30
             }
-          ]
-        }
--     ],
--     "Stop": [
--       {
--         "hooks": [
--           {
--             "type": "command",
--             "command": "<KLATCH> --discover hook --event Stop --checkpoint",
--             "timeout": 30
--           }
--         ]
--       }
-      ]
-    }
+  ...
+            {
+              "type": "command",
++             "command": "<KLATCH> --discover hook --event Stop --machine-status",
+-             "command": "<KLATCH> --discover hook --event Stop --checkpoint --machine-status",
+              "timeout": 30
+            }
 Write <PROJECT>/.claude/settings.local.json? [y/N] skipped <PROJECT>/.claude/settings.local.json
 (ended: ok)
 
 ### the hook commands after it
-PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint
-SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint
+PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status
+SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status
 SessionStart: <KLATCH> --discover hook --event SessionStart
-Stop: <KLATCH> --discover hook --event Stop --checkpoint
+Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init: codex with passive claims
@@ -101,10 +93,10 @@ Error: --passive-claims is for Claude Code's settings; with --codex klatch write
 (ended: refused)
 
 ### the hook commands after it
-PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint
-SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint
+PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status
+SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status
 SessionStart: <KLATCH> --discover hook --event SessionStart
-Stop: <KLATCH> --discover hook --event Stop --checkpoint
+Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init: codex with machine status
@@ -113,10 +105,10 @@ Error: --machine-status is for Claude Code's settings; with --codex klatch write
 (ended: refused)
 
 ### the hook commands after it
-PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint
-SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint
+PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status
+SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status
 SessionStart: <KLATCH> --discover hook --event SessionStart
-Stop: <KLATCH> --discover hook --event Stop --checkpoint
+Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init: codex with a stop warning
@@ -125,10 +117,10 @@ Error: --stop-warn is for Claude Code's settings; with --codex klatch writes onl
 (ended: refused)
 
 ### the hook commands after it
-PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint
-SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint
+PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status
+SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status
 SessionStart: <KLATCH> --discover hook --event SessionStart
-Stop: <KLATCH> --discover hook --event Stop --checkpoint
+Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init: codex with a checkpoint
@@ -137,10 +129,10 @@ Error: --checkpoint is for Claude Code's settings; with --codex klatch writes on
 (ended: refused)
 
 ### the hook commands after it
-PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint
-SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint
+PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status
+SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status
 SessionStart: <KLATCH> --discover hook --event SessionStart
-Stop: <KLATCH> --discover hook --event Stop --checkpoint
+Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init: without a scope and with --yes
@@ -149,10 +141,10 @@ Error: init --yes asks nothing, so it needs --scope project, user or both
 (ended: refused)
 
 ### the hook commands after it
-PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint
-SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint
+PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status
+SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status
 SessionStart: <KLATCH> --discover hook --event SessionStart
-Stop: <KLATCH> --discover hook --event Stop --checkpoint
+Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch init: uninstall
@@ -187,7 +179,7 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 -         "hooks": [
 -           {
 -             "type": "command",
--             "command": "<KLATCH> --discover hook --event PostToolUse --checkpoint",
+-             "command": "<KLATCH> --discover hook --event PostToolUse --checkpoint --machine-status",
 -             "timeout": 30
 -           }
 -         ]
@@ -198,7 +190,7 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 -         "hooks": [
 -           {
 -             "type": "command",
--             "command": "<KLATCH> --discover hook --event SessionEnd --checkpoint",
+-             "command": "<KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status",
 -             "timeout": 30
 -           }
 -         ]
@@ -209,7 +201,7 @@ UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 -         "hooks": [
 -           {
 -             "type": "command",
--             "command": "<KLATCH> --discover hook --event Stop --checkpoint",
+-             "command": "<KLATCH> --discover hook --event Stop --checkpoint --machine-status",
 -             "timeout": 30
 -           }
 -         ]

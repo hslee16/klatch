@@ -29,7 +29,7 @@
 +         "hooks": [
 +           {
 +             "type": "command",
-+             "command": "<KLATCH> --discover hook --event PostToolUse",
++             "command": "<KLATCH> --discover hook --event PostToolUse --machine-status",
 +             "timeout": 30
 +           }
 +         ]
@@ -40,7 +40,18 @@
 +         "hooks": [
 +           {
 +             "type": "command",
-+             "command": "<KLATCH> --discover hook --event SessionEnd",
++             "command": "<KLATCH> --discover hook --event SessionEnd --machine-status",
++             "timeout": 30
++           }
++         ]
++       }
++     ],
++     "Stop": [
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event Stop --machine-status",
 +             "timeout": 30
 +           }
 +         ]
@@ -84,7 +95,7 @@ Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (ini
         "hooks": [
           {
             "type": "command",
-            "command": "<KLATCH> --discover hook --event PostToolUse",
+            "command": "<KLATCH> --discover hook --event PostToolUse --machine-status",
             "timeout": 30
           }
         ]
@@ -95,7 +106,18 @@ Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (ini
         "hooks": [
           {
             "type": "command",
-            "command": "<KLATCH> --discover hook --event SessionEnd",
+            "command": "<KLATCH> --discover hook --event SessionEnd --machine-status",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<KLATCH> --discover hook --event Stop --machine-status",
             "timeout": 30
           }
         ]
@@ -113,7 +135,7 @@ project (<PROJECT>/.claude/settings.local.json):
   wake: off
   checkpoint: off
   passive-claims: off
-  machine-status: off
+  machine-status: on
   stop-warn: off
   pre-edit-warn: off
   pre-edit-claims: off
@@ -202,7 +224,7 @@ A change takes effect at the next session; one already running keeps the hooks i
 +         "hooks": [
 +           {
 +             "type": "command",
-+             "command": "<KLATCH> --discover hook --event PostToolUse",
++             "command": "<KLATCH> --discover hook --event PostToolUse --machine-status",
 +             "timeout": 30
 +           }
 +         ]
@@ -213,7 +235,7 @@ A change takes effect at the next session; one already running keeps the hooks i
 +         "hooks": [
 +           {
 +             "type": "command",
-+             "command": "<KLATCH> --discover hook --event SessionEnd",
++             "command": "<KLATCH> --discover hook --event SessionEnd --machine-status",
 +             "timeout": 30
 +           }
 +         ]
@@ -240,6 +262,15 @@ A change takes effect at the next session; one already running keeps the hooks i
 +             "async": true,
 +             "asyncRewake": true,
 +             "timeout": 3600
++           }
++         ]
++       },
++       {
++         "hooks": [
++           {
++             "type": "command",
++             "command": "<KLATCH> --discover hook --event Stop --machine-status",
++             "timeout": 30
 +           }
 +         ]
 +       }
@@ -293,7 +324,7 @@ Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (ini
         "hooks": [
           {
             "type": "command",
-            "command": "<KLATCH> --discover hook --event PostToolUse",
+            "command": "<KLATCH> --discover hook --event PostToolUse --machine-status",
             "timeout": 30
           }
         ]
@@ -304,7 +335,7 @@ Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (ini
         "hooks": [
           {
             "type": "command",
-            "command": "<KLATCH> --discover hook --event SessionEnd",
+            "command": "<KLATCH> --discover hook --event SessionEnd --machine-status",
             "timeout": 30
           }
         ]
@@ -333,6 +364,15 @@ Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (ini
             "timeout": 3600
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<KLATCH> --discover hook --event Stop --machine-status",
+            "timeout": 30
+          }
+        ]
       }
     ]
   }
@@ -347,7 +387,7 @@ project (<PROJECT>/.claude/settings.local.json):
   wake: on
   checkpoint: off
   passive-claims: off
-  machine-status: off
+  machine-status: on
   stop-warn: off
   pre-edit-warn: off
   pre-edit-claims: off

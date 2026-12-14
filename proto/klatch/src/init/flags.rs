@@ -163,7 +163,7 @@ pub(super) fn post_tool_use_flags(settings: &mut Value) -> Result<Flags, String>
 }
 
 /// Whether the settings hold at least one klatch command under PostToolUse (the entry the consent flags live on).
-fn has_our_post_tool_use(settings: &Value) -> bool {
+pub(super) fn has_our_post_tool_use(settings: &Value) -> bool {
     settings
         .pointer("/hooks/PostToolUse")
         .and_then(Value::as_array)

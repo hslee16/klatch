@@ -35,7 +35,7 @@ pub struct Options {
     /// member edits and releases it at the end of the turn. Opt in, opt out, or leave as is.
     pub passive_claims: Switch,
     /// The machine status (#1403): the same flag on the PostToolUse and SessionEnd hooks and the shared Stop hook, which
-    /// set `working (auto)`, `idle (auto)` or `parked (auto)` from activity. Opt in, opt out, or leave as is.
+    /// set `working (auto)`, `idle (auto)` or `parked (auto)` from activity. On by default for a fresh install (#2766), else opt in, opt out, or leave as is.
     pub machine_status: Switch,
     /// The stop warning (#1344): a flag on the PostToolUse and SessionEnd hooks and the shared Stop hook, which prints one
     /// warn-only line when a turn ends with background tasks or crons still running. Opt in, opt out, or leave as is.
@@ -260,6 +260,14 @@ pub(crate) fn read_settings(path: &Path) -> anyhow::Result<Option<Value>> {
 fn plan(label: &'static str, path: PathBuf, bin: &str, choices: &Choices) -> anyhow::Result<Plan> {
     let existing = read_settings(&path)?;
     let refuse = |e: String| anyhow::anyhow!("{}: {e}; nothing was written", shown_path(&path));
+    // Machine status is on by default (#2766), but only for a fresh install: a file that already holds klatch's
+    // PostToolUse hook keeps the choice it has (init records a removal only as the flag's absence, so a re-run must
+    // not turn it back on). It needs the SessionEnd hook, so `--no-session-end` leaves it out.
+    let fresh = !existing.as_ref().is_some_and(has_our_post_tool_use);
+    let machine_status = match choices.machine_status {
+        Switch::Keep if fresh && choices.session_end => Switch::On,
+        other => other,
+    };
     let mut merged = merge_hooks(
         existing.as_ref(),
         bin,
@@ -272,7 +280,7 @@ fn plan(label: &'static str, path: PathBuf, bin: &str, choices: &Choices) -> any
     set_wake(&mut merged, bin, choices.wake).map_err(refuse)?;
     set_checkpoint(&mut merged, bin, choices.checkpoint).map_err(refuse)?;
     set_passive_claims(&mut merged, bin, choices.passive_claims).map_err(refuse)?;
-    set_machine_status(&mut merged, bin, choices.machine_status).map_err(refuse)?;
+    set_machine_status(&mut merged, bin, machine_status).map_err(refuse)?;
     set_stop_warn(&mut merged, bin, choices.stop_warn).map_err(refuse)?;
     drop_orphan_pre_edit_claims(&mut merged, bin).map_err(refuse)?;
     set_pre_edit_warn(&mut merged, bin, choices.pre_edit_warn).map_err(refuse)?;

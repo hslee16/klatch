@@ -7,11 +7,20 @@ use common::*;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-const ARGS: [&str; 3] = ["--scope", "project", "--yes"];
+const ARGS: [&str; 4] = ["--scope", "project", "--yes", "--no-machine-status"];
 
 fn with<'a>(extra: &[&'a str]) -> Vec<&'a str> {
     let mut v = ARGS.to_vec();
-    v.extend_from_slice(extra);
+    if extra.contains(&"--machine-status") {
+        v.retain(|a| *a != "--no-machine-status");
+    }
+    v.extend(
+        extra
+            .iter()
+            .filter(|a| !v.contains(a))
+            .copied()
+            .collect::<Vec<_>>(),
+    );
     v
 }
 
