@@ -3,6 +3,7 @@
 Split from test_gh_watch.py by area (#1730). Run every gh-watch test with:
 python3 -I proto/scripts/test_gh_watch.py (this file alone also runs). Shared fixtures and the loaded
 receiver and feed modules live in gh_watch_testlib.py."""
+import json
 import os
 import signal
 import socket
@@ -121,6 +122,62 @@ class LauncherStateTests(unittest.TestCase):
         for word in ("TOPSECRETVALUE", "--secret", "--events"):
             self.assertNotIn(word, r.stdout + r.stderr)
         self.assertFalse(os.path.exists(self.gh_rec), "status ran gh")
+
+    # --- the last post to the room, from the receiver's own post-state.json, never the store (#1337) ---
+
+    def write_post_state(self, **kw):
+        state = {"last_ok": None, "first_fail": None, "last_fail": None, "last_event": None, "fails": 0, "unsent": 0}
+        state.update(kw)
+        with open(os.path.join(self.state, "post-state.json"), "w") as f:
+            json.dump(state, f)
+
+    def status_with_forwarder(self):
+        self.start_serve()
+        self.set_ps([self.FORWARDER % self.port])
+        return self.run_cmd("status")
+
+    def test_status_says_when_no_post_has_been_recorded(self):
+        r = self.status_with_forwarder()
+        self.assertIn("last post to the room: none recorded", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_status_reports_the_age_of_the_last_successful_post(self):
+        self.start_serve()
+        self.write_post_state(last_ok=time.time() - 120, last_event=time.time() - 100)
+        self.set_ps([self.FORWARDER % self.port])
+        r = self.run_cmd("status")
+        self.assertRegex(r.stdout, r"last post to the room: 1[12]\d s ago")
+        self.assertNotIn("ALERT", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_status_alerts_when_posts_keep_failing_for_a_window(self):
+        self.start_serve()
+        now = time.time()
+        self.write_post_state(last_ok=now - 10800, first_fail=now - 7200, last_fail=now - 60, last_event=now - 60,
+                              fails=9, unsent=9)
+        self.set_ps([self.FORWARDER % self.port])
+        r = self.run_cmd("status")
+        self.assertIn("ALERT gh-watch: events were received but no post to the room has succeeded", r.stdout)
+        self.assertEqual(r.stdout.strip().splitlines()[-1], "gh-watch: posts failing")
+        self.assertEqual(r.returncode, 6, r.stdout)
+
+    def test_status_does_not_alert_on_a_failure_inside_the_window(self):
+        self.start_serve()
+        now = time.time()
+        self.write_post_state(last_ok=now - 600, first_fail=now - 30, last_fail=now - 30, last_event=now - 30, fails=1)
+        self.set_ps([self.FORWARDER % self.port])
+        r = self.run_cmd("status")
+        self.assertNotIn("ALERT", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_status_with_a_damaged_post_state_file_still_runs(self):
+        self.start_serve()
+        with open(os.path.join(self.state, "post-state.json"), "w") as f:
+            f.write("{not json")
+        self.set_ps([self.FORWARDER % self.port])
+        r = self.run_cmd("status")
+        self.assertIn("last post to the room: none recorded", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_status_forwarder_down(self):
         self.start_serve()

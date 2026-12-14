@@ -5,7 +5,8 @@
 #   gh-watch forward-command [opts]     PRINT the commands the human runs; it runs none of them
 #   gh-watch status [opts]              is the receiver up, is a forwarder for this repo running, how old is the last note;
 #                                       last line gh-watch: ok (exit 0), receiver down (3), forwarder down (4) or
-#                                       forwarder down: stale webhook (5; run clean-hooks, #1350)
+#                                       forwarder down: stale webhook (5; run clean-hooks, #1350) or posts failing (6: events
+#                                       arrived but no post to the room worked for 30 min; from the receiver's post-state.json, #1337)
 #   gh-watch clean-hooks                READ-ONLY `gh api repos/OWNER/REPO/hooks`, run only when you ask: lists a stale
 #                                       development webhook and PRINTS the delete command; it deletes nothing (#1350). When that
 #                                       listing shows none left it removes the forwarder.stale marker (#2707)
@@ -29,7 +30,7 @@ receiver="$here/gh-watch-receiver.py"
 repo_slug="hslee16/klatch"
 events="pull_request,check_run,workflow_run,push,issues,issue_comment"
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "gh-watch: $*" >&2; exit 2; }
 
 default_out="${GH_WATCH_DIR:-${XDG_STATE_HOME:-${HOME:?}/.local/state}/klatch-gh-watch}"
@@ -321,6 +322,37 @@ else:
 ' "$out_dir/gh-watch.log"
 }
 
+# The last successful post to the room, from the receiver's own post-state.json (never the store; #1337). Prints one
+# "last post to the room" line; when events were received but no post succeeded for POST_ALERT_WINDOW seconds (default
+# 1800, GH_WATCH_POST_WINDOW) it also prints an ALERT line and exits 1, which print_status turns into exit 6.
+post_state_lines() {
+  python3 -I -c '
+import json, os, sys, time
+path, window = sys.argv[1], int(sys.argv[2])
+try:
+    with open(path, encoding="utf-8") as f:
+        st = json.load(f)
+    if not isinstance(st, dict):
+        raise ValueError
+except (OSError, ValueError):
+    st = {}
+def num(key):
+    v = st.get(key)
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+now, ok, first, fails = time.time(), num("last_ok"), num("first_fail"), num("fails") or 0
+if ok is None:
+    print("last post to the room: none recorded (no post has worked since the receiver wrote its post state)")
+else:
+    print("last post to the room: %d s ago" % max(0, int(now - ok)))
+since = ok if ok is not None else first
+if fails > 0 and since is not None and now - since >= window and first is not None and now - first >= window:
+    print("ALERT gh-watch: events were received but no post to the room has succeeded for %d s (%d failed tries, %d "
+          "notes kept unsent); see the ALERT lines in gh-watch.log for klatch'"'"'s reason (often an ended credential)"
+          % (int(now - since), fails, num("unsent") or 0))
+    sys.exit(1)
+' "$out_dir/post-state.json" "${GH_WATCH_POST_WINDOW:-1800}"
+}
+
 # Read-only: `launchctl print gui/UID/LABEL` per job. Skipped silently where launchctl does not exist (Linux).
 launchd_lines() {
   command -v launchctl >/dev/null 2>&1 || return 0
@@ -358,12 +390,15 @@ print_status() {
   echo "forwarder for $repo_slug: $fwd"
   launchd_lines
   log_age_line
+  local posts_bad=0
+  post_state_lines || posts_bad=1
   if [ "$rec" = down ]; then echo "gh-watch: receiver down"; return 3; fi
   if [ "$fwd" = down ] && [ -s "$out_dir/forwarder.stale" ]; then
     head -n 1 "$out_dir/forwarder.stale"
     echo "gh-watch: forwarder down: stale webhook"; return 5
   fi
   if [ "$fwd" = down ]; then echo "gh-watch: forwarder down"; return 4; fi
+  if [ "$posts_bad" -eq 1 ]; then echo "gh-watch: posts failing"; return 6; fi
   echo "gh-watch: ok"
 }
 
