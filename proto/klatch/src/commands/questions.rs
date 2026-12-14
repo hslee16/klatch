@@ -11,7 +11,17 @@ pub(super) fn question(
     topic: Option<&str>,
 ) -> Result<()> {
     if let Some(member) = dm {
-        return question_dm(ctx, member, &args, topic);
+        if !klatch::domain::valid_name(member) {
+            bail!(
+                "`{}` is not a member name: klatch question --dm MEMBER <text>",
+                klatch::domain::shown(member)
+            );
+        }
+        if member == ctx.me {
+            bail!("you cannot ask yourself a question: klatch question --dm MEMBER <text>");
+        }
+        question_dm(ctx, member, &args, topic)?;
+        return Ok(());
     }
     let Some((room, text)) = args.split_first() else {
         bail!(
@@ -67,15 +77,6 @@ pub(super) fn question(
 /// does, so the list, the promotion rule and the gone display read it the same way. Nothing is posted in a shared
 /// room, and a dm question is never escalated to a coordinator: the dm is private.
 fn question_dm(ctx: &Ctx, member: &str, args: &[String], topic: Option<&str>) -> Result<()> {
-    if !klatch::domain::valid_name(member) {
-        bail!(
-            "`{}` is not a member name: klatch question --dm MEMBER <text>",
-            klatch::domain::shown(member)
-        );
-    }
-    if member == ctx.me {
-        bail!("you cannot ask yourself a question: klatch question --dm MEMBER <text>");
-    }
     if let Some(topic) = topic
         && !klatch::domain::valid_topic(topic)
     {
