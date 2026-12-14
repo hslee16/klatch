@@ -111,7 +111,7 @@ impl<S: Store> Gateway<S> {
         self.routing_on(room)
     }
 
-    fn routing_on(&self, room: &str) -> Result<bool> {
+    pub(super) fn routing_on(&self, room: &str) -> Result<bool> {
         Ok(self
             .store
             .policy_get(&format!("room:{room}:ask-routing"))?
@@ -224,12 +224,14 @@ impl<S: Store> Gateway<S> {
     /// claim holds it now), and escalated (nobody took it within the room's ask lease, or its claim lapsed: the
     /// coordinators are addressed too). Run where the room is looked at; an error is dropped, as in `route_ask_now`.
     pub(super) fn sweep_ask_routes(&self, room: &str) {
+        self.sweep_question_escalations(room);
         let _ = self.try_sweep(&RoomAsks::new(room, self.now()));
     }
 
     /// `sweep_ask_routes` over the asks a digest already read (#2562). A sweep records routing events only, so it
     /// leaves the open asks as they were.
     pub(super) fn sweep_ask_routes_in(&self, asks: &RoomAsks) {
+        self.sweep_question_escalations(asks.room);
         let _ = self.try_sweep(asks);
     }
 

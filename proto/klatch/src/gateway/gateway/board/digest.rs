@@ -188,6 +188,7 @@ impl<S: Store> Gateway<S> {
             Vec::new()
         };
         let backlog = self.room_backlog(walk, &open, &messages)?;
+        let questions = self.room_questions(who, &room, &messages)?;
         Ok(RoomDigest {
             room,
             messages,
@@ -198,6 +199,7 @@ impl<S: Store> Gateway<S> {
             released: changes.released,
             stale: reports.stale,
             backlog,
+            questions,
             escalated: reports.escalated,
             lapsed: reports.lapsed,
             aged,
@@ -208,6 +210,26 @@ impl<S: Store> Gateway<S> {
             dm_peer,
             move_to_dm,
         })
+    }
+
+    /// The questions escalated to the caller as a coordinator after they were posted (#2767), each listed once. One
+    /// already among `messages` is told by the message itself.
+    fn room_questions(
+        &self,
+        who: &Principal,
+        room: &str,
+        messages: &[Message],
+    ) -> Result<Vec<crate::domain::OpenQuestion>> {
+        let late = self.untold_question_escalations(room, &who.member, 1)?;
+        if late.is_empty() {
+            return Ok(late);
+        }
+        let told: Vec<i64> = late.iter().map(|q| q.seq).collect();
+        self.store.mark_told(room, &who.member, &told, 1)?;
+        Ok(late
+            .into_iter()
+            .filter(|q| !messages.iter().any(|m| m.seq == q.seq))
+            .collect())
     }
 
     /// The open unclaimed asks from others (when the digest asks for the backlog), and the asks escalated to the

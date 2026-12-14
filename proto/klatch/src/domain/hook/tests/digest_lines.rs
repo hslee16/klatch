@@ -469,3 +469,24 @@ fn a_message_cannot_forge_a_second_header_line() {
             .all(|l| l.starts_with("[room r]") || l.starts_with("  "))
     );
 }
+
+#[test]
+fn an_escalated_question_is_one_line_naming_the_asker_and_the_addressee() {
+    let d = RoomDigest {
+        room: "lobby".into(),
+        questions: vec![crate::domain::OpenQuestion {
+            seq: 9,
+            sender: "alice".into(),
+            text: "is the retry limit per host?".into(),
+            ts: 0,
+            to: Some("bob".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let out = render_hook(&[d], 720);
+    assert!(
+        out.contains("  unanswered question #9 from alice to bob (12m, escalated to you; answer with `klatch answer lobby 9 TEXT`): is the retry limit per host?\n"),
+        "{out}"
+    );
+}

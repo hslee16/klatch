@@ -181,6 +181,18 @@ pub(super) fn other_units(d: &RoomDigest, now: i64) -> Vec<String> {
     for a in &d.backlog {
         render_backlog_ask(a, &mut text);
     }
+    for q in &d.questions {
+        text.push_str(&format!(
+            "  unanswered question #{} from {}{} ({}m, escalated to you; answer with `klatch answer {} {} TEXT`): {}\n",
+            q.seq,
+            flat(&q.sender),
+            q.to.as_ref().map_or(String::new(), |t| format!(" to {}", flat(t))),
+            (now - q.ts).max(0) / 60,
+            flat(&d.room),
+            q.seq,
+            clip(&q.text)
+        ));
+    }
     for p in &d.unowned_prs {
         text.push_str(&format!("  {}\n", p.obligation(now)));
     }

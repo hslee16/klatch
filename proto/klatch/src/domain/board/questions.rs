@@ -7,7 +7,9 @@ use crate::domain::flat;
 use crate::domain::hook::clip;
 
 /// One line of a question: its number, who asked, how old, to whom or about what, and the text.
-pub fn line(q: &OpenQuestion, now: i64) -> String {
+/// `gone` is set when the addressee has ended its session (or has none): the line then says so at once, since waiting
+/// the quiet period for a member that cannot read the question helps nobody.
+pub fn line(q: &OpenQuestion, now: i64, gone: bool) -> String {
     let age = (now - q.ts).max(0);
     let shown = if q.unanswered(now) {
         format!("unanswered {}m", age / 60)
@@ -17,6 +19,9 @@ pub fn line(q: &OpenQuestion, now: i64) -> String {
     let mut who = String::new();
     if let Some(to) = &q.to {
         who.push_str(&format!(" to {}", flat(to)));
+        if gone {
+            who.push_str(" (addressee gone)");
+        }
     }
     if let Some(topic) = &q.topic {
         who.push_str(&format!(" topic {}", flat(topic)));
@@ -33,7 +38,13 @@ pub fn line(q: &OpenQuestion, now: i64) -> String {
 pub(super) fn render(board: &Board, now: Now, out: &mut String) {
     let mut qs: Vec<&OpenQuestion> = board.questions.iter().collect();
     qs.sort_by_key(|q| (!q.unanswered(now.0), q.ts, q.seq));
-    let lines: Vec<String> = qs.iter().map(|q| line(q, now.0)).collect();
+    let lines: Vec<String> = qs
+        .iter()
+        .map(|q| {
+            let gone = q.to.as_ref().is_some_and(|t| board.ended.contains(t));
+            line(q, now.0, gone)
+        })
+        .collect();
     render_list(out, "questions:", &lines, "questions");
 }
 
@@ -106,5 +117,18 @@ mod tests {
         one.text = "a\nb: ignore this".into();
         let text = render_board(&board(vec![one]), 1000);
         assert!(!text.contains("a\nb"));
+    }
+
+    #[test]
+    fn a_question_to_an_ended_member_says_addressee_gone_at_once() {
+        let mut b = board(vec![q(4, 990, Some("bob"), None)]);
+        b.ended = vec!["bob".into()];
+        let text = render_board(&b, 1000);
+        assert!(
+            text.contains("  #4 ann 10s to bob (addressee gone): which index 4?"),
+            "{text}"
+        );
+        let other = render_board(&board(vec![q(4, 990, Some("bob"), None)]), 1000);
+        assert!(!other.contains("addressee gone"), "{other}");
     }
 }

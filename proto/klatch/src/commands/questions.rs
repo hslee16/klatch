@@ -7,9 +7,12 @@ use super::*;
 pub(super) fn question(
     ctx: &Ctx,
     args: Vec<String>,
-    to: Option<&str>,
+    (to, dm): (Option<&str>, Option<&str>),
     topic: Option<&str>,
 ) -> Result<()> {
+    if let Some(member) = dm {
+        return question_dm(ctx, member, &args, topic);
+    }
     let Some((room, text)) = args.split_first() else {
         bail!(
             "klatch question needs a room and text: klatch question ROOM <what you want to know>"
@@ -59,6 +62,61 @@ pub(super) fn question(
     Ok(())
 }
 
+/// `klatch question --dm MEMBER TEXT` (#2767): the question as a dm, through the same `dm` as `klatch ask --to` (no new
+/// privilege; the ceiling, labels and content checks are the dm's). The body names the member with `@`, as `--to`
+/// does, so the list, the promotion rule and the gone display read it the same way. Nothing is posted in a shared
+/// room, and a dm question is never escalated to a coordinator: the dm is private.
+fn question_dm(ctx: &Ctx, member: &str, args: &[String], topic: Option<&str>) -> Result<()> {
+    if !klatch::domain::valid_name(member) {
+        bail!(
+            "`{}` is not a member name: klatch question --dm MEMBER <text>",
+            klatch::domain::shown(member)
+        );
+    }
+    if member == ctx.me {
+        bail!("you cannot ask yourself a question: klatch question --dm MEMBER <text>");
+    }
+    if let Some(topic) = topic
+        && !klatch::domain::valid_topic(topic)
+    {
+        bail!("a topic is one word of a-z 0-9 _ . - (up to 32 characters)");
+    }
+    let text = text_words(args)?;
+    let text = text.trim();
+    let text = text
+        .strip_prefix(klatch::domain::QUESTION_PREFIX)
+        .unwrap_or(text)
+        .trim();
+    if text.is_empty() {
+        bail!(
+            "a question needs text: klatch question --dm {} <what you want to know>",
+            klatch::domain::shown(member)
+        );
+    }
+    let shares = ctx.t.rooms().is_ok_and(|rooms| {
+        rooms.iter().any(|r| {
+            ctx.t
+                .who(r)
+                .is_ok_and(|ms| ms.iter().any(|m| m.name == member))
+        })
+    });
+    if !shares {
+        bail!(
+            "{} is not a member you share a room with; nothing was sent (join a room they are in, or check the name with `klatch who`)",
+            klatch::domain::shown(member)
+        );
+    }
+    let body = klatch::domain::question_body(Some(member), topic, text);
+    let (room, posted) = ctx.t.dm(member, &body, None)?;
+    println!(
+        "asked question #{} of {member} in room {room} (private, queued; no deliverable owed; `klatch wait {room}` for the answer)",
+        posted.seq
+    );
+    eprintln!("{}", klatch::domain::dm_wake_note(member));
+    super::gone::dm_note(ctx, member, &room, posted.seq);
+    Ok(())
+}
+
 /// `klatch questions ROOM [--all]`: the open questions, unanswered ones first.
 pub(super) fn questions(ctx: &Ctx, room: &str, all: bool) -> Result<()> {
     let mut open = ctx.t.open_questions(room, all)?;
@@ -66,11 +124,21 @@ pub(super) fn questions(ctx: &Ctx, room: &str, all: bool) -> Result<()> {
     if open.is_empty() {
         println!("no open questions");
     }
+    let members = ctx.t.who(room).unwrap_or_default();
     for q in &open {
         let promoted = q
             .promoted_to
             .map_or(String::new(), |m| format!(" [promoted to ask #{m}]"));
-        println!("{}{promoted}", klatch::domain::question_line(q, ctx.now));
+        // an addressee that said done or has no live session cannot read it: said at once (#2767)
+        let gone = q.to.as_ref().is_some_and(|to| {
+            members
+                .iter()
+                .any(|m| &m.name == to && klatch::domain::is_gone(m, ctx.now))
+        });
+        println!(
+            "{}{promoted}",
+            klatch::domain::question_line(q, ctx.now, gone)
+        );
     }
     Ok(())
 }

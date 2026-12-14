@@ -38,8 +38,13 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             (scope, from_question),
             (&refs, &ref_labels, &ref_snippet_files),
         )?,
-        MessagingCmd::Question { args, to, topic } => {
-            super::questions::question(ctx, args, to.as_deref(), topic.as_deref())?
+        MessagingCmd::Question {
+            args,
+            to,
+            dm,
+            topic,
+        } => {
+            super::questions::question(ctx, args, (to.as_deref(), dm.as_deref()), topic.as_deref())?
         }
         MessagingCmd::Answer { room, number, text } => {
             let room = resolve_answer_room(ctx.me, &room)?;

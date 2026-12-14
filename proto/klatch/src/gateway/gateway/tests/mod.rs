@@ -89,6 +89,7 @@ mod pr_lifecycle;
 mod priority;
 mod process_exited;
 mod qa_correlation;
+mod question_escalation;
 mod rate_limit;
 mod receipt;
 mod refusal_hints;
