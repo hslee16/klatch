@@ -7,10 +7,11 @@ use super::*;
 /// that time already drew it. A member found in no room the caller can see says nothing.
 pub(super) fn dm_note(ctx: &Ctx, member: &str, room: &str, seq: i64) {
     let t = ctx.t;
-    let Some(m) = latest_record(t, member) else {
+    let all = visible_members(t);
+    let Some(m) = latest_record(&all, member) else {
         return;
     };
-    let Some(note) = klatch::domain::gone_note(&m, ctx.now) else {
+    let Some(note) = klatch::domain::gone_note(&m, &all, ctx.now) else {
         return;
     };
     if !told_recently(t, room, (ctx.me, ctx.now), |msg| msg.seq != seq) {
@@ -18,15 +19,27 @@ pub(super) fn dm_note(ctx: &Ctx, member: &str, room: &str, seq: i64) {
     }
 }
 
-/// The record of `member` with the latest `last_seen` among the rooms the caller can see.
-fn latest_record(t: &dyn Transport, member: &str) -> Option<klatch::domain::MemberInfo> {
-    t.rooms()
-        .ok()?
+/// The members of every room the caller can see.
+fn visible_members(t: &dyn Transport) -> Vec<klatch::domain::MemberInfo> {
+    let Ok(rooms) = t.rooms() else {
+        return Vec::new();
+    };
+    rooms
         .iter()
         .filter_map(|room| t.who(room).ok())
         .flatten()
+        .collect()
+}
+
+/// The record of `member` with the latest `last_seen` among `all`.
+fn latest_record(
+    all: &[klatch::domain::MemberInfo],
+    member: &str,
+) -> Option<klatch::domain::MemberInfo> {
+    all.iter()
         .filter(|m| m.name == member)
         .max_by_key(|m| m.last_seen)
+        .cloned()
 }
 
 /// Whether the caller posted a message in `room` within the quiet window that `counts` (the one just posted does not).

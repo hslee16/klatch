@@ -48,6 +48,8 @@ pub struct BoardMember {
     pub harness_shown: Option<String>,
     /// The harness a launcher declared for a local worker (#880); display only, labelled `declared`, never evidence.
     pub declared_harness: Option<String>,
+    /// The seat the member name is (#2771): its kind and holder, for display only. `None` for an ephemeral name (no seat).
+    pub seat: Option<crate::domain::SeatShown>,
 }
 
 /// The last component of a directory path, at most 40 characters, or `None` when there is none (the root, empty).
@@ -145,6 +147,9 @@ fn who_line(m: &MemberInfo, now: Now) -> String {
     }
     if let Some(kind) = m.kind {
         out.push_str(&format!("\tkind: {}", kind.word()));
+    }
+    if let Some(seat) = &m.seat {
+        out.push_str(&format!("\tseat: {}", crate::domain::seat_phrase(seat)));
     }
     for part in place_parts(m.place.as_ref()) {
         out.push_str(&format!("\t{part}"));
@@ -249,6 +254,11 @@ pub(super) fn render(board: &Board, now: Now, out: &mut String) {
             .kind
             .map(|k| format!(", kind: {}", k.word()))
             .unwrap_or_default();
+        let seat = m
+            .seat
+            .as_ref()
+            .map(|s| format!(", seat: {}", crate::domain::seat_phrase(s)))
+            .unwrap_or_default();
         let place: String = place_parts(m.place.as_ref())
             .iter()
             .map(|p| format!(", {p}"))
@@ -265,7 +275,7 @@ pub(super) fn render(board: &Board, now: Now, out: &mut String) {
             .map(|h| format!(", harness declared by credential: {h}"))
             .unwrap_or_default();
         out.push_str(&format!(
-            "  {} {}{parent}{kind}{place}{status}{parked}{advisory}{harness}{declared}, evidence: {}\n",
+            "  {} {}{parent}{kind}{seat}{place}{status}{parked}{advisory}{harness}{declared}, evidence: {}\n",
             flat(&m.name),
             last_seen_phrase(m.last_seen, now.0),
             m.evidence.word()

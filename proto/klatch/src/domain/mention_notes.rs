@@ -40,7 +40,7 @@ pub fn mention_notes(body: &str, me: &str, members: &[MemberInfo], now: i64) -> 
             Some(m) if mentions(body, &m.name) => {
                 if m.last_seen != NEVER_SEEN
                     && secs_between(now, m.last_seen) > QUIET_SECS
-                    && !is_gone(m, now)
+                    && !no_live_session(m, now)
                 {
                     notes.push(format!(
                         "klatch: @{name} was last seen {} ago; if it is idle it is not watching for mail and sees this at its next prompt. For one recipient `klatch dm {name} \"<text>\"` is private; `klatch who --all` lists everyone.",
@@ -88,10 +88,31 @@ pub fn is_gone(m: &MemberInfo, now: i64) -> bool {
     done || m.last_seen == NEVER_SEEN || secs_between(now, m.last_seen) > MEMBER_ACTIVE_SECS
 }
 
+/// Whether `m` has no live session to read a post: it is gone (see `is_gone`), or its persistent seat has no holder
+/// (#2771). A holder whose lease lapsed is judged by the member's own liveness, so a quiet session is not called gone.
+pub fn no_live_session(m: &MemberInfo, now: i64) -> bool {
+    is_gone(m, now) || m.seat.as_ref().is_some_and(|s| s.holder.is_empty())
+}
+
+/// The live members in the same place as `m` (same repository and directory name), as a labelled guess at who
+/// replaced it: klatch holds no successor link (#2771), so this is only where it was seen.
+fn same_place_guess(m: &MemberInfo, members: &[MemberInfo], now: i64) -> Option<String> {
+    let place = m.place.as_ref().filter(|p| p.directory.is_some())?;
+    let found: Vec<String> = members
+        .iter()
+        .filter(|o| o.name != m.name && !is_gone(o, now) && o.place.as_ref() == Some(place))
+        .map(|o| format!("@{}", flat(&o.name)))
+        .collect();
+    (!found.is_empty()).then(|| format!("{} (a guess: same directory)", found.join(" or ")))
+}
+
 /// The one line for a post or dm to `m` when it is not running (#2841), or `None` when it is. It says what klatch
 /// knows (status, how long ago) and that nobody is waiting, so the sender does not report a wait that did not happen.
-pub fn gone_note(m: &MemberInfo, now: i64) -> Option<String> {
-    if !is_gone(m, now) {
+/// What becomes of the mail depends on the seat (#2771): a persistent seat keeps it for the next session that claims
+/// the seat; an ephemeral name ended with its session, a restarted session is a new name, and `members` may show a
+/// live member in the same directory as a labelled guess.
+pub fn gone_note(m: &MemberInfo, members: &[MemberInfo], now: i64) -> Option<String> {
+    if !no_live_session(m, now) {
         return None;
     }
     let state = match m.status.as_deref() {
@@ -102,9 +123,21 @@ pub fn gone_note(m: &MemberInfo, now: i64) -> Option<String> {
             age_phrase(secs_between(now, m.last_seen))
         ),
     };
+    let name = flat(&m.name);
+    let fate = if m.seat.is_some() {
+        format!(
+            "it is a persistent seat, so this is kept for the next session that claims it (`klatch seat claim {name}`)"
+        )
+    } else {
+        let guess = same_place_guess(m, members, now)
+            .map(|g| format!(" Possibly its successor: {g}."))
+            .unwrap_or_default();
+        format!(
+            "it is an ephemeral name that ended with its session, so a restarted session is a new name and this is read only if the name starts again.{guess} `klatch who --all` lists the current members"
+        )
+    };
     Some(format!(
-        "klatch: {} {state} and has no live session, so nobody is waiting for this now; it is saved and read when a session for that name starts. Do not report a wait: `klatch wait ... --timeout 300` and report only the time it returns.",
-        flat(&m.name)
+        "klatch: {name} {state} and has no live session, so nobody is waiting for this now; {fate}. Do not report a wait: `klatch wait ... --timeout 300` and report only the time it returns."
     ))
 }
 
@@ -131,7 +164,7 @@ pub fn gone_mentions(
             let m = members
                 .iter()
                 .find(|m| m.name == n && mentions(body, &m.name))?;
-            gone_note(m, now).map(|note| (n, note))
+            gone_note(m, members, now).map(|note| (n, note))
         })
         .collect()
 }
@@ -156,6 +189,7 @@ mod tests {
             evidence: Default::default(),
             harness_shown: None,
             declared_harness: None,
+            seat: None,
         }
     }
 
@@ -218,7 +252,7 @@ mod tests {
         let mut m = member("marketing", NOW - 50_000);
         m.status = Some("done leaving".into());
         m.status_ts = NOW - 50_000;
-        let note = gone_note(&m, NOW).unwrap();
+        let note = gone_note(&m, &[], NOW).unwrap();
         assert!(note.contains("marketing said done 13h ago"), "{note}");
         assert!(note.contains("no live session"), "{note}");
         assert!(note.contains("--timeout 300"), "{note}");
@@ -226,9 +260,9 @@ mod tests {
 
     #[test]
     fn a_member_unseen_past_the_active_window_has_no_live_session_but_a_live_one_has_no_note() {
-        let note = gone_note(&member("bob", NOW - 3600), NOW).unwrap();
+        let note = gone_note(&member("bob", NOW - 3600), &[], NOW).unwrap();
         assert!(note.contains("last seen 1h ago"), "{note}");
-        assert!(gone_note(&member("bob", NOW - 30), NOW).is_none());
+        assert!(gone_note(&member("bob", NOW - 30), &[], NOW).is_none());
     }
 
     #[test]
@@ -240,5 +274,81 @@ mod tests {
         let g = gone_mentions("@marketing hi there", "me", &members, NOW);
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].0, "marketing");
+    }
+
+    fn persistent(mut m: MemberInfo, holder: &str, live: bool) -> MemberInfo {
+        m.seat = Some(crate::domain::SeatShown {
+            kind: "persistent".into(),
+            holder: holder.into(),
+            live,
+        });
+        m
+    }
+
+    fn placed(mut m: MemberInfo, dir: &str) -> MemberInfo {
+        m.place = Some(crate::domain::MemberPlace {
+            repository: Some("git:abc".into()),
+            directory: Some(dir.into()),
+            scope_differs: false,
+        });
+        m
+    }
+
+    #[test]
+    fn an_ended_ephemeral_name_is_said_to_be_gone_for_good_not_saved_for_a_session_of_that_name() {
+        let mut m = member("landing-e7", NOW - 5000);
+        m.status = Some("done session ended".into());
+        let note = gone_note(&m, &[], NOW).unwrap();
+        assert!(note.contains("ephemeral"), "{note}");
+        assert!(note.contains("a restarted session is a new name"), "{note}");
+        assert!(!note.contains("saved and read when a session"), "{note}");
+    }
+
+    #[test]
+    fn an_ended_name_points_at_a_live_member_in_the_same_directory_labelled_as_a_guess() {
+        let mut old = placed(member("landing-e7", NOW - 5000), "landing");
+        old.status = Some("done session ended".into());
+        let successor = placed(member("landing-ef", NOW - 3), "landing");
+        let elsewhere = placed(member("data-2f", NOW - 3), "data");
+        let members = [old.clone(), successor, elsewhere];
+        let note = gone_note(&old, &members, NOW).unwrap();
+        assert!(
+            note.contains("@landing-ef (a guess: same directory)"),
+            "{note}"
+        );
+        assert!(!note.contains("data-2f"), "{note}");
+    }
+
+    #[test]
+    fn a_persistent_seat_with_no_holder_is_kept_for_the_next_claim_even_when_seen_lately() {
+        let m = persistent(member("landing", NOW - 30), "", false);
+        let note = gone_note(&m, &[], NOW).unwrap();
+        assert!(note.contains("persistent seat"), "{note}");
+        assert!(note.contains("klatch seat claim landing"), "{note}");
+        assert!(!note.contains("ephemeral"), "{note}");
+        assert!(note.contains("--timeout 300"), "{note}");
+    }
+
+    #[test]
+    fn a_persistent_seat_with_a_holder_says_nothing_and_a_silent_one_is_judged_by_the_member() {
+        let held = persistent(member("landing", NOW - 30), "s1", true);
+        assert!(gone_note(&held, &[], NOW).is_none());
+        // the lease lapsed but the member was seen lately: a quiet session, not a gone one
+        let lapsed = persistent(member("landing", NOW - 200), "s1", false);
+        assert!(gone_note(&lapsed, &[], NOW).is_none());
+        let dead = persistent(member("landing", NOW - 5000), "s1", false);
+        assert!(
+            gone_note(&dead, &[], NOW)
+                .unwrap()
+                .contains("persistent seat")
+        );
+    }
+
+    #[test]
+    fn an_unheld_persistent_seat_gets_the_gone_note_and_not_the_quiet_one() {
+        let m = persistent(member("landing", NOW - 300), "", false);
+        let members = [m];
+        assert!(mention_notes("@landing hi", "me", &members, NOW).is_empty());
+        assert_eq!(gone_mentions("@landing hi", "me", &members, NOW).len(), 1);
     }
 }

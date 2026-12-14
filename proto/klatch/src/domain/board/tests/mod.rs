@@ -7,8 +7,10 @@ mod idle;
 mod notes;
 mod offers;
 mod render;
+mod seat;
 mod watching;
 mod who;
+mod who_declared;
 
 /// A message with this seq, (sender, body) and timestamp.
 fn msg(seq: i64, said: (&str, &str), ts: i64) -> Message {
@@ -45,6 +47,7 @@ fn peer(name: &str, last_seen: i64, status: Option<&str>) -> MemberInfo {
         evidence: Default::default(),
         harness_shown: None,
         declared_harness: None,
+        seat: None,
     }
 }
 
@@ -97,6 +100,7 @@ fn sample() -> Board {
                 evidence: Default::default(),
                 harness_shown: None,
                 declared_harness: None,
+                seat: None,
             },
             BoardMember {
                 status_ts: 0,
@@ -111,6 +115,7 @@ fn sample() -> Board {
                 evidence: Default::default(),
                 harness_shown: None,
                 declared_harness: None,
+                seat: None,
             },
         ],
         stale_members: 0,
