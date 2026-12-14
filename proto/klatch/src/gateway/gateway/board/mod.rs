@@ -42,6 +42,8 @@ impl<S: Store> Gateway<S> {
             asks: self.store.open_asks(room, now)?,
             questions: self.store.open_questions(room, now, false)?,
             offers: self.board_offers(&messages, now, &roster),
+            ended: roster.done.clone(),
+            all: false,
             members: roster.members,
             stale_members: roster.stale,
         })

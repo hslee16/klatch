@@ -14,7 +14,7 @@ mod tasks;
 
 use crate::domain::{OpenAsk, flat};
 pub use members::{
-    BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS, MemberStatus, STATUS_PREFIX,
+    BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS, MemberStatus, STATUS_PREFIX, age_hm,
     age_phrase, ask_reach_note, dm_wake_note, is_quiet, nudge_skipped_note, render_who,
     short_dir_name, statuses,
 };
@@ -55,6 +55,38 @@ pub struct Board {
     pub merge_holder: Option<String>,
     /// The integrator's halt (#1094), while no later integrator word says it is running again.
     pub halt: Option<crate::domain::Halt>,
+    /// Members whose session ended (status done) (#2846): an unclaimed ask of one is marked after an hour and leaves
+    /// the board after a day, like an orphaned task of one. Set by the reader.
+    pub ended: Vec<String>,
+    /// Draw every entry, also the ones that left the board by age (`board --all`).
+    pub all: bool,
+}
+
+/// How long an unclaimed ask of an ended asker waits before the board says "asker gone" (#2846).
+pub const ASKER_GONE_AFTER_SECS: i64 = 3600;
+/// How long such an ask, or an orphaned task of an ended member, stays on the board; `board --all` lists it after.
+pub const GONE_EXPIRES_SECS: i64 = 24 * 3600;
+
+impl Board {
+    /// The ask's asker has ended and nobody claimed it.
+    fn asker_gone(&self, a: &OpenAsk) -> bool {
+        !a.claimed && self.ended.contains(&a.sender)
+    }
+
+    /// The board leaves out this ask by age (#2846): its asker is gone and it is over a day old.
+    pub(crate) fn ask_expired(&self, a: &OpenAsk, now: i64) -> bool {
+        !self.all
+            && self.asker_gone(a)
+            && crate::domain::secs_between(now, a.ts) > GONE_EXPIRES_SECS
+    }
+
+    /// The board leaves out this task by age: orphaned, its owner ended, and no word for over a day.
+    pub(crate) fn task_expired(&self, t: &crate::domain::Task, now: i64) -> bool {
+        !self.all
+            && t.orphaned
+            && self.ended.contains(&t.owner)
+            && crate::domain::secs_between(now, t.last) > GONE_EXPIRES_SECS
+    }
 }
 
 /// A section heading, with a line naming the section when it is empty so a reader can see there is nothing.
@@ -105,6 +137,7 @@ pub fn render_board(board: &Board, now: i64) -> String {
 /// would count in one line (#2845): what `board --all` shows.
 pub fn render_board_all(board: &Board, now: i64) -> String {
     let mut all = board.clone();
+    all.all = true;
     for pr in &mut all.prs {
         pr.merged_claim_ts = None;
     }
