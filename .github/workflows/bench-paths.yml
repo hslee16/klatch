@@ -1,0 +1,74 @@
+name: Bench on paths
+
+# The bench fault and scale layers on a pull request that touches the code they drive (#2825). #2772 changed the wake rule and
+# broke four bench scenarios that no pull request check ran; the nightly gate found them days later. Owner decision
+# 2026-12-14: a path-filtered job, so a pull request that touches none of these paths stays light (the "CI stays light" rule,
+# the two test jobs on every pull request). The nightly gate stays as the backstop.
+#
+# This is NOT a required check and ci.yml does not need it: branch protection requires only `test (ubuntu-latest)`. A pull
+# request outside the filter never starts this workflow, so nothing waits on it. release/check-cheap-checks.sh guards that.
+# The filter below is the list design/items/2825-bench-paths-on-prs.md justifies, entry by entry.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/bench-paths.yml"
+      - "proto/klatch-bench/**"
+      # wake: the wake decision, the pointer text, the cap, and the wait command that waits on them
+      - "proto/klatch/src/domain/wake_*.rs"
+      - "proto/klatch/src/domain/delivery*.rs"
+      - "proto/klatch/src/harness/wake_default.rs"
+      - "proto/klatch/src/commands/wait.rs"
+      - "proto/klatch/src/gateway/wake.rs"
+      - "proto/klatch/src/gateway/notifier.rs"
+      - "proto/klatch/src/gateway/subscription.rs"
+      - "proto/klatch/src/gateway/gateway/delivery*.rs"
+      - "proto/klatch/src/gateway/gateway/reading.rs"
+      - "proto/klatch/src/gateway/transport/delivery.rs"
+      # view: what a narrowed member sees
+      - "proto/klatch/src/domain/scope.rs"
+      - "proto/klatch/src/member/scope.rs"
+      - "proto/klatch/src/member/scope/**"
+      # hooks: the digest the hook prints and the hook commands
+      - "proto/klatch/src/domain/hook.rs"
+      - "proto/klatch/src/domain/hook/**"
+      - "proto/klatch/src/commands/hook_*.rs"
+      - "proto/klatch/src/gateway/transport/hooks.rs"
+      - "proto/klatch/src/init/hooks.rs"
+      - "proto/klatch/src/codex/hooks.rs"
+      # channel: the MCP channel server and its setup
+      - "proto/klatch-server/src/channel.rs"
+      - "proto/klatch-server/src/channel/**"
+      - "proto/klatch/src/init/channel.rs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-paths-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bench:
+    name: bench fault and scale (paths)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: proto
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: proto
+          shared-key: bench-paths
+      # the scenarios drive the klatch binary beside the bench (the gate builds it in an earlier step)
+      - name: Build the klatch binary the scenarios drive
+        run: cargo build -p klatch --locked
+      - name: Bench fault layer
+        run: cargo run -p klatch-bench --locked -- --layer fault
+      - name: Bench scale layer
+        run: cargo run -p klatch-bench --locked -- --layer scale
