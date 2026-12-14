@@ -42,7 +42,7 @@ Supported versions: the newest release only, the current practice and not a poli
   emulated x86_64 (on x86_64 the script's click on Allow All did not land, so that row is not verified there). Not
   verified: a real desktop with a person answering, other KeePassXC versions, where the key went after the fallback
   (#2219, #563). The key is never put in the environment, on a command
-  line, in a log or in a crash report, and it is wiped from memory when dropped. A recovery code
+  line, in a log or in a crash report. klatch zeroes its own copy of the key when it is dropped, on a best effort basis: plain copies remain for a short time in places such as the SQL text that sets the store key, the recovery code string and the buffer that hashes a credential, and the SQLCipher setting that wipes its own memory is off, so a process that can read klatch's memory or swap can still find key material (a same-user threat, out of scope below). A recovery code
   (`klatch admin recovery`) restores it; with neither the keystore entry nor the code the data is gone. A key file is only ever made in an absolute directory: `$XDG_STATE_HOME/klatch/keys` when that is an absolute path (an empty or relative value is ignored), else `$HOME/.local/state/klatch/keys`; with neither, klatch refuses and says why instead of using the current directory (#2251).
 - **Administering, launching and the keystore (the admin passphrase, #1233).** Every `klatch admin` command, every
   launcher command (`worker`, `anchor`, `run`, `judge`) and every act on the key or the store file (`recovery`,
@@ -336,7 +336,10 @@ Supported versions: the newest release only, the current practice and not a poli
   repository. Not covered: open network, a readable and writable room store, no Linux sandbox, and a token that can still
   push branches; `TEAM_ISOLATION=none` turns it off. CONTRIBUTING.md, "Isolating workers".
 - **Identity.** A member name is as strong as the process that typed it. A clearance rests on that name, so it is as
-  spoofable as the name unless the member holds a worker key bundle. A process with no key bundle acts as Unattributed
+  spoofable as the name. A typed name gets the member's role, clearance and sealed-label keys, even when that member holds
+  a credential or a worker key bundle: the bundle proves the member to the gateway, it does not stop another process from
+  typing the name (known limit, #2854; messages show such a name as unverified, but authorization, clearance and
+  sealed-label keys do not check that mark). A process with no key bundle acts as Unattributed
   under a typed or discovered name, by design (#161). A key bundle proves a member, not its harness: workers, wire joins
   and a typed name inside Claude Code are the generic floor, so a room that requires a capability refuses them (#880,
   #881, #1003). A `refuse` requirement controls who gets onto the room's member list, and so who can post there and
@@ -366,7 +369,22 @@ Supported versions: the newest release only, the current practice and not a poli
   other members cannot join, read, post to or list it, and it is held to the lower of the two clearances. The human
   who runs klatch can read every room, a dm included (`klatch admin export`), so an agent must not promise its user
   that a dm is hidden from them. klatch runs as you (DESIGN section 23): a hostile process of yours can read a dm like
-  any message, except text in a sealed label, which stays encrypted everywhere but the reading agent's context. Making a dm needs no room-creation grant (decisions #631 and #672).
+  any message, sealed labels included: the label keys sit beside the store key in the same key source, and klatch hands them
+  to a typed name that is cleared for the label (#2854). Sealing protects a copied or synced store file, not a process
+  that runs as you. Making a dm needs no room-creation grant (decisions #631 and #672).
+- **A worker key bundle contains the store key (known limit, #2853).** The bundle `klatch worker issue` writes holds
+  the SQLCipher store key (the `store` line of `keys/bundle.rs`) as well as the credential and the worker's label keys. A
+  worker that reads its own bundle can open the store directly, without the gateway, and do anything the human's klatch
+  can do to the store: read rooms and dms it is not in, undo a revocation of its credential, change its own role or
+  clearance, remove a seal, and write audit rows. Credentials, clearance, revocation and sealing bound what a worker does
+  through klatch; they do not bound a worker that holds the bundle. Rotating the store key ends that access; revoking the
+  credential does not. The launcher's sandbox narrows what a worker can reach on disk but does not remove the bundle's own
+  key.
+- **The channel push can carry the text of one short message (known limit, #2855).** When exactly one unread message is
+  160 characters or fewer, the notice that `klatch-server channel` pushes into an idle session shows it whole; longer
+  messages and larger batches are a count, a sequence number and the sender's name, and the text is read with
+  `klatch_read`. The push replaces control characters but, unlike the hook digest, does not escape bidirectional,
+  zero-width or tag characters, so a short message can carry hidden text into the session's context.
 - **The default channel-safety screening is a coarse first filter, not a guarantee.** It has a measured miss rate. On the
   test splits of the project's synthetic corpora (measured 2026-12-05 on main at `c0af4157`, current corpus), the rules
   do not flag 30.9 percent of the should-not-cross items on the main corpus and 36.1 percent on the hard one, and they
@@ -771,6 +789,7 @@ when a row names a crate that is gone, or when a kind is not one of the three, s
 | The web PKI trust anchors (Mozilla root list) the Jev client checks servers against | `webpki-roots` | public-key | `jev/http.rs`, `jev-http` feature only | Replace the crate or pass other `RootCerts` |
 | Test certificate authority and server certificates made at test time | `rcgen` | public-key | Dev dependency only; no shipped binary links it | Not shipped |
 | X.509 parsing used by `rcgen` for test certificates | `x509-parser` | public-key | Lock file only; not in any build of a shipped binary (`cargo tree -e normal -i x509-parser` prints nothing) | Not shipped |
+| OpenSSH public-key authentication: the forced-command route (`klatch serve --stdio --ssh-key LABEL` in `authorized_keys`, host keys and user keys such as Ed25519) | - | public-key | The OpenSSH program the human runs, not a crate and not linked by klatch; klatch relies on it to prove the key and then maps the key label to a member (`main.rs`, `member::open_ssh_member`). Unsupported but present (`clients/recipes/behind-a-tunnel.md`) | The human's choice of key type and OpenSSH configuration; klatch holds none of that |
 | SHA256SUMS: SHA-256 checksums of every release file | - | hash | `.github/workflows/release.yml` (`sha256sum`) | One workflow step |
 | cosign keyless signature of SHA256SUMS (`SHA256SUMS.sigstore.json`, Sigstore certificate and transparency log) | - | public-key | `release.yml` (`cosign sign-blob`, cosign v3.1.3 pinned); the signing key and algorithm are chosen by Sigstore, not by klatch | Sigstore's key policy; klatch can only move to a newer cosign |
 | GitHub build provenance attestations of every release file | - | public-key | `release.yml` (`actions/attest-build-provenance`); signed by GitHub through Sigstore | GitHub's choice; verify with `gh attestation verify` |
