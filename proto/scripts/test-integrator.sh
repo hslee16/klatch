@@ -8,6 +8,7 @@
 # the noise fields a real payload has: titles, bodies, logins); they were not recorded from the live repository.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=proto/scripts/integrator-testlib.sh
 . "$here/integrator-testlib.sh"
 
 [ -x "$integrator" ] || { bad "proto/scripts/integrator is missing or not executable"; echo "$fails integrator script test(s) failed"; exit 1; }

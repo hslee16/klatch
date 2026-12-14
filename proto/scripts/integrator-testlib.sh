@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The shared harness of test-integrator.sh and test-integrator-batch.sh (#868): the fake gh, klatch, gate and bench, the temp git
 # world and the runner. Sourced, never run. The caller sets `here` to proto/scripts before sourcing it.
+# SC2154: `here` comes from the caller. SC2034: A and B (and other names) are read by the scripts that source this file.
+# shellcheck shell=bash disable=SC2154,SC2034
 integrator="$here/integrator"
 fx="$here/integrator-fixtures"
 work="$(mktemp -d "${TMPDIR:-/tmp}/klatch-integrator-test.XXXXXX")"

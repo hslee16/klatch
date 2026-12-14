@@ -1,0 +1,2 @@
+- Shellcheck now follows the integrator test library (`source=` hints, `-x`) and runs on one list (`release/shellcheck.list`, through `release/run-shellcheck.sh`) in both the gate and CI, so the two cannot check different files; the nightly gate had failed on test-integrator.sh, which CI did not check (#2747).
+- `release/check-shellcheck-directives.sh` (in the cheap list) fails on a comment that starts with "shellcheck" but is not a directive, which shellcheck cannot parse (#2747).
