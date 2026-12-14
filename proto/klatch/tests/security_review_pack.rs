@@ -176,6 +176,67 @@ fn the_pack_keeps_the_sections_and_the_tickets_a_reviewer_needs() {
 }
 
 #[test]
+fn the_pack_covers_the_surfaces_added_since_its_first_version() {
+    // #167 refresh (2026-12-14): seats, delivery tracking, questions, the wake paths, the crypto inventory and the
+    // three questions the owner asked the reviewer to be given
+    let text = read(PACK);
+    assert!(
+        text.lines()
+            .any(|l| l == "## Seats, delivery tracking, questions and the wake paths"),
+        "missing the section for the surfaces added since the first pack"
+    );
+    for cited in [
+        "proto/klatch/src/domain/seat.rs",
+        "proto/klatch/src/store/sqlite/seats.rs",
+        "proto/klatch/src/member/seat.rs",
+        "proto/klatch/src/gateway/gateway/delivery_retry.rs",
+        "proto/klatch/src/store/sqlite/delivery.rs",
+        "proto/klatch/src/domain/questions.rs",
+        "proto/klatch-server/src/channel.rs",
+        "proto/klatch/tests/security_md_crypto_inventory.rs",
+        "proto/klatch/tests/security_md_same_user_custody.rs",
+    ] {
+        assert!(
+            text.contains(&format!("`{cited}`")),
+            "the pack does not cite {cited}"
+        );
+    }
+    for ticket in [
+        "#2289", "#2771", "#2815", "#2811", "#2810", "#2832", "#2838", "#2834", "#2344", "#2502",
+    ] {
+        assert!(text.contains(ticket), "the pack does not mention {ticket}");
+    }
+    // the questions section carries the three the owner named
+    let questions = text
+        .split("## Questions for the reviewer")
+        .nth(1)
+        .expect("the questions section");
+    for word in ["replay", "takeover", "post-quantum"] {
+        assert!(
+            questions.to_lowercase().contains(word),
+            "the questions do not raise {word}"
+        );
+    }
+}
+
+#[test]
+fn the_pack_states_the_store_schema_version_the_code_has() {
+    // a number that moves with every migration is the first thing in a pack to go stale
+    let versioning = read("VERSIONING.md");
+    let current = versioning
+        .lines()
+        .find_map(|l| l.strip_prefix("Store schema version: "))
+        .expect("VERSIONING.md states the store schema version")
+        .trim()
+        .to_string();
+    let text = read(PACK);
+    assert!(
+        text.contains(&format!("store schema {current}")),
+        "the pack must say `store schema {current}` (VERSIONING.md); refresh it with the schema"
+    );
+}
+
+#[test]
 fn the_pack_names_every_source_file_that_calls_a_crypto_library() {
     // the call-site table must not miss a file: every non-test source file that uses one of these crates is cited
     let text = read(PACK);
