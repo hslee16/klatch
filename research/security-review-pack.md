@@ -63,7 +63,7 @@ All of this section is taken from SECURITY.md and DESIGN.md section 23; the code
 All data is encrypted at rest and on the wire, and zero trust is inherent: a request is trusted because it is
 authenticated and authorized, never because of where it comes from; identity, clearance and claims are checked on every
 request; credentials are short-lived; clearance is also enforced by keys (a sealed label's key is held only by members
-cleared for it); a breach has a small blast radius. Requirements R32 to R40 of that section list the obligations.
+cleared for it, which holds for a worker bundle's own label list and not for the local keystore: the label keys sit beside the store key, and a typed cleared name gets them, #2854); a breach has a small blast radius. Requirements R32 to R40 of that section list the obligations.
 R40 makes external review a gate for an unmarked release.
 
 ### What is protected (taken from SECURITY.md "What is protected")
@@ -74,7 +74,7 @@ R40 makes external review a gate for an unmarked release.
 - Sealed labels: a label can be sealed so message bodies and payloads are field-encrypted under a per-label key, bound
   to the message id, label and field, so a moved or altered body does not open.
 - Keys: a key file readable only by the user on macOS, the Secret Service or a 0600 file on Linux; never in the
-  environment, a command line, a log or a crash report; wiped from memory when dropped; a recovery code restores it.
+  environment, a command line, a log or a crash report; zeroed from memory when dropped on a best effort basis (plain copies remain in places such as the SQL text that sets the key and the recovery code string); a recovery code restores it.
 - Administration: every admin, launcher and keystore act asks for the admin passphrase typed at the controlling
   terminal (an Argon2id verifier in the store's policy), with a per-terminal lockout and a confirmation typed back.
 - Credentials: worker credentials are 256-bit bearer tokens stored only as a hash, short-lived with an idle timeout and
@@ -93,10 +93,16 @@ R40 makes external review a gate for an unmarked release.
   terminal a program hosts or relays, memory reads of an unlocked `klatch admin shell`, TIOCSTI injection while the
   shell window is open, and a same-user process that opens the store with the key and rewrites the verifier or the
   failure count (#1261, #1581).
-- Identity: a member name is as strong as the process that typed it unless the member holds a worker key bundle. A key
-  bundle proves a member, not its harness.
+- Identity: a member name is as strong as the process that typed it. A typed name gets the member's role, clearance and
+  sealed-label keys even when the member holds a credential or a worker key bundle (known limit, #2854). A key bundle
+  proves a member to the gateway, not its harness.
+- A worker key bundle contains the store key, so a worker can do anything the human's klatch can do to the store; its
+  credential, clearance, revocation and sealing bound it only through klatch (known limit, #2853).
+- The channel push can carry the text of one short message (160 characters or fewer), with bidirectional, zero-width and
+  tag characters not escaped (known limit, #2855).
 - Plaintext while in use: messages are plaintext in memory and in the reading agent's context.
-- A direct message is private from other members, not from the human who runs klatch.
+- A direct message is private from other members, not from the human who runs klatch, and not from a hostile process of
+  yours, sealed labels included (the label keys sit beside the store key).
 - The default channel-safety screening is a coarse filter with a measured miss rate, not a boundary.
 - Claim text, release notes and statuses are not sealed (#378, owner decision 2026-11-21).
 - Copies made before a label key rotated still open with the old label key.
@@ -135,7 +141,7 @@ R40 makes external review a gate for an unmarked release.
 Every file that calls a crypto library appears below (the document test enforces it). Paths are from the repository
 root. Libraries (taken from the crate manifests `proto/klatch/Cargo.toml` and `proto/klatch-server/Cargo.toml`, read in
 code): `rusqlite` with bundled SQLCipher, `chacha20poly1305`, `argon2`, `sha2`, `hmac`, `subtle`, `zeroize`,
-`getrandom`, `rustls` with the ring provider, `ring`, `tungstenite` (frame layer only), `rcgen` (a dev-dependency in both manifests). The
+`getrandom`, `rustls` with the ring provider, the OpenSSH program (not a crate; the unsupported ssh forced-key route relies on it for public-key proof, listed in the SECURITY.md inventory), `ring`, `tungstenite` (frame layer only), `rcgen` (a dev-dependency in both manifests). The
 crate-level rule against weak or home-grown crypto is in `proto/deny.toml` (bans on md5, sha1 crates, des, rc4,
 rust-crypto, openssl and others; read in code).
 
@@ -275,7 +281,7 @@ it unless the member holds a key bundle). It adds no new credential or key.
 | File | Function or item | What it does | Basis |
 |---|---|---|---|
 | `proto/klatch/src/harness/wake_default.rs` | `wake_row`, `WakePath`, `WakeRow` | the wake path per harness: Claude Code uses the wake watcher by default while channels are in beta, with the sync hooks as the fallback; Codex and unknown harnesses have no idle wake | read in code |
-| `proto/klatch-server/src/channel.rs` | `Live`, `DATA_NOTICE` | the channel push carries a count, a sequence number and the newest sender's name, never message text; the text stays a klatch_read call away, where it carries the data notice; selection is the member's own wake rule (`Gateway::wake_summary`), so the view, mute and cursor rules apply | read in code |
+| `proto/klatch-server/src/channel.rs` | `Live`, `DATA_NOTICE` | the channel push carries a count, a sequence number and the newest sender's name, and also the text of one short message when exactly one is unread and it is 160 characters or fewer (`SHOW_WHOLE_CHARS`; control characters are replaced, bidirectional, zero-width and tag characters are not escaped, known limit #2855); otherwise the text stays a klatch_read call away, where it carries the data notice; selection is the member's own wake rule (`Gateway::wake_summary`), so the view, mute and cursor rules apply | read in code |
 | `proto/klatch/src/member/mod.rs` | `wake_pointer` | the wake pointer shown to an idle session; ends with the data notice a test pins against `channel.rs` | read in code |
 
 No new network listener was added by these (the channel server runs over standard input and output, taken from the
