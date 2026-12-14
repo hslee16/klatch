@@ -3,6 +3,7 @@
 
 use crate::domain::{
     ClaimMode, Error, RULE_CREDENTIAL, RULE_SUPERSEDED, SeatClaim, SeatOutcome, shown, valid_name,
+    valid_session_id,
 };
 use crate::store::Store;
 use anyhow::Result;
@@ -46,6 +47,15 @@ fn refusal(name: &str, rule: &'static str, holder: &str, age: i64) -> anyhow::Er
     .into()
 }
 
+/// The refusal of a session id that is empty, too long or outside the alphabet; it does not repeat the id (#2857).
+fn bad_session() -> anyhow::Error {
+    Error::Invalid(
+        "the session id is not valid: 1 to 128 characters of letters, digits, '.', '_', ':' or '-'"
+            .into(),
+    )
+    .into()
+}
+
 /// A hook of `session` that typed the name `name`: claim the seat on the first one, keep the lease on the next ones,
 /// (`announce`: at a session start, say so once) refuse a session that lost it, and end only the record at the SessionEnd of a session that does not hold it.
 pub(crate) fn at_hook(
@@ -55,6 +65,9 @@ pub(crate) fn at_hook(
     (session_end, announce): (bool, bool),
     now: i64,
 ) -> Result<SeatStep> {
+    if !valid_session_id(session) {
+        return Err(bad_session());
+    }
     if session_end {
         // a name nobody claimed stays a plain member: nothing to release
         if store.seat_record(name)?.is_none() {
@@ -102,6 +115,9 @@ pub(crate) fn claim_cmd(
     proves_credential: bool,
     now: i64,
 ) -> Result<String> {
+    if !valid_session_id(session) {
+        return Err(bad_session());
+    }
     if !valid_name(name) {
         return Err(Error::Invalid(format!(
             "{} is not a seat name: 1 to 40 characters of letters, digits, '.', '_' or '-'",
@@ -308,5 +324,19 @@ mod tests {
         let e = claim_cmd(&s, "landing", "s2", true, false, 11).unwrap_err();
         assert_eq!(rule_of(&e), "seat-credential");
         assert!(claim_cmd(&s, "landing", "s2", true, true, 12).is_ok());
+    }
+
+    #[test]
+    fn a_session_id_that_is_empty_or_has_spaces_is_refused_at_both_entry_points_without_being_echoed()
+     {
+        let s = store();
+        for bad in ["", "evil id\nforged=1"] {
+            let e = at_hook(&s, "landing", bad, (false, false), 1).unwrap_err();
+            assert!(!e.to_string().contains("forged"), "{e}");
+            let e = claim_cmd(&s, "landing", bad, false, false, 1).unwrap_err();
+            assert!(!e.to_string().contains("forged"), "{e}");
+        }
+        assert!(s.seat_record("landing").unwrap().is_none());
+        assert!(claim_cmd(&s, "landing", "ok.id:1", false, false, 2).is_ok());
     }
 }
