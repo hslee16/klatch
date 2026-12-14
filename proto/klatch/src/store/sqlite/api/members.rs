@@ -44,6 +44,14 @@ impl MemberStore for SqliteStore {
         self.do_untold_attempts(room, member)
     }
 
+    fn open_tracked_from(&self, sender: &str, recipient: &str) -> Result<usize> {
+        self.do_open_tracked_from(sender, recipient)
+    }
+
+    fn prune_attempts(&self, before: i64) -> Result<usize> {
+        self.do_prune_attempts(before)
+    }
+
     fn mark_attempt_told(&self, row: &AttemptRow) -> Result<()> {
         self.do_mark_attempt_told(row)
     }

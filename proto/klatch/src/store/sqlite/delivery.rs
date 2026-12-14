@@ -117,6 +117,27 @@ impl SqliteStore {
         )
     }
 
+    pub(super) fn do_open_tracked_from(&self, sender: &str, recipient: &str) -> Result<usize> {
+        // a tracking is open while its newest attempt is a rung (1 to 3); the closing row is attempt 4
+        let n: Option<i64> = self.optional(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM delivery_attempts a JOIN messages m ON m.room=a.room AND m.seq=a.seq \
+             WHERE m.sender=?1 AND a.recipient=?2 GROUP BY a.room,a.seq HAVING MAX(a.attempt)<4)",
+            params![sender, recipient],
+            |r| r.get(0),
+        )?;
+        Ok(n.unwrap_or(0).max(0) as usize)
+    }
+
+    pub(super) fn do_prune_attempts(&self, before: i64) -> Result<usize> {
+        self.immediate(|| {
+            self.exec(
+                "DELETE FROM delivery_attempts WHERE (room,seq,recipient) IN \
+                 (SELECT room,seq,recipient FROM delivery_attempts GROUP BY room,seq,recipient HAVING MAX(ts)<?1)",
+                params![before],
+            )
+        })
+    }
+
     pub(super) fn do_mark_attempt_told(&self, row: &AttemptRow) -> Result<()> {
         self.write(
             "UPDATE delivery_attempts SET told=1 WHERE room=?1 AND seq=?2 AND recipient=?3 AND attempt=?4",

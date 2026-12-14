@@ -350,3 +350,17 @@ fn a_resolved_outcome_word_round_trips_its_cause_and_noun() {
     assert_eq!(parse_resolved("tried"), None);
     assert_eq!(parse_resolved("closed:read"), None);
 }
+
+#[test]
+fn a_pair_takes_ten_open_trackings_and_refuses_the_eleventh() {
+    assert_eq!(PAIR_OPEN_CAP, 10);
+    assert!(!pair_full(0));
+    assert!(!pair_full(9), "nine open: the tenth is still tracked");
+    assert!(pair_full(10), "ten open: the eleventh is not");
+    assert!(pair_full(11));
+}
+
+#[test]
+fn a_capped_message_closes_with_its_own_word() {
+    assert_eq!(Closed::Capped.word(), "capped");
+}

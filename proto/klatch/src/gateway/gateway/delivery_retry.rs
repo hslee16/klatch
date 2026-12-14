@@ -6,9 +6,9 @@
 
 use super::*;
 use crate::domain::delivery::{
-    AttemptRow, CLOSING_ATTEMPT, Cursors, Facts, Input, Path, RETRY_RUNG_SECS, Step,
-    TRACK_EXPIRY_SECS, WAKE_SPACING_SECS, fold, next_step, parse_resolved, reply_target,
-    resolution_line, resolved_outcome, still_unread_line, track_kind,
+    AttemptRow, CLOSING_ATTEMPT, Closed, Cursors, Facts, Input, PRUNE_AFTER_SECS, Path,
+    RETRY_RUNG_SECS, Step, TRACK_EXPIRY_SECS, WAKE_SPACING_SECS, fold, next_step, pair_full,
+    parse_resolved, reply_target, resolution_line, resolved_outcome, still_unread_line, track_kind,
 };
 use crate::harness::{WakePath, wake_row};
 use std::collections::HashSet;
@@ -90,6 +90,9 @@ impl<S: Store> Gateway<S> {
         let candidates =
             self.store
                 .tracking_candidates(from, now - RETRY_RUNG_SECS[0], CANDIDATE_LIMIT)?;
+        // oldest first, so the oldest messages of a pair take its open slots (the store lists newest first)
+        let mut candidates = candidates;
+        candidates.sort_by(|(ra, a), (rb, b)| (a.ts, ra, a.seq).cmp(&(b.ts, rb, b.seq)));
         let mut woken: HashSet<String> = HashSet::new();
         let mut steps = 0;
         for (room, m) in candidates {
@@ -97,6 +100,8 @@ impl<S: Store> Gateway<S> {
                 steps += self.retry_message(&room, &m, port, &mut woken)?;
             }
         }
+        // finished trackings are kept a week past their last row (well past the expiry), then dropped
+        self.store.prune_attempts(now - PRUNE_AFTER_SECS)?;
         Ok(steps)
     }
 
@@ -126,6 +131,14 @@ impl<S: Store> Gateway<S> {
         let mut steps = 0;
         for member in &members {
             if member.joined > 0 && member.joined > m.ts {
+                continue;
+            }
+            // a subagent has no session of its own to wake: its parent reads for it
+            if self
+                .store
+                .parent_of(&member.name)?
+                .is_some_and(|p| !p.is_empty())
+            {
                 continue;
             }
             let Some(kind) = track_kind(&Facts {
@@ -185,7 +198,26 @@ impl<S: Store> Gateway<S> {
                 outcome,
                 told,
             };
-            match next_step(&input, now) {
+            let step = next_step(&input, now);
+            // the pair already has its most open trackings: this message is delivered the ordinary way and closed here,
+            // so the decision is the same on every later run
+            if rows.is_empty()
+                && matches!(
+                    step,
+                    Step::Rung { .. } | Step::Skip { .. } | Step::Resolve { .. }
+                )
+                && pair_full(self.store.open_tracked_from(&m.sender, &member.name)?)
+            {
+                let r = row(
+                    CLOSING_ATTEMPT,
+                    Path::None,
+                    format!("closed:{}", Closed::Capped.word()),
+                    true,
+                );
+                steps += usize::from(self.store.record_attempt(&r)?);
+                continue;
+            }
+            match step {
                 Step::Wait { .. } | Step::Close(crate::domain::delivery::Closed::Already) => {}
                 Step::Close(why) => {
                     let r = row(

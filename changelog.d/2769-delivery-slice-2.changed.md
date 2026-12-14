@@ -1,0 +1,1 @@
+- Internal delivery tracking (#2769) keeps at most 10 open tracked messages per sender and recipient pair (the next is delivered the ordinary way and not tracked), skips a recipient that is a subagent (its parent reads for it), and deletes the attempt rows of a finished tracking a week after its last row. CONVENTIONS.md describes the tracking and its two hook lines.

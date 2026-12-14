@@ -250,3 +250,122 @@ fn the_wake_lists_a_dm_room_and_counts_its_unread_message() {
     assert_eq!(g.rooms(&bob()).unwrap(), vec![ROOM.to_string()]);
     assert_eq!(g.wake_summary(&bob(), ROOM).unwrap(), (1, 1));
 }
+
+#[test]
+fn the_eleventh_open_message_of_a_pair_is_not_tracked_and_closes_as_capped() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    for n in 2..=11 {
+        g.dm(&alice(), "bob", &format!("ping {n}"), None).unwrap();
+    }
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    for seq in 1..=10 {
+        let first = g.store.attempts_of(ROOM, seq, "bob").unwrap();
+        assert_eq!(first.len(), 1, "message {seq} is tracked");
+        assert_eq!(first[0].attempt, 1);
+    }
+    let eleventh = g.store.attempts_of(ROOM, 11, "bob").unwrap();
+    assert_eq!(
+        eleventh
+            .iter()
+            .map(|r| (r.attempt, r.outcome.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(4, "closed:capped")]
+    );
+    assert!(
+        g.delivery_lines(ROOM, "alice").unwrap().is_empty(),
+        "the sender is told nothing"
+    );
+    run_at(&g, &t, 360, &calls);
+    assert_eq!(
+        g.store.attempts_of(ROOM, 11, "bob").unwrap().len(),
+        1,
+        "it stays untracked"
+    );
+}
+
+#[test]
+fn reading_frees_a_slot_for_the_pairs_next_message() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    for n in 2..=10 {
+        g.dm(&alice(), "bob", &format!("ping {n}"), None).unwrap();
+    }
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    // ten are open; bob reads them all, then a new one arrives and falls due
+    t.set(T0 + 200);
+    g.read(&bob(), ROOM, true).unwrap();
+    g.dm(&alice(), "bob", "ping 11", None).unwrap();
+    run_at(&g, &t, 210, &calls);
+    // message 11 is due at +320, and the wake spacing since bob was woken at +120 ends at +420
+    run_at(&g, &t, 421, &calls);
+    let eleventh = g.store.attempts_of(ROOM, 11, "bob").unwrap();
+    assert_eq!(eleventh.len(), 1, "tracked once its first rung is due");
+    assert_eq!(eleventh[0].outcome, "tried");
+}
+
+#[test]
+fn the_cap_counts_a_pair_across_its_rooms() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    for n in 2..=10 {
+        g.dm(&alice(), "bob", &format!("ping {n}"), None).unwrap();
+    }
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    g.join(&bob(), "lobby").unwrap();
+    g.join(&alice(), "lobby").unwrap();
+    g.post(&alice(), "lobby", "@bob look").unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    // the lobby mention is message 1 of the lobby, from the same sender: it counts against the same pair
+    let lobby = g.store.attempts_of("lobby", 1, "bob").unwrap();
+    assert_eq!(
+        lobby.iter().map(|r| r.outcome.as_str()).collect::<Vec<_>>(),
+        vec!["closed:capped"]
+    );
+}
+
+#[test]
+fn a_subagent_is_not_tracked_because_its_parent_reads_for_it() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    g.note_parent(&bob(), Some("carol")).unwrap();
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    run_at(&g, &t, 900, &calls);
+    run_at(&g, &t, 901, &calls);
+    assert!(calls.0.borrow().is_empty(), "no wake for a subagent");
+    assert!(rows(&g).is_empty(), "and nothing is written");
+    assert!(g.delivery_lines(ROOM, "alice").unwrap().is_empty());
+}
+
+#[test]
+fn a_member_with_no_parent_noted_is_tracked_as_before() {
+    let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
+    g.note_parent(&bob(), None).unwrap();
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    assert_eq!(calls.0.borrow().len(), 1);
+}
+
+#[test]
+fn finished_trackings_are_pruned_after_a_week_and_never_tracked_again() {
+    let (g, t) = dm_to(DeclaredHarness::Codex);
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    assert_eq!(rows(&g).len(), 1, "the closing row of a no-path member");
+    let week = crate::domain::delivery::PRUNE_AFTER_SECS;
+    run_at(&g, &t, 120 + week, &calls);
+    assert_eq!(rows(&g).len(), 1, "still inside the week");
+    run_at(&g, &t, 121 + week, &calls);
+    assert!(rows(&g).is_empty(), "pruned");
+    assert_eq!(
+        run_at(&g, &t, 200 + week, &calls),
+        0,
+        "and never picked up again"
+    );
+    assert!(rows(&g).is_empty());
+}

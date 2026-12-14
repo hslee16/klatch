@@ -22,6 +22,21 @@ pub const TRACK_EXPIRY_SECS: i64 = 86_400;
 /// At most one wake of a recipient by the ladder in this many seconds, across every sender and message.
 pub const WAKE_SPACING_SECS: i64 = 300;
 
+/// At most this many tracked messages stay open at once for one sender and recipient pair; the next one is still
+/// delivered by the ordinary path and is not tracked.
+pub const PAIR_OPEN_CAP: usize = 10;
+
+/// A tracking whose newest row is older than this is pruned: well past the 24 hour expiry, so the message can never be
+/// picked up again.
+pub const PRUNE_AFTER_SECS: i64 = 7 * 86_400;
+
+const _: () = assert!(PRUNE_AFTER_SECS > TRACK_EXPIRY_SECS);
+
+/// Whether a pair that already has `open` tracked messages open takes no more.
+pub fn pair_full(open: usize) -> bool {
+    open >= PAIR_OPEN_CAP
+}
+
 /// The attempt number of the closing row (the rungs are 1 to 3).
 pub const CLOSING_ATTEMPT: i64 = 4;
 
@@ -181,6 +196,8 @@ pub enum Closed {
     Read,
     Gone,
     Expired,
+    /// The pair already had the most open tracked messages.
+    Capped,
 }
 
 impl Closed {
@@ -190,6 +207,7 @@ impl Closed {
             Closed::Read => "read",
             Closed::Gone => "gone",
             Closed::Expired => "expired",
+            Closed::Capped => "capped",
         }
     }
 }

@@ -92,6 +92,18 @@ pub trait MemberStore {
         Ok(Vec::new())
     }
 
+    /// How many messages `sender` sent to `recipient` have a tracking that is open: attempt rows and no closing row
+    /// (#2769). The default knows none.
+    fn open_tracked_from(&self, _sender: &str, _recipient: &str) -> Result<usize> {
+        Ok(0)
+    }
+
+    /// Delete the attempt rows of every message and recipient whose newest row is older than `before`; how many rows
+    /// went (#2769). The default keeps none.
+    fn prune_attempts(&self, _before: i64) -> Result<usize> {
+        Ok(0)
+    }
+
     /// Mark a row as told.
     fn mark_attempt_told(&self, _row: &AttemptRow) -> Result<()> {
         Ok(())
