@@ -165,14 +165,15 @@ fn latency_and_quiet(w: &World) -> Res {
             still - after_joins
         ),
     )?;
-    // post to notification: three posts, each announced once; the middle value is kept
+    // post to notification: three posts to alice (a wake counts only mail addressed to the member, #2772), each
+    // announced once; the middle value is kept
     let mut times = Vec::new();
     for i in 0..3 {
         let before = alice.events();
         let start = Instant::now();
         bob.call(
             "klatch_post",
-            json!({"room": "lobby", "body": format!("bench message {i}")}),
+            json!({"room": "lobby", "body": format!("bench message {i} @alice")}),
         )?;
         times.push(alice.wait_for(before + 1, start)?);
     }
