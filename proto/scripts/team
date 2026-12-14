@@ -208,7 +208,7 @@ preflight_isolation() {
   command -v "$sandbox_exec" > /dev/null 2>&1 || die "isolation needs a sandbox tool but there is no '$sandbox_exec' on this machine (macOS sandbox-exec; set TEAM_SANDBOX_EXEC, or TEAM_ISOLATION=none to run unsandboxed, not for untrusted input; Linux is not supported yet)" 2
   [ -n "$token_file" ] || die "isolation needs a limited GitHub token for workers: set TEAM_WORKER_GH_TOKEN_FILE to a mode 600 file holding a token a person made for workers (CONTRIBUTING.md, \"Isolating workers\"). Workers never get your gh login." 2
   [ -f "$token_file" ] || die "TEAM_WORKER_GH_TOKEN_FILE '$token_file' is not a file" 2
-  local m; m="$(stat -f '%Lp' "$token_file" 2> /dev/null || stat -c '%a' "$token_file")"
+  local m; m="$(stat -c '%a' "$token_file" 2> /dev/null || stat -f '%Lp' "$token_file" 2> /dev/null || true)"
   [ "$m" = 600 ] || [ "$m" = 400 ] || die "the worker token file must be mode 600 (it is $m); run: chmod 600 '$token_file'" 2
   local tok; tok="$(tr -d '[:space:]' < "$token_file")"
   [ -n "$tok" ] || die "the worker token file '$token_file' is empty" 2

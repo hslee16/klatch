@@ -79,7 +79,7 @@ resolve_loose() {
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # inside A B: A is B or below it
 inside() { case "$1/" in "$2"/*) return 0 ;; *) return 1 ;; esac; }
-mode_of() { stat -f '%Lp' "$1" 2> /dev/null || stat -c '%a' "$1" 2> /dev/null; }
+mode_of() { stat -c '%a' "$1" 2> /dev/null || stat -f '%Lp' "$1" 2> /dev/null; }
 # in_git_checkout PATH: the nearest existing ancestor is inside a git work tree
 in_git_checkout() {
   local p="$1"

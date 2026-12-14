@@ -25,7 +25,7 @@ done
 case "$port" in '' | *[!0-9]*) die "--port must be a number" ;; esac
 
 [ -f "$secret_file" ] || die "the secret file $secret_file is missing (create it with gh-watch forward-command, step 2)"
-mode="$(stat -f %Lp "$secret_file" 2>/dev/null || stat -c %a "$secret_file" 2>/dev/null)"
+mode="$(stat -c %a "$secret_file" 2>/dev/null || stat -f %Lp "$secret_file" 2>/dev/null)"
 [ "$mode" = "600" ] || die "the secret file $secret_file must be mode 0600 (it is ${mode:-unknown})"
 secret="$(cat "$secret_file")" || die "cannot read the secret file"
 [ -n "$secret" ] || die "the secret file is empty"
