@@ -117,9 +117,18 @@ fn bypass_warning(w: &World) -> Res {
             .unwrap_or_default()
             .to_string()
     };
+    // since #2788 one warning names every live bypassing member, so look for the member in that line, not for its own line
+    let warned = report.lines().any(|l| {
+        l.starts_with("warn")
+            && l.contains("permission mode bypassPermissions")
+            && l.contains("fast")
+    });
+    check(warned, "a bypassing member was not warned about")?;
     check(
-        line("fast").starts_with("warn"),
-        "a bypassing member was not warned about",
+        !report
+            .lines()
+            .any(|l| l.starts_with("warn") && l.contains("careful")),
+        "a prompting member was named in a warning",
     )?;
     check(
         line("careful").starts_with("ok"),
