@@ -195,6 +195,17 @@ pub fn age_phrase(secs: i64) -> String {
     }
 }
 
+/// An age for a reader (#2846): `30s`, `12m`, `5h 3m`, `2d 18h`; the two largest units, never raw seconds.
+pub fn age_hm(secs: i64) -> String {
+    let secs = secs.max(0);
+    match secs {
+        0..60 => format!("{secs}s"),
+        60..3600 => format!("{}m", secs / 60),
+        3600..86_400 => format!("{}h {}m", secs / 3600, secs % 3600 / 60),
+        _ => format!("{}d {}h", secs / 86_400, secs % 86_400 / 3600),
+    }
+}
+
 /// A status with the time since it was set, `done (12m ago)`; the text alone when the time is unknown (0).
 pub fn status_with_age(status: &str, set_at: i64, now: i64) -> String {
     if set_at > 0 {

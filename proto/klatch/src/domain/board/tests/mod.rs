@@ -71,6 +71,8 @@ fn sample() -> Board {
     Board {
         room: "lobby".into(),
         questions: Vec::new(),
+        ended: Vec::new(),
+        all: false,
         asks: vec![
             ask(1, ("api-1", "seeking: slugify"), 90),
             claimed(ask(2, ("docs-1", "seeking: the api"), 80)),

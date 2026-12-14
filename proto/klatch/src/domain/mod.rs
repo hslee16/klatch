@@ -110,7 +110,7 @@ pub use asks_notes::{
 };
 pub use board::{
     BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS,
-    MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, STATUS_PREFIX, WITHDRAW_PREFIX,
+    MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, STATUS_PREFIX, WITHDRAW_PREFIX, age_hm,
     ask_reach_note, current_offers, dm_wake_note, is_offer, is_quiet, nudge_skipped_note,
     question_line, render_board, render_board_all, render_who, short_dir_name, statuses,
 };
