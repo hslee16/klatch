@@ -119,10 +119,12 @@ pub(crate) enum MessagingCmd {
     /// answer and owes no deliverable: no claim, no lease, no task. It shows on the board under `questions:` and as
     /// unanswered after 10 minutes, and is no longer open after 24 hours (`klatch questions --all` lists them).
     /// Answer it with `klatch answer ROOM N TEXT`; if it turns into work, `klatch ask --from-question N ROOM`.
-    /// `--to MEMBER` addresses it to one member of the room, `--topic WORD` labels it. Flags go before the room
+    /// `--to MEMBER` addresses it to one member of the room, `--topic WORD` labels it. `--dm MEMBER` asks one member
+    /// privately instead, in your dm with them, with no room named (like `klatch ask --to`); they answer with
+    /// `klatch answer dm:YOU N TEXT`. Flags go before the room
     #[command(
         display_order = 3,
-        override_usage = "klatch question [--to <MEMBER>] [--topic <WORD>] <ROOM> [TEXT]..."
+        override_usage = "klatch question [--to <MEMBER>] [--topic <WORD>] <ROOM> [TEXT]...\n       klatch question --dm <MEMBER> [--topic <WORD>] [TEXT]..."
     )]
     Question {
         /// The room first, then the text (flags go before the room)
@@ -131,6 +133,10 @@ pub(crate) enum MessagingCmd {
         /// Address the question to this member of the room (written as `@MEMBER` in the text)
         #[arg(long)]
         to: Option<String>,
+        /// Ask this member privately, in your dm with them; no room is named, and the text follows. Nothing is posted
+        /// in a shared room and nothing escalates, since a dm is private
+        #[arg(long, conflicts_with = "to")]
+        dm: Option<String>,
         /// One word of a-z 0-9 _ . - (up to 32 characters) the question is about; shown after its number
         #[arg(long)]
         topic: Option<String>,

@@ -26,6 +26,9 @@ pub struct RoomDigest {
     pub stale: Vec<OpenAsk>,
     /// Open asks from others that nobody has claimed (shown at session start).
     pub backlog: Vec<OpenAsk>,
+    /// Addressed questions that went unanswered past the quiet period and were escalated to the member as a coordinator
+    /// (#2767), reported once each. Not asks: the member owes no deliverable, only a look.
+    pub questions: Vec<crate::domain::OpenQuestion>,
     /// The member's own open asks that enough helpers declined as not able (reported once).
     pub escalated: Vec<OpenAsk>,
     /// The member's own open asks whose claim lapsed without an answer, with the holder (reported once).
@@ -156,6 +159,7 @@ impl RoomDigest {
     fn is_quiet(&self) -> bool {
         self.has_no_traffic()
             && self.backlog.is_empty()
+            && self.questions.is_empty()
             && self.unowned_prs.is_empty()
             && self.outside_view.is_none()
             && !has_own_items(self)

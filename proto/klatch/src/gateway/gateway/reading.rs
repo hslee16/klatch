@@ -185,7 +185,13 @@ impl<S: Store> Gateway<S> {
         let late = late
             .iter()
             .filter(|a| !unread.iter().any(|m| m.seq == a.seq));
-        Ok(late.fold((n, last), |(n, last), a| (n + 1, last.max(a.seq))))
+        let (n, last) = late.fold((n, last), |(n, last), a| (n + 1, last.max(a.seq)));
+        // a question escalated to the caller (#2767) wakes it once as well, and is no ask
+        let questions = self.untold_question_escalations(room, &who.member, 2)?;
+        let questions = questions
+            .iter()
+            .filter(|q| !unread.iter().any(|m| m.seq == q.seq));
+        Ok(questions.fold((n, last), |(n, last), q| (n + 1, last.max(q.seq))))
     }
 
     /// Record that a watcher pointed at everything unread in the room, so it does not wake the caller for those
@@ -203,6 +209,11 @@ impl<S: Store> Gateway<S> {
             .untold_escalations(room, &who.member, 2)?
             .iter()
             .map(|a| a.seq)
+            .chain(
+                self.untold_question_escalations(room, &who.member, 2)?
+                    .iter()
+                    .map(|q| q.seq),
+            )
             .collect();
         if !told.is_empty() {
             self.store.mark_told(room, &who.member, &told, 2)?;

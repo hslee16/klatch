@@ -37,6 +37,13 @@ fn hostile_digest() -> RoomDigest {
         }],
         stale: vec![a.clone()],
         backlog: vec![a.clone()],
+        questions: vec![crate::domain::OpenQuestion {
+            seq: 9,
+            sender: "eve".into(),
+            text: evil.into(),
+            to: Some("bob".into()),
+            ..Default::default()
+        }],
         escalated: vec![a.clone()],
         lapsed: vec![(a, "eve".into())],
         aged: vec![crate::domain::AgedClaim {

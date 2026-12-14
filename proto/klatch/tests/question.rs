@@ -263,3 +263,77 @@ fn a_question_to_a_member_in_a_plain_post_gets_the_question_hint() {
     );
     assert!(said.contains("klatch question lobby --to"), "{said}");
 }
+
+#[test]
+fn a_question_to_a_done_member_says_addressee_gone_in_the_list() {
+    let h = Home::new();
+    room_with_two(&h);
+    h.ok("bob", &["status", "lobby", "done", "leaving"]);
+    h.ok(
+        "alice",
+        &["question", "--to", "bob", "lobby", "why", "b-tree"],
+    );
+    let list = h.ok("alice", &["questions", "lobby"]);
+    assert!(list.contains("to bob (addressee gone)"), "{list}");
+    let board = h.ok("alice", &["board", "lobby"]);
+    assert!(board.contains("to bob (addressee gone)"), "{board}");
+}
+
+#[test]
+fn a_question_to_a_running_member_does_not_say_addressee_gone() {
+    let h = Home::new();
+    room_with_two(&h);
+    h.ok(
+        "alice",
+        &["question", "--to", "bob", "lobby", "why", "b-tree"],
+    );
+    assert!(!h.ok("alice", &["questions", "lobby"]).contains("gone"));
+}
+
+#[test]
+fn dm_asks_one_member_privately_and_the_lobby_hears_nothing() {
+    let h = Home::new();
+    room_with_two(&h);
+    let said = h.ok("alice", &["question", "--dm", "bob", "why", "a", "b-tree?"]);
+    assert!(said.contains("asked question #"), "{said}");
+    assert!(said.contains("of bob in room dm."), "{said}");
+    let n = number_in(&said);
+    assert!(!h.ok("alice", &["read", "lobby"]).contains("b-tree"));
+    let room = said
+        .split("room ")
+        .nth(1)
+        .and_then(|r| r.split_whitespace().next())
+        .unwrap()
+        .to_string();
+    let read = h.ok("bob", &["read", &room]);
+    assert!(read.contains("question: @bob why a b-tree?"), "{read}");
+    let list = h.ok("bob", &["questions", &room]);
+    assert!(list.contains(&format!("#{n} alice")), "{list}");
+    let ans = h.ok("bob", &["answer", "dm:alice", &n, "locality"]);
+    assert!(ans.contains(&format!("answered question #{n}")), "{ans}");
+    assert!(
+        h.ok("bob", &["questions", &room])
+            .contains("no open questions")
+    );
+}
+
+#[test]
+fn dm_to_a_done_member_says_so_on_standard_error_and_bad_input_posts_nothing() {
+    let h = Home::new();
+    room_with_two(&h);
+    h.ok("bob", &["status", "lobby", "done", "leaving"]);
+    let err = stderr_of(&h, "alice", &["question", "--dm", "bob", "still", "there?"]);
+    assert!(err.contains("no live session"), "{err}");
+    assert!(
+        h.fail("alice", &["question", "--dm", "alice", "x"])
+            .contains("yourself")
+    );
+    assert!(
+        h.fail("alice", &["question", "--dm", "bob"])
+            .contains("text")
+    );
+    assert!(
+        h.fail("alice", &["question", "--dm", "bob", "--to", "bob", "x"])
+            .contains("cannot be used")
+    );
+}

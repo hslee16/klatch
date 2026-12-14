@@ -92,6 +92,24 @@ impl<S: Store> Gateway<S> {
         Ok(out)
     }
 
+    /// Whether `member` may read question `seq` of `room`, with every reason it may not (#2767): its credential is live
+    /// and no stop, clearance or role rule refuses it. Busy and scope are not asked: a question is not work.
+    pub(in crate::gateway) fn could_read_of(
+        &self,
+        (room, member): (&str, &str),
+        seq: i64,
+    ) -> Result<CouldAnswer> {
+        let mut out = CouldAnswer {
+            member: member.into(),
+            ask: seq,
+            blockers: Vec::new(),
+            refs: Vec::new(),
+        };
+        self.credential_blocker(&mut out)?;
+        self.standing_blockers(&mut out, room, seq)?;
+        Ok(out)
+    }
+
     /// The ask declares a scope and the member declares a different one (#1171). When either side declares none,
     /// nothing is added: scope is advisory in klatch, so a missing declaration never refuses.
     fn scope_blocker(&self, out: &mut CouldAnswer, ask_scope: Option<&str>) -> Result<()> {
