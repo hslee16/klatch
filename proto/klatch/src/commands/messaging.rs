@@ -11,7 +11,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             member,
             body,
             label,
-        } => dm(t, &member, &body, label.as_deref())?,
+        } => dm(ctx, &member, &body, label.as_deref())?,
         MessagingCmd::Post {
             room,
             body,
@@ -185,19 +185,63 @@ pub(super) fn view_cmd(t: &dyn Transport, view: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn dm(
-    t: &dyn Transport,
-    member: &str,
-    body: &[String],
-    label: Option<&str>,
-) -> Result<()> {
-    let (room, _) = t.dm(member, &text_words(body)?, label)?;
+pub(super) fn dm(ctx: &Ctx, member: &str, body: &[String], label: Option<&str>) -> Result<()> {
+    let t = ctx.t;
+    let (room, posted) = t.dm(member, &text_words(body)?, label)?;
     println!(
         "sent to {member} in room {room} (queued; `klatch read {room}` shows the thread). To wait for the reply: `klatch wait {room}`"
     );
     super::never_read::note(t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(member));
+    dm_gone_note(ctx, member, &room, posted.seq);
     Ok(())
+}
+
+/// The note (#2841) that the addressee of a dm is not running, on standard error: it said done or has no live
+/// session. At most once per five minutes per sender per addressee: an earlier dm of the sender in the room within
+/// that time already drew it. A member found in no room the caller can see says nothing.
+fn dm_gone_note(ctx: &Ctx, member: &str, room: &str, seq: i64) {
+    let t = ctx.t;
+    let Some(m) = latest_record(t, member) else {
+        return;
+    };
+    let Some(note) = klatch::domain::gone_note(&m, ctx.now) else {
+        return;
+    };
+    if !told_recently(t, room, (ctx.me, ctx.now), |msg| msg.seq != seq) {
+        eprintln!("{note}");
+    }
+}
+
+/// The record of `member` with the latest `last_seen` among the rooms the caller can see.
+fn latest_record(t: &dyn Transport, member: &str) -> Option<klatch::domain::MemberInfo> {
+    t.rooms()
+        .ok()?
+        .iter()
+        .filter_map(|room| t.who(room).ok())
+        .flatten()
+        .filter(|m| m.name == member)
+        .max_by_key(|m| m.last_seen)
+}
+
+/// Whether the caller posted a message in `room` within the quiet window that `counts` (the one just posted does not).
+fn told_recently(
+    t: &dyn Transport,
+    room: &str,
+    (me, now): (&str, i64),
+    counts: impl Fn(&klatch::domain::Message) -> bool,
+) -> bool {
+    let range = klatch::gateway::HistoryRange {
+        since: None,
+        last: Some(20),
+    };
+    t.history(room, range).is_ok_and(|h| {
+        h.messages.iter().any(|m| {
+            m.sender == me
+                && klatch::domain::secs_between(now, m.ts) < klatch::domain::GONE_QUIET_SECS
+                && counts(m)
+        })
+    })
 }
 
 /// The notes about who sees an ask just posted in `room`, on standard error like other notes. Called after the post,
@@ -221,6 +265,24 @@ fn mention_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64), body: &s
     }
     if let Ok(members) = t.who(room) {
         for note in klatch::domain::mention_notes(body, me, &members, now) {
+            eprintln!("{note}");
+        }
+    }
+}
+
+/// The notes (#2841) for `@name`s of a post that are not running (done, or no live session), once per five minutes per
+/// sender per addressee: an earlier post of the sender in the room naming the same member within that time already
+/// drew it.
+fn gone_mention_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64), body: &str, seq: i64) {
+    if !body.contains('@') {
+        return;
+    }
+    let Ok(members) = t.who(room) else { return };
+    for (name, note) in klatch::domain::gone_mentions(body, me, &members, now) {
+        let named = |m: &klatch::domain::Message| {
+            m.seq != seq && klatch::domain::mentions(&m.body, &name)
+        };
+        if !told_recently(t, room, (me, now), named) {
             eprintln!("{note}");
         }
     }
@@ -258,16 +320,18 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     };
     // an answer or a close of an open question is not a word of an ask: no note about it (#2767)
     let about_question = is_word && super::questions::names_open_question(t, room, &body);
-    match handoff {
+    let posted = match handoff {
         Some((kind, payload)) => t.post_handoff(
             (room, &body, label),
             &klatch::gateway::Handoff { kind, payload },
         )?,
         None => t.post_labeled(room, &body, label)?,
     };
+    let posted_seq = posted.seq;
     println!("posted (queued; not proof of read)");
     super::never_read::note(t, room);
     mention_notes(t, room, (me, now), &body);
+    gone_mention_notes(t, room, (me, now), &body, posted_seq);
     // an ask word posted for an ask that is not open, and the asker closing its own review ask (which leaves it open),
     // are said on standard error (notes, never errors)
     if let Some(open) = open.filter(|_| !about_question) {
@@ -365,6 +429,7 @@ pub(super) fn ask_to(ctx: &Ctx, to: &str, text: &[String]) -> Result<()> {
         posted.seq
     );
     eprintln!("{}", klatch::domain::dm_wake_note(to));
+    dm_gone_note(ctx, to, &room, posted.seq);
     Ok(())
 }
 

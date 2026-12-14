@@ -215,7 +215,7 @@ pub(crate) mod claim_chars_corpus;
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) mod path_echo_fixture;
-pub use mention_notes::{QUIET_SECS, mention_notes};
+pub use mention_notes::{GONE_QUIET_SECS, QUIET_SECS, gone_mentions, gone_note, mention_notes};
 pub use model_bin::{model_bin, model_bin_here};
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
