@@ -99,7 +99,7 @@ waitfor() { # a file, for up to about 2 minutes (a loaded machine starts the bac
   while [ ! -e "$1" ] && [ "$i" -lt 600 ]; do /bin/sleep 0.2; i=$((i + 1)); done
   [ -e "$1" ]
 }
-perm() { stat -f '%Lp' "$1" 2> /dev/null || stat -c '%a' "$1"; }
+perm() { stat -c '%a' "$1" 2> /dev/null || stat -f '%Lp' "$1"; }
 tasks="$work/tasks.txt"
 cat > "$tasks" <<'T'
 # name | ticket | prompt
@@ -484,6 +484,19 @@ for want in "(deny file-read* (subpath \"$bd\"))" "(allow file-read* (literal \"
   grep -qF -- "$want" "$prof" || pm="$pm [$want]"
 done
 if [ -z "$pm" ]; then ok "the profile denies other workers' bundles, the gh login, ssh, the keychain and the security tool, and writes outside the worktree"; else bad "profile lacks:$pm"; fi
+newenv
+# GNU stat (Linux) has -f as the filesystem form: it prints text and exits 1, so the mode check must try `stat -c` first (#2747).
+# A fake stat on the PATH behaves that way here, on any machine.
+newenv
+mkdir -p "$work/gnustat"
+cat > "$work/gnustat/stat" <<'GS'
+#!/bin/sh
+if [ "$1" = -c ]; then /usr/bin/stat -c "$2" "$3" 2> /dev/null || exec /usr/bin/stat -f '%Lp' "$3"; exit 0; fi
+echo "  File: \"$3\""; echo "    ID: 0 Namelen: 255 Type: ext2/ext3"; exit 1
+GS
+chmod +x "$work/gnustat/stat"
+TEAM_ISOLATION=sandbox TEAM_WORKER_GH_TOKEN_FILE="$tok" PATH="$work/gnustat:$PATH" run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ]; then ok "the token mode is read with GNU stat -c first, so a GNU-style stat does not fail the check (#2747)"; else bad "gnu stat rc=$rc: $(cat "$work/out")"; fi
 newenv
 TEAM_ISOLATION=none run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
 waitfor "$td/run/gamma.exit"

@@ -147,7 +147,7 @@ home_ok || die "KLATCH_HOME is unset or inside .klatch (the status room is an is
 # mkdir -p under umask 077 does not fix an existing dir: it must be ours and closed to others (a planted file or symlink in
 # a dir others can write would be followed by every state write)
 for d in "$out_dir" "$state"; do
-  [ "$(stat -f %u "$d" 2> /dev/null || stat -c %u "$d" 2> /dev/null)" = "$(id -u)" ] || die "$d is not owned by you: refusing to use it"
+  [ "$(stat -c %u "$d" 2> /dev/null || stat -f %u "$d" 2> /dev/null)" = "$(id -u)" ] || die "$d is not owned by you: refusing to use it"
   chmod 700 "$d" 2> /dev/null || die "cannot set $d to mode 700"
 done
 log_file="$out_dir/gh-watch.log"

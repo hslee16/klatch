@@ -367,7 +367,7 @@ if [ "$(ensures)" -eq 1 ]; then ok "restart times and a backoff dated after now 
 
 # state dir mode, owner and symlinks
 newworld; mkdir -p "$od/supervisor"; chmod 755 "$od" "$od/supervisor"; pid_alive; claim_live 60; tick
-modes="$(stat -f %Lp "$od" 2> /dev/null || stat -c %a "$od")/$(stat -f %Lp "$od/supervisor" 2> /dev/null || stat -c %a "$od/supervisor")"
+modes="$(stat -c %a "$od" 2> /dev/null || stat -f %Lp "$od")/$(stat -c %a "$od/supervisor" 2> /dev/null || stat -f %Lp "$od/supervisor")"
 if [ "$modes" = "700/700" ]; then ok "an existing out dir and state dir are set to mode 700"; else bad "modes $modes"; fi
 newworld; mkdir -p "$work/real-state"; ln -sfn "$work/real-state" "$work/link-state"; rc=0; GHWS_STATE="$work/link-state" tick || rc=$?
 if [ "$rc" -ne 0 ] && [ ! -s "$fake/calls.log" ] && grep -q 'symlink' "$fake/out"; then ok "a state dir that is a symlink is refused, nothing run"; else bad "symlink state rc=$rc $(cat "$fake/out")"; fi
