@@ -204,6 +204,20 @@ fn one_short_unread_message_is_shown_whole_after_who_and_where() {
 }
 
 #[test]
+fn a_shown_body_has_tag_bidi_and_zero_width_characters_as_escapes() {
+    let mut e = event();
+    e.unread = 1;
+    e.text = Some("a\u{E0041}b\u{202E}c\u{200B}d".into());
+    let c = e.content();
+    for raw in ['\u{E0041}', '\u{202E}', '\u{200B}'] {
+        assert!(!c.contains(raw), "raw U+{:X} in {c}", raw as u32);
+    }
+    for esc in ["\\u{e0041}", "\\u{202e}", "\\u{200b}"] {
+        assert!(c.to_lowercase().contains(esc), "{esc} missing in {c}");
+    }
+}
+
+#[test]
 fn several_unread_keep_the_counts_even_when_the_text_is_known() {
     let mut e = event();
     e.text = Some("hi".into());

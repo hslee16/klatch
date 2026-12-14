@@ -5,8 +5,9 @@
 //! (`Gateway::wake_summary`: unread, from others, past both cursors, only mentions when the room is muted, only what the
 //! member's view holds), and an announcement is remembered with `Gateway::wake_mark`, exactly as `klatch wait wake`
 //! does, so the same messages are never announced twice. A push carries a count, a sequence number and the newest
-//! sender's name, never a message's text: that is what the wake pointer shows, and it is less than the hook digest
-//! shows. The text stays a `klatch_read` away, where it carries the data notice.
+//! sender's name; when exactly one message is unread and its body is at most `SHOW_WHOLE_CHARS` characters, that one
+//! short body is in the content too, flattened and with hidden and reordering characters shown as `\u{..}` escapes (the
+//! hook digest's `body_flat`, #2855). Longer text stays a `klatch_read` away, where it carries the data notice.
 
 use anyhow::Result;
 use klatch::domain::Principal;
@@ -115,13 +116,14 @@ impl Event {
     }
 
     /// The `content`: a fixed template, the same counts the wake pointer gives, a way to read, and the data notice.
-    /// No message text and no sender (the sender is in `meta`).
+    /// No sender unless one short unread message is shown whole; that body goes through `body_flat`, so tag, bidi and
+    /// zero width characters appear as escapes (#2855). The sender is also in `meta`.
     pub fn content(&self) -> String {
         let mut text = match (&self.sender, &self.text) {
             (Some(sender), Some(body)) if self.unread == 1 => format!(
                 "{sender} in {}: \"{}\" (#{}). Read with the klatch_read tool.",
                 self.room,
-                one_line(body),
+                klatch::domain::body_flat(body),
                 self.newest
             ),
             _ => format!(
@@ -151,13 +153,6 @@ impl Event {
 
 /// A message shown whole in the notice only when it is this short (longer ones are read with `klatch_read`).
 const SHOW_WHOLE_CHARS: usize = 160;
-
-/// The text on one line.
-fn one_line(s: &str) -> String {
-    s.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
-}
 
 /// A value kept short and on one line.
 fn short(s: &str) -> String {
