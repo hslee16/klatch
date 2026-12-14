@@ -279,9 +279,8 @@ fn gone_mention_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64), bod
     }
     let Ok(members) = t.who(room) else { return };
     for (name, note) in klatch::domain::gone_mentions(body, me, &members, now) {
-        let named = |m: &klatch::domain::Message| {
-            m.seq != seq && klatch::domain::mentions(&m.body, &name)
-        };
+        let named =
+            |m: &klatch::domain::Message| m.seq != seq && klatch::domain::mentions(&m.body, &name);
         if !told_recently(t, room, (me, now), named) {
             eprintln!("{note}");
         }

@@ -155,10 +155,7 @@ mod tests {
             assert!(t.contains(w), "missing {w}: {t}");
         }
         assert!(
-            t.contains(&format!(
-                "--timeout {}",
-                crate::domain::ASK_GIVE_UP_SECS
-            )),
+            t.contains(&format!("--timeout {}", crate::domain::ASK_GIVE_UP_SECS)),
             "the text and the bound must agree: {t}"
         );
         assert!(t.len() < 4000, "{} bytes", t.len());

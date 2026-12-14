@@ -22,7 +22,10 @@ fn a_dm_to_a_done_member_says_nobody_is_listening_and_is_still_sent() {
     let out = h.run("landing", &["dm", "marketing", "please reply"]);
     assert!(out.status.success());
     let err = stderr(&out);
-    assert_has(&err, &["marketing said done", "no live session", "--timeout 300"]);
+    assert_has(
+        &err,
+        &["marketing said done", "no live session", "--timeout 300"],
+    );
 }
 
 #[test]

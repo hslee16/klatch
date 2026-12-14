@@ -97,7 +97,10 @@ pub fn gone_note(m: &MemberInfo, now: i64) -> Option<String> {
     let state = match m.status.as_deref() {
         Some(s) if s.starts_with("done") => format!("said done {}", ago(m, now)),
         _ if m.last_seen == NEVER_SEEN => "has never been seen".to_string(),
-        _ => format!("was last seen {} ago", age_phrase(secs_between(now, m.last_seen))),
+        _ => format!(
+            "was last seen {} ago",
+            age_phrase(secs_between(now, m.last_seen))
+        ),
     };
     Some(format!(
         "klatch: {} {state} and has no live session, so nobody is waiting for this now; it is saved and read when a session for that name starts. Do not report a wait: `klatch wait ... --timeout 300` and report only the time it returns.",
@@ -106,17 +109,28 @@ pub fn gone_note(m: &MemberInfo, now: i64) -> Option<String> {
 }
 
 fn ago(m: &MemberInfo, now: i64) -> String {
-    let since = if m.status_ts > 0 { m.status_ts } else { m.last_seen };
+    let since = if m.status_ts > 0 {
+        m.status_ts
+    } else {
+        m.last_seen
+    };
     format!("{} ago", age_phrase(secs_between(now, since)))
 }
 
 /// The members `body` names with `@name` that are not running, each with its note, for the poster `me` (#2841).
-pub fn gone_mentions(body: &str, me: &str, members: &[MemberInfo], now: i64) -> Vec<(String, String)> {
+pub fn gone_mentions(
+    body: &str,
+    me: &str,
+    members: &[MemberInfo],
+    now: i64,
+) -> Vec<(String, String)> {
     named(body)
         .into_iter()
         .filter(|n| n != me)
         .filter_map(|n| {
-            let m = members.iter().find(|m| m.name == n && mentions(body, &m.name))?;
+            let m = members
+                .iter()
+                .find(|m| m.name == n && mentions(body, &m.name))?;
             gone_note(m, now).map(|note| (n, note))
         })
         .collect()
