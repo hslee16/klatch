@@ -4,7 +4,7 @@
 
 use crate::keys::{Key, KeySource};
 use crate::store::SqliteStore;
-use crate::store::encrypt::{ensure_encrypted, is_plaintext};
+use crate::store::encrypt::is_plaintext;
 use anyhow::{Result, bail};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -158,6 +158,9 @@ fn make_key_under_lock(db: &Path, kh: &KeyHome) -> Result<(Key, bool, Option<std
 /// The environment variable that consents to converting a plaintext database found at the store path (#2245).
 const MIGRATE_ENV: &str = "KLATCH_MIGRATE_PLAINTEXT";
 
+/// The environment variable that consents to making a new, empty store where a key for it already exists (#2856).
+const RECREATE_ENV: &str = "KLATCH_RECREATE_STORE";
+
 fn migrating() -> bool {
     std::env::var_os(MIGRATE_ENV).is_some_and(|v| v == "1")
 }
@@ -225,10 +228,31 @@ fn backup_before_migration(db: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A store file that is missing while its key exists was deleted or lost (a sync that dropped it, a cleaned
+/// directory), and a fresh empty store under the old key would hide that: rooms, grants, revocations and audit rows
+/// would be gone with no word (#2856). Refuse unless `KLATCH_RECREATE_STORE=1` asks for it. The directory lock is
+/// taken before the final look, so a process that is making key and store together (#596) is waited for.
+fn refuse_unasked_new_store(db: &Path) -> Result<()> {
+    if db.exists() || std::env::var_os(RECREATE_ENV).is_some_and(|v| v == "1") {
+        return Ok(());
+    }
+    let _lock = lock_store_dir(db)?;
+    if db.exists() {
+        return Ok(());
+    }
+    bail!(
+        "the store file {} is missing, but its key exists, so a store was here and has been deleted or lost; nothing was made. Restore the file from a backup, or run `klatch doctor` for what else to check; if you mean to start empty under this key, run one command with {RECREATE_ENV}=1",
+        crate::domain::shown_path(db)
+    )
+}
+
 fn open_store_in(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
     refuse_unconsented_plaintext(db, kh)?;
     let (key, created, guard) = match kh.source.get(&kh.name)? {
-        Some(k) => (k, false, None),
+        Some(k) => {
+            refuse_unasked_new_store(db)?;
+            (k, false, None)
+        }
         None => make_key_under_lock(db, kh)?,
     };
     // `ensure_encrypted` locks the directory itself, and there is nothing to convert in a store made just now
@@ -236,9 +260,16 @@ fn open_store_in(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
         if has_data(db) && is_plaintext(db) {
             // before the backup: a conversion that cannot finish must not leave a plaintext copy per attempt (#2363)
             crate::store::encrypt::check_old_name(db)?;
-            backup_before_migration(db)?;
         }
-        ensure_encrypted(db, &key)?;
+        // The consent is judged again under the directory lock, with the backup made there, so a plaintext file that
+        // appears after the check above is refused, not adopted (#2856).
+        let backup = || {
+            backup_before_migration(db)
+                .map_err(|e| crate::domain::Error::Backend(crate::domain::shown(e.to_string())))
+        };
+        let consent: Option<&dyn Fn() -> crate::domain::Result<()>> =
+            migrating().then_some(&backup);
+        crate::store::encrypt::ensure_encrypted_consenting(db, &key, consent)?;
     }
     // A key rotation holds the directory lock from its first step to its last (#629), so the key is read again and the
     // store opened under that lock: a key read before it was taken may be the old one, and an open that overlapped a
@@ -528,6 +559,8 @@ pub use label_rotation::{rotate_label_key, wrap_label_archives};
 mod label_recovery;
 pub use label_recovery::restore_label_key;
 
+#[cfg(test)]
+mod adoption_tests;
 #[cfg(test)]
 mod install_backup_tests;
 #[cfg(test)]

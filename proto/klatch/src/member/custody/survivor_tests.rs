@@ -459,6 +459,8 @@ fn rotating_removes_the_old_key_from_the_older_keystore_of_an_install_that_preda
     let old = Key::generate().unwrap();
     older.put(NAME, &old).unwrap();
     let kh = file_first_home(&d, &older);
+    // the store file of that install, which a key beside no store would otherwise be refused for (#2856)
+    std::fs::File::create(&db).unwrap();
     drop(open_store_in(&db, &kh).unwrap());
     assert!(same(&kh.source.get(NAME).unwrap().unwrap(), &old));
     let new = rotate_key_in(&db, &kh).unwrap();

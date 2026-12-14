@@ -131,6 +131,11 @@ fn recover(
         Some(l) => custody::restore_label_key(ctx.db, l, &key)?,
         None => custody::restore_key(ctx.db, &key)?,
     }
+    if !ctx.db.exists() {
+        // an audit row would make a new empty store, which klatch refuses beside an existing key (#2856)
+        println!("the key is back in place; there is no store file here, so nothing was audited");
+        return Ok(());
+    }
     ctx.note("recover-key", label.unwrap_or(""))?;
     println!("the key is back in place");
     Ok(())

@@ -392,3 +392,29 @@ fn a_second_name_of_an_encrypted_store_is_removed_without_zeroing_the_store() {
     assert!(!old.exists());
     check_opens(&path, &insecure_test_key()).unwrap();
 }
+
+#[test]
+fn no_consent_refuses_a_plaintext_file_under_the_lock_and_leaves_it() {
+    let d = scratch("noconsent");
+    let path = plaintext_db(&d);
+    let before = std::fs::read(&path).unwrap();
+    let err = ensure_encrypted_consenting(&path, &insecure_test_key(), None)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("KLATCH_MIGRATE_PLAINTEXT"), "{err}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn consent_runs_its_step_under_the_lock_before_the_conversion() {
+    let d = scratch("consent-step");
+    let path = plaintext_db(&d);
+    let seen = std::cell::Cell::new(false);
+    let step = || {
+        assert!(is_plaintext(&path), "the step runs before the conversion");
+        seen.set(true);
+        Ok(())
+    };
+    ensure_encrypted_consenting(&path, &insecure_test_key(), Some(&step)).unwrap();
+    assert!(seen.get() && !is_plaintext(&path));
+}
