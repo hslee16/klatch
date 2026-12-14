@@ -1,0 +1,1 @@
+- Shellcheck now follows the integrator test library (`source=` hints, `-x`) and runs on one list (`release/shellcheck.list`, through `release/run-shellcheck.sh`) in both the gate and CI, so the two cannot check different files; the nightly gate had failed on test-integrator.sh, which CI did not check (#2747).

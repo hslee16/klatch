@@ -15,8 +15,8 @@ fresh() {
   mk release/check-a.sh; mk release/test-a.sh; mk release/check-b.sh; mk release/fragments.sh
   printf '# c\nrelease/check-a.sh\nrelease/test-a.sh\nrelease/fragments.sh check\n' > "$r/release/cheap-checks.list"
   printf '# c\nrelease/check-b.sh @@ needs a built archive\n' > "$r/release/cheap-checks.gate-only"
-  printf 'release/run-cheap-checks.sh --list\n' > "$r/proto/scripts/gate"
-  printf 'run: release/run-cheap-checks.sh\n' > "$r/.github/workflows/ci.yml"
+  printf 'release/run-cheap-checks.sh --list\ncheck release/run-shellcheck.sh\n' > "$r/proto/scripts/gate"
+  printf 'run: release/run-cheap-checks.sh\nrun: release/run-shellcheck.sh\n' > "$r/.github/workflows/ci.yml"
 }
 run() { "$here/check-cheap-checks.sh" "$r" > "$work/out" 2>&1; }
 expect_ok() { if run; then ok "passes: $1"; else bad "failed: $1: $(cat "$work/out")"; fi; }
@@ -37,6 +37,8 @@ fresh; printf 'release/check-a.sh\n' >> "$r/release/cheap-checks.list"; expect_f
 fresh; printf 'release/gone.sh @@ x\n' >> "$r/release/cheap-checks.gate-only"; expect_fail "an allowlist entry that is not a file"
 fresh; printf 'nothing\n' > "$r/proto/scripts/gate"; expect_fail "a gate that does not call the shared runner"; out_has "gate"
 fresh; printf 'nothing\n' > "$r/.github/workflows/ci.yml"; expect_fail "a CI workflow that does not call the shared runner"; out_has "ci.yml"
+fresh; printf 'release/run-cheap-checks.sh --list\n' > "$r/proto/scripts/gate"; expect_fail "a gate that does not call the shared shellcheck runner (#2747)"; out_has "run-shellcheck"
+fresh; printf 'run: release/run-cheap-checks.sh\n' > "$r/.github/workflows/ci.yml"; expect_fail "a CI workflow that does not call the shared shellcheck runner (#2747)"; out_has "run-shellcheck"
 
 # the runner itself
 printf '# comment\n\ntrue\nfalse\n' > "$work/l"

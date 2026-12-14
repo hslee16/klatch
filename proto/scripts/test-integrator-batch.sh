@@ -5,6 +5,7 @@
 # touches the network, GitHub, a real repository or a real klatch home.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=proto/scripts/integrator-testlib.sh
 . "$here/integrator-testlib.sh"
 has() { local w; w="$(posts | tr '|' '\n')"; grep -qx "$1" <<< "$w"; } # one of the posted words, whole
 mainfile() { git --git-dir="$origin" show "main:$1"; } # a file of main in the fake origin
@@ -23,6 +24,7 @@ if grep -q '^<<<<<<<' "$d/DESIGN.md"; then ok "--resolve-docs leaves the markers
 printf 'intro\n1. **One**\n<<<<<<< HEAD\n32. **Later**\n31. **Middle**\n=======\n30. **First**\n>>>>>>> branch\n' > "$d/DESIGN.md"
 "$integrator" --resolve-docs "$d/DESIGN.md" > /dev/null 2>&1
 if [ "$(grep -o '^3[0-9]' "$d/DESIGN.md" | paste -sd, -)" = "30,31,32" ] && ! grep -q '^<<<<<<<' "$d/DESIGN.md"; then ok "--resolve-docs sorts the numbered DESIGN items from 30 up"; else bad "sort: $(cat "$d/DESIGN.md")"; fi
+# shellcheck disable=SC2016 # the single-quoted text is the literal pattern to look for, not an expansion
 if grep -Eq 'bash "\$here/pr-sweep"|pr-sweep" --resolve-docs' "$integrator"; then bad "the integrator still runs pr-sweep"; else ok "the integrator no longer runs the pr-sweep script"; fi
 
 # ---- usage ----
