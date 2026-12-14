@@ -144,6 +144,14 @@ impl MemberStore for SpyStore {
         self.inner.untold_attempts(room, member)
     }
 
+    fn open_tracked_from(&self, sender: &str, recipient: &str) -> Result<usize> {
+        self.inner.open_tracked_from(sender, recipient)
+    }
+
+    fn prune_attempts(&self, before: i64) -> Result<usize> {
+        self.inner.prune_attempts(before)
+    }
+
     fn mark_attempt_told(&self, row: &crate::domain::delivery::AttemptRow) -> Result<()> {
         self.inner.mark_attempt_told(row)
     }

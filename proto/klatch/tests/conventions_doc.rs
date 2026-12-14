@@ -98,3 +98,48 @@ fn the_need_info_flow_docs_say_what_the_convention_text_says() {
         }
     }
 }
+
+/// #2769: the two lines of internal delivery tracking and the rules around them are written down, with the same fixed
+/// words the code prints, and the doc says that no receipt is shown to the sender.
+#[test]
+fn the_delivery_tracking_section_states_the_lines_the_ladder_and_the_limits() {
+    use klatch::domain::delivery::{
+        Cause, PAIR_OPEN_CAP, RETRY_RUNG_SECS, TrackKind, resolution_line, still_unread_line,
+    };
+    let d = doc();
+    assert!(d.contains("## Delivery tracking (#2769)"), "no section");
+    let unread = still_unread_line("NAME", 12, 360);
+    let (head, _) = unread.split_once("#12").unwrap();
+    assert!(
+        d.contains(head),
+        "the still unread line is not quoted: {head}"
+    );
+    let sent = resolution_line(TrackKind::Dm, 12, "NAME", Cause::Exhausted);
+    let (head, _) = sent.split_once("#12").unwrap();
+    assert!(
+        d.contains(head),
+        "the end of ladder line is not quoted: {head}"
+    );
+    let minutes: Vec<String> = RETRY_RUNG_SECS
+        .iter()
+        .map(|s| (s / 60).to_string())
+        .collect();
+    assert!(
+        d.contains(&format!(
+            "{}, {} and {} minutes",
+            minutes[0], minutes[1], minutes[2]
+        )),
+        "the ladder is not stated"
+    );
+    assert!(
+        d.contains(&format!("at most {PAIR_OPEN_CAP} open")),
+        "no pair cap"
+    );
+    for phrase in [
+        "subagent",
+        "never shows the sender a receipt",
+        "klatch receipt",
+    ] {
+        assert!(d.contains(phrase), "the section does not say: {phrase}");
+    }
+}

@@ -159,3 +159,64 @@ fn the_wait_cursor_is_kept_apart_from_the_wake_cursor_and_a_rewind_only_goes_bac
         .unwrap();
     assert_eq!(wake, 4, "a later rewind never moves the cursor forward");
 }
+
+fn post_from(s: &SqliteStore, room: &str, sender: &str, body: &str, ts: i64) {
+    s.join(room, sender, 1).unwrap();
+    let m = NewMessage::new((room, sender), Attribution::Verified, "internal", body);
+    s.post_as(&m, ts).unwrap();
+}
+
+#[test]
+fn a_tracking_is_open_from_its_first_row_until_its_closing_row_and_counts_per_pair() {
+    let s = store();
+    for _ in 0..3 {
+        post_from(&s, "dm.a.b", "a", "hi", 5);
+    }
+    post_from(&s, "dm.a.b", "b", "reply", 5);
+    assert_eq!(s.open_tracked_from("a", "b").unwrap(), 0, "no rows yet");
+    for seq in 1..=3 {
+        s.record_attempt(&row(seq, "b", 1, "watcher", "tried"))
+            .unwrap();
+    }
+    s.record_attempt(&row(4, "a", 1, "watcher", "tried"))
+        .unwrap();
+    assert_eq!(s.open_tracked_from("a", "b").unwrap(), 3);
+    assert_eq!(
+        s.open_tracked_from("b", "a").unwrap(),
+        1,
+        "the other direction is its own pair"
+    );
+    s.record_attempt(&row(2, "b", 4, "none", "closed:read"))
+        .unwrap();
+    assert_eq!(
+        s.open_tracked_from("a", "b").unwrap(),
+        2,
+        "closed ones free a slot"
+    );
+    assert_eq!(s.open_tracked_from("a", "c").unwrap(), 0);
+}
+
+#[test]
+fn pruning_deletes_a_tracking_whose_newest_row_is_older_than_the_cutoff_and_keeps_the_rest() {
+    let s = store();
+    posted(&s);
+    post_from(&s, "dm.a.b", "a", "second", 6);
+    // message 1: rows at 101 and 104; message 2: a row at 102 and one at 200 (its newest)
+    s.record_attempt(&row(1, "b", 1, "watcher", "tried"))
+        .unwrap();
+    s.record_attempt(&row(1, "b", 4, "none", "closed:read"))
+        .unwrap();
+    s.record_attempt(&row(2, "b", 1, "watcher", "tried"))
+        .unwrap();
+    let mut late = row(2, "b", 2, "watcher", "tried");
+    late.ts = 200;
+    s.record_attempt(&late).unwrap();
+    assert_eq!(s.prune_attempts(100).unwrap(), 0, "nothing is older");
+    assert_eq!(s.prune_attempts(150).unwrap(), 2, "message 1 goes whole");
+    assert!(s.attempts_of("dm.a.b", 1, "b").unwrap().is_empty());
+    assert_eq!(
+        s.attempts_of("dm.a.b", 2, "b").unwrap().len(),
+        2,
+        "a tracking with a newer row is kept whole"
+    );
+}
