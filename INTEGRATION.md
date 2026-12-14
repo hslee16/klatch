@@ -204,7 +204,7 @@ Claude Code behaviour that shapes this, read on 2026-11-22 from the Claude Code 
   claim over a warning. A claim is the only edit record there is: once the holder's turn ends and its passive claim is
   released, a later edit of the same path is not warned about (a recent-edit record needs a schema change, see the design
   item for #1402).
-- Machine status (opt in, `klatch init --machine-status`, #1403). The `PostToolUse` command that carries
+- Machine status (on by default at a fresh `klatch init`, #2766; `klatch init --no-machine-status` or `klatch consent machine-status off` turns it off; #1403). A re-run of `init` on a file that already holds klatch's hooks keeps the choice it has, so it never turns the status back on for someone who removed it; `--machine-status` turns it on there. `--no-session-end` leaves it out (it needs the SessionEnd hook). The `PostToolUse` command that carries
   `--machine-status`, and a `Stop` command that carries it (one hook shared with `--checkpoint` and `--passive-claims`, whose command carries every flag the
   member consented to), set the member's status from activity instead of from posts: `working (auto)` at the
   first tool call after idle (at most one write per 60 seconds per room), `idle (auto)` at `Stop`, `parked (auto)` at a

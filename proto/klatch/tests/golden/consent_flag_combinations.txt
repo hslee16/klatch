@@ -1,4 +1,4 @@
-### klatch init 
+### klatch init --no-machine-status
 (the diff and the notes)
 <PROJECT>/.claude/settings.local.json (project):
 + {
@@ -55,13 +55,13 @@ Next: run `klatch doctor` to check the install; it only reads, and it warns whil
 Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
 (ended: ok)
 
-### klatch init : the hook commands
+### klatch init --no-machine-status: the hook commands
 PostToolUse: <KLATCH> --discover hook --event PostToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd
 SessionStart: <KLATCH> --discover hook --event SessionStart
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
-### klatch init : klatch consent
+### klatch init --no-machine-status: klatch consent
 project (<PROJECT>/.claude/settings.local.json):
   board: off
   join: on
@@ -91,7 +91,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
 A change takes effect at the next session; one already running keeps the hooks it started with.
 (ended: ok)
 
-### klatch init --passive-claims
+### klatch init --passive-claims --no-machine-status
 (the diff and the notes)
 <PROJECT>/.claude/settings.local.json (project):
 + {
@@ -159,14 +159,14 @@ Next: run `klatch doctor` to check the install; it only reads, and it warns whil
 Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
 (ended: ok)
 
-### klatch init --passive-claims: the hook commands
+### klatch init --passive-claims --no-machine-status: the hook commands
 PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --passive-claims
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
-### klatch init --passive-claims: klatch consent
+### klatch init --passive-claims --no-machine-status: klatch consent
 project (<PROJECT>/.claude/settings.local.json):
   board: off
   join: on
@@ -196,7 +196,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
 A change takes effect at the next session; one already running keeps the hooks it started with.
 (ended: ok)
 
-### klatch init --checkpoint
+### klatch init --checkpoint --no-machine-status
 (the diff and the notes)
 <PROJECT>/.claude/settings.local.json (project):
 + {
@@ -264,14 +264,14 @@ Next: run `klatch doctor` to check the install; it only reads, and it warns whil
 Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
 (ended: ok)
 
-### klatch init --checkpoint: the hook commands
+### klatch init --checkpoint --no-machine-status: the hook commands
 PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --checkpoint
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
-### klatch init --checkpoint: klatch consent
+### klatch init --checkpoint --no-machine-status: klatch consent
 project (<PROJECT>/.claude/settings.local.json):
   board: off
   join: on
@@ -301,7 +301,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
 A change takes effect at the next session; one already running keeps the hooks it started with.
 (ended: ok)
 
-### klatch init --passive-claims --checkpoint
+### klatch init --passive-claims --checkpoint --no-machine-status
 (the diff and the notes)
 <PROJECT>/.claude/settings.local.json (project):
 + {
@@ -369,14 +369,14 @@ Next: run `klatch doctor` to check the install; it only reads, and it warns whil
 Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
 (ended: ok)
 
-### klatch init --passive-claims --checkpoint: the hook commands
+### klatch init --passive-claims --checkpoint --no-machine-status: the hook commands
 PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint
 SessionStart: <KLATCH> --discover hook --event SessionStart
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
-### klatch init --passive-claims --checkpoint: klatch consent
+### klatch init --passive-claims --checkpoint --no-machine-status: klatch consent
 project (<PROJECT>/.claude/settings.local.json):
   board: off
   join: on
@@ -826,7 +826,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
 A change takes effect at the next session; one already running keeps the hooks it started with.
 (ended: ok)
 
-### klatch init --stop-warn
+### klatch init --stop-warn --no-machine-status
 (the diff and the notes)
 <PROJECT>/.claude/settings.local.json (project):
 + {
@@ -905,7 +905,7 @@ Next: run `klatch doctor` to check the install; it only reads, and it warns whil
 Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
 (ended: ok)
 
-### klatch init --stop-warn: the hook commands
+### klatch init --stop-warn --no-machine-status: the hook commands
 PostToolUse: <KLATCH> --discover hook --event PostToolUse --stop-warn
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
@@ -913,7 +913,7 @@ Stop: <KLATCH> --discover hook --event Stop --stop-warn
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
-### klatch init --stop-warn: klatch consent
+### klatch init --stop-warn --no-machine-status: klatch consent
 project (<PROJECT>/.claude/settings.local.json):
   board: off
   join: on
@@ -943,7 +943,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
 A change takes effect at the next session; one already running keeps the hooks it started with.
 (ended: ok)
 
-### klatch init --passive-claims --stop-warn
+### klatch init --passive-claims --stop-warn --no-machine-status
 (the diff and the notes)
 <PROJECT>/.claude/settings.local.json (project):
 + {
@@ -1022,7 +1022,7 @@ Next: run `klatch doctor` to check the install; it only reads, and it warns whil
 Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
 (ended: ok)
 
-### klatch init --passive-claims --stop-warn: the hook commands
+### klatch init --passive-claims --stop-warn --no-machine-status: the hook commands
 PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --stop-warn
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
@@ -1030,7 +1030,7 @@ Stop: <KLATCH> --discover hook --event Stop --passive-claims --stop-warn
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
-### klatch init --passive-claims --stop-warn: klatch consent
+### klatch init --passive-claims --stop-warn --no-machine-status: klatch consent
 project (<PROJECT>/.claude/settings.local.json):
   board: off
   join: on
@@ -1060,7 +1060,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
 A change takes effect at the next session; one already running keeps the hooks it started with.
 (ended: ok)
 
-### klatch init --checkpoint --stop-warn
+### klatch init --checkpoint --stop-warn --no-machine-status
 (the diff and the notes)
 <PROJECT>/.claude/settings.local.json (project):
 + {
@@ -1139,7 +1139,7 @@ Next: run `klatch doctor` to check the install; it only reads, and it warns whil
 Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
 (ended: ok)
 
-### klatch init --checkpoint --stop-warn: the hook commands
+### klatch init --checkpoint --stop-warn --no-machine-status: the hook commands
 PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --stop-warn
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
@@ -1147,7 +1147,7 @@ Stop: <KLATCH> --discover hook --event Stop --checkpoint --stop-warn
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
-### klatch init --checkpoint --stop-warn: klatch consent
+### klatch init --checkpoint --stop-warn --no-machine-status: klatch consent
 project (<PROJECT>/.claude/settings.local.json):
   board: off
   join: on
@@ -1177,7 +1177,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
 A change takes effect at the next session; one already running keeps the hooks it started with.
 (ended: ok)
 
-### klatch init --passive-claims --checkpoint --stop-warn
+### klatch init --passive-claims --checkpoint --stop-warn --no-machine-status
 (the diff and the notes)
 <PROJECT>/.claude/settings.local.json (project):
 + {
@@ -1256,7 +1256,7 @@ Next: run `klatch doctor` to check the install; it only reads, and it warns whil
 Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (init never sets it).
 (ended: ok)
 
-### klatch init --passive-claims --checkpoint --stop-warn: the hook commands
+### klatch init --passive-claims --checkpoint --stop-warn --no-machine-status: the hook commands
 PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --stop-warn
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart
@@ -1264,7 +1264,7 @@ Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --stop
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
-### klatch init --passive-claims --checkpoint --stop-warn: klatch consent
+### klatch init --passive-claims --checkpoint --stop-warn --no-machine-status: klatch consent
 project (<PROJECT>/.claude/settings.local.json):
   board: off
   join: on

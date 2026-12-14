@@ -26,9 +26,38 @@ fn has_flag(v: &serde_json::Value, event: &str, flag: &str) -> Vec<bool> {
 }
 
 #[test]
-fn the_machine_status_is_off_unless_asked_for() {
+fn a_fresh_init_turns_machine_status_on_by_default() {
     let s = Setup::new();
+    let o = s.init(&ARGS, "");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v = Setup::read(&s.project_settings());
+    assert_eq!(cmds(&v, "Stop").len(), 1);
+    assert_eq!(has_flag(&v, "PostToolUse", "--machine-status"), vec![true]);
+}
+
+#[test]
+fn no_machine_status_keeps_a_fresh_init_off_and_a_rerun_does_not_turn_it_back_on() {
+    let s = Setup::new();
+    s.init(&with(&["--no-machine-status"]), "");
+    let v = Setup::read(&s.project_settings());
+    assert!(cmds(&v, "Stop").is_empty());
+    assert_eq!(has_flag(&v, "PostToolUse", "--machine-status"), vec![false]);
+    // an install that already exists keeps its choice: only a fresh install gets the default
     s.init(&ARGS, "");
+    let v = Setup::read(&s.project_settings());
+    assert!(cmds(&v, "Stop").is_empty());
+    assert_eq!(has_flag(&v, "PostToolUse", "--machine-status"), vec![false]);
+    // and asking for it still works
+    s.init(&with(&["--machine-status"]), "");
+    let v = Setup::read(&s.project_settings());
+    assert_eq!(has_flag(&v, "PostToolUse", "--machine-status"), vec![true]);
+}
+
+#[test]
+fn no_session_end_on_a_fresh_init_leaves_the_default_machine_status_out_without_failing() {
+    let s = Setup::new();
+    let o = s.init(&with(&["--no-session-end"]), "");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let v = Setup::read(&s.project_settings());
     assert!(cmds(&v, "Stop").is_empty());
     assert_eq!(has_flag(&v, "PostToolUse", "--machine-status"), vec![false]);
@@ -173,6 +202,16 @@ fn codex_refuses_it() {
 fn consent_shows_and_switches_the_machine_status() {
     let s = Setup::new();
     s.init(&ARGS, "");
+    let shown = out(&s.klatch("consent", &["--scope", "project"], ""));
+    assert!(shown.contains("machine-status: on"), "{shown}");
+    s.klatch(
+        "consent",
+        &["machine-status", "off", "--scope", "project", "--yes"],
+        "",
+    );
+    let v = Setup::read(&s.project_settings());
+    assert_eq!(has_flag(&v, "PostToolUse", "--machine-status"), vec![false]);
+    assert!(cmds(&v, "Stop").is_empty());
     let shown = out(&s.klatch("consent", &["--scope", "project"], ""));
     assert!(shown.contains("machine-status: off"), "{shown}");
     s.klatch(

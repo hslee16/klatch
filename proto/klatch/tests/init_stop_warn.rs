@@ -4,11 +4,20 @@ mod common;
 
 use common::*;
 
-const ARGS: [&str; 3] = ["--scope", "project", "--yes"];
+const ARGS: [&str; 4] = ["--scope", "project", "--yes", "--no-machine-status"];
 
 fn with(extra: &[&'static str]) -> Vec<&'static str> {
     let mut v = ARGS.to_vec();
-    v.extend_from_slice(extra);
+    if extra.contains(&"--machine-status") {
+        v.retain(|a| *a != "--no-machine-status");
+    }
+    v.extend(
+        extra
+            .iter()
+            .filter(|a| !v.contains(a))
+            .copied()
+            .collect::<Vec<_>>(),
+    );
     v
 }
 
@@ -107,7 +116,7 @@ fn it_leaves_other_hooks_alone_and_uninstall_takes_it_out() {
     let v = Setup::read(&s.project_settings());
     assert_eq!(v["theme"], "dark");
     assert!(cmds(&v, "Stop").iter().any(|c| c == "/usr/bin/audit"));
-    s.init(&with(&["--uninstall"]), "");
+    s.init(&["--scope", "project", "--yes", "--uninstall"], "");
     let v = Setup::read(&s.project_settings());
     assert_eq!(cmds(&v, "Stop"), vec!["/usr/bin/audit".to_string()]);
 }
@@ -266,7 +275,7 @@ fn the_subagent_stop_entry_follows_the_consent_on_rerun_off_other_hooks_and_unin
     let v = Setup::read(&s.project_settings());
     assert_eq!(cmds(&v, "SubagentStop"), vec!["/usr/bin/mine".to_string()]);
     s.init(&with(&["--stop-warn"]), "");
-    s.init(&with(&["--uninstall"]), "");
+    s.init(&["--scope", "project", "--yes", "--uninstall"], "");
     let v = Setup::read(&s.project_settings());
     assert_eq!(cmds(&v, "SubagentStop"), vec!["/usr/bin/mine".to_string()]);
 }

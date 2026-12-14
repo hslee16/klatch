@@ -8,7 +8,7 @@ const FOREIGN: &str = r#"{"zeta":1,"hooks":{"PostToolUse":[{"matcher":"Bash","ho
 
 fn installed() -> Setup {
     let s = Setup::new();
-    let o = s.init(&["--scope", "project", "--yes"], "");
+    let o = s.init(&["--scope", "project", "--yes", "--no-machine-status"], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     s
 }

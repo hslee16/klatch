@@ -182,7 +182,14 @@ fn enforce_and_wake_install_remove_and_survive_a_plain_rerun() {
         let o = s.init(args, "");
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     };
-    ok(&["--scope", "project", "--yes", "--enforce", "--wake"]);
+    ok(&[
+        "--scope",
+        "project",
+        "--yes",
+        "--no-machine-status",
+        "--enforce",
+        "--wake",
+    ]);
     let v = Setup::read(&s.project_settings());
     assert_eq!(hook_cmds(&v, "PreToolUse").len(), 1);
     assert!(
@@ -191,10 +198,16 @@ fn enforce_and_wake_install_remove_and_survive_a_plain_rerun() {
             .any(|c| c.contains(" wake "))
     );
     // a plain rerun keeps both
-    ok(&["--scope", "project", "--yes"]);
+    ok(&["--scope", "project", "--yes", "--no-machine-status"]);
     assert_eq!(Setup::read(&s.project_settings()), v);
     // each goes away on its own flag, the rest stays
-    ok(&["--scope", "project", "--yes", "--no-enforce"]);
+    ok(&[
+        "--scope",
+        "project",
+        "--yes",
+        "--no-machine-status",
+        "--no-enforce",
+    ]);
     let v = Setup::read(&s.project_settings());
     assert!(v["hooks"].get("PreToolUse").is_none());
     assert!(

@@ -71,10 +71,14 @@ fn args<'a>(extra: &[&'a str]) -> Vec<&'a str> {
 fn every_combination_of_the_four_flag_consents_writes_the_same_hooks_every_time() {
     let mut sheets = None;
     for mask in 0..16u32 {
-        let flags: Vec<&str> = (0..4)
+        let mut flags: Vec<&str> = (0..4)
             .filter(|i| mask & (1 << i) != 0)
             .map(|i| FLAGS[i])
             .collect();
+        // machine status is on by default (#2766), so a combination without it says so
+        if !flags.contains(&"--machine-status") {
+            flags.push("--no-machine-status");
+        }
         let s = Setup::new();
         let sh = sheets.get_or_insert_with(|| sheet(&s));
         learn(sh, &s);

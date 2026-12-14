@@ -224,12 +224,12 @@ enum Cmd {
         /// Remove the passive claims flag
         #[arg(long)]
         no_passive_claims: bool,
-        /// Keep each member's status from its activity (off by default; #1403): a flag on the PostToolUse hook and a
+        /// Keep each member's status from its activity (on by default for a fresh install, #2766; `--no-machine-status` turns it off; #1403): a flag on the PostToolUse hook and a
         /// Stop hook set `working (auto)`, `idle (auto)` or `parked (auto)` in the status shown by who and the board.
         /// It posts no message, records no tool, command or content, and never replaces a status the member set
         #[arg(long, conflicts_with = "no_machine_status")]
         machine_status: bool,
-        /// Remove the machine status flag (and the Stop hook when nothing else needs it)
+        /// Do not install the machine status flag, or remove it (and the Stop hook when nothing else needs it)
         #[arg(long)]
         no_machine_status: bool,
         /// Warn when a turn ends with background tasks or crons still running (off by default; #1344): a flag on the

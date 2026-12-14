@@ -60,7 +60,7 @@ fn session_end_for_a_member_in_no_room_is_harmless() {
 #[test]
 fn init_installs_the_session_end_hook_by_default_and_not_with_no_session_end() {
     let s = Setup::new();
-    s.init(&["--scope", "project", "--yes"], "");
+    s.init(&["--scope", "project", "--yes", "--no-machine-status"], "");
     let c = hook_cmds(&Setup::read(&s.project_settings()), "SessionEnd");
     assert_eq!(c.len(), 1);
     assert!(
