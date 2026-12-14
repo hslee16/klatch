@@ -101,6 +101,17 @@ pub const RULE_HELD: &str = "seat-held";
 /// The refusal of a claim on a credentialed seat by a caller without its credential.
 pub const RULE_CREDENTIAL: &str = "seat-credential";
 
+/// The most characters of a session id.
+pub const SESSION_ID_MAX: usize = 128;
+
+/// Whether `s` is a session id a seat may be held by.
+pub fn valid_session_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= SESSION_ID_MAX
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+}
+
 /// Whether the holder of `seat` is alive at `now`.
 pub fn holder_alive(seat: &SeatRecord, now: i64) -> bool {
     !seat.holder.is_empty() && now - seat.seen < SEAT_LEASE_SECS
@@ -111,7 +122,8 @@ pub fn settle(seat: Option<&SeatRecord>, claim: &SeatClaim, now: i64) -> SeatOut
     let Some(seat) = seat else {
         return SeatOutcome::Created { epoch: 1 };
     };
-    if seat.holder == claim.session {
+    // an unheld seat has an empty holder, which no session id may equal (#2857)
+    if !seat.holder.is_empty() && seat.holder == claim.session {
         return SeatOutcome::Held { epoch: seat.epoch };
     }
     let refused = |rule| SeatOutcome::Refused {
@@ -252,5 +264,36 @@ mod tests {
             settle(Some(&s), &yes, 1),
             SeatOutcome::Taken { epoch: 4, .. }
         ));
+    }
+
+    #[test]
+    fn an_empty_session_does_not_pass_a_credentialed_released_seat() {
+        let s = seat("", 0, POLICY_CREDENTIAL);
+        let c = claim("", ClaimMode::Implicit, false);
+        assert!(matches!(
+            settle(Some(&s), &c, 1),
+            SeatOutcome::Refused {
+                rule: RULE_CREDENTIAL,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_session_id_is_short_and_made_of_a_fixed_printable_alphabet() {
+        for ok in ["s1", "bb9dd9ab-1c2d", "a.b_c:d-e", &"a".repeat(128)] {
+            assert!(valid_session_id(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "a b",
+            "a\nb",
+            "a\"b",
+            "caf\u{e9}",
+            "a,b",
+            &"a".repeat(129),
+        ] {
+            assert!(!valid_session_id(bad), "{bad:?}");
+        }
     }
 }
