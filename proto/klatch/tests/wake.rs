@@ -234,3 +234,48 @@ fn the_pointer_changes_with_every_wake_so_claude_code_cannot_drop_it_as_a_repeat
     assert!(second.contains("message from bob"), "{second}");
     assert_eq!(second.lines().count(), 1, "{second}");
 }
+
+/// #2849: an idle member with a watcher running is woken by a DM that is the first contact, and the DM room did not
+/// exist when the watcher started.
+#[test]
+fn a_dm_to_an_idle_member_wakes_a_watcher_that_started_before_the_dm_room_existed() {
+    let h = Home::new();
+    h.ok("alice", &["join", "r"]);
+    h.ok("bob", &["join", "r"]);
+    let child = h.spawn("alice", &["wake", "--timeout", "30"]);
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    h.ok("bob", &["dm", "alice", "are you there"]);
+    let started = std::time::Instant::now();
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "woke too late"
+    );
+    assert!(text(&o.stderr).contains("bob"), "{}", text(&o.stderr));
+}
+
+/// #2849: the same when the recipient is in no other room, so the DM room is its only one.
+#[test]
+fn a_dm_wakes_a_member_whose_only_room_is_the_dm() {
+    let h = Home::new();
+    h.ok("bob", &["join", "r"]);
+    let child = h.spawn("alice", &["wake", "--timeout", "30"]);
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    h.ok("bob", &["dm", "alice", "hello"]);
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+}
+
+/// #2849: a second DM after the watcher pointed at the first wakes it again (the wake cursor of a DM room moves on).
+#[test]
+fn a_second_dm_wakes_again_after_the_first_was_pointed_at() {
+    let h = Home::new();
+    h.ok("alice", &["join", "r"]);
+    h.ok("bob", &["dm", "alice", "one"]);
+    let o = h.run("alice", &["wake", "--timeout", "5"]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    h.ok("bob", &["dm", "alice", "two"]);
+    let o = h.run("alice", &["wake", "--timeout", "5"]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+}

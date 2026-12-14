@@ -507,7 +507,9 @@ fn wake_pointer(
 /// The first of the member's rooms with unread messages, with its unread count and newest seq.
 pub(super) fn first_unread_room(t: &dyn Transport) -> Result<Option<(String, usize, i64)>> {
     for room in t.rooms()? {
-        let (unread, newest) = t.wake_summary(&room).unwrap_or((0, 0));
+        let (unread, newest) = summary_or_trace(&room, t.wake_summary(&room), &mut |line| {
+            eprintln!("{line}");
+        });
         if unread > 0 {
             return Ok(Some((room, unread, newest)));
         }
@@ -515,9 +517,39 @@ pub(super) fn first_unread_room(t: &dyn Transport) -> Result<Option<(String, usi
     Ok(None)
 }
 
+/// A room whose summary failed counts as nothing unread, but says so (#2849): a swallowed error looked exactly like
+/// a DM that never arrived. The line names the room and the error, never message text.
+fn summary_or_trace(
+    room: &str,
+    summary: std::result::Result<(usize, i64), klatch::domain::Error>,
+    trace: &mut dyn FnMut(String),
+) -> (usize, i64) {
+    summary.unwrap_or_else(|e| {
+        trace(format!(
+            "klatch wake: could not count unread in {room}: {e}"
+        ));
+        (0, 0)
+    })
+}
+
 #[cfg(test)]
 mod wait_tests {
     use super::*;
+
+    #[test]
+    fn a_failing_room_summary_is_traced_with_the_room_name_and_counts_as_nothing() {
+        let mut lines = Vec::new();
+        let got = summary_or_trace(
+            "dm.alice.bob",
+            Err(klatch::domain::Error::Invalid("store busy".into())),
+            &mut |l| lines.push(l),
+        );
+        assert_eq!(got, (0, 0));
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("dm.alice.bob") && lines[0].contains("store busy"));
+        let ok = summary_or_trace("r", Ok((2, 7)), &mut |l| lines.push(l));
+        assert_eq!((ok, lines.len()), ((2, 7), 1));
+    }
 
     #[test]
     fn the_exit_check_is_due_at_once_and_then_not_again_until_its_interval_passes() {

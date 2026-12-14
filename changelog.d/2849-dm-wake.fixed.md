@@ -1,0 +1,1 @@
+- `klatch wake` now writes a line to its standard error, naming the room and the error, when it cannot count the unread messages of a room (for example a `dm.*` room), instead of treating it silently as nothing unread (#2849). Tests show a DM wakes an idle member's watcher even when the DM room is created after the watcher started.
