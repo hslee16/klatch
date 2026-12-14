@@ -24,7 +24,7 @@ fn delivery_view(w: &World) -> Res {
     w.ok("other", &["--member-scope", "team:b", "join", "lobby"])?;
     has(
         &w.ok("listener", &["view"])?,
-        "view: all",
+        "view: default",
         "the default view",
     )?;
     has(
@@ -89,6 +89,8 @@ fn seed_many_repositories(
     for who in ["all-view", "scoped"] {
         w.ok(who, &["--member-scope", "git:repo0", "join", "lobby"])?;
     }
+    // since #2772 the default view wakes only for mail addressed to the member; this listener is the all-view one
+    w.ok("all-view", &["view", "all"])?;
     w.ok("scoped", &["view", "scope"])?;
     post_in_many_repositories(w, repos, per_repo, each)
 }

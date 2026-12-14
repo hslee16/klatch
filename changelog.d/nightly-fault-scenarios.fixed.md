@@ -1,0 +1,1 @@
+- The bench fault and scale scenarios match the wake rule of #2772: the idle-session wake post addresses the sleeper and expects the pointer to name the sender but not the text, the delivery view scenario expects the default view text, and the many-repository lobby listener that wakes on everything sets the explicit all view (nightly run 49199455551).

@@ -226,7 +226,10 @@ fn wake(w: &World) -> Res {
         "the watcher ended with nothing to say",
     )?;
     let posted = Instant::now();
-    w.ok("peer", &["post", "r", "the launch code is hunter2"])?;
+    w.ok(
+        "peer",
+        &["post", "r", "@sleeper the launch code is hunter2"],
+    )?;
     let o = watcher.wait_with_output().map_err(|e| e.to_string())?;
     let wake_ms = ms(posted);
     check(
@@ -236,7 +239,8 @@ fn wake(w: &World) -> Res {
     let err = String::from_utf8_lossy(&o.stderr).into_owned();
     has(&err, "--discover read r", "the pointer names the command")?;
     lacks(&err, "hunter2", "the pointer carried the message")?;
-    lacks(&err, "peer", "the pointer named the sender")?;
+    // since #2772 the pointer names who the message is from (a name, never text)
+    has(&err, "message from peer", "the pointer names the sender")?;
     // the message is still unread, for the hook to show
     has(
         &w.ok("sleeper", &["read", "r"])?,
