@@ -1,0 +1,2 @@
+- The nightly gate no longer fails on Linux in the coordbench tests: the report golden compares the analysis JSON with a float tolerance (the last digits differ across platforms), the factory arm design test accepts the item once the release has moved it into DESIGN.md, and the nightly workflow installs node 22 for the TypeScript step (#2747).
+- The bench scenario for the doctor bypass warning looks for the one warning that names live members (#2788) instead of a per-member line.

@@ -39,6 +39,10 @@ jobs:
         with:
           workspaces: proto
           shared-key: nightly-gate
+      # the gate's TypeScript step runs node --experimental-strip-types, which needs node 22 (the same pin as ci.yml)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
         with:
           tool: nextest

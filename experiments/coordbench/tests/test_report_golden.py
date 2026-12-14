@@ -43,13 +43,55 @@ def render():
     return md + "\n=====COMPARISON-ONLY=====\n" + only, json.dumps(new, indent=1, sort_keys=True) + "\n"
 
 
+def same(a, b, path="$", rel=1e-9):
+    """Equal, with floats compared to a relative tolerance (the last digits of a bootstrap or Holm value differ between
+    macOS and Linux, summation order and libm; #2747) and everything else exactly. Returns None, or where they differ."""
+    if isinstance(a, float) or isinstance(b, float):
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool) and not isinstance(b, bool):
+            if a == b or abs(a - b) <= rel * max(abs(a), abs(b)):
+                return None
+        return "%s: %r != %r" % (path, a, b)
+    if isinstance(a, dict) and isinstance(b, dict):
+        if sorted(a) != sorted(b):
+            return "%s: keys %r != %r" % (path, sorted(a), sorted(b))
+        for k in a:
+            r = same(a[k], b[k], "%s.%s" % (path, k), rel)
+            if r:
+                return r
+        return None
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return "%s: length %d != %d" % (path, len(a), len(b))
+        for i, (x, y) in enumerate(zip(a, b)):
+            r = same(x, y, "%s[%d]" % (path, i), rel)
+            if r:
+                return r
+        return None
+    return None if a == b and type(a) is type(b) else "%s: %r != %r" % (path, a, b)
+
+
+class TestSame(unittest.TestCase):
+    def test_tolerance_only_for_floats(self):
+        self.assertIsNone(same({"p": 0.12345678901}, {"p": 0.12345678902}))
+        self.assertIsNotNone(same({"p": 0.1234}, {"p": 0.1235}))
+        self.assertIsNotNone(same({"n": 1}, {"n": 2}))
+        self.assertIsNotNone(same({"a": 1}, {"b": 1}))
+        self.assertIsNotNone(same([1.0, 2.0], [1.0]))
+        self.assertIsNotNone(same({"x": None}, {"x": 0.0}))
+        self.assertIsNotNone(same({"s": "a"}, {"s": "b"}))
+        self.assertIsNone(same(0.6035934, 0.603593400001))
+
+
 class TestReportGolden(unittest.TestCase):
     def test_markdown_and_analysis_are_unchanged(self):
         md, js = render()
         with open(GOLDEN_MD) as f:
             self.assertEqual(md, f.read())
         with open(GOLDEN_JSON) as f:
-            self.assertEqual(js, f.read())
+            golden = f.read()
+        # the numbers to a relative 1e-9, the rest exactly: floats differ in the last digits across platforms (#2747)
+        diff = same(json.loads(js), json.loads(golden))
+        self.assertIsNone(diff, "analysis differs from the golden at " + str(diff))
 
 
 if __name__ == "__main__":

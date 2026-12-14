@@ -63,15 +63,26 @@ class FactoryArmSpec(unittest.TestCase):
         self.assertIn("#1664", text)
 
 
+DESIGN_PATH = os.path.join(os.path.dirname(os.path.dirname(BENCH)), "DESIGN.md")
+
+
 class DesignItem(unittest.TestCase):
     def test_fragment_shape(self):
-        self.assertTrue(os.path.isfile(ITEM_PATH), "design/items/1664-factory-arm.md is missing")
-        body = open(ITEM_PATH, encoding="utf-8").read()
-        title, _, rest = body.partition("\n")
-        self.assertIn("#1664", title)
-        self.assertNotIn("**", title)
-        self.assertTrue(rest.strip(), "the fragment has no body")
-        self.assertNotIn(EM_DASH, body)
+        # A design fragment is transient: the release assembles design/items/*.md into DESIGN.md and deletes the file (see
+        # design/items/README.md), so on main after a release the file is gone and the item lives in DESIGN.md (#2747). Check the
+        # fragment while it exists, and the assembled item after.
+        if os.path.isfile(ITEM_PATH):
+            body = open(ITEM_PATH, encoding="utf-8").read()
+            title, _, rest = body.partition("\n")
+            self.assertIn("#1664", title)
+            self.assertNotIn("**", title)
+            self.assertTrue(rest.strip(), "the fragment has no body")
+            self.assertNotIn(EM_DASH, body)
+            return
+        entries = [l for l in open(DESIGN_PATH, encoding="utf-8").read().split("\n")
+                   if re.match(r"^\d+\. \*\*", l) and "factory arm" in l and "#1664" in l]
+        self.assertEqual(len(entries), 1, "neither design/items/1664-factory-arm.md nor one DESIGN.md item for #1664 exists")
+        self.assertNotIn(EM_DASH, entries[0])
 
 
 if __name__ == "__main__":
