@@ -11,7 +11,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             member,
             body,
             label,
-        } => dm(t, &member, &body, label.as_deref())?,
+        } => dm(ctx, &member, &body, label.as_deref())?,
         MessagingCmd::Post {
             room,
             body,
@@ -185,18 +185,15 @@ pub(super) fn view_cmd(t: &dyn Transport, view: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn dm(
-    t: &dyn Transport,
-    member: &str,
-    body: &[String],
-    label: Option<&str>,
-) -> Result<()> {
-    let (room, _) = t.dm(member, &text_words(body)?, label)?;
+pub(super) fn dm(ctx: &Ctx, member: &str, body: &[String], label: Option<&str>) -> Result<()> {
+    let t = ctx.t;
+    let (room, posted) = t.dm(member, &text_words(body)?, label)?;
     println!(
         "sent to {member} in room {room} (queued; `klatch read {room}` shows the thread). To wait for the reply: `klatch wait {room}`"
     );
     super::never_read::note(t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(member));
+    super::gone::dm_note(ctx, member, &room, posted.seq);
     Ok(())
 }
 
@@ -258,16 +255,18 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     };
     // an answer or a close of an open question is not a word of an ask: no note about it (#2767)
     let about_question = is_word && super::questions::names_open_question(t, room, &body);
-    match handoff {
+    let posted = match handoff {
         Some((kind, payload)) => t.post_handoff(
             (room, &body, label),
             &klatch::gateway::Handoff { kind, payload },
         )?,
         None => t.post_labeled(room, &body, label)?,
     };
+    let posted_seq = posted.seq;
     println!("posted (queued; not proof of read)");
     super::never_read::note(t, room);
     mention_notes(t, room, (me, now), &body);
+    super::gone::mention_notes(t, room, (me, now), &body, posted_seq);
     // an ask word posted for an ask that is not open, and the asker closing its own review ask (which leaves it open),
     // are said on standard error (notes, never errors)
     if let Some(open) = open.filter(|_| !about_question) {
@@ -365,6 +364,7 @@ pub(super) fn ask_to(ctx: &Ctx, to: &str, text: &[String]) -> Result<()> {
         posted.seq
     );
     eprintln!("{}", klatch::domain::dm_wake_note(to));
+    super::gone::dm_note(ctx, to, &room, posted.seq);
     Ok(())
 }
 

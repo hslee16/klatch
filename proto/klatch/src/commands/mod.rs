@@ -10,6 +10,7 @@ mod capped;
 mod checkpoint;
 mod digest_cost;
 mod find;
+mod gone;
 mod hook_start;
 mod hook_tool;
 mod machine_status;

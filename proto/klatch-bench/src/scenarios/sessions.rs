@@ -186,7 +186,7 @@ fn new_session_joins(w: &World) -> Res {
     has(&start, "a rare thing", "with the open ask")?;
     has(
         &start,
-        "[klatch convention v3]",
+        "[klatch convention v4]",
         "and is taught the convention",
     )?;
     has(
