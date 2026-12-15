@@ -373,7 +373,9 @@ fn finished_trackings_are_pruned_after_a_week_and_never_tracked_again() {
 mod retry_path {
     use super::super::super::delivery_retry::path_of_row;
     use crate::domain::delivery::Path;
-    use crate::harness::{CLAUDE_CODE_BETA, CLAUDE_CODE_CHANNELS, CODEX_WAKE, GENERIC_WAKE, WakePath};
+    use crate::harness::{
+        CLAUDE_CODE_BETA, CLAUDE_CODE_CHANNELS, CODEX_WAKE, GENERIC_WAKE, WakePath,
+    };
 
     #[test]
     fn a_channel_default_is_retried_by_re_emitting_on_the_channel() {
