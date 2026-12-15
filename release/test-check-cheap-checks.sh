@@ -74,4 +74,11 @@ printf '# comment\n\ntrue\nfalse\n' > "$work/l"
 if CHEAP_CHECKS_LIST="$work/l" "$here/run-cheap-checks.sh" > "$work/out" 2>&1; then bad "the runner passed with a failing command"; else ok "the runner fails when a command fails"; fi
 out_has "1 of 2 failed"
 if [ "$(CHEAP_CHECKS_LIST="$work/l" "$here/run-cheap-checks.sh" --list)" = "$(printf 'true\nfalse')" ]; then ok "--list prints the commands"; else bad "--list output"; fi
+# a missing or empty list is a failure, not "all 0 passed" (#2889)
+: > "$work/empty.list"; printf '# only a comment\n\n' > "$work/comments.list"
+for lst in "$work/no-such.list" "$work/empty.list" "$work/comments.list"; do
+  if CHEAP_CHECKS_LIST="$lst" "$here/run-cheap-checks.sh" > "$work/out" 2>&1; then bad "the runner passed on $(basename "$lst")"; else ok "the runner fails on $(basename "$lst")"; fi
+  if grep -q "all 0 passed" "$work/out"; then bad "the runner said 'all 0 passed' on $(basename "$lst")"; else ok "no 'all 0 passed' for $(basename "$lst")"; fi
+  if CHEAP_CHECKS_LIST="$lst" "$here/run-cheap-checks.sh" --list > "$work/out" 2>&1; then bad "--list passed on $(basename "$lst")"; else ok "--list fails on $(basename "$lst")"; fi
+done
 exit "$fails"
