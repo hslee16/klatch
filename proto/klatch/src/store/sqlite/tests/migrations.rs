@@ -684,7 +684,7 @@ fn a_version_42_database_gains_the_machine_status_counts_and_keeps_its_data() {
         |s| joined_and_posted(s, "working: x"),
         "DROP TABLE machine_status_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 53);
+    assert_eq!(SCHEMA_VERSION, 54);
     let columns: String = s
         .conn
         .query_row(
@@ -714,7 +714,7 @@ fn a_version_43_database_gains_the_ask_routing_tables_and_keeps_its_data() {
         |s| joined_and_posted(s, "seeking: x"),
         "DROP TABLE ask_routes; DROP TABLE ask_route_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 53);
+    assert_eq!(SCHEMA_VERSION, 54);
     assert_tables(&s, &["ask_routes", "ask_route_events"]);
     assert!(s.ask_routes("r").unwrap().is_empty(), "starts empty");
     assert!(s.route_ask("r", 1, &[], 3).unwrap());
@@ -733,7 +733,7 @@ fn a_version_44_database_gains_the_claim_lapses_table_empty_and_keeps_its_data()
         seed,
         "DROP TABLE claim_lapses;",
     );
-    assert_eq!(SCHEMA_VERSION, 53);
+    assert_eq!(SCHEMA_VERSION, 54);
     assert_eq!(
         count(&s, "SELECT COUNT(*) FROM claim_lapses"),
         0,
@@ -761,7 +761,7 @@ fn a_version_47_database_gains_done_ts_empty_and_starts_recording_a_done() {
         seed,
         "ALTER TABLE members DROP COLUMN done_ts;",
     );
-    assert_eq!(SCHEMA_VERSION, 53);
+    assert_eq!(SCHEMA_VERSION, 54);
     let bob = s
         .members("r")
         .unwrap()
@@ -787,7 +787,7 @@ fn a_version_48_database_gains_the_note_fingerprints_empty_and_starts_rememberin
         |s| s.join("r", "bob", 1).unwrap(),
         "ALTER TABLE members DROP COLUMN notes_fp; ALTER TABLE members DROP COLUMN refused_fp;",
     );
-    assert_eq!(SCHEMA_VERSION, 53);
+    assert_eq!(SCHEMA_VERSION, 54);
     let seat = Seat::new("r", "bob");
     assert!(s.note_due(seat, NoteKind::Asks, 7, false).unwrap(), "first");
     assert!(!s.note_due(seat, NoteKind::Asks, 7, false).unwrap(), "same");
@@ -819,7 +819,7 @@ fn a_version_49_database_keeps_its_release_notes_which_read_as_unattributed() {
         },
         "ALTER TABLE claim_notes DROP COLUMN attribution;",
     );
-    assert_eq!(SCHEMA_VERSION, 53);
+    assert_eq!(SCHEMA_VERSION, 54);
     let old = s.last_release("r", "pr:7").unwrap().unwrap();
     assert_eq!(
         (old.owner.as_str(), old.note.as_str(), old.ts),
@@ -848,7 +848,7 @@ fn a_version_50_database_gains_the_refusals_member_index_and_keeps_its_refusals(
         },
         "DROP INDEX refusals_member_ts;",
     );
-    assert_eq!(SCHEMA_VERSION, 53);
+    assert_eq!(SCHEMA_VERSION, 54);
     assert_eq!(objects_named(&s, "index", "refusals_member_ts"), 1);
     assert_eq!(s.refusal_rules_since("bob", 0).unwrap(), vec!["scrub"]);
 }
@@ -888,5 +888,24 @@ fn migrate_v52_adds_the_delivery_attempts_table_and_changes_no_row() {
     );
     assert_eq!(objects_named(&s, "table", "delivery_attempts"), 1);
     assert_eq!(count(&s, "SELECT COUNT(*) FROM delivery_attempts"), 0);
+    assert_eq!(count(&s, "SELECT COUNT(*) FROM sessions"), 1);
+}
+
+#[test]
+fn migrate_v53_adds_the_store_generation_table_at_zero_and_changes_no_row() {
+    let (s, _db) = migrated_from(
+        "migrate-v53-generation",
+        53,
+        |s| {
+            s.write(
+                "INSERT INTO sessions(session_id,member,ts) VALUES('s1','alice',1)",
+                [],
+            )
+            .unwrap();
+        },
+        "DROP TABLE store_generation;",
+    );
+    assert_eq!(objects_named(&s, "table", "store_generation"), 1);
+    assert_eq!(s.generation().unwrap(), 0);
     assert_eq!(count(&s, "SELECT COUNT(*) FROM sessions"), 1);
 }

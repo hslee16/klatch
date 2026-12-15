@@ -247,6 +247,73 @@ fn refuse_unasked_new_store(db: &Path) -> Result<()> {
 }
 
 fn open_store_in(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
+    open_store_accepting(db, kh, accepting_rollback())
+}
+
+/// The environment variable that consents to opening an older copy of the store, once (#2868).
+const ACCEPT_ROLLBACK_ENV: &str = "KLATCH_ACCEPT_OLDER_STORE";
+
+fn accepting_rollback() -> bool {
+    std::env::var_os(ACCEPT_ROLLBACK_ENV).is_some_and(|v| v == "1")
+}
+
+/// The name under which the store's generation is kept beside its key.
+fn generation_name(name: &str) -> String {
+    format!("{name}-gen")
+}
+
+/// The generation kept outside the store, beside the key; `None` when none was kept or the key source cannot say
+/// (a worker's key bundle holds no such entry, and then there is nothing to compare).
+fn outside_generation(kh: &KeyHome) -> Option<u64> {
+    let key = kh.source.get(&generation_name(&kh.name)).ok().flatten()?;
+    let head: [u8; 8] = key.expose()[..8].try_into().ok()?;
+    Some(u64::from_be_bytes(head))
+}
+
+/// The generation kept beside the key of the store at `db`, for `klatch doctor` (#2868).
+pub fn recorded_generation(db: &Path) -> Option<u64> {
+    outside_generation(&key_home(db))
+}
+
+/// Keep `n` beside the key, in the 32 bytes a key source holds: the number first, then zeros. A source that cannot
+/// write one leaves the check as it was; the store itself is never failed by it.
+fn keep_outside_generation(kh: &KeyHome, n: u64) {
+    let mut bytes = [0u8; crate::keys::KEY_LEN];
+    bytes[..8].copy_from_slice(&n.to_be_bytes());
+    let _ = kh
+        .source
+        .put(&generation_name(&kh.name), &Key::from_bytes(bytes));
+}
+
+/// An older copy of the store under the same key (a sync history, a backup restored over the file) holds fewer
+/// recorded acts than the counter kept beside the key, so revocations, removed grants, the admin verifier and audit
+/// rows would roll back with no word (#2868). Refuse unless `KLATCH_ACCEPT_OLDER_STORE=1`; then the store is brought
+/// level with the counter, never the counter down to the store. A store that is ahead moves the counter up.
+fn check_generation(store: &SqliteStore, kh: &KeyHome, accept: bool) -> Result<()> {
+    let inside = store.generation()?;
+    let outside = outside_generation(kh);
+    match outside {
+        Some(o) if inside < o => {
+            if !accept {
+                bail!(
+                    "refusing to use the store: it is an older copy (it has recorded {inside} administrative acts, the key's record says {o}), so revocations, grants and audit rows after that point are missing. Restore the newer file, or run `klatch doctor`; if you mean to use this copy, run one command with {ACCEPT_ROLLBACK_ENV}=1"
+                );
+            }
+            store.raise_generation_to(o)?;
+        }
+        _ if inside > outside.unwrap_or(0) => keep_outside_generation(kh, inside),
+        _ => {}
+    }
+    Ok(())
+}
+
+fn open_store_accepting(db: &Path, kh: &KeyHome, accept: bool) -> Result<SqliteStore> {
+    let store = open_store_unchecked(db, kh)?;
+    check_generation(&store, kh, accept)?;
+    Ok(store)
+}
+
+fn open_store_unchecked(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
     refuse_unconsented_plaintext(db, kh)?;
     let (key, created, guard) = match kh.source.get(&kh.name)? {
         Some(k) => {
@@ -561,6 +628,8 @@ pub use label_recovery::restore_label_key;
 
 #[cfg(test)]
 mod adoption_tests;
+#[cfg(test)]
+mod generation_tests;
 #[cfg(test)]
 mod install_backup_tests;
 #[cfg(test)]

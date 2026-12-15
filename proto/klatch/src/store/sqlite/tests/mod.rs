@@ -33,6 +33,7 @@ mod digest_lock;
 mod empty_store_with_log;
 mod encryption;
 mod false_deadlock;
+mod generation;
 mod immediate_txn;
 mod import;
 mod import_cursor;

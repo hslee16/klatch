@@ -40,11 +40,14 @@ impl PolicyStore for SqliteStore {
             target,
             detail,
         } = *entry;
-        self.exec(
-            "INSERT INTO admin_audit(ts,action,target,detail) VALUES(?1,?2,?3,?4)",
-            params![now, action, target, detail],
-        )
-        .map(|_| ())
+        // the audited act and the generation rise together, so a copy of the file from before the act reads lower (#2868)
+        self.immediate(|| {
+            self.exec(
+                "INSERT INTO admin_audit(ts,action,target,detail) VALUES(?1,?2,?3,?4)",
+                params![now, action, target, detail],
+            )?;
+            self.bump_generation().map(|_| ())
+        })
     }
 
     fn mark_label_sealed_converting(&self, label: &str, now: i64) -> Result<usize> {

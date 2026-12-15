@@ -1,0 +1,105 @@
+//! An older copy of the store under the same key is refused (#2868). Temporary homes only; none sets an environment
+//! variable, so the override is tested through `open_store_accepting`.
+
+use super::*;
+use crate::keys::FileKeys;
+use crate::store::{NewAudit, PolicyStore};
+
+const NAME: &str = "store-test";
+
+fn home(d: &Path) -> KeyHome {
+    KeyHome {
+        source: Box::new(FileKeys::new(&d.join("keys"))),
+        name: NAME.into(),
+        warning: None,
+    }
+}
+
+fn act(db: &Path, d: &Path) {
+    let s = open_store_in(db, &home(d)).unwrap();
+    let entry = NewAudit {
+        action: "revoke",
+        target: "bob",
+        detail: "",
+    };
+    s.record_audit(&entry, 10).unwrap();
+}
+
+/// Save the store file as it is now, and put that copy back over the store later.
+fn snapshot(db: &Path, to: &Path) {
+    std::fs::copy(db, to).unwrap();
+}
+
+fn restore(db: &Path, from: &Path) {
+    for ext in ["-wal", "-shm"] {
+        let mut side = db.as_os_str().to_owned();
+        side.push(ext);
+        let _ = std::fs::remove_file(side);
+    }
+    std::fs::copy(from, db).unwrap();
+}
+
+#[test]
+fn a_store_that_only_moves_forward_opens_every_time() {
+    let d = crate::store::test_dir::TestDir::new("gen-forward");
+    let db = d.join("klatch.db");
+    act(&db, &d);
+    act(&db, &d);
+    let s = open_store_in(&db, &home(&d)).unwrap();
+    assert_eq!(s.generation().unwrap(), 2);
+    assert_eq!(
+        outside_generation(&home(&d)),
+        Some(2),
+        "kept beside the key"
+    );
+}
+
+#[test]
+fn an_older_copy_of_the_store_is_refused_and_left_alone() {
+    let d = crate::store::test_dir::TestDir::new("gen-rollback");
+    let db = d.join("klatch.db");
+    let old = d.join("older.db");
+    act(&db, &d);
+    snapshot(&db, &old);
+    act(&db, &d);
+    drop(open_store_in(&db, &home(&d)).unwrap());
+    restore(&db, &old);
+    let err = open_store_in(&db, &home(&d)).err().map(|e| e.to_string());
+    assert!(
+        err.as_deref()
+            .is_some_and(|e| e.contains("older") && e.contains(ACCEPT_ROLLBACK_ENV)),
+        "{err:?}"
+    );
+    assert_eq!(
+        outside_generation(&home(&d)),
+        Some(2),
+        "the counter did not fall"
+    );
+}
+
+#[test]
+fn an_older_copy_is_taken_on_purpose_and_brought_level() {
+    let d = crate::store::test_dir::TestDir::new("gen-accept");
+    let db = d.join("klatch.db");
+    let old = d.join("older.db");
+    act(&db, &d);
+    snapshot(&db, &old);
+    act(&db, &d);
+    drop(open_store_in(&db, &home(&d)).unwrap());
+    restore(&db, &old);
+    let s = open_store_accepting(&db, &home(&d), true).unwrap();
+    assert_eq!(
+        s.generation().unwrap(),
+        2,
+        "raised to the counter, never lowered"
+    );
+}
+
+#[test]
+fn a_store_that_never_recorded_an_act_opens_with_no_counter_kept() {
+    let d = crate::store::test_dir::TestDir::new("gen-none");
+    let db = d.join("klatch.db");
+    drop(open_store_in(&db, &home(&d)).unwrap());
+    assert_eq!(outside_generation(&home(&d)), None);
+    drop(open_store_in(&db, &home(&d)).unwrap());
+}
