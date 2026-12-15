@@ -449,7 +449,7 @@ pub trait Handler {
 }
 
 /// Read one request from a connection and answer it.
-fn serve_one(stream: &mut TcpStream, limits: &Limits, handler: &mut dyn Handler) {
+pub(crate) fn serve_one(stream: &mut TcpStream, limits: &Limits, handler: &mut dyn Handler) {
     let deadline = Instant::now() + limits.deadline;
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let response = (|| -> Result<Response, Fault> {
@@ -570,7 +570,8 @@ pub fn serve(
 pub const POOL_WORKERS: usize = 4;
 
 /// Like [`serve`], with one worker thread per handler, all sharing the listener, each serving one connection at a time
-/// under the deadline of `limits`. What must stay serial is the handlers' business (one lock around that step).
+/// under the deadline of `limits`, with a pre-authentication pool in front (`loopback_pool.rs`, #2858). What must stay
+/// serial is the handlers' business (one lock around that step).
 pub fn serve_pool<H: Handler + Send>(
     listener: &TcpListener,
     limits: &Limits,
@@ -580,21 +581,6 @@ pub fn serve_pool<H: Handler + Send>(
     if listener.set_nonblocking(true).is_err() {
         return;
     }
-    std::thread::scope(|scope| {
-        for mut handler in handlers {
-            scope.spawn(move || {
-                while !stop.load(Ordering::SeqCst) {
-                    match listener.accept() {
-                        Ok((mut stream, _)) => {
-                            if stream.set_nonblocking(false).is_ok() {
-                                serve_one(&mut stream, limits, &mut handler);
-                            }
-                        }
-                        Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                        Err(_) => std::thread::sleep(Duration::from_millis(20)),
-                    }
-                }
-            });
-        }
-    });
+    let accept = || listener.accept().map(|(stream, _)| stream);
+    crate::loopback_pool::run(accept, (limits, stop), handlers, serve_one);
 }

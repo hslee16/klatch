@@ -18,7 +18,7 @@
 //! **The size is a default open to review** ([`MAX_POOL`]): a quarter of the session cap, at most 8. With the default cap of
 //! 32 that is 8, so at least 24 places stay for connections that are past the head.
 //!
-//! **Not covered.** The webhook intake (`webhook.rs`) serves one connection at a time and has no pool. A peer that keeps
+//! **Not covered.** The webhook intake (`webhook.rs`) has a pool of its own (`loopback_pool.rs`, #2858). A peer that keeps
 //! the pool full of fresh connections (opening one whenever one ends) still keeps newcomers out, as for the handshake
 //! pool: this bounds what silent connections take from members already past the head, not denial of service by volume.
 

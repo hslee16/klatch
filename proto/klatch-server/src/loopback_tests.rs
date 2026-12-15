@@ -352,3 +352,73 @@ fn a_handler_that_panics_gives_its_global_slot_back_and_the_server_goes_on() {
     assert_eq!(said, "ok", "the slot of the panicked handler was kept");
     assert!(joined.is_ok(), "the handler's panic ended the accept loop");
 }
+
+/// The intake's pool (`serve_pool`) on a loopback port, four recording handlers; same shutdown as `Running`.
+fn start_pool(limits: Limits) -> Running {
+    let listener = bind_loopback("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (s, sn) = (stop.clone(), seen.clone());
+    let thread = std::thread::spawn(move || {
+        let handlers = (0..POOL_WORKERS)
+            .map(|_| Rec { seen: sn.clone() })
+            .collect();
+        serve_pool(&listener, &limits, &s, handlers);
+    });
+    Running {
+        addr,
+        stop,
+        seen,
+        thread: Some(thread),
+    }
+}
+
+#[test]
+fn a_flood_of_silent_connections_does_not_queue_a_delivery_behind_every_deadline() {
+    // #2858 (R10): 20 silent sockets used to cost 20 / 4 deadlines in turn; the pre-authentication pool bounds them
+    let r = start_pool(Limits {
+        deadline: Duration::from_millis(1000),
+        ..Limits::default()
+    });
+    let silent: Vec<TcpStream> = (0..20)
+        .map(|_| TcpStream::connect(r.addr).unwrap())
+        .collect();
+    // older than the minimum age (half the deadline), so the oldest may be closed to make room
+    std::thread::sleep(Duration::from_millis(700));
+    let started = Instant::now();
+    let a = exchange(
+        r.addr,
+        b"POST /github HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\nhi",
+    );
+    assert_eq!(status_of(&a), 200, "{a}");
+    assert!(
+        started.elapsed() < Duration::from_millis(1800),
+        "served after {:?}",
+        started.elapsed()
+    );
+    assert_eq!(r.seen.lock().unwrap().len(), 1);
+    drop(silent);
+}
+
+#[test]
+fn a_connection_that_waited_for_a_worker_keeps_its_deadline_from_the_accept() {
+    // four silent connections hold the four workers; a slow fifth must not get a fresh deadline when a worker frees
+    let r = start_pool(Limits {
+        deadline: Duration::from_millis(600),
+        ..Limits::default()
+    });
+    let silent: Vec<TcpStream> = (0..4)
+        .map(|_| TcpStream::connect(r.addr).unwrap())
+        .collect();
+    std::thread::sleep(Duration::from_millis(100));
+    let started = Instant::now();
+    let a = exchange(r.addr, b"POST /github HTTP/1.1\r\nHost: x\r\n");
+    assert!(
+        started.elapsed() < Duration::from_millis(1000),
+        "answered after {:?}: {a}",
+        started.elapsed()
+    );
+    assert!(r.seen.lock().unwrap().is_empty());
+    drop(silent);
+}

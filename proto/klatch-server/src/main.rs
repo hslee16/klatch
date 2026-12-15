@@ -24,6 +24,7 @@ mod forwarded;
 mod forwarded_report;
 mod inbox;
 mod loopback;
+mod loopback_pool;
 #[cfg(test)]
 mod loopback_tests;
 mod mcp_http;
