@@ -145,7 +145,7 @@ impl Io<'_> {
         }
         write!(
             self.out,
-            "Where should klatch install its hooks? project (.claude/settings.local.json here), user (~/.claude/settings.json) or both [project]: "
+            "Where should klatch install its hooks? project (.claude/settings.local.json here), user (~/.claude/settings.json; recommended, so a new worktree, another project and a headless worker get them too) or both [project]: "
         )?;
         self.out.flush()?;
         match self.read_line()?.as_str() {
@@ -545,6 +545,7 @@ pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()
         // hooks go to the user file only; the seat name still belongs to this project
         plans.push(channel::env_only_plan(places, name)?);
     }
+    scope::announce(choices.scope, places, io)?;
     for plan in plans {
         apply(plan, options.yes, io)?;
     }
@@ -586,6 +587,9 @@ mod path_echo_tests;
 mod pre_edit;
 #[cfg(test)]
 mod recheck_tests;
+mod scope;
+#[cfg(test)]
+mod scope_tests;
 #[cfg(test)]
 mod tests;
 pub use diff::*;
