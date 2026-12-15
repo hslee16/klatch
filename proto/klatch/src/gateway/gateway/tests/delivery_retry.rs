@@ -369,3 +369,35 @@ fn finished_trackings_are_pruned_after_a_week_and_never_tracked_again() {
     );
     assert!(rows(&g).is_empty());
 }
+
+mod retry_path {
+    use super::super::super::delivery_retry::path_of_row;
+    use crate::domain::delivery::Path;
+    use crate::harness::{
+        CLAUDE_CODE_BETA, CLAUDE_CODE_CHANNELS, CODEX_WAKE, GENERIC_WAKE, WakePath,
+    };
+
+    #[test]
+    fn a_channel_default_is_retried_by_re_emitting_on_the_channel() {
+        assert_eq!(path_of_row(&CLAUDE_CODE_CHANNELS), Path::Channel);
+    }
+
+    #[test]
+    fn the_watcher_default_stays_the_watcher() {
+        assert_eq!(path_of_row(&CLAUDE_CODE_BETA), Path::Watcher);
+    }
+
+    #[test]
+    fn rows_that_wake_nothing_have_no_path() {
+        assert_eq!(path_of_row(&CODEX_WAKE), Path::None);
+        assert_eq!(path_of_row(&GENERIC_WAKE), Path::None);
+    }
+
+    #[test]
+    fn a_default_that_does_not_wake_idle_falls_back_to_a_waking_fallback() {
+        let mut row = CLAUDE_CODE_CHANNELS;
+        row.wakes_idle = false;
+        row.fallback = Some(WakePath::WakeWatcher);
+        assert_eq!(path_of_row(&row), Path::Watcher);
+    }
+}
