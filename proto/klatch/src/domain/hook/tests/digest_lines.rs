@@ -490,3 +490,49 @@ fn an_escalated_question_is_one_line_naming_the_asker_and_the_addressee() {
         "{out}"
     );
 }
+
+fn pointer(seq: i64, sender: &str, text: &str) -> crate::domain::OpenQuestion {
+    crate::domain::OpenQuestion {
+        seq,
+        sender: sender.into(),
+        text: text.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn an_open_question_is_a_pointer_with_no_text() {
+    let d = RoomDigest {
+        room: "lobby".into(),
+        open_questions: vec![pointer(9, "alice", "is the retry limit per host?")],
+        ..Default::default()
+    };
+    let out = render_hook(&[d], 0);
+    assert!(
+        out.contains("  open question #9 from alice (`klatch questions lobby` lists it)\n"),
+        "{out}"
+    );
+    assert!(!out.contains("retry limit"), "{out}");
+}
+
+#[test]
+fn many_open_questions_are_capped_with_a_count_of_the_rest() {
+    let d = RoomDigest {
+        room: "lobby".into(),
+        open_questions: (1..=7).map(|n| pointer(n, "alice", "t")).collect(),
+        ..Default::default()
+    };
+    let out = render_hook(&[d], 0);
+    assert_eq!(out.matches("open question #").count(), 4, "{out}");
+    assert!(out.contains("3 more open questions"), "{out}");
+}
+
+#[test]
+fn a_room_with_only_open_questions_is_not_quiet() {
+    let d = RoomDigest {
+        room: "lobby".into(),
+        open_questions: vec![pointer(2, "bob", "t")],
+        ..Default::default()
+    };
+    assert!(render_hook(&[d], 0).contains("open question #2"));
+}

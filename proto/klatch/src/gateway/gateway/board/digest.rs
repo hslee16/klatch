@@ -162,6 +162,7 @@ impl<S: Store> Gateway<S> {
     /// The digest of one room the guard allows: its messages, claim changes, asks and notices.
     fn digest_room(&self, walk: Walk, room: String) -> Result<RoomDigest> {
         let Walk { who, backlog, now } = walk;
+        let at_start = backlog;
         // the room's open asks are read once, the first time any of the steps below needs them (#2562)
         let open = RoomAsks::new(&room, now);
         let (messages, outside_view) = self.digest_messages(who, &open, now)?;
@@ -207,6 +208,11 @@ impl<S: Store> Gateway<S> {
         };
         let backlog = self.room_backlog(walk, &open, &messages)?;
         let questions = self.room_questions(who, &room, &messages)?;
+        let open_questions = if at_start {
+            self.question_pointers(who, &room, now, (&messages, &questions))?
+        } else {
+            Vec::new()
+        };
         Ok(RoomDigest {
             room,
             messages,
@@ -218,6 +224,7 @@ impl<S: Store> Gateway<S> {
             stale: reports.stale,
             backlog,
             questions,
+            open_questions,
             escalated: reports.escalated,
             lapsed: reports.lapsed,
             aged,
@@ -247,6 +254,28 @@ impl<S: Store> Gateway<S> {
         Ok(late
             .into_iter()
             .filter(|q| !messages.iter().any(|m| m.seq == q.seq))
+            .collect())
+    }
+
+    /// The open questions from others, for the session start pointer (#2767): numbers and senders, which the digest
+    /// prints without the text. One already among the messages or told as an escalation has its own line.
+    fn question_pointers(
+        &self,
+        who: &Principal,
+        room: &str,
+        now: i64,
+        shown: (&[Message], &[crate::domain::OpenQuestion]),
+    ) -> Result<Vec<crate::domain::OpenQuestion>> {
+        let (messages, escalated) = shown;
+        Ok(self
+            .store
+            .open_questions(room, now, false)?
+            .into_iter()
+            .filter(|q| {
+                q.sender != who.member
+                    && !messages.iter().any(|m| m.seq == q.seq)
+                    && !escalated.iter().any(|e| e.seq == q.seq)
+            })
             .collect())
     }
 
