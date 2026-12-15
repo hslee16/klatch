@@ -17,17 +17,22 @@ here="$(cd "$(dirname "$0")" && pwd)"
 command -v cargo > /dev/null 2>&1 || export PATH="$HOME/.cargo/bin:$PATH"
 cargo kani --version > /dev/null 2>&1 || { echo "kani: cargo-kani is not installed (see the header of this script)" >&2; exit 2; }
 limit="${KANI_TIMEOUT:-900}"
-src="$here/../klatch/src/kani_proofs"
+src="${KANI_PROOFS_DIR:-$here/../klatch/src/kani_proofs}"
 if [ $# -gt 0 ]; then
   names=("$@")
 else
   names=($(grep -A3 '^ *#\[kani::proof\]' "$src"/*.rs | grep -o 'fn [a-z_0-9]*' | sed 's/^fn //'))
 fi
+if [ ${#names[@]} -eq 0 ]; then echo "kani: no harness found under $src (an empty list proves nothing, so this is a failure)" >&2; exit 2; fi
+# no `timeout` (stock macOS has none): try GNU's gtimeout (brew coreutils), else run with no limit and say so
+tmo=""
+for c in timeout gtimeout; do command -v "$c" > /dev/null 2>&1 && { tmo="$c"; break; }; done
+[ -n "$tmo" ] || echo "kani: warning: neither timeout nor gtimeout found, so there is no time limit per harness (brew install coreutils)" >&2
 failed=0
 cd "$here/../klatch" || exit 2
 for h in "${names[@]}"; do
   start=$SECONDS
-  if command -v timeout > /dev/null 2>&1; then run=(timeout "$limit" cargo kani --harness "$h"); else run=(cargo kani --harness "$h"); fi
+  if [ -n "$tmo" ]; then run=("$tmo" "$limit" cargo kani --harness "$h"); else run=(cargo kani --harness "$h"); fi
   out="$("${run[@]}" 2>&1)"
   rc=$?
   verdict="$(echo "$out" | grep -E '^VERIFICATION:' | tail -1)"

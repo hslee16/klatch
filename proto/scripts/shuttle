@@ -29,8 +29,16 @@ cd "$proto" || exit 2
 run() { cargo test -p klatch --lib --locked --target-dir target/shuttle "$@" 2>&1; }
 
 if [ "$mode" != mutations ]; then
-  run shuttle_tests:: -- --test-threads=1 | tail -n 14
-  exit "${PIPESTATUS[0]}"
+  out="$(run shuttle_tests:: -- --test-threads=1)"
+  rc=$?
+  tail -n 14 <<< "$out"
+  [ $rc -eq 0 ] || exit $rc
+  # a filter that matches nothing makes cargo exit 0 with "running 0 tests"; that proves nothing (#2895)
+  if ! grep -E '^test result: .* [1-9][0-9]* passed' <<< "$out" > /dev/null; then
+    echo "shuttle: ran no test (shuttle_tests:: matched nothing), so nothing was checked" >&2
+    exit 2
+  fi
+  exit 0
 fi
 
 # Each mutation: file, exact text to replace, replacement, test filter. The file is restored on Ctrl-C, SIGTERM and SIGHUP (#2753); SIGKILL cannot be caught.

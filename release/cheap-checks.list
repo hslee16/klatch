@@ -37,3 +37,4 @@ release/test-check-cheap-checks.sh
 release/check-test-clock.sh
 release/test-check-test-clock.sh
 release/test-quint-check-args.sh
+release/test-kani-shuttle-empty.sh
