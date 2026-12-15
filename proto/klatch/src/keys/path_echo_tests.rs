@@ -123,7 +123,7 @@ fn bundle() -> Bundle {
     Bundle {
         member: "w-1".into(),
         token: Token::generate().unwrap(),
-        store_key: Key::from_bytes([1; 32]),
+        store_key: Some(Key::from_bytes([1; 32])),
         label_keys: vec![],
     }
 }

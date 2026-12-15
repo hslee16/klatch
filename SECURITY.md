@@ -336,10 +336,12 @@ Supported versions: the newest release only, the current practice and not a poli
   repository. Not covered: open network, a readable and writable room store, no Linux sandbox, and a token that can still
   push branches; `TEAM_ISOLATION=none` turns it off. CONTRIBUTING.md, "Isolating workers".
 - **Identity.** A member name is as strong as the process that typed it. A clearance rests on that name, so it is as
-  spoofable as the name. A typed name gets the member's role, clearance and sealed-label keys, even when that member holds
-  a credential or a worker key bundle: the bundle proves the member to the gateway, it does not stop another process from
-  typing the name (known limit, #2854; messages show such a name as unverified, but authorization, clearance and
-  sealed-label keys do not check that mark). A process with no key bundle acts as Unattributed
+  spoofable as the name. A typed name that equals the name of a member who holds a credential is accepted but renamed (`NAME-unverified`),
+  and the new name has no role, clearance or sealed-label keys, like any unverified member; the typed user is told on
+  standard error that its name was changed and why (#2854). A typed name that no credential holds still gets the role,
+  clearance and sealed-label keys that the human gave that name, since nothing proves who types it: give such a member a
+  credential if its standing matters. Only the key bundle acts as the member, because the bundle proves the member to the
+  gateway. A process with no key bundle acts as Unattributed
   under a typed or discovered name, by design (#161). A key bundle proves a member, not its harness: workers, wire joins
   and a typed name inside Claude Code are the generic floor, so a room that requires a capability refuses them (#880,
   #881, #1003). A `refuse` requirement controls who gets onto the room's member list, and so who can post there and
@@ -370,7 +372,8 @@ Supported versions: the newest release only, the current practice and not a poli
   who runs klatch can read every room, a dm included (`klatch admin export`), so an agent must not promise its user
   that a dm is hidden from them. klatch runs as you (DESIGN section 23): a hostile process of yours can read a dm like
   any message, sealed labels included: the label keys sit beside the store key in the same key source, and klatch hands them
-  to a typed name that is cleared for the label (#2854). Sealing protects a copied or synced store file, not a process
+  to a typed name that is cleared for the label and holds no credential (a typed name equal to a credentialed member's
+  is renamed and gets none, #2854). Sealing protects a copied or synced store file, not a process
   that runs as you. Making a dm needs no room-creation grant (decisions #631 and #672).
 - **A worker key bundle contains the store key (known limit, #2853).** The bundle `klatch worker issue` writes holds
   the SQLCipher store key (the `store` line of `keys/bundle.rs`) as well as the credential and the worker's label keys. A
@@ -379,7 +382,10 @@ Supported versions: the newest release only, the current practice and not a poli
   clearance, remove a seal, and write audit rows. Credentials, clearance, revocation and sealing bound what a worker does
   through klatch; they do not bound a worker that holds the bundle. Rotating the store key ends that access; revoking the
   credential does not. The launcher's sandbox narrows what a worker can reach on disk but does not remove the bundle's own
-  key.
+  key. First step of the fix (opt-in, not the default): `klatch worker issue --keyless` writes a format 2 bundle with no
+  `store` line, and a worker holding one refuses to open the store and says to use the gateway. That is not yet a
+  working worker: the gateway path for a keyless worker is not built, so until it is, a keyless worker can do nothing
+  through the klatch command line, and the default bundle still holds the store key (design/items/2853-keyless-worker-bundle.md).
 - **The channel push can carry the text of one short message (known limit, #2855).** When exactly one unread message is
   160 characters or fewer, the notice that `klatch-server channel` pushes into an idle session shows it whole; longer
   messages and larger batches are a count, a sequence number and the sender's name, and the text is read with

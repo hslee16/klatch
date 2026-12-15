@@ -63,7 +63,7 @@ All of this section is taken from SECURITY.md and DESIGN.md section 23; the code
 All data is encrypted at rest and on the wire, and zero trust is inherent: a request is trusted because it is
 authenticated and authorized, never because of where it comes from; identity, clearance and claims are checked on every
 request; credentials are short-lived; clearance is also enforced by keys (a sealed label's key is held only by members
-cleared for it, which holds for a worker bundle's own label list and not for the local keystore: the label keys sit beside the store key, and a typed cleared name gets them, #2854); a breach has a small blast radius. Requirements R32 to R40 of that section list the obligations.
+cleared for it, which holds for a worker bundle's own label list and not for the local keystore: the label keys sit beside the store key, and a typed cleared name with no credential gets them; a typed name equal to a credentialed member's is renamed and gets none, #2854); a breach has a small blast radius. Requirements R32 to R40 of that section list the obligations.
 R40 makes external review a gate for an unmarked release.
 
 ### What is protected (taken from SECURITY.md "What is protected")
@@ -93,8 +93,9 @@ R40 makes external review a gate for an unmarked release.
   terminal a program hosts or relays, memory reads of an unlocked `klatch admin shell`, TIOCSTI injection while the
   shell window is open, and a same-user process that opens the store with the key and rewrites the verifier or the
   failure count (#1261, #1581).
-- Identity: a member name is as strong as the process that typed it. A typed name gets the member's role, clearance and
-  sealed-label keys even when the member holds a credential or a worker key bundle (known limit, #2854). A key bundle
+- Identity: a member name is as strong as the process that typed it. A typed name that equals a credentialed member's name
+  is renamed and gets no role, clearance or sealed-label keys (#2854); a typed name no credential holds still gets the
+  standing of that name. A key bundle
   proves a member to the gateway, not its harness.
 - A worker key bundle contains the store key, so a worker can do anything the human's klatch can do to the store; its
   credential, clearance, revocation and sealing bound it only through klatch (known limit, #2853).

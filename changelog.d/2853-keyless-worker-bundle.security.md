@@ -1,0 +1,1 @@
+- `klatch worker issue --keyless` writes a format 2 key bundle that holds the credential and the worker's label keys but no store key, and a worker holding one refuses to open the store and says to use the gateway (first slice of #2853, opt-in; the default bundle still holds the store key and the gateway path for a keyless worker is not built yet).

@@ -57,6 +57,11 @@ pub enum WorkerCmd {
         /// and no authority. Shown for an ssh or HTTP member whose credential carries it too; a member with none stays the generic floor
         #[arg(long, value_parser = parse_harness)]
         harness: Option<DeclaredHarness>,
+        /// Write a keyless bundle (format 2): the token and the worker's label keys, no store key (#2853). A worker
+        /// with it does not open the store itself and is told to use the gateway; the gateway path is not complete
+        /// yet, so this is opt-in. Without it the bundle holds the store key
+        #[arg(long)]
+        keyless: bool,
         /// Where to write one worker's bundle
         #[arg(long, requires = "member", conflicts_with = "out_dir")]
         out: Option<PathBuf>,
@@ -111,7 +116,7 @@ fn issue_all(
     (gateway, launcher, db): (&Gateway<SqliteStore>, &Principal, &std::path::Path),
     plan: &[(String, PathBuf)],
     (clearance, ttl, parent, max_life): (&str, i64, Option<&str>, Option<i64>),
-    declared: Option<DeclaredHarness>,
+    (declared, keyless): (Option<DeclaredHarness>, bool),
 ) -> Result<Vec<(String, PathBuf)>> {
     if let Some(dir) = plan
         .first()
@@ -126,7 +131,7 @@ fn issue_all(
             (gateway, launcher, db),
             (member, path),
             (clearance, ttl, parent, max_life),
-            declared,
+            (declared, keyless),
         ) {
             for (m, p) in &done {
                 let _ = std::fs::remove_file(p);
@@ -143,7 +148,7 @@ fn issue_one(
     (gateway, launcher, db): (&Gateway<SqliteStore>, &Principal, &std::path::Path),
     (member, out): (&str, &std::path::Path),
     (clearance, ttl, parent, max_life): (&str, i64, Option<&str>, Option<i64>),
-    declared: Option<DeclaredHarness>,
+    (declared, keyless): (Option<DeclaredHarness>, bool),
 ) -> Result<()> {
     let spec = CredentialSpec {
         member,
@@ -154,8 +159,14 @@ fn issue_one(
     };
     let token = gateway.admin_issue_credential_declaring(launcher, &spec, declared)?;
     let written = (|| -> Result<()> {
-        let store_key = custody::current_key(db)?
-            .ok_or_else(|| anyhow::anyhow!("this store has no key to hand a worker"))?;
+        let store_key = if keyless {
+            None
+        } else {
+            Some(
+                custody::current_key(db)?
+                    .ok_or_else(|| anyhow::anyhow!("this store has no key to hand a worker"))?,
+            )
+        };
         let labels = gateway.sealed_labels_within(member)?;
         let ring = custody::label_ring(db, &labels)?;
         let label_keys = ring
@@ -209,6 +220,7 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
             max_life,
             parent,
             harness,
+            keyless,
             out,
             count,
             prefix,
@@ -219,7 +231,7 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
                 (&gateway, &launcher, &db),
                 &plan,
                 (&clearance, ttl, parent.as_deref(), max_life),
-                harness,
+                (harness, keyless),
             )?;
             let cap = max_life.unwrap_or(klatch::gateway::DEFAULT_CREDENTIAL_MAX_LIFE_SECS);
             for (member, path) in &issued {

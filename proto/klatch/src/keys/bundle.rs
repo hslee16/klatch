@@ -3,8 +3,9 @@
 //! A launcher writes it and hands the process the path; the process never reads the keystore.
 //!
 //! What this is and is not: the token is a bearer credential the gateway issued, expires and can revoke, so a message
-//! can honestly be marked verified. The bundle holds the store key because there is no daemon, so a hostile process
-//! of the same user that has the file can open the database directly. It separates labels and attribution; it does
+//! can honestly be marked verified. A format 1 bundle holds the store key because there is no daemon, so a hostile
+//! process of the same user that has the file can open the database directly; a format 2 (keyless, #2853) bundle
+//! holds no store key and a worker with it refuses to open the store. It separates labels and attribution; it does
 //! not isolate a hostile worker (that needs a separate OS user or a daemon).
 
 use crate::domain::shown_path;
@@ -24,6 +25,9 @@ const TOKEN_PREFIX: &str = "KLATCH-CRED-";
 
 /// The most a bundle file may hold (room for thousands of labels); a larger file is not one of ours.
 const BUNDLE_MAX: usize = 1 << 20;
+
+/// What a worker with a keyless bundle (#2853) is told when something tries to open the store itself.
+pub const KEYLESS_REFUSAL: &str = "this worker's key bundle has no store key, so it does not open the store; use the gateway (the credential reaches the store only through klatch's gateway, which holds the key). Keyless workers are opt-in and the gateway path for them is not complete yet (#2853)";
 
 /// A bearer credential: 32 random bytes. The gateway keeps only its hash.
 pub struct Token(Zeroizing<[u8; KEY_LEN]>);
@@ -87,7 +91,9 @@ fn at(path: &Path, e: &std::io::Error) -> Error {
 pub struct Bundle {
     pub member: String,
     pub token: Token,
-    pub store_key: Key,
+    /// `None` for a keyless bundle (format 2, #2853): the worker holds its token and label keys only and reaches the
+    /// store through the gateway, never by opening it.
+    pub store_key: Option<Key>,
     pub label_keys: Vec<(String, Key)>,
 }
 
@@ -150,13 +156,20 @@ impl Bundle {
                 .sum::<usize>()
             + KEY_LEN * 2;
         let mut text = Zeroizing::new(String::with_capacity(size));
-        text.push_str("klatch-bundle 1\nmember ");
+        text.push_str(if self.store_key.is_some() {
+            "klatch-bundle 1\nmember "
+        } else {
+            "klatch-bundle 2\nmember "
+        });
         text.push_str(&self.member);
         text.push_str("\ntoken ");
         self.token.push_text(&mut text);
-        text.push_str("\nstore ");
-        push_hex(&mut text, self.store_key.expose());
         text.push('\n');
+        if let Some(store_key) = &self.store_key {
+            text.push_str("store ");
+            push_hex(&mut text, store_key.expose());
+            text.push('\n');
+        }
         for (label, key) in &self.label_keys {
             text.push_str("label ");
             text.push_str(label);
@@ -206,11 +219,17 @@ impl Bundle {
         })?;
         let text = std::str::from_utf8(&raw).map_err(|_| bad("the key bundle is not text"))?;
         let mut lines = text.lines();
-        if lines.next() != Some("klatch-bundle 1") {
-            return Err(bad(
-                "not a klatch key bundle of a version this klatch knows",
-            ));
-        }
+        // format 1 carries the store key; format 2 (#2853) is keyless and refuses a `store` line, so a keyless
+        // bundle cannot be turned into a keyed one by adding a line
+        let keyless = match lines.next() {
+            Some("klatch-bundle 1") => false,
+            Some("klatch-bundle 2") => true,
+            _ => {
+                return Err(bad(
+                    "not a klatch key bundle of a version this klatch knows",
+                ));
+            }
+        };
         let (mut member, mut token, mut store) = (None, None, None);
         let mut labels: Vec<(String, Key)> = Vec::new();
         for line in lines {
@@ -224,7 +243,7 @@ impl Bundle {
                         Token::parse(t).ok_or_else(|| bad("the bundle's token is malformed"))?,
                     )
                 }
-                ["store", k] if store.is_none() => {
+                ["store", k] if store.is_none() && !keyless => {
                     store =
                         Some(unhex(k).ok_or_else(|| bad("the bundle's store key is malformed"))?)
                 }
@@ -240,7 +259,11 @@ impl Bundle {
         Ok(Self {
             member: member.ok_or_else(|| bad("the bundle names no member"))?,
             token: token.ok_or_else(|| bad("the bundle has no token"))?,
-            store_key: store.ok_or_else(|| bad("the bundle has no store key"))?,
+            store_key: match (store, keyless) {
+                (Some(k), false) => Some(k),
+                (None, true) => None,
+                _ => return Err(bad("the bundle has no store key")),
+            },
             label_keys: labels,
         })
     }
@@ -267,14 +290,18 @@ fn klatch_valid_member(m: &str) -> bool {
 /// A read-only key source backed by a worker's bundle.
 pub struct BundleKeys {
     store_name: String,
-    store_key: Key,
+    store_key: Option<Key>,
     label_keys: Vec<(String, Key)>,
 }
 
 impl KeySource for BundleKeys {
     fn get(&self, name: &str) -> Result<Option<Key>, Error> {
         if name == self.store_name {
-            return Ok(Some(Key::from_bytes(*self.store_key.expose())));
+            return match &self.store_key {
+                Some(k) => Ok(Some(Key::from_bytes(*k.expose()))),
+                // never `None`: that reads as "a new store" to the opener, which must not make or find a key
+                None => Err(Error::Bad(KEYLESS_REFUSAL.to_owned())),
+            };
         }
         Ok(self
             .label_keys
@@ -306,7 +333,7 @@ mod tests {
         Bundle {
             member: "w-1".into(),
             token: Token::generate().unwrap(),
-            store_key: Key::from_bytes([1; 32]),
+            store_key: Some(Key::from_bytes([1; 32])),
             label_keys: vec![("private".into(), Key::from_bytes([2; 32]))],
         }
     }
@@ -536,8 +563,58 @@ mod tests {
         );
         assert_eq!(
             read_text(&d, "once", &good).unwrap().store_key,
-            Key::from_bytes([1; 32])
+            Some(Key::from_bytes([1; 32]))
         );
+    }
+
+    fn keyless() -> Bundle {
+        Bundle {
+            store_key: None,
+            ..sample()
+        }
+    }
+
+    #[test]
+    fn a_keyless_bundle_is_format_2_has_no_store_line_and_reads_back() {
+        let d = dir("keyless");
+        let p = d.join("k");
+        keyless().write(&p).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.starts_with("klatch-bundle 2\n"), "{text}");
+        assert!(
+            !text.contains("store "),
+            "the keyless bundle has a store line"
+        );
+        let back = Bundle::read(&p).unwrap();
+        assert!(back.store_key.is_none());
+        assert_eq!(back.member, "w-1");
+        assert_eq!(back.label_keys.len(), 1);
+    }
+
+    #[test]
+    fn a_keyless_bundle_with_a_store_line_and_a_keyed_one_without_are_refused() {
+        let d = dir("keyless-mix");
+        let p = d.join("k");
+        keyless().write(&p).unwrap();
+        let k = std::fs::read_to_string(&p).unwrap();
+        let with = format!("{k}store {}\n", "01".repeat(32));
+        assert!(
+            read_text(&d, "with", &with).is_err(),
+            "a store line was accepted in format 2"
+        );
+        let without = k.replace("klatch-bundle 2", "klatch-bundle 1");
+        assert!(
+            read_text(&d, "without", &without).is_err(),
+            "format 1 read without a store key"
+        );
+    }
+
+    #[test]
+    fn a_keyless_key_source_refuses_the_store_key_and_still_answers_label_keys() {
+        let src = keyless().into_source("store-abc");
+        let e = src.get("store-abc").unwrap_err().to_string();
+        assert!(e.contains("no store key") && e.contains("gateway"), "{e}");
+        assert!(src.get("store-abc.label.private").unwrap().is_some());
     }
 
     #[test]

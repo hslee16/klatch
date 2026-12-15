@@ -83,6 +83,16 @@ fn build_gateway<S: Store + 'static>(
 
 /// Run one request on the owner thread, with the keys of its principal loaded for it alone when it is keyed.
 fn serve<S: Store + 'static>(gateway: &Rc<Gateway<S>>, job: Job, loader: Option<&KeyLoader>) {
+    // A typed name that a credentialed member holds acts under another name, with none of that member's standing
+    // (#2854). A store that cannot say fails closed to the suffixed name.
+    let job = Job {
+        principal: gateway
+            .unshadowed(job.principal.clone())
+            .unwrap_or_else(|_| {
+                Principal::unattributed(&format!("{}-unverified", job.principal.member))
+            }),
+        ..job
+    };
     // The keys of this request's principal, and no one else's, for this request only (#1096).
     let keyed = job.keyed.then_some(()).and(loader);
     if let Some(loader) = keyed {
