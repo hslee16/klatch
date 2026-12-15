@@ -227,9 +227,9 @@ rust-crypto, openssl and others; read in code).
 
 Added to main between 2026-12-05 and 2026-12-14. None of this calls a crypto library (the document test's crypto scan
 would have caught it); these are authorization and state surfaces, and the reviewer is asked whether they widen what a
-local, same-user caller can do. The store schema is now 54 (VERSIONING.md): schema 52 added the `seats` table (#2811),
-schema 53 the `delivery_attempts` table (#2815) and store schema 54 the `store_generation` counter (#2868, a count of
-administrative acts that is also kept in a `.gen` file beside the key, so an older copy of the store file is refused); all are in `proto/klatch/src/store/sqlite/schema.rs`. The design
+local, same-user caller can do. The store schema is now 55 (VERSIONING.md): schema 52 added the `seats` table (#2811),
+schema 53 the `delivery_attempts` table (#2815), store schema 54 the `store_generation` counter (#2868, a count of
+administrative acts that is also kept in a `.gen` file beside the key, so an older copy of the store file is refused) and store schema 55 the `seats.forward` column (#2771, the unread count of a released dynamic seat, shown to its parent once); all are in `proto/klatch/src/store/sqlite/schema.rs`. The design
 records are `design/items/2771-seat-model.md`, `design/items/2769-internal-receipts-retries.md`,
 `design/items/2767-questions-vs-asks.md` and `design/items/2324-per-harness-wake-defaults.md` (taken from them, with the
 owner answers of 2026-12-13 in the ticket comments of #2771, #2769 and #2767).

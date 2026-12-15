@@ -55,6 +55,7 @@ mod review;
 mod runs;
 mod schema_equality;
 mod seats;
+mod seats_dynamic;
 mod shown;
 mod stats;
 mod stats_ask_close;

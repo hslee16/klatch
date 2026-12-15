@@ -18,11 +18,12 @@ fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SeatRecord> {
         takeover_policy: r.get(4)?,
         created: r.get(5)?,
         seen: r.get(6)?,
+        parent: r.get(7)?,
+        released: r.get(8)?,
     })
 }
 
-const SELECT: &str =
-    "SELECT name,kind,holder_session,epoch,takeover_policy,created,seen FROM seats WHERE name=?1";
+const SELECT: &str = "SELECT name,kind,holder_session,epoch,takeover_policy,created,seen,parent,released FROM seats WHERE name=?1";
 
 impl SqliteStore {
     pub(super) fn do_seat(&self, name: &str) -> Result<Option<SeatRecord>> {
@@ -127,7 +128,7 @@ impl SqliteStore {
             let released = self
                 .conn
                 .execute(
-                    "UPDATE seats SET holder_session='', released=?3 WHERE name=?1 AND holder_session=?2",
+                    "UPDATE seats SET holder_session='', released=CASE WHEN kind='dynamic' THEN released ELSE ?3 END WHERE name=?1 AND holder_session=?2",
                     params![name, session, now],
                 )
                 .map_err(be)?

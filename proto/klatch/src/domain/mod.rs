@@ -49,6 +49,7 @@ mod passive_claim;
 pub(crate) mod pre_edit;
 mod priority;
 mod seat;
+mod seat_dynamic;
 mod session_budget;
 pub use merge_claim::{MERGE_CLAIM, MERGE_CLAIM_MAX_SECS, MERGE_PARK_MAX_SECS, is_merge_claim};
 pub use passive_claim::{
@@ -143,6 +144,10 @@ pub use seat::{
     ClaimMode, KIND_PERSISTENT, POLICY_CREDENTIAL, POLICY_SAME_USER, RULE_CREDENTIAL, RULE_HELD,
     RULE_SUPERSEDED, SEAT_LEASE_SECS, SeatClaim, SeatOutcome, SeatRecord, SeatShown, holder_alive,
     seat_phrase, settle, valid_session_id,
+};
+pub use seat_dynamic::{
+    KIND_DYNAMIC, MAX_DYNAMIC_PER_PARENT, RULE_CAP, RULE_EXISTS, RULE_NOT_PARENT, RULE_NOT_SPAWNED,
+    RULE_RELEASED, ReleaseOutcome, SpawnOutcome, forwarded_line, release_rule, spawn_rule,
 };
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,

@@ -59,6 +59,15 @@ pub(super) fn database_at(version: usize) -> Connection {
 /// Fill every table with `count` rows. Every value is distinct per row, so primary keys and unique indexes hold.
 fn fill(c: &Connection, count: usize, seed: u64) {
     for table in tables(c) {
+        // a table that holds one row at most, by a CHECK on its key (#2868)
+        if table == "store_generation" {
+            c.execute(
+                "INSERT INTO store_generation(id,gen) VALUES(1,?1)",
+                [(seed % 997) as i64],
+            )
+            .unwrap();
+            continue;
+        }
         let cols = columns(c, &table);
         let names: Vec<&str> = cols.iter().map(|(n, _)| n.as_str()).collect();
         let marks = vec!["?"; cols.len()].join(",");

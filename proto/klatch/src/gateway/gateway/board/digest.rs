@@ -134,11 +134,29 @@ impl<S: Store> Gateway<S> {
                 .note_due(seat, crate::store::NoteKind::Refused, 0, backlog)?;
             rooms.push(self.digest_room(Walk { who, backlog, now }, room)?);
         }
+        // the seats this member released that left unread mail, said once as a line with a name and a count (#2771);
+        // it rides with the first room's notes, and is taken only when there is a room to carry it
+        if let Some(first) = rooms.first_mut() {
+            first
+                .asks_notes
+                .extend(self.seat_forward_lines(&who.member));
+        }
         Ok(Digest {
             rooms,
             refused,
             now,
         })
+    }
+
+    /// The lines for the dynamic seats `member` released that left unread messages: a fixed template over a validated
+    /// name and a count, never a message or a room, each said once. Telling never fails a hook.
+    fn seat_forward_lines(&self, member: &str) -> Vec<String> {
+        self.store
+            .take_seat_forwards(member)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, unread)| crate::domain::forwarded_line(&name, unread))
+            .collect()
     }
 
     /// The digest of one room the guard allows: its messages, claim changes, asks and notices.
