@@ -115,6 +115,8 @@ pub struct Gateway<S: Store> {
     leases: Option<Box<dyn LeaseSource>>,
     /// Where the harness shown by `who` and the board is read from (#1561), display only; none shows nothing.
     harness_records: Option<Box<dyn harness_shown::HarnessRecords>>,
+    /// The minute's count of credential refusals (#2858, R9): how many kept a row and how many were left out.
+    credential_refusals: std::cell::Cell<workers::RefusalWindow>,
 }
 
 impl<S: Store> Gateway<S> {
@@ -132,6 +134,7 @@ impl<S: Store> Gateway<S> {
             for_members: false,
             leases: None,
             harness_records: None,
+            credential_refusals: Default::default(),
         }
     }
 

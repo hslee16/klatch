@@ -28,6 +28,7 @@ mod claim_waiters;
 mod claims;
 mod could_answer;
 mod credential_binding;
+mod credential_refusal_cap;
 mod credential_renewal;
 mod credentials;
 mod crossing;

@@ -316,7 +316,7 @@ fn a_refused_expiry_is_recorded_under_the_credential_rule_which_the_breaker_does
 #[test]
 fn a_flood_of_credential_failures_for_made_up_member_names_keeps_a_bounded_record_of_clipped_text()
 {
-    let (g, _t) = timed();
+    let (g, t) = timed();
     let token = crate::keys::Token::generate().unwrap();
     let long = format!("{}\u{202e}", "n".repeat(5_000));
     for i in 0..1_300 {
@@ -326,14 +326,17 @@ fn a_flood_of_credential_failures_for_made_up_member_names_keeps_a_bounded_recor
             "credential"
         );
     }
+    // the count of what the minute left out is written when the next minute's first failure arrives (#2858, R9)
+    t.set(t.get() + 60);
+    let _ = g.verify_credential("late", &token);
     let rows = g.admin_refusals(&admin(), 100_000).unwrap();
     assert!(rows.len() <= 1_000, "{} rows kept", rows.len());
     assert!(rows.iter().all(|r| r.member.chars().count() <= 80));
     let log = g.admin_audit(&admin(), 1_000).unwrap();
     assert!(
         log.iter()
-            .any(|a| a.action == "policy-refusals-throttled"
-                && a.detail.ends_with("refusals throttled")),
+            .any(|a| a.action == "credential-refusals-throttled"
+                && a.detail.ends_with("refusals not recorded")),
         "the flood is counted in the audit"
     );
 }
