@@ -24,7 +24,11 @@ fn has(bytes: &[u8], needle: &str) -> bool {
 
 fn key_files(h: &Home) -> Vec<std::path::PathBuf> {
     std::fs::read_dir(h.0.join("keys"))
-        .map(|d| d.map(|e| e.unwrap().path()).collect())
+        .map(|d| {
+            d.map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|x| x == "key"))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
