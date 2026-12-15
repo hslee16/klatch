@@ -1,0 +1,1 @@
+- The throwaway-store guard of the `issue_test_credential` example (test-only) now resolves symlinks before `..`, so a path such as `link/../x` through a symlink that leaves the temp directory is refused; a `..` in the part of a path that does not exist yet, and a dangling symlink, are refused too (#2885).
