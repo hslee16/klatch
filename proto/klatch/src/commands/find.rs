@@ -1,4 +1,4 @@
-//! `klatch find` (#239, #2020): earlier answered asks that look like the text, read only.
+//! `klatch find` (#239, #2020): earlier answered asks and questions that look like the text, read only.
 
 use super::*;
 
@@ -47,7 +47,7 @@ fn find_window(
     Ok((messages, start > 0))
 }
 
-/// `klatch find ROOM TEXT` (#239): earlier answered asks that look like TEXT, read only (it pages `history`).
+/// `klatch find ROOM TEXT` (#239): earlier answered asks and questions that look like TEXT, read only (it pages `history`).
 pub(super) fn find(t: &dyn Transport, room: &str, text: &str) -> Result<()> {
     if text.trim().is_empty() {
         bail!("give some text to look for: `klatch find ROOM TEXT`");
@@ -62,7 +62,7 @@ pub(super) fn find(t: &dyn Transport, room: &str, text: &str) -> Result<()> {
         )
     });
     if found.is_empty() {
-        eprintln!("klatch: no answered ask in {room} looks like that.");
+        eprintln!("klatch: no answered ask or question in {room} looks like that.");
         if let Some(n) = &note {
             eprintln!("{n}");
         }
@@ -74,8 +74,9 @@ pub(super) fn find(t: &dyn Transport, room: &str, text: &str) -> Result<()> {
             .closed
             .filter(|c| *c != klatch::domain::CloseOutcome::Unspecified)
             .map_or(String::new(), |c| format!(" ({})", c.word()));
+        let kind = if a.question { " question" } else { "" };
         println!(
-            "#{} {} [{}] answered by {} (#{}){}: {}{} => {}",
+            "#{}{kind} {} [{}] answered by {} (#{}){}: {}{} => {}",
             a.seq,
             a.sender,
             a.why,

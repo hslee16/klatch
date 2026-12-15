@@ -1,0 +1,1 @@
+- `klatch find` also lists answered questions (#2767): an earlier `question:` that someone answered and that looks like the text is shown as `#N question NAME` with its answer, matched by its text and its refs by the same plain rule as an answered ask. A question nobody answered, or that only its asker answered, is not listed.
