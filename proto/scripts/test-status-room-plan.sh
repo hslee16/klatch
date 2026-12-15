@@ -136,6 +136,20 @@ run --ttl abc
 refused "refuses a non-numeric ttl"
 run --max-life 99999999
 refused "refuses a max life over 30 days"
+run --coordinator-member $'coord\ntouch /injected-c'
+refused "refuses a coordinator name with a newline"
+if ! q 'touch /injected' "$work/out"; then ok "no injected line printed for a coordinator newline"; else bad "coordinator newline injected a line"; fi
+run --gh-watch-member $'ghw\ntouch /injected-g'
+refused "refuses a gh-watch name with a newline"
+if ! q 'touch /injected' "$work/out"; then ok "no injected line printed for a gh-watch newline"; else bad "gh-watch newline injected a line"; fi
+run --room $'room\ntouch /injected-r'
+refused "refuses a room name with a newline"
+if ! q 'touch /injected' "$work/out"; then ok "no injected line printed for a room newline"; else bad "room newline injected a line"; fi
+run --identity-dir "$work/ids"$'\ntouch /injected-d'
+refused "refuses an identity dir with a newline"
+if ! q 'touch /injected' "$work/out"; then ok "no injected line printed for an identity dir newline"; else bad "identity dir newline injected a line"; fi
+run --ttl $'5\nabc'
+refused "refuses a multi-line ttl"
 run --bogus
 refused "refuses an unknown option"
 
