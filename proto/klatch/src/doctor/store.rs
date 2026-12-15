@@ -8,10 +8,10 @@ use klatch::sync::within;
 use std::path::{Path, PathBuf};
 
 /// How long the keystore may take to answer before it is reported as stuck.
-const KEYSTORE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
+pub(super) const KEYSTORE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The store path as every other command computes it, but without creating the directory.
-fn store_path(home: Option<&Path>) -> Option<PathBuf> {
+pub(super) fn store_path(home: Option<&Path>) -> Option<PathBuf> {
     match std::env::var_os("KLATCH_HOME") {
         Some(p) => Some(PathBuf::from(p).join("rooms.db")),
         None => home.map(|h| h.join(".klatch").join("rooms.db")),

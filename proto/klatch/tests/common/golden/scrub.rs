@@ -138,6 +138,26 @@ fn age_of(line: &str) -> String {
     }
 }
 
+/// The fields whose value is words with spaces (`2d 3h`), up to the next tab or the end of the line (#2864).
+const FIELDS: [&str; 2] = ["idle ends in ", "hard end in "];
+
+/// Replace the value of each field key, up to the tab or line end, with `<LEFT>`.
+fn after_field(line: &str, key: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(i) = rest.find(key) {
+        out.push_str(&rest[..i + key.len()]);
+        let tail = &rest[i + key.len()..];
+        let end = tail.find(['\t', '\n']).unwrap_or(tail.len());
+        if end > 0 {
+            out.push_str("<LEFT>");
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The calendar date of today in UTC as `YYYY-MM-DD` (the day the product stamps on what a test writes), from the
 /// system clock by the civil-from-days rule, with no date library.
 fn today_utc() -> String {
@@ -166,6 +186,9 @@ fn volatile_line(line: &str) -> String {
     let mut s = today(&age_of(line));
     for rule in &KEYED {
         s = after_key(&s, rule);
+    }
+    for key in FIELDS {
+        s = after_field(&s, key);
     }
     for rule in &BETWEEN {
         s = digits_between(&s, rule);

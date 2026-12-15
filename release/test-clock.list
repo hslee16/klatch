@@ -13,3 +13,6 @@
 
 # the test build honours KLATCH_NOW and says it is a test build (#2449)
 --test clock
+
+# doctor warns under a day of hard life left on a credential (#2864)
+--test doctor_credential_expiry
