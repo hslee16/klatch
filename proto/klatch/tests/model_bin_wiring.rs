@@ -58,7 +58,7 @@ fn bin_dir() -> PathBuf {
 
 #[test]
 fn the_start_hook_and_convention_name_the_bare_command_when_path_finds_this_binary() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     let dir = bin_dir();
     let t = start_hook(&h, &h.0, Some(&dir));
     assert!(t.contains("klatch --discover wait lobby"), "{t}");
@@ -73,7 +73,7 @@ fn the_start_hook_and_convention_name_the_bare_command_when_path_finds_this_bina
 
 #[test]
 fn the_start_hook_and_convention_use_a_tilde_path_under_home() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     let home = bin_dir().parent().unwrap().to_path_buf();
     let rest = Path::new(BIN)
         .strip_prefix(&home)
@@ -96,7 +96,7 @@ fn the_start_hook_and_convention_use_a_tilde_path_under_home() {
 
 #[test]
 fn a_binary_elsewhere_keeps_its_absolute_path_in_the_hook_text() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     let t = start_hook(&h, &h.0, None);
     assert!(t.contains(&format!("{BIN} --discover wait lobby")), "{t}");
 }

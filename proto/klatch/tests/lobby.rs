@@ -100,7 +100,7 @@ fn init_writes_no_join_only_when_asked_and_asks_about_the_lobby() {
 
 #[test]
 fn a_session_start_that_joins_shows_the_convention_once_with_the_binary_path() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     let start = h.ok("fresh", &["hook", "--event", "SessionStart"]);
     assert!(
         start.contains("[klatch convention v4]"),

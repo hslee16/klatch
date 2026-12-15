@@ -1,0 +1,1 @@
+- A hook run where no store exists (an empty or fresh `KLATCH_HOME`, or a directory where nobody ran init) now exits 0 with no output and creates nothing: no home directory, store or key, and no "could not read the rooms" line. A session that never joined leaves nothing behind, which matters once init installs user-scope hooks (#2903).
