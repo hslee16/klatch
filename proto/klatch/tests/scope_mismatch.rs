@@ -48,7 +48,7 @@ const LINE: &str = "your declared scope differs from the repository you run in";
 
 #[test]
 fn a_declared_scope_that_differs_is_marked_in_who_and_said_once_at_session_start() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     let cwd = repo(&h);
     let start = hook(&h, Some("git:elsewhere-00000001"), "SessionStart", &cwd);
     let text = out(&start);

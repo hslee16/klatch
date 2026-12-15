@@ -78,16 +78,26 @@ impl crate::gateway::Clock for CliClock {
 
 /// The store file: `$KLATCH_HOME/rooms.db`, else `$HOME/.klatch/rooms.db`. Makes the directory.
 pub fn db_path() -> Result<PathBuf> {
-    let (base, default) = match std::env::var("KLATCH_HOME") {
+    let (base, default) = home_dir()?;
+    // a directory klatch makes is 0700; the default `~/.klatch` is tightened, a `KLATCH_HOME` the operator made is not (#2148)
+    crate::store::modes::make_home(&base, default)?;
+    Ok(base.join("rooms.db"))
+}
+
+/// The directory the store lives in, and whether it is the default `~/.klatch`. Makes nothing.
+fn home_dir() -> Result<(PathBuf, bool)> {
+    Ok(match std::env::var("KLATCH_HOME") {
         Ok(p) => (PathBuf::from(p), false),
         Err(_) => (
             PathBuf::from(std::env::var("HOME").context("HOME not set")?).join(".klatch"),
             true,
         ),
-    };
-    // a directory klatch makes is 0700; the default `~/.klatch` is tightened, a `KLATCH_HOME` the operator made is not (#2148)
-    crate::store::modes::make_home(&base, default)?;
-    Ok(base.join("rooms.db"))
+    })
+}
+
+/// Whether a store file is already there to open. Makes nothing: a hook asks this first (#2903).
+fn store_exists() -> bool {
+    home_dir().is_ok_and(|(base, _)| std::fs::symlink_metadata(base.join("rooms.db")).is_ok())
 }
 
 /// What a wake watcher tells a woken session on standard error: counts and a way to read, never a message or a sender.
@@ -186,6 +196,11 @@ pub struct Member {
 /// Every command that acts as a member: open the store, find out which member is calling, settle its scope, and build
 /// the gateway for it. `None` for a SessionEnd hook that cannot tell which session it ends (it does nothing).
 pub fn open_member(who: &Who, call: Call) -> Result<Option<Member>> {
+    // A hook is not a consent to join: where no store exists (a directory or machine where nobody joined, init is the
+    // consent), it says nothing and makes nothing, not the home, the store nor a key (#2903).
+    if call.hook && !store_exists() {
+        return Ok(None);
+    }
     let store = custody::open_store(&db_path()?)?;
     let Some(caller) = identity::identify(who, call, &store)? else {
         return Ok(None);

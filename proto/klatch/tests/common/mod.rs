@@ -74,6 +74,11 @@ impl Home {
         let dir = TestDir::new("cli");
         Home(dir.to_path_buf(), dir)
     }
+    /// A home that already has its store and key (a hook makes neither, #2903): a command that joins nobody makes them.
+    pub fn with_store(self) -> Self {
+        self.ok("store-setup", &["who", "lobby"]);
+        self
+    }
     pub fn run(&self, who: &str, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_klatch"))
             .detached()

@@ -72,7 +72,7 @@ const THREAD: &str = "019a1b2c-3d4e-7f80-9a0b-1c2d3e4f5a6b";
 
 #[test]
 fn a_codex_hook_with_no_name_makes_a_member_from_the_cwd_and_joins_the_lobby() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     let o = start(&h, THREAD, "/work/my project", "startup");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(members(&h), vec!["codex-my-project"]);
@@ -80,7 +80,7 @@ fn a_codex_hook_with_no_name_makes_a_member_from_the_cwd_and_joins_the_lobby() {
 
 #[test]
 fn a_resumed_session_is_the_same_member_and_a_new_session_in_the_same_directory_is_another() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     start(&h, THREAD, "/work/proj", "startup");
     // `exec resume` keeps the thread id; the working directory may differ
     start(&h, THREAD, "/elsewhere", "resume");
@@ -98,7 +98,7 @@ fn a_resumed_session_is_the_same_member_and_a_new_session_in_the_same_directory_
 
 #[test]
 fn a_command_the_agent_runs_is_the_member_its_hook_made_by_the_thread_id() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     start(&h, THREAD, "/work/proj", "startup");
     let o = call(
         &h,

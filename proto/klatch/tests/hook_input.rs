@@ -193,7 +193,7 @@ fn the_session_id_of_an_oversized_input_names_the_remembered_member() {
 
 #[test]
 fn a_hook_that_cannot_tell_who_it_is_says_why_and_acts_as_nobody() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     let args = ["--discover", "hook", "--event", "UserPromptSubmit"];
     let line = said(&feed(&h, None, "{\"cut", false, &args));
     assert!(line.contains("not valid JSON"), "{line}");
@@ -205,7 +205,7 @@ fn a_hook_that_cannot_tell_who_it_is_says_why_and_acts_as_nobody() {
 
 #[test]
 fn a_codex_hook_with_unreadable_input_does_not_take_the_inherited_thread_id() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     let mut c = Command::new(env!("CARGO_BIN_EXE_klatch"));
     c.env_remove("KLATCH_IDENTITY_FILE")
         .env_clear()

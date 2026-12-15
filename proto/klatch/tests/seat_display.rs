@@ -35,7 +35,7 @@ fn err(o: &std::process::Output) -> String {
 
 #[test]
 fn who_shows_the_seat_and_its_holder_then_unheld_after_the_session_ends() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     hook(&h, "landing", "sess-one-abcdef", "SessionStart");
     let who = out(&h.run("landing", &["who", "lobby"]));
     assert_has(&who, &["seat: persistent, held by session sess-one"]);
@@ -46,7 +46,7 @@ fn who_shows_the_seat_and_its_holder_then_unheld_after_the_session_ends() {
 
 #[test]
 fn a_post_to_an_unheld_persistent_seat_says_the_mail_is_kept_for_the_next_claim() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     hook(&h, "landing", "sess-one-abcdef", "SessionStart");
     hook(&h, "landing", "sess-one-abcdef", "SessionEnd");
     h.ok("bob", &["join", "lobby"]);

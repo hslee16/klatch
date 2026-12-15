@@ -39,7 +39,7 @@ fn text(o: &std::process::Output) -> String {
 
 #[test]
 fn a_typed_name_is_a_seat_the_second_session_is_refused_and_a_takeover_fences_the_first() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     let first = hook(&h, "landing", "sess-one", "SessionStart", false);
     assert!(
         text(&first).contains("is now a persistent seat"),

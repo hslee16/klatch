@@ -24,7 +24,7 @@ fn a_claim_with_extra_words_or_a_bare_noun_is_refused_and_names_the_form() {
 
 #[test]
 fn the_convention_shows_the_ticket_form() {
-    let h = Home::new();
+    let h = Home::new().with_store();
     let start = h.ok("fresh", &["hook", "--event", "SessionStart"]);
     assert!(start.contains("ticket:602"), "{start}");
 }
