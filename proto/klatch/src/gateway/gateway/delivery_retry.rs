@@ -10,7 +10,7 @@ use crate::domain::delivery::{
     RETRY_RUNG_SECS, Step, TRACK_EXPIRY_SECS, WAKE_SPACING_SECS, fold, next_step, pair_full,
     parse_resolved, reply_target, resolution_line, resolved_outcome, still_unread_line, track_kind,
 };
-use crate::harness::{WakePath, wake_row};
+use crate::harness::{WakePath, WakeRow, wake_row};
 use std::collections::HashSet;
 
 const TICK_KEY: &str = "delivery:tick";
@@ -37,17 +37,24 @@ impl<S: Store> WakePort for StorePort<'_, S> {
     }
 }
 
-/// The wake path of a member's harness, from the row of `harness::wake_row` (#2324). Only a row whose path wakes an
-/// idle session gives the driver something to retry with: the watcher, or the fallback when the default is the channel
-/// (which this driver does not emit yet). A harness whose idle session nothing can wake (Codex, generic, none known)
-/// has no path, so a message to it resolves at the first check and the sender hears so instead of waiting.
+/// The wake path of a member's harness, from the row of `harness::wake_row` (#2324).
 fn path_of(harness: Option<&str>) -> Path {
-    let row = wake_row(harness.unwrap_or(""));
+    path_of_row(&wake_row(harness.unwrap_or("")))
+}
+
+/// The path the driver retries a row's idle session by. The default counts only when the row says it reaches an idle
+/// session; the fallback is a waking path or nothing. The channel and the watcher share the member's wake cursor, so
+/// one rewind makes either announce the message again (the channel re-emits its one line notification). The hook and
+/// the CLI pull paths wake nothing, so a row that has only those has no path.
+pub(super) fn path_of_row(row: &WakeRow) -> Path {
     let by = |p: WakePath| match p {
-        WakePath::WakeWatcher if row.wakes_idle => Some(Path::Watcher),
+        WakePath::WakeWatcher => Some(Path::Watcher),
+        WakePath::Channel => Some(Path::Channel),
         _ => None,
     };
-    by(row.default)
+    row.wakes_idle
+        .then(|| by(row.default))
+        .flatten()
         .or_else(|| row.fallback.and_then(by))
         .unwrap_or(Path::None)
 }
