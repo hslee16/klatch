@@ -116,6 +116,9 @@ impl FileKeys {
 }
 
 impl KeySource for FileKeys {
+    fn counter_dir(&self) -> Option<&Path> {
+        Some(&self.dir)
+    }
     fn get(&self, name: &str) -> Result<Option<Key>, Error> {
         let path = self.path(name)?;
         // opened once, never through a symbolic link and without blocking; everything after is judged on this

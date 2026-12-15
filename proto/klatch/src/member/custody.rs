@@ -257,17 +257,17 @@ fn accepting_rollback() -> bool {
     std::env::var_os(ACCEPT_ROLLBACK_ENV).is_some_and(|v| v == "1")
 }
 
-/// The name under which the store's generation is kept beside its key.
-fn generation_name(name: &str) -> String {
-    format!("{name}-gen")
+/// The file that holds the store's generation, beside the key files (`<key name>.gen`, never a `.key` file, so a tool
+/// that counts keys is unaffected). `None` when the key source keeps no files (a worker's key bundle).
+fn generation_file(kh: &KeyHome) -> Option<PathBuf> {
+    let dir = kh.source.counter_dir()?;
+    Some(dir.join(format!("{}.gen", kh.name)))
 }
 
-/// The generation kept outside the store, beside the key; `None` when none was kept or the key source cannot say
-/// (a worker's key bundle holds no such entry, and then there is nothing to compare).
+/// The generation kept outside the store; `None` when none was kept or it cannot be read.
 fn outside_generation(kh: &KeyHome) -> Option<u64> {
-    let key = kh.source.get(&generation_name(&kh.name)).ok().flatten()?;
-    let head: [u8; 8] = key.expose()[..8].try_into().ok()?;
-    Some(u64::from_be_bytes(head))
+    let text = std::fs::read_to_string(generation_file(kh)?).ok()?;
+    text.trim().parse().ok()
 }
 
 /// The generation kept beside the key of the store at `db`, for `klatch doctor` (#2868).
@@ -275,14 +275,43 @@ pub fn recorded_generation(db: &Path) -> Option<u64> {
     outside_generation(&key_home(db))
 }
 
-/// Keep `n` beside the key, in the 32 bytes a key source holds: the number first, then zeros. A source that cannot
-/// write one leaves the check as it was; the store itself is never failed by it.
+/// Keep `n` beside the key, in a file only this user can read, replaced whole. A directory that cannot be written
+/// leaves the check as it was; the store itself is never failed by it.
 fn keep_outside_generation(kh: &KeyHome, n: u64) {
-    let mut bytes = [0u8; crate::keys::KEY_LEN];
-    bytes[..8].copy_from_slice(&n.to_be_bytes());
-    let _ = kh
-        .source
-        .put(&generation_name(&kh.name), &Key::from_bytes(bytes));
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let Some(file) = generation_file(kh) else {
+        return;
+    };
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    let wrote = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(n.to_string().as_bytes()))
+        .and_then(|()| std::fs::rename(&tmp, &file));
+    if wrote.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// Forget the generation kept beside the key: the store was replaced from a backup on purpose (`klatch admin restore`),
+/// so the number of the file it replaced no longer describes it.
+pub fn forget_recorded_generation(db: &Path) {
+    forget_generation_file(&key_home(db));
+}
+
+fn forget_generation_file(kh: &KeyHome) {
+    if let Some(file) = generation_file(kh) {
+        let _ = std::fs::remove_file(file);
+    }
 }
 
 /// An older copy of the store under the same key (a sync history, a backup restored over the file) holds fewer

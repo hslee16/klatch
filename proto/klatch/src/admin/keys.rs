@@ -239,6 +239,8 @@ fn restore(ctx: &KeyCtx, file: &Path) -> Result<()> {
     let key =
         ctx.key_or("this store has no key; restore the key first with `klatch admin recover`")?;
     let replaced = klatch::store::encrypt::restore_backup(ctx.db, file, &key)?;
+    // a backup is an older store on purpose: the count kept for the file it replaced no longer describes it (#2868)
+    custody::forget_recorded_generation(ctx.db);
     ctx.note("restore", &audit_path(file))?;
     println!("{}", restore_done(file, &replaced));
     Ok(())
@@ -265,6 +267,7 @@ pub(super) fn restore_onto_nothing(
     )
     .admin_authorize(&ctx.who, "restore", "")?;
     custody::install_backup_and_key(db, file, key)?;
+    custody::forget_recorded_generation(db);
     ctx.note("restore", &audit_path(file))?;
     println!("{}", restore_onto_nothing_done(file));
     Ok(())

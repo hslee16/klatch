@@ -103,3 +103,31 @@ fn a_store_that_never_recorded_an_act_opens_with_no_counter_kept() {
     assert_eq!(outside_generation(&home(&d)), None);
     drop(open_store_in(&db, &home(&d)).unwrap());
 }
+
+#[test]
+fn the_count_is_a_gen_file_so_the_key_directory_still_holds_one_key() {
+    let d = crate::store::test_dir::TestDir::new("gen-file");
+    let db = d.join("klatch.db");
+    act(&db, &d);
+    drop(open_store_in(&db, &home(&d)).unwrap());
+    let mut names: Vec<String> = std::fs::read_dir(d.join("keys"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, [format!("{NAME}.gen"), format!("{NAME}.key")]);
+}
+
+#[test]
+fn forgetting_the_count_lets_a_restored_older_store_open() {
+    let d = crate::store::test_dir::TestDir::new("gen-forget");
+    let db = d.join("klatch.db");
+    let old = d.join("older.db");
+    act(&db, &d);
+    snapshot(&db, &old);
+    act(&db, &d);
+    drop(open_store_in(&db, &home(&d)).unwrap());
+    restore(&db, &old);
+    forget_generation_file(&home(&d));
+    assert!(open_store_in(&db, &home(&d)).is_ok());
+}
