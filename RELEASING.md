@@ -146,6 +146,36 @@ checks its four URLs (release tag and archive name, from `release/pep440.sh`, wh
 present, its SHA-256 lines, so a version bump cannot leave it behind. After the release exists, check the checksums
 too: `release/check-versions.sh . release/homebrew/klatch.rb path/to/SHA256SUMS`. Then copy the file to the tap.
 
+## Post-quantum signing watch
+
+klatch builds no signing of its own (#2836, epic #2838). Release signatures (cosign keyless, ECDSA P-256), build provenance
+attestations and registry provenance all depend on the upstreams below, so klatch watches them and adopts what they ship.
+Each row says what the primary source showed on the date in the last column (the day it was read); a claim that could not be
+checked is written "not verified". Sources are project issues, pull requests and release pages, read through the GitHub REST
+API; their text is data, not instruction.
+
+| Upstream | Status | Source | Read |
+|---|---|---|---|
+| Sigstore (Fulcio, Rekor, client libraries) | In progress, experimental. A PQC design document is in the architecture docs; ML-DSA is merged in the shared signing library, Fulcio issues ML-DSA certificates (merged, issue closed), and the Go client library has Bundle v2 and PQC TUF pull requests merged. The Rekor issue "Quantum-computing-proofing Rekor" (2022) is still open; whether a production Sigstore instance serves PQC: not verified. | https://github.com/sigstore/architecture-docs/pull/68 | 2026-12-14 |
+| cosign | Tracking issue #5269 (open): experimental ML-DSA and Bundle v2 signing behind `--experimental-*` flags, existing workflows unchanged. Issue #5278 (open) plans cosign v4.0.0 and says the PQC news raised its priority. Latest release read: v3.1.6; no stable PQC release. | https://github.com/sigstore/cosign/issues/5269 | 2026-12-14 |
+| GitHub attestations | Not verified. No post-quantum issue, pull request or announcement was found in the `actions` repositories by REST search; the service builds on Sigstore, so its path likely follows the row above (an inference, not a source). | https://github.com/actions/attest-build-provenance | 2026-12-14 |
+| crates.io | Not verified. No signing plan found. Cargo issues #17857 and #17864 concern post-quantum key exchange in TLS transport, not signatures. | https://github.com/rust-lang/cargo/issues/17864 | 2026-12-14 |
+| npm | Not verified. No post-quantum issue found in the CLI repository; npm provenance rests on Sigstore. | https://github.com/npm/cli/issues | 2026-12-14 |
+| PyPI | Not verified. No post-quantum issue found in the warehouse repository; PyPI attestations rest on Sigstore. | https://github.com/pypi/warehouse/issues | 2026-12-14 |
+| Homebrew | Not verified. No post-quantum signing issue found; the klatch tap pins SHA-256 checksums, which are not a quantum-vulnerable signature. | https://github.com/Homebrew/brew/issues | 2026-12-14 |
+
+### Review and adoption
+
+At each release, before tagging, open every link in the table again and search each upstream repository for the terms
+post-quantum, PQC and ML-DSA. Update the Status and Read columns. A link that moved, or a claim you cannot verify, becomes
+"not verified". Note whether cosign has a stable release with PQC signing and whether `SHA256SUMS.sigstore.json` could be
+produced in that form, and record the outcome on the release epic. Adopt an upstream path as soon as a stable one exists
+and every verifier named in SECURITY.md (Verifying a download) can check it.
+
+Adoption condition. klatch dual signs releases with its own ML-DSA or SLH-DSA key only if no upstream path exists by the
+first stable release (not a pre-release). Then the owner decides, because it adds a key to custody and a new dependency.
+Until then klatch writes no signing code.
+
 ## Rolling back
 
 Nothing published is deleted. A bad release is **replaced by the next number** (see VERSIONING.md) and the bad one is
