@@ -5,6 +5,10 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 script="$here/../proto/scripts/quint-check"
 fails=0
+# a stub for quint so the script reaches its argument parsing on a machine without quint; it is never called
+stubdir="$(mktemp -d)"; trap 'rm -rf "$stubdir"' EXIT
+printf '#!/bin/sh\nexit 99\n' > "$stubdir/quint"; chmod +x "$stubdir/quint"
+export QUINT_BIN="$stubdir/quint"
 rc=0; err="$(timeout 5 "$script" mutate 2>&1 > /dev/null)" || rc=$?
 if [ "$rc" = 2 ] && grep -q 'mutate needs a bug name' <<< "$err"; then echo "  ok  mutate with no name exits 2 with a usage message"
 else echo "FAIL  mutate with no name: exit $rc, output: $err" >&2; fails=1; fi
