@@ -173,3 +173,44 @@ fn promoted_from_reads_the_marker_at_the_end_of_an_ask() {
     assert_eq!(promoted_from("seeking: (from question #3) tail"), None);
     assert_eq!(promoted_from("note (from question #3)"), None);
 }
+
+fn verified(mut m: Message) -> Message {
+    m.attribution = Attribution::Verified;
+    m
+}
+
+#[test]
+fn an_unverified_name_cannot_close_a_verified_askers_question() {
+    let q = verified(msg(1, "ann", "question: x?", 100));
+    let forged = [q.clone(), msg(2, "ann", "closed #1", 110)];
+    assert_eq!(open_questions(&forged, 120, false).len(), 1);
+    let real = [q, verified(msg(2, "ann", "closed #1", 110))];
+    assert!(open_questions(&real, 120, false).is_empty());
+}
+
+#[test]
+fn an_unverified_name_cannot_promote_a_verified_askers_question() {
+    let q = verified(msg(1, "ann", "question: x?", 100));
+    let forged = [
+        q.clone(),
+        msg(2, "ann", "seeking: decision: ship (from question #1)", 110),
+    ];
+    assert_eq!(open_questions(&forged, 120, true)[0].promoted_to, None);
+    let real = [
+        q,
+        verified(msg(
+            2,
+            "ann",
+            "seeking: decision: ship (from question #1)",
+            110,
+        )),
+    ];
+    assert_eq!(open_questions(&real, 120, true)[0].promoted_to, Some(2));
+}
+
+#[test]
+fn an_unverified_question_is_still_closed_by_the_same_unverified_name() {
+    let q = msg(1, "ann", "question: x?", 100);
+    let closed = [q, msg(2, "ann", "closed #1", 110)];
+    assert!(open_questions(&closed, 120, false).is_empty());
+}

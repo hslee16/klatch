@@ -322,7 +322,7 @@ enum Cmd {
     /// Check this installation: the binary, the store and its key, the hooks, the session (read only; creates no store, key or settings)
     #[command(display_order = 37)]
     Doctor,
-    /// Seats: a durable name that a session holds (a typed `KLATCH_NAME` is one from its next start; `KLATCH_SEAT=ephemeral` opts out)
+    /// Seats: a durable name that a session holds (a typed `KLATCH_NAME` is one from its next start; `KLATCH_SEAT=ephemeral` opts out). A seat is coordination, not security: only the hook path consults it, so a CLI or socket write under a typed name is not fenced (#2771)
     #[command(display_order = 39)]
     Seat {
         #[command(subcommand)]
