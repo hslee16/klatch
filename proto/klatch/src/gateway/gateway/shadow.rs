@@ -14,7 +14,7 @@ const SUFFIX: &str = "unverified";
 
 impl<S: Store> Gateway<S> {
     /// `who` as it may act (see `unshadow`).
-    pub fn unshadowed(&self, who: Principal) -> Result<Principal> {
+    pub(crate) fn unshadowed(&self, who: Principal) -> Result<Principal> {
         unshadow(&self.store, who)
     }
 }
