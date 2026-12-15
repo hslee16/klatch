@@ -208,6 +208,18 @@ pub fn check_old_name(path: &Path) -> Result<()> {
 /// left, saying so on stderr. Cheap when there is nothing to do (file header reads and `stat`s), so it runs before
 /// every open; a file under the second name that no conversion left does not make openers take the lock.
 pub fn ensure_encrypted(path: &Path, key: &Key) -> Result<Outcome> {
+    ensure_encrypted_consenting(path, key, Some(&|| Ok(())))
+}
+
+/// `ensure_encrypted` with the consent to adopt a plaintext database passed in and judged under the directory lock
+/// (#2856): `None` refuses to convert a plaintext file found there, whatever was checked before the lock was taken,
+/// and `Some(before)` runs `before` under the lock once the file is seen to be plaintext and before it is read (the
+/// caller's backup), so a file swapped in after the caller's own check is never adopted unseen.
+pub fn ensure_encrypted_consenting(
+    path: &Path,
+    key: &Key,
+    consent: Option<&dyn Fn() -> Result<()>>,
+) -> Result<Outcome> {
     let (enc, old) = (sidecar(path, ".encrypting"), sidecar(path, ".old"));
     let rec = sidecar(path, ".converting");
     if !is_plaintext(path)
@@ -223,8 +235,15 @@ pub fn ensure_encrypted(path: &Path, key: &Key) -> Result<Outcome> {
     }
     drop_second_name(path, &old)?;
     if is_plaintext(path) {
+        let Some(before) = consent else {
+            return Err(io(
+                "converting the store",
+                "a plaintext database needs KLATCH_MIGRATE_PLAINTEXT=1 to be adopted; left as it is",
+            ));
+        };
         refuse_taken_name(&old)?;
         refuse_plaintext_copy_name(&enc)?;
+        before()?;
         // under the lock nobody else is writing the copy: a leftover one is from a run that died
         let _ = std::fs::remove_file(&enc);
         drop_record(&rec);
