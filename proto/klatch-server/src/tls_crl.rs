@@ -42,7 +42,9 @@
 //!   CRL whose issuer is in no CA of the file (#1614).
 //! - The whole chain is checked, the trust anchor excepted (rustls's default).
 
-use crate::der::{TimeError, issuer_of, next_update_of, revoked_count_of, this_update_of};
+use crate::der::{
+    TimeError, issuer_of, next_update_of, revoked_count_of, revoked_serials_of, this_update_of,
+};
 use crate::shown_path::shown_path;
 use anyhow::{Result, bail};
 use rustls_pki_types::CertificateRevocationListDer;
@@ -129,6 +131,8 @@ pub struct CrlState {
     pub issuer: Vec<u8>,
     pub this_update: i64,
     pub revoked: usize,
+    /// The revoked serials (DER content bytes, sorted), compared in memory only (#2904).
+    pub serials: Vec<Vec<u8>>,
 }
 
 /// The states of the CRLs of a file that passed its checks (a CRL whose fields cannot be read is not here: such a file is
@@ -140,6 +144,7 @@ pub fn states_of(crls: &[CertificateRevocationListDer<'static>]) -> Vec<CrlState
                 issuer: issuer_of(c.as_ref())?.to_vec(),
                 this_update: this_update_of(c.as_ref()).ok()?,
                 revoked: revoked_count_of(c.as_ref())?,
+                serials: revoked_serials_of(c.as_ref())?,
             })
         })
         .collect()
@@ -162,7 +167,9 @@ impl Rollback {
         match self {
             Rollback::Dropped => "has no CRL for an issuer the CRL in force covers",
             Rollback::Older => "was issued before the CRL in force (an older thisUpdate)",
-            Rollback::Smaller => "lists fewer revoked certificates than the CRL in force",
+            Rollback::Smaller => {
+                "lists fewer revoked certificates than the CRL in force, or leaves one of its serials out"
+            }
         }
     }
 }
@@ -179,7 +186,14 @@ pub fn rollback(in_force: &[CrlState], new: &[CrlState]) -> Option<Rollback> {
         };
         if now.this_update < old.this_update {
             found = Some(Rollback::Older);
-        } else if now.revoked < old.revoked && found.is_none() {
+        } else if found.is_none()
+            && (now.revoked < old.revoked
+                || old
+                    .serials
+                    .iter()
+                    .any(|s| now.serials.binary_search(s).is_err()))
+        {
+            // fewer entries, or the same number with a serial of the CRL in force missing (#2904): un-revoked
             found = Some(Rollback::Smaller);
         }
     }

@@ -55,7 +55,7 @@
      "params": [
        {"name": "room", "type": "string", "required": true},
        {"name": "since", "type": "integer", "required": false},
-       {"name": "last", "type": "integer", "required": false}
+       {"name": "last", "type": "integer", "required": false, "note": "1 to 200; a larger value is cut to 200"}
      ],
      "wrappers": {"python": "history", "typescript": "history", "rust": "history"}},
     {"name": "invite", "mode": "act", "room_arg": "room", "result": "{}",
@@ -154,7 +154,7 @@
        {"name": "room", "type": "string", "required": false},
        {"name": "member", "type": "string", "required": false},
        {"name": "label", "type": "string", "required": false},
-       {"name": "limit", "type": "integer", "required": false},
+       {"name": "limit", "type": "integer", "required": false, "note": "records of audit and refusals; default 20, cut to 200"},
        {"name": "run", "type": "string", "required": false},
        {"name": "anchor", "type": "string", "required": false}
      ],

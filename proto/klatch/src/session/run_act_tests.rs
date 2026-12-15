@@ -292,3 +292,19 @@ fn prune_is_every_members_housekeeping_but_not_a_librarians_or_reviewers() {
     assert_eq!(answer(&f), Err("refused".into()));
     assert_eq!(rule_of(&f).as_deref(), Some("reviewer"));
 }
+
+/// #2906: `reason` is optional in wire/methods.json, so an explicit null is the same as leaving it out.
+#[test]
+fn a_claim_with_a_null_reason_is_a_claim_with_no_reason() {
+    let g = gateway();
+    for (path, params) in [
+        (
+            "src/a.rs",
+            json!({"room":"lobby","path":"src/a.rs","reason":null}),
+        ),
+        ("src/b.rs", json!({"room":"lobby","path":"src/b.rs"})),
+    ] {
+        let f = call(&g, "alice", "claim", params);
+        assert_eq!(answer(&f), Ok(json!({})), "{path}: {f:?}");
+    }
+}

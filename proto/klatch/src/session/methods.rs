@@ -88,12 +88,16 @@ struct HistoryParams {
     #[serde(default)]
     last: Option<usize>,
 }
+/// An optional text parameter that a client sends as an explicit null reads as empty (#2906).
+fn null_is_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
+}
 #[derive(Deserialize)]
 struct ClaimParams {
     room: String,
     path: String,
     ttl: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_is_empty")]
     reason: String,
     /// A shared claim conflicts with every scope.
     #[serde(default)]
