@@ -81,6 +81,17 @@ pub fn check_credential<S: Store>(
     Ok(Principal::verified(member).bound_to(&rec.token_hash))
 }
 
+/// The credential refusal rows one minute keeps (#2858, R9).
+pub(super) const CREDENTIAL_REFUSAL_ROWS_PER_MINUTE: u32 = 10;
+
+/// What the current minute has done with credential refusals: rows kept and refusals left out.
+#[derive(Clone, Copy, Default)]
+pub(super) struct RefusalWindow {
+    minute: i64,
+    kept: u32,
+    left_out: u32,
+}
+
 /// The shape checks on what a launcher asks for: a usable name, a lifetime in range, a sensible parent.
 fn check_spec(spec: &CredentialSpec) -> Result<()> {
     let CredentialSpec {
@@ -199,8 +210,41 @@ impl<S: Store> Gateway<S> {
     /// Prove a member from its token (see `check_credential`), recording a failure in the refusal record.
     pub fn verify_credential(&self, member: &str, token: &Token) -> Result<Principal> {
         check_credential(&self.store, self.now(), member, token).inspect_err(|e| {
-            self.note_refusal(&Principal::unattributed(member), ("", "credential"), e);
+            if self.credential_refusal_may_write() {
+                self.note_refusal(&Principal::unattributed(member), ("", "credential"), e);
+            }
         })
+    }
+
+    /// Whether a failed credential check may write its refusal row now (#2858, R9). Every failed check used to cost a
+    /// store write, so a flood of bad credentials was a flood of write-lock traffic. A minute keeps at most
+    /// `CREDENTIAL_REFUSAL_ROWS_PER_MINUTE` rows, whoever sent them (the check sees a claimed name, not a source, so a
+    /// cap per name would not hold against names that change). The rest are counted in memory, and when the minute is
+    /// over one audit row says how many were left out. The refusal itself is never affected.
+    fn credential_refusal_may_write(&self) -> bool {
+        let now = self.now();
+        let minute = now - now.rem_euclid(60);
+        let mut w = self.credential_refusals.get();
+        if w.minute != minute {
+            if w.left_out > 0 {
+                let detail = format!("{} credential refusals not recorded", w.left_out);
+                let row = crate::store::NewAudit::new("credential-refusals-throttled", "", &detail);
+                // the minute's count is shown at the time it ended; a row that cannot be written is not retried
+                let _ = self.store.record_audit(&row, w.minute + 59);
+            }
+            w = RefusalWindow {
+                minute,
+                ..RefusalWindow::default()
+            };
+        }
+        let keep = w.kept < CREDENTIAL_REFUSAL_ROWS_PER_MINUTE;
+        if keep {
+            w.kept += 1;
+        } else {
+            w.left_out += 1;
+        }
+        self.credential_refusals.set(w);
+        keep
     }
 
     /// A worker's session ended: revoke its own credential. Only a verified principal can, and only its own, so a
