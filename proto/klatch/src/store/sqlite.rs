@@ -18,6 +18,7 @@ mod connect;
 mod credentials;
 mod delivery;
 mod exec;
+mod generation;
 mod housekeeping;
 mod integrity;
 mod label_keys;

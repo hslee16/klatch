@@ -66,7 +66,8 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE INDEX ask_route_events_ts ON ask_route_events(ts);
  CREATE TABLE claim_lapses(room TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, expires INTEGER NOT NULL, since INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,path,owner));
  CREATE TABLE seats(name TEXT PRIMARY KEY, kind TEXT NOT NULL, holder_session TEXT NOT NULL DEFAULT '', epoch INTEGER NOT NULL DEFAULT 1, takeover_policy TEXT NOT NULL DEFAULT 'same-user', parent TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, released INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0);
- CREATE TABLE delivery_attempts(room TEXT NOT NULL, seq INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, outcome TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,seq,recipient,attempt));";
+ CREATE TABLE delivery_attempts(room TEXT NOT NULL, seq INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, outcome TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,seq,recipient,attempt));
+ CREATE TABLE store_generation(id INTEGER PRIMARY KEY CHECK(id=1), gen INTEGER NOT NULL);";
 
 pub(super) fn user_version(conn: &Connection) -> Result<i64> {
     conn.query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -532,6 +533,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v50,
     migrate_v51,
     migrate_v52,
+    migrate_v53,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -744,6 +746,16 @@ pub(super) fn migrate_v51(conn: &Connection) -> Result<()> {
 pub(super) fn migrate_v52(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS delivery_attempts(room TEXT NOT NULL, seq INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, outcome TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,seq,recipient,attempt));",
+    )
+    .map_err(be)
+}
+
+/// Version 53 to 54: the `store_generation` table (#2868), one row at most, a counter that rises when an audited act is
+/// recorded. No row is made here: a store with no row reads as generation 0, so a migrated store holds exactly what it
+/// held. Additive and idempotent.
+pub(super) fn migrate_v53(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS store_generation(id INTEGER PRIMARY KEY CHECK(id=1), gen INTEGER NOT NULL);",
     )
     .map_err(be)
 }

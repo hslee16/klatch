@@ -247,6 +247,102 @@ fn refuse_unasked_new_store(db: &Path) -> Result<()> {
 }
 
 fn open_store_in(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
+    open_store_accepting(db, kh, accepting_rollback())
+}
+
+/// The environment variable that consents to opening an older copy of the store, once (#2868).
+const ACCEPT_ROLLBACK_ENV: &str = "KLATCH_ACCEPT_OLDER_STORE";
+
+fn accepting_rollback() -> bool {
+    std::env::var_os(ACCEPT_ROLLBACK_ENV).is_some_and(|v| v == "1")
+}
+
+/// The file that holds the store's generation, beside the key files (`<key name>.gen`, never a `.key` file, so a tool
+/// that counts keys is unaffected). `None` when the key source keeps no files (a worker's key bundle).
+fn generation_file(kh: &KeyHome) -> Option<PathBuf> {
+    let dir = kh.source.counter_dir()?;
+    Some(dir.join(format!("{}.gen", kh.name)))
+}
+
+/// The generation kept outside the store; `None` when none was kept or it cannot be read.
+fn outside_generation(kh: &KeyHome) -> Option<u64> {
+    let text = std::fs::read_to_string(generation_file(kh)?).ok()?;
+    text.trim().parse().ok()
+}
+
+/// The generation kept beside the key of the store at `db`, for `klatch doctor` (#2868).
+pub fn recorded_generation(db: &Path) -> Option<u64> {
+    outside_generation(&key_home(db))
+}
+
+/// Keep `n` beside the key, in a file only this user can read, replaced whole. A directory that cannot be written
+/// leaves the check as it was; the store itself is never failed by it.
+fn keep_outside_generation(kh: &KeyHome, n: u64) {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let Some(file) = generation_file(kh) else {
+        return;
+    };
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    let wrote = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(n.to_string().as_bytes()))
+        .and_then(|()| std::fs::rename(&tmp, &file));
+    if wrote.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// Forget the generation kept beside the key: the store was replaced from a backup on purpose (`klatch admin restore`),
+/// so the number of the file it replaced no longer describes it.
+pub fn forget_recorded_generation(db: &Path) {
+    forget_generation_file(&key_home(db));
+}
+
+fn forget_generation_file(kh: &KeyHome) {
+    if let Some(file) = generation_file(kh) {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// An older copy of the store under the same key (a sync history, a backup restored over the file) holds fewer
+/// recorded acts than the counter kept beside the key, so revocations, removed grants, the admin verifier and audit
+/// rows would roll back with no word (#2868). Refuse unless `KLATCH_ACCEPT_OLDER_STORE=1`; then the store is brought
+/// level with the counter, never the counter down to the store. A store that is ahead moves the counter up.
+fn check_generation(store: &SqliteStore, kh: &KeyHome, accept: bool) -> Result<()> {
+    let inside = store.generation()?;
+    let outside = outside_generation(kh);
+    match outside {
+        Some(o) if inside < o => {
+            if !accept {
+                bail!(
+                    "refusing to use the store: it is an older copy (it has recorded {inside} administrative acts, the key's record says {o}), so revocations, grants and audit rows after that point are missing. Restore the newer file, or run `klatch doctor`; if you mean to use this copy, run one command with {ACCEPT_ROLLBACK_ENV}=1"
+                );
+            }
+            store.raise_generation_to(o)?;
+        }
+        _ if inside > outside.unwrap_or(0) => keep_outside_generation(kh, inside),
+        _ => {}
+    }
+    Ok(())
+}
+
+fn open_store_accepting(db: &Path, kh: &KeyHome, accept: bool) -> Result<SqliteStore> {
+    let store = open_store_unchecked(db, kh)?;
+    check_generation(&store, kh, accept)?;
+    Ok(store)
+}
+
+fn open_store_unchecked(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
     refuse_unconsented_plaintext(db, kh)?;
     let (key, created, guard) = match kh.source.get(&kh.name)? {
         Some(k) => {
@@ -561,6 +657,8 @@ pub use label_recovery::restore_label_key;
 
 #[cfg(test)]
 mod adoption_tests;
+#[cfg(test)]
+mod generation_tests;
 #[cfg(test)]
 mod install_backup_tests;
 #[cfg(test)]

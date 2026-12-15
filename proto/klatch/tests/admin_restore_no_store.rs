@@ -106,14 +106,14 @@ fn restore_on_an_empty_machine_installs_the_store_and_the_key_together() {
     assert_lacks(&r.text, &[&code, "wrong"]);
     // the store and the key are both there, and the ordinary commands use them without making another key
     assert!(new.0.join("rooms.db").exists());
-    assert_eq!(files_under(&new.0.join("keys")).len(), 1);
+    assert_eq!(key_count(&new.0.join("keys")), 1);
     let read = new.ok("bob", &["history", "lobby"]);
     assert_has(&read, &[SAID]);
-    assert_eq!(files_under(&new.0.join("keys")).len(), 1);
+    assert_eq!(key_count(&new.0.join("keys")), 1);
     // the installed key is the key of the old machine, which the recovery code stands for
     let (old_keys, new_keys) = (
-        files_under(&old.0.join("keys")),
-        files_under(&new.0.join("keys")),
+        key_paths(&old.0.join("keys")),
+        key_paths(&new.0.join("keys")),
     );
     assert_eq!(
         std::fs::read(&old_keys[0]).unwrap(),
@@ -282,4 +282,16 @@ fn a_wrong_code_against_a_store_is_still_counted_and_called_wrong() {
     assert!(!r.ok(), "{}", r.text);
     assert_has(&r.text, &["wrong", "1 recovery attempt is on record"]);
     assert!(new.0.join("rooms.db.recovery-fails").exists());
+}
+
+/// How many key files the directory holds (the `.gen` counter beside them is not a key, #2868).
+fn key_count(dir: &std::path::Path) -> usize {
+    key_paths(dir).len()
+}
+
+fn key_paths(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    files_under(dir)
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|x| x == "key"))
+        .collect()
 }

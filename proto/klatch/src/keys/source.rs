@@ -34,6 +34,11 @@ pub trait KeySource {
     fn delete(&self, name: &str) -> Result<(), Error>;
     /// A short name for this backend, for messages (`keychain`, `file`, ...).
     fn describe(&self) -> &'static str;
+    /// A directory of plain files kept beside the keys, where the store's generation is recorded (#2868); `None` for
+    /// a source that has no such directory (a worker's key bundle), where the check is left off.
+    fn counter_dir(&self) -> Option<&std::path::Path> {
+        None
+    }
     /// Remove a copy of the key `name` that an older install left in another keystore, after the key was replaced
     /// (rotated): the old key must not stay readable there (#2250). A source with no older keystore has nothing to
     /// remove, which is the default. Removing a copy that is not there is not an error.
@@ -109,6 +114,9 @@ impl FileFirst {
 }
 
 impl KeySource for FileFirst {
+    fn counter_dir(&self) -> Option<&std::path::Path> {
+        self.file.counter_dir()
+    }
     fn get(&self, name: &str) -> Result<Option<Key>, Error> {
         if let Some(key) = self.file.get(name)? {
             return Ok(Some(key));
@@ -159,6 +167,9 @@ impl WithOther {
 }
 
 impl KeySource for WithOther {
+    fn counter_dir(&self) -> Option<&std::path::Path> {
+        self.other.counter_dir()
+    }
     fn get(&self, name: &str) -> Result<Option<Key>, Error> {
         // a locked or failing primary is an error, never "missing", so the other is asked only after a plain miss
         match self.primary.get(name)? {
