@@ -4,7 +4,7 @@ use super::super::machine_checkpoint::{CheckpointWrite, StatusWrite};
 use super::super::{SqliteStore, be};
 use crate::domain::delivery::AttemptRow;
 use crate::domain::{HookRun, MemberAttrs, MemberInfo, Parked, Result};
-use crate::domain::{Message, SeatClaim, SeatOutcome, SeatRecord};
+use crate::domain::{Message, ReleaseOutcome, SeatClaim, SeatOutcome, SeatRecord, SpawnOutcome};
 use crate::store::MemberStore;
 use crate::store::NoteKind;
 use crate::store::{HookEvent, Seat};
@@ -75,6 +75,22 @@ impl MemberStore for SqliteStore {
 
     fn release_seat(&self, name: &str, session: &str, now: i64) -> Result<bool> {
         self.do_release_seat(name, session, now)
+    }
+
+    fn spawn_seat(&self, name: &str, parent: &str, now: i64) -> Result<SpawnOutcome> {
+        self.do_spawn_seat(name, parent, now)
+    }
+
+    fn release_dynamic_seat(&self, name: &str, parent: &str, now: i64) -> Result<ReleaseOutcome> {
+        self.do_release_dynamic_seat(name, parent, now)
+    }
+
+    fn release_children_of(&self, parent: &str, now: i64) -> Result<usize> {
+        self.do_release_children_of(parent, now)
+    }
+
+    fn take_seat_forwards(&self, parent: &str) -> Result<Vec<(String, i64)>> {
+        self.do_take_seat_forwards(parent)
     }
 
     fn note_session(&self, session_id: &str, member: &str, now: i64) -> Result<()> {

@@ -487,19 +487,24 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     if let (true, Some(name), Some(sid)) = (is_hook, typed.as_deref(), stdin_session.as_deref())
         && crate::domain::valid_name(name)
         && !super::seat::opted_out()
-        && super::seat::at_hook(
+        && super::seat::at_hook_as(
             store,
             name,
             sid,
             (call.session_end, starts_session(input.value.as_ref())),
-            now(),
+            (super::seat::asked_dynamic(), now()),
         )? == super::seat::SeatStep::EndOnly
     {
         return Ok(None);
     }
     let evidence = settle_name(evidence, store)?;
+    let principal = resolve_principal(&LocalIdentity, &evidence)?;
+    // a parent that ends releases the dynamic seats it left unreleased (#2771); the end of a session never fails
+    if call.session_end {
+        let _ = store.release_children_of(&principal.member, now());
+    }
     Ok(Some(Caller {
-        principal: resolve_principal(&LocalIdentity, &evidence)?,
+        principal,
         session,
         session_dir,
         stdin_session,

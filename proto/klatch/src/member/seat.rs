@@ -2,8 +2,8 @@
 //! The rule is `domain::seat`, the record is the store's; this decides only what the caller is told and whether it goes on.
 
 use crate::domain::{
-    ClaimMode, Error, RULE_CREDENTIAL, RULE_SUPERSEDED, SeatClaim, SeatOutcome, shown, valid_name,
-    valid_session_id,
+    ClaimMode, Error, KIND_DYNAMIC, RULE_CREDENTIAL, RULE_NOT_SPAWNED, RULE_RELEASED,
+    RULE_SUPERSEDED, SeatClaim, SeatOutcome, shown, valid_name, valid_session_id,
 };
 use crate::store::Store;
 use anyhow::Result;
@@ -16,13 +16,18 @@ pub(crate) enum SeatStep {
     EndOnly,
 }
 
+/// `KLATCH_SEAT=dynamic` is how a child session claims the seat its parent spawned for it (#2771).
+pub(crate) fn asked_dynamic() -> bool {
+    std::env::var("KLATCH_SEAT").is_ok_and(|v| v == KIND_DYNAMIC)
+}
+
 /// `KLATCH_SEAT=ephemeral` keeps a typed name a shared, session-long one, as before.
 pub(crate) fn opted_out() -> bool {
     std::env::var("KLATCH_SEAT").is_ok_and(|v| v == "ephemeral")
 }
 
 /// The refusal of a claim, with the words that say who has the seat and what to do.
-fn refusal(name: &str, rule: &'static str, holder: &str, age: i64) -> anyhow::Error {
+pub(super) fn refusal(name: &str, rule: &'static str, holder: &str, age: i64) -> anyhow::Error {
     let reason = match rule {
         RULE_SUPERSEDED => format!(
             "your seat {n} was taken over by session {h}; this session is now unseated: claim another seat, or take this one back with `klatch seat claim {n} --takeover`",
@@ -31,6 +36,14 @@ fn refusal(name: &str, rule: &'static str, holder: &str, age: i64) -> anyhow::Er
         ),
         RULE_CREDENTIAL => format!(
             "seat {n} can be taken over only by a session that presents its credential",
+            n = shown(name)
+        ),
+        RULE_RELEASED => format!(
+            "seat {n} was released by its parent; this session is unseated",
+            n = shown(name)
+        ),
+        RULE_NOT_SPAWNED => format!(
+            "seat {n}: KLATCH_SEAT=dynamic goes only with a name its parent spawned (`klatch seat spawn`), and a spawned name is claimed only with KLATCH_SEAT=dynamic",
             n = shown(name)
         ),
         _ => format!(
@@ -58,12 +71,25 @@ fn bad_session() -> anyhow::Error {
 
 /// A hook of `session` that typed the name `name`: claim the seat on the first one, keep the lease on the next ones,
 /// (`announce`: at a session start, say so once) refuse a session that lost it, and end only the record at the SessionEnd of a session that does not hold it.
+#[cfg(test)]
 pub(crate) fn at_hook(
     store: &dyn Store,
     name: &str,
     session: &str,
-    (session_end, announce): (bool, bool),
+    flags: (bool, bool),
     now: i64,
+) -> Result<SeatStep> {
+    at_hook_as(store, name, session, flags, (false, now))
+}
+
+/// `at_hook`, saying whether the caller asked for a dynamic seat (`KLATCH_SEAT=dynamic`): a spawned name is claimed
+/// only by a session that asks, and a session that asks claims only a name its parent spawned.
+pub(crate) fn at_hook_as(
+    store: &dyn Store,
+    name: &str,
+    session: &str,
+    (session_end, announce): (bool, bool),
+    (dynamic, now): (bool, i64),
 ) -> Result<SeatStep> {
     if !valid_session_id(session) {
         return Err(bad_session());
@@ -79,6 +105,12 @@ pub(crate) fn at_hook(
             SeatStep::EndOnly
         });
     }
+    let spawned = store
+        .seat_record(name)?
+        .is_some_and(|seat| seat.kind == KIND_DYNAMIC);
+    if spawned != dynamic {
+        return Err(refusal(name, RULE_NOT_SPAWNED, "", 0));
+    }
     let was_here = store.member_of_session(session)?.as_deref() == Some(name);
     let claim = SeatClaim {
         name,
@@ -88,7 +120,7 @@ pub(crate) fn at_hook(
         was_here,
     };
     match store.claim_seat(&claim, now)? {
-        SeatOutcome::Created { .. } if announce => {
+        SeatOutcome::Created { .. } if announce && !dynamic => {
             eprintln!(
                 "klatch: {} is now a persistent seat; two sessions can no longer share it silently (KLATCH_SEAT=ephemeral keeps the old behaviour)",
                 shown(name)

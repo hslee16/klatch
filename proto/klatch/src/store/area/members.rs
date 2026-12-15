@@ -2,7 +2,9 @@
 
 use crate::domain::delivery::AttemptRow;
 use crate::domain::{HookRun, MachineCheckpoint, MemberAttrs, MemberInfo, Parked, Result, Trail};
-use crate::domain::{Message, SeatClaim, SeatOutcome, SeatRecord};
+use crate::domain::{
+    Message, RULE_NOT_SPAWNED, ReleaseOutcome, SeatClaim, SeatOutcome, SeatRecord, SpawnOutcome,
+};
 use crate::store::{HookEvent, Seat};
 
 /// The notes the hook prints once per change (#1417).
@@ -41,6 +43,35 @@ pub trait MemberStore {
     /// leaves one audit row. The seat stays, unheld.
     fn release_seat(&self, _name: &str, _session: &str, _now: i64) -> Result<bool> {
         Ok(false)
+    }
+
+    /// Spawn a dynamic seat named `name` for `parent` (#2771): a seat nobody holds yet, which a child session claims with
+    /// `KLATCH_SEAT=dynamic` and the name. Refused (and audited) when the name is taken or `parent` holds the cap of
+    /// unreleased children. The default keeps no seats.
+    fn spawn_seat(&self, _name: &str, _parent: &str, _now: i64) -> Result<SpawnOutcome> {
+        Ok(SpawnOutcome::Refused(RULE_NOT_SPAWNED))
+    }
+
+    /// `parent` releases its dynamic seat `name`: the holder is cleared, the child's claims are released, the seat is
+    /// closed to every later claim, and the count of the child's unread messages is kept for `take_seat_forwards`.
+    fn release_dynamic_seat(
+        &self,
+        _name: &str,
+        _parent: &str,
+        _now: i64,
+    ) -> Result<ReleaseOutcome> {
+        Ok(ReleaseOutcome::Refused(RULE_NOT_SPAWNED))
+    }
+
+    /// The parent ended: release every unreleased dynamic seat it spawned, as `release_dynamic_seat` does but with
+    /// nothing forwarded (nobody is left to tell). The number released.
+    fn release_children_of(&self, _parent: &str, _now: i64) -> Result<usize> {
+        Ok(0)
+    }
+
+    /// The seats `parent` released that left unread mail, each name with its count, once: the answer clears them.
+    fn take_seat_forwards(&self, _parent: &str) -> Result<Vec<(String, i64)>> {
+        Ok(Vec::new())
     }
 
     /// Write one attempt row (#2769) unless that rung of that message and recipient already has one: `true` when it was

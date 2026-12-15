@@ -24,6 +24,10 @@ pub struct SeatRecord {
     pub created: i64,
     /// When the holder was last heard from.
     pub seen: i64,
+    /// The member that spawned a dynamic seat (empty for any other kind).
+    pub parent: String,
+    /// When the parent released a dynamic seat (0 while it is not released).
+    pub released: i64,
 }
 
 /// The seat a member name is, as `who` and the board show it (#2771): display only, never read by a rule.
@@ -122,15 +126,19 @@ pub fn settle(seat: Option<&SeatRecord>, claim: &SeatClaim, now: i64) -> SeatOut
     let Some(seat) = seat else {
         return SeatOutcome::Created { epoch: 1 };
     };
-    // an unheld seat has an empty holder, which no session id may equal (#2857)
-    if !seat.holder.is_empty() && seat.holder == claim.session {
-        return SeatOutcome::Held { epoch: seat.epoch };
-    }
     let refused = |rule| SeatOutcome::Refused {
         rule,
         holder: seat.holder.clone(),
         seen_ago: (now - seat.seen).max(0),
     };
+    // a dynamic seat its parent released is closed to every claim, its old holder's too (#2771)
+    if seat.kind == crate::domain::KIND_DYNAMIC && seat.released > 0 {
+        return refused(crate::domain::RULE_RELEASED);
+    }
+    // an unheld seat has an empty holder, which no session id may equal (#2857)
+    if !seat.holder.is_empty() && seat.holder == claim.session {
+        return SeatOutcome::Held { epoch: seat.epoch };
+    }
     if seat.takeover_policy == POLICY_CREDENTIAL && !claim.proves_credential {
         return refused(RULE_CREDENTIAL);
     }
@@ -160,6 +168,8 @@ mod tests {
             takeover_policy: policy.into(),
             created: 0,
             seen,
+            parent: String::new(),
+            released: 0,
         }
     }
 
@@ -276,6 +286,32 @@ mod tests {
                 rule: RULE_CREDENTIAL,
                 ..
             }
+        ));
+    }
+
+    #[test]
+    fn a_dynamic_seat_the_parent_released_refuses_every_claim_even_its_old_holder_and_a_takeover() {
+        let mut s = seat("", 0, POLICY_SAME_USER);
+        s.kind = crate::domain::KIND_DYNAMIC.into();
+        s.released = 50;
+        for mode in [
+            ClaimMode::Implicit,
+            ClaimMode::Explicit,
+            ClaimMode::Takeover,
+        ] {
+            assert!(matches!(
+                settle(Some(&s), &claim("s1", mode, true), 60),
+                SeatOutcome::Refused {
+                    rule: crate::domain::RULE_RELEASED,
+                    ..
+                }
+            ));
+        }
+        // an unreleased dynamic seat is claimed like an unheld one
+        s.released = 0;
+        assert!(matches!(
+            settle(Some(&s), &claim("s1", ClaimMode::Implicit, false), 60),
+            SeatOutcome::Taken { epoch: 4, .. }
         ));
     }
 

@@ -50,7 +50,7 @@ and a binary speaks only that one; how long a binary keeps speaking an older pro
 
 ## 3. The store schema version
 
-Store schema version: 54
+Store schema version: 55
 
 The version of the SQLite database layout. A store is migrated forward the first time a newer binary opens it, and
 **an upgrade is one way**: an older binary refuses a store written by a newer schema with a message that says so, and

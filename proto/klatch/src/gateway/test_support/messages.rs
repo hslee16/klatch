@@ -101,6 +101,32 @@ impl MemberStore for SpyStore {
         self.inner.release_seat(name, session, now)
     }
 
+    fn spawn_seat(
+        &self,
+        name: &str,
+        parent: &str,
+        now: i64,
+    ) -> Result<crate::domain::SpawnOutcome> {
+        self.inner.spawn_seat(name, parent, now)
+    }
+
+    fn release_dynamic_seat(
+        &self,
+        name: &str,
+        parent: &str,
+        now: i64,
+    ) -> Result<crate::domain::ReleaseOutcome> {
+        self.inner.release_dynamic_seat(name, parent, now)
+    }
+
+    fn release_children_of(&self, parent: &str, now: i64) -> Result<usize> {
+        self.inner.release_children_of(parent, now)
+    }
+
+    fn take_seat_forwards(&self, parent: &str) -> Result<Vec<(String, i64)>> {
+        self.inner.take_seat_forwards(parent)
+    }
+
     fn record_attempt(&self, row: &crate::domain::delivery::AttemptRow) -> Result<bool> {
         self.inner.record_attempt(row)
     }

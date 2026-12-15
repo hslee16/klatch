@@ -135,6 +135,23 @@ enum SeatCmd {
         #[arg(long)]
         session: Option<String>,
     },
+    /// Spawn a dynamic seat for a child session (#2771): you name it, at most 8 unreleased at a time. The child claims it
+    /// with KLATCH_SEAT=dynamic and KLATCH_NAME set to the name; you release it with `seat release`, and it is released
+    /// for you when your own session ends
+    Spawn {
+        /// The seat name (1 to 40 characters of letters, digits, '.', '_' or '-'); a spawned name is used once
+        #[arg(long)]
+        name: String,
+        /// The kind of seat to spawn: only `dynamic`
+        #[arg(long)]
+        kind: String,
+    },
+    /// Release a dynamic seat you spawned: its holder is cleared, its claims are released, no session claims it again,
+    /// and you are told once at your next hook how many messages it had not read
+    Release {
+        /// The seat name
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -456,6 +473,12 @@ fn seat_line(e: &anyhow::Error) -> Option<&'static str> {
         klatch::domain::RULE_CREDENTIAL => Some(
             "[klatch] seat-credential: this seat can be taken over only by a session that presents its credential",
         ),
+        klatch::domain::RULE_RELEASED => Some(
+            "[klatch] seat-released: the parent released this dynamic seat, so this session is unseated and does not post as it",
+        ),
+        klatch::domain::RULE_NOT_SPAWNED => Some(
+            "[klatch] seat-not-spawned: KLATCH_SEAT=dynamic goes only with a name its parent spawned (`klatch seat spawn`), and a spawned name is claimed only with KLATCH_SEAT=dynamic",
+        ),
         _ => None,
     }
 }
@@ -645,14 +668,19 @@ fn run_cli(cli: Cli) -> Result<()> {
             yes,
         }),
         Cmd::Sessions { all } => run_sessions(all),
-        Cmd::Seat {
-            cmd:
-                SeatCmd::Claim {
-                    name,
-                    takeover,
-                    session,
-                },
-        } => klatch::member::seat::run_claim(&name, takeover, session),
+        Cmd::Seat { cmd } => match cmd {
+            SeatCmd::Claim {
+                name,
+                takeover,
+                session,
+            } => klatch::member::seat::run_claim(&name, takeover, session),
+            SeatCmd::Spawn { name, kind } => {
+                klatch::member::seat_dynamic::run_spawn(&cli.who.who(), &name, &kind)
+            }
+            SeatCmd::Release { name } => {
+                klatch::member::seat_dynamic::run_release(&cli.who.who(), &name)
+            }
+        },
         Cmd::Doctor => run_doctor(),
         Cmd::EnsureReceivers {
             cmd:

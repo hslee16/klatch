@@ -24,6 +24,7 @@ mod hook_input;
 mod identity;
 mod scope;
 pub mod seat;
+pub mod seat_dynamic;
 
 pub use codex_harness::codex_harness;
 pub use hook_input::Unreadable;

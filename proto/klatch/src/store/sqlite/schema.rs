@@ -65,7 +65,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE TABLE ask_route_events(room TEXT NOT NULL, seq INTEGER NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL, PRIMARY KEY(room,seq,outcome));
  CREATE INDEX ask_route_events_ts ON ask_route_events(ts);
  CREATE TABLE claim_lapses(room TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, expires INTEGER NOT NULL, since INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,path,owner));
- CREATE TABLE seats(name TEXT PRIMARY KEY, kind TEXT NOT NULL, holder_session TEXT NOT NULL DEFAULT '', epoch INTEGER NOT NULL DEFAULT 1, takeover_policy TEXT NOT NULL DEFAULT 'same-user', parent TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, released INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE seats(name TEXT PRIMARY KEY, kind TEXT NOT NULL, holder_session TEXT NOT NULL DEFAULT '', epoch INTEGER NOT NULL DEFAULT 1, takeover_policy TEXT NOT NULL DEFAULT 'same-user', parent TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, released INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, forward INTEGER NOT NULL DEFAULT -1);
  CREATE TABLE delivery_attempts(room TEXT NOT NULL, seq INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, outcome TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,seq,recipient,attempt));
  CREATE TABLE store_generation(id INTEGER PRIMARY KEY CHECK(id=1), gen INTEGER NOT NULL);";
 
@@ -534,6 +534,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v51,
     migrate_v52,
     migrate_v53,
+    migrate_v54,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -758,6 +759,17 @@ pub(super) fn migrate_v53(conn: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS store_generation(id INTEGER PRIMARY KEY CHECK(id=1), gen INTEGER NOT NULL);",
     )
     .map_err(be)
+}
+
+/// Version 54 to 55: `seats.forward` (#2771), the count of unread messages a released dynamic seat left, which its
+/// parent is told once as a content-free line (-1: nothing to tell). Additive: every seat that exists reads -1, so no
+/// row changes meaning. Idempotent: the column is added once.
+pub(super) fn migrate_v54(conn: &Connection) -> Result<()> {
+    if !has_column(conn, "seats", "forward")? {
+        conn.execute_batch("ALTER TABLE seats ADD COLUMN forward INTEGER NOT NULL DEFAULT -1;")
+            .map_err(be)?;
+    }
+    Ok(())
 }
 
 /// Bring a database that is at `version` up to the current schema, one step at a time.
