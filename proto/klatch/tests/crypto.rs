@@ -426,7 +426,7 @@ fn a_pinned_key_bundle_reads_to_the_pinned_fields_and_writes_back_to_the_same_by
         HEXLOWER.encode(&b.token.hash()),
         "1980803f12a92800e0b518de617db18c4f8eb5b0e5ca1fb0897ef266cbcc0ce5"
     );
-    assert!(b.store_key == counting_key());
+    assert!(b.store_key == Some(counting_key()));
     assert_eq!(b.label_keys.len(), 1);
     assert_eq!(b.label_keys[0].0, "private");
     let rev: Vec<u8> = (0..KEY_LEN as u8).rev().collect();
@@ -449,7 +449,7 @@ fn a_key_bundle_reads_back_what_was_written(tc: TestCase) {
     let bundle = Bundle {
         member: "m.1_x-2".into(),
         token,
-        store_key: key_of(&store_raw),
+        store_key: Some(key_of(&store_raw)),
         label_keys: vec![("secret".into(), key_of(&label_raw))],
     };
     let path = dir.join("b");
