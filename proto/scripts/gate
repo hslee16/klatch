@@ -244,11 +244,14 @@ check() {
 # The cheap release checks come from release/cheap-checks.list, the list CI runs too (#2185), each through the watchdog above.
 # A line is a command and its arguments, split on spaces on purpose.
 cheap_release_checks() {
-  local line
+  local line cmds
+  # an unreadable or empty list is a failure, not a step that runs nothing (#2889)
+  cmds="$(release/run-cheap-checks.sh --list)" || { echo "gate: release/run-cheap-checks.sh --list failed" >&2; return 1; }
+  [ -n "$cmds" ] || { echo "gate: release/run-cheap-checks.sh --list printed no checks" >&2; return 1; }
   while IFS= read -r line; do
     # shellcheck disable=SC2086
     check $line || return 1
-  done < <(release/run-cheap-checks.sh --list)
+  done <<< "$cmds"
 }
 repo_checks() {
   cargo build -p klatch --locked --manifest-path "$proto/Cargo.toml" > /dev/null 2>&1 || true

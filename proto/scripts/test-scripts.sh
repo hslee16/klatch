@@ -288,6 +288,21 @@ env PATH="$shim:$PATH" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="" GIT_CEILING_DIRECTORIES
 rc=$?
 if [ "$rc" -eq 2 ] && grep -q "GATE_CHECK_TIMEOUT_SECS must be a whole number" "$work/out" && [ ! -s "$FAKE_LOG" ]; then ok "a GATE_CHECK_TIMEOUT_SECS that is not a number is refused before anything runs (#2169)"; else bad "bad timeout value rc=$rc: $(cat "$work/out")"; fi
 
+# ---- a missing or empty cheap checks list fails the gate step instead of running nothing (#2889)
+for kind in missing empty; do
+  v="$work/vac-$kind"; mkdir -p "$v/proto/scripts" "$v/release"; cp "$gate" "$here/lowload.sh" "$v/proto/scripts/"
+  printf '#!/bin/sh\nexit 0\n' > "$v/proto/scripts/shuttle"
+  cp "$here/../../release/run-test-clock.sh" "$here/../../release/test-clock.list" "$v/release/"
+  # a runner that prints nothing and exits 0, like the old one on an empty list; the missing case lets the real one fail
+  want="printed no checks"; [ "$kind" = missing ] && want="--list failed"
+  if [ "$kind" = empty ]; then printf '#!/bin/sh\nexit 0\n' > "$v/release/run-cheap-checks.sh"; else printf '#!/bin/sh\necho "no such list" >&2\nexit 2\n' > "$v/release/run-cheap-checks.sh"; fi
+  chmod +x "$v/proto/scripts/shuttle" "$v"/release/*.sh
+  FAKE_LOG="$work/log"; : > "$FAKE_LOG"
+  env PATH="$shim:$PATH" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="" GIT_CEILING_DIRECTORIES="$work" "$v/proto/scripts/gate" > "$work/out" 2>&1
+  rc=$?
+  if [ "$rc" -ne 0 ] && grep -q "FAILED at step 11: release and shell checks" "$work/out" && ! grep -q "GATE PASSED" "$work/out" && grep -qF -- "$want" "$work/out"; then ok "a $kind cheap checks list fails step 11 (#2889)"; else bad "$kind list rc=$rc: $(tail -n 20 "$work/out")"; fi
+done
+
 # ---- the pre-push hook installer, in a throwaway repository -------------------------------------------------------
 t="$work/repo"; mkdir -p "$t/proto/scripts"; git -C "$t" init -q
 cp "$here/gate" "$here/install-git-hook" "$t/proto/scripts/"

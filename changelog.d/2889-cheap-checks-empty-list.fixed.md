@@ -1,0 +1,1 @@
+- `release/run-cheap-checks.sh` now fails (exit 2, with a message) when the cheap checks list is missing, unreadable or names no checks, instead of printing "all 0 passed" and exiting 0; the gate's release and shell checks step fails when `--list` fails or prints nothing, instead of running no check and passing (#2889).
