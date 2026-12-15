@@ -1,0 +1,1 @@
+- `proto/scripts/kani` now exits 2 when it finds no harness, and warns on stderr when neither `timeout` nor `gtimeout` exists (no per-harness limit); `proto/scripts/shuttle smoke` exits 2 when no test ran instead of passing on "running 0 tests" (#2895).
