@@ -43,9 +43,15 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             to,
             dm,
             topic,
-        } => {
-            super::questions::question(ctx, args, (to.as_deref(), dm.as_deref()), topic.as_deref())?
-        }
+            refs,
+            ref_labels,
+            ref_snippet_files,
+        } => super::questions::question(
+            ctx,
+            args,
+            (to.as_deref(), dm.as_deref(), topic.as_deref()),
+            (&refs, &ref_labels, &ref_snippet_files),
+        )?,
         MessagingCmd::Answer { room, number, text } => {
             let room = resolve_answer_room(ctx.me, &room)?;
             answer(ctx, &room, number, &text)?
@@ -581,17 +587,4 @@ pub(super) fn invite(ctx: &Ctx, (member, room): (&str, &str), via: &str) -> Resu
 }
 
 #[cfg(test)]
-mod hint_tests {
-    use super::*;
-
-    #[test]
-    fn a_discovered_name_is_followed_by_the_exact_variable_to_use_next() {
-        let hint = join_hint("klatch-1b", true).unwrap();
-        assert!(hint.contains("KLATCH_NAME=klatch-1b") && hint.contains("--discover"));
-    }
-
-    #[test]
-    fn a_typed_name_needs_no_hint() {
-        assert_eq!(join_hint("alice", false), None);
-    }
-}
+mod hint_tests;

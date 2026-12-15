@@ -42,7 +42,12 @@ pub(super) fn render(board: &Board, now: Now, out: &mut String) {
         .iter()
         .map(|q| {
             let gone = q.to.as_ref().is_some_and(|t| board.ended.contains(t));
-            line(q, now.0, gone)
+            let mut text = line(q, now.0, gone);
+            for r in crate::domain::ref_lines(&q.refs, false) {
+                text.push_str("\n  ");
+                text.push_str(&r);
+            }
+            text
         })
         .collect();
     render_list(out, "questions:", &lines, "questions");
@@ -62,6 +67,7 @@ mod tests {
             to: to.map(str::to_string),
             topic: topic.map(str::to_string),
             promoted_to: None,
+            refs: Vec::new(),
         }
     }
 
@@ -91,6 +97,19 @@ mod tests {
             text.contains("  #3 ann unanswered 14m to bob topic db: which index 3?"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_question_shows_its_refs_under_its_line() {
+        let mut with = q(4, 990, None, None);
+        with.refs = vec![crate::domain::AskRef {
+            kind: "pr".into(),
+            value: "o/r#12".into(),
+            ..Default::default()
+        }];
+        let text = render_board(&board(vec![with]), 1000);
+        assert!(text.contains("#4 ann 10s: which index 4?\n"), "{text}");
+        assert!(text.contains("\n    ref pr o/r#12\n"), "{text}");
     }
 
     #[test]
