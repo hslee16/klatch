@@ -498,8 +498,9 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
         return Ok(None);
     }
     let evidence = settle_name(evidence, store)?;
+    let principal = unshadowed_principal(resolve_principal(&LocalIdentity, &evidence)?, store)?;
     Ok(Some(Caller {
-        principal: resolve_principal(&LocalIdentity, &evidence)?,
+        principal,
         session,
         session_dir,
         stdin_session,
@@ -508,6 +509,20 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
         claude_code,
         codex_session,
     }))
+}
+
+/// A typed name that a credentialed member holds is renamed, and the caller is told (#2854): the new name has none of
+/// that member's role, clearance or sealed-label keys. A name no credential holds comes back as it was.
+fn unshadowed_principal(principal: Principal, store: &SqliteStore) -> Result<Principal> {
+    let typed = principal.member.clone();
+    let principal = crate::gateway::unshadow(store, principal)?;
+    if principal.member != typed {
+        eprintln!(
+            "klatch: {}",
+            crate::gateway::shadow_notice(&typed, &principal.member)
+        );
+    }
+    Ok(principal)
 }
 
 /// A hook whose input could not be read and that nothing else names acts as nobody. At SessionEnd there is no one to
