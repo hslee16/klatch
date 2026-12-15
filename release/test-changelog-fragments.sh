@@ -28,6 +28,10 @@ fresh; printf -- '- a\001b\n' > "$work/t/changelog.d/ctl.fixed.md"; expect_msg "
 fresh; printf -- '- a\033[0mb\n' > "$work/t/changelog.d/esc.fixed.md"; expect_msg "an escape character" "contains a control character"
 fresh; printf -- '- a\r\n' > "$work/t/changelog.d/cr.fixed.md"; expect_msg "a carriage return" "contains a control character"
 fresh; printf -- '- tab\there caf\303\251\n' > "$work/t/changelog.d/ok.fixed.md"; expect_ok "a tab and UTF-8"
+fresh; write 'topic.[a-z]*.md' '- x\n'; expect_msg "a regex-shaped category" "BAD NAME"
+fresh; write 'other.added changed.md' '- x\n'; expect_msg "a category with a space" "BAD NAME"
+fresh; write good.fixed.md '- ok\n'; write 'topic.[a-z]*.md' '- x\n'
+if "$here/changelog-fragments.sh" collect "$work/t" > /dev/null 2>&1; then echo "FAIL  collect exited 0 with a skipped fragment" >&2; fails=1; else echo "  ok  collect fails on a fragment it would skip"; fi
 fresh; write 1-a.added.md '- First.\n'; write 2-b.fixed.md '- Second.\n'; write 3-c.added.md '- Third.\n'
 out="$("$here/changelog-fragments.sh" collect "$work/t")"
 if [ "$(grep -c '^### ' <<< "$out")" = 2 ] && grep -q '^### Added' <<< "$out" && grep -q '^### Fixed' <<< "$out" \

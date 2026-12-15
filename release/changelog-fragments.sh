@@ -12,6 +12,9 @@ categories="added changed deprecated removed fixed security"
 
 fragments() { find "$dir" -maxdepth 1 -type f -name '*.md' ! -name README.md | sort; }
 
+# Exact comparison against the list: the name is data, never a pattern (#2888).
+valid_category() { local c; for c in $categories; do [ "$c" = "$1" ] && return 0; done; return 1; }
+
 # Byte-level counts through tr, which is identical on BSD and GNU (grep treats NUL and binary input differently per platform).
 # nul_bytes: bytes in the file minus bytes left after deleting NUL. ctl_bytes: bytes other than tab, newline, printable ASCII and
 # high bytes (UTF-8), counted in the C locale so the ranges are bytes.
@@ -24,7 +27,7 @@ check() {
     [ -n "$f" ] || continue
     base="$(basename "$f" .md)"
     cat="${base##*.}"
-    if [ "$cat" = "$base" ] || ! grep -qw -- "$cat" <<< "$categories"; then
+    if [ "$cat" = "$base" ] || ! valid_category "$cat"; then
       echo "BAD NAME  $f: expected <topic>.<category>.md with a category of: $categories" >&2; fail=1
     fi
     if [ ! -s "$f" ]; then echo "EMPTY     $f" >&2; fail=1; fi
@@ -37,14 +40,19 @@ check() {
 }
 
 collect() {
-  local cat f files
+  local cat f files total=0 printed=0
+  total="$(fragments | wc -l | tr -d ' ')"
   for cat in $categories; do
     files="$(fragments | grep "\\.$cat\\.md\$" || true)"
     [ -n "$files" ] || continue
+    printed=$((printed + $(wc -l <<< "$files" | tr -d ' ')))
     printf '### %s\n\n' "$(tr '[:lower:]' '[:upper:]' <<< "${cat:0:1}")${cat:1}"
     while IFS= read -r f; do cat "$f"; done <<< "$files"
     echo
   done
+  if [ "$printed" -ne "$total" ]; then
+    echo "collect: $((total - printed)) fragment(s) not in any category would have been dropped" >&2; return 1
+  fi
 }
 
 case "$mode" in
