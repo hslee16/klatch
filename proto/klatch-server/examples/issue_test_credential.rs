@@ -10,37 +10,50 @@
 
 use std::path::{Path, PathBuf};
 
-/// Resolve symlinks (macOS /tmp is /private/tmp) through the nearest ancestor that exists.
-fn canon(p: &Path) -> PathBuf {
-    if let Ok(c) = p.canonicalize() {
-        return c;
+/// Resolve a path the way the OS will when the helper opens it: symlinks first, then the components that do not exist
+/// yet. The longest prefix that exists (a symlink counts as existing, so a dangling one is found) is canonicalized with
+/// the raw `..` still in it, which the OS applies after following a symlink. A `..` in the part that does not exist
+/// yet cannot be resolved without guessing, so it, and any prefix that cannot be canonicalized, gives `None`.
+fn resolve(p: &Path) -> Option<PathBuf> {
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().ok()?.join(p)
+    };
+    let comps: Vec<_> = abs.components().collect();
+    let mut prefix = PathBuf::new();
+    let mut known = 0;
+    for (i, c) in comps.iter().enumerate() {
+        prefix.push(c);
+        if std::fs::symlink_metadata(&prefix).is_err() {
+            break;
+        }
+        known = i + 1;
     }
-    match (p.parent(), p.file_name()) {
-        (Some(parent), Some(name)) => canon(parent).join(name),
-        _ => p.to_path_buf(),
-    }
-}
-
-/// `..` must not climb out: resolve it lexically when the path does not exist yet.
-fn lexical(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in p.components() {
+    let mut out = comps[..known]
+        .iter()
+        .collect::<PathBuf>()
+        .canonicalize()
+        .ok()?;
+    for c in &comps[known..] {
         match c {
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
+            std::path::Component::ParentDir => return None,
             std::path::Component::CurDir => {}
             other => out.push(other),
         }
     }
-    out
+    Some(out)
 }
 
 /// Why this store is not a throwaway one, or `None` when it is.
 fn refuse(home: &Path, key_dir: &Path, temp_roots: &[PathBuf]) -> Option<String> {
-    let home = canon(&lexical(home));
-    let key_dir = canon(&lexical(key_dir));
-    let roots: Vec<PathBuf> = temp_roots.iter().map(|r| canon(r)).collect();
+    let (Some(home), Some(key_dir)) = (resolve(home), resolve(key_dir)) else {
+        return Some(
+            "the home or key directory cannot be resolved (a `..` after a path that does not exist, or a broken link)"
+                .to_string(),
+        );
+    };
+    let roots: Vec<PathBuf> = temp_roots.iter().filter_map(|r| resolve(r)).collect();
     if !roots.iter().any(|r| home.starts_with(r) && home != *r) {
         return Some(format!(
             "{} is not a directory under a temp directory: this helper only works in a throwaway store",
@@ -181,5 +194,39 @@ mod tests {
             )
             .is_some()
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dotdot_after_a_symlink_that_leaves_the_temp_directory_is_refused() {
+        let base = std::env::temp_dir().join(format!("klatch-2885-{}", std::process::id()));
+        let outside = base.join("outside");
+        let root = base.join("root");
+        std::fs::create_dir_all(outside.join("t")).unwrap();
+        std::fs::create_dir_all(root.join("t")).unwrap();
+        std::os::unix::fs::symlink(outside.join("t"), root.join("link")).unwrap();
+        let roots = vec![root.clone()];
+        // the OS resolves root/link/../x to outside/x, not root/x
+        let home = root.join("link/../x");
+        assert!(refuse(&home, &home.join("keys"), &roots).is_some());
+        // a symlink that stays inside the root is fine
+        std::os::unix::fs::symlink(root.join("t"), root.join("inner")).unwrap();
+        let ok = root.join("inner/h");
+        assert_eq!(refuse(&ok, &ok.join("keys"), &roots), None);
+        // a dangling symlink is refused
+        std::os::unix::fs::symlink(base.join("gone"), root.join("dangle")).unwrap();
+        let d = root.join("dangle/h");
+        assert!(refuse(&d, &d.join("keys"), &roots).is_some());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_normal_path_inside_the_temp_root_is_accepted() {
+        let base = std::env::temp_dir().join(format!("klatch-2885-ok-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let home = base.join("new/h");
+        let roots = vec![std::env::temp_dir()];
+        assert_eq!(refuse(&home, &home.join("keys"), &roots), None);
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }
