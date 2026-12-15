@@ -190,7 +190,10 @@ impl KeySource for WithOther {
 
 /// Make a new key named `name`, store it, and return it with its recovery code. Replaces an existing key: rotate
 /// by calling this and then re-encrypting under the new key.
-pub fn create(source: &dyn KeySource, name: &str) -> Result<(Key, String), Error> {
+pub fn create(
+    source: &dyn KeySource,
+    name: &str,
+) -> Result<(Key, zeroize::Zeroizing<String>), Error> {
     let key = Key::generate().map_err(|e| Error::Store(format!("no random source: {e}")))?;
     source.put(name, &key)?;
     let code = recovery_code(&key);
@@ -199,7 +202,10 @@ pub fn create(source: &dyn KeySource, name: &str) -> Result<(Key, String), Error
 
 /// The key named `name`; if there is none, make one. The recovery code is returned only when a key was made, so a
 /// caller can show it exactly once.
-pub fn open_or_create(source: &dyn KeySource, name: &str) -> Result<(Key, Option<String>), Error> {
+pub fn open_or_create(
+    source: &dyn KeySource,
+    name: &str,
+) -> Result<(Key, Option<zeroize::Zeroizing<String>>), Error> {
     match source.get(name)? {
         Some(key) => Ok((key, None)),
         None => create(source, name).map(|(k, c)| (k, Some(c))),

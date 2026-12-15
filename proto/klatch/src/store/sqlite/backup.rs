@@ -82,11 +82,15 @@ fn already_exists(out: &Path) -> Error {
 
 /// Create `path` empty with mode 0600, failing when it exists.
 fn create_private(path: &Path) -> Result<()> {
+    create_private_file(path).map_err(|e| Error::Backend(format!("creating the backup file: {e}")))
+}
+
+/// Create `path` empty, new, and 0600 before SQLite sees it: SQLite would create it with the umask mode (#2858). An
+/// empty file is a fresh database to SQLite, so `ATTACH` on it works as on a missing name.
+pub(crate) fn create_private_file(path: &Path) -> std::io::Result<()> {
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    opts.open(path)
-        .map(|_| ())
-        .map_err(|e| Error::Backend(format!("creating the backup file: {e}")))
+    opts.open(path).map(|_| ())
 }

@@ -8,7 +8,7 @@ mod api;
 mod archive;
 mod archive_keys;
 mod asks;
-mod backup;
+pub(crate) mod backup;
 mod bounded_audit;
 mod claim_chain;
 mod claim_events;

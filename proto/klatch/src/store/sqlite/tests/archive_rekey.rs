@@ -136,3 +136,21 @@ fn a_missing_archive_directory_has_nothing_to_rekey() {
     let (old, new) = (crate::store::insecure_test_key(), other_key());
     assert_eq!(rekey_archives(&dir, &old, &new).unwrap(), 0);
 }
+
+fn mode_of(p: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+}
+
+/// #2858 R12: the partial file is made 0600 before SQLite sees it, so neither a new archive nor a rekeyed one is ever
+/// group or world readable, whatever the umask (a hard link or rename keeps the partial's mode).
+#[test]
+fn archive_and_rekeyed_archive_are_0600_not_the_umask_mode() {
+    let dir = archive_dir("mode");
+    let out = one_archive(&dir, "a.db");
+    assert_eq!(mode_of(&out), 0o600, "new archive");
+    let old = crate::store::insecure_test_key();
+    let new = other_key();
+    rekey_archives_in(&out, &old, &new).unwrap();
+    assert_eq!(mode_of(&out), 0o600, "rekeyed archive");
+}

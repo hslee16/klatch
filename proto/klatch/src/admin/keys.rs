@@ -104,11 +104,11 @@ fn key_act(ctx: &KeyCtx, act: KeyAct) -> Result<()> {
 fn recovery(ctx: &KeyCtx) -> Result<()> {
     let key = ctx.key_or("this store has no key yet; run any klatch command to make one")?;
     ctx.note("recovery-show", "")?;
-    println!("{}", klatch::keys::recovery_code(&key));
+    println!("{}", *klatch::keys::recovery_code(&key));
     let gateway = ctx.gateway()?;
     for label in gateway.sealed_labels()? {
         if let Some(k) = custody::label_key(ctx.db, &label)? {
-            println!("label {label}: {}", klatch::keys::recovery_code(&k));
+            println!("label {label}: {}", *klatch::keys::recovery_code(&k));
         }
     }
     println!(
@@ -284,7 +284,7 @@ fn rotate_key(ctx: &KeyCtx) -> Result<()> {
     println!(
         "the store is now encrypted under a new key. The old key and the old recovery code no longer work."
     );
-    println!("New recovery code: {}", klatch::keys::recovery_code(&key));
+    println!("New recovery code: {}", *klatch::keys::recovery_code(&key));
     println!(
         "The archive files were moved to the new key too. Backups made by `klatch admin backup` keep the key they were made under and open only with it."
     );
@@ -301,7 +301,7 @@ fn rotate_label_key(ctx: &KeyCtx, label: &str) -> Result<()> {
     );
     println!(
         "New recovery code for label {label}: {}",
-        klatch::keys::recovery_code(&key)
+        *klatch::keys::recovery_code(&key)
     );
     println!(
         "Every message of the label in the store and in the archive files was moved. Workers launched with the old key hold a dead one: relaunch workers that hold this label."

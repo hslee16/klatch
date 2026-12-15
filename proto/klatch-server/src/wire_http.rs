@@ -201,9 +201,14 @@ pub(crate) fn reply_bytes(stream: &mut Stream, bytes: &[u8]) {
     let _ = stream.write_all(bytes);
     let _ = stream.flush();
     let _ = stream.shutdown(std::net::Shutdown::Write);
-    let until = Instant::now() + Duration::from_secs(1);
+    // a caller that did not prove who it is gets a short drain, so it cannot hold a session slot for long (#2858)
+    let (window, mut left) = if bytes.starts_with(b"HTTP/1.1 401") {
+        (Duration::from_millis(100), 64 * 1024usize)
+    } else {
+        (Duration::from_secs(1), 4 * 1024 * 1024usize)
+    };
+    let until = Instant::now() + window;
     let mut sink = [0u8; 8192];
-    let mut left = 4 * 1024 * 1024usize;
     while left > 0 && Instant::now() < until {
         let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
         match stream.read(&mut sink) {

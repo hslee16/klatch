@@ -27,7 +27,11 @@ impl std::fmt::Display for RecoveryError {
 impl std::error::Error for RecoveryError {}
 
 fn check(key: &[u8]) -> [u8; 2] {
-    let d = Sha256::digest([b"klatch recovery v1".as_slice(), key].concat());
+    // fed in two updates: no concatenated copy of the key in a plain Vec (#2858)
+    let d = Sha256::new()
+        .chain_update(b"klatch recovery v1")
+        .chain_update(key)
+        .finalize();
     [d[0], d[1]]
 }
 
@@ -62,15 +66,17 @@ pub(crate) fn unframe_with(
 }
 
 /// The recovery code of `key`: `KLATCH-XXXX-XXXX-...`.
-pub fn recovery_code(key: &Key) -> String {
+pub fn recovery_code(key: &Key) -> Zeroizing<String> {
     let bytes = Zeroizing::new(frame_with(key.expose(), check));
     let text = Zeroizing::new(BASE32_NOPAD.encode(&*bytes));
-    let groups: Vec<&str> = text
-        .as_bytes()
-        .chunks(4)
-        .map(|c| std::str::from_utf8(c).unwrap_or(""))
-        .collect();
-    format!("{PREFIX}-{}", groups.join("-"))
+    // built with room for the whole code so it never grows (growing leaves the old copy behind)
+    let mut out = Zeroizing::new(String::with_capacity(PREFIX.len() + text.len() * 5 / 4 + 2));
+    out.push_str(PREFIX);
+    for c in text.as_bytes().chunks(4) {
+        out.push('-');
+        out.push_str(std::str::from_utf8(c).unwrap_or(""));
+    }
+    out
 }
 
 /// The key a recovery code stands for. Case, spaces and dashes are ignored.
@@ -98,6 +104,17 @@ pub fn restore(code: &str) -> Result<Key, RecoveryError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2858 R11: the code is the key in text, so it comes back as a wiped buffer, and `check` agrees with the
+    /// one-shot hash it replaced (no plain concatenated copy of the key).
+    #[test]
+    fn the_code_is_a_wiped_buffer_and_check_matches_the_concat_hash() {
+        let key = Key::from_slice(&[9u8; KEY_LEN]).unwrap();
+        let code: Zeroizing<String> = recovery_code(&key);
+        assert!(code.starts_with("KLATCH-"));
+        let d = Sha256::digest([b"klatch recovery v1".as_slice(), &[9u8; KEY_LEN]].concat());
+        assert_eq!(check(&[9u8; KEY_LEN]), [d[0], d[1]]);
+    }
 
     #[test]
     fn the_framing_is_the_key_then_the_first_two_bytes_of_its_hash_and_refuses_the_wrong_length() {
@@ -128,13 +145,13 @@ mod tests {
     #[test]
     fn a_code_is_grouped_and_prefixed_and_carries_no_lowercase() {
         let code = recovery_code(&Key::from_bytes([1; KEY_LEN]));
-        assert!(code.starts_with("KLATCH-"), "{code}");
+        assert!(code.starts_with("KLATCH-"), "{}", *code);
         assert!(
             code.split('-')
                 .skip(1)
                 .all(|g| g.len() <= 4 && !g.is_empty())
         );
-        assert_eq!(code, code.to_ascii_uppercase());
+        assert_eq!(*code, code.to_ascii_uppercase());
     }
 
     #[test]
@@ -155,7 +172,7 @@ mod tests {
             .map(|(i, _)| i)
             .skip(6)
         {
-            let mut bytes = code.clone().into_bytes();
+            let mut bytes = (*code).clone().into_bytes();
             bytes[i] = if bytes[i] == b'A' { b'B' } else { b'A' };
             let bad = String::from_utf8(bytes).unwrap();
             assert!(restore(&bad).is_err(), "typo at {i} was accepted: {bad}");

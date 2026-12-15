@@ -446,6 +446,7 @@ fn copy_once(path: &Path, enc: &Path, key: &Key) -> Result<Option<(usize, u64, C
         .query_row("PRAGMA data_version", [], |r| r.get(0))
         .map_err(sql)?;
     let pragma = key.sqlcipher_pragma();
+    crate::store::sqlite::backup::create_private_file(enc).map_err(|e| io("copying", e))?;
     conn.execute(
         "ATTACH DATABASE ?1 AS enc KEY ?2",
         params![enc.to_string_lossy(), pragma.as_str()],

@@ -339,7 +339,7 @@ fn a_pinned_sealed_text_still_opens_and_a_new_one_has_the_same_form() {
 
 #[test]
 fn the_recovery_code_of_a_pinned_key_is_the_pinned_code() {
-    assert_eq!(recovery_code(&counting_key()), RECOVERY_CODE);
+    assert_eq!(*recovery_code(&counting_key()), RECOVERY_CODE);
     assert_eq!(restore(RECOVERY_CODE).unwrap(), counting_key());
     assert_eq!(
         restore(&RECOVERY_CODE.to_lowercase()).unwrap(),
