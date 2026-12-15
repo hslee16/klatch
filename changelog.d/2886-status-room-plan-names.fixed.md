@@ -1,0 +1,1 @@
+- `status-room-plan` now validates member and room names as whole strings (a name with a newline was accepted and became a second command in the printed script), refuses control bytes in paths, and quotes every name and path it prints (#2886).

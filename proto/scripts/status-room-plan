@@ -92,10 +92,17 @@ has_klatch_component() {
   case "/$c/" in */.klatch/*) return 0 ;; esac
   return 1
 }
-plain_name() { grep -Eq '^[A-Za-z0-9._-]{1,40}$' <<< "$1"; }
-whole() { grep -Eq '^[0-9]+$' <<< "$1"; }
+# Whole-string matches (a bash regex, not grep, which matches line by line and lets 'a<newline>cmd' through, #2886).
+plain_name() { [[ $1 =~ ^[A-Za-z0-9._-]{1,40}$ ]]; }
+whole() { [[ $1 =~ ^[0-9]+$ ]]; }
+# Any control byte (newline, tab, escape) in a value that is printed into the script.
+has_control() { [[ $1 == *[[:cntrl:]]* ]]; }
 
 real_home="$(resolve_loose "$home_dir")"
+# --- no control byte in any path or value that is printed (a newline would start a second command line)
+for v in "$klatch_bin" "$repo" "$status_home" "$identity_dir"; do
+  if has_control "$v"; then problem "a path contains a control character (newline, tab or similar); refused"; break; fi
+done
 # --- the binary
 case "$klatch_bin" in /*) ;; *) problem "--klatch-bin must be an absolute path: $klatch_bin" ;; esac
 if [ ! -f "$klatch_bin" ] || [ ! -x "$klatch_bin" ]; then problem "klatch binary missing or not executable: $klatch_bin"; fi
@@ -166,10 +173,12 @@ sh_ids="$(printf '%q' "$identity_dir")"
 sh_cb="$(printf '%q' "$cb")"
 sh_gb="$(printf '%q' "$gb")"
 sh_room="$(printf '%q' "$room")"
+sh_coord="$(printf '%q' "$coordinator")"
+sh_gh="$(printf '%q' "$ghwatch")"
 
 cat <<EOF
 # Verified status room: the steps for YOU, in YOUR OWN terminal (never inside a coding-agent session).
-# Printed by status-room-plan; nothing here was run. Room: $room. Isolated store: $status_home.
+# Printed by status-room-plan; nothing here was run. Room: $sh_room. Isolated store: $sh_home.
 # Each launcher command asks for the admin passphrase you typed at setup (SECURITY.md): type it yourself.
 
 # 1. The private places (the store, then the identity directory: mode 700, outside every repo, never ~/.claude)
@@ -180,9 +189,9 @@ chmod 700 $sh_home $sh_ids
 #    and nothing above it. Idle timeout $ttl s, renewed on use, hard life $max_life s, then issue again.
 EOF
 if [ "$have_c" = 1 ]; then
-  echo "# already issued: $cb exists (mode 600). Skip. To replace it, rotate (step 8); issue never overwrites a file."
+  echo "# already issued: $sh_cb exists (mode 600). Skip. To replace it, rotate (step 8); issue never overwrites a file."
 else
-  echo "KLATCH_HOME=$sh_home $k worker issue $coordinator --clearance public --ttl $ttl --max-life $max_life --parent human --out $sh_cb"
+  echo "KLATCH_HOME=$sh_home $k worker issue $sh_coord --clearance public --ttl $ttl --max-life $max_life --parent human --out $sh_cb"
 fi
 cat <<EOF
 
@@ -190,9 +199,9 @@ cat <<EOF
 #    timeout is 86400 s (each post renews it); the hard life is 7 days, so rotate weekly (step 8).
 EOF
 if [ "$have_g" = 1 ]; then
-  echo "# already issued: $gb exists (mode 600). Skip. To replace it, rotate (step 8)."
+  echo "# already issued: $sh_gb exists (mode 600). Skip. To replace it, rotate (step 8)."
 else
-  echo "KLATCH_HOME=$sh_home $k worker issue $ghwatch --clearance public --ttl 86400 --max-life 604800 --member-kind service --parent human --out $sh_gb"
+  echo "KLATCH_HOME=$sh_home $k worker issue $sh_gh --clearance public --ttl 86400 --max-life 604800 --member-kind service --parent human --out $sh_gb"
 fi
 cat <<EOF
 
@@ -214,15 +223,15 @@ $(printf '%q' "$here/gh-watch") install-launchd --klatch-bin $k --klatch-home $s
 KLATCH_HOME=$sh_home KLATCH_IDENTITY_FILE=$sh_gb $k post $sh_room "gh-watch: credential check"
 KLATCH_HOME=$sh_home KLATCH_IDENTITY_FILE=$sh_cb $k post $sh_room "coordinator: credential check"
 KLATCH_HOME=$sh_home $k who $sh_room --all
-#    expect for $coordinator and $ghwatch:   ...   evidence: credentialed
+#    expect for $sh_coord and $sh_gh:   ...   evidence: credentialed
 KLATCH_HOME=$sh_home $k board $sh_room
 KLATCH_HOME=$sh_home $k worker list
 
 # 8. Revoke and rotate (the token stops working at once; issue never replaces a file, so remove the old one first):
-KLATCH_HOME=$sh_home $k worker revoke $ghwatch
+KLATCH_HOME=$sh_home $k worker revoke $sh_gh
 rm -f $sh_gb
 #    then repeat step 3. For the coordinator, the same three commands:
-KLATCH_HOME=$sh_home $k worker revoke $coordinator
+KLATCH_HOME=$sh_home $k worker revoke $sh_coord
 rm -f $sh_cb
 #    then repeat step 2.
 
