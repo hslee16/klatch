@@ -1,0 +1,1 @@
+- `klatch-server https` also prints the `ALERT` for a TLS file whose directory is owned by a user who is neither root nor the server's user, even at mode 0755 (that user can rename the file away). Still a notice only: the server starts anyway (#2884).
