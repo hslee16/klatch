@@ -837,6 +837,41 @@ makes it more true than this paragraph).
 - When a post-quantum standard reaches the locked crates, the change is to the TLS provider (`klatch-server/src/tls.rs`
   and the `ureq` TLS provider in `jev/http.rs`), then this table and the test beside it.
 
+## Post-quantum readiness
+
+For customers who ask. This states facts and plans (#2837, epic #2838). It is not a certification and not a claim
+that klatch meets any standard.
+
+**What klatch uses today.** The full list, one row per primitive, is the
+[cryptographic inventory](#cryptographic-inventory-and-agility); this section does not repeat it.
+
+**The local store uses only symmetric crypto.** The store is SQLCipher (AES-256 with a per-page HMAC) under a raw 256-bit
+key. The passphrase verifier is Argon2id, sealed values are XChaCha20-Poly1305 (ChaCha20-Poly1305 with a 192-bit nonce)
+and credential digests are SHA-256. A quantum computer only weakens these (Grover's algorithm), and not at these key
+sizes, so nothing in the store needs to change for post-quantum reasons. The inventory rows marked `symmetric` and `hash`
+are the evidence.
+
+**Where public-key crypto is used.** The `public-key` rows of the inventory: the TLS stack (the experimental local mutual
+TLS listener of `klatch-server`, and the Jev HTTPS client, the one path that reaches the public internet and only in a
+build with the `jev-http` feature) and the release chain (cosign keyless signing, GitHub attestations, trusted
+publishing). The Jev client offers only classical key exchange groups today; the details and the condition for changing
+that are in [Jev client key exchange](#jev-client-key-exchange).
+
+**Remote transports are out of scope for the current release.** klatch ships no remote transport in this release; the
+network transports (#157, #161) are loopback only. Before any remote transport ships, the hybrid key exchange gate
+(#2834) applies: it must offer the hybrid X25519MLKEM768 group or the release does not ship it.
+
+**The plan** is epic #2838, deliberately narrow: keep the inventory true (a test fails when it drifts), keep the
+primitives swappable (agility), gate remote transports on a hybrid key exchange (#2834), and watch the Jev client
+(#2835) and release signing (#2836) upstreams. It does not include building post-quantum code now, adding native
+dependencies, or dual-signing releases.
+
+**Standards.** CNSA 2.0 is a National Security Agency policy for national security systems; it does not bind klatch
+directly. NIST IR 8547, "Transition to Post-Quantum Cryptography Standards" (final, published 27 October 2026), describes
+NIST's approach to moving from quantum-vulnerable algorithms to post-quantum signatures and key establishment; it is
+guidance for standards and agencies and does not bind klatch directly either. Both inform the plan above. Executive
+Order 14412 is not cited here: its primary text had not been read when this was written.
+
 ## Reporting a problem
 
 Use **Report a vulnerability** on the Security tab of https://github.com/hslee16/klatch (GitHub private vulnerability
