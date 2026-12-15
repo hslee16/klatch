@@ -1,0 +1,2 @@
+- A question posted by a verified sender can now be closed or promoted only by a verified sender of the same name, so a typed unverified name no longer closes or promotes a verified member's question (#2857, R8).
+- The `klatch seat` help and the CLI audit page now say a seat is coordination, not security: only the hook path consults it, so a CLI or socket write under a typed name is not fenced until the rest of #2771 lands (#2857, R7).

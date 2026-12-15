@@ -1,6 +1,6 @@
 //! Questions (#2767): a light post kind apart from asks.
 use crate::domain::asks::after;
-use crate::domain::{ASK_PREFIX, Message, answer_target, closed_target, valid_name};
+use crate::domain::{ASK_PREFIX, Attribution, Message, answer_target, closed_target, valid_name};
 
 pub const QUESTION_PREFIX: &str = "question:";
 /// A question with no answer after this long shows as unanswered (a display state, not a transition).
@@ -111,6 +111,13 @@ impl OpenQuestion {
     }
 }
 
+/// Whether `m` speaks as the asker of `q` (#2857, R8): the same name, and when the question was posted by a verified
+/// sender, a verified sender too. A typed name that only matches a verified asker's name does not close or promote it.
+fn same_asker(q: &Message, m: &Message) -> bool {
+    m.sender == q.sender
+        && (q.attribution != Attribution::Verified || m.attribution == Attribution::Verified)
+}
+
 /// The questions in `messages` nobody has answered or closed, oldest first. An answer is `answer to #N:` from
 /// someone other than the asker; a close is `closed #N` from the asker; both must come after the question (#2380).
 /// A question is promoted by the first later ask ending `(from question #N)` from its asker or addressee. Without
@@ -122,7 +129,7 @@ pub fn open_questions(messages: &[Message], now: i64, all: bool) -> Vec<OpenQues
         .filter(|q| {
             !after(messages, q).any(|m| {
                 (m.sender != q.sender && answer_target(&m.body) == Some(q.seq))
-                    || (m.sender == q.sender && closed_target(&m.body) == Some(q.seq))
+                    || (same_asker(q, m) && closed_target(&m.body) == Some(q.seq))
             })
         })
         .filter_map(|q| {
@@ -130,7 +137,7 @@ pub fn open_questions(messages: &[Message], now: i64, all: bool) -> Vec<OpenQues
             let promoted_to = after(messages, q)
                 .filter(|m| {
                     promoted_from(&m.body) == Some(q.seq)
-                        && (m.sender == q.sender || parts.to.as_deref() == Some(m.sender.as_str()))
+                        && (same_asker(q, m) || parts.to.as_deref() == Some(m.sender.as_str()))
                 })
                 .map(|m| m.seq)
                 .min();
