@@ -195,3 +195,65 @@ fn the_release_chain_rows_are_present() {
         assert!(text.contains(needle), "no row mentions {needle}");
     }
 }
+
+fn lock_version(name: &str) -> String {
+    let lock = read("proto/Cargo.lock");
+    let at = lock
+        .find(&format!("name = \"{name}\"\nversion = \""))
+        .unwrap_or_else(|| panic!("{name} is not in Cargo.lock"));
+    let rest = &lock[at..];
+    let v = rest.split("version = \"").nth(1).expect("version line");
+    v.split('"').next().expect("version value").to_string()
+}
+
+/// The text of the "Jev client key exchange" subsection (#2835), inside the inventory section.
+fn jev_subsection() -> String {
+    let doc = read("SECURITY.md");
+    let section = doc
+        .split("\n## ")
+        .find(|s| s.starts_with("Cryptographic inventory and agility"))
+        .expect("inventory section");
+    let sub = section
+        .split("\n### ")
+        .find(|s| s.starts_with("Jev client key exchange"))
+        .expect("the inventory section has no subsection \"Jev client key exchange\" (#2835)");
+    sub.split("\n### ").next().unwrap_or(sub).to_string()
+}
+
+#[test]
+fn the_jev_key_exchange_subsection_names_the_locked_versions() {
+    let sub = jev_subsection();
+    for krate in ["ureq", "rustls", "ring"] {
+        let v = lock_version(krate);
+        assert!(
+            sub.contains(&format!("{krate} {v}")),
+            "the Jev subsection must name {krate} {v} (the version in Cargo.lock), so it goes stale loudly"
+        );
+    }
+}
+
+#[test]
+fn the_jev_key_exchange_subsection_records_the_finding_and_the_upgrade_condition() {
+    let sub = jev_subsection();
+    for needle in [
+        "X25519MLKEM768",
+        "aws-lc-rs",
+        "harvest-now-decrypt-later",
+        "X25519, secp256r1, secp384r1",
+        "Upgrade when",
+        "#2835",
+    ] {
+        assert!(sub.contains(needle), "the Jev subsection lacks {needle:?}");
+    }
+}
+
+#[test]
+fn the_jev_subsection_claim_matches_the_dependency_tree() {
+    // The finding says the client uses the ring provider only. If aws-lc-rs ever enters the lock, the finding
+    // is stale and must be rewritten (the client may then negotiate a hybrid group).
+    let lock = lock_crates();
+    assert!(
+        !lock.contains("aws-lc-rs"),
+        "aws-lc-rs is in Cargo.lock: re-check and rewrite the \"Jev client key exchange\" subsection (#2835)"
+    );
+}

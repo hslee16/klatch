@@ -1,0 +1,1 @@
+- SECURITY.md records what key exchange the Jev HTTPS client sends today (ureq 3.5.2, rustls 0.23.46, ring provider: X25519, secp256r1, secp384r1, no hybrid X25519MLKEM768) and the condition for upgrading; a test keeps the text in step with `Cargo.lock` (#2835).
