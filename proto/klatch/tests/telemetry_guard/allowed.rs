@@ -91,11 +91,23 @@ pub fn protected_files() -> Vec<&'static str> {
         .collect()
 }
 
-/// What `net_scan::findings` reports in the file at `rel`, but `std::os::unix::net` in the client's Unix socket file.
+/// The extern declarations the client's Unix socket file may make (#2872): the kernel's record of who is on the other end
+/// of a socket it connected to a path on this machine, read before the bearer is sent. They send and receive nothing.
+const PEER_CHECK_EXTERNS: [&str; 2] = [
+    "an extern declaration of getsockopt",
+    "an extern declaration of getpeereid",
+];
+
+/// What `net_scan::findings` reports in the file at `rel`, but `std::os::unix::net` and the peer check's extern
+/// declarations in the client's Unix socket file.
 fn finding_hits(rel: &str, text: &str) -> Vec<(usize, String)> {
     net_scan::findings(text)
         .into_iter()
-        .filter(|f| !(f.what == "std::os::unix::net" && may_connect_unix_socket(rel)))
+        .filter(|f| {
+            let own =
+                f.what == "std::os::unix::net" || PEER_CHECK_EXTERNS.contains(&f.what.as_str());
+            !(own && may_connect_unix_socket(rel))
+        })
         .map(|f| (f.line, f.what))
         .collect()
 }

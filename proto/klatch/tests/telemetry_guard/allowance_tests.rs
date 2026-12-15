@@ -201,3 +201,11 @@ fn a_declaration_is_read_from_tokens_and_must_be_the_only_one() {
     assert!(may_connect_unix_socket("src/client/socket.rs"));
     assert!(may_connect_tcp("src/client/http.rs"));
 }
+
+/// #2872: the peer check's extern declarations are allowed in the client's Unix socket file and nowhere else.
+#[test]
+fn the_peer_check_externs_are_allowed_only_in_the_client_socket_file() {
+    let text = "unsafe extern \"C\" {\n    fn getsockopt(fd: i32) -> i32;\n}\n";
+    assert!(net_problems("src/client/socket.rs", text, &|_| None).is_empty());
+    assert!(!net_problems("src/client/http.rs", text, &|_| None).is_empty());
+}
