@@ -459,3 +459,80 @@ fn the_listing_says_how_long_each_credential_has_left() {
     assert!(list.contains("\thard end in 2d 4h"), "{list}");
     assert!(list.contains("cap in "), "the seconds columns stay: {list}");
 }
+
+/// The lines of a bundle file that start with `word`.
+fn lines_of(path: &std::path::Path, word: &str) -> usize {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|l| l.starts_with(word))
+        .count()
+}
+
+#[test]
+fn a_keyless_bundle_holds_the_token_and_no_store_key_and_a_keyed_one_is_unchanged() {
+    let h = Home::new();
+    let keyed = issue(&h, "w-1", "internal", &[]);
+    assert_eq!(lines_of(&keyed, "store "), 1);
+    assert_eq!(lines_of(&keyed, "klatch-bundle 1"), 1);
+    let keyless = issue(&h, "w-2", "internal", &["--keyless"]);
+    assert_eq!(
+        lines_of(&keyless, "store "),
+        0,
+        "the keyless bundle holds the store key"
+    );
+    assert_eq!(lines_of(&keyless, "klatch-bundle 2"), 1);
+    assert_eq!(lines_of(&keyless, "token "), 1);
+    assert_eq!(std::fs::metadata(&keyless).unwrap().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn a_worker_with_a_keyless_bundle_does_not_open_the_store_and_says_to_use_the_gateway() {
+    let h = Home::new();
+    let b = issue(&h, "w-2", "internal", &["--keyless"]);
+    let o = h.worker(&b, &["post", "r", "hello"]);
+    assert!(
+        !o.status.success(),
+        "a keyless worker opened the store: {}",
+        text(&o)
+    );
+    let shown = text(&o);
+    assert!(
+        shown.contains("no store key") && shown.contains("gateway"),
+        "{shown}"
+    );
+    let read = h.ok("bob", &["read", "r", "--peek"]);
+    assert!(!read.contains("hello"), "{read}");
+}
+
+#[test]
+fn a_keyless_credential_is_revoked_like_any_other() {
+    let h = Home::new();
+    issue(&h, "w-2", "internal", &["--keyless"]);
+    let o = h.launcher(&["worker", "revoke", "w-2"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&h.launcher(&["worker", "list"])).contains("revoked"));
+}
+
+#[test]
+fn a_keyless_batch_writes_only_keyless_bundles() {
+    let h = Home::new();
+    let dir = h.0.join("batch");
+    let o = h.launcher(&[
+        "worker",
+        "issue",
+        "--count",
+        "2",
+        "--prefix",
+        "k",
+        "--out-dir",
+        dir.to_str().unwrap(),
+        "--clearance",
+        "internal",
+        "--keyless",
+    ]);
+    assert!(o.status.success(), "{}", text(&o));
+    for n in ["k-1.bundle", "k-2.bundle"] {
+        assert_eq!(lines_of(&dir.join(n), "store "), 0);
+    }
+}
