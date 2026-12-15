@@ -40,16 +40,35 @@ fn no_networking_crate_is_in_the_dependency_tree() {
     assert!(deps.len() > 20, "the tree looks empty: {deps:?}");
 }
 
-/// The Rust client's socket connect (#1095) is a feature of its own: no default feature turns it on, so the shipped
-/// `klatch` binary contains no socket code, and it brings in nothing but the client.
+/// The Rust client's socket connect (#1095) is a feature of its own that brings in nothing but the client, and a Rust
+/// integrator's `client` feature does not turn it on. The shipped `klatch` binary carries it in one way only (#2853): `cli`
+/// turns on `cli-gateway`, the worker mode over the daemon's local Unix socket, and `cli-gateway` is nothing but
+/// `client-socket` and the error crate. No other feature, `default` included except through `cli`, names either.
 #[test]
-fn the_client_socket_is_in_no_default_feature() {
-    let problems = client_feature_problems(
-        &feature_bodies(),
-        "client-socket",
-        &["default", "client", "cli"],
-    );
+fn the_client_socket_is_shipped_only_through_cli_gateway() {
+    let bodies = feature_bodies();
+    let problems = client_feature_problems(&bodies, "client-socket", &["client"]);
     assert!(problems.is_empty(), "{problems:?}");
+    let items = |name: &str| -> Vec<String> {
+        let body = bodies
+            .get(name)
+            .unwrap_or_else(|| panic!("no feature {name}"));
+        body.split('"')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(items("cli-gateway"), ["client-socket", "dep:anyhow"]);
+    let naming = |feature: &str| -> Vec<&String> {
+        bodies
+            .iter()
+            .filter(|(n, b)| n.as_str() != feature && b.contains(&format!("\"{feature}\"")))
+            .map(|(n, _)| n)
+            .collect()
+    };
+    assert_eq!(naming("client-socket"), ["cli-gateway"]);
+    assert_eq!(naming("cli-gateway"), ["cli"]);
 }
 
 /// The Rust client's HTTP connect (#1122) is a feature of its own, like the socket connect: no default feature turns it

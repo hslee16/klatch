@@ -36,6 +36,7 @@ use messaging::*;
 use pre_edit::*;
 use tool_input::*;
 use wait::*;
+pub(crate) use work::claim_target;
 use work::*;
 
 /// The most text read from stdin for one message: far above any post cap (the gateway refuses what is too long),
