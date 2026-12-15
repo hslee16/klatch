@@ -97,6 +97,8 @@ pub struct OpenQuestion {
     pub to: Option<String>,
     /// The ask that promoted it: set only in the full list, since a promoted question leaves the open ones.
     pub promoted_to: Option<i64>,
+    /// What the asker pointed the question at (`--ref`, #1318): data beside the question, never read from its text.
+    pub refs: Vec<crate::domain::AskRef>,
 }
 
 impl OpenQuestion {
@@ -150,6 +152,7 @@ pub fn open_questions(messages: &[Message], now: i64, all: bool) -> Vec<OpenQues
                 topic: parts.topic,
                 to: parts.to,
                 promoted_to,
+                refs: Vec::new(),
             })
         })
         .collect()

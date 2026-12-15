@@ -1,0 +1,1 @@
+- SECURITY.md has a customer facing "Post-quantum readiness" section: what klatch uses (linked to the cryptographic inventory), the symmetric-only store, remote transports out of scope until the hybrid key exchange gate (#2834), and the plan in epic #2838. A test keeps it free of compliance claims (#2837).

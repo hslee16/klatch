@@ -203,16 +203,16 @@ impl<S: Store> Gateway<S> {
     /// scope stored for its seq. The scope comes from the ask's record, never from the text, and a stored message is
     /// never changed. One read, skipped when no message is an ask.
     fn mark_ask_scopes(&self, room: &str, messages: &mut [Message]) -> Result<()> {
-        if !messages
-            .iter()
-            .any(|m| m.body.starts_with(crate::domain::ASK_PREFIX))
-        {
+        let carries = |m: &Message| {
+            m.body.starts_with(crate::domain::ASK_PREFIX) || crate::domain::is_question(&m.body)
+        };
+        if !messages.iter().any(carries) {
             return Ok(());
         }
         let scopes = self.store.ask_scopes(room)?;
         let refs = self.store.ask_refs(room)?;
         for m in messages {
-            if m.body.starts_with(crate::domain::ASK_PREFIX) {
+            if carries(m) {
                 m.scope = scopes
                     .iter()
                     .find(|(seq, _)| *seq == m.seq)

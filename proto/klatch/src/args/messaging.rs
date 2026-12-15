@@ -124,7 +124,7 @@ pub(crate) enum MessagingCmd {
     /// `klatch answer dm:YOU N TEXT`. Flags go before the room
     #[command(
         display_order = 3,
-        override_usage = "klatch question [--to <MEMBER>] [--topic <WORD>] <ROOM> [TEXT]...\n       klatch question --dm <MEMBER> [--topic <WORD>] [TEXT]..."
+        override_usage = "klatch question [--to <MEMBER>] [--topic <WORD>] [--ref <KIND:VALUE>]... <ROOM> [TEXT]...\n       klatch question --dm <MEMBER> [--topic <WORD>] [TEXT]..."
     )]
     Question {
         /// The room first, then the text (flags go before the room)
@@ -140,6 +140,17 @@ pub(crate) enum MessagingCmd {
         /// One word of a-z 0-9 _ . - (up to 32 characters) the question is about; shown after its number
         #[arg(long)]
         topic: Option<String>,
+        /// Point the question at something outside klatch, as KIND:VALUE, repeatable (the same as `klatch ask --ref`,
+        /// #1318, with the same kinds and checks; `--ref-label` and `--ref-snippet-file` go with it in order). Room
+        /// questions only: a dm question carries no refs
+        #[arg(long = "ref", value_name = "KIND:VALUE")]
+        refs: Vec<String>,
+        /// A short label for a ref, matched to the `--ref`s in order; `''` leaves that ref without one
+        #[arg(long = "ref-label", value_name = "LABEL")]
+        ref_labels: Vec<String>,
+        /// A file whose text is attached to a ref as an inline snippet (at most 8192 bytes), matched in order
+        #[arg(long = "ref-snippet-file", value_name = "PATH")]
+        ref_snippet_files: Vec<String>,
     },
     /// Answer an open ask in one call: claims `ask:<N>`, posts `answer to #N: <text>`, releases the claim (#241). If
     /// another member holds the claim it says so and posts nothing. ROOM may be `dm:MEMBER` (or the dm room name) to

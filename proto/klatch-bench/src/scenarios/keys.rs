@@ -108,7 +108,13 @@ fn read_all(dir: &std::path::Path) -> Vec<u8> {
 
 fn key_files(w: &World) -> Vec<std::path::PathBuf> {
     std::fs::read_dir(w.home.join("keys"))
-        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.path())
+                // the store generation copy (#2868) sits beside the key but is not a key
+                .filter(|p| p.extension().is_none_or(|x| x != "gen"))
+                .collect()
+        })
         .unwrap_or_default()
 }
 

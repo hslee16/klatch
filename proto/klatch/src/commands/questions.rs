@@ -7,10 +7,15 @@ use super::*;
 pub(super) fn question(
     ctx: &Ctx,
     args: Vec<String>,
-    (to, dm): (Option<&str>, Option<&str>),
-    topic: Option<&str>,
+    (to, dm, topic): (Option<&str>, Option<&str>, Option<&str>),
+    (refs, labels, files): (&[String], &[String], &[String]),
 ) -> Result<()> {
     if let Some(member) = dm {
+        if super::ask_refs::given(refs, labels, files) {
+            bail!(
+                "--ref goes with a room question: klatch question ROOM TEXT --ref KIND:VALUE (a dm question carries no refs)"
+            );
+        }
         if !klatch::domain::valid_name(member) {
             bail!(
                 "`{}` is not a member name: klatch question --dm MEMBER <text>",
@@ -56,10 +61,20 @@ pub(super) fn question(
             klatch::domain::shown(room)
         );
     }
+    let refs = super::ask_refs::build_refs(refs, labels, files)?;
     let body = klatch::domain::question_body(to, topic, text);
-    let posted = ctx.t.post(room, &body)?;
+    let posted = if refs.is_empty() {
+        ctx.t.post(room, &body)?
+    } else {
+        ctx.t.post_ask(room, &body, (None, &refs))?
+    };
+    let declared = match refs.len() {
+        0 => String::new(),
+        1 => ", 1 ref".to_string(),
+        n => format!(", {n} refs"),
+    };
     println!(
-        "asked question #{} in {room} (queued; no deliverable owed; `klatch wait {room}` for the answer)",
+        "asked question #{} in {room}{declared} (queued; no deliverable owed; `klatch wait {room}` for the answer)",
         posted.seq
     );
     super::never_read::note(ctx.t, room);
@@ -140,6 +155,10 @@ pub(super) fn questions(ctx: &Ctx, room: &str, all: bool) -> Result<()> {
             "{}{promoted}",
             klatch::domain::question_line(q, ctx.now, gone)
         );
+        // what the question points at (#1318): inert text, one line each, as under an ask
+        for line in klatch::domain::ref_lines(&q.refs, false) {
+            println!("{line}");
+        }
     }
     Ok(())
 }
