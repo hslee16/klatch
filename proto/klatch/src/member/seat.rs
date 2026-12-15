@@ -212,7 +212,7 @@ pub fn run_claim(name: &str, takeover: bool, session: Option<String>) -> Result<
 }
 
 /// One line to `out`, as it is (the text was shown when it was made).
-fn writeln_line(out: &mut impl std::io::Write, line: &str) -> std::io::Result<()> {
+pub(super) fn writeln_line(out: &mut impl std::io::Write, line: &str) -> std::io::Result<()> {
     out.write_all(line.as_bytes())?;
     out.write_all(b"\n")
 }

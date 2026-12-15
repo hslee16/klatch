@@ -11,26 +11,32 @@ use anyhow::Result;
 
 /// The refusal of a spawn or a release, in fixed words that name only what the caller typed.
 fn refused(rule: &'static str, name: &str) -> anyhow::Error {
-    let n = shown(name);
     let reason = match rule {
         RULE_CAP => format!(
             "you already hold {MAX_DYNAMIC_PER_PARENT} unreleased dynamic seats; release one with `klatch seat release NAME` first"
         ),
         RULE_EXISTS => format!(
-            "{n} is already a seat or a member, and a spawned name is used once: pick another name"
+            "{} is already a seat or a member, and a spawned name is used once: pick another name",
+            shown(name)
         ),
-        RULE_NOT_PARENT => {
-            format!("seat {n} was spawned by another member; only its parent releases it")
-        }
-        RULE_RELEASED => format!("seat {n} is already released"),
-        RULE_NOT_SPAWNED => format!("{n} is not a dynamic seat that was spawned"),
-        _ => format!("seat {n} was refused"),
+        RULE_NOT_PARENT => format!(
+            "seat {} was spawned by another member; only its parent releases it",
+            shown(name)
+        ),
+        RULE_RELEASED => format!("seat {} is already released", shown(name)),
+        RULE_NOT_SPAWNED => format!("{} is not a dynamic seat that was spawned", shown(name)),
+        _ => format!("seat {} was refused", shown(name)),
     };
     Error::Refused {
         rule: rule.into(),
         reason,
     }
     .into()
+}
+
+/// The refusal of a kind other than `dynamic`; it does not repeat what was typed.
+fn bad_kind() -> anyhow::Error {
+    Error::Invalid("only --kind dynamic can be spawned".into()).into()
 }
 
 /// `klatch seat spawn --name NAME --kind KIND` by the member `parent`: the one line it prints.
@@ -41,7 +47,7 @@ pub(crate) fn spawn_cmd(
     now: i64,
 ) -> Result<String> {
     if kind != KIND_DYNAMIC {
-        return Err(Error::Invalid("only --kind dynamic can be spawned".into()).into());
+        return Err(bad_kind());
     }
     if !valid_name(name) {
         return Err(Error::Invalid(format!(
@@ -84,8 +90,7 @@ pub fn run_spawn(who: &super::Who, name: &str, kind: &str) -> Result<()> {
     let store = super::custody::open_store(&super::db_path()?)?;
     let parent = parent_of(who, &store)?;
     let line = spawn_cmd(&store, (name, kind), &parent, super::now())?;
-    println!("{line}");
-    Ok(())
+    Ok(super::seat::writeln_line(&mut std::io::stdout(), &line)?)
 }
 
 /// `klatch seat release NAME`.
@@ -93,8 +98,7 @@ pub fn run_release(who: &super::Who, name: &str) -> Result<()> {
     let store = super::custody::open_store(&super::db_path()?)?;
     let parent = parent_of(who, &store)?;
     let line = release_cmd(&store, name, &parent, super::now())?;
-    println!("{line}");
-    Ok(())
+    Ok(super::seat::writeln_line(&mut std::io::stdout(), &line)?)
 }
 
 #[cfg(test)]
