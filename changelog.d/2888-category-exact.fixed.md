@@ -1,0 +1,1 @@
+- `release/changelog-fragments.sh` compares the fragment category exactly against the valid list, so regex-shaped or space-containing names are rejected, and `collect` fails (non-zero) if it would drop a fragment (#2888); `proto/scripts/quint-check mutate` with no bug name now exits 2 with a usage message instead of looping for ever (#2887).
