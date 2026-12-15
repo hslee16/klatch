@@ -23,7 +23,7 @@ A refused identity (a bad name, a token that is not live, another member's name 
 error whose code is `identity.refused`; its message never repeats the name or the token. A path nobody listens on is the
 socket's own error. `close` shuts the socket and waits for the daemon to end the session; it answers 0. Only the token goes
 over the socket, never the key bundle file. The Rust connect is the `client-socket` feature of `klatch` (off by default and
-in no default feature, so the `klatch` binary contains no socket code); `Client::over` takes any reader and writer.
+not in `client`, so a Rust integrator asks for it; the `klatch` binary carries it only through `cli-gateway`, the worker mode of #2853, which connects to a local path and listens for nothing); `Client::over` takes any reader and writer.
 
 The conformance scenario of each library runs twice, over stdio and, unchanged, over the daemon (Python and TypeScript when
 `klatch-server` is built, `KLATCH_SERVER_BIN` or `proto/target/debug/klatch-server`; Rust in

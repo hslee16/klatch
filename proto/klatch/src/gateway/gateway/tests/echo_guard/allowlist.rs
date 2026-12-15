@@ -78,6 +78,7 @@ const SCANNED_FILES: &[&str] = &[
     "bounded_read.rs",
     "roles.rs",
     "judge.rs",
+    "gateway_cli.rs",
 ];
 
 /// The entries directly under `src` the guard does not read yet: none, every directory and file is read or holds no

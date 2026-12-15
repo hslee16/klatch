@@ -125,7 +125,7 @@ pub(super) const BARE_NOUNS: [&str; 6] = klatch::domain::WORK_ITEM_NOUNS;
 
 /// The one target of a claim. Extra words and a bare noun are refused (never truncated, never joined: a joined
 /// "ticket 602" would still not match another member's `ticket:602`) with the form that works.
-pub(super) fn claim_target(path: String, more: &[String]) -> Result<String> {
+pub(crate) fn claim_target(path: String, more: &[String]) -> Result<String> {
     let noun = path.to_lowercase();
     if !more.is_empty() || BARE_NOUNS.contains(&noun.as_str()) {
         let words = std::iter::once(path.as_str())

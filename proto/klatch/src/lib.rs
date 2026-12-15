@@ -39,6 +39,10 @@ pub mod protocol;
 #[cfg(feature = "cli")]
 #[doc(hidden)]
 pub mod gateway;
+// A keyless worker's commands over the gateway's socket (#2853): no store, no key.
+#[cfg(all(unix, feature = "cli", feature = "cli-gateway"))]
+#[doc(hidden)]
+pub mod gateway_cli;
 #[cfg(feature = "cli")]
 #[doc(hidden)]
 pub mod harness;

@@ -36,6 +36,7 @@ client = ["dep:serde", "dep:serde_json"]
 # The engine and the command line: store, keys, gateway, session, harness and the `klatch` binary.
 cli = [
     "client",
+    "cli-gateway",
     "serde_json/preserve_order",
     "dep:anyhow",
     "dep:clap",
@@ -61,6 +62,12 @@ jev-http = ["client", "dep:ureq"]
 # `src/client/socket.rs`, naming `UnixStream` and nothing else. OFF by default and not in `cli` or `client`, so the
 # shipped `klatch` binary contains no socket code; a Rust integrator asks for it with `features = ["client-socket"]`.
 client-socket = ["client"]
+# The command line's worker mode over the gateway (`klatch::gateway_cli`, #2853 slice two): with `KLATCH_SOCKET` (or
+# `--socket`) set, a worker's commands go to a `klatch-server daemon --socket PATH` that holds the store key, through the
+# client above, and never open the store. It is the one way the shipped `klatch` binary carries `client-socket`: `cli`
+# turns it on, `client` (what a Rust integrator asks for) does not. The binary connects to a path on this machine and
+# listens for nothing; it names `UnixStream` in no file of its own (`src/client/socket.rs` is the one).
+cli-gateway = ["client-socket", "dep:anyhow"]
 # The Rust client's connect to `klatch-server http` over TCP and server-sent events (`Client::connect_http`, #1122): one
 # file, `src/client/http.rs`, naming `TcpStream` and nothing else, loopback http urls only. OFF by default and not in `cli`
 # or `client`, so the shipped `klatch` binary, the wheels, the npm package and the Homebrew build contain no network
