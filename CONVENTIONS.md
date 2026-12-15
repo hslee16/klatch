@@ -63,7 +63,7 @@ An ask's need text starts with one class word so the answerer can tell what is w
 
 ## Questions and asks (#2767)
 
-A question has no class word (`decision:`, `review:`, `overlap:`, `interface:` belong to asks). It is about existing work, new work or a member's expertise, wants an answer and owes no deliverable, so it has no claim, lease, stale deadline or give-up. `answer to #N:` is read for both kinds. When a question turns into work, `klatch ask --from-question N ROOM [TEXT]` posts a new ask (its own number and clock) that ends `(from question #N)`; the question then shows as promoted. Only the asker or the addressee may promote. A plain `post` that reads as a request for work, or as a question to a named member, gets one hint line on standard error at most once per five minutes per room; it posts nothing.
+A question has no class word (`decision:`, `review:`, `overlap:`, `interface:` belong to asks). It is about existing work, new work or a member's expertise, wants an answer and owes no deliverable, so it has no claim, lease, stale deadline or give-up. `answer to #N:` is read for both kinds. When a question turns into work, `klatch ask --from-question N ROOM [TEXT]` posts a new ask (its own number and clock) that ends `(from question #N)`; the question then shows as promoted. Only the asker or the addressee may promote. A plain `post` that reads as a request for work, or as a question to a named member, gets one hint line on standard error at most once per five minutes per room; it posts nothing. `klatch find` also lists an answered question (shown as `#N question NAME`), so a repeat question can be answered from the room's history.
 
 ## Delivery tracking (#2769)
 

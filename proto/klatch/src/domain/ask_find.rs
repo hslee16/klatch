@@ -1,4 +1,4 @@
-//! Finding earlier answered asks (#239): `klatch find <room> <text>` lists asks in the room's history that someone
+//! Finding earlier answered asks and questions (#239, #2767): `klatch find <room> <text>` lists asks in the room's history that someone
 //! already answered and that look like `text`, so an asker can use the answer instead of asking again. Pure and
 //! read only; it posts nothing and never decides for the asker.
 //!
@@ -12,7 +12,8 @@
 
 use crate::domain::asks::after;
 use crate::domain::{
-    ASK_PREFIX, CloseOutcome, Message, answer_target, is_ask, latest_close, reopen_target,
+    ASK_PREFIX, CloseOutcome, Message, answer_target, is_ask, is_question, latest_close,
+    parse_question, reopen_target,
 };
 use std::collections::BTreeSet;
 
@@ -34,13 +35,19 @@ pub struct AnsweredAsk {
     pub why: String,
     /// The refs the ask carried (#1318), so the asker sees what the earlier ask pointed at.
     pub refs: Vec<crate::domain::AskRef>,
+    /// True for a `question:` (#2767), false for an ask.
+    pub question: bool,
 }
 
 /// The answered asks in `messages` that match `query`, newest ask first. The ask text shown and matched is the
 /// body after the `seeking:` prefix.
 pub fn find_answered(messages: &[Message], query: &str) -> Vec<AnsweredAsk> {
     let mut out = Vec::new();
-    for ask in messages.iter().filter(|m| is_ask(&m.body)) {
+    for ask in messages
+        .iter()
+        .filter(|m| is_ask(&m.body) || is_question(&m.body))
+    {
+        let question = is_question(&ask.body);
         let latest_reopen = after(messages, ask)
             .filter(|m| m.sender == ask.sender && reopen_target(&m.body) == Some(ask.seq))
             .map(|m| m.seq)
@@ -50,7 +57,12 @@ pub fn find_answered(messages: &[Message], query: &str) -> Vec<AnsweredAsk> {
             .filter(|m| latest_reopen.is_none_or(|r| m.seq > r))
             .max_by_key(|m| m.seq);
         let Some(answer) = answer else { continue };
-        let text = ask.body[ASK_PREFIX.len()..].trim();
+        let text = if question {
+            parse_question(&ask.body).map_or(String::new(), |q| q.text)
+        } else {
+            ask.body[ASK_PREFIX.len()..].trim().to_string()
+        };
+        let text = text.as_str();
         let Some(why) = why_matches(query, text).or_else(|| why_refs_match(query, &ask.refs))
         else {
             continue;
@@ -67,6 +79,7 @@ pub fn find_answered(messages: &[Message], query: &str) -> Vec<AnsweredAsk> {
             closed: latest_close(messages, ask),
             why,
             refs: ask.refs.clone(),
+            question,
         });
     }
     out.sort_by_key(|a| std::cmp::Reverse(a.seq));
@@ -300,5 +313,54 @@ mod tests {
         assert_eq!(by_value[0].refs.len(), 1);
         assert_eq!(find_answered(&ms, "segfault in the parser").len(), 1);
         assert!(find_answered(&ms, "no such thing anywhere").is_empty());
+    }
+
+    #[test]
+    fn an_answered_question_is_found_by_its_text_and_marked_as_a_question() {
+        let m = vec![
+            msg(
+                1,
+                "alice",
+                "question: @bob topic:ports which port does the gateway listen on?",
+            ),
+            msg(2, "bob", "answer to #1: 7878"),
+        ];
+        let found = find_answered(&m, "gateway listen");
+        assert_eq!(found.len(), 1);
+        assert!(found[0].question);
+        assert_eq!(found[0].text, "which port does the gateway listen on?");
+        assert_eq!(found[0].answer, "7878");
+        assert_eq!(found[0].why, "substring");
+        assert!(!find_answered(&room(), "gateway listen")[0].question);
+    }
+
+    #[test]
+    fn an_unanswered_question_or_one_answered_by_its_asker_is_not_found() {
+        let m = vec![
+            msg(1, "alice", "question: which port does the gateway use?"),
+            msg(2, "alice", "answer to #1: 7878"),
+            msg(3, "alice", "question: who owns the release pipeline?"),
+        ];
+        assert!(find_answered(&m, "gateway").is_empty());
+        assert!(find_answered(&m, "release pipeline").is_empty());
+    }
+
+    #[test]
+    fn a_question_is_matched_by_its_refs_and_its_close_is_shown() {
+        let mut q = msg(1, "alice", "question: is this the right fix?");
+        q.refs = vec![crate::domain::AskRef {
+            kind: "pr".into(),
+            value: "acme/app#12".into(),
+            ..Default::default()
+        }];
+        let m = vec![
+            q,
+            msg(2, "bob", "answer to #1: yes"),
+            msg(3, "alice", "closed #1 ok"),
+        ];
+        let found = find_answered(&m, "acme/app#12");
+        assert_eq!(found.len(), 1);
+        assert!(found[0].why.starts_with("ref "));
+        assert_eq!(found[0].closed, Some(CloseOutcome::Ok));
     }
 }

@@ -86,3 +86,34 @@ fn find_needs_text_and_a_room_you_may_read() {
     assert!(!h.run("carol", &["find", "lobby"]).status.success());
     assert!(!h.run("carol", &["find", "lobby", "   "]).status.success());
 }
+
+#[test]
+fn find_lists_an_answered_question_and_marks_it() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    h.ok(
+        "alice",
+        &[
+            "question",
+            "lobby",
+            "which port does the gateway listen on?",
+        ],
+    );
+    h.ok("bob", &["post", "lobby", "answer to #1: 7878"]);
+    h.ok(
+        "alice",
+        &["question", "lobby", "who owns the release pipeline?"],
+    );
+    let shown = h.ok("carol", &["find", "lobby", "gateway listen"]);
+    assert!(
+        shown.contains("#1 question alice") && shown.contains("7878"),
+        "{shown}"
+    );
+    let none = h.run("carol", &["find", "lobby", "release pipeline"]);
+    assert!(out(&none).is_empty(), "{}", out(&none));
+    assert!(
+        String::from_utf8_lossy(&none.stderr).contains("no answered ask or question"),
+        "{}",
+        String::from_utf8_lossy(&none.stderr)
+    );
+}
