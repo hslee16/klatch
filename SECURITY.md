@@ -379,7 +379,10 @@ Supported versions: the newest release only, the current practice and not a poli
   clearance, remove a seal, and write audit rows. Credentials, clearance, revocation and sealing bound what a worker does
   through klatch; they do not bound a worker that holds the bundle. Rotating the store key ends that access; revoking the
   credential does not. The launcher's sandbox narrows what a worker can reach on disk but does not remove the bundle's own
-  key.
+  key. First step of the fix (opt-in, not the default): `klatch worker issue --keyless` writes a format 2 bundle with no
+  `store` line, and a worker holding one refuses to open the store and says to use the gateway. That is not yet a
+  working worker: the gateway path for a keyless worker is not built, so until it is, a keyless worker can do nothing
+  through the klatch command line, and the default bundle still holds the store key (design/items/2853-keyless-worker-bundle.md).
 - **The channel push can carry the text of one short message (known limit, #2855).** When exactly one unread message is
   160 characters or fewer, the notice that `klatch-server channel` pushes into an idle session shows it whole; longer
   messages and larger batches are a count, a sequence number and the sender's name, and the text is read with
