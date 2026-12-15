@@ -367,10 +367,12 @@ fn check_ask_shape(body: &str, scope: Option<&str>, refs: &[crate::domain::AskRe
             "bad scope: 1 to 80 characters of letters, digits and . : _ - /".into(),
         ));
     }
-    let declares = scope.is_some() || !refs.is_empty();
-    if declares && !body.starts_with(crate::domain::ASK_PREFIX) {
+    // a question carries refs as an ask does (#2767), but no scope: a question is not routed by `could-answer`
+    let is_ask = body.starts_with(crate::domain::ASK_PREFIX);
+    let refs_ok = is_ask || crate::domain::is_question(body);
+    if (scope.is_some() && !is_ask) || (!refs.is_empty() && !refs_ok) {
         return Err(Error::Invalid(
-            "a scope or refs can only go on an ask (a message that starts with `seeking:`)".into(),
+            "a scope can only go on an ask (a message that starts with `seeking:`), and refs only on an ask or a question (`question:`)".into(),
         ));
     }
     Ok(())

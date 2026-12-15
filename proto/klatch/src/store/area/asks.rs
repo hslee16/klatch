@@ -64,7 +64,19 @@ pub trait AskStore: MessageStore + ClaimStore {
     /// past the 24 hour window and the promoted ones. Read by prefix at any depth, like `open_asks`.
     fn open_questions(&self, room: &str, now: i64, all: bool) -> Result<Vec<OpenQuestion>> {
         let messages = self.words(room, &crate::domain::QUESTION_WORDS)?;
-        Ok(crate::domain::open_questions(&messages, now, all))
+        let mut found = crate::domain::open_questions(&messages, now, all);
+        if !found.is_empty() {
+            // the refs of #1318 come from the question's own record, as an ask's do
+            let mut refs = self.ask_refs(room)?;
+            for q in &mut found {
+                q.refs = refs
+                    .iter()
+                    .position(|(seq, _)| *seq == q.seq)
+                    .map(|i| refs.swap_remove(i).1)
+                    .unwrap_or_default();
+            }
+        }
+        Ok(found)
     }
 
     /// Remember the scope the asker declared on ask `seq` of `room` (#1171). A second call replaces the first. The
