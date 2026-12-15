@@ -1,0 +1,1 @@
+- `claim` takes `"reason": null` as no reason, as wire/methods.json says the parameter is optional (#2906).

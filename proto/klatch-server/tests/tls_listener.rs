@@ -125,14 +125,39 @@ fn tls_1_2_is_accepted_and_a_client_that_trusts_the_wrong_server_ca_refuses_the_
     drop(s.dir);
 }
 
+/// The first of `candidates` that exists. With none, the test must not pass silently (#2908): it panics, unless the
+/// person running it says no openssl is expected (`KLATCH_ALLOW_NO_OPENSSL`), and then it reports "skipped".
+fn find_openssl<'a>(candidates: &[&'a str], allowed: bool) -> Option<&'a str> {
+    let found = candidates
+        .iter()
+        .copied()
+        .find(|p| std::path::Path::new(p).exists());
+    if found.is_none() && !allowed {
+        panic!(
+            "no openssl found to offer TLS 1.1 (looked in {candidates:?}); install one, or set KLATCH_ALLOW_NO_OPENSSL=1 to skip this test on purpose"
+        );
+    }
+    found
+}
+
+#[test]
+#[should_panic(expected = "no openssl found")]
+fn a_missing_openssl_fails_the_tls_1_1_test_unless_allowed() {
+    let _ = find_openssl(&["/nonexistent/openssl"], false);
+}
+
+#[test]
+fn a_missing_openssl_is_a_reported_skip_when_allowed() {
+    assert_eq!(find_openssl(&["/nonexistent/openssl"], true), None);
+}
+
 #[test]
 fn a_client_that_offers_only_tls_1_1_is_refused() {
     // rustls cannot offer 1.1; the system's openssl can, when it is there (macOS ships LibreSSL, Linux usually OpenSSL)
-    let Some(openssl) = ["/usr/bin/openssl", "/opt/homebrew/bin/openssl"]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).exists())
+    let allowed = std::env::var_os("KLATCH_ALLOW_NO_OPENSSL").is_some();
+    let Some(openssl) = find_openssl(&["/usr/bin/openssl", "/opt/homebrew/bin/openssl"], allowed)
     else {
-        eprintln!("skipped: no openssl to offer TLS 1.1");
+        eprintln!("skipped (KLATCH_ALLOW_NO_OPENSSL is set): no openssl to offer TLS 1.1");
         return;
     };
     let s = setup();

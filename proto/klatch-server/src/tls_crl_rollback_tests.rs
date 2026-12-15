@@ -7,6 +7,7 @@ fn st(issuer: &str, this_update: i64, revoked: usize) -> CrlState {
         issuer: issuer.as_bytes().to_vec(),
         this_update,
         revoked,
+        serials: (0..revoked).map(|i| vec![i as u8 + 1]).collect(),
     }
 }
 
@@ -74,6 +75,13 @@ fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
 /// A CRL as DER, built by hand: `tbsCertList` with a signature algorithm, the issuer, the two times and the revoked
 /// entries, and a dummy signature (the readers under test never look at it).
 fn crl_der(revoked: usize) -> Vec<u8> {
+    let serials: Vec<u8> = (0..revoked).map(|i| i as u8 + 1).collect();
+    crl_der_with(&serials)
+}
+
+/// The same, with the given one-byte serials.
+fn crl_der_with(serials: &[u8]) -> Vec<u8> {
+    let revoked = serials.len();
     let alg = tlv(0x30, &tlv(0x06, &[0x2a, 0x03]));
     let issuer = tlv(
         0x30,
@@ -85,7 +93,7 @@ fn crl_der(revoked: usize) -> Vec<u8> {
         .flat_map(|i| {
             tlv(
                 0x30,
-                &[tlv(0x02, &[i as u8 + 1]), tlv(0x17, b"261102000000Z")].concat(),
+                &[tlv(0x02, &[serials[i]]), tlv(0x17, b"261102000000Z")].concat(),
             )
         })
         .collect();
@@ -138,4 +146,38 @@ fn a_revoked_entry_that_is_not_a_sequence_has_no_count() {
         &[tlv(0x30, &tbs), alg, tlv(0x03, &[0, 1, 2])].concat(),
     );
     assert_eq!(revoked_count_of(&der), None);
+}
+
+#[test]
+fn a_same_count_list_with_a_different_serial_is_a_rollback() {
+    let mut old = st("a", 100, 2);
+    old.serials = vec![vec![1], vec![2]];
+    let mut swapped = st("a", 200, 2);
+    swapped.serials = vec![vec![1], vec![9]];
+    assert_eq!(
+        rollback(&[old.clone()], &[swapped]),
+        Some(Rollback::Smaller)
+    );
+    // more entries that keep every old serial is not a rollback
+    let mut more = st("a", 200, 3);
+    more.serials = vec![vec![1], vec![2], vec![9]];
+    assert_eq!(rollback(&[old], &[more]), None);
+}
+
+#[test]
+fn the_serials_of_a_crl_are_read_sorted() {
+    use crate::der::revoked_serials_of;
+    assert_eq!(revoked_serials_of(&crl_der(0)), Some(vec![]));
+    assert_eq!(
+        revoked_serials_of(&crl_der_with(&[7, 3, 5])),
+        Some(vec![vec![3], vec![5], vec![7]])
+    );
+}
+
+#[test]
+fn a_cut_crl_has_no_serials() {
+    use crate::der::revoked_serials_of;
+    let mut der = crl_der(3);
+    der.truncate(der.len() - 1);
+    assert_eq!(revoked_serials_of(&der), None);
 }

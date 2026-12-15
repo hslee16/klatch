@@ -156,6 +156,35 @@ pub fn revoked_count_of(crl: &[u8]) -> Option<usize> {
     Some(count)
 }
 
+/// The serial numbers of the revoked entries of a CRL (#2904), each as its DER content bytes, sorted; `None` when the
+/// revoked list is not well formed, as for [`revoked_count_of`]. A reload compares the sets so a list that swaps one
+/// serial for another (the same count) is seen. Only compared in memory, never logged.
+pub fn revoked_serials_of(crl: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let (_, rest) = after_issuer(crl)?;
+    let (_, _, rest) = tlv(rest)?;
+    let rest = match tlv(rest) {
+        Some((UTC_TIME | GENERALIZED_TIME, _, after)) => after,
+        _ => rest,
+    };
+    let Some((SEQUENCE, mut list, _)) = tlv(rest) else {
+        return Some(Vec::new());
+    };
+    let mut serials = Vec::new();
+    while !list.is_empty() {
+        let (tag, entry, after) = tlv(list)?;
+        if tag != SEQUENCE {
+            return None;
+        }
+        let (INTEGER, serial, _) = tlv(entry)? else {
+            return None;
+        };
+        serials.push(serial.to_vec());
+        list = after;
+    }
+    serials.sort();
+    Some(serials)
+}
+
 fn missing_or_unreadable(rest: &[u8]) -> TimeError {
     if rest.is_empty() {
         TimeError::MissingNextUpdate

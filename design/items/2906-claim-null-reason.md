@@ -1,0 +1,2 @@
+---
+`claim` accepts an explicit `"reason": null` (#2906; session wire only; 2026-12-15). wire/methods.json lists `reason` as optional, but the parameter was a plain string with a default, so a client that sends every optional parameter as null (typed wrappers do) got `invalid_params`. A null now reads as the empty reason, the same as leaving the parameter out; every other wrong type still fails with `invalid_params`. Test first (red on the assertion): `a_claim_with_a_null_reason_is_a_claim_with_no_reason` in `run_act_tests.rs`.

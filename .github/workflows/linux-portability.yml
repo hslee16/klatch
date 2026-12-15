@@ -79,7 +79,14 @@ jobs:
           "$bin" join lobby
           "$bin" post lobby "from the key file fallback"
           test -d "$home/state/klatch/keys"
+          # every key file must be mode 600 (#2909): print the modes, then fail on any other
           stat -c '%a %n' "$home"/state/klatch/keys/*
+          loose="$(stat -c '%a %n' "$home"/state/klatch/keys/* | grep -v '^600 ' || true)"
+          if [ -n "$loose" ]; then
+            echo "key files that are not mode 600:" >&2
+            echo "$loose" >&2
+            exit 1
+          fi
           KLATCH_NAME=bob "$bin" join lobby
           KLATCH_NAME=bob "$bin" read lobby --peek 2>/dev/null | grep "from the key file fallback" > /dev/null
           echo "key file fallback ok" | tee -a "$GITHUB_STEP_SUMMARY"
