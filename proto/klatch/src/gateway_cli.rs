@@ -279,7 +279,20 @@ mod tests {
     /// A gateway on its own thread over a throwaway store, and the way to join it as a member over pipes.
     struct World {
         gw: SharedGateway,
+        /// The session threads, joined when the world goes: a test must not return (and the process exit) while a
+        /// thread still holds the store, or SQLCipher can be torn down under it and the process dies with SIGSEGV.
+        sessions: std::cell::RefCell<Vec<std::thread::JoinHandle<()>>>,
         _db: crate::store::test_dir::TempDb,
+    }
+
+    impl Drop for World {
+        fn drop(&mut self) {
+            // Every client is gone by now (a test declares its world first), so each session loop has seen its pipe
+            // close and ends; the gateway handle then drops last and joins the owner thread.
+            for t in self.sessions.borrow_mut().drain(..) {
+                let _ = t.join();
+            }
+        }
     }
 
     impl World {
@@ -291,7 +304,11 @@ mod tests {
                 Ok(Gateway::new(store, SystemClock, AllowAll))
             })
             .unwrap();
-            Self { gw, _db: db }
+            Self {
+                gw,
+                sessions: std::cell::RefCell::new(Vec::new()),
+                _db: db,
+            }
         }
 
         fn member(&self, name: &str) -> Client {
@@ -299,11 +316,12 @@ mod tests {
             let who = Principal::verified(name);
             let (server_in, client_out) = std::io::pipe().unwrap();
             let (client_in, server_out) = std::io::pipe().unwrap();
-            std::thread::spawn(move || {
+            let session = std::thread::spawn(move || {
                 let config = SessionConfig::default();
                 let _ = Session::over(&backend, &who, &config)
                     .serve(BufReader::new(server_in), server_out);
             });
+            self.sessions.borrow_mut().push(session);
             Client::over(
                 client_in,
                 client_out,
