@@ -796,6 +796,28 @@ when a row names a crate that is gone, or when a kind is not one of the three, s
 | CycloneDX 1.5 SBOM per archive (`cargo-cyclonedx`, pinned by checksum) | - | hash | `build-release.yml`; the SBOM is a plain document, covered by the SHA256SUMS and the attestations, not signed on its own | Not a cryptographic choice |
 | Trusted publishing to PyPI, npm and crates.io: short-lived OIDC tokens issued by GitHub, no stored secret | - | public-key | `release.yml` (`id-token: write`); the token signature scheme is chosen by GitHub | GitHub's and each registry's choice |
 
+### Jev client key exchange
+
+Read from `proto/Cargo.lock` and the crate sources on 2026-12-14 (#2835). The Jev HTTPS client is ureq 3.5.2 with rustls 0.23.46
+and ring 0.17.14 (the `rustls` feature of `ureq`, which pulls in `rustls/ring`). `aws-lc-rs` is not in the lock file. In
+ureq's `tls/rustls.rs` the provider is the one set in `TlsConfig`, else the process default, else
+`rustls::crypto::ring::default_provider()`; klatch sets none, so the ring provider is used. The ring provider of rustls
+0.23.46 lists three key exchange groups (`ALL_KX_GROUPS` in `crypto/ring/mod.rs`): X25519, secp256r1, secp384r1. It has no
+hybrid group. rustls offers X25519MLKEM768 only from its `aws-lc-rs` provider (`crypto/aws_lc_rs/mod.rs`; the
+`prefer-post-quantum` feature, on by default in rustls, only moves it to the front and needs `aws-lc-rs`).
+
+So today the Jev client sends a classical-only ClientHello: its key exchange is X25519, secp256r1, secp384r1, all broken by
+a large quantum computer. A recording of that traffic, kept now and decrypted later (harvest-now-decrypt-later), would
+expose what klatch sends to Jev, so the risk is real in kind. It is small in practice: the client is the only outbound
+TLS path and only with the `jev-http` feature. Nothing here changes that; the owner scoped #2838 to inventory and watching.
+
+Upgrade when either holds: ring (or rustls with ring) gains a hybrid group; or ureq can use the rustls `aws-lc-rs` provider
+without pulling in extra native build requirements klatch has not accepted (`aws-lc-sys` is a C and assembly build). Then
+set the provider in `agent_config_with_roots` (`jev/http.rs`) and change this subsection. A test fails if `aws-lc-rs`
+enters `Cargo.lock` or the versions above drift from it, so this text cannot go stale quietly. The negotiated group is not
+shown in `klatch doctor`: that would need a handshake, and the offered list is fixed by the provider (no network call
+makes it more true than this paragraph).
+
 **What this means today.**
 
 - The store, the sealed values, the passphrase verifier and the digests are symmetric or hash primitives at sizes a
