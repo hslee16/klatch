@@ -219,9 +219,17 @@ fn the_binary_keeps_its_key_in_the_keyring_and_writes_no_key_file() {
     run("alice", &["post", "lobby", "under a keyring key"]);
     run("bob", &["join", "lobby"]);
     assert!(run("bob", &["read", "lobby", "--peek"]).contains("under a keyring key"));
+    // the store generation copy (#2868) may sit in this directory; it is not a key
+    let beside: Vec<_> = std::fs::read_dir(dir.join("state/klatch/keys"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_none_or(|x| x != "gen"))
+        .collect();
     assert!(
-        !dir.join("state/klatch/keys").exists(),
-        "a key file was written beside the keyring"
+        beside.is_empty(),
+        "a key file was written beside the keyring: {beside:?}"
     );
     let name = klatch::keys::store_key_name(&dir.join("rooms"));
     let found = Command::new("secret-tool")

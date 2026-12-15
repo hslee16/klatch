@@ -85,7 +85,12 @@ fn within(limit: Duration, mut child: std::process::Child) -> std::process::Outp
 
 fn key_files(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir)
-        .map(|d| d.map(|e| e.unwrap().path()).collect())
+        .map(|d| {
+            d.map(|e| e.unwrap().path())
+                // the store generation copy (#2868) sits beside the key but is not a key
+                .filter(|p| p.extension().is_none_or(|x| x != "gen"))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
