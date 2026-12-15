@@ -193,6 +193,7 @@ pub(super) fn other_units(d: &RoomDigest, now: i64) -> Vec<String> {
             clip(&q.text)
         ));
     }
+    render_question_pointers(d, &mut text);
     for p in &d.unowned_prs {
         text.push_str(&format!("  {}\n", p.obligation(now)));
     }
@@ -205,4 +206,27 @@ pub(super) fn other_units(d: &RoomDigest, now: i64) -> Vec<String> {
         }
     }
     units
+}
+
+/// How many open question pointers one room prints before it counts the rest.
+const QUESTION_POINTERS: usize = 4;
+
+/// The open questions from others as pointers (#2767, owner decision of 2026-12-15): a number and a sender, never the
+/// question text, which stays data to read on demand with `klatch questions`.
+fn render_question_pointers(d: &RoomDigest, out: &mut String) {
+    for q in d.open_questions.iter().take(QUESTION_POINTERS) {
+        out.push_str(&format!(
+            "  open question #{} from {} (`klatch questions {}` lists it)\n",
+            q.seq,
+            flat(&q.sender),
+            flat(&d.room)
+        ));
+    }
+    let rest = d.open_questions.len().saturating_sub(QUESTION_POINTERS);
+    if rest > 0 {
+        out.push_str(&format!(
+            "  {rest} more open questions (`klatch questions {}` lists them)\n",
+            flat(&d.room)
+        ));
+    }
 }
