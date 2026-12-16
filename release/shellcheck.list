@@ -15,6 +15,8 @@ proto/scripts/heavy
 proto/scripts/test-lowload.sh
 proto/scripts/build-slot
 proto/scripts/test-build-slot.sh
+proto/scripts/prune-worktrees
+proto/scripts/test-prune-worktrees.sh
 proto/scripts/install-git-hook
 proto/scripts/test-scripts.sh
 proto/scripts/team

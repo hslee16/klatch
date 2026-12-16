@@ -199,6 +199,12 @@ where neither tool exists only the heavy-run lock serialises. It defaults `CARGO
 (your values win), runs at `nice +5`, exits with the command's status, and passes a command through when it is already
 inside a slot or a gate. `KLATCH_FULL_SPEED=1` turns it off. Its tests are `proto/scripts/test-build-slot.sh`, run by the gate.
 
+Each of those worktrees keeps its build output. `proto/scripts/prune-worktrees` lists the ones under `.claude/worktrees`
+that can go and says why it keeps the others; `--apply` removes them (#2968). It removes only a worktree that is merged into
+`origin/main`, clean, unlocked, not the one it runs from, holding no ignored file beyond build output, and with no process
+working in it or naming it (when `lsof` or `ps` cannot be read, it is kept). Branches are kept and `--force` is never used.
+Its tests are `proto/scripts/test-prune-worktrees.sh`, run by the gate.
+
 The dev and test profiles keep line tables only (`debug = "line-tables-only"` in `proto/Cargo.toml`): backtraces still name
 file and line. For a debugger session that needs variables, set `CARGO_PROFILE_DEV_DEBUG=2`.
 

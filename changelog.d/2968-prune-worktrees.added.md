@@ -1,0 +1,1 @@
+- `proto/scripts/prune-worktrees` removes merged, clean, idle agent worktrees and their build output: a dry run unless `--apply`, never forced, branches kept (#2968).
