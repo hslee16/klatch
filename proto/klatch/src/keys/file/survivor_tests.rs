@@ -67,3 +67,53 @@ fn a_failure_to_open_that_is_not_a_link_is_not_reported_as_one() {
         "{err}"
     );
 }
+
+/// #2915: a temporary name that is taken is passed over for the next one, and what held it is left as it was.
+#[test]
+fn a_taken_temporary_name_is_retried_with_another() {
+    let d = scratch("tmp-retry");
+    std::fs::write(d.join("taken"), b"someone else's").unwrap();
+    let mut names = ["taken", "free"].into_iter();
+    let (tmp, _file) = create_temp_from(&d.join("store.key"), |_| {
+        Ok(d.join(names.next().expect("asked for a third name")))
+    })
+    .unwrap();
+    assert_eq!(tmp, d.join("free"));
+    assert_eq!(std::fs::read(d.join("taken")).unwrap(), b"someone else's");
+}
+
+/// #2915: when every name is taken the write gives up after sixteen, and says so about the key file.
+#[test]
+fn sixteen_taken_temporary_names_are_an_error() {
+    let d = scratch("tmp-full");
+    std::fs::write(d.join("taken"), b"someone else's").unwrap();
+    let mut asked = 0;
+    let err = create_temp_from(&d.join("store.key"), |_| {
+        asked += 1;
+        Ok(d.join("taken"))
+    })
+    .unwrap_err();
+    assert_eq!(asked, 16);
+    assert!(
+        matches!(&err, Error::Store(m) if m.contains("store.key: ") && m.contains("exists")),
+        "{err}"
+    );
+    assert_eq!(std::fs::read(d.join("taken")).unwrap(), b"someone else's");
+}
+
+/// #2915: a failure that is not a taken name is reported at once, about the name that failed.
+#[test]
+fn a_temporary_file_that_cannot_be_created_is_not_retried() {
+    let d = scratch("tmp-gone");
+    let mut asked = 0;
+    let err = create_temp_from(&d.join("store.key"), |_| {
+        asked += 1;
+        Ok(d.join("gone").join("name.tmp"))
+    })
+    .unwrap_err();
+    assert_eq!(asked, 1);
+    assert!(
+        matches!(&err, Error::Store(m) if m.contains("name.tmp: ")),
+        "{err}"
+    );
+}

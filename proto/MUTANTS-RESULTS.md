@@ -340,6 +340,18 @@ macOS (a targeted cargo-mutants run needs a passing baseline, #2314): the new te
 
 The keys run itself has not been repeated after these tests, so the counts above are the ones from before them.
 
+# Keys re-run after those tests (#2322, 2026-12-15)
+
+389 mutants: 302 caught, 71 unviable, 9 missed, 7 timeouts.
+
+- `create_temp` `AlreadyExists` guard (3): tests added (#2915).
+- `older_copy_place` default text (2): test added (#2917).
+- `unhex` `|` to `^` (`keys/bundle.rs`, `keys/linux.rs`, 2) and `open_secret_file` `|` to `^` (`keys/key.rs`, 2): **equivalent**, now
+  left out by `exclude_re` in `klatch/.cargo/mutants.toml` (#2916). `|` and `^` differ only where both operands have a bit set. In
+  `unhex` one operand is a nibble shifted left by 4 (low four bits zero) and the other is at most 15; in `open_secret_file`
+  `O_NOFOLLOW`, `O_NONBLOCK` and `O_CLOEXEC` share no bit, on macOS or Linux.
+- Timeouts (7): #2918.
+
 ## Where the re-run stands (#2293)
 
 Re-run with the config applied: store-crypto (third run), custody (fourth), keys (fifth). Still on the earlier, probably unconfigured runs:
