@@ -117,20 +117,34 @@ fn command(plan: &Plan, k: usize) -> (usize, Vec<String>, bool) {
 
 /// How often a long run says where it is, on standard error: what a run that the size guard or a person stops leaves
 /// behind.
-const PROGRESS_EVERY: Duration = Duration::from_secs(10);
+const PROGRESS_SECS: u64 = 10;
 
 /// One progress line: the finished commands of the last window, those still running, and the store's files.
 fn progress(w: &World, at_s: u64, done: &[Done], in_flight: usize) -> String {
     let times: Vec<f64> = done.iter().map(|d| d.ms).collect();
     format!(
-        "sustained t={at_s}s done={} in_flight={in_flight} failed={} p95_ms={:.0} max_ms={:.0} wal_bytes={} db_bytes={}",
+        "sustained t={at_s}s done={} in_flight={in_flight} failed={} p95_ms={:.0} max_ms={:.0} wal_bytes={} db_bytes={} dir_bytes={}",
         done.len(),
         done.iter().filter(|d| d.code != Some(0)).count(),
         percentile(&times, 0.95),
         percentile(&times, 1.0),
         file_size(&w.home.join("rooms.db-wal")),
         file_size(&w.home.join("rooms.db")),
+        dir_size(&w.home),
     )
+}
+
+fn dir_size(dir: &std::path::Path) -> u64 {
+    std::fs::read_dir(dir).map_or(0, |entries| {
+        entries
+            .flatten()
+            .map(|e| match e.metadata() {
+                Ok(m) if m.is_dir() => dir_size(&e.path()),
+                Ok(m) => m.len(),
+                Err(_) => 0,
+            })
+            .sum()
+    })
 }
 
 /// Every action of the plan on its schedule; the finished ones, the latest start after its due time, and the largest
@@ -141,13 +155,14 @@ fn drive(w: &World, plan: &Plan) -> Result<(Vec<Done>, f64, u64), String> {
     let (mut done, mut late_ms, mut wal_max) = (Vec::new(), 0.0_f64, 0);
     let start = Instant::now();
     let (mut said_at, mut said_done) = (Duration::ZERO, 0);
+    let every = Duration::from_secs(size("KLATCH_SCALE_PROGRESS_SECS", PROGRESS_SECS, 600));
     std::thread::scope(|scope| {
         for k in 0..plan.actions() {
             let due = plan.due(k);
             std::thread::sleep(due.saturating_sub(start.elapsed()));
             late_ms = late_ms.max(start.elapsed().saturating_sub(due).as_secs_f64() * 1000.0);
             done.extend(receive.try_iter());
-            if start.elapsed() >= said_at + PROGRESS_EVERY {
+            if start.elapsed() >= said_at + every {
                 said_at = start.elapsed();
                 eprintln!(
                     "{}",
