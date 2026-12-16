@@ -230,6 +230,38 @@ impl SqliteStore {
         rows.collect::<std::result::Result<Vec<_>, _>>().map_err(be)
     }
 
+    /// The member, expiry and newest issue audit detail of every credential not revoked (#2853), for `klatch doctor`:
+    /// a read-only connection; the token hash is never read. A store with no credentials table has none.
+    pub fn read_credential_issues(
+        path: &Path,
+        key: &Key,
+    ) -> Result<Vec<(String, i64, Option<String>)>> {
+        let conn = Self::open_probe(path)?;
+        conn.busy_timeout(Duration::from_millis(1000)).map_err(be)?;
+        Self::unlock(&conn, key)?;
+        let has: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('credentials','admin_audit')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(be)?;
+        if has < 2 {
+            return Ok(Vec::new());
+        }
+        let mut stmt = conn
+            .prepare(
+                "SELECT c.member,c.expires,(SELECT a.detail FROM admin_audit a WHERE a.action='issue-credential' \
+                 AND a.target=c.member ORDER BY a.id DESC LIMIT 1) FROM credentials c WHERE c.revoked=0 \
+                 ORDER BY c.member",
+            )
+            .map_err(be)?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(be)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>().map_err(be)
+    }
+
     /// Whether the policy table holds `key` (#1262), for `klatch doctor`: a read-only connection, one indexed lookup,
     /// and the value is never brought back.
     pub fn read_policy_has(path: &Path, key: &Key, policy_key: &str) -> Result<bool> {

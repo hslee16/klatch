@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::domain::DeclaredHarness;
+use crate::domain::bundle_form::BundleForm;
 use crate::keys::Token;
 use crate::store::NewCredential;
 
@@ -168,6 +169,28 @@ impl<S: Store> Gateway<S> {
         spec: &CredentialSpec,
         declared: Option<DeclaredHarness>,
     ) -> Result<Token> {
+        self.issue_recording(who, spec, (declared, None))
+    }
+
+    /// `admin_issue_credential_declaring` for a launcher that writes the key bundle too: the audit row of the issue also
+    /// records the bundle's form (#2853), so `klatch doctor` can tell keyed credentials from keyless ones. It is the
+    /// launcher's record and grants nothing.
+    pub fn admin_issue_credential_for_bundle(
+        &self,
+        who: &Principal,
+        spec: &CredentialSpec,
+        declared: Option<DeclaredHarness>,
+        form: BundleForm,
+    ) -> Result<Token> {
+        self.issue_recording(who, spec, (declared, Some(form)))
+    }
+
+    fn issue_recording(
+        &self,
+        who: &Principal,
+        spec: &CredentialSpec,
+        (declared, form): (Option<DeclaredHarness>, Option<BundleForm>),
+    ) -> Result<Token> {
         check_spec(spec)?;
         let CredentialSpec {
             member,
@@ -202,7 +225,8 @@ impl<S: Store> Gateway<S> {
             if parent.is_some() {
                 self.store.note_parent(member, parent_text, now)?;
             }
-            Ok(issue_detail(spec, declared))
+            let form = form.map(|f| format!(" {}", f.word())).unwrap_or_default();
+            Ok(issue_detail(spec, declared) + &form)
         })?;
         Ok(token)
     }
