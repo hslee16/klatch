@@ -14,8 +14,10 @@
 
 use std::path::{Path, PathBuf};
 
+mod root_local;
 mod scan;
 
+pub use root_local::root_local_settings;
 pub use scan::{command_is_klatch, read_settings_text};
 
 /// The one line, data and not an instruction. No path in it: the caller's directory is its own business.
@@ -49,6 +51,11 @@ pub fn no_hooks_pointer_in(
         for name in ["settings.local.json", "settings.json"] {
             files.push((dir.join(".claude").join(name), within.clone(), user_level));
         }
+    }
+    // a worktree also runs the main checkout's local hooks (#2922); its shared settings are not read from there
+    if let Some(f) = root_local_settings(cwd, home) {
+        let within = f.parent().and_then(Path::parent)?.to_path_buf();
+        files.push((f, within, false));
     }
     let mut seen = Vec::new();
     for (f, within, follow) in &files {

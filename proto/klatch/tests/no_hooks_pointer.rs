@@ -95,6 +95,40 @@ fn hooks_in_the_project_a_parent_or_the_user_scope_print_nothing() {
     }
 }
 
+/// A linked worktree of `f.project`, laid out as `git worktree add` does it (#2922).
+fn worktree(f: &Fx) -> PathBuf {
+    let wt = f.h.0.join("wt");
+    let admin = f.project.join(".git/worktrees/wt");
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::create_dir_all(&wt).unwrap();
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", wt.join(".git").display()),
+    )
+    .unwrap();
+    std::fs::write(wt.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+    wt
+}
+
+#[test]
+fn a_worktree_counts_the_main_checkouts_local_hooks() {
+    let f = fx();
+    let wt = worktree(&f);
+    put(&f.project, "settings.local.json", HOOKS);
+    let o = post(&f, "worker", "ready", &wt);
+    assert_eq!(pointer_lines(&err(&o)), 0, "{}", err(&o));
+}
+
+#[test]
+fn a_worktree_does_not_count_the_main_checkouts_shared_settings() {
+    let f = fx();
+    let wt = worktree(&f);
+    put(&f.project, "settings.json", HOOKS);
+    let o = post(&f, "worker", "ready", &wt);
+    assert_eq!(pointer_lines(&err(&o)), 1, "{}", err(&o));
+}
+
 #[test]
 fn a_refused_post_prints_no_pointer() {
     let f = fx();

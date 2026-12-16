@@ -4,7 +4,7 @@ use super::{Report, Status};
 use crate::codex::Source;
 use crate::init::{HookKind, hook_program, installed_hooks};
 use klatch::domain::{shown, shown_path};
-use klatch::harness::hooks_pointer::read_settings_text;
+use klatch::harness::hooks_pointer::{read_settings_text, root_local_settings};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -19,23 +19,59 @@ fn settings(path: &Path) -> Result<Option<Value>, String> {
         .map_err(|e| format!("not valid JSON ({e})"))
 }
 
+/// A settings file that may hold klatch's hooks.
+struct Place {
+    label: &'static str,
+    path: PathBuf,
+    /// The `klatch init` that rewrites it.
+    fix: String,
+    /// Said after an ok line, when the file is read only under a condition.
+    note: &'static str,
+}
+
+fn place(label: &'static str, path: PathBuf) -> Place {
+    Place {
+        label,
+        path,
+        fix: format!("run klatch init --scope {label} again"),
+        note: "",
+    }
+}
+
 /// The settings files that may hold klatch's hooks, labelled by scope.
-fn settings_places(project_dir: &Path, home: Option<&Path>) -> Vec<(&'static str, PathBuf)> {
-    let mut places = vec![(
+fn settings_places(project_dir: &Path, home: Option<&Path>) -> Vec<Place> {
+    let mut places = vec![place(
         "project",
         project_dir.join(".claude").join("settings.local.json"),
     )];
+    // Claude Code also reads the local file at the repository root, or a worktree's main checkout (#2922)
+    if let Some(path) = root_local_settings(project_dir, home)
+        && let Some(root) = path.parent().and_then(Path::parent)
+    {
+        // in a plain subdirectory the nearest `.git` is the root's own; anywhere else this is a worktree
+        let in_root = project_dir.canonicalize().is_ok_and(|d| {
+            d.ancestors()
+                .find(|a| a.join(".git").exists())
+                .is_some_and(|a| a == root)
+        });
+        places.push(Place {
+            label: if in_root {
+                "project, repository root"
+            } else {
+                "project, main checkout"
+            },
+            fix: format!(
+                "run klatch init --scope project in {} again",
+                shown_path(root)
+            ),
+            note: "; Claude Code 2.1.211 or later reads it from here",
+            path,
+        });
+    }
     if let Some(h) = home {
-        places.push(("user", h.join(".claude").join("settings.json")));
+        places.push(place("user", h.join(".claude").join("settings.json")));
     }
     places
-}
-
-/// A settings file to check and the scope it stands for.
-#[derive(Clone, Copy)]
-struct Place<'a> {
-    label: &'a str,
-    path: &'a Path,
 }
 
 type Installed = Vec<(String, String, HookKind)>;
@@ -75,15 +111,18 @@ fn hook_problem<'a>(
 
 /// The line for one settings file whose hooks are installed.
 fn report_place(r: &mut Report, place: &Place, installed: &Installed, exe: &Path) {
-    let Place { label, path } = *place;
+    let Place {
+        label,
+        path,
+        fix,
+        note,
+    } = place;
     let commands = installed.iter().map(|h| (h.0.as_str(), h.1.as_str()));
     match hook_problem(commands, exe) {
         Some((status, why)) => r.add(
             status,
             format!("hooks ({label}): {why}"),
-            Some(&format!(
-                "run klatch init --scope {label} again; it rewrites the path to this binary"
-            )),
+            Some(&format!("{fix}; it rewrites the path to this binary")),
         ),
         None => {
             let mut events: Vec<&str> = installed.iter().map(|h| h.0.as_str()).collect();
@@ -92,7 +131,7 @@ fn report_place(r: &mut Report, place: &Place, installed: &Installed, exe: &Path
             r.add(
                 Status::Ok,
                 format!(
-                    "hooks ({label}): klatch runs on {} from {}",
+                    "hooks ({label}): klatch runs on {} from {}{note}",
                     events.join(", "),
                     shown_path(path)
                 ),
@@ -148,7 +187,7 @@ struct Optional {
 
 /// Check one settings file. `None` when it holds no klatch hooks (or none could be read, which is said first).
 fn check_place(r: &mut Report, place: &Place, exe: &Path) -> Option<Optional> {
-    let Place { label, path } = *place;
+    let Place { label, path, .. } = place;
     let value = match settings(path) {
         Ok(Some(v)) => v,
         Ok(None) => return None,
@@ -180,8 +219,8 @@ fn check_place(r: &mut Report, place: &Place, exe: &Path) -> Option<Optional> {
 
 pub(super) fn check_hooks(r: &mut Report, project_dir: &Path, home: Option<&Path>, exe: &Path) {
     let mut found: Option<Optional> = None;
-    for (label, path) in settings_places(project_dir, home) {
-        if let Some(here) = check_place(r, &Place { label, path: &path }, exe) {
+    for place in settings_places(project_dir, home) {
+        if let Some(here) = check_place(r, &place, exe) {
             let all = found.get_or_insert_with(Optional::default);
             all.wake |= here.wake;
             all.enforce |= here.enforce;
