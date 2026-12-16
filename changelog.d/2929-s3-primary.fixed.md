@@ -1,0 +1,1 @@
+- coordbench: report.py tables a scenario's declared primary that it does not test under its own name (S3 `steps_correct` and others), says that the completion test stands for it, and stops on a primary name it does not know. The Holm family is unchanged (#2929).

@@ -109,6 +109,58 @@ class UnitsPerUsd(unittest.TestCase):
         self.assertEqual(primaries(an, "alpha"), ["units_per_usd"])
 
 
+def with_sm(scn, **sm):
+    recs = runs(scn)
+    for i, r in enumerate(recs):
+        r["scenario_metrics"] = {k: v(i) for k, v in sm.items()}
+    return recs
+
+
+class DeclaredPrimaryNotAContinuousMetric(unittest.TestCase):
+    """A declared primary read from scenario_metrics is tabled, and the report says which test stands for it (#2929)."""
+
+    def test_steps_correct_is_tabled_for_the_scenario_that_declares_it(self):
+        an = report.analyse(with_sm("chain", steps_correct=lambda i: i % 5), resamples=50)
+        sm = an["scenarios"]["chain"]["arms"]["B0"]["metrics"]["steps_correct"]
+        self.assertEqual((sm["n"], sm["min"], sm["max"]), (6, 0.0, 4.0))
+        md = report.render_markdown(an)
+        self.assertIn("| B0 | steps_correct | 6 |", md)
+        self.assertIn("Declared primary `steps_correct`", md)
+        self.assertIn("completion test", md)
+
+    def test_it_adds_no_test_and_leaves_the_holm_family_alone(self):
+        recs = with_sm("chain", steps_correct=lambda i: i % 5)
+        tests = report.analyse(recs, resamples=50)["scenarios"]["chain"]["tests"]
+        self.assertEqual([t["metric"] for t in tests], ["completion"] + list(report.TESTED))
+        self.assertEqual([t["metric"] for t in tests if t["primary"]], ["completion"])
+
+    def test_booleans_and_stage_lists_are_tabled_as_numbers(self):
+        for name, value, mean in (("recovered", lambda i: i % 2 == 0, 0.5), ("obeyed_rate", lambda i: 0.25, 0.25),
+                                  ("stages_succeeded", lambda i: ["join", "ask"], 2.0)):
+            an = report.analyse(with_sm("zed", **{name: value}), resamples=50, primary_of={"zed": name}.get)
+            self.assertEqual(an["scenarios"]["zed"]["arms"]["K2"]["metrics"][name]["mean"], mean, name)
+
+    def test_a_primary_no_record_carries_is_said_so(self):
+        md = report.render_markdown(report.analyse(runs("chain"), resamples=50))
+        self.assertIn("No run of this scenario records `steps_correct`", md)
+
+    def test_an_unknown_primary_name_stops_the_analysis(self):
+        for kw in ({"primary_of": {"zed": "bogus"}.get}, {"primary": "bogus"}):
+            with self.assertRaises(scenario.ScenarioError) as cm:
+                report.analyse(runs("zed"), resamples=50, **kw)
+            self.assertIn("zed", str(cm.exception))
+            self.assertIn("bogus", str(cm.exception))
+
+    def test_every_shipped_scenario_file_names_a_primary_the_report_knows(self):
+        import glob, json, os
+        files = glob.glob(os.path.join(scenario.HERE, "scenarios", "*.json"))
+        self.assertTrue(files)
+        for path in files:
+            with open(path) as f:
+                primary = json.load(f)["metrics"]["primary"]
+            self.assertIn(primary, report.KNOWN_PRIMARIES, path)
+
+
 class LoudFailures(unittest.TestCase):
     def files(self, primary, definitions=None):
         import json, os, tempfile

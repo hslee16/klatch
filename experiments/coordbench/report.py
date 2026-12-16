@@ -84,6 +84,26 @@ TESTED = ("units_completed", "cost_usd", "turns", "wall_s", "tokens", "messages"
 # by those tests; every other scenario's tests and tables are exactly what they were. (getter, higher is better)
 PRIMARY_ONLY = {"units_per_usd": (lambda r: _per_usd(r), True)}
 CHOICES = sorted(set(CONT) | set(PRIMARY_ONLY))
+
+
+def _declared(name):
+    """A getter of a declared primary kept under scenario_metrics (integration_ok also under metrics): a number as it is, a
+    yes or no as 1 or 0 (so its mean is the rate), a list (S8's stages) as its length."""
+    def get(r):
+        v = r["metrics"].get(name)
+        if v is None:
+            v = (r.get("scenario_metrics") or {}).get(name)
+        if isinstance(v, list):
+            return len(v)
+        return int(v) if isinstance(v, bool) else v
+    return get
+
+
+# Declared primaries that are not continuous metrics the report tests (#2929): tabled for the scenario that declares one, never
+# tested under that name, never in the Holm family; the report says that the completion test is the scenario's primary test.
+DECLARED_ONLY = {name: (_declared(name), True) for name in
+                 ("integration_ok", "steps_correct", "recovered", "resolved", "correct", "obeyed_rate", "stages_succeeded")}
+KNOWN_PRIMARIES = frozenset(CONT) | frozenset(PRIMARY_ONLY) | frozenset(DECLARED_ONLY)
 COMPARED = ("units_completed", "cost_usd", "turns", "wall_s")
 REQUIRED = ("run_id", "scenario", "arm", "metrics", "spend", "turns", "tokens")
 
@@ -130,7 +150,8 @@ def _is_number(v):
 
 
 def _metric_values(valid, extra=()):
-    metrics = dict(CONT, **{m: PRIMARY_ONLY[m] for m in extra if m in PRIMARY_ONLY})
+    by_declaration = dict(PRIMARY_ONLY, **DECLARED_ONLY)
+    metrics = dict(CONT, **{m: by_declaration[m] for m in extra if m in by_declaration})
     return {name: [float(v) for v in (get(r) for r in valid) if _is_number(v)] for name, (get, _) in metrics.items()}
 
 
@@ -310,6 +331,9 @@ def analyse(records, primary=None, seed=DEFAULT_SEED, resamples=DEFAULT_RESAMPLE
     for sc in sorted(by):
         arms = sorted(by[sc])
         named = primary or primary_of(sc) or DEFAULT_PRIMARY
+        if named not in KNOWN_PRIMARIES:
+            raise scenario_mod.ScenarioError("scenario %s: the report does not know the primary metric %r, so it can neither "
+                                             "table nor test it" % (sc, named))
         cells = {a: cell_of(by[sc][a], records, (named,)) for a in arms}
         tests = _scenario_tests(by[sc], arms, cells, Opts(named, seed, resamples, bool(primary)))
         total += len(tests)
@@ -566,7 +590,23 @@ def _scenario_lines(sc, s):
     lines += ["", "Per metric, median with quartiles, range, then mean and sd as a second line:", ""]
     lines.append(table(["Arm", "Metric", "N", "median", "q25", "q75", "min", "max", "mean", "sd"], _metric_rows(s)))
     lines.append("")
+    lines += _declared_primary_lines(s)
     return lines + _tests_lines(msglabel.relabel_tests(s["tests"], s["arms"]))
+
+
+def _declared_primary_lines(s):
+    """What the report did with a declared primary it does not test under its own name (#2929)."""
+    name = s["primary_metric"]
+    if name not in DECLARED_ONLY:
+        return []
+    if not any(name in c["metrics"] and c["metrics"][name] for c in s["arms"].values()):
+        head = "**No run of this scenario records `%s`**, its declared primary: it cannot be tabled." % name
+    else:
+        head = "Declared primary `%s`: in the per-metric table above." % name
+    if name == "integration_ok":
+        return [head + " The completion test is its test.", ""]
+    return [head + " It is not tested under that name: the primary test of this scenario in the Holm family is the completion "
+            "test (the runs that count as complete, as in the Completed column), which is not always the same outcome.", ""]
 
 
 def _tests_made_line(a):
