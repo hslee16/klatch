@@ -14,5 +14,5 @@ One file per new DESIGN item, so two pull requests never fight over the next fre
 - At release, `release/design-fragments.sh assemble` appends the fragments to DESIGN.md with the next item numbers in
   ticket order and deletes the files (RELEASING.md); it prints which number each ticket got, so references to
   "the design item for #NNN" can be changed to the number. `collect` shows the result without changing anything.
-- `release/design-fragments.sh check` (run by the gate) rejects a badly named, empty or bodiless fragment, a title line that is not a sentence, and `---` lines.
+- `release/design-fragments.sh check` (run by the gate) rejects a badly named, empty or bodiless fragment, a title line that is not a sentence, and `---` lines. It also rejects a numbered item in DESIGN.md whose bold title has no words (#2953).
 - A pull request that still appends a numbered item to DESIGN.md keeps working; the sweep resolves that conflict.

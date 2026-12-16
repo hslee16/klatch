@@ -52,5 +52,9 @@ if [ -n "$(tail -n1 "$t/DESIGN.md")" ]; then ok "DESIGN.md ends in a single newl
 fresh; write 9-a.md 'No body.\n'; if "$here/design-fragments.sh" assemble "$t" > /dev/null 2>&1; then bad "assemble accepted a bad fragment"; else ok "assemble refuses a bad fragment"; fi
 if ! grep -q '^105\.' "$t/DESIGN.md"; then ok "a refused assemble leaves DESIGN.md alone"; else bad "assemble wrote anyway"; fi
 
+# DESIGN.md itself: an assembled item must not carry a title with no words (#2953, four items were titled ---)
+fresh; printf '\n105. **---** A title left behind (#9).\n' >> "$t/DESIGN.md"; expect_fail "a DESIGN.md item titled ---"
+fresh; printf '\n105. **** Body.\n' >> "$t/DESIGN.md"; expect_fail "a DESIGN.md item with an empty title"
+fresh; printf '\n105. **A title wrapped onto\n   the next line.** Body with **---** quoted.\n' >> "$t/DESIGN.md"; expect_ok "a wrapped DESIGN.md title"
 fresh; if "$here/design-fragments.sh" assemble "$t" > /dev/null 2>&1; then ok "assemble with no fragments is a no-op"; else bad "assemble with no fragments failed"; fi
 exit "$fails"
