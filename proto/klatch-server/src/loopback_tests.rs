@@ -10,6 +10,13 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+/// A connected loopback pair, the server's end first, for a test elsewhere that needs a real `Stream`.
+pub(crate) fn connected_pair() -> (Stream, TcpStream) {
+    let listener = bind_loopback("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    (listener.accept().unwrap().0, client)
+}
+
 #[test]
 fn only_127_0_0_1_and_ipv6_loopback_are_accepted() {
     assert!(check_loopback("127.0.0.1:8080").is_ok());

@@ -388,14 +388,14 @@ impl Reader<'_> {
         Step::Go
     }
 
-    /// Close with a status and wait for the other side, for at most the close wait.
+    /// Close with a status; wait at most the close wait. Queued before the input ends, or the session's 1000 wins (#2957).
     fn refuse(&mut self, code: CloseCode, reason: &'static str) -> Step {
-        self.begin_close();
         self.place.release();
         let _ = lock(&self.ws).close(Some(CloseFrame {
             code,
             reason: reason.into(),
         }));
+        self.begin_close();
         Step::Go
     }
 
