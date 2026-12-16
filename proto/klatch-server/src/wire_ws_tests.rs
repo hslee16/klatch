@@ -150,3 +150,65 @@ fn only_the_credential_refusal_frame_ends_the_socket() {
     long.extend(std::iter::repeat_n(b' ', 2000));
     assert!(!ends_credential(&long));
 }
+
+/// A refusal must queue its Close before it ends the session's input (#2957): the session answers the end of its input with
+/// a Close of its own (1000), and the first Close queued is the one the client gets. The test holds the protocol lock, so
+/// the refusal cannot queue anything, and looks at the input once the refusal is as far as it can get.
+#[test]
+fn a_refusal_keeps_the_session_input_open_until_its_close_is_queued() {
+    use std::io::Read;
+    use std::sync::mpsc::TryRecvError;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    let fd = server.as_raw_fd();
+    let ws: Socket = Arc::new(Mutex::new(WebSocket::from_raw_socket(
+        server,
+        Role::Server,
+        Some(config()),
+    )));
+    let open = crate::wire_ws_caps::Open::default();
+    let place = Place(Arc::new(Mutex::new(open.claim("alice", 1))));
+    let closed = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = sync_channel::<Vec<u8>>(INBOX);
+    let settings = Settings::default();
+    let mut reader = Reader {
+        ws: ws.clone(),
+        fd,
+        tx: Some(tx),
+        settings: &settings,
+        closed: closed.clone(),
+        last_rx: Instant::now(),
+        last_ping: Instant::now(),
+        closing: None,
+        place: place.clone(),
+        born: Instant::now(),
+    };
+    let held = lock(&ws);
+    std::thread::scope(|scope| {
+        let refusing = scope.spawn(move || {
+            reader.refuse(CloseCode::Size, "message too big");
+            reader
+        });
+        // the place is given back just before the Close is queued, so from here the refusal waits for the lock
+        let until = Instant::now() + Duration::from_secs(10);
+        while place.0.lock().unwrap().is_some() {
+            assert!(Instant::now() < until, "the refusal never began");
+            std::thread::yield_now();
+        }
+        let input = rx.try_recv();
+        drop(held);
+        let reader = refusing.join().unwrap();
+        assert_eq!(input, Err(TryRecvError::Empty), "the input ended too soon");
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Disconnected));
+        // the session's own close, which comes after the end of its input, adds nothing
+        closer_of(&ws, &closed, &place)();
+        drop(reader);
+    });
+    drop(ws);
+    let mut sent = Vec::new();
+    client.read_to_end(&mut sent).unwrap();
+    let mut expected = vec![0x88, 17, 0x03, 0xf1];
+    expected.extend_from_slice(b"message too big");
+    assert_eq!(sent, expected);
+}

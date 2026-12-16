@@ -388,14 +388,15 @@ impl Reader<'_> {
         Step::Go
     }
 
-    /// Close with a status and wait for the other side, for at most the close wait.
+    /// Close with a status and wait for the other side, for at most the close wait. The Close is queued before the session's
+    /// input ends: the session answers that end with a Close of its own (1000), and the first one queued is sent (#2957).
     fn refuse(&mut self, code: CloseCode, reason: &'static str) -> Step {
-        self.begin_close();
         self.place.release();
         let _ = lock(&self.ws).close(Some(CloseFrame {
             code,
             reason: reason.into(),
         }));
+        self.begin_close();
         Step::Go
     }
 
