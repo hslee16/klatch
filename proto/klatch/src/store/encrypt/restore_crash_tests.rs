@@ -44,7 +44,7 @@ const ORIGINAL: [&str; 2] = ["before", "after the backup"];
 
 impl Fixture {
     fn restore(&self) -> Result<Replaced> {
-        restore_backup(&self.db, &self.backup, &key())
+        restore_backup(&self.db, &self.backup, &key(), &|_| {})
     }
 
     fn kept(&self, suffix: &str) -> PathBuf {
@@ -89,7 +89,12 @@ fn the_other_process_that_dies_restoring() {
     };
     let dir = PathBuf::from(dir);
     before_swap::set(|| std::process::abort());
-    let _ = restore_backup(&dir.join("rooms.db"), &dir.join("backup.db"), &key());
+    let _ = restore_backup(
+        &dir.join("rooms.db"),
+        &dir.join("backup.db"),
+        &key(),
+        &|_| {},
+    );
 }
 
 #[test]
@@ -137,7 +142,7 @@ fn a_later_restore_keeps_what_an_earlier_one_kept() {
 fn restoring_the_kept_copy_keeps_it_and_the_store_it_replaces() {
     let f = fixture("undo");
     f.restore().unwrap();
-    restore_backup(&f.db, &f.kept(""), &key()).unwrap();
+    restore_backup(&f.db, &f.kept(""), &key(), &|_| {}).unwrap();
     assert_eq!(bodies_at(&f.db), ORIGINAL);
     assert_eq!(bodies_at(&f.kept("")), ORIGINAL);
     assert_eq!(bodies_at(&f.kept("-2")), ["before"]);
@@ -211,8 +216,16 @@ fn the_copy_is_flushed_before_the_rename_and_the_directory_after() {
             assert_eq!(synced::dirs(), 1, "names flushed before the swap only once");
         });
         if onto_nothing {
-            restore_backup_onto_nothing(&f.db, &f.backup, &key(), &|| Ok(()), &|| {}, &|| Ok(()))
-                .unwrap();
+            restore_backup_onto_nothing(
+                &f.db,
+                &f.backup,
+                &key(),
+                &|| Ok(()),
+                &|| {},
+                &|| Ok(()),
+                &|_| {},
+            )
+            .unwrap();
         } else {
             f.restore().unwrap();
         }

@@ -67,7 +67,7 @@ fn damage(db: &Path, kind: &str) -> Vec<u8> {
 
 impl Fixture {
     fn restore(&self) -> Result<()> {
-        restore_backup(&self.db, &self.backup, &key()).map(drop)
+        restore_backup(&self.db, &self.backup, &key(), &|_| {}).map(drop)
     }
 
     fn kept(&self, ext: &str) -> PathBuf {

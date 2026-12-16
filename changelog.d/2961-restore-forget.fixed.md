@@ -1,0 +1,1 @@
+- `klatch admin restore` forgets the kept store generation right after the swap, while it still holds the store directory lock, so a command started during a restore is no longer refused as an older copy (#2961).

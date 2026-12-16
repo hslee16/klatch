@@ -331,17 +331,23 @@ fn keep_outside_generation(kh: &KeyHome, n: u64) {
 }
 
 /// Forget the generation kept beside the key: the store was replaced from a backup on purpose (`klatch admin restore`),
-/// so the number of the file it replaced no longer describes it.
-pub fn forget_recorded_generation(db: &Path) {
-    forget_generation_file(&key_home(db));
-}
-
-fn forget_generation_file(kh: &KeyHome) {
+/// so the number of the file it replaced no longer describes it. `store_dir` is the store directory lock the restore
+/// still holds. `KLATCH_KEY_DIR` may name that same directory, and then it is this lock already: a second one on
+/// another open file would wait for the first for ever.
+fn forget_generation_file(kh: &KeyHome, store_dir: &std::fs::File) {
     if let Some(file) = generation_file(kh) {
         // the lock keeps a writer that already compared from putting the old number back; without it, still remove
-        let _held = lock_counter_dir(&file);
+        let _held = (!is_parent_of(store_dir, &file)).then(|| lock_counter_dir(&file));
         let _ = std::fs::remove_file(file);
     }
+}
+
+/// Whether `file` is in the directory that `dir` has open.
+fn is_parent_of(dir: &std::fs::File, file: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |m: &std::fs::Metadata| (m.dev(), m.ino());
+    let parent = file.parent().and_then(|p| std::fs::metadata(p).ok());
+    matches!((dir.metadata().ok(), parent), (Some(a), Some(b)) if id(&a) == id(&b))
 }
 
 /// An older copy of the store under the same key (a sync history, a backup restored over the file) holds fewer
@@ -514,6 +520,27 @@ fn is_empty_machine_in(db: &Path, kh: &KeyHome) -> bool {
         && matches!(std::fs::symlink_metadata(db), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
+/// `klatch admin restore` over a store: swap the backup in and forget the number kept for the replaced file.
+pub fn restore_backup(
+    db: &Path,
+    backup: &Path,
+    key: &Key,
+) -> Result<crate::store::encrypt::Replaced> {
+    restore_backup_in(db, &key_home(db), backup, key)
+}
+
+fn restore_backup_in(
+    db: &Path,
+    kh: &KeyHome,
+    backup: &Path,
+    key: &Key,
+) -> Result<crate::store::encrypt::Replaced> {
+    let forget = |held: &std::fs::File| forget_generation_file(kh, held);
+    Ok(crate::store::encrypt::restore_backup(
+        db, backup, key, &forget,
+    )?)
+}
+
 /// Bring the backup at `backup` and its `key` in together, where there is no store and no key (#2367). Nothing is
 /// replaced: a store, a link, a log of a store, or a key already there refuses it, with nothing changed. The
 /// order of the writes, which survives a death at any instant, is that of `restore_backup_onto_nothing`.
@@ -543,7 +570,10 @@ fn install_backup_and_key_in(db: &Path, kh: &KeyHome, backup: &Path, key: &Key) 
         kh.source.delete(&next)?;
         Ok(())
     };
-    crate::store::encrypt::restore_backup_onto_nothing(db, backup, key, &pending, &undo, &promote)?;
+    let forget = |held: &std::fs::File| forget_generation_file(kh, held);
+    crate::store::encrypt::restore_backup_onto_nothing(
+        db, backup, key, &pending, &undo, &promote, &forget,
+    )?;
     Ok(())
 }
 
