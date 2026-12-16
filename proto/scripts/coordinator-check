@@ -12,11 +12,18 @@ Stale claim: a claim whose holder is not seen on the board for more than STALE_S
 `last seen Ns ago` of the board's members list (the claims listing prints the time left of a lease, not its age); a
 holder missing from the members list counts as stale, with that reason.
 
+Which klatch runs (#2921), the first of: KLATCH_BIN (used as given); the program the klatch hooks run, from this
+repository's .claude/settings.local.json then ~/.claude/settings.json; ~/.local/share/klatch/klatch; `klatch` on PATH.
+A program from the settings or the default path must pass the binary's own check (#2357): absolute, named klatch, a
+regular file, not writable by its group or anyone, outside the repository. A failing klatch has all its output printed.
+
 Environment: KLATCH_NAME is the coordinator's name (default `coordinator`); COORDCHECK_GH_WATCH overrides the gh-watch
 path (tests). Python standard library only.
 """
+import json
 import os
 import re
+import stat
 import subprocess
 import sys
 
@@ -25,6 +32,7 @@ CAP = 20
 LINE_MAX = 120
 TIMEOUT = 30
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
 
 # every command this script may run: a klatch read command per section, and gh-watch status
 COMMANDS = {
@@ -36,10 +44,50 @@ COMMANDS = {
 }
 
 
+def printable(text):
+    """No control character reaches the terminal."""
+    return re.sub(r"[\x00-\x08\x0a-\x1f\x7f]", "", text.replace("\t", " "))
+
+
 def clean(text):
     """Room text is data: no control character reaches the terminal, and a long line is cut."""
-    text = re.sub(r"[\x00-\x08\x0a-\x1f\x7f]", "", text.replace("\t", " "))
+    text = printable(text)
     return text if len(text) <= LINE_MAX else text[:LINE_MAX] + "..."
+
+
+def vetted(program):
+    """The resolved file when `program` may be run on the word of a settings file, else None."""
+    if not os.path.isabs(program) or os.path.basename(program) != "klatch":
+        return None
+    real, repo = os.path.realpath(program), os.path.realpath(REPO)
+    if os.path.basename(real) != "klatch" or os.path.commonpath([real, repo]) == repo:
+        return None
+    try:
+        mode = os.stat(real).st_mode
+    except OSError:
+        return None
+    return real if stat.S_ISREG(mode) and not mode & 0o022 and os.access(real, os.X_OK) else None
+
+
+def hook_programs(path):
+    """The programs the hook commands of one settings file run; none when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            events = json.load(f)["hooks"].values()
+        commands = [h.get("command", "") for matchers in events for m in matchers for h in m.get("hooks", [])]
+        return [c[1:].split("'")[0] if c.startswith("'") else c.split(" ")[0] for c in commands if " hook " in c]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def klatch_bin():
+    if os.environ.get("KLATCH_BIN"):
+        return os.environ["KLATCH_BIN"]
+    home = os.path.expanduser("~")
+    programs = hook_programs(os.path.join(REPO, ".claude", "settings.local.json"))
+    programs += hook_programs(os.path.join(home, ".claude", "settings.json"))
+    programs.append(os.path.join(home, ".local", "share", "klatch", "klatch"))
+    return next(filter(None, map(vetted, programs)), "klatch")
 
 
 def command(key, room):
@@ -48,13 +96,15 @@ def command(key, room):
 
 
 def run(key, room, keep_output=False):
-    """(lines, None) on success, (None, one error line) on failure; with keep_output a failing command that printed
+    """(lines, None) on success, (None, the error, every line of it) on failure; with keep_output a failing command that printed
     something returns its first line with the exit code appended."""
     argv = command(key, room)
+    if argv[0] == "klatch":
+        argv[0] = klatch_bin()
     try:
         p = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=TIMEOUT, stdin=subprocess.DEVNULL)
     except FileNotFoundError:
-        return None, "error: %s not found" % argv[0].split("/")[-1]
+        return None, "error: %s not found" % argv[0]
     except subprocess.TimeoutExpired:
         return None, "error: %s timed out after %ds" % (" ".join(argv[:2]).split("/")[-1], TIMEOUT)
     except OSError as e:
@@ -62,8 +112,9 @@ def run(key, room, keep_output=False):
     if p.returncode != 0 and keep_output and p.stdout.strip():
         return [p.stdout.splitlines()[0] + " (exit %d)" % p.returncode], None
     if p.returncode != 0:
-        first = clean((p.stderr.strip() or p.stdout.strip()).splitlines()[0]) if (p.stderr.strip() or p.stdout.strip()) else "no output"
-        return None, "error: %s exited %d: %s" % (" ".join(argv[:2]).split("/")[-1], p.returncode, first)
+        said = [printable(l) for l in (p.stderr.strip() or p.stdout.strip()).splitlines()] or ["no output"]
+        what = " ".join(argv[:2]).split("/")[-1]
+        return None, "\n  ".join(["error: %s exited %d: %s" % (what, p.returncode, said[0])] + said[1:])
     return p.stdout.splitlines(), None
 
 
@@ -154,7 +205,7 @@ def main(argv):
 
     title = "STALE CLAIMS (holder last seen more than %ds ago on the board, or not on it)" % STALE_SECONDS
     if claims_err or board_err:
-        out += section(title, None, "error: needs both board and claims (%s)" % (claims_err or board_err), "")
+        out += section(title, None, "error: needs both board and claims (see the errors above)", "")
     else:
         seen = members(board)
         stale = []
