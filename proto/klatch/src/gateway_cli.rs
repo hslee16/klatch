@@ -1,6 +1,6 @@
 //! A worker's commands over the gateway, not over the store (#2853, slice two). With `KLATCH_SOCKET` (or `--socket`)
 //! naming a `klatch-server daemon --socket PATH` socket, the commands a keyless worker uses (`post`, `dm`, `ask`,
-//! `answer`, `read`, `history`, `claim`, `release`, `who`; `dm`, `ask`, `answer` and `history` are in `talk`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
+//! `answer`, `read`, `history`, `wait`, `claim`, `release`, `who`; `dm`, `ask`, `answer` and `history` are in `talk`, `wait` in `wait`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
 //! the `identify` first request. The daemon holds the store key, opens the store, and checks the credential live on
 //! every connection; this side never opens `rooms.db`, never reads a store key and never starts a daemon (the human does,
 //! outside the worker's sandbox). It is the Rust client of `client/socket.rs` (which alone names the socket type, and
@@ -18,6 +18,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 mod talk;
+mod wait;
 
 /// One command a worker may run through the gateway.
 pub enum Call {
@@ -77,13 +78,18 @@ pub enum Call {
         last: Option<usize>,
         since: Option<i64>,
     },
+    /// An unfiltered, consuming `wait`: rooms as given (`dm:NAME` allowed), the timeout already clamped.
+    Wait {
+        rooms: Vec<String>,
+        timeout: u64,
+    },
 }
 
 /// What a command outside the set is told: nothing falls back to the store.
 pub fn unsupported(command: &str) -> anyhow::Error {
     anyhow::anyhow!(
         "`klatch {}` is not available through the gateway yet (#2853); with KLATCH_SOCKET set a worker may use \
-         post, dm, ask, answer, read, history, claim, release and who",
+         post, dm, ask, answer, read, history, wait, claim, release and who",
         crate::domain::shown(command)
     )
 }
@@ -194,6 +200,7 @@ pub fn run_call(
         | Call::AskTo { .. }
         | Call::Answer { .. }
         | Call::History { .. } => talk::run(client, call, (out, err))?,
+        Call::Wait { rooms, timeout } => wait::run(client, (rooms, *timeout), (out, err))?,
         Call::Who { room, all } => {
             let rooms = match room {
                 Some(r) => vec![r.clone()],

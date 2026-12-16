@@ -227,6 +227,16 @@ fn answer(client: &mut Client, (room, n): (&str, i64), text: &str) -> Result<Sai
     )))
 }
 
+/// A ref of a wire message as the domain's.
+pub(super) fn ask_ref(r: &crate::protocol::WireRef) -> AskRef {
+    AskRef {
+        kind: r.kind.clone(),
+        value: r.value.clone(),
+        label: r.label.clone(),
+        snippet: r.snippet.clone(),
+    }
+}
+
 /// One message as `read` and `history` show it, the same line as the direct commands'.
 pub(super) fn row(m: crate::client::Message) -> String {
     let m = Message {
@@ -245,16 +255,7 @@ pub(super) fn row(m: crate::client::Message) -> String {
         payload: m.payload,
         advisory: m.advisory,
         scope: m.scope,
-        refs: m
-            .refs
-            .into_iter()
-            .map(|r| AskRef {
-                kind: r.kind,
-                value: r.value,
-                label: r.label,
-                snippet: r.snippet,
-            })
-            .collect(),
+        refs: m.refs.iter().map(ask_ref).collect(),
     };
     format!(
         "[{} {} {}] {}{}{}{}",
