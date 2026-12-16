@@ -1,0 +1,1 @@
+- The CodeScene component map assigns `gateway_cli.rs` to the gateway component; the nightly gate was failing on it (#2919).
