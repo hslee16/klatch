@@ -115,6 +115,24 @@ fn command(plan: &Plan, k: usize) -> (usize, Vec<String>, bool) {
     (member, args, hook)
 }
 
+/// How often a long run says where it is, on standard error: what a run that the size guard or a person stops leaves
+/// behind.
+const PROGRESS_EVERY: Duration = Duration::from_secs(10);
+
+/// One progress line: the finished commands of the last window, those still running, and the store's files.
+fn progress(w: &World, at_s: u64, done: &[Done], in_flight: usize) -> String {
+    let times: Vec<f64> = done.iter().map(|d| d.ms).collect();
+    format!(
+        "sustained t={at_s}s done={} in_flight={in_flight} failed={} p95_ms={:.0} max_ms={:.0} wal_bytes={} db_bytes={}",
+        done.len(),
+        done.iter().filter(|d| d.code != Some(0)).count(),
+        percentile(&times, 0.95),
+        percentile(&times, 1.0),
+        file_size(&w.home.join("rooms.db-wal")),
+        file_size(&w.home.join("rooms.db")),
+    )
+}
+
 /// Every action of the plan on its schedule; the finished ones, the latest start after its due time, and the largest
 /// write-ahead log seen.
 fn drive(w: &World, plan: &Plan) -> Result<(Vec<Done>, f64, u64), String> {
@@ -122,12 +140,21 @@ fn drive(w: &World, plan: &Plan) -> Result<(Vec<Done>, f64, u64), String> {
     let (send, receive) = mpsc::channel();
     let (mut done, mut late_ms, mut wal_max) = (Vec::new(), 0.0_f64, 0);
     let start = Instant::now();
+    let (mut said_at, mut said_done) = (Duration::ZERO, 0);
     std::thread::scope(|scope| {
         for k in 0..plan.actions() {
             let due = plan.due(k);
             std::thread::sleep(due.saturating_sub(start.elapsed()));
             late_ms = late_ms.max(start.elapsed().saturating_sub(due).as_secs_f64() * 1000.0);
             done.extend(receive.try_iter());
+            if start.elapsed() >= said_at + PROGRESS_EVERY {
+                said_at = start.elapsed();
+                eprintln!(
+                    "{}",
+                    progress(w, said_at.as_secs(), &done[said_done..], k - done.len())
+                );
+                said_done = done.len();
+            }
             if k - done.len() >= MAX_IN_FLIGHT {
                 return Err(format!("{MAX_IN_FLIGHT} commands in flight after {k}"));
             }
@@ -237,6 +264,10 @@ fn sustained(w: &World) -> Res {
         ("hook_max_ms".into(), percentile(&hooks, 1.0)),
         ("write_p95_ms".into(), percentile(&writes, 0.95)),
         ("write_max_ms".into(), percentile(&writes, 1.0)),
+        (
+            "over_1s".into(),
+            done.iter().filter(|d| d.ms > 1000.0).count() as f64,
+        ),
         ("wal_max_bytes".into(), wal_max as f64),
         (
             "db_bytes".into(),
