@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Remove agent worktrees under .claude/worktrees of the main checkout, with their build output (#2968):
+#
+#   proto/scripts/prune-worktrees            dry run: say what would be removed and why the rest is kept
+#   proto/scripts/prune-worktrees --apply    remove them
+#
+# Run it from anywhere in the repository. A worktree is removed only when it is merged into origin/main, clean, unlocked,
+# holds no ignored file beyond build output (target, node_modules, __pycache__, dist, *.pyc), is not the one this runs
+# from, and no process has its working directory there or names it on its command line. When lsof or ps cannot be read,
+# it is kept. Branches are kept, and `git worktree remove` is never forced. Exit status 1 if a removal failed, 2 on usage.
+set -uo pipefail
+export LC_ALL=C
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+
+apply=""
+if [ "$#" -eq 1 ] && [ "$1" = --apply ]; then
+  apply=1
+elif [ "$#" -ne 0 ]; then
+  echo "usage: proto/scripts/prune-worktrees [--apply]" >&2
+  exit 2
+fi
+
+here="$(pwd -P)"
+script_dir="$(cd "$(dirname "$0")" && pwd -P)"
+list="$(git worktree list --porcelain)" || { echo "prune-worktrees: not in a git repository" >&2; exit 1; }
+# the first entry is the main checkout
+main="$(sed -n '1s/^worktree //p' <<< "$list")"
+[ -d "$main" ] || { echo "prune-worktrees: cannot find the main checkout" >&2; exit 1; }
+git -C "$main" fetch -q origin || echo "prune-worktrees: fetch failed, comparing with the last known origin/main" >&2
+# one path per line: every worktree, and the locked ones
+worktrees="$(sed -n 's/^worktree //p' <<< "$list")"
+locked="$(awk '/^worktree /{ w = substr($0, 10) } /^locked/{ print w }' <<< "$list")"
+
+# Why DIR cannot be removed because of processes; prints nothing when none uses it. A reading counts only when the tool
+# succeeded and listed this shell, so an empty or partial one never reads as "idle". Read anew for every candidate.
+use_of() {
+  local dir="$1" out cwds cmds nl=$'\n'
+  if ! out="$(lsof -d cwd -Fpn 2> /dev/null)" || ! grep -qx "p$$" <<< "$out"; then
+    echo "cannot tell what is in use (lsof cannot be read)"
+    return
+  fi
+  cwds="$nl$(sed -n 's/^n//p' <<< "$out")$nl"
+  if ! out="$(ps -Ao pid=,command= 2> /dev/null)" || ! grep -q "^ *$$ " <<< "$out"; then
+    echo "cannot tell what is in use (ps cannot be read)"
+    return
+  fi
+  cmds="$out$nl"
+  # the character after the path must end its name, so agent-1 is not taken for agent-10
+  if [[ "$cwds" == *"$nl$dir$nl"* || "$cwds" == *"$nl$dir/"* || "$cmds" == *"$dir"[!A-Za-z0-9._-]* ]]; then
+    echo "in use"
+  fi
+}
+
+# Why DIR is kept; prints nothing when it can be removed.
+reason_to_keep() {
+  local dir="$1" status
+  grep -qxF -- "$dir" <<< "$worktrees" || { echo "not a worktree"; return; }
+  [[ "$here/" == "$dir/"* || "$script_dir/" == "$dir/"* ]] && { echo "the current worktree"; return; }
+  grep -qxF -- "$dir" <<< "$locked" && { echo "locked"; return; }
+  # lsof escapes these characters, so such a path could not be matched against it
+  [[ "$dir" == *[!\ -~]* || "$dir" == *\\* ]] && { echo "path cannot be matched against lsof"; return; }
+  status="$(git -C "$dir" status --porcelain --ignored --untracked-files=normal)" || { echo "git status failed"; return; }
+  if grep -q '^[^!]' <<< "$status"; then echo "uncommitted changes"; return; fi
+  git -C "$main" merge-base --is-ancestor "$(git -C "$dir" rev-parse HEAD)" origin/main || { echo "not merged"; return; }
+  if grep '^!!' <<< "$status" | grep -vE '([ /](target|node_modules|__pycache__|dist)/|\.pyc)$' > /dev/null; then
+    echo "other ignored files"
+    return
+  fi
+  use_of "$dir"
+}
+
+removable=0 failed=0
+for entry in "$main"/.claude/worktrees/*/; do
+  entry="${entry%/}"
+  [ -d "$entry" ] || continue
+  name="${entry##*/}"
+  if [ -L "$entry" ]; then echo "keep   $name: a symlink"; continue; fi
+  dir="$(cd "$entry" && pwd -P)" || { echo "keep   $name: cannot enter it"; continue; }
+  why="$(reason_to_keep "$dir")"
+  if [ -n "$why" ]; then echo "keep   $name: $why"; continue; fi
+  echo "remove $name"
+  removable=$((removable + 1))
+  if [ -n "$apply" ] && ! git -C "$main" worktree remove "$dir"; then
+    echo "failed $name"
+    failed=$((failed + 1))
+  fi
+done
+echo "removable: $removable"
+[ "$failed" -eq 0 ] || exit 1
