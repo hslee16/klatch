@@ -1,1 +1,2 @@
 - `proto/scripts/test-scripts.sh` passes again on a clean checkout: its fixture copies of the gate include `lowload.sh`, its fake cargo reports a passed test for the shuttle run (required since #2895), and the not-a-directory mutants case uses a short path under the default macOS `TMPDIR` (#2942).
+- `proto/scripts/test-scripts.sh` no longer runs every script test and `npm ci` again inside each passing gate it starts: a new gate test seam, `GATE_REPO_CHECKS_RUNNER`, replaces the release and shell checks, and the gate says when it is set (#2942).

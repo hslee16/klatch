@@ -19,16 +19,12 @@ fails=0
 ok() { printf '  ok    %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
-# a fake cargo: logs "args | seed | cases" and fails when the arguments contain $FAKE_FAIL. The one exception is the
-# plain `build -p klatch --locked --manifest-path ...` that the gate's release and shell checks make so the README
-# recipes have a klatch binary (#982): it is passed to the real cargo, because a fake cannot produce the binary and a
-# fresh worktree has none (the main checkout only passed because an old build was lying in proto/target)
+# a fake cargo: logs "args | seed | cases" and fails when the arguments contain $FAKE_FAIL
 real_cargo="$(command -v cargo || true)"
 shim="$work/shim"; mkdir -p "$shim"
 cat > "$shim/cargo" <<'SH'
 #!/bin/sh
 echo "$* | seed=${HEGEL_SEED:-} cases=${HEGEL_TEST_CASES:-}" >> "$FAKE_LOG"
-case "$*" in "build -p klatch --locked --manifest-path "*) [ -n "$REAL_CARGO" ] && exec "$REAL_CARGO" "$@" > /dev/null 2>&1 ;; esac
 # the licence notices check (#1034) reads the real dependency tree, so metadata, about and tree go to the real cargo (#1306)
 case "$1" in metadata | about | tree) [ -n "$REAL_CARGO" ] && exec "$REAL_CARGO" "$@" ;; esac
 case "$*" in *"$FAKE_FAIL"*) [ -n "$FAKE_FAIL" ] && { echo "fake failure in: $*"; [ -n "$FAKE_NOISE" ] && { echo '#[hegel::reproduce_failure("BLOBEARLY")]'; i=0; while [ $i -lt 120 ]; do echo "note line $i"; i=$((i + 1)); done; }; exit 1; } ;; esac
@@ -37,6 +33,13 @@ case "$*" in *"shuttle_tests::"*) echo "test result: ok. 1 passed; 0 failed" ;; 
 exit 0
 SH
 chmod +x "$shim/cargo"
+# fake node and npm (only where the real ones are, so the skip case still holds): step 14 would run npm ci on every passing gate
+if command -v node > /dev/null 2>&1; then
+  printf '#!/bin/sh\nexit 0\n' > "$shim/node"; cp "$shim/node" "$shim/npm"; chmod +x "$shim/node" "$shim/npm"
+fi
+# a stub for the release and shell checks of step 11 (#2942): they are every script test in the repository, minutes per gate
+printf '#!/bin/sh\necho REPO-CHECKS >> "$FAKE_LOG"\n[ -z "$FAKE_CHECKS_FAIL" ] || { echo "stub repo checks failure"; exit 1; }\n' > "$work/repo-checks"
+chmod +x "$work/repo-checks"
 # a stub for the coordbench runner (#1471): the real fast subset takes over a minute, and these tests run the gate many times
 printf 'import os, sys\nprint("stub coordbench runner")\nopen(os.environ["FAKE_LOG"], "a").write("COORDBENCH-RUNNER\\n") if os.environ.get("FAKE_LOG") else None\nsys.exit(0)\n' > "$work/cb-ok.py"
 printf 'import sys\nprint("stub coordbench failure")\nsys.exit(1)\n' > "$work/cb-bad.py"
@@ -46,7 +49,7 @@ run_gate() { # fail-pattern, args...
   FAKE_LOG="$work/log"; : > "$FAKE_LOG"
   FAKE_FAIL="$1"; shift
   # --allow-dirty: these tests run in whatever checkout they are in, which may have uncommitted changes (#763)
-  env PATH="$shim:$PATH" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
+  env PATH="$shim:$PATH" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
 }
 
 # the seed the gate must derive from this commit
@@ -82,6 +85,13 @@ if ( unset KLATCH_HEAVY_LOCK_HOLDER; KLATCH_FULL_SPEED=0 KLATCH_HEAVY_LOCK_DIR="
 if grep -q "stale" "$work/out" && grep -q "FAILED at step" "$work/out" && [ ! -e "$work/gate.lock.d" ]; then ok "a gate takes over a lock whose holder is gone, and releases it when it fails (#2629)"; else bad "gate stale lock: $(cat "$work/out"); lock: $(ls "$work/gate.lock.d" 2>&1)"; fi
 ( unset KLATCH_HEAVY_LOCK_HOLDER; KLATCH_FULL_SPEED=0 KLATCH_HEAVY_LOCK_DIR="$work/gate.lock.d" run_gate "--test properties" ) > /dev/null
 if [ ! -e "$work/gate.lock.d" ]; then ok "the lock is not left behind after a gate that passes through every step up to a failure (#2629)"; else bad "lock left after second run"; fi
+
+# #2942: the tests' gates replace step 11 with a stub, the gate says so, and a failing stub fails that step
+run_gate ""
+if grep -q "^REPO-CHECKS" "$work/log" && grep -q "GATE_REPO_CHECKS_RUNNER is set" "$work/out"; then ok "GATE_REPO_CHECKS_RUNNER replaces the release and shell checks, and the gate says so (#2942)"; else bad "repo checks seam: $(cat "$work/out")"; fi
+if FAKE_CHECKS_FAIL=1 run_gate ""; then bad "the gate passed although the replaced release and shell checks failed (#2942)"; else
+  if grep -q "FAILED at step 11: release and shell checks" "$work/out" && grep -q "stub repo checks failure" "$work/out"; then ok "a failing runner fails the gate at step 11 (#2942)"; else bad "repo checks failure: $(tail -n 12 "$work/out")"; fi
+fi
 
 # #1471: the coordbench tests are a gate step of their own; a failing runner fails the gate there, a passing one lets it pass
 if GATE_COORDBENCH_RUNNER="$work/cb-bad.py" run_gate ""; then bad "the gate passed although the coordbench runner failed"; else
