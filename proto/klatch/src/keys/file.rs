@@ -71,9 +71,17 @@ fn temp_name(path: &Path) -> Result<PathBuf, getrandom::Error> {
 /// id, a counter and a random part. `create_new` refuses a name that exists, so a collision is retried with another
 /// name and an existing file is never opened, truncated or removed.
 pub(super) fn create_temp(path: &Path) -> Result<(PathBuf, std::fs::File), Error> {
+    create_temp_from(path, temp_name)
+}
+
+/// `create_temp` with the source of names given, so a test can make names collide (#2915).
+fn create_temp_from(
+    path: &Path,
+    mut name: impl FnMut(&Path) -> Result<PathBuf, getrandom::Error>,
+) -> Result<(PathBuf, std::fs::File), Error> {
     let mut last = None;
     for _ in 0..16 {
-        let tmp = temp_name(path)
+        let tmp = name(path)
             .map_err(|_| Error::Store("no random number for a temporary file name".to_string()))?;
         match std::fs::OpenOptions::new()
             .write(true)

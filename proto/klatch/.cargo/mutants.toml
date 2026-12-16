@@ -13,6 +13,14 @@ exclude_globs = [
     "**/src/gateway/test_support.rs",
     "**/src/store/minimal_store.rs",
 ]
+# Equivalent mutants, excluded because no test can tell them apart (#2916; see proto/MUTANTS-RESULTS.md). For two
+# values that share no bit, `|` and `^` give the same result: `unhex` (keys/bundle.rs, keys/linux.rs) joins a nibble
+# shifted left by 4 with a nibble of at most 15, and `open_secret_file` (keys/key.rs) joins the distinct open flags
+# O_NOFOLLOW, O_NONBLOCK and O_CLOEXEC. Named by function, not line; a `|` added to either function needs a new look.
+exclude_re = [
+    'replace \| with \^ in unhex',
+    'replace \| with \^ in open_secret_file',
+]
 # Time limits: a mutant that makes the code loop forever must not hold a run. The test limit is a multiple of the
 # unmutated run time (floor 60 s); the build limit is generous because the first build of a copy compiles SQLCipher.
 timeout_multiplier = 3.0

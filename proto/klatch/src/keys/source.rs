@@ -650,4 +650,18 @@ mod tests {
             "stuck"
         }
     }
+
+    /// #2917: the fixed phrases of `older_copy_place`, said when an older copy cannot be removed (#2734).
+    #[test]
+    fn the_older_copy_place_is_a_fixed_phrase_for_each_source() {
+        // the trait's default, as a source with no older keystore has it
+        assert_eq!(MemoryKeys::default().older_copy_place(), "older keystore");
+        let dir = crate::store::test_dir::TestDir::new("older-place");
+        let file = || crate::keys::FileKeys::new(&dir);
+        assert_eq!(file().older_copy_place(), "key file");
+        let mac = FileFirst::new(file(), Box::new(MemoryKeys::default()));
+        assert_eq!(mac.older_copy_place(), "login Keychain");
+        let linux = WithOther::new(Box::new(MemoryKeys::default()), Box::new(file()));
+        assert_eq!(linux.older_copy_place(), "key file");
+    }
 }
