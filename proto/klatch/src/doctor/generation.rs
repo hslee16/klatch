@@ -19,8 +19,10 @@ pub(super) fn check_generation(r: &mut Report, home: Option<&Path>) {
         let key = klatch::member::custody::current_key(&asked)
             .ok()
             .flatten()?;
+        // the kept number first, so an act recorded between the two reads is not reported as an older copy (#2934)
+        let outside = klatch::member::custody::recorded_generation(&asked);
         let inside = klatch::store::SqliteStore::read_generation(&asked, &key).ok()?;
-        Some((inside, klatch::member::custody::recorded_generation(&asked)))
+        Some((inside, outside))
     })
     .flatten();
     if let Some((inside, outside)) = seen {

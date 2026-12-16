@@ -1,0 +1,3 @@
+The older-copy check reads the number kept beside the key before the store's own count
+---
+Part of #2868. The check compared two values read at different moments: the store's count, then the key-side number. An act committed and recorded by other processes between the two made a current store look older (#2934). Decided: read the key-side number first. Every kept number was read from a committed count and the count only rises, so a later read of the count is below it only when the file is older; no lock is added and the refusal is unchanged for a real rollback. `klatch doctor` reads in the same order.

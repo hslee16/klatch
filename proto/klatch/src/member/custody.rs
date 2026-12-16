@@ -318,9 +318,13 @@ fn forget_generation_file(kh: &KeyHome) {
 /// recorded acts than the counter kept beside the key, so revocations, removed grants, the admin verifier and audit
 /// rows would roll back with no word (#2868). Refuse unless `KLATCH_ACCEPT_OLDER_STORE=1`; then the store is brought
 /// level with the counter, never the counter down to the store. A store that is ahead moves the counter up.
+///
+/// The kept number is read first, the store's count second (#2934). Every kept number was read from a committed count,
+/// and the count only rises, so a count read afterwards is below it only when the file really is older. The other way
+/// round, an act committed and recorded by other processes between the two reads looked like a rollback.
 fn check_generation(store: &SqliteStore, kh: &KeyHome, accept: bool) -> Result<()> {
-    let inside = store.generation()?;
     let outside = outside_generation(kh);
+    let inside = store.generation()?;
     match outside {
         Some(o) if inside < o => {
             if !accept {
