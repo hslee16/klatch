@@ -276,6 +276,7 @@ fn worktree_of_project(s: &Setup, program: &str) -> std::path::PathBuf {
 
 fn doctor_in(s: &Setup, dir: &std::path::Path) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_klatch"))
+        .env_remove("KLATCH_IDENTITY_FILE")
         .current_dir(dir)
         .env_clear()
         .env("HOME", s.home())
