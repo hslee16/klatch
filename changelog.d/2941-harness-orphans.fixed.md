@@ -1,0 +1,1 @@
+- Experiment harnesses no longer leave processes behind when they are killed: coordbench (agents, the M0 rehearsal, the test runner, the pilot launcher), variance/repeat, dm-adoption and the gate probes guard every long-running child (#2941).

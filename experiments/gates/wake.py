@@ -5,6 +5,8 @@ on stderr and exits 2. The session answers one prompt first, so it is idle when 
   wake.py --delay 30 [--timeout 900] [--busy-at-end] [--bin PATH] [--headless]
 No klatch involved: this isolates Claude Code's behaviour. Prints JSON."""
 import argparse, json, os, subprocess, sys, tempfile, time, uuid
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir))  # experiments/
+import orphan_guard
 p = argparse.ArgumentParser()
 p.add_argument("--bin", default=os.path.expanduser("~/.local/share/claude/versions/2.1.325"))
 p.add_argument("--delay", type=int, default=30); p.add_argument("--timeout", type=int, default=900)
@@ -26,8 +28,9 @@ def screen(): return tm("capture-pane", "-p", "-t", sess, "-S", "-200")
 def send(text):
     tm("send-keys", "-t", sess, "-l", text); time.sleep(0.4); tm("send-keys", "-t", sess, "Enter")
 env = ""
-subprocess.run(["tmux", "-L", "gates", "new-session", "-d", "-s", sess, "-x", "180", "-y", "50", "-c", proj,
-                f"{env} {a.bin} --settings {sf} --setting-sources local --permission-mode default --model haiku"], env=ENV)
+pane = tm("new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", sess, "-x", "180", "-y", "50", "-c", proj,
+          f"{env} {a.bin} --settings {sf} --setting-sources local --permission-mode default --model haiku")
+orphan_guard.guard(-int(pane))  # #2941: the tmux server is detached and would keep the session for ever
 t_start = time.time(); time.sleep(4)
 if "trust" in screen().lower():
     tm("send-keys", "-t", sess, "Down"); tm("send-keys", "-t", sess, "Enter"); time.sleep(2); t_start = time.time()

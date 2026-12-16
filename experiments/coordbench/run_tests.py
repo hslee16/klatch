@@ -16,6 +16,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.join(HERE, "tests")
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/
+import orphan_guard  # noqa: E402
 SLOW = frozenset("""test_roles_runs test_s7_scenario test_s9_scenario test_run_fake test_s6_scenario test_isolation_followup
 test_s4_scenario test_t_shared test_scale_checker test_s3_scenario test_m0_rehearsal""".split())
 
@@ -31,6 +33,7 @@ def selected(everything):
 def run_one(name):
     p = subprocess.Popen([sys.executable, "-I", "-m", "unittest", "discover", "-s", TESTS, "-p", name + ".py"],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    orphan_guard.guard(p.pid)  # #2941
     return name, p
 
 

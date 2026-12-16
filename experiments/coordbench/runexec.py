@@ -12,6 +12,7 @@ import random
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 
 import agentcap
@@ -31,6 +32,8 @@ from runroles import RoleSupport
 from runprompt import TASK_BOARD, build_prompt, seed_board_attributes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(os.path.dirname(HERE))  # experiments/, where the shared guard is
+import orphan_guard  # noqa: E402
 RunSpot = collections.namedtuple("RunSpot", "arm seed scratch log_dir")  # which arm, with which seed, where it runs and logs
 class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
     def __init__(self, suite, git, rec, spot, notes):
@@ -262,6 +265,7 @@ class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
         try:
             self.procs[key] = subprocess.Popen(argv, cwd=self.clones[name], env=env, stdin=stdin, stdout=logf,
                                                stderr=errf, start_new_session=True)
+            orphan_guard.guard(-self.procs[key].pid)  # #2941: the agent's group, if this harness is killed
         finally:
             if stdin is not subprocess.DEVNULL:
                 stdin.close()

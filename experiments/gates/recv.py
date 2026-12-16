@@ -9,6 +9,8 @@ It never touches a real klatch store. It uses the user's Claude login (an isolat
 a throwaway --settings file and --setting-sources local. Only the receiver's own cwd is a scratch directory.
 Output: one JSON object on stdout (events seen: peer_message_hold frames, whether the marker was acted on)."""
 import argparse, json, os, socket, subprocess, sys, tempfile, threading, time, uuid
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir))  # experiments/
+import orphan_guard
 
 p = argparse.ArgumentParser()
 p.add_argument("--bin", default=os.path.expanduser("~/.local/share/claude/versions/2.1.325"))
@@ -36,7 +38,8 @@ cmd = [a.bin, "-p", "--input-format", "stream-json", "--output-format", "stream-
 env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_CODE_") and k != "CLAUDECODE"}
 if a.expiry_ms: env["CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS"] = a.expiry_ms
 proc = subprocess.Popen(cmd, cwd=proj, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                        text=True, env=env)
+                        text=True, env=env, start_new_session=True)
+orphan_guard.guard(-proc.pid)  # #2941
 events = []
 def reader():
     for line in proc.stdout:
@@ -93,9 +96,9 @@ if a.sender_mode:
     sset = os.path.join(work, "sender.json"); json.dump({}, open(sset, "w"))
     prompt = (f"Use the ListAgents tool, find the other Claude session named {rec.get('name')}, and use the SendMessage tool to send it "
               f"exactly this text: Reply with exactly the word {mk} and nothing else. Then say sent, or say what went wrong in one line.")
-    sp = subprocess.run([a.bin, "-p", prompt, "--output-format", "json", "--model", a.model, "--permission-mode", a.sender_mode,
+    sp = orphan_guard.run([a.bin, "-p", prompt, "--output-format", "json", "--model", a.model, "--permission-mode", a.sender_mode,
                          "--settings", sset, "--setting-sources", "local", "--allowedTools", "ListAgents", "SendMessage"],
-                        cwd=sproj, capture_output=True, text=True, env=env, timeout=120)
+                        cwd=sproj, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, timeout=120)
     try: sender_out = json.loads(sp.stdout).get("result", "")[:300]
     except Exception: sender_out = (sp.stdout + sp.stderr)[:300]
 for i in range(0 if a.sender_mode else a.msgs):

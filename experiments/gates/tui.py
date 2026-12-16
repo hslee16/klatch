@@ -3,6 +3,8 @@
   tui.py --mode default|bypassPermissions [--inbound X] [--auth none|wrong|right] [--busy] [--bin PATH]
 Prints JSON: whether the marker was acted on, and the screen lines that mention a held message."""
 import argparse, json, os, subprocess, sys, tempfile, time, uuid
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir))  # experiments/
+import orphan_guard
 p = argparse.ArgumentParser()
 p.add_argument("--bin", default=os.path.expanduser("~/.local/share/claude/versions/2.1.325"))
 p.add_argument("--mode", default="default"); p.add_argument("--inbound"); p.add_argument("--auth", default="none")
@@ -33,7 +35,8 @@ def wait(pred, t):
     return False
 cmd = (f"{a.bin} --settings {sf} "
        f"--setting-sources local --permission-mode {a.mode} --model haiku")
-subprocess.run(["tmux", "-L", "gates", "new-session", "-d", "-s", sess, "-x", "180", "-y", "50", "-c", proj, cmd], env=ENV)
+pane = tm("new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", sess, "-x", "180", "-y", "50", "-c", proj, cmd)
+orphan_guard.guard(-int(pane))  # #2941: the tmux server is detached and would keep the session for ever
 time.sleep(4)
 for _ in range(6):  # trust and bypass-acceptance dialogs
     s = screen()
