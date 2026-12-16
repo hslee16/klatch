@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # DESIGN item fragments (#807): one file per new design item in design/items/, named <ticket>-<slug>.md, so parallel
 # pull requests never fight over the next free item number in DESIGN.md. The number is given at release.
-#   release/design-fragments.sh check [root]      fail on a badly named or badly formed fragment
+#   release/design-fragments.sh check [root]      fail on a badly named or badly formed fragment, or an untitled item
 #   release/design-fragments.sh collect [root]    print the items as they would be appended, numbered; change nothing
 #   release/design-fragments.sh assemble [root]   append the items to DESIGN.md in ticket order, then delete the fragments
 # Fragment: line 1 is the item title (the text inside the bold, no ** and no heading marker); the rest is the body.
@@ -31,6 +31,10 @@ check() {
     if [ -z "$(tail -n +2 "$f" | tr -d '[:space:]')" ]; then echo "NO BODY   $f: the item needs text after its title line" >&2; fail=1; fi
     if grep -q $'\xe2\x80\x94' "$f"; then echo "EM DASH   $f" >&2; fail=1; fi
   done < <(fragments)
+  # an item already in DESIGN.md (assembled or appended by hand) needs a title with at least one letter (#2953)
+  if [ -f "$design" ] && grep -nE '^[0-9]+\. \*\*[^[:alpha:]*]*\*\*' "$design" >&2; then
+    echo "NO TITLE  $design: the item(s) above have no words in the bold title" >&2; fail=1
+  fi
   return "$fail"
 }
 
