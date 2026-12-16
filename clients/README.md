@@ -27,7 +27,7 @@ not in `client`, so a Rust integrator asks for it; the `klatch` binary carries i
 
 The conformance scenario of each library runs twice, over stdio and, unchanged, over the daemon (Python and TypeScript when
 `klatch-server` is built, `KLATCH_SERVER_BIN` or `proto/target/debug/klatch-server`; Rust in
-`proto/klatch-server/tests/client_socket.rs`, which includes `proto/klatch/tests/client_scenario`).
+`proto/klatch-server/tests/wire/client_socket.rs`, which includes `proto/klatch/tests/client_scenario`).
 
 ## Over HTTP and server-sent events
 
@@ -42,7 +42,7 @@ its way when `close` returns: Python and Rust post it inside `ack`; TypeScript's
 queued first, for up to 10 seconds, raising a `KlatchAckWarning` process warning for an ack it could not post (#2472). Rust connects
 with `Client::connect_http(url, member, token)` (feature `client-http` of `klatch`, off by default and in no default feature, so
 the `klatch` binary has no network socket type; one file, `proto/klatch/src/client/http.rs`, names `TcpStream`). Its conformance
-run is `cargo test -p klatch-server --test client_http` (#1122).
+run is `cargo test -p klatch-server --test wire client_http::` (#1122).
 
 | Language | Where | Dependencies | Conformance test |
 |---|---|---|---|

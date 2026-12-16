@@ -111,7 +111,7 @@ Supported versions: the newest release only, the current practice and not a poli
 - **On the wire.** Remote transports are not part of this release. On one machine klatch uses stdio, a Unix socket and,
   for tools that need it, loopback HTTP with a bearer credential; none of these is encrypted, none leaves the machine,
   and a non-loopback listener refuses to start (`proto/klatch-server/src/loopback.rs`, tested in
-  `proto/klatch-server/tests/http_wire.rs`).
+  `proto/klatch-server/tests/wire/http_wire.rs`).
   - **stdio and the Unix socket** rely on operating-system permissions: inherited pipes, and a socket in a directory only
     you can write to with mode 0600, where the daemon checks the peer's user id. Prefer these.
   - **Loopback HTTP and MCP over HTTP** (`klatch-server http`) are plaintext TCP on 127.0.0.1 or ::1. Any local user can
@@ -125,11 +125,11 @@ Supported versions: the newest release only, the current practice and not a poli
 - **Replay (#2267).** A credential is a bearer token and there is no per-request nonce or signature on the local
   transports, so a recorded request is as good as the credential and no better. What is tested: a recorded request or
   exchange sent again after its credential was revoked or expired is refused and does nothing, on loopback HTTP
-  (`tests/mcp_http.rs`), the Unix socket (`tests/client_socket.rs`, the `identify` fails and the connection closes before
+  (`tests/wire/mcp_http.rs`), the Unix socket (`tests/wire/client_socket.rs`, the `identify` fails and the connection closes before
   anything after it is read) and stdio (`klatch/tests/replay_stdio.rs`); request lines carry no credential, so fed to a
   process of another identity they act as that identity, never as the worker; a recorded mutual TLS session sent again
   to the listener completes no handshake and posts nothing, and the listener keeps no session cache and sends no tickets,
-  so resumption and 0-RTT early data never happen, for TLS 1.3 and 1.2 (`klatch-server/tests/tls_replay.rs`); the admin
+  so resumption and 0-RTT early data never happen, for TLS 1.3 and 1.2 (`klatch-server/tests/tls/tls_replay.rs`); the admin
   passphrase is not a transferable proof (it is typed at a terminal, the unlock window lives in one process's memory,
   a passphrase from a pipe, argument or environment is never read, and an unlock does not survive a change of
   passphrase; see the tests named in `research/security-review-pack.md`). **Not refused:** while its credential is live a

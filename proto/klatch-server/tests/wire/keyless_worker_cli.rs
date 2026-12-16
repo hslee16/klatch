@@ -1,0 +1,406 @@
+//! A keyless worker through the `klatch` command line (#2853, slice two): the daemon holds the store key, the worker has
+//! only its credential in a format 2 bundle and `KLATCH_SOCKET`, and its commands reach the store through the daemon. The
+//! worker's own home holds no store and no key directory, and stays that way: nothing here lets the worker open `rooms.db`.
+//! The `klatch` binary is the sibling of `klatch-server` in the target directory (a workspace test run builds both).
+
+#![cfg(unix)]
+
+use crate::orphan_guard;
+use klatch::client::{Client, Identity};
+use klatch::keys::{Bundle, Token};
+use orphan_guard::Guarded;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+static N: AtomicU32 = AtomicU32::new(0);
+use crate::ENV;
+
+/// A throwaway store with a daemon, and a separate home for the worker. The directory is short because a socket path is.
+struct World {
+    dir: PathBuf,
+    daemon: Child,
+}
+
+impl World {
+    fn new() -> World {
+        let dir = PathBuf::from(format!(
+            "/tmp/kw{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        for sub in ["", "h", "s", "w"] {
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(dir.join(sub))
+                .unwrap();
+        }
+        let home = dir.join("h");
+        let log = dir.join("err.log");
+        let daemon = Command::new(env!("CARGO_BIN_EXE_klatch-server"))
+            .args(["daemon", "--socket"])
+            .arg(dir.join("s").join("d.sock"))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &home)
+            .env("KLATCH_HOME", &home)
+            .env("KLATCH_KEY_DIR", home.join("keys"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::from(std::fs::File::create(&log).unwrap()))
+            .spawn()
+            .guarded()
+            .expect("start klatch-server");
+        let w = World { dir, daemon };
+        let until = Instant::now() + Duration::from_secs(30);
+        while !std::fs::read_to_string(&log).is_ok_and(|l| l.contains("daemon listening on")) {
+            assert!(
+                Instant::now() < until,
+                "the daemon never listened: {}",
+                std::fs::read_to_string(&log).unwrap_or_default()
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        w
+    }
+
+    fn sock(&self) -> PathBuf {
+        self.dir.join("s").join("d.sock")
+    }
+
+    fn worker_home(&self) -> PathBuf {
+        self.dir.join("w")
+    }
+
+    /// Issue a credential for `member` in the daemon's store (the caller holds ENV), and write the keyless bundle for it
+    /// in the worker's home.
+    fn keyless_bundle(&self, member: &str) -> PathBuf {
+        let home = self.dir.join("h");
+        unsafe {
+            std::env::set_var("KLATCH_HOME", &home);
+            std::env::set_var("KLATCH_KEY_DIR", home.join("keys"));
+            std::env::remove_var("KLATCH_NAME");
+            std::env::remove_var("KLATCH_IDENTITY_FILE");
+        }
+        let gateway = self.gateway();
+        let spec = klatch::gateway::CredentialSpec {
+            member,
+            clearance: "public",
+            ttl: 3600,
+            max_life: None,
+            parent: None,
+        };
+        let token = gateway
+            .admin_issue_credential(&launcher(), &spec)
+            .unwrap()
+            .to_text();
+        let bundle = Bundle {
+            member: member.to_string(),
+            token: Token::parse(&token).unwrap(),
+            store_key: None,
+            label_keys: vec![],
+        };
+        let path = self.worker_home().join("bundle");
+        bundle.write(&path).unwrap();
+        path
+    }
+
+    fn gateway(&self) -> klatch::gateway::Gateway<klatch::store::SqliteStore> {
+        let store =
+            klatch::member::custody::open_store(&klatch::member::db_path().unwrap()).unwrap();
+        klatch::gateway::Gateway::new(store, klatch::member::CliClock, klatch::gateway::AllowAll)
+    }
+
+    /// `klatch ARGS` as the worker: its own home (which holds no store), no key directory, the socket and the bundle.
+    fn worker(&self, bundle: &Path, socket: bool, args: &[&str]) -> Output {
+        let klatch = Path::new(env!("CARGO_BIN_EXE_klatch-server")).with_file_name("klatch");
+        assert!(
+            klatch.exists(),
+            "{} is missing: build the klatch binary (cargo test --workspace builds it)",
+            klatch.display()
+        );
+        let home = self.worker_home();
+        let mut c = Command::new(klatch);
+        c.args(args)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &home)
+            .env("KLATCH_HOME", home.join("store"))
+            .env("KLATCH_KEY_DIR", home.join("no-keys"))
+            .env("KLATCH_IDENTITY_FILE", bundle);
+        if socket {
+            c.env("KLATCH_SOCKET", self.sock());
+        }
+        c.stdin(Stdio::null()).output().unwrap()
+    }
+
+    /// A member that is not the worker, by a typed name, over the same daemon.
+    fn peer(&self, name: &str) -> Client {
+        Client::connect_socket(&self.sock(), &Identity::name(name)).unwrap()
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        unsafe {
+            libc::kill(self.daemon.id() as libc::pid_t, libc::SIGKILL);
+        }
+        let _ = self.daemon.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn launcher() -> klatch::domain::Principal {
+    klatch::domain::Principal::unattributed("launcher")
+}
+
+fn said(o: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
+}
+
+/// Every path under `dir`.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        out.push(e.path());
+        if e.path().is_dir() {
+            out.extend(files_under(&e.path()));
+        }
+    }
+    out
+}
+
+#[test]
+fn a_keyless_worker_posts_claims_and_reads_through_the_gateway_and_never_opens_the_store() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+
+    let posted = w.worker(
+        &bundle,
+        true,
+        &["post", "r", "hello", "from", "the", "worker"],
+    );
+    assert!(posted.status.success(), "{}", said(&posted));
+    assert!(said(&posted).contains("posted #1"), "{}", said(&posted));
+    let mut peer = w.peer("peer");
+    peer.join("r").unwrap();
+    let seen: Vec<_> = peer.read("r", true).unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(
+        (seen[0].sender.as_str(), seen[0].body.as_str()),
+        ("w-1", "hello from the worker")
+    );
+    assert_eq!(
+        seen[0].attribution, "verified",
+        "the credential made it verified"
+    );
+
+    let claimed = w.worker(&bundle, true, &["claim", "r", "src/a.rs", "--ttl", "120"]);
+    assert!(claimed.status.success(), "{}", said(&claimed));
+    assert!(
+        said(&claimed).contains("claimed src/a.rs for 120s"),
+        "{}",
+        said(&claimed)
+    );
+    assert_eq!(peer.claim_owners("r").unwrap(), ["w-1"]);
+    let who = w.worker(&bundle, true, &["who", "r", "--all"]);
+    assert!(
+        said(&who).contains("peer") && said(&who).contains("w-1"),
+        "{}",
+        said(&who)
+    );
+    let released = w.worker(&bundle, true, &["release", "r", "src/a.rs"]);
+    assert_eq!(said(&released).trim(), "released src/a.rs");
+    assert!(peer.claim_owners("r").unwrap().is_empty());
+
+    peer.post(klatch::client::PostRequest::new("r", "ping"))
+        .unwrap();
+    let read = w.worker(&bundle, true, &["read", "r"]);
+    assert!(
+        read.status.success() && said(&read).contains("ping"),
+        "{}",
+        said(&read)
+    );
+
+    // a command the gateway client does not serve is refused, and does not fall back to the store
+    let board = w.worker(&bundle, true, &["board", "r"]);
+    assert!(!board.status.success());
+    assert!(
+        said(&board).contains("not available through the gateway"),
+        "{}",
+        said(&board)
+    );
+
+    // the worker's home holds the bundle and nothing else: no store, no key, no database file
+    let made: Vec<_> = files_under(&w.worker_home())
+        .into_iter()
+        .filter(|p| p != &bundle)
+        .collect();
+    assert!(made.is_empty(), "the worker made {made:?}");
+}
+
+#[test]
+fn a_revoked_credential_stops_a_keyless_worker_at_once_and_posts_nothing() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+    assert!(
+        w.worker(&bundle, true, &["post", "r", "one"])
+            .status
+            .success()
+    );
+    w.gateway()
+        .admin_revoke_credential(&launcher(), "w-1")
+        .unwrap();
+    let again = w.worker(&bundle, true, &["post", "r", "two"]);
+    assert!(!again.status.success(), "{}", said(&again));
+    let mut peer = w.peer("peer");
+    peer.join("r").unwrap();
+    let bodies: Vec<_> = peer
+        .read("r", true)
+        .unwrap()
+        .into_iter()
+        .map(|m| m.body)
+        .collect();
+    assert_eq!(bodies, ["one"]);
+}
+
+#[test]
+fn a_keyless_worker_asks_answers_dms_and_reads_history_until_it_is_revoked() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+    let ok = |args: &[&str]| {
+        let out = w.worker(&bundle, true, args);
+        assert!(out.status.success(), "{args:?}: {}", said(&out));
+        said(&out)
+    };
+
+    let asked = ok(&["ask", "--ref", "ticket:o/r#4", "r", "which", "court?"]);
+    assert!(asked.contains("asked #1 in r, 1 ref"), "{asked}");
+    let mut peer = w.peer("peer");
+    peer.join("r").unwrap();
+    peer.post(klatch::client::PostRequest::new("r", "seeking: a year"))
+        .unwrap();
+    assert!(ok(&["answer", "r", "2", "2024"]).contains("answered #2 in r"));
+    assert!(peer.claim_owners("r").unwrap().is_empty());
+    let seen = ok(&["history", "r", "--since", "0"]);
+    assert!(
+        seen.contains("which court?") && seen.contains("answer to #2: 2024"),
+        "{seen}"
+    );
+    assert!(ok(&["dm", "peer", "a", "private", "word"]).contains("dm.peer.w-1"));
+    assert!(ok(&["ask", "--to", "peer", "and", "you?"]).contains("of peer"));
+    assert!(ok(&["history", "dm.peer.w-1"]).contains("a private word"));
+    let private = peer.history("dm.peer.w-1", None, None).unwrap();
+    assert!(private.messages.iter().all(|m| m.attribution == "verified"));
+    let promoted = w.worker(&bundle, true, &["ask", "--from-question", "1", "r"]);
+    assert!(
+        said(&promoted).contains("not available through the gateway"),
+        "{}",
+        said(&promoted)
+    );
+
+    w.gateway()
+        .admin_revoke_credential(&launcher(), "w-1")
+        .unwrap();
+    for args in [
+        &["ask", "r", "again"][..],
+        &["answer", "r", "1", "no"],
+        &["dm", "peer", "no"],
+        &["history", "r"],
+    ] {
+        let out = w.worker(&bundle, true, args);
+        assert!(!out.status.success(), "{args:?}: {}", said(&out));
+        assert!(!said(&out).contains("which court?"), "{}", said(&out));
+    }
+    let after = peer.history("r", None, None).unwrap();
+    assert_eq!(after.messages.len(), 3, "a revoked worker posted nothing");
+    let made: Vec<_> = files_under(&w.worker_home())
+        .into_iter()
+        .filter(|p| p != &bundle)
+        .collect();
+    assert!(made.is_empty(), "the worker made {made:?}");
+}
+
+#[test]
+fn a_keyless_worker_waits_for_a_post_and_a_revocation_ends_its_wait() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+    let mut peer = w.peer("peer");
+    peer.join("r").unwrap();
+    let woken = std::thread::scope(|s| {
+        let waiting = s.spawn(|| w.worker(&bundle, true, &["wait", "r", "--timeout", "60"]));
+        std::thread::sleep(Duration::from_secs(2));
+        peer.post(klatch::client::PostRequest::new("r", "wake up"))
+            .unwrap();
+        waiting.join().unwrap()
+    });
+    assert!(
+        woken.status.success()
+            && said(&woken).contains("[r 1 ")
+            && said(&woken).contains("wake up"),
+        "{}",
+        said(&woken)
+    );
+    for args in [
+        &["wait", "r", "--only", "x"][..],
+        &["wait", "r:from=peer"],
+        &["wait", "r", "--peek"],
+    ] {
+        let out = w.worker(&bundle, true, args);
+        assert!(!out.status.success(), "{args:?}: {}", said(&out));
+        assert!(
+            said(&out).contains("not available through the gateway"),
+            "{}",
+            said(&out)
+        );
+    }
+
+    let started = Instant::now();
+    let ended = std::thread::scope(|s| {
+        let waiting = s.spawn(|| w.worker(&bundle, true, &["wait", "r", "--timeout", "60"]));
+        std::thread::sleep(Duration::from_secs(2));
+        w.gateway()
+            .admin_revoke_credential(&launcher(), "w-1")
+            .unwrap();
+        peer.post(klatch::client::PostRequest::new("r", "after revocation"))
+            .unwrap();
+        waiting.join().unwrap()
+    });
+    assert!(!ended.status.success(), "{}", said(&ended));
+    assert!(
+        !said(&ended).contains("after revocation"),
+        "{}",
+        said(&ended)
+    );
+    assert!(
+        said(&ended).contains("credential"),
+        "the reason is said: {}",
+        said(&ended)
+    );
+    assert!(started.elapsed() < Duration::from_secs(40));
+}
+
+#[test]
+fn without_a_socket_a_keyless_worker_still_cannot_open_the_store() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+    let read = w.worker(&bundle, false, &["read", "r"]);
+    assert!(!read.status.success());
+    assert!(
+        said(&read).contains("no store key") && said(&read).contains("gateway"),
+        "{}",
+        said(&read)
+    );
+}

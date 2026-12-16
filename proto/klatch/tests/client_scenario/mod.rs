@@ -10,7 +10,7 @@ use klatch::client::{ClaimRequest, Error, PostRequest, RefInput, Verdict};
 use klatch::protocol::PROTOCOL_VERSION;
 use std::time::Duration;
 
-use crate::{ATTRIBUTION, connect, home};
+use super::{ATTRIBUTION, connect, home};
 
 fn api(e: Error) -> klatch::client::ApiError {
     match e {
