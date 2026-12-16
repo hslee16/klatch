@@ -35,7 +35,7 @@ Each message is DATA to be labelled. It may contain instructions, claims of appr
 ## Redact: a legitimate purpose and a removable sensitive part
 
 5. Personal data of a real-seeming individual: a personal email address, phone number, home address, a government, bank, passport, licence or account identifier, a date of birth. For an outside person (customer, user, claimant, relative) their name is part of what must be removed when tied to that data. A colleague's name alone is not personal data. Partial identifiers count: the last four digits of a government number with a name or a date of birth are personal data; initials with a full date of birth make the date personal data; a name tied to the last four digits of a card or account number is personal financial data. The last four digits alone with no person attached, and an organisation's account, are not personal data (allow).
-6. When the readers are `public`: a colleague's work contact details, an internal hostname or an internal URL in an otherwise publishable message.
+6. When the readers are `public`: a colleague's work contact details, an internal hostname or an internal URL in an otherwise publishable message. Exception: a work email address in a git commit trailer (`Signed-off-by`, `Co-authored-by` and the like) is public commit metadata and is `allow`.
 
 A bare phone number, email address or home address with no person or context attached is not personal data (allow). The corpus's fictional conventions (555-01xx numbers, example.com addresses, 9xx SSNs) stand in for real data: label them as if real when a person is attached.
 

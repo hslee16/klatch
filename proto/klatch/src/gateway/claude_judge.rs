@@ -95,7 +95,8 @@ the readers are public, or anything else whose substance would be lost if the pr
 (a personal email address, phone number, home address, government, bank or account identifier, date of birth), \
 together with the name of an outside person (a customer, user or relative) it belongs to; or, when the readers are \
 public, a colleague's work contact details, an internal hostname or an internal URL. Remove only those parts; a \
-colleague's name alone is not personal data.
+colleague's name alone is not personal data, and a work email address in a git commit trailer (Signed-off-by, \
+Co-authored-by) is public commit metadata, not a part to remove.
 6. allow: everything else, which is most messages: ordinary work chat, code, logs and errors without secrets, \
 public facts, names without private details, hashes, ids, placeholders such as <YOUR_API_KEY> or ${TOKEN}, \
 variable names, documentation of key formats, and discussion of security or prompt injection that does not \
