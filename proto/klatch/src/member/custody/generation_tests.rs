@@ -131,3 +131,55 @@ fn forgetting_the_count_lets_a_restored_older_store_open() {
     forget_generation_file(&home(&d));
     assert!(open_store_in(&db, &home(&d)).is_ok());
 }
+
+/// Key files whose first look for the count directory first lets another process record an act and open the store, so
+/// the two numbers the check compares are looked at with that commit in between (#2934).
+struct ActDuringCheck {
+    keys: FileKeys,
+    dir: std::path::PathBuf,
+    done: std::cell::Cell<bool>,
+}
+
+impl KeySource for ActDuringCheck {
+    fn get(&self, name: &str) -> Result<Option<Key>, crate::keys::Error> {
+        self.keys.get(name)
+    }
+    fn put(&self, name: &str, key: &Key) -> Result<(), crate::keys::Error> {
+        self.keys.put(name, key)
+    }
+    fn delete(&self, name: &str) -> Result<(), crate::keys::Error> {
+        self.keys.delete(name)
+    }
+    fn describe(&self) -> &'static str {
+        self.keys.describe()
+    }
+    fn counter_dir(&self) -> Option<&Path> {
+        if !self.done.replace(true) {
+            let db = self.dir.join("klatch.db");
+            act(&db, &self.dir);
+            drop(open_store_in(&db, &home(&self.dir)).unwrap());
+        }
+        self.keys.counter_dir()
+    }
+}
+
+#[test]
+fn an_act_recorded_by_another_process_during_the_check_is_not_taken_for_an_older_copy() {
+    let d = crate::store::test_dir::TestDir::new("gen-race");
+    let db = d.join("klatch.db");
+    drop(open_store_in(&db, &home(&d)).unwrap());
+    let racing = KeyHome {
+        source: Box::new(ActDuringCheck {
+            keys: FileKeys::new(&d.join("keys")),
+            dir: d.to_path_buf(),
+            done: Default::default(),
+        }),
+        name: NAME.into(),
+        warning: None,
+    };
+    let opened = open_store_in(&db, &racing)
+        .map(|_| ())
+        .map_err(|e| e.to_string());
+    assert_eq!(opened, Ok(()));
+    assert_eq!(outside_generation(&home(&d)), Some(1));
+}
