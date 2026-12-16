@@ -38,6 +38,16 @@ class DigestTests(unittest.TestCase):
         self.assertIn("closed", text)
         self.assertNotIn("merged", text)
 
+    def test_a_head_outside_this_repository_is_marked_in_the_log(self):
+        # #2910: a fork's branch may be named anything, revert-N included, so the log line says it is not ours
+        here = {"full_name": "o/r", "id": 1}
+        for head_repo, marked in (({"full_name": "m/r", "id": 2}, True), (None, True), (dict(here), False)):
+            payload = pr(action="opened")
+            payload["repository"] = dict(here, default_branch="main")
+            payload["pull_request"]["head"]["repo"] = head_repo
+            (_, text), = self.d("pull_request", payload)
+            self.assertEqual(text.endswith(") from another repository"), marked, text)
+
     def test_pr_dirty_is_alert(self):
         out = self.d("pull_request", pr(action="synchronize", mergeable_state="dirty"))
         self.assertIn("ALERT", [s for s, _ in out])

@@ -187,7 +187,9 @@ class Shadow:
 # ---------------------------------------------------------------------------------------------------------------------
 _LINE = re.compile(r"^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)Z (?:INFO|ALERT) (.*)$")
 _PR_WORD = re.compile(r"^PR #(\d{1,9}) (merged|opened|closed) by [^:]*: (.*)$")
-_REVERT = re.compile(r"^Revert PR #(\d{1,9}) \(main went red\)")
+# the whole rest of a line: the integrator's fixed title, then its head branch revert-N for the same N (#2910). The watcher
+# appends to the line for a head outside this repository, so a fork's `revert-N` does not match.
+_REVERT = re.compile(r"^Revert PR #(\d{1,9}) \(main went red\) \(revert-\1\)$")
 _CONFLICT = re.compile(r"^PR #(\d{1,9}) conflicts with ")
 _PR_RED = re.compile(r"^(?:check|workflow) .+ (?:failure|timed_out|startup_failure) on PR #(\d{1,9}) \(\S*\)$")
 _GREEN = re.compile(r"^required checks green on PR #(\d{1,9}) at ([0-9a-f]{7}) \(\d{1,4} required\)$")

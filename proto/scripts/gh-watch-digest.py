@@ -206,6 +206,13 @@ def _pr_word(action, p):
     return _PR_WORDS.get(action) if isinstance(action, str) else None
 
 
+def _outside(p, repo):
+    """True when the pull request's head is not a branch of this repository: another repository, or a deleted one
+    (GitHub sends a null repo). The log line says so, so nobody takes a fork's branch name for one of ours (#2910)."""
+    head = p.get("head") if isinstance(p.get("head"), dict) else {}
+    return "repo" in head and (head["repo"] is None or _differs(head["repo"], repo if isinstance(repo, dict) else {}))
+
+
 def _pr_conflicts(action, p):
     return p.get("state") != "closed" and action != "closed" and p.get("mergeable_state") == "dirty"
 
@@ -224,7 +231,9 @@ def _pull_request(ev):
     out = []
     word = _pr_word(action, p)
     if word is not None:
-        out.append(("INFO", "PR #%d %s by %s: %s (%s)" % (n, word, who, title, branch), "PR #%d %s" % (n, word)))
+        where = " from another repository" if _outside(p, payload.get("repository")) else ""
+        out.append(("INFO", "PR #%d %s by %s: %s (%s)%s" % (n, word, who, title, branch, where),
+                    "PR #%d %s" % (n, word)))
     if _pr_conflicts(action, p):
         out.append(("ALERT", "PR #%d conflicts with %s (GitHub mergeable_state dirty): %s" % (n, base, title),
                     "PR #%d conflicts with its base branch" % n))
