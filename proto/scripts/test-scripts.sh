@@ -38,6 +38,7 @@ if command -v node > /dev/null 2>&1; then
   printf '#!/bin/sh\nexit 0\n' > "$shim/node"; cp "$shim/node" "$shim/npm"; chmod +x "$shim/node" "$shim/npm"
 fi
 # a stub for the release and shell checks of step 11 (#2942): they are every script test in the repository, minutes per gate
+# shellcheck disable=SC2016
 printf '#!/bin/sh\necho REPO-CHECKS >> "$FAKE_LOG"\n[ -z "$FAKE_CHECKS_FAIL" ] || { echo "stub repo checks failure"; exit 1; }\n' > "$work/repo-checks"
 chmod +x "$work/repo-checks"
 # a stub for the coordbench runner (#1471): the real fast subset takes over a minute, and these tests run the gate many times
