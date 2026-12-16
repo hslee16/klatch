@@ -32,6 +32,8 @@ import approval
 import drivers
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(os.path.dirname(HERE))  # experiments/, where the shared guard is
+import orphan_guard  # noqa: E402
 PILOT_ID = "b1-on-s4-1365"
 SUITE_ID = "pilot-b1-s4-1365"
 SCENARIO = "s4"
@@ -150,6 +152,11 @@ def build_command(d, model, approval_path, logs_dir, claude_bin, arm_text_versio
     return argv
 
 
+def launch(cmd):
+    """Run run.py to its end; it does not outlive this launcher (#2941), so a killed launcher spends nothing more."""
+    return orphan_guard.run(cmd).returncode
+
+
 def main(argv=None, runner=None, today=None, env=None, sessions=None):
     ap = argparse.ArgumentParser(description="launch the B1 pilot on S4 (#1365); refuses without the human's approval file")
     ap.add_argument("--pilot-approval", metavar="FILE", help="the approval file the human made (see this file's docstring)")
@@ -170,7 +177,7 @@ def main(argv=None, runner=None, today=None, env=None, sessions=None):
     if "other_sessions_waived_by" in d and not a.dry_run:
         _write_waiver_note(d, a.logs_dir, sessions or _claude_processes)
     cmd = build_command(d, a.model, a.pilot_approval, a.logs_dir, a.claude_bin, a.arm_text_version, a.preregistration, a.dry_run)
-    return (runner or subprocess.call)(cmd)
+    return (runner or launch)(cmd)
 
 
 if __name__ == "__main__":

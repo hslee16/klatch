@@ -22,6 +22,8 @@ import m0_plan
 import report
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(os.path.dirname(HERE))  # experiments/, where the shared guard is
+import orphan_guard  # noqa: E402
 CLAUDE_ONLY = ("--model", "--claude-bin", "--klatch-commit", "--arm-text-version", "--budget-approved-in", "--max-run-usd",
                "--max-suite-usd", "--logs-dir", "--driver", "--plan-spend-file", "--max-plan-usd")
 FAKE_WALL_S = 60
@@ -112,6 +114,7 @@ def run_all(cmds, work, klatch_bin, runs_per_arm=None, jobs=4):
             out = open(os.path.join(work, "run-%d.out" % n), "w")
             p = subprocess.Popen([sys.executable, os.path.join(HERE, "run.py")] + argv, stdout=out, stderr=subprocess.STDOUT,
                                  env=_clean_env(work))
+            orphan_guard.guard(p.pid)  # #2941; run.py's own agents are guarded by run.py
             live.append((c, p, out))
         c, p, out = live.pop(0)
         codes[c["record_scenario"]] = p.wait()

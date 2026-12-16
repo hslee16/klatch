@@ -34,6 +34,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir))  # experiments/
+import orphan_guard  # noqa: E402
+
 # adoption, lobby_messages, dm_messages and reply_latency_s come from scenario-specific results such as
 # experiments/dm-adoption (#1194); an agent entry without them simply has no line for them.
 METRICS = ["turns", "tokens", "cost_usd", "duration_s", "adoption", "lobby_messages", "dm_messages", "reply_latency_s"]
@@ -172,6 +175,7 @@ def run_once(cmd, timeout):
     base = tempfile.mkdtemp(prefix="klatch-repeat-")
     env = _private_env(base)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, env=env, start_new_session=True)
+    orphan_guard.guard(-proc.pid)  # #2941: the scenario's group, if this process is killed
     try:
         out, _ = proc.communicate(timeout=timeout)
         failure = None if proc.returncode == 0 else "crashed"
