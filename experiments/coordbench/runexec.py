@@ -436,6 +436,7 @@ class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
                 kill_group(p)
             for p in self.procs.values():
                 p.wait()
+            self.agents_dead_t = time.monotonic()
             self.show_run()
             self.join_poll()
 
@@ -548,6 +549,7 @@ class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
         self.fill_totals(sums, self.allsums)
         self.notes.append("coordination_context_tokens estimated as characters/4 (no tokenizer in the standard library)")
         self.note_roles_and_errors(sums)
+        self.note_stalls()
         rec["outcome_checks"] = self.checks
         self.scenario_numbers(sums)
         rec["artifacts"] = {"streams": log_dir, "store_export": None,
