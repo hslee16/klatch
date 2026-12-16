@@ -38,7 +38,7 @@ applied 0 crossing verdict(s)
 <AGE>s ago	passphrase-set		first passphrase
 <AGE>s ago	create-room	r	created by m
 <AGE>s ago	proof-ok		window 60s
-<AGE>s ago	issue-credential	w-1	clearance=internal parent=none ttl=3600s max-life=86400s
+<AGE>s ago	issue-credential	w-1	clearance=internal parent=none ttl=3600s max-life=86400s bundle=keyed
 <AGE>s ago	proof-ok		window 60s
 <AGE>s ago	proof-ok		window 60s
 <AGE>s ago	revoke-credential	w-1	

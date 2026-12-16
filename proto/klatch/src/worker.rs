@@ -7,6 +7,7 @@
 use super::*;
 use clap::Subcommand;
 use klatch::domain::DeclaredHarness;
+use klatch::domain::bundle_form::BundleForm;
 use klatch::domain::time_left::{hard_end, time_left};
 use klatch::gateway::CredentialSpec;
 use std::path::PathBuf;
@@ -157,7 +158,12 @@ fn issue_one(
         max_life,
         parent,
     };
-    let token = gateway.admin_issue_credential_declaring(launcher, &spec, declared)?;
+    let form = if keyless {
+        BundleForm::Keyless
+    } else {
+        BundleForm::Keyed
+    };
+    let token = gateway.admin_issue_credential_for_bundle(launcher, &spec, declared, form)?;
     let written = (|| -> Result<()> {
         let store_key = if keyless {
             None

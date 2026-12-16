@@ -63,6 +63,7 @@ pub use merge_queue::{
     INTEGRATING_PREFIX, QUEUE_ENDED_SHOWN, QUEUE_WORDS, QueueEntry, QueueState, READY_PREFIX,
     REVERTED_PREFIX, claim_text, merge_halt, merge_queue,
 };
+pub mod bundle_form;
 mod main_log;
 mod model;
 mod model_bin;

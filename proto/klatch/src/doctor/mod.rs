@@ -109,7 +109,7 @@ fn run_with(
     store::check_recovery_attempts(&mut r, home);
     store::check_modes(&mut r, home);
     store::check_passphrase(&mut r, home);
-    credentials::check_credential_expiry(&mut r, home);
+    credentials::check_credentials(&mut r, home);
     generation::check_generation(&mut r, home);
     session::check_codex(&mut r, home, project_dir);
     let claude_answers = session::check_harness(&mut r);

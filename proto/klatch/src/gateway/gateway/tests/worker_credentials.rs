@@ -340,3 +340,19 @@ fn a_flood_of_credential_failures_for_made_up_member_names_keeps_a_bounded_recor
         "the flood is counted in the audit"
     );
 }
+
+#[test]
+fn an_issue_for_a_bundle_records_its_form_in_the_audit() {
+    use crate::domain::bundle_form::BundleForm;
+    for form in [BundleForm::Keyed, BundleForm::Keyless] {
+        let g = open();
+        g.admin_issue_credential_for_bundle(&admin(), &spec("w-1"), None, form)
+            .unwrap();
+        let audit = g.admin_audit(&admin(), 5).unwrap();
+        let row = audit
+            .iter()
+            .find(|a| a.action == "issue-credential")
+            .expect("no audit row");
+        assert_eq!(BundleForm::from_detail(&row.detail), Some(form), "{row:?}");
+    }
+}

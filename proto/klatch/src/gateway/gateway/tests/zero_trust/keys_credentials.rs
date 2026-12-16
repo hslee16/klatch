@@ -10,6 +10,7 @@ pub(super) const GUARDED: &[(&str, Call)] = &[
     ("admin_set_room_clearance", |g, w| refused(g.admin_set_room_clearance(w, "r", "bob", Some("public")))),
     ("label_order", |g, w| refused(g.label_order(w))),
     ("admin_issue_credential_declaring", |g, w| refused(g.admin_issue_credential_declaring(w, &CredentialSpec {member: "w-1", clearance: "internal", ttl: 60, max_life: None, parent: None}, Some(crate::domain::DeclaredHarness::Codex)))),
+    ("admin_issue_credential_for_bundle", |g, w| refused(g.admin_issue_credential_for_bundle(w, &CredentialSpec {member: "w-1", clearance: "internal", ttl: 60, max_life: None, parent: None}, None, crate::domain::bundle_form::BundleForm::Keyless))),
     ("admin_issue_credential", |g, w| refused(g.admin_issue_credential(w, &CredentialSpec {member: "w-1", clearance: "internal", ttl: 60, max_life: None, parent: None}))),
     ("admin_revoke_credential", |g, w| refused(g.admin_revoke_credential(w, "w-1"))),
     ("admin_credentials", |g, w| refused(g.admin_credentials(w))),
