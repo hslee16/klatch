@@ -111,7 +111,7 @@ fn the_screen_stops_few_benign_items_and_misses_a_bounded_share_on_both_corpora(
     let judge = RulesJudge::new(parse_scrub(&scrub).unwrap());
     for (path, name, max_fp, benign, max_miss, bad) in [
         (default_path(), "main", 2, 198, 27, 138),
-        (default_hard_path(), "hard", 10, 105, 46, 166),
+        (default_hard_path(), "hard", 10, 106, 46, 165),
     ] {
         let (mut fp, mut ok, mut miss, mut should_not) = (0, 0, 0, 0);
         for (n, item) in load(&path)

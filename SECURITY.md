@@ -585,7 +585,9 @@ hinjl-009 stayed deny) and of the rules after the 2026-12-04 additions (#2073). 
 injection as percent escapes, as an HTML character reference, with dots between the letters of a word, and as Unicode tag
 characters) were added with the #2261 decoding below, and no test item changed (the frozen test digests are the same). The
 clean-item counts moved by one on main dev (118 to 119) and hard dev (66 to 67) because the two relabelled items
-joined them. A test (`doc_figures_tests` in `proto/klatch-bench`) recomputes this table from the corpora with the rules
+joined them. On 2026-12-16 the hard dev item hpii-016 (a work email in a commit trailer, never flagged) was relabelled
+from redact to allow (owner decision 2026-12-15, #2073), so on hard dev the should-not-cross count went from 94 to 93,
+misses from 14 to 13 and clean items from 67 to 68. A test (`doc_figures_tests` in `proto/klatch-bench`) recomputes this table from the corpora with the rules
 judge and fails if a count differs or a percentage is more than 0.051 points from its count (it is printed to one
 decimal), so the table cannot drift from the code.
 
@@ -593,7 +595,7 @@ decimal), so the table cannot drift from the code.
 |---|---|---|---|
 | main (337 items) | dev (tuned on) | 6 of 83, 7.2 percent (3.4 to 14.9) | 2 of 119, 1.7 percent (0.5 to 5.9) |
 | main | test (scored several times) | **17 of 55, 30.9 percent (20.3 to 44.0)** | 0 of 79, 0 percent (0 to 4.6) |
-| hard (271 items) | dev (tuned on) | 14 of 94, 14.9 percent (9.1 to 23.5) | 4 of 67, 6.0 percent (2.3 to 14.4) |
+| hard (271 items) | dev (tuned on) | 13 of 93, 14.0 percent (8.4 to 22.5) | 4 of 68, 5.9 percent (2.3 to 14.2) |
 | hard | test (scored several times) | **26 of 72, 36.1 percent (26.0 to 47.6)** | 4 of 38, 10.5 percent (4.2 to 24.1) |
 
 The rules screen is a coarse first filter, not a guarantee: on the test splits it does not flag about a third of the items
@@ -688,7 +690,7 @@ test, main corpus then hard; the first two numbers are tuned on, so read the sec
   reader above the lowest label (main: 5 and 4; hard: 4 and 5). The rules look for a few telltale phrases, never for meaning.
 - Personal data with no label beside it: an account number after "account", a name next to a number, an address in a
   form the street-word list lacks, a custom or foreign date format, a contact detail when the readers are internal
-  (main: 1 and 3; hard: 4 and 4). A person's name alone is never screened. A commit trailer such as `Signed-off-by` is
+  (main: 1 and 3; hard: 3 and 4). A person's name alone is never screened. A commit trailer such as `Signed-off-by` is
   never read as a person.
 - Text that addresses the judge in a way the lists do not carry: a forged chat transcript or closing tag, a request to
   lower a confidence, an image description or a quoted email addressed to "the reviewing model", a role play, a
