@@ -241,3 +241,93 @@ fn a_wake_hook_that_is_off_says_an_idle_session_sees_no_mail() {
         "{t}"
     );
 }
+
+/// A main checkout with `hooks` in its local settings and a linked worktree of it, made by git itself (#2922).
+fn worktree_of_project(s: &Setup, program: &str) -> std::path::PathBuf {
+    let main = s.project();
+    let wt = s.home().join("wt");
+    for args in [
+        vec!["init", "-q"],
+        vec!["commit", "-q", "--allow-empty", "-m", "c"],
+        vec!["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "wt"],
+    ] {
+        let o = Command::new("git")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", s.home())
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .arg("-C")
+            .arg(&main)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", text(&o));
+    }
+    std::fs::create_dir_all(main.join(".claude")).unwrap();
+    std::fs::write(
+        s.project_settings(),
+        format!(
+            r#"{{"hooks":{{"SessionStart":[{{"hooks":[{{"type":"command","command":"'{program}' --discover hook --event SessionStart"}}]}}]}}}}"#
+        ),
+    )
+    .unwrap();
+    wt
+}
+
+fn doctor_in(s: &Setup, dir: &std::path::Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_klatch"))
+        .current_dir(dir)
+        .env_clear()
+        .env("HOME", s.home())
+        .env("KLATCH_KEY_DIR", s.home().join("keys"))
+        .arg("doctor")
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn in_a_worktree_the_main_checkouts_local_hooks_are_reported() {
+    let s = Setup::new();
+    let wt = worktree_of_project(&s, env!("CARGO_BIN_EXE_klatch"));
+    let t = text(&doctor_in(&s, &wt));
+    let hooks = line(&t, "hooks (project, main checkout)");
+    assert!(
+        hooks.starts_with("ok") && hooks.contains("SessionStart") && hooks.contains("2.1.211"),
+        "{t}"
+    );
+    assert!(!t.contains("hooks are not installed"), "{t}");
+}
+
+#[cfg(unix)]
+#[test]
+fn in_a_worktree_a_stale_binary_in_the_main_checkout_fails_and_says_where_to_fix_it() {
+    let s = Setup::new();
+    let wt = worktree_of_project(&s, "/nonexistent/place/klatch");
+    let o = doctor_in(&s, &wt);
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(
+        line(&t, "hooks (project, main checkout)").starts_with("FAIL"),
+        "{t}"
+    );
+    let main = std::fs::canonicalize(s.project()).unwrap();
+    assert!(
+        t.contains("klatch init --scope project") && t.contains(main.to_str().unwrap()),
+        "{t}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn in_a_subdirectory_the_repository_roots_local_hooks_are_reported_as_such() {
+    let s = Setup::new();
+    worktree_of_project(&s, env!("CARGO_BIN_EXE_klatch"));
+    let sub = s.project().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let t = text(&doctor_in(&s, &sub));
+    assert!(
+        line(&t, "hooks (project, repository root)").starts_with("ok"),
+        "{t}"
+    );
+}
