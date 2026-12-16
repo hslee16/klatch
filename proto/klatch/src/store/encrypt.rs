@@ -916,8 +916,9 @@ pub fn restore_backup(
 /// store's name; then `promote` makes the key the main one. A death before the rename leaves a second key and no store
 /// (harmless: the retry takes its place); a death after it leaves a store whose key is under the second name, which
 /// the next open finishes (`custody::open_store`). At no instant is there a store without a key anywhere, or a key
-/// that is the main one for a store that is not there. `swapped` is as in `restore_backup`, run before `promote`. Refused, with nothing changed, where anything is at the
-/// store's name or a log of one is left. The caller proved the code; this checks the backup again under the lock.
+/// that is the main one for a store that is not there. `swapped` is as in `restore_backup`, run before `promote`.
+/// Refused, with nothing changed, where anything is at the store's name or a log of one is left. The caller proved the
+/// code; this checks the backup again under the lock.
 pub fn restore_backup_onto_nothing(
     db: &Path,
     backup: &Path,
