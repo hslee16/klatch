@@ -1,12 +1,12 @@
 //! Many members and concurrent hooks (#2768). The other scale scenarios grow the store (#262); this one grows the number of
 //! members that act at once. It is light by default (it runs in the nightly gate and on path-filtered pull requests): one
-//! room, 100 distinct members (`KLATCH_SCALE_MEMBERS`, at most 1000), 3 rounds (`KLATCH_SCALE_ROUNDS`, at most 20) in
+//! room, 100 distinct members (`KLATCH_SCALE_MEMBERS`, at most 500), 3 rounds (`KLATCH_SCALE_ROUNDS`, at most 20) in
 //! which every member fires a `PostToolUse` hook with machine status
 //! at the same moment. It asserts that no hook fails (a failed hook exits 0 and says so in its output), and then times the
 //! reads that grow with the member count (`who`, `board`, the session digest). The timings are informational, like the
 //! scale budget. Traffic kept up over time is `scale_sustained`; what was measured is in the design item.
 
-use super::scale_sustained::{bounded, failure};
+use super::scale_sustained::{MAX_LIVE, bounded, failure};
 use super::*;
 
 pub(super) fn all() -> Vec<Scenario> {
@@ -32,7 +32,7 @@ pub(super) fn percentile(samples: &[f64], p: f64) -> f64 {
 fn members_fire_hooks(w: &World) -> Res {
     let env =
         |name, default, max| bounded(std::env::var(name).ok().as_deref(), default, max) as usize;
-    let members = env("KLATCH_SCALE_MEMBERS", 100, 1000);
+    let members = env("KLATCH_SCALE_MEMBERS", 100, MAX_LIVE as u64);
     let rounds = env("KLATCH_SCALE_ROUNDS", 3, 20);
     let names: Vec<String> = (0..members).map(|i| format!("agent{i}")).collect();
     for n in &names {

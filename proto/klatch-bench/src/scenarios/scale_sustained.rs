@@ -5,7 +5,8 @@
 //!
 //! `KLATCH_SCALE_MEMBERS=300 KLATCH_SCALE_SECS=600 KLATCH_SCALE_PERIOD_MS=5000 klatch-bench --json out.json sustained`
 //!
-//! It fails on any failed command, a hook that exits 0 and says it could not read the rooms included. Timings are
+//! It stops itself at `MAX_LIVE` commands alive, so a store that falls behind cannot exhaust the machine's processes. It
+//! fails on any failed command, a hook that exits 0 and says it could not read the rooms included. Timings are
 //! informational.
 
 use super::scale_members::percentile;
@@ -39,6 +40,16 @@ enum Action {
     Post,
     Claim,
     Ask,
+}
+
+/// The most commands of one run alive at once.
+pub(super) const MAX_LIVE: usize = 500;
+
+/// Why the run must stop, if it must.
+fn over_cap(live: usize) -> Option<String> {
+    (live >= MAX_LIVE).then(|| {
+        format!("stopped: {live} commands alive at once, which is arriving faster than finishing")
+    })
 }
 
 /// What went wrong with one command, if anything. An exit status alone does not show a failed hook.
@@ -75,7 +86,7 @@ struct Plan {
 impl Plan {
     fn from_env() -> Plan {
         Plan {
-            members: size("KLATCH_SCALE_MEMBERS", 40, 1000) as usize,
+            members: size("KLATCH_SCALE_MEMBERS", 40, MAX_LIVE as u64) as usize,
             rooms: size("KLATCH_SCALE_ROOMS", 4, 100) as usize,
             secs: size("KLATCH_SCALE_SECS", 6, 3600),
             period_ms: size("KLATCH_SCALE_PERIOD_MS", 2000, 60_000),
@@ -103,9 +114,6 @@ struct Done {
     hook: bool,
     failed: Option<String>,
 }
-
-/// The most commands in flight at once; the run stops if the machine falls that far behind.
-const MAX_IN_FLIGHT: usize = 2000;
 
 fn command(plan: &Plan, k: usize) -> (usize, Vec<String>, bool) {
     let (member, turn) = (k % plan.members, k / plan.members);
@@ -180,8 +188,11 @@ fn drive(w: &World, plan: &Plan) -> Result<(Vec<Done>, f64, u64), String> {
                 );
                 said_done = done.len();
             }
-            if k - done.len() >= MAX_IN_FLIGHT {
-                return Err(format!("{MAX_IN_FLIGHT} commands in flight after {k}"));
+            if let Some(why) = over_cap(k - done.len()) {
+                return Err(format!(
+                    "{why} (after {k} commands, {} s)",
+                    start.elapsed().as_secs()
+                ));
             }
             wal_max = wal_max.max(file_size(&wal));
             let (member, args, hook) = command(plan, k);
@@ -296,6 +307,24 @@ fn sustained(w: &World) -> Res {
     ];
     reads(w, &mut metrics)?;
     Ok(metrics)
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use super::*;
+
+    #[test]
+    fn a_run_stops_before_the_live_commands_pass_the_cap() {
+        assert_eq!(over_cap(0), None);
+        assert_eq!(over_cap(MAX_LIVE - 1), None);
+        let said = over_cap(MAX_LIVE).expect("at the cap");
+        assert!(said.contains("500 commands"), "{said}");
+    }
+
+    #[test]
+    fn a_burst_cannot_be_larger_than_the_cap() {
+        assert_eq!(bounded(Some("1000"), 100, MAX_LIVE as u64), 500);
+    }
 }
 
 #[cfg(test)]
