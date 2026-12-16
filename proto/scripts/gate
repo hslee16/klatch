@@ -259,6 +259,7 @@ repo_checks() {
     && check bash -c 'cd clients/python && python3 -m unittest discover' \
     && check python3 -m unittest discover -s clients/recipes -p 'test_*.py' \
     && check proto/scripts/test-lowload.sh \
+    && check proto/scripts/test-build-slot.sh \
     && check proto/scripts/test-team.sh \
     && check proto/scripts/test-sweep.sh \
     && check proto/scripts/test-gh-watch.sh \
