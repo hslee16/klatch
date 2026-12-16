@@ -253,7 +253,10 @@ cheap_release_checks() {
     check $line || return 1
   done <<< "$cmds"
 }
+# GATE_REPO_CHECKS_RUNNER is a test seam like the coordbench one below: proto/scripts/test-scripts.sh points it at a stub, or
+# every passing gate it starts would run all of these again (#2942). The gate says so when it is set.
 repo_checks() {
+  if [ -n "${GATE_REPO_CHECKS_RUNNER:-}" ]; then check "$GATE_REPO_CHECKS_RUNNER"; return; fi
   cargo build -p klatch --locked --manifest-path "$proto/Cargo.toml" > /dev/null 2>&1 || true
   cheap_release_checks \
     && check bash -c 'cd clients/python && python3 -m unittest discover' \
@@ -287,6 +290,9 @@ repo_checks() {
     && { ! command -v actionlint > /dev/null 2>&1 || check actionlint; } \
     && { ! command -v shellcheck > /dev/null 2>&1 || check release/run-shellcheck.sh; }
 }
+if [ -n "${GATE_REPO_CHECKS_RUNNER:-}" ]; then
+  echo "gate: warning: GATE_REPO_CHECKS_RUNNER is set (a test seam); the release and shell checks are replaced by $GATE_REPO_CHECKS_RUNNER"
+fi
 step "release and shell checks"     no    "$root" repo_checks
 
 # The coordbench tests (#1471): CI runs none of them, and a failing one sat on main unnoticed. Local gate only (the owner's

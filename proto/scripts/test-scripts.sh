@@ -19,30 +19,38 @@ fails=0
 ok() { printf '  ok    %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
-# a fake cargo: logs "args | seed | cases" and fails when the arguments contain $FAKE_FAIL. The one exception is the
-# plain `build -p klatch --locked --manifest-path ...` that the gate's release and shell checks make so the README
-# recipes have a klatch binary (#982): it is passed to the real cargo, because a fake cannot produce the binary and a
-# fresh worktree has none (the main checkout only passed because an old build was lying in proto/target)
+# a fake cargo: logs "args | seed | cases" and fails when the arguments contain $FAKE_FAIL
 real_cargo="$(command -v cargo || true)"
 shim="$work/shim"; mkdir -p "$shim"
 cat > "$shim/cargo" <<'SH'
 #!/bin/sh
 echo "$* | seed=${HEGEL_SEED:-} cases=${HEGEL_TEST_CASES:-}" >> "$FAKE_LOG"
-case "$*" in "build -p klatch --locked --manifest-path "*) [ -n "$REAL_CARGO" ] && exec "$REAL_CARGO" "$@" > /dev/null 2>&1 ;; esac
 # the licence notices check (#1034) reads the real dependency tree, so metadata, about and tree go to the real cargo (#1306)
 case "$1" in metadata | about | tree) [ -n "$REAL_CARGO" ] && exec "$REAL_CARGO" "$@" ;; esac
 case "$*" in *"$FAKE_FAIL"*) [ -n "$FAKE_FAIL" ] && { echo "fake failure in: $*"; [ -n "$FAKE_NOISE" ] && { echo '#[hegel::reproduce_failure("BLOBEARLY")]'; i=0; while [ $i -lt 120 ]; do echo "note line $i"; i=$((i + 1)); done; }; exit 1; } ;; esac
+# the shuttle step fails when no test passed (#2895), so a passing fake shuttle run has to report one
+case "$*" in *"shuttle_tests::"*) echo "test result: ok. 1 passed; 0 failed" ;; esac
 exit 0
 SH
 chmod +x "$shim/cargo"
+# fake node and npm (only where the real ones are, so the skip case still holds): step 14 would run npm ci on every passing gate
+if command -v node > /dev/null 2>&1; then
+  printf '#!/bin/sh\nexit 0\n' > "$shim/node"; cp "$shim/node" "$shim/npm"; chmod +x "$shim/node" "$shim/npm"
+fi
+# a stub for the release and shell checks of step 11 (#2942): they are every script test in the repository, minutes per gate
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho REPO-CHECKS >> "$FAKE_LOG"\n[ -z "$FAKE_CHECKS_FAIL" ] || { echo "stub repo checks failure"; exit 1; }\n' > "$work/repo-checks"
+chmod +x "$work/repo-checks"
 # a stub for the coordbench runner (#1471): the real fast subset takes over a minute, and these tests run the gate many times
 printf 'import os, sys\nprint("stub coordbench runner")\nopen(os.environ["FAKE_LOG"], "a").write("COORDBENCH-RUNNER\\n") if os.environ.get("FAKE_LOG") else None\nsys.exit(0)\n' > "$work/cb-ok.py"
 printf 'import sys\nprint("stub coordbench failure")\nsys.exit(1)\n' > "$work/cb-bad.py"
+# a fixture copy of the gate takes the files the gate sources with it (#2942)
+copy_gate() { mkdir -p "$1" && cp "$gate" "$here/lowload.sh" "$1/"; } # dir
 run_gate() { # fail-pattern, args...
   FAKE_LOG="$work/log"; : > "$FAKE_LOG"
   FAKE_FAIL="$1"; shift
   # --allow-dirty: these tests run in whatever checkout they are in, which may have uncommitted changes (#763)
-  env PATH="$shim:$PATH" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
+  env PATH="$shim:$PATH" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
 }
 
 # the seed the gate must derive from this commit
@@ -78,6 +86,13 @@ if ( unset KLATCH_HEAVY_LOCK_HOLDER; KLATCH_FULL_SPEED=0 KLATCH_HEAVY_LOCK_DIR="
 if grep -q "stale" "$work/out" && grep -q "FAILED at step" "$work/out" && [ ! -e "$work/gate.lock.d" ]; then ok "a gate takes over a lock whose holder is gone, and releases it when it fails (#2629)"; else bad "gate stale lock: $(cat "$work/out"); lock: $(ls "$work/gate.lock.d" 2>&1)"; fi
 ( unset KLATCH_HEAVY_LOCK_HOLDER; KLATCH_FULL_SPEED=0 KLATCH_HEAVY_LOCK_DIR="$work/gate.lock.d" run_gate "--test properties" ) > /dev/null
 if [ ! -e "$work/gate.lock.d" ]; then ok "the lock is not left behind after a gate that passes through every step up to a failure (#2629)"; else bad "lock left after second run"; fi
+
+# #2942: the tests' gates replace step 11 with a stub, the gate says so, and a failing stub fails that step
+run_gate ""
+if grep -q "^REPO-CHECKS" "$work/log" && grep -q "GATE_REPO_CHECKS_RUNNER is set" "$work/out"; then ok "GATE_REPO_CHECKS_RUNNER replaces the release and shell checks, and the gate says so (#2942)"; else bad "repo checks seam: $(cat "$work/out")"; fi
+if FAKE_CHECKS_FAIL=1 run_gate ""; then bad "the gate passed although the replaced release and shell checks failed (#2942)"; else
+  if grep -q "FAILED at step 11: release and shell checks" "$work/out" && grep -q "stub repo checks failure" "$work/out"; then ok "a failing runner fails the gate at step 11 (#2942)"; else bad "repo checks failure: $(tail -n 12 "$work/out")"; fi
+fi
 
 # #1471: the coordbench tests are a gate step of their own; a failing runner fails the gate there, a passing one lets it pass
 if GATE_COORDBENCH_RUNNER="$work/cb-bad.py" run_gate ""; then bad "the gate passed although the coordbench runner failed"; else
@@ -189,10 +204,9 @@ run_gate ""
 if grep -q "cases=500" "$work/log"; then ok "the default budget is small"; else bad "default budget: $(cat "$work/log")"; fi
 
 # ---- the gate checks the commit, not the working tree (#763): in a throwaway repository with a commit
-g="$work/grepo"; mkdir -p "$g/proto/scripts"; git -C "$g" init -q
-cp "$gate" "$g/proto/scripts/gate"
+g="$work/grepo"; copy_gate "$g/proto/scripts"; git -C "$g" init -q
 printf 'one\n' > "$g/tracked.txt"
-git -C "$g" add tracked.txt proto/scripts/gate
+git -C "$g" add tracked.txt proto/scripts/gate proto/scripts/lowload.sh
 git -C "$g" -c user.name=t -c user.email=t@example.com commit -q -m first
 gate_in_g() { # fail-pattern, args...
   FAKE_LOG="$work/log"; : > "$FAKE_LOG"
@@ -231,12 +245,12 @@ printf 'staged\n' > "$g/tracked.txt"; git -C "$g" add tracked.txt
 gate_in_g "fmt"
 if [ ! -s "$work/log" ] && grep -q "uncommitted" "$work/out"; then ok "a staged but uncommitted change is refused too"; else bad "staged: $(cat "$work/out") log: $(cat "$work/log")"; fi
 git -C "$g" reset -q --hard
-t0="$work/not-a-repo"; mkdir -p "$t0/proto/scripts"; cp "$gate" "$t0/proto/scripts/gate"
+t0="$work/not-a-repo"; copy_gate "$t0/proto/scripts"
 FAKE_LOG="$work/log"; : > "$FAKE_LOG"
 if env PATH="$shim:$PATH" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="fmt" GIT_CEILING_DIRECTORIES="$work" "$t0/proto/scripts/gate" > "$work/out" 2>&1; [ -s "$work/log" ] && ! grep -q "uncommitted" "$work/out"; then ok "outside a git checkout (an export) the gate has no commit to compare and runs"; else bad "not a repo: $(cat "$work/out")"; fi
 
 # ---- step 11 says which check failed (#1081): in an export with stub checks, the first fails with long output
-d="$work/diag"; mkdir -p "$d/proto/scripts" "$d/release"; cp "$gate" "$d/proto/scripts/gate"
+d="$work/diag"; mkdir -p "$d/release"; copy_gate "$d/proto/scripts"
 printf '#!/bin/sh\nexit 0\n' > "$d/proto/scripts/shuttle"
 printf '#!/bin/sh\necho TIMEOUTS-OUT\nexit 0\n' > "$d/release/check-timeouts.sh"
 cat > "$d/release/check-versions.sh" <<'SH'
@@ -266,7 +280,7 @@ if [ ! -e "$work/gate.log" ] && ! grep -q "TIMEOUTS-OUT" "$work/out"; then ok "w
 
 # ---- the per-check watchdog (#2169): a stalled script test is killed and fails the gate, naming it, instead of stalling it
 # a fake slow script test: it starts a child and waits for it for 271 s; the limit is 2 s
-w="$work/slow"; mkdir -p "$w/proto/scripts" "$w/release"; cp "$gate" "$w/proto/scripts/gate"
+w="$work/slow"; mkdir -p "$w/release"; copy_gate "$w/proto/scripts"
 printf '#!/bin/sh\nexit 0\n' > "$w/proto/scripts/shuttle"
 printf '#!/bin/sh\necho SLOW-START\n/bin/sleep 271 &\nwait\n' > "$w/release/check-timeouts.sh"
 printf '#!/bin/sh\necho SHOULD-NOT-RUN >> "%s/ran-slow"\nexit 0\n' "$work" > "$w/release/check-versions.sh"
@@ -290,7 +304,7 @@ if [ "$rc" -eq 2 ] && grep -q "GATE_CHECK_TIMEOUT_SECS must be a whole number" "
 
 # ---- a missing or empty cheap checks list fails the gate step instead of running nothing (#2889)
 for kind in missing empty; do
-  v="$work/vac-$kind"; mkdir -p "$v/proto/scripts" "$v/release"; cp "$gate" "$here/lowload.sh" "$v/proto/scripts/"
+  v="$work/vac-$kind"; mkdir -p "$v/release"; copy_gate "$v/proto/scripts"
   printf '#!/bin/sh\nexit 0\n' > "$v/proto/scripts/shuttle"
   cp "$here/../../release/run-test-clock.sh" "$here/../../release/test-clock.list" "$v/release/"
   # a runner that prints nothing and exits 0, like the old one on an empty list; the missing case lets the real one fail
@@ -304,8 +318,8 @@ for kind in missing empty; do
 done
 
 # ---- the pre-push hook installer, in a throwaway repository -------------------------------------------------------
-t="$work/repo"; mkdir -p "$t/proto/scripts"; git -C "$t" init -q
-cp "$here/gate" "$here/install-git-hook" "$t/proto/scripts/"
+t="$work/repo"; copy_gate "$t/proto/scripts"; git -C "$t" init -q
+cp "$here/install-git-hook" "$t/proto/scripts/"
 hook="$t/.git/hooks/pre-push"
 if "$t/proto/scripts/install-git-hook" > "$work/out" 2>&1 && [ -x "$hook" ] && grep -q "klatch gate" "$hook"; then ok "the installer writes an executable pre-push hook"; else bad "install: $(cat "$work/out")"; fi
 before=$(cat "$hook")
@@ -440,11 +454,14 @@ env TMPDIR="$short_tmp" HOME="$work" PATH="/usr/bin:/bin" "$mutants" gateway-pol
 if ! grep -q "TMPDIR is" "$work/out"; then ok "mutants accepts a TMPDIR of exactly 47 bytes (it goes on to the next check)"; else bad "mutants refused 47 bytes: $(cat "$work/out")"; fi
 rmdir "$short_tmp"
 # a short TMPDIR that does not exist, or is a file, is refused in one line instead of a df and shell syntax error (#2641)
-for bad_tmp in "/tmp/klt-nodir-$$" "$work/out"; do
+bad_file="$(mktemp /tmp/klt.XXXXXX)"   # short, or the length refusal (#2305) would answer first under the default macOS TMPDIR
+for bad_tmp in "/tmp/klt-nodir-$$" "$bad_file"; do
   if env TMPDIR="$bad_tmp" HOME="$work" PATH="/usr/bin:/bin" "$mutants" gateway-policy > "$work/out2" 2>&1; then bad "mutants accepted TMPDIR=$bad_tmp"; else
     if grep -q "TMPDIR $bad_tmp is not a directory" "$work/out2" && ! grep -q "syntax error\|unbound" "$work/out2" && [ "$(wc -l < "$work/out2" | tr -d ' ')" = 1 ]; then ok "mutants refuses a TMPDIR that is not a directory in one line"; else bad "mutants not-a-directory text: $(cat "$work/out2")"; fi
   fi
 done
+
+rm -f "$bad_file"
 
 # the mutants runner refuses to start on a nearly full disk (#683) and gives each module a private short TMPDIR that it
 # removes afterwards (a shim cargo-mutants records the TMPDIR it was started with)
