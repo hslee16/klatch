@@ -33,6 +33,8 @@ fn codex_session(w: &World) -> Res {
     let start = |sid: &str, cwd: &str, source: &str| {
         w.codex(&hook, CodexInput::Hook(&payload(sid, cwd, source)))
     };
+    // a hook never makes the store (#2903): someone who is not a Codex thread joins first, as after init
+    w.ok("store-setup", &["join", "store-setup"])?;
     let first = start("codex-thread-0001", "/work/bench", "startup");
     check(first.ok, format!("the codex hook failed: {}", first.stderr))?;
     let resumed = start("codex-thread-0001", "/elsewhere", "resume");

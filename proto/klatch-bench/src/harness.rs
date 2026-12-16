@@ -125,6 +125,9 @@ impl FakeHarness {
         std::os::unix::fs::symlink("/bin/sh", &fake_claude)
             .map_err(|e| format!("link /bin/sh as claude: {e}"))?;
         std::fs::create_dir_all(root.join("run")).map_err(|e| e.to_string())?;
+        // A hook never makes the store (#2903): without one every hook of a fake session is quiet and joins nobody. A
+        // join by someone who is no session, to a room no scenario reads, stands for the machine where init was run.
+        world.ok("store-setup", &["join", "store-setup"])?;
         Ok(FakeHarness {
             root,
             home,
