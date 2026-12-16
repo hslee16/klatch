@@ -27,6 +27,11 @@ fresh; write 9-a.md 'Only a title.\n'; expect_fail "a title with no body"
 fresh; write 9-a.md '\nBody only after a blank title line.\n'; expect_fail "a blank first line"
 fresh; write 9-a.md "Title \xe2\x80\x94 x.\nBody.\n"; expect_fail "an em dash"
 fresh; write 9-a.md '# Heading\nBody.\n'; expect_fail "a first line that is a heading"
+fresh; write 9-a.md '---\nBody.\n'; expect_fail "a first line of ---"
+fresh; write 9-a.md '***\nBody.\n'; expect_fail "a first line with no letters"
+fresh; write 9-a.md 'A title wrapped onto\nthe next line (#9).\n'; expect_fail "a title that does not end with a period"
+fresh; write 9-a.md 'A thing (#9).\n---\nBody.\n'; expect_fail "a --- line under the title"
+fresh; write 9-a.md 'A thing (#9).\nBody.\n---\n'; expect_fail "a --- line after the body"
 
 fresh; write 20-late.md 'Late item (#20).\nLate body.\n'; write 9-early.md 'Early item (#9).\nEarly body.\n\nSecond paragraph.\n'
 out="$("$here/design-fragments.sh" collect "$t" 2>/dev/null || true)"
