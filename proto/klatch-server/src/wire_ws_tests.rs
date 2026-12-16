@@ -158,9 +158,7 @@ fn only_the_credential_refusal_frame_ends_the_socket() {
 fn a_refusal_keeps_the_session_input_open_until_its_close_is_queued() {
     use std::io::Read;
     use std::sync::mpsc::TryRecvError;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let mut client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let (server, _) = listener.accept().unwrap();
+    let (server, mut client) = crate::loopback_tests::connected_pair();
     let fd = server.as_raw_fd();
     let ws: Socket = Arc::new(Mutex::new(WebSocket::from_raw_socket(
         server,
