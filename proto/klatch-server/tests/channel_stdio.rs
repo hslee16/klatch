@@ -10,7 +10,7 @@
 
 #[path = "../../klatch/tests/common/orphan_guard.rs"]
 mod orphan_guard;
-use orphan_guard::SpawnGuarded;
+use orphan_guard::Guarded;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -65,7 +65,8 @@ impl Server {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .spawn_guarded()
+            .spawn()
+            .guarded()
             .expect("start klatch-server");
         let stdout = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();

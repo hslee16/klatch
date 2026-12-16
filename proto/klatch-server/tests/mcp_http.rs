@@ -12,7 +12,7 @@
 
 #[path = "../../klatch/tests/common/orphan_guard.rs"]
 mod orphan_guard;
-use orphan_guard::SpawnGuarded;
+use orphan_guard::Guarded;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -131,7 +131,8 @@ impl Server {
                     .open(dir.0.join("err.log"))
                     .unwrap(),
             ))
-            .spawn_guarded()
+            .spawn()
+            .guarded()
             .expect("start klatch-server")
     }
 

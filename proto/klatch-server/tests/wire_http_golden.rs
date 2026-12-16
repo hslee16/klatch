@@ -6,7 +6,7 @@
 
 #[path = "../../klatch/tests/common/orphan_guard.rs"]
 mod orphan_guard;
-use orphan_guard::SpawnGuarded;
+use orphan_guard::Guarded;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::DirBuilderExt;
@@ -102,7 +102,8 @@ impl Server {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::from(std::fs::File::create(&log).unwrap()))
-            .spawn_guarded()
+            .spawn()
+            .guarded()
             .expect("start klatch-server");
         let mut server = Server {
             child,

@@ -16,7 +16,7 @@
 
 #[path = "../../klatch/tests/common/orphan_guard.rs"]
 mod orphan_guard;
-use orphan_guard::SpawnGuarded;
+use orphan_guard::Guarded;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -100,7 +100,8 @@ impl Daemon {
                     .open(dir.0.join("err.log"))
                     .unwrap(),
             ))
-            .spawn_guarded()
+            .spawn()
+            .guarded()
             .expect("start klatch-server");
         Daemon {
             child,

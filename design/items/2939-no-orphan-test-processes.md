@@ -5,7 +5,7 @@ for ever must end by itself. Two forms are used. A loop bounds itself (a count, 
 started it). Anything that cannot (a blocked FIFO open, a server, a watcher) is given the one guard,
 `proto/klatch/tests/common/orphan-guard.sh`: a few lines of shell that kill -9 the target (a pid, or a process group as
 a negative number) when the watched process is gone or after a bound, and end by themselves when the target does. Rust
-tests reach it through `orphan_guard.rs` (`spawn_guarded`), the Python and TypeScript clients through `daemon_wait`,
+tests reach it through `orphan_guard.rs` (`spawn().guarded()`), the Python and TypeScript clients through `daemon_wait`,
 the gh-watch tests through `gh_watch_testlib.guard`. The guard has its own process group, so a kill of the test's group
 does not take it too. A plain `sleep` of a minute or two is left as it is: it ends by itself. Intended long-running
 processes (`gh-watch ensure`, `klatch-server daemon`) are not changed. The experiment harnesses under `experiments/`
