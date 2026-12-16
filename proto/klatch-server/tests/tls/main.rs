@@ -5,7 +5,6 @@
 #[path = "../tls_common/mod.rs"]
 mod tls_common;
 
-mod http_post_401_drain;
 mod http_preauth;
 mod mcp_caps;
 mod session_idle_end;

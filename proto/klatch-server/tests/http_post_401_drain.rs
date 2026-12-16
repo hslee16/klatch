@@ -1,7 +1,7 @@
 //! After a 401 the plain listener drains what the client keeps sending only briefly (#2858). Its own test file: the rigs
 //! set process-wide environment variables, so a rig must not share a process with another rig's setup.
 
-use crate::tls_common;
+mod tls_common;
 
 use std::io::Read;
 use std::net::TcpStream;
