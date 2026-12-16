@@ -24,7 +24,7 @@ use klatch::domain::shown_path;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// One handler of a matcher group, as far as the trust hash and the skip rules look at it.
 #[derive(Default)]
@@ -123,7 +123,11 @@ fn toml_value(raw: &str) -> String {
             }
             out
         }
-        None => raw.split('#').next().unwrap_or("").trim().to_string(),
+        // a literal string has no escapes
+        None => match raw.strip_prefix('\'') {
+            Some(rest) => rest.split('\'').next().unwrap_or("").to_string(),
+            None => raw.split('#').next().unwrap_or("").trim().to_string(),
+        },
     }
 }
 
@@ -441,6 +445,59 @@ fn project_finding(
         config,
         &judged,
     ))
+}
+
+/// Where a Codex hooks source sits; only `User` is a file `init --codex` writes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Source {
+    User,
+    Inline,
+    Project,
+}
+
+/// The klatch hooks of one Codex file, as (event, command). Read only.
+pub struct KlatchHooks {
+    pub source: Source,
+    pub file: PathBuf,
+    pub commands: Vec<(String, String)>,
+}
+
+/// The klatch hooks in each of the Codex files `hook_findings` judges, whatever their trust, for `klatch doctor` to
+/// look at the programs they run (#1416). A file that cannot be read or parsed holds none here.
+pub fn klatch_hooks(codex_home: &Path, project_dir: Option<&Path>) -> Vec<KlatchHooks> {
+    let json = |file: &Path| {
+        std::fs::read_to_string(file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .map(|v| events_of_json(&v))
+            .unwrap_or_default()
+    };
+    let user = codex_home.join("hooks.json");
+    let config = codex_home.join("config.toml");
+    let config_text = std::fs::read_to_string(&config).unwrap_or_default();
+    let mut sources = vec![
+        (Source::User, json(&user), user),
+        (Source::Inline, events_of_toml(&config_text), config),
+    ];
+    if let Some(dir) = project_dir {
+        let file = dir.join(".codex").join("hooks.json");
+        sources.push((Source::Project, json(&file), file));
+    }
+    sources
+        .into_iter()
+        .map(|(source, events, file)| {
+            let commands = slots(&events)
+                .filter(|(.., h)| crate::init::is_klatch_command(&h.command))
+                .map(|(event, .., h)| (event.to_string(), h.command.clone()))
+                .collect();
+            KlatchHooks {
+                source,
+                file,
+                commands,
+            }
+        })
+        .filter(|s: &KlatchHooks| !s.commands.is_empty())
+        .collect()
 }
 
 /// The findings about klatch's hooks in the Codex files: the user `hooks.json`, hooks written inline in

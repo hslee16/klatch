@@ -410,3 +410,93 @@ fn doctor_says_nothing_about_codex_waking_when_klatch_has_no_hooks_there() {
     );
     assert!(!doctor(&s, None, Some(&codex)).contains("codex wake:"));
 }
+
+// #1416: a hook whose binary is gone or is another klatch delivers nothing or an old build, whatever its trust record
+// says; doctor says so for the Codex files as it does for Claude Code's settings.
+
+const GONE: &str = "/nonexistent/place/klatch --codex hook --event SessionStart";
+
+#[test]
+fn a_codex_hook_whose_binary_is_gone_is_a_failure_with_the_fix() {
+    let s = Setup::new();
+    let codex = s.home().join("codexhome");
+    write(&codex.join("hooks.json"), &hooks_json(GONE));
+    let t = doctor(&s, None, Some(&codex));
+    let l = line(&t, "codex hook path");
+    assert!(
+        l.starts_with("FAIL")
+            && l.contains("/nonexistent/place/klatch")
+            && l.contains("does not exist"),
+        "{t}"
+    );
+    assert!(t.contains("klatch init --codex"), "no fix named: {t}");
+}
+
+#[test]
+fn a_codex_hook_that_runs_another_klatch_is_a_warning_and_this_one_is_quiet() {
+    let s = Setup::new();
+    let codex = s.home().join("codexhome");
+    let other = s.home().join("klatch");
+    std::fs::copy(env!("CARGO_BIN_EXE_klatch"), &other).unwrap();
+    let command = |bin: &str| format!("{bin} --codex hook --event SessionStart");
+    write(
+        &codex.join("hooks.json"),
+        &hooks_json(&command(other.to_str().unwrap())),
+    );
+    let t = doctor(&s, None, Some(&codex));
+    let l = line(&t, "codex hook path");
+    assert!(
+        l.starts_with("warn") && l.contains("not this binary"),
+        "{t}"
+    );
+    write(
+        &codex.join("hooks.json"),
+        &hooks_json(&command(env!("CARGO_BIN_EXE_klatch"))),
+    );
+    let t = doctor(&s, None, Some(&codex));
+    assert!(!t.contains("codex hook path"), "{t}");
+}
+
+#[test]
+fn a_gone_binary_in_an_inline_or_project_codex_hook_names_the_file_to_edit() {
+    // `init --codex` writes only the user hooks.json, so the fix for the other two sources cannot be a re-run
+    for quote in ['"', '\''] {
+        let s = Setup::new();
+        let codex = s.home().join("codexhome");
+        write(
+            &codex.join("config.toml"),
+            &format!(
+                "[[hooks.SessionStart]]\n[[hooks.SessionStart.hooks]]\ntype = \"command\"\ncommand = {quote}{GONE}{quote}\n"
+            ),
+        );
+        let t = doctor(&s, None, Some(&codex));
+        let l = line(&t, "codex hook path");
+        assert!(
+            l.starts_with("FAIL") && l.contains("runs /nonexistent/place/klatch,"),
+            "{t}"
+        );
+        assert!(
+            t.contains("edit ") && t.contains("config.toml"),
+            "no fix named: {t}"
+        );
+        assert!(!t.contains("klatch init --codex again"), "{t}");
+    }
+    let t = project_doctor(Some("trusted"), None, GONE);
+    let l = line(&t, "codex hook path");
+    assert!(l.starts_with("FAIL"), "{t}");
+    assert!(t.contains(".codex/hooks.json by hand"), "{t}");
+}
+
+#[test]
+fn a_codex_hook_that_names_klatch_without_a_path_is_not_called_missing() {
+    // looked up on the PATH by whatever runs the hook; doctor does not look names up there
+    let s = Setup::new();
+    let codex = s.home().join("codexhome");
+    write(
+        &codex.join("hooks.json"),
+        &hooks_json("klatch --codex hook --event SessionStart"),
+    );
+    let t = doctor(&s, None, Some(&codex));
+    assert!(t.contains("codex hooks:"), "{t}");
+    assert!(!t.contains("codex hook path"), "{t}");
+}
