@@ -1,0 +1,1 @@
+- klatch-server: a WebSocket refusal (protocol error, binary or non-UTF-8 message, oversize message, idle or age limit) could reach the client as a normal close (1000) instead of its own status, when the session ended before the server had queued the refusal; the refusal is now queued first (#2957).
