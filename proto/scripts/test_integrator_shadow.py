@@ -125,6 +125,16 @@ class ParseTests(unittest.TestCase):
         e = self.parse("INFO PR #30 opened by alice: Revert PR #12 (main went red) (revert-12)")
         self.assertEqual((e["kind"], e["pr"], e["revert_of"]), ("revert_opened", 30, 12))
 
+    def test_a_revert_title_alone_is_not_a_klatch_revert(self):
+        # #2910: only the integrator's own head branch, revert-<same N>, in this repository, is evidence of a revert
+        title = "Revert PR #12 (main went red)"
+        for rest in (title, title + " (alice/fix)", title + " (revert-13)", title + " (x/revert-12)",
+                     title + " (revert-12x)", title + " (a)(revert-12)", title + " extra (revert-12)",
+                     title + " (revert-12) (alice/fix)", title + " (revert-12) from another repository"):
+            e = self.parse("INFO PR #30 merged by mallory: " + rest)
+            self.assertEqual((e["kind"], e["revert_of"]), ("merged", None), rest)
+            self.assertIsNone(self.parse("INFO PR #30 opened by mallory: " + rest), rest)
+
     def test_conflict_checks_main_red_closed(self):
         self.assertEqual(self.parse("ALERT PR #5 conflicts with main (GitHub mergeable_state dirty): t")["kind"], "conflict")
         e = self.parse("ALERT check test failure on PR #5 (alee/x)")
@@ -595,7 +605,7 @@ LOG_LINES = (
     "2026-12-03T10:00:06Z ALERT check ci failure on main at {sha}: main is red",
     "2026-12-03T10:00:07Z ALERT workflow w startup_failure on main at {sha}: main is red",
     "2026-12-03T10:00:08Z INFO something else #{n}", "garbage {n}", "", "2026-12-03T10:00:09Z DEBUG PR #{n} merged by a: b")
-REVERT_RESTS = ("Revert PR #{r} (main went red)", "Revert PR #{r} (main went red) extra", "fix thing", "")
+REVERT_RESTS = ("Revert PR #{r} (main went red) (revert-{r})", "Revert PR #{r} (main went red) (alee/x)", "fix thing (b)", "")
 
 
 class OracleTests(unittest.TestCase):
