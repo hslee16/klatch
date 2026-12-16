@@ -16,6 +16,7 @@ mod hook_tool;
 mod machine_status;
 mod messaging;
 mod never_read;
+pub(crate) mod over_gateway;
 mod passive;
 mod pre_edit;
 mod questions;

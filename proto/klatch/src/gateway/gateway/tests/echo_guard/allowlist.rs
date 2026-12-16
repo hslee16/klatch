@@ -54,8 +54,24 @@ pub(super) fn allowed(e: &Echo) -> bool {
 
 /// The directories the guard reads (relative to `src`).
 pub(super) const SCANNED: &[&str] = &[
-    "gateway", "session", "keys", "init", "commands", "admin", "proof", "jev", "harness", "member",
-    "args", "client", "codex", "doctor", "protocol", "domain", "store",
+    "gateway",
+    "session",
+    "keys",
+    "init",
+    "commands",
+    "admin",
+    "proof",
+    "jev",
+    "harness",
+    "member",
+    "args",
+    "client",
+    "codex",
+    "doctor",
+    "protocol",
+    "domain",
+    "store",
+    "gateway_cli",
 ];
 
 /// Single files at the top of `src` that are read: the command modules and the small ones.

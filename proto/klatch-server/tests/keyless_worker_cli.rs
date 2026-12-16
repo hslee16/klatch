@@ -230,12 +230,12 @@ fn a_keyless_worker_posts_claims_and_reads_through_the_gateway_and_never_opens_t
     );
 
     // a command the gateway client does not serve is refused, and does not fall back to the store
-    let history = w.worker(&bundle, true, &["history", "r"]);
-    assert!(!history.status.success());
+    let board = w.worker(&bundle, true, &["board", "r"]);
+    assert!(!board.status.success());
     assert!(
-        said(&history).contains("not available through the gateway"),
+        said(&board).contains("not available through the gateway"),
         "{}",
-        said(&history)
+        said(&board)
     );
 
     // the worker's home holds the bundle and nothing else: no store, no key, no database file
@@ -270,6 +270,64 @@ fn a_revoked_credential_stops_a_keyless_worker_at_once_and_posts_nothing() {
         .map(|m| m.body)
         .collect();
     assert_eq!(bodies, ["one"]);
+}
+
+#[test]
+fn a_keyless_worker_asks_answers_dms_and_reads_history_until_it_is_revoked() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+    let ok = |args: &[&str]| {
+        let out = w.worker(&bundle, true, args);
+        assert!(out.status.success(), "{args:?}: {}", said(&out));
+        said(&out)
+    };
+
+    let asked = ok(&["ask", "--ref", "ticket:o/r#4", "r", "which", "court?"]);
+    assert!(asked.contains("asked #1 in r, 1 ref"), "{asked}");
+    let mut peer = w.peer("peer");
+    peer.join("r").unwrap();
+    peer.post(klatch::client::PostRequest::new("r", "seeking: a year"))
+        .unwrap();
+    assert!(ok(&["answer", "r", "2", "2024"]).contains("answered #2 in r"));
+    assert!(peer.claim_owners("r").unwrap().is_empty());
+    let seen = ok(&["history", "r", "--since", "0"]);
+    assert!(
+        seen.contains("which court?") && seen.contains("answer to #2: 2024"),
+        "{seen}"
+    );
+    assert!(ok(&["dm", "peer", "a", "private", "word"]).contains("dm.peer.w-1"));
+    assert!(ok(&["ask", "--to", "peer", "and", "you?"]).contains("of peer"));
+    assert!(ok(&["history", "dm.peer.w-1"]).contains("a private word"));
+    let private = peer.history("dm.peer.w-1", None, None).unwrap();
+    assert!(private.messages.iter().all(|m| m.attribution == "verified"));
+    let promoted = w.worker(&bundle, true, &["ask", "--from-question", "1", "r"]);
+    assert!(
+        said(&promoted).contains("not available through the gateway"),
+        "{}",
+        said(&promoted)
+    );
+
+    w.gateway()
+        .admin_revoke_credential(&launcher(), "w-1")
+        .unwrap();
+    for args in [
+        &["ask", "r", "again"][..],
+        &["answer", "r", "1", "no"],
+        &["dm", "peer", "no"],
+        &["history", "r"],
+    ] {
+        let out = w.worker(&bundle, true, args);
+        assert!(!out.status.success(), "{args:?}: {}", said(&out));
+        assert!(!said(&out).contains("which court?"), "{}", said(&out));
+    }
+    let after = peer.history("r", None, None).unwrap();
+    assert_eq!(after.messages.len(), 3, "a revoked worker posted nothing");
+    let made: Vec<_> = files_under(&w.worker_home())
+        .into_iter()
+        .filter(|p| p != &bundle)
+        .collect();
+    assert!(made.is_empty(), "the worker made {made:?}");
 }
 
 #[test]

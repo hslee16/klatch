@@ -59,6 +59,29 @@ impl Message {
     pub fn refs_mark(&self) -> String {
         crate::domain::refs_mark(&self.refs)
     }
+
+    /// A handoff as `read`, `wait` and `history` print it: the kind and the payload on the same line, folded and cut,
+    /// marked as data like everything else in the line. Empty for a message without a kind.
+    pub fn handoff_mark(&self) -> String {
+        use crate::domain::{body_flat, flat};
+        let Some(kind) = &self.kind else {
+            return String::new();
+        };
+        match &self.payload {
+            Some(p) => {
+                let flat_p = body_flat(p);
+                let shown: String = flat_p.chars().take(240).collect();
+                let more = if flat_p.chars().count() > 240 {
+                    // not `...`: a payload may end in dots; backslashes are kept here, so `[cut]` is the mark (#1917)
+                    "[cut]"
+                } else {
+                    ""
+                };
+                format!(" [handoff {} payload={shown}{more}]", flat(kind))
+            }
+            None => format!(" [handoff {}]", flat(kind)),
+        }
+    }
 }
 
 /// What a successful post returns.

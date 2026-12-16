@@ -528,28 +528,6 @@ pub(super) fn history(
     Ok(())
 }
 
-/// A handoff as `read` and `wait` print it: the kind and the payload on the same line, folded and cut, marked as data
-/// like everything else in the line.
-pub(super) fn handoff_suffix(m: &klatch::domain::Message) -> String {
-    let Some(kind) = &m.kind else {
-        return String::new();
-    };
-    match &m.payload {
-        Some(p) => {
-            let flat_p = body_flat(p);
-            let shown: String = flat_p.chars().take(240).collect();
-            let more = if flat_p.chars().count() > 240 {
-                // not `...`: a payload may end in dots; backslashes are kept here, so `[cut]` is the mark (#1917)
-                "[cut]"
-            } else {
-                ""
-            };
-            format!(" [handoff {} payload={shown}{more}]", flat(kind))
-        }
-        None => format!(" [handoff {}]", flat(kind)),
-    }
-}
-
 /// `who ROOM`, or with no room the members of every room the caller has joined, each under its name (#227).
 pub(super) fn who(t: &dyn Transport, room: Option<&str>, now: i64, all: bool) -> Result<()> {
     for_rooms(t, room.map(String::from), |room| {
