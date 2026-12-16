@@ -333,9 +333,9 @@ in the file of that row. The document test checks each name is defined in its fi
 | `proto/klatch/src/keys/source.rs` | `rotating_replaces_the_key_and_revoking_removes_it` | read in code |
 | `proto/klatch/src/gateway/gateway/tests/worker_credentials.rs` | `a_verified_principal_is_refused_on_the_next_request_once_its_credential_expires`, `a_verified_principal_is_refused_on_the_next_request_once_its_credential_is_revoked` | read in code |
 | `proto/klatch/src/store/sqlite/tests/credentials.rs` | `a_revoked_expired_unknown_or_legacy_credential_is_never_renewed`, `a_member_with_a_live_credential_cannot_be_issued_another_until_it_is_revoked_or_expires` | read in code |
-| `proto/klatch-server/tests/mcp_http.rs` | `a_revoked_credential_is_refused_on_the_next_request` | read in code |
-| `proto/klatch-server/tests/ws_caps.rs` | `a_request_on_a_socket_whose_credential_was_revoked_is_refused_and_the_socket_is_closed_1008` | read in code |
-| `proto/klatch-server/tests/tls_crl.rs` | `a_revoked_client_certificate_is_refused_at_the_handshake_and_an_unlisted_one_connects` | read in code |
+| `proto/klatch-server/tests/wire/mcp_http.rs` | `a_revoked_credential_is_refused_on_the_next_request` | read in code |
+| `proto/klatch-server/tests/tls/ws_caps.rs` | `a_request_on_a_socket_whose_credential_was_revoked_is_refused_and_the_socket_is_closed_1008` | read in code |
+| `proto/klatch-server/tests/tls/tls_crl.rs` | `a_revoked_client_certificate_is_refused_at_the_handshake_and_an_unlisted_one_connects` | read in code |
 | `proto/klatch/src/admin/command_tests.rs` | `rotate_key_changes_the_key_and_moves_the_archives_to_it`, `rotate_label_key_moves_the_messages_audits_it_and_says_what_to_do_next` | read in code |
 
 ### Downgrade (an older or weaker format, a plaintext file, a missing check)
@@ -349,9 +349,9 @@ in the file of that row. The document test checks each name is defined in its fi
 | `proto/klatch/tests/encrypted.rs` | `a_plaintext_database_from_an_earlier_release_is_converted_with_consent_after_a_backup` | read in code |
 | `proto/klatch/src/session/policy.rs` | `a_downgrade_to_a_weaker_proof_is_refused`, `a_plaintext_listener_off_loopback_never_starts_whatever_else_is_set`, `plaintext_off_loopback_stays_refused_whatever_the_tls_allowance_is` | read in code |
 | `proto/klatch/src/proof/tests.rs` | `a_verifier_of_weaker_cost_is_rewritten_at_the_next_success` | read in code |
-| `proto/klatch-server/tests/tls_listener.rs` | `there_is_no_option_to_skip_verification_or_serve_clients_without_a_certificate`, `plaintext_http_off_loopback_is_still_refused`, `a_client_without_a_certificate_is_refused_at_the_handshake` | read in code |
-| `proto/klatch-server/tests/tls_wire.rs` | `behind_a_valid_certificate_every_route_still_needs_a_live_credential_for_the_member_named` | read in code |
-| `proto/klatch-server/tests/ws_wire.rs` | `over_tls_no_certificate_another_ca_an_expired_one_and_plaintext_never_reach_the_upgrade` | read in code |
+| `proto/klatch-server/tests/tls/tls_listener.rs` | `there_is_no_option_to_skip_verification_or_serve_clients_without_a_certificate`, `plaintext_http_off_loopback_is_still_refused`, `a_client_without_a_certificate_is_refused_at_the_handshake` | read in code |
+| `proto/klatch-server/tests/tls/tls_wire.rs` | `behind_a_valid_certificate_every_route_still_needs_a_live_credential_for_the_member_named` | read in code |
+| `proto/klatch-server/tests/tls/ws_wire.rs` | `over_tls_no_certificate_another_ca_an_expired_one_and_plaintext_never_reach_the_upgrade` | read in code |
 
 ### Replay
 
@@ -362,10 +362,10 @@ tests that exist:
 
 | File | Tests | Basis |
 |---|---|---|
-| `proto/klatch-server/tests/mcp_http.rs` | `a_recorded_post_resent_after_its_credential_is_revoked_is_refused_and_posts_nothing`, `a_recorded_post_resent_after_its_credential_expired_is_refused_and_posts_nothing`, `a_recorded_request_resent_while_its_credential_is_live_is_answered_again_and_only_the_flood_rule_stops_a_post` | read in code |
-| `proto/klatch-server/tests/client_socket.rs` | `a_recorded_exchange_replayed_after_its_credential_is_revoked_is_refused_and_posts_nothing`, `a_recorded_exchange_replayed_after_its_credential_expired_is_refused_and_posts_nothing`, `a_recorded_exchange_replayed_while_its_credential_is_live_is_accepted_again` | read in code |
+| `proto/klatch-server/tests/wire/mcp_http.rs` | `a_recorded_post_resent_after_its_credential_is_revoked_is_refused_and_posts_nothing`, `a_recorded_post_resent_after_its_credential_expired_is_refused_and_posts_nothing`, `a_recorded_request_resent_while_its_credential_is_live_is_answered_again_and_only_the_flood_rule_stops_a_post` | read in code |
+| `proto/klatch-server/tests/wire/client_socket.rs` | `a_recorded_exchange_replayed_after_its_credential_is_revoked_is_refused_and_posts_nothing`, `a_recorded_exchange_replayed_after_its_credential_expired_is_refused_and_posts_nothing`, `a_recorded_exchange_replayed_while_its_credential_is_live_is_accepted_again` | read in code |
 | `proto/klatch/tests/replay_stdio.rs` | `a_recording_fed_to_a_process_with_a_revoked_bundle_is_refused_and_posts_nothing`, `a_recording_fed_to_a_process_with_an_expired_bundle_is_refused_and_posts_nothing`, `a_recording_fed_to_a_process_of_another_identity_acts_as_that_identity_never_as_the_worker`, `a_recording_fed_to_a_process_with_a_live_bundle_is_taken_again_a_fact_and_not_a_defence` | read in code |
-| `proto/klatch-server/tests/tls_replay.rs` | `a_recorded_mutual_tls_session_sent_again_to_the_listener_does_nothing`, `a_client_that_would_resume_or_send_early_data_still_gets_a_full_handshake` | read in code |
+| `proto/klatch-server/tests/tls/tls_replay.rs` | `a_recorded_mutual_tls_session_sent_again_to_the_listener_does_nothing`, `a_client_that_would_resume_or_send_early_data_still_gets_a_full_handshake` | read in code |
 | `proto/klatch/src/proof/tests.rs` | `another_process_does_not_share_the_unlock`, `an_unlock_earned_before_a_change_of_passphrase_is_void` | read in code |
 | `proto/klatch/tests/admin_proof.rs` | `the_passphrase_in_the_environment_an_argument_or_a_pipe_is_never_read`, `three_wrong_passphrases_lock_even_the_right_one_out_for_a_while` | read in code |
 | `proto/klatch/tests/admin_proof_passphrase.rs` | `the_shell_asks_once_and_a_second_process_still_asks`, `changing_the_passphrase_needs_the_old_one_and_then_only_the_new_one_works` | read in code |
@@ -387,8 +387,8 @@ not an attacker replay test, and is listed so the reviewer does not mistake the 
 | File | Tests | Basis |
 |---|---|---|
 | `proto/klatch/src/gateway/gateway/tests/credential_binding.rs` | `a_session_of_a_replaced_credential_is_refused_by_every_guarded_operation`, `a_reissue_in_the_same_second_still_replaces_the_credential`, `a_request_of_a_replaced_session_renews_nothing_of_the_new_credential`, `the_end_of_a_replaced_session_does_not_touch_what_the_new_one_holds` | read in code |
-| `proto/klatch-server/tests/session_reissue.rs` | `an_idle_unsubscribed_websocket_is_refused_and_closed_after_a_revoke_and_reissue`, `a_subscribed_websocket_receives_nothing_posted_after_a_revoke_and_reissue`, `an_event_stream_is_refused_and_receives_nothing_after_a_revoke_and_reissue` | read in code |
-| `proto/klatch-server/tests/session_idle_end.rs` | `an_idle_websocket_is_closed_on_a_revoke_and_its_slot_is_free`, `an_idle_websocket_whose_credential_is_still_valid_is_not_closed`, `an_idle_event_stream_ends_on_a_revoke_and_its_slot_is_free` | read in code |
+| `proto/klatch-server/tests/tls/session_reissue.rs` | `an_idle_unsubscribed_websocket_is_refused_and_closed_after_a_revoke_and_reissue`, `a_subscribed_websocket_receives_nothing_posted_after_a_revoke_and_reissue`, `an_event_stream_is_refused_and_receives_nothing_after_a_revoke_and_reissue` | read in code |
+| `proto/klatch-server/tests/tls/session_idle_end.rs` | `an_idle_websocket_is_closed_on_a_revoke_and_its_slot_is_free`, `an_idle_websocket_whose_credential_is_still_valid_is_not_closed`, `an_idle_event_stream_ends_on_a_revoke_and_its_slot_is_free` | read in code |
 | `proto/klatch/src/session/tests/credential_look.rs` | `an_idle_session_ends_with_a_refusal_when_its_credential_ended_however_it_ended`, `a_credential_that_is_still_valid_is_never_ended_and_is_looked_at_once_per_period` | read in code |
 | `proto/klatch/src/domain/seat.rs` | `a_free_name_is_created_at_epoch_one`, `a_live_holder_refuses_a_plain_claim_and_is_named`, `a_dead_or_absent_holder_is_displaced_and_the_epoch_goes_up`, `takeover_displaces_a_live_holder`, `a_credentialed_seat_needs_its_credential_even_when_unheld` | read in code |
 | `proto/klatch/src/store/sqlite/tests/seats.rs` | `a_second_claim_on_a_live_holder_is_refused_names_it_and_is_audited`, `takeover_bumps_the_epoch_and_fences_the_displaced_session`, `a_dead_holder_is_displaced_without_takeover_and_a_credentialed_seat_needs_its_credential`, `only_the_holder_releases_and_the_seat_stays_unheld` | read in code |
@@ -398,7 +398,7 @@ not an attacker replay test, and is listed so the reviewer does not mistake the 
 | `proto/klatch/src/store/sqlite/tests/delivery.rs` | `a_rung_is_written_once_however_many_checks_run`, `a_third_member_is_told_nothing_of_a_dm`, `the_wait_cursor_is_kept_apart_from_the_wake_cursor_and_a_rewind_only_goes_back` | read in code |
 | `proto/klatch/src/gateway/gateway/tests/delivery_retry.rs` | `an_idle_watcher_member_gets_three_rewakes_at_the_due_times_and_the_sender_one_line`, `a_codex_member_gets_no_wake_and_the_sender_hears_at_two_minutes`, `old_mail_from_before_the_first_run_is_not_tracked` | read in code |
 | `proto/klatch/tests/question.rs` | `the_asker_cannot_answer_its_own_question_and_the_asker_closes_it`, `the_addressee_may_promote_but_a_bystander_may_not`, `promotion_without_text_uses_the_question_and_needs_an_open_question` | read in code |
-| `proto/klatch-server/tests/channel_stdio.rs` | `a_post_by_another_member_is_one_notification_with_ids_and_a_short_text_shown_whole`, `a_muted_room_announces_only_what_mentions_the_member` | read in code |
+| `proto/klatch-server/tests/local/channel_stdio.rs` | `a_post_by_another_member_is_one_notification_with_ids_and_a_short_text_shown_whole`, `a_muted_room_announces_only_what_mentions_the_member` | read in code |
 | `proto/klatch/tests/admin_restore_no_store.rs` | `restore_on_an_empty_machine_installs_the_store_and_the_key_together`, `a_wrong_code_on_an_empty_machine_is_counted_and_installs_nothing`, `recover_with_no_store_does_not_call_the_code_wrong_or_count_it` | read in code |
 | `proto/klatch/src/store/encrypt/restore_damaged_tests.rs` | `a_damaged_store_is_replaced_and_kept_byte_for_byte`, `a_store_under_another_key_is_kept_whole_and_still_opens_with_it`, `a_plaintext_database_at_the_store_path_is_still_refused_untouched` | read in code |
 | `proto/klatch/src/store/encrypt/restore_crash_tests.rs` | `a_restore_that_dies_before_the_swap_leaves_the_store_at_its_name`, `the_copy_is_flushed_before_the_rename_and_the_directory_after` | read in code |
@@ -489,8 +489,8 @@ cargo test -p klatch --test question                    # questions and promotio
 cargo test -p klatch --test admin_restore_no_store      # restore and recover on an empty machine (#2367)
 cargo test -p klatch --test security_md_crypto_inventory # SECURITY.md crypto table against Cargo.lock (#2832)
 cargo test -p klatch --lib delivery_retry               # the retry ladder (#2769)
-cargo test -p klatch-server --test tls_listener
-cargo test -p klatch-server --test session_reissue      # sessions after revoke and reissue (#2344)
+cargo test -p klatch-server --test tls tls_listener::
+cargo test -p klatch-server --test tls session_reissue::      # sessions after revoke and reissue (#2344)
 cargo test --workspace                                   # the whole suite
 proto/scripts/gate                                       # from the repository root: what CI runs plus more
 cargo +nightly fuzz run decode                           # from proto/klatch, by hand

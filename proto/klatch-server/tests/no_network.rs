@@ -328,7 +328,7 @@ fn the_network_allowance_covers_only_its_own_lines() {
         "src/daemon_peer.rs",
         "src/loopback.rs",
         "src/daemon.rs",
-        "tests/daemon.rs",
+        "tests/wire/daemon.rs",
     ];
     for (rel, call) in files
         .iter()
@@ -351,7 +351,7 @@ fn the_guard_reads_tests_as_well_as_src() {
     for want in [
         "src/daemon.rs",
         "tests/no_network.rs",
-        "tests/daemon.rs",
+        "tests/wire/daemon.rs",
         "tests/scan_common/mod.rs",
     ] {
         assert!(rels.iter().any(|r| r == want), "{want} is not read");

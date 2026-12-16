@@ -409,6 +409,6 @@ mod tests {
         assert_eq!(guard.sources(), 0);
         // the refusal went through the counted path (the log line is built from this count)
         assert_eq!(guard.refusals.total(), 1, "a refusal was not counted");
-        // a real TCP peer is counted under its address: `tests/tls_flood.rs` (one source holds only its share)
+        // a real TCP peer is counted under its address: `tests/tls/tls_flood.rs` (one source holds only its share)
     }
 }

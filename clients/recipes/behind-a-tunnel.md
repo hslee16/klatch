@@ -22,10 +22,10 @@ from another machine today **without changing that**: klatch keeps listening on 
 carries the remote caller to that loopback address over an encrypted, authenticated channel. It is the deployment guide of
 #110. klatch never trusts a proxy's word about identity (the owner's decision of 2026-11-23), so there is no forwarded-identity half to build; see section 1.
 
-**What is tested and what is not.** The klatch half is tested: `proto/klatch-server/tests/http_wire.rs` shows that
+**What is tested and what is not.** The klatch half is tested: `proto/klatch-server/tests/wire/http_wire.rs` shows that
 forwarded-identity headers give no identity and change none (every route is still `401` without a credential, and a
 credential for one member with headers naming another is the first member), `proto/klatch-server/tests/route_audit.rs`
-shows no source file reads such a header or a peer address, `tests/forwarded_audit.rs` shows the count by header name and that no header value reaches the log, and the loopback refusal is tested in `http_wire.rs` and
+shows no source file reads such a header or a peer address, `tests/wire/forwarded_audit.rs` shows the count by header name and that no header value reaches the log, and the loopback refusal is tested in `http_wire.rs` and
 `loopback_tests.rs`. The ssh and stunnel lines below were **not run** by the people who wrote this guide: ssh not run,
 stunnel not run. Treat every ssh, sshd and stunnel option as documentation to verify against your own version's manual
 before you rely on it.

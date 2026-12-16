@@ -112,7 +112,7 @@ does not start if it cannot open the store. SIGTERM or SIGINT close the sessions
   carries (38 on a limit of 256; the default 32 fits). The limit is never raised: lower the value, or raise it
   yourself (`ulimit -n`) before starting. The `http` and `https` servers do not check this yet.
 - **Not yet.** The client libraries cannot connect to the socket (#1095); a connection carries no sealed-label keys and
-  joins as the generic harness floor (#1096). The tests are in `tests/daemon.rs` (the daemon as a child process, a temp
+  joins as the generic harness floor (#1096). The tests are in `tests/wire/daemon.rs` (the daemon as a child process, a temp
   store, scripted frames) and the design is `design/items/102-daemon-socket.md`.
 
 ## HTTP and server-sent events (phase 3, #1059)
@@ -138,7 +138,7 @@ curl -H "X-Klatch-Member: w-1" -H "Authorization: Bearer $TOKEN" -H "X-Klatch-Se
 - Credentials only: no typed names. Every refusal is `401 unauthorized`. Limits: 16 KiB headers, 1 MiB bodies, 5 s per
   request, `--max-connections` (default 32, the excess `503`). Connections that have not sent a request head yet have a pool of
   their own (a quarter of `--max-connections`, at most 8: a default open to review; the excess `503`; #2401), so silent
-  connections cannot starve members; see `src/wire_http_preauth.rs`. Tests: `tests/http_wire.rs`; design `design/items/1059-http-sse-wire.md`.
+  connections cannot starve members; see `src/wire_http_preauth.rs`. Tests: `tests/wire/http_wire.rs`; design `design/items/1059-http-sse-wire.md`.
 - Not yet: client library support (see the ticket linked from the PR), TLS and remote use.
 
 ## MCP over Streamable HTTP (phase 4, #1060)
@@ -158,7 +158,7 @@ curl -H "X-Klatch-Member: w-1" -H "Authorization: Bearer $TOKEN" -H "Accept: app
 - A member has at most `--mcp-max-per-member` requests in flight (default 4, 1 up to `--max-connections`); a `klatch_wait`
   is in flight while it waits. The one over is `503 busy`, as a full server answers anyone. Parallel tool calls over one
   credential count together; raise the flag for a client that needs more (#2397).
-- A page on another `Origin` is `403`. Tests: `tests/mcp_http.rs`, `tests/mcp_caps.rs`; design
+- A page on another `Origin` is `403`. Tests: `tests/wire/mcp_http.rs`, `tests/tls/mcp_caps.rs`; design
   `design/items/1060-mcp-streamable-http.md`.
 
 - **Client libraries.** The Python, TypeScript and Rust clients connect to the socket with a path and an identity (#1095):
@@ -166,9 +166,17 @@ curl -H "X-Klatch-Member: w-1" -H "Authorization: Bearer $TOKEN" -H "Accept: app
   `Client::connect_socket(&path, &Identity::name(..))` (Rust, feature `client-socket`); a credential is `member` and
   `token`. See `clients/README.md`.
 - **Not yet.** A connection carries no sealed-label keys and joins as the generic harness floor (#1096). The tests are in
-  `tests/daemon.rs` (the daemon as a child process, a temp store, scripted frames) and `tests/client_socket.rs` (the Rust
+  `tests/wire/daemon.rs` (the daemon as a child process, a temp store, scripted frames) and `tests/wire/client_socket.rs` (the Rust
   client and its conformance scenario over the socket); the design is `design/items/102-daemon-socket.md` and
   `design/items/1095-client-socket-connect.md`.
 - **Rust over HTTP.** `Client::connect_http(url, member, token)` (feature `client-http` of `klatch`, off by default) speaks
   to `klatch-server http` with a bearer credential, reconnects and resumes from the last seq; loopback urls only. The
-  conformance scenario runs over it in `tests/client_http.rs`; design `design/items/1122-rust-http-transport.md` (#1122).
+  conformance scenario runs over it in `tests/wire/client_http.rs`; design `design/items/1122-rust-http-transport.md` (#1122).
+
+## Where a new test file goes
+
+Cargo links one binary per test target, so the integration tests are grouped (#2945): a new file goes in `tests/tls/` (uses
+`tests/tls_common`), `tests/wire/` (runs the server as a child process) or `tests/local/`, with a `mod` line in that
+directory's `main.rs` (`release/check-test-modules.sh` fails without it). A test that needs its own process (it changes
+process-wide state that no lock of the group covers) stays a file directly in `tests/`. Run one file with
+`cargo test -p klatch-server --test tls tls_listener::`.

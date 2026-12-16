@@ -8,5 +8,5 @@ keystore the keys of the sealed labels that request's principal is cleared to (`
 never sent `identify` whose kernel-reported pid is inside a verified Claude Code session (`peer_runs_claude_code`, the walk a
 command makes) joins as Claude Code, every other connection as the generic floor (typed name, #881; credential, #880).
 Tests: `shared_session_tests` (keys asked only within clearance, none without a source, harness per connection) and
-`tests/daemon.rs` (a sealed label over the socket, with and without a key in the keystore).
+`tests/wire/daemon.rs` (a sealed label over the socket, with and without a key in the keystore).
 
