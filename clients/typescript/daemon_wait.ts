@@ -4,9 +4,19 @@
 // on the server's exit (reported at once, with its exit status and the tail of what it said) or on the deadline (the
 // server is killed). The message carries the server's stderr tail only, bounded to TAIL_BYTES; never its environment,
 // arguments or credentials.
-import type { ChildProcess } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+// the one guard of every test stand-in and server (#2939)
+const ORPHAN_GUARD = fileURLToPath(new URL("../../proto/klatch/tests/common/orphan-guard.sh", import.meta.url));
+export const MAX_SERVER_S = 600;
+
+/** Kill -9 `pid` if this process goes away, even by kill -9, or after `maxS` seconds. */
+export function guard(pid: number, maxS: number = MAX_SERVER_S): void {
+  spawn("/bin/sh", [ORPHAN_GUARD, String(process.pid), String(pid), String(maxS)], { stdio: "ignore", detached: true }).unref();
+}
 
 export const DEADLINE_MS = 60000; // an upper bound for a loaded machine, never a pause: a server that is up ends the wait at once
 export const TAIL_BYTES = 4000;
@@ -31,6 +41,7 @@ export async function awaitLine(
   what: string,
   deadlineMs: number = DEADLINE_MS,
 ): Promise<RegExpExecArray> {
+  if (proc.pid !== undefined) guard(proc.pid);
   const until = Date.now() + deadlineMs;
   for (;;) {
     let text = said(log);

@@ -96,6 +96,8 @@ sock="$tmp/sock/d.sock"
 env -i PATH="/usr/bin:/bin" HOME="$tmp/home" KLATCH_HOME="$tmp/home" KLATCH_KEY_DIR="$tmp/home/keys" \
   "$bin" daemon --socket "$sock" >"$tmp/daemon.log" 2>&1 &
 pid=$!
+# a killed run of this check leaves no daemon behind (#2939)
+sh "$(dirname "$0")/../proto/klatch/tests/common/orphan-guard.sh" $$ "$pid" 120 >/dev/null 2>&1 &
 tries=0
 while [ ! -e "$sock" ]; do
   kill -0 "$pid" 2>/dev/null || fail "the daemon exited at start: $(cat "$tmp/daemon.log")"

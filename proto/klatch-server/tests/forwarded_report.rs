@@ -4,6 +4,9 @@
 //! timer, never by a request. Names and counts only: a header value never reaches stderr or the store. The servers
 //! here run with `KLATCH_TEST_SHORT_LIMITS` (a debug-build knob), which makes the intervals 1 s (line) and 2 s (row).
 
+#[path = "../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
+use orphan_guard::Guarded;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::DirBuilderExt;
@@ -103,6 +106,7 @@ impl Server {
                     .unwrap(),
             ))
             .spawn()
+            .guarded()
             .expect("start klatch-server");
         let mut server = Server {
             child,

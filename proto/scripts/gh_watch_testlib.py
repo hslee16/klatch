@@ -9,11 +9,21 @@ is driven with urllib. Every receiver started is killed with SIGKILL in tearDown
 
 import importlib.util
 import os
+import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RECEIVER = os.path.join(HERE, "gh-watch-receiver.py")
 LAUNCHER = os.path.join(HERE, "gh-watch")
 SECRET = b"test-secret-not-a-credential"
+ORPHAN_GUARD = os.path.join(HERE, "..", "klatch", "tests", "common", "orphan-guard.sh")
+_guards = []
+
+
+def guard(pid):
+    """Kill -9 `pid` (a negative one is a process group) if this process goes away, even by kill -9 (#2939)."""
+    _guards.append(subprocess.Popen(["/bin/sh", ORPHAN_GUARD, str(os.getpid()), str(pid), "600"],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    start_new_session=True))
 
 spec = importlib.util.spec_from_file_location("ghw", RECEIVER)
 ghw = importlib.util.module_from_spec(spec)

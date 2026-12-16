@@ -40,7 +40,7 @@ fn session(h: &Home, fake: &Path, script: &str) -> Child {
     std::os::unix::fs::symlink("/bin/sh", &bin).unwrap();
     let ready = h.0.join("ready");
     let script = format!(
-        "while [ ! -f '{}' ]; do sleep 0.02; done; {script}",
+        "n=0; while [ ! -f '{}' ]; do kill -0 $PPID && [ $n -lt 3000 ] || exit 98; sleep 0.02; n=$((n+1)); done; {script}",
         ready.display()
     );
     let child = Command::new(&bin)

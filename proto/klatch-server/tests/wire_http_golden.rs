@@ -4,6 +4,9 @@
 //! a refactor of `wire_http` cannot change what goes on the wire without a test failing. The server runs as a child
 //! process against a temp store; a test is a client of plain sockets.
 
+#[path = "../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
+use orphan_guard::Guarded;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::DirBuilderExt;
@@ -100,6 +103,7 @@ impl Server {
             .stdout(Stdio::null())
             .stderr(Stdio::from(std::fs::File::create(&log).unwrap()))
             .spawn()
+            .guarded()
             .expect("start klatch-server");
         let mut server = Server {
             child,

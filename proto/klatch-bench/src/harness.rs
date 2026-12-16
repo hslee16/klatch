@@ -88,10 +88,12 @@ fn wait_for(path: &Path, what: &str) -> Result<(), String> {
 /// the file before it writes, and a bench run read it empty in that gap ("bad pid file", #701).
 fn session_loop(run: &Path, id: u64) -> String {
     let run = run.display();
+    // a bench that is killed writes no stop file, so the loop also ends with the bench (#2939)
+    let bench = std::process::id();
     format!(
         r#"echo $$ > '{run}/.pid-{id}.tmp' && mv '{run}/.pid-{id}.tmp' '{run}/pid-{id}'
 hook() {{ printf '{{"session_id":"%s"}}' "$2" | "$KLATCH" --discover hook --event "$1"; }}
-while [ ! -f '{run}/stop-{id}' ]; do
+while [ ! -f '{run}/stop-{id}' ] && kill -0 {bench} 2> /dev/null; do
   for f in $(ls '{run}'/inbox-{id}-*.sh 2>/dev/null | sort); do
     . "$f"
     mv "$f" "$f.done"

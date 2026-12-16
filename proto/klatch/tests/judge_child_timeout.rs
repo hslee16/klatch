@@ -74,7 +74,7 @@ fn a_descendant_holding_the_pipe_open_does_not_stall_past_the_timeout() {
 #[test]
 fn a_child_that_drips_output_is_stopped_at_the_timeout() {
     let r = run_script_bounded(
-        "while true; do echo x; sleep 0.1; done",
+        "i=0; while [ $i -lt 600 ]; do echo x; sleep 0.1; i=$((i+1)); done",
         "",
         Duration::from_millis(500),
         Duration::from_secs(10),

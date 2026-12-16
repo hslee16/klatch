@@ -14,7 +14,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script dir off sys.path
-from gh_watch_testlib import HERE, LAUNCHER  # noqa: E402
+from gh_watch_testlib import HERE, LAUNCHER, guard  # noqa: E402
 
 
 class LaunchdTests(unittest.TestCase):
@@ -462,10 +462,11 @@ exit 0
 
     def test_wrapper_sigterm_reaches_gh_and_exits(self):
         with open(os.path.join(self.bin, "gh"), "w") as f:
-            f.write('#!/bin/sh\ntrap \'echo term > "%s"; exit 0\' TERM\necho up > "%s"\nwhile :; do sleep 1; done\n'
+            f.write('#!/bin/sh\ntrap \'echo term > "%s"; exit 0\' TERM\necho up > "%s"\nn=0; while [ $n -lt 120 ]; do sleep 1; n=$((n+1)); done\n'
                     % (os.path.join(self.t, "got-term"), os.path.join(self.t, "up")))
         p = subprocess.Popen([self.FORWARD, "--out-dir", self.state], env=self.env, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
+        guard(p.pid)
         try:
             deadline = time.time() + 20
             while not os.path.exists(os.path.join(self.t, "up")) and time.time() < deadline:

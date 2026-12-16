@@ -8,6 +8,9 @@
 //! the channel (a research preview, interactive sessions only, started with
 //! `--dangerously-load-development-channels server:klatch`).
 
+#[path = "../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
+use orphan_guard::Guarded;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -63,6 +66,7 @@ impl Server {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
+            .guarded()
             .expect("start klatch-server");
         let stdout = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();

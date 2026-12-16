@@ -14,6 +14,9 @@
 //! What it cannot verify here: a connection from another uid (the check is a unit test on the evidence function in
 //! `src/daemon.rs`, with a fake credential), and a socket directory owned by another uid.
 
+#[path = "../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
+use orphan_guard::Guarded;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -98,6 +101,7 @@ impl Daemon {
                     .unwrap(),
             ))
             .spawn()
+            .guarded()
             .expect("start klatch-server");
         Daemon {
             child,

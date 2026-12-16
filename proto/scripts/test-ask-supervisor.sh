@@ -43,8 +43,9 @@ echo "$ASKSUP_ASK $ASKSUP_MEMBER active=$ASKSUP_ACTIVE room=$ASKSUP_ROOM text=${
 [ -e "$FAKE_DIR/launch-fails" ] && exit 3
 [ -e "$FAKE_DIR/launch-quick" ] && exit 0
 # #2750: a helper that has a process tree four levels deep (launcher, agent, tool shell, tool process)
-[ -e "$FAKE_DIR/deep" ] && bash -c 'bash -c "bash -c \"exec /bin/sleep 4711\" & wait" & wait' &
-while [ ! -e "$FAKE_DIR/stop-$ASKSUP_MEMBER" ]; do /bin/sleep 0.2; done
+[ -e "$FAKE_DIR/deep" ] && bash -c 'bash -c "bash -c \"exec /bin/sleep 127.4711\" & wait" & wait' &
+n=0 # bounded: a killed test run never writes the stop file (#2939)
+while [ ! -e "$FAKE_DIR/stop-$ASKSUP_MEMBER" ] && [ "$n" -lt 600 ]; do /bin/sleep 0.2; n=$((n + 1)); done
 exit 0
 SH
 chmod +x "$bin/klatch" "$bin/launch"
@@ -75,7 +76,10 @@ reset_hup() { # command...: run it with SIGHUP at its default disposition (same 
   elif command -v python3 > /dev/null 2>&1; then exec python3 -c 'import os, signal, sys; signal.signal(signal.SIGHUP, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' "$@"
   else exec "$@"; fi
 }
-run_bg() { (reset_hup "$sup") > "$fake/out" 2>&1 & ipid=$!; bgpids="$bgpids $ipid"; }
+run_bg() {
+  (reset_hup "$sup") > "$fake/out" 2>&1 & ipid=$!; bgpids="$bgpids $ipid"
+  sh "$here/../klatch/tests/common/orphan-guard.sh" $$ "$ipid" 600 > /dev/null 2>&1 & # a killed test run leaves no supervisor behind (#2939)
+}
 # stop_wait <pid> [seconds]: wait for a process to end, but never forever (#1596). When it is still there after the bound it is
 # killed with kill -9 and the test FAILS with a message that names SIGHUP, the usual reason. The exit status is in $stop_rc.
 stop_wait() {
@@ -90,7 +94,7 @@ stop_wait() {
   return 0
 }
 if [ -n "${ASKSUP_TEST_SELFCHECK:-}" ]; then # test seam for test-scripts.sh: only the bounded wait, on a stub that ignores TERM and HUP
-  ( trap '' TERM HUP; while :; do /bin/sleep 0.2; done ) & spid=$!
+  ( trap '' TERM HUP; n=0; while [ "$n" -lt 600 ]; do /bin/sleep 0.2; n=$((n + 1)); done ) & spid=$!
   bgpids="$bgpids $spid"; /bin/sleep 0.5
   kill -TERM "$spid" 2> /dev/null
   stop_wait "$spid" 2
@@ -254,17 +258,17 @@ kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30
 
 # ---- #2750: the time limit and the stop reach processes deeper than grandchildren ----
 for how in limit term; do
-  pkill -9 -f '/bin/sleep 4711' 2> /dev/null
+  pkill -9 -f '/bin/sleep 127.4711' 2> /dev/null
   newworld; rm -f "$fake/launch-quick"; touch "$fake/deep"; ask 5 alice; yes_for 5 helper1
   if [ "$how" = limit ]; then ASKSUP_HELPER_SECS=2 run_bg; else run_bg; fi
   waitfor "$fake/launches.log" '^5 helper1' 60 && s=1 || s=0
   /bin/sleep 1
-  deep_up="$(pgrep -f '/bin/sleep 4711' | wc -l | tr -d ' ')"
+  deep_up="$(pgrep -f '/bin/sleep 127.4711' | wc -l | tr -d ' ')"
   if [ "$how" = limit ]; then waitfor "$fake/out" 'time limit' 15 > /dev/null; else kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30; fi
   /bin/sleep 1
-  left="$(pgrep -f '/bin/sleep 4711' | wc -l | tr -d ' ')"
+  left="$(pgrep -f '/bin/sleep 127.4711' | wc -l | tr -d ' ')"
   if [ "$s" -eq 1 ] && [ "$deep_up" -ge 1 ] && [ "$left" -eq 0 ]; then ok "the $how kills a helper's whole tree, also processes four levels deep"; else bad "deep tree $how s=$s up=$deep_up left=$left"; fi
-  pkill -9 -f '/bin/sleep 4711' 2> /dev/null
+  pkill -9 -f '/bin/sleep 127.4711' 2> /dev/null
   kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30
 done
 

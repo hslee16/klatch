@@ -5,8 +5,11 @@
 
 #![cfg(unix)]
 
+#[path = "../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
 use klatch::client::{Client, Identity};
 use klatch::keys::{Bundle, Token};
+use orphan_guard::Guarded;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -52,6 +55,7 @@ impl World {
             .stdout(Stdio::null())
             .stderr(Stdio::from(std::fs::File::create(&log).unwrap()))
             .spawn()
+            .guarded()
             .expect("start klatch-server");
         let w = World { dir, daemon };
         let until = Instant::now() + Duration::from_secs(30);

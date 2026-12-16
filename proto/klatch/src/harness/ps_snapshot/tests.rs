@@ -1,4 +1,9 @@
 use super::*;
+
+#[path = "../../../tests/common/orphan_guard.rs"]
+mod orphan_guard;
+#[cfg(test)]
+mod orphan_tests;
 use crate::harness::ancestry::{Miss, find_session, unregistered_agent_below};
 use crate::harness::liveness::{Liveness, fake::FakeTable};
 use crate::harness::record::{Record, Registry};
@@ -72,14 +77,39 @@ fn fake_ps(d: &std::path::Path, body: &str) -> PsAt {
 }
 
 /// A `ps` that prints the table and exits at once, leaving a descendant that holds the output pipe open for as long as the
-/// directory `d` exists (it checks every 50 ms, so it ends by itself soon after the test drops its directory: no sleeper is
-/// left behind, #1692).
+/// directory `d` exists and the test process lives, for a minute at most (it checks every 50 ms, so it ends by itself soon
+/// after the test drops its directory: no sleeper is left behind, #1692, #2939).
 fn holder_script(d: &std::path::Path) -> String {
     format!(
-        "(while [ -d '{dir}' ]; do sleep 0.05; done) &\ncat '{table}'\nexit 0\n",
+        "(n=0; while [ -d '{dir}' ] && kill -0 $PPID 2> /dev/null && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done) &\ncat '{table}'\nexit 0\n",
         dir = d.display(),
         table = d.join("t").display()
     )
+}
+
+/// A `ps` that prints the table and waits for `exit` to be opened, leaving a descendant that holds the output pipe open
+/// until `hold` is opened.
+fn hand_over_script(
+    hold: &std::path::Path,
+    table: &std::path::Path,
+    exit: &std::path::Path,
+) -> String {
+    // A FIFO nothing opens blocks for ever, so each of the two waiting shells has a guard: it kills the shell when the
+    // test process ($PPID) is gone, or after 30 seconds (#2939).
+    let guard = d_guard(hold);
+    format!(
+        "sh '{guard}' $PPID $$ 30 > /dev/null 2>&1 &\n(read _ < '{}') &\nsh '{guard}' $PPID $! 30 > /dev/null 2>&1 &\ncat '{}'\nread _ < '{}'\nexit 0\n",
+        hold.display(),
+        table.display(),
+        exit.display()
+    )
+}
+
+/// The guard script, written beside `fifo`.
+fn d_guard(fifo: &std::path::Path) -> String {
+    let path = fifo.with_file_name("orphan-guard.sh");
+    fs_write(&path, orphan_guard::SCRIPT);
+    path.display().to_string()
 }
 
 fn printing_table(d: &std::path::Path) -> PsAt {
@@ -598,15 +628,7 @@ fn run_ps_gives_a_ps_that_exited_cleanly_the_hand_over_to_finish_its_output() {
             );
             mkfifo(&exit);
             mkfifo(&hold);
-            let ps = fake_ps(
-                &d,
-                &format!(
-                    "(read _ < '{}') &\ncat '{}'\nread _ < '{}'\nexit 0\n",
-                    hold.display(),
-                    d.join("t").display(),
-                    exit.display()
-                ),
-            );
+            let ps = fake_ps(&d, &hand_over_script(&hold, &d.join("t"), &exit));
             let program = ps.program.as_deref().unwrap();
             let start = Instant::now();
             release(exit, start + timeout - Duration::from_millis(50));
