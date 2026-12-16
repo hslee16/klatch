@@ -3,7 +3,7 @@
 
 use super::{ask_refs, claim_target, text_words};
 use crate::Cmd;
-use crate::args::{MessagingCmd, WorkCmd};
+use crate::args::{MessagingCmd, WaitCmd, WorkCmd};
 use anyhow::{Result, bail};
 use klatch::gateway_cli::{Call, unsupported};
 use std::path::Path;
@@ -13,6 +13,7 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
     let call = match cmd {
         Cmd::Messaging(cmd) => messaging(cmd)?,
         Cmd::Work(cmd) => work(cmd)?,
+        Cmd::Wait(cmd) => wait(cmd)?,
         _ => return Err(unsupported(&command_name())),
     };
     klatch::gateway_cli::run(socket, call)
@@ -120,6 +121,32 @@ fn work(cmd: WorkCmd) -> Result<Call> {
         WorkCmd::Release { room, path, note } => Call::Release { room, path, note },
         _ => return Err(unsupported(&command_name())),
     })
+}
+
+/// Only the consuming `wait`: a peeking or filtered one needs a memory of what it returned, which has no wire method.
+fn wait(cmd: WaitCmd) -> Result<Call> {
+    let WaitCmd::Wait {
+        rooms,
+        timeout,
+        only,
+        from,
+        peek,
+    } = cmd
+    else {
+        return Err(unsupported(&command_name()));
+    };
+    // a room name holds no `=`, so one marks a `ROOM:only=` or `ROOM:from=` filter
+    let filtered = !only.is_empty() || from.is_some() || rooms.iter().any(|r| r.contains('='));
+    if peek || filtered {
+        return Err(unsupported(
+            "wait with --peek, --only, --from or a ROOM filter",
+        ));
+    }
+    let (timeout, clamped) = super::wait::effective_timeout(timeout);
+    if clamped {
+        eprintln!("klatch wait: timeout clamped to {timeout}s (the most one call may wait)");
+    }
+    Ok(Call::Wait { rooms, timeout })
 }
 
 /// The name of a command for a refusal: its first word, from the command line the user typed.

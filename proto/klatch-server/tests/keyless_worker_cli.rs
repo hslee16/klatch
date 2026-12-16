@@ -331,6 +331,66 @@ fn a_keyless_worker_asks_answers_dms_and_reads_history_until_it_is_revoked() {
 }
 
 #[test]
+fn a_keyless_worker_waits_for_a_post_and_a_revocation_ends_its_wait() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+    let mut peer = w.peer("peer");
+    peer.join("r").unwrap();
+    let woken = std::thread::scope(|s| {
+        let waiting = s.spawn(|| w.worker(&bundle, true, &["wait", "r", "--timeout", "60"]));
+        std::thread::sleep(Duration::from_secs(2));
+        peer.post(klatch::client::PostRequest::new("r", "wake up"))
+            .unwrap();
+        waiting.join().unwrap()
+    });
+    assert!(
+        woken.status.success()
+            && said(&woken).contains("[r 1 ")
+            && said(&woken).contains("wake up"),
+        "{}",
+        said(&woken)
+    );
+    for args in [
+        &["wait", "r", "--only", "x"][..],
+        &["wait", "r:from=peer"],
+        &["wait", "r", "--peek"],
+    ] {
+        let out = w.worker(&bundle, true, args);
+        assert!(!out.status.success(), "{args:?}: {}", said(&out));
+        assert!(
+            said(&out).contains("not available through the gateway"),
+            "{}",
+            said(&out)
+        );
+    }
+
+    let started = Instant::now();
+    let ended = std::thread::scope(|s| {
+        let waiting = s.spawn(|| w.worker(&bundle, true, &["wait", "r", "--timeout", "60"]));
+        std::thread::sleep(Duration::from_secs(2));
+        w.gateway()
+            .admin_revoke_credential(&launcher(), "w-1")
+            .unwrap();
+        peer.post(klatch::client::PostRequest::new("r", "after revocation"))
+            .unwrap();
+        waiting.join().unwrap()
+    });
+    assert!(!ended.status.success(), "{}", said(&ended));
+    assert!(
+        !said(&ended).contains("after revocation"),
+        "{}",
+        said(&ended)
+    );
+    assert!(
+        said(&ended).contains("credential"),
+        "the reason is said: {}",
+        said(&ended)
+    );
+    assert!(started.elapsed() < Duration::from_secs(40));
+}
+
+#[test]
 fn without_a_socket_a_keyless_worker_still_cannot_open_the_store() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let w = World::new();

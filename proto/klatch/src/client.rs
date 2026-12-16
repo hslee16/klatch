@@ -450,6 +450,40 @@ impl Client {
             .elapsed()
     }
 
+    /// Block until a subscribed room pushes a message (true) or `timeout` runs out (false); what was pushed is
+    /// dropped, as a caller reads it again with `read`. A stream or a session the gateway refused (a revoked
+    /// credential) is an error that says why.
+    #[cfg(all(unix, feature = "cli", feature = "cli-gateway"))]
+    pub(crate) fn wait_push(&mut self, timeout: Duration) -> Result<bool> {
+        let end = Instant::now() + timeout;
+        loop {
+            if !self.ended.is_empty() {
+                return Err(self.refused_stream());
+            }
+            if !self.pending.is_empty() {
+                self.pending.clear();
+                return Ok(true);
+            }
+            match self.frame(end.saturating_duration_since(Instant::now())) {
+                Ok(Some(f)) => self.note(f),
+                Ok(None) => return Ok(false),
+                Err(e) if self.refusals.is_empty() => return Err(e),
+                Err(_) => return Err(self.refused_stream()),
+            }
+        }
+    }
+
+    #[cfg(all(unix, feature = "cli", feature = "cli-gateway"))]
+    fn refused_stream(&self) -> Error {
+        // the gateway's words may hold a caller's, so each is escaped
+        let (rule, reason) = self.refusals.last().cloned().unwrap_or_default();
+        Error::Session(format!(
+            "the gateway ended the stream: {}: {}",
+            crate::domain::shown(&rule),
+            crate::domain::shown(&reason)
+        ))
+    }
+
     /// The rooms whose stream the gateway ended with a refusal naming them (#2468), until the caller subscribes or
     /// unsubscribes that room again. `collect` stops waiting for them and reports no `caught_up` while one never caught up.
     pub fn ended_rooms(&self) -> Vec<String> {
