@@ -5,7 +5,7 @@
 
 mod hooks;
 
-pub use hooks::hook_findings;
+pub use hooks::{Source, hook_findings, klatch_hooks};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;

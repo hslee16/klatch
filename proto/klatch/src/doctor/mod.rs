@@ -115,6 +115,7 @@ fn run_with(
     let claude_answers = session::check_harness(&mut r);
     session::check_process_table_in(&mut r, ps_candidates);
     hooks::check_hooks(&mut r, project_dir, home, exe);
+    hooks::check_codex_programs(&mut r, project_dir, home, exe);
     if this_machine {
         session::check_session(&mut r);
         session::check_registry(&mut r);

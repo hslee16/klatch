@@ -1,6 +1,7 @@
 //! The hook checks: whether klatch's hooks in the Claude Code settings point at this binary, and which are on.
 
 use super::{Report, Status};
+use crate::codex::Source;
 use crate::init::{HookKind, hook_program, installed_hooks};
 use klatch::domain::{shown, shown_path};
 use klatch::harness::hooks_pointer::read_settings_text;
@@ -39,11 +40,14 @@ struct Place<'a> {
 
 type Installed = Vec<(String, String, HookKind)>;
 
-/// The worst thing wrong with the installed hooks: a program that does not exist (reported at once), else the first
-/// one that is not this binary.
-fn hook_problem(installed: &Installed, exe: &Path) -> Option<(Status, String)> {
+/// The worst thing wrong with the installed hooks, each an (event, command): a program that does not exist (reported
+/// at once), else the first one that is not this binary.
+fn hook_problem<'a>(
+    installed: impl IntoIterator<Item = (&'a str, &'a str)>,
+    exe: &Path,
+) -> Option<(Status, String)> {
     let mut problem = None;
-    for (event, cmd, _) in installed {
+    for (event, cmd) in installed {
         let program = hook_program(cmd);
         if !Path::new(program).is_file() {
             return Some((
@@ -72,7 +76,8 @@ fn hook_problem(installed: &Installed, exe: &Path) -> Option<(Status, String)> {
 /// The line for one settings file whose hooks are installed.
 fn report_place(r: &mut Report, place: &Place, installed: &Installed, exe: &Path) {
     let Place { label, path } = *place;
-    match hook_problem(installed, exe) {
+    let commands = installed.iter().map(|h| (h.0.as_str(), h.1.as_str()));
+    match hook_problem(commands, exe) {
         Some((status, why)) => r.add(
             status,
             format!("hooks ({label}): {why}"),
@@ -94,6 +99,42 @@ fn report_place(r: &mut Report, place: &Place, installed: &Installed, exe: &Path
                 None,
             );
         }
+    }
+}
+
+/// The programs klatch's hooks in the Codex files run (#1416): the same two findings as for Claude Code's settings.
+/// A program named without a path is looked up on the PATH by whoever runs the hook, which doctor does not do, so it
+/// is not judged. Nothing is said when all is well (the trust lines name these files already).
+pub(super) fn check_codex_programs(
+    r: &mut Report,
+    project_dir: &Path,
+    home: Option<&Path>,
+    exe: &Path,
+) {
+    let Some(codex_home) = crate::codex::codex_home(std::env::var_os("CODEX_HOME"), home) else {
+        return;
+    };
+    for hooks in crate::codex::klatch_hooks(&codex_home, Some(project_dir)) {
+        let absolute = hooks
+            .commands
+            .iter()
+            .filter(|(_, cmd)| Path::new(hook_program(cmd)).is_absolute())
+            .map(|(event, cmd)| (event.as_str(), cmd.as_str()));
+        let Some((status, why)) = hook_problem(absolute, exe) else {
+            continue;
+        };
+        let file = shown_path(&hooks.file);
+        let fix = match hooks.source {
+            Source::User => "run klatch init --codex again; it rewrites the path to this binary, then trust the hooks again in /hooks".to_string(),
+            Source::Inline | Source::Project => format!(
+                "edit {file} by hand (klatch init --codex writes only the hooks.json in the Codex home), then trust the hooks again in /hooks"
+            ),
+        };
+        r.add(
+            status,
+            format!("codex hook path: in {file}, {why}"),
+            Some(&fix),
+        );
     }
 }
 
