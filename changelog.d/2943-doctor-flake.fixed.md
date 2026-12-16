@@ -1,0 +1,1 @@
+- Fixed a flaky test: `klatch doctor`'s bundle-mix test no longer counts the credential expiry warning, which names the members, as a second bundle-form line (#2943).

@@ -12,6 +12,10 @@ fn issue(h: &Home, member: &str, keyless: bool) -> String {
         member,
         "--clearance",
         "internal",
+        // Under 24 hours of life, so the expiry warning, which names the members, is in every report (#2943). With
+        // the default life it appears only once a second has passed since issue.
+        "--max-life",
+        "3600",
         "--out",
         bundle.to_str().unwrap(),
     ];
@@ -28,9 +32,11 @@ fn doctor(h: &Home) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)
 }
 
+/// The bundle-form lines: the mix warning and the "cannot be ruled out" line both say "keyed and keyless". "keyless"
+/// alone also matches any line that names a member such as `w-keyless` (#2943).
 fn form_lines(t: &str) -> Vec<&str> {
     t.lines()
-        .filter(|l| l.contains("keyless") && !l.starts_with(' '))
+        .filter(|l| l.contains("keyed and keyless") && !l.starts_with(' '))
         .collect()
 }
 
@@ -40,6 +46,7 @@ fn doctor_warns_of_a_mix_of_keyed_and_keyless_credentials_and_prints_no_secret()
     let keyed = issue(&h, "w-keyed", false);
     let keyless = issue(&h, "w-keyless", true);
     let t = doctor(&h);
+    assert!(t.contains("credentials ending within 24 hours:"), "{t}");
     let l = form_lines(&t);
     assert_eq!(l.len(), 1, "{t}");
     assert!(l[0].starts_with("warn"), "{t}");
