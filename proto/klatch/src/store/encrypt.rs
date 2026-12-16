@@ -862,7 +862,16 @@ pub(crate) mod before_swap {
 /// holds a store at every step (#2366). A current store that cannot be read is what a restore is for: it is not folded but
 /// kept as it is, with its logs, as `<db>.damaged` (#2365). Refused while anyone else has the store open: they would
 /// go on reading and writing the replaced file. A refused restore changes nothing.
-pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<Replaced> {
+///
+/// `swapped` runs once the backup has the store's name, with the directory lock (given to it) still held, so what it
+/// forgets about the replaced store is gone before anyone else can open the new one (#2961). It does not run for a
+/// restore that fails or dies before that.
+pub fn restore_backup(
+    db: &Path,
+    backup: &Path,
+    key: &Key,
+    swapped: &dyn Fn(&File),
+) -> Result<Replaced> {
     let restoring = sidecar(db, ".restoring");
     let lock = lock_dir(db)?;
     let _ = std::fs::remove_file(&restoring);
@@ -892,6 +901,7 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<Replaced> {
             io("putting the backup in place", e)
         })?;
         flush_names(&lock);
+        swapped(&lock);
         Ok(replaced)
     })();
     if outcome.is_err() {
@@ -906,7 +916,7 @@ pub fn restore_backup(db: &Path, backup: &Path, key: &Key) -> Result<Replaced> {
 /// store's name; then `promote` makes the key the main one. A death before the rename leaves a second key and no store
 /// (harmless: the retry takes its place); a death after it leaves a store whose key is under the second name, which
 /// the next open finishes (`custody::open_store`). At no instant is there a store without a key anywhere, or a key
-/// that is the main one for a store that is not there. Refused, with nothing changed, where anything is at the
+/// that is the main one for a store that is not there. `swapped` is as in `restore_backup`, run before `promote`. Refused, with nothing changed, where anything is at the
 /// store's name or a log of one is left. The caller proved the code; this checks the backup again under the lock.
 pub fn restore_backup_onto_nothing(
     db: &Path,
@@ -915,6 +925,7 @@ pub fn restore_backup_onto_nothing(
     pending: &dyn Fn() -> anyhow::Result<()>,
     undo_pending: &dyn Fn(),
     promote: &dyn Fn() -> anyhow::Result<()>,
+    swapped: &dyn Fn(&File),
 ) -> Result<()> {
     let restoring = sidecar(db, ".restoring");
     let lock = lock_dir(db)?;
@@ -944,6 +955,7 @@ pub fn restore_backup_onto_nothing(
             return Err(io("putting the backup in place", e));
         }
         flush_names(&lock);
+        swapped(&lock);
         promote().map_err(|e| io("storing the key", e))
     })();
     if outcome.is_err() {

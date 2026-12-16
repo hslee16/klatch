@@ -296,7 +296,7 @@ fn restoring_a_backup_replaces_the_store_and_keeps_the_old_one_aside() {
     s.post(Seat::new("r", "alice"), "after the backup", 3)
         .unwrap();
     drop(s);
-    crate::store::encrypt::restore_backup(&path, &out, &key()).unwrap();
+    crate::store::encrypt::restore_backup(&path, &out, &key(), &|_| {}).unwrap();
     let s = SqliteStore::open(&path, &key()).unwrap();
     let bodies: Vec<String> = s
         .tail("r", 0, 10)
@@ -325,10 +325,10 @@ fn a_backup_made_under_another_key_or_damaged_is_refused_and_changes_nothing() {
         .unwrap();
     drop(s);
     let before = std::fs::read(&path).unwrap();
-    assert!(crate::store::encrypt::restore_backup(&path, &foreign, &key()).is_err());
+    assert!(crate::store::encrypt::restore_backup(&path, &foreign, &key(), &|_| {}).is_err());
     let junk = path.with_file_name("junk.db");
     std::fs::write(&junk, vec![7u8; 9000]).unwrap();
-    assert!(crate::store::encrypt::restore_backup(&path, &junk, &key()).is_err());
+    assert!(crate::store::encrypt::restore_backup(&path, &junk, &key(), &|_| {}).is_err());
     assert_eq!(
         std::fs::read(&path).unwrap(),
         before,

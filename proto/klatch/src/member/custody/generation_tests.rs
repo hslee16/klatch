@@ -128,7 +128,7 @@ fn forgetting_the_count_lets_a_restored_older_store_open() {
     act(&db, &d);
     drop(open_store_in(&db, &home(&d)).unwrap());
     restore(&db, &old);
-    forget_generation_file(&home(&d));
+    forget_generation_file(&home(&d), &std::fs::File::open(&*d).unwrap());
     assert!(open_store_in(&db, &home(&d)).is_ok());
 }
 
@@ -268,4 +268,146 @@ fn a_kept_number_that_is_not_a_number_is_replaced() {
     std::fs::write(keys.join(format!("{NAME}.gen")), [0xff, 0xfe]).unwrap();
     keep_outside_generation(&home(&d), 3);
     assert_eq!(outside_generation(&home(&d)), Some(3));
+}
+
+/// Key files that note, each time the count directory is looked for (the look made to forget the number), whether
+/// the store directory is locked then (#2961).
+struct LockProbe {
+    keys: FileKeys,
+    store_dir: std::path::PathBuf,
+    locked: std::rc::Rc<std::cell::RefCell<Vec<bool>>>,
+}
+
+impl KeySource for LockProbe {
+    fn get(&self, name: &str) -> Result<Option<Key>, crate::keys::Error> {
+        self.keys.get(name)
+    }
+    fn put(&self, name: &str, key: &Key) -> Result<(), crate::keys::Error> {
+        self.keys.put(name, key)
+    }
+    fn delete(&self, name: &str) -> Result<(), crate::keys::Error> {
+        self.keys.delete(name)
+    }
+    fn describe(&self) -> &'static str {
+        self.keys.describe()
+    }
+    fn counter_dir(&self) -> Option<&Path> {
+        let dir = std::fs::File::open(&self.store_dir).unwrap();
+        self.locked
+            .borrow_mut()
+            .push(dir.try_lock_shared().is_err());
+        self.keys.counter_dir()
+    }
+}
+
+fn probe(d: &Path) -> (KeyHome, std::rc::Rc<std::cell::RefCell<Vec<bool>>>) {
+    let locked = std::rc::Rc::default();
+    let source = LockProbe {
+        keys: FileKeys::new(&d.join("keys")),
+        store_dir: d.to_path_buf(),
+        locked: std::rc::Rc::clone(&locked),
+    };
+    let home = KeyHome {
+        source: Box::new(source),
+        name: NAME.into(),
+        warning: None,
+    };
+    (home, locked)
+}
+
+/// A store with two recorded acts and number 2 kept in `keys`, and a backup of it from after the first.
+fn backed_up(
+    d: &Path,
+    keys: &dyn Fn() -> KeyHome,
+) -> (std::path::PathBuf, std::path::PathBuf, Key) {
+    let db = d.join("klatch.db");
+    let backup = d.join("backup.db");
+    let open = || open_store_in(&db, &keys()).unwrap();
+    let entry = NewAudit {
+        action: "revoke",
+        target: "bob",
+        detail: "",
+    };
+    open().record_audit(&entry, 10).unwrap();
+    let key = keys().source.get(NAME).unwrap().unwrap();
+    open().backup_to(&backup, &key).unwrap();
+    open().record_audit(&entry, 11).unwrap();
+    drop(open());
+    assert_eq!(outside_generation(&keys()), Some(2));
+    (db, backup, key)
+}
+
+/// An opener after the swap waits for the directory lock, so it must find the number gone when it gets it (#2961).
+#[test]
+fn a_restore_forgets_the_number_while_it_still_holds_the_store_directory() {
+    let d = crate::store::test_dir::TestDir::new("gen-restore-lock");
+    let (db, backup, key) = backed_up(&d, &|| home(&d));
+    let (kh, locked) = probe(&d);
+    restore_backup_in(&db, &kh, &backup, &key).unwrap();
+    assert_eq!(
+        *locked.borrow(),
+        [true],
+        "forgotten after the lock was let go"
+    );
+    assert_eq!(outside_generation(&home(&d)), None);
+    let s = open_store_in(&db, &home(&d)).unwrap();
+    assert_eq!(s.generation().unwrap(), 1);
+}
+
+/// Until the backup has the store's name the old store is there, and keeps its protection: a restore that dies
+/// before the swap, or whose swap fails, forgets nothing.
+#[test]
+fn a_restore_forgets_nothing_before_the_swap_or_when_the_swap_fails() {
+    let d = crate::store::test_dir::TestDir::new("gen-restore-fails");
+    let (db, backup, key) = backed_up(&d, &|| home(&d));
+    let (dir, restoring) = (d.to_path_buf(), d.join("klatch.db.restoring"));
+    crate::store::encrypt::before_swap::set(move || {
+        assert_eq!(outside_generation(&home(&dir)), Some(2), "forgotten early");
+        std::fs::remove_file(&restoring).unwrap();
+    });
+    let said = restore_backup_in(&db, &home(&d), &backup, &key);
+    crate::store::encrypt::before_swap::set(|| {});
+    assert!(said.is_err(), "the swap did not fail");
+    assert_eq!(outside_generation(&home(&d)), Some(2));
+}
+
+/// `KLATCH_KEY_DIR` may name the store's own directory: the lock already held there is not taken a second time.
+#[test]
+fn a_restore_with_the_keys_beside_the_store_does_not_wait_for_itself() {
+    let d = crate::store::test_dir::TestDir::new("gen-restore-same-dir");
+    let dir = d.to_path_buf();
+    let (done, finished) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let beside = || KeyHome {
+            source: Box::new(FileKeys::new(&dir)),
+            name: NAME.into(),
+            warning: None,
+        };
+        let (db, backup, key) = backed_up(&dir, &beside);
+        restore_backup_in(&db, &beside(), &backup, &key).unwrap();
+        done.send(outside_generation(&beside())).unwrap();
+    });
+    let kept = finished.recv_timeout(std::time::Duration::from_secs(60));
+    assert_eq!(kept, Ok(None), "the restore did not finish");
+    worker.join().unwrap();
+}
+
+/// The same on an empty machine, where a number may be left from an earlier store of this name.
+#[test]
+fn a_restore_onto_nothing_forgets_a_left_over_number_under_the_lock() {
+    let d = crate::store::test_dir::TestDir::new("gen-restore-nothing");
+    let (db, backup, key) = backed_up(&d, &|| home(&d));
+    for gone in ["klatch.db", "klatch.db-wal", "klatch.db-shm"] {
+        let _ = std::fs::remove_file(d.join(gone));
+    }
+    home(&d).source.delete(NAME).unwrap();
+    let (kh, locked) = probe(&d);
+    install_backup_and_key_in(&db, &kh, &backup, &key).unwrap();
+    assert_eq!(
+        *locked.borrow(),
+        [true],
+        "forgotten after the lock was let go"
+    );
+    assert_eq!(outside_generation(&home(&d)), None);
+    assert!(open_store_in(&db, &home(&d)).is_ok());
 }
