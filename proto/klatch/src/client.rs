@@ -475,11 +475,13 @@ impl Client {
 
     #[cfg(all(unix, feature = "cli", feature = "cli-gateway"))]
     fn refused_stream(&self) -> Error {
-        let why = self
-            .refusals
-            .last()
-            .map_or_else(String::new, |(rule, reason)| format!(": {rule}: {reason}"));
-        Error::Session(format!("the gateway ended the stream{why}"))
+        // the gateway's words may hold a caller's, so each is escaped
+        let (rule, reason) = self.refusals.last().cloned().unwrap_or_default();
+        Error::Session(format!(
+            "the gateway ended the stream: {}: {}",
+            crate::domain::shown(&rule),
+            crate::domain::shown(&reason)
+        ))
     }
 
     /// The rooms whose stream the gateway ended with a refusal naming them (#2468), until the caller subscribes or
