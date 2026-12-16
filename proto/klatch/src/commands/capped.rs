@@ -98,7 +98,7 @@ fn row_in(room: Option<&str>, m: &klatch::domain::Message) -> String {
         body_flat(&m.body),
         m.scope_mark(),
         m.refs_mark(),
-        handoff_suffix(m)
+        m.handoff_mark()
     )
 }
 

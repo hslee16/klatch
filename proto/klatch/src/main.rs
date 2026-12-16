@@ -707,65 +707,10 @@ fn run_cli(cli: Cli) -> Result<()> {
         Cmd::Judge { cmd } => judge::run(cmd),
         Cmd::Wait(WaitCmd::Wake { .. }) if !wake_is_on() => Ok(()),
         cmd => match klatch::gateway_cli::socket_path(cli.socket) {
-            Some(socket) => run_over_gateway(&socket, cmd),
+            Some(socket) => commands::over_gateway::run(&socket, cmd),
             None => run_as_member(&cli.who, cmd),
         },
     }
-}
-
-/// A worker's command over the daemon's socket (#2853): the five commands the gateway client serves, and an error naming
-/// the rest. Nothing here opens the store, so nothing falls back to it.
-fn run_over_gateway(socket: &std::path::Path, cmd: Cmd) -> Result<()> {
-    use klatch::gateway_cli::{Call, unsupported};
-    let call = match cmd {
-        Cmd::Messaging(MessagingCmd::Post {
-            room,
-            body,
-            label,
-            kind,
-            payload,
-        }) => Call::Post {
-            room,
-            body: commands::text_words(&body)?,
-            label,
-            handoff: kind.map(|k| (k, payload)),
-        },
-        Cmd::Messaging(MessagingCmd::Read { room, peek, count }) => {
-            Call::Read { room, peek, count }
-        }
-        Cmd::Messaging(MessagingCmd::Who { room, all }) => Call::Who { room, all },
-        Cmd::Work(WorkCmd::Claim {
-            room,
-            path,
-            more,
-            ttl,
-            reason,
-            shared,
-            anchor,
-        }) => {
-            if anchor.is_some() {
-                return Err(unsupported("claim --anchor"));
-            }
-            Call::Claim {
-                room,
-                path: commands::claim_target(path, &more)?,
-                ttl,
-                reason: Some(reason).filter(|r| !r.is_empty()),
-                shared,
-            }
-        }
-        Cmd::Work(WorkCmd::Release { room, path, note }) => Call::Release { room, path, note },
-        _ => return Err(unsupported(&command_name())),
-    };
-    klatch::gateway_cli::run(socket, call)
-}
-
-/// The name of a command for a refusal: its first word, from the command line the user typed.
-fn command_name() -> String {
-    std::env::args()
-        .skip(1)
-        .find(|a| !a.starts_with('-'))
-        .unwrap_or_else(|| "this command".into())
 }
 
 /// Whether the wake watcher may run: a harness probe that says the coding agent is too old for `asyncRewake` turns it

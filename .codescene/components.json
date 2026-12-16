@@ -3,7 +3,8 @@
     "name": "gateway",
     "patterns": [
       "proto/klatch/src/gateway/**",
-      "proto/klatch/src/gateway_cli.rs"
+      "proto/klatch/src/gateway_cli.rs",
+      "proto/klatch/src/gateway_cli/**"
     ]
   },
   {
