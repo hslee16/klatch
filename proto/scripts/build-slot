@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Run one heavy command (cargo clippy, test or build, the gate, the cheap checks) at a time on this machine (#2945):
+#
+#   proto/scripts/build-slot cargo clippy --all-targets -- -D warnings
+#
+# It queues on a lock file with /usr/bin/lockf (macOS) or flock, which the kernel releases when the holder dies, and then
+# takes the gate's heavy-run lock (lowload.sh, #2629) so it never runs on top of a gate either. It defaults
+# CARGO_BUILD_JOBS and RUST_TEST_THREADS to 6 (a value you set wins), runs the command at nice +5 and exits with its status.
+# Without lockf or flock only the heavy-run lock serialises. A command already inside a slot or a gate passes through.
+#
+#   KLATCH_FULL_SPEED=1            run the command as it is
+#   KLATCH_HEAVY_WAIT_SECS         the longest wait for a gate to finish (default 3600); the wait for another slot has no limit
+#   KLATCH_BUILD_SLOT_LOCK         the lock file (default ~/.cache/klatch-build.lock)
+#   KLATCH_BUILD_SLOT_LOCKER       lockf, flock or none, instead of the one found (tests)
+set -uo pipefail
+
+if [ "${1:-}" = --locked ]; then stage=locked; shift; else stage=queue; fi
+[ "$#" -gt 0 ] || { echo "Usage: proto/scripts/build-slot COMMAND [ARGS...]" >&2; exit 2; }
+[ "${KLATCH_FULL_SPEED:-}" = 1 ] && exec "$@"
+
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}" RUST_TEST_THREADS="${RUST_TEST_THREADS:-6}"
+here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=proto/scripts/lowload.sh
+. "$here/lowload.sh"
+
+if [ "$stage" = queue ]; then
+  # nested: an outer slot, or a gate that holds the heavy-run lock, already owns the machine; waiting would deadlock
+  outer="${KLATCH_BUILD_SLOT_HOLDER:-}"
+  if [ -n "$outer" ] && kill -0 "$outer" 2> /dev/null; then exec nice -n 5 "$@"; fi
+  gate="${KLATCH_HEAVY_LOCK_HOLDER:-}"
+  if [ -n "$gate" ] && [ "$(cat "$(lowload_lock_dir)/pid" 2> /dev/null)" = "$gate" ] && kill -0 "$gate" 2> /dev/null; then
+    exec nice -n 5 "$@"
+  fi
+  lock="${KLATCH_BUILD_SLOT_LOCK:-$HOME/.cache/klatch-build.lock}"
+  locker="${KLATCH_BUILD_SLOT_LOCKER:-}"
+  if [ -z "$locker" ]; then
+    if [ -x /usr/bin/lockf ]; then locker=lockf; elif command -v flock > /dev/null 2>&1; then locker=flock; else locker=none; fi
+  fi
+  case "$locker" in
+    lockf) mkdir -p "$(dirname "$lock")" && exec /usr/bin/lockf -k "$lock" "$0" --locked "$@" ;;
+    # -o: the command does not inherit the lock, so a process it leaves behind cannot keep it
+    flock) mkdir -p "$(dirname "$lock")" && exec flock -o "$lock" "$0" --locked "$@" ;;
+    none) exec "$0" --locked "$@" ;;
+    *) echo "build-slot: unknown KLATCH_BUILD_SLOT_LOCKER: $locker" >&2; exit 2 ;;
+  esac
+  exit 1
+fi
+
+export KLATCH_BUILD_SLOT_HOLDER="$$"
+lowload_lock_trap ""
+lowload_lock_acquire "build-slot: $*" || exit 1
+nice -n 5 "$@"

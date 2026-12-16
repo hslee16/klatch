@@ -184,6 +184,24 @@ whole-lib test the same way: `proto/scripts/heavy cargo test -p klatch --lib`. `
 restores the plain commands. CI is not affected: it runs cargo directly and never sources `proto/scripts/lowload.sh`. To compare,
 run `KLATCH_FULL_SPEED=1 proto/scripts/gate` and `proto/scripts/gate` on a quiet machine and watch `uptime`.
 
+### One heavy command at a time (#2945)
+
+Builders in parallel worktrees each compile cold, so run every heavy command (cargo clippy, test or build, the gate, the
+cheap checks) through `proto/scripts/build-slot`:
+
+```
+proto/scripts/build-slot cargo clippy --all-targets -- -D warnings   # from proto/
+```
+
+One runs at a time on the machine. It queues on `~/.cache/klatch-build.lock` with `/usr/bin/lockf` (macOS) or `flock`, which
+the kernel releases when the holder dies, then takes the heavy-run lock of the gate (above), so the two never overlap;
+where neither tool exists only the heavy-run lock serialises. It defaults `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` to 6
+(your values win), runs at `nice +5`, exits with the command's status, and passes a command through when it is already
+inside a slot or a gate. `KLATCH_FULL_SPEED=1` turns it off. Its tests are `proto/scripts/test-build-slot.sh`, run by the gate.
+
+The dev and test profiles keep line tables only (`debug = "line-tables-only"` in `proto/Cargo.toml`): backtraces still name
+file and line. For a debugger session that needs variables, set `CARGO_PROFILE_DEV_DEBUG=2`.
+
 ### Bounded proofs of the security functions (Kani, by hand)
 
 ```

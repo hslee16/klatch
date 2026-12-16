@@ -31,6 +31,11 @@ on 2026-11-22). For a long command start it once with `run_in_background`, post 
 command. To wait on a room use `klatch wait ROOM --only PREFIX --timeout S`. Background tasks and Monitors end with the
 session. Detail: [INTEGRATION.md](INTEGRATION.md), "How an agent learns of events without a shell loop".
 
+## Heavy commands
+
+Run cargo builds, clippy, tests, the gate and the cheap checks through `proto/scripts/build-slot COMMAND...`, so one heavy
+command runs at a time on the machine. Detail: [CONTRIBUTING.md](CONTRIBUTING.md), "One heavy command at a time".
+
 ## Tickets
 
 Use the `project-history` skill (`proto/scripts/project-history`) at each of these points; it searches issue and pull request
