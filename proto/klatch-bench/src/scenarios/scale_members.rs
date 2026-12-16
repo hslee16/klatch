@@ -2,11 +2,11 @@
 //! members that act at once. It is light by default (it runs in the nightly gate and on path-filtered pull requests): one
 //! room, 100 distinct members (`KLATCH_SCALE_MEMBERS`, at most 1000), 3 rounds (`KLATCH_SCALE_ROUNDS`, at most 20) in
 //! which every member fires a `PostToolUse` hook with machine status
-//! at the same moment. It asserts that no hook fails, that none exits with 5 (the store's lock timeout), and then times the
+//! at the same moment. It asserts that no hook fails (a failed hook exits 0 and says so in its output), and then times the
 //! reads that grow with the member count (`who`, `board`, the session digest). The timings are informational, like the
 //! scale budget. Traffic kept up over time is `scale_sustained`; what was measured is in the design item.
 
-use super::scale_sustained::bounded;
+use super::scale_sustained::{bounded, failure};
 use super::*;
 
 pub(super) fn all() -> Vec<Scenario> {
@@ -54,14 +54,12 @@ fn members_fire_hooks(w: &World) -> Res {
         for c in children {
             let o = c.wait_with_output().map_err(|e| e.to_string())?;
             hook_ms.push(ms(start));
-            match o.status.code() {
-                Some(0) => {}
-                Some(5) => failed.push("exit 5 (lock timeout)".to_string()),
-                other => failed.push(format!(
-                    "exit {other:?}: {}",
-                    String::from_utf8_lossy(&o.stderr).trim()
-                )),
-            }
+            failed.extend(failure(
+                true,
+                o.status.code(),
+                &String::from_utf8_lossy(&o.stdout),
+                &String::from_utf8_lossy(&o.stderr),
+            ));
         }
         check(
             failed.is_empty(),

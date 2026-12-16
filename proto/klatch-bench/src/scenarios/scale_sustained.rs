@@ -5,7 +5,7 @@
 //!
 //! `KLATCH_SCALE_MEMBERS=300 KLATCH_SCALE_SECS=600 KLATCH_SCALE_PERIOD_MS=5000 klatch-bench --json out.json sustained`
 //!
-//! It fails on any failed command, and names how many exited with 5 (the store's lock timeout). Timings are
+//! It fails on any failed command, a hook that exits 0 and says it could not read the rooms included. Timings are
 //! informational.
 
 use super::scale_members::percentile;
@@ -39,6 +39,17 @@ enum Action {
     Post,
     Claim,
     Ask,
+}
+
+/// What went wrong with one command, if anything. An exit status alone does not show a failed hook.
+pub(super) fn failure(hook: bool, code: Option<i32>, stdout: &str, stderr: &str) -> Option<String> {
+    if code != Some(0) {
+        return Some(format!("exit {code:?}: {}", stderr.trim()));
+    }
+    // a hook never fails a session: it exits 0 and says what went wrong in its output (#34, #291)
+    let said =
+        stdout.contains("[klatch] could not ") || stdout.contains("klatch: the store is read-only");
+    (hook && said).then(|| stdout.trim().to_string())
 }
 
 /// What a member does on its `turn`th action (from 0): mostly a tool-call hook, one in ten a post, one in 25 a claim
@@ -90,8 +101,7 @@ impl Plan {
 struct Done {
     ms: f64,
     hook: bool,
-    code: Option<i32>,
-    stderr: String,
+    failed: Option<String>,
 }
 
 /// The most commands in flight at once; the run stops if the machine falls that far behind.
@@ -125,7 +135,7 @@ fn progress(w: &World, at_s: u64, done: &[Done], in_flight: usize) -> String {
     format!(
         "sustained t={at_s}s done={} in_flight={in_flight} failed={} p95_ms={:.0} max_ms={:.0} wal_bytes={} db_bytes={} dir_bytes={}",
         done.len(),
-        done.iter().filter(|d| d.code != Some(0)).count(),
+        done.iter().filter(|d| d.failed.is_some()).count(),
         percentile(&times, 0.95),
         percentile(&times, 1.0),
         file_size(&w.home.join("rooms.db-wal")),
@@ -182,20 +192,17 @@ fn drive(w: &World, plan: &Plan) -> Result<(Vec<Done>, f64, u64), String> {
                 .map_err(|e| e.to_string())?;
             let send = send.clone();
             scope.spawn(move || {
-                let (code, stderr) = match child.wait_with_output() {
-                    Ok(o) => (
+                let failed = match child.wait_with_output() {
+                    Ok(o) => failure(
+                        hook,
                         o.status.code(),
-                        String::from_utf8_lossy(&o.stderr).trim().to_string(),
+                        &String::from_utf8_lossy(&o.stdout),
+                        &String::from_utf8_lossy(&o.stderr),
                     ),
-                    Err(e) => (None, e.to_string()),
+                    Err(e) => Some(e.to_string()),
                 };
                 let ms = ms(began);
-                let _ = send.send(Done {
-                    ms,
-                    hook,
-                    code,
-                    stderr,
-                });
+                let _ = send.send(Done { ms, hook, failed });
             });
         }
         Ok(())
@@ -243,8 +250,7 @@ fn sustained(w: &World) -> Res {
     let start = Instant::now();
     let (done, late_ms, wal_max) = drive(w, &plan)?;
     let took = start.elapsed().as_secs_f64();
-    let failed: Vec<&Done> = done.iter().filter(|d| d.code != Some(0)).collect();
-    let locked = failed.iter().filter(|d| d.code == Some(5)).count();
+    let failed: Vec<&str> = done.iter().filter_map(|d| d.failed.as_deref()).collect();
     let times = |hook: bool| -> Vec<f64> {
         done.iter()
             .filter(|d| d.hook == hook)
@@ -255,15 +261,14 @@ fn sustained(w: &World) -> Res {
     check(
         failed.is_empty(),
         format!(
-            "{} of {} commands failed, {locked} with exit 5 (lock timeout), hook p95 {:.0} ms: {:?}",
+            "{} of {} commands failed, hook p50 {:.0} p95 {:.0} p99 {:.0} max {:.0} ms: {:?}",
             failed.len(),
             done.len(),
+            percentile(&hooks, 0.5),
             percentile(&hooks, 0.95),
-            failed
-                .iter()
-                .take(3)
-                .map(|d| (d.code, d.stderr.as_str()))
-                .collect::<Vec<_>>()
+            percentile(&hooks, 0.99),
+            percentile(&hooks, 1.0),
+            &failed[..failed.len().min(3)]
         ),
     )?;
     let mut metrics = vec![
@@ -333,6 +338,34 @@ mod tests {
         assert_eq!(p.due(1), Duration::from_millis(50));
         assert_eq!(p.due(100), Duration::from_secs(5));
         assert_eq!(p.room(6), "room2");
+    }
+
+    #[test]
+    fn a_hook_that_exits_0_with_the_failure_line_has_failed() {
+        let line = "[klatch] could not read the rooms (the store could not be opened or read); messages may be waiting.";
+        assert!(failure(true, Some(0), line, "").is_some());
+        assert!(
+            failure(
+                true,
+                Some(0),
+                "klatch: the store is read-only, so the lobby is unavailable",
+                ""
+            )
+            .is_some()
+        );
+        assert_eq!(failure(true, Some(0), "[room lobby] hello", ""), None);
+        assert_eq!(failure(true, Some(0), "", ""), None);
+    }
+
+    #[test]
+    fn a_command_has_failed_when_it_does_not_exit_0_and_says_why() {
+        assert_eq!(
+            failure(false, Some(1), "", "Error: database is locked\n").as_deref(),
+            Some("exit Some(1): Error: database is locked")
+        );
+        assert!(failure(false, None, "", "").is_some());
+        // only a hook's standard output carries the failure line: a read may quote it
+        assert_eq!(failure(false, Some(0), "[klatch] could not x", ""), None);
     }
 
     #[test]
