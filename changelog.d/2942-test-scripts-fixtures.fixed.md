@@ -1,0 +1,1 @@
+- `proto/scripts/test-scripts.sh` passes again on a clean checkout: its fixture copies of the gate include `lowload.sh`, its fake cargo reports a passed test for the shuttle run (required since #2895), and the not-a-directory mutants case uses a short path under the default macOS `TMPDIR` (#2942).
