@@ -1,0 +1,1 @@
+- M0 exploratory: a research note records the manual reclassification (not a checker rescore) of four runs the isolation check had falsely marked invalid; records and METRIC_VERSION are unchanged (#2309)
