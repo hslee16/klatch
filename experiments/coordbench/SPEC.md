@@ -554,6 +554,12 @@ bench repository's HEAD (kept as `klatch.bench_commit`) is not the binary's. The
 changed; a record made before them lacks `arm_text_sha256`, `klatch.version_output` and `klatch.bench_commit` and its `klatch.commit`
 is the bench HEAD, and readers (the validator, `report.py`) tolerate their absence.
 
+`watch_loop` (#2964) says how far apart the harness's reads of the streams were, because the ask metrics order the lines of
+different agents by the time they were read: `max_gap_s` (the longest gap before a pass that read a complete line),
+`stalls` (how many such gaps were over `stall_s`, 1 s) and `stall_s`. A run with `stalls` above 0 also says so in `notes`:
+its `asks_answered`, `asks_lost` and `late_asks` may be miscounted. It is a flag only; no score, outcome or validity
+changes, and a record without the field (an older one) is not known to be free of stalls.
+
 `outcome` is one of `ok` (agents finished), `timeout`, `spend-cap`, `turn-cap`, `crash`, `error`, or `trigger-not-fired` (S6 only: the
 kill trigger never fired, so the run did not test recovery; it is valid and stays in the ledger, #1525). The scenario's checks are listed in
 `outcome_checks` with their ids; `units_completed` is derived from them. Fields that do not apply are `null`, never
