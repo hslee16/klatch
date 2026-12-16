@@ -6,6 +6,13 @@ here="$(cd "$(dirname "$0")" && pwd)"
 cc="${COORDCHECK_TEST_SCRIPT:-$here/coordinator-check}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/klatch-coordcheck-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
+# The script reads the hook settings of its own repository and of HOME (#2921), so the tests run a COPY in a throwaway
+# repository with a throwaway HOME: the real settings and the real klatch are never reached.
+repo="$work/repo"; mkdir -p "$repo/proto/scripts" "$repo/.claude" "$work/home/.claude"
+cp "$cc" "$repo/proto/scripts/coordinator-check"
+cc="$repo/proto/scripts/coordinator-check"
+export HOME="$work/home"
+unset KLATCH_BIN CLAUDE_PROJECT_DIR
 fails=0
 ok() { printf '  ok    %s\n' "$1"; }
 # grep that reads all its input (no early exit, so no SIGPIPE for the producer under pipefail)
@@ -113,6 +120,54 @@ if [ "$rc" -eq 0 ] && q -i "error" "$work/out" && ! q Traceback "$work/err"; the
 if q "^klatch board factory" "$fake/calls.log" && q "^klatch asks factory" "$fake/calls.log" && q "^klatch claims factory" "$fake/calls.log"; then ok "--room changes the room of every read"; else bad "room: $(cat "$fake/calls.log")"; fi
 : > "$fake/calls.log"; run
 if q "^klatch board lobby" "$fake/calls.log"; then ok "the default room is lobby"; else bad "default room: $(cat "$fake/calls.log")"; fi
+
+# which klatch runs (#2921): KLATCH_BIN, then the binary the hooks run, then the default install path, then PATH
+mkfake() { # mkfake PATH TAG: a klatch that logs TAG
+  mkdir -p "$(dirname "$1")"
+  # shellcheck disable=SC2016 # the fake expands these when it runs, not here
+  printf '#!/bin/sh\necho "%s $*" >> "$FAKE_DIR/which.log"\nexit 0\n' "$2" > "$1"
+  chmod 755 "$1"
+}
+hooks() { # hooks FILE PROGRAM: a settings file whose SessionStart hook runs PROGRAM
+  printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"%s --discover hook --event SessionStart"}]}]}}\n' "$2" > "$1"
+}
+which_ran() { : > "$fake/which.log"; : > "$fake/calls.log"; run; awk '{print $1}' "$fake/which.log" "$fake/calls.log" | grep -v '^gh-watch$' | sort -u | tr '\n' ' '; }
+expect() { got="$(which_ran)"; if [ "$got" = "$1 " ]; then ok "$2"; else bad "$2: ran '$got' $(cat "$work/out")"; fi; }
+psettings="$repo/.claude/settings.local.json"; usettings="$HOME/.claude/settings.json"
+mkfake "$work/a/klatch" project-hook; mkfake "$work/b/klatch" user-hook; mkfake "$work/c/klatch" override
+expect klatch "with no hooks and no default install the klatch on PATH runs"
+mkfake "$HOME/.local/share/klatch/klatch" default-install
+expect default-install "with no hooks the default install path wins over PATH"
+hooks "$usettings" "$work/b/klatch"
+expect user-hook "the klatch of the user settings hooks wins over the default install path"
+hooks "$psettings" "$work/a/klatch"
+expect project-hook "the klatch of the project settings hooks wins over the user settings"
+hooks "$psettings" "'$work/a/klatch'"
+expect project-hook "a quoted hook program is read"
+export KLATCH_BIN="$work/c/klatch"
+expect override "KLATCH_BIN wins over the hooks"
+unset KLATCH_BIN
+mkfake "$repo/bin/klatch" in-repo
+hooks "$psettings" "$repo/bin/klatch"
+expect user-hook "a hook program inside the repository is not run"
+hooks "$psettings" "$work/a/klatch"; chmod 777 "$work/a/klatch"
+expect user-hook "a group or world writable hook program is not run"
+echo 'not json' > "$psettings"
+expect user-hook "a settings file that is not JSON is passed over"
+rm -f "$psettings" "$usettings"; rm -rf "$HOME/.local"
+
+# a refusal is printed whole: every line, none cut
+cat > "$work/c/klatch" <<SH
+#!/bin/sh
+echo "klatch: this is /x/klatch, but the installed klatch is /y/$long/klatch; use the installed one" >&2
+printf 'Error: refused: last\033 line\n' >&2
+exit 1
+SH
+KLATCH_BIN="$work/c/klatch" run
+if section BOARD | q "installed klatch is /y/$long/klatch; use the installed one$"; then ok "a long refusal line is printed uncut"; else bad "refusal cut: $(section BOARD)"; fi
+if section ASKS | q "^  Error: refused: last line$"; then ok "every line of the refusal is printed, control characters removed"; else bad "refusal lines: $(section ASKS)"; fi
+KLATCH_BIN="$work/nowhere/klatch" run
+if section BOARD | q "error: $work/nowhere/klatch not found"; then ok "a KLATCH_BIN that does not exist is named in full"; else bad "missing override: $(section BOARD)"; fi
 
 # no mutation: what the script ran, and what it says it may run, holds no mutating subcommand and no pr merge
 banned='post|claim|release|answer|dm|admin|run|worker|join|mute|ask|act|anchor|invite|grant|wake|cross|scope|status|init|consent|view|unmute|review|judge|router|mediator|serve|mcp'
