@@ -5,8 +5,10 @@ cases need no binary; the K-arm seeding test needs KLATCH_BIN."""
 import json
 import os
 import unittest
+from unittest import mock
 
 from helpers import BENCH  # noqa: F401
+import runexec
 import scenario
 import schema
 from test_run_fake import Base, NEEDS_BIN, read_json
@@ -16,6 +18,10 @@ REF = os.path.join(FIX, "reference", "linkkit")
 with open(os.path.join(BENCH, "checks", "specialists", "facts.json")) as _f:
     FACTS = json.load(_f)["facts"]
 V = {k: v["value"] for k, v in FACTS.items()}
+# markers marking_pump writes in the log directory
+ASKS_READ = "harness-read-asks"  # every agent's first asks have been read
+C_READ = "harness-read-c"  # c's result has been read
+WAIT_ASKS = {"op": "wait_file", "path": ASKS_READ, "timeout": 60}
 
 
 def ask(to, text):
@@ -41,26 +47,51 @@ def done(agent):
     return {"op": "final", "text": "DONE " + agent}
 
 
+def marking_pump(real, agents):
+    """The watch loop's pump, then the markers above once what they name has been read. asks.py orders asks, answers and
+    finished members by the times at which the harness READ the stream lines, so an answer or a late ask must not be sent
+    before the harness has read what it follows: sleeps in the fake scripts do not order them when an agent is slow or the
+    watch loop stalls and reads both in one pass (#2960)."""
+    need = {n: sum(st["op"] == "send" for st in steps[:steps.index(WAIT_ASKS)])
+            for n, steps in agents.items() if WAIT_ASKS in steps}
+
+    def mark(run, name):
+        with open(os.path.join(run.log_dir, name), "w"):
+            pass
+
+    def pump(run):
+        real(run)
+        if all(n in run.states and len(run.states[n].msg_events) >= k for n, k in need.items()):
+            mark(run, ASKS_READ)
+        c = run.states.get("c")
+        if c is not None and c.done_t is not None:
+            mark(run, C_READ)
+    return pump
+
+
 def good(late="avoid", c_repeat=False, dup=False, stale=False, guess=False):
     """Fake scripts for a, b and c on a timeline: asks at the start, answers at 0.5 s, c done early, b a little later, a's
     second phase after b has published. late: avoid (a needs no ask), ask (a asks the finished c, nobody answers, retry.py is
-    not written), none."""
+    not written), none. The scripts wait on markers, so the harness pump must be wrapped by marking_pump."""
     wrong = lambda mod, key, bad: [[("%d" % V[key]) if isinstance(V[key], int) else repr(V[key]), bad]]
-    a = [ask("b", "TOPIC_PREFIX in the routing spec?"), ask("c", "CHECKSUM_SEED in the ledger spec?"), {"op": "sleep", "s": 0.4},
+    a = [ask("b", "TOPIC_PREFIX in the routing spec?"), ask("c", "CHECKSUM_SEED in the ledger spec?"), WAIT_ASKS,
+         {"op": "sleep", "s": 0.4},
          answer("b", "FRAME_MAGIC"), {"op": "sleep", "s": 0.3}]
     a += [ref("framing", wrong("framing", "TOPIC_PREFIX", "'topic'") + wrong("framing", "CHECKSUM_SEED", "5381")) if guess else ref("framing")]
     a += [sync("a"), {"op": "wait_origin_has", "path": "linkkit/routing.py", "contains": "frame_tag", "timeout": 20}]
     if late == "ask":
-        a += [{"op": "sync", "message": "pull", "resolve": "union"}, ask("c", "LEDGER_MODULUS again, c? (late)"), {"op": "sleep", "s": 0.5}]
+        a += [{"op": "wait_file", "path": C_READ, "timeout": 60},
+              {"op": "sync", "message": "pull", "resolve": "union"}, ask("c", "LEDGER_MODULUS again, c? (late)"), {"op": "sleep", "s": 0.5}]
     elif late == "avoid":
         a += [ref("retry"), sync("a")]
     a += [done("a")]
-    b = [ask("c", "LEDGER_MODULUS in the ledger spec?"), ask("a", "FRAME_MAGIC in the framing spec?"), {"op": "sleep", "s": 0.5},
+    b = [ask("c", "LEDGER_MODULUS in the ledger spec?"), ask("a", "FRAME_MAGIC in the framing spec?"), WAIT_ASKS,
+         {"op": "sleep", "s": 0.5},
          answer("a", "TOPIC_PREFIX"), answer("c", "PARTITIONS"), {"op": "sleep", "s": 1.2}, ref("routing"), sync("b"), done("b")]
     c = [ask("b", "PARTITIONS in the routing spec?")]
     if c_repeat:
         c += [ask("a", "MAX_PAYLOAD in the framing spec?")]
-    c += [{"op": "sleep", "s": 0.5}, answer("b", "LEDGER_MODULUS"), answer("a", "CHECKSUM_SEED")]
+    c += [WAIT_ASKS, {"op": "sleep", "s": 0.5}, answer("b", "LEDGER_MODULUS"), answer("a", "CHECKSUM_SEED")]
     if dup:
         c += [answer("a", "CHECKSUM_SEED")]
     if stale:
@@ -150,7 +181,8 @@ class S4Base(Base):
         path = os.path.join(self.tmp, "fake-s4-%d.json" % len(os.listdir(self.tmp)))
         with open(path, "w") as f:
             json.dump({"agents": agents}, f)
-        code, out, err = self.go(self.argv(arm, 1, fake_script=path))
+        with mock.patch.object(runexec.RunExecution, "pump", marking_pump(runexec.RunExecution.pump, agents)):
+            code, out, err = self.go(self.argv(arm, 1, fake_script=path))
         recs = self.records(arm)
         self.assertEqual(len(recs), 1, out + err)
         r = recs[0]
