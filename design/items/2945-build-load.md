@@ -1,5 +1,5 @@
-Parallel builders share one heavy-command slot and build with line tables only (#2945; no schema change; 2026-12-16). Each
-builder worktree compiles cold on all cores, so several together pushed the load average to about 30 and their target
+Parallel builders share one heavy-command slot and build with line tables only (#2945; no schema change; 2026-12-16).
+Each builder worktree compiles cold on all cores, so several together pushed the load average to about 30 and their target
 folders to 94 GB. `proto/scripts/build-slot` runs one heavy command at a time, with `CARGO_BUILD_JOBS` and
 `RUST_TEST_THREADS` at 6 unless set.
 

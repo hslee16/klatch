@@ -24,9 +24,10 @@ check() {
     fi
     if [ ! -s "$f" ]; then echo "EMPTY     $f" >&2; fail=1; continue; fi
     first="$(head -n1 "$f")"
-    if [ -z "${first//[[:space:]]/}" ] || [[ "$first" == '#'* ]] || [[ "$first" == '**'* ]]; then
-      echo "BAD TITLE $f: line 1 must be the item title text (not blank, not a heading, no **)" >&2; fail=1
+    if ! [[ "$first" =~ [[:alpha:]].*\.[[:space:]]*$ ]] || [[ "$first" == '#'* ]] || [[ "$first" == '**'* ]]; then
+      echo "BAD TITLE $f: line 1 must be the whole item title, one sentence ending in a period (not blank, ---, a heading or **)" >&2; fail=1
     fi
+    if grep -qE '^[[:space:]]*---+[[:space:]]*$' "$f"; then echo "SEPARATOR $f: no --- lines (they end up inside the item in DESIGN.md)" >&2; fail=1; fi
     if [ -z "$(tail -n +2 "$f" | tr -d '[:space:]')" ]; then echo "NO BODY   $f: the item needs text after its title line" >&2; fail=1; fi
     if grep -q $'\xe2\x80\x94' "$f"; then echo "EM DASH   $f" >&2; fail=1; fi
   done < <(fragments)
