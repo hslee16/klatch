@@ -275,8 +275,29 @@ pub fn recorded_generation(db: &Path) -> Option<u64> {
     outside_generation(&key_home(db))
 }
 
-/// Keep `n` beside the key, in a file only this user can read, replaced whole. A directory that cannot be written
-/// leaves the check as it was; the store itself is never failed by it.
+/// The exclusive lock on the directory of the kept number, held from reading it to replacing or removing it, so one
+/// writer's compare cannot be overtaken by another's replace (#2937). On the directory itself: no file is added.
+fn lock_counter_dir(file: &Path) -> std::io::Result<std::fs::File> {
+    let dir = file.parent().ok_or(std::io::ErrorKind::NotFound)?;
+    let dir = std::fs::File::open(dir)?;
+    dir.lock()?;
+    Ok(dir)
+}
+
+/// Whether writing `n` to `file` would raise what it holds: nothing, or something that is not a number, counts as
+/// zero. A file that cannot be read may hold a higher number, so it is left alone.
+fn raises_kept_number(file: &Path, n: u64) -> bool {
+    match std::fs::read(file) {
+        Ok(bytes) => std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|t| t.trim().parse::<u64>().ok())
+            .is_none_or(|kept| n > kept),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+/// Keep `n` beside the key, in a file only this user can read, replaced whole and only by a higher number (#2937). A
+/// directory that cannot be locked or written leaves the check as it was; the store itself is never failed by it.
 fn keep_outside_generation(kh: &KeyHome, n: u64) {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -286,6 +307,13 @@ fn keep_outside_generation(kh: &KeyHome, n: u64) {
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
+    let Ok(_held) = lock_counter_dir(&file) else {
+        return;
+    };
+    if !raises_kept_number(&file, n) {
+        return;
+    }
+    // one name per process is enough: only the holder of the lock writes it
     let mut tmp = file.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = PathBuf::from(tmp);
@@ -310,6 +338,8 @@ pub fn forget_recorded_generation(db: &Path) {
 
 fn forget_generation_file(kh: &KeyHome) {
     if let Some(file) = generation_file(kh) {
+        // the lock keeps a writer that already compared from putting the old number back; without it, still remove
+        let _held = lock_counter_dir(&file);
         let _ = std::fs::remove_file(file);
     }
 }

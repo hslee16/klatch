@@ -1,0 +1,1 @@
+- The store generation kept beside the key can no longer be lowered by a process that read the store before a later administrative act and writes after it; writers now compare and replace under a lock on the key directory (#2937).

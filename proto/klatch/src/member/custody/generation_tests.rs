@@ -183,3 +183,89 @@ fn an_act_recorded_by_another_process_during_the_check_is_not_taken_for_an_older
     assert_eq!(opened, Ok(()));
     assert_eq!(outside_generation(&home(&d)), Some(1));
 }
+
+/// Key files whose second look for the count directory (the one made to write the number) first lets another process
+/// record an act and keep a higher number, so the writer is left holding a stale one (#2937).
+struct ActBeforeWrite {
+    keys: FileKeys,
+    dir: std::path::PathBuf,
+    looks: std::cell::Cell<u32>,
+}
+
+impl KeySource for ActBeforeWrite {
+    fn get(&self, name: &str) -> Result<Option<Key>, crate::keys::Error> {
+        self.keys.get(name)
+    }
+    fn put(&self, name: &str, key: &Key) -> Result<(), crate::keys::Error> {
+        self.keys.put(name, key)
+    }
+    fn delete(&self, name: &str) -> Result<(), crate::keys::Error> {
+        self.keys.delete(name)
+    }
+    fn describe(&self) -> &'static str {
+        self.keys.describe()
+    }
+    fn counter_dir(&self) -> Option<&Path> {
+        self.looks.set(self.looks.get() + 1);
+        if self.looks.get() == 2 {
+            let db = self.dir.join("klatch.db");
+            act(&db, &self.dir);
+            drop(open_store_in(&db, &home(&self.dir)).unwrap());
+        }
+        self.keys.counter_dir()
+    }
+}
+
+#[test]
+fn a_late_writer_with_a_lower_number_does_not_move_the_kept_number_down() {
+    let d = crate::store::test_dir::TestDir::new("gen-late");
+    let db = d.join("klatch.db");
+    act(&db, &d);
+    assert_eq!(outside_generation(&home(&d)), None);
+    let late = KeyHome {
+        source: Box::new(ActBeforeWrite {
+            keys: FileKeys::new(&d.join("keys")),
+            dir: d.to_path_buf(),
+            looks: Default::default(),
+        }),
+        name: NAME.into(),
+        warning: None,
+    };
+    drop(open_store_in(&db, &late).unwrap());
+    assert_eq!(outside_generation(&home(&d)), Some(2));
+}
+
+/// Another writer is between its read and its replace: it holds the lock on the key directory.
+#[test]
+fn a_writer_waits_for_the_one_already_comparing_and_then_keeps_the_higher_number() {
+    let d = crate::store::test_dir::TestDir::new("gen-lock");
+    let keys = d.join("keys");
+    std::fs::create_dir_all(&keys).unwrap();
+    let held = std::fs::File::open(&keys).unwrap();
+    held.lock().unwrap();
+    let (done, finished) = std::sync::mpsc::channel();
+    let dir = d.to_path_buf();
+    let writer = std::thread::spawn(move || {
+        keep_outside_generation(&home(&dir), 1);
+        done.send(()).unwrap();
+    });
+    let early = finished.recv_timeout(std::time::Duration::from_millis(300));
+    std::fs::write(keys.join(format!("{NAME}.gen")), "2").unwrap();
+    drop(held);
+    writer.join().unwrap();
+    assert!(
+        early.is_err(),
+        "it wrote while another writer held the lock"
+    );
+    assert_eq!(outside_generation(&home(&d)), Some(2));
+}
+
+#[test]
+fn a_kept_number_that_is_not_a_number_is_replaced() {
+    let d = crate::store::test_dir::TestDir::new("gen-garbage");
+    let keys = d.join("keys");
+    std::fs::create_dir_all(&keys).unwrap();
+    std::fs::write(keys.join(format!("{NAME}.gen")), [0xff, 0xfe]).unwrap();
+    keep_outside_generation(&home(&d), 3);
+    assert_eq!(outside_generation(&home(&d)), Some(3));
+}
