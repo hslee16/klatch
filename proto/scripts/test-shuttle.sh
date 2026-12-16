@@ -30,6 +30,7 @@ for sig in TERM HUP; do
   fresh
   ( cd "$work/t" && PATH="$work/bin:$PATH" SHUTTLE_ONLY="$plant_name" exec bash proto/scripts/shuttle mutations ) > "$work/out" 2>&1 &
   runner=$!
+  sh "$here/../klatch/tests/common/orphan-guard.sh" $$ "$runner" 600 > /dev/null 2>&1 &
   if wait_planted; then
     py="$(pgrep -P "$runner" | sed -n 1p)"
     kill -"$sig" "$py" 2> /dev/null

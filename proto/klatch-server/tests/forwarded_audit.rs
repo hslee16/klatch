@@ -4,6 +4,9 @@
 //! never a value, and its summary is the counts-only line the server writes to stderr when it stops. That a header
 //! changes no principal is tested in `http_wire.rs`; this file tests the count.
 
+#[path = "../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
+use orphan_guard::SpawnGuarded;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::DirBuilderExt;
@@ -64,7 +67,7 @@ impl Server {
                     .open(&log)
                     .unwrap(),
             ))
-            .spawn()
+            .spawn_guarded()
             .expect("start klatch-server");
         let mut server = Server {
             child,

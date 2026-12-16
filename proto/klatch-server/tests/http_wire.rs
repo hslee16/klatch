@@ -7,6 +7,9 @@
 //! resumes from the same sequence numbers; limits; SIGTERM; and a conformance run: the scenario of the daemon's test
 //! gives the same frames through the in-process session loop and through HTTP and SSE.
 
+#[path = "../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
+use orphan_guard::SpawnGuarded;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -120,7 +123,7 @@ impl Server {
                     .open(dir.0.join("err.log"))
                     .unwrap(),
             ))
-            .spawn()
+            .spawn_guarded()
             .expect("start klatch-server")
     }
 

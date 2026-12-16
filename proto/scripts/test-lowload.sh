@@ -80,9 +80,13 @@ start_holder() { # name, extra env assignments...
     lowload_lock_acquire "holder $2" || exit 9
     : > "$3/$2.held"
     ( read -r _ < "$3/$2.release" ) &
-    wait $!
-  ' _ "$lib" "$name" "$fifo_dir" > "$work/$name.out" 2>&1 &
+    r=$!
+    sh "$4" "$5" "$r" 120 > /dev/null 2>&1 &
+    wait "$r"
+  ' _ "$lib" "$name" "$fifo_dir" "$here/../klatch/tests/common/orphan-guard.sh" "$$" > "$work/$name.out" 2>&1 &
   eval "pid_$name=$!"
+  # a killed test run opens no release fifo, so the holder and its reader are guarded (#2939)
+  sh "$here/../klatch/tests/common/orphan-guard.sh" $$ "$!" 120 > /dev/null 2>&1 &
   local i=0
   while [ ! -e "$fifo_dir/$name.held" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
 }

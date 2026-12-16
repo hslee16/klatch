@@ -8,6 +8,9 @@ pub mod scenario;
 pub mod wire;
 pub mod ws;
 
+#[path = "../../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
+use orphan_guard::SpawnGuarded;
 use rcgen::{
     BasicConstraints, CertificateParams, CertificateRevocationListParams, DnType,
     ExtendedKeyUsagePurpose, IsCa, Issuer, KeyIdMethod, KeyPair, KeyUsagePurpose, RevocationReason,
@@ -405,7 +408,7 @@ pub fn spawn_env(
                 .open(dir.0.join("err.log"))
                 .unwrap(),
         ))
-        .spawn()
+        .spawn_guarded()
         .expect("start klatch-server")
 }
 

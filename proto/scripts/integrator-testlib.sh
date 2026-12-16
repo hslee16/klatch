@@ -13,6 +13,8 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+# every long-running process of these tests is guarded, so a killed run leaves none behind (#2939)
+export ORPHAN_GUARD="$here/../klatch/tests/common/orphan-guard.sh" TEST_PID="$$"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 fails=0
 ok() { printf '  ok    %s\n' "$1"; }
@@ -49,11 +51,13 @@ if [ "$1 $2" = "webhook forward" ]; then
     die) exit 1 ;;
     die-once) [ "$starts" -le 1 ] && exit 1 ;;
   esac
+  sh "$ORPHAN_GUARD" "$TEST_PID" "$$" 600 > /dev/null 2>&1 &
   if [ "$(f forward-mode live)" = drop ]; then
-    sleep 600 & tp=$!
+    sleep 120 & tp=$!
   else
     tail -n +1 -f "$FAKE_DIR/feed" & tp=$!
   fi
+  sh "$ORPHAN_GUARD" "$TEST_PID" "$tp" 600 > /dev/null 2>&1 &
   trap 'kill $tp 2> /dev/null; echo stopped-by-term >> "$FAKE_DIR/forward.log"; exit 0' TERM INT
   wait $tp
   exit 0
@@ -273,6 +277,7 @@ ipid=""
 runint_bg() { # the subshell execs the integrator, so $! is the integrator itself and a signal reaches it
   ( _run "$@" ) > "$fake/out" 2>&1 &
   ipid=$!; bgpids="$bgpids $ipid"
+  sh "$ORPHAN_GUARD" "$$" "$ipid" 600 > /dev/null 2>&1 &
 }
 waitfor() { # file, extended regex, seconds
   local i=0

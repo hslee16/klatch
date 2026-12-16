@@ -8,6 +8,7 @@ experiments/gates/test-check-binary.sh
 experiments/variance/test-repeat.sh
 experiments/dm-adoption/run.sh
 experiments/dm-adoption/test-dm-adoption.sh
+proto/klatch/tests/common/orphan-guard.sh
 proto/scripts/gate
 proto/scripts/lowload.sh
 proto/scripts/heavy

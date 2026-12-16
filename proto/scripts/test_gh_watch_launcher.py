@@ -16,7 +16,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script dir off sys.path
-from gh_watch_testlib import LAUNCHER  # noqa: E402
+from gh_watch_testlib import LAUNCHER, guard  # noqa: E402
 
 
 class LauncherStateTests(unittest.TestCase):
@@ -73,8 +73,11 @@ class LauncherStateTests(unittest.TestCase):
 
     def run_cmd(self, *args):
         env = {"PATH": self.bin + ":/usr/bin:/bin", "HOME": self.t, "TMPDIR": self.t}
-        return subprocess.run([LAUNCHER, *args, "--out-dir", self.state, "--port", str(self.port)], env=env,
-                              capture_output=True, text=True, timeout=60)
+        r = subprocess.run([LAUNCHER, *args, "--out-dir", self.state, "--port", str(self.port)], env=env,
+                           capture_output=True, text=True, timeout=60)
+        if args[0] == "ensure" and self.pid():
+            guard(self.pid())  # `ensure` leaves its receiver running on purpose
+        return r
 
     def make_secret(self):
         os.makedirs(self.state, mode=0o700, exist_ok=True)
@@ -95,7 +98,9 @@ class LauncherStateTests(unittest.TestCase):
         env = {"PATH": self.bin + ":/usr/bin:/bin", "HOME": self.t, "TMPDIR": self.t}
         self.serve_proc = subprocess.Popen([LAUNCHER, "serve", "--out-dir", self.state, "--port", str(self.port)], env=env,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        guard(self.serve_proc.pid)
         self.wait_for(lambda: self.run_cmd("status").returncode != 3, "the receiver to listen")
+        guard(self.pid())
 
     def test_status_receiver_down(self):
         self.set_ps([self.FORWARDER % self.port])

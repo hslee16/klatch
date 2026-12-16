@@ -7,6 +7,7 @@ failure the server is killed and reaped, so a test that cannot start its server 
 """
 import os
 import re
+import subprocess
 import tempfile
 import time
 
@@ -37,11 +38,24 @@ def _said(log):
     return log.read()
 
 
+# the one guard of every test stand-in and server (#2939)
+ORPHAN_GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "proto", "klatch", "tests", "common",
+                            "orphan-guard.sh")
+MAX_SERVER_S = 600
+
+
+def guard(pid, max_s=MAX_SERVER_S):
+    """Kill -9 `pid` if this process goes away, even by kill -9, or after `max_s` seconds. Returns the guard."""
+    return subprocess.Popen(["/bin/sh", ORPHAN_GUARD, str(os.getpid()), str(pid), str(max_s)], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def await_line(proc, log, pattern, what, deadline_s=DEADLINE_S):
     """The match of `pattern` (a regex that must match a whole line, newline included) in what `proc` wrote to `log`.
 
     `log` is the readable, seekable file the server's stderr goes to. Raises RuntimeError naming `what`, the exit status
     or the deadline, and the server's stderr."""
+    guard(proc.pid)
     rx = re.compile(pattern)
     until = time.monotonic() + deadline_s
     while True:

@@ -13,7 +13,10 @@
 
 #![cfg(unix)]
 
+#[path = "../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
 use klatch::client::{Client, Error, HttpFault, HttpOptions, PostRequest};
+use orphan_guard::SpawnGuarded;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -117,7 +120,7 @@ impl Home {
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::from(std::fs::File::create(self.log()).unwrap()))
-                .spawn()
+                .spawn_guarded()
                 .expect("start klatch-server");
             let mut started = Server {
                 child,

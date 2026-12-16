@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "../../../tests/common/orphan_guard.rs"]
+mod orphan_guard;
 use crate::harness::ancestry::{Miss, find_session, unregistered_agent_below};
 use crate::harness::liveness::{Liveness, fake::FakeTable};
 use crate::harness::record::{Record, Registry};
@@ -72,14 +75,39 @@ fn fake_ps(d: &std::path::Path, body: &str) -> PsAt {
 }
 
 /// A `ps` that prints the table and exits at once, leaving a descendant that holds the output pipe open for as long as the
-/// directory `d` exists (it checks every 50 ms, so it ends by itself soon after the test drops its directory: no sleeper is
-/// left behind, #1692).
+/// directory `d` exists and the test process lives, for a minute at most (it checks every 50 ms, so it ends by itself soon
+/// after the test drops its directory: no sleeper is left behind, #1692, #2939).
 fn holder_script(d: &std::path::Path) -> String {
     format!(
-        "(while [ -d '{dir}' ]; do sleep 0.05; done) &\ncat '{table}'\nexit 0\n",
+        "(n=0; while [ -d '{dir}' ] && kill -0 $PPID 2> /dev/null && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done) &\ncat '{table}'\nexit 0\n",
         dir = d.display(),
         table = d.join("t").display()
     )
+}
+
+/// A `ps` that prints the table and waits for `exit` to be opened, leaving a descendant that holds the output pipe open
+/// until `hold` is opened.
+fn hand_over_script(
+    hold: &std::path::Path,
+    table: &std::path::Path,
+    exit: &std::path::Path,
+) -> String {
+    // A FIFO nothing opens blocks for ever, so each of the two waiting shells has a guard: it kills the shell when the
+    // test process ($PPID) is gone, or after 30 seconds (#2939).
+    let guard = d_guard(hold);
+    format!(
+        "sh '{guard}' $PPID $$ 30 > /dev/null 2>&1 &\n(read _ < '{}') &\nsh '{guard}' $PPID $! 30 > /dev/null 2>&1 &\ncat '{}'\nread _ < '{}'\nexit 0\n",
+        hold.display(),
+        table.display(),
+        exit.display()
+    )
+}
+
+/// The guard script, written beside `fifo`.
+fn d_guard(fifo: &std::path::Path) -> String {
+    let path = fifo.with_file_name("orphan-guard.sh");
+    fs_write(&path, orphan_guard::SCRIPT);
+    path.display().to_string()
 }
 
 fn printing_table(d: &std::path::Path) -> PsAt {
@@ -598,15 +626,7 @@ fn run_ps_gives_a_ps_that_exited_cleanly_the_hand_over_to_finish_its_output() {
             );
             mkfifo(&exit);
             mkfifo(&hold);
-            let ps = fake_ps(
-                &d,
-                &format!(
-                    "(read _ < '{}') &\ncat '{}'\nread _ < '{}'\nexit 0\n",
-                    hold.display(),
-                    d.join("t").display(),
-                    exit.display()
-                ),
-            );
+            let ps = fake_ps(&d, &hand_over_script(&hold, &d.join("t"), &exit));
             let program = ps.program.as_deref().unwrap();
             let start = Instant::now();
             release(exit, start + timeout - Duration::from_millis(50));
@@ -640,4 +660,71 @@ fn run_ps_refuses_a_run_when_the_production_reader_slots_are_all_taken() {
         run_ps(program, &ps.pre_args, &["-A"], LIMITS)
     };
     assert_eq!(got, None, "a run at the bound must be refused");
+}
+
+/// Set for the copy of this test program that runs the hand-over stand-in for the test below to kill.
+const ORPHAN_DIR: &str = "KLATCH_TEST_ORPHAN_DIR";
+
+/// The process the next test kills: it starts the hand-over stand-in on FIFOs nothing ever opens and waits on it.
+#[test]
+fn orphan_parent_of_the_hand_over_stand_in() {
+    let Some(d) = std::env::var_os(ORPHAN_DIR).map(PathBuf::from) else {
+        return;
+    };
+    let (exit, hold) = (d.join("exit"), d.join("hold"));
+    for fifo in [&exit, &hold] {
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
+    }
+    let body = format!(
+        "echo $$ > '{}'\n{}",
+        d.join("pid").display(),
+        hand_over_script(&hold, &d.join("t"), &exit)
+    );
+    let ps = fake_ps(&d, &body);
+    let _ = std::process::Command::new("/bin/sh")
+        .args(&ps.pre_args)
+        .stdout(std::process::Stdio::null())
+        .status();
+}
+
+/// #2939: a test process that is killed leaves no stand-in behind. Every process the stand-in started is in its
+/// process group, so an empty group means all of them are gone.
+#[test]
+fn the_hand_over_stand_in_gives_up_when_its_test_process_is_killed() {
+    use std::os::unix::process::CommandExt;
+    let d = dir("orphan");
+    fs_write(&d.join("t"), TABLE);
+    let module = module_path!().split_once("::").unwrap().1;
+    let mut parent = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            &format!("{module}::orphan_parent_of_the_hand_over_stand_in"),
+        ])
+        .env(ORPHAN_DIR, d.join("t").parent().unwrap())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let group = -(parent.id() as i32);
+    let until = Instant::now() + Duration::from_secs(20);
+    let pid_written = || std::fs::read_to_string(d.join("pid")).is_ok_and(|s| s.ends_with('\n'));
+    while !pid_written() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let started = pid_written();
+    parent.kill().unwrap();
+    parent.wait().unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    // SAFETY: signal 0 to a process group this test made only asks whether it has a member.
+    while unsafe { libc::kill(group, 0) } == 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let left = unsafe { libc::kill(group, 0) } == 0;
+    if left {
+        unsafe { libc::kill(group, libc::SIGKILL) };
+    }
+    assert!(started, "the stand-in never started");
+    assert!(!left, "the stand-in outlived its test process");
 }

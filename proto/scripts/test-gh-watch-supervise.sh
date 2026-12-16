@@ -23,6 +23,8 @@ stop_holders() {
   done
   holders=()
 }
+# guard PID: a killed test run leaves no supervisor behind (#2939)
+guard() { sh "$here/../klatch/tests/common/orphan-guard.sh" $$ "$1" 600 > /dev/null 2>&1 & }
 # wait_for NAME PID SECS: a wait that cannot hang. 0 with the exit status in wait_rc when PID ended within SECS seconds;
 # otherwise PID is killed with kill -9, the case NAME FAILS (so the run says which case stalled) and the status is 1
 wait_rc=0
@@ -40,7 +42,7 @@ wait_for() {
 # $fake/out, the exit status in rc (99 when it did not end within 20 s and was killed; the case then fails by NAME)
 loop_run() {
   local name="$1" p; shift
-  "$@" > "$fake/out" 2>&1 & p=$!; holders+=("$p")
+  "$@" > "$fake/out" 2>&1 & p=$!; holders+=("$p"); guard "$p"
   if wait_for "$name" "$p" 20; then rc=$wait_rc; else rc=99; fi
 }
 trap 'stop_holders; cleanup' EXIT
@@ -281,7 +283,7 @@ newworld; mkdir -p "$st"; ln -s "$alive" "$st/lock"; pid_dead; claim_none
 rc=0; tick || rc=$?
 if [ "$rc" -eq 1 ] && [ "$(ensures)" -eq 0 ] && ! grep -q '^klatch' "$fake/calls.log" && [ "$(readlink "$st/lock")" = "$alive" ]; then ok "a --once pass while another supervisor holds the lock does nothing, exits 1 and leaves the lock alone"; else bad "lock held: rc=$rc calls=$(cat "$fake/calls.log")"; fi
 if [ "$(log | grep -c "ALERT watcher supervisor: .*pid $alive")" -eq 1 ] && [ "$(log | grep -c ALERT)" -eq 1 ]; then ok "a blocked --once pass writes one ALERT line to the log naming the lock holder pid"; else bad "blocked once alert: $(log)"; fi
-"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp")
+"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp"); guard "$lp"
 if wait_for "a second loop supervisor on the same state" "$lp" 10; then
   rc=$wait_rc
   if [ "$rc" -eq 1 ] && grep -q 'another supervisor is running' "$fake/out"; then ok "a second loop supervisor on the same state exits 1"; else bad "second loop rc=$rc $(cat "$fake/out")"; fi
@@ -323,7 +325,7 @@ if [ "$rc" -eq 3 ] && [ "$(ensures)" -eq 1 ]; then ok "loop mode stops with exit
 # a process that looks like a receiver (its command line names gh-watch-receiver) and one that looks like a supervisor
 printf '#!/bin/sh\n/bin/sleep 60\n' > "$bin/gh-watch-receiver.py"; chmod +x "$bin/gh-watch-receiver.py"
 printf '#!/bin/sh\n/bin/sleep 60\n' > "$bin/gh-watch-supervise-holder"; chmod +x "$bin/gh-watch-supervise-holder"
-start_holder() { sh "$bin/$1" & holders+=("$!"); held_pid=$!; }
+start_holder() { sh "$bin/$1" & holders+=("$!"); held_pid=$!; guard "$held_pid"; }
 stuck_ours='lapsed_claim room factory-status claim watch:gh holder ghwatch.4242 lapsed 5s'
 
 # pid reuse: a pid file naming a live process that is not the receiver is not a receiver
@@ -386,7 +388,7 @@ newworld; pid_dead; claim_by 'gh.watch.5' 60; "$sup" --once "${dargs[@]}" > "$fa
 if log_has 'waiting for the watch:gh claim to lapse'; then ok "(control) the member name with its dot and a pid is ours"; else bad "dot control: $(log)"; fi
 
 # a lock that names a live pid which is not a supervisor is stale (a reused pid must not block supervision forever)
-newworld; mkdir -p "$st"; /bin/sleep 60 & sp=$!; holders+=("$sp"); ln -s "$sp" "$st/lock"; pid_dead; claim_none
+newworld; mkdir -p "$st"; /bin/sleep 60 & sp=$!; holders+=("$sp"); guard "$sp"; ln -s "$sp" "$st/lock"; pid_dead; claim_none
 tick
 if grep -q '^klatch claims' "$fake/calls.log"; then ok "a lock naming a live process that is not a supervisor is taken over"; else bad "reused lock pid blocks: $(cat "$fake/out")"; fi
 newworld; mkdir -p "$st"; start_holder gh-watch-supervise-holder; ln -s "$held_pid" "$st/lock"; pid_dead; claim_none
@@ -400,7 +402,7 @@ round=1; race_bad=""
 while [ "$round" -le 3 ]; do
   newworld; real_clock; pid_dead; claim_none; mkdir -p "$st"; ln -s "$dead" "$st/lock"
   pids=(); i=0
-  while [ "$i" -lt 12 ]; do "$sup" "${args[@]}" > "$fake/out.$i" 2>&1 & pids+=("$!"); holders+=("$!"); i=$((i + 1)); done
+  while [ "$i" -lt 12 ]; do "$sup" "${args[@]}" > "$fake/out.$i" 2>&1 & pids+=("$!"); holders+=("$!"); guard "$!"; i=$((i + 1)); done
   /bin/sleep 3
   running=0; for h in "${pids[@]}"; do kill -0 "$h" 2> /dev/null && running=$((running + 1)); done
   for h in "${pids[@]}"; do kill -9 "$h" 2> /dev/null; done; for h in "${pids[@]}"; do wait "$h" 2> /dev/null; done
@@ -411,7 +413,7 @@ if [ -z "$race_bad" ]; then ok "twelve loops racing for a stale lock: exactly on
 
 # loop mode under the real clock: the pass runs, and a TERM during the poll wait ends it within seconds (the one-second slices)
 newworld; real_clock; pid_alive; claim_live 60
-"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp")
+"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp"); guard "$lp"
 n=0; while [ "$n" -lt 50 ] && ! grep -q '^klatch claims' "$fake/calls.log"; do /bin/sleep 0.1; n=$((n + 1)); done
 t0=$SECONDS; kill -TERM "$lp"
 if wait_for "loop mode, real clock: TERM during the poll wait" "$lp" 10; then
@@ -425,7 +427,7 @@ fi
 # while looking for matching )"), so the shell that holds the INT, TERM and HUP trap must run no substitution while it loops:
 # each pass runs in a child shell. The loss itself is a narrow race, so the two properties that close it are checked instead
 newworld; real_clock; pid_alive; claim_live 60
-"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp")
+"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp"); guard "$lp"
 n=0; while [ "$n" -lt 100 ] && [ ! -s "$fake/klatch.pids" ]; do /bin/sleep 0.1; n=$((n + 1)); done
 read -r caller _ < "$fake/klatch.pids" || caller=none
 kill -TERM "$lp"; wait_for "the pass runs in a child shell" "$lp" 10
@@ -435,7 +437,7 @@ if [ -n "$trapped" ] && ! grep -qE '\$\([^(]|`' <<< "$trapped"; then ok "nothing
 
 # a stop that arrives while ensure runs waits for it: a restart is never cut off half way
 newworld; real_clock; pid_dead; claim_none; touch "$fake/ensure-slow"; printf 'lapsed_claim room factory-status claim watch:gh holder ghwatch.4242 lapsed 5s\n' > "$fake/stuck.txt"
-"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp")
+"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp"); guard "$lp"
 n=0; while [ "$n" -lt 100 ] && [ ! -e "$fake/ensure-started" ]; do /bin/sleep 0.1; n=$((n + 1)); done
 kill -TERM "$lp"
 if wait_for "TERM while ensure runs" "$lp" 10; then
@@ -445,7 +447,7 @@ fi
 
 # the other trapped signal, HUP, stops it the same way
 newworld; real_clock; pid_alive; claim_live 60
-"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp")
+"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp"); guard "$lp"
 n=0; while [ "$n" -lt 100 ] && [ ! -s "$fake/klatch.pids" ]; do /bin/sleep 0.1; n=$((n + 1)); done
 kill -HUP "$lp"
 if wait_for "HUP stops the loop" "$lp" 10; then
@@ -456,7 +458,7 @@ fi
 # trapped by bash; the loop must still stop on TERM (it re-execs with TERM reset). This case once stalled the whole gate.
 if command -v perl > /dev/null 2>&1; then
   newworld; real_clock; pid_alive; claim_live 60
-  perl -e '$SIG{TERM} = "IGNORE"; exec @ARGV or exit 127' "$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp")
+  perl -e '$SIG{TERM} = "IGNORE"; exec @ARGV or exit 127' "$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp"); guard "$lp"
   n=0; while [ "$n" -lt 100 ] && ! grep -q '^klatch claims' "$fake/calls.log"; do /bin/sleep 0.1; n=$((n + 1)); done
   t0=$SECONDS; kill -TERM "$lp"
   if wait_for "loop mode started with TERM ignored: TERM stops it" "$lp" 10; then
@@ -469,7 +471,7 @@ fi
 
 # TERM while a klatch call is running is a clean stop, not a "claim state unreadable" ALERT
 newworld; real_clock; pid_dead; touch "$fake/claims-hang"
-"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp")
+"$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp"); guard "$lp"
 n=0; while [ "$n" -lt 50 ] && [ ! -s "$fake/klatch.pids" ]; do /bin/sleep 0.1; n=$((n + 1)); done
 read -r _ kp < "$fake/klatch.pids" || kp=none
 t0=$SECONDS; kill -TERM "$lp"

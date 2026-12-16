@@ -11,7 +11,10 @@
 //! path and method and an oversized body are refused. Not verified: that Claude Code shows the events, or a real
 //! `gh webhook forward` run.
 
+#[path = "../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
 use hmac::{Hmac, Mac};
+use orphan_guard::SpawnGuarded;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -138,7 +141,7 @@ impl Server {
             ],
         )
         .env(SECRET_ENV, SECRET)
-        .spawn()
+        .spawn_guarded()
         .expect("start klatch-server");
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
@@ -439,7 +442,7 @@ fn exits_with_error(home: &Path, args: &[&str], envs: &[(&str, &str)]) -> String
     for (k, v) in envs {
         c.env(k, v);
     }
-    let mut child = c.spawn().unwrap();
+    let mut child = c.spawn_guarded().unwrap();
     drop(child.stdin.take());
     let mut err = String::new();
     child
@@ -540,7 +543,7 @@ fn the_secret_is_never_a_command_line_value() {
 fn without_the_webhook_option_no_socket_is_opened() {
     // the phase 1 behaviour is unchanged: no listener line, the server still works over stdio
     let home = Home::new();
-    let mut child = command(&home.0, &["channel"]).spawn().unwrap();
+    let mut child = command(&home.0, &["channel"]).spawn_guarded().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     writeln!(
         stdin,

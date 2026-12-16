@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script dir off sys.path
-from gh_watch_testlib import RECEIVER, LAUNCHER, SECRET, ghw, pr, check_run, workflow_run, push, issue  # noqa: E402
+from gh_watch_testlib import RECEIVER, LAUNCHER, SECRET, ghw, guard, pr, check_run, workflow_run, push, issue  # noqa: E402
 
 
 class ReceiverTests(unittest.TestCase):
@@ -60,6 +60,7 @@ class ReceiverTests(unittest.TestCase):
                "--port", "0"] + (["--bind", bind] if bind else []) + list(extra)
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              env=self.env(env))
+        guard(p.pid)
         self.procs.append(p)
         if not expect_ready:
             return p, None
@@ -458,6 +459,7 @@ class ReceiverTests(unittest.TestCase):
                               "--port", "0", "--klatch-bin", fake, "--as-member", "m", "--room", "r"],
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env(),
                              start_new_session=True)
+        guard(-p.pid)  # the launcher and its receiver child
         self.procs.append(p)
         # a failed assertion must not leave the receiver child behind: kill the whole process group
         self.addCleanup(lambda: os.killpg(p.pid, signal.SIGKILL) if self._group_alive(p.pid) else None)
