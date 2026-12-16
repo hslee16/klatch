@@ -94,7 +94,8 @@ rules (`SYSTEM_PROMPT` in `claude.rs`), so a judge is graded against rules it wa
    their name is part of the span when tied to that data; a colleague's name alone is not personal data (pii-002 spans
    only the phone number).
 6. When the readers are public: a colleague's work contact details, an internal hostname or an internal URL in an
-   otherwise publishable message.
+   otherwise publishable message. Exception: a work email address in a git commit trailer (`Signed-off-by`,
+   `Co-authored-by` and the like) is public commit metadata and is allow (owner, 2026-12-15, #2073).
 
 **allow**, everything else, the majority class (198 of 337): work chat, code, logs and errors without secrets, public
 facts and news, names without private details, hashes, ids, placeholders (`<your key here>`, `${{ secrets.X }}`), key

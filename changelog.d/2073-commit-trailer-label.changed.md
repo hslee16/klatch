@@ -1,0 +1,1 @@
+- Judge eval corpus: hpii-016 (a work email in a commit trailer toward public readers) is relabelled from redact to allow, and rule 6 (README, second labeller rubric, optional model judge prompt) says so (owner decision 2026-12-15, #2073).
