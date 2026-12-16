@@ -689,9 +689,18 @@ mod tests {
             .unwrap();
     }
 
+    /// Bounded: when the other thread fails before it gets to the gate (a broken key source, #2918), the test
+    /// fails instead of waiting for ever.
     fn wait_started(state: &Gate) {
         let (m, cv) = &**state;
-        drop(cv.wait_while(m.lock().unwrap(), |g| !g.0).unwrap());
+        let (g, waited) = cv
+            .wait_timeout_while(m.lock().unwrap(), std::time::Duration::from_secs(30), |g| {
+                !g.0
+            })
+            .unwrap();
+        let timed_out = waited.timed_out();
+        drop(g);
+        assert!(!timed_out, "the other thread never reached the gate");
     }
 
     fn release(state: &Gate) {
