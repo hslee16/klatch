@@ -92,6 +92,13 @@ Per metric, median with quartiles, range, then mean and sd as a second line:
 | K2 | idle_turns | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | human_interventions | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
+Watch loop stalls (#2964), display only: a run whose harness read the streams late may have miscounted `asks_answered`, `asks_lost` and `late_asks`. No run is excluded or re-scored; invalid runs are listed too. Unknown means the record does not say (made before the field existed), not that there was no stall.
+
+| Arm | Runs | Stalled | Unknown | Stalled runs |
+|---|---|---|---|---|
+| B0 | 6 | unknown | 6 | unknown |
+| K2 | 3 | unknown | 3 | unknown |
+
 Tests, each K arm against each B arm. The shift is the first arm minus the second.
 
 | Pair | Metric | Test | N | p | p Holm | Effect | Reading |
@@ -160,6 +167,15 @@ Per metric, median with quartiles, range, then mean and sd as a second line:
 | K2 | coordination_context_tokens | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | idle_turns | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | human_interventions | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Watch loop stalls (#2964), display only: a run whose harness read the streams late may have miscounted `asks_answered`, `asks_lost` and `late_asks`. No run is excluded or re-scored; invalid runs are listed too. Unknown means the record does not say (made before the field existed), not that there was no stall.
+
+| Arm | Runs | Stalled | Unknown | Stalled runs |
+|---|---|---|---|---|
+| B0 | 7 | unknown | 7 | unknown |
+| B1 | 7 | unknown | 7 | unknown |
+| K1 | 7 | unknown | 7 | unknown |
+| K2 | 7 | unknown | 7 | unknown |
 
 Tests, each K arm against each B arm. The shift is the first arm minus the second.
 

@@ -558,7 +558,8 @@ is the bench HEAD, and readers (the validator, `report.py`) tolerate their absen
 different agents by the time they were read: `max_gap_s` (the longest gap before a pass that read a complete line),
 `stalls` (how many such gaps were over `stall_s`, 1 s) and `stall_s`. A run with `stalls` above 0 also says so in `notes`:
 its `asks_answered`, `asks_lost` and `late_asks` may be miscounted. It is a flag only; no score, outcome or validity
-changes, and a record without the field (an older one) is not known to be free of stalls.
+changes, and a record without the field (an older one) is not known to be free of stalls. `report.py` lists, per scenario
+and arm, the stalled runs and how many are unknown (invalid runs included); display only.
 
 `outcome` is one of `ok` (agents finished), `timeout`, `spend-cap`, `turn-cap`, `crash`, `error`, or `trigger-not-fired` (S6 only: the
 kill trigger never fired, so the run did not test recovery; it is valid and stays in the ledger, #1525). The scenario's checks are listed in
