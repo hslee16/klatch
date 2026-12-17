@@ -143,6 +143,7 @@ impl<S: Store> Gateway<S> {
                 .remove_member(room, crate::domain::HUMAN_CLOSER, now)?;
             self.notifier
                 .posted(room, posted.seq, crate::domain::HUMAN_CLOSER);
+            self.ask_exits_after_post(room, (&body, None));
             Ok(format!("asker {}", shown(&ask.sender)))
         })
     }

@@ -386,3 +386,11 @@ const THROTTLED_ACTION: &str = "policy-refusals-throttled";
 
 /// How many audit rows that failed to write are held for a retry.
 const MAX_QUEUED: usize = 256;
+
+#[cfg(test)]
+impl SqliteStore {
+    /// How many reads ran, for a test that bounds the statements of a hook.
+    pub(crate) fn selects_made(&self) -> u64 {
+        self.selects.get()
+    }
+}

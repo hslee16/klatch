@@ -465,6 +465,38 @@ impl MemberStore for SqliteStore {
         self.do_remove_member(room, member, now)
     }
 
+    fn rooms_in(&self, member: &str) -> Result<Vec<String>> {
+        self.do_rooms_in(member)
+    }
+
+    fn ask_exits_due(&self, member: &str) -> Result<Vec<String>> {
+        self.do_ask_exits_due(member)
+    }
+
+    fn ask_room_members(&self, room: &str) -> Result<Vec<String>> {
+        self.do_ask_room_members(room)
+    }
+
+    fn ask_exits_of(&self, room: &str) -> Result<Vec<String>> {
+        self.do_ask_exits_of(room)
+    }
+
+    fn await_ask_exit(&self, room: &str, member: &str) -> Result<()> {
+        self.do_await_ask_exit(room, member)
+    }
+
+    fn leave_ask_room(&self, room: &str, member: &str, head: i64, now: i64) -> Result<()> {
+        self.do_leave_ask_room(room, member, head, now)
+    }
+
+    fn drop_ask_exit(&self, room: &str, member: &str) -> Result<()> {
+        self.do_drop_ask_exit(room, member)
+    }
+
+    fn rooms_with_seq(&self, seq: i64) -> Result<Vec<String>> {
+        self.do_rooms_with_seq(seq)
+    }
+
     fn rooms_of(&self, member: &str) -> Result<Vec<String>> {
         self.rows(
             "SELECT room FROM members WHERE name=?1 ORDER BY room",

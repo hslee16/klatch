@@ -294,6 +294,7 @@ impl<S: Store> Gateway<S> {
             Err(Error::Invalid(_)) => return stopped_by("sealed-text"),
             Err(e) => return Err(e),
         };
+        self.ask_exits_after_post(&q.to_room, (&text, None));
         Ok(Step::Done(RELEASED.into(), Some(posted.seq)))
     }
 

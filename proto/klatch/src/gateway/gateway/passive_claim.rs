@@ -36,7 +36,7 @@ impl<S: Store> Gateway<S> {
         };
         let member = who.member.as_str();
         let now = self.now();
-        let rooms = self.store.rooms_of(member)?;
+        let rooms = self.store.rooms_in(member)?;
         // an explicit claim of the member's own that covers the path is the claim: nothing is added beside it
         for room in &rooms {
             for c in self.store.claims(room, now)? {

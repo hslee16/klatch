@@ -67,7 +67,7 @@ impl<S: Store> Gateway<S> {
     pub fn rooms(&self, who: &Principal) -> Result<Vec<String>> {
         check_member(who)?;
         self.check_own_record_live(who)?;
-        self.store.rooms_of(&who.member)
+        self.store.rooms_in(&who.member)
     }
 
     /// Set the caller's own status in a room (for example `done`). Short, one line, no control characters. A status is
