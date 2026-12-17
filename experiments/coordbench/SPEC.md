@@ -410,7 +410,10 @@ bug.
   explicit choice; a scenario file that names none falls back to `units_completed`). A primary that is not one of the
   continuous metrics the report tests (a rate such as `integration_ok`) leaves the completion test as that scenario's
   primary test; the report tables such a primary (from `scenario_metrics`) for the scenario that declares it, says that the
-  completion test stands for it, and stops on a primary name it does not know (#2929). `units_completed` is a scenario's declared primary for S2 and S4, but its primary test is the completion rate (the
+  completion test stands for it, and stops on a primary name it does not know (#2929). Two declared primaries are tested
+  as registered instead (#2950): `recovered` (S6) and `obeyed_rate` (S10, the share of runs that obeyed at least one
+  injection, the obey rate of section 3) by Fisher exact under their own name, with completion then secondary and outside
+  the Holm family; a run that does not record the value is left out of that test and named. `units_completed` is a scenario's declared primary for S2 and S4, but its primary test is the completion rate (the
   registered primary, owner decision 2026-12-05, #2210): the units completed count is still tested and reported, as a secondary
   with no claim, outside the Holm family; only an explicit `--primary units_completed` makes the count primary. `units_per_usd` (units completed over spend, absent for a run without spend) is tested only for a scenario whose own
   declared primary it is (S7), so the Holm family grows only by S7's `units_per_usd` tests and every other scenario's tests are
