@@ -77,6 +77,28 @@ fn an_older_copy_of_the_store_is_refused_and_left_alone() {
     );
 }
 
+/// The limit SECURITY.md states (#2856): the number is kept at an open, not at the act, so a copy from before the
+/// last act, put back before the next open, is taken. If this starts failing, change SECURITY.md with it.
+#[test]
+fn an_older_copy_put_back_before_the_next_open_is_accepted() {
+    let d = crate::store::test_dir::TestDir::new("gen-before-open");
+    let db = d.join("klatch.db");
+    let old = d.join("older.db");
+    act(&db, &d);
+    drop(open_store_in(&db, &home(&d)).unwrap());
+    snapshot(&db, &old);
+    act(&db, &d);
+    assert_eq!(
+        outside_generation(&home(&d)),
+        Some(1),
+        "the act is not kept"
+    );
+    restore(&db, &old);
+    let s = open_store_in(&db, &home(&d)).unwrap();
+    assert_eq!(s.generation().unwrap(), 1, "the second act is gone");
+    assert_eq!(s.audit_log(10).unwrap().len(), 1);
+}
+
 #[test]
 fn an_older_copy_is_taken_on_purpose_and_brought_level() {
     let d = crate::store::test_dir::TestDir::new("gen-accept");
