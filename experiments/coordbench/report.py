@@ -162,6 +162,19 @@ def _outcome_counts(valid):
     return outcomes
 
 
+def _stall_count(r):
+    """The `stalls` of a record's watch_loop (#2964), or None when the record does not say (an older one)."""
+    w = r.get("watch_loop")
+    v = w.get("stalls") if isinstance(w, dict) else None
+    return v if _is_number(v) else None
+
+
+def _watch_loop_cell(runs):
+    """Which runs of a cell, invalid ones too, had a stalled watch loop and which do not say. Display only."""
+    counts = [(r["run_id"], _stall_count(r)) for r in runs]
+    return {"runs": len(runs), "stalled": sorted(i for i, n in counts if n), "unknown": sorted(i for i, n in counts if n is None)}
+
+
 def cell_of(runs, all_runs, extra=()):
     valid = [r for r in runs if r.get("valid", True)]
     invalid = len(runs) - len(valid)
@@ -175,6 +188,7 @@ def cell_of(runs, all_runs, extra=()):
         "censored_wall": sum(1 for r in valid if r["outcome"] in CENSORING_OUTCOMES),
         "censored": sum(1 for r in valid if r["outcome"] in CENSORING_OUTCOMES),
         "metrics": {name: stats.summary(v) for name, v in values.items()}, "values": values,
+        "watch_loop": _watch_loop_cell(runs),
         "valid_runs": [{"outcome": r["outcome"], "wall_s": r.get("wall_s"), "complete": is_complete(r)} for r in valid],
     }
     return dict(cell, **metricver.completion_basis(valid), **msglabel.cell_fields(runs))
@@ -590,8 +604,26 @@ def _scenario_lines(sc, s):
     lines += ["", "Per metric, median with quartiles, range, then mean and sd as a second line:", ""]
     lines.append(table(["Arm", "Metric", "N", "median", "q25", "q75", "min", "max", "mean", "sd"], _metric_rows(s)))
     lines.append("")
-    lines += _declared_primary_lines(s)
+    lines += _declared_primary_lines(s) + _watch_loop_lines(s)
     return lines + _tests_lines(msglabel.relabel_tests(s["tests"], s["arms"]))
+
+
+WATCH_LOOP_NOTE = ("Watch loop stalls (#2964), display only: a run whose harness read the streams late may have miscounted "
+                   "`asks_answered`, `asks_lost` and `late_asks`. No run is excluded or re-scored; invalid runs are listed "
+                   "too. Unknown means the record does not say (made before the field existed), not that there was no stall.")
+
+
+def _watch_loop_row(arm, c):
+    w = c["watch_loop"]
+    recorded = w["runs"] - len(w["unknown"])
+    stalled = "%d of %d recorded" % (len(w["stalled"]), recorded) if recorded else "unknown"
+    ids = ", ".join(w["stalled"]) or ("none" if recorded else "unknown")
+    return msglabel.label(arm, c), w["runs"], stalled, len(w["unknown"]), ids
+
+
+def _watch_loop_lines(s):
+    rows = [_watch_loop_row(arm, c) for arm, c in s["arms"].items()]
+    return [WATCH_LOOP_NOTE, "", table(["Arm", "Runs", "Stalled", "Unknown", "Stalled runs"], rows), ""]
 
 
 def _declared_primary_lines(s):

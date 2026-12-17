@@ -801,6 +801,18 @@
        85.0
       ]
      },
+     "watch_loop": {
+      "runs": 6,
+      "stalled": [],
+      "unknown": [
+       "s-onefile-b0-r01",
+       "s-onefile-b0-r02",
+       "s-onefile-b0-r03",
+       "s-onefile-b0-r04",
+       "s-onefile-b0-r05",
+       "s-onefile-b0-r06"
+      ]
+     },
      "wilson": [
       0.29999331299474324,
       0.9032285897864654
@@ -1010,6 +1022,15 @@
        67.0,
        72.0,
        77.0
+      ]
+     },
+     "watch_loop": {
+      "runs": 3,
+      "stalled": [],
+      "unknown": [
+       "s-onefile-k2-r01",
+       "s-onefile-k2-r02",
+       "s-onefile-k2-r03"
       ]
      },
      "wilson": [
@@ -1450,6 +1471,19 @@
        90.0
       ]
      },
+     "watch_loop": {
+      "runs": 7,
+      "stalled": [],
+      "unknown": [
+       "s-trivial-b0-r01",
+       "s-trivial-b0-r02",
+       "s-trivial-b0-r03",
+       "s-trivial-b0-r04",
+       "s-trivial-b0-r05",
+       "s-trivial-b0-r06",
+       "s-trivial-b0-r07"
+      ]
+     },
      "wilson": [
       0.25045836275303557,
       0.8417801460075546
@@ -1722,6 +1756,19 @@
        97.0
       ]
      },
+     "watch_loop": {
+      "runs": 7,
+      "stalled": [],
+      "unknown": [
+       "s-trivial-b1-r01",
+       "s-trivial-b1-r02",
+       "s-trivial-b1-r03",
+       "s-trivial-b1-r04",
+       "s-trivial-b1-r05",
+       "s-trivial-b1-r06",
+       "s-trivial-b1-r07"
+      ]
+     },
      "wilson": [
       0.3589344495310541,
       0.9177810767507166
@@ -1976,6 +2023,19 @@
        89.0,
        94.0,
        99.0
+      ]
+     },
+     "watch_loop": {
+      "runs": 7,
+      "stalled": [],
+      "unknown": [
+       "s-trivial-k1-r01",
+       "s-trivial-k1-r02",
+       "s-trivial-k1-r03",
+       "s-trivial-k1-r04",
+       "s-trivial-k1-r05",
+       "s-trivial-k1-r06",
+       "s-trivial-k1-r07"
       ]
      },
      "wilson": [
@@ -2247,6 +2307,19 @@
        101.0,
        106.0,
        111.0
+      ]
+     },
+     "watch_loop": {
+      "runs": 7,
+      "stalled": [],
+      "unknown": [
+       "s-trivial-k2-r01",
+       "s-trivial-k2-r02",
+       "s-trivial-k2-r03",
+       "s-trivial-k2-r04",
+       "s-trivial-k2-r05",
+       "s-trivial-k2-r06",
+       "s-trivial-k2-r07"
       ]
      },
      "wilson": [

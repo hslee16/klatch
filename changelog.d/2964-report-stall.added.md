@@ -1,0 +1,1 @@
+- coordbench: the report shows, per scenario and arm, which runs had a stalled watch loop and how many do not record it (unknown); display only, no score changes (#2964).
