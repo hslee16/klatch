@@ -235,12 +235,12 @@ fn a_keyless_worker_posts_claims_and_reads_through_the_gateway_and_never_opens_t
     );
 
     // a command the gateway client does not serve is refused, and does not fall back to the store
-    let find = w.worker(&bundle, true, &["find", "r", "ping"]);
-    assert!(!find.status.success());
+    let receipt = w.worker(&bundle, true, &["receipt", "r", "1"]);
+    assert!(!receipt.status.success());
     assert!(
-        said(&find).contains("not available through the gateway"),
+        said(&receipt).contains("not available through the gateway"),
         "{}",
-        said(&find)
+        said(&receipt)
     );
 
     // the worker's home holds the bundle and nothing else: no store, no key, no database file
@@ -548,6 +548,90 @@ fn a_keyless_worker_cleared_to_a_sealed_label_uses_it_through_the_gateway() {
         .unwrap();
     let after = w.worker(&bundle, true, &["history", "vault"]);
     assert!(!said(&after).contains("sealed words"), "{}", said(&after));
+}
+
+/// `find` (#2853, owner decision 2026-12-17) gives a keyless worker what `history` gives it and no more: not another
+/// pair's dm, not a sealed room above its clearance, nothing once revoked.
+#[test]
+fn a_keyless_worker_finds_only_what_it_may_read_until_it_is_revoked() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    w.keyless_bundle("w-0");
+    let db = klatch::member::db_path().unwrap();
+    klatch::member::custody::ensure_label_key(&db, "private").unwrap();
+    let admin = w.gateway();
+    admin.use_label_keys(
+        klatch::member::custody::label_ring(&db, &["private".to_string()]).unwrap(),
+    );
+    admin.admin_seal_label(&launcher(), "private").unwrap();
+    admin.admin_set_cap(&launcher(), "private").unwrap();
+    admin
+        .admin_set_room_label(&launcher(), "vault", "private")
+        .unwrap();
+    let cleared = w.keyless_bundle_at("w-1", "private");
+    let lower = w.keyless_bundle("w-2");
+    let second = w.keyless_bundle_at("w-3", "private");
+    let ok = |bundle: &Path, args: &[&str]| {
+        let out = w.worker(bundle, true, args);
+        assert!(out.status.success(), "{args:?}: {}", said(&out));
+        said(&out)
+    };
+
+    // ask as one member, answer as another, at the seq the ask was given
+    let answered = |asker: &Path, answerer: &Path, room: &str, question: &str, answer: &str| {
+        let asked = ok(asker, &["ask", room, question]);
+        let seq = asked.split('#').nth(1).unwrap().split(' ').next().unwrap();
+        ok(answerer, &["answer", room, seq, answer]);
+    };
+    answered(
+        &cleared,
+        &second,
+        "vault",
+        "which sealed widget",
+        "sealed-answer",
+    );
+    answered(&cleared, &lower, "r", "which open widget", "open-answer");
+    let (mut a, mut b) = (w.peer("a"), w.peer("b"));
+    a.post(klatch::client::PostRequest::new("meet", "hi"))
+        .unwrap();
+    b.post(klatch::client::PostRequest::new("meet", "hi"))
+        .unwrap();
+    let (dm, asked, _) = a.dm("b", "seeking: which dm widget", None).unwrap();
+    let reply = format!("answer to #{asked}: dm-answer");
+    b.post(klatch::client::PostRequest::new(&dm, &reply))
+        .unwrap();
+
+    let found = ok(&cleared, &["find", "vault", "which", "sealed", "widget"]);
+    assert!(found.contains("=> sealed-answer"), "{found}");
+    assert!(found.contains("data from other agents"), "{found}");
+    assert!(ok(&lower, &["find", "r", "open widget"]).contains("=> open-answer"));
+    for (bundle, room, text) in [
+        (&lower, "vault", "sealed widget"),
+        (&lower, &*dm, "dm widget"),
+        (&cleared, &*dm, "dm widget"),
+    ] {
+        let found = w.worker(bundle, true, &["find", room, text]);
+        let history = w.worker(bundle, true, &["history", room]);
+        assert!(!found.status.success(), "{room}: {}", said(&found));
+        assert!(!history.status.success(), "{room}: {}", said(&history));
+        assert!(!said(&found).contains("-answer"), "{}", said(&found));
+    }
+
+    w.gateway()
+        .admin_set_clearance(&launcher(), "w-1", "public")
+        .unwrap();
+    let after = w.worker(&cleared, true, &["find", "vault", "sealed widget"]);
+    assert!(!said(&after).contains("sealed-answer"), "{}", said(&after));
+    w.gateway()
+        .admin_revoke_credential(&launcher(), "w-2")
+        .unwrap();
+    let revoked = w.worker(&lower, true, &["find", "r", "open widget"]);
+    assert!(!revoked.status.success(), "{}", said(&revoked));
+    assert!(
+        !said(&revoked).contains("open-answer"),
+        "{}",
+        said(&revoked)
+    );
 }
 
 /// `klatch hook ARGS` as the worker, with `input` on standard input.

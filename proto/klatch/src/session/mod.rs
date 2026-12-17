@@ -5,6 +5,7 @@ pub mod acp;
 pub(crate) mod acp_reader;
 mod backend;
 pub(crate) mod cancellable;
+mod find_method;
 mod fixed;
 mod frames;
 mod guarded;

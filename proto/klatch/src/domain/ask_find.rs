@@ -12,8 +12,8 @@
 
 use crate::domain::asks::after;
 use crate::domain::{
-    ASK_PREFIX, CloseOutcome, Message, answer_target, is_ask, is_question, latest_close,
-    parse_question, reopen_target,
+    ASK_PREFIX, CloseOutcome, Message, answer_target, body_flat, is_ask, is_question, latest_close,
+    parse_question, refs_mark, reopen_target,
 };
 use std::collections::BTreeSet;
 
@@ -84,6 +84,27 @@ pub fn find_answered(messages: &[Message], query: &str) -> Vec<AnsweredAsk> {
     }
     out.sort_by_key(|a| std::cmp::Reverse(a.seq));
     out
+}
+
+/// The line `klatch find` prints for one match: member text flattened and escaped, so it cannot pose as another line.
+pub fn answered_line(a: &AnsweredAsk) -> String {
+    let closed = a
+        .closed
+        .filter(|c| *c != CloseOutcome::Unspecified)
+        .map_or(String::new(), |c| format!(" ({})", c.word()));
+    let kind = if a.question { " question" } else { "" };
+    format!(
+        "#{}{kind} {} [{}] answered by {} (#{}){}: {}{} => {}",
+        a.seq,
+        a.sender,
+        a.why,
+        a.answer_by,
+        a.answer_seq,
+        closed,
+        body_flat(&a.text),
+        refs_mark(&a.refs),
+        body_flat(&a.answer)
+    )
 }
 
 fn fold(s: &str) -> String {

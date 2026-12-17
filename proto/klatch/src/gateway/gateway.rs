@@ -45,6 +45,8 @@ pub use lease::{
 mod grantor;
 mod history;
 pub use history::{History, HistoryRange};
+mod find;
+pub use find::{Found, find_window};
 mod facilitator;
 mod forwarded_note;
 mod harness_shown;

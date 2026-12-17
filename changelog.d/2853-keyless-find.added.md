@@ -1,0 +1,1 @@
+- A keyless (`KLATCH_SOCKET`) worker can run `klatch find`, through a new `find` wire method that reads only what `history` shows that member; matches, text and output are size bounded (#2853).

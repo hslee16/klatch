@@ -568,6 +568,10 @@ pub(crate) fn handle<S: Store>(
     match call.method.clone().as_str() {
         "post" | "dm" | "read" | "wait_seen" | "history" | "asks" | "questions" | "board"
         | "receipt" | "scrub_check" => handle_talk(g, who, call),
+        "find" => call.run(
+            |p| crate::session::find_method::find(g, who, &p),
+            |v: Value| v,
+        ),
         "join"
         | "my_rooms"
         | "my_crossings"
