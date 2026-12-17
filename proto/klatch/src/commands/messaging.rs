@@ -75,7 +75,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             "{}",
             klatch::domain::render_receipts(&t.receipt(&room, seq)?, ctx.now)
         ),
-        MessagingCmd::Who { room, all } => who(t, room.as_deref(), ctx.now, all)?,
+        MessagingCmd::Who { room, all, probe } => who(t, room.as_deref(), ctx.now, (all, probe))?,
         MessagingCmd::Status { room, status } => {
             t.set_status(&room, &text_words(&status)?)?;
             println!("status set");
@@ -529,9 +529,20 @@ pub(super) fn history(
 }
 
 /// `who ROOM`, or with no room the members of every room the caller has joined, each under its name (#227).
-pub(super) fn who(t: &dyn Transport, room: Option<&str>, now: i64, all: bool) -> Result<()> {
+pub(super) fn who(
+    t: &dyn Transport,
+    room: Option<&str>,
+    now: i64,
+    (all, probe): (bool, bool),
+) -> Result<()> {
     for_rooms(t, room.map(String::from), |room| {
-        print!("{}", render_who(&t.who(room)?, now, all));
+        let members = t.who(room)?;
+        let exited = if probe {
+            t.exited_members(room)?
+        } else {
+            Vec::new()
+        };
+        print!("{}", render_who_probed(&members, now, all, &exited));
         Ok(())
     })
 }

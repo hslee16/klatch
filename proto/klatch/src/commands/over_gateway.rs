@@ -166,7 +166,12 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
         },
         MessagingCmd::Read { room, peek, count } => Call::Read { room, peek, count },
         MessagingCmd::History { room, last, since } => Call::History { room, last, since },
-        MessagingCmd::Who { room, all } => Call::Who { room, all },
+        // the process table of the gateway's machine says nothing here: `--probe` falls through as unsupported
+        MessagingCmd::Who {
+            room,
+            all,
+            probe: false,
+        } => Call::Who { room, all },
         _ => return Err(unsupported(&command_name())),
     })
 }

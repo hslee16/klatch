@@ -29,6 +29,8 @@ pub trait Members {
     /// Whether the process behind a room member's session has exited, by the liveness probe (#790). False for
     /// anything the probe cannot say, so unknown counts as alive.
     fn process_exited(&self, room: &str, member: &str) -> Result<bool>;
+    /// The members of a room whose session's process has exited, by the same probe (`who --probe`, #3010).
+    fn exited_members(&self, room: &str) -> Result<Vec<String>>;
     /// Of these asks of a room, those the caller was not told before that their asker's process exited (#2379).
     fn first_exit_notices(&self, room: &str, asks: &[i64]) -> Result<Vec<i64>>;
 }
@@ -61,6 +63,9 @@ impl<S: Store, G: Deref<Target = Gateway<S>>> Members for Direct<S, G> {
     fn process_exited(&self, room: &str, member: &str) -> Result<bool> {
         self.gateway.process_exited(&self.principal, room, member)
     }
+    fn exited_members(&self, room: &str) -> Result<Vec<String>> {
+        self.gateway.exited_members(&self.principal, room)
+    }
     fn first_exit_notices(&self, room: &str, asks: &[i64]) -> Result<Vec<i64>> {
         self.gateway.first_exit_notices(&self.principal, room, asks)
     }
@@ -77,6 +82,7 @@ impl Members for SharedTransport {
         set_status(room: &str, status: &str) -> Result<()>;
         rooms() -> Result<Vec<String>>;
         process_exited(room: &str, member: &str) -> Result<bool>;
+        exited_members(room: &str) -> Result<Vec<String>>;
         first_exit_notices(room: &str, asks: &[i64]) -> Result<Vec<i64>>;
     }
 }

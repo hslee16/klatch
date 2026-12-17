@@ -96,3 +96,25 @@ fn only_a_member_of_the_room_is_answered_about() {
     g.join(&carol, "other").unwrap();
     assert!(!g.process_exited(&carol, "other", "alice").unwrap());
 }
+
+#[test]
+fn the_exited_members_of_a_room_are_those_with_a_session_the_probe_finds_gone() {
+    let (g, fake) = setup();
+    *fake.0.borrow_mut() = says(Verdict::Gone);
+    // bob has no session record, so he is never probed
+    assert_eq!(g.exited_members(&bob(), "r").unwrap(), ["alice"]);
+    for seen in [says(Verdict::Working), says(Verdict::Unknown), None] {
+        *fake.0.borrow_mut() = seen;
+        assert!(g.exited_members(&bob(), "r").unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_gateway_with_no_lease_source_has_no_exited_members() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    g.store_for_tests()
+        .note_session("sess-a", "alice", 0)
+        .unwrap();
+    assert!(g.exited_members(&alice(), "r").unwrap().is_empty());
+}

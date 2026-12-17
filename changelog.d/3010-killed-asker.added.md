@@ -1,0 +1,1 @@
+- `klatch who --probe` marks a member `process: exited` when its session's process is gone, and `proto/scripts/ask-supervisor` starts no helper for such an asker (#3010), so a session killed without its SessionEnd hook no longer gets a paid helper. An idle or parked asker is not skipped; what the probe cannot tell counts as alive.

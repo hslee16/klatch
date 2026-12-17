@@ -185,6 +185,29 @@ impl<S: Store> Gateway<S> {
         Ok(seen.is_some_and(|o| o.verdict == Verdict::Gone))
     }
 
+    /// The members of `room` whose process has exited, as `process_exited` judges each one, from one read of the
+    /// process table (`who --probe`, #3010). Same access as `who`; it changes nothing and moves no lease.
+    pub fn exited_members(&self, who: &Principal, room: &str) -> Result<Vec<String>> {
+        self.admit(who, room, Operation::Who { room: room.into() })?;
+        let Some(source) = &self.leases else {
+            return Ok(Vec::new());
+        };
+        let mut holders: Vec<(String, String)> = Vec::new();
+        for m in self.store.members(room)? {
+            if let Some(session) = self.store.session_of_member(&m.name)? {
+                holders.push((m.name, session));
+            }
+        }
+        let now_ms = u64::try_from(self.now()).unwrap_or(0) * 1000;
+        let seen = source.observe_all(&holders, now_ms);
+        Ok(holders
+            .into_iter()
+            .zip(seen)
+            .filter(|(_, o)| o.is_some_and(|o| o.verdict == Verdict::Gone))
+            .map(|((member, _), _)| member)
+            .collect())
+    }
+
     /// Of the asks `asks` of `room`, those the caller has not been told before that the asker's process exited
     /// (#2379, the memory behind `klatch wait` ending early once); remembers what it returns. It writes only the
     /// caller's own record and asks what a wait asks of the room. A librarian leaves no trace, so none is news to it.
