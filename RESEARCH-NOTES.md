@@ -1552,7 +1552,7 @@ Method: the same `codex app-server` `hooks/list` call as 49.7, in a temp `HOME` 
 
 - **Listed, verified.** Codex 0.147.0 lists exactly the three hooks klatch writes (`session_start:0:0`, `user_prompt_submit:0:0`, `post_tool_use:0:0`), `source` `user`, `trustStatus` `untrusted`, with no warning and no error. So the file shape (the Claude settings shape, `"hooks": {Event: [{"hooks": [{"type": "command", "command": ...}]}]}`) and the command `<bin> --codex hook --event <Event>` are accepted as written; no `timeout` or `async` field is needed.
 - **Not installed on purpose.** The wake hook (Codex skips async hooks), the claim hook (PreToolUse) and SessionEnd (no run of either was seen in Codex, so klatch does not claim them).
-- **Needs a human and a login, not verified.** Trusting the hooks in `/hooks`, and whether `codex exec` runs them once trusted (needs a Codex login for a model turn). klatch never writes the trust record.
+- **Needs a human and a login, not verified.** Trusting the hooks in `/hooks`, and whether `codex exec` runs them once trusted (needs a Codex login for a model turn). klatch never writes the trust record. (Later, 2026-12-06, #883: a person trusted the hooks and observed that `codex exec` runs them, Codex 0.147.0 for the first `exec` and 0.174.0 after; DESIGN item 110.)
 
 ### 49.9 Where Codex keys trust for a project `.codex/hooks.json` hook (2026-11-24, Codex 0.147.0, macOS, ticket #590)
 
