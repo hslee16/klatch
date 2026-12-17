@@ -379,6 +379,32 @@ printf '0 tracked, 0 need a step, 0 done\n' > "$fake/ledger.txt"
 FAKE_LEDGER_RC=1 runsweep
 if [ "$rc" -ne 0 ] && grep -q "pass incomplete" "$fake/out" && ! grep -q "nothing needs a step" "$fake/out"; then ok "a ledger that failed makes the pass incomplete even when it listed nothing"; else bad "ledger failed rc=$rc: $(cat "$fake/out")"; fi
 
+# --- the lock does not rest on the exit status of mkdir (#3018): uutils mkdir 0.10 (Ubuntu 26.04) also succeeds when the
+# directory appears while it runs; the shim does that every time
+newenv
+mkdir -p "$fake/shim" "$work/tmp$n/pr-sweep.lock"
+printf '#!/bin/sh\nexec /bin/mkdir -p "$@"\n' > "$fake/shim/mkdir"; chmod +x "$fake/shim/mkdir"
+/bin/sleep 30 & holder=$!
+echo "$holder" > "$work/tmp$n/pr-sweep.lock/pid"
+printf '#13   ready                feat-13            #706      merge\n' > "$fake/ledger.txt"
+PATH="$fake/shim:$PATH" runsweep
+if [ "$rc" -eq 0 ] && grep -q "another sweep is running" "$fake/out" && [ ! -s "$log" ] && [ "$(cat "$work/tmp$n/pr-sweep.lock/pid" 2> /dev/null)" = "$holder" ]; then ok "a mkdir that succeeds on a held lock gives no second sweep"; else bad "permissive mkdir rc=$rc: $(cat "$fake/out") $(cat "$log")"; fi
+kill -9 "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
+
+# two sweeps and one stale lock (#3018): a second sweep starts while the first is about to remove the stale lock; only one runs
+newenv
+mkdir -p "$fake/shim" "$work/tmp$n/pr-sweep.lock"
+sh -c 'exit 0' & dead=$!; wait "$dead"; echo "$dead" > "$work/tmp$n/pr-sweep.lock/pid"
+cat > "$fake/shim/rm" <<SH
+#!/bin/sh
+case "\$*" in "-rf $work/tmp$n/pr-sweep.lock") if [ ! -e "$fake/paused" ]; then : > "$fake/paused"; "$sweep" > "$fake/second.out" 2>&1; fi ;; esac
+exec /bin/rm "\$@"
+SH
+chmod +x "$fake/shim/rm"
+printf '#13   ready                feat-13            #706      merge\n' > "$fake/ledger.txt"
+PATH="$fake/shim:$PATH" runsweep
+if [ -e "$fake/paused" ] && grep -q "nothing done" "$fake/second.out" && [ "$(calls 'pr merge')" -eq 1 ]; then ok "two sweeps on one stale lock: exactly one runs"; else bad "stale sweep race rc=$rc: first: $(cat "$fake/out") second: $(cat "$fake/second.out") $(cat "$log")"; fi
+
 # --- a lock held for over 30 minutes by a live process is reported as stuck, and exits non-zero (#754)
 newenv; ready13
 mkdir -p "$work/tmp$n/pr-sweep.lock"

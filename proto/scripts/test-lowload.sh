@@ -132,6 +132,26 @@ rm -rf "$work/lock.d"; mkdir "$work/lock.d"
 if KLATCH_HEAVY_WAIT_SECS=1 KLATCH_HEAVY_POLL_SECS=0.2 sub 'lowload_lock_acquire x' > /dev/null 2>&1; then bad "a lock directory that was just made was taken over"; else ok "a lock directory that was just made, with no pid file yet, counts as held"; fi
 rm -rf "$work/lock.d"
 
+# two waiters and one stale lock (#3018): B is stopped after it judged the lock stale, A comes in, B goes on. One of them
+# gets the lock, never both. B is stopped by wrapping the staleness judgement, so the interleaving does not depend on timing.
+stale_lock() { rm -rf "$work/lock.d"; mkdir "$work/lock.d"; sh -c 'exit 0' & dead=$!; wait "$dead"; printf '%s\n' "$dead" > "$work/lock.d/pid"; }
+# shellcheck disable=SC2016
+pause_after_judging='eval "judge() $(declare -f lowload_lock_stale | sed 1d)"
+  lowload_lock_stale() { judge "$@" || return 1; [ -e "$W/paused" ] && return 0; : > "$W/paused"; eval "$ON_PAUSE"; }'
+stale_lock; rm -f "$work/paused" "$work/a.rc"
+# shellcheck disable=SC2016
+on_pause='KLATCH_HEAVY_WAIT_SECS=1 bash -c "source \"$LIB\"; lowload_lock_acquire A" > "$W/a.out" 2>&1; echo $? > "$W/a.rc"'
+W="$work" LIB="$lib" ON_PAUSE="$on_pause" KLATCH_HEAVY_WAIT_SECS=1 KLATCH_HEAVY_POLL_SECS=0.2 sub "$pause_after_judging"'
+lowload_lock_acquire B' > "$work/b.out" 2>&1; b_rc=$?
+a_rc="$(cat "$work/a.rc" 2> /dev/null || echo none)"
+if { [ "$a_rc" = 0 ] && [ "$b_rc" -ne 0 ]; } || { [ "$a_rc" = 1 ] && [ "$b_rc" -eq 0 ]; }; then ok "two waiters on one stale lock: exactly one takes it over (#3018)"; else bad "stale takeover race: a=$a_rc b=$b_rc A: $(cat "$work/a.out") B: $(cat "$work/b.out")"; fi
+# a taker killed in the middle of a takeover leaves nothing that blocks the next one
+stale_lock; rm -f "$work/paused"
+W="$work" ON_PAUSE='sh -c "kill -9 \$PPID"' KLATCH_HEAVY_WAIT_SECS=1 sub "$pause_after_judging"'
+lowload_lock_acquire killed' > /dev/null 2>&1
+if [ -e "$work/paused" ] && KLATCH_HEAVY_WAIT_SECS=5 KLATCH_HEAVY_POLL_SECS=0.2 sub 'lowload_lock_acquire after' > /dev/null 2>&1; then ok "a taker killed during a takeover does not block the next one"; else bad "takeover blocked after a killed taker"; fi
+rm -rf "$work/lock.d"
+
 # the trap releases the lock on normal exit, on SIGTERM and on SIGHUP
 # (SIGINT is not tested by signal: a background job starts with SIGINT ignored; the trap is the same one)
 for how in exit TERM HUP; do

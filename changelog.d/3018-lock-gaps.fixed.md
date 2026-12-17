@@ -1,0 +1,1 @@
+- Two heavy-run lock waiters, or two sweeps, can no longer both take over one stale lock, and the sweep and gh-watch supervisor locks no longer trust the exit status of `mkdir`, which uutils on Ubuntu 26.04 reports as success to two callers (#3018).
