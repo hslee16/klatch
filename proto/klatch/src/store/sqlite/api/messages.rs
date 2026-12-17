@@ -1,12 +1,76 @@
 //! The SQLite side of the `MessageStore` area.
 
 use super::super::messaging::View;
-use super::super::schema::POSTS_SINCE_SQL;
+use super::super::schema::{POSTS_SINCE_SQL, WORD_HEAD};
 use super::super::{MESSAGE_COLUMNS, SqliteStore, be};
 use crate::domain::{Message, Posted, Result};
+use crate::keys::TEXT_PREFIX;
 use crate::store::{MessageStore, Shown};
 use crate::store::{NewMessage, Seat, Seq};
 use rusqlite::params;
+
+impl SqliteStore {
+    /// The statement and parameters `words` runs for `room`: the rows whose stored body starts with a prefix, plus every
+    /// row of a label in `held`.
+    pub(in crate::store::sqlite) fn words_sql<'a>(
+        &self,
+        room: &'a str,
+        prefixes: &[&'a str],
+        held: &'a [String],
+    ) -> (String, Vec<&'a str>) {
+        // substr compares exactly (LIKE ignores case and reads % and _ as wildcards)
+        let tests = (0..prefixes.len())
+            .map(|i| format!("substr(body,1,{})=?{}", prefixes[i].chars().count(), i + 2))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        // A sealed body is ciphertext on disk, so the SQL match cannot see a word in it (#2124). The rows of the labels
+        // this principal holds a key for are read as well and matched after opening; a reader without the key gets no
+        // row of that label, so nothing about a sealed message reaches it and the scan costs nothing for it.
+        let first_label = prefixes.len() + 2;
+        let sealed = if held.is_empty() {
+            String::new()
+        } else {
+            let marks = (0..held.len())
+                .map(|i| format!("?{}", first_label + i))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(" OR label IN ({marks})")
+        };
+        let mut args: Vec<&str> = vec![room];
+        args.extend(prefixes);
+        args.extend(held.iter().map(String::as_str));
+        // The rows to test are those the index on the leading characters names: the heads of the words and, for a
+        // key holder, of a sealed body. A word shorter than the head cannot use it and reads the whole room.
+        let head = if prefixes.iter().all(|p| p.chars().count() >= WORD_HEAD) {
+            let sealed_mark = (!held.is_empty()).then_some(TEXT_PREFIX);
+            let mut heads: Vec<&str> = prefixes
+                .iter()
+                .copied()
+                .chain(sealed_mark)
+                .map(|p| {
+                    let end = p.char_indices().nth(WORD_HEAD).map_or(p.len(), |(i, _)| i);
+                    &p[..end]
+                })
+                .collect();
+            heads.sort_unstable();
+            heads.dedup();
+            let first = args.len() + 1;
+            let marks = (0..heads.len())
+                .map(|i| format!("?{}", first + i))
+                .collect::<Vec<_>>()
+                .join(",");
+            args.extend(heads);
+            format!(" AND substr(body,1,{WORD_HEAD}) IN ({marks})")
+        } else {
+            String::new()
+        };
+        // `+seq`: otherwise the planner reads the whole room through `messages_room_seq` to skip the sort
+        let sql = format!(
+            "SELECT {MESSAGE_COLUMNS} FROM messages WHERE room=?1{head} AND ({tests}{sealed}) ORDER BY +seq"
+        );
+        (sql, args)
+    }
+}
 
 impl MessageStore for SqliteStore {
     fn join(&self, room: &str, member: &str, now: i64) -> Result<()> {
@@ -89,32 +153,8 @@ impl MessageStore for SqliteStore {
         if prefixes.is_empty() {
             return Ok(Vec::new());
         }
-        // substr compares exactly (LIKE ignores case and reads % and _ as wildcards), and the room's index narrows
-        // the scan to one room
-        let tests = (0..prefixes.len())
-            .map(|i| format!("substr(body,1,{})=?{}", prefixes[i].chars().count(), i + 2))
-            .collect::<Vec<_>>()
-            .join(" OR ");
-        // A sealed body is ciphertext on disk, so the SQL match cannot see a word in it (#2124). The rows of the labels
-        // this principal holds a key for are read as well and matched after opening; a reader without the key gets no
-        // row of that label, so nothing about a sealed message reaches it and the scan costs nothing for it.
         let held = self.held_labels();
-        let first_label = prefixes.len() + 2;
-        let sealed = if held.is_empty() {
-            String::new()
-        } else {
-            let marks = (0..held.len())
-                .map(|i| format!("?{}", first_label + i))
-                .collect::<Vec<_>>()
-                .join(",");
-            format!(" OR label IN ({marks})")
-        };
-        let sql = format!(
-            "SELECT {MESSAGE_COLUMNS} FROM messages WHERE room=?1 AND ({tests}{sealed}) ORDER BY seq"
-        );
-        let mut args: Vec<&str> = vec![room];
-        args.extend(prefixes);
-        args.extend(held.iter().map(String::as_str));
+        let (sql, args) = self.words_sql(room, prefixes, &held);
         let found = self.rows(&sql, rusqlite::params_from_iter(args), |r| {
             self.open_word(r)
         })?;

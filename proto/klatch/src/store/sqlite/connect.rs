@@ -428,6 +428,10 @@ impl SqliteStore {
                 return Err(e);
             }
         }
+        // Outside the transaction and best effort: without the index every query answers the same, only slower, so
+        // a store that cannot take it now (another writer, a full disk) still opens and the next open tries again.
+        // When the index exists this reads the schema and writes nothing.
+        let _ = conn.execute_batch(schema::WORD_INDEX_SQL);
         Ok(Self {
             conn,
             labels: std::cell::RefCell::default(),

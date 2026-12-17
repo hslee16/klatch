@@ -69,6 +69,14 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE TABLE delivery_attempts(room TEXT NOT NULL, seq INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, outcome TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,seq,recipient,attempt));
  CREATE TABLE store_generation(id INTEGER PRIMARY KEY CHECK(id=1), gen INTEGER NOT NULL);";
 
+/// The index that lets `words` find a room's protocol messages without reading its chatter (#2973): the leading
+/// `WORD_HEAD` characters of each body. It is not a migration step and the schema version does not count it, so a
+/// klatch that does not know it still opens the store, and SQLite keeps it up to date on that klatch's writes.
+pub(super) const WORD_INDEX_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS messages_room_head ON messages(room, substr(body,1,3))";
+/// The characters of a body that the index holds. The statement must name the same expression to use it.
+pub(super) const WORD_HEAD: usize = 3;
+
 pub(super) fn user_version(conn: &Connection) -> Result<i64> {
     conn.query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(be)

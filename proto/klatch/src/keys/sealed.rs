@@ -70,7 +70,7 @@ pub fn protect(key: &Key, context: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, g
     Ok(out)
 }
 
-const TEXT_PREFIX: &str = "klatch-sealed:1:";
+pub(crate) const TEXT_PREFIX: &str = "klatch-sealed:1:";
 
 /// `protect` for text that must be stored as text: the value as `klatch-sealed:1:<base64url>`.
 pub fn protect_text(
