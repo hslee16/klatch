@@ -1,0 +1,2 @@
+- The nightly gate workflow also runs `proto/scripts/test-scripts.sh`, the gate's own tests, which nothing ran before; a failure reports to the same tracking issue as a failed gate (#2963).
+- A thread cap case in `test-scripts.sh` no longer fails on a quiet machine, where the cap is lifted (#2963).
