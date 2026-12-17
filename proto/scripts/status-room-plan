@@ -196,12 +196,12 @@ fi
 cat <<EOF
 
 # 3. Issue gh-watch (a service). Same clearance. A receiver that sits quiet for a day must not lapse, so the idle
-#    timeout is 86400 s (each post renews it); the hard life is 7 days, so rotate weekly (step 8).
+#    timeout is 86400 s (each post renews it); the hard life is 30 days, then a person rotates it (step 8).
 EOF
 if [ "$have_g" = 1 ]; then
   echo "# already issued: $sh_gb exists (mode 600). Skip. To replace it, rotate (step 8)."
 else
-  echo "KLATCH_HOME=$sh_home $k worker issue $sh_gh --clearance public --ttl 86400 --max-life 604800 --member-kind service --parent human --out $sh_gb"
+  echo "KLATCH_HOME=$sh_home $k worker issue $sh_gh --clearance public --ttl 86400 --max-life 2592000 --member-kind service --parent human --out $sh_gb"
 fi
 cat <<EOF
 
@@ -215,8 +215,9 @@ env -u KLATCH_NAME -u KLATCH_DISCOVER KLATCH_HOME=$sh_home KLATCH_IDENTITY_FILE=
 
 # 6. The gh-watch receiver, posting as the VERIFIED member (the bundle PATH goes in the plist, never its contents; PR #2183).
 #    The durable receiver prints its plists; you save them under ~/Library/LaunchAgents and run the printed commands.
+#    The coordinator's path is there only so gh-watch status can say when its credential ends; nothing posts with it.
 #    If a receiver started by 'gh-watch ensure' (nohup) is running, stop it first, or the job cannot bind its port:
-$(printf '%q' "$here/gh-watch") install-launchd --klatch-bin $k --klatch-home $sh_home --identity-file $sh_gb --room $sh_room
+$(printf '%q' "$here/gh-watch") install-launchd --klatch-bin $k --klatch-home $sh_home --identity-file $sh_gb --coordinator-identity-file $sh_cb --room $sh_room
 
 # 7. Verify. The member's evidence level must read "credentialed" in the isolated store.
 #    gh-watch shows up in who after its first post; to see it now, post one fixed line as the member yourself:

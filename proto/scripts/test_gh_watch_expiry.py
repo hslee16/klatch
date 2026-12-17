@@ -164,5 +164,117 @@ class StatusShowsTheEnd(ExpiryBase):
         self.assertIn("ended, issue a new bundle", self.credential_lines(self.status())[0])
 
 
+COORD_STATE = "coordinator-credential-state.json"
+
+
+class CoordinatorBase(ExpiryBase):
+    def setUp(self):
+        super().setUp()
+        self.coord = os.path.join(self.t, "keys", "coordinator.bundle")
+        self.write_bundle(self.coord)
+
+    def per_member_fake(self):
+        """gh-watch's credential ends at 1900000000, the coordinator's at 1800000000."""
+        return self.answering_fake('case "$KLATCH_IDENTITY_FILE" in *coordinator.bundle) echo 1800000000 ;; '
+                                   '*) echo 1900000000 ;; esac')
+
+    def coord_path(self):
+        return os.path.join(self.h.out, COORD_STATE)
+
+    def coord_state(self):
+        with open(self.coord_path()) as f:
+            return json.load(f)
+
+    def seed_coord(self, data):
+        os.makedirs(self.h.out, exist_ok=True)
+        with open(self.coord_path(), "w") as f:
+            json.dump(data, f)
+
+
+class ReceiverRecordsTheCoordinatorEnd(CoordinatorBase):
+    def start_coord(self, *extra, **kwargs):
+        return self.h.start("--klatch-bin", self.per_member_fake(), "--room", "status", "--no-claim", *extra, **kwargs)
+
+    def test_each_end_is_asked_for_with_its_own_bundle_and_recorded_apart(self):
+        self.start_coord("--identity-file", self.ident, "--coordinator-identity-file", self.coord)
+        self.wait_for(lambda: os.path.exists(self.state_path()) and os.path.exists(self.coord_path()), "both states")
+        self.assertEqual((self.state()["ends"], self.coord_state()["ends"]), (1900000000, 1800000000))
+        self.assertEqual(os.stat(self.coord_path()).st_mode & 0o777, 0o600)
+        self.assertEqual(sorted(self.asked()), sorted(["credential-end --warn-from IDENT=%s" % p
+                                                       for p in (self.ident, self.coord)]))
+
+    def test_the_coordinator_bundle_is_never_used_to_post(self):
+        _, port = self.start_coord("--identity-file", self.ident, "--coordinator-identity-file", self.coord)
+        self.h.post(port, "pull_request", identity_tests.pr(), delivery="c1")
+        self.wait_for(lambda: self.recorded() and os.path.exists(self.coord_path()), "the post and the state")
+        self.assertEqual([line for line in self.asked() if self.coord in line],
+                         ["credential-end --warn-from IDENT=%s" % self.coord])
+
+    def test_the_path_can_come_in_the_environment_and_a_typed_name_receiver_asks_too(self):
+        self.start_coord("--as-member", "gh-watch", env={"GH_WATCH_COORDINATOR_IDENTITY_FILE": self.coord})
+        self.wait_for(lambda: os.path.exists(self.coord_path()), "the coordinator state")
+        self.assertEqual(self.asked(), ["credential-end --warn-from IDENT=%s" % self.coord])
+
+    def test_an_unusable_bundle_drops_the_old_end_says_so_once_and_the_receiver_runs(self):
+        self.seed_coord({"ends": 5, "read": 1})
+        os.unlink(self.coord)
+        p, _ = self.start_coord("--identity-file", self.ident, "--coordinator-identity-file", self.coord)
+        self.wait_for(lambda: os.path.exists(self.state_path()), "the gh-watch state")
+        self.wait_for(lambda: "coordinator identity file refused" in self.log_text(), "the ALERT")
+        self.assertFalse(os.path.exists(self.coord_path()))
+        self.assertEqual(self.log_text().count("coordinator identity file refused"), 1)
+        self.assertNotIn(self.coord, self.log_text())
+        self.assertIsNone(p.poll())
+
+    def test_without_the_option_an_old_coordinator_file_goes(self):
+        self.seed_coord({"ends": 5, "read": 1})
+        self.start_coord("--identity-file", self.ident)
+        self.wait_for(lambda: not os.path.exists(self.coord_path()), "the old file to go")
+
+    def test_the_option_needs_a_klatch_binary(self):
+        self.assertIn("--klatch-bin", self.refused("--coordinator-identity-file", self.coord))
+
+
+class StatusShowsTheCoordinatorEnd(CoordinatorBase):
+    def test_it_has_its_own_line(self):
+        now = time.time()
+        self.seed({"ends": now + 20 * 86400 + 150, "warn_from": now + 17 * 86400, "read": now})
+        self.seed_coord({"ends": now + 5 * 3600 + 150, "warn_from": now - 1, "read": now})
+        lines = self.credential_lines(self.status())
+        self.assertEqual(len(lines), 2, lines)
+        self.assertRegex(lines[0], r"^gh-watch credential: ends in 20d 0h \(")
+        self.assertRegex(lines[1], r"^coordinator credential: ends in 5h 2m, issue a new bundle ")
+
+    def test_it_shows_alone(self):
+        self.seed_coord({"ends": time.time() - 10, "read": time.time()})
+        r = self.status()
+        self.assertEqual(len(self.credential_lines(r)), 1, r.stdout)
+        self.assertTrue(self.credential_lines(r)[0].startswith("coordinator credential: ended"), r.stdout)
+
+
+class UnitsCarryTheCoordinatorPath(CoordinatorBase):
+    def install(self, *extra):
+        env = {"PATH": "/usr/bin:/bin", "HOME": self.t, "TMPDIR": self.t}
+        return subprocess.run([LAUNCHER, "install-launchd", "--out-dir", self.h.out, *extra], env=env,
+                              capture_output=True, text=True, timeout=30)
+
+    def base(self):
+        return ["--klatch-bin", self.fake(), "--klatch-home", os.path.join(self.t, "status"), "--room", "status",
+                "--identity-file", self.ident]
+
+    def test_plist_and_unit_carry_the_path_in_the_receiver_environment(self):
+        for extra in ((), ("--systemd",)):
+            r = self.install(*extra, *self.base(), "--coordinator-identity-file", self.coord)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.count(self.coord), 1, r.stdout)
+            self.assertIn("GH_WATCH_COORDINATOR_IDENTITY_FILE", r.stdout)
+
+    def test_a_bad_path_or_no_klatch_binary_is_refused(self):
+        for args in (self.base() + ["--coordinator-identity-file", self.coord + ".none"],
+                     ["--coordinator-identity-file", self.coord]):
+            r = self.install(*args)
+            self.assertEqual((r.returncode, r.stdout), (2, ""), r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -515,6 +515,12 @@ if grep -q -- "--identity-file $work/identity-bundle" <<< "$ea" && ! grep -q -- 
 if ! grep -q -- 'identity-bundle' "$od/gh-watch.log"; then ok "identity mode: the path is never written to the supervisor log"; else bad "path in log: $(log)"; fi
 newworld; pid_alive; claim_by gh-watch-verified 60; "$sup" --once "${iargs[@]}" > "$fake/out" 2>&1
 if [ -e "$st/held" ] && ! log_has ALERT; then ok "identity mode: a held claim by the credential's name is the receiver's (healthy)"; else bad "identity claim read: $(ls "$st") $(log)"; fi
+newworld; pid_dead; claim_none; printf 'lapsed_claim room factory-status claim watch:gh holder gh-watch-verified lapsed 20s\n' > "$fake/stuck.txt"
+"$sup" --once "${iargs[@]}" --coordinator-identity-file "$work/coordinator-bundle" > "$fake/out" 2>&1
+ea="$(grep '^gh-watch ensure' "$fake/calls.log")"
+if grep -q -- "--coordinator-identity-file $work/coordinator-bundle" <<< "$ea"; then ok "ensure gets --coordinator-identity-file, so a restarted receiver keeps the coordinator line (#2864)"; else bad "coordinator ensure args: $ea"; fi
+newworld; rc=0; "$sup" --once "${iargs[@]}" --coordinator-identity-file 'relative/path' > "$fake/out" 2>&1 || rc=$?
+if [ "$rc" -eq 1 ]; then ok "a relative --coordinator-identity-file is refused"; else bad "relative coordinator rc=$rc"; fi
 newworld; rc=0; "$sup" --once "${iargs[@]}" --as-member ghwatch > "$fake/out" 2>&1 || rc=$?
 if [ "$rc" -eq 1 ] && grep -q 'mutually exclusive' "$fake/out"; then ok "--identity-file with --as-member is refused"; else bad "both options rc=$rc $(cat "$fake/out")"; fi
 newworld; rc=0; "$sup" --once --out-dir "$od" --klatch-bin "$bin/klatch" --identity-file 'relative/path' --room factory-status > "$fake/out" 2>&1 || rc=$?
