@@ -273,3 +273,25 @@ fn an_item_without_a_to_room_from_an_older_server_parses_as_an_empty_one() {
         (4, "", "public")
     );
 }
+
+#[test]
+fn a_question_is_listed_until_it_is_answered() {
+    let h = home();
+    let mut a = connect(&h, "alice");
+    let mut b = connect(&h, "bob");
+    a.post(PostRequest::new("r", "question: @bob which one?"))
+        .unwrap();
+    let q = b.questions("r", false).unwrap();
+    assert_eq!(q.len(), 1);
+    assert_eq!(
+        (&q[0]["to"], &q[0]["text"]),
+        (&"bob".into(), &"which one?".into())
+    );
+    let seq = q[0]["seq"].as_i64().unwrap();
+    b.post(PostRequest::new(
+        "r",
+        &format!("answer to #{seq}: this one"),
+    ))
+    .unwrap();
+    assert!(a.questions("r", false).unwrap().is_empty());
+}

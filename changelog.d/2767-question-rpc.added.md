@@ -1,0 +1,1 @@
+- The wire protocol and the Python, TypeScript and Rust clients have a `questions` method: the open questions of a room, as `klatch questions` lists them (#2767).

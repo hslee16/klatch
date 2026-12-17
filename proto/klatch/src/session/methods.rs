@@ -22,6 +22,13 @@ pub(crate) struct RoomParams {
     pub room: String,
 }
 #[derive(Deserialize)]
+struct QuestionsParams {
+    room: String,
+    /// Also the questions older than the open window and the promoted ones (#2767).
+    #[serde(default)]
+    all: bool,
+}
+#[derive(Deserialize)]
 struct CouldAnswerParams {
     room: String,
     member: String,
@@ -325,6 +332,37 @@ fn asks_json(asks: &[crate::domain::OpenAsk]) -> Value {
     json!({ "asks": asks.iter().map(one).collect::<Vec<_>>() })
 }
 
+/// The open questions of a room as the wire shows them (#2767), in the order `klatch questions` lists them. The text and
+/// refs are other members' words, so data. `unanswered` and `addressee_gone` are the two states that list shows.
+fn questions_json<S: Store>(
+    g: &Gateway<S>,
+    who: &Principal,
+    room: &str,
+    mut open: Vec<crate::domain::OpenQuestion>,
+) -> Value {
+    let now = g.now();
+    crate::domain::sort_questions(&mut open, now);
+    // as the command does: who is gone is asked only when a question names someone, and a refused read marks nobody
+    let members = if open.iter().any(|q| q.to.is_some()) {
+        g.who(who, room).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let one = |q: &crate::domain::OpenQuestion| {
+        let gone = q.to.as_ref().is_some_and(|to| {
+            members
+                .iter()
+                .any(|m| &m.name == to && crate::domain::is_gone(m, now))
+        });
+        json!({
+            "seq": q.seq, "sender": q.sender, "text": q.text, "ts": q.ts, "to": q.to, "topic": q.topic,
+            "unanswered": q.unanswered(now), "addressee_gone": gone, "promoted_to": q.promoted_to,
+            "refs": crate::session::frames::refs_json(&q.refs, true),
+        })
+    };
+    json!({ "questions": open.iter().map(one).collect::<Vec<_>>() })
+}
+
 /// The caller's own crossings (#961): ids, the source pointer, the target room, a state and one fixed sentence. Never
 /// the text, a redaction, a reviewer's reason or the name of a rule or term.
 fn crossings_json(list: &[crate::domain::CrossingStatus]) -> Value {
@@ -470,9 +508,8 @@ pub(crate) fn handle<S: Store>(
     harness: Option<&dyn crate::harness::Harness>,
 ) -> Vec<ServerFrame> {
     match call.method.clone().as_str() {
-        "post" | "dm" | "read" | "history" | "asks" | "board" | "receipt" | "scrub_check" => {
-            handle_talk(g, who, call)
-        }
+        "post" | "dm" | "read" | "history" | "asks" | "questions" | "board" | "receipt"
+        | "scrub_check" => handle_talk(g, who, call),
         "join"
         | "my_rooms"
         | "my_crossings"
@@ -584,6 +621,13 @@ fn handle_talk<S: Store>(g: &Gateway<S>, who: &Principal, call: Call) -> Vec<Ser
             },
         ),
         "asks" => call.run(|p: RoomParams| g.open_asks(who, &p.room), |a| asks_json(&a)),
+        "questions" => call.run(
+            |p: QuestionsParams| {
+                g.open_questions(who, &p.room, p.all)
+                    .map(|open| questions_json(g, who, &p.room, open))
+            },
+            |v: Value| v,
+        ),
         "board" => call.run(
             |p: RoomParams| g.board(who, &p.room),
             |b: crate::domain::Board| {
