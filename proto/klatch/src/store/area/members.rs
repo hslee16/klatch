@@ -363,4 +363,46 @@ pub trait MemberStore {
 
     /// Rooms a member has joined, ordered by name.
     fn rooms_of(&self, member: &str) -> Result<Vec<String>>;
+
+    /// `rooms_of` without the working rooms the member left when their ask closed (#2973): what a hook walks. The
+    /// membership row stays, with its cursors, so this narrows no access. The default leaves no room.
+    fn rooms_in(&self, member: &str) -> Result<Vec<String>> {
+        self.rooms_of(member)
+    }
+
+    /// The working rooms `member` is waiting to leave: their ask closed while something of the member's was there.
+    /// The default has none.
+    fn ask_exits_due(&self, _member: &str) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    /// Every member of the working room `room`. The default has none, so a store without it leaves nothing.
+    fn ask_room_members(&self, _room: &str) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    /// The members that left or are waiting to leave `room`. The default has none.
+    fn ask_exits_of(&self, _room: &str) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    /// Remember that `member` is to leave `room` once nothing of theirs is left there.
+    fn await_ask_exit(&self, _room: &str, _member: &str) -> Result<()> {
+        Ok(())
+    }
+
+    /// Leave a room that is awaited, unless a message arrived after `head` or the member holds a live claim there.
+    fn leave_ask_room(&self, _room: &str, _member: &str, _head: i64, _now: i64) -> Result<()> {
+        Ok(())
+    }
+
+    /// Forget that `member` left or is to leave `room`: it is in the room as before.
+    fn drop_ask_exit(&self, _room: &str, _member: &str) -> Result<()> {
+        Ok(())
+    }
+
+    /// The rooms that have a message numbered `seq`: where ask `seq` may be. The default knows none.
+    fn rooms_with_seq(&self, _seq: i64) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
 }

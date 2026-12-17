@@ -16,7 +16,7 @@ impl<S: Store> Gateway<S> {
             .ok_or_else(|| Error::Invalid("bad machine status class".into()))?;
         let (now, member) = (self.now(), who.member.as_str());
         let mut written = 0;
-        for room in self.store.rooms_of(member)? {
+        for room in self.store.rooms_in(member)? {
             // a room the member cannot read, or may not set a status in, gets nothing; the refusal is not recorded,
             // since it is the hook's doing and not the member's
             let op = Operation::Status {

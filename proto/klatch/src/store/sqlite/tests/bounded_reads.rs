@@ -279,3 +279,24 @@ fn a_store_without_the_delivery_indexes_gets_them_at_the_next_open_and_keeps_its
     let s = SqliteStore::open(&path, &key).unwrap();
     assert_eq!(indexes(&s), (2, version));
 }
+
+/// A store that already has working rooms when it first gets the exit table marks each of their members to be looked
+/// at once, so rooms closed before the upgrade are left too.
+#[test]
+fn an_older_store_has_its_working_room_members_looked_at_once() {
+    let path = crate::store::test_dir::temp_db("ask-exit-backfill");
+    let wait = std::time::Duration::from_secs(5);
+    let open =
+        || SqliteStore::open_with_timeout(&path, &crate::store::insecure_test_key(), wait).unwrap();
+    {
+        let s = open();
+        s.join("ask-1", "a", 1).unwrap();
+        s.join("lobby", "a", 1).unwrap();
+        s.conn.execute_batch("DROP TABLE ask_room_exits").unwrap();
+    }
+    let s = open();
+    assert_eq!(s.ask_exits_due("a").unwrap(), ["ask-1"]);
+    s.drop_ask_exit("ask-1", "a").unwrap();
+    drop(s);
+    assert!(open().ask_exits_due("a").unwrap().is_empty(), "once only");
+}

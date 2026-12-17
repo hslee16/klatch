@@ -82,7 +82,7 @@ impl<S: Store> Gateway<S> {
         let Some(member) = self.store.member_of_session(session_id)? else {
             return Ok(false);
         };
-        let rooms = self.store.rooms_of(&member)?;
+        let rooms = self.store.rooms_in(&member)?;
         for room in &rooms {
             let status = self
                 .store

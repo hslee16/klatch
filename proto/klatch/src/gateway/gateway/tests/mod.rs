@@ -11,6 +11,7 @@ mod admin_acts;
 mod admin_release_close;
 mod admin_role;
 mod anchors;
+mod ask_exit;
 mod ask_refs;
 mod ask_routing;
 mod ask_routing_switch;

@@ -110,7 +110,9 @@ impl<S: Store> Gateway<S> {
         let now = self.now();
         let mut rooms = Vec::new();
         let mut refused = Vec::new();
-        for room in self.store.rooms_of(&who.member)? {
+        // the working rooms of closed asks this member is still to leave (#2973)
+        let exits = self.store.ask_exits_due(&who.member)?;
+        for room in self.store.rooms_in(&who.member)? {
             let op = Operation::Read {
                 room: room.clone(),
                 advance: true,
@@ -132,7 +134,12 @@ impl<S: Store> Gateway<S> {
             }
             self.store
                 .note_due(seat, crate::store::NoteKind::Refused, 0, backlog)?;
+            let leaving = exits.contains(&room).then(|| room.clone());
             rooms.push(self.digest_room(Walk { who, backlog, now }, room)?);
+            if let Some(room) = leaving {
+                // never fails a hook: the member just stays
+                let _ = self.recheck_ask_exit(&room, &who.member);
+            }
         }
         // the seats this member released that left unread mail, said once as a line with a name and a count (#2771);
         // it rides with the first room's notes, and is taken only when there is a room to carry it
