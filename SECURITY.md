@@ -334,10 +334,14 @@ Supported versions: the newest release only, the current practice and not a poli
   code only as far as the login does: a required check without a required review does not stop it from merging a green
   pull request, and a login that administers the repository can change the protection. A real limit needs something
   outside the allowlist, and since #2406 `proto/scripts/team` ships a macOS one by default: each worker runs under a
-  `sandbox-exec` profile (no launcher gh login, ssh keys, keychain files or other workers' bundles; writes only in its
-  worktree and its tools' state) with its own limited GitHub token that the launcher checks does not administer the
-  repository. Not covered: open network, a readable and writable room store, no Linux sandbox, and a token that can still
-  push branches; `TEAM_ISOLATION=none` turns it off. CONTRIBUTING.md, "Isolating workers".
+  `sandbox-exec` profile (no launcher gh login, ssh keys, keychain files, other workers' bundles, or the klatch store
+  and key directories; writes only in its worktree and its tools' state) with its own limited GitHub token that the
+  launcher checks does not administer the repository. Its bundle is keyless (#2853): it reaches the room through a
+  `klatch-server daemon` that the launcher starts if none is running and stops when the run ends. Not covered: open
+  network, a key held by the operating system's keychain service reached through its API (not tested), copies of the
+  store kept elsewhere (backups), no Linux sandbox, and a token that can still push branches; `TEAM_ISOLATION=none`
+  turns the sandbox off, and such a worker runs as you and can open the store whatever its bundle holds.
+  CONTRIBUTING.md, "Isolating workers".
 - **Identity.** A member name is as strong as the process that typed it. A clearance rests on that name, so it is as
   spoofable as the name. A typed name that equals the name of a member who holds a credential is accepted but renamed (`NAME-unverified`),
   and the new name has no role, clearance or sealed-label keys, like any unverified member; the typed user is told on
@@ -384,8 +388,10 @@ Supported versions: the newest release only, the current practice and not a poli
   can do to the store: read rooms and dms it is not in, undo a revocation of its credential, change its own role or
   clearance, remove a seal, and write audit rows. Credentials, clearance, revocation and sealing bound what a worker does
   through klatch; they do not bound a worker that holds the bundle. Rotating the store key ends that access; revoking the
-  credential does not. The launcher's sandbox narrows what a worker can reach on disk but does not remove the bundle's own
-  key. First step of the fix (opt-in, not the default): `klatch worker issue --keyless` writes a format 2 bundle with no
+  credential does not. No sandbox removes the bundle's own key. **The team launcher (`proto/scripts/team`) issues keyless
+  bundles**, so this limit does not apply to its workers; it still applies to every bundle `worker issue` writes without
+  `--keyless`, including the factory recipes that use `claim --anchor` and bundles issued earlier. The fix is opt-in for
+  a worker you launch yourself: `klatch worker issue --keyless` writes a format 2 bundle with no
   `store` line and no label key, and a worker holding one refuses to open the store. With `KLATCH_SOCKET` naming the socket of a
   `klatch-server daemon` that the human runs, such a worker can post, dm, ask, answer, use questions, read, look back,
   wait (filtered or peeking too: what it looked at is recorded for that member's own later waits only, moves no read
@@ -395,8 +401,10 @@ Supported versions: the newest release only, the current practice and not a poli
   credential, not a worker that types another cleared name that holds no credential. It is still not a full worker: the
   other commands are refused. Its hooks do not serve `--checkpoint`, `--passive-claims`
   or `--pre-edit-warn`, and its blocking `PreToolUse` hook compares claim paths as text, so a claim made through a symlink
-  is matched only as it was written. The team launcher and the default bundle are unchanged, so **the default bundle
-  still holds the store key** (design/items/2853-keyless-worker-bundle.md).
+  is matched only as it was written. The default of `worker issue` is unchanged, so **the default bundle still holds the
+  store key** (design/items/2853-keyless-worker-bundle.md, design/items/2853-team-keyless.md). For a team worker the
+  typed-name limit of #161 applies as said above: its code can name, over the socket, any member that holds no
+  credential, so give a member whose role or clearance matters a credential of its own.
 - **The channel push can carry the text of one short message (known limit, #2855).** When exactly one unread message is
   160 characters or fewer, the notice that `klatch-server channel` pushes into an idle session shows it whole; longer
   messages and larger batches are a count, a sequence number and the sender's name, and the text is read with

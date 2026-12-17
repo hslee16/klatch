@@ -58,7 +58,8 @@ for the clean environment a worker should have).
 ## 3. The team launcher
 
 `proto/scripts/team` runs each line of a tasks file as its own headless Claude Code session that is a verified member, with its
-own worktree and branch.
+own worktree and branch. Its workers are keyless: their bundles hold no store key, and the script starts `klatch-server daemon`
+(which must sit beside the klatch binary) when none is running and stops the one it started when the run ends.
 
 ```
 proto/scripts/team smoke        # one tiny worker in a throwaway home and repo, never your real room

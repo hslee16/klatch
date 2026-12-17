@@ -25,6 +25,8 @@
 # and waits up to KLATCH_LOAD_WAIT_SECS (default 600) while the load average is above KLATCH_LOAD_MAX (default 2 x cores).
 # KLATCH_FULL_SPEED=1 turns all of it off. CI does not use any of this. Detail: proto/scripts/lowload.sh, CONTRIBUTING.md.
 set -uo pipefail
+# a keyless team worker has KLATCH_SOCKET set (#2853); the tests here use their own stores, so it is not handed on
+unset KLATCH_SOCKET
 
 usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/gate [--long] [--allow-dirty]"; }
 long=0
