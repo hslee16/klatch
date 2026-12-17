@@ -10,7 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script dir off sys.path
 
-AREAS = ("digest", "launcher", "receiver", "claim", "launchd", "feed", "feedoracle", "receiveroracle", "fixed", "identity")
+AREAS = ("digest", "launcher", "receiver", "claim", "launchd", "feed", "feedoracle", "receiveroracle", "fixed", "identity", "expiry")
 
 
 def load_tests(loader, tests, pattern):

@@ -16,3 +16,6 @@
 
 # doctor warns under a day of hard life left on a credential (#2864)
 --test doctor_credential_expiry
+
+# a member reads when its own credential ends (#2864)
+--test credential_end
