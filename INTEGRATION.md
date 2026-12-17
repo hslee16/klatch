@@ -497,9 +497,11 @@ started. Nothing checks yet that a scope covers what the ask names; see the desi
 
 ## 10. Checking klatch against a real Codex (the owner's one live check)
 
-Four open tickets wait on one observation of a real Codex with a login: #883 (the live check of the Codex adapter), #782
-(does `codex exec` run klatch's hooks once trusted), #341 (a Codex session joins with a stable member) and #1561 items 1
-and 4 (the real process name and tree behind `CODEX_PROGRAM`, and capabilities for a verified Codex). klatch never runs
+This check was made for #883 (the live check of the Codex adapter), #782 (does `codex exec` run klatch's hooks once
+trusted), #341 (a Codex session joins with a stable member) and #1561 items 1 and 4 (the real process name and tree behind
+`CODEX_PROGRAM`, and capabilities for a verified Codex). A person ran it on 2026-12-06 (Codex 0.147.0, then 0.174.0):
+`codex exec` ran the trusted hooks and `exec resume` kept the session id, but no registry record was written, so the process
+name and tree are still unconfirmed (DESIGN item 110). klatch never runs
 Codex, so a person does, with `proto/scripts/codex-live-check`. It makes a throwaway `CODEX_HOME` and klatch home in a temp
 directory, runs `klatch init --codex --yes` against them, adds a recording hook beside klatch's hooks, and prints the
 commands. It never runs a model, never copies your login, uses no network, and refuses a directory that is or is inside the
