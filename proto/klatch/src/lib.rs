@@ -36,6 +36,10 @@ pub mod jev;
 #[cfg(feature = "client")]
 pub mod protocol;
 
+// Which exit code a failed command ends with (#2972).
+#[cfg(feature = "cli")]
+#[doc(hidden)]
+pub mod exit_code;
 #[cfg(feature = "cli")]
 #[doc(hidden)]
 pub mod gateway;

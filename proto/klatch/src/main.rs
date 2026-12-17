@@ -543,7 +543,20 @@ fn disable_core_dumps() {
     }
 }
 
-fn main() -> Result<()> {
+/// A failure prints as `Error: {e:?}` and ends with its exit code (`klatch::exit_code`, #2972).
+fn main() -> std::process::ExitCode {
+    match run_main() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            // as the standard library's own report of a returned error: a closed standard error is not a panic
+            let _ =
+                std::io::Write::write_fmt(&mut std::io::stderr(), format_args!("Error: {e:?}\n"));
+            klatch::exit_code::of(&e).into()
+        }
+    }
+}
+
+fn run_main() -> Result<()> {
     harden();
     #[cfg(feature = "test-clock")]
     if let Ok(text) = std::env::var("KLATCH_TEST_PANIC") {

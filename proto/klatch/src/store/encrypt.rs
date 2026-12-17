@@ -41,6 +41,19 @@ fn io(what: &str, e: impl std::fmt::Display) -> Error {
     ))
 }
 
+/// SQLite's failure in the step `what`: a lock that outlasted the wait is `Busy`, as for any store call (#2972).
+fn sql_error(what: &str, e: &rusqlite::Error) -> Error {
+    match (is_busy(e), io(what, e)) {
+        (true, Error::Backend(text)) => Error::Busy(text),
+        (_, other) => other,
+    }
+}
+
+/// Another process still has the plaintext open after `BUSY_WAIT`, or keeps writing to it: worth trying again.
+fn still_in_use(why: &str) -> Error {
+    Error::Busy(format!("encrypting the store: copying: {why}"))
+}
+
 fn sidecar(path: &Path, ext: &str) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
     s.push(ext);
@@ -334,8 +347,7 @@ fn convert(path: &Path, enc: &Path, key: &Key) -> Result<(usize, u64, Connection
         // someone wrote in the gap: the copy is stale, make it again
         let _ = std::fs::remove_file(enc);
     }
-    Err(io(
-        "copying",
+    Err(still_in_use(
         "the store kept being written to by another klatch; stop it and run this again",
     ))
 }
@@ -427,7 +439,7 @@ fn is_busy(e: &rusqlite::Error) -> bool {
 
 /// One copy. `None` when the plaintext changed between the end of the copy and the lock taken again.
 fn copy_once(path: &Path, enc: &Path, key: &Key) -> Result<Option<(usize, u64, Connection)>> {
-    let sql = |e: rusqlite::Error| io("copying", e);
+    let sql = |e: rusqlite::Error| sql_error("copying", &e);
     super::sqlcipher_ready();
     let conn = Connection::open(path).map_err(sql)?;
     conn.busy_timeout(Duration::from_secs(5)).map_err(sql)?;
@@ -436,10 +448,7 @@ fn copy_once(path: &Path, enc: &Path, key: &Key) -> Result<Option<(usize, u64, C
     // klatch still holds open is refused (after the wait) instead of being converted under it.
     leave_write_ahead_mode(&conn).map_err(|e| match e {
         Some(e) => sql(e),
-        None => io(
-            "copying",
-            "another klatch has the store open; stop it and run this again",
-        ),
+        None => still_in_use("another klatch has the store open; stop it and run this again"),
     })?;
     conn.execute_batch("BEGIN EXCLUSIVE").map_err(sql)?;
     let before: i64 = conn
@@ -503,7 +512,7 @@ fn copy_once(path: &Path, enc: &Path, key: &Key) -> Result<Option<(usize, u64, C
 /// Open the finished copy as a stranger would and check it: the key opens it, the version matches, SQLCipher's page
 /// check finds nothing wrong.
 fn verify_copy(enc: &Path, key: &Key, version: i64, tables: usize) -> Result<()> {
-    let sql = |e: rusqlite::Error| io("verifying the copy", e);
+    let sql = |e: rusqlite::Error| sql_error("verifying the copy", &e);
     super::sqlcipher_ready();
     let c = Connection::open(enc).map_err(sql)?;
     c.pragma_update(None, "key", key.sqlcipher_pragma().as_str())
@@ -584,7 +593,7 @@ pub enum OpenCheck {
 }
 
 fn open_check(path: &Path, key: &Key) -> Result<OpenCheck> {
-    let sql = |e: rusqlite::Error| io("checking the copy", e);
+    let sql = |e: rusqlite::Error| sql_error("checking the copy", &e);
     super::sqlcipher_ready();
     let c = Connection::open_with_flags(
         path,
@@ -631,6 +640,11 @@ const ORPHAN_LOG: &str = "restoring the store: nothing was restored: there is no
 
 fn not_restored(why: &'static str) -> Error {
     Error::Backend(why.into())
+}
+
+/// A restore that waited for another process's lock and gave up: `Busy`, so it exits as a lock timeout (#2972).
+fn held_elsewhere() -> Error {
+    Error::Busy(IN_USE.into())
 }
 
 /// Why `hold_alone` did not get the store.
@@ -689,7 +703,7 @@ fn hold_alone(db: &Path, key: &Key) -> std::result::Result<Connection, NotHeld> 
     let opening = |e: rusqlite::Error| {
         let damaged = says_damaged(&e);
         let why = match is_busy(&e) {
-            true => not_restored(IN_USE),
+            true => held_elsewhere(),
             false => io("opening the current store (is the key right?)", e),
         };
         match damaged {
@@ -697,7 +711,7 @@ fn hold_alone(db: &Path, key: &Key) -> std::result::Result<Connection, NotHeld> 
             false => NotHeld::Refused(why),
         }
     };
-    let in_use = || NotHeld::Refused(not_restored(IN_USE));
+    let in_use = || NotHeld::Refused(held_elsewhere());
     let c = keyed_keeping_the_log(db, key).map_err(opening)?;
     c.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
         .map_err(opening)?;
@@ -725,7 +739,7 @@ fn hold_alone(db: &Path, key: &Key) -> std::result::Result<Connection, NotHeld> 
 /// empty). The lock lasts until the returned connection is dropped.
 fn hold_damaged_alone(db: &Path) -> Result<Connection> {
     let locking = |e: rusqlite::Error| match is_busy(&e) {
-        true => not_restored(IN_USE),
+        true => held_elsewhere(),
         false => io("locking the damaged store, nothing was restored", e),
     };
     super::sqlcipher_ready();
