@@ -18,8 +18,11 @@ fn ask_room(r: &rusqlite::Row<'_>) -> rusqlite::Result<AskRoom> {
 }
 
 /// A list bound as one parameter, read with `json_each`.
-fn json_list<T: serde::Serialize>(items: &[T]) -> Result<String> {
-    serde_json::to_string(items).map_err(|e| crate::domain::Error::Invalid(e.to_string().into()))
+fn json_list<T: Clone>(items: &[T]) -> String
+where
+    serde_json::Value: From<T>,
+{
+    serde_json::Value::from(items.to_vec()).to_string()
 }
 
 impl AskStore for SqliteStore {
@@ -38,7 +41,7 @@ impl AskStore for SqliteStore {
             "SELECT m.room, COUNT(DISTINCT m.name), MAX(m.joined),
                         COALESCE((SELECT MAX(x.ts) FROM messages x WHERE x.room=m.room), 0)
                  FROM members m WHERE m.room IN (SELECT value FROM json_each(?1)) GROUP BY m.room ORDER BY m.room",
-            params![json_list(names)?],
+            params![json_list(names)],
             ask_room,
         )
     }
@@ -55,7 +58,7 @@ impl AskStore for SqliteStore {
     fn ask_scopes(&self, room: &str, seqs: &[i64]) -> Result<Vec<(i64, String)>> {
         self.rows(
             "SELECT seq,scope FROM ask_scopes WHERE room=?1 AND seq IN (SELECT value FROM json_each(?2)) ORDER BY seq",
-            params![room, json_list(seqs)?],
+            params![room, json_list(seqs)],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
@@ -80,7 +83,7 @@ impl AskStore for SqliteStore {
         let rows = self.rows(
             "SELECT seq,kind,value,label,snippet FROM ask_refs \
              WHERE room=?1 AND seq IN (SELECT value FROM json_each(?2)) ORDER BY seq,pos",
-            params![room, json_list(seqs)?],
+            params![room, json_list(seqs)],
             |r| {
                 Ok((
                     r.get::<_, i64>(0)?,

@@ -65,7 +65,7 @@ impl SqliteStore {
         // the filter is the one of the partial index `messages_tracked_ts`, which holds the rows in this order (#2973)
         self.rows(
             &format!(
-                "SELECT {MESSAGE_COLUMNS},room FROM messages WHERE ts>=?1 AND ts<=?2 AND {} \
+                "SELECT {MESSAGE_COLUMNS},room FROM messages WHERE ts>=?1 AND ts<=?2 AND COALESCE(kind,'')<>'archived' AND {} \
                  ORDER BY ts DESC, seq DESC LIMIT ?3",
                 tracked_message!()
             ),
