@@ -185,3 +185,108 @@ fn the_notifier_is_told_only_of_a_released_message_others_can_read() {
     g.release_crossings(&judge()).unwrap();
     assert_eq!(*seen.borrow(), vec![1]);
 }
+
+/// One run of the release applies at most `DRAIN_LIMIT` items; the next run takes the rest (#2293).
+#[test]
+fn one_run_releases_at_most_drain_limit_items() {
+    let (g, _path, _id) = waiting("release-drain-limit");
+    let over = crate::gateway::DRAIN_LIMIT as i64 + 1;
+    // with the crossing `waiting` asked for, `over` items are due
+    for seq in 2..=over {
+        let item = crate::store::NewReview {
+            room: "vault",
+            seq,
+            to_label: "public",
+            reason: "",
+            to_room: "open",
+            requester: "alice",
+        };
+        g.store.enqueue_review(&item, 1_000).unwrap();
+    }
+    for row in g.store.pending_reviews(over as usize + 1).unwrap() {
+        allowed(&g, row.id);
+    }
+    let first = g.release_crossings(&judge()).unwrap();
+    assert_eq!(first.len(), crate::gateway::DRAIN_LIMIT);
+    assert_eq!(g.release_crossings(&judge()).unwrap().len(), 1);
+}
+
+struct NoRelease;
+
+impl crate::gateway::Guard for NoRelease {
+    fn check(&self, _: &Principal, op: &crate::gateway::Operation) -> crate::domain::Result<()> {
+        match op {
+            crate::gateway::Operation::Admin { action, .. } if action == "release-crossings" => {
+                Err(crate::domain::Error::Refused {
+                    rule: "no-release".into(),
+                    reason: "not now".into(),
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A release the guard refuses is kept in the refusal record (#2293).
+#[test]
+fn a_release_the_guard_refuses_is_recorded() {
+    let (g, path, _id) = waiting("release-refused");
+    let store = SqliteStore::open_with_timeout(&path, &insecure_test_key(), WAIT).unwrap();
+    let refusing = Gateway::new(SpyStore::over(store), FixedClock(1_000), NoRelease);
+    assert!(refusing.release_crossings(&judge()).is_err());
+    let refusals = g.admin_refusals(&admin(), 50).unwrap();
+    assert!(
+        refusals.iter().any(|r| r.rule == "no-release"),
+        "{refusals:?}"
+    );
+}
+
+/// One run looks past at most `DRAIN_LIMIT` waiting items: a due item behind that many is left for a later run (#2293).
+#[test]
+fn one_run_looks_past_at_most_drain_limit_waiting_items() {
+    let (g, _path, _id) = waiting("release-waiting-limit");
+    let limit = crate::gateway::DRAIN_LIMIT as i64;
+    let queue = |seq: i64, requester: &str| {
+        let item = crate::store::NewReview {
+            room: "vault",
+            seq,
+            to_label: "public",
+            reason: "",
+            to_room: "open",
+            requester,
+        };
+        g.store.enqueue_review(&item, 1_000).unwrap()
+    };
+    // with the crossing `waiting` asked for, `limit` items of alice's, then one of bob's
+    for n in 2..=limit {
+        let body = format!("part {n} of the plan");
+        let seq = g.post(&alice(), "vault", &body).unwrap().seq;
+        queue(seq, "alice");
+    }
+    g.admin_set_clearance(&admin(), "bob", "private").unwrap();
+    g.join(&bob(), "vault").unwrap();
+    queue(1, "bob");
+    for row in g.store.pending_reviews(limit as usize + 2).unwrap() {
+        allowed(&g, row.id);
+    }
+    // alice has used up her limit, so each of hers waits
+    g.admin_set_rate_limit(&admin(), Some((1, 3_600))).unwrap();
+    assert!(g.release_crossings(&judge()).unwrap().is_empty());
+}
+
+/// A canary that belongs to another room and is not in the source room's name does not keep that name out of the
+/// released message (#2293).
+#[test]
+fn an_unrelated_canary_does_not_keep_the_room_name_from_crossing() {
+    let (g, _path, id) = waiting("release-name-canary");
+    g.admin_set_room_label(&admin(), "marked", "private")
+        .unwrap();
+    allowed(&g, id);
+    assert_eq!(
+        g.release_crossings(&judge()).unwrap(),
+        vec![(id, "released")]
+    );
+    let posted = g.store.tail("open", 0, 10).unwrap().remove(0);
+    let shown = format!("{posted:?}");
+    assert!(shown.contains("vault#1"), "{shown}");
+}

@@ -1,0 +1,1 @@
+- Tests now cover mutation survivors in the crossing release and the label seal command; the mutation results record the re-run of the archive module and part of gateway-policy (#2293).

@@ -481,3 +481,23 @@ fn post_op(room: &str) -> Operation {
         body: String::new(),
     }
 }
+
+#[cfg(test)]
+mod category_tests {
+    use super::*;
+
+    /// A blocked crossing is stored under the kind of floor that stopped it (#2293).
+    #[test]
+    fn a_refusal_rule_maps_to_its_category() {
+        let of = |rule: &str| {
+            category_of(&Error::Refused {
+                rule: rule.into(),
+                reason: String::new(),
+            })
+        };
+        assert_eq!(of("scrub:acme"), "private-term");
+        assert_eq!(of("canary"), "canary");
+        assert_eq!(of("credential:token"), "credential");
+        assert_eq!(of("room-label"), "floor");
+    }
+}
