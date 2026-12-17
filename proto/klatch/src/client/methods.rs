@@ -252,6 +252,10 @@ impl Client {
 
     /// What one harness hook says for you, rendered by the server: `{context, notice, block}` (#2853). The params are
     /// those of the `hook` wire method, all optional; `context` quotes other members' words, so it is data.
+    pub fn find(&mut self, room: &str, text: &str) -> Result<serde_json::Value> {
+        self.request("find", json!({"room": room, "text": text}))
+    }
+
     pub fn hook(&mut self, params: serde_json::Value) -> Result<serde_json::Value> {
         self.request("hook", params)
     }

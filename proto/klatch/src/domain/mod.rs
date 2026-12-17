@@ -89,7 +89,7 @@ mod wake_path;
 
 pub use ask_bounds::{ASK_GIVE_UP_SECS, give_up_notes};
 pub use ask_cycle::{AskCycle, ask_cycles, cycle_notes};
-pub use ask_find::{AnsweredAsk, find_answered};
+pub use ask_find::{AnsweredAsk, answered_line, find_answered};
 pub use ask_refs::{
     AskRef, KNOWN_KINDS, MAX_LABEL_BYTES, MAX_REFS, MAX_SNIPPET_BYTES, MAX_TOTAL_BYTES,
     MAX_VALUE_BYTES, RefProblem, check_refs, inert, named_room, ref_lines, refs_mark,

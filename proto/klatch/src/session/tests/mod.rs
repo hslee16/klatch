@@ -105,6 +105,7 @@ mod credential_look;
 mod crossings_wire;
 mod dm;
 mod facilitator_wire;
+mod find_wire;
 mod fixed_member;
 mod grant;
 mod guarded;

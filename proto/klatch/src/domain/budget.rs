@@ -34,6 +34,15 @@ pub const READ_MAX_BYTES: usize = 16_000;
 pub const WAIT_MAX_MESSAGES: usize = DIGEST_MAX_MESSAGES;
 /// The most `seqs` one `wait_seen` request may name (#2853).
 pub const WAIT_SEEN_MAX_SEQS: usize = 512;
+
+/// How many matches `klatch find` shows; the rest are counted.
+pub const FIND_MAX_SHOWN: usize = 10;
+/// The most messages `klatch find` looks through, the newest ones, so a very long room cannot make one command run on.
+pub const FIND_MAX_MESSAGES: usize = 5000;
+/// The longest text a `find` request may look for (#2853).
+pub const FIND_MAX_TEXT_BYTES: usize = 4096;
+/// The most bytes of match lines one `find` answer carries (#2853).
+pub const FIND_MAX_BYTES: usize = HISTORY_MAX_BYTES;
 /// The most bytes one `klatch wait` or MCP `klatch_wait` shows for a room (#1390).
 pub const WAIT_MAX_BYTES: usize = READ_MAX_BYTES;
 /// The most bytes `klatch history` prints (whole messages; the first is always shown, even if it alone is larger).

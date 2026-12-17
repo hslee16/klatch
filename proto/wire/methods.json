@@ -44,6 +44,12 @@
        {"name": "label", "type": "string", "required": false}
      ],
      "wrappers": {"python": "dm", "typescript": "dm", "rust": "dm"}},
+    {"name": "find", "mode": "read", "room_arg": "room", "result": "{matches: [...], more, searched}", "note": "lines of the answered asks and questions history shows the caller",
+     "params": [
+       {"name": "room", "type": "string", "required": true},
+       {"name": "text", "type": "string", "required": true}
+     ],
+     "wrappers": {"python": "find", "typescript": "find", "rust": "find"}},
     {"name": "grant_room_clearance", "mode": "act", "room_arg": "room", "result": "{}",
      "params": [
        {"name": "room", "type": "string", "required": true},

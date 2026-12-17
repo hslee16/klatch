@@ -1,6 +1,6 @@
 //! A worker's commands over the gateway, not over the store (#2853, slice two). With `KLATCH_SOCKET` (or `--socket`)
 //! naming a `klatch-server daemon --socket PATH` socket, the commands a keyless worker uses (`post`, `dm`, `ask`,
-//! `answer`, `question`, `questions`, `join`, `board`, `claims`, `read`, `history`, `wait` (filters included), `claim`, `release`, `who` and `hook`; `dm`, `ask`, `answer` and `history` are in `talk`, questions in `question`, `wait` in `wait`, `join`, `board` and `claims` in `rooms`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
+//! `answer`, `question`, `questions`, `join`, `board`, `claims`, `read`, `history`, `find`, `wait` (filters included), `claim`, `release`, `who` and `hook`; `dm`, `ask`, `answer`, `history` and `find` are in `talk`, questions in `question`, `wait` in `wait`, `join`, `board` and `claims` in `rooms`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
 //! the `identify` first request. The daemon holds the store key, opens the store, and checks the credential live on
 //! every connection; this side never opens `rooms.db`, never reads a store key and never starts a daemon (the human does,
 //! outside the worker's sandbox). It is the Rust client of `client/socket.rs` (which alone names the socket type, and
@@ -111,6 +111,11 @@ pub enum Call {
         scope: Option<String>,
         refs: Vec<AskRef>,
     },
+    /// The answered asks and questions of one room that look like `text`.
+    Find {
+        room: String,
+        text: String,
+    },
     /// Look back in one room, or with none in every joined room.
     History {
         room: Option<String>,
@@ -131,7 +136,7 @@ pub enum Call {
 pub fn unsupported(command: &str) -> anyhow::Error {
     anyhow::anyhow!(
         "`klatch {}` is not available through the gateway yet (#2853); with KLATCH_SOCKET set a worker may use \
-         post, dm, ask, answer, question, questions, join, board, claims, read, history, wait, claim, release, who and hook",
+         post, dm, ask, answer, question, questions, join, board, claims, read, history, find, wait, claim, release, who and hook",
         crate::domain::shown(command)
     )
 }
@@ -268,6 +273,7 @@ pub fn run_call(
         | Call::Ask { .. }
         | Call::AskTo { .. }
         | Call::Answer { .. }
+        | Call::Find { .. }
         | Call::History { .. } => talk::run(client, call, (out, err))?,
         Call::Question { .. }
         | Call::QuestionDm { .. }

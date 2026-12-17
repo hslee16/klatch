@@ -99,6 +99,13 @@ struct WaitSeenParams {
     room: String,
     seqs: Vec<i64>,
 }
+/// The wire `find` (#2853); no parameter names a member.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FindParams {
+    room: String,
+    text: String,
+}
 #[derive(Deserialize)]
 struct HistoryParams {
     room: String,
@@ -566,8 +573,8 @@ pub(crate) fn handle<S: Store>(
     harness: Option<&dyn crate::harness::Harness>,
 ) -> Vec<ServerFrame> {
     match call.method.clone().as_str() {
-        "post" | "dm" | "read" | "wait_seen" | "history" | "asks" | "questions" | "board"
-        | "receipt" | "scrub_check" => handle_talk(g, who, call),
+        "post" | "dm" | "read" | "wait_seen" | "history" | "find" | "asks" | "questions"
+        | "board" | "receipt" | "scrub_check" => handle_talk(g, who, call),
         "join"
         | "my_rooms"
         | "my_crossings"
@@ -697,6 +704,10 @@ fn handle_talk<S: Store>(g: &Gateway<S>, who: &Principal, call: Call) -> Vec<Ser
             |h: crate::gateway::History| {
                 json!({ "messages": h.messages.iter().map(message_json).collect::<Vec<_>>(), "more": h.more })
             },
+        ),
+        "find" => call.run(
+            |p: FindParams| crate::session::find_method::find(g, who, (&p.room, &p.text)),
+            |v: Value| v,
         ),
         "asks" => call.run(|p: RoomParams| g.open_asks(who, &p.room), |a| asks_json(&a)),
         "questions" => call.run(
