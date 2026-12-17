@@ -1,0 +1,1 @@
+- A store made again with `KLATCH_RECREATE_STORE=1` is no longer refused as an older copy: the count of administrative acts kept for the lost store is forgotten once the new one is made (#2996).

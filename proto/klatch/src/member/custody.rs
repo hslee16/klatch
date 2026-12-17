@@ -232,13 +232,20 @@ fn backup_before_migration(db: &Path) -> Result<()> {
 /// directory), and a fresh empty store under the old key would hide that: rooms, grants, revocations and audit rows
 /// would be gone with no word (#2856). Refuse unless `KLATCH_RECREATE_STORE=1` asks for it. The directory lock is
 /// taken before the final look, so a process that is making key and store together (#596) is waited for.
-fn refuse_unasked_new_store(db: &Path) -> Result<()> {
-    if db.exists() || std::env::var_os(RECREATE_ENV).is_some_and(|v| v == "1") {
-        return Ok(());
-    }
-    let _lock = lock_store_dir(db)?;
+///
+/// When the recreate is asked for and the file is still missing under that lock, the lock is returned: the caller
+/// makes the store while holding it and then forgets the kept generation of the lost store (#2996). With a store
+/// present nothing is returned, so the variable alone never resets the older-copy check.
+fn refuse_unasked_new_store(db: &Path) -> Result<Option<std::fs::File>> {
     if db.exists() {
-        return Ok(());
+        return Ok(None);
+    }
+    let lock = lock_store_dir(db)?;
+    if db.exists() {
+        return Ok(None);
+    }
+    if std::env::var_os(RECREATE_ENV).is_some_and(|v| v == "1") {
+        return Ok(lock);
     }
     bail!(
         "the store file {} is missing, but its key exists, so a store was here and has been deleted or lost; nothing was made. Restore the file from a backup, or run `klatch doctor` for what else to check; if you mean to start empty under this key, run one command with {RECREATE_ENV}=1",
@@ -342,10 +349,10 @@ fn keep_outside_generation(kh: &KeyHome, n: u64) {
     }
 }
 
-/// Forget the generation kept beside the key: the store was replaced from a backup on purpose (`klatch admin restore`),
-/// so the number of the file it replaced no longer describes it. `store_dir` is the store directory lock the restore
-/// still holds. `KLATCH_KEY_DIR` may name that same directory, and then it is this lock already: a second one on
-/// another open file would wait for the first for ever.
+/// Forget the generation kept beside the key: the store was replaced on purpose (`klatch admin restore`, or a
+/// recreate under `KLATCH_RECREATE_STORE=1`, #2996), so the number of the file it replaced no longer describes it.
+/// `store_dir` is the store directory lock the caller still holds. `KLATCH_KEY_DIR` may name that same directory, and
+/// then it is this lock already: a second one on another open file would wait for the first for ever.
 fn forget_generation_file(kh: &KeyHome, store_dir: &std::fs::File) {
     if let Some(file) = generation_file(kh) {
         // the lock keeps a writer that already compared from putting the old number back; without it, still remove
@@ -405,10 +412,7 @@ fn open_store_accepting(db: &Path, kh: &KeyHome, accept: bool) -> Result<SqliteS
 fn open_store_unchecked(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
     refuse_unconsented_plaintext(db, kh)?;
     let (key, created, guard) = match kh.source.get(&kh.name)? {
-        Some(k) => {
-            refuse_unasked_new_store(db)?;
-            (k, false, None)
-        }
+        Some(k) => (k, false, refuse_unasked_new_store(db)?),
         None => make_key_under_lock(db, kh)?,
     };
     // `ensure_encrypted` locks the directory itself, and there is nothing to convert in a store made just now
@@ -431,7 +435,14 @@ fn open_store_unchecked(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
     // store opened under that lock: a key read before it was taken may be the old one, and an open that overlapped a
     // rotation would fail blaming the file. A process that already holds the lock (a new store) just goes on.
     let store = match guard {
-        Some(_held) => open_keyed(db, kh, key)?,
+        Some(held) => {
+            let store = open_keyed(db, kh, key)?;
+            // a recreated store (a key was there already): only now that it is made, and before openers can look
+            if !created {
+                forget_generation_file(kh, &held);
+            }
+            store
+        }
         None => open_beside_rotation(db, kh, key)?,
     };
     if created && std::io::stderr().is_terminal() {
