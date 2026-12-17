@@ -113,6 +113,11 @@ impl OpenQuestion {
     }
 }
 
+/// The order a list of questions is shown in: the unanswered first, then oldest first.
+pub fn sort_questions(open: &mut [OpenQuestion], now: i64) {
+    open.sort_by_key(|q| (!q.unanswered(now), q.ts, q.seq));
+}
+
 /// Whether `m` speaks as the asker of `q` (#2857, R8): the same name, and when the question was posted by a verified
 /// sender, a verified sender too. A typed name that only matches a verified asker's name does not close or promote it.
 fn same_asker(q: &Message, m: &Message) -> bool {

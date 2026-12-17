@@ -267,6 +267,14 @@ class Conformance(unittest.TestCase):
         resumed = b2.collect(until_caught_up=True)
         self.assertEqual([m["seq"] for m in resumed["messages"]], [5])
 
+    def test_a_question_is_listed_until_it_is_answered(self):
+        a, b = self.store.client("alice"), self.store.client("bob")
+        seq = a.post("r", "question: @bob which one?")["seq"]
+        listed = b.questions("r")
+        self.assertEqual([(q["seq"], q["to"], q["text"]) for q in listed], [(seq, "bob", "which one?")])
+        b.post("r", f"answer to #{seq}: this one")
+        self.assertEqual(a.questions("r"), [])
+
     def test_a_refused_claim_is_a_waiter_on_the_holder_until_the_release(self):
         a, b = self.store.client("alice"), self.store.client("bob")
         self.assertEqual(b.claim_waiters("r"), [])
