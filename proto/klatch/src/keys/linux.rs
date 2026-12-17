@@ -24,14 +24,14 @@ const SERVICE: &str = "klatch";
 
 /// The programs this backend starts.
 #[derive(Clone, Copy)]
-enum Tool {
+enum Program {
     SecretTool,
     Busctl,
     /// Asks what `busctl` asks, on a box that has none (Alpine, minimal containers, #563).
     DbusSend,
 }
 
-impl Tool {
+impl Program {
     fn name(self) -> &'static str {
         match self {
             Self::SecretTool => "secret-tool",
@@ -99,7 +99,7 @@ impl SecretService {
     /// read as "no service" and the caller would fall back to a key file behind a locked keyring. A hang with the
     /// collection unlocked (a prompt waiting for a person) stays the "did not answer" failure.
     fn run(&self, args: &[&str], input: Option<&[u8]>) -> Result<Output, Error> {
-        let got = self.run_program(Tool::SecretTool, args, input);
+        let got = self.run_program(Program::SecretTool, args, input);
         if matches!(&got, Err(Error::Store(m)) if m.contains(HUNG)) {
             self.require_readable()?;
         }
@@ -153,7 +153,7 @@ impl SecretService {
         let reply = String::from_utf8_lossy(&out.stdout);
         let locked = match tool {
             // `dbus-send` prints a header line, then `variant       boolean true`
-            Tool::DbusSend => reply
+            Program::DbusSend => reply
                 .split_whitespace()
                 .rev()
                 .take(2)
@@ -174,9 +174,9 @@ impl SecretService {
     /// `busctl` cannot be started, `dbus-send` (part of dbus itself, so there wherever a session bus is) with `send`,
     /// the object path, the method and its arguments. A `busctl` that hangs is not asked again another way. `None` when
     /// nothing answered.
-    fn ask_bus(&self, busctl_args: &[&str], send: &[&str]) -> Option<(Tool, Output)> {
-        match self.run_program(Tool::Busctl, busctl_args, None) {
-            Ok(out) => Some((Tool::Busctl, out)),
+    fn ask_bus(&self, busctl_args: &[&str], send: &[&str]) -> Option<(Program, Output)> {
+        match self.run_program(Program::Busctl, busctl_args, None) {
+            Ok(out) => Some((Program::Busctl, out)),
             Err(Error::Store(m)) if !m.contains(HUNG) => {
                 let mut args = vec![
                     "--session",
@@ -184,8 +184,8 @@ impl SecretService {
                     "--dest=org.freedesktop.secrets",
                 ];
                 args.extend(send);
-                let out = self.run_program(Tool::DbusSend, &args, None).ok()?;
-                Some((Tool::DbusSend, out))
+                let out = self.run_program(Program::DbusSend, &args, None).ok()?;
+                Some((Program::DbusSend, out))
             }
             Err(_) => None,
         }
@@ -224,7 +224,7 @@ impl SecretService {
         };
         let reply = String::from_utf8_lossy(&out.stdout);
         let left = match tool {
-            Tool::DbusSend => dbus_send_matches(&reply),
+            Program::DbusSend => dbus_send_matches(&reply),
             _ => search_matches(&reply),
         };
         if out.status.success()
@@ -243,7 +243,7 @@ impl SecretService {
     /// Run `program` with `input` on standard input (never a terminal) and wait at most the limit for it.
     fn run_program(
         &self,
-        tool: Tool,
+        tool: Program,
         args: &[&str],
         input: Option<&[u8]>,
     ) -> Result<Output, Error> {
@@ -251,9 +251,9 @@ impl SecretService {
         let fail = |e: std::io::Error| Error::Store(format!("{program}: {e}"));
         // literal names, so the source check can see every program klatch starts (tests/no_telemetry.rs)
         let mut command = match tool {
-            Tool::SecretTool => Command::new("secret-tool"),
-            Tool::Busctl => Command::new("busctl"),
-            Tool::DbusSend => Command::new("dbus-send"),
+            Program::SecretTool => Command::new("secret-tool"),
+            Program::Busctl => Command::new("busctl"),
+            Program::DbusSend => Command::new("dbus-send"),
         };
         if let Some(path) = &self.path {
             command.env("PATH", path);
@@ -1069,9 +1069,9 @@ mod tests {
 
     #[test]
     fn each_program_is_started_under_its_own_name() {
-        assert_eq!(Tool::SecretTool.name(), "secret-tool");
-        assert_eq!(Tool::Busctl.name(), "busctl");
-        assert_eq!(Tool::DbusSend.name(), "dbus-send");
+        assert_eq!(Program::SecretTool.name(), "secret-tool");
+        assert_eq!(Program::Busctl.name(), "busctl");
+        assert_eq!(Program::DbusSend.name(), "dbus-send");
     }
 
     #[test]
@@ -1084,7 +1084,10 @@ mod tests {
             limit: CALL_LIMIT,
             prefetched: Default::default(),
         };
-        for (tool, name) in [(Tool::SecretTool, "secret-tool"), (Tool::Busctl, "busctl")] {
+        for (tool, name) in [
+            (Program::SecretTool, "secret-tool"),
+            (Program::Busctl, "busctl"),
+        ] {
             let got = svc.run_program(tool, &[], None);
             assert!(
                 matches!(&got, Err(Error::Store(m)) if m.starts_with(&format!("{name}: "))),
@@ -1092,7 +1095,10 @@ mod tests {
             );
         }
         // and a call ended at the limit says which program hung, in full
-        for (tool, name) in [(Tool::SecretTool, "secret-tool"), (Tool::Busctl, "busctl")] {
+        for (tool, name) in [
+            (Program::SecretTool, "secret-tool"),
+            (Program::Busctl, "busctl"),
+        ] {
             let (svc, dir) = with_fake("sleep 30", Duration::from_millis(300));
             install_busctl(&dir, "sleep 30");
             let got = svc.run_program(tool, &[], None);
