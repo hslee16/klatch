@@ -77,8 +77,8 @@ class Session(unittest.TestCase):
         for k in ("KLATCH_HOME", "KLATCH_KEY_DIR"):
             self.assertTrue(env[k].startswith(self.root))
             self.assertEqual(stat.S_IMODE(os.stat(env[k]).st_mode), 0o700)
-        self.assertTrue(env["HOME"].startswith(os.path.join(self.root, "agent-a")))
-        self.assertTrue(env["TMPDIR"].startswith(os.path.join(self.root, "agent-a")))
+        self.assertTrue(env["HOME"].startswith(os.path.join(self.root, "agents", "1-agent-a")))
+        self.assertTrue(env["TMPDIR"].startswith(os.path.join(self.root, "agents", "1-agent-a")))
 
     def test_the_settings_let_the_store_be_opened_written_and_read_and_the_binary_read(self):
         fs = json.load(open(self.s["settings"]))["sandbox"]["filesystem"]
