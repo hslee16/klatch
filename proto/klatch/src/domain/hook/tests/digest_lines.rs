@@ -471,7 +471,7 @@ fn a_message_cannot_forge_a_second_header_line() {
 }
 
 #[test]
-fn an_escalated_question_is_one_line_naming_the_asker_and_the_addressee() {
+fn an_escalated_question_is_a_pointer_with_no_text() {
     let d = RoomDigest {
         room: "lobby".into(),
         questions: vec![crate::domain::OpenQuestion {
@@ -486,9 +486,10 @@ fn an_escalated_question_is_one_line_naming_the_asker_and_the_addressee() {
     };
     let out = render_hook(&[d], 720);
     assert!(
-        out.contains("  unanswered question #9 from alice to bob (12m, escalated to you; answer with `klatch answer lobby 9 TEXT`): is the retry limit per host?\n"),
+        out.contains("  unanswered question #9 from alice, escalated to you (`klatch questions lobby` lists it; answer with `klatch answer lobby 9 TEXT`)\n"),
         "{out}"
     );
+    assert!(!out.contains("retry limit"), "{out}");
 }
 
 fn pointer(seq: i64, sender: &str, text: &str) -> crate::domain::OpenQuestion {
@@ -535,4 +536,39 @@ fn a_room_with_only_open_questions_is_not_quiet() {
         ..Default::default()
     };
     assert!(render_hook(&[d], 0).contains("open question #2"));
+}
+
+#[test]
+fn a_question_addressed_to_the_member_is_a_pointer_with_no_text() {
+    let d = RoomDigest {
+        room: "lobby".into(),
+        addressed_questions: vec![pointer(9, "alice", "is the retry limit per host?")],
+        ..Default::default()
+    };
+    let out = render_hook(&[d], 0);
+    assert!(
+        out.contains("  open question #9 from alice, addressed to you (`klatch questions lobby` lists it; answer with `klatch answer lobby 9 TEXT`)\n"),
+        "{out}"
+    );
+    assert!(!out.contains("retry limit"), "{out}");
+}
+
+#[test]
+fn many_addressed_questions_are_capped_with_a_count_of_the_rest() {
+    let d = RoomDigest {
+        room: "lobby".into(),
+        addressed_questions: (1..=7).map(|n| pointer(n, "alice", "t")).collect(),
+        ..Default::default()
+    };
+    let out = render_hook(&[d], 0);
+    assert_eq!(
+        out.matches("addressed to you (`klatch questions lobby` lists it")
+            .count(),
+        4,
+        "{out}"
+    );
+    assert!(
+        out.contains("3 more open questions addressed to you"),
+        "{out}"
+    );
 }

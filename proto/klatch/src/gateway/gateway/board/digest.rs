@@ -187,13 +187,25 @@ impl<S: Store> Gateway<S> {
         let cycles = self.store.deadlock_notices(&room, &who.member, now)?;
         // a note that holds is said once and again only when it changes (#1417); a session start says it again
         let mut asks_notes = self.asks_notes(&open, &who.member, now)?;
-        let fp = crate::domain::notes_fingerprint(&asks_notes);
+        // the open questions, read once for the addressee's line and the session start pointer (#2767)
+        let open_now = self.store.open_questions(&room, now, false)?;
+        let mut addressed_questions = questions_to(&who.member, &open_now);
+        // a note or an addressed question that holds is said once and again only when the set changes (#1417); a
+        // session start says it again
+        let mut held = asks_notes.clone();
+        held.extend(
+            addressed_questions
+                .iter()
+                .map(|q| format!("question #{}", q.seq)),
+        );
+        let fp = crate::domain::notes_fingerprint(&held);
         let seat = Seat::new(&room, &who.member);
         if !self
             .store
             .note_due(seat, crate::store::NoteKind::Asks, fp, backlog)?
         {
             asks_notes.clear();
+            addressed_questions.clear();
         }
         // the end-of-ladder line for a message the caller sent and the still unread line for one sent to it (#2769); each
         // is said once, so it is added after the fingerprint gate above, and tracking never fails a hook
@@ -208,8 +220,16 @@ impl<S: Store> Gateway<S> {
         };
         let backlog = self.room_backlog(walk, &open, &messages)?;
         let questions = self.room_questions(who, &room, &messages)?;
+        // the message and the escalation line already tell of their own questions
+        addressed_questions.retain(|q| {
+            !messages.iter().any(|m| m.seq == q.seq) && !questions.iter().any(|e| e.seq == q.seq)
+        });
         let open_questions = if at_start {
-            self.question_pointers(who, &room, now, (&messages, &questions))?
+            question_pointers(
+                &who.member,
+                open_now,
+                (&messages, &questions, &addressed_questions),
+            )
         } else {
             Vec::new()
         };
@@ -225,6 +245,7 @@ impl<S: Store> Gateway<S> {
             backlog,
             questions,
             open_questions,
+            addressed_questions,
             escalated: reports.escalated,
             lapsed: reports.lapsed,
             aged,
@@ -254,28 +275,6 @@ impl<S: Store> Gateway<S> {
         Ok(late
             .into_iter()
             .filter(|q| !messages.iter().any(|m| m.seq == q.seq))
-            .collect())
-    }
-
-    /// The open questions from others, for the session start pointer (#2767): numbers and senders, which the digest
-    /// prints without the text. One already among the messages or told as an escalation has its own line.
-    fn question_pointers(
-        &self,
-        who: &Principal,
-        room: &str,
-        now: i64,
-        shown: (&[Message], &[crate::domain::OpenQuestion]),
-    ) -> Result<Vec<crate::domain::OpenQuestion>> {
-        let (messages, escalated) = shown;
-        Ok(self
-            .store
-            .open_questions(room, now, false)?
-            .into_iter()
-            .filter(|q| {
-                q.sender != who.member
-                    && !messages.iter().any(|m| m.seq == q.seq)
-                    && !escalated.iter().any(|e| e.seq == q.seq)
-            })
             .collect())
     }
 
@@ -316,4 +315,40 @@ impl<S: Store> Gateway<S> {
         }
         Ok(backlog)
     }
+}
+
+/// The open questions of others addressed to `member`, by name or by an `@` mention (#2767).
+fn questions_to(
+    member: &str,
+    open: &[crate::domain::OpenQuestion],
+) -> Vec<crate::domain::OpenQuestion> {
+    open.iter()
+        .filter(|q| {
+            q.sender != member
+                && (q.to.as_deref() == Some(member) || crate::domain::mentions(&q.text, member))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The open questions from others, for the session start pointer (#2767): numbers and senders, which the digest
+/// prints without the text. One already among the messages, told as an escalation or addressed to the member has its
+/// own line.
+fn question_pointers(
+    member: &str,
+    open: Vec<crate::domain::OpenQuestion>,
+    shown: (
+        &[Message],
+        &[crate::domain::OpenQuestion],
+        &[crate::domain::OpenQuestion],
+    ),
+) -> Vec<crate::domain::OpenQuestion> {
+    let (messages, escalated, addressed) = shown;
+    open.into_iter()
+        .filter(|q| {
+            q.sender != member
+                && !messages.iter().any(|m| m.seq == q.seq)
+                && !escalated.iter().chain(addressed).any(|e| e.seq == q.seq)
+        })
+        .collect()
 }

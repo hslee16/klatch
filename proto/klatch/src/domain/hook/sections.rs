@@ -183,16 +183,15 @@ pub(super) fn other_units(d: &RoomDigest, now: i64) -> Vec<String> {
     }
     for q in &d.questions {
         text.push_str(&format!(
-            "  unanswered question #{} from {}{} ({}m, escalated to you; answer with `klatch answer {} {} TEXT`): {}\n",
+            "  unanswered question #{} from {}, escalated to you (`klatch questions {}` lists it; answer with `klatch answer {} {} TEXT`)\n",
             q.seq,
             flat(&q.sender),
-            q.to.as_ref().map_or(String::new(), |t| format!(" to {}", flat(t))),
-            (now - q.ts).max(0) / 60,
             flat(&d.room),
-            q.seq,
-            clip(&q.text)
+            flat(&d.room),
+            q.seq
         ));
     }
+    render_addressed_questions(d, &mut text);
     render_question_pointers(d, &mut text);
     for p in &d.unowned_prs {
         text.push_str(&format!("  {}\n", p.obligation(now)));
@@ -210,6 +209,31 @@ pub(super) fn other_units(d: &RoomDigest, now: i64) -> Vec<String> {
 
 /// How many open question pointers one room prints before it counts the rest.
 const QUESTION_POINTERS: usize = 4;
+
+/// The open questions addressed to the member (#2767, owner decision of 2026-12-16): a sender and a number, never the
+/// question text.
+fn render_addressed_questions(d: &RoomDigest, out: &mut String) {
+    for q in d.addressed_questions.iter().take(QUESTION_POINTERS) {
+        out.push_str(&format!(
+            "  open question #{} from {}, addressed to you (`klatch questions {}` lists it; answer with `klatch answer {} {} TEXT`)\n",
+            q.seq,
+            flat(&q.sender),
+            flat(&d.room),
+            flat(&d.room),
+            q.seq
+        ));
+    }
+    let rest = d
+        .addressed_questions
+        .len()
+        .saturating_sub(QUESTION_POINTERS);
+    if rest > 0 {
+        out.push_str(&format!(
+            "  {rest} more open questions addressed to you (`klatch questions {}` lists them)\n",
+            flat(&d.room)
+        ));
+    }
+}
 
 /// The open questions from others as pointers (#2767, owner decision of 2026-12-15): a number and a sender, never the
 /// question text, which stays data to read on demand with `klatch questions`.
