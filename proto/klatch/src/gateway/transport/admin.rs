@@ -2,9 +2,11 @@
 
 use super::Direct;
 use crate::domain::Result;
+use crate::gateway::Gateway;
 use crate::gateway::SharedTransport;
 use crate::gateway::shared::forward;
 use crate::store::Store;
+use std::ops::Deref;
 
 /// Administrative acts on rooms, runs and members, and the refusal and audit logs.
 pub trait Admin {
@@ -33,7 +35,7 @@ pub trait Admin {
     fn my_refusals(&self, limit: usize) -> Result<Vec<crate::domain::RefusalRecord>>;
 }
 
-impl<S: Store> Admin for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Admin for Direct<S, G> {
     fn admin_close_room(&self, room: &str, closed: bool) -> Result<()> {
         self.gateway.admin_close_room(&self.principal, room, closed)
     }

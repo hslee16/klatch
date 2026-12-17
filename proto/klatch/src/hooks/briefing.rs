@@ -2,13 +2,14 @@
 //! digest use (a room the member may not read refuses them, and then nothing about it is printed), and cuts the digest
 //! to what is addressed to the member, because the briefing counts the rest. Nothing here moves a read cursor.
 
-use super::*;
-use klatch::domain::{
+use super::SessionStart;
+use crate::domain::{
     BRIEFING_RECENT_MESSAGES, BriefingInput, Importance, Standing, StartSource, render_briefing,
 };
+use crate::gateway::Transport;
 
 /// The source Claude Code names in a `SessionStart` hook input. Any other word is ignored, never printed.
-pub(super) fn start_source(input: Option<&serde_json::Value>) -> Option<StartSource> {
+pub fn start_source(input: Option<&serde_json::Value>) -> Option<StartSource> {
     input?
         .get("source")
         .and_then(|s| s.as_str())
@@ -18,18 +19,18 @@ pub(super) fn start_source(input: Option<&serde_json::Value>) -> Option<StartSou
 /// The briefing of one room, or `None` when the member may not read it or there is nothing to say. A failure to
 /// gather is never a failure of the session start.
 pub(super) fn room_briefing(
-    ctx: &Ctx,
+    s: &SessionStart,
     room: &str,
     (standing, source): (Standing, Option<StartSource>),
     cap: usize,
 ) -> Option<String> {
-    let t = ctx.t;
+    let t = s.t;
     let board = t.board(room).ok()?;
     let claims = t.claims(room).ok()?;
     let recent = t
         .history(
             room,
-            klatch::gateway::HistoryRange {
+            crate::gateway::HistoryRange {
                 since: None,
                 last: Some(BRIEFING_RECENT_MESSAGES),
             },
@@ -39,8 +40,8 @@ pub(super) fn room_briefing(
     let text = render_briefing(
         &BriefingInput {
             room,
-            me: ctx.me,
-            now: ctx.now,
+            me: s.me,
+            now: s.now,
             board: &board,
             claims: &claims,
             recent: &recent,
@@ -58,7 +59,7 @@ pub(super) fn standing_of(t: &dyn Transport, room: &str, kind: Kind) -> Standing
     let head = || {
         t.history(
             room,
-            klatch::gateway::HistoryRange {
+            crate::gateway::HistoryRange {
                 since: None,
                 last: Some(1),
             },
@@ -92,7 +93,7 @@ pub(super) enum Kind {
 /// cursor is not touched), and the open asks and unowned PRs the briefing lists are not listed twice. Returns, per
 /// room that is not briefed in full, `(room, unread, for the member)`.
 pub(super) fn cut_digest(
-    d: &mut klatch::gateway::Digest,
+    d: &mut crate::gateway::Digest,
     briefed: &[String],
 ) -> Vec<(String, usize, usize)> {
     let mut others = Vec::new();
@@ -128,10 +129,10 @@ pub(super) fn cut_digest(
 #[cfg(test)]
 mod briefing_tests {
     use super::*;
-    use klatch::domain::Principal;
-    use klatch::gateway::areas::*;
-    use klatch::gateway::{AllowAll, ClaimSpec, Clock, Direct, Gateway};
-    use klatch::store::SqliteStore;
+    use crate::domain::Principal;
+    use crate::gateway::areas::*;
+    use crate::gateway::{AllowAll, ClaimSpec, Clock, Direct, Gateway};
+    use crate::store::SqliteStore;
     use std::rc::Rc;
 
     struct Fixed;
@@ -176,27 +177,17 @@ mod briefing_tests {
 
     fn start_text(g: &Gw, who: &str, board: Option<&str>) -> String {
         let t = me(g, who);
-        let ctx = Ctx {
+        let start = SessionStart {
             t: &t,
             me: who,
             now: 1000,
-            stdin_session: None,
-            discovered: false,
-            stdin: None,
-            unreadable: None,
-        };
-        let args = HookArgs {
-            event: Some("SessionStart".into()),
-            board: board.map(String::from),
+            source: None,
+            board,
             no_join: false,
-            checkpoint: false,
-            machine_status: false,
-            stop_warn: false,
-            passive_claims: false,
-            pre_edit_warn: false,
-            pre_edit_claims: false,
+            bin: &|| Ok("klatch".into()),
+            join: &|room| t.join(room),
         };
-        session_start(&ctx, &args).unwrap().0
+        crate::hooks::session_start(&start).unwrap().0
     }
 
     #[test]

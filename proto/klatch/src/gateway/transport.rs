@@ -37,6 +37,7 @@ use crate::store::Store;
 use areas::{
     Access, Admin, Board, Claims, Delivery, Hooks, Limits, Members, Messages, Review, Scrub,
 };
+use std::ops::Deref;
 use std::rc::Rc;
 
 /// The client side of the gateway, bound to one identity when it is created. Callers never pass who they
@@ -61,9 +62,10 @@ impl<T> Transport for T where
 {
 }
 
-/// In-process transport: calls the gateway directly. No daemon, no socket.
-pub struct Direct<S: Store> {
-    gateway: Rc<Gateway<S>>,
+/// In-process transport: calls the gateway directly. No daemon, no socket. It holds the gateway, or borrows one that
+/// a session is already serving.
+pub struct Direct<S: Store, G: Deref<Target = Gateway<S>> = Rc<Gateway<S>>> {
+    gateway: G,
     principal: Principal,
     harness: Option<Box<dyn crate::harness::Harness>>,
 }
@@ -76,13 +78,22 @@ impl<S: Store> Direct<S> {
             harness: None,
         }
     }
-
     /// The harness the caller runs, which the transport edge learned from evidence it checked itself (#877): never a
     /// name the caller sent. Without it a join is the generic floor, which is what every caller without such
     /// evidence stays.
     pub fn with_harness(mut self, harness: Box<dyn crate::harness::Harness>) -> Self {
         self.harness = Some(harness);
         self
+    }
+}
+
+impl<'a, S: Store> Direct<S, &'a Gateway<S>> {
+    pub(crate) fn over(gateway: &'a Gateway<S>, principal: Principal) -> Self {
+        Self {
+            gateway,
+            principal,
+            harness: None,
+        }
     }
 }
 

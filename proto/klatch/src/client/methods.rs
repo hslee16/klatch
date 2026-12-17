@@ -240,6 +240,12 @@ impl Client {
         Ok(r["questions"].as_array().cloned().unwrap_or_default())
     }
 
+    /// What one harness hook says for you, rendered by the server: `{context, notice, block}` (#2853). The params are
+    /// those of the `hook` wire method, all optional; `context` quotes other members' words, so it is data.
+    pub fn hook(&mut self, params: serde_json::Value) -> Result<serde_json::Value> {
+        self.request("hook", params)
+    }
+
     /// Post a content-free pointer (`klatch join <room>`) for `member` in `via`, a room you both already are in.
     /// It joins nobody; the invited member decides.
     pub fn invite(&mut self, member: &str, room: &str, via: &str) -> Result<()> {

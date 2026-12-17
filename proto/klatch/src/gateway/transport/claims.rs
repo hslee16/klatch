@@ -4,10 +4,12 @@ use super::Direct;
 use crate::domain::Claim;
 use crate::domain::Result;
 use crate::gateway::ClaimSpec;
+use crate::gateway::Gateway;
 use crate::gateway::SharedTransport;
 use crate::gateway::shared::forward;
 use crate::gateway::shared::{Lend, Own};
 use crate::store::Store;
+use std::ops::Deref;
 
 /// Claims on paths: take, release, notes, leases and anchors.
 pub trait Claims {
@@ -34,7 +36,7 @@ pub trait Claims {
     fn claim_waiters(&self, room: &str) -> Result<Vec<crate::domain::ClaimWait>>;
 }
 
-impl<S: Store> Claims for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Claims for Direct<S, G> {
     fn claim(&self, room: &str, spec: &ClaimSpec) -> Result<()> {
         self.gateway.claim(&self.principal, room, spec)
     }

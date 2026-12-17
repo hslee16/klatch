@@ -72,6 +72,7 @@ pub(super) const SCANNED: &[&str] = &[
     "domain",
     "store",
     "gateway_cli",
+    "hooks",
 ];
 
 /// Single files at the top of `src` that are read: the command modules and the small ones.

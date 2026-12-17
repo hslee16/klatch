@@ -28,6 +28,12 @@ pub mod seat_dynamic;
 
 pub use codex_harness::codex_harness;
 pub use hook_input::Unreadable;
+
+/// The hook input of this process: the whole of it, or for an unreadable one the few fields kept and why (#2384).
+pub fn hook_stdin() -> (Option<serde_json::Value>, Option<Unreadable>) {
+    let input = hook_input::stdin_input();
+    (input.value, input.unreadable)
+}
 pub use identity::{Caller, discover_session, peer_runs_claude_code, registry_and_domain};
 
 /// The time klatch acts on. A test build (`--features test-clock`) takes it from `KLATCH_NOW` (unix seconds) when

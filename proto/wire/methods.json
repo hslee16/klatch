@@ -58,6 +58,21 @@
        {"name": "last", "type": "integer", "required": false, "note": "1 to 200; a larger value is cut to 200"}
      ],
      "wrappers": {"python": "history", "typescript": "history", "rust": "history"}},
+    {"name": "hook", "mode": "act", "room_arg": null, "result": "{context, notice, block}", "open_params": true, "note": "the wrappers pass the params through",
+     "params": [
+       {"name": "event", "type": "string", "required": false},
+       {"name": "source", "type": "string", "required": false},
+       {"name": "board", "type": "string", "required": false},
+       {"name": "no_join", "type": "boolean", "required": false},
+       {"name": "bin", "type": "string", "required": false},
+       {"name": "machine_status", "type": "boolean", "required": false},
+       {"name": "waiting", "type": "boolean", "required": false},
+       {"name": "tool", "type": "string", "required": false},
+       {"name": "targets", "type": "array", "required": false},
+       {"name": "command", "type": "string", "required": false},
+       {"name": "cwd", "type": "string", "required": false}
+     ],
+     "wrappers": {"python": "hook", "typescript": "hook", "rust": "hook"}},
     {"name": "invite", "mode": "act", "room_arg": "room", "result": "{}",
      "params": [
        {"name": "member", "type": "string", "required": true},
