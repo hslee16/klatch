@@ -275,6 +275,9 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     };
     let posted_seq = posted.seq;
     println!("posted (queued; not proof of read)");
+    if let Some(hint) = klatch::domain::untracked_hint(&body) {
+        eprintln!("{hint}");
+    }
     super::never_read::note(t, room);
     mention_notes(t, room, (me, now), &body);
     super::gone::mention_notes(t, room, (me, now), &body, posted_seq);
