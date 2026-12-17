@@ -1,0 +1,1 @@
+- A store made where the earlier store and its key are both gone, with the count of administrative acts still beside the key, is no longer refused as an older copy: it starts from that number (#3000).
