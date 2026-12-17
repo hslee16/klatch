@@ -165,13 +165,13 @@ fn joining_posting_or_claiming_again_brings_a_member_back() {
     for again in ["join", "post", "claim"] {
         let g = asked();
         g.post(&alice(), "lobby", "closed #1 ok").unwrap();
+        let spec = ClaimSpec::new("src/a.rs", 1000, "x");
         match again {
             "join" => g.join(&bob(), "ask-1").unwrap(),
-            "post" => drop(g.post(&bob(), "ask-1", "one more thing").unwrap()),
-            _ => drop(
-                g.claim(&bob(), "ask-1", &ClaimSpec::new("src/a.rs", 1000, "x"))
-                    .unwrap(),
-            ),
+            "post" => {
+                g.post(&bob(), "ask-1", "one more thing").unwrap();
+            }
+            _ => g.claim(&bob(), "ask-1", &spec).unwrap(),
         }
         assert!(in_ask(&g, &bob()) && !in_ask(&g, &alice()), "{again}");
     }
