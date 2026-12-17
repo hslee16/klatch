@@ -191,6 +191,24 @@ pub struct Claim {
     pub scope: String,
 }
 
+impl Claim {
+    /// One `klatch claims` row, every typed field escaped.
+    pub fn row(&self, now: i64) -> String {
+        let scope = if self.scope.is_empty() {
+            String::new()
+        } else {
+            format!("\tscope: {}", crate::domain::safe_line(&self.scope))
+        };
+        format!(
+            "{}\t{}\t{}s left\t{}{scope}",
+            crate::domain::safe_line(&self.path),
+            crate::domain::safe_line(&self.owner),
+            crate::domain::secs_between(self.expires, now),
+            crate::domain::safe_line(&self.reason)
+        )
+    }
+}
+
 /// A claim a member was shown earlier that is no longer held (released, or lapsed).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleasedClaim {
