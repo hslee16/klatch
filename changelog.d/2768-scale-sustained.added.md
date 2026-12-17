@@ -1,0 +1,2 @@
+- The bench `scale` layer has a sustained traffic scenario (`many_members_keep_acting_for_a_while`, #2768): members act on an even schedule across rooms, it reports latency, write-ahead log and store size and the cost of the reads, and it stops itself at 500 live commands. Sizes come from `KLATCH_SCALE_*` variables. A hook that exits 0 and says it failed now counts as a failure in both member scenarios.
+- README states the tested team size: 100 members on one machine for 10 minutes; 300 fell behind before 10 minutes (#2973).
