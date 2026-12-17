@@ -32,6 +32,9 @@
 # that creates `pid` with noclobber (O_EXCL). mkdir's exit status is not enough: uutils mkdir 0.10 (Ubuntu 26.04) also succeeds
 # when another process creates the directory while it runs (#3017). A holder that is gone (kill -0 fails) leaves a stale lock, which the next runner takes over. A child of the holder,
 # such as a gate started by test-scripts.sh, sees KLATCH_HEAVY_LOCK_HOLDER and passes through instead of waiting on its parent.
+# Each attempt (create, or judge stale and take over) runs under a kernel lock (flock, through perl) on the file DIR.flock, so two
+# waiters can never both take over one stale lock (#3018). The kernel drops it when the process ends, so it is never stale itself;
+# the file stays. Without perl the attempt runs unguarded.
 
 # "The load is already low" (#2683): the 1-minute load average, sampled the way the load guard samples it (lowload_loadavg, so
 # KLATCH_LOAD_SOURCE works), is below cores / LOWLOAD_QUIET_DIVISOR, that is below a quarter of the cores. A load that cannot be
@@ -130,10 +133,30 @@ lowload_lock_stale() {
   esac
 }
 
+# lowload_lock_try DIR LABEL: one attempt at the lock, never blocking; 0 when this shell now holds it
+lowload_lock_try() {
+  local d="$1" label="$2" moved
+  (
+    # lock_ex | lock_nb on fd 9: it belongs to the open file, so it lasts until this subshell closes the fd, not only while perl runs
+    if command -v perl > /dev/null 2>&1; then perl -e 'open(F, ">>&=", 9) && flock(F, 6) or exit 1' || exit 1; fi
+    # the noclobber write is the claim: only one shell can create pid, whatever mkdir said (#3017)
+    claim() { mkdir "$d" 2> /dev/null && (set -C; printf '%s\n' "$$" > "$d/pid") 2> /dev/null; }
+    if ! claim; then
+      lowload_lock_stale "$d" || exit 1
+      echo "lowload: taking over a stale heavy-run lock: $(lowload_lock_describe "$d") is gone" >&2
+      # rename first, then delete the renamed copy
+      moved="$d.stale.$$"
+      mv "$d" "$moved" 2> /dev/null && rm -rf "$moved"
+      claim || exit 1
+    fi
+    printf 'pid=%s since=%s epoch=%s cwd=%s label=%s\n' "$$" "$(date +%H:%M:%S)" "$(date +%s)" "$PWD" "$label" > "$d/info"
+  ) 9>> "$d.flock"
+}
+
 # lowload_lock_acquire LABEL
 lowload_lock_acquire() {
   lowload_off && return 0
-  local label="${1:-heavy run}" d wait_s poll waited=0 said=0 moved began=$SECONDS
+  local label="${1:-heavy run}" d wait_s poll waited=0 said=0 began=$SECONDS
   d="$(lowload_lock_dir)"
   wait_s="${KLATCH_HEAVY_WAIT_SECS:-$LOWLOAD_HEAVY_WAIT_DEFAULT}"; poll="${KLATCH_HEAVY_POLL_SECS:-5}"
   case "$wait_s" in '' | *[!0-9]*) echo "lowload: KLATCH_HEAVY_WAIT_SECS must be a whole number of seconds" >&2; return 1 ;; esac
@@ -143,20 +166,11 @@ lowload_lock_acquire() {
     return 0
   fi
   while :; do
-    # the noclobber write is the claim: only one shell can create pid, whatever mkdir said (#3017)
-    if mkdir "$d" 2> /dev/null && (set -C; printf '%s\n' "$$" > "$d/pid") 2> /dev/null; then
-      printf 'pid=%s since=%s epoch=%s cwd=%s label=%s\n' "$$" "$(date +%H:%M:%S)" "$(date +%s)" "$PWD" "$label" > "$d/info"
+    if lowload_lock_try "$d" "$label"; then
       LOWLOAD_LOCK_TAKEN="$$"
       KLATCH_HEAVY_LOCK_HOLDER="$$"
       export KLATCH_HEAVY_LOCK_HOLDER
       return 0
-    fi
-    if lowload_lock_stale "$d"; then
-      echo "lowload: taking over a stale heavy-run lock: $(lowload_lock_describe "$d") is gone" >&2
-      # rename first (atomic, so one taker wins), then delete the renamed copy
-      moved="$d.stale.$$"
-      mv "$d" "$moved" 2> /dev/null && rm -rf "$moved"
-      continue
     fi
     if [ "$said" -eq 0 ]; then
       echo "lowload: waiting for the heavy-run lock held by $(lowload_lock_describe "$d"); waiting up to ${wait_s}s (KLATCH_HEAVY_WAIT_SECS), KLATCH_FULL_SPEED=1 skips it" >&2

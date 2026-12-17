@@ -411,6 +411,22 @@ while [ "$round" -le 3 ]; do
 done
 if [ -z "$race_bad" ]; then ok "twelve loops racing for a stale lock: exactly one runs, in each of three rounds"; else bad "lock race:$race_bad"; fi
 
+# the takeover of a stale lock does not rest on the exit status of mkdir (#3018): uutils mkdir 0.10 (Ubuntu 26.04) also
+# succeeds when the directory appears while it runs (the shim does that every time). A second pass starts while the first
+# one is about to remove the stale lock: it must not get through
+newworld; mkdir -p "$st" "$fake/shim"; ln -s "$dead" "$st/lock"; pid_dead; claim_none
+printf '#!/bin/sh\nexec /bin/mkdir -p "$@"\n' > "$fake/shim/mkdir"
+cat > "$fake/shim/rm" <<SH
+#!/bin/sh
+case "\$*" in "-f $st/lock") if [ ! -e "$fake/paused" ]; then : > "$fake/paused"; "$sup" --once ${args[*]} > "$fake/second.out" 2>&1; echo \$? > "$fake/second.rc"; fi ;; esac
+exec /bin/rm "\$@"
+SH
+chmod +x "$fake/shim/mkdir" "$fake/shim/rm"
+# a gate directory left by another cleaner: mkdir(1) "succeeds" on it too
+mkdir "$st/lock.gate"
+PATH="$fake/shim:$PATH" tick
+if [ "$(cat "$fake/second.rc" 2> /dev/null)" = 1 ] && [ "$(grep -c '^klatch claims' "$fake/calls.log")" -eq 1 ]; then ok "two passes on one stale lock with a permissive mkdir: exactly one runs (#3018)"; else bad "gate race: second rc=$(cat "$fake/second.rc" 2> /dev/null) calls=$(cat "$fake/calls.log") out=$(cat "$fake/out") second=$(cat "$fake/second.out")"; fi
+
 # loop mode under the real clock: the pass runs, and a TERM during the poll wait ends it within seconds (the one-second slices)
 newworld; real_clock; pid_alive; claim_live 60
 "$sup" "${args[@]}" > "$fake/out" 2>&1 & lp=$!; holders+=("$lp"); guard "$lp"

@@ -68,7 +68,7 @@ If a pass dies with its batch PR still open (checks not green in time), the next
 - Merge a PR whose checks are not all green on its latest push (the merge is pinned to the head it saw green), or one that is conflicted or has no ticket.
 - Rerun a real failure (only `cancelled` jobs, which never ran).
 - Force-push, push to main, or run `git merge` while on main.
-- Overlap with itself: a lock directory `$TMPDIR/pr-sweep.lock` holds the pid of the running sweep; a second sweep exits at once. A lock whose pid is gone is taken over.
+- Overlap with itself: a lock directory `$TMPDIR/pr-sweep.lock` holds the pid of the running sweep; a second sweep exits at once. A lock whose pid is gone is taken over. Taking or taking over the lock happens under a kernel lock on `$TMPDIR/pr-sweep.lock.flock` (that file stays), so two sweeps never both take it (#3018).
 - Touch a PR the code cannot merge cleanly: a code conflict aborts the merge and the PR is posted.
 
 The recorded human reading on #706 is that a green PR may be merged without a per-PR prompt under the standing rule (every check on the latest push green). Keep that gate strict.

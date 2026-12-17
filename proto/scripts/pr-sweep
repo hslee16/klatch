@@ -173,7 +173,13 @@ ghx() { ghcall 3 "$@"; }
 
 # one sweep at a time; a lock whose holder is gone is taken over; a lock held too long is reported (#754)
 if [ "$dry" -eq 0 ]; then
-  if ! mkdir "$lock" 2> /dev/null; then
+  # the whole acquisition runs under a kernel lock (flock on fd 9, dropped when the process ends), so two sweeps can never both
+  # take over one stale lock (#3018). The pid is written with noclobber: mkdir's exit status is not proof of ownership (uutils
+  # mkdir, Ubuntu 26.04, can report success to two callers).
+  claim_lock() { mkdir "$lock" 2> /dev/null && (set -C; echo $$ > "$lock/pid") 2> /dev/null; }
+  exec 9>> "$lock.flock" || { say "cannot open $lock.flock; nothing done"; exit 1; }
+  perl -e 'open(F, ">>&=", 9) && flock(F, 6) or exit 1' || { say "another sweep is taking the lock; nothing done"; exit 0; }
+  if ! claim_lock; then
     holder="$(cat "$lock/pid" 2> /dev/null || true)"
     if [ -n "$holder" ] && kill -0 "$holder" 2> /dev/null; then
       age="$(perl -e 'print time - (stat shift)[9]' "$lock" 2> /dev/null || echo 0)"
@@ -185,10 +191,10 @@ if [ "$dry" -eq 0 ]; then
       exit 0
     fi
     rm -rf "$lock"
-    mkdir "$lock" 2> /dev/null || { say "could not take the lock; nothing done"; exit 0; }
+    claim_lock || { say "could not take the lock; nothing done"; exit 0; }
   fi
   locked=1
-  echo $$ > "$lock/pid"
+  exec 9>&-
 fi
 
 repo="${PR_SWEEP_REPO:-$(git -C "$here" rev-parse --show-toplevel)}"
