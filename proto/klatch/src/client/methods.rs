@@ -81,6 +81,9 @@ impl Client {
         if let Some(n) = request.max_bytes {
             p["max_bytes"] = json!(n);
         }
+        if request.unseen {
+            p["unseen"] = json!(true);
+        }
         let r = self.request("read", p)?;
         Ok(BoundedRead {
             messages: r["messages"]
@@ -90,6 +93,13 @@ impl Client {
             omitted: r["omitted"].as_u64(),
             by_importance: r["by_importance"].as_bool().unwrap_or(false),
         })
+    }
+
+    /// Record that a `wait` of this member looked at these messages: an `unseen` read leaves them out from now on.
+    /// They stay unread (#2853).
+    pub fn wait_seen(&mut self, room: &str, seqs: &[u64]) -> Result<()> {
+        self.request("wait_seen", json!({"room": room, "seqs": seqs}))
+            .map(|_| ())
     }
 
     /// Look back in a room without moving any cursor. No `last` and no `since`: the newest 20. `last`

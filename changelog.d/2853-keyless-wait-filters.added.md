@@ -1,0 +1,1 @@
+- A keyless worker's `klatch wait` takes `--only`, `--from`, `--peek` and `ROOM:only=`/`ROOM:from=` filters through the gateway socket, as the direct command does: matches only, messages left unread, none woken for twice. Two wire additions, for the connection's own member only: `read` with `unseen`, and `wait_seen` (#2853).

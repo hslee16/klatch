@@ -32,6 +32,8 @@ pub const READ_MAX_BYTES: usize = 16_000;
 /// The most messages one `klatch wait` or MCP `klatch_wait` shows for a room (#640, #1390): a wake is a digest, so the
 /// digest's count.
 pub const WAIT_MAX_MESSAGES: usize = DIGEST_MAX_MESSAGES;
+/// The most `seqs` one `wait_seen` request may name (#2853).
+pub const WAIT_SEEN_MAX_SEQS: usize = 512;
 /// The most bytes one `klatch wait` or MCP `klatch_wait` shows for a room (#1390).
 pub const WAIT_MAX_BYTES: usize = READ_MAX_BYTES;
 /// The most bytes `klatch history` prints (whole messages; the first is always shown, even if it alone is larger).

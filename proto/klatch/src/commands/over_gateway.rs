@@ -199,7 +199,7 @@ fn work(cmd: WorkCmd) -> Result<Call> {
     })
 }
 
-/// Only the consuming `wait`: a peeking or filtered one needs a memory of what it returned, which has no wire method.
+/// `wait`, its filters as typed: the gateway client applies them.
 fn wait(cmd: WaitCmd) -> Result<Call> {
     let WaitCmd::Wait {
         rooms,
@@ -211,18 +211,17 @@ fn wait(cmd: WaitCmd) -> Result<Call> {
     else {
         return Err(unsupported(&command_name()));
     };
-    // a room name holds no `=`, so one marks a `ROOM:only=` or `ROOM:from=` filter
-    let filtered = !only.is_empty() || from.is_some() || rooms.iter().any(|r| r.contains('='));
-    if peek || filtered {
-        return Err(unsupported(
-            "wait with --peek, --only, --from or a ROOM filter",
-        ));
-    }
     let (timeout, clamped) = super::wait::effective_timeout(timeout);
     if clamped {
         eprintln!("klatch wait: timeout clamped to {timeout}s (the most one call may wait)");
     }
-    Ok(Call::Wait { rooms, timeout })
+    Ok(Call::Wait {
+        rooms,
+        timeout,
+        only,
+        from,
+        peek,
+    })
 }
 
 /// The name of a command for a refusal: its first word, from the command line the user typed.

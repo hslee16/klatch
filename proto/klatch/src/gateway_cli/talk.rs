@@ -277,9 +277,8 @@ pub(super) fn ask_ref(r: &crate::protocol::WireRef) -> AskRef {
     }
 }
 
-/// One message as `read` and `history` show it, the same line as the direct commands'.
-pub(super) fn row(m: crate::client::Message) -> String {
-    let m = Message {
+pub(super) fn domain_message(m: crate::client::Message) -> Message {
+    Message {
         seq: i64::try_from(m.seq).unwrap_or(i64::MAX),
         id: m.id,
         sender: m.sender,
@@ -296,7 +295,12 @@ pub(super) fn row(m: crate::client::Message) -> String {
         advisory: m.advisory,
         scope: m.scope,
         refs: m.refs.iter().map(ask_ref).collect(),
-    };
+    }
+}
+
+/// One message as `read` and `history` show it, the same line as the direct commands'.
+pub(super) fn row(m: crate::client::Message) -> String {
+    let m = domain_message(m);
     format!(
         "[{} {} {}] {}{}{}{}",
         m.seq,

@@ -140,7 +140,8 @@
        {"name": "room", "type": "string", "required": true},
        {"name": "peek", "type": "boolean", "required": false},
        {"name": "max_messages", "type": "integer", "required": false},
-       {"name": "max_bytes", "type": "integer", "required": false}
+       {"name": "max_bytes", "type": "integer", "required": false},
+       {"name": "unseen", "type": "boolean", "required": false}
      ],
      "wrappers": {"python": "read_bounded", "typescript": "readBounded", "rust": "read_bounded"}},
     {"name": "receipt", "mode": "read", "room_arg": "room", "result": "{seq, posted, recipients}",
@@ -212,6 +213,12 @@
        {"name": "room", "type": "string", "required": true}
      ],
      "wrappers": {"python": "unsubscribe", "typescript": "unsubscribe", "rust": "unsubscribe"}},
+    {"name": "wait_seen", "mode": "act", "room_arg": "room", "result": "{}", "note": "hides messages from the caller's own unseen reads only",
+     "params": [
+       {"name": "room", "type": "string", "required": true},
+       {"name": "seqs", "type": "array", "required": true}
+     ],
+     "wrappers": {"python": "wait_seen", "typescript": "waitSeen", "rust": "wait_seen"}},
     {"name": "who", "mode": "read", "room_arg": "room", "result": "{members: [...]}",
      "params": [
        {"name": "room", "type": "string", "required": true}

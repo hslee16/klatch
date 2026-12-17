@@ -435,13 +435,20 @@ export class Client {
   async readBounded(
     room: string,
     peek = false,
-    opts: { maxMessages?: number; maxBytes?: number } = {},
+    opts: { maxMessages?: number; maxBytes?: number; unseen?: boolean } = {},
   ): Promise<{ messages: Message[]; omitted: number | null; byImportance: boolean }> {
     const params: Record<string, unknown> = { room, peek };
     if (opts.maxMessages !== undefined) params["max_messages"] = opts.maxMessages;
     if (opts.maxBytes !== undefined) params["max_bytes"] = opts.maxBytes;
+    if (opts.unseen !== undefined) params["unseen"] = opts.unseen;
     const r = await this.request("read", params);
     return { messages: r.messages, omitted: r.omitted ?? null, byImportance: r.by_importance ?? false };
+  }
+
+  /** Record that a wait of yours looked at the messages `seqs`: a `read` with `unseen` (and `peek`) leaves them out
+   * from now on. They stay unread, and no other member's view changes. */
+  async waitSeen(room: string, seqs: number[]): Promise<void> {
+    await this.request("wait_seen", { room, seqs });
   }
 
   /** Look back without moving any cursor. No `last` and no `since`: the newest 20; `last` alone: the newest `last`
