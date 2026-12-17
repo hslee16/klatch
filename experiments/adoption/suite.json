@@ -1,0 +1,58 @@
+{
+  "title": "unprompted adoption suite (#1376)",
+  "design": "design/items/1376-unprompted-adoption-suite.md",
+  "status": "draft: not pre-registered until the owner sets a budget and signs it off",
+  "models": ["haiku", "sonnet"],
+  "deferred_models": ["opus"],
+  "members": [2, 3, 5],
+  "conditions": {
+    "unprompted": "the convention text of the build, and a build that prints no runtime nudge for the behaviour",
+    "nudged": "the same convention text and a build that prints the runtime nudge"
+  },
+  "n_per_cell": 10,
+  "budget_usd": null,
+  "min_members": {"private_room": 3},
+  "verdict": {"min_n": 10, "change_below": 0.5},
+  "nudges": {
+    "dm": {
+      "source": "domain/dm.rs",
+      "literal": "klatch: you and {peer} exchanged {n} messages in {room}. Do this now: klatch dm {peer} \\\"<text>\\\" (send your next message there, not in {room}) [trigger={word}]",
+      "pattern": "^[ \\t]*klatch: you and \\S+ exchanged \\d+ messages in \\S+",
+      "example": "klatch: you and helper exchanged 4 messages in lobby. Do this now: klatch dm helper"
+    },
+    "ask": {
+      "source": "domain/question_hint.rs",
+      "literal": "klatch: this reads as a request for work; `klatch ask {room} \\\"<class>: ...\\\"` tracks it on the board",
+      "pattern": "^[ \\t]*klatch: this reads as a request for work;",
+      "example": "klatch: this reads as a request for work; `klatch ask lobby \"<class>: ...\"` tracks it on the board"
+    },
+    "close": {
+      "source": "domain/ask_bounds.rs",
+      "literal": "klatch wait: your ask #{n} has had no answer for {minutes} minutes",
+      "pattern": "^[ \\t]*klatch(?: wait)?: your ask #\\d+ has had no answer",
+      "example": "klatch wait: your ask #3 has had no answer for 2 minutes (nobody has claimed it)."
+    }
+  },
+  "scenarios": {
+    "slugify": {
+      "about": "the dm-adoption exchange (experiments/dm-adoption/run.sh): one multi-round clarification, with bystanders who have small work of their own",
+      "roles": [
+        {"name": "alpha", "task": "asks how to slugify a title and holds four requirements back", "opportunities": ["dm", "ask", "close", "status"]},
+        {"name": "helper", "task": "owns the slugify package and needs the four requirements one at a time", "opportunities": ["dm", "status"]},
+        {"name": "bravo", "task": "edits a shared usage note that others also edit", "opportunities": ["claim", "status"]},
+        {"name": "charlie", "task": "edits the same usage note", "opportunities": ["claim", "private_room", "status"]},
+        {"name": "delta", "task": "reviews the usage note with charlie, away from the other three", "opportunities": ["private_room", "status"]}
+      ]
+    },
+    "release": {
+      "about": "a release preparation: two members settle a version and a date over several rounds, others edit one release file and review it",
+      "roles": [
+        {"name": "lead", "task": "needs the version and date; each follow-up question of the owner depends on the last answer", "opportunities": ["dm", "ask", "close", "status"]},
+        {"name": "owner", "task": "holds the version rules and asks the lead about them one at a time", "opportunities": ["dm", "claim", "status"]},
+        {"name": "writer", "task": "writes the release notes into the shared release file", "opportunities": ["claim", "private_room", "ask", "close", "status"]},
+        {"name": "checker", "task": "settles the wording with writer, away from the other two", "opportunities": ["private_room", "status"]},
+        {"name": "tester", "task": "edits the shared release file with the test result", "opportunities": ["claim", "status"]}
+      ]
+    }
+  }
+}
