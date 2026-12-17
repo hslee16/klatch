@@ -437,8 +437,15 @@ fn open_store_unchecked(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
     let store = match guard {
         Some(held) => {
             let store = open_keyed(db, kh, key)?;
-            // a recreated store (a key was there already): only now that it is made, and before openers can look
-            if !created {
+            // only now that the store is made, and before openers can look
+            if created {
+                // the key was made just now too: a number left by a store and key that are gone is not forgotten,
+                // the new store starts from it, so their copies stay older than it (#3000)
+                if let Some(n) = outside_generation(kh) {
+                    store.raise_generation_to(n)?;
+                }
+            } else {
+                // a recreated store (a key was there already)
                 forget_generation_file(kh, &held);
             }
             store
