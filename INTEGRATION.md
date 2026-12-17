@@ -478,6 +478,11 @@ started by your `ASKSUP_LAUNCH` command (`bash -c`, with `ASKSUP_ROOM`, `ASKSUP_
 its environment; the text of the ask is never passed). A `no` starts nothing and the reasons are printed: the ask stays
 visible as before.
 
+It also reads `klatch who ROOM --all` and starts nothing for an ask whose asker is gone (#2978): its status starts with
+`done` (`klatch status ROOM done`, or `done session ended` from the SessionEnd hook) or it is no longer in the room. The
+ask stays open and the skip is printed once. Silence alone is not gone, an asker seen more than a minute after it said
+done is alive, and a `who` that fails skips nothing. A session killed without its SessionEnd hook is not detected.
+
 The helper identities are created once by you (`klatch worker issue`, or `proto/scripts/team`); the supervisor issues,
 renews and revokes nothing, and posts nothing. Bounds, all with a refusal that says which: `ASKSUP_MAX_HELPERS` at once,
 one helper per ask (`ASKSUP_MAX_PER_ASK`, a second only after the first ended), `ASKSUP_MAX_TOTAL_USD` in total with

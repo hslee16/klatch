@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for proto/scripts/ask-supervisor (#1170, part 2 of #671). The supervisor runs against a FAKE `klatch` (answers
-# `asks` and `could-answer` from files, records every call) and a FAKE launcher (records its environment, then ends at
+# `asks`, `who` and `could-answer` from files, records every call) and a FAKE launcher (records its environment, then ends at
 # once or stays until told to). No real claude, no credential, no real klatch home, no network. The waits are bounded
 # polls of a file, never a long sleep, so nothing here leaves a `/bin/sleep 3600` behind (#1101) and a loaded machine
 # only makes a wait longer (#1142).
@@ -26,6 +26,7 @@ cat > "$bin/klatch" <<'SH'
 echo "klatch $*" >> "$FAKE_DIR/calls.log"
 case "$1" in
   asks) [ -e "$FAKE_DIR/asks-fail" ] && exit 1; cat "$FAKE_DIR/asks.txt" 2> /dev/null; exit 0 ;;
+  who) [ -e "$FAKE_DIR/who-fail" ] && exit 1; cat "$FAKE_DIR/who.txt" 2> /dev/null; exit 0 ;;
   could-answer)
     [ -e "$FAKE_DIR/could-fail" ] && { echo "klatch: admin-scope" >&2; exit 1; }
     [ -e "$FAKE_DIR/busy-$4" ] && { echo no; echo "busy: $4 holds a live claim and is busy"; exit 0; }
@@ -324,23 +325,74 @@ waitfor "$fake/launches.log" '^5 helper1' && r=1 || r=0
 if [ "$p$r" = 11 ] && [ "$n0" -eq 0 ] && [ "$spent0" = none ] && grep -q 'helper1 could not answer: busy:' "$fake/out"; then ok "a candidate that is busy in the room is not started, charged or counted as a try; it is started once it is free"; else bad "busy verdict p=$p r=$r n0=$n0 spent0=$spent0"; fi
 end_bg
 
-# The asker is gone. klatch keeps its ask open until an answer or the asker's own `closed #N` (DESIGN 25.4), so a
-# departed asker leaves the ask listed, and the list is all the supervisor reads: it does NOT ask whether the asker is
-# still there. The next cases record that, and that the per-ask and spend bounds still hold.
-newworld; base_env; ask 5 departed 86400; yes_for 5 helper1; yes_for 5 helper2
-ASKSUP_START_USD=2 run_once; run_once
-if [ "$(launches)" -eq 1 ] && same_num "$(spent_of)" 2 && ! grep -qE '^klatch (who|board)' "$fake/calls.log"; then ok "asker gone, ask still open: one helper is started and charged, once (the asker's presence is not checked)"; else bad "asker gone: $(launches) spent=$(spent_of) $(cat "$fake/calls.log")"; fi
+# The asker is gone (#2978). klatch keeps its ask open until an answer or the asker's own `closed #N` (DESIGN 25.4), so
+# the supervisor reads `klatch who ROOM --all` and skips an ask whose asker said done (`done session ended` is a session
+# that ended) or is no longer in the room. Anything less certain counts as alive.
+# who <name> <seen seconds ago> [status [age]]: one line as `klatch who` prints it
+who() {
+  local line
+  line="$(printf '%s\tlast seen %ss ago (liveness, not progress)' "$1" "$2")"
+  [ -n "${3:-}" ] && line="$line$(printf '\tstatus: %s' "$3")"
+  [ -n "${4:-}" ] && line="$line ($4 ago)"
+  printf '%s\tmode: unknown (wake: not verified)\tevidence: none\n' "$line" >> "$fake/who.txt"
+}
+skip_case() { newworld; base_env; ask 5 alice; yes_for 5 helper1; who bystander 3; }
+skipped() { # text: the ask was left alone: nothing checked, started, charged, posted or closed, and the reason is shown
+  [ "$(launches)" -eq 0 ] && [ "$(spent_of)" = none ] && grep -q "ask #5: the asker alice $1; skipped, the ask stays open" "$fake/out" &&
+    ! grep -qE '^klatch (could-answer|post|claim|status)' "$fake/calls.log"
+}
 
-stays; ask 5 departed; yes_for 5 helper1; yes_for 5 helper2
+skip_case; who alice 40 'done' 40s; run_once
+if skipped 'said it is done' && grep -q '^klatch who lobby --all$' "$fake/calls.log"; then ok "asker said done: no helper is started or charged, the ask stays open and the reason is shown"; else bad "done asker: $(cat "$fake/out")"; fi
+skip_case; who alice 7200 'done session ended' 2h; run_once
+if skipped 'has ended its session'; then ok "asker's session ended: skipped"; else bad "ended session: $(cat "$fake/out")"; fi
+skip_case; run_once
+if skipped 'is no longer in the room'; then ok "departed asker (not in the room any more): skipped"; else bad "departed: $(cat "$fake/out")"; fi
+skip_case; who alice 30 'done for now'; run_once
+if skipped 'said it is done'; then ok "a done status with no age shown still counts"; else bad "done no age: $(cat "$fake/out")"; fi
+
+alive() { # label: the helper is started
+  run_once
+  if [ "$(launches)" -eq 1 ]; then ok "$1: a helper is started"; else bad "$1: $(cat "$fake/out")"; fi
+}
+skip_case; who alice 3; alive "a live asker"
+skip_case; who alice 10800 'idle (auto)' 3h; alive "an idle asker not seen for 3 hours (silence alone is not gone)"
+skip_case; who alice 5000; alive "a quiet asker with no status"
+skip_case; who alice 3 'done' 12m; alive "an asker seen well after it said done (still running commands)"
+skip_case; who alice 3 'working: done soon' 12m; who alice2 40 'done' 40s; alive "a status that only contains done, and a done member whose name merely starts the same"
+skip_case; touch "$fake/who-fail"; alive "a who call that fails (in doubt)"
+newworld; base_env; ask 5 alice; yes_for 5 helper1; alive "a who that lists no member at all (in doubt)"
+skip_case; printf 'something else klatch might print\n' > "$fake/who.txt"; alive "a who output in a shape not understood (in doubt)"
+
+newworld; base_env; ask 5 departed 86400; ask 6 alice; yes_for 5 helper1; yes_for 6 helper1; who alice 3
+run_once
+if [ "$(launches)" -eq 1 ] && [ "$(started 6)" -eq 1 ]; then ok "a skipped ask takes no helper slot: a later live ask gets it"; else bad "slot: $(cat "$fake/launches.log") $(cat "$fake/out")"; fi
+
+skip_case
+ASKSUP_LAUNCH="" "$sup" --dry-run > "$fake/out" 2>&1
+if grep -q 'ask #5: the asker alice is no longer in the room; skipped' "$fake/out" && ! grep -q 'would start' "$fake/out"; then ok "--dry-run shows a skipped ask and would start nothing for it"; else bad "dry skip: $(cat "$fake/out")"; fi
+
+stays; ask 5 alice; yes_for 5 helper1; who alice 40 'done' 40s
+run_bg
+more_passes 3 && p=1 || p=0
+n="$(grep -c 'ask #5: the asker alice' "$fake/out" | tr -d ' ')"
+if [ "$p" -eq 1 ] && [ "$n" -eq 1 ] && [ "$(launches)" -eq 0 ]; then ok "the skip is said once, not on every pass"; else bad "skip repeat p=$p n=$n launches=$(launches)"; fi
+: > "$fake/who.txt"; who alice 2
+waitfor "$fake/launches.log" '^5 helper1' && r=1 || r=0
+if [ "$r" -eq 1 ]; then ok "an asker that is back (done cleared) gets its helper"; else bad "asker back: $(cat "$fake/out")"; fi
+touch "$fake/stop-helper1"; end_bg
+
+stays; ask 5 alice; yes_for 5 helper1; yes_for 5 helper2; who alice 3
 ASKSUP_MAX_PER_ASK=2 run_bg
 waitfor "$fake/launches.log" '^5 helper1' && s=1 || s=0
+hp="$(pgrep -f "$bin/launch" | sed -n 1p)"
+: > "$fake/who.txt"; who alice 1 'done session ended' 1s
+more_passes 2 && p=1 || p=0
+alive=0; [ -n "$hp" ] && kill -0 "$hp" 2> /dev/null && alive=1
 touch "$fake/stop-helper1"
-waitfor "$fake/launches.log" '^5 helper2' && r=1 || r=0
-touch "$fake/stop-helper2"
-waitfor "$fake/out" 'helper helper2 for ask #5 ended' && e=1 || e=0
-rm -f "$fake/stop-helper1" "$fake/stop-helper2"
-more_passes 3 && p=1 || p=0
-if [ "$s$r$e$p" = 1111 ] && [ "$(launches)" -eq 2 ]; then ok "asker gone and the ask never answered: starts stop at ASKSUP_MAX_PER_ASK"; else bad "asker gone repeat s=$s r=$r e=$e p=$p launches=$(launches)"; fi
+waitfor "$fake/out" 'helper helper1 for ask #5 ended (0)' && e=1 || e=0
+more_passes 2 && q=1 || q=0
+if [ "$s$p$alive$e$q" = 11111 ] && [ "$(launches)" -eq 1 ]; then ok "asker gone while its helper works: the helper is left to end by itself and no retry is started"; else bad "gone mid-work s=$s p=$p alive=$alive e=$e q=$q launches=$(launches)"; fi
 end_bg
 
 stays; ask 5 alice; yes_for 5 helper1; yes_for 5 helper2
