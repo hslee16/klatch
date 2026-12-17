@@ -254,9 +254,11 @@ class Scenarios(unittest.TestCase):
             self.assertLessEqual(set(re.findall(r"KL ([a-z]+)", text)), {"post", "wait", "read"}, role)
             self.assertNotIn("{", text)
 
-    def test_the_scenarios_are_marked_draft(self):
-        for name in adoption.load_suite()["scenarios"]:
-            self.assertTrue(run.load_scenario(name)["status"].startswith("DRAFT"))
+    def test_the_sign_off_is_recorded_and_no_budget_is_set(self):
+        suite = adoption.load_suite()
+        self.assertIsNone(suite["budget_usd"])
+        for status in [suite["status"]] + [run.load_scenario(name)["status"] for name in suite["scenarios"]]:
+            self.assertTrue(status.startswith("signed off by the owner on 2026-12-17"), status)
 
 
 class Arms(unittest.TestCase):
