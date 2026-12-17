@@ -89,6 +89,13 @@ class CostForModel(unittest.TestCase):
         self.assertAlmostEqual(m0_cost.price_ratio("opus"), 5.0)
         self.assertAlmostEqual(m0_cost.price_ratio("haiku"), 1.0)
 
+    def test_cost_model_ratios_agree_with_prices_json(self):
+        # cost_model.json sizes the dry-run estimate, prices.json the M0 table and the live estimate: one ratio per model
+        with open(os.path.join(m0_cost.HERE, "cost_model.json"), encoding="utf-8") as f:
+            planned = json.load(f)["model_ratio"]
+        for model, ratio in planned.items():
+            self.assertAlmostEqual(ratio, m0_cost.price_ratio(model), msg=model)
+
     def test_totals_scale_by_the_ratio(self):
         h = m0_cost.totals()
         s = m0_cost.totals("sonnet")
@@ -111,11 +118,10 @@ class CostForModel(unittest.TestCase):
         self.assertEqual(m0_cost.n_for_budget("sonnet", per * 7.5), 7)
         self.assertEqual(m0_cost.n_for_budget("sonnet", per * 0.5), 0)
 
-    def test_render_for_a_model_names_it_the_ratio_and_the_opus_assumption_conflict(self):
+    def test_render_for_a_model_names_it_and_the_ratio(self):
         text = m0_cost.render("opus", budget=500.0)
         self.assertIn("opus", text)
         self.assertIn("5.0", text)
-        self.assertIn("15", text)  # cost_model.json assumes 15, prices.json gives 5: both stated
         self.assertIn("same tokens", text)
         self.assertNotIn("\u2014", text)
 
