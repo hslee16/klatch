@@ -1,6 +1,6 @@
 //! A worker's commands over the gateway, not over the store (#2853, slice two). With `KLATCH_SOCKET` (or `--socket`)
 //! naming a `klatch-server daemon --socket PATH` socket, the commands a keyless worker uses (`post`, `dm`, `ask`,
-//! `answer`, `question`, `questions`, `read`, `history`, `wait` (filters included), `claim`, `release`, `who` and `hook`; `dm`, `ask`, `answer` and `history` are in `talk`, questions in `question`, `wait` in `wait`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
+//! `answer`, `question`, `questions`, `join`, `board`, `claims`, `read`, `history`, `wait` (filters included), `claim`, `release`, `who` and `hook`; `dm`, `ask`, `answer` and `history` are in `talk`, questions in `question`, `wait` in `wait`, `join`, `board` and `claims` in `rooms`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
 //! the `identify` first request. The daemon holds the store key, opens the store, and checks the credential live on
 //! every connection; this side never opens `rooms.db`, never reads a store key and never starts a daemon (the human does,
 //! outside the worker's sandbox). It is the Rust client of `client/socket.rs` (which alone names the socket type, and
@@ -17,11 +17,23 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 mod question;
+mod rooms;
 mod talk;
 mod wait;
 
 /// One command a worker may run through the gateway.
 pub enum Call {
+    Join {
+        room: String,
+    },
+    /// The board of one room, or with none of every joined room.
+    Board {
+        room: Option<String>,
+    },
+    /// The live claims of one room, or with none of every joined room.
+    Claims {
+        room: Option<String>,
+    },
     Post {
         room: String,
         body: String,
@@ -119,7 +131,7 @@ pub enum Call {
 pub fn unsupported(command: &str) -> anyhow::Error {
     anyhow::anyhow!(
         "`klatch {}` is not available through the gateway yet (#2853); with KLATCH_SOCKET set a worker may use \
-         post, dm, ask, answer, question, questions, read, history, wait, claim, release, who and hook",
+         post, dm, ask, answer, question, questions, join, board, claims, read, history, wait, claim, release, who and hook",
         crate::domain::shown(command)
     )
 }
@@ -245,6 +257,9 @@ pub fn run_call(
         Call::Release { room, path, note } => {
             client.release(room, path, note.as_deref())?;
             writeln!(out, "released {}", safe_line(path))?;
+        }
+        Call::Join { .. } | Call::Board { .. } | Call::Claims { .. } => {
+            rooms::run(client, call, now, out)?
         }
         Call::Dm { .. }
         | Call::Ask { .. }

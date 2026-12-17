@@ -235,12 +235,12 @@ fn a_keyless_worker_posts_claims_and_reads_through_the_gateway_and_never_opens_t
     );
 
     // a command the gateway client does not serve is refused, and does not fall back to the store
-    let board = w.worker(&bundle, true, &["board", "r"]);
-    assert!(!board.status.success());
+    let find = w.worker(&bundle, true, &["find", "r", "ping"]);
+    assert!(!find.status.success());
     assert!(
-        said(&board).contains("not available through the gateway"),
+        said(&find).contains("not available through the gateway"),
         "{}",
-        said(&board)
+        said(&find)
     );
 
     // the worker's home holds the bundle and nothing else: no store, no key, no database file
@@ -249,6 +249,45 @@ fn a_keyless_worker_posts_claims_and_reads_through_the_gateway_and_never_opens_t
         .filter(|p| p != &bundle)
         .collect();
     assert!(made.is_empty(), "the worker made {made:?}");
+}
+
+#[test]
+fn a_keyless_worker_joins_and_reads_the_board_and_claims_until_it_is_revoked() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+    let ok = |args: &[&str]| {
+        let out = w.worker(&bundle, true, args);
+        assert!(out.status.success(), "{args:?}: {}", said(&out));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    assert_eq!(ok(&["join", "r"]), "w-1 joined r\n");
+    ok(&["claim", "r", "src/a.rs", "--reason", "work"]);
+    let claims = ok(&["claims", "r"]);
+    assert!(claims.starts_with("src/a.rs\tw-1\t"), "{claims:?}");
+    assert!(claims.contains("s left\twork"), "{claims:?}");
+    let every = ok(&["claims"]);
+    assert!(every.starts_with("[r]\nsrc/a.rs\t"), "{every:?}");
+    assert!(ok(&["board", "r"]).starts_with("[board r]\n"));
+    assert!(ok(&["board"]).starts_with("[r]\n[board r]\n"));
+
+    // the wire `board` takes no `all`: refused, not silently the short board
+    let all = w.worker(&bundle, true, &["board", "r", "--all"]);
+    assert!(!all.status.success());
+    assert!(
+        said(&all).contains("board --all") && said(&all).contains("not available"),
+        "{}",
+        said(&all)
+    );
+
+    w.gateway()
+        .admin_revoke_credential(&launcher(), "w-1")
+        .unwrap();
+    for args in [["join", "s"], ["board", "r"], ["claims", "r"]] {
+        let out = w.worker(&bundle, true, &args);
+        assert!(!out.status.success(), "{args:?}: {}", said(&out));
+    }
 }
 
 #[test]

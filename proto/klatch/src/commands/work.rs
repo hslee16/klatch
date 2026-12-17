@@ -238,25 +238,9 @@ pub(super) fn asks(ctx: &Ctx, room: &str) -> Result<()> {
 
 pub(super) fn claims(ctx: &Ctx, room: &str) -> Result<()> {
     for c in ctx.t.claims(room)? {
-        println!("{}", claim_line(&c, ctx.now));
+        println!("{}", c.row(ctx.now));
     }
     Ok(())
-}
-
-/// One `klatch claims` row.
-fn claim_line(c: &klatch::domain::Claim, now: i64) -> String {
-    let scope = if c.scope.is_empty() {
-        String::new()
-    } else {
-        format!("\tscope: {}", klatch::domain::safe_line(&c.scope))
-    };
-    format!(
-        "{}\t{}\t{}s left\t{}{scope}",
-        klatch::domain::safe_line(&c.path),
-        klatch::domain::safe_line(&c.owner),
-        klatch::domain::secs_between(c.expires, now),
-        klatch::domain::safe_line(&c.reason)
-    )
 }
 
 /// `klatch summary [ROOM]` (#1414): the human's one-screen view. It only reads, through the same guarded reads as
@@ -339,7 +323,7 @@ mod echo_tests {
             expires: 100,
             scope: "git:\u{202e}x".into(),
         };
-        let line = claim_line(&c, 40);
+        let line = c.row(40);
         assert!(line.contains("src/\\u{202e}txt.exe"), "{line}");
         assert!(line.contains("r\\u{200b}x\\u{2800}"), "{line}");
         assert!(line.contains("git:\\u{202e}x"), "{line}");
@@ -368,7 +352,7 @@ mod echo_tests {
             ts: 10,
             attribution: klatch::domain::Attribution::Unattributed,
         };
-        let line = claim_line(&c, 40);
+        let line = c.row(40);
         let released = last_release_line(&n, 40);
         let escaped: String = allowed
             .iter()
@@ -398,7 +382,7 @@ mod echo_tests {
             expires: 100,
             scope: String::new(),
         };
-        let row = |p: &str| claim_line(&claim(p), 40);
+        let row = |p: &str| claim(p).row(40);
         let path = |p: &str| row(p).split('\t').next().unwrap().to_string();
         let reason = |p: &str| row(p).rsplit('\t').next().unwrap().to_string();
         apart(path(real), path(literal));

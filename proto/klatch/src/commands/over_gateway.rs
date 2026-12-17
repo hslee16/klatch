@@ -48,6 +48,7 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
 
 fn messaging(cmd: MessagingCmd) -> Result<Call> {
     Ok(match cmd {
+        MessagingCmd::Join { room } => Call::Join { room },
         MessagingCmd::Post {
             room,
             body,
@@ -200,6 +201,10 @@ fn work(cmd: WorkCmd) -> Result<Call> {
         }
         WorkCmd::Release { room, path, note } => Call::Release { room, path, note },
         WorkCmd::Questions { room, all } => Call::Questions { room, all },
+        WorkCmd::Claims { room } => Call::Claims { room },
+        // the wire `board` takes no `all`, so the flag is refused rather than dropped
+        WorkCmd::Board { all: true, .. } => return Err(unsupported("board --all")),
+        WorkCmd::Board { room, all: false } => Call::Board { room },
         _ => return Err(unsupported(&command_name())),
     })
 }
