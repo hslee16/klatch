@@ -80,7 +80,7 @@ fn a_revoked_credential_reads_as_none() {
 fn without_a_bundle_there_is_nothing_to_read() {
     let h = Home::new();
     h.set_passphrase();
-    let o = h.launcher(&["credential-end"]);
+    let o = h.launcher_command(&["credential-end"]).output().unwrap();
     assert!(!o.status.success());
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("KLATCH_IDENTITY_FILE"), "{err}");
