@@ -18,9 +18,12 @@
 #                                       and --room ROOM: then the receiver holds the watch:gh claim (#1682)
 #                                       --identity-file PATH (instead of --as-member) posts as a verified member: the plist or unit
 #                                       carries only the path, in GH_WATCH_IDENTITY_FILE (#1337)
+#                                       --coordinator-identity-file PATH adds "coordinator credential: ends in ..." to status
+#                                       (#2864): the receiver only asks when it ends; the path goes in the plist or unit
 #   gh-watch ensure [opts]              start ONLY the receiver, detached, if it is down (never the forwarder, never gh); then status
 # serve options: --out-dir DIR --secret-file FILE --port N --klatch-bin PATH --as-member NAME --room NAME
 #                --identity-file PATH   post with a credential bundle (mode 0600, outside any repo, not under ~/.claude), not --as-member
+#                --coordinator-identity-file PATH   also show when the coordinator's credential ends (never used to post)
 #                --post-min INFO|ALERT --max-body BYTES --no-claim --claim-ttl S --claim-renew S   (--bind is accepted but only loopback is allowed)
 #                --feed-room NAME --feed-rate N   GitHub events as marked data lines in a separate, muted room (#1404; never the lobby)
 # The watcher is read-only: it never calls gh or GitHub. This launcher runs gh only in clean-hooks (one read-only GET); status
@@ -31,7 +34,7 @@ receiver="$here/gh-watch-receiver.py"
 repo_slug="hslee16/klatch"
 events="pull_request,check_run,workflow_run,push,issues,issue_comment"
 
-usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "gh-watch: $*" >&2; exit 2; }
 
 default_out="${GH_WATCH_DIR:-${XDG_STATE_HOME:-${HOME:?}/.local/state}/klatch-gh-watch}"
@@ -99,6 +102,7 @@ cmd_install_launchd() {
   feed_args=() # the receiver's feed options and klatch binary (#1404), passed on to its plist or unit so a feed survives a restart (#1729)
   local feed_room="" feed_rate="" klatch_bin="" klatch_home="" as_member="" room=""
   identity_file="" # the verified member's bundle file (#1337), empty when not given
+  coordinator_file="" # the coordinator's bundle file, only asked when it ends (#2864), empty when not given
   claim_env="" # KLATCH_HOME for the receiver (#1682), empty when not given
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -133,6 +137,11 @@ sys.exit(0 if m.claim_home_ok({"KLATCH_HOME": sys.argv[2]}) else 1)
         [[ $2 =~ ^/[^[:space:]]+$ ]] || die "install-launchd: --identity-file must be an absolute path without spaces (the plist holds only the path)"
         identity_check "$2" || die "install-launchd: --identity-file refused: $identity_why"
         identity_file="$2"; shift 2 ;;
+      --coordinator-identity-file)
+        [ $# -ge 2 ] || die "install-launchd: $1 needs a value"
+        [[ $2 =~ ^/[^[:space:]]+$ ]] || die "install-launchd: $1 must be an absolute path without spaces (the plist holds only the path)"
+        identity_check "$2" || die "install-launchd: $1 refused: $identity_why"
+        coordinator_file="$2"; shift 2 ;;
       --as-member | --room)
         [ $# -ge 2 ] || die "install-launchd: $1 needs a value"
         [[ $2 =~ ^[A-Za-z0-9._-]{1,40}$ ]] || die "install-launchd: $1 must be a plain name (1 to 40 of A-Za-z0-9._-)"
@@ -150,6 +159,7 @@ sys.exit(0 if m.claim_home_ok({"KLATCH_HOME": sys.argv[2]}) else 1)
   elif [ -n "$klatch_home$as_member$room$identity_file" ]; then
     die "install-launchd: --klatch-home, --as-member, --identity-file and --room need --klatch-bin"
   fi
+  [ -z "$coordinator_file" ] || [ -n "$klatch_bin" ] || die "install-launchd: --coordinator-identity-file needs --klatch-bin"
   [ -z "$klatch_bin" ] || feed_args+=(--klatch-bin "$klatch_bin" --room "$room")
   [ -z "$as_member" ] || feed_args+=(--as-member "$as_member")
   claim_env="$klatch_home"
@@ -178,12 +188,12 @@ if why:
 emit_plist() {
   python3 -I -c '
 import plistlib, sys
-here, out, secret, port, label, kind, home, ident = sys.argv[1:9]
+here, out, secret, port, label, kind, home, ident, coord = sys.argv[1:10]
 script = "gh-watch" if kind == "receiver" else "gh-watch-forward"
 args = [here + "/" + script] + (["serve"] if kind == "receiver" else []) + [
     "--out-dir", out, "--secret-file", secret, "--port", port]
 if kind == "receiver":
-    args += sys.argv[9:]  # the feed options, for the receiver only
+    args += sys.argv[10:]  # the feed options, for the receiver only
 d = {"Label": label, "ProgramArguments": args, "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 30,
      "StandardOutPath": out + "/" + kind + ".launchd.out", "StandardErrorPath": out + "/" + kind + ".launchd.err",
      "EnvironmentVariables": {"PATH": "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"}}
@@ -191,8 +201,10 @@ if kind == "receiver" and home:
     d["EnvironmentVariables"]["KLATCH_HOME"] = home  # the factory store, never ~/.klatch (#1682)
 if kind == "receiver" and ident:
     d["EnvironmentVariables"]["GH_WATCH_IDENTITY_FILE"] = ident  # only the path; the bundle stays in its file (#1337)
+if kind == "receiver" and coord:
+    d["EnvironmentVariables"]["GH_WATCH_COORDINATOR_IDENTITY_FILE"] = coord
 sys.stdout.write(plistlib.dumps(d).decode())
-' "$here" "$out_dir" "$secret_file" "$port" "$1" "$2" "$claim_env" "$identity_file" ${feed_args[@]+"${feed_args[@]}"}
+' "$here" "$out_dir" "$secret_file" "$port" "$1" "$2" "$claim_env" "$identity_file" "$coordinator_file" ${feed_args[@]+"${feed_args[@]}"}
 }
 
 print_plists() {
@@ -238,6 +250,7 @@ print_systemd() {
   local env_line=""
   [ -z "$claim_env" ] || env_line="Environment=KLATCH_HOME=$claim_env"$'\n'
   [ -z "$identity_file" ] || env_line="${env_line}Environment=GH_WATCH_IDENTITY_FILE=$identity_file"$'\n'
+  [ -z "$coordinator_file" ] || env_line="${env_line}Environment=GH_WATCH_COORDINATOR_IDENTITY_FILE=$coordinator_file"$'\n'
   # shellcheck disable=SC2088
   local unitdir='~/.config/systemd/user'
   echo "# Run these yourself; gh-watch never writes a unit file, never runs systemctl and never runs gh."
@@ -354,7 +367,7 @@ if fails > 0 and since is not None and now - since >= window and first is not No
 ' "$out_dir/post-state.json" "${GH_WATCH_POST_WINDOW:-1800}"
 }
 
-# When the room credential ends (#2864), from the receiver's credential-state.json (never the store or klatch). No file or
+# When a room credential ends (#2864; $1 the state file, $2 the label), from what the receiver recorded (never the store or klatch). No file or
 # a damaged one prints nothing. It never changes the exit code. From warn_from (#2947: the last tenth of the
 # credential's life, worked out by klatch) it says what to do; with no usable warn_from, under 24 hours.
 credential_line() {
@@ -390,8 +403,8 @@ else:
         due = s < 86400
     if s <= 0 or due:
         text += ", issue a new bundle (DOGFOOD.md section 10.5)"
-print("gh-watch credential: %s (read %d s ago)" % (text, max(0, int(now - read))))
-' "$out_dir/credential-state.json" 2>/dev/null
+print("%s credential: %s (read %d s ago)" % (sys.argv[2], text, max(0, int(now - read))))
+' "$out_dir/$1" "$2" 2>/dev/null
   return 0
 }
 
@@ -434,7 +447,8 @@ print_status() {
   log_age_line
   local posts_bad=0
   post_state_lines || posts_bad=1
-  credential_line
+  credential_line credential-state.json gh-watch
+  credential_line coordinator-credential-state.json coordinator
   if [ "$rec" = down ]; then echo "gh-watch: receiver down"; return 3; fi
   if [ "$fwd" = down ] && [ -s "$out_dir/forwarder.stale" ]; then
     head -n 1 "$out_dir/forwarder.stale"

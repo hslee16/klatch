@@ -113,6 +113,7 @@ class Sink:
         self.unsent = collections.deque(maxlen=UNSENT_MAX)  # notes the room refused (#1337)
         self.post_fails, self.first_fail, self.last_fail, self.last_fail_logged = 0, None, None, None
         self.last_ok = self.last_event = None
+        self._told_coordinator = None
         self.fd = os.open(os.path.join(self.out_dir, "gh-watch.log"), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         # the feed room (#1404): GitHub events as marked, bounded data lines, never the lobby
         self.feed = None
@@ -144,14 +145,18 @@ class Sink:
         if self._posted(severity):
             self.post("%s %s" % (severity, text if post_text is None else post_text))
 
-    def klatch(self, args, member=None, answer=None):
+    def klatch(self, args, member=None, answer=None, identity=None):
         """The only program this file runs: `klatch ARGS` as the member (or `member`, the claim holder), with the
         caller's KLATCH_HOME. Returns (returncode, stderr text); (-1, "") when it could not run at all. Standard
-        output is dropped unless a list is given as `answer`, which gets it."""
+        output is dropped unless a list is given as `answer`, which gets it. `identity` is another member's bundle
+        file, already checked, used instead of ours."""
         env = dict(os.environ)
         env.pop(CLAIM.IDENTITY_ENV, None)
         env.pop("KLATCH_IDENTITY_FILE", None)  # a stray one never meets a typed name, and ours is set below only
-        if self.identity_file:
+        if identity:
+            env.pop("KLATCH_NAME", None)
+            env["KLATCH_IDENTITY_FILE"] = identity
+        elif self.identity_file:
             # a verified member (#1337): the bundle names the member, so no typed name goes with it (klatch refuses both)
             env.pop("KLATCH_NAME", None)
             problem = CLAIM.check_identity_file(self.identity_file)  # again at each use: the file may have changed
@@ -174,18 +179,34 @@ class Sink:
         return r.returncode, r.stderr.decode("utf-8", "replace")
 
     def drop_credential_end(self):
-        """Forget an earlier receiver's answer, which may be about another credential."""
+        """Forget an earlier receiver's answers, which may be about other credentials."""
+        for name in (CREDENTIAL_STATE_FILE, COORDINATOR_STATE_FILE):
+            self._drop_state(name)
+
+    def _drop_state(self, name):
         try:
-            os.unlink(os.path.join(self.out_dir, CREDENTIAL_STATE_FILE))
+            os.unlink(os.path.join(self.out_dir, name))
         except OSError:
             pass
 
-    def read_credential_end(self):
+    def read_credential_end(self, coordinator=None):
         """Ask when the bundle's own credential ends (#2864) and record it for `gh-watch status`, which never opens the
-        store. A failed or odd answer (an older klatch, a keyless bundle) keeps what was last read."""
+        store. A failed or odd answer (an older klatch, a keyless bundle) keeps what was last read. With `coordinator`,
+        that bundle file is asked about instead: this one read-only question is all it is ever used for."""
+        name = CREDENTIAL_STATE_FILE
+        if coordinator:
+            name = COORDINATOR_STATE_FILE
+            problem = CLAIM.check_identity_file(coordinator)  # again at each use: rotation replaces the file
+            if problem:
+                self._drop_state(name)
+                if problem != self._told_coordinator:
+                    self.log("ALERT", "coordinator identity file refused, not showing its credential end: %s" % problem)
+                self._told_coordinator = problem
+                return
+            self._told_coordinator = None
         for args in (["credential-end", "--warn-from"], ["credential-end"]):  # the second is for an older klatch
             answer = []
-            if self.klatch(args, answer=answer)[0] == 0:
+            if self.klatch(args, answer=answer, identity=coordinator)[0] == 0:
                 break
         else:
             return
@@ -196,7 +217,7 @@ class Sink:
         state = {"ends": None if ends is None else int(ends), "read": time.time()}
         if warn_from is not None:
             state["warn_from"] = int(warn_from)
-        save_json(os.path.join(self.out_dir, CREDENTIAL_STATE_FILE), state)
+        save_json(os.path.join(self.out_dir, name), state)
 
     def _identity_problem(self, problem):
         """One ALERT per distinct refusal (fixed text, no path), nothing posted."""
@@ -272,6 +293,7 @@ def remember(seen, delivery):
 
 POST_STATE_FILE = "post-state.json"
 CREDENTIAL_STATE_FILE = "credential-state.json"
+COORDINATOR_STATE_FILE = "coordinator-" + CREDENTIAL_STATE_FILE  # the coordinator's, read the same way
 CREDENTIAL_READ_EVERY = 600
 UNSENT_MAX = 32
 POST_FAIL_LOG_EVERY = 600
@@ -516,6 +538,9 @@ def build_parser():
     ap.add_argument("--identity-file", help="a credential bundle file (mode 0600, outside any git repository, not under "
                     "~/.claude) the posts are made with instead of --as-member (needs --klatch-bin; also read from "
                     "$%s, which the receiver then removes from its own environment)" % CLAIM.IDENTITY_ENV)
+    ap.add_argument("--coordinator-identity-file", help="the coordinator's credential bundle file, used only to ask when "
+                    "its credential ends, for gh-watch status (needs --klatch-bin; also read from $%s)"
+                    % CLAIM.COORDINATOR_IDENTITY_ENV)
     ap.add_argument("--room", help="room the posts go to (needs --klatch-bin)")
     ap.add_argument("--feed-room", help="room that gets PR opened, ready, merged, checks failed and main red as marked "
                     "data lines (needs --klatch-bin; documented name: %s; never the lobby)" % FEED.FEED_ROOM)
@@ -550,6 +575,8 @@ def _member_named(a):
 def _without_klatch_bin(a):
     if any((a.as_member, a.room, a.identity_file)):
         return "--as-member, --identity-file and --room need --klatch-bin"
+    if a.coordinator_identity_file:
+        return "--coordinator-identity-file needs --klatch-bin"
     return None
 
 
@@ -664,15 +691,21 @@ class Receiver:
         while not self.stop.wait(1.0):
             self.keeper.tick()
 
-    def _credential_loop(self):
-        self.sink.read_credential_end()
-        while not self.stop.wait(CREDENTIAL_READ_EVERY):
+    def _read_credential_ends(self):
+        if self.a.identity_file:
             self.sink.read_credential_end()
+        if self.a.coordinator_identity_file:
+            self.sink.read_credential_end(self.a.coordinator_identity_file)
+
+    def _credential_loop(self):
+        self._read_credential_ends()
+        while not self.stop.wait(CREDENTIAL_READ_EVERY):
+            self._read_credential_ends()
 
     def _watch_credential(self):
-        """Only a verified member has a credential; a thread, so a slow klatch never delays serving."""
+        """Only a bundle has a credential; a thread, so a slow klatch never delays serving."""
         self.sink.drop_credential_end()
-        if self.a.klatch_bin and self.a.identity_file:
+        if self.a.klatch_bin and (self.a.identity_file or self.a.coordinator_identity_file):
             threading.Thread(target=self._credential_loop, daemon=True).start()
 
     def _serve(self):
@@ -725,8 +758,10 @@ def main(argv):
     # the plist or unit hands the path in the environment; it is taken out at once so the receiver's own environment (and
     # anything it ever starts other than the post, which gets it set explicitly) never carries it
     from_env = os.environ.pop(CLAIM.IDENTITY_ENV, None)
+    coordinator_from_env = os.environ.pop(CLAIM.COORDINATOR_IDENTITY_ENV, None)
     os.environ.pop("KLATCH_IDENTITY_FILE", None)
     a.identity_file = a.identity_file or from_env or None
+    a.coordinator_identity_file = a.coordinator_identity_file or coordinator_from_env or None
     ip, secret, err = check_args(a)
     if err:
         sys.stderr.write("gh-watch: %s\n" % err)

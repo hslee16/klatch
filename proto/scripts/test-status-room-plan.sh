@@ -50,7 +50,8 @@ out="$(cat "$work/out")"
 if [ "$rc" -eq 0 ]; then ok "a good plan exits 0"; else bad "good plan rc=$rc: $(cat "$work/err")"; fi
 for want in "worker issue coordinator --clearance public" "worker issue gh-watch --clearance public" "--out $idir/coordinator.bundle" "--out $idir/gh-watch.bundle" \
   "KLATCH_HOME=$shome" "KLATCH_IDENTITY_FILE=$idir/gh-watch.bundle" "evidence: credentialed" "worker revoke coordinator" "worker revoke gh-watch" \
-  "install-launchd" "--klatch-home $shome" "--identity-file $idir/gh-watch.bundle" "Never" "--member-kind service"; do
+  "install-launchd" "--klatch-home $shome" "--identity-file $idir/gh-watch.bundle" "Never" "--member-kind service" \
+  "--max-life 2592000 --member-kind service" "--coordinator-identity-file $idir/coordinator.bundle"; do
   if printf '%s\n' "$out" | q -F -- "$want"; then ok "the plan prints: $want"; else bad "plan lacks '$want'"; fi
 done
 if ! printf '%s\n' "$out" | q -E -- '--as-member|TYPED name|waits for the build'; then ok "step 6 no longer prints the typed-name wiring or the out-of-date caveat"; else bad "step 6 still has --as-member, TYPED name or 'waits for the build'"; fi

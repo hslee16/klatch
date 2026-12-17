@@ -11,6 +11,7 @@
 #   --identity-file PATH   instead of --as-member (#1337): a verified member; passed on to every ensure (the path only, the
 #                          receiver checks the file). The claim holder is then the credential's member, not MEMBER.PID, so any
 #                          holder of watch:gh in the room counts as ours (a store you trust, as below)
+#   --coordinator-identity-file PATH   the receiver's own option (#2864), handed to ensure too
 #   --out-dir DIR (default $GH_WATCH_DIR or ~/.local/state/klatch-gh-watch)  --port N (default 8787)  --secret-file FILE
 #   --post-min INFO|ALERT  --claim-ttl S  --claim-renew S  --no-claim  --feed-room NAME  --feed-rate N   (the receiver's own options, handed to ensure too)
 # KLATCH_HOME must name the isolated status store (the receiver's own), never ~/.klatch: unset or a path with a .klatch
@@ -74,17 +75,17 @@ die() { echo "gh-watch-supervise: $*" >&2; exit "${2:-1}"; }
 orig_args=("$@") # the option parsing below shifts them away; the TERM re-exec (#2169) needs them
 stopping=0 # set by the INT, TERM and HUP trap of the loop
 once=0 out_dir="${GH_WATCH_DIR:-${XDG_STATE_HOME:-${HOME:?}/.local/state}/klatch-gh-watch}" port=8787 secret_file=""
-klatch_bin="" member="" room="" post_min="" claim_ttl="" claim_renew="" no_claim=0 feed_room="" feed_rate="" identity_file=""
+klatch_bin="" member="" room="" post_min="" claim_ttl="" claim_renew="" no_claim=0 feed_room="" feed_rate="" identity_file="" coordinator_file=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h | --help) usage; exit 0 ;;
     --once) once=1; shift ;;
     --no-claim) no_claim=1; shift ;;
-    --out-dir | --port | --secret-file | --klatch-bin | --as-member | --identity-file | --room | --post-min | --claim-ttl | --claim-renew | --feed-room | --feed-rate)
+    --out-dir | --port | --secret-file | --klatch-bin | --as-member | --identity-file | --coordinator-identity-file | --room | --post-min | --claim-ttl | --claim-renew | --feed-room | --feed-rate)
       [ $# -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --out-dir) out_dir="$2" ;; --port) port="$2" ;; --secret-file) secret_file="$2" ;;
-        --klatch-bin) klatch_bin="$2" ;; --as-member) member="$2" ;; --identity-file) identity_file="$2" ;; --room) room="$2" ;;
+        --klatch-bin) klatch_bin="$2" ;; --as-member) member="$2" ;; --identity-file) identity_file="$2" ;; --coordinator-identity-file) coordinator_file="$2" ;; --room) room="$2" ;;
         --post-min) post_min="$2" ;; --claim-ttl) claim_ttl="$2" ;; --claim-renew) claim_renew="$2" ;;
         --feed-room) feed_room="$2" ;; --feed-rate) feed_rate="$2" ;;
       esac
@@ -98,6 +99,7 @@ done
 name_re='^[A-Za-z0-9._-]{1,40}$'
 [[ $member =~ $name_re || -n $identity_file ]] && [[ $room =~ $name_re ]] || die "--as-member and --room must be plain names (letters, digits, dot, dash, underscore)"
 [[ -z $identity_file || $identity_file =~ ^/[^[:space:]]+$ ]] || die "--identity-file must be an absolute path without spaces"
+[[ -z $coordinator_file || $coordinator_file =~ ^/[^[:space:]]+$ ]] || die "--coordinator-identity-file must be an absolute path without spaces"
 case "$port" in '' | *[!0-9]*) die "--port must be a number" ;; esac
 case "$post_min" in '' | INFO | ALERT) ;; *) die "--post-min must be INFO or ALERT" ;; esac
 for v in "$claim_ttl" "$claim_renew"; do case "$v" in *[!0-9]*) die "--claim-ttl and --claim-renew must be numbers" ;; esac; done
@@ -342,6 +344,7 @@ restart() {
   local -a eargs=(ensure --out-dir "$out_dir" --port "$port" --klatch-bin "$klatch_bin" --room "$room")
   [ -z "$member" ] || eargs+=(--as-member "$member")
   [ -z "$identity_file" ] || eargs+=(--identity-file "$identity_file")
+  [ -z "$coordinator_file" ] || eargs+=(--coordinator-identity-file "$coordinator_file")
   [ -z "$secret_file" ] || eargs+=(--secret-file "$secret_file")
   [ -z "$post_min" ] || eargs+=(--post-min "$post_min")
   [ -z "$claim_ttl" ] || eargs+=(--claim-ttl "$claim_ttl")

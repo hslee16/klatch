@@ -169,6 +169,7 @@ def claim_home_ok(env):
 
 
 IDENTITY_ENV = "GH_WATCH_IDENTITY_FILE"  # how a plist or unit hands the path to the receiver (it never reaches a child)
+COORDINATOR_IDENTITY_ENV = "GH_WATCH_COORDINATOR_IDENTITY_FILE"  # the same, for the bundle only asked when it ends (#2864)
 
 
 def _in_git_repo(real_path):
