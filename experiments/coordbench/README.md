@@ -20,7 +20,7 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
 - `m0_cost.py`: prints the M0 cost table (per arm and scenario, central and band, from the real per-run costs on record and the SPEC 8.1
   estimates (SPEC section 15 is the M0 scope and SPEC 8.1 is superseded for M0, #2215); #1380; S6 is 60 runs, 3 arms x 2 variants x N = 10, owner decision 2026-12-05). Arithmetic only, no spend.
   `--model sonnet|opus [--budget USD]` prices the table for another model as the Haiku 4.5 figures times the price ratio from
-  `prices.json` and the token ratio of `cost_model.json` (the default, `haiku`, is Haiku 5.5) (refused for a model with no usable row, never guessed), says how many runs per arm fit the budget, and prints the
+  `prices.json` and the token ratio of `cost_model.json` (the default, `haiku`, is Haiku 5.5; `sonnet` is Sonnet 5.5, whose price ratio is weighted by the recorded `token_mix` because its cache reads are not twice Haiku 4.5's) (refused for a model with no usable row, never guessed), says how many runs per arm fit the budget, and prints the
   detectable-effect table (`stats.detectable_table`: Fisher exact, alpha 0.05, power 0.8) for the planned N (#1464).
   `report.py` splits results per model (resolved model id) and refuses to pool records of different models; `--pool-models`
   pools on request and says the result is not a model comparison (SPEC 2.3 rule 6).
@@ -646,7 +646,7 @@ panels, `--out` the file; records of more than one model are refused until `--mo
 
 Cost (dry run, Haiku, the model in `scenarios/s7.json`): 5.20 USD a run at 8 agents and 15.20 at 16 (S1's 0.50 per agent, with
 the coordination share growing with the team), so `--runs 6` over B1 and K2 is 12 runs: 46.80 to 78.00 USD at 8 agents and
-136.80 to 228.00 at 16; Sonnet is three times that. Proposed caps (the human changes them before M0): per run 15.60 and 45.60
+136.80 to 228.00 at 16; Sonnet 5.5 is about 1.9 times that. Proposed caps (the human changes them before M0): per run 15.60 and 45.60
 USD, suite 78 and 228 USD, wall 1800 s and 2400 s. `run.py` takes the agent count from the fixture variant; 16 agents are 16
 processes and 16 clones, and the K arms run `klatch init` and join the one room for each member.
 

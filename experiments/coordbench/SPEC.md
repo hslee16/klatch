@@ -621,7 +621,7 @@ fails when they differ. Counts-only usage (`klatch stats`, #1377) of the live sy
 Fixed across the arms of one scenario and one milestone, and written into every record:
 
 - Model ids (agent model; judge model for S10 part 2; roles model for K3 and B1-roles), pinned (to a dated id where the
-  provider publishes one); one model per comparison. Whether Sonnet or Opus runs beyond Haiku is a human decision (open question 3).
+  provider publishes one); one model per comparison. The second model is Sonnet 5.5, `claude-sonnet-5-5` (#1464); Opus is a human decision (open question 3).
 - Claude Code version (`claude --version`), the klatch commit and binary sha256, the store schema, the operating system.
 - Temperature as in 6.5.
 - Spend caps: per run (`--max-budget-usd` per agent where Claude Code offers it, plus the harness's run total) and per
@@ -665,7 +665,16 @@ band per cell, and converts them to the model asked for. A test (`tests/test_m0_
 12 or in the `m0_plan.py` owner questions differ from what `m0_cost.py` computes.
 
 - Haiku 5.5, the M0 model (owner decision 2026-12-17): 290 runs, central 25.68 USD, band 11.75 to 47.71 USD (`m0_cost.py`).
-- Sonnet, if the same suite also runs on it (3 times the Haiku 4.5 figure, `prices.json`): 290 runs, central 592.72 USD, band 271.19 to 1100.90 USD (`m0_cost.py --model sonnet`).
+- Sonnet 5.5, the second model (#1464), if the same suite also runs on it: 290 runs, central 371.96 USD, band 170.18 to 690.86 USD (`m0_cost.py --model sonnet`).
+
+How the Sonnet 5.5 figure is made: the Haiku 4.5 figure times 1.88, which is a price ratio of 1.45 times a token ratio of 1.3.
+Prices, USD per million tokens, checked 2026-12-17 on the pricing page (input, output, 5 minute cache write, 1 hour cache write,
+cache read): 2, 10, 2.50, 4, 0.10, with no long prompt tier; they agree with the owner's figures. Input, output and cache writes
+are twice Haiku 4.5's and cache reads are the same, so the price ratio lies between 1 and 2 by token mix: it is weighted by the
+`token_mix` of `cost_model.json` (the 160 runs of `m0-exploratory`, mostly cache reads, writes taken as 1 hour writes). At a
+ratio of 2 the central figure would be 513.69 USD. No Sonnet 5.5 run exists, and its adaptive thinking (default effort `high`)
+may write more output than the mix holds. For the scenarios #1464 names, S1 to S4 and S6 are 250 runs, central 334.31 USD (band
+155.54 to 615.55); S9, not in the table, adds about 45 USD for 80 runs (the estimate of `scenarios/s9.json` times 1.88).
 
 How the Haiku 5.5 figure is made, and what it does not cover:
 
@@ -830,11 +839,13 @@ The S7 primary is tested (#1529, #1670): `report.py` takes each scenario's prima
 ## 12. Open questions for the human
 
 1. Budget: the range for M0 (SPEC section 15 is the M0 scope: 290 runs, central 25.68 USD, band 11.75 to 47.71 USD on Haiku 5.5;
-   if the same suite also runs on Sonnet, 290 runs, central 592.72 USD, band 271.19 to 1100.90 USD;
+   if the same suite also runs on Sonnet 5.5, 290 runs, central 371.96 USD, band 170.18 to 690.86 USD;
    figures from `m0_cost.py`, section 8.1), the per-run caps and the suite cap (`m0_plan.py`), and whether a measured pilot of
    one run per arm and scenario is approved first.
 2. N per arm: 10 for M0 (20 for the cheap binary scenarios), 3 for the quick subset, 6 for S7, 3 for S8.
-3. Models: Haiku 5.5 only for M0 (decided 2026-12-17), or also Sonnet; Opus only for the adoption suite (#1376). Which ids.
+3. Models: Haiku 5.5 for M0 and Sonnet 5.5 (`claude-sonnet-5-5`, the provider lists no dated form) as the second model (both
+   decided 2026-12-17; #1464, with its own budget approval and after the M0 baseline). Open: whether and which Opus runs, and
+   whether M0 itself also runs on Sonnet 5.5; Opus only for the adoption suite (#1376) until decided.
 4. The B1 definition: proposed in section 3 and `arms/` by #1365 (cross-session messaging between named `-p` sessions plus
    `TASKS.md`; no agent-teams variant because it cannot run under `-p`; B1-roles next to K3). Pending the human's approval,
    the review in `arms/REVIEW.md` and the pilot in `arms/PILOT.md`.
