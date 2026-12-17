@@ -8,7 +8,7 @@ mod start;
 
 pub use briefing::start_source;
 pub use digest_cost::{digest_text, session_level};
-pub(crate) use served::{HookParams, serve};
+pub(crate) use served::{Event, serve};
 pub use start::{SCOPE_MISMATCH_LINE, session_start};
 
 use crate::domain::{Result, StartSource};

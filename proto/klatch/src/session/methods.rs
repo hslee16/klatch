@@ -3,6 +3,7 @@
 
 use crate::domain::{Claim, Error, MemberInfo, MemberKind, Message, Posted, Principal};
 use crate::gateway::{ClaimSpec, Gateway};
+use crate::hooks::Event;
 use crate::protocol::ServerFrame;
 use crate::session::frames::{fail_with, failure, message_json, ok};
 use crate::store::Store;
@@ -119,6 +120,30 @@ struct DmParams {
 }
 #[derive(Deserialize)]
 struct NoParams {}
+/// One harness hook of the connection's member (#2853). All are optional; an unknown one is refused, so none can name
+/// a member or a session.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HookParams {
+    /// Absent is `klatch hook` with no event: the plain digest.
+    pub event: Option<Event>,
+    pub source: Option<String>,
+    pub board: Option<String>,
+    #[serde(default)]
+    pub no_join: bool,
+    pub bin: Option<String>,
+    #[serde(default)]
+    pub machine_status: bool,
+    /// At `Stop`: background tasks or crons still run.
+    #[serde(default)]
+    pub waiting: bool,
+    /// At `PreToolUse`, the tool call to judge: the tool, the paths it names, its command and working directory.
+    pub tool: Option<String>,
+    #[serde(default)]
+    pub targets: Vec<String>,
+    pub command: Option<String>,
+    pub cwd: Option<String>,
+}
 #[derive(Deserialize)]
 struct ScrubCheckParams {
     text: String,
@@ -547,7 +572,7 @@ fn hook<S: Store>(
         None => g.join(who, room),
     };
     call.run(
-        |p: crate::hooks::HookParams| crate::hooks::serve(g, who, &p, &join),
+        |p: HookParams| crate::hooks::serve(g, who, &p, &join),
         |v: Value| v,
     )
 }

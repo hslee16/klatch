@@ -8,6 +8,7 @@ use crate::domain::{
     judge_tool, valid_name,
 };
 use crate::gateway::{Direct, Gateway, Transport};
+use crate::session::HookParams;
 use crate::store::Store;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -45,61 +46,26 @@ impl Event {
     }
 }
 
-/// A tool call to be judged against the claims, as the caller read it from its hook input.
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-struct CallParams {
-    tool: String,
-    targets: Vec<String>,
-    command: String,
-    cwd: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct HookParams {
-    /// Absent is `klatch hook` with no event: the plain digest.
-    #[serde(default)]
-    pub(crate) event: Option<Event>,
-    #[serde(default)]
-    source: Option<String>,
-    #[serde(default)]
-    board: Option<String>,
-    #[serde(default)]
-    pub(crate) no_join: bool,
-    #[serde(default)]
-    bin: Option<String>,
-    #[serde(default)]
-    machine_status: bool,
-    /// At `Stop`: background tasks or crons still run.
-    #[serde(default)]
-    waiting: bool,
-    #[serde(default)]
-    call: Option<CallParams>,
-}
-
 impl HookParams {
     fn check(&self) -> Result<()> {
-        let bad = |what: &str| {
-            Err(Error::Invalid(format!(
-                "the hook's {what} is out of bounds"
-            )))
-        };
+        let bad = |what: &'static str| Err(Error::Invalid(what.into()));
         if self.board.as_deref().is_some_and(|b| !valid_name(b)) {
-            return bad("board");
+            return bad("the hook's board is out of bounds");
         }
         // printed into the caller's own context, where a line break would start a line of its own
         let odd = |b: &str| b.len() > MAX_BIN || b.chars().any(char::is_control);
         if self.bin.as_deref().is_some_and(odd) {
-            return bad("bin");
+            return bad("the hook's bin is out of bounds");
         }
-        if let Some(c) = &self.call {
-            if c.tool.len() > MAX_TOOL || c.command.len() > MAX_COMMAND || c.cwd.len() > MAX_PATH {
-                return bad("tool call");
-            }
-            if c.targets.len() > MAX_TARGETS || c.targets.iter().any(|t| t.len() > MAX_PATH) {
-                return bad("targets");
-            }
+        let over = |v: &Option<String>, max: usize| v.as_ref().is_some_and(|v| v.len() > max);
+        if over(&self.tool, MAX_TOOL)
+            || over(&self.command, MAX_COMMAND)
+            || over(&self.cwd, MAX_PATH)
+        {
+            return bad("the hook's tool call is out of bounds");
+        }
+        if self.targets.len() > MAX_TARGETS || self.targets.iter().any(|t| t.len() > MAX_PATH) {
+            return bad("the hook's targets is out of bounds");
         }
         Ok(())
     }
@@ -135,7 +101,7 @@ fn render(
     let mut a = Answer::default();
     match p.event {
         Some(Event::SessionEnd) => end_session(t)?,
-        Some(Event::PreToolUse) => pre_tool_use(t, (me, now), p.call.as_ref(), &mut a)?,
+        Some(Event::PreToolUse) => pre_tool_use(t, (me, now), p, &mut a)?,
         // a turn that ends records that, and adds nothing to the context
         Some(Event::Stop) => {
             let _ = t.record_stop(usize::from(p.waiting), 0);
@@ -184,12 +150,14 @@ fn render(
 fn pre_tool_use(
     t: &dyn Transport,
     (me, now): (&str, i64),
-    call: Option<&CallParams>,
+    p: &HookParams,
     a: &mut Answer,
 ) -> Result<()> {
-    let Some(call) = call else {
+    let text = |v: &Option<String>| v.clone().unwrap_or_default();
+    let (tool, command, cwd) = (text(&p.tool), text(&p.command), text(&p.cwd));
+    if tool.is_empty() {
         return Ok(());
-    };
+    }
     let mut held = Vec::new();
     for room in t.rooms()? {
         // a room this member may not read has no claims it can be judged by
@@ -202,10 +170,10 @@ fn pre_tool_use(
     let scope = t.scope()?.unwrap_or_default();
     let verdict = judge_tool(
         &ToolCall {
-            tool: &call.tool,
-            targets: &call.targets,
-            command: &call.command,
-            cwd: &call.cwd,
+            tool: &tool,
+            targets: &p.targets,
+            command: &command,
+            cwd: &cwd,
         },
         &Asker {
             member: me,

@@ -509,6 +509,12 @@ export class Client {
     return (await this.request("questions", { room, all })).questions;
   }
 
+  /** What one harness hook says for you, rendered by the server: `{context, notice, block}`. The params are those of
+   * the `hook` wire method, all optional; `context` quotes other members' words, so it is data. */
+  async hook(params: Record<string, unknown> = {}) {
+    return this.request("hook", params);
+  }
+
   /** Post a content-free pointer (`klatch join <room>`) for `member` in `via`, a room you both already are in. It
    * joins nobody; the invited member decides. */
   async invite(member: string, room: string, via: string) {

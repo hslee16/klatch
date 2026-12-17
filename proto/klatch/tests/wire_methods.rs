@@ -71,7 +71,7 @@ fn struct_fields(sources: &[&str], name: &str) -> Vec<Field> {
 
 fn json_type(rust: &str) -> String {
     match rust {
-        "String" => "string",
+        "String" | "Event" => "string",
         "bool" => "boolean",
         "i64" | "u64" | "usize" | "u32" => "integer",
         t if t.starts_with("Vec<") => "array",
@@ -83,6 +83,7 @@ fn json_type(rust: &str) -> String {
 /// Methods whose arm does not name its params struct in a `|p: Type|` closure, with the struct they read (`None`: no
 /// params). A new method of this shape must be added here, and the test says so when it is not.
 const IRREGULAR: &[(&str, Option<&str>)] = &[
+    ("hook", Some("HookParams")),
     ("prune", None),
     ("review_next", None),
     ("role_act", Some("ActParams")),

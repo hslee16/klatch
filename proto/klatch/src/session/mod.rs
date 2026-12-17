@@ -26,6 +26,7 @@ use frames::{
 };
 #[doc(hidden)]
 pub use methods::Call;
+pub(crate) use methods::HookParams;
 
 /// The frames that answer a request that failed with `e` (a `response` with the error).
 #[doc(hidden)]

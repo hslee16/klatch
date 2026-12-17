@@ -76,9 +76,10 @@ fn pre_tool_use(
     let (targets, command) = super::hook_tool::judged_words(&call);
     let answer = klatch::gateway_cli::hook(
         socket,
-        json!({"event": "PreToolUse", "call": {
+        json!({
+            "event": "PreToolUse",
             "tool": call.tool, "targets": targets, "command": command, "cwd": call.cwd,
-        }}),
+        }),
     )?;
     if let Some(reason) = answer.block {
         eprintln!("{reason}");

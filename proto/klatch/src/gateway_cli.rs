@@ -171,7 +171,7 @@ impl std::fmt::Display for HookUnserved {
 pub fn hook(socket: &Path, params: serde_json::Value) -> Result<HookAnswer> {
     let identity = identity_from_env(std::env::var_os("KLATCH_IDENTITY_FILE"))?;
     let mut client = Client::connect_socket(socket, &identity)?;
-    let answer = client.request("hook", params);
+    let answer = client.hook(params);
     let _ = client.close();
     Ok(serde_json::from_value(answer?)?)
 }

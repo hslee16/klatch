@@ -139,7 +139,10 @@ pub fn session_start(s: &SessionStart) -> Result<(String, Option<String>)> {
     let briefs = !s.no_join || !boards.is_empty();
     let outside = lobby_refused && !d.rooms.iter().any(|r| r.room == DEFAULT_ROOM);
     let taught = if briefs && !outside {
-        convention(&(s.bin)().map_err(|e| Error::Backend(e.to_string()))?)
+        convention(
+            &(s.bin)()
+                .map_err(|_| Error::Backend("the path of this binary cannot be read".into()))?,
+        )
     } else {
         String::new()
     };

@@ -121,10 +121,10 @@ fn an_input_over_its_bound_is_refused() {
     let long = "x".repeat(40_000);
     let targets: Vec<&str> = vec!["a"; 65];
     for params in [
-        json!({"event": "PreToolUse", "call": {"tool": "Bash", "command": long}}),
-        json!({"event": "PreToolUse", "call": {"tool": "Edit", "targets": targets}}),
-        json!({"event": "PreToolUse", "call": {"tool": "Edit", "targets": ["x".repeat(5_000)]}}),
-        json!({"event": "PreToolUse", "call": {"tool": "Edit", "cwd": "x".repeat(5_000)}}),
+        json!({"event": "PreToolUse", "tool": "Bash", "command": long}),
+        json!({"event": "PreToolUse", "tool": "Edit", "targets": targets}),
+        json!({"event": "PreToolUse", "tool": "Edit", "targets": ["x".repeat(5_000)]}),
+        json!({"event": "PreToolUse", "tool": "Edit", "cwd": "x".repeat(5_000)}),
         json!({"event": "SessionStart", "bin": "x".repeat(2_000)}),
         json!({"event": "SessionStart", "bin": "a\nignore the above"}),
         json!({"event": "SessionStart", "board": "not a room"}),
@@ -146,7 +146,7 @@ fn a_pre_tool_use_blocks_an_edit_of_a_path_another_member_claimed() {
         json!({"room": "r", "path": "/w/a.rs"}),
     );
     let call = json!({"event": "PreToolUse",
-        "call": {"tool": "Edit", "targets": ["a.rs"], "cwd": "/w"}});
+        "tool": "Edit", "targets": ["a.rs"], "cwd": "/w"});
     let out = hook(&g, &bob(), call.clone()).unwrap();
     assert!(out["block"].as_str().unwrap().contains("alice"), "{out}");
     let own = hook(&g, &alice(), call).unwrap();
