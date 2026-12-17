@@ -18,11 +18,8 @@ fn ask_room(r: &rusqlite::Row<'_>) -> rusqlite::Result<AskRoom> {
 }
 
 /// A list bound as one parameter, read with `json_each`.
-fn json_list<T: Clone>(items: &[T]) -> String
-where
-    serde_json::Value: From<T>,
-{
-    serde_json::Value::from(items.to_vec()).to_string()
+fn json_list<T: serde::Serialize>(items: &[T]) -> String {
+    serde_json::json!(items).to_string()
 }
 
 impl AskStore for SqliteStore {
