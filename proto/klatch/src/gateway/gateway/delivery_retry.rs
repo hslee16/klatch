@@ -7,9 +7,9 @@
 use super::*;
 use crate::domain::delivery::{
     AttemptRow, CLOSING_ATTEMPT, Closed, Cursors, Facts, Input, PRUNE_AFTER_SECS, Path,
-    RETRY_RUNG_SECS, Step, TRACK_EXPIRY_SECS, TrackKind, WAKE_SPACING_SECS, fold, next_step,
-    pair_full, parse_resolved, reply_target, resolution_line, resolved_outcome, still_unread_line,
-    track_kind,
+    RETRY_RUNG_SECS, SETTLING_PREFIXES, Step, TRACK_EXPIRY_SECS, TrackKind, WAKE_SPACING_SECS,
+    fold, next_step, pair_full, parse_resolved, reply_target, resolution_line, resolved_outcome,
+    settled, still_unread_line, track_kind,
 };
 use crate::harness::{WakePath, WakeRow, wake_row};
 use std::collections::hash_map::Entry;
@@ -104,16 +104,19 @@ impl<S: Store> Gateway<S> {
         candidates.sort_by(|(ra, a), (rb, b)| (a.ts, ra, a.seq).cmp(&(b.ts, rb, b.seq)));
         // a run looks at up to 200 messages of a few rooms: what belongs to a room is read once for all of them (#2973)
         let _held = self.hold_room_policy();
-        let mut rooms: HashMap<String, Vec<MemberInfo>> = HashMap::new();
+        let mut rooms: HashMap<String, (Vec<MemberInfo>, Vec<Message>)> = HashMap::new();
         let mut woken: HashSet<String> = HashSet::new();
         let mut steps = 0;
         for (room, m) in candidates {
             if !Self::without_canary(vec![m.clone()]).is_empty() {
-                let members = match rooms.entry(room.clone()) {
+                let held = match rooms.entry(room.clone()) {
                     Entry::Occupied(e) => e.into_mut(),
-                    Entry::Vacant(e) => e.insert(self.store.members(&room)?),
+                    Entry::Vacant(e) => e.insert((
+                        self.store.members(&room)?,
+                        self.store.words(&room, &SETTLING_PREFIXES)?,
+                    )),
                 };
-                steps += self.retry_message((&room, members), &m, port, &mut woken)?;
+                steps += self.retry_message((&room, &held.0, &held.1), &m, port, &mut woken)?;
             }
         }
         // finished trackings are kept a week past their last row (well past the expiry), then dropped
@@ -123,7 +126,7 @@ impl<S: Store> Gateway<S> {
 
     fn retry_message(
         &self,
-        (room, members): (&str, &[MemberInfo]),
+        (room, members, words): (&str, &[MemberInfo], &[Message]),
         m: &Message,
         port: &dyn WakePort,
         woken: &mut HashSet<String>,
@@ -198,6 +201,7 @@ impl<S: Store> Gateway<S> {
             let input = Input {
                 posted: m.ts,
                 state,
+                answered: settled(m, &member.name, words),
                 path: path_of(
                     member
                         .harness_shown

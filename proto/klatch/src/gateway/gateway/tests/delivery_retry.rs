@@ -186,6 +186,93 @@ fn a_recipient_that_is_parked_waits_and_a_done_recipient_is_not_retried() {
     assert_eq!(rows(&g), vec![(4, "closed:gone".to_string())]);
 }
 
+/// alice has dm'd bob (message 1); at T0+60 `who` posts `body` in the dm, and the ladder runs to past its end.
+fn after_a_word(
+    harness: DeclaredHarness,
+    who: &Principal,
+    body: &str,
+) -> (Gateway<SpyStore>, Calls) {
+    let (g, t) = dm_to(harness);
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    t.set(T0 + 60);
+    g.post(who, ROOM, body).unwrap();
+    let calls = Calls::default();
+    for after in [120, 360, 900, 901] {
+        run_at(&g, &t, after, &calls);
+    }
+    (g, calls)
+}
+
+#[test]
+fn a_message_the_recipient_answered_is_not_retried_and_nobody_is_told() {
+    for body in [
+        "answer to #1: yes",
+        "declined #1 busy: later",
+        "need-info #1: which one",
+    ] {
+        for harness in [DeclaredHarness::ClaudeCode, DeclaredHarness::Codex] {
+            let (g, calls) = after_a_word(harness, &bob(), body);
+            assert!(calls.0.borrow().iter().all(|c| c.2 != 1), "{body}");
+            assert_eq!(rows(&g), vec![(4, "closed:answered".to_string())], "{body}");
+            assert!(
+                g.delivery_lines(ROOM, "alice").unwrap().is_empty(),
+                "{body}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_message_its_sender_closed_is_not_retried_and_nobody_is_told() {
+    let (g, calls) = after_a_word(
+        DeclaredHarness::ClaudeCode,
+        &alice(),
+        "closed #1 unresolved",
+    );
+    assert!(calls.0.borrow().iter().all(|c| c.2 != 1));
+    assert_eq!(rows(&g), vec![(4, "closed:answered".to_string())]);
+    assert!(g.delivery_lines(ROOM, "alice").unwrap().is_empty());
+}
+
+#[test]
+fn a_word_about_another_number_or_from_the_wrong_side_ends_nothing() {
+    for (who, body) in [
+        (bob(), "answer to #9: not this one"),
+        // the asker's answer to its own message is not the recipient acting on it
+        (alice(), "answer to #1: never mind"),
+        // only the asker closes
+        (bob(), "closed #1"),
+    ] {
+        let (g, calls) = after_a_word(DeclaredHarness::ClaudeCode, &who, body);
+        assert_eq!(
+            calls.0.borrow().iter().filter(|c| c.2 == 1).count(),
+            3,
+            "{body}"
+        );
+        assert_eq!(g.delivery_lines(ROOM, "alice").unwrap().len(), 1, "{body}");
+    }
+}
+
+#[test]
+fn an_answer_the_asker_closed_on_is_not_retried() {
+    let (g, t) = timed();
+    issue(&g, "bob", DeclaredHarness::ClaudeCode);
+    g.join(&alice(), "lobby").unwrap();
+    g.join(&bob(), "lobby").unwrap();
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    g.post(&bob(), "lobby", "ask: review it").unwrap();
+    g.post(&alice(), "lobby", "answer to #1: done @bob")
+        .unwrap();
+    g.post(&bob(), "lobby", "closed #1 ok").unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    assert!(calls.0.borrow().is_empty(), "{:?}", calls.0.borrow());
+    assert_eq!(
+        g.store.attempts_of("lobby", 2, "bob").unwrap()[0].outcome,
+        "closed:answered"
+    );
+}
+
 #[test]
 fn old_mail_from_before_the_first_run_is_not_tracked() {
     let (g, t) = dm_to(DeclaredHarness::ClaudeCode);

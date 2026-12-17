@@ -78,6 +78,7 @@ fn input(path: Path) -> Input {
     Input {
         posted: 1_000,
         state: State::default(),
+        answered: false,
         path,
         rungs_done: 0,
         closed: false,
@@ -363,4 +364,55 @@ fn a_pair_takes_ten_open_trackings_and_refuses_the_eleventh() {
 #[test]
 fn a_capped_message_closes_with_its_own_word() {
     assert_eq!(Closed::Capped.word(), "capped");
+}
+
+#[test]
+fn a_message_is_settled_by_the_recipients_word_or_its_senders_close_and_by_nothing_earlier() {
+    let at = |seq: i64, sender: &str, body: &str| Message {
+        seq,
+        ..msg(sender, body)
+    };
+    // message 7 is a's
+    let m = msg("a", "ping");
+    for body in [
+        "answer to #7: yes",
+        "declined #7 busy:",
+        "failed #7",
+        "partial #7",
+        "need-info #7",
+    ] {
+        assert!(settled(&m, "b", &[at(8, "b", body)]), "{body}");
+        assert!(!settled(&m, "b", &[at(8, "c", body)]), "{body}");
+        assert!(!settled(&m, "b", &[at(6, "b", body)]), "earlier: {body}");
+    }
+    assert!(settled(&m, "b", &[at(8, "a", "closed #7 ok")]));
+    assert!(!settled(&m, "b", &[at(8, "b", "closed #7 ok")]));
+    // a reply about the recipient's own ask #3 is settled when the recipient closes that ask
+    let reply = msg("a", "answer to #3: done");
+    assert!(settled(&reply, "b", &[at(8, "b", "closed #3")]));
+    assert!(!settled(&reply, "b", &[at(8, "b", "closed #4")]));
+}
+
+#[test]
+fn a_typed_name_does_not_close_for_a_verified_sender() {
+    let mut m = msg("a", "ping");
+    m.attribution = Attribution::Verified;
+    let close = |attribution| Message {
+        seq: 8,
+        attribution,
+        ..msg("a", "closed #7")
+    };
+    assert!(!settled(&m, "b", &[close(Attribution::Unattributed)]));
+    assert!(settled(&m, "b", &[close(Attribution::Verified)]));
+}
+
+#[test]
+fn every_settling_word_is_one_the_store_looks_for() {
+    for prefix in SETTLING_PREFIXES {
+        let body = format!("{prefix}7: x");
+        assert!(
+            helper_word_target(&body) == Some(7) || closed_target(&body) == Some(7),
+            "{prefix}"
+        );
+    }
 }

@@ -9,7 +9,8 @@
 //! pointer (`wake_seq`) alone proves nothing, so it never ends a retry.
 
 use crate::domain::{
-    Message, answer_target, closed_target, helper_word_target, mentions, parse_question,
+    Attribution, Message, answer_target, closed_target, helper_word_target, mentions,
+    parse_question,
 };
 
 /// Seconds after the post at which rung 1, 2 and 3 fall due (the owner chose 2, 6 and 15 minutes, fixed for every
@@ -78,6 +79,34 @@ pub fn reply_target(body: &str) -> Option<i64> {
     helper_word_target(body)
         .or_else(|| answer_target(body))
         .or_else(|| closed_target(body))
+}
+
+/// The first characters of the words that can settle a tracked message, for the store to find them by.
+pub const SETTLING_PREFIXES: [&str; 6] = [
+    "answer to #",
+    "declined #",
+    "failed #",
+    "partial #",
+    "need-info #",
+    "closed #",
+];
+
+/// Whether a later message of the same room shows that the tracked `message` needs no more retries: the recipient
+/// answered it (an answer, decline, failure, partial result or `need-info` on its number), its sender closed it, or it
+/// was a reply about the recipient's own ask and the recipient has since closed that ask. A typed name never closes for
+/// a verified sender.
+pub fn settled(message: &Message, recipient: &str, later: &[Message]) -> bool {
+    let ask = reply_target(&message.body);
+    later.iter().filter(|w| w.seq > message.seq).any(|w| {
+        let closes = closed_target(&w.body);
+        (w.sender == recipient
+            && (helper_word_target(&w.body) == Some(message.seq)
+                || (closes.is_some() && closes == ask)))
+            || (closes == Some(message.seq)
+                && w.sender == message.sender
+                && (message.attribution != Attribution::Verified
+                    || w.attribution == Attribution::Verified))
+    })
 }
 
 /// Whether the message is tracked for the recipient and why. The sender is never a recipient. Only structured facts
@@ -178,6 +207,8 @@ pub struct Input {
     /// The message time.
     pub posted: i64,
     pub state: State,
+    /// The message was answered or closed since ([`settled`]).
+    pub answered: bool,
     pub path: Path,
     /// How many rung rows (1 to 3) are already written.
     pub rungs_done: i64,
@@ -194,6 +225,7 @@ pub struct Input {
 pub enum Closed {
     Already,
     Read,
+    Answered,
     Gone,
     Expired,
     /// The pair already had the most open tracked messages.
@@ -205,6 +237,7 @@ impl Closed {
         match self {
             Closed::Already => "already",
             Closed::Read => "read",
+            Closed::Answered => "answered",
             Closed::Gone => "gone",
             Closed::Expired => "expired",
             Closed::Capped => "capped",
@@ -277,6 +310,9 @@ pub fn next_step(i: &Input, now: i64) -> Step {
     }
     if i.state.read {
         return Step::Close(Closed::Read);
+    }
+    if i.answered {
+        return Step::Close(Closed::Answered);
     }
     if i.gone {
         return Step::Close(Closed::Gone);
