@@ -1,5 +1,5 @@
-//! `klatch doctor` warns while a credential of any member has under 24 hours of hard life left (#2864), says so with
-//! an ok line while credentials exist and none is that near, and never prints a token. The time is the injected clock
+//! `klatch doctor` warns while a credential of any member is in the last tenth of its own life (#2864, #2947) or has
+//! ended idle, says so with an ok line while credentials stand and none is that near, and never prints a token. The time is the injected clock
 //! (`KLATCH_NOW_FILE`), so nothing sleeps.
 #![cfg(feature = "test-clock")]
 mod common;
@@ -24,8 +24,9 @@ fn credential_lines(t: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Issue `member` at second `start` with a hard life of `max_life` seconds; returns the token line of its bundle.
-fn issue(h: &Home, clock: &Path, member: &str, max_life: &str) -> String {
+/// Issue `member` at the clock's second with an idle timeout of `ttl` and a hard life of `max_life` seconds; returns the
+/// token line of its bundle.
+fn issue(h: &Home, clock: &Path, member: &str, ttl: &str, max_life: &str) -> String {
     let bundle = h.0.join(format!("{member}.bundle"));
     let out = h.launcher_typing_env(
         &[
@@ -37,7 +38,7 @@ fn issue(h: &Home, clock: &Path, member: &str, max_life: &str) -> String {
             "--out",
             bundle.to_str().unwrap(),
             "--ttl",
-            "3600",
+            ttl,
             "--max-life",
             max_life,
         ],
@@ -64,33 +65,49 @@ fn doctor_says_nothing_of_credentials_when_there_are_none() {
 }
 
 #[test]
-fn doctor_warns_under_a_day_of_hard_life_and_is_ok_above_it_and_never_prints_a_token() {
+fn doctor_warns_in_the_last_tenth_of_the_life_and_is_ok_before_it_and_never_prints_a_token() {
     let h = Home::new();
     let clock = h.0.join("clock");
     let start = 1_800_000_000;
     set_clock(&clock, start);
-    // a hard life of 25 hours
-    let token = issue(&h, &clock, "svc-1", "90000");
+    // a hard life of 25 hours, so the last tenth is its last 9000 seconds; the idle timeout never ends it first
+    let token = issue(&h, &clock, "svc-1", "90000", "90000");
     let secret = token.split(' ').nth(1).unwrap();
-    let t = doctor(&h, &clock);
-    let l = credential_lines(&t);
-    assert_eq!(l.len(), 1, "{t}");
-    assert!(l[0].starts_with("ok"), "{t}");
-    // 100 seconds short of 24 hours left
-    set_clock(&clock, start + 90_000 - 86_400 + 100);
+    for t in [start, start + 80_999] {
+        set_clock(&clock, t);
+        let report = doctor(&h, &clock);
+        let l = credential_lines(&report);
+        assert_eq!(l.len(), 1, "{report}");
+        assert!(l[0].starts_with("ok"), "{report}");
+    }
+    set_clock(&clock, start + 81_000);
     let t = doctor(&h, &clock);
     let l = credential_lines(&t);
     assert_eq!(l.len(), 1, "{t}");
     assert!(l[0].starts_with("warn"), "{t}");
     assert!(
-        l[0].contains("svc-1") && l[0].contains("ends in 23h 58m"),
+        l[0].contains("svc-1") && l[0].contains("ends in 2h 30m"),
         "{t}"
     );
     assert!(t.contains("fix:"), "{t}");
-    // exactly 24 hours left is not yet a warning
-    set_clock(&clock, start + 90_000 - 86_400);
-    assert!(credential_lines(&doctor(&h, &clock))[0].starts_with("ok"));
     assert!(!t.contains(secret), "a token reached the report: {t}");
+}
+
+#[test]
+fn doctor_names_a_credential_that_ended_idle_long_before_its_hard_end() {
+    let h = Home::new();
+    let clock = h.0.join("clock");
+    let start = 1_800_000_000;
+    set_clock(&clock, start);
+    issue(&h, &clock, "svc-1", "3600", "90000");
+    set_clock(&clock, start + 3600);
+    let t = doctor(&h, &clock);
+    let l = credential_lines(&t);
+    assert_eq!(l.len(), 1, "{t}");
+    assert!(
+        l[0].starts_with("warn") && l[0].contains("svc-1 has ended"),
+        "{t}"
+    );
 }
 
 #[test]
@@ -99,12 +116,12 @@ fn doctor_ignores_a_revoked_or_ended_credential() {
     let clock = h.0.join("clock");
     let start = 1_800_000_000;
     set_clock(&clock, start);
-    issue(&h, &clock, "svc-1", "3600");
+    issue(&h, &clock, "svc-1", "3600", "3600");
     let r = h.launcher(&["worker", "revoke", "svc-1"]);
     assert!(r.status.success());
     let t = doctor(&h, &clock);
     assert!(credential_lines(&t).is_empty(), "{t}");
-    issue(&h, &clock, "svc-2", "3600");
+    issue(&h, &clock, "svc-2", "3600", "3600");
     set_clock(&clock, start + 7200);
     let t = doctor(&h, &clock);
     assert!(credential_lines(&t).is_empty(), "{t}");

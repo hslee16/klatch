@@ -355,7 +355,8 @@ if fails > 0 and since is not None and now - since >= window and first is not No
 }
 
 # When the room credential ends (#2864), from the receiver's credential-state.json (never the store or klatch). No file or
-# a damaged one prints nothing. It never changes the exit code. Under 24 hours it says what to do.
+# a damaged one prints nothing. It never changes the exit code. From warn_from (#2947: the last tenth of the
+# credential's life, worked out by klatch) it says what to do; with no usable warn_from, under 24 hours.
 credential_line() {
   python3 -I -c '
 import json, math, sys, time
@@ -382,7 +383,12 @@ else:
         text = "ends in %dh %dm" % (h, m)
     else:
         text = "ends in %dm" % m if m else "ends in %ds" % s
-    if s < 86400:
+    warn = st.get("warn_from")
+    if type(warn) in (int, float) and math.isfinite(warn) and warn <= ends:
+        due = now >= warn
+    else:
+        due = s < 86400
+    if s <= 0 or due:
         text += ", issue a new bundle (DOGFOOD.md section 10.5)"
 print("gh-watch credential: %s (read %d s ago)" % (text, max(0, int(now - read))))
 ' "$out_dir/credential-state.json" 2>/dev/null

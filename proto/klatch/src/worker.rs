@@ -8,7 +8,7 @@ use super::*;
 use clap::Subcommand;
 use klatch::domain::DeclaredHarness;
 use klatch::domain::bundle_form::BundleForm;
-use klatch::domain::time_left::{hard_end, time_left};
+use klatch::domain::time_left::{hard_end, time_left, warn_from};
 use klatch::gateway::CredentialSpec;
 use std::path::PathBuf;
 
@@ -215,8 +215,9 @@ fn left(c: &klatch::gateway::CredentialInfo, now: i64, end: i64) -> String {
 
 /// `klatch credential-end` (#2864): when the bundle's own credential ends, with no passphrase. The bundle holds the
 /// store key, so this tells its holder nothing it could not read; the token hash is never read. The hard end, or the
-/// idle expiry once that has passed; `none` for a revoked or removed credential.
-pub fn run_credential_end() -> Result<()> {
+/// idle expiry once that has passed; `none` for a revoked or removed credential. With `with_warn_from` the end is
+/// followed by the second from which it is warned about (#2947).
+pub fn run_credential_end(with_warn_from: bool) -> Result<()> {
     let Some(path) = std::env::var_os("KLATCH_IDENTITY_FILE") else {
         bail!("set KLATCH_IDENTITY_FILE to the key bundle whose credential you ask about");
     };
@@ -227,15 +228,20 @@ pub fn run_credential_end() -> Result<()> {
     let now = now();
     let end = SqliteStore::read_credential_ends(&db, &key)?
         .into_iter()
-        .find(|(m, _, _)| *m == member)
-        .map(|(_, expires, cap)| {
-            if expires <= now {
+        .find(|(m, ..)| *m == member)
+        .map(|(_, issued, expires, cap)| {
+            let end = if expires <= now {
                 expires
             } else {
                 hard_end(expires, cap)
-            }
+            };
+            (end, warn_from(issued, end, now))
         });
-    println!("{}", end.map_or("none".to_string(), |e| e.to_string()));
+    match end {
+        None => println!("none"),
+        Some((end, from)) if with_warn_from => println!("{end} {from}"),
+        Some((end, _)) => println!("{end}"),
+    }
     Ok(())
 }
 
