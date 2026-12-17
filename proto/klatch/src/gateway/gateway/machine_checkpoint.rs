@@ -98,7 +98,7 @@ impl<S: Store> Gateway<S> {
             now,
         };
         let mut written = 0;
-        for room in self.store.rooms_of(member)? {
+        for room in self.store.rooms_in(member)? {
             // the board is a read: a room the member cannot read refuses here and nothing of it is recorded
             let Ok(board) = self.board(who, &room) else {
                 continue;

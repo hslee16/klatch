@@ -7,6 +7,7 @@ use rusqlite::{Connection, params};
 mod api;
 mod archive;
 mod archive_keys;
+mod ask_exit;
 mod asks;
 pub(crate) mod backup;
 mod bounded_audit;
@@ -55,6 +56,8 @@ use schema::WAIT_WINDOW_SECS;
 /// and separate from the dense per-room `seq`.
 pub struct SqliteStore {
     conn: Connection,
+    /// Whether the table of working rooms left (#2973) is in the store.
+    ask_exits: bool,
     /// The label keys this principal holds (DESIGN section 32 item 8). A label it has no key for stays sealed.
     labels: std::cell::RefCell<crate::keys::LabelKeys>,
     /// Claim events (#1386) that could not be recorded: the failure is swallowed so a claim never fails for it.

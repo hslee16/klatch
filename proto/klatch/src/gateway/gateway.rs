@@ -22,6 +22,7 @@ pub struct Refused {
 
 mod admin;
 mod anchors;
+mod ask_exit;
 mod ask_refs;
 mod ask_routing;
 mod question_escalation;
@@ -332,6 +333,7 @@ impl<S: Store> Gateway<S> {
             self.store.post_as(&message, self.now())
         })?;
         self.notifier.posted(room, posted.seq, &who.member);
+        self.ask_exits_after_post(room, (body, handoff.map(|h| h.kind)));
         self.park_by_post(who, body);
         self.store
             .clear_done(Seat::new(room, &who.member), self.now())?;

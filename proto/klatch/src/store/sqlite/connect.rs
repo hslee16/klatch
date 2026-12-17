@@ -433,8 +433,10 @@ impl SqliteStore {
         // When the index exists this reads the schema and writes nothing.
         let _ = conn.execute_batch(schema::WORD_INDEX_SQL);
         let _ = conn.execute_batch(schema::DELIVERY_INDEX_SQL);
+        let ask_exits = super::ask_exit::ensure(&conn);
         Ok(Self {
             conn,
+            ask_exits,
             labels: std::cell::RefCell::default(),
             claim_record_errors: std::cell::Cell::default(),
             claim_lapses_dropped: std::cell::Cell::default(),

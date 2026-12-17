@@ -74,7 +74,9 @@ impl SqliteStore {
 
 impl MessageStore for SqliteStore {
     fn join(&self, room: &str, member: &str, now: i64) -> Result<()> {
-        self.touch(room, member, now)
+        self.touch(room, member, now)?;
+        // joining a working room again is coming back to it (#2973)
+        self.do_drop_ask_exit(room, member)
     }
 
     fn seat(&self, at: Seat, now: i64) -> Result<()> {
