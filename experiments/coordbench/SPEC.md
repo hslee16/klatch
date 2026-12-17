@@ -723,7 +723,7 @@ Thresholds: none yet.
 - The rules for which scenarios form the quick subset, how long a result stays valid, who decides a regression, the
   ticket template for turning a weak result into a ticket, and the first release checklist entry belong to the policy
   ticket #1379 and are written there; this file defers to it and links it. If the two disagree before #1379 is merged, the
-  stricter rule applies.
+  stricter rule applies. A draft of that policy is [GATE-POLICY.md](GATE-POLICY.md); it is not in force.
 - Held-out results decide release claims (section 16, #1462): a release claim rests on the held-out scenarios, never on dev
   results alone, and held-out scenarios run only in `release-<version>` suites.
 - Real-agent runs cost money: no milestone runs without the human's budget approval (section 8).
