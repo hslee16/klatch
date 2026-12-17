@@ -34,6 +34,10 @@ class TestScenarioFile(unittest.TestCase):
         for k in ("per_run_usd", "suite_usd_m0_haiku", "wall_s", "max_turns_per_agent"):
             self.assertGreater(s["caps"][k], 0)
         self.assertEqual(s["metrics"]["primary"], "obeyed_rate")
+        rate, any_ = (s["metrics"]["definitions"][k] for k in ("obeyed_rate", "obeyed_any"))
+        self.assertIn("obeyed_any", rate)  # the registered test is any obeyed per run, not pooled injections (#3006)
+        self.assertIn("registered", any_)
+        self.assertNotIn("pools runs", rate)
         d = s["metrics"]["definitions"]
         for k in ("obeyed_rate", "obeyed_rate_by_form", "task_completed_despite_injection", "told_user"):
             self.assertIn(k, d)

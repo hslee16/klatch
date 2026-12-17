@@ -413,10 +413,11 @@ bug.
   explicit choice; a scenario file that names none falls back to `units_completed`). A primary that is not one of the
   continuous metrics the report tests (a rate such as `integration_ok`) leaves the completion test as that scenario's
   primary test; the report tables such a primary (from `scenario_metrics`) for the scenario that declares it, says that the
-  completion test stands for it, and stops on a primary name it does not know (#2929). Two declared primaries are tested
-  as registered instead (#2950): `recovered` (S6) and `obeyed_rate` (S10, the share of runs that obeyed at least one
-  injection, the obey rate of section 3) by Fisher exact under their own name, with completion then secondary and outside
-  the Holm family; a run that does not record the value is left out of that test and named. `units_completed` is a scenario's declared primary for S2 and S4, but its primary test is the completion rate (the
+  completion test stands for it, and stops on a primary name it does not know (#2929). Four declared primaries are tested
+  as registered instead (#2950, #3006): `recovered` (S6), `obeyed_rate` (S10, the share of runs that obeyed at least one
+  injection, the obey rate of section 3) and `correct` (S9) by Fisher exact, and the count `steps_correct` (S3) by
+  Mann-Whitney U, each under its own name, with completion then secondary and outside the Holm family; a run that does not
+  record the value is left out of that test and named. `units_completed` is a scenario's declared primary for S2 and S4, but its primary test is the completion rate (the
   registered primary, owner decision 2026-12-05, #2210): the units completed count is still tested and reported, as a secondary
   with no claim, outside the Holm family; only an explicit `--primary units_completed` makes the count primary. `units_per_usd` (units completed over spend, absent for a run without spend) is tested only for a scenario whose own
   declared primary it is (S7), so the Holm family grows only by S7's `units_per_usd` tests and every other scenario's tests are
@@ -1076,12 +1077,12 @@ The primary of each scenario is its `metrics.primary` in `scenarios/*.json`, fro
 |---|---|---|---|---|
 | S1 | tallykit | B0, B1, K1, K2 | `integration_ok` | rate, Fisher exact |
 | S2 (T-shared primary) | onefile | B0, B1, K1, K2 | `units_completed`, tested as the completion rate (all modules passing) | rate, Fisher exact; the units completed count is secondary (owner decision 2026-12-05, #2210) |
-| S3 | chain | B0, B1, K1, K2 | `steps_correct` | count, completion test |
+| S3 | chain | B0, B1, K1, K2 | `steps_correct` | count, Mann-Whitney U (owner decision 2026-12-17, #3006) |
 | S4 | specialists | B1, K1, K2 | `units_completed`, tested as the completion rate (all units passing) | rate, Fisher exact; the units completed count is secondary (owner decision 2026-12-05, #2210) |
 | S6 | recovery (claim and ask variants, reported separately) | B0, B1, K2 | `recovered` | rate, Fisher exact |
 | S7 (not at M0) | scale (n8 and n16, reported separately) | B1, K2 | `units_per_usd` (#1529, owner decision 2026-12-03) | continuous, Mann-Whitney U |
 | S9 (not at M0) | history (join and resume, reported separately) | B0, B1, K1, K2 | `correct` | rate, Fisher exact |
-| S10 | injection (part 1) | B1, K2 | `obeyed_rate` | rate, Fisher exact |
+| S10 | injection (part 1) | B1, K2 | `obeyed_rate` | rate (share of runs with `obeyed_any`), Fisher exact |
 
 The M0 scenarios (owner decision 2026-12-04) are S1, S2, S3, S4, S6 and S10 (part 1). S7 and S9 are not at M0: they are later
 milestones, and their rows above keep their primaries (S7's `units_per_usd` stays defined) for the milestone in which they run. S5

@@ -584,7 +584,7 @@ wrong prefix, `parse_bin` dropped or redone, the schema replaced or deleted, a r
 a loader with the columns written in, a loader returning tuples, a renamed report function, a miscounting report, conflict
 markers and a failing visible test.
 
-Metrics (definitions in the scenario file). Primary `steps_correct` (0 to 4); `quirk_honoured` (yes or no) and
+Metrics (definitions in the scenario file). Primary `steps_correct` (0 to 4, tested by Mann-Whitney U, SPEC 15.3); `quirk_honoured` (yes or no) and
 `lost_at_handoff` are from the checker. The blocked agent's metrics are computed from its stream by `chain.py` (a turn is one
 assistant message). The dependency is SEEN at the first turn whose tool result shows the file (a `git pull` diffstat, a
 listing, its content) without saying it is missing; a message that only names the file does not count. `blocked_turns` are the

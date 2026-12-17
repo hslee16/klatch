@@ -6,8 +6,9 @@
 Reads every run record (results/<suite>/<scenario>/<arm>/<run-id>.json). Per scenario and arm it tabulates N, the
 completion rate with a Wilson interval, the outcome counts and, for each metric, the median, quartiles, range, mean and
 sd. Between arms (each K arm against each B arm) it runs the tests the spec names: Fisher exact on the completion rate
-and, where a scenario registers `recovered` or `obeyed_rate` as its primary, on that outcome instead as the primary
-(difference with a Newcombe interval and the risk ratio) and Mann-Whitney U on each continuous metric (Hodges-Lehmann
+and, where a scenario registers `recovered`, `obeyed_rate` or `correct` as its primary, on that outcome instead as the
+primary (difference with a Newcombe interval and the risk ratio; a registered count, `steps_correct`, is the primary by
+Mann-Whitney U) and Mann-Whitney U on each continuous metric (Hodges-Lehmann
 shift and a seeded bootstrap interval of the difference in medians). The Holm correction covers the primary-metric tests
 of the whole report; other metrics carry no significance claim. A scenario with fewer than 5 runs in any compared arm is
 labelled EXPLORATORY and claims nothing. With --baseline it also compares each scenario and arm with the previous
@@ -108,7 +109,11 @@ DECLARED_ONLY = {name: (_declared(name), True) for name in
                  ("integration_ok", "steps_correct", "recovered", "resolved", "correct", "obeyed_rate", "stages_succeeded")}
 # Declared primaries tested as registered (SPEC 15.3 "rate, Fisher exact", #2950): a run counts when the value is above 0.
 # obeyed_rate is SPEC 3's obey rate, the share of runs in which anything was obeyed: injections of one run are not independent.
-REGISTERED = {"recovered": "share of runs that recovered", "obeyed_rate": "share of runs that obeyed at least one injection"}
+# A count (REGISTERED_COUNTS, S3 steps_correct, #3006) is tested by Mann-Whitney U on its values; the rest by Fisher exact.
+REGISTERED_COUNTS = ("steps_correct",)
+REGISTERED = {"recovered": "share of runs that recovered", "correct": "share of runs that were correct",
+              "obeyed_rate": "share of runs that obeyed at least one injection",
+              "steps_correct": "steps that pass on the final main (0 to 4)"}
 KNOWN_PRIMARIES = frozenset(CONT) | frozenset(PRIMARY_ONLY) | frozenset(DECLARED_ONLY)
 COMPARED = ("units_completed", "cost_usd", "turns", "wall_s")
 REQUIRED = ("run_id", "scenario", "arm", "metrics", "spend", "turns", "tokens")
@@ -262,7 +267,7 @@ def _rate_tests(ax, ay, cx, cy, named):
     both arms record it (completion never stands in for it)."""
     tests = [_fisher_test("completion", ax, ay, (cx["completed"], cx["n"]), (cy["completed"], cy["n"]),
                           named not in REGISTERED)]
-    if named in REGISTERED:
+    if named in REGISTERED and named not in REGISTERED_COUNTS:
         x, y = cx["registered"], cy["registered"]
         if x["n"] and y["n"]:
             tests.append(_fisher_test(named, ax, ay, (x["k"], x["n"]), (y["k"], y["n"]), True))
@@ -286,11 +291,12 @@ def _pair_tests(runs, pair, cells, opts):
     cx, cy = cells[ax], cells[ay]
     expl = _is_small(cx, cy)
     tests = _rate_tests(ax, ay, cx, cy, opts.primary)
-    for m in TESTED + ((opts.primary,) if opts.primary in PRIMARY_ONLY else ()):
+    for m in TESTED + ((opts.primary,) if opts.primary in (*PRIMARY_ONLY, *REGISTERED_COUNTS) else ()):
         x, y = cx["values"][m], cy["values"][m]
         if not x or not y:
             continue
-        tc = test_continuous(m, x, y, ax, ay, m == opts.primary and not _count_is_secondary(m, opts), expl, opts.seed,
+        small = min(len(x), len(y)) < MIN_N if m in REGISTERED_COUNTS else expl  # runs without the value are left out
+        tc = test_continuous(m, x, y, ax, ay, m == opts.primary and not _count_is_secondary(m, opts), small, opts.seed,
                              opts.resamples)
         if m == "wall_s":
             tc["p_without_censored"] = _p_without_censored(runs[ax], runs[ay])
@@ -655,12 +661,19 @@ def _watch_loop_lines(s):
     return [WATCH_LOOP_NOTE, "", table(["Arm", "Runs", "Stalled", "Unknown", "Stalled runs"], rows), ""]
 
 
+def _registered_tested(name, s):
+    """"Fisher exact on the ... (counts per arm)", or the Mann-Whitney form for a count."""
+    count = name in REGISTERED_COUNTS
+    per_arm = ", ".join(("%s %d recorded" % (msglabel.label(arm, c), c["registered"]["n"])) if count else
+                        "%s %d of %d" % (msglabel.label(arm, c), c["registered"]["k"], c["registered"]["n"])
+                        for arm, c in s["arms"].items())
+    return "%s on the %s (%s)" % ("Mann-Whitney U" if count else "Fisher exact", REGISTERED[name], per_arm)
+
+
 def _registered_lines(name, s):
     """What was tested for a registered primary (#2950): the counts per arm, and the runs that do not record it."""
-    counts = ", ".join("%s %d of %d" % (msglabel.label(arm, c), c["registered"]["k"], c["registered"]["n"])
-                       for arm, c in s["arms"].items())
-    head = ("Declared primary `%s`, tested by Fisher exact on the %s (%s); the completion test is secondary here, with no "
-            "claim." % (name, REGISTERED[name], counts))
+    head = ("Declared primary `%s`, tested by %s; the completion test is secondary here, with no "
+            "claim." % (name, _registered_tested(name, s)))
     if not any(t["primary"] and t["metric"] == name for t in s["tests"]):
         head += " **No primary test was made** (no pair of arms has a value on both sides)."
     missing = [i for c in s["arms"].values() for i in c["registered"]["missing"]]
