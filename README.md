@@ -183,6 +183,9 @@ unprotected. An outside review is a hard gate for an unmarked release (`DESIGN.m
 ### Known limits
 
 - No outside security review; do not put sensitive data in it.
+- Team size: tested to 100 members on one machine, each acting every 5 seconds for 10 minutes. 300 members ran clean for
+  5 minutes but fell behind before 10, with failed hooks (#2973). Longer runs and larger teams are not supported claims
+  (#2768; measured on an Apple M3 Pro, details in the design record).
 - A hostile process running as you can read the key and the store and attach to a running klatch; root can do anything.
 - A name is as strong as the process that typed it. A process with no key bundle acts as Unattributed under a typed or
   discovered name, by design (#161); a clearance rests on that name unless a worker holds a key bundle. A key bundle

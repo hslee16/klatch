@@ -1,15 +1,13 @@
 //! Many members and concurrent hooks (#2768). The other scale scenarios grow the store (#262); this one grows the number of
-//! members that act at once. It is light on purpose (it runs in the nightly gate and on path-filtered pull requests): one
-//! room, `MEMBERS` distinct members, `ROUNDS` rounds in which every member fires a `PostToolUse` hook with machine status
-//! at the same moment. It asserts that no hook fails, that none exits with 5 (the store's lock timeout), and then times the
+//! members that act at once. It is light by default (it runs in the nightly gate and on path-filtered pull requests): one
+//! room, 100 distinct members (`KLATCH_SCALE_MEMBERS`, at most 500), 3 rounds (`KLATCH_SCALE_ROUNDS`, at most 20) in
+//! which every member fires a `PostToolUse` hook with machine status
+//! at the same moment. It asserts that no hook fails (a failed hook exits 0 and says so in its output), and then times the
 //! reads that grow with the member count (`who`, `board`, the session digest). The timings are informational, like the
-//! scale budget; what is not measured (an hour of sustained traffic, WAL growth, Linux, thousands of members) is in the
-//! design item.
+//! scale budget. Traffic kept up over time is `scale_sustained`; what was measured is in the design item.
 
+use super::scale_sustained::{MAX_LIVE, bounded, failure};
 use super::*;
-
-const MEMBERS: usize = 100;
-const ROUNDS: usize = 3;
 
 pub(super) fn all() -> Vec<Scenario> {
     vec![Scenario {
@@ -21,7 +19,7 @@ pub(super) fn all() -> Vec<Scenario> {
 }
 
 /// The `p` quantile (0.0 to 1.0) of the samples, nearest rank; 0 for no samples.
-fn percentile(samples: &[f64], p: f64) -> f64 {
+pub(super) fn percentile(samples: &[f64], p: f64) -> f64 {
     if samples.is_empty() {
         return 0.0;
     }
@@ -32,14 +30,18 @@ fn percentile(samples: &[f64], p: f64) -> f64 {
 }
 
 fn members_fire_hooks(w: &World) -> Res {
-    let names: Vec<String> = (0..MEMBERS).map(|i| format!("agent{i}")).collect();
+    let env =
+        |name, default, max| bounded(std::env::var(name).ok().as_deref(), default, max) as usize;
+    let members = env("KLATCH_SCALE_MEMBERS", 100, MAX_LIVE as u64);
+    let rounds = env("KLATCH_SCALE_ROUNDS", 3, 20);
+    let names: Vec<String> = (0..members).map(|i| format!("agent{i}")).collect();
     for n in &names {
         w.ok(n, &["join", "lobby"])?;
     }
     w.ok("poster", &["post", "lobby", "everyone is here"])?;
     let mut hook_ms = Vec::new();
     let mut round_ms: f64 = 0.0;
-    for _ in 0..ROUNDS {
+    for _ in 0..rounds {
         let start = Instant::now();
         let children: Vec<_> = names
             .iter()
@@ -52,19 +54,17 @@ fn members_fire_hooks(w: &World) -> Res {
         for c in children {
             let o = c.wait_with_output().map_err(|e| e.to_string())?;
             hook_ms.push(ms(start));
-            match o.status.code() {
-                Some(0) => {}
-                Some(5) => failed.push("exit 5 (lock timeout)".to_string()),
-                other => failed.push(format!(
-                    "exit {other:?}: {}",
-                    String::from_utf8_lossy(&o.stderr).trim()
-                )),
-            }
+            failed.extend(failure(
+                true,
+                o.status.code(),
+                &String::from_utf8_lossy(&o.stdout),
+                &String::from_utf8_lossy(&o.stderr),
+            ));
         }
         check(
             failed.is_empty(),
             format!(
-                "{} of {MEMBERS} hooks failed in a round: {:?}",
+                "{} of {members} hooks failed in a round: {:?}",
                 failed.len(),
                 &failed[..failed.len().min(3)]
             ),
@@ -85,8 +85,8 @@ fn members_fire_hooks(w: &World) -> Res {
         "who lists every one of the members",
     )?;
     Ok(vec![
-        ("members".into(), MEMBERS as f64),
-        ("rounds".into(), ROUNDS as f64),
+        ("members".into(), members as f64),
+        ("rounds".into(), rounds as f64),
         ("hooks".into(), hook_ms.len() as f64),
         ("round_ms".into(), round_ms),
         ("hook_p50_ms".into(), percentile(&hook_ms, 0.5)),
