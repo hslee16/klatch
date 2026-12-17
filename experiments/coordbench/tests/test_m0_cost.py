@@ -1,5 +1,5 @@
 """The M0 cost table (#1380): per-arm, per-scenario cost from the real per-run costs on record, the SPEC 8.1 estimate where none
-exists. Pure arithmetic, no model, nothing spent."""
+exists. `cell` is on the Haiku 4.5 basis; `rows` and `totals` convert it (test_haiku55.py). Pure arithmetic, no model, nothing spent."""
 import unittest
 
 from helpers import BENCH  # noqa: F401

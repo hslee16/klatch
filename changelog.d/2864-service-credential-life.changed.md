@@ -1,0 +1,2 @@
+- The status room plan issues the gh-watch service credential with a 30 day hard life instead of 7 days (#2864). A person renews it; nothing rotates it. A credential already issued keeps its old life until reissued.
+- `gh-watch status` also shows when the coordinator's credential ends, when the receiver is given `--coordinator-identity-file PATH` (in the plist or unit that `status-room-plan` now prints). The receiver only asks `klatch credential-end` with that bundle and never posts with it. Reinstall and restart the receiver to get the line.

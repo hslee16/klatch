@@ -138,17 +138,18 @@ class Cost(unittest.TestCase):
     def test_per_run_figures_are_the_cells_of_the_cost_model(self):
         for c in m0_plan.commands():
             for cell in c["cells"]:
-                self.assertAlmostEqual(cell["per_run"], m0_cost.cell(c["scenario"], cell["arm"])["per_run"])
+                want = m0_cost.cell(c["scenario"], cell["arm"])["per_run"] * m0_cost.cost_ratio("haiku")
+                self.assertAlmostEqual(cell["per_run"], want)
 
     def test_command_suite_caps_follow_spec_8_1_and_the_scenario_files(self):
         cm = runcli.load_cost_model()
         by = {c["record_scenario"]: c for c in m0_plan.commands()}
         for c in by.values():
-            planned = cm["per_run_haiku_usd"].get(c["scenario"].lower(), 0.5) * c["runs"]
+            planned = cm["per_run_haiku_usd"].get(c["scenario"].lower(), 0.5) * c["runs"] * m0_cost.cost_ratio("haiku")
             self.assertAlmostEqual(c["suite_cap_usd"], planned * cm["suite_cap_factor"], places=6)
-        self.assertAlmostEqual(by["tallykit"]["suite_cap_usd"], 100.0)
-        self.assertAlmostEqual(by["onefile-shared"]["suite_cap_usd"], 60.0)
-        self.assertAlmostEqual(by["recovery-claim"]["suite_cap_usd"], 30.0)
+        self.assertAlmostEqual(by["tallykit"]["suite_cap_usd"], 13.0)
+        self.assertAlmostEqual(by["onefile-shared"]["suite_cap_usd"], 7.8)
+        self.assertAlmostEqual(by["recovery-claim"]["suite_cap_usd"], 3.9)
 
     def test_the_caps_do_not_span_the_commands_and_the_plan_says_so(self):
         code, out = run_main()
@@ -187,7 +188,7 @@ class Commands(unittest.TestCase):
             self.assertEqual(a.driver, "claude")
             self.assertEqual(a.suite_id, "m0")
             self.assertEqual(a.seed, 1000)
-            self.assertEqual(a.model, "claude-haiku-4-5-20251001")
+            self.assertEqual(a.model, "claude-haiku-5-5")
             self.assertEqual(a.arm.split(","), list(c["arms"]))
             self.assertEqual(a.runs, c["runs"] // len(c["arms"]))
             self.assertEqual(a.fixture, c["fixture"])
@@ -296,7 +297,7 @@ class ApprovalTemplate(unittest.TestCase):
         t = self.template()
         for k in approval.FIELDS:
             self.assertIn(k, t)
-        self.assertEqual(t["models"], ["claude-haiku-4-5-20251001"])
+        self.assertEqual(t["models"], ["claude-haiku-5-5"])
 
     def test_invents_no_budget_and_refuses_as_it_stands(self):
         t = self.template()
@@ -307,7 +308,7 @@ class ApprovalTemplate(unittest.TestCase):
             with open(p, "w") as f:
                 f.write(m0_plan.approval_template_text())
             with self.assertRaises(approval.ApprovalError):
-                approval.load(p, "claude-haiku-4-5-20251001", None, None, None)
+                approval.load(p, "claude-haiku-5-5", None, None, None)
 
     def test_a_filled_copy_loads(self):
         t = self.template()
@@ -317,7 +318,7 @@ class ApprovalTemplate(unittest.TestCase):
             p = os.path.join(d, "approval.json")
             with open(p, "w") as f:
                 json.dump(t, f)
-            got = approval.load(p, "claude-haiku-4-5-20251001", None, None, None)
+            got = approval.load(p, "claude-haiku-5-5", None, None, None)
         self.assertEqual(got["suite_usd"], 100.0)
         self.assertEqual(got["plan_usd"], 250.0)
 
@@ -332,7 +333,7 @@ class ApprovalTemplate(unittest.TestCase):
             with open(p, "w") as f:
                 json.dump(filled, f)
             with self.assertRaises(approval.ApprovalError):
-                approval.load(p, "claude-haiku-4-5-20251001", None, None, None)
+                approval.load(p, "claude-haiku-5-5", None, None, None)
 
     def test_out_flag_writes_only_the_template_and_refuses_to_overwrite(self):
         with tempfile.TemporaryDirectory() as d:

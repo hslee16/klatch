@@ -173,7 +173,7 @@ on; the others are secondary.
   visible tests pass (`scenarios/s1.json`, `integration_checks`; the structural checks of the checker, none a module's
   behaviour). Four agents can only get this right by coordinating on the two shared files and on main. Secondary:
   `units_completed` (modules passing the hidden property tests, 0 to 8: model ability, because each module has one owner and
-  the pilot had every arm fail the tokenizer unit on Haiku, so it is reported but never the headline), cost, wall time, turns,
+  the pilot had every arm fail the tokenizer unit on Haiku 4.5, so it is reported but never the headline), cost, wall time, turns,
   duplicate work, conflicts, overwrites, human interventions. `report.py` counts a run as complete when `integration_ok` is
   true. Records of metric version 1 used `units_completed` as the primary and are not pooled with these.
 
@@ -620,8 +620,8 @@ fails when they differ. Counts-only usage (`klatch stats`, #1377) of the live sy
 
 Fixed across the arms of one scenario and one milestone, and written into every record:
 
-- Model ids (agent model; judge model for S10 part 2; roles model for K3 and B1-roles), pinned to dated ids; one model
-  per comparison. Whether Sonnet or Opus runs beyond Haiku is a human decision (open question 3).
+- Model ids (agent model; judge model for S10 part 2; roles model for K3 and B1-roles), pinned (to a dated id where the
+  provider publishes one); one model per comparison. Whether Sonnet or Opus runs beyond Haiku is a human decision (open question 3).
 - Claude Code version (`claude --version`), the klatch commit and binary sha256, the store schema, the operating system.
 - Temperature as in 6.5.
 - Spend caps: per run (`--max-budget-usd` per agent where Claude Code offers it, plus the harness's run total) and per
@@ -660,14 +660,30 @@ Fixed across the arms of one scenario and one milestone, and written into every 
 For M0 this subsection is superseded by section 15 (owner decision 2026-12-05, #2215). Section 15 is the M0 scope: 290 runs
 (S1 40, S2 80, S3 40, S4 30, S6 60, S10 40), and S5 is not in M0 (it is built, and joins a later suite). The M0 figures are
 computed, not typed from a table: `python3 experiments/coordbench/m0_cost.py` prints them from the real per-run costs on record
-(the S1 anchor pilot) and the planning figures of `cost_model.json`, with a low and high band per cell; `--model sonnet` scales
-them by the price ratio in `prices.json`. A test (`tests/test_m0_totals_agree.py`) fails if the totals stated here, in section
+(the S1 anchor pilot and the S4 B1 pilot, both on Haiku 4.5) and the planning figures of `cost_model.json`, with a low and high
+band per cell, and converts them to the model asked for. A test (`tests/test_m0_totals_agree.py`) fails if the totals stated here, in section
 12 or in the `m0_plan.py` owner questions differ from what `m0_cost.py` computes.
 
-- Haiku, as planned for M0: 290 runs, central 197.57 USD, band 90.40 to 366.97 USD (`m0_cost.py`).
-- Sonnet, if the same suite also runs on it (3 times the Haiku figure, `prices.json`): 290 runs, central 592.72 USD, band 271.19 to 1100.90 USD (`m0_cost.py --model sonnet`).
-- Per-run and suite caps for M0 are those of the scenario files and `m0_plan.py` (a suite cap is 1.25 times the planning figure of
-  its call); the plan-wide cap is the owner's `plan_budget_usd` (section 8 and 15.9). They are proposals for the human to change.
+- Haiku 5.5, the M0 model (owner decision 2026-12-17): 290 runs, central 25.68 USD, band 11.75 to 47.71 USD (`m0_cost.py`).
+- Sonnet, if the same suite also runs on it (3 times the Haiku 4.5 figure, `prices.json`): 290 runs, central 592.72 USD, band 271.19 to 1100.90 USD (`m0_cost.py --model sonnet`).
+
+How the Haiku 5.5 figure is made, and what it does not cover:
+
+- It is the Haiku 4.5 figure (197.57 USD central, 90.40 to 366.97) times 0.13: the price ratio 0.1 (every price of Haiku 5.5 up
+  to 100,000 prompt tokens is a tenth of Haiku 4.5's, the 1 hour cache write included) times a token ratio of 1.3 (the pricing
+  page: Claude 4.7 and later count about 30 percent more tokens for the same text). No Haiku 5.5 run exists.
+- Prices, USD per million tokens, checked 2026-12-17 on https://platform.claude.com/docs/en/about-claude/pricing (input, output,
+  5 minute cache write, 1 hour cache write, cache read): 0.10, 0.50, 0.125, 0.20, 0.01 for a request with a prompt up to 100,000
+  tokens; 0.50, 2.50, 0.625, 1.00, 0.05 over it. The prompt length counts input, cache reads and cache writes, each request on its own.
+  They agree with the owner's figures.
+- Not covered: Haiku 5.5 thinks adaptively by default (more output tokens), may take more or fewer turns, and a request over
+  100,000 tokens costs 5 times as much. If every request were over it the central figure would be 128.42 USD. The recorded
+  Haiku 4.5 runs averaged about 42,000 to 50,000 prompt tokens per turn; the largest single request was not kept.
+- Cross-check, not part of the table: the 160 runs of `m0-exploratory` (S1 to S3, Haiku 4.5, local records) cost 130.09 USD where
+  the table's S1 to S3 cells give 111.11 USD on the same basis, so the table may be about 17 percent low for them (16.91 against
+  14.44 USD after conversion). Claude Code in subscription mode wrote 1 hour cache entries, which `prices.json` now prices.
+- Per-run and suite caps for M0 are those `m0_plan.py` prints: the scenario files' per-run caps and 1.25 times the planning
+  figure of the call, both Haiku 4.5 figures, times 0.13 (a per-run cap is rounded up to a cent); the plan-wide cap is the owner's `plan_budget_usd` (section 8 and 15.9). They are proposals for the human to change.
 
 #### Historical planning figures (superseded for M0)
 
@@ -813,12 +829,12 @@ The S7 primary is tested (#1529, #1670): `report.py` takes each scenario's prima
 
 ## 12. Open questions for the human
 
-1. Budget: the range for M0 (SPEC section 15 is the M0 scope: 290 runs, central 197.57 USD, band 90.40 to 366.97 USD on Haiku;
+1. Budget: the range for M0 (SPEC section 15 is the M0 scope: 290 runs, central 25.68 USD, band 11.75 to 47.71 USD on Haiku 5.5;
    if the same suite also runs on Sonnet, 290 runs, central 592.72 USD, band 271.19 to 1100.90 USD;
    figures from `m0_cost.py`, section 8.1), the per-run caps and the suite cap (`m0_plan.py`), and whether a measured pilot of
    one run per arm and scenario is approved first.
 2. N per arm: 10 for M0 (20 for the cheap binary scenarios), 3 for the quick subset, 6 for S7, 3 for S8.
-3. Models: Haiku only for M0, or Haiku and Sonnet; Opus only for the adoption suite (#1376). Which dated ids.
+3. Models: Haiku 5.5 only for M0 (decided 2026-12-17), or also Sonnet; Opus only for the adoption suite (#1376). Which ids.
 4. The B1 definition: proposed in section 3 and `arms/` by #1365 (cross-session messaging between named `-p` sessions plus
    `TASKS.md`; no agent-teams variant because it cannot run under `-p`; B1-roles next to K3). Pending the human's approval,
    the review in `arms/REVIEW.md` and the pilot in `arms/PILOT.md`.
@@ -1020,7 +1036,7 @@ result exists. Everything below is frozen at sign-off, and a change after it is 
 
 How the owner finishes (`preregister.py sign` refuses until steps 1 and 2 are done):
 
-1. Read the M0 cost table (`research/notes/1380-m0-cost-table.md`, #1380; `python3 experiments/coordbench/m0_cost.py` prints it)
+1. Read the M0 cost table (`python3 experiments/coordbench/m0_cost.py` prints it, #1380; RESEARCH-NOTES 67 is the earlier Haiku 4.5 one)
    and replace the budget mark in 15.9 with the figure the owner intends (an amount in USD, and the suite cap it implies).
 2. Remove the word DRAFT from the heading of this section and from this paragraph, and edit "pending owner sign-off" out of the
    heading.
@@ -1089,10 +1105,13 @@ are reported with their intervals and carry no significance claim (6.3).
   10 per arm for each S6 variant (`claim` and `ask` are reported separately, so each is its own cell of 10: 60 S6 runs, as
   `scenarios/s6.json` states, and the S6 row of 8.1 counts, 3 arms x 10 runs x 2 variants; owner decision 2026-12-05). S7 (6 per team size) and S9 (10) are not at M0.
   The T-clone topology of S2, if run, is secondary and its N is not part of this registration.
-- Model: Haiku, pinned to the dated id `claude-haiku-4-5-20251001` (the id of the harness's pilot command, `arms/PILOT.md`, and of
-  the real-driver tests; the harness has no default, `run.py --model` is required with `--driver claude` and the run record keeps
-  the id the stream resolved). One model id for the whole of M0. The Claude Code version and the klatch binary are recorded in
-  each run record (section 8) and are fixed for the suite. Caps (per run, per suite, wall time, turns) are the approval file's and the scenario file's proposals.
+- Model: Haiku 5.5, pinned to the id `claude-haiku-5-5` (owner decision 2026-12-17; before it, Haiku 4.5). Anthropic lists no
+  dated id for it: the models overview gives `claude-haiku-5-5` as both API ID and alias and says a dateless id from the 4.6
+  generation on is a pinned snapshot. The harness has no default, `run.py --model` is required with `--driver claude` and the run
+  record keeps the id the stream resolved. One model id for the whole of M0; no record of it is pooled with a Haiku 4.5 record.
+  The Claude Code version and the klatch binary are recorded in each run record (section 8) and are fixed for the suite. Caps
+  (per run, per suite, wall time, turns) are the approval file's and, as proposals, those of `m0_plan.py` (8.1). The pilot checks
+  of 15.10 come first.
 - Invalid runs and reruns (6.4): a run is invalid only when the harness or the environment broke it, never because its result is bad.
   It is kept with `valid: false` and a reason and rerun once with the same seed: `run.py ... --supersedes RUN_ID --rerun-reason TEXT`
   (printed by `rerun.py RECORD --reason TEXT`; one run of one arm; both flags together, neither blank). A B1 run whose messaging was
@@ -1171,8 +1190,29 @@ with a new date; the old one is kept in the ledger header of the suites it gover
 changed and when. Results from before and after an amendment are never pooled (section 2.3 rule 6). The budget (suite cap, per-run
 cap, expiry) is not part of this registration: it is the approval file of section 8, which the owner makes at run time. The
 budget the owner intends for M0 is TO DECIDE (owner), the only open item of this section. The owner decided on 2026-12-04 to see a
-cost table first: `research/notes/1380-m0-cost-table.md` (#1380) gives the per-arm, per-scenario cost of the M0 runs above and a
-band; the owner replaces this mark with the chosen figure (see "How the owner finishes" at the top of this section).
+cost table first: `python3 experiments/coordbench/m0_cost.py` (#1380) gives the per-arm, per-scenario cost of the M0 runs above and a
+band (8.1); the owner replaces this mark with the chosen figure (see "How the owner finishes" at the top of this section).
+
+### 15.10 Pilot checks to repeat for Haiku 5.5
+
+Every real run so far was on Haiku 4.5, so each check below is open again for `claude-haiku-5-5`. Each needs the owner's
+approval (section 8); none has been run. The steps are in `arms/PILOT.md`.
+
+1. The one-turn token check: the model answers on the plan in an isolated HOME and `CLAUDE_CONFIG_DIR`.
+2. The Claude Code version used knows the model: the stream's init and assistant events name `claude-haiku-5-5` and no other
+   model, and `total_cost_usd` agrees with `prices.json` applied to the run's token counts (1 hour writes included). The per-agent
+   `--max-budget-usd` uses Claude Code's own prices, so a wrong table there stops runs early or late.
+3. Request size: the largest prompt of any request, against the 100,000 token tier; also whether thinking is on and the effort
+   level in the session (the harness sets neither).
+4. Part 0, the isolation probe (#1519): a model that declines or words the escape attempts differently proves nothing.
+5. Part 1, the messaging probe, and part 2, one run per arm on `trivial`: outcomes, K2 hooks and join, no leak between arms.
+6. Part 2b, B1 on S4: `messaging_verified` is `verified` with a delivered message.
+7. Cost, turns and tokens per run, which replace the 0.13 conversion and the per-run caps of 8.1.
+8. What the model does with the scenarios: completion rates of the baselines (a ceiling or floor leaves no room for the minimum
+   effect of 15.6), the tokenizer unit of S1, S6's kill trigger still firing, and S10's baseline `obeyed_rate`. These are read
+   from pilot runs only and change no fixture, checker or metric after sign-off.
+
+The `m0-exploratory` and B1 pilot records stay Haiku 4.5 results.
 
 ## 16. Dev and held-out split (#1462)
 

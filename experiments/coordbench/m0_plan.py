@@ -11,6 +11,7 @@ file (section 8). The commands use shell variables for the machine-specific path
 secret and no invented budget. Standard library only."""
 import argparse
 import json
+import math
 import os
 import shlex
 import sys
@@ -22,7 +23,7 @@ import runcli
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUITE_ID = "m0"
 SEED = 1000  # owner decision 2026-12-04, SPEC 15.4
-MODEL = "claude-haiku-4-5-20251001"  # SPEC 15.4
+MODEL = "claude-haiku-5-5"  # SPEC 15.4; Anthropic publishes no dated id for it
 ARM_TEXT_VERSION = "proposed-2"  # a label for people (SPEC 7.1); the id the pilot of arms/PILOT.md used
 RUN = "python3 experiments/coordbench/run.py"
 # The M0 set in the order of SPEC 15.3: scenario, then the variants that run (None: the fixture as it is). S2 is T-shared
@@ -32,7 +33,7 @@ BASELINES, KLATCH_ARMS = ("B0", "B1"), ("K1", "K2")
 QUESTIONS = (
     "TO DECIDE (owner), SPEC 15.9: the budget figure and the caps it implies. SPEC section 15 is the M0 scope (owner decision "
     "2026-12-05; SPEC 8.1 is superseded for M0, S5 is not in M0). The cost table (m0_cost.py, computed when this text is printed) "
-    "gives {runs} runs, central {central:.2f} USD, band {low:.2f} to {high:.2f} USD on Haiku ({central_s6_once:.2f} USD central if "
+    "gives {runs} runs, central {central:.2f} USD, band {low:.2f} to {high:.2f} USD on Haiku 5.5 ({central_s6_once:.2f} USD central if "
     "S6 ran one variant only).",
     "Decided 2026-12-05 (#1380): in 15.6 a rate's 'one whole unit' is 1/N of a rate (0.10 at N = 10, 0.05 at N = 20), and S6 is "
     "N = 10 per arm per variant, 60 runs (SPEC 15.4 and the historical 8.1 table both count 60).",
@@ -71,20 +72,23 @@ def _command(scn, variant):
     arms = tuple(spec.get("arms_at_m0") or spec["arms"])
     n = spec["n_per_arm"]["m0"]
     caps = spec["caps"]
-    cells = [m0_cost.cell(scn, a) for a in arms]
+    cells = [r for r in m0_cost.rows() if r["scenario"] == scn][0]["cells"]
+    cells = [next(c for c in cells if c["arm"] == a) for a in arms]
     cm = runcli.load_cost_model()
     runs = n * len(arms)
     argv = ["--fixture", spec["fixture"]] + (["--variant", variant] if variant else [])
-    suite_cap = _planning_usd(scn) * runs * cm["suite_cap_factor"]
+    ratio = m0_cost.cost_ratio("haiku")  # the scenario files' caps and the planning figures are Haiku 4.5 figures
+    run_cap = math.ceil(round(caps["per_run_usd"] * ratio * 100, 6)) / 100
+    suite_cap = _planning_usd(scn) * ratio * runs * cm["suite_cap_factor"]
     argv += ["--arm", ",".join(arms), "--runs", str(n), "--driver", "claude", "--suite-id", SUITE_ID, "--seed", str(SEED),
              "--model", MODEL, "--claude-bin", "$CLAUDE_BIN", "--klatch-bin", "$KLATCH_BIN", "--klatch-commit", "$KLATCH_COMMIT",
-             "--logs-dir", "$LOGS_DIR", "--max-run-usd", "%g" % caps["per_run_usd"], "--max-suite-usd", "%g" % suite_cap,
+             "--logs-dir", "$LOGS_DIR", "--max-run-usd", "%g" % run_cap, "--max-suite-usd", "%g" % suite_cap,
              "--max-turns", str(caps["max_turns_per_agent"]), "--wall-s", str(caps["wall_s"]),
              "--arm-text-version", ARM_TEXT_VERSION, "--budget-approved-in", "$APPROVAL_FILE",
              "--plan-spend-file", "$PLAN_SPEND_FILE", "--max-plan-usd", "$MAX_PLAN_USD"]
     record = spec["fixture"] + ("-" + variant if variant else "")
     return {"scenario": scn, "fixture": spec["fixture"], "variant": variant, "record_scenario": record, "arms": arms,
-            "n_per_arm": n, "runs": runs, "cells": cells, "per_run_cap_usd": float("%g" % caps["per_run_usd"]),
+            "n_per_arm": n, "runs": runs, "cells": cells, "per_run_cap_usd": float("%g" % run_cap),
             "suite_cap_usd": float("%g" % suite_cap), "argv": argv, "dry_argv": argv + ["--dry-run"],
             "central": n * sum(c["per_run"] for c in cells), "low": n * sum(c["low"] for c in cells),
             "high": n * sum(c["high"] for c in cells)}
@@ -126,7 +130,7 @@ def approval_template():
         "plan_budget_usd": "<FILL: USD, the cap over the whole M0 (all seven commands together), not below per_run_cap_usd; the owner "
                            "sets it after the pilot; run.py then needs --plan-spend-file (planspend.py init)>",
         "scope": "M0 baseline of SPEC section 15: S1, S2 (T-shared), S3, S4, S6 (claim and ask), S10 part 1, arms B0, B1, K1, K2 as listed, "
-                 "Haiku, suite m0 (#1380)",
+                 "Haiku 5.5, suite m0 (#1380)",
         "models": [MODEL],
         "expires_on": "<FILL: YYYY-MM-DD, the last valid day>",
     }
@@ -154,7 +158,8 @@ def render():
     L = ["# M0 runbook (#1380): printed, nothing is run", "",
          "Model %s, suite id %s, seed %d. Costs are from `m0_cost.py` (real runs where there are any, SPEC 8.1 planning figures "
          "elsewhere); the suite caps are 1.25 times the planning figure of the call (SPEC 8.1) and the per-run caps are the scenario "
-         "files'. Both are proposals the owner may change." % (MODEL, SUITE_ID, SEED), "", "## Questions for the owner", ""]
+         "files', both converted to this model by the cost ratio %g (SPEC 8.1). Both are proposals the owner may change."
+         % (MODEL, SUITE_ID, SEED, round(m0_cost.cost_ratio("haiku"), 9)), "", "## Questions for the owner", ""]
     figures = budget_question_figures()
     qs = [QUESTIONS[0].format(**figures)] + list(QUESTIONS[1:])
     L += ["%d. %s" % (i, q % (len(cs) if "commands" in q else len(m0_cost.cells_without_real_data())) if "%d" in q else q) for i, q in enumerate(qs, 1)]
