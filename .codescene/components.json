@@ -23,7 +23,8 @@
     "name": "session-harness",
     "patterns": [
       "proto/klatch/src/session/**",
-      "proto/klatch/src/harness/**"
+      "proto/klatch/src/harness/**",
+      "proto/klatch/src/hooks/**"
     ]
   },
   {
@@ -60,6 +61,7 @@
       "proto/klatch/src/codex.rs",
       "proto/klatch/src/consent.rs",
       "proto/klatch/src/ensure_receivers.rs",
+      "proto/klatch/src/exit_code.rs",
       "proto/klatch/src/init/**",
       "proto/klatch/src/init_codex.rs",
       "proto/klatch/src/judge.rs",
@@ -123,6 +125,8 @@
       "experiments/hegel-bench/**",
       "experiments/identity/**",
       "experiments/variance/**",
+      "experiments/adoption/**",
+      "experiments/orphan_guard.py",
       "experiments/factory-smoke/**"
     ]
   },
