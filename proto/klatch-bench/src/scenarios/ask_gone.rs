@@ -81,8 +81,22 @@ fn helper_told_asker_process_exited(w: &World) -> Res {
         ok && !out.contains("has exited"),
         format!("a live asker is not named: {out}"),
     )?;
+    let marked = |out: &str, name: &str| {
+        out.lines()
+            .any(|l| l.starts_with(&format!("{name}\t")) && l.contains("\tprocess: exited"))
+    };
+    let (ok, out) = helper.klatch(&["who", "lobby", "--all", "--probe"])?;
+    check(
+        ok && !marked(&out, "asker") && !marked(&out, "helper"),
+        format!("no live session is marked: {out}"),
+    )?;
     asker.die()?;
     helper.at(T0 + 5)?;
+    let (ok, out) = helper.klatch(&["who", "lobby", "--all", "--probe"])?;
+    check(
+        ok && marked(&out, "asker") && !marked(&out, "helper"),
+        format!("#3010: who marks the killed asker and only it: {out}"),
+    )?;
     let (ok, out) = helper.klatch(&["wait", "lobby", "--timeout", "0"])?;
     check(
         ok && out.contains("asker has exited (its process is gone; it never said done)"),

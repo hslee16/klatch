@@ -1,4 +1,5 @@
 use super::*;
+use crate::domain::render_who_probed;
 
 #[test]
 fn who_lists_recent_members_with_status_and_counts_the_long_gone() {
@@ -509,4 +510,24 @@ fn who_keeps_emoji_arabic_and_japanese_and_never_splits_an_escape_in_a_long_harn
         out.contains(&format!("harness: {}\t", "h".repeat(20))),
         "{out:?}"
     );
+}
+
+#[test]
+fn a_probed_who_marks_only_the_exited_member_right_after_its_liveness() {
+    let m = [
+        peer("dead", 990, Some("busy")),
+        peer("live", 990, Some("process: exited")),
+    ];
+    let out = render_who_probed(&m, 1000, true, &["dead".to_string()]);
+    assert!(
+        out.contains(
+            "dead\tlast seen 10s ago (liveness, not progress)\tprocess: exited\tstatus: busy"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains("live\tlast seen 10s ago (liveness, not progress)\tstatus: process: exited"),
+        "{out}"
+    );
+    assert!(!render_who(&m, 1000, true).contains("\tprocess: exited\tstatus"));
 }

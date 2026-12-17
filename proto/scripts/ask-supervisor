@@ -7,7 +7,7 @@
 #   ask-supervisor --dry-run  one pass that only PRINTS what it would start; it starts nothing and writes no state
 #
 # It runs OUTSIDE the klatch binary. klatch never spawns anything and never issues a credential (#627): this process only
-# reads (`klatch asks ROOM`, `klatch who ROOM --all`, `klatch could-answer ROOM ASK MEMBER`) and runs the launch command the human configured. It
+# reads (`klatch asks ROOM`, `klatch who ROOM --all --probe`, `klatch could-answer ROOM ASK MEMBER`) and runs the launch command the human configured. It
 # posts nothing, claims nothing and issues no credential: the helper identities in ASKSUP_CANDIDATES are created once by the
 # human (`klatch worker issue`, or the human's own `proto/scripts/team`), never here. Run it as the human (the check of
 # ANOTHER member is the admin act `could-answer`; a plain member is refused and then no helper is ever started).
@@ -19,10 +19,12 @@
 # never run, never put in a command line and never passed to the launch command; the supervisor keeps only the number, the
 # sender name and the age, each checked against a fixed shape.
 #
-# An ask whose asker is gone starts nothing (#2978). Gone is only what `klatch who ROOM --all` says: the asker's status
-# starts with `done` (set by `klatch status`, or `done session ended` from the SessionEnd hook), or the list no longer has
-# it. Silence alone is not gone (an asker may sit idle waiting for its answer), an asker seen more than a minute after it
-# said done counts as alive, and so does everyone when `who` fails or lists nobody. The ask is not touched: it stays open,
+# An ask whose asker is gone starts nothing (#2978). Gone is only what `klatch who ROOM --all --probe` says: the asker's
+# status starts with `done` (set by `klatch status`, or `done session ended` from the SessionEnd hook), the list no longer
+# has it, or it is marked `process: exited` (#3010: a session killed without its SessionEnd hook; the probe checks the
+# process, not how long it has been quiet) while it holds no park and said no `done`. Silence alone is not gone (an asker may sit idle waiting for its answer), an asker seen more than a minute after it
+# said done counts as alive, and so does everyone when `who` fails or lists nobody. A klatch without `--probe` (or one
+# reached through a gateway) is asked again without it, and then a killed session is not detected. The ask is not touched: it stays open,
 # it is looked at again on every pass, and the skip is printed once. A helper already running is left to end.
 #
 # Bounds (all of them; a start that would break one is refused and the reason is printed):
@@ -240,16 +242,22 @@ member_tried() { # ask member -> 0 when that identity already ran for the ask
   return 1
 }
 # gone_why <name>: prints why klatch says this member is gone, nothing when it is alive or there is any doubt. Reads
-# $members (the `klatch who ROOM --all` text, empty when the call failed). Member names and statuses are data.
+# $members (the `klatch who ROOM --all --probe` text, empty when the call failed). Member names and statuses are data.
 gone_why() {
-  local line tab=$'\t' any=0 status_re seen_re age_re status age seen unit
+  local line tab=$'\t' any=0 status_re seen_re exited_re age_re status age seen unit
+  # the mark has one place, right after the liveness note and before anything a member wrote
+  exited_re="^[^${tab}]*${tab}[^${tab}]*\\(liveness, not progress\\)${tab}process: exited(${tab}|\$)"
   status_re="${tab}status: (done[^${tab}]*)"
   seen_re="^[^${tab}]*${tab}last seen ([0-9]{1,9})s ago"
   age_re=' \(([0-9]{1,9})([smhd]) ago\)$'
   while IFS= read -r line; do
     case "$line" in *"$tab"*'(liveness, not progress)'*) any=1 ;; *) continue ;; esac
     [ "${line%%"$tab"*}" = "$1" ] || continue
-    [[ $line =~ $status_re ]] || return 0
+    if ! [[ $line =~ $status_re ]]; then
+      # a parked asker is waiting on purpose: never skipped on the mark (klatch shows a park only while it holds)
+      if [[ $line =~ $exited_re && $line != *"${tab}parked, "* ]]; then echo "has exited (its process is gone)"; fi
+      return 0
+    fi
     status="${BASH_REMATCH[1]}"
     if [[ $status =~ $age_re ]]; then
       age="${BASH_REMATCH[1]}"; unit="${BASH_REMATCH[2]}"
@@ -331,7 +339,7 @@ pass() {
   running="$(running_ids | grep -c '' | tr -d ' ')"
   last="$(cat "$run/last-start" 2> /dev/null || echo 0)"
   spent="$(spent_now)"
-  members="$("$klatch" who "$room" --all 2> /dev/null)" || members=""
+  members="$("$klatch" who "$room" --all --probe 2> /dev/null)" || members="$("$klatch" who "$room" --all 2> /dev/null)" || members=""
   while IFS= read -r line; do
     [[ $line =~ $ask_re ]] || continue
     ask="${BASH_REMATCH[1]}"; sender="${BASH_REMATCH[2]}"; age="${BASH_REMATCH[3]}"

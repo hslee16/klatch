@@ -82,6 +82,12 @@ pub(super) fn place_parts(place: Option<&MemberPlace>) -> Vec<String> {
 /// `klatch who` as text: each member with last seen and status. Unless `all`, members not seen for
 /// `MEMBER_ACTIVE_SECS` are counted in one line instead of listed, as on the board.
 pub fn render_who(members: &[MemberInfo], now: i64, all: bool) -> String {
+    render_who_probed(members, now, all, &[])
+}
+
+/// `render_who`, marking each member named in `exited` (the liveness probe found its session's process gone,
+/// `who --probe`, #3010) with `process: exited` right after the liveness note, ahead of any text a member wrote.
+pub fn render_who_probed(members: &[MemberInfo], now: i64, all: bool, exited: &[String]) -> String {
     let now = Now(now);
     let mut out = String::new();
     let mut gone = 0;
@@ -90,7 +96,7 @@ pub fn render_who(members: &[MemberInfo], now: i64, all: bool) -> String {
             gone += 1;
             continue;
         }
-        out.push_str(&who_line(m, now));
+        out.push_str(&who_line(m, now, exited.contains(&m.name)));
         out.push('\n');
     }
     match gone {
@@ -136,12 +142,15 @@ pub fn is_quiet(status: Option<&str>, last_seen: i64, now: i64) -> bool {
 }
 
 /// One member's `who` line, without the trailing newline.
-fn who_line(m: &MemberInfo, now: Now) -> String {
+fn who_line(m: &MemberInfo, now: Now, exited: bool) -> String {
     let mut out = format!(
         "{}\t{} (liveness, not progress)",
         flat(&m.name),
         last_seen_phrase(m.last_seen, now.0)
     );
+    if exited {
+        out.push_str("\tprocess: exited");
+    }
     if let Some(parent) = &m.parent {
         out.push_str(&format!("\tchild of {}", flat(parent)));
     }

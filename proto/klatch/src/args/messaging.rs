@@ -225,6 +225,10 @@ pub(crate) enum MessagingCmd {
         /// List every member, including those not seen for over 10 minutes
         #[arg(long)]
         all: bool,
+        /// Mark `process: exited` on a member whose session's process is gone (reads the process table; only
+        /// sessions of this machine and user; no mark means alive or unknown)
+        #[arg(long)]
+        probe: bool,
     },
     /// Show what you can learn about each recipient of your message SEQ in ROOM: parked, seen active after the post,
     /// or not seen since. Liveness only (what `who` already shows); not proof anyone was shown or read it

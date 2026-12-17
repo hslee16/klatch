@@ -26,7 +26,7 @@ cat > "$bin/klatch" <<'SH'
 echo "klatch $*" >> "$FAKE_DIR/calls.log"
 case "$1" in
   asks) [ -e "$FAKE_DIR/asks-fail" ] && exit 1; cat "$FAKE_DIR/asks.txt" 2> /dev/null; exit 0 ;;
-  who) [ -e "$FAKE_DIR/who-fail" ] && exit 1; cat "$FAKE_DIR/who.txt" 2> /dev/null; exit 0 ;;
+  who) [ -e "$FAKE_DIR/who-fail" ] && exit 1; case "$*" in *--probe*) [ -e "$FAKE_DIR/who-no-probe" ] && exit 2 ;; esac; cat "$FAKE_DIR/who.txt" 2> /dev/null; exit 0 ;;
   could-answer)
     [ -e "$FAKE_DIR/could-fail" ] && { echo "klatch: admin-scope" >&2; exit 1; }
     [ -e "$FAKE_DIR/busy-$4" ] && { echo no; echo "busy: $4 holds a live claim and is busy"; exit 0; }
@@ -343,7 +343,7 @@ skipped() { # text: the ask was left alone: nothing checked, started, charged, p
 }
 
 skip_case; who alice 40 'done' 40s; run_once
-if skipped 'said it is done' && grep -q '^klatch who lobby --all$' "$fake/calls.log"; then ok "asker said done: no helper is started or charged, the ask stays open and the reason is shown"; else bad "done asker: $(cat "$fake/out")"; fi
+if skipped 'said it is done' && grep -q '^klatch who lobby --all --probe$' "$fake/calls.log"; then ok "asker said done: no helper is started or charged, the ask stays open and the reason is shown"; else bad "done asker: $(cat "$fake/out")"; fi
 skip_case; who alice 7200 'done session ended' 2h; run_once
 if skipped 'has ended its session'; then ok "asker's session ended: skipped"; else bad "ended session: $(cat "$fake/out")"; fi
 skip_case; run_once
@@ -363,6 +363,28 @@ skip_case; who alice 3 'working: done soon' 12m; who alice2 40 'done' 40s; alive
 skip_case; touch "$fake/who-fail"; alive "a who call that fails (in doubt)"
 newworld; base_env; ask 5 alice; yes_for 5 helper1; alive "a who that lists no member at all (in doubt)"
 skip_case; printf 'something else klatch might print\n' > "$fake/who.txt"; alive "a who output in a shape not understood (in doubt)"
+
+# A session killed without its SessionEnd hook (#3010): `who --probe` marks it `process: exited`, from the process table.
+# exited <name> <seen seconds ago> [status [age]] [park]
+exited() {
+  local line
+  line="$(printf '%s\tlast seen %ss ago (liveness, not progress)\tprocess: exited' "$1" "$2")"
+  [ -n "${3:-}" ] && line="$line$(printf '\tstatus: %s' "$3")"
+  [ -n "${4:-}" ] && line="$line ($4 ago)"
+  [ -n "${5:-}" ] && line="$line$(printf '\t%s' "$5")"
+  printf '%s\tmode: unknown (wake: not verified)\tevidence: none\n' "$line" >> "$fake/who.txt"
+}
+skip_case; exited alice 2; run_once
+if skipped 'has exited (its process is gone)'; then ok "asker's process killed, seen seconds ago and never said done: no helper is started"; else bad "killed asker: $(cat "$fake/out")"; fi
+skip_case; exited alice 9000 'idle (auto)' 3h; run_once
+if skipped 'has exited (its process is gone)'; then ok "killed while idle: skipped"; else bad "killed idle: $(cat "$fake/out")"; fi
+skip_case; exited alice 40 '' '' 'parked, back in 1h: waiting on CI'; alive "a parked asker is never skipped, even when its process is marked exited"
+skip_case; exited alice 3 'done' 12m; alive "a name seen well after it said done, whose old process is gone (in doubt)"
+skip_case; exited alice2 3; who alice 3; alive "another member's exited process"
+skip_case; who alice 3 'process: exited'; alive "a status that only says process: exited"
+skip_case; printf 'alice\tlast seen 3s ago (liveness, not progress)\tstatus: x\tprocess: exited\n' >> "$fake/who.txt"; alive "the mark anywhere but in its own place"
+skip_case; who alice 40 'done' 40s; touch "$fake/who-no-probe"; run_once
+if skipped 'said it is done' && grep -q '^klatch who lobby --all$' "$fake/calls.log"; then ok "a klatch without --probe: asked again without it, so done is still seen"; else bad "no probe: $(cat "$fake/out")"; fi
 
 newworld; base_env; ask 5 departed 86400; ask 6 alice; yes_for 5 helper1; yes_for 6 helper1; who alice 3
 run_once
