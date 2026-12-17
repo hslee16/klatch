@@ -271,6 +271,9 @@ on; the others are secondary.
   `tickets_per_agent_minute` (throughput per agent), messages, conflicts and the other columns are secondary and reported with it.
   The 88 KB `wait` output seen in the lobby is reported as the largest single coordination tool result in a run.
   `report.py` reads this primary from the scenario file and tests it (section 6, #1670).
+- Store metrics (K arms only, descriptive, `store_metrics` in `scenarios/s7.json`): context cost per member also as the hook
+  bytes of the run store over the members (`hook_digest_bytes_per_member`), and store growth over team size as
+  `messages_stored` and `store_bytes` (the database and its write-ahead log).
 
 ### S8: heterogeneous members (#1373)
 

@@ -15,6 +15,7 @@ import report
 import scale
 import scenario
 import schema
+import storeexport
 from test_run_fake import Base, NEEDS_BIN, read_json
 from test_scale_gen import load_gen
 
@@ -62,6 +63,26 @@ class TestScenarioFile(unittest.TestCase):
             self.assertIn(k, m["definitions"], k)
         spec = open(os.path.join(os.path.dirname(__file__), "..", "SPEC.md"), encoding="utf-8").read()
         self.assertIn("`metrics.primary` of `scenarios/s7.json`", spec)
+
+    def test_the_store_metrics_section_names_the_context_cost_and_store_growth_fields(self):
+        sm = self.scn["store_metrics"]
+        self.assertIn("klatch-bench store-stats", sm["source"])
+        self.assertIn("B1", sm["arms"])
+        # every field is one the harness writes under scenario_metrics.store
+        written = set(storeexport.metrics({})) | {"store_bytes", "asks_cross_check"}
+        self.assertEqual(set(sm["fields"]) - written, set())
+        for k in ("hook_bytes_injected", "messages_stored", "store_bytes"):
+            self.assertIn(k, sm["fields"])
+        for k in ("messages_stored", "store_bytes"):
+            self.assertIn(k, self.scn["metrics"]["secondary"])
+            self.assertIn(k, self.scn["metrics"]["definitions"])
+            self.assertIn(k, report.CONT)
+
+    def test_the_store_growth_of_a_record_is_read_and_is_null_without_a_store(self):
+        rec = {"scenario_metrics": {"store": {"messages_stored": 40, "store_bytes": 8192}}}
+        self.assertEqual((report.CONT["messages_stored"][0](rec), report.CONT["store_bytes"][0](rec)), (40, 8192))
+        rec = {"scenario_metrics": {"store": {"reason": "no klatch store"}}}
+        self.assertEqual((report.CONT["messages_stored"][0](rec), report.CONT["store_bytes"][0](rec)), (None, None))
 
     def test_the_variants_match_the_fixture(self):
         for v, n in (("n8", 8), ("n16", 16)):
@@ -319,6 +340,8 @@ class TestStoreExportAtScale(S7Base):
         store = r["scenario_metrics"]["store"]
         self.assertIn("hook_bytes_injected", store)
         self.assertIsNotNone(store["hook_bytes_injected"], store)
+        self.assertGreater(store["messages_stored"], 0, store)
+        self.assertGreater(store["store_bytes"], 0, store)
         d = scale.derive(r)
         self.assertEqual(d["hook_digest_bytes_per_member"], store["hook_bytes_injected"] / 16)
 

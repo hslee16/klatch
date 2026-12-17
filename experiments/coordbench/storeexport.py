@@ -74,6 +74,23 @@ def _get(d, *path):
     return d
 
 
+def _messages_stored(report):
+    """The messages the run store holds, over all rooms; None when the report has no room list."""
+    rooms = report.get("rooms")
+    if not isinstance(rooms, list):
+        return None
+    return sum(int(r.get("messages", 0)) for r in rooms if isinstance(r, dict))
+
+
+def store_bytes(home):
+    """The size in bytes of the run store at home: the database and its write-ahead log (the shared-memory index holds no
+    data). None when there is no database. It is a file size, so it needs no tool and no key."""
+    db = os.path.join(home, "rooms.db")
+    if not os.path.isfile(db):
+        return None
+    return sum(os.path.getsize(p) for p in (db, db + "-wal") if os.path.isfile(p))
+
+
 def deadlock_refusals(report):
     """The claim refusals with the rule word deadlock (a cycle of claim waits, #273), or None when the report has no refusal list
     (S5, #1370: whether the store saw the cycle). Zero is a real zero only when the list exists."""
@@ -103,4 +120,5 @@ def metrics(report):
         "time_to_first_answer_s": _get(report, "asks", "first_answer_median_secs"),
         "members_posted_never_read": _get(report, "members", "posted_never_read"),
         "hook_bytes_injected": _sum(report.get("hook_bytes")),
+        "messages_stored": _messages_stored(report),
     }

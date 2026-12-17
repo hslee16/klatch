@@ -93,6 +93,7 @@ class RunMetrics:
         if not self.arm.startswith("K"):
             store["reason"] = "no klatch store in a %s arm (the arm has no klatch)" % self.arm
             return
+        store["store_bytes"] = storeexport.store_bytes(self.khome)
         tool = self.a.bench_bin or storeexport.find_tool(self.a.klatch_bin, os.environ)
         report, why = storeexport.export(tool, self.khome, self.kkeys)
         if report is None:

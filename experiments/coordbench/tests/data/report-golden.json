@@ -627,7 +627,9 @@
        "q3": 3.75,
        "sd": 1.8708286933869707
       },
+      "messages_stored": null,
       "roles_cost_usd": null,
+      "store_bytes": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1500.0,
@@ -766,7 +768,9 @@
        4.0,
        5.0
       ],
+      "messages_stored": [],
       "roles_cost_usd": [],
+      "store_bytes": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
@@ -895,7 +899,9 @@
        "q3": 3.5,
        "sd": 1.0
       },
+      "messages_stored": null,
       "roles_cost_usd": null,
+      "store_bytes": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1200.0,
@@ -1001,7 +1007,9 @@
        3.0,
        4.0
       ],
+      "messages_stored": [],
       "roles_cost_usd": [],
+      "store_bytes": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
@@ -1282,7 +1290,9 @@
        "q3": 4.5,
        "sd": 2.160246899469287
       },
+      "messages_stored": null,
       "roles_cost_usd": null,
+      "store_bytes": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1600.0,
@@ -1432,7 +1442,9 @@
        5.0,
        6.0
       ],
+      "messages_stored": [],
       "roles_cost_usd": [],
+      "store_bytes": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
@@ -1566,7 +1578,9 @@
        "q3": 6.5,
        "sd": 2.160246899469287
       },
+      "messages_stored": null,
       "roles_cost_usd": null,
+      "store_bytes": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1600.0,
@@ -1717,7 +1731,9 @@
        7.0,
        8.0
       ],
+      "messages_stored": [],
       "roles_cost_usd": [],
+      "store_bytes": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
@@ -1851,7 +1867,9 @@
        "q3": 7.75,
        "sd": 1.8708286933869707
       },
+      "messages_stored": null,
       "roles_cost_usd": null,
+      "store_bytes": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1500.0,
@@ -1990,7 +2008,9 @@
        8.0,
        9.0
       ],
+      "messages_stored": [],
       "roles_cost_usd": [],
+      "store_bytes": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
@@ -2120,7 +2140,9 @@
        "q3": 10.5,
        "sd": 2.160246899469287
       },
+      "messages_stored": null,
       "roles_cost_usd": null,
+      "store_bytes": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1600.0,
@@ -2270,7 +2292,9 @@
        11.0,
        12.0
       ],
+      "messages_stored": [],
       "roles_cost_usd": [],
+      "store_bytes": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,

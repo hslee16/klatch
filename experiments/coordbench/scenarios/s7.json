@@ -38,10 +38,30 @@
   "units": {},
   "shared_files": {},
   "agents_note": "agents, units and shared_files are generated per size by fixtures/scale/gen.py (scenario_map) and merged in by run.py; they are empty here on purpose.",
+  "store_metrics": {
+    "source": "artifacts.store_export, the counts-only report of the K arms' run store (klatch-bench store-stats, #1433), the same report as klatch admin stats --json; the metrics below are in scenario_metrics.store; store_bytes is measured by the harness",
+    "arms": "K2, K3. B1 and B1-roles have no klatch store: null, with scenario_metrics.store.reason saying so",
+    "fields": {
+      "claim_conflicts": "claims.history.conflicts_handled: a claim refused and later granted to the same member (also metrics.claim_conflicts)",
+      "claims_granted": "claims.history.granted, summed over claim classes",
+      "claims_refused_by_rule": "claims.history.refused, summed (every refusal carries a rule word)",
+      "claims_released": "claims.history.released, summed",
+      "claims_expired": "claims.history.expired, summed",
+      "asks_created": "asks.created",
+      "asks_answered": "asks.answered",
+      "asks_closed": "asks.closed",
+      "time_to_first_answer_s": "asks.first_answer_median_secs, null when no ask was answered by someone other than the asker",
+      "members_posted_never_read": "members.posted_never_read",
+      "hook_bytes_injected": "hook_bytes, summed over hook events; the context cost per member, divided over the members as hook_digest_bytes_per_member (see metrics.definitions)",
+      "asks_cross_check": "asks created and answered from the streams (asks.py) next to the store's counts, with match and differences; a mismatch is flagged in the record's notes and is never resolved silently",
+      "messages_stored": "rooms[].messages, summed over rooms: store growth in messages",
+      "store_bytes": "not an export field: the harness's own size of KLATCH_HOME/rooms.db plus rooms.db-wal in bytes after the run, read before the export: store growth in bytes, the empty store's size included"
+    }
+  },
   "metrics": {
     "primary": "units_per_usd",
     "primary_note": "units_per_usd is the tested primary (owner decision 2026-12-03, #1529). The per-member coordination context tokens curve over team size (coordination_context_tokens_per_member, the scale.py table) is the headline descriptive result, with no significance claim. report.py uses one global --primary option, not this value (known gap, SPEC section 11.1).",
-    "secondary": ["coordination_context_tokens_per_member", "tickets_per_agent_minute", "messages_per_agent", "read_context_tokens_per_member", "hook_digest_bytes_per_member", "max_coord_result_chars", "units_per_agent_turn", "units_completed", "git_conflicts", "overwrites", "duplicate_work", "wall_s", "units_per_usd_ratio"],
+    "secondary": ["coordination_context_tokens_per_member", "tickets_per_agent_minute", "messages_per_agent", "read_context_tokens_per_member", "hook_digest_bytes_per_member", "messages_stored", "store_bytes", "max_coord_result_chars", "units_per_agent_turn", "units_completed", "git_conflicts", "overwrites", "duplicate_work", "wall_s", "units_per_usd_ratio"],
     "definitions": {
       "units_completed": "Modules that pass the hidden oracle checks on the final main (0 to M, M = 2 x agents: 16 or 32). The checker's unit checks; a ticket is complete when both of its modules count (tickets_completed).",
       "messages_per_agent": "Messages posted, counted from the stream (a klatch post, dm, ask or answer command, or a SendMessage call) over all agents, divided by the number of agents.",
@@ -51,6 +71,8 @@
       "schema_tokens_per_member": "Characters of the init schemas of the coordination tools an agent carries over 4 and over the number of agents: a pinned estimate per tool (ctxcount.SCHEMA_CHARS, placeholders until the pilot measures them) unless the stream's init event carries the schema.",
       "hook_chars_per_member": "Characters of hook_response output (what the hooks injected: the digest, nudges, wake text) in the streams, over agents.",
       "hook_digest_bytes_per_member": "K arms: the bytes injected by the hooks as the klatch store counted them (hook_runs; klatch-bench store-stats hook_bytes, scenario_metrics.store.hook_bytes_injected, #1433, #1390, #1406) divided by the number of agents. null for a B arm (no store) and for a K run without the export.",
+      "messages_stored": "Store growth in messages: the messages the run store holds after the run, all rooms and kinds (scenario_metrics.store.messages_stored). A total for the team, not divided by members; null for a B arm (no store) and for a K run without the export.",
+      "store_bytes": "Store growth in bytes: the size of the run store's rooms.db plus rooms.db-wal after the run (scenario_metrics.store.store_bytes). Each run starts from a new store, so the figure holds an empty store's fixed size as well; null for a B arm.",
       "max_coord_result_chars": "The largest single coordination tool result in the run, in characters (the 88 KB wait output seen in the lobby is the case this reports).",
       "units_per_agent_turn": "units_completed divided by the total number of turns of all agents: units completed per agent per turn once both are normalised by the team size (units per agent over turns per agent).",
       "units_per_usd": "units_completed divided by the run's spend; null when the spend is 0 or missing (fake agents).",

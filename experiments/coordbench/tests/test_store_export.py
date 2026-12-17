@@ -6,17 +6,21 @@ The real-export tests need KLATCH_BIN (cargo build -p klatch --locked) and the b
 (cargo build -p klatch-bench --locked): with KLATCH_BIN set and no tool they fail with that instruction, they do not skip."""
 import json
 import os
+import tempfile
+import types
 import unittest
 
 from helpers import BENCH  # noqa: F401
 import asks
+import runmetrics
 import schema
 import storeexport
 from test_run_fake import Base, KLATCH_BIN, NEEDS_BIN, read_json
 
 # a store export as `klatch admin stats --json` prints it (the fields storeexport reads)
 EXPORT = {
-    "schema": 1, "asks": {"created": 3, "answered": 2, "closed": 1, "first_answer_median_secs": 14, "first_answer_p90_secs": 30},
+    "schema": 1, "rooms": [{"room": "lobby", "messages": 9}, {"room": "@dm", "messages": 2}],
+    "asks": {"created": 3, "answered": 2, "closed": 1, "first_answer_median_secs": 14, "first_answer_p90_secs": 30},
     "claims": {"history": {
         "granted": [{"name": "file", "count": 4}, {"name": "ticket", "count": 1}],
         "refused": [{"name": "same-path", "count": 2}, {"name": "overlap", "count": 1}],
@@ -42,15 +46,41 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(m["time_to_first_answer_s"], 14)
         self.assertEqual(m["members_posted_never_read"], 1)
         self.assertEqual(m["hook_bytes_injected"], 1000)
+        self.assertEqual(m["messages_stored"], 11)
 
     def test_a_missing_field_is_null_not_zero(self):
         m = storeexport.metrics({"schema": 1})
         self.assertIsNone(m["claim_conflicts"])
         self.assertIsNone(m["hook_bytes_injected"])
         self.assertIsNone(m["asks_created"])
+        self.assertIsNone(m["messages_stored"])
+        self.assertEqual(storeexport.metrics({"rooms": []})["messages_stored"], 0)
+
+    def test_the_store_size_is_the_database_and_its_log_and_null_without_a_database(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(storeexport.store_bytes(d))
+            for name, size in (("rooms.db", 100), ("rooms.db-wal", 30), ("rooms.db-shm", 7), ("other.log", 5)):
+                with open(os.path.join(d, name), "wb") as f:
+                    f.write(b"x" * size)
+            self.assertEqual(storeexport.store_bytes(d), 130)
+
+    def test_a_k_run_records_the_store_size_even_without_the_tool_and_a_b_run_does_not(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "rooms.db"), "wb") as f:
+                f.write(b"x" * 64)
+
+            class Run(runmetrics.RunMetrics):
+                def stamp_metrics(self):
+                    pass
+
+            for arm, want in (("K2", 64), ("B1", None)):
+                r = Run()
+                r.arm, r.rec, r.notes, r.khome, r.kkeys = arm, {}, [], d, d
+                r.a = types.SimpleNamespace(bench_bin="/nonexistent/klatch-bench", klatch_bin=None)
+                r.store_metrics()
+                self.assertEqual(r.rec["scenario_metrics"]["store"].get("store_bytes"), want, arm)
 
     def test_the_bench_tool_is_found_beside_the_binary_or_by_the_environment(self):
-        import tempfile
         d = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
         k = os.path.join(d, "klatch")
@@ -104,7 +134,8 @@ class TestReport(unittest.TestCase):
             r["metrics"]["claim_conflicts"] = conflicts
             r["scenario_metrics"] = {"store": {"claim_conflicts": conflicts, "claims_granted": 5, "asks_created": 3,
                                               "asks_answered": 2, "time_to_first_answer_s": 14, "hook_bytes_injected": 900,
-                                              "members_posted_never_read": 1}} if conflicts is not None else \
+                                              "members_posted_never_read": 1, "messages_stored": 12,
+                                              "store_bytes": 4096}} if conflicts is not None else \
                 {"store": {"reason": "no klatch store in a B0 arm"}}
             recs.append(r)
         a = report.analyse(recs, resamples=200)
@@ -112,7 +143,8 @@ class TestReport(unittest.TestCase):
         cell = a["scenarios"]["trivial"]["arms"]
         self.assertEqual(cell["K2"]["metrics"]["claim_conflicts"]["median"], 3)
         self.assertIsNone(cell["B0"]["metrics"]["claim_conflicts"])
-        for name in ("claim_conflicts", "claims_granted", "asks_created", "time_to_first_answer_s", "hook_bytes_injected"):
+        for name in ("claim_conflicts", "claims_granted", "asks_created", "time_to_first_answer_s", "hook_bytes_injected",
+                     "messages_stored", "store_bytes"):
             self.assertIn("| K2 | %s |" % name, text)
             self.assertNotIn("| B0 | %s |" % name, text)
 
