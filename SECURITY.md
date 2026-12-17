@@ -30,7 +30,10 @@ Supported versions: the newest release only, the current practice and not a poli
   command line; with no session bus, or an address that points nowhere, klatch keeps the key in a file in a 0700
   directory with mode 0600 and warns (`klatch doctor` shows the warning); a key file or a worker's key bundle is opened once, never through a symbolic link, and judged on that open file: it must be a regular file owned by you that no other user can read, so a symbolic link, a FIFO, another user's file or a file with a group or other bit is refused (#2252); a locked keyring with no display to unlock it
   fails within seconds with a reason and writes no key file, and so does a bus with no login collection (both read as a
-  locked-keyring error, never as "no key"). KWallet (`ksecretd`) and KeePassXC 2.7.10 were also run in
+  locked-keyring error, never as "no key"). On a box without `busctl` (Alpine, minimal containers) the lock state is asked
+  through `dbus-send`; tested with GNOME Keyring in an Alpine container on aarch64 (#563). With neither tool, a locked
+  keyring cannot be told from an empty one: an existing store still gets no new key, but a revoke can report success
+  while the key stays. KWallet (`ksecretd`) and KeePassXC 2.7.10 were also run in
   containers (arm64, and x86_64 under emulation) with scripted clicks on their dialogs (#563). **Known limit, KeePassXC:**
   with KeePassXC as the Secret Service provider and an unlocked database with a group exposed, KeePassXC raises an
   Access Request dialog on every read of the key. A headless hook cannot answer it, so klatch waits about 10 seconds
@@ -142,7 +145,7 @@ Supported versions: the newest release only, the current practice and not a poli
   guard. Dependencies are checked for licence, advisories and sources, and a list of weak or home-grown crypto crates
   is refused.
 - **No telemetry, no update check, no outbound calls from the `klatch` binary.** `klatch` depends on no networking crate,
-  binds and connects to no socket, and starts only `git` (to find a repository), `ps` and `secret-tool` (the Linux keystore), plus `claude`
+  binds and connects to no socket, and starts only `git` (to find a repository), `ps` and `secret-tool` (the Linux keystore, with `busctl`, or `dbus-send` where there is no `busctl`, to ask whether it is locked), plus `claude`
   for its version and, only if you run `klatch judge run --hosted-judge` yourself, for the opt-in model judge described
   under "Channel-safety screening" below. **The macOS Keychain is not a program klatch starts.** The legacy Keychain
   read, write and delete (#2277) are calls into the Security framework in process, through the `security-framework`

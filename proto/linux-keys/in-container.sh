@@ -11,16 +11,20 @@ if [ "$variant" = build ]; then
   exit 0
 fi
 
-if { [ "$variant" = bus ] || [ "$variant" = locked ]; } && [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+if { [ "$variant" = bus ] || [ "$variant" = locked ] || [ "$variant" = alpine ]; } && [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
   # A private session bus for this run only; the login collection is made and unlocked with a throwaway password,
   # which is what a desktop login does with the user's password.
   exec dbus-run-session -- bash "$0" "$@"
+fi
+if [ "$variant" = alpine ] && command -v busctl > /dev/null; then
+  echo "the alpine variant is about a box without busctl, and this one has it" >&2
+  exit 1
 fi
 if [ "$variant" = bus ]; then
   echo -n 'throwaway-login-password' | gnome-keyring-daemon --unlock --components=secrets > /dev/null
 fi
 
-if [ "$variant" = locked ]; then
+if [ "$variant" = locked ] || [ "$variant" = alpine ]; then
   # the keyring daemon is running but its login collection was never unlocked and there is no display to ask on
   gnome-keyring-daemon --start --components=secrets > /dev/null 2>&1
   cd /src/proto
@@ -29,12 +33,19 @@ if [ "$variant" = locked ]; then
   dbus-run-session -- bash -c '
     echo -n throwaway-login-password | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1
     echo -n 0000 | secret-tool store --label seed service klatch-seed name seed
-    busctl --user call org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.Secret.Service Lock \
-      ao 1 /org/freedesktop/secrets/collection/login > /dev/null
+    dbus-send --session --print-reply --dest=org.freedesktop.secrets /org/freedesktop/secrets \
+      org.freedesktop.Secret.Service.Lock array:objpath:/org/freedesktop/secrets/collection/login > /dev/null
     cd /src/proto
     DISPLAY= cargo test -q --locked -p klatch --test linux_locked -- --ignored a_real_locked_login 2>&1
   '
-  exit 0
+  if [ "$variant" = locked ]; then exit 0; fi
+  # alpine: then the same box with an unlocked keyring, below, on this first bus, whose daemon goes first
+  pkill -u "$(id -u)" gnome-keyring-d || true
+  exec dbus-run-session -- bash -c '
+    echo -n throwaway-login-password | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1
+    cd /src/proto
+    cargo test -q --locked -p klatch --test linux_keyring -- --ignored
+  '
 fi
 
 cd /src/proto

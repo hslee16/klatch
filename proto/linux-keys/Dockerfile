@@ -6,6 +6,8 @@
 #   bus     base plus dbus, gnome-keyring and secret-tool: a session bus and an unlocked login collection.
 #   nobus   base plus secret-tool only: the command exists, there is no session bus and no keyring daemon.
 #   bare    base alone: no secret-tool at all.
+#   alpine  Alpine (musl) with dbus, gnome-keyring and secret-tool and no `busctl` (no systemd): the lock state has to
+#           come from `dbus-send` (#563).
 FROM rust:1-slim-bookworm AS base
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -qq \
@@ -35,6 +37,15 @@ RUN apt-get update -qq \
 USER tester
 
 FROM base AS bare
+
+FROM rust:1-alpine AS alpine
+RUN apk add --no-cache bash build-base perl linux-headers dbus gnome-keyring libsecret procps
+RUN adduser -D -u 1000 tester
+USER tester
+ENV HOME=/home/tester CARGO_HOME=/home/tester/.cargo CARGO_TARGET_DIR=/home/tester/target \
+    PATH=/home/tester/.cargo/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+RUN mkdir -p /home/tester/target /home/tester/.cargo/registry
+WORKDIR /src/proto
 
 # The two other Secret Service providers (#563). Neither has a Rust toolchain: run.sh builds the klatch test binaries in
 # the base image into a shared volume and mounts it here, so what runs is the same code the other variants test. Both

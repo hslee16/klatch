@@ -51,7 +51,7 @@ pub enum Scope {
 
 /// The programs klatch starts by literal name, and the only files that may start each (#1783: a name allowed in one file
 /// is not allowed in all). git finds a repository (and the build script reads the commit); ps is the process table of a
-/// unit test; secret-tool and busctl ask the keyring (busctl only whether a locked keyring hid a key, #561); codex is only
+/// unit test; secret-tool, busctl and dbus-send ask the keyring (the last two only whether a locked keyring hid a key, #561; dbus-send only where busctl is missing, #563); codex is only
 /// `--version` and `queue --help` in `klatch doctor`; claude is `--version` and `mcp get klatch` in `klatch doctor`, and `mcp add` in `klatch init --channel` after a yes (#2784), and before `klatch wake`
 /// (#482: no login, no model call) and, only when an operator opts in with `klatch judge run --hosted-judge`, one headless
 /// call per queued item (#960): the one call that reaches a model service; sh runs only in unit tests (a script that must
@@ -63,6 +63,7 @@ pub const PROGRAM_FILES: &[(&str, &str, Scope)] = &[
     ("ps", "src/session/cancel_hook_tests.rs", Scope::WholeFile),
     ("secret-tool", "src/keys/linux.rs", Scope::Shipped),
     ("busctl", "src/keys/linux.rs", Scope::Shipped),
+    ("dbus-send", "src/keys/linux.rs", Scope::Shipped),
     ("codex", "src/codex.rs", Scope::Shipped),
     ("claude", "src/gateway/claude_judge.rs", Scope::Shipped),
     ("claude", "src/harness/capability.rs", Scope::Shipped),
