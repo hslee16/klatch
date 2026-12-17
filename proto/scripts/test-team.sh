@@ -538,6 +538,40 @@ for c in ask answer find dm; do
 done
 if [ -z "$dog_allow" ]; then ok "the default allowlist lets a worker run klatch ask, answer, find and dm (#1384)"; else bad "allowlist lacks:$dog_allow"; fi
 
+# --- the commands the convention text teaches are allowed, in the spellings it can print (#3037). The verbs come from
+# --- convention.rs, so a new one fails here until it is allowed or listed as not to be run
+conv_src="$(sed '/^#\[cfg(test)\]/,$d' "$here/../klatch/src/domain/convention.rs")"
+taught="$(grep -oE '\{bin\} --discover [a-z-]+' <<< "$conv_src" | awk '{print $3}' | sort -u)"
+if [ "$(grep -oF '{bin} ' <<< "$conv_src" | wc -l)" -eq "$(grep -oF '{bin} --discover ' <<< "$conv_src" | wc -l)" ] && grep -qx post <<< "$taught" && grep -qx status <<< "$taught"; then ok "every command in the convention text is spelled with --discover, and its verbs are read from the source"; else bad "convention verbs: $taught"; fi
+# mute is only mentioned ("a member who ran it still sees the message"), a worker is not told to run it
+taught="$(grep -vx mute <<< "$taught")"
+missed() { # spelling; the taught verbs no rule in $allow matches in that spelling
+  local v out=""
+  for v in $taught; do rule_matches "$1 --discover $v lobby x" || out="$out $v"; done
+  printf '%s' "$out"
+}
+m="$(missed "$bin/klatch")"
+if [ -z "$m" ]; then ok "the default allowlist matches every command the convention teaches (#3037)"; else bad "denied --discover verbs:$m"; fi
+cv_wide=""
+for cmd in "$bin/klatch --discover admin x" "$bin/klatch --discover worker issue x" "$bin/klatch --discover mute lobby" "$bin/klatch --discover run x" "$bin/klatch --discover" "$bin/klatch --discover --ssh-key k post lobby x" "$bin/klatch --as-member bob post lobby x" "klatch --discover post lobby x"; do
+  rule_matches "$cmd" && cv_wide="$cv_wide [$cmd]"
+done
+if [ -z "$cv_wide" ]; then ok "the --discover rules open no other command, and no bare klatch that is not this binary (#3037)"; else bad "too wide:$cv_wide"; fi
+# shellcheck disable=SC2088  # the ~ below is literal command text
+# the convention prints ~/... for a binary under HOME and the bare name for the one PATH finds (domain/model_bin.rs)
+newenv
+HOME="$work" PATH="$bin:$PATH" run_team start "$tasks" > "$work/out" 2>&1; waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
+allow="$(grep -A1 -x -- "--allowedTools" "$fake/claude-alpha/args" | sed -n 2p)"
+# shellcheck disable=SC2088
+m="$(missed "~/bin/klatch")$(missed klatch)"
+if [ -z "$m" ]; then ok "the ~/ and bare spellings of the same binary are allowed too (#3037)"; else bad "denied:$m in: $allow"; fi
+newenv
+mkdir -p "$work/otherbin" && cp "$bin/klatch" "$work/otherbin/klatch"
+PATH="$work/otherbin:$bin:$PATH" run_team start "$tasks" > "$work/out" 2>&1; waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
+allow="$(grep -A1 -x -- "--allowedTools" "$fake/claude-alpha/args" | sed -n 2p)"
+# shellcheck disable=SC2088
+if [ -n "$allow" ] && ! rule_matches "klatch --discover post lobby x" && ! rule_matches "~/bin/klatch --discover post lobby x"; then ok "no bare klatch rule when another klatch is first on PATH, and no ~/ rule outside HOME (#3037)"; else bad "bare or ~ rule: $allow"; fi
+
 # --- the allowlist is described as what it is (#2406): Write plus cargo or a script run is arbitrary code, so no doc may
 # --- promise a worker has no shell or cannot merge
 newenv
