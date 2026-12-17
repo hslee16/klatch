@@ -1,8 +1,8 @@
-# Milestone gate policy (DRAFT)
+# Milestone gate policy
 
-Status: DRAFT for #1379 (child of epic #1362), 2026-12-16. Not in force: three questions in section 8 wait for the owner, and
-no threshold exists. Until this draft is decided and merged as policy, [SPEC.md](SPEC.md) section 10 governs, and where the two
-differ the stricter rule applies. Nothing here changes what the M0 pre-registration freezes (SPEC section 15).
+Status: decided for #1379 (child of epic #1362) by the owner on 2026-12-17 (section 8), except thresholds, which wait for
+the M0 baseline (#1380). [SPEC.md](SPEC.md) section 10 gives the outline and defers these rules to this document. Nothing here
+changes what the M0 pre-registration freezes (SPEC section 15).
 
 This document holds no thresholds. They are written into SPEC section 9, by the rule there, only after the M0 baseline exists
 (#1380), from the measured B0 and B1 numbers.
@@ -25,7 +25,7 @@ This document holds no thresholds. They are written into SPEC section 9, by the 
 ## 2. Which scenarios the quick subset holds
 
 The quick subset is every scenario the epic touches. The author of the closing pull request names them, with the reason, on
-the epic. A proposed guide:
+the epic. A guide:
 
 | The epic changes | Scenarios |
 |---|---|
@@ -40,7 +40,7 @@ the epic. A proposed guide:
 | Durable record, resume, late join | S9 |
 | Data framing of room text, the judge, clearance | S10 |
 
-When an epic touches none of them, the default subset is open (section 8, question 2).
+When an epic touches none of them, the quick subset is S1 and S2.
 
 ## 3. Before comparing two results
 
@@ -48,7 +48,7 @@ When an epic touches none of them, the default subset is open (section 8, questi
   8). If one differs, the results are not pooled and the difference is not called a regression or an improvement; the older
   baseline or milestone is rerun, or the report says "not comparable".
 - Every run stays in the ledger, valid or not. A suite that stopped at a cap lists what did not run.
-- How long a result stays valid is open (section 8, question 1).
+- A result stays comparable until one of the items in the first point changes. There is no time limit.
 
 ## 4. Regressions
 
@@ -56,9 +56,8 @@ The definition is SPEC section 9 rule 5: a K-arm result worse than the previous 
 than that arm's previous interquartile range, confirmed by the corrected test of SPEC 6.3. In a quick subset (N = 3) nothing
 can be confirmed: a drop is reported as "possible regression, EXPLORATORY".
 
-The owner decides what a regression means. Whether it blocks a release by itself is open (section 8, question 3). Whatever
-the answer, a regression is listed in the release notes and gets a ticket (section 6), and the owner's decision is recorded on
-the release epic.
+A confirmed regression does not block a release automatically. It is listed in the release notes with a ticket (section 6),
+and the owner decides what it means for the release; the decision is recorded on the release epic.
 
 ## 5. Release notes and RELEASING.md
 
@@ -99,15 +98,13 @@ A rerun on a dev scenario shows the change worked where it was tuned. It is not 
 It never weakens a klatch invariant, never reads a live store, never issues a credential, uses isolated temporary stores only,
 and never changes a fixture, checker or metric definition to make a result pass.
 
-## 8. Open questions for the owner
+## 8. Owner decisions (2026-12-17)
 
-None of these is decided. The recommendations are the coordinator's.
-
-1. How long does a result stay valid (calendar time, number of commits, or until something frozen changes)?
-   Recommendation: until a frozen fixture or metric changes. To settle with it: whether a change of checker, arm text or model
-   id also ends validity (section 3 already keeps such results from being compared).
-2. What is the default quick subset when an epic touches no scenario? Recommendation: S1 plus S4.
-3. Does a regression block a release? Recommendation: no automatic block; it is put to the owner, who decides.
+1. Result validity: a result stays comparable until the scenario, arm, fixture hash, checker hash, `METRIC_VERSION`, arm text,
+   model id or recorded conditions change. There is no time limit (section 3).
+2. Default quick subset: when an epic touches no scenario, it is S1 and S2 (section 2).
+3. Regressions: a confirmed regression does not block a release automatically. It is listed in the release notes with a
+   ticket, and the owner decides; the decision is recorded on the release epic (section 4).
 
 ## 9. Not yet written
 

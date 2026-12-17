@@ -1,1 +1,1 @@
-- coordbench: draft milestone gate policy, without thresholds (quick subset, full suite, regressions, release notes, weak-result ticket template) in `experiments/coordbench/GATE-POLICY.md`, linked from RELEASING.md (#1379).
+- coordbench: milestone gate policy in `experiments/coordbench/GATE-POLICY.md`, linked from RELEASING.md: quick subset per epic (S1 and S2 when no scenario is touched), full suite per release, result comparability, no automatic release block on a regression, weak-result ticket template; thresholds wait for the M0 baseline (#1379).
