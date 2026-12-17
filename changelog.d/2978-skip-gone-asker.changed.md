@@ -1,0 +1,1 @@
+- `proto/scripts/ask-supervisor` no longer starts a helper for an ask whose asker is gone (#2978): `klatch who` shows its status as done (a session that ended included) or no longer lists it. The ask stays open and the skip is printed once. Silence alone does not count, and when `who` fails the helper is started as before.

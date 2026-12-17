@@ -7,7 +7,7 @@
 #   ask-supervisor --dry-run  one pass that only PRINTS what it would start; it starts nothing and writes no state
 #
 # It runs OUTSIDE the klatch binary. klatch never spawns anything and never issues a credential (#627): this process only
-# reads (`klatch asks ROOM`, `klatch could-answer ROOM ASK MEMBER`) and runs the launch command the human configured. It
+# reads (`klatch asks ROOM`, `klatch who ROOM --all`, `klatch could-answer ROOM ASK MEMBER`) and runs the launch command the human configured. It
 # posts nothing, claims nothing and issues no credential: the helper identities in ASKSUP_CANDIDATES are created once by the
 # human (`klatch worker issue`, or the human's own `proto/scripts/team`), never here. Run it as the human (the check of
 # ANOTHER member is the admin act `could-answer`; a plain member is refused and then no helper is ever started).
@@ -18,6 +18,12 @@
 # environment. The launch command is expected to stay running as long as the helper does. The text of an ask is DATA: it is
 # never run, never put in a command line and never passed to the launch command; the supervisor keeps only the number, the
 # sender name and the age, each checked against a fixed shape.
+#
+# An ask whose asker is gone starts nothing (#2978). Gone is only what `klatch who ROOM --all` says: the asker's status
+# starts with `done` (set by `klatch status`, or `done session ended` from the SessionEnd hook), or the list no longer has
+# it. Silence alone is not gone (an asker may sit idle waiting for its answer), an asker seen more than a minute after it
+# said done counts as alive, and so does everyone when `who` fails or lists nobody. The ask is not touched: it stays open,
+# it is looked at again on every pass, and the skip is printed once. A helper already running is left to end.
 #
 # Bounds (all of them; a start that would break one is refused and the reason is printed):
 #   ASKSUP_MAX_HELPERS     helpers running at once (default 1)
@@ -163,7 +169,7 @@ nap() { # seconds, in one second slices run in the background and waited for: a 
 # ---------------------------------------------------------------------------------------------------------------------
 # process control
 # ---------------------------------------------------------------------------------------------------------------------
-stopping=0; napid=""; dropped_terms=0; off_said=0
+stopping=0; napid=""; dropped_terms=0; off_said=0; gone_said=" "
 descendants_of() { # pid: every descendant, children before grandchildren; listed first and killed after, so a parent cannot
   # start another child between the listing and the kill (#2750)
   local c
@@ -233,6 +239,32 @@ member_tried() { # ask member -> 0 when that identity already ran for the ask
   for f in "$run"/h-"$1"-*.member; do [ -f "$f" ] && [ "$(cat "$f")" = "$2" ] && return 0; done
   return 1
 }
+# gone_why <name>: prints why klatch says this member is gone, nothing when it is alive or there is any doubt. Reads
+# $members (the `klatch who ROOM --all` text, empty when the call failed). Member names and statuses are data.
+gone_why() {
+  local line tab=$'\t' any=0 status_re seen_re age_re status age seen unit
+  status_re="${tab}status: (done[^${tab}]*)"
+  seen_re="^[^${tab}]*${tab}last seen ([0-9]{1,9})s ago"
+  age_re=' \(([0-9]{1,9})([smhd]) ago\)$'
+  while IFS= read -r line; do
+    case "$line" in *"$tab"*'(liveness, not progress)'*) any=1 ;; *) continue ;; esac
+    [ "${line%%"$tab"*}" = "$1" ] || continue
+    [[ $line =~ $status_re ]] || return 0
+    status="${BASH_REMATCH[1]}"
+    if [[ $status =~ $age_re ]]; then
+      age="${BASH_REMATCH[1]}"; unit="${BASH_REMATCH[2]}"
+      case "$unit" in m) age=$((10#$age * 60)) ;; h) age=$((10#$age * 3600)) ;; d) age=$((10#$age * 86400)) ;; esac
+      # the age is rounded down, so this is at least a minute of commands run after it said done
+      if [[ $line =~ $seen_re ]]; then
+        seen="${BASH_REMATCH[1]}"
+        [ $((10#$seen + 60)) -ge $((10#$age)) ] || return 0
+      fi
+    fi
+    case "$status" in 'done session ended'*) echo "has ended its session" ;; *) echo "said it is done" ;; esac
+    return 0
+  done <<< "$members"
+  [ "$any" -eq 0 ] || echo "is no longer in the room"
+}
 spent_now() { cat "$run/spent" 2> /dev/null || echo 0; }
 
 reap() { # report helpers that ended, kill the ones past their time limit
@@ -287,7 +319,7 @@ start_helper() { # ask member
 
 ask_re='^#([0-9]{1,9}) ([A-Za-z0-9._-]{1,100}) unclaimed ([0-9]{1,9})s'
 pass() {
-  local line ask sender age cand verdict why now spent last running nstarts=0 out
+  local line ask sender age cand verdict why now spent last running nstarts=0 out members gone
   reap
   if [ -e "$off_file" ]; then
     [ "$off_said" -eq 1 ] || say "the off switch is on ($off_file exists): no helper is started"
@@ -299,6 +331,7 @@ pass() {
   running="$(running_ids | grep -c '' | tr -d ' ')"
   last="$(cat "$run/last-start" 2> /dev/null || echo 0)"
   spent="$(spent_now)"
+  members="$("$klatch" who "$room" --all 2> /dev/null)" || members=""
   while IFS= read -r line; do
     [[ $line =~ $ask_re ]] || continue
     ask="${BASH_REMATCH[1]}"; sender="${BASH_REMATCH[2]}"; age="${BASH_REMATCH[3]}"
@@ -306,6 +339,13 @@ pass() {
     is_candidate "$sender" && continue # no helper starts a helper
     ask_running "$ask" && continue
     if [ "$(tries_for "$ask")" -ge "$max_per_ask" ]; then continue; fi
+    gone="$(gone_why "$sender")"
+    if [ -n "$gone" ]; then
+      case "$gone_said" in *" $ask "*) ;; *) say "ask #$ask: the asker $sender $gone; skipped, the ask stays open" ;; esac
+      gone_said="$gone_said$ask "
+      continue
+    fi
+    gone_said="${gone_said// $ask / }" # back: a later skip is said again
     if [ "$running" -ge "$max_helpers" ]; then say "ask #$ask: $running helper(s) running, the most at once (ASKSUP_MAX_HELPERS); not starting another"; break; fi
     if [ $((now - last)) -lt "$pause" ]; then say "ask #$ask: the last start was $((now - last))s ago, the pause between starts is ${pause}s; waiting"; break; fi
     if ! awk -v s="$spent" -v c="$start_usd" -v m="$max_total" 'BEGIN { exit !(s + c <= m) }'; then
