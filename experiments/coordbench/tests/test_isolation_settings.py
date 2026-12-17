@@ -13,7 +13,7 @@ def iso(root, mode="sandbox"):
     j = lambda *p: os.path.join(root, *p)
     return {"mode": mode, "root": j("scratch"), "own": [j("scratch", "ta", "clone"), j("scratch", "ta", "home"), j("scratch", "ta", "tmp")],
             "write": [j("scratch", "origin.git"), j("scratch", "klatch-home")], "read": [j("bin")],
-            "guard": [j("scratch"), j("logs"), j("repo")], "others": [j("scratch", "tb")], "settings_dir": j("scratch", "ta"),
+            "guard": [j("scratch"), j("logs"), j("repo")], "agent_dir": j("scratch", "ta"), "settings_dir": j("scratch", "ta"),
             "stage": j("scratch", "settings"), "settings_path": j("scratch", "settings", "00.json")}
 
 
@@ -62,7 +62,7 @@ class Settings(unittest.TestCase):
         s, _ = self.loaded()
         deny = s["permissions"]["deny"]
         r = lambda *p: "//" + os.path.join(self.root, *p).lstrip("/")
-        for p in (r("logs"), r("repo"), r("scratch", "tb")):
+        for p in (r("logs"), r("repo"), r("scratch", "[0-9a-jl-np-su-z]*")):  # the last: every neighbour of ta that is not its own (#2985)
             for tool in ("Read", "Edit"):
                 self.assertIn("%s(%s/**)" % (tool, p), deny)
         self.assertNotIn("Read(%s/**)" % r("scratch"), deny)  # a deny would also cover the agent's own clone inside it
@@ -110,7 +110,7 @@ class GuardPathsUnderAUserRoot(unittest.TestCase):
     def built(self, read=("/opt/tools",), guard=(REPO, RESULTS, "/var/coordbench-logs")):
         root = "/var/coordbench-tmp/scratch"
         return isolation.sandbox_settings({"mode": "sandbox", "root": root, "own": [root + "/ta/clone"], "write": [], "read": list(read),
-                                           "guard": list(guard), "others": [root + "/tb"], "stage": root + "/settings"})
+                                           "guard": list(guard), "agent_dir": root + "/ta", "stage": root + "/settings"})
 
     def slash(self, p):
         return isolation._slash(p)

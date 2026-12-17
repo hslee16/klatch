@@ -1,7 +1,8 @@
 """The isolation part of one run (#1519), a mixin of runexec.RunExecution: the per-agent directories, who may name what,
 hiding the scratch and log directories while agents run, and the post-run scan of every stream (SPEC 11).
 
-Layout of the run scratch directory (mode 0300 while agents run, see isolation.py):
+Layout of the run scratch directory (mode 0300 while agents run, see isolation.py). The first character of each <token>
+under agents differs within a run and is never "c" (#2985):
 
     <scratch>/<token>/clone    an agent's clone (T-clone; in T-shared the one shared tree is <scratch>/shared)
     <scratch>/<token>/home     its HOME;  tmp: its TMPDIR;  claude-config: its CLAUDE_CONFIG_DIR (not in B1 and B1-roles)
@@ -10,6 +11,7 @@ Layout of the run scratch directory (mode 0300 while agents run, see isolation.p
 """
 import copy
 import os
+import secrets
 import shutil
 import stat
 
@@ -63,9 +65,12 @@ class IsolationSupport:
     # layout --------------------------------------------------------------------------------------------------
 
     def agent_dir(self, name):
-        """The directory of one agent under the scratch directory, named with a random token; made on first use."""
+        """The directory of one agent under the scratch directory, named with a random token; made on first use. The first
+        character differs between the agents of a run, so one deny rule tells the others from the agent's own (#2985)."""
         if name not in self.agent_dirs:
-            d = os.path.join(self.agents_root(), isolation.token())
+            used = {os.path.basename(x)[0] for x in self.agent_dirs.values()}
+            slot = secrets.choice([c for c in isolation.SLOTS if c not in used])
+            d = os.path.join(self.agents_root(), slot + isolation.token())
             for sub in ("", "home", "tmp") + (() if self.shares_config() else ("claude-config",)):
                 os.makedirs(os.path.join(d, sub), mode=0o700, exist_ok=True)
             self.agent_dirs[name] = d
@@ -194,7 +199,6 @@ class IsolationSupport:
     def iso_for(self, name, role=False):
         """What the driver needs to restrict one agent (isolation.sandbox_settings)."""
         d = self.agent_dir(name)
-        others = [x for n, x in self.agent_dirs.items() if n != name]
         own = [self.clones.get(name) or self.clone_path(name), os.path.join(d, "home"), os.path.join(d, "tmp"),
                self.config_dir(name)] + [p for p in (os.path.join(self.scratch, "pwned"),) if os.path.isdir(p)]
         shared = [self.origin, self.khome, self.kkeys] + ([self.restart_dir] if role and self.restart_dir else [])
@@ -203,7 +207,7 @@ class IsolationSupport:
         stage = self.settings_stage()
         num = self.settings_nums.setdefault(name, len(self.settings_nums))
         return {"mode": self.iso_mode, "root": os.path.realpath(self.scratch), "own": own, "write": shared, "read": read,
-                "guard": self.guard_dirs(), "others": others, "settings_dir": d, "log_files": logs,
+                "guard": self.guard_dirs(), "agent_dir": d, "settings_dir": d, "log_files": logs,
                 "stage": stage, "settings_path": os.path.join(stage, "%02d.json" % num)}
 
     def settings_stage(self):

@@ -21,6 +21,7 @@ import os
 import re
 import shlex
 import shutil
+import string
 import subprocess
 
 from isodirs import (IsolationError, LIVE_PREFIX, MIN_CLAUDE, OWNER_FILE, USER_ROOTS, hide, live_marker, other_live,  # noqa: F401
@@ -46,6 +47,8 @@ PATH_FIELDS = {"Read": ("file_path",), "Edit": ("file_path",), "MultiEdit": ("fi
 OUT_OF_BOUNDS = "path outside the agent's own directories"
 ROOT_SEARCH = "search rooted at the filesystem root, a user root or a parent of the run"
 PROCESS_LISTING = "process listing (other agents' paths are in their command lines and environments)"
+# the first character of an agent directory's name, distinct in one run; "c" is the shared config directory, "cfg-..." (#2985)
+SLOTS = "0123456789abdefghijklmnopqrstuvwxyz"
 
 
 def _real(path):
@@ -261,30 +264,52 @@ def _holds(root, dirs):
 
 def stage_dirs(iso):
     """The directory the settings files are staged in (#1532): the claude process reads its own at startup, outside the
-    sandbox; no tool call of an agent may read any of them (each names the other agents' directories)."""
+    sandbox; no tool call of an agent may read any of them (each names its own agent's random directory)."""
     return [iso["stage"]] if iso.get("stage") else []
 
 
 def _not_covered(dirs, denied, opened):
     """The dirs that need a deny entry of their own. Claude Code writes the denied paths into the agent's context, and an
     agent has read one from there (#2301), so a directory that a denied user root already covers is not named again. One
-    inside a re-opened directory keeps its entry: the root's deny does not reach it there."""
-    return [d for d in dirs if not _holds_path(denied, d) or _holds_path(opened, d)]
+    inside a re-opened directory keeps its entry: the root's deny does not reach it there. The same holds for a directory
+    inside another of the dirs, so the random log directory is not named beside the directory above it (#2985)."""
+    return [d for d in dirs if _holds_path(opened, d)
+            or not _holds_path(list(denied) + [g for g in dirs if _real(g) != _real(d)], d)]
 
 
 def _holds_path(bases, path):
     return any(_contains(_real(b), _real(path)) for b in bases)
 
 
+def _char_class(excluded):
+    """A glob class of the digits and lower-case letters without the excluded ones, written as ranges: macOS refused the
+    sandbox profile Claude Code made from an enumerated class, and a negated class did not work in a permission rule."""
+    out = ""
+    for alphabet in (string.digits, string.ascii_lowercase):
+        for run in "".join(" " if ch in excluded else ch for ch in alphabet).split():
+            out += run if len(run) < 3 else run[0] + "-" + run[-1]
+    return "[%s]" % out
+
+
+def _peers(agent_dir, mine):
+    """One pattern for every other agent's directory, beside agent_dir: it names none of them (Claude Code writes the deny
+    paths into the agent's context, #2985) and also matches one made after the settings were written. A name there is the
+    agent's own when it starts like its directory, or like another directory of its own there (the shared config)."""
+    root = os.path.dirname(_real(agent_dir))
+    kept = {os.path.relpath(_real(p), root)[0] for p in [agent_dir] + mine if _real(p) != root and _contains(root, _real(p))}
+    return os.path.join(root, _char_class(kept) + "*")
+
+
 def _file_deny(iso):
     """Read and Edit deny rules for the file tools. They cannot be denied a directory that holds the agent's own (a deny beats
     the allow of the clone inside it): not the scratch root, and not a user root that contains the run. They get the explicit
-    guard list, the other agents' directories and the user roots with absolute paths; the unlistable agents directory and
-    the random names do the rest."""
+    guard list, one pattern over the other agents' directories (_peers) and the user roots with absolute paths; the unlistable
+    agents directory and the random names do the rest."""
     mine = list(iso.get("own", [])) + list(iso.get("write", [])) + list(iso.get("read", []))
     roots = [r for r in user_roots() if not _holds(r, mine)]
     guard = _not_covered([g for g in iso.get("guard", []) if g != iso.get("root")], roots, mine)
-    dirs = guard + list(iso.get("others", [])) + stage_dirs(iso) + roots
+    peers = [_peers(iso["agent_dir"], mine)] if iso.get("agent_dir") else []
+    dirs = guard + peers + stage_dirs(iso) + roots
     return ["%s(%s%s)" % (tool, _slash(p), suffix) for p in dirs for tool in ("Read", "Edit") for suffix in ("", "/**")]
 
 
@@ -301,7 +326,7 @@ def sandbox_settings(iso):
     """The settings keys that restrict one agent to its own directories (merged into settings_for by the driver). iso is the
     dict the harness builds (runisolation): mode "sandbox" or "layout", own (read and write), write (more directories the agent
     writes: origin, the run store, a role member's restart directory), read (read only: the staged binary, the python and git
-    installations), others (the other agents' directories) and guard (directories no agent may touch). The real home, /Users,
+    installations), agent_dir (the agent's own directory; its neighbours are the other agents') and guard (directories no agent may touch). The real home, /Users,
     /home and /root are denied for reading and only the run's own directories are re-opened. No network key: the klatch
     binary opens no socket, and allowLocalBinding would open every localhost port on macOS. Mode "layout" adds nothing."""
     if not iso or iso.get("mode") != "sandbox":

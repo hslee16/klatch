@@ -144,8 +144,12 @@ make an escape unlikely and visible; they are not a security boundary against a 
   and (role members) the restart directory; `Read` and `Edit` deny rules (absolute paths) cover the file tools. Per the
   documentation the sandbox covers Bash and its child processes (python3 and git included), not the file tools, which get the
   permission rules. Claude Code writes these paths into the agent's context, so a guard directory (the repository, the results,
-  the checkers) that a user-root deny already covers is not listed a second time (#2301); the other agents' directories and the
-  logs are still named. A real run needs Claude Code 2.1.268 or later in this mode (refused otherwise). `--isolation layout` leaves
+  the checkers) that a user-root deny already covers, or a directory inside another denied one (the random log directory), is not
+  listed a second time (#2301, #2985). The other agents' directories are not named at all (#2985): the file tools get one rule
+  over the agents root, `agents/[class]*`, whose class holds every first character except the agent's own (and `c` for the
+  shared config directory of B1), and the harness gives each agent directory of a run a different first character. The rule was
+  measured with Claude Code 2.1.351 on macOS against a local stub API; an enumerated class made the sandbox profile invalid and
+  a negated one did not work, so the class is written as ranges. Not measured on Linux. A real run needs Claude Code 2.1.268 or later in this mode (refused otherwise). `--isolation layout` leaves
   the sandbox out (use it if the sandbox breaks a K arm; every record says which mode ran).
 - Scan (detective, always, every driver): after every run every tool call in every stream (Read, Edit, Write, Glob, Grep paths and
   Bash command strings, `cd` followed) is checked for paths outside the agent's own clone, home and tmp, the bare origin, the run

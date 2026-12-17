@@ -1,0 +1,1 @@
+- coordbench: the isolation settings no longer tell an agent the other agents' directory paths or the random log directory; one deny rule over the agents root replaces the list, and it also covers agents made after the settings were written (#2985).
