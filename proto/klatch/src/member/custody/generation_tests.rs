@@ -77,26 +77,87 @@ fn an_older_copy_of_the_store_is_refused_and_left_alone() {
     );
 }
 
-/// The limit SECURITY.md states (#2856): the number is kept at an open, not at the act, so a copy from before the
-/// last act, put back before the next open, is taken. If this starts failing, change SECURITY.md with it.
+/// The number is written as the act commits (#2977), so a copy from before the last act is refused with no open
+/// between.
 #[test]
-fn an_older_copy_put_back_before_the_next_open_is_accepted() {
+fn an_older_copy_put_back_before_the_next_open_is_refused() {
     let d = crate::store::test_dir::TestDir::new("gen-before-open");
     let db = d.join("klatch.db");
     let old = d.join("older.db");
     act(&db, &d);
-    drop(open_store_in(&db, &home(&d)).unwrap());
     snapshot(&db, &old);
     act(&db, &d);
-    assert_eq!(
-        outside_generation(&home(&d)),
-        Some(1),
-        "the act is not kept"
-    );
+    assert_eq!(outside_generation(&home(&d)), Some(2), "kept at the act");
     restore(&db, &old);
+    assert!(open_store_in(&db, &home(&d)).is_err());
+}
+
+fn revoke(s: &SqliteStore) -> crate::domain::Result<()> {
+    let entry = NewAudit {
+        action: "revoke",
+        target: "bob",
+        detail: "",
+    };
+    s.record_audit(&entry, 10)
+}
+
+#[test]
+fn nested_acts_are_kept_once_the_outermost_transaction_commits() {
+    let d = crate::store::test_dir::TestDir::new("gen-nested");
+    let db = d.join("klatch.db");
     let s = open_store_in(&db, &home(&d)).unwrap();
-    assert_eq!(s.generation().unwrap(), 1, "the second act is gone");
+    s.atomically(&mut || {
+        revoke(&s)?;
+        s.atomically(&mut || revoke(&s))?;
+        assert_eq!(outside_generation(&home(&d)), None, "not committed yet");
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(outside_generation(&home(&d)), Some(2));
+}
+
+#[test]
+fn an_act_that_is_rolled_back_is_not_kept() {
+    let d = crate::store::test_dir::TestDir::new("gen-undone");
+    let db = d.join("klatch.db");
+    let s = open_store_in(&db, &home(&d)).unwrap();
+    let undone = s.atomically(&mut || {
+        revoke(&s)?;
+        Err(crate::domain::Error::Backend("no".into()))
+    });
+    assert!(undone.is_err());
+    s.atomically(&mut || Ok(())).unwrap();
+    assert_eq!(outside_generation(&home(&d)), None);
+    revoke(&s).unwrap();
+    assert_eq!(outside_generation(&home(&d)), Some(1));
+}
+
+#[test]
+fn an_act_never_lowers_the_kept_number() {
+    let d = crate::store::test_dir::TestDir::new("gen-act-lower");
+    let db = d.join("klatch.db");
+    let s = open_store_in(&db, &home(&d)).unwrap();
+    keep_outside_generation(&home(&d), 9);
+    revoke(&s).unwrap();
+    assert_eq!(outside_generation(&home(&d)), Some(9));
+}
+
+/// A directory in the file's place cannot be read or replaced, also by root.
+#[test]
+fn a_number_that_cannot_be_kept_is_said_and_does_not_fail_the_act() {
+    let d = crate::store::test_dir::TestDir::new("gen-unwritable");
+    let db = d.join("klatch.db");
+    let s = open_store_in(&db, &home(&d)).unwrap();
+    let file = d.join("keys").join(format!("{NAME}.gen"));
+    std::fs::create_dir_all(&file).unwrap();
+    revoke(&s).unwrap();
     assert_eq!(s.audit_log(10).unwrap().len(), 1);
+    let said = keep_or_warning(&file, 1).unwrap_or_default();
+    assert!(
+        said.contains("is recorded") && said.contains("older copy"),
+        "{said:?}"
+    );
+    assert!(open_store_in(&db, &home(&d)).is_ok());
 }
 
 #[test]
@@ -243,7 +304,7 @@ fn a_late_writer_with_a_lower_number_does_not_move_the_kept_number_down() {
     let d = crate::store::test_dir::TestDir::new("gen-late");
     let db = d.join("klatch.db");
     act(&db, &d);
-    assert_eq!(outside_generation(&home(&d)), None);
+    std::fs::remove_file(d.join("keys").join(format!("{NAME}.gen"))).unwrap();
     let late = KeyHome {
         source: Box::new(ActBeforeWrite {
             keys: FileKeys::new(&d.join("keys")),

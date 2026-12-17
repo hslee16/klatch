@@ -34,9 +34,10 @@ pub(super) fn check_generation(r: &mut Report, home: Option<&Path>) {
 pub(super) fn report_generation(r: &mut Report, inside: u64, outside: Option<u64>) {
     let Some(outside) = outside else { return };
     if inside >= outside {
+        // equal or higher counts are all the check sees: not which acts, nor what else the file lacks (#2977)
         r.add(
             Status::Ok,
-            format!("store generation: {inside} administrative acts recorded, none missing"),
+            format!("store generation: {inside} administrative acts recorded, the number kept beside the key says {outside}; this does not show that nothing is missing"),
             None,
         );
     } else {
@@ -67,6 +68,15 @@ mod tests {
     fn a_store_level_with_or_ahead_of_the_record_is_ok() {
         assert_eq!(lines(3, Some(3))[0].0, Status::Ok);
         assert_eq!(lines(4, Some(3))[0].0, Status::Ok);
+    }
+
+    #[test]
+    fn an_ok_line_claims_no_more_than_the_check_can_show() {
+        let level = lines(3, Some(3)).remove(0).1;
+        assert!(!level.contains("none missing"), "{level}");
+        assert!(level.contains("does not show"), "{level}");
+        let ahead = lines(4, Some(3)).remove(0).1;
+        assert!(ahead.contains("beside the key says 3"), "{ahead}");
     }
 
     #[test]

@@ -1,1 +1,1 @@
-- SECURITY.md now says what the older-copy check of the store does not catch: an older copy of rooms.db put back before the next open after an administrative act is accepted, among other limits (#2856).
+- SECURITY.md now says what the older-copy check of the store does not catch (#2856).
