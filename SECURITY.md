@@ -386,11 +386,13 @@ Supported versions: the newest release only, the current practice and not a poli
   through klatch; they do not bound a worker that holds the bundle. Rotating the store key ends that access; revoking the
   credential does not. The launcher's sandbox narrows what a worker can reach on disk but does not remove the bundle's own
   key. First step of the fix (opt-in, not the default): `klatch worker issue --keyless` writes a format 2 bundle with no
-  `store` line, and a worker holding one refuses to open the store. With `KLATCH_SOCKET` naming the socket of a
+  `store` line and no label key, and a worker holding one refuses to open the store. With `KLATCH_SOCKET` naming the socket of a
   `klatch-server daemon` that the human runs, such a worker can post, dm, ask, answer, use questions, read, look back,
-  wait, claim, release and list members; the daemon checks its credential on each request. It is still not a full
-  worker: the hooks and the other commands are refused, as are `wait` filters and `--peek`, and a worker whose clearance
-  reaches a sealed label is refused. The team launcher and the default bundle are unchanged, so **the default bundle
+  wait, claim, release and list members; the daemon checks its credential on each request. For a sealed label the daemon reads the key from the human's keystore for
+  one request of a member cleared to it, so lowering the clearance or revoking the credential ends that worker's access.
+  The socket also accepts a typed name from any process of the same user (see Identity below), so this binds the worker's
+  credential, not a worker that types another cleared name that holds no credential. It is still not a full worker: the
+  hooks and the other commands are refused, as are `wait` filters and `--peek`. The team launcher and the default bundle are unchanged, so **the default bundle
   still holds the store key** (design/items/2853-keyless-worker-bundle.md).
 - **The channel push can carry the text of one short message (known limit, #2855).** When exactly one unread message is
   160 characters or fewer, the notice that `klatch-server channel` pushes into an idle session shows it whole; longer

@@ -6,9 +6,8 @@
 //! outside the worker's sandbox). It is the Rust client of `client/socket.rs` (which alone names the socket type, and
 //! reads the peer's user id before the credential is sent), with output shaped like the direct commands'.
 //!
-//! A keyless bundle that still carries label keys means the worker's clearance reached a sealed label when it was issued:
-//! the gateway client refuses it until label keys move behind the gateway (#2853, a later slice), so a sealed room is
-//! never served through this path.
+//! A sealed room needs nothing of the worker: a keyless bundle holds no label key, and the daemon reads the keys of the
+//! sealed labels the member is cleared to for each request.
 
 use crate::client::{ClaimRequest, Client, Identity, PostRequest, ReadRequest};
 use crate::domain::{AskRef, MEMBER_ACTIVE_SECS, body_flat, safe_line, secs_between};
@@ -143,16 +142,9 @@ pub fn identity_from_env(path: Option<OsString>) -> Result<Identity> {
     identity_of(Path::new(&path))
 }
 
-/// The `identify` identity of the bundle at `bundle`: its member and token. The store key, if the bundle has one, is
-/// never used. A keyless bundle with label keys is refused (see the module doc).
+/// The `identify` identity of the bundle at `bundle`: its member and token. No key in the bundle is used.
 pub fn identity_of(bundle: &Path) -> Result<Identity> {
     let b = crate::keys::Bundle::read(bundle)?;
-    if b.store_key.is_none() && !b.label_keys.is_empty() {
-        bail!(
-            "this worker's clearance reaches sealed labels (its bundle holds label keys), and sealed rooms are not served \
-             through the gateway client yet: they stay unavailable until label keys move behind the gateway (#2853)"
-        );
-    }
     Ok(Identity::credential(&b.member, &b.token.to_text()))
 }
 
@@ -563,14 +555,6 @@ pub(super) mod tests {
         let p = d.join("bundle");
         b.write(&p).unwrap();
         (d, p)
-    }
-
-    #[test]
-    fn a_keyless_bundle_whose_clearance_reaches_a_sealed_label_is_refused() {
-        let (_d, p) = written("sealed", &bundle(true, true));
-        let e = format!("{:#}", identity_of(&p).unwrap_err());
-        assert!(e.contains("sealed") && e.contains("gateway"), "{e}");
-        assert!(!e.contains("private"), "the label name stays out: {e}");
     }
 
     #[test]

@@ -58,7 +58,7 @@ pub enum WorkerCmd {
         /// and no authority. Shown for an ssh or HTTP member whose credential carries it too; a member with none stays the generic floor
         #[arg(long, value_parser = parse_harness)]
         harness: Option<DeclaredHarness>,
-        /// Write a keyless bundle (format 2): the token and the worker's label keys, no store key (#2853). A worker
+        /// Write a keyless bundle (format 2): the token and no key of the store or of a sealed label (#2853). A worker
         /// with it does not open the store itself and is told to use the gateway; the gateway path is not complete
         /// yet, so this is opt-in. Without it the bundle holds the store key
         #[arg(long)]
@@ -173,7 +173,12 @@ fn issue_one(
                     .ok_or_else(|| anyhow::anyhow!("this store has no key to hand a worker"))?,
             )
         };
-        let labels = gateway.sealed_labels_within(member)?;
+        // a keyless bundle holds no key at all: the daemon reads a sealed label's key per request (#2853)
+        let labels = if keyless {
+            Vec::new()
+        } else {
+            gateway.sealed_labels_within(member)?
+        };
         let ring = custody::label_ring(db, &labels)?;
         let label_keys = ring
             .labels()

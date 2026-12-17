@@ -78,6 +78,10 @@ impl World {
     /// Issue a credential for `member` in the daemon's store (the caller holds ENV), and write the keyless bundle for it
     /// in the worker's home.
     fn keyless_bundle(&self, member: &str) -> PathBuf {
+        self.keyless_bundle_at(member, "public")
+    }
+
+    fn keyless_bundle_at(&self, member: &str, clearance: &str) -> PathBuf {
         let home = self.dir.join("h");
         unsafe {
             std::env::set_var("KLATCH_HOME", &home);
@@ -88,7 +92,7 @@ impl World {
         let gateway = self.gateway();
         let spec = klatch::gateway::CredentialSpec {
             member,
-            clearance: "public",
+            clearance,
             ttl: 3600,
             max_life: None,
             parent: None,
@@ -103,7 +107,7 @@ impl World {
             store_key: None,
             label_keys: vec![],
         };
-        let path = self.worker_home().join("bundle");
+        let path = self.worker_home().join(format!("{member}.bundle"));
         bundle.write(&path).unwrap();
         path
     }
@@ -459,4 +463,41 @@ fn without_a_socket_a_keyless_worker_still_cannot_open_the_store() {
         "{}",
         said(&read)
     );
+}
+
+/// The label keys stay behind the gateway (#2853): a keyless worker cleared to a sealed label posts and reads it through
+/// the daemon, holds no key of it, and loses it the moment the human lowers its clearance.
+#[test]
+fn a_keyless_worker_cleared_to_a_sealed_label_uses_it_through_the_gateway() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    // make the store and its key, then seal `private` as `klatch admin seal-label` does
+    w.keyless_bundle("w-0");
+    let db = klatch::member::db_path().unwrap();
+    klatch::member::custody::ensure_label_key(&db, "private").unwrap();
+    let admin = w.gateway();
+    admin.use_label_keys(
+        klatch::member::custody::label_ring(&db, &["private".to_string()]).unwrap(),
+    );
+    admin.admin_seal_label(&launcher(), "private").unwrap();
+    admin.admin_set_cap(&launcher(), "private").unwrap();
+    admin
+        .admin_set_room_label(&launcher(), "vault", "private")
+        .unwrap();
+    let bundle = w.keyless_bundle_at("w-1", "private");
+    let lower = w.keyless_bundle("w-2");
+
+    let posted = w.worker(&bundle, true, &["post", "vault", "sealed", "words"]);
+    assert!(posted.status.success(), "{}", said(&posted));
+    let seen = w.worker(&bundle, true, &["history", "vault"]);
+    assert!(said(&seen).contains("sealed words"), "{}", said(&seen));
+    for args in [&["history", "vault"][..], &["read", "vault"]] {
+        let out = w.worker(&lower, true, args);
+        assert!(!said(&out).contains("sealed words"), "{}", said(&out));
+    }
+    w.gateway()
+        .admin_set_clearance(&launcher(), "w-1", "public")
+        .unwrap();
+    let after = w.worker(&bundle, true, &["history", "vault"]);
+    assert!(!said(&after).contains("sealed words"), "{}", said(&after));
 }
