@@ -49,7 +49,8 @@ impl SqliteStore {
         match self.generation() {
             Ok(n) => hook(n),
             Err(e) => eprintln!(
-                "klatch: warning: the change is recorded, but the count of administrative acts could not be read back ({e})"
+                "klatch: warning: the change is recorded, but the count of administrative acts could not be read back ({})",
+                crate::domain::shown(e.to_string())
             ),
         }
     }
