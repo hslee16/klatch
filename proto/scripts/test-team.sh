@@ -323,12 +323,12 @@ if [ -n "$so" ] && grep -q '^daemon=up$' "$fake/claude-alpha/env" && grep -q '^d
 if grep -q '^keydir=unset$' "$fake/claude-alpha/env" && ! grep -q "^home=$work/home$" "$fake/claude-alpha/env"; then ok "a worker is given neither the store home nor the key directory"; else bad "worker env: $(cat "$fake/claude-alpha/env")"; fi
 if [ "$(starts)" -eq 1 ] && grep -q "^daemon --socket $so pid=[0-9]* sock= id= name=$" "$fake/server.log"; then ok "start starts one daemon, with no worker or socket variable of its own"; else bad "daemon starts: $(cat "$fake/server.log" 2> /dev/null)"; fi
 if [ -n "$so" ] && daemons_gone && [ ! -e "$so" ]; then ok "the daemon the launcher started is stopped, and its socket removed, when the last worker ends"; else bad "daemon left: $(server_pids) $so"; fi
-if grep -q '^worker revoke ' "$fake/klatch.env" && ! grep '^worker revoke ' "$fake/klatch.env" | grep -qv " sock= id= home=$work/home$"; then ok "a credential is revoked with the launcher's environment, never the worker's"; else bad "revoke env: $(grep revoke "$fake/klatch.env")"; fi
+if grep -q '^worker revoke ' "$fake/klatch.env" && ! grep '^worker revoke ' "$fake/klatch.env" | grep -v " sock= id= home=$work/home$" > /dev/null; then ok "a credential is revoked with the launcher's environment, never the worker's"; else bad "revoke env: $(grep revoke "$fake/klatch.env")"; fi
 
 newenv
 FAKE_CLAUDE_SLEEP=300 run_team start "$work/tsk" > "$work/out" 2>&1
 waitfor "$fake/claude-slow/env"; /bin/sleep 3
-p="$(server_pids | head -1)"
+p="$(server_pids | sed -n 1p)"
 if [ -n "$p" ] && kill -0 "$p" 2> /dev/null; then ok "the daemon stays up after start returned while a worker still runs"; else bad "daemon gone early: $(cat "$work/out")"; fi
 run_team start "$work/t1k" > /dev/null 2>&1; waitfor "$td/run/alpha.exit"
 run_team stop > "$work/out" 2>&1
@@ -338,7 +338,7 @@ if [ "$(starts)" -eq 1 ] && daemons_gone && [ -n "$so" ] && [ ! -e "$so" ]; then
 newenv
 FAKE_CLAUDE_SLEEP=300 run_team start "$work/tsk" > "$work/out" 2>&1
 waitfor "$fake/claude-slow/env"
-p="$(server_pids | head -1)"
+p="$(server_pids | sed -n 1p)"
 kill -TERM "$(cat "$td/run/daemon/keeper" 2> /dev/null)" 2> /dev/null
 if [ -n "$p" ] && daemons_gone; then ok "a signal to the daemon's keeper stops the daemon too"; else bad "daemon outlived its keeper: $p"; fi
 run_team stop > /dev/null 2>&1
@@ -365,7 +365,7 @@ KLATCH_SOCKET="$mine/s" run_team start "$tasks" > "$work/out" 2>&1; rc=$?
 waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
 /bin/sleep 3
 if [ "$rc" -eq 0 ] && [ "$(starts)" -eq 0 ] && [ "$(sockof alpha)" = "$mine/s" ] && kill -0 "$own" 2> /dev/null; then ok "a running daemon (KLATCH_SOCKET) is used, not started again and not stopped"; else bad "own daemon rc=$rc starts=$(starts): $(cat "$work/out")"; fi
-if grep -q '^worker issue' "$fake/klatch.env" && ! grep -v '^read ' "$fake/klatch.env" | grep -q ' sock=/'; then ok "the launcher's own klatch commands never go through the socket"; else bad "launcher env: $(cat "$fake/klatch.env")"; fi
+if grep -q '^worker issue' "$fake/klatch.env" && ! grep -v '^read ' "$fake/klatch.env" | grep ' sock=/' > /dev/null; then ok "the launcher's own klatch commands never go through the socket"; else bad "launcher env: $(cat "$fake/klatch.env")"; fi
 run_team stop > /dev/null 2>&1
 if kill -0 "$own" 2> /dev/null; then ok "team stop leaves a daemon it did not start"; else bad "team stop killed the human's daemon"; fi
 kill -9 "$own" 2> /dev/null; wait "$own" 2> /dev/null; rm -rf "$mine"

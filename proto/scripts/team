@@ -296,12 +296,12 @@ stop_daemon_if_idle() {
   while team_busy && [ "$i" -lt 20 ]; do /bin/sleep 0.1; i=$((i + 1)); done
   team_busy && return 0
   kp="$(cat "$run/daemon/keeper" 2> /dev/null)"; sp="$(cat "$run/daemon/server" 2> /dev/null)"
-  if [ -n "$kp" ] && ps -p "$kp" -o command= 2> /dev/null | grep -qF 'team daemon-keeper'; then
+  if [ -n "$kp" ] && grep -qF 'team daemon-keeper' <<< "$(ps -p "$kp" -o command= 2> /dev/null)"; then
     kill "$kp" 2> /dev/null
     i=0; while kill -0 "$kp" 2> /dev/null && [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i + 1)); done
     kill -9 "$kp" 2> /dev/null
   fi
-  if [ -n "$sp" ] && ps -p "$sp" -o command= 2> /dev/null | grep -F -- "daemon --socket" | grep -qF -- "$sock"; then
+  if [ -n "$sp" ] && grep -qF -- "daemon --socket $sock" <<< "$(ps -p "$sp" -o command= 2> /dev/null)"; then
     kill -9 "$sp" 2> /dev/null
     rm -f "$sock"
   fi
