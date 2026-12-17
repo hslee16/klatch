@@ -15,13 +15,13 @@ use std::io::Write;
 /// What a call has to say: lines for standard output, then notes for standard error. The helpers return it and `run`
 /// alone writes, so no helper holds a stream.
 #[derive(Default)]
-struct Said {
-    out: Vec<String>,
-    err: Vec<String>,
+pub(super) struct Said {
+    pub(super) out: Vec<String>,
+    pub(super) err: Vec<String>,
 }
 
 impl Said {
-    fn line(line: String) -> Said {
+    pub(super) fn line(line: String) -> Said {
         Said {
             out: vec![line],
             err: Vec::new(),
@@ -29,7 +29,7 @@ impl Said {
     }
 }
 
-fn say(said: Said, out: &mut dyn Write, err: &mut dyn Write) -> std::io::Result<()> {
+pub(super) fn say(said: Said, out: &mut dyn Write, err: &mut dyn Write) -> std::io::Result<()> {
     for line in said.err {
         writeln!(err, "{line}")?;
     }
@@ -254,8 +254,10 @@ fn answer_question(
     };
     if q.sender == client.member {
         bail!(
-            "question #{n} is yours: an answer from you does not end it; close it with `klatch post {} \"closed #{n}\"`",
-            shown(room)
+            "question #{} is yours: an answer from you does not end it; close it with `klatch post {} \"closed #{}\"`",
+            shown(n.to_string()),
+            shown(room),
+            shown(n.to_string())
         );
     }
     client.post(PostRequest::new(room, &format!("answer to #{n}: {text}")))?;

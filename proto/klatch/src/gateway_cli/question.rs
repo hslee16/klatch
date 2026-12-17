@@ -4,7 +4,7 @@
 //! the fold holds it again whoever posts the ask.
 
 use super::Call;
-use super::talk;
+use super::talk::{self, Said, say};
 use crate::client::{Client, PostRequest};
 use crate::domain::{
     AskRef, OpenQuestion, QUESTION_PREFIX, dm_wake_note, question_body, question_line, ref_lines,
@@ -21,31 +21,19 @@ pub(super) fn run(
     now: i64,
     (out, err): (&mut dyn Write, &mut dyn Write),
 ) -> Result<()> {
-    match call {
+    let said = match call {
         Call::Question {
             room,
             text,
             to,
             topic,
             refs,
-        } => {
-            let line = ask_in_room(
-                client,
-                (room, text),
-                (to.as_deref(), topic.as_deref()),
-                refs,
-            )?;
-            writeln!(out, "{line}")?;
-        }
+        } => ask_in_room(client, (room, text), (to, topic), refs)?,
         Call::QuestionDm {
             member,
             text,
             topic,
-        } => {
-            let line = ask_in_dm(client, (member, text), topic.as_deref())?;
-            writeln!(err, "{}", dm_wake_note(member))?;
-            writeln!(out, "{line}")?;
-        }
+        } => ask_in_dm(client, (member, text), topic)?,
         Call::Questions { room, all } => {
             let rooms = match room {
                 Some(r) => vec![r.clone()],
@@ -54,12 +42,14 @@ pub(super) fn run(
             if rooms.is_empty() {
                 writeln!(out, "you have not joined any room (klatch join <room>)")?;
             }
+            // one room at a time, so what was listed is shown even when a later room is refused
             for r in &rooms {
                 if room.is_none() {
-                    writeln!(out, "[{}]", safe_line(r))?;
+                    say(Said::line(header(r)), out, err)?;
                 }
-                list(client, r, (now, *all), out)?;
+                say(list(client, r, (now, *all))?, out, err)?;
             }
+            return Ok(());
         }
         Call::Promote {
             room,
@@ -69,20 +59,22 @@ pub(super) fn run(
             refs,
         } => {
             let need = promotion_text(client, (room, *number), text)?;
-            talk::run(
-                client,
-                &Call::Ask {
-                    room: room.clone(),
-                    text: need,
-                    scope: scope.clone(),
-                    refs: refs.clone(),
-                },
-                (out, err),
-            )?;
+            let ask = Call::Ask {
+                room: room.clone(),
+                text: need,
+                scope: scope.clone(),
+                refs: refs.clone(),
+            };
+            return talk::run(client, &ask, (out, err));
         }
         _ => bail!("not a question command"),
-    }
+    };
+    say(said, out, err)?;
     Ok(())
+}
+
+fn header(room: &str) -> String {
+    format!("[{}]", safe_line(room))
 }
 
 /// The text of a question, without the prefix a caller may have typed; `None` when nothing is left.
@@ -102,9 +94,10 @@ fn check_topic(topic: Option<&str>) -> Result<()> {
 fn ask_in_room(
     client: &mut Client,
     (room, text): (&str, &str),
-    (to, topic): (Option<&str>, Option<&str>),
+    (to, topic): (&Option<String>, &Option<String>),
     refs: &[AskRef],
-) -> Result<String> {
+) -> Result<Said> {
+    let (to, topic) = (to.as_deref(), topic.as_deref());
     if let Some(to) = to {
         if !valid_name(to) {
             bail!(
@@ -132,17 +125,18 @@ fn ask_in_room(
         n => format!(", {n} refs"),
     };
     let room = safe_line(room);
-    Ok(format!(
+    Ok(Said::line(format!(
         "asked question #{seq} in {room}{declared} (queued; no deliverable owed; `klatch wait {room}` for the answer)"
-    ))
+    )))
 }
 
 /// `question --dm`: only to a member the caller shares a room with, as `ask --to`.
 fn ask_in_dm(
     client: &mut Client,
     (member, text): (&str, &str),
-    topic: Option<&str>,
-) -> Result<String> {
+    topic: &Option<String>,
+) -> Result<Said> {
+    let topic = topic.as_deref();
     if !valid_name(member) {
         bail!(
             "`{}` is not a member name: klatch question --dm MEMBER <text>",
@@ -162,10 +156,13 @@ fn ask_in_dm(
     talk::require_shared_room(client, member)?;
     let (room, seq, _) = client.dm(member, &question_body(Some(member), topic, text), None)?;
     let room = safe_line(&room);
-    Ok(format!(
-        "asked question #{seq} of {} in room {room} (private, queued; no deliverable owed; `klatch wait {room}` for the answer)",
-        safe_line(member)
-    ))
+    Ok(Said {
+        out: vec![format!(
+            "asked question #{seq} of {} in room {room} (private, queued; no deliverable owed; `klatch wait {room}` for the answer)",
+            safe_line(member)
+        )],
+        err: vec![dm_wake_note(member)],
+    })
 }
 
 /// The room's questions as the daemon folds them, in its order, each with whether its addressee is gone.
@@ -207,26 +204,21 @@ fn from_wire(v: &Value) -> Result<OpenQuestion> {
     })
 }
 
-fn list(
-    client: &mut Client,
-    room: &str,
-    (now, all): (i64, bool),
-    out: &mut dyn Write,
-) -> Result<()> {
+fn list(client: &mut Client, room: &str, (now, all): (i64, bool)) -> Result<Said> {
     let found = open(client, room, all)?;
+    let mut said = Said::default();
     if found.is_empty() {
-        writeln!(out, "no open questions")?;
+        said.out.push("no open questions".into());
     }
     for (q, gone) in &found {
-        let promoted = q
-            .promoted_to
-            .map_or(String::new(), |m| format!(" [promoted to ask #{m}]"));
-        writeln!(out, "{}{promoted}", question_line(q, now, *gone))?;
-        for line in ref_lines(&q.refs, false) {
-            writeln!(out, "{line}")?;
+        let mut line = question_line(q, now, *gone);
+        if let Some(m) = q.promoted_to {
+            line.push_str(&format!(" [promoted to ask #{m}]"));
         }
+        said.out.push(line);
+        said.out.extend(ref_lines(&q.refs, false));
     }
-    Ok(())
+    Ok(said)
 }
 
 /// The need of the ask that promotes question `n`, ending in the marker the fold reads. Refused unless the question is
@@ -235,16 +227,22 @@ fn promotion_text(client: &mut Client, (room, n): (&str, i64), text: &str) -> Re
     let found = open(client, room, true)?;
     let Some((q, _)) = found.iter().find(|(q, _)| q.seq == n) else {
         bail!(
-            "#{n} is not an open question in {} (answered, closed or no such number); nothing was posted",
+            "#{} is not an open question in {} (answered, closed or no such number); nothing was posted",
+            shown(n.to_string()),
             shown(room)
         );
     };
     if let Some(m) = q.promoted_to {
-        bail!("question #{n} was already promoted to ask #{m}; nothing was posted");
+        bail!(
+            "question #{} was already promoted to ask #{}; nothing was posted",
+            shown(n.to_string()),
+            shown(m.to_string())
+        );
     }
     if !q.may_promote(&client.member) {
         bail!(
-            "only the asker or the addressee may promote question #{n}; nothing was posted (ask your own: klatch ask ROOM TEXT)"
+            "only the asker or the addressee may promote question #{}; nothing was posted (ask your own: klatch ask ROOM TEXT)",
+            shown(n.to_string())
         );
     }
     let need = match text.trim() {
