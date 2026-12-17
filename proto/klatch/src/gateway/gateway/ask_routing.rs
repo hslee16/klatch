@@ -134,6 +134,7 @@ impl<S: Store> Gateway<S> {
         let Some(ask) = asks.iter().find(|a| a.seq == seq) else {
             return Ok(());
         };
+        let _held = self.hold_room_policy();
         let mut candidates = Vec::new();
         for m in self.store.members(room)? {
             if m.name == ask.sender {
@@ -278,6 +279,7 @@ impl<S: Store> Gateway<S> {
     /// Address `ask` to the coordinators of the room (the admin agent and the integrator, the roles that coordinate and
     /// can post) that may read it, and record it once; the count is how many were reached.
     fn escalate(&self, room: &str, ask: &OpenAsk, now: i64) -> Result<()> {
+        let _held = self.hold_room_policy();
         let mut to = Vec::new();
         for m in self.store.members(room)? {
             if m.name == ask.sender

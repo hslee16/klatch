@@ -20,7 +20,7 @@ fn key_name_conflict(label: &str, other: &str) -> String {
 impl<S: Store> Gateway<S> {
     /// The label order: the default four levels unless the administrator set a chain.
     pub(super) fn chain(&self) -> Result<LabelChain> {
-        match self.store.policy_get("chain")? {
+        match self.room_policy("chain")? {
             Some(text) => LabelChain::parse(&text).map_err(Error::Backend),
             None => Ok(LabelChain::default()),
         }
@@ -29,8 +29,7 @@ impl<S: Store> Gateway<S> {
     /// The highest clearance any agent may hold.
     pub(super) fn cap(&self, chain: &LabelChain) -> Result<String> {
         Ok(self
-            .store
-            .policy_get("cap")?
+            .room_policy("cap")?
             .unwrap_or_else(|| chain.default_cap().to_string()))
     }
 
@@ -42,7 +41,7 @@ impl<S: Store> Gateway<S> {
             let chain = self.chain()?;
             return Ok(chain.min(&ca, &cb).unwrap_or("unknown").to_string());
         }
-        match self.store.policy_get(&format!("label:{room}"))? {
+        match self.room_policy(&format!("label:{room}"))? {
             Some(label) => Ok(label),
             None => Ok(self.chain()?.lowest().to_string()),
         }
