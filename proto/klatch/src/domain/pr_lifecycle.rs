@@ -111,6 +111,23 @@ pub(super) fn number_of(text: &str) -> Option<(u64, &str)> {
     Some((digits.parse().ok()?, rest.trim()))
 }
 
+/// The line for a sender whose `pr:` or `merged:` post the board will not track (#3023).
+/// It reads the line with the same `number_of` as `open_prs`, so the two cannot drift; it says nothing of the text.
+pub fn untracked_hint(body: &str) -> Option<&'static str> {
+    let (rest, hint) = if let Some(rest) = body.strip_prefix(PR_PREFIX) {
+        (
+            rest,
+            "klatch: posted, but the board does not track this `pr:` line; the form is `pr: #N <title>`, one pull request per post",
+        )
+    } else {
+        (
+            body.strip_prefix(MERGED_PREFIX)?,
+            "klatch: posted, but the board does not track this `merged:` line; the form is `merged: #N`, one pull request per post",
+        )
+    };
+    number_of(rest).is_none().then_some(hint)
+}
+
 /// Whether a release note says the PR is over.
 pub fn is_merged_note(note: &str) -> bool {
     note.trim_start().to_lowercase().starts_with("merged")
@@ -228,6 +245,43 @@ mod tests {
             "PR: 12",
         ] {
             assert!(open_prs(&log(&[("a", body)])).is_empty(), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_line_the_board_will_not_track_gets_a_hint_with_the_expected_form() {
+        for body in [
+            "pr: repo #1 #2 #3 open, checks green",
+            "pr: a title (#12)",
+            "pr: soon",
+            "pr:",
+        ] {
+            let hint = untracked_hint(body).unwrap_or_else(|| panic!("{body}"));
+            assert!(hint.contains("pr: #N <title>"), "{hint}");
+            assert!(hint.contains("one pull request per post"), "{hint}");
+        }
+        for body in ["merged: #1, #2", "merged: the parser fix", "merged:"] {
+            let hint = untracked_hint(body).unwrap_or_else(|| panic!("{body}"));
+            assert!(hint.contains("merged: #N"), "{hint}");
+            assert!(hint.contains("one pull request per post"), "{hint}");
+        }
+    }
+
+    #[test]
+    fn a_tracked_line_and_other_text_get_no_hint() {
+        for body in [
+            "pr: #7 one",
+            "pr: PR 7",
+            "pr:7 one",
+            "merged: #7",
+            "merged: 7 at last",
+            "PR: soon",
+            " pr: soon",
+            "the pr: soon",
+            "Merged: it",
+            "hello",
+        ] {
+            assert_eq!(untracked_hint(body), None, "{body}");
         }
     }
 

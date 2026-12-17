@@ -239,8 +239,12 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
     fn tool_post(&self, a: PostArgs) -> Result<Value, ToolFailure> {
         let mut p = json!({"room": a.room, "body": a.body});
         put(&mut p, "label", a.label);
-        self.wire("post", p)
-            .map(|r| self.with_never_read(r, &a.room))
+        let hint = crate::domain::untracked_hint(&a.body);
+        self.wire("post", p).map(|r| {
+            let mut r = self.with_never_read(r, &a.room);
+            put(&mut r, "hint", hint);
+            r
+        })
     }
 
     fn tool_read(&self, a: &ReadArgs) -> Result<Value, ToolFailure> {

@@ -176,3 +176,22 @@ fn a_first_post_that_followed_no_read_carries_the_never_read_notice() {
         "{r}"
     );
 }
+
+#[test]
+fn a_post_the_board_will_not_track_carries_a_hint_and_still_posts() {
+    let said = one(
+        "klatch_post",
+        json!({"room": "r", "body": "pr: a title (#12)"}),
+    );
+    let text = said.to_string();
+    assert!(text.contains("pr: #N <title>"), "{text}");
+    assert!(
+        !said["result"]["isError"].as_bool().unwrap_or(false),
+        "{text}"
+    );
+    let said = one(
+        "klatch_post",
+        json!({"room": "r", "body": "pr: #12 a title"}),
+    );
+    assert!(!said.to_string().contains("\"hint\""), "{said}");
+}

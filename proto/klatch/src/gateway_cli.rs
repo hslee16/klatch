@@ -229,6 +229,9 @@ pub fn run_call(
             }
             let (seq, _) = client.post(request)?;
             writeln!(out, "posted #{seq} to {}", safe_line(room))?;
+            if let Some(hint) = crate::domain::untracked_hint(body) {
+                writeln!(err, "{hint}")?;
+            }
         }
         Call::Read { room, peek, count } => read(client, (room, *peek, *count), (out, err))?,
         Call::Claim {
@@ -511,6 +514,17 @@ pub(super) mod tests {
         let (again, note) = call(&mut bob, read("r", false, false)).unwrap();
         assert!(!again.contains("hello from alice"), "{again}");
         assert!(!note.is_empty(), "nothing new says so on standard error");
+    }
+
+    #[test]
+    fn a_post_the_board_will_not_track_is_hinted_on_standard_error_only() {
+        let w = World::new("gwcli-pr-hint");
+        let mut alice = w.member("alice");
+        let (said, note) = call(&mut alice, post("r", "pr: a title (#12)")).unwrap();
+        assert_eq!(said, "posted #1 to r\n");
+        assert!(note.contains("pr: #N <title>"), "{note}");
+        let (_, note) = call(&mut alice, post("r", "pr: #12 a title")).unwrap();
+        assert!(note.is_empty(), "{note}");
     }
 
     #[test]
