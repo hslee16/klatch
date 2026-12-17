@@ -2,9 +2,11 @@
 
 use super::Direct;
 use crate::domain::Result;
+use crate::gateway::Gateway;
 use crate::gateway::SharedTransport;
 use crate::gateway::shared::forward;
 use crate::store::Store;
+use std::ops::Deref;
 
 /// The leak guards: canaries and the scrubber's private terms.
 pub trait Scrub {
@@ -18,7 +20,7 @@ pub trait Scrub {
     fn admin_scrub_terms(&self) -> Result<Vec<(String, String)>>;
 }
 
-impl<S: Store> Scrub for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Scrub for Direct<S, G> {
     fn admin_plant_canary(&self, room: &str) -> Result<()> {
         self.gateway.admin_plant_canary(&self.principal, room)
     }

@@ -36,6 +36,10 @@ fn req(id: &str, method: &str, params: Value) -> Value {
 fn alice() -> Principal {
     Principal::unattributed("alice")
 }
+fn carol() -> Principal {
+    Principal::unattributed("carol")
+}
+
 fn bob() -> Principal {
     Principal::unattributed("bob")
 }
@@ -104,6 +108,7 @@ mod facilitator_wire;
 mod fixed_member;
 mod grant;
 mod guarded;
+mod hook_wire;
 mod input_bound;
 mod live;
 mod mute;

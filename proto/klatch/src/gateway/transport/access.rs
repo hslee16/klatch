@@ -2,9 +2,11 @@
 
 use super::Direct;
 use crate::domain::Result;
+use crate::gateway::Gateway;
 use crate::gateway::SharedTransport;
 use crate::gateway::shared::forward;
 use crate::store::Store;
+use std::ops::Deref;
 
 /// Who may do what: labels, clearances, roles, room grants, invites and ssh key mappings.
 pub trait Access {
@@ -34,7 +36,7 @@ pub trait Access {
     fn admin_set_label_chain(&self, names: &[&str]) -> Result<()>;
 }
 
-impl<S: Store> Access for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Access for Direct<S, G> {
     fn admin_set_room_label(&self, room: &str, label: &str) -> Result<()> {
         self.gateway
             .admin_set_room_label(&self.principal, room, label)

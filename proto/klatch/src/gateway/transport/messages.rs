@@ -6,6 +6,7 @@ use crate::domain::Posted;
 use crate::domain::Result;
 use crate::gateway::Batch;
 use crate::gateway::DEFAULT_WINDOW;
+use crate::gateway::Gateway;
 use crate::gateway::Handoff;
 use crate::gateway::History;
 use crate::gateway::HistoryRange;
@@ -14,6 +15,7 @@ use crate::gateway::Subscription;
 use crate::gateway::shared::{Lend, Own};
 use crate::gateway::shared::{forward, forward_posting};
 use crate::store::Store;
+use std::ops::Deref;
 
 /// Joining a room, posting, reading and history, receipts, and the subscription stream.
 pub trait Messages {
@@ -72,7 +74,7 @@ pub trait Messages {
     fn first_post_unread(&self, room: &str) -> Result<usize>;
 }
 
-impl<S: Store> Messages for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Messages for Direct<S, G> {
     fn join(&self, room: &str) -> Result<()> {
         match &self.harness {
             Some(h) => self

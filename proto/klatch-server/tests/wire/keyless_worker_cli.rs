@@ -501,3 +501,93 @@ fn a_keyless_worker_cleared_to_a_sealed_label_uses_it_through_the_gateway() {
     let after = w.worker(&bundle, true, &["history", "vault"]);
     assert!(!said(&after).contains("sealed words"), "{}", said(&after));
 }
+
+/// `klatch hook ARGS` as the worker, with `input` on standard input.
+fn hook(w: &World, bundle: &Path, event: &str, extra: &[&str], input: &str) -> Output {
+    let klatch = Path::new(env!("CARGO_BIN_EXE_klatch-server")).with_file_name("klatch");
+    let home = w.worker_home();
+    let mut child = Command::new(klatch)
+        .args(["hook", "--event", event])
+        .args(extra)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", &home)
+        .env("KLATCH_HOME", home.join("store"))
+        .env("KLATCH_KEY_DIR", home.join("no-keys"))
+        .env("KLATCH_IDENTITY_FILE", bundle)
+        .env("KLATCH_SOCKET", w.sock())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_keyless_workers_hooks_run_through_the_gateway() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+
+    let started = hook(&w, &bundle, "SessionStart", &[], r#"{"source":"startup"}"#);
+    assert!(started.status.success(), "{}", said(&started));
+    assert!(
+        said(&started).contains("lobby as w-1"),
+        "{}",
+        said(&started)
+    );
+
+    let mut peer = w.peer("peer");
+    peer.join("lobby").unwrap();
+    peer.post(klatch::client::PostRequest::new("lobby", "HOOKNEWS @w-1"))
+        .unwrap();
+    peer.claim(klatch::client::ClaimRequest::new("lobby", "/w/a.rs"))
+        .unwrap();
+
+    let prompted = hook(&w, &bundle, "UserPromptSubmit", &[], "{}");
+    assert!(prompted.status.success(), "{}", said(&prompted));
+    assert!(said(&prompted).contains("HOOKNEWS"), "{}", said(&prompted));
+
+    let edit = r#"{"tool_name":"Edit","tool_input":{"file_path":"/w/a.rs"},"cwd":"/w"}"#;
+    let blocked = hook(&w, &bundle, "PreToolUse", &[], edit);
+    assert_eq!(blocked.status.code(), Some(2), "{}", said(&blocked));
+    assert!(said(&blocked).contains("peer"), "{}", said(&blocked));
+
+    let stopped = hook(
+        &w,
+        &bundle,
+        "Stop",
+        &["--stop-warn"],
+        r#"{"background_tasks":[{"type":"shell"}]}"#,
+    );
+    assert!(stopped.status.success(), "{}", said(&stopped));
+    assert!(said(&stopped).contains("background"), "{}", said(&stopped));
+    assert!(
+        files_under(&w.worker_home().join("store")).is_empty()
+            && files_under(&w.worker_home().join("no-keys")).is_empty()
+    );
+
+    w.gateway()
+        .admin_revoke_credential(&launcher(), "w-1")
+        .unwrap();
+    for event in [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "SessionEnd",
+    ] {
+        let after = hook(&w, &bundle, event, &[], edit);
+        assert_eq!(after.status.code(), Some(0), "{event}: {}", said(&after));
+        assert!(!said(&after).contains("HOOKNEWS"), "{}", said(&after));
+        if event != "SessionEnd" {
+            assert!(
+                said(&after).contains("gateway"),
+                "{event}: {}",
+                said(&after)
+            );
+        }
+    }
+}

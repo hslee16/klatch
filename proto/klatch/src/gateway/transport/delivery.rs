@@ -3,9 +3,11 @@
 use super::Direct;
 use crate::domain::Message;
 use crate::domain::Result;
+use crate::gateway::Gateway;
 use crate::gateway::SharedTransport;
 use crate::gateway::shared::forward;
 use crate::store::Store;
+use std::ops::Deref;
 use std::sync::atomic::Ordering;
 
 /// What wakes a caller and how it is shown: wait and wake state, mute, the delivery view, the change token.
@@ -44,7 +46,7 @@ pub trait Delivery {
     }
 }
 
-impl<S: Store> Delivery for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Delivery for Direct<S, G> {
     fn wait_poll(&self, room: &str) -> Result<Vec<Message>> {
         self.gateway.wait_poll(&self.principal, room)
     }

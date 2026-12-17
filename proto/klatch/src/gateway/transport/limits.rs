@@ -2,9 +2,11 @@
 
 use super::Direct;
 use crate::domain::Result;
+use crate::gateway::Gateway;
 use crate::gateway::SharedTransport;
 use crate::gateway::shared::forward;
 use crate::store::Store;
+use std::ops::Deref;
 
 /// Rate limits, lease caps and grace, per-room stale and ask lease settings, and capability requirements.
 pub trait Limits {
@@ -31,7 +33,7 @@ pub trait Limits {
     fn admin_set_room_require(&self, room: &str, spec: Option<&str>) -> Result<()>;
 }
 
-impl<S: Store> Limits for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Limits for Direct<S, G> {
     fn admin_set_rate_limit(&self, limit: Option<(usize, i64)>) -> Result<()> {
         self.gateway.admin_set_rate_limit(&self.principal, limit)
     }

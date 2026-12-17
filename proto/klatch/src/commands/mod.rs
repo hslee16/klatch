@@ -5,13 +5,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod agents;
 mod ask_refs;
-mod briefing;
 mod capped;
 mod checkpoint;
-mod digest_cost;
 mod find;
 mod gone;
-mod hook_start;
+mod hook_over_gateway;
 mod hook_tool;
 mod machine_status;
 mod messaging;
@@ -27,12 +25,10 @@ mod wait;
 mod work;
 
 use agents::*;
-use briefing::*;
 use capped::*;
-use digest_cost::*;
 use find::*;
-use hook_start::*;
 use hook_tool::*;
+use klatch::hooks::{SessionStart, digest_text, session_level, session_start, start_source};
 use messaging::*;
 use pre_edit::*;
 use tool_input::*;
@@ -75,8 +71,7 @@ pub(crate) fn text_words(words: &[String]) -> Result<String> {
     Ok(text)
 }
 
-/// The room every session joins at session start unless told not to.
-pub(crate) const DEFAULT_ROOM: &str = "lobby";
+pub(crate) use klatch::hooks::DEFAULT_ROOM;
 
 /// What a command handler knows about the caller and the moment: the transport, who it is, the client clock (used
 /// only for display) and the harness session id a hook was started for.

@@ -3,9 +3,11 @@
 use super::Direct;
 use crate::domain::MemberInfo;
 use crate::domain::Result;
+use crate::gateway::Gateway;
 use crate::gateway::SharedTransport;
 use crate::gateway::shared::forward;
 use crate::store::Store;
+use std::ops::Deref;
 
 /// Who is in a room and what a caller says about itself: roster, scope, role, status, credential, housekeeping.
 pub trait Members {
@@ -31,7 +33,7 @@ pub trait Members {
     fn first_exit_notices(&self, room: &str, asks: &[i64]) -> Result<Vec<i64>>;
 }
 
-impl<S: Store> Members for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Members for Direct<S, G> {
     fn who(&self, room: &str) -> Result<Vec<MemberInfo>> {
         self.gateway.who(&self.principal, room)
     }

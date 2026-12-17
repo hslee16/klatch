@@ -158,26 +158,14 @@ impl HookArgs {
     }
 }
 
-/// A session that ends is marked done in every room it joined, so it leaves the board at once instead of aging out
-/// (DESIGN section 25.13). It prints nothing: the session is over.
+/// A session that ends: the checkpoint and the passive claims, then what [`klatch::hooks::end_session`] does in the
+/// rooms. It prints nothing: the session is over.
 pub(super) fn session_end(t: &dyn Transport, ended: Option<&str>, passive: bool) -> Result<()> {
     // the final machine checkpoint (#1408) first: it names the claims the release below frees
     super::checkpoint::end_checkpoint(t, ended);
     // the passive claims (#1401) before the rest, so they are counted as passive releases
     super::passive::release(t, passive);
-    // Only the rooms are needed: a digest would mark unread messages as shown, and a resumed session would never
-    // be shown them (#30).
-    // a member that has ended cannot be working: free what it held (#277). First, so a credential that idled out
-    // before the hook (which refuses `rooms`, #835) still frees the claims.
-    let _ = t.release_all();
-    let rooms = t.rooms()?;
-    for room in &rooms {
-        let _ = t.set_status(room, klatch::domain::SESSION_END_STATUS);
-    }
-    let _ = t.record_hook_run("SessionEnd", 0);
-    // a worker that holds a credential loses it with its session (a launcher can issue another)
-    let _ = t.end_credential();
-    Ok(())
+    Ok(klatch::hooks::end_session(t)?)
 }
 
 /// Claude Code puts `agent_id` in a hook's input only when the tool call was made inside a subagent.
@@ -347,7 +335,16 @@ fn stop_hook(ctx: &Ctx, args: &HookArgs) {
 fn hook_text(ctx: &Ctx, args: &HookArgs) -> Result<(String, Option<String>)> {
     let t = ctx.t;
     if args.is("SessionStart") {
-        return session_start(ctx, args);
+        return Ok(session_start(&SessionStart {
+            t,
+            me: ctx.me,
+            now: ctx.now,
+            source: start_source(ctx.stdin),
+            board: args.board.as_deref(),
+            no_join: args.no_join,
+            bin: &klatch::domain::model_bin_here,
+            join: &|room| t.join(room),
+        })?);
     }
     Ok((
         digest_text(

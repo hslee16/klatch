@@ -2,9 +2,11 @@
 
 use super::Direct;
 use crate::domain::Result;
+use crate::gateway::Gateway;
 use crate::gateway::SharedTransport;
 use crate::gateway::shared::forward;
 use crate::store::Store;
+use std::ops::Deref;
 
 /// Crossings between labelled rooms and the reviewer's queue.
 pub trait Review {
@@ -19,7 +21,7 @@ pub trait Review {
     fn review_queue(&self, limit: usize) -> Result<Vec<crate::store::QueuedReview>>;
 }
 
-impl<S: Store> Review for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Review for Direct<S, G> {
     fn my_crossings(&self, limit: usize) -> Result<Vec<crate::domain::CrossingStatus>> {
         self.gateway.my_crossings(&self.principal, limit)
     }

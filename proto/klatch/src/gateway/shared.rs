@@ -334,9 +334,17 @@ impl SharedBackend {
         let Some(probe) = self.claude_code else {
             return self.harness.clone();
         };
-        let room = (call.method == "join")
-            .then(|| call.value.get("room")?.as_str().map(str::to_owned))
-            .flatten();
+        // a session-start hook joins the lobby (#2853)
+        let room = match call.method.as_str() {
+            "join" => call
+                .value
+                .get("room")
+                .and_then(|r| r.as_str().map(str::to_owned)),
+            "hook" if call.value.get("event").and_then(|e| e.as_str()) == Some("SessionStart") => {
+                Some(crate::hooks::DEFAULT_ROOM.to_string())
+            }
+            _ => None,
+        };
         let asks_wake = room.is_some_and(|room| {
             self.gateway
                 .call_backend(move |b| b.join_asks_wake(&room))

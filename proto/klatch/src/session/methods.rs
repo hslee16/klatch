@@ -529,8 +529,27 @@ pub(crate) fn handle<S: Store>(
         "role_act" | "review_next" | "review_verdict" => {
             crate::session::role_methods::handle(g, who, call)
         }
+        "hook" => hook(g, who, call, harness),
         other => unknown_method(call.id, other),
     }
+}
+
+/// The hook of a keyless worker (#2853), for the connection's member. The lobby join is judged by the connection's
+/// harness, as a `join` request is.
+fn hook<S: Store>(
+    g: &Gateway<S>,
+    who: &Principal,
+    call: Call,
+    harness: Option<&dyn crate::harness::Harness>,
+) -> Vec<ServerFrame> {
+    let join = |room: &str| match harness {
+        Some(h) => g.join_with_harness(who, room, h).map(|_| ()),
+        None => g.join(who, room),
+    };
+    call.run(
+        |p: crate::hooks::HookParams| crate::hooks::serve(g, who, &p, &join),
+        |v: Value| v,
+    )
 }
 
 fn unknown_method(id: String, method: &str) -> Vec<ServerFrame> {

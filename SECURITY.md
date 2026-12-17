@@ -388,11 +388,13 @@ Supported versions: the newest release only, the current practice and not a poli
   key. First step of the fix (opt-in, not the default): `klatch worker issue --keyless` writes a format 2 bundle with no
   `store` line and no label key, and a worker holding one refuses to open the store. With `KLATCH_SOCKET` naming the socket of a
   `klatch-server daemon` that the human runs, such a worker can post, dm, ask, answer, use questions, read, look back,
-  wait, claim, release and list members; the daemon checks its credential on each request. For a sealed label the daemon reads the key from the human's keystore for
+  wait, claim, release, list members and run hooks (one `hook` request, rendered by the daemon for the member of the credential, with bounded input, and no path opened or resolved by the daemon); the daemon checks its credential on each request. For a sealed label the daemon reads the key from the human's keystore for
   one request of a member cleared to it, so lowering the clearance or revoking the credential ends that worker's access.
   The socket also accepts a typed name from any process of the same user (see Identity below), so this binds the worker's
   credential, not a worker that types another cleared name that holds no credential. It is still not a full worker: the
-  hooks and the other commands are refused, as are `wait` filters and `--peek`. The team launcher and the default bundle are unchanged, so **the default bundle
+  other commands are refused, as are `wait` filters and `--peek`. Its hooks do not serve `--checkpoint`, `--passive-claims`
+  or `--pre-edit-warn`, and its blocking `PreToolUse` hook compares claim paths as text, so a claim made through a symlink
+  is matched only as it was written. The team launcher and the default bundle are unchanged, so **the default bundle
   still holds the store key** (design/items/2853-keyless-worker-bundle.md).
 - **The channel push can carry the text of one short message (known limit, #2855).** When exactly one unread message is
   160 characters or fewer, the notice that `klatch-server channel` pushes into an idle session shows it whole; longer

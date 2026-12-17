@@ -52,6 +52,9 @@ pub mod gateway_cli;
 pub mod harness;
 #[cfg(feature = "cli")]
 #[doc(hidden)]
+pub mod hooks;
+#[cfg(feature = "cli")]
+#[doc(hidden)]
 pub mod keys;
 #[cfg(feature = "cli")]
 #[doc(hidden)]

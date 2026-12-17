@@ -3,9 +3,11 @@
 use super::Direct;
 use crate::domain::Result;
 use crate::gateway::Digest;
+use crate::gateway::Gateway;
 use crate::gateway::SharedTransport;
 use crate::gateway::shared::forward;
 use crate::store::Store;
+use std::ops::Deref;
 
 /// Read-only views over a room: the board, member cards, open asks, stuck cases, who could answer, the digest.
 pub trait Board {
@@ -31,7 +33,7 @@ pub trait Board {
     ) -> Result<crate::domain::CouldAnswer>;
 }
 
-impl<S: Store> Board for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Board for Direct<S, G> {
     fn digest(&self) -> Result<Digest> {
         self.gateway.digest(&self.principal)
     }

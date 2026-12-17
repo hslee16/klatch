@@ -93,7 +93,7 @@ fn held_claims(t: &dyn Transport, cwd: &str) -> Result<Vec<Held>> {
 }
 
 /// The targets and the command text to judge: each as given, plus where each path really is.
-fn judged_words(call: &ToolInput) -> (Vec<String>, String) {
+pub(super) fn judged_words(call: &ToolInput) -> (Vec<String>, String) {
     let mut targets = call.targets.clone();
     targets.extend(call.targets.iter().filter_map(|p| real_path(p, &call.cwd)));
     // The same for the paths a shell command names: add where each one really is to what is judged.

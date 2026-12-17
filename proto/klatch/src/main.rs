@@ -30,8 +30,8 @@ mod worker;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use klatch::domain::{
-    Asker, Claim, Held, Principal, ToolCall, ToolVerdict, body_flat, convention, flat,
-    hook_output_json, judge_tool, patch_targets, render_board, render_board_all, render_who,
+    Asker, Claim, Held, Principal, ToolCall, ToolVerdict, body_flat, flat, hook_output_json,
+    judge_tool, patch_targets, render_board, render_board_all, render_who,
 };
 use klatch::gateway::{
     AllowAll, ClaimSpec, Direct, ForbidFloors, Gateway, RequireHuman, Transport,
@@ -453,6 +453,13 @@ fn failure_line(e: &anyhow::Error, event: &str) -> String {
     // a hook that could not tell who it is because of its input names that cause (#2384)
     let why = match e.downcast_ref::<klatch::member::Unreadable>() {
         Some(input) => input.why(),
+        // a keyless worker has no store to open: it is the gateway that did not serve it (#2853)
+        None if e
+            .downcast_ref::<klatch::gateway_cli::HookUnserved>()
+            .is_some() =>
+        {
+            "the gateway was not reached or refused this worker"
+        }
         None => failure_reason(&e.root_cause().to_string()),
     };
     if event == "PreToolUse" {

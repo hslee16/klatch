@@ -2,9 +2,11 @@
 
 use super::Direct;
 use crate::domain::Result;
+use crate::gateway::Gateway;
 use crate::gateway::SharedTransport;
 use crate::gateway::shared::forward;
 use crate::store::Store;
+use std::ops::Deref;
 
 /// What the harness hooks report to the gateway: hook runs, permission mode, session, stop and signs of life.
 pub trait Hooks {
@@ -28,7 +30,7 @@ pub trait Hooks {
     fn sign_of_life(&self) -> Result<()>;
 }
 
-impl<S: Store> Hooks for Direct<S> {
+impl<S: Store, G: Deref<Target = Gateway<S>>> Hooks for Direct<S, G> {
     fn record_hook_run(&self, event: &str, bytes: usize) -> Result<()> {
         self.gateway.record_hook_run(&self.principal, event, bytes)
     }

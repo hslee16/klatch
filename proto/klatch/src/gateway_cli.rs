@@ -1,6 +1,6 @@
 //! A worker's commands over the gateway, not over the store (#2853, slice two). With `KLATCH_SOCKET` (or `--socket`)
 //! naming a `klatch-server daemon --socket PATH` socket, the commands a keyless worker uses (`post`, `dm`, `ask`,
-//! `answer`, `question`, `questions`, `read`, `history`, `wait`, `claim`, `release`, `who`; `dm`, `ask`, `answer` and `history` are in `talk`, questions in `question`, `wait` in `wait`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
+//! `answer`, `question`, `questions`, `read`, `history`, `wait`, `claim`, `release`, `who` and `hook`; `dm`, `ask`, `answer` and `history` are in `talk`, questions in `question`, `wait` in `wait`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
 //! the `identify` first request. The daemon holds the store key, opens the store, and checks the credential live on
 //! every connection; this side never opens `rooms.db`, never reads a store key and never starts a daemon (the human does,
 //! outside the worker's sandbox). It is the Rust client of `client/socket.rs` (which alone names the socket type, and
@@ -116,7 +116,7 @@ pub enum Call {
 pub fn unsupported(command: &str) -> anyhow::Error {
     anyhow::anyhow!(
         "`klatch {}` is not available through the gateway yet (#2853); with KLATCH_SOCKET set a worker may use \
-         post, dm, ask, answer, question, questions, read, history, wait, claim, release and who",
+         post, dm, ask, answer, question, questions, read, history, wait, claim, release, who and hook",
         crate::domain::shown(command)
     )
 }
@@ -146,6 +146,34 @@ pub fn identity_from_env(path: Option<OsString>) -> Result<Identity> {
 pub fn identity_of(bundle: &Path) -> Result<Identity> {
     let b = crate::keys::Bundle::read(bundle)?;
     Ok(Identity::credential(&b.member, &b.token.to_text()))
+}
+
+/// What the daemon rendered for one hook.
+#[derive(serde::Deserialize)]
+pub struct HookAnswer {
+    pub context: String,
+    pub notice: Option<String>,
+    /// Why the tool call must not run.
+    pub block: Option<String>,
+}
+
+/// Marks a hook the gateway did not serve, so the hook's one failure line names the gateway and not the store.
+#[derive(Debug)]
+pub struct HookUnserved;
+
+impl std::fmt::Display for HookUnserved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the hook was not served by the gateway")
+    }
+}
+
+/// Ask the daemon at `socket` to run one hook for this process's worker.
+pub fn hook(socket: &Path, params: serde_json::Value) -> Result<HookAnswer> {
+    let identity = identity_from_env(std::env::var_os("KLATCH_IDENTITY_FILE"))?;
+    let mut client = Client::connect_socket(socket, &identity)?;
+    let answer = client.request("hook", params);
+    let _ = client.close();
+    Ok(serde_json::from_value(answer?)?)
 }
 
 /// Run `call` as this process's worker, over the daemon socket at `socket`. Standard output and error are the process's.

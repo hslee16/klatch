@@ -1,15 +1,42 @@
 //! A worker's command over the daemon's socket (#2853): which commands the gateway client serves, and an error naming
 //! the rest. Nothing here opens the store, so nothing falls back to it.
 
+use super::agents::HookArgs;
 use super::{ask_refs, claim_target, text_words};
 use crate::Cmd;
-use crate::args::{MessagingCmd, WaitCmd, WorkCmd};
+use crate::args::{AgentsCmd, MessagingCmd, WaitCmd, WorkCmd};
 use anyhow::{Result, bail};
 use klatch::gateway_cli::{Call, unsupported};
 use std::path::Path;
 
 /// Run `cmd` over the daemon socket at `socket`.
 pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
+    if let Cmd::Agents(AgentsCmd::Hook {
+        event,
+        board,
+        no_join,
+        checkpoint,
+        machine_status,
+        stop_warn,
+        passive_claims,
+        pre_edit_warn,
+        pre_edit_claims,
+    }) = cmd
+    {
+        let args = HookArgs {
+            event,
+            board,
+            no_join,
+            checkpoint,
+            machine_status,
+            stop_warn,
+            passive_claims,
+            pre_edit_warn,
+            pre_edit_claims,
+        };
+        return super::hook_over_gateway::run(socket, &args)
+            .map_err(|e| e.context(klatch::gateway_cli::HookUnserved));
+    }
     let call = match cmd {
         Cmd::Messaging(cmd) => messaging(cmd)?,
         Cmd::Work(cmd) => work(cmd)?,
