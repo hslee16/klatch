@@ -106,6 +106,9 @@ mod tests {
     fn claims_lists_each_live_claim_in_one_room_and_in_every_joined_room() {
         let w = World::new("gwcli-claims");
         let (mut alice, mut bob) = (w.member("alice"), w.member("bob"));
+        for room in ["r", "s"] {
+            call(&mut alice, Call::Join { room: room.into() }).unwrap();
+        }
         call(&mut alice, claim("r", "src/a.rs")).unwrap();
         call(&mut alice, claim("s", "src/b.rs")).unwrap();
         let (one, _) = call(&mut bob, claims(Some("r"))).unwrap();
