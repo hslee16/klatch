@@ -28,6 +28,7 @@ case "$1" in
   asks) [ -e "$FAKE_DIR/asks-fail" ] && exit 1; cat "$FAKE_DIR/asks.txt" 2> /dev/null; exit 0 ;;
   could-answer)
     [ -e "$FAKE_DIR/could-fail" ] && { echo "klatch: admin-scope" >&2; exit 1; }
+    [ -e "$FAKE_DIR/busy-$4" ] && { echo no; echo "busy: $4 holds a live claim and is busy"; exit 0; }
     if grep -qx "$3 $4" "$FAKE_DIR/yes.txt" 2> /dev/null; then echo yes; else echo no; echo "clearance: $4 is not cleared for the room"; fi
     exit 0 ;;
 esac
@@ -271,6 +272,94 @@ for how in limit term; do
   pkill -9 -f '/bin/sleep 127.4711' 2> /dev/null
   kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30
 done
+
+# ---- #224 scenarios 2 (a helper busy a long time) and 5 (the asker gone before the answer), with fake helpers (#671) ----
+# These prove the supervisor's own logic only. No model runs, and nothing here says how a real helper behaves.
+passes() { grep -c '^klatch asks ' "$fake/calls.log" | tr -d ' '; }
+more_passes() { # wait until n more whole passes have begun and ended: "nothing was started" then means something
+  local want=$(($(passes) + ${1:-2} + 1)) i=0
+  while [ "$(passes)" -lt "$want" ] && [ "$i" -lt 300 ]; do /bin/sleep 0.2; i=$((i + 1)); done
+  [ "$(passes)" -ge "$want" ]
+}
+gone_from_asks() { grep -v "^#$1 " "$fake/asks.txt" > "$fake/asks.new"; mv "$fake/asks.new" "$fake/asks.txt"; }
+started() { grep -c "^$1 " "$fake/launches.log" | tr -d ' '; } # ask -> how many helpers were started for it
+stays() { newworld; base_env; rm -f "$fake/launch-quick"; } # helpers that stay until their stop file is there
+end_bg() { kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30; }
+
+stays; ask 5 alice; yes_for 5 helper1
+run_bg
+waitfor "$fake/launches.log" '^5 helper1' && s=1 || s=0
+ask 6 bob; yes_for 6 helper1; yes_for 6 helper2
+more_passes 2 && p=1 || p=0
+held="$(started 6)"
+if [ "$s$p" = 11 ] && [ "$held" -eq 0 ] && grep -q 'ask #6: 1 helper(s) running, the most at once' "$fake/out"; then ok "busy helper: a second ask waits while the only helper slot is taken, and it says why"; else bad "busy slot s=$s p=$p held=$held"; fi
+gone_from_asks 5; touch "$fake/stop-helper1"
+waitfor "$fake/launches.log" '^6 ' && r=1 || r=0
+if [ "$r" -eq 1 ] && [ "$(started 6)" -eq 1 ]; then ok "busy helper: once it ends, the waiting ask gets its helper"; else bad "busy slot freed r=$r $(cat "$fake/launches.log")"; fi
+touch "$fake/stop-helper2"; end_bg
+
+stays; ask 5 alice; yes_for 5 helper1
+ASKSUP_MAX_HELPERS=2 run_bg
+waitfor "$fake/launches.log" '^5 helper1' && s=1 || s=0
+ask 6 bob; yes_for 6 helper1; yes_for 6 helper2
+waitfor "$fake/launches.log" '^6 ' && r=1 || r=0
+if [ "$s$r" = 11 ] && grep -q '^6 helper2 ' "$fake/launches.log"; then ok "busy helper: its identity is not started a second time; another ask goes to another identity"; else bad "busy identity s=$s r=$r $(cat "$fake/launches.log")"; fi
+end_bg
+
+stays; ask 5 alice; yes_for 5 helper1
+ASKSUP_HELPER_SECS=5 ASKSUP_CANDIDATES=helper1 ASKSUP_START_USD=2 run_bg
+waitfor "$fake/launches.log" '^5 helper1' && s=1 || s=0
+ask 6 bob; yes_for 6 helper1
+waitfor "$fake/launches.log" '^6 helper1' && r=1 || r=0
+more_passes 2 && p=1 || p=0
+if [ "$s$r$p" = 111 ] && grep -q 'ask #5 passed its time limit' "$fake/out" && [ "$(started 5)" -eq 1 ] && same_num "$(spent_of)" 4; then ok "busy too long: the helper is killed at ASKSUP_HELPER_SECS, the next ask gets the slot, the first is not retried, both starts stay charged"; else bad "busy too long s=$s r=$r p=$p spent=$(spent_of) $(cat "$fake/launches.log")"; fi
+end_bg
+
+stays; ask 5 alice; yes_for 5 helper1; touch "$fake/busy-helper1"
+ASKSUP_CANDIDATES=helper1 run_bg
+more_passes 2 && p=1 || p=0
+n0="$(launches)"; spent0="$(spent_of)"
+rm -f "$fake/busy-helper1"
+waitfor "$fake/launches.log" '^5 helper1' && r=1 || r=0
+if [ "$p$r" = 11 ] && [ "$n0" -eq 0 ] && [ "$spent0" = none ] && grep -q 'helper1 could not answer: busy:' "$fake/out"; then ok "a candidate that is busy in the room is not started, charged or counted as a try; it is started once it is free"; else bad "busy verdict p=$p r=$r n0=$n0 spent0=$spent0"; fi
+end_bg
+
+# The asker is gone. klatch keeps its ask open until an answer or the asker's own `closed #N` (DESIGN 25.4), so a
+# departed asker leaves the ask listed, and the list is all the supervisor reads: it does NOT ask whether the asker is
+# still there. The next cases record that, and that the per-ask and spend bounds still hold.
+newworld; base_env; ask 5 departed 86400; yes_for 5 helper1; yes_for 5 helper2
+ASKSUP_START_USD=2 run_once; run_once
+if [ "$(launches)" -eq 1 ] && same_num "$(spent_of)" 2 && ! grep -qE '^klatch (who|board)' "$fake/calls.log"; then ok "asker gone, ask still open: one helper is started and charged, once (the asker's presence is not checked)"; else bad "asker gone: $(launches) spent=$(spent_of) $(cat "$fake/calls.log")"; fi
+
+stays; ask 5 departed; yes_for 5 helper1; yes_for 5 helper2
+ASKSUP_MAX_PER_ASK=2 run_bg
+waitfor "$fake/launches.log" '^5 helper1' && s=1 || s=0
+touch "$fake/stop-helper1"
+waitfor "$fake/launches.log" '^5 helper2' && r=1 || r=0
+touch "$fake/stop-helper2"
+waitfor "$fake/out" 'helper helper2 for ask #5 ended' && e=1 || e=0
+rm -f "$fake/stop-helper1" "$fake/stop-helper2"
+more_passes 3 && p=1 || p=0
+if [ "$s$r$e$p" = 1111 ] && [ "$(launches)" -eq 2 ]; then ok "asker gone and the ask never answered: starts stop at ASKSUP_MAX_PER_ASK"; else bad "asker gone repeat s=$s r=$r e=$e p=$p launches=$(launches)"; fi
+end_bg
+
+stays; ask 5 alice; yes_for 5 helper1; yes_for 5 helper2
+ASKSUP_MAX_PER_ASK=2 run_bg
+waitfor "$fake/launches.log" '^5 helper1' && s=1 || s=0
+hp="$(pgrep -f "$bin/launch" | sed -n 1p)"
+gone_from_asks 5 # the asker closed it on the way out
+more_passes 2 && p=1 || p=0
+alive=0; [ -n "$hp" ] && kill -0 "$hp" 2> /dev/null && alive=1
+touch "$fake/stop-helper1"
+waitfor "$fake/out" 'helper helper1 for ask #5 ended (0)' && e=1 || e=0
+more_passes 2 && q=1 || q=0
+if [ "$s$p$alive$e$q" = 11111 ] && [ "$(launches)" -eq 1 ]; then ok "asker closes the ask while its helper works: the helper is left to end by itself and no retry is started"; else bad "closed mid-work s=$s p=$p alive=$alive e=$e q=$q launches=$(launches)"; fi
+end_bg
+
+newworld; base_env; ask 5 departed; yes_for 5 helper1; gone_from_asks 5
+run_once
+if [ "$(launches)" -eq 0 ] && ! grep -q could-answer "$fake/calls.log"; then ok "asker closed the ask before the pass: nothing is checked or started"; else bad "closed early: $(launches)"; fi
+base_env
 
 # ---- signals ----
 newworld; rm -f "$fake/launch-quick"; ask 5 alice; yes_for 5 helper1

@@ -1,0 +1,1 @@
+- `test-ask-supervisor.sh` covers a helper busy a long time and an asker gone before the answer (#224 scenarios 2 and 5) with fake helpers and no model calls. It records that the supervisor does not check whether the asker is still there: an open ask of a departed asker still starts a helper, within the per-ask and spend bounds (#671; open question in #2978).
