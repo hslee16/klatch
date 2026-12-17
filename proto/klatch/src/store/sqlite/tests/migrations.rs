@@ -484,7 +484,7 @@ fn an_ask_scope_is_kept_per_room_and_ask_and_a_second_declaration_replaces_the_f
     assert_eq!(scope(a).as_deref(), Some("git:bar"));
     assert_eq!(scope(b), None);
     assert_eq!(
-        s.ask_scopes("q").unwrap(),
+        s.ask_scopes("q", &[c]).unwrap(),
         vec![(c, "bot:grok".to_string())]
     );
 }
@@ -551,17 +551,17 @@ fn ask_refs_keep_their_order_per_room_and_ask_and_a_second_set_replaces_the_firs
     s.set_ask_refs("r", a, &[r("pr", "#1"), r("log", "ci"), r("pr", "#2")])
         .unwrap();
     s.set_ask_refs("q", c, &[r("tool", "grep")]).unwrap();
-    let got = s.ask_refs("r").unwrap();
+    let got = s.ask_refs("r", &[a]).unwrap();
     assert_eq!(got.len(), 1);
     let values: Vec<&str> = got[0].1.iter().map(|x| x.value.as_str()).collect();
     assert_eq!(values, ["#1", "ci", "#2"]);
     assert_eq!(got[0].1[1], r("log", "ci"));
     s.set_ask_refs("r", a, &[r("doc", "d")]).unwrap();
-    assert_eq!(s.ask_refs("r").unwrap()[0].1.len(), 1);
-    assert_eq!(s.ask_refs("q").unwrap()[0].1[0].value, "grep");
+    assert_eq!(s.ask_refs("r", &[a]).unwrap()[0].1.len(), 1);
+    assert_eq!(s.ask_refs("q", &[c]).unwrap()[0].1[0].value, "grep");
     // an empty set clears the ask's refs
     s.set_ask_refs("r", a, &[]).unwrap();
-    assert!(s.ask_refs("r").unwrap().is_empty());
+    assert!(s.ask_refs("r", &[a]).unwrap().is_empty());
 }
 
 /// Bob claims `old.rs` for 600 seconds at time `at`.

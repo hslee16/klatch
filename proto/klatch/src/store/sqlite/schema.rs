@@ -69,6 +69,24 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE TABLE delivery_attempts(room TEXT NOT NULL, seq INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, outcome TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,seq,recipient,attempt));
  CREATE TABLE store_generation(id INTEGER PRIMARY KEY CHECK(id=1), gen INTEGER NOT NULL);";
 
+/// The messages the delivery retry run tracks (#2769): direct messages, questions and mentions. The candidates
+/// statement and the partial index on them must say this the same way, or SQLite reads every message of the window
+/// instead (#2973). It names only columns every schema version has had; the statement drops archived rows itself.
+macro_rules! tracked_message {
+    () => {
+        "(room LIKE 'dm.%' ESCAPE '\\' OR substr(body,1,9)='question:' OR instr(body,'@')>0)"
+    };
+}
+pub(super) use tracked_message;
+
+/// The indexes of the delivery retry run (#2973), kept outside the schema version like `WORD_INDEX_SQL`: the newest
+/// tracked messages, and the age of the attempt rows that pruning looks for.
+pub(super) const DELIVERY_INDEX_SQL: &str = concat!(
+    "CREATE INDEX IF NOT EXISTS messages_tracked_ts ON messages(ts, seq) WHERE ",
+    tracked_message!(),
+    "; CREATE INDEX IF NOT EXISTS delivery_attempts_ts ON delivery_attempts(ts)"
+);
+
 /// The index that lets `words` find a room's protocol messages without reading its chatter (#2973): the leading
 /// `WORD_HEAD` characters of each body. It is not a migration step and the schema version does not count it, so a
 /// klatch that does not know it still opens the store, and SQLite keeps it up to date on that klatch's writes.
