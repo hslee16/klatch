@@ -205,9 +205,9 @@ impl SqliteStore {
         .map_err(be)
     }
 
-    /// The member, expiry and cap of every credential not revoked (#2864), for `klatch doctor`: a read-only connection;
+    /// The member, issue time, expiry and cap of every credential not revoked (#2864, #2947), for `klatch doctor`: a read-only connection;
     /// the token hash is never read. A store with no credentials table has none.
-    pub fn read_credential_ends(path: &Path, key: &Key) -> Result<Vec<(String, i64, i64)>> {
+    pub fn read_credential_ends(path: &Path, key: &Key) -> Result<Vec<(String, i64, i64, i64)>> {
         let conn = Self::open_probe(path)?;
         conn.busy_timeout(Duration::from_millis(1000)).map_err(be)?;
         Self::unlock(&conn, key)?;
@@ -222,10 +222,12 @@ impl SqliteStore {
             return Ok(Vec::new());
         }
         let mut stmt = conn
-            .prepare("SELECT member,expires,cap FROM credentials WHERE revoked=0 ORDER BY member")
+            .prepare(
+                "SELECT member,issued,expires,cap FROM credentials WHERE revoked=0 ORDER BY member",
+            )
             .map_err(be)?;
         let rows = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .map_err(be)?;
         rows.collect::<std::result::Result<Vec<_>, _>>().map_err(be)
     }

@@ -64,7 +64,18 @@ class ReceiverRecordsTheEnd(ExpiryBase):
         self.wait_for(lambda: os.path.exists(self.state_path()), "the credential state")
         self.assertEqual(self.state()["ends"], 1900000000)
         self.assertEqual(os.stat(self.state_path()).st_mode & 0o777, 0o600)
-        self.assertEqual(self.asked(), ["credential-end IDENT=%s" % self.ident])
+        self.assertEqual(self.asked(), ["credential-end --warn-from IDENT=%s" % self.ident])
+
+    def test_the_warning_start_is_recorded_when_klatch_gives_one(self):
+        self.start_with("echo 1900000000 1899000000")
+        self.wait_for(lambda: os.path.exists(self.state_path()), "the credential state")
+        self.assertEqual((self.state()["ends"], self.state()["warn_from"]), (1900000000, 1899000000))
+
+    def test_a_klatch_without_the_option_is_asked_the_plain_way(self):
+        self.start_with('[ "$2" = --warn-from ] && exit 2\necho 1900000000')
+        self.wait_for(lambda: os.path.exists(self.state_path()), "the credential state")
+        self.assertEqual(self.state()["ends"], 1900000000)
+        self.assertNotIn("warn_from", self.state())
 
     def test_no_live_credential_is_recorded_as_such(self):
         self.start_with("echo none")
@@ -136,6 +147,21 @@ class StatusShowsTheEnd(ExpiryBase):
         self.assertIn("gh-watch credential: ended", self.credential_lines(self.status())[0])
         self.seed({"ends": None, "read": time.time()})
         self.assertIn("gh-watch credential: none live", self.credential_lines(self.status())[0])
+
+    def test_the_recorded_warning_start_decides_the_advice(self):
+        now = time.time()
+        self.seed({"ends": now + 5 * 3600, "warn_from": now + 3 * 3600, "read": now})
+        self.assertNotIn("issue a new bundle", self.credential_lines(self.status())[0])
+        self.seed({"ends": now + 3 * 86400, "warn_from": now - 1, "read": now})
+        self.assertIn("issue a new bundle", self.credential_lines(self.status())[0])
+
+    def test_an_odd_warning_start_falls_back_to_a_day_and_an_ended_one_is_always_advised(self):
+        now = time.time()
+        for odd in (None, "soon", True, 1e999, now + 10 * 86400):
+            self.seed({"ends": now + 5 * 3600, "warn_from": odd, "read": now})
+            self.assertIn("issue a new bundle", self.credential_lines(self.status())[0], odd)
+        self.seed({"ends": now - 10, "warn_from": now + 86400, "read": now})
+        self.assertIn("ended, issue a new bundle", self.credential_lines(self.status())[0])
 
 
 if __name__ == "__main__":

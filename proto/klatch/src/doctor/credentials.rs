@@ -5,10 +5,10 @@ use klatch::domain::bundle_form::BundleForm;
 use klatch::sync::within;
 use std::path::Path;
 
-/// A credential with under a day of hard life left (#2864): the doctor warns before it ends, because a service whose
+/// A credential in the last tenth of its own life, or ended (#2864, #2947): the doctor warns, because a service whose
 /// credential has ended fails every call and nothing else says so. Also says when live credentials mix keyed and keyless
 /// bundles (#2853). Reads the credentials read-only with the key the other checks use; names members and times, never a
-/// token or its hash. Says nothing when there is no readable store or no credential that has not ended.
+/// token or its hash. Says nothing when there is no readable store or every credential is past its hard end.
 pub(super) fn check_credentials(r: &mut Report, home: Option<&Path>) {
     let Some(db) = super::store::store_path(home).filter(|d| d.exists()) else {
         return;
@@ -82,38 +82,101 @@ pub(super) fn report_credential_forms(r: &mut Report, live: Vec<(String, Option<
     );
 }
 
-/// The lines for the (member, expiry, cap) of credentials not revoked, at `now`: one warning naming each that ends
-/// within 24 hours, else one ok line while any still stands; nothing when all have ended.
-pub(super) fn report_credential_expiry(r: &mut Report, ends: Vec<(String, i64, i64)>, now: i64) {
-    use klatch::domain::time_left::{WARN_BELOW_SECS, hard_end, time_left};
-    let live: Vec<(String, i64)> = ends
-        .into_iter()
-        .map(|(m, expires, cap)| (m, hard_end(expires, cap) - now))
-        .filter(|(_, left)| *left > 0)
-        .collect();
-    if live.is_empty() {
-        return;
+/// The lines for the (member, issue time, expiry, cap) of credentials not revoked, at `now`: one warning naming each
+/// that is in the last tenth of its life or has ended idle, else one ok line while any still stands; nothing when all
+/// are past their hard end.
+pub(super) fn report_credential_expiry(
+    r: &mut Report,
+    ends: Vec<(String, i64, i64, i64)>,
+    now: i64,
+) {
+    use klatch::domain::time_left::{hard_end, time_left, warn_from};
+    let mut live = 0;
+    let mut near = Vec::new();
+    for (member, issued, expires, cap) in ends {
+        let end = hard_end(expires, cap);
+        if end <= now {
+            continue;
+        }
+        let member = klatch::domain::shown(&member);
+        if expires <= now {
+            // idle for its whole timeout: it is never renewed again, however much of the cap is left
+            near.push(format!("{member} has ended"));
+            continue;
+        }
+        live += 1;
+        if now >= warn_from(issued, end, now) {
+            near.push(format!("{member} ends in {}", time_left(end - now)));
+        }
     }
-    let near: Vec<String> = live
-        .iter()
-        .filter(|(_, left)| *left < WARN_BELOW_SECS)
-        .map(|(m, left)| format!("{} ends in {}", klatch::domain::shown(m), time_left(*left)))
-        .collect();
-    if near.is_empty() {
-        r.add(
-            Status::Ok,
-            format!(
-                "credentials: {} live, none ends within 24 hours",
-                live.len()
-            ),
-            None,
-        );
-    } else {
+    if !near.is_empty() {
         r.add(
             Status::Warn,
-            format!("credentials ending within 24 hours: {}", near.join("; ")),
-            Some("a member whose credential ends fails every call without a word; see `klatch worker list`, then issue a new bundle before it ends (`klatch worker issue`, DOGFOOD.md section 10.5 for the status room)"),
+            format!("credentials ending or ended: {}", near.join("; ")),
+            Some("a member whose credential ends fails every call without a word; see `klatch worker list`, then issue a new bundle (`klatch worker issue`, DOGFOOD.md section 10.5 for the status room), or `klatch worker revoke NAME` for one no longer used"),
         );
+    } else if live > 0 {
+        r.add(
+            Status::Ok,
+            format!("credentials: {live} live, none in the last tenth of its life"),
+            None,
+        );
+    }
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::*;
+
+    const NOW: i64 = 1_000_000;
+    const DAY: i64 = 86_400;
+
+    fn lines(ends: &[(&str, i64, i64, i64)]) -> Vec<(Status, String)> {
+        let mut r = Report { lines: Vec::new() };
+        let ends = ends
+            .iter()
+            .map(|(m, i, e, c)| (m.to_string(), *i, *e, *c))
+            .collect();
+        report_credential_expiry(&mut r, ends, NOW);
+        r.lines.into_iter().map(|l| (l.0, l.1)).collect()
+    }
+
+    #[test]
+    fn a_default_credential_is_not_warned_about_until_its_last_tenth() {
+        let fresh = lines(&[("a", NOW - 1, NOW + 3599, NOW - 1 + DAY)]);
+        assert!(matches!(fresh[0].0, Status::Ok), "{}", fresh[0].1);
+        let before = lines(&[("a", NOW + 8641 - DAY, NOW + 3000, NOW + 8641)]);
+        assert!(matches!(before[0].0, Status::Ok), "{}", before[0].1);
+        let at = lines(&[("a", NOW + 8640 - DAY, NOW + 3000, NOW + 8640)]);
+        assert!(matches!(at[0].0, Status::Warn), "{}", at[0].1);
+        assert!(at[0].1.contains("a ends in 2h 24m"), "{}", at[0].1);
+    }
+
+    #[test]
+    fn a_long_credential_is_warned_about_days_ahead() {
+        let l = lines(&[("a", NOW - 28 * DAY, NOW + 3000, NOW + 2 * DAY)]);
+        assert!(matches!(l[0].0, Status::Warn), "{}", l[0].1);
+        assert!(l[0].1.contains("a ends in 2d 0h"), "{}", l[0].1);
+    }
+
+    #[test]
+    fn an_unrecorded_issue_time_still_warns_a_day_ahead() {
+        let l = lines(&[("a", 0, NOW + 3600, 0), ("b", 0, NOW + 2 * DAY, 0)]);
+        assert!(matches!(l[0].0, Status::Warn), "{}", l[0].1);
+        assert!(l[0].1.contains("a ends in 1h 0m"), "{}", l[0].1);
+        assert!(!l[0].1.contains("b "), "{}", l[0].1);
+    }
+
+    #[test]
+    fn an_idle_lapsed_credential_is_named_as_ended_however_early_in_its_life() {
+        let l = lines(&[("a", NOW - 7200, NOW - 3600, NOW - 7200 + DAY)]);
+        assert!(matches!(l[0].0, Status::Warn), "{}", l[0].1);
+        assert!(l[0].1.contains("a has ended"), "{}", l[0].1);
+    }
+
+    #[test]
+    fn past_the_hard_end_nothing_is_said() {
+        assert!(lines(&[("a", NOW - DAY, NOW - 1, NOW)]).is_empty());
     }
 }
 

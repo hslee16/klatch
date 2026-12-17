@@ -12,10 +12,6 @@ fn issue(h: &Home, member: &str, keyless: bool) -> String {
         member,
         "--clearance",
         "internal",
-        // Under 24 hours of life, so the expiry warning, which names the members, is in every report (#2943). With
-        // the default life it appears only once a second has passed since issue.
-        "--max-life",
-        "3600",
         "--out",
         bundle.to_str().unwrap(),
     ];
@@ -46,7 +42,10 @@ fn doctor_warns_of_a_mix_of_keyed_and_keyless_credentials_and_prints_no_secret()
     let keyed = issue(&h, "w-keyed", false);
     let keyless = issue(&h, "w-keyless", true);
     let t = doctor(&h);
-    assert!(t.contains("credentials ending within 24 hours:"), "{t}");
+    assert!(
+        t.contains("none in the last tenth of its life"),
+        "a fresh default credential was warned about: {t}"
+    );
     let l = form_lines(&t);
     assert_eq!(l.len(), 1, "{t}");
     assert!(l[0].starts_with("warn"), "{t}");

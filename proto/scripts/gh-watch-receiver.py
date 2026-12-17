@@ -183,14 +183,20 @@ class Sink:
     def read_credential_end(self):
         """Ask when the bundle's own credential ends (#2864) and record it for `gh-watch status`, which never opens the
         store. A failed or odd answer (an older klatch, a keyless bundle) keeps what was last read."""
-        answer = []
-        if self.klatch(["credential-end"], answer=answer)[0] != 0:
+        for args in (["credential-end", "--warn-from"], ["credential-end"]):  # the second is for an older klatch
+            answer = []
+            if self.klatch(args, answer=answer)[0] == 0:
+                break
+        else:
             return
-        word = answer[0].strip()
-        if word != "none" and not re.fullmatch(r"[0-9]{1,12}", word):
+        found = re.fullmatch(r"none|([0-9]{1,12})(?: (-?[0-9]{1,12}))?", answer[0].strip())
+        if not found:
             return
-        save_json(os.path.join(self.out_dir, CREDENTIAL_STATE_FILE),
-                  {"ends": None if word == "none" else int(word), "read": time.time()})
+        ends, warn_from = found.groups()
+        state = {"ends": None if ends is None else int(ends), "read": time.time()}
+        if warn_from is not None:
+            state["warn_from"] = int(warn_from)
+        save_json(os.path.join(self.out_dir, CREDENTIAL_STATE_FILE), state)
 
     def _identity_problem(self, problem):
         """One ALERT per distinct refusal (fixed text, no path), nothing posted."""

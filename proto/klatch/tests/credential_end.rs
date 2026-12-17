@@ -77,6 +77,26 @@ fn a_revoked_credential_reads_as_none() {
 }
 
 #[test]
+fn the_warning_start_is_the_last_tenth_of_the_life_and_the_plain_answer_is_unchanged() {
+    let h = Home::new();
+    h.set_passphrase();
+    let clock = h.0.join("clock");
+    set_clock(&clock, START);
+    let mine = issue(&h, &clock, "svc-1", "3600", "90000");
+    let o = h.worker_with_env(
+        &mine,
+        &["credential-end", "--warn-from"],
+        &[("KLATCH_NOW_FILE", &clock)],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        format!("{} {}\n", START + 90_000, START + 81_000)
+    );
+    assert_eq!(end(&h, &clock, &mine), format!("{}\n", START + 90_000));
+}
+
+#[test]
 fn without_a_bundle_there_is_nothing_to_read() {
     let h = Home::new();
     h.set_passphrase();
