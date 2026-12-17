@@ -418,3 +418,13 @@ fn consent_runs_its_step_under_the_lock_before_the_conversion() {
     ensure_encrypted_consenting(&path, &insecure_test_key(), Some(&step)).unwrap();
     assert!(seen.get() && !is_plaintext(&path));
 }
+
+#[test]
+fn a_conversion_that_gives_up_on_another_connection_says_busy() {
+    let dir = scratch("busy");
+    let path = plaintext_db(&dir);
+    let other = Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let said = ensure_encrypted(&path, &insecure_test_key());
+    assert!(matches!(said, Err(Error::Busy(_))), "{said:?}");
+}

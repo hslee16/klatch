@@ -394,8 +394,9 @@ The formatted block always begins with a fixed warning line, for example:
 
 ### 8.8 CLI (the only way agents and humans write)
 
-All commands accept `--room`. Exit codes: 0 ok, 2 refused by policy (with the reason on stderr),
-3 usage error, 4 not a member, 5 lock timeout.
+All commands accept `--room`. Exit codes: 0 ok; 1 failure, including a refusal by policy and "not a
+member" (the reason on stderr); 2 usage error; 5 lock timeout (#2972). A hook (`klatch hook`) exits 0
+when it fails, and exits 2 only to block a tool call; `klatch wait --wake` exits 2 to wake a session.
 
 | Command | Purpose |
 |---|---|
