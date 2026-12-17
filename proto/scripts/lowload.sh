@@ -28,8 +28,9 @@
 #   KLATCH_LOAD_SOURCE        a file holding a number, read instead of the real load average (tests)
 #   KLATCH_HEAVY_LOCK_DIR     the lock directory (default /tmp/klatch-heavy-<uid>.lock.d, the same for every worktree and shell)
 #
-# The lock is a directory made with mkdir, which is atomic (macOS has no flock). It holds `pid` (the holder) and `info` (who and
-# since when). A holder that is gone (kill -0 fails) leaves a stale lock, which the next runner takes over. A child of the holder,
+# The lock is a directory (macOS has no flock) holding `pid` (the holder) and `info` (who and since when). The holder is the shell
+# that creates `pid` with noclobber (O_EXCL). mkdir's exit status is not enough: uutils mkdir 0.10 (Ubuntu 26.04) also succeeds
+# when another process creates the directory while it runs (#3017). A holder that is gone (kill -0 fails) leaves a stale lock, which the next runner takes over. A child of the holder,
 # such as a gate started by test-scripts.sh, sees KLATCH_HEAVY_LOCK_HOLDER and passes through instead of waiting on its parent.
 
 # "The load is already low" (#2683): the 1-minute load average, sampled the way the load guard samples it (lowload_loadavg, so
@@ -142,8 +143,8 @@ lowload_lock_acquire() {
     return 0
   fi
   while :; do
-    if mkdir "$d" 2> /dev/null; then
-      printf '%s\n' "$$" > "$d/pid"
+    # the noclobber write is the claim: only one shell can create pid, whatever mkdir said (#3017)
+    if mkdir "$d" 2> /dev/null && (set -C; printf '%s\n' "$$" > "$d/pid") 2> /dev/null; then
       printf 'pid=%s since=%s epoch=%s cwd=%s label=%s\n' "$$" "$(date +%H:%M:%S)" "$(date +%s)" "$PWD" "$label" > "$d/info"
       LOWLOAD_LOCK_TAKEN="$$"
       KLATCH_HEAVY_LOCK_HOLDER="$$"

@@ -65,6 +65,20 @@ out="$(KLATCH_HEAVY_WAIT_SECS=1 "$slot" echo ran 2>&1)"; rc=$?
 if [ "$rc" -eq 1 ] && ! grep -qx ran <<< "$out"; then ok "a slot does not run while a gate holds the heavy-run lock"; else bad "ran over a gate: rc=$rc $out"; fi
 echo release > "$work/go"; wait "$holder"
 
+# part 4b: a mkdir(1) that also succeeds when the directory exists does not give a second holder (#3017). uutils mkdir 0.10
+# (Ubuntu 26.04) does that when another process creates the directory between its existence check and its own mkdir; the shim
+# does it every time, so the test does not depend on the timing or the platform.
+mkdir "$work/shim"
+printf '#!/bin/sh\nexec /bin/mkdir -p "$@"\n' > "$work/shim/mkdir"
+chmod +x "$work/shim/mkdir"
+bash -c 'source "$1"; lowload_lock_trap; lowload_lock_acquire gate; echo up > "$2"; read -r _ < "$3"' _ "$lib" "$work/ready" "$work/go" &
+holder=$!
+read -r _ < "$work/ready"
+out="$(PATH="$work/shim:$PATH" KLATCH_HEAVY_WAIT_SECS=1 "$slot" echo ran 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ] && ! grep -qx ran <<< "$out"; then ok "a mkdir that succeeds on a held lock gives no second holder"; else bad "two holders with a permissive mkdir: rc=$rc $out"; fi
+if [ "$(cat "$KLATCH_HEAVY_LOCK_DIR/pid" 2> /dev/null)" = "$holder" ]; then ok "the holder's pid is not overwritten"; else bad "the holder's pid was overwritten"; fi
+echo release > "$work/go"; wait "$holder"
+
 # part 5: a killed slot frees the lock, and nothing is left running
 "$slot" sh -c 'kill -9 $PPID' > /dev/null 2>&1
 got="$(KLATCH_HEAVY_WAIT_SECS=5 "$slot" echo after 2> /dev/null)"
