@@ -73,12 +73,6 @@ impl SqliteStore {
                 "UPDATE claims SET expires=?4 WHERE room=?1 AND owner=?2 AND path=?3",
                 params![room, me, path, expires],
             )?;
-            // What others were shown moves with the claim: a heartbeat is not news, and a digest reports a claim
-            // whose expiry differs from the one a member saw.
-            self.exec(
-                "UPDATE claims_seen SET expires=?4 WHERE room=?1 AND owner=?2 AND path=?3 AND expires<?4",
-                params![room, me, path, expires],
-            )?;
         }
         Ok(())
     }

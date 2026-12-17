@@ -684,7 +684,7 @@ fn a_version_42_database_gains_the_machine_status_counts_and_keeps_its_data() {
         |s| joined_and_posted(s, "working: x"),
         "DROP TABLE machine_status_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 55);
+    assert_eq!(SCHEMA_VERSION, 56);
     let columns: String = s
         .conn
         .query_row(
@@ -714,7 +714,7 @@ fn a_version_43_database_gains_the_ask_routing_tables_and_keeps_its_data() {
         |s| joined_and_posted(s, "seeking: x"),
         "DROP TABLE ask_routes; DROP TABLE ask_route_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 55);
+    assert_eq!(SCHEMA_VERSION, 56);
     assert_tables(&s, &["ask_routes", "ask_route_events"]);
     assert!(s.ask_routes("r").unwrap().is_empty(), "starts empty");
     assert!(s.route_ask("r", 1, &[], 3).unwrap());
@@ -733,7 +733,7 @@ fn a_version_44_database_gains_the_claim_lapses_table_empty_and_keeps_its_data()
         seed,
         "DROP TABLE claim_lapses;",
     );
-    assert_eq!(SCHEMA_VERSION, 55);
+    assert_eq!(SCHEMA_VERSION, 56);
     assert_eq!(
         count(&s, "SELECT COUNT(*) FROM claim_lapses"),
         0,
@@ -761,7 +761,7 @@ fn a_version_47_database_gains_done_ts_empty_and_starts_recording_a_done() {
         seed,
         "ALTER TABLE members DROP COLUMN done_ts;",
     );
-    assert_eq!(SCHEMA_VERSION, 55);
+    assert_eq!(SCHEMA_VERSION, 56);
     let bob = s
         .members("r")
         .unwrap()
@@ -787,7 +787,7 @@ fn a_version_48_database_gains_the_note_fingerprints_empty_and_starts_rememberin
         |s| s.join("r", "bob", 1).unwrap(),
         "ALTER TABLE members DROP COLUMN notes_fp; ALTER TABLE members DROP COLUMN refused_fp;",
     );
-    assert_eq!(SCHEMA_VERSION, 55);
+    assert_eq!(SCHEMA_VERSION, 56);
     let seat = Seat::new("r", "bob");
     assert!(s.note_due(seat, NoteKind::Asks, 7, false).unwrap(), "first");
     assert!(!s.note_due(seat, NoteKind::Asks, 7, false).unwrap(), "same");
@@ -819,7 +819,7 @@ fn a_version_49_database_keeps_its_release_notes_which_read_as_unattributed() {
         },
         "ALTER TABLE claim_notes DROP COLUMN attribution;",
     );
-    assert_eq!(SCHEMA_VERSION, 55);
+    assert_eq!(SCHEMA_VERSION, 56);
     let old = s.last_release("r", "pr:7").unwrap().unwrap();
     assert_eq!(
         (old.owner.as_str(), old.note.as_str(), old.ts),
@@ -848,7 +848,7 @@ fn a_version_50_database_gains_the_refusals_member_index_and_keeps_its_refusals(
         },
         "DROP INDEX refusals_member_ts;",
     );
-    assert_eq!(SCHEMA_VERSION, 55);
+    assert_eq!(SCHEMA_VERSION, 56);
     assert_eq!(objects_named(&s, "index", "refusals_member_ts"), 1);
     assert_eq!(s.refusal_rules_since("bob", 0).unwrap(), vec!["scrub"]);
 }
@@ -935,4 +935,33 @@ fn migrate_v54_adds_the_seats_forward_column_at_minus_one_and_keeps_every_seat()
     assert_eq!((holder.as_str(), forward), ("s1", -1));
     // a second migration of the same store changes nothing
     super::super::schema::migrate_v54(&s.conn).unwrap();
+}
+
+#[test]
+fn migrate_v55_records_which_claim_was_shown_and_announces_nothing_again() {
+    let (s, _db) = migrated_from(
+        "migrate-v55-shown-claim",
+        55,
+        |s| {
+            s.write(
+                "INSERT INTO claims(room,path,owner,member,reason,expires) VALUES('r','a','alice','alice','',9999),('r','b','alice','alice','',9999)",
+                [],
+            )
+            .unwrap();
+            // bob was shown `a` as it is, and `b` as it was before it was made again
+            s.write(
+                "INSERT INTO claims_seen(room,member,owner,path,expires) VALUES('r','bob','alice','a',9999),('r','bob','alice','b',50)",
+                [],
+            )
+            .unwrap();
+        },
+        "ALTER TABLE claims_seen DROP COLUMN claim;",
+    );
+    assert_eq!(
+        changes(&s, "r", "bob", 1),
+        (vec![pair("alice", "b")], vec![])
+    );
+    // a second migration of the same store changes nothing
+    super::super::schema::migrate_v55(&s.conn).unwrap();
+    assert_eq!(changes(&s, "r", "bob", 2), (vec![], vec![]));
 }

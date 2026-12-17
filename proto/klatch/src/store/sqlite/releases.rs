@@ -33,6 +33,9 @@ impl<'a> Ended<'a> {
     }
 }
 
+/// The row id of each live claim of one room, by owner and path.
+type ClaimIds = std::collections::HashMap<(String, String), i64>;
+
 impl SqliteStore {
     pub(super) fn do_release_anchored(
         &self,
@@ -263,25 +266,29 @@ impl SqliteStore {
     ) -> Result<ClaimChanges> {
         // Most digests find nothing changed; that is decided on a read snapshot, with no writer lock (#128).
         let unchanged = self.snapshot(|| {
-            let (_, added, released) = self.claim_diff(room, member, now)?;
+            let (added, released, _) = self.claim_diff(room, member, now)?;
             Ok(added.is_empty() && released.is_empty())
         })?;
         if unchanged {
             return Ok(ClaimChanges::default());
         }
         self.immediate(|| {
-            let (current, added, released) = self.claim_diff(room, member, now)?;
+            let (added, released, ids) = self.claim_diff(room, member, now)?;
             if added.is_empty() && released.is_empty() {
                 return Ok(ClaimChanges::default());
             }
-            self.exec(
-                "DELETE FROM claims_seen WHERE room=?1 AND member=?2",
-                params![room, member],
-            )?;
-            for c in &current {
+            // only what changed is written (#2973): the rest of what the member was shown is already so
+            for r in &released {
                 self.exec(
-                    "INSERT INTO claims_seen(room,member,owner,path,expires) VALUES(?1,?2,?3,?4,?5)",
-                    params![room, member, c.owner, c.path, c.expires],
+                    "DELETE FROM claims_seen WHERE room=?1 AND member=?2 AND owner=?3 AND path=?4",
+                    params![room, member, r.owner, r.path],
+                )?;
+            }
+            for c in &added {
+                self.exec(
+                    "INSERT INTO claims_seen(room,member,owner,path,expires,claim) VALUES(?1,?2,?3,?4,?5,?6)
+                     ON CONFLICT(room,member,owner,path) DO UPDATE SET expires=excluded.expires, claim=excluded.claim",
+                    params![room, member, c.owner, c.path, c.expires, ids.get(&(c.owner.clone(), c.path.clone()))],
                 )?;
             }
             Ok(ClaimChanges { added, released })
@@ -295,7 +302,7 @@ impl SqliteStore {
         room: &str,
         member: &str,
         now: i64,
-    ) -> Result<(Vec<Claim>, Vec<Claim>, Vec<ReleasedClaim>)> {
+    ) -> Result<(Vec<Claim>, Vec<ReleasedClaim>, ClaimIds)> {
         {
             let current: Vec<Claim> = self
                 .claims(room, now)?
@@ -306,7 +313,7 @@ impl SqliteStore {
                 .collect();
             let mut st = self
                 .conn
-                .prepare("SELECT owner,path,expires FROM claims_seen WHERE room=?1 AND member=?2")
+                .prepare("SELECT owner,path,claim FROM claims_seen WHERE room=?1 AND member=?2")
                 .map_err(be)?;
             let seen: Vec<(String, String, i64)> = st
                 .query_map(params![room, member], |r| {
@@ -315,19 +322,37 @@ impl SqliteStore {
                 .map_err(be)?
                 .collect::<std::result::Result<_, _>>()
                 .map_err(be)?;
+            // which claim each live one is: taking a claim again makes a new row, while a heartbeat, a park or an
+            // extension moves the expiry of the same row and is not news (#2382, #2973)
+            let ids: ClaimIds = self
+                .rows(
+                    "SELECT owner,path,id FROM claims WHERE room=?1",
+                    params![room],
+                    |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)),
+                )?
+                .into_iter()
+                .collect();
+            // looked up, not searched: a busy room has hundreds of each, and this runs in every hook
+            let shown: std::collections::HashMap<(&str, &str), i64> = seen
+                .iter()
+                .map(|(o, p, e)| ((o.as_str(), p.as_str()), *e))
+                .collect();
+            let held: std::collections::HashSet<(&str, &str)> = current
+                .iter()
+                .map(|c| (c.owner.as_str(), c.path.as_str()))
+                .collect();
             let added: Vec<Claim> = current
                 .iter()
                 .filter(|c| {
-                    !seen
-                        .iter()
-                        .any(|(o, p, e)| *o == c.owner && *p == c.path && *e == c.expires)
+                    shown.get(&(c.owner.as_str(), c.path.as_str()))
+                        != ids.get(&(c.owner.clone(), c.path.clone()))
                 })
                 .cloned()
                 .collect();
             let mut released = Vec::new();
             for (o, p, _) in seen
                 .iter()
-                .filter(|(o, p, _)| !current.iter().any(|c| c.owner == *o && c.path == *p))
+                .filter(|(o, p, _)| !held.contains(&(o.as_str(), p.as_str())))
             {
                 released.push(ReleasedClaim {
                     owner: o.clone(),
@@ -335,7 +360,7 @@ impl SqliteStore {
                     note: self.note_of(room, o, p)?,
                 });
             }
-            Ok((current, added, released))
+            Ok((added, released, ids))
         }
     }
 }

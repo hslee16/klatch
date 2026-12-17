@@ -1,0 +1,1 @@
+- Hooks write far less to a busy store (#2973): a claim heartbeat no longer updates one row for every member who was shown the claim, and a claim digest writes only what changed instead of rewriting everything the member had been shown. The store schema moves to version 56 (`claims_seen.claim`); an older klatch refuses a migrated store, so upgrade all of them together.
