@@ -213,6 +213,32 @@ fn left(c: &klatch::gateway::CredentialInfo, now: i64, end: i64) -> String {
     time_left(end - now)
 }
 
+/// `klatch credential-end` (#2864): when the bundle's own credential ends, with no passphrase. The bundle holds the
+/// store key, so this tells its holder nothing it could not read; the token hash is never read. The hard end, or the
+/// idle expiry once that has passed; `none` for a revoked or removed credential.
+pub fn run_credential_end() -> Result<()> {
+    let Some(path) = std::env::var_os("KLATCH_IDENTITY_FILE") else {
+        bail!("set KLATCH_IDENTITY_FILE to the key bundle whose credential you ask about");
+    };
+    let member = klatch::keys::Bundle::read(std::path::Path::new(&path))?.member;
+    let db = db_path()?;
+    let key = custody::current_key(&db)?
+        .ok_or_else(|| anyhow::anyhow!("this key bundle cannot open the store"))?;
+    let now = now();
+    let end = SqliteStore::read_credential_ends(&db, &key)?
+        .into_iter()
+        .find(|(m, _, _)| *m == member)
+        .map(|(_, expires, cap)| {
+            if expires <= now {
+                expires
+            } else {
+                hard_end(expires, cap)
+            }
+        });
+    println!("{}", end.map_or("none".to_string(), |e| e.to_string()));
+    Ok(())
+}
+
 pub fn run(cmd: WorkerCmd) -> Result<()> {
     let db = db_path()?;
     // the passphrase first (#1233): nothing below is reachable without the proof

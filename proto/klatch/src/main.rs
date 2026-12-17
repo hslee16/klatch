@@ -344,6 +344,10 @@ enum Cmd {
     /// Check this installation: the binary, the store and its key, the hooks, the session (read only; creates no store, key or settings)
     #[command(display_order = 37)]
     Doctor,
+    /// When the credential in the key bundle of `KLATCH_IDENTITY_FILE` ends, in Unix seconds, or `none` (#2864; for
+    /// the gh-watch receiver; read only, renews nothing)
+    #[command(hide = true)]
+    CredentialEnd,
     /// Seats: a durable name that a session holds (a typed `KLATCH_NAME` is one from its next start; `KLATCH_SEAT=ephemeral` opts out). A seat is coordination, not security: only the hook path consults it, so a CLI or socket write under a typed name is not fenced (#2771)
     #[command(display_order = 39)]
     Seat {
@@ -700,6 +704,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             }
         },
         Cmd::Doctor => run_doctor(),
+        Cmd::CredentialEnd => worker::run_credential_end(),
         Cmd::EnsureReceivers {
             cmd:
                 EnsureCmd::Run {

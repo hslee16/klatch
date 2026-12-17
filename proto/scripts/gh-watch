@@ -7,6 +7,7 @@
 #                                       last line gh-watch: ok (exit 0), receiver down (3), forwarder down (4) or
 #                                       forwarder down: stale webhook (5; run clean-hooks, #1350) or posts failing (6: events
 #                                       arrived but no post to the room worked for 30 min; from the receiver's post-state.json, #1337)
+#                                       a verified receiver also gives "gh-watch credential: ends in ..." (#2864)
 #   gh-watch clean-hooks                READ-ONLY `gh api repos/OWNER/REPO/hooks`, run only when you ask: lists a stale
 #                                       development webhook and PRINTS the delete command; it deletes nothing (#1350). When that
 #                                       listing shows none left it removes the forwarder.stale marker (#2707)
@@ -30,7 +31,7 @@ receiver="$here/gh-watch-receiver.py"
 repo_slug="hslee16/klatch"
 events="pull_request,check_run,workflow_run,push,issues,issue_comment"
 
-usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "gh-watch: $*" >&2; exit 2; }
 
 default_out="${GH_WATCH_DIR:-${XDG_STATE_HOME:-${HOME:?}/.local/state}/klatch-gh-watch}"
@@ -353,6 +354,41 @@ if fails > 0 and since is not None and now - since >= window and first is not No
 ' "$out_dir/post-state.json" "${GH_WATCH_POST_WINDOW:-1800}"
 }
 
+# When the room credential ends (#2864), from the receiver's credential-state.json (never the store or klatch). No file or
+# a damaged one prints nothing. It never changes the exit code. Under 24 hours it says what to do.
+credential_line() {
+  python3 -I -c '
+import json, math, sys, time
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        st = json.load(f)
+    ends, read = st["ends"], st["read"]
+    for v in (read,) if ends is None else (ends, read):
+        if type(v) not in (int, float) or not math.isfinite(v):
+            raise ValueError
+except (OSError, ValueError, KeyError, TypeError, OverflowError):
+    raise SystemExit
+now = time.time()
+if ends is None:
+    text = "none live (revoked or removed)"
+else:
+    s = int(ends - now)
+    d, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
+    if s <= 0:
+        text = "ended"
+    elif d:
+        text = "ends in %dd %dh" % (d, h)
+    elif h:
+        text = "ends in %dh %dm" % (h, m)
+    else:
+        text = "ends in %dm" % m if m else "ends in %ds" % s
+    if s < 86400:
+        text += ", issue a new bundle (DOGFOOD.md section 10.5)"
+print("gh-watch credential: %s (read %d s ago)" % (text, max(0, int(now - read))))
+' "$out_dir/credential-state.json" 2>/dev/null
+  return 0
+}
+
 # Read-only: `launchctl print gui/UID/LABEL` per job. Skipped silently where launchctl does not exist (Linux).
 launchd_lines() {
   command -v launchctl >/dev/null 2>&1 || return 0
@@ -392,6 +428,7 @@ print_status() {
   log_age_line
   local posts_bad=0
   post_state_lines || posts_bad=1
+  credential_line
   if [ "$rec" = down ]; then echo "gh-watch: receiver down"; return 3; fi
   if [ "$fwd" = down ] && [ -s "$out_dir/forwarder.stale" ]; then
     head -n 1 "$out_dir/forwarder.stale"
