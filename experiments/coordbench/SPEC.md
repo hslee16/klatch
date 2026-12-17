@@ -673,7 +673,7 @@ cache read): 2, 10, 2.50, 4, 0.10, with no long prompt tier; they agree with the
 are twice Haiku 4.5's and cache reads are the same, so the price ratio lies between 1 and 2 by token mix: it is weighted by the
 `token_mix` of `cost_model.json` (the 160 runs of `m0-exploratory`, mostly cache reads, writes taken as 1 hour writes). At a
 ratio of 2 the central figure would be 513.69 USD. No Sonnet 5.5 run exists, and its adaptive thinking (default effort `high`)
-may write more output than the mix holds. For the scenarios #1464 names, S1 to S4 and S6 are 250 runs, central 334.31 USD (band
+may write more output than the mix holds. For the scenarios #1464 names, S1 to S4 and S6 (the table without S10) come to central 334.31 USD (band
 155.54 to 615.55); S9, not in the table, adds about 45 USD for 80 runs (the estimate of `scenarios/s9.json` times 1.88).
 
 How the Haiku 5.5 figure is made, and what it does not cover:

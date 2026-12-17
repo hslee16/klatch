@@ -74,7 +74,7 @@ class Estimate(unittest.TestCase):
         self.assertAlmostEqual(m0_cost.price_ratio("haiku"), 0.1)
         self.assertAlmostEqual(m0_cost.cost_ratio("haiku"), 0.13)
         self.assertAlmostEqual(m0_cost.cost_ratio("haiku-4-5"), 1.0)
-        self.assertAlmostEqual(m0_cost.cost_ratio("sonnet"), 3.0)
+        self.assertAlmostEqual(m0_cost.cost_ratio("sonnet-4"), 3.0)
 
     def test_the_dry_run_ratio_tells_the_two_haikus_apart(self):
         cm = runcli.load_cost_model()
