@@ -1,0 +1,1 @@
+- A `pr:` or `merged:` post that the board will not track now tells the sender the expected form (`pr: #N <title>`, one pull request per post); the post is unchanged (#3023).
