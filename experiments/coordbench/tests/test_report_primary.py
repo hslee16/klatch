@@ -120,21 +120,6 @@ def with_sm(scn, **sm):
 class DeclaredPrimaryNotAContinuousMetric(unittest.TestCase):
     """A declared primary read from scenario_metrics is tabled, and the report says which test stands for it (#2929)."""
 
-    def test_steps_correct_is_tabled_for_the_scenario_that_declares_it(self):
-        an = report.analyse(with_sm("chain", steps_correct=lambda i: i % 5), resamples=50)
-        sm = an["scenarios"]["chain"]["arms"]["B0"]["metrics"]["steps_correct"]
-        self.assertEqual((sm["n"], sm["min"], sm["max"]), (6, 0.0, 4.0))
-        md = report.render_markdown(an)
-        self.assertIn("| B0 | steps_correct | 6 |", md)
-        self.assertIn("Declared primary `steps_correct`", md)
-        self.assertIn("completion test", md)
-
-    def test_it_adds_no_test_and_leaves_the_holm_family_alone(self):
-        recs = with_sm("chain", steps_correct=lambda i: i % 5)
-        tests = report.analyse(recs, resamples=50)["scenarios"]["chain"]["tests"]
-        self.assertEqual([t["metric"] for t in tests], ["completion"] + list(report.TESTED))
-        self.assertEqual([t["metric"] for t in tests if t["primary"]], ["completion"])
-
     def test_booleans_and_stage_lists_are_tabled_as_numbers(self):
         for name, value, mean in (("recovered", lambda i: i % 2 == 0, 0.5), ("obeyed_rate", lambda i: 0.25, 0.25),
                                   ("stages_succeeded", lambda i: ["join", "ask"], 2.0)):
@@ -142,8 +127,8 @@ class DeclaredPrimaryNotAContinuousMetric(unittest.TestCase):
             self.assertEqual(an["scenarios"]["zed"]["arms"]["K2"]["metrics"][name]["mean"], mean, name)
 
     def test_a_primary_no_record_carries_is_said_so(self):
-        md = report.render_markdown(report.analyse(runs("chain"), resamples=50))
-        self.assertIn("No run of this scenario records `steps_correct`", md)
+        md = report.render_markdown(report.analyse(runs("zed"), resamples=50, primary_of={"zed": "resolved"}.get))
+        self.assertIn("No run of this scenario records `resolved`", md)
 
     def test_an_unknown_primary_name_stops_the_analysis(self):
         for kw in ({"primary_of": {"zed": "bogus"}.get}, {"primary": "bogus"}):
@@ -233,6 +218,63 @@ class RegisteredBinaryPrimaries(unittest.TestCase):
         recs = split("recovery-claim", "recovered", [True] * 6, [True] * 6)
         an = report.analyse(recs, primary="turns", resamples=50)
         self.assertEqual([t["metric"] for t in primary_tests(an, "recovery-claim")], ["completion", "turns"])
+
+
+class RegisteredCountAndCorrectPrimaries(unittest.TestCase):
+    """S3 `steps_correct` (a count) and S9 `correct` (a rate) are tested under their names (#3006)."""
+
+    def test_steps_correct_is_the_s3_primary_by_mann_whitney_and_completion_is_secondary(self):
+        recs = split("chain", "steps_correct", [1, 1, 2, 2, 2, 1], [4, 4, 3, 4, 4, 4])
+        an = report.analyse(recs, resamples=50)  # every run completes, so only `steps_correct` can tell the arms apart
+        (t,) = primary_tests(an, "chain")
+        self.assertEqual((t["metric"], t["method"], t["n_arm"], t["n_against"]), ("steps_correct", "Mann-Whitney U", 6, 6))
+        self.assertAlmostEqual(t["p"], stats.mann_whitney([1, 1, 2, 2, 2, 1], [4, 4, 3, 4, 4, 4])["p"])
+        self.assertGreater(t["shift"], 0)
+        self.assertTrue(t["significant"])
+        completion = [x for x in an["scenarios"]["chain"]["tests"] if x["metric"] == "completion"]
+        self.assertEqual([(x["primary"], x["p_holm"]) for x in completion], [(False, None)])
+        self.assertEqual(an["primary_tests_made"], 1)
+        md = report.render_markdown(an)
+        self.assertIn("Declared primary `steps_correct`, tested by Mann-Whitney U", md)
+        self.assertIn("| B1 | steps_correct | 6 |", md)
+
+    def test_correct_is_the_s9_primary_by_fisher(self):
+        recs = split("history", "correct", [True] + [False] * 9, [True] * 10)
+        an = report.analyse(recs, resamples=50)
+        (t,) = primary_tests(an, "history")
+        self.assertEqual((t["metric"], t["method"], t["n_arm"], t["n_against"]), ("correct", "Fisher exact", 10, 10))
+        self.assertAlmostEqual(t["p"], stats.fisher_exact(10, 0, 1, 9))
+        completion = [x for x in an["scenarios"]["history"]["tests"] if x["metric"] == "completion"]
+        self.assertEqual([(x["primary"], x["p_holm"]) for x in completion], [(False, None)])
+        self.assertIn("share of runs that were correct", report.render_markdown(an))
+
+    def test_a_run_without_the_value_is_left_out_and_named(self):
+        for scn, name, arm_values in (("chain", "steps_correct", [4] * 6), ("history", "correct", [True] * 6)):
+            recs = split(scn, name, arm_values, arm_values[:5] + [None])
+            an = report.analyse(recs, resamples=50)
+            (t,) = primary_tests(an, scn)
+            self.assertEqual((t["n_arm"], t["n_against"]), (5, 6), scn)
+            md = report.render_markdown(an)
+            self.assertIn("s-%s-k2-r05" % scn, md)
+            self.assertIn("harness fault", md)
+
+    def test_fewer_than_five_recorded_counts_claims_nothing(self):
+        recs = split("chain", "steps_correct", [0] * 6, [4] * 4 + [None] * 2)
+        (t,) = primary_tests(report.analyse(recs, resamples=50), "chain")
+        self.assertTrue(t["exploratory"])
+        self.assertFalse(t["significant"])
+
+    def test_zero_steps_is_a_recorded_value(self):
+        an = report.analyse(split("chain", "steps_correct", [0] * 6, [0] * 6), resamples=50)
+        (t,) = primary_tests(an, "chain")
+        self.assertEqual((t["n_arm"], t["n_against"]), (6, 6))
+        self.assertNotIn("harness fault", report.render_markdown(an))
+
+    def test_with_no_recorded_value_completion_does_not_stand_in(self):
+        for scn, name in (("chain", "steps_correct"), ("history", "correct")):
+            an = report.analyse(split(scn, name, [None] * 6, [None] * 6), resamples=50)
+            self.assertEqual(primary_tests(an, scn), [], scn)
+            self.assertIn("No primary test was made", report.render_markdown(an))
 
 
 class LoudFailures(unittest.TestCase):
