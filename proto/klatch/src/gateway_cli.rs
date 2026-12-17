@@ -1,6 +1,6 @@
 //! A worker's commands over the gateway, not over the store (#2853, slice two). With `KLATCH_SOCKET` (or `--socket`)
 //! naming a `klatch-server daemon --socket PATH` socket, the commands a keyless worker uses (`post`, `dm`, `ask`,
-//! `answer`, `question`, `questions`, `read`, `history`, `wait`, `claim`, `release`, `who` and `hook`; `dm`, `ask`, `answer` and `history` are in `talk`, questions in `question`, `wait` in `wait`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
+//! `answer`, `question`, `questions`, `read`, `history`, `wait` (filters included), `claim`, `release`, `who` and `hook`; `dm`, `ask`, `answer` and `history` are in `talk`, questions in `question`, `wait` in `wait`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
 //! the `identify` first request. The daemon holds the store key, opens the store, and checks the credential live on
 //! every connection; this side never opens `rooms.db`, never reads a store key and never starts a daemon (the human does,
 //! outside the worker's sandbox). It is the Rust client of `client/socket.rs` (which alone names the socket type, and
@@ -105,10 +105,13 @@ pub enum Call {
         last: Option<usize>,
         since: Option<i64>,
     },
-    /// An unfiltered, consuming `wait`: rooms as given (`dm:NAME` allowed), the timeout already clamped.
+    /// `wait`: rooms as given (`dm:NAME` and `ROOM:only=` or `ROOM:from=` allowed), the timeout already clamped.
     Wait {
         rooms: Vec<String>,
         timeout: u64,
+        only: Vec<String>,
+        from: Option<String>,
+        peek: bool,
     },
 }
 
@@ -252,7 +255,19 @@ pub fn run_call(
         | Call::QuestionDm { .. }
         | Call::Questions { .. }
         | Call::Promote { .. } => question::run(client, call, now, (out, err))?,
-        Call::Wait { rooms, timeout } => wait::run(client, (rooms, *timeout), (out, err))?,
+        Call::Wait {
+            rooms,
+            timeout,
+            only,
+            from,
+            peek,
+        } => {
+            let global = crate::domain::WaitFilter {
+                only: only.clone(),
+                from: from.iter().cloned().collect(),
+            };
+            wait::run(client, (rooms, &global, *timeout, *peek), (out, err))?;
+        }
         Call::Who { room, all } => {
             let rooms = match room {
                 Some(r) => vec![r.clone()],

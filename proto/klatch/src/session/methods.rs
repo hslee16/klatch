@@ -1,6 +1,7 @@
 //! The plain request methods: each reads its parameters, calls the gateway as the session's principal and shapes
 //! the answer.
 
+use crate::domain::budget::WAIT_SEEN_MAX_SEQS;
 use crate::domain::{Claim, Error, MemberInfo, MemberKind, Message, Posted, Principal};
 use crate::gateway::{ClaimSpec, Gateway};
 use crate::hooks::Event;
@@ -87,6 +88,16 @@ struct ReadParams {
     /// that alone is larger has its body cut with a marker and carries `"truncated": true`.
     #[serde(default)]
     max_bytes: Option<usize>,
+    /// Optional (#2853): only what a `wait` of the caller has not yet looked at; needs `peek`, consumes nothing.
+    #[serde(default)]
+    unseen: bool,
+}
+/// Record what a peeking or filtered `wait` of the connection's member looked at (#2853).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WaitSeenParams {
+    room: String,
+    seqs: Vec<i64>,
 }
 #[derive(Deserialize)]
 struct HistoryParams {
@@ -228,20 +239,31 @@ fn read_bounded<S: Store>(
     who: &Principal,
     p: &ReadParams,
 ) -> Result<(Vec<Value>, Option<usize>, bool), Error> {
-    if p.max_messages.is_none() && p.max_bytes.is_none() {
+    if p.unseen && !p.peek {
+        return Err(Error::Invalid("unseen goes with peek".into()));
+    }
+    if !p.unseen && p.max_messages.is_none() && p.max_bytes.is_none() {
         let all = g.read(who, &p.room, !p.peek)?;
         return Ok((all.iter().map(message_json).collect(), None, false));
     }
     // the most important messages first (#1405): asks for the caller, direct messages, messages to it, then the rest
-    let all: Vec<Message> = g
-        .read_ranked(who, &p.room)?
-        .into_iter()
-        .map(|(_, m)| m)
-        .collect();
+    let ranked = if p.unseen {
+        g.rank(who, &p.room, g.wait_poll(who, &p.room)?)?
+    } else {
+        g.read_ranked(who, &p.room)?
+    };
+    let all: Vec<Message> = ranked.into_iter().map(|(_, m)| m).collect();
     let max_bytes = p.max_bytes.unwrap_or(usize::MAX).max(MIN_READ_BYTES);
     let mut rows: Vec<Value> = all.iter().map(message_json).collect();
     let sizes: Vec<usize> = rows.iter().map(|v| v.to_string().len()).collect();
-    let shown = crate::domain::fit_prefix(&sizes, p.max_messages.unwrap_or(usize::MAX), max_bytes);
+    // a page of an unseen look can always be named whole in one `wait_seen`
+    let most = if p.unseen {
+        WAIT_SEEN_MAX_SEQS
+    } else {
+        usize::MAX
+    };
+    let most = p.max_messages.map_or(most, |n| n.min(most));
+    let shown = crate::domain::fit_prefix(&sizes, most, max_bytes);
     rows.truncate(shown);
     if let (Some(first), Some(&size)) = (rows.first_mut(), sizes.first())
         && size + 1 > max_bytes
@@ -256,6 +278,17 @@ fn read_bounded<S: Store>(
     }
     let reordered = crate::domain::is_reordered(&all[..shown]);
     Ok((rows, Some(all.len() - shown), reordered))
+}
+
+/// Only the named messages, and only for the caller's own later waits: a position is never taken from the caller, so a
+/// seq not posted yet hides nothing, and the read cursor does not move.
+fn wait_seen<S: Store>(g: &Gateway<S>, who: &Principal, p: &WaitSeenParams) -> Result<(), Error> {
+    if p.seqs.len() > WAIT_SEEN_MAX_SEQS {
+        return Err(Error::Invalid(format!(
+            "wait_seen takes at most {WAIT_SEEN_MAX_SEQS} seqs"
+        )));
+    }
+    g.mark_shown(who, &p.room, crate::store::Shown::Wait, &p.seqs)
 }
 
 /// Cut the body of one message row so its JSON is at most `max` bytes, with a marker, and flag it `truncated`.
@@ -533,8 +566,8 @@ pub(crate) fn handle<S: Store>(
     harness: Option<&dyn crate::harness::Harness>,
 ) -> Vec<ServerFrame> {
     match call.method.clone().as_str() {
-        "post" | "dm" | "read" | "history" | "asks" | "questions" | "board" | "receipt"
-        | "scrub_check" => handle_talk(g, who, call),
+        "post" | "dm" | "read" | "wait_seen" | "history" | "asks" | "questions" | "board"
+        | "receipt" | "scrub_check" => handle_talk(g, who, call),
         "join"
         | "my_rooms"
         | "my_crossings"
@@ -652,6 +685,7 @@ fn handle_talk<S: Store>(g: &Gateway<S>, who: &Principal, call: Call) -> Vec<Ser
                 read_json(ms, omitted, by_importance)
             },
         ),
+        "wait_seen" => call.run(|p: WaitSeenParams| wait_seen(g, who, &p), |()| json!({})),
         "history" => call.run(
             |p: HistoryParams| {
                 let range = crate::gateway::HistoryRange {

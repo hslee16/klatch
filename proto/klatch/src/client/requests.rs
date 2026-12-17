@@ -145,6 +145,7 @@ pub struct ReadRequest<'a> {
     pub peek: bool,
     pub max_messages: Option<usize>,
     pub max_bytes: Option<usize>,
+    pub unseen: bool,
 }
 
 impl<'a> ReadRequest<'a> {
@@ -154,12 +155,19 @@ impl<'a> ReadRequest<'a> {
             peek: false,
             max_messages: None,
             max_bytes: None,
+            unseen: false,
         }
     }
 
     /// Read without moving the cursor.
     pub fn peek(mut self, peek: bool) -> Self {
         self.peek = peek;
+        self
+    }
+
+    /// Only what a `wait` of this member has not yet looked at (with `peek`; see `wait_seen`).
+    pub fn unseen(mut self, unseen: bool) -> Self {
+        self.unseen = unseen;
         self
     }
 

@@ -412,23 +412,32 @@ fn a_keyless_worker_waits_for_a_post_and_a_revocation_ends_its_wait() {
         "{}",
         said(&woken)
     );
+    peer.post(klatch::client::PostRequest::new("r", "ask: filtered"))
+        .unwrap();
+    peer.post(klatch::client::PostRequest::new("r", "plain"))
+        .unwrap();
     for args in [
-        &["wait", "r", "--only", "x"][..],
-        &["wait", "r:from=peer"],
-        &["wait", "r", "--peek"],
+        &["wait", "r", "--only", "ask:", "--timeout", "10"][..],
+        &["wait", "r", "--from", "peer", "--peek", "--timeout", "0"],
     ] {
         let out = w.worker(&bundle, true, args);
-        assert!(!out.status.success(), "{args:?}: {}", said(&out));
-        assert!(
-            said(&out).contains("not available through the gateway"),
-            "{}",
-            said(&out)
-        );
+        assert!(out.status.success(), "{args:?}: {}", said(&out));
     }
+    let again = w.worker(&bundle, true, &["wait", "r:from=peer", "--timeout", "0"]);
+    assert!(said(&again).contains("timeout"), "{}", said(&again));
+    let unread = w.worker(&bundle, true, &["read", "r", "--peek"]);
+    assert!(
+        said(&unread).contains("ask: filtered") && said(&unread).contains("plain"),
+        "filtered and peeking waits leave the messages unread: {}",
+        said(&unread)
+    );
 
     let started = Instant::now();
     let ended = std::thread::scope(|s| {
-        let waiting = s.spawn(|| w.worker(&bundle, true, &["wait", "r", "--timeout", "60"]));
+        let waiting = s.spawn(|| {
+            let args = ["wait", "r", "--only", "after", "--timeout", "60"];
+            w.worker(&bundle, true, &args)
+        });
         std::thread::sleep(Duration::from_secs(2));
         w.gateway()
             .admin_revoke_credential(&launcher(), "w-1")
