@@ -66,6 +66,7 @@ mod stats_golden;
 mod throttle_summary;
 mod txn_guards;
 mod wait_cycles;
+mod words_index;
 
 pub(super) fn store() -> SqliteStore {
     SqliteStore::open_in_memory().unwrap()

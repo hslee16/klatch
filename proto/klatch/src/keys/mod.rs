@@ -36,6 +36,7 @@ pub use labels::{LabelKeys, MAX_SEALABLE_LABEL_LEN, label_key_conflict, label_ke
 pub use recovery::{RecoveryError, recovery_code, restore};
 #[cfg(kani)]
 pub(crate) use recovery::{frame_with, unframe_with};
+pub(crate) use sealed::TEXT_PREFIX;
 pub use sealed::{
     RevealError, is_sealed_text, looks_protected, protect, protect_text, reveal, reveal_text,
 };
