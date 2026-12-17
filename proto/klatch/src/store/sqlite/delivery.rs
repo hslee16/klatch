@@ -3,6 +3,7 @@
 
 use super::SqliteStore;
 use super::rows::MESSAGE_COLUMNS;
+use super::schema::tracked_message;
 use crate::domain::delivery::AttemptRow;
 use crate::domain::{Message, Result};
 use rusqlite::params;
@@ -61,11 +62,12 @@ impl SqliteStore {
         limit: usize,
     ) -> Result<Vec<(String, Message)>> {
         // the room is read next to the columns `open_message` reads, so it comes last
+        // the filter is the one of the partial index `messages_tracked_ts`, which holds the rows in this order (#2973)
         self.rows(
             &format!(
-                "SELECT {MESSAGE_COLUMNS},room FROM messages WHERE ts>=?1 AND ts<=?2 AND COALESCE(kind,'')<>'archived' \
-                 AND (room LIKE 'dm.%' ESCAPE '\\' OR substr(body,1,9)='question:' OR instr(body,'@')>0) \
-                 ORDER BY ts DESC, seq DESC LIMIT ?3"
+                "SELECT {MESSAGE_COLUMNS},room FROM messages WHERE ts>=?1 AND ts<=?2 AND {} \
+                 ORDER BY ts DESC, seq DESC LIMIT ?3",
+                tracked_message!()
             ),
             params![from, to, limit as i64],
             |r| Ok((r.get::<_, String>(9)?, self.open_message(r)?)),
@@ -129,10 +131,14 @@ impl SqliteStore {
     }
 
     pub(super) fn do_prune_attempts(&self, before: i64) -> Result<usize> {
+        // A tracking goes when its newest row is old. Only the trackings with an old row are looked at, found by age
+        // through `delivery_attempts_ts` (#2973).
         self.immediate(|| {
             self.exec(
                 "DELETE FROM delivery_attempts WHERE (room,seq,recipient) IN \
-                 (SELECT room,seq,recipient FROM delivery_attempts GROUP BY room,seq,recipient HAVING MAX(ts)<?1)",
+                 (SELECT o.room,o.seq,o.recipient FROM delivery_attempts o WHERE o.ts<?1 AND NOT EXISTS \
+                  (SELECT 1 FROM delivery_attempts n WHERE n.room=o.room AND n.seq=o.seq AND n.recipient=o.recipient \
+                   AND n.ts>=?1))",
                 params![before],
             )
         })

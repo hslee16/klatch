@@ -19,27 +19,43 @@ pub trait AskStore: MessageStore + ClaimStore {
         Ok(Vec::new())
     }
 
+    /// Of the rooms `names`, those somebody has joined, described as in `rooms_with_prefix`. A store overrides this to
+    /// read only those rooms (#2973).
+    fn rooms_named(&self, names: &[String]) -> Result<Vec<AskRoom>> {
+        let mut out = Vec::new();
+        for name in names {
+            out.extend(
+                self.rooms_with_prefix(name)?
+                    .into_iter()
+                    .find(|r| r.name == *name),
+            );
+        }
+        Ok(out)
+    }
+
     /// Asks nobody has answered or closed (DESIGN section 25.4), oldest first. A released claim does not end one.
     /// Each carries its working room, `ask-<N>`, if anyone has joined it.
     fn open_asks(&self, room: &str, now: i64) -> Result<Vec<OpenAsk>> {
         // by prefix at any depth, not from a tail window: an ask, an answer or a decline can be older than any window
         let messages = self.words(room, &crate::domain::ASK_WORDS)?;
         let mut asks = open_asks(&messages, &self.claims(room, now)?);
-        // nothing to attach a working room, a scope or a ref to: none of them is read
+        // what an ask carries is read for the open asks only; with none, nothing is read
+        let seqs: Vec<i64> = asks.iter().map(|a| a.seq).collect();
         let rooms = if asks.is_empty() {
             Vec::new()
         } else {
-            self.rooms_with_prefix("ask-")?
+            let names: Vec<String> = seqs.iter().map(|seq| format!("ask-{seq}")).collect();
+            self.rooms_named(&names)?
         };
         let scopes = if asks.is_empty() {
             Vec::new()
         } else {
-            self.ask_scopes(room)?
+            self.ask_scopes(room, &seqs)?
         };
         let mut refs = if asks.is_empty() {
             Vec::new()
         } else {
-            self.ask_refs(room)?
+            self.ask_refs(room, &seqs)?
         };
         for a in &mut asks {
             a.scope = scopes
@@ -67,7 +83,8 @@ pub trait AskStore: MessageStore + ClaimStore {
         let mut found = crate::domain::open_questions(&messages, now, all);
         if !found.is_empty() {
             // the refs of #1318 come from the question's own record, as an ask's do
-            let mut refs = self.ask_refs(room)?;
+            let seqs: Vec<i64> = found.iter().map(|q| q.seq).collect();
+            let mut refs = self.ask_refs(room, &seqs)?;
             for q in &mut found {
                 q.refs = refs
                     .iter()
@@ -85,9 +102,9 @@ pub trait AskStore: MessageStore + ClaimStore {
         Ok(())
     }
 
-    /// The declared scope of each ask of `room` that has one, as (seq, scope) pairs (#1171). An ask without a
-    /// declared scope has no pair. The default knows none.
-    fn ask_scopes(&self, _room: &str) -> Result<Vec<(i64, String)>> {
+    /// The declared scope of each of the asks `seqs` of `room` that has one, as (seq, scope) pairs (#1171). An ask
+    /// without a declared scope has no pair. The default knows none.
+    fn ask_scopes(&self, _room: &str, _seqs: &[i64]) -> Result<Vec<(i64, String)>> {
         Ok(Vec::new())
     }
 
@@ -97,9 +114,13 @@ pub trait AskStore: MessageStore + ClaimStore {
         Ok(())
     }
 
-    /// The refs of each ask of `room` that carries any, as (seq, refs) pairs, each in the order given (#1318). An ask
+    /// The refs of each of the asks `seqs` of `room` that carries any, as (seq, refs) pairs, each in the order given (#1318). An ask
     /// with none has no pair. The default knows none.
-    fn ask_refs(&self, _room: &str) -> Result<Vec<(i64, Vec<crate::domain::AskRef>)>> {
+    fn ask_refs(
+        &self,
+        _room: &str,
+        _seqs: &[i64],
+    ) -> Result<Vec<(i64, Vec<crate::domain::AskRef>)>> {
         Ok(Vec::new())
     }
 
@@ -112,9 +133,9 @@ pub trait AskStore: MessageStore + ClaimStore {
         };
         let name = crate::domain::dm_room(&m.by, &m.with);
         m.room = self
-            .rooms_with_prefix(&name)?
+            .rooms_named(std::slice::from_ref(&name))?
             .into_iter()
-            .find(|r| r.name == name && r.members >= 2);
+            .find(|r| r.members >= 2);
         if m.room.is_none() {
             ask.moved = None;
         }

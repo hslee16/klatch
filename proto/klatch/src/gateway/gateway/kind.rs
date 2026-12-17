@@ -209,8 +209,13 @@ impl<S: Store> Gateway<S> {
         if !messages.iter().any(carries) {
             return Ok(());
         }
-        let scopes = self.store.ask_scopes(room)?;
-        let refs = self.store.ask_refs(room)?;
+        let seqs: Vec<i64> = messages
+            .iter()
+            .filter(|m| carries(m))
+            .map(|m| m.seq)
+            .collect();
+        let scopes = self.store.ask_scopes(room, &seqs)?;
+        let refs = self.store.ask_refs(room, &seqs)?;
         for m in messages {
             if carries(m) {
                 m.scope = scopes

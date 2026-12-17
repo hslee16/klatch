@@ -178,6 +178,11 @@ impl AskStore for SpyStore {
         self.inner.rooms_with_prefix(prefix)
     }
 
+    fn rooms_named(&self, names: &[String]) -> Result<Vec<crate::domain::AskRoom>> {
+        self.gate()?;
+        self.inner.rooms_named(names)
+    }
+
     fn route_ask(
         &self,
         room: &str,
@@ -242,9 +247,9 @@ impl AskStore for SpyStore {
         self.inner.set_ask_scope(room, seq, scope)
     }
 
-    fn ask_scopes(&self, room: &str) -> Result<Vec<(i64, String)>> {
+    fn ask_scopes(&self, room: &str, seqs: &[i64]) -> Result<Vec<(i64, String)>> {
         self.gate()?;
-        self.inner.ask_scopes(room)
+        self.inner.ask_scopes(room, seqs)
     }
 
     fn set_ask_refs(&self, room: &str, seq: i64, refs: &[crate::domain::AskRef]) -> Result<()> {
@@ -252,8 +257,8 @@ impl AskStore for SpyStore {
         self.inner.set_ask_refs(room, seq, refs)
     }
 
-    fn ask_refs(&self, room: &str) -> Result<Vec<(i64, Vec<crate::domain::AskRef>)>> {
+    fn ask_refs(&self, room: &str, seqs: &[i64]) -> Result<Vec<(i64, Vec<crate::domain::AskRef>)>> {
         self.gate()?;
-        self.inner.ask_refs(room)
+        self.inner.ask_refs(room, seqs)
     }
 }

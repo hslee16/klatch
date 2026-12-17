@@ -6,6 +6,22 @@ use crate::store::Seat;
 use crate::store::{AskReports, AskStore};
 use rusqlite::params;
 
+/// A row of name, members, newest join and newest message time.
+fn ask_room(r: &rusqlite::Row<'_>) -> rusqlite::Result<AskRoom> {
+    let seen: i64 = r.get(2)?;
+    let said: i64 = r.get(3)?;
+    Ok(AskRoom {
+        name: r.get(0)?,
+        members: r.get::<_, i64>(1)? as usize,
+        last_activity: seen.max(said),
+    })
+}
+
+/// A list bound as one parameter, read with `json_each`.
+fn json_list<T: serde::Serialize>(items: &[T]) -> Result<String> {
+    serde_json::to_string(items).map_err(|e| crate::domain::Error::Invalid(e.to_string().into()))
+}
+
 impl AskStore for SqliteStore {
     fn rooms_with_prefix(&self, prefix: &str) -> Result<Vec<AskRoom>> {
         self.rows(
@@ -13,15 +29,17 @@ impl AskStore for SqliteStore {
                         COALESCE((SELECT MAX(x.ts) FROM messages x WHERE x.room=m.room), 0)
                  FROM members m WHERE substr(m.room,1,?2)=?1 GROUP BY m.room ORDER BY m.room",
             params![prefix, prefix.chars().count() as i64],
-            |r| {
-                let seen: i64 = r.get(2)?;
-                let said: i64 = r.get(3)?;
-                Ok(AskRoom {
-                    name: r.get(0)?,
-                    members: r.get::<_, i64>(1)? as usize,
-                    last_activity: seen.max(said),
-                })
-            },
+            ask_room,
+        )
+    }
+
+    fn rooms_named(&self, names: &[String]) -> Result<Vec<AskRoom>> {
+        self.rows(
+            "SELECT m.room, COUNT(DISTINCT m.name), MAX(m.joined),
+                        COALESCE((SELECT MAX(x.ts) FROM messages x WHERE x.room=m.room), 0)
+                 FROM members m WHERE m.room IN (SELECT value FROM json_each(?1)) GROUP BY m.room ORDER BY m.room",
+            params![json_list(names)?],
+            ask_room,
         )
     }
 
@@ -34,10 +52,10 @@ impl AskStore for SqliteStore {
         .map(|_| ())
     }
 
-    fn ask_scopes(&self, room: &str) -> Result<Vec<(i64, String)>> {
+    fn ask_scopes(&self, room: &str, seqs: &[i64]) -> Result<Vec<(i64, String)>> {
         self.rows(
-            "SELECT seq,scope FROM ask_scopes WHERE room=?1 ORDER BY seq",
-            params![room],
+            "SELECT seq,scope FROM ask_scopes WHERE room=?1 AND seq IN (SELECT value FROM json_each(?2)) ORDER BY seq",
+            params![room, json_list(seqs)?],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
@@ -58,10 +76,11 @@ impl AskStore for SqliteStore {
         })
     }
 
-    fn ask_refs(&self, room: &str) -> Result<Vec<(i64, Vec<crate::domain::AskRef>)>> {
+    fn ask_refs(&self, room: &str, seqs: &[i64]) -> Result<Vec<(i64, Vec<crate::domain::AskRef>)>> {
         let rows = self.rows(
-            "SELECT seq,kind,value,label,snippet FROM ask_refs WHERE room=?1 ORDER BY seq,pos",
-            params![room],
+            "SELECT seq,kind,value,label,snippet FROM ask_refs \
+             WHERE room=?1 AND seq IN (SELECT value FROM json_each(?2)) ORDER BY seq,pos",
+            params![room, json_list(seqs)?],
             |r| {
                 Ok((
                     r.get::<_, i64>(0)?,

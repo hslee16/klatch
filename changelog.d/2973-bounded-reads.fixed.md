@@ -1,0 +1,2 @@
+- A hook reads the scope, refs and working room of the open asks only, not of every ask the room ever had (#2973).
+- The delivery retry run and its pruning of old attempts no longer read the whole history: two indexes are added when the store is next opened (no schema version change, so older versions still open the store).
