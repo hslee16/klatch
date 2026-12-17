@@ -20,7 +20,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE UNIQUE INDEX messages_mid ON messages(mid);
  CREATE INDEX messages_sender_ts ON messages(sender, ts);
  CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL DEFAULT 'local', room TEXT, path TEXT, owner TEXT, member TEXT, reason TEXT, expires INTEGER, scope TEXT NOT NULL DEFAULT '', anchor TEXT NOT NULL DEFAULT '', ttl INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL DEFAULT 0, age_noted INTEGER NOT NULL DEFAULT 0);
- CREATE TABLE claims_seen(room TEXT NOT NULL, member TEXT NOT NULL, owner TEXT NOT NULL, path TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(room,member,owner,path));
+ CREATE TABLE claims_seen(room TEXT NOT NULL, member TEXT NOT NULL, owner TEXT NOT NULL, path TEXT NOT NULL, expires INTEGER NOT NULL, claim INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,member,owner,path));
  CREATE TABLE asks_reported(room TEXT NOT NULL, member TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(room,member,seq));
  CREATE TABLE asks_escalated(room TEXT NOT NULL, member TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(room,member,seq));
  CREATE TABLE hook_runs(member TEXT NOT NULL, event TEXT NOT NULL, last_ts INTEGER NOT NULL, runs INTEGER NOT NULL, last_bytes INTEGER NOT NULL, total_bytes INTEGER NOT NULL DEFAULT 0, max_bytes INTEGER NOT NULL DEFAULT 0, since_start INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(member,event));
@@ -535,6 +535,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v52,
     migrate_v53,
     migrate_v54,
+    migrate_v55,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -768,6 +769,23 @@ pub(super) fn migrate_v54(conn: &Connection) -> Result<()> {
     if !has_column(conn, "seats", "forward")? {
         conn.execute_batch("ALTER TABLE seats ADD COLUMN forward INTEGER NOT NULL DEFAULT -1;")
             .map_err(be)?;
+    }
+    Ok(())
+}
+
+/// Version 55 to 56: which claim each member was shown (`claims.id`), so a lease that moves needs no write for the
+/// members who saw it (#2973). `expires` stays as what it was when shown and decides nothing any more. A row that
+/// showed a claim as it is now gets its id, so nothing is announced again; any other row keeps 0 and its claim is
+/// news once, as before. Idempotent: the column is added and filled once.
+pub(super) fn migrate_v55(conn: &Connection) -> Result<()> {
+    if !has_column(conn, "claims_seen", "claim")? {
+        conn.execute_batch(
+            "ALTER TABLE claims_seen ADD COLUMN claim INTEGER NOT NULL DEFAULT 0;
+             UPDATE claims_seen SET claim=c.id FROM claims AS c
+              WHERE c.room=claims_seen.room AND c.owner=claims_seen.owner AND c.path=claims_seen.path
+                AND c.expires=claims_seen.expires;",
+        )
+        .map_err(be)?;
     }
     Ok(())
 }

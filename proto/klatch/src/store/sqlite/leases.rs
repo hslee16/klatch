@@ -23,47 +23,25 @@ impl SqliteStore {
     pub(super) fn retime_claims(&self, member: &str, until: i64, extend: bool) -> Result<usize> {
         let run = |sql: &str| self.exec(sql, params![member, until]);
         if extend {
-            self.retime_quietly(member, || {
+            self.immediate(|| {
                 run(
                     "UPDATE claims SET expires=?2 WHERE owner=?1 AND expires<?2 AND path NOT LIKE 'ask:%'
                      AND path<>'merge:main'",
                 )
             })
         } else {
-            run(
-                "UPDATE claims SET expires=?2 WHERE owner=?1 AND expires>?2 AND path NOT LIKE 'ask:%'",
-            )
-        }
-    }
-
-    /// Run `f`, which moves the expiry of claims `member` holds, and move what others were last shown
-    /// (`claims_seen`) with each claim it moved, in one transaction: a digest reports a claim whose expiry differs
-    /// from the one shown, and klatch moving a lease is not a changed claim (#2382, DESIGN item 52). Only a row that
-    /// showed the expiry as it was before `f` moves, so news a member has not had yet (a new claim, a claim made
-    /// again, a lease cut short) is still told. `f` must not delete a claim.
-    pub(super) fn retime_quietly<T>(
-        &self,
-        member: &str,
-        f: impl FnOnce() -> Result<T>,
-    ) -> Result<T> {
-        self.immediate(|| {
-            let before: Vec<(String, String, i64)> = self.rows(
-                "SELECT room,path,expires FROM claims WHERE owner=?1",
-                params![member],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-            let out = f()?;
-            for (room, path, was) in before {
-                self.exec(
-                    "UPDATE claims_seen SET expires=c.expires FROM claims AS c
-                     WHERE c.room=?1 AND c.owner=?2 AND c.path=?3 AND c.expires<>?4
-                       AND claims_seen.room=?1 AND claims_seen.owner=?2 AND claims_seen.path=?3
-                       AND claims_seen.expires=?4",
-                    params![room, member, path, was],
+            self.immediate(|| {
+                // forget which claim was shown, so the next digest tells each member of the shorter one
+                run(
+                    "UPDATE claims_seen SET claim=0 WHERE owner=?1 AND EXISTS (SELECT 1 FROM claims c
+                         WHERE c.room=claims_seen.room AND c.owner=?1 AND c.path=claims_seen.path
+                           AND c.expires>?2 AND c.path NOT LIKE 'ask:%')",
                 )?;
-            }
-            Ok(out)
-        })
+                run(
+                    "UPDATE claims SET expires=?2 WHERE owner=?1 AND expires>?2 AND path NOT LIKE 'ask:%'",
+                )
+            })
+        }
     }
 }
 

@@ -6,7 +6,7 @@ use crate::domain::{MERGE_CLAIM, MERGE_PARK_MAX_SECS};
 impl SqliteStore {
     pub(super) fn do_park(&self, member: &str, parked: &Parked, now: i64) -> Result<()> {
         // what a park stretches or cuts back is not news to anyone (#2382)
-        self.retime_quietly(member, || {
+        self.immediate(|| {
             // What an earlier park still holds: its return time, if that is still ahead (#647).
             let held_until: i64 = self
                 .optional(
@@ -73,7 +73,7 @@ impl SqliteStore {
             // already ran, so a cut under the ttl would leave a long claim short until the next action.
             let (plain, ask) = (now + CLAIM_DEFAULT_SECS, now + ASK_LEASE_DEFAULT_SECS);
             // the cut back is not news either (#2382)
-            self.retime_quietly(member, || {
+            self.immediate(|| {
                 self.exec(
                     "UPDATE claims SET expires=?4+MAX(ttl, CASE WHEN path LIKE 'ask:%' THEN ?3 ELSE ?2 END)
                      WHERE owner=?1 AND expires>?4+MAX(ttl, CASE WHEN path LIKE 'ask:%' THEN ?3 ELSE ?2 END)",
