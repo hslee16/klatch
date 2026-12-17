@@ -1,0 +1,1 @@
+- Delivery retries stop once the recipient answers or declines a tracked message, or its sender closes it: no further wakes, and no "was not acted on" line for an ask that was answered or closed (#2769).
