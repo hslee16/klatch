@@ -780,10 +780,14 @@ pub(super) fn migrate_v54(conn: &Connection) -> Result<()> {
 pub(super) fn migrate_v55(conn: &Connection) -> Result<()> {
     if !has_column(conn, "claims_seen", "claim")? {
         conn.execute_batch(
+            // the index is for this one statement: without it each shown row searched every claim, seconds on a
+            // busy store while every other command waits
             "ALTER TABLE claims_seen ADD COLUMN claim INTEGER NOT NULL DEFAULT 0;
+             CREATE INDEX claims_v55 ON claims(room, owner, path);
              UPDATE claims_seen SET claim=c.id FROM claims AS c
               WHERE c.room=claims_seen.room AND c.owner=claims_seen.owner AND c.path=claims_seen.path
-                AND c.expires=claims_seen.expires;",
+                AND c.expires=claims_seen.expires;
+             DROP INDEX claims_v55;",
         )
         .map_err(be)?;
     }
