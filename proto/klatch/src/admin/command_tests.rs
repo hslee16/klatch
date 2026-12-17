@@ -688,7 +688,7 @@ fn sealing_a_label_converts_the_messages_already_in_it_by_default() {
         this_test!(),
         "seal-convert",
         &["converted 2 earlier message text(s)"],
-        &[],
+        &["archive file(s)"],
     ) else {
         return;
     };
@@ -713,7 +713,12 @@ fn sealing_a_label_converts_the_messages_already_in_it_by_default() {
 #[test]
 fn sealing_a_label_also_seals_its_plain_text_in_earlier_archive_files() {
     // #1153: an archive made before the label was sealed must not keep, or bring back, plain text
-    let Some(e) = Env::begin(this_test!(), "seal-archives") else {
+    let Some(e) = Env::begin_saying(
+        this_test!(),
+        "seal-archives",
+        &["sealed the earlier text of the label in 1 archive file(s)"],
+        &[],
+    ) else {
         return;
     };
     e.post_under("private", "archived earlier", 10);
