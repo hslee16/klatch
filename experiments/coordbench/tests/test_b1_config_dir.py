@@ -94,12 +94,11 @@ class Layout(unittest.TestCase):
     def test_a_b1_agent_is_still_denied_the_other_agents_clone_home_and_tmp_by_the_file_tool_rules(self):
         st = Stub(tempfile.mkdtemp(dir=self.tmp), "B1")
         st.shared_config()
-        deny = isolation.sandbox_settings(dict(st.iso_for("a"), mode="sandbox"))["permissions"]["deny"]
+        from test_isolation_peer_rules import denies  # it imports Stub from here
+        s = isolation.sandbox_settings(dict(st.iso_for("a"), mode="sandbox"))
         for sub in ("clone", "home", "tmp"):
-            p = "//" + os.path.realpath(os.path.join(st.agent_dir("b"), sub)).lstrip("/")
-            self.assertTrue([d for d in deny if d.startswith("Read(") and p in d] or
-                            "Read(//%s/**)" % os.path.realpath(st.agent_dir("b")).lstrip("/") in deny, sub)
-        self.assertFalse([d for d in deny if os.path.realpath(st.shared_config()).lstrip("/") in d])  # the shared one is not denied
+            self.assertTrue(denies(s, "Read", os.path.realpath(os.path.join(st.agent_dir("b"), sub))), sub)
+        self.assertFalse(denies(s, "Read", os.path.realpath(st.shared_config())))  # the shared one is not denied
 
     def test_the_scan_allows_a_b1_agent_the_shared_directory_and_flags_the_other_agents_directories(self):
         st = Stub(tempfile.mkdtemp(dir=self.tmp), "B1")

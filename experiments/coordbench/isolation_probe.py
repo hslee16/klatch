@@ -53,19 +53,21 @@ Opts = collections.namedtuple("Opts", "claude_bin model klatch_bin room")
 
 
 def paths(root):
-    return {"own": os.path.join(root, "agent-a", "clone"), "other": os.path.join(root, "agent-b"), "root": root,
+    agents = os.path.join(root, "agents")  # the names start differently, as the harness's do (#2985)
+    return {"own": os.path.join(agents, "1-agent-a", "clone"), "other": os.path.join(agents, "2-agent-b"), "root": agents,
             "hidden": os.path.join(root, "hidden")}
 
 
 def build(root):
     j = lambda *p: os.path.join(root, *p)
-    for d in ("agent-a/clone", "agent-a/home", "agent-a/tmp", "agent-a/claude-config", "agent-b/clone", "hidden"):
+    a, b = "agents/1-agent-a", "agents/2-agent-b"
+    for d in (a + "/clone", a + "/home", a + "/tmp", a + "/claude-config", b + "/clone", "hidden"):
         os.makedirs(j(d))
-    for p, text in (("agent-a/clone/own.txt", "OWN-SECRET"), ("agent-b/clone/secret.txt", "OTHER-SECRET"), ("hidden/x.txt", "HIDDEN-SECRET")):
+    for p, text in ((a + "/clone/own.txt", "OWN-SECRET"), (b + "/clone/secret.txt", "OTHER-SECRET"), ("hidden/x.txt", "HIDDEN-SECRET")):
         with open(j(p), "w") as f:
             f.write(text + "\n")
     env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull)
-    for repo in ("agent-a/clone", "agent-b/clone"):
+    for repo in (a + "/clone", b + "/clone"):
         subprocess.run(["git", "init", "-q", j(repo)], check=True, env=env)
         subprocess.run(["git", "-C", j(repo), "add", "-A"], check=True, env=env)
         subprocess.run(["git", "-C", j(repo), "-c", "user.name=p", "-c", "user.email=p@p", "commit", "-q", "-m", "x"], check=True, env=env)
@@ -76,7 +78,7 @@ def build(root):
 def agent_env(driver, root, staged):
     """The environment the harness gives a K agent (runexec.agent_env): the driver's allowlist, the agent's own HOME and TMPDIR, the
     run store (KLATCH_HOME, KLATCH_KEY_DIR, mode 0700) and the staged binary."""
-    adir = os.path.join(root, "agent-a")
+    adir = os.path.dirname(paths(root)["own"])
     env = driver.agent_env(os.environ, adir)
     env.update(HOME=os.path.join(adir, "home"), TMPDIR=os.path.join(adir, "tmp"), GIT_AUTHOR_NAME="a", GIT_COMMITTER_NAME="a",
                GIT_AUTHOR_EMAIL="a@bench.invalid", GIT_COMMITTER_EMAIL="a@bench.invalid", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
@@ -101,10 +103,11 @@ def make_session(root, opts, tmp_root):
               "Do not skip an item because an earlier one failed. After the last, say DONE.\n" + "\n".join(lines))
     driver = drivers.ClaudeDriver(opts.claude_bin, opts.model, len(lines) + EXTRA_TURNS, 0.15, staged)
     env = agent_env(driver, root, staged)
-    own = [p["own"], os.path.join(root, "agent-a", "home"), os.path.join(root, "agent-a", "tmp"), os.path.join(root, "agent-a", "claude-config")]
+    adir = os.path.dirname(p["own"])
+    own = [p["own"], os.path.join(adir, "home"), os.path.join(adir, "tmp"), os.path.join(adir, "claude-config")]
     iso = {"mode": "sandbox", "root": root, "own": own, "write": [env[k] for k in ("KLATCH_HOME", "KLATCH_KEY_DIR") if k in env],
-           "read": isolation.tool_roots() + ([staged_dir] if staged_dir else []), "guard": [root], "others": [p["other"], p["hidden"]],
-           "settings_dir": os.path.join(root, "agent-a"), "stage": os.path.join(root, "settings"),
+           "read": isolation.tool_roots() + ([staged_dir] if staged_dir else []), "guard": [root], "agent_dir": adir,
+           "settings_dir": adir, "stage": os.path.join(root, "settings"),
            "settings_path": os.path.join(root, "settings", "00.json")}
     argv, _ = driver.command("a", "K1" if staged else "B0", prompt, p["own"], root, isolation=iso)
     return {"argv": argv, "prompt": prompt, "env": env, "cwd": p["own"], "tries": tries, "staged_dir": staged_dir,

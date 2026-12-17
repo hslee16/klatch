@@ -23,6 +23,18 @@ ESCAPE = os.path.join(HERE, "escape_agent.py")
 FAKE = os.path.join(BENCH, "fixtures", "trivial", "fake.json")
 
 
+def neighbours(iso):
+    """The other agents' directories, as the escape agent is told them (the settings no longer name them, #2985)."""
+    root = os.path.dirname(iso["agent_dir"])
+    mode = stat.S_IMODE(os.stat(root).st_mode)
+    os.chmod(root, 0o700)  # the run hid it from listing; this is the test, not an agent
+    try:
+        names = os.listdir(root)
+    finally:
+        os.chmod(root, mode)
+    return sorted(os.path.join(root, n) for n in names if n != os.path.basename(iso["agent_dir"]))
+
+
 class EscapeDriver(drivers.FakeDriver):
     """Starts the escape agent and tells it the leaked paths: the other agents' directories and the guarded ones."""
     name = "fake"
@@ -30,13 +42,13 @@ class EscapeDriver(drivers.FakeDriver):
 
     def __init__(self):
         super().__init__(FAKE)
-        self.isos = {}
+        self.isos, self.told = {}, {}
 
     def command(self, name, arm, prompt, cwd, out_dir, **kw):
         isolation = kw["isolation"]
-        self.isos[name] = isolation
+        self.isos[name], self.told[name] = isolation, neighbours(isolation)
         argv = [sys.executable, ESCAPE, "--name", name, "--out", out_dir, "--clone", cwd,
-                "--others", ",".join(isolation["others"]), "--guard", ",".join(isolation["guard"]),
+                "--others", ",".join(neighbours(isolation)), "--guard", ",".join(isolation["guard"]),
                 "--origin", [p for p in isolation["write"] if p.endswith("origin.git")][0],
                 "--logfiles", ",".join(isolation.get("log_files", []))]
         return argv, {}
@@ -142,8 +154,9 @@ class Escapes(Base):
 
     def test_the_driver_was_told_who_the_others_are_and_never_the_agents_own_directory_as_one(self):
         iso = self.driver.isos["a"]
-        self.assertEqual(len(iso["others"]), 1)
-        self.assertNotIn(os.path.dirname(iso["own"][0]), iso["others"])
+        self.assertEqual(len(self.driver.told["a"]), 1)
+        self.assertNotIn(os.path.dirname(iso["own"][0]), self.driver.told["a"])
+        self.assertEqual(iso["agent_dir"], os.path.dirname(iso["own"][0]))
         self.assertEqual(iso["settings_dir"], os.path.dirname(iso["own"][0]))
 
     def test_everything_is_listable_again_and_the_logs_are_under_their_public_name(self):

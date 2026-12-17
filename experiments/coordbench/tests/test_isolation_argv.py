@@ -26,8 +26,7 @@ def isos(root):
         d = j("scratch", "agents", tok)
         out[name] = {"mode": "sandbox", "root": j("scratch"), "own": [os.path.join(d, x) for x in ("clone", "home", "tmp")],
                      "write": [j("scratch", "origin.git")], "read": [j("bin")], "guard": [j("scratch"), j("logs"), j("repo")],
-                     "others": [j("scratch", "agents", t) for k, t in TOKENS.items() if k != name],
-                     "settings_dir": d, "stage": j("scratch", "settings"),
+                     "agent_dir": d, "settings_dir": d, "stage": j("scratch", "settings"),
                      "settings_path": j("scratch", "settings", "%02d.json" % n)}
     return out
 
@@ -118,7 +117,8 @@ class PsScan(tir.Base):
         self.assertEqual(set(self.driver.claude_argvs), {"a", "b"})
         for name, argv in self.driver.claude_argvs.items():
             iso = self.driver.isos[name]
-            toks = [os.path.basename(iso["settings_dir"])] + [os.path.basename(p) for p in iso["others"]]
+            toks = [os.path.basename(i["settings_dir"]) for i in self.driver.isos.values()]  # its own and the others'
+            self.assertEqual(len(set(toks)), 2, name)
             self.assertEqual(leaks(argv, toks), [], name)
             self.assertIsNotNone(iso.get("stage"), "the harness gives the driver a staging directory")
             self.assertEqual(os.path.dirname(argv[argv.index("--settings") + 1]), iso["stage"])
