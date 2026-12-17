@@ -1,5 +1,5 @@
 //! Questions (#2767): a light post kind apart from asks.
-use crate::domain::asks::after;
+use crate::domain::asks::Named;
 use crate::domain::{ASK_PREFIX, Attribution, Message, answer_target, closed_target, valid_name};
 
 pub const QUESTION_PREFIX: &str = "question:";
@@ -132,16 +132,19 @@ fn same_asker(q: &Message, m: &Message) -> bool {
 pub fn open_questions(messages: &[Message], now: i64, all: bool) -> Vec<OpenQuestion> {
     let mut qs: Vec<&Message> = messages.iter().filter(|m| is_question(&m.body)).collect();
     qs.sort_by_key(|m| m.seq);
+    let named = Named::of(messages);
     qs.into_iter()
-        .filter(|q| {
-            !after(messages, q).any(|m| {
+        .map(|q| (q, named.after(q)))
+        .filter(|(q, words)| {
+            !words.iter().any(|m| {
                 (m.sender != q.sender && answer_target(&m.body) == Some(q.seq))
                     || (same_asker(q, m) && closed_target(&m.body) == Some(q.seq))
             })
         })
-        .filter_map(|q| {
+        .filter_map(|(q, words)| {
             let parts = parse_question(&q.body)?;
-            let promoted_to = after(messages, q)
+            let promoted_to = words
+                .iter()
                 .filter(|m| {
                     promoted_from(&m.body) == Some(q.seq)
                         && (same_asker(q, m) || parts.to.as_deref() == Some(m.sender.as_str()))

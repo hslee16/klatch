@@ -1,0 +1,1 @@
+- Hooks in a room with a long history of asks or questions are much faster (#2973): the open asks and questions are now worked out by looking at each message once for the asks it names, not by rereading the whole history once per ask. The same asks and questions are shown. Finding them still reads each room's ask history.
