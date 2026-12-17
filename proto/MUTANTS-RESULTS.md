@@ -359,3 +359,47 @@ gateway-policy, domain-security, gateway-claims, store-claims, archive. #2293 st
 Friction recorded: the disk guard of `proto/scripts/mutants` (40 GB free) stops a run on a machine that has 37 GB; a baseline that includes
 a load-sensitive integration test fails and runs zero mutants (#2314).
 
+# Sixth run, archive and part of gateway-policy, with the config applied (#2293)
+
+Run by hand on 2026-12-16 and 2026-12-17 (PST), cargo-mutants 27.1.0, macOS. The real Keychain was not touched. **This measures
+the tests, not the code.**
+
+How it was run, which differs from the earlier runs:
+
+- 2026-12-16, `archive`, 154 of 188 at e97540f6 with `cargo test` (133 caught, 5 missed, 2 timeouts, 14 unviable).
+- 2026-12-17, at fc92bfe2, with `--test-tool nextest` (as the gate runs tests), in `--shard` pieces through `proto/scripts/build-slot`.
+  The rest of `archive`, and everything that run had not counted as caught or unviable, was run with `--iterate`.
+- The 2026-12-17 shards of `gateway-policy`, and the first of the two-part `archive` shards, ran the library tests only
+  (`--cargo-test-arg=--lib`). A mutant caught there is caught by the suite. A mutant missed there was not necessarily missed by the
+  integration tests. The `admin` modules are in the binary, so the library tests cannot catch their mutants; all of them that
+  survived that shard were run again on the whole suite.
+
+| Module | Total | Measured | Caught | Missed | Timeout | Unviable |
+|---|---|---|---|---|---|---|
+| archive | 188 | 188 | 164 | 5 | 0 | 19 |
+| gateway-policy (partial) | 284 | 126 | 106 | 8 | 0 | 12 |
+
+The `archive` row takes the latest result of each mutant listed at fc92bfe2. The two timeouts of 2026-12-16
+(`store/sqlite/archive.rs` `archives_to_rekey` and `archive_files`) were caught on the re-run.
+
+`gateway-policy` measured: `gateway/guard.rs` (27 of 27), `session/policy.rs` (17 of 17), `gateway/crossing.rs` (82 of 92).
+Not run: the other 10 of `crossing.rs`, `gateway/policy.rs` (50), `scrub.rs` (16), `tripwire.rs` (39), `checks.rs` (43).
+
+## Survivors
+
+- `admin/keys.rs` `action_name` replaced by `""` or `"xyzzy"` (2): **equivalent in effect**. The name goes only to the guard of a
+  throwaway in-memory gateway, `RequireHuman(AllowAll)`, which decides on the principal alone and records nothing.
+- `admin/keys.rs` `add_label_seal`, `files > 0` to `==`, `<`, `>=` (3): tests now assert when the line about sealed archive files is
+  printed and when it is not.
+- `gateway/crossing.rs` (8, missed by the library tests; all now have a test that fails on the mutant): `release_crossings` recording a
+  refused release; the `DRAIN_LIMIT` bounds of `release_pending` (`<` to `<=` twice, `&&` to `||`); `name_may_cross` (`&&` to `||`,
+  any canary of another room kept the source room's name out); `category_of` (3 match guards).
+
+Each new test was checked by applying the mutant by hand; the mutation run was not repeated after them, so the counts are from
+before the tests.
+
+## Where the re-run stands (#2293), 2026-12-17
+
+Done with the config applied: store-crypto, custody, keys, archive. Partial: gateway-policy (126 of 284). Not started: the rest of
+gateway-policy, gateway-claims (277), store-claims (331), domain-security (769). Totals are `proto/scripts/mutants --list` at fc92bfe2.
+
