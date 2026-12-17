@@ -128,7 +128,7 @@ pub(super) fn report_credential_expiry(
 mod expiry_tests {
     use super::*;
 
-    const NOW: i64 = 1_000_000;
+    const NOW: i64 = 1_800_000_000;
     const DAY: i64 = 86_400;
 
     fn lines(ends: &[(&str, i64, i64, i64)]) -> Vec<(Status, String)> {
