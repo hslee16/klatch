@@ -9,6 +9,14 @@
 #   proto/scripts/team stop [NAME...]     kill the workers (all by default) and revoke their credentials
 #   proto/scripts/team smoke              one tiny Haiku worker in a THROWAWAY home and repo (never your real room)
 #
+# KEYLESS WORKERS (#2853): a worker's bundle holds no store key and no label key. Its klatch commands go over a Unix socket to
+# `klatch-server daemon`, which holds the store key and checks the credential on every request. If no daemon answers on the
+# socket, start (or resume) starts one, and a small keeper process stops the one it started once no worker and no start is
+# left (also on `team stop`, a failed start or a signal). A daemon that was already running is used and left running.
+# The socket is KLATCH_SOCKET when set, else TEAM_DIR/run/daemon/sock (a directory under /tmp when that path is too long).
+# TEAM_WAKE=1 is refused: `klatch wake` is not served over the daemon yet. A worker is refused the other commands the daemon
+# does not serve (for example `claim --anchor`, `board --all`; SECURITY.md).
+#
 # TASKS_FILE: one task per line, `name | ticket | prompt` (ticket is a number, or - for none; blank lines and lines
 # starting with # are ignored). Names are lowercase letters, digits and hyphens.
 #
@@ -17,7 +25,7 @@
 #
 # Settings (environment): TEAM_DIR (state; default ~/.klatch-team), TEAM_REPO (default: this checkout), TEAM_BASE
 # (branch to start from; default main), TEAM_KLATCH (default ~/.local/share/klatch/klatch), TEAM_CLAUDE (default
-# claude), TEAM_ROOM (default lobby), TEAM_LAUNCHER (the human's name, recorded as parent; default launcher),
+# claude), TEAM_KLATCH_SERVER (default: klatch-server beside TEAM_KLATCH), TEAM_ROOM (default lobby), TEAM_LAUNCHER (the human's name, recorded as parent; default launcher),
 # TEAM_CLEARANCE (default public), TEAM_TTL (credential seconds; default 7200), TEAM_MAX_BUDGET (USD cap per worker;
 # default 2), TEAM_MAX_SECONDS (wall clock cap; default 3600; claude has no turn cap flag), TEAM_MODEL (optional),
 # TEAM_PERMISSION_MODE (default dontAsk: nobody is there to answer a prompt, so anything not on the allowlist is
@@ -25,15 +33,15 @@
 # allowlist: rules for the klatch commands a worker needs by absolute path, git, `gh pr create/view/checks`, a plain GET
 # of the worker's own ticket, the build and test tools and file edits; no rule names klatch admin or worker, a push
 # other than of its own alee/NAME or gh api with a method or body. That is a statement about the rule text only: cargo
-# (build.rs, tests) and Write or Edit run arbitrary code whatever the list says, so no list is a boundary), TEAM_WAKE=1 (also install the
-# asyncRewake wake watcher). RELAUNCH (#1011, #591): a worker that ends (budget, watchdog, crash or a finished turn)
+# (build.rs, tests) and Write or Edit run arbitrary code whatever the list says, so no list is a boundary). RELAUNCH (#1011, #591): a worker that ends (budget, watchdog, crash or a finished turn)
 # while `klatch read ROOM --count` reports unread mail for it is relaunched with a fresh credential and the unread
 # digest as its prompt: at most TEAM_MAX_RESTARTS times (default 3; 0 turns it off), never past TEAM_MAX_TOTAL_USD,
-# TEAM_RESTART_PAUSE_SECS apart (default 30) so a crash loop cannot drain the budget; `team stop` ends it. KLATCH_HOME and KLATCH_KEY_DIR are the room's and are used as they are set.
+# TEAM_RESTART_PAUSE_SECS apart (default 30) so a crash loop cannot drain the budget; `team stop` ends it. KLATCH_HOME and KLATCH_KEY_DIR are the room's and are used as they are set
+# by the launcher and its daemon; a worker is given neither.
 #
 # ISOLATION (#2406, owner decision 2026-12-08): each worker's claude runs under an OS sandbox (macOS sandbox-exec; a worker
 # profile in run/NAME.sb) and with its OWN limited GitHub token, so code a worker builds or runs cannot reach the launcher's
-# gh login, ssh keys, the keychain tool or the other workers' bundles, and cannot write outside its worktree, the repository's
+# gh login, ssh keys, the keychain tool, the other workers' bundles or the klatch store and key directories, and cannot write outside its worktree, the repository's
 # .git, the cargo and claude state and a temp dir. TEAM_ISOLATION (default sandbox; none only for a trusted team, it says
 # so loudly), TEAM_SANDBOX_EXEC (default sandbox-exec), TEAM_SANDBOX_TMP (the writable temp dir; default TMPDIR),
 # TEAM_SANDBOX_WRITABLE (extra writable paths, colon separated), TEAM_WORKER_GH_TOKEN_FILE (REQUIRED with isolation: a
@@ -58,6 +66,7 @@ repo="${TEAM_REPO:-$(cd "$here/../.." && pwd)}"
 dir="${TEAM_DIR:-$HOME/.klatch-team}"
 base="${TEAM_BASE:-main}"
 klatch="${TEAM_KLATCH:-$HOME/.local/share/klatch/klatch}"
+server="${TEAM_KLATCH_SERVER:-$(dirname "$klatch")/klatch-server}"
 claude="${TEAM_CLAUDE:-claude}"
 room="${TEAM_ROOM:-lobby}"
 launcher="${TEAM_LAUNCHER:-launcher}"
@@ -96,6 +105,7 @@ default_allowed() { # name ticket
     "ls" "cat" "grep" "mkdir" "export PATH" "kill -9" "echo"; do
     out="$out,Bash($c:*)"
   done
+  out="$out,Bash(unset KLATCH_SOCKET)"
   local wt="$dir/worktrees/$n"
   out="$out,Bash(proto/scripts/gate:*),Bash(bash proto/scripts/gate:*),Bash($wt/proto/scripts/gate:*),Bash(bash $wt/proto/scripts/gate:*)"
   out="$out,Bash(python3 -I proto/scripts/pr-ledger:*),Bash(python3 -I $wt/proto/scripts/pr-ledger:*)"
@@ -107,6 +117,19 @@ case "$isolation" in sandbox | none) ;; *) die "TEAM_ISOLATION must be sandbox o
 case "$mode" in acceptEdits|auto|bypassPermissions|manual|dontAsk|plan) ;; *) die "TEAM_PERMISSION_MODE must be one of acceptEdits, auto, bypassPermissions, manual, dontAsk, plan; got '$mode'" 2 ;; esac
 run="$dir/run"
 bundles="$dir/bundles"
+
+# The daemon's socket (#2853). The launcher's own klatch commands open the store directly, so the variable is not left set
+# for them; only a worker (and the unread count read as one) gets it.
+sock="${KLATCH_SOCKET:-}"
+unset KLATCH_SOCKET
+own_sock_dir=""
+if [ -z "$sock" ]; then
+  sock="$run/daemon/sock"
+  # a socket address holds about 100 bytes
+  [ "${#sock}" -le 100 ] || sock="/tmp/klatch-team-$(id -u)-$(printf '%s' "$dir" | cksum | cut -d' ' -f1)/sock"
+  own_sock_dir="$(dirname "$sock")"
+fi
+case "$sock" in /*) ;; *) sock="$PWD/$sock" ;; esac
 
 # --- the tasks file
 tasks_names=(); tasks_tickets=(); tasks_prompts=()
@@ -140,6 +163,7 @@ brief() { # name ticket
 You are member $name, a headless Claude Code session in a team of agents building klatch (Rust; repo hslee16/klatch; code in proto/klatch). You are a verified klatch member: your identity is an issued credential, so there is no KLATCH_NAME and nothing to set. Your hooks deliver unread room messages to you between turns and after tool calls; you may also read on demand.
 
 ## How to use klatch (K=$k)
+Your key bundle holds no store key: every klatch command goes to the launcher's daemon over the socket in KLATCH_SOCKET, and the store and key files are not yours to open. When you run tests that start their own klatch (not through the gate), run them as \`unset KLATCH_SOCKET && cargo test ...\`.
   $k join $room
   $k post $room "<text>"
   $k claim $room $tc --ttl 3600        (renew with the same command; release when done)
@@ -194,8 +218,104 @@ EOF
 }
 
 
+# --- the daemon (#2853): started when none answers, and stopped by the keeper that started it
+daemon_up() {
+  python3 -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])' "$sock" 2> /dev/null
+}
+
+# true while a start or resume (run/daemon/holders/PID) or any worker's runner is alive
+team_busy() {
+  local f p
+  for f in "$run"/daemon/holders/*; do
+    [ -f "$f" ] || continue
+    p="${f##*/}"
+    [ "$p" != "$$" ] && kill -0 "$p" 2> /dev/null && return 0
+    rm -f "$f"
+  done
+  for f in "$run"/*.pid; do
+    [ -f "$f" ] && p="$(cat "$f")" && kill -0 "$p" 2> /dev/null && return 0
+  done
+  return 1
+}
+
+# Makes sure a daemon answers before a worker needs it; on failure returns 1 with the reason in daemon_error. This process is
+# recorded as a holder first, so a keeper does not stop its daemon while we are still launching.
+daemon_error=""
+ensure_daemon() {
+  local d="$run/daemon" keeper i=0
+  private_dir "$d"; private_dir "$d/holders"
+  : > "$d/holders/$$"
+  daemon_up && return 0
+  [ -x "$server" ] || { daemon_error="no klatch-server binary at $server (set TEAM_KLATCH_SERVER)"; return 1; }
+  if [ -n "$own_sock_dir" ]; then
+    private_dir "$own_sock_dir" 2> /dev/null && [ -O "$own_sock_dir" ] \
+      || { daemon_error="the socket directory $own_sock_dir cannot be made private to you"; return 1; }
+  fi
+  nohup "$here/team" daemon-keeper "$sock" > "$d/log" 2>&1 < /dev/null &
+  keeper=$!
+  while [ "$i" -lt 300 ]; do
+    daemon_up && return 0
+    kill -0 "$keeper" 2> /dev/null || break
+    /bin/sleep 0.1; i=$((i + 1))
+  done
+  kill "$keeper" 2> /dev/null
+  daemon_error="the daemon did not start: $(tail -n 5 "$d/log" 2> /dev/null)"
+  return 1
+}
+
+# `team daemon-keeper SOCKET` (internal): owns one daemon as its child until the team is idle or it is signalled.
+server_pid=""
+stop_server() {
+  # only a daemon that is still ours to kill: one that exited by itself may have lost the socket to another
+  if [ -n "$server_pid" ] && kill -0 "$server_pid" 2> /dev/null; then
+    kill -9 "$server_pid" 2> /dev/null
+    wait "$server_pid" 2> /dev/null
+    rm -f "$sock"
+    [ -z "$own_sock_dir" ] || [ "$own_sock_dir" = "$run/daemon" ] || rmdir "$own_sock_dir" 2> /dev/null
+  fi
+}
+cmd_daemon_keeper() {
+  local idle=0
+  sock="$1"
+  trap stop_server EXIT
+  trap 'exit 0' INT TERM
+  env -u KLATCH_IDENTITY_FILE -u KLATCH_NAME -u KLATCH_DISCOVER "$server" daemon --socket "$sock" < /dev/null &
+  server_pid=$!
+  echo "$$" > "$run/daemon/keeper"; echo "$server_pid" > "$run/daemon/server"
+  while kill -0 "$server_pid" 2> /dev/null; do
+    if team_busy; then idle=0; else idle=$((idle + 1)); [ "$idle" -ge 3 ] && break; fi
+    /bin/sleep 0.5
+  done
+}
+
+# Stop the daemon this TEAM_DIR's keeper started, when nothing needs it (`team stop`). A recorded pid is only signalled
+# when its command line is still ours.
+stop_daemon_if_idle() {
+  local i=0 kp sp
+  while team_busy && [ "$i" -lt 20 ]; do /bin/sleep 0.1; i=$((i + 1)); done
+  team_busy && return 0
+  kp="$(cat "$run/daemon/keeper" 2> /dev/null)"; sp="$(cat "$run/daemon/server" 2> /dev/null)"
+  if [ -n "$kp" ] && grep -qF 'team daemon-keeper' <<< "$(ps -p "$kp" -o command= 2> /dev/null)"; then
+    kill "$kp" 2> /dev/null
+    i=0; while kill -0 "$kp" 2> /dev/null && [ "$i" -lt 50 ]; do /bin/sleep 0.1; i=$((i + 1)); done
+    kill -9 "$kp" 2> /dev/null
+  fi
+  if [ -n "$sp" ] && grep -qF -- "daemon --socket $sock" <<< "$(ps -p "$sp" -o command= 2> /dev/null)"; then
+    kill -9 "$sp" 2> /dev/null
+    rm -f "$sock"
+  fi
+}
+
+refuse_wake() {
+  [ "${TEAM_WAKE:-0}" != 1 ] \
+    || die "TEAM_WAKE=1 is not supported: team workers are keyless (they reach the store through klatch-server daemon) and \`klatch wake\` is not served over it yet (#2853). Unset TEAM_WAKE." 2
+}
+
 # --- isolation (#2406): an OS sandbox profile per worker and a limited GitHub token
 rpath() { (cd "$1" 2> /dev/null && pwd -P) || printf '%s' "$1"; }
+# the same for a path that may not exist yet, or is a file
+realp() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]), end="")' "$1"; }
 # shellcheck disable=SC1003  # the backslash pattern is intended
 sb_quote_ok() { case "$1" in *'"'* | *'\'* | *$'\n'*) die "path '$1' has a quote, backslash or newline; cannot be put in a sandbox profile" 2 ;; esac; }
 
@@ -224,18 +344,23 @@ preflight_isolation() {
 }
 
 # The sandbox profile for one worker (SBPL, later rules win). Reads: everything except the launcher's credentials and the
-# other workers' bundles. Writes: only the worktree, the repository's .git, cargo, claude and cache state, the klatch home
-# and key dir, a temp dir and the paths TEAM_SANDBOX_WRITABLE names.
+# other workers' bundles and the klatch store and key directories (#2853). Writes: only the worktree, the repository's .git,
+# cargo, claude and cache state, a temp dir and the paths TEAM_SANDBOX_WRITABLE names; never the store, the keys or the
+# daemon's socket file.
 write_sandbox_profile() { # name worktree
   local name="$1" wt="$2" r="$run/$1" f="$run/$1.sb" bd gd tmp w h="$HOME"
   bd="$(rpath "$bundles")"; wt="$(rpath "$wt")"
   gd="$(git -C "$repo" rev-parse --git-common-dir)"; case "$gd" in /*) ;; *) gd="$repo/$gd" ;; esac; gd="$(rpath "$gd")"
   tmp="$(rpath "${TEAM_SANDBOX_TMP:-${TMPDIR:-/tmp}}")"
-  local writable=("$wt" "$gd" "$tmp" "$h/.cargo" "$h/.rustup" "$h/.claude" "$h/.claude.json" "$h/.cache" "$h/Library/Caches" "${KLATCH_HOME:-$h/.klatch}" "/dev")
-  [ -n "${KLATCH_KEY_DIR:-}" ] && writable+=("$KLATCH_KEY_DIR")
+  local writable=("$wt" "$gd" "$tmp" "$h/.cargo" "$h/.rustup" "$h/.claude" "$h/.claude.json" "$h/.cache" "$h/Library/Caches" "/dev")
+  local store=() s
+  for s in "${KLATCH_HOME:-$h/.klatch}" "$h/.klatch" "${KLATCH_KEY_DIR:-}" "${XDG_STATE_HOME:+$XDG_STATE_HOME/klatch/keys}" "$h/.local/state/klatch/keys"; do
+    [ -n "$s" ] && store+=("$(realp "$s")")
+  done
+  local sp; sp="$(realp "$sock")"
   [ -n "${CARGO_TARGET_DIR:-}" ] && writable+=("$CARGO_TARGET_DIR")
   local IFS_save="$IFS"; IFS=:; for w in ${TEAM_SANDBOX_WRITABLE:-}; do [ -n "$w" ] && writable+=("$w"); done; IFS="$IFS_save"
-  for w in "$bd" "$wt" "$gd" "$tmp" "$h" "${writable[@]}"; do sb_quote_ok "$w"; done
+  for w in "$bd" "$wt" "$gd" "$tmp" "$h" "$sp" "${writable[@]}" "${store[@]}"; do sb_quote_ok "$w"; done
   {
     echo '(version 1)'
     echo '(allow default)'
@@ -248,20 +373,19 @@ write_sandbox_profile() { # name worktree
     echo '(deny file-write*)'
     for w in "${writable[@]}"; do printf '(allow file-write* (subpath "%s"))\n' "$w"; done
     printf '(deny file-write* (subpath "%s"))\n' "$bd"
+    echo ';; the store and the keys belong to the daemon: a worker reaches them only through its socket (#2853)'
+    for w in "${store[@]}"; do printf '(deny file-read* (subpath "%s"))\n(deny file-write* (subpath "%s"))\n' "$w" "$w"; done
+    printf '(deny file-write* (literal "%s"))\n' "$sp"
   } > "$f"
 }
 
 # --- the settings file: the klatch hooks, written out explicitly so a worker never depends on a user's settings
 settings_json() { # name -> JSON on stdout
-  python3 - "$klatch" "${TEAM_WAKE:-0}" <<'PY'
+  python3 - "$klatch" <<'PY'
 import json, sys
-k, wake = sys.argv[1], sys.argv[2] == "1"
+k = sys.argv[1]
 def cmd(event): return {"type": "command", "command": f"{k} hook --event {event}"}
 hooks = {e: [{"hooks": [cmd(e)]}] for e in ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"]}
-if wake:
-    w = {"type": "command", "command": f"{k} wake --timeout 540", "async": True, "asyncRewake": True, "timeout": 600}
-    for e in ["SessionStart", "Stop"]:
-        hooks[e].append({"hooks": [w]})
 print(json.dumps({"hooks": hooks}, indent=2))
 PY
 }
@@ -273,8 +397,9 @@ write_runner() { # name worktree ticket
   {
     echo '#!/usr/bin/env bash'
     printf 'cd %q || exit 1\n' "$wt"
-    printf 'export KLATCH_IDENTITY_FILE=%q KLATCH_HOME=%q\n' "$bundles/$name.bundle" "${KLATCH_HOME:-$HOME/.klatch}"
-    echo 'unset KLATCH_NAME KLATCH_DISCOVER'
+    # the room's home is for this script's own klatch commands (revoke, resume); claude is given other values below
+    printf 'export KLATCH_HOME=%q\n' "${KLATCH_HOME:-$HOME/.klatch}"
+    echo 'unset KLATCH_NAME KLATCH_DISCOVER KLATCH_IDENTITY_FILE'
     if [ "$isolation" = sandbox ]; then
       # the limited token, read from its file when the runner starts (its value is in no file of ours); an empty private
       # gh config dir so the launcher's gh login is not found (#2406)
@@ -284,6 +409,8 @@ write_runner() { # name worktree ticket
     printf '  --append-system-prompt "$(cat %q)" --max-budget-usd %q --permission-mode %q\n' "$r.brief" "$budget" "$mode"
     printf '  --allowedTools %q)\n' "${TEAM_ALLOWED_TOOLS:-$(default_allowed "$name" "$ticket")}"
     [ -n "${TEAM_MODEL:-}" ] && printf 'args+=(--model %q)\n' "$TEAM_MODEL"
+    # the worker: its bundle and the daemon's socket, an empty klatch home and no key directory (#2853)
+    printf 'env -u KLATCH_KEY_DIR KLATCH_IDENTITY_FILE=%q KLATCH_HOME=%q KLATCH_SOCKET=%q ' "$bundles/$name.bundle" "$r.home" "$sock"
     if [ "$isolation" = sandbox ]; then
       printf '%q -f %q %q "${args[@]}" > %q 2>&1 < /dev/null &\n' "$sandbox_exec" "$r.sb" "$claude" "$r.log"
     else
@@ -299,7 +426,7 @@ write_runner() { # name worktree ticket
     # a worker that ended with unread mail is relaunched by `team resume`, which decides (#1011); it runs with this
     # runner's pid in TEAM_RESUME_FROM so it does not take the runner for the worker still running
     if [ "$max_restarts" != 0 ]; then
-      printf 'env -u KLATCH_IDENTITY_FILE TEAM_RESUME_FROM=$$ %q resume %q >> %q 2>&1\n' "$here/team" "$name" "$r.runner.log"
+      printf 'env TEAM_RESUME_FROM=$$ KLATCH_SOCKET=%q %q resume %q >> %q 2>&1\n' "$sock" "$here/team" "$name" "$r.runner.log"
     fi
   } > "$r.sh"
   chmod 700 "$r.sh"
@@ -336,7 +463,7 @@ start_one() { # name ticket prompt; returns 1 when this worker could not start
   fi
   rm -f "$r.exit" "$r.stopped"
   local err
-  if ! err="$("$klatch" worker issue "$name" --clearance "$clearance" --ttl "$ttl" --parent "$launcher" --out "$bundles/$name.bundle" 2>&1)"; then
+  if ! err="$("$klatch" worker issue "$name" --keyless --clearance "$clearance" --ttl "$ttl" --parent "$launcher" --out "$bundles/$name.bundle" 2>&1)"; then
     echo "team: $name: could not issue a credential: $err" >&2
     return 1
   fi
@@ -361,6 +488,7 @@ ensure_worktree() { # name; creates the worker's worktree on branch alee/<name> 
 launch() { # name ticket: the task file is already written; brief, hooks, runner, background process
   local name="$1" r="$run/$1"
   brief "$name" "$2" > "$r.brief"
+  private_dir "$r.home"
   if [ "$isolation" = sandbox ]; then private_dir "$r.gh"; write_sandbox_profile "$name" "$dir/worktrees/$name"; fi
   settings_json > "$r.settings.json"
   write_runner "$name" "$dir/worktrees/$name" "$2"
@@ -394,6 +522,7 @@ check_team_budget() { # the number of workers about to start; dies with exit 2 w
 
 cmd_start() {
   [ $# -eq 1 ] || { usage >&2; exit 2; }
+  refuse_wake
   parse_tasks "$1"
   command -v python3 > /dev/null 2>&1 || die "python3 is needed to write the settings file"
   [ -x "$klatch" ] || die "no klatch binary at $klatch (set TEAM_KLATCH)"
@@ -402,6 +531,8 @@ cmd_start() {
   private_dir "$dir"; private_dir "$bundles"; mkdir -p "$run"
   check_team_budget "${#tasks_names[@]}"
   preflight_isolation
+  # before any credential: a run that cannot have a daemon issues nothing
+  ensure_daemon || die "$daemon_error" 2
   local i failed=0
   for i in "${!tasks_names[@]}"; do
     start_one "${tasks_names[$i]}" "${tasks_tickets[$i]}" "${tasks_prompts[$i]}" || failed=1
@@ -419,6 +550,7 @@ cmd_resume() {
   [[ "$max_restarts" =~ ^[0-9]+$ ]] || die "TEAM_MAX_RESTARTS must be a whole number, got '$max_restarts'" 2
   [[ "$restart_pause" =~ ^[0-9]+$ ]] || die "TEAM_RESTART_PAUSE_SECS must be a whole number, got '$restart_pause'" 2
   skip() { echo "$1" > "$r.note"; echo "team: $name: not relaunched: $1" >&2; exit "${2:-1}"; }
+  refuse_wake
   alive "$name" && die "$name is already running (pid $(cat "$r.pid"))"
   [ -f "$r.stopped" ] && skip "stopped by hand"
   local done_n; done_n="$(cat "$r.restarts" 2> /dev/null || echo 0)"
@@ -436,14 +568,18 @@ cmd_resume() {
     holder="$(ticket_holder "$name" "$ticket")" || rc=$?
     [ "$rc" -ne 2 ] && [ -n "$holder" ] && skip "ticket #$ticket is claimed by $holder"
   fi
+  ensure_daemon || skip "$daemon_error" 2
   local err
-  err="$("$klatch" worker issue "$name" --clearance "$clearance" --ttl "$ttl" --parent "$launcher" --out "$bundles/$name.bundle" 2>&1)" \
+  err="$("$klatch" worker issue "$name" --keyless --clearance "$clearance" --ttl "$ttl" --parent "$launcher" --out "$bundles/$name.bundle" 2>&1)" \
     || skip "could not issue a credential: $err"
   local unread digest
-  unread="$(env -u KLATCH_NAME -u KLATCH_DISCOVER KLATCH_IDENTITY_FILE="$bundles/$name.bundle" KLATCH_HOME="${KLATCH_HOME:-$HOME/.klatch}" "$klatch" read "$room" --count 2> /dev/null)"
+  # read as the worker: its keyless bundle reaches the store through the daemon only
+  private_dir "$r.home"
+  local as_worker=(env -u KLATCH_NAME -u KLATCH_DISCOVER -u KLATCH_KEY_DIR "KLATCH_IDENTITY_FILE=$bundles/$name.bundle" "KLATCH_HOME=$r.home" "KLATCH_SOCKET=$sock")
+  unread="$("${as_worker[@]}" "$klatch" read "$room" --count 2> /dev/null)"
   if ! [[ "$unread" =~ ^[0-9]+$ ]]; then "$klatch" worker revoke "$name" > /dev/null 2>&1; skip "could not read the unread count"; fi
   if [ "$unread" -eq 0 ]; then "$klatch" worker revoke "$name" > /dev/null 2>&1; skip "no unread mail" 0; fi
-  digest="$(env -u KLATCH_NAME -u KLATCH_DISCOVER KLATCH_IDENTITY_FILE="$bundles/$name.bundle" KLATCH_HOME="${KLATCH_HOME:-$HOME/.klatch}" "$klatch" read "$room" --peek 2> /dev/null | head -c 20000)"
+  digest="$("${as_worker[@]}" "$klatch" read "$room" --peek 2> /dev/null | head -c 20000)"
   ensure_worktree "$name" || { "$klatch" worker revoke "$name" > /dev/null 2>&1; skip "no worktree"; }
   # bank what the ended run spent so TEAM_MAX_TOTAL_USD keeps counting it, then keep its log aside
   local c; c="$(grep -o '"total_cost_usd": *[0-9.]*' "$r.log" 2> /dev/null | tail -1 | sed 's/.*: *//')"
@@ -509,6 +645,7 @@ cmd_stop() {
     fi
     "$klatch" worker revoke "$n" > /dev/null 2>&1
   done
+  stop_daemon_if_idle
 }
 
 # One worker in a temp home with a temp store key directory: proves the whole path (issue, bundle, hooks, verified
@@ -522,6 +659,9 @@ cmd_smoke() {
   export KLATCH_HOME="$t/home" KLATCH_KEY_DIR="$t/keys" TEAM_DIR="$t/team" TEAM_REPO="$t/repo" TEAM_BASE=main
   export TEAM_MODEL="${TEAM_MODEL:-haiku}" TEAM_MAX_BUDGET="${TEAM_MAX_BUDGET:-0.5}" TEAM_MAX_SECONDS="${TEAM_MAX_SECONDS:-300}"
   echo "team: smoke in $t (throwaway home $KLATCH_HOME)"
+  # the daemon is smoke's own (the caller's socket is not passed on); whatever happens, nothing is left running
+  trap '"$0" stop > /dev/null 2>&1' EXIT
+  trap 'exit 130' INT TERM
   "$0" start "$t/tasks.txt" || exit 1
   local i=0
   while [ ! -f "$t/team/run/smoke.exit" ] && [ "$i" -lt 150 ]; do /bin/sleep 2; i=$((i + 1)); done
@@ -538,6 +678,7 @@ case "${1:-}" in
   status) cmd_status ;;
   logs) shift; cmd_logs "$@" ;;
   stop) shift; cmd_stop "$@" ;;
+  daemon-keeper) shift; cmd_daemon_keeper "$@" ;;
   -h | --help) usage ;;
   *) usage >&2; exit 2 ;;
 esac

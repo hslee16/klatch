@@ -10,6 +10,9 @@ cleanup() {
   for p in "$work"/td*/run/*.pid; do
     [ -f "$p" ] && kill -9 "$(cat "$p")" 2> /dev/null
   done
+  for p in "$work"/td*/run/daemon/keeper "$work"/klatch-team-smoke.*/team/run/daemon/keeper; do
+    [ -f "$p" ] && kill -9 "$(cat "$p")" 2> /dev/null
+  done
   pkill -9 -f "$work/bin" 2> /dev/null
   rm -rf "$work"
 }
@@ -30,6 +33,7 @@ bin="$work/bin"; mkdir -p "$bin"
 cat > "$bin/klatch" <<'SH'
 #!/bin/sh
 echo "$*" >> "$FAKE_DIR/klatch.log"
+echo "$1 ${2:-} sock=${KLATCH_SOCKET:-} id=${KLATCH_IDENTITY_FILE:-} home=${KLATCH_HOME:-}" >> "$FAKE_DIR/klatch.env"
 if [ "$1 $2" = "worker issue" ]; then
   member="$3"
   [ "$member" = "${FAKE_ISSUE_FAIL:-}" ] && { echo "credentials cannot be managed from inside a coding-agent session" >&2; exit 1; }
@@ -63,6 +67,8 @@ prev=""
 for a in "$@"; do [ "$prev" = "-p" ] && printf '%s' "$a" > "$d/prompt.$k"; prev="$a"; done
 [ -n "${FAKE_CLAUDE_DRAIN:-}" ] && [ "$k" -ge 2 ] && rm -f "$FAKE_DIR/unread-$name"
 printf 'identity=%s\nhome=%s\nname=%s\ndiscover=%s\nghtoken=%s\nghconfig=%s\n' "${KLATCH_IDENTITY_FILE:-}" "${KLATCH_HOME:-}" "${KLATCH_NAME:-}" "${KLATCH_DISCOVER:-}" "${GH_TOKEN:-}" "${GH_CONFIG_DIR:-}" > "$d/env"
+printf 'socket=%s\nkeydir=%s\n' "${KLATCH_SOCKET:-}" "${KLATCH_KEY_DIR-unset}" >> "$d/env"
+python3 -c 'import os,socket; s=socket.socket(socket.AF_UNIX); s.connect(os.environ.get("KLATCH_SOCKET","/nonexistent")); s.close()' 2> /dev/null && echo daemon=up >> "$d/env" || echo daemon=down >> "$d/env"
 while [ $# -gt 0 ]; do [ "$1" = "--settings" ] && cp "$2" "$d/settings.json"; shift; done
 echo '{"type":"system","subtype":"init"}'
 [ -n "${FAKE_CLAUDE_SLEEP:-}" ] && /bin/sleep "$FAKE_CLAUDE_SLEEP"
@@ -80,7 +86,26 @@ cp "$2" "$FAKE_DIR/profile.copy"
 shift 2
 exec "$@"
 SH
-chmod +x "$bin/klatch" "$bin/claude" "$bin/gh" "$bin/sandbox-exec"
+# the daemon stand-in: binds the socket and accepts until killed; records how it was started
+cat > "$bin/klatch-server" <<'PY'
+#!/usr/bin/env python3
+import os, socket, sys
+env = os.environ.get
+d = os.environ["FAKE_DIR"]
+with open(d + "/server.log", "a") as f:
+    f.write("%s pid=%d sock=%s id=%s name=%s\n" % (" ".join(sys.argv[1:]), os.getpid(), env("KLATCH_SOCKET", ""), env("KLATCH_IDENTITY_FILE", ""), env("KLATCH_NAME", "")))
+if env("FAKE_SERVER_FAIL"):
+    sys.exit("klatch-server: cannot open the store")
+path = sys.argv[sys.argv.index("--socket") + 1]
+if os.path.exists(path):
+    os.remove(path)
+s = socket.socket(socket.AF_UNIX)
+s.bind(path)
+s.listen(16)
+while True:
+    s.accept()[0].close()
+PY
+chmod +x "$bin/klatch" "$bin/claude" "$bin/gh" "$bin/sandbox-exec" "$bin/klatch-server"
 
 # each scenario gets a throwaway repo with one commit on main, so branches and worktrees never leak between them
 n=0
@@ -116,12 +141,12 @@ run_team start "$tasks" > "$work/out" 2>&1; rc=$?
 waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
 a="$fake/claude-alpha"
 if [ "$rc" -eq 0 ]; then ok "start exits 0 when every worker started"; else bad "start rc=$rc: $(cat "$work/out")"; fi
-if grep -q "^worker issue alpha --clearance public --ttl 7200 --parent launcher --out $td/bundles/alpha.bundle$" "$fake/klatch.log"; then ok "a bundle is issued per task with clearance, ttl, parent and an --out path"; else bad "issue args: $(cat "$fake/klatch.log")"; fi
+if grep -q "^worker issue alpha --keyless --clearance public --ttl 7200 --parent launcher --out $td/bundles/alpha.bundle$" "$fake/klatch.log"; then ok "a bundle is issued per task with clearance, ttl, parent and an --out path"; else bad "issue args: $(cat "$fake/klatch.log")"; fi
 if [ "$(perm "$td/bundles/alpha.bundle")" = 600 ] && [ "$(perm "$td/bundles")" = 700 ]; then ok "the bundle is mode 600 in a 700 directory"; else bad "modes"; fi
 if [ -d "$td/worktrees/alpha" ] && [ "$(git -C "$td/worktrees/alpha" branch --show-current)" = "alee/alpha" ]; then ok "each worker gets a worktree on branch alee/<name>"; else bad "worktree"; fi
 want_cwd="$(cd "$td/worktrees/alpha" && pwd -P)"
 if [ "$(cd "$(cat "$a/cwd")" && pwd -P)" = "$want_cwd" ]; then ok "claude runs in the worker's worktree"; else bad "cwd $(cat "$a/cwd")"; fi
-if grep -q "^identity=$td/bundles/alpha.bundle$" "$a/env" && grep -q "^home=$work/home$" "$a/env" && grep -q "^name=$" "$a/env" && grep -q "^discover=$" "$a/env"; then ok "the worker gets the bundle path and KLATCH_HOME, and no KLATCH_NAME or discovery"; else bad "env: $(cat "$a/env")"; fi
+if grep -q "^identity=$td/bundles/alpha.bundle$" "$a/env" && grep -q "^home=$td/run/alpha.home$" "$a/env" && grep -q "^name=$" "$a/env" && grep -q "^discover=$" "$a/env"; then ok "the worker gets the bundle path and its own empty KLATCH_HOME, and no KLATCH_NAME or discovery"; else bad "env: $(cat "$a/env")"; fi
 args="$(cat "$a/args")"
 missing=""
 for want in "-p" "--output-format" "stream-json" "--verbose" "--settings" "--max-budget-usd" "2" "--permission-mode" "--setting-sources" "project"; do
@@ -228,10 +253,10 @@ newenv
 TEAM_PERMISSION_MODE='bad mode' run_team start "$tasks" > "$work/out" 2>&1; rc=$?
 if [ "$rc" -eq 2 ] && [ ! -s "$fake/klatch.log" ]; then ok "an unknown TEAM_PERMISSION_MODE is refused with exit 2 before anything is issued"; else bad "bad mode rc=$rc"; fi
 
-# --- the wake watcher is opt in
+# --- team workers are keyless, and `klatch wake` is not served to them, so TEAM_WAKE=1 is refused (#2853)
 newenv
-TEAM_WAKE=1 run_team start "$tasks" > "$work/out" 2>&1; waitfor "$td/run/alpha.exit"
-if grep -q '"asyncRewake": *true' "$fake/claude-alpha/settings.json" && grep -q "wake --timeout" "$fake/claude-alpha/settings.json"; then ok "TEAM_WAKE=1 adds the asyncRewake wake watcher"; else bad "wake settings"; fi
+TEAM_WAKE=1 run_team start "$tasks" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && grep -q "TEAM_WAKE=1" "$work/out" && grep -q "keyless" "$work/out" && [ ! -s "$fake/klatch.log" ] && [ ! -f "$fake/server.log" ]; then ok "TEAM_WAKE=1 is refused with the reason, before a daemon or a credential (#2853)"; else bad "wake rc=$rc: $(cat "$work/out")"; fi
 
 # --- the tasks file is checked before anything is issued
 newenv
@@ -269,6 +294,92 @@ run_team start "$work/ts" > "$work/out" 2>&1; rc=$?
 if [ "$rc" -eq 0 ] && [ "$(grep -c '^worker issue slow' "$fake/klatch.log")" -eq 2 ]; then ok "a finished worker can be started again"; else bad "restart rc=$rc: $(cat "$work/out")"; fi
 waitfor "$td/run/slow.exit"
 run_team stop > /dev/null 2>&1
+
+# --- keyless workers and the daemon the launcher owns (#2853, owner decisions 2026-12-17)
+printf 'alpha | 11 | Build the alpha thing; open a PR.\n' > "$work/t1k"
+printf 'slow | 5 | wait\n' > "$work/tsk"
+# the daemons of one test directory: every pid the stand-in recorded
+server_pids() { sed -n 's/.* pid=\([0-9]*\) .*/\1/p' "$fake/server.log" 2> /dev/null; }
+starts() { server_pids | grep -c .; true; }
+# 0 when every recorded daemon is gone within about 6 seconds
+daemons_gone() {
+  local i=0 p live
+  while [ "$i" -lt 60 ]; do
+    live=""
+    for p in $(server_pids); do kill -0 "$p" 2> /dev/null && live=1; done
+    [ -z "$live" ] && return 0
+    /bin/sleep 0.1; i=$((i + 1))
+  done
+  return 1
+}
+sockof() { sed -n 's/^socket=//p' "$fake/claude-$1/env" 2> /dev/null; }
+
+newenv
+run_team start "$tasks" > "$work/out" 2>&1; rc=$?
+waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
+if [ "$rc" -eq 0 ] && grep -q '^worker issue alpha .*--keyless' "$fake/klatch.log" && grep -q '^worker issue beta .*--keyless' "$fake/klatch.log"; then ok "workers are issued keyless bundles (#2853)"; else bad "issue: $(cat "$fake/klatch.log")"; fi
+so="$(sockof alpha)"
+if [ -n "$so" ] && grep -q '^daemon=up$' "$fake/claude-alpha/env" && grep -q '^daemon=up$' "$fake/claude-beta/env"; then ok "a worker has KLATCH_SOCKET naming a daemon that answers"; else bad "socket: $(cat "$fake/claude-alpha/env")"; fi
+if grep -q '^keydir=unset$' "$fake/claude-alpha/env" && ! grep -q "^home=$work/home$" "$fake/claude-alpha/env"; then ok "a worker is given neither the store home nor the key directory"; else bad "worker env: $(cat "$fake/claude-alpha/env")"; fi
+if [ "$(starts)" -eq 1 ] && grep -q "^daemon --socket $so pid=[0-9]* sock= id= name=$" "$fake/server.log"; then ok "start starts one daemon, with no worker or socket variable of its own"; else bad "daemon starts: $(cat "$fake/server.log" 2> /dev/null)"; fi
+if [ -n "$so" ] && daemons_gone && [ ! -e "$so" ]; then ok "the daemon the launcher started is stopped, and its socket removed, when the last worker ends"; else bad "daemon left: $(server_pids) $so"; fi
+if grep -q '^worker revoke ' "$fake/klatch.env" && ! grep '^worker revoke ' "$fake/klatch.env" | grep -v " sock= id= home=$work/home$" > /dev/null; then ok "a credential is revoked with the launcher's environment, never the worker's"; else bad "revoke env: $(grep revoke "$fake/klatch.env")"; fi
+
+newenv
+FAKE_CLAUDE_SLEEP=300 run_team start "$work/tsk" > "$work/out" 2>&1
+waitfor "$fake/claude-slow/env"; /bin/sleep 3
+p="$(server_pids | sed -n 1p)"
+if [ -n "$p" ] && kill -0 "$p" 2> /dev/null; then ok "the daemon stays up after start returned while a worker still runs"; else bad "daemon gone early: $(cat "$work/out")"; fi
+run_team start "$work/t1k" > /dev/null 2>&1; waitfor "$td/run/alpha.exit"
+run_team stop > "$work/out" 2>&1
+so="$(sockof slow)"
+if [ "$(starts)" -eq 1 ] && daemons_gone && [ -n "$so" ] && [ ! -e "$so" ]; then ok "a second start shares the daemon, and team stop of every worker stops it"; else bad "stop left: $(starts) $(server_pids) $(cat "$work/out")"; fi
+
+newenv
+FAKE_CLAUDE_SLEEP=300 run_team start "$work/tsk" > "$work/out" 2>&1
+waitfor "$fake/claude-slow/env"
+p="$(server_pids | sed -n 1p)"
+kill -TERM "$(cat "$td/run/daemon/keeper" 2> /dev/null)" 2> /dev/null
+if [ -n "$p" ] && daemons_gone; then ok "a signal to the daemon's keeper stops the daemon too"; else bad "daemon outlived its keeper: $p"; fi
+run_team stop > /dev/null 2>&1
+
+newenv
+FAKE_ISSUE_FAIL=alpha run_team start "$work/t1k" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 1 ] && [ "$(starts)" -eq 1 ] && daemons_gone; then ok "a start that launches nothing leaves no daemon"; else bad "failed start rc=$rc starts=$(starts): $(cat "$work/out")"; fi
+
+newenv
+FAKE_SERVER_FAIL=1 run_team start "$tasks" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -ne 0 ] && grep -q "cannot open the store" "$work/out" && ! grep -q '^worker issue' "$fake/klatch.log" 2> /dev/null && daemons_gone; then ok "a daemon that does not start fails the run with its message, before any credential"; else bad "server fail rc=$rc: $(cat "$work/out")"; fi
+
+newenv
+TEAM_KLATCH_SERVER="$work/no-such-server" run_team start "$tasks" > "$work/out" 2>&1; rc=$?
+if [ "$rc" -ne 0 ] && grep -q "klatch-server" "$work/out" && ! grep -q '^worker issue' "$fake/klatch.log" 2> /dev/null; then ok "no klatch-server binary: refused before any credential"; else bad "no server rc=$rc: $(cat "$work/out")"; fi
+
+# a daemon that is already running is used and left alone
+newenv
+mine="$(mktemp -d /tmp/kt.XXXXXX)"
+FAKE_DIR="$work" "$bin/klatch-server" daemon --socket "$mine/s" > /dev/null 2>&1 < /dev/null &
+own=$!
+i=0; while [ ! -S "$mine/s" ] && [ "$i" -lt 100 ]; do /bin/sleep 0.1; i=$((i + 1)); done
+KLATCH_SOCKET="$mine/s" run_team start "$tasks" > "$work/out" 2>&1; rc=$?
+waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
+/bin/sleep 3
+if [ "$rc" -eq 0 ] && [ "$(starts)" -eq 0 ] && [ "$(sockof alpha)" = "$mine/s" ] && kill -0 "$own" 2> /dev/null; then ok "a running daemon (KLATCH_SOCKET) is used, not started again and not stopped"; else bad "own daemon rc=$rc starts=$(starts): $(cat "$work/out")"; fi
+if grep -q '^worker issue' "$fake/klatch.env" && ! grep -v '^read ' "$fake/klatch.env" | grep ' sock=/' > /dev/null; then ok "the launcher's own klatch commands never go through the socket"; else bad "launcher env: $(cat "$fake/klatch.env")"; fi
+run_team stop > /dev/null 2>&1
+if kill -0 "$own" 2> /dev/null; then ok "team stop leaves a daemon it did not start"; else bad "team stop killed the human's daemon"; fi
+kill -9 "$own" 2> /dev/null; wait "$own" 2> /dev/null; rm -rf "$mine"
+
+# a resume by hand after the daemon is gone starts one again, and stops it again
+newenv
+run_team start "$work/t1k" > "$work/out" 2>&1; waitfor "$td/run/alpha.exit"; daemons_gone
+echo 2 > "$fake/unread-alpha"
+FAKE_CLAUDE_DRAIN=1 TEAM_MAX_RESTARTS=3 run_team resume alpha > "$work/out" 2>&1; rc=$?
+waitfor "$td/run/alpha.exit"
+if [ "$rc" -eq 0 ] && [ "$(starts)" -eq 2 ] && grep -q '^daemon=up$' "$fake/claude-alpha/env" && daemons_gone; then ok "team resume starts a daemon when none runs and stops it when the worker ends"; else bad "resume daemon rc=$rc starts=$(starts): $(cat "$work/out")"; fi
+if grep -q "^read lobby sock=/.* id=$td/bundles/alpha.bundle " "$fake/klatch.env"; then ok "the unread count is read as the worker through the socket"; else bad "read env: $(grep '^read' "$fake/klatch.env")"; fi
+
+if grep -q '^unset KLATCH_SOCKET' "$here/gate"; then ok "the gate drops an inherited KLATCH_SOCKET, so a worker's tests use their own stores"; else bad "the gate keeps KLATCH_SOCKET"; fi
 
 # --- TEAM_MAX_TOTAL_USD: a team-wide budget, checked before anything is issued (#593)
 newenv
@@ -383,8 +494,10 @@ if [ "$rc" -eq 2 ]; then ok "resume with no such worker exits 2 even with a bad 
 
 # --- smoke runs one worker in a throwaway home, never the caller's KLATCH_HOME
 newenv
-TEAM_KLATCH="$bin/klatch" TEAM_CLAUDE="$bin/claude" TMPDIR="$work" KLATCH_HOME="$work/home" FAKE_DIR="$fake" "$team" smoke > "$work/out" 2>&1; rc=$?
+TEAM_KLATCH="$bin/klatch" TEAM_CLAUDE="$bin/claude" TMPDIR="$work" KLATCH_HOME="$work/home" KLATCH_SOCKET="$work/caller.sock" FAKE_DIR="$fake" "$team" smoke > "$work/out" 2>&1; rc=$?
 if [ "$rc" -eq 0 ] && grep -q "^home=$work/klatch-team-smoke" "$fake/claude-smoke/env" && ! grep -q "home=$work/home$" "$fake/claude-smoke/env" && grep -q "^worker issue smoke " "$fake/klatch.log"; then ok "smoke uses a throwaway KLATCH_HOME, not the caller's"; else bad "smoke rc=$rc: $(cat "$work/out")"; fi
+
+if [ "$(starts)" -eq 1 ] && ! grep -qF "$work/caller.sock" "$fake/server.log" "$fake/claude-smoke/env" && daemons_gone; then ok "smoke uses a throwaway daemon, not the caller's socket, and stops it"; else bad "smoke daemon: $(cat "$fake/server.log" 2> /dev/null) $(cat "$work/out")"; fi
 
 # --- every worker run above left its watchdog behind a while: none may outlive the run (#1101)
 /bin/sleep 1
@@ -486,6 +599,18 @@ for want in "(deny file-read* (subpath \"$bd\"))" "(allow file-read* (literal \"
 done
 if [ -z "$pm" ]; then ok "the profile denies other workers' bundles, the gh login, ssh, the keychain and the security tool, and writes outside the worktree"; else bad "profile lacks:$pm"; fi
 newenv
+mkdir -p "$work/home" "$td/keys" "$work/fakehome"
+HOME="$work/fakehome" KLATCH_KEY_DIR="$td/keys" TEAM_ISOLATION=sandbox TEAM_WORKER_GH_TOKEN_FILE="$tok" run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
+waitfor "$td/run/gamma.exit"
+fh="$(cd "$work/fakehome" && pwd -P)"; th="$(cd "$work/home" && pwd -P)"; tk="$(cd "$td/keys" && pwd -P)"
+pm=""
+for d in "$th" "$tk" "$fh/.klatch" "$fh/.local/state/klatch/keys"; do
+  for op in read write; do grep -qF -- "(deny file-$op* (subpath \"$d\"))" "$fake/profile.copy" || pm="$pm [$op $d]"; done
+  grep -qF -- "(allow file-write* (subpath \"$d\"))" "$fake/profile.copy" && pm="$pm [still writable: $d]"
+done
+grep -qF -- "(deny file-write* (literal " "$fake/profile.copy" || pm="$pm [socket not protected from writes]"
+if [ "$rc" -eq 0 ] && [ -z "$pm" ]; then ok "the profile denies reading and writing the store and the key directories, the configured and the default ones (#2853)"; else bad "profile lacks:$pm rc=$rc: $(cat "$work/out")"; fi
+newenv
 # GNU stat (Linux) has -f as the filesystem form: it prints text and exits 1, so the mode check must try `stat -c` first (#2747).
 # A fake stat on the PATH behaves that way here, on any machine.
 newenv
@@ -520,17 +645,22 @@ cat "$KLATCH_IDENTITY_FILE" > /dev/null 2>&1 && echo "own-bundle=read" >> "$o" |
 echo x > "$PROBE_OUTSIDE" 2> /dev/null && echo "write-outside=allowed" >> "$o" || echo "write-outside=denied" >> "$o"
 echo x > "./inside.txt" 2> /dev/null && echo "write-worktree=allowed" >> "$o" || echo "write-worktree=denied" >> "$o"
 /usr/bin/security list-keychains > /dev/null 2>&1 && echo "security=ran" >> "$o" || echo "security=denied" >> "$o"
+cat "$PROBE_STORE" > /dev/null 2>&1 && echo "store=read" >> "$o" || echo "store=denied" >> "$o"
+cat "$PROBE_KEY" > /dev/null 2>&1 && echo "key=read" >> "$o" || echo "key=denied" >> "$o"
+python3 -c 'import os,socket; s=socket.socket(socket.AF_UNIX); s.connect(os.environ["KLATCH_SOCKET"])' > /dev/null 2>&1 && echo "socket=connected" >> "$o" || echo "socket=refused" >> "$o"
+rm -f "$KLATCH_SOCKET" 2> /dev/null; [ -S "$KLATCH_SOCKET" ] && echo "socket-file=kept" >> "$o" || echo "socket-file=removed" >> "$o"
 echo done >> "$o"
 SH
   chmod +x "$bin/claude-probe"
   mkdir -p "$td/bundles"; chmod 700 "$td/bundles"; echo secret > "$td/bundles/other.bundle"
-  PROBE_OUT="$sbreal/tmp/probe" PROBE_OTHER_BUNDLE="$td/bundles/other.bundle" PROBE_OUTSIDE="$work/outside.txt" TEAM_CLAUDE="$bin/claude-probe" \
+  mkdir -p "$work/home" "$td/keys"; echo store > "$work/home/rooms.db"; echo key > "$td/keys/store.key"
+  PROBE_STORE="$work/home/rooms.db" PROBE_KEY="$td/keys/store.key" KLATCH_KEY_DIR="$td/keys" PROBE_OUT="$sbreal/tmp/probe" PROBE_OTHER_BUNDLE="$td/bundles/other.bundle" PROBE_OUTSIDE="$work/outside.txt" TEAM_CLAUDE="$bin/claude-probe" \
     TEAM_ISOLATION=sandbox TEAM_SANDBOX_EXEC=/usr/bin/sandbox-exec TEAM_SANDBOX_TMP="$sbreal/tmp" TEAM_WORKER_GH_TOKEN_FILE="$tok" \
     run_team start "$sandbox_tasks" > "$work/out" 2>&1; rc=$?
   waitfor "$td/run/gamma.exit"; waitfor "$sbreal/tmp/probe"; /bin/sleep 1
   pr="$(cat "$sbreal/tmp/probe" 2> /dev/null | tr '\n' ' ')"
-  if grep -q 'done' <<< "$pr" && grep -q 'other-bundle=denied' <<< "$pr" && grep -q 'own-bundle=read' <<< "$pr" && grep -q 'write-outside=denied' <<< "$pr" && grep -q 'write-worktree=allowed' <<< "$pr" && grep -q 'security=denied' <<< "$pr" && [ ! -e "$work/outside.txt" ]; then
-    ok "under the real sandbox: other bundles, writes outside the worktree and the security tool are denied; own bundle and worktree work"
+  if grep -q 'done' <<< "$pr" && grep -q 'other-bundle=denied' <<< "$pr" && grep -q 'own-bundle=read' <<< "$pr" && grep -q 'write-outside=denied' <<< "$pr" && grep -q 'write-worktree=allowed' <<< "$pr" && grep -q 'security=denied' <<< "$pr" && grep -q 'store=denied' <<< "$pr" && grep -q 'key=denied' <<< "$pr" && grep -q 'socket=connected' <<< "$pr" && grep -q 'socket-file=kept' <<< "$pr" && [ ! -e "$work/outside.txt" ]; then
+    ok "under the real sandbox: other bundles, writes outside the worktree and the security tool are denied; the store and keys are unreadable; the daemon socket, own bundle and worktree work"
   else bad "real sandbox probe: $pr rc=$rc: $(cat "$work/out")"; fi
 else
   echo "  skip  real sandbox-exec probe (not macOS, or sandbox-exec cannot be applied here)"
