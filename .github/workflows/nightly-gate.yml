@@ -4,7 +4,8 @@ name: Nightly gate
 # within a day (#2747). Owner decision 2026-12-13: pull request CI stays light, the gate is NOT run on pull requests. On a
 # failure the run opens one tracking issue ("Nightly gate failed on main") or comments on the open one, naming the failing step
 # and the run URL; when the gate passes again it comments and closes the issue (release/nightly-gate-report.sh, tested by
-# release/test-nightly-gate-report.sh). Run it by hand with the Actions tab, "Run workflow".
+# release/test-nightly-gate-report.sh). The gate's own tests (proto/scripts/test-scripts.sh, #2963) run after it, here only
+# (owner decision 2026-12-16: not on pull requests, not as a gate step), and report to the same issue. Run it by hand with the Actions tab, "Run workflow".
 on:
   schedule:
     - cron: "17 5 * * *"
@@ -83,13 +84,31 @@ jobs:
           git config --global user.name "nightly gate"
           git config --global user.email "nightly-gate@users.noreply.github.com"
           proto/scripts/gate 2>&1 | tee "$RUNNER_TEMP/gate.log"
-      - name: Open or update the tracking issue (gate failed)
-        if: failure() && steps.gate.outcome == 'failure'
+      # Runs whether or not the gate passed, so one night shows both. It drives the gate with a fake cargo and needs the real
+      # one only for metadata, tree and about; no secrets and no klatch store.
+      - name: The gate script tests on main
+        id: scripts
+        if: ${{ !cancelled() && steps.gate.outcome != 'skipped' }}
+        timeout-minutes: 30
+        env:
+          KLATCH_FULL_SPEED: "1"
+        run: |
+          set -o pipefail
+          proto/scripts/test-scripts.sh 2>&1 | tee "$RUNNER_TEMP/scripts.log"
+      - name: Open or update the tracking issue (failed)
+        if: failure() && (steps.gate.outcome == 'failure' || steps.scripts.outcome == 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: release/nightly-gate-report.sh fail "$RUNNER_TEMP/gate.log"
+          GATE_FAILED: ${{ steps.gate.outcome == 'failure' }}
+          SCRIPTS_FAILED: ${{ steps.scripts.outcome == 'failure' }}
+        run: |
+          gate_log=""
+          scripts_log=""
+          if [ "$GATE_FAILED" = true ]; then gate_log="$RUNNER_TEMP/gate.log"; fi
+          if [ "$SCRIPTS_FAILED" = true ]; then scripts_log="$RUNNER_TEMP/scripts.log"; fi
+          release/nightly-gate-report.sh fail "$gate_log" "$scripts_log"
       - name: Close the tracking issue (gate passed)
         if: success()
         env:

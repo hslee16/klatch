@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Report the result of the nightly gate run on main (#2747), through ONE tracking issue found by its fixed title:
-#   release/nightly-gate-report.sh fail GATE_LOG   open the issue, or comment on the open one (the failing step and the run URL)
+#   release/nightly-gate-report.sh fail GATE_LOG [SCRIPTS_LOG]
+#                                                   open the issue, or comment on the open one (what failed and the run URL).
+#                                                   SCRIPTS_LOG is the output of proto/scripts/test-scripts.sh, given only when
+#                                                   it failed (#2963); GATE_LOG is then "" if the gate itself passed
 #   release/nightly-gate-report.sh pass             comment on the open issue that main passes again, and close it
 # Needs GH_REPO (owner/name), RUN_URL and a gh that is signed in (GH_TOKEN); gh api REST only, no GraphQL. The comment holds the
 # step name taken from the gate's "FAILED at step N: NAME" line and the run URL, never the log itself (a log can hold a secret).
@@ -18,14 +21,29 @@ open_issue() {
 
 case "$mode" in
   fail)
-    log="${2:?usage: nightly-gate-report.sh fail GATE_LOG}"
-    step="$(sed -n 's/^FAILED at step \([0-9]*\): \(.*\)$/step \1, \2/p' "$log" 2> /dev/null | sed -n 1p || true)"
-    [ -n "$step" ] || step="unknown step (the gate printed no FAILED line; see the run)"
-    body="The nightly gate failed on main at $step.
+    log="${2-}"
+    scripts_log="${3-}"
+    [ -n "$log$scripts_log" ] || { echo "usage: nightly-gate-report.sh fail GATE_LOG [SCRIPTS_LOG]" >&2; exit 2; }
+    body=""
+    if [ -n "$log" ]; then
+      step="$(sed -n 's/^FAILED at step \([0-9]*\): \(.*\)$/step \1, \2/p' "$log" 2> /dev/null | sed -n 1p || true)"
+      [ -n "$step" ] || step="unknown step (the gate printed no FAILED line; see the run)"
+      body="The nightly gate failed on main at $step.
+Reproduce with proto/scripts/gate on a clean checkout of main.
 
-Run: $RUN_URL
+"
+    fi
+    if [ -n "$scripts_log" ]; then
+      count="$(sed -n 's/^\([0-9]*\) gate script test(s) failed$/\1 failed/p' "$scripts_log" 2> /dev/null | sed -n 1p || true)"
+      [ -n "$count" ] || count="no summary line; see the run"
+      body="${body}The nightly run of proto/scripts/test-scripts.sh ($count) failed on main.
+Reproduce with proto/scripts/test-scripts.sh on a clean checkout of main.
 
-The full output is in the run log. Reproduce with proto/scripts/gate on a clean checkout of main."
+"
+    fi
+    body="${body}Run: $RUN_URL
+
+The full output is in the run log."
     n="$(open_issue)"
     if [ -n "$n" ]; then
       gh api -X POST "repos/$GH_REPO/issues/$n/comments" -f body="$body" > /dev/null
@@ -48,7 +66,7 @@ This issue is kept by the nightly workflow (.github/workflows/nightly-gate.yml, 
     fi
     ;;
   *)
-    echo "usage: nightly-gate-report.sh fail GATE_LOG | pass" >&2
+    echo "usage: nightly-gate-report.sh fail GATE_LOG [SCRIPTS_LOG] | pass" >&2
     exit 2
     ;;
 esac
