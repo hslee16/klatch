@@ -351,8 +351,8 @@ fn keep_outside_generation(kh: &KeyHome, n: u64) {
 
 /// Forget the generation kept beside the key: the store was replaced on purpose (`klatch admin restore`, or a
 /// recreate under `KLATCH_RECREATE_STORE=1`, #2996), so the number of the file it replaced no longer describes it.
-/// `store_dir` is the store directory lock the caller still holds. `KLATCH_KEY_DIR` may name that same directory, and then it is this lock already: a second one on
-/// another open file would wait for the first for ever.
+/// `store_dir` is the store directory lock the caller still holds. `KLATCH_KEY_DIR` may name that same directory, and
+/// then it is this lock already: a second one on another open file would wait for the first for ever.
 fn forget_generation_file(kh: &KeyHome, store_dir: &std::fs::File) {
     if let Some(file) = generation_file(kh) {
         // the lock keeps a writer that already compared from putting the old number back; without it, still remove
