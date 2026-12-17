@@ -1,7 +1,7 @@
 {
   "title": "unprompted adoption suite (#1376)",
   "design": "design/items/1376-unprompted-adoption-suite.md",
-  "status": "draft: not pre-registered until the owner sets a budget and signs it off",
+  "status": "signed off by the owner on 2026-12-17 (#1376); no budget is set, no spend is approved and nothing has run",
   "models": ["haiku", "sonnet"],
   "deferred_models": ["opus"],
   "members": [2, 3, 5],

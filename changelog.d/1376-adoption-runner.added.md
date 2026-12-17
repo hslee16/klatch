@@ -1,1 +1,1 @@
-- Experiment: a runner for the unprompted adoption suite with 2, 3 and 5 sessions, draft role prompts and scenario files, and a script that builds the unprompted arm from a patched throwaway copy of the source, with no product switch (#1376, draft, no model runs).
+- Experiment: a runner for the unprompted adoption suite with 2, 3 and 5 sessions, role prompts and scenario files, and a script that builds the unprompted arm from a patched throwaway copy of the source, with no product switch (#1376, no model runs).

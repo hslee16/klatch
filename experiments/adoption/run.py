@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run one cell of the adoption suite (#1376) once: 2, 3 or 5 `claude -p` sessions with the role prompts of
-scenarios/<name>.json, then the metric of adoption.py. DRAFT until the owner signs off the design: a real run costs money,
+scenarios/<name>.json, then the metric of adoption.py. The owner signed off the design on 2026-12-17; no budget is set. A real run costs money,
 so nothing is run unless --claude and --session-budget-usd are both given, and neither has a default.
 
     python3 -I experiments/adoption/run.py --scenario slugify --members 3 --model haiku --condition unprompted \\
