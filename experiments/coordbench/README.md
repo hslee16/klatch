@@ -143,7 +143,9 @@ make an escape unlikely and visible; they are not a security boundary against a 
   binary, and the python3 and git installations; writes only in its own directories, the bare origin, the run's klatch store
   and (role members) the restart directory; `Read` and `Edit` deny rules (absolute paths) cover the file tools. Per the
   documentation the sandbox covers Bash and its child processes (python3 and git included), not the file tools, which get the
-  permission rules. A real run needs Claude Code 2.1.268 or later in this mode (refused otherwise). `--isolation layout` leaves
+  permission rules. Claude Code writes these paths into the agent's context, so a guard directory (the repository, the results,
+  the checkers) that a user-root deny already covers is not listed a second time (#2301); the other agents' directories and the
+  logs are still named. A real run needs Claude Code 2.1.268 or later in this mode (refused otherwise). `--isolation layout` leaves
   the sandbox out (use it if the sandbox breaks a K arm; every record says which mode ran).
 - Scan (detective, always, every driver): after every run every tool call in every stream (Read, Edit, Write, Glob, Grep paths and
   Bash command strings, `cd` followed) is checked for paths outside the agent's own clone, home and tmp, the bare origin, the run
