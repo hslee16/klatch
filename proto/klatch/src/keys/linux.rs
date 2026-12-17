@@ -22,18 +22,21 @@ const HUNG: &str = "did not answer within";
 /// The service name every klatch key is stored under.
 const SERVICE: &str = "klatch";
 
-/// The two programs this backend starts.
+/// The programs this backend starts.
 #[derive(Clone, Copy)]
-enum Tool {
+enum Program {
     SecretTool,
     Busctl,
+    /// Asks what `busctl` asks, on a box that has none (Alpine, minimal containers, #563).
+    DbusSend,
 }
 
-impl Tool {
+impl Program {
     fn name(self) -> &'static str {
         match self {
             Self::SecretTool => "secret-tool",
             Self::Busctl => "busctl",
+            Self::DbusSend => "dbus-send",
         }
     }
 }
@@ -96,7 +99,7 @@ impl SecretService {
     /// read as "no service" and the caller would fall back to a key file behind a locked keyring. A hang with the
     /// collection unlocked (a prompt waiting for a person) stays the "did not answer" failure.
     fn run(&self, args: &[&str], input: Option<&[u8]>) -> Result<Output, Error> {
-        let got = self.run_program(Tool::SecretTool, args, input);
+        let got = self.run_program(Program::SecretTool, args, input);
         if matches!(&got, Err(Error::Store(m)) if m.contains(HUNG)) {
             self.require_readable()?;
         }
@@ -105,20 +108,29 @@ impl SecretService {
 
     /// What a silent failure of `secret-tool` hides. A lookup or a clear that finds nothing, and one that cannot
     /// read a locked collection or one that does not exist, all exit 1 and say nothing, so the answer comes from the
-    /// default collection's `Locked` property over D-Bus (`busctl`, part of systemd). Asked only after a silent miss,
-    /// never on a hit, so a key that is found costs no extra call (#562). When `busctl` is missing or says something
-    /// unexpected the state is unknown and the miss stays a miss: custody still refuses to make a key for an
-    /// existing encrypted store, so this costs a less specific message and nothing else.
+    /// default collection's `Locked` property over D-Bus (`ask_bus`). Asked only after a silent miss, never on a
+    /// hit, so a key that is found costs no extra call (#562). When neither bus program is there, or one says
+    /// something unexpected, the state is unknown and the miss stays a miss: custody still refuses to make a key for
+    /// an existing encrypted store, so a read costs a less specific message and nothing else.
     fn require_readable(&self) -> Result<(), Error> {
-        const ARGS: [&str; 6] = [
-            "--user",
-            "get-property",
-            "org.freedesktop.secrets",
-            "/org/freedesktop/secrets/aliases/default",
-            "org.freedesktop.Secret.Collection",
-            "Locked",
-        ];
-        let Ok(out) = self.run_program(Tool::Busctl, &ARGS, None) else {
+        const COLLECTION: &str = "/org/freedesktop/secrets/aliases/default";
+        let asked = self.ask_bus(
+            &[
+                "--user",
+                "get-property",
+                "org.freedesktop.secrets",
+                COLLECTION,
+                "org.freedesktop.Secret.Collection",
+                "Locked",
+            ],
+            &[
+                COLLECTION,
+                "org.freedesktop.DBus.Properties.Get",
+                "string:org.freedesktop.Secret.Collection",
+                "string:Locked",
+            ],
+        );
+        let Some((tool, out)) = asked else {
             return Ok(());
         };
         if !out.status.success() {
@@ -138,41 +150,85 @@ impl SecretService {
                 Ok(())
             };
         }
-        match String::from_utf8_lossy(&out.stdout).trim() {
-            "b true" => Err(Error::Locked(
+        let reply = String::from_utf8_lossy(&out.stdout);
+        let locked = match tool {
+            // `dbus-send` prints a header line, then `variant       boolean true`
+            Program::DbusSend => reply
+                .split_whitespace()
+                .rev()
+                .take(2)
+                .eq(["true", "boolean"]),
+            _ => reply.trim() == "b true",
+        };
+        match locked {
+            true => Err(Error::Locked(
                 "the keyring is locked and there is nothing here to unlock it on; unlock it (log in on the \
                  desktop, or `secret-tool` after unlocking), then try again. klatch made no new key"
                     .into(),
             )),
-            _ => Ok(()),
+            false => Ok(()),
+        }
+    }
+
+    /// One question to the secret service on the session bus: `busctl` (part of systemd) with `busctl_args`, or, when
+    /// `busctl` cannot be started, `dbus-send` (part of dbus itself, so there wherever a session bus is) with `send`,
+    /// the object path, the method and its arguments. A `busctl` that hangs is not asked again another way. `None` when
+    /// nothing answered.
+    fn ask_bus(&self, busctl_args: &[&str], send: &[&str]) -> Option<(Program, Output)> {
+        match self.run_program(Program::Busctl, busctl_args, None) {
+            Ok(out) => Some((Program::Busctl, out)),
+            Err(Error::Store(m)) if !m.contains(HUNG) => {
+                let mut args = vec![
+                    "--session",
+                    "--print-reply",
+                    "--dest=org.freedesktop.secrets",
+                ];
+                args.extend(send);
+                let out = self.run_program(Program::DbusSend, &args, None).ok()?;
+                Some((Program::DbusSend, out))
+            }
+            Err(_) => None,
         }
     }
 
     /// After a silent `clear` on an unlocked collection: is the item really gone? A missing item and a provider that
     /// refuses to delete (KeePassXC 2.7.10 exits 1 silently and keeps the item, #2220) look the same, so the service's
     /// `SearchItems` is asked over D-Bus; a match left in either the unlocked or the locked list is a failed revoke.
-    /// When `busctl` is missing or its answer is not understood the state is unknown and the clear stays a success, as
-    /// before, so this only ever turns a false success into an error.
+    /// When the bus cannot be asked, or its answer is not understood, the state is unknown and the clear stays a
+    /// success, as before, so this only ever turns a false success into an error.
     fn require_gone(&self, name: &str) -> Result<(), Error> {
-        let args = [
-            "--user",
-            "call",
-            "org.freedesktop.secrets",
-            "/org/freedesktop/secrets",
-            "org.freedesktop.Secret.Service",
-            "SearchItems",
-            "a{ss}",
-            "2",
-            "service",
-            &self.service,
-            "name",
-            name,
-        ];
-        let Ok(out) = self.run_program(Tool::Busctl, &args, None) else {
+        let wanted = format!("dict:string:string:service,{},name,{name}", self.service);
+        let asked = self.ask_bus(
+            &[
+                "--user",
+                "call",
+                "org.freedesktop.secrets",
+                "/org/freedesktop/secrets",
+                "org.freedesktop.Secret.Service",
+                "SearchItems",
+                "a{ss}",
+                "2",
+                "service",
+                &self.service,
+                "name",
+                name,
+            ],
+            &[
+                "/org/freedesktop/secrets",
+                "org.freedesktop.Secret.Service.SearchItems",
+                &wanted,
+            ],
+        );
+        let Some((tool, out)) = asked else {
             return Ok(());
         };
+        let reply = String::from_utf8_lossy(&out.stdout);
+        let left = match tool {
+            Program::DbusSend => dbus_send_matches(&reply),
+            _ => search_matches(&reply),
+        };
         if out.status.success()
-            && let Some(left) = search_matches(&String::from_utf8_lossy(&out.stdout))
+            && let Some(left) = left
             && left > 0
         {
             return Err(Error::Store(
@@ -187,7 +243,7 @@ impl SecretService {
     /// Run `program` with `input` on standard input (never a terminal) and wait at most the limit for it.
     fn run_program(
         &self,
-        tool: Tool,
+        tool: Program,
         args: &[&str],
         input: Option<&[u8]>,
     ) -> Result<Output, Error> {
@@ -195,8 +251,9 @@ impl SecretService {
         let fail = |e: std::io::Error| Error::Store(format!("{program}: {e}"));
         // literal names, so the source check can see every program klatch starts (tests/no_telemetry.rs)
         let mut command = match tool {
-            Tool::SecretTool => Command::new("secret-tool"),
-            Tool::Busctl => Command::new("busctl"),
+            Program::SecretTool => Command::new("secret-tool"),
+            Program::Busctl => Command::new("busctl"),
+            Program::DbusSend => Command::new("dbus-send"),
         };
         if let Some(path) = &self.path {
             command.env("PATH", path);
@@ -255,6 +312,14 @@ fn search_matches(text: &str) -> Option<usize> {
         total += n;
     }
     Some(total)
+}
+
+/// `search_matches` for a `dbus-send` reply: two `array [` blocks (unlocked, locked) with an `object path` line per
+/// item. `None` when it is not that shape.
+fn dbus_send_matches(text: &str) -> Option<usize> {
+    let lines = || text.lines().map(str::trim);
+    (lines().filter(|l| *l == "array [").count() == 2)
+        .then(|| lines().filter(|l| l.starts_with("object path \"")).count())
 }
 
 /// What the command said on standard error, flattened to one line for a message (it never holds the secret).
@@ -739,6 +804,93 @@ mod tests {
         }
     }
 
+    /// What `dbus-send --print-reply` printed on Alpine against gnome-keyring (#563): a locked collection, a missing
+    /// one, and a `SearchItems` reply with one item in the locked list.
+    const SEND_LOCKED: &str = "echo 'method return time=1.2 sender=:1.1 -> destination=:1.8 serial=44 reply_serial=2'; echo '   variant       boolean true'";
+    const SEND_UNLOCKED: &str = "echo 'method return time=1.2 sender=:1.1 -> destination=:1.8 serial=44 reply_serial=2'; echo '   variant       boolean false'";
+    const SEND_GONE: &str = "echo \"Error org.freedesktop.DBus.Error.UnknownMethod: Object does not exist at path \u{201c}/org/freedesktop/secrets/collection/login\u{201d}\" >&2; exit 1";
+
+    /// A silent miss from `secret-tool` on a box with no `busctl` (Alpine, minimal containers) and a `dbus-send` with
+    /// the given body. The `PATH` holds only the stand-ins, so a real `busctl` of the host is never found.
+    fn without_busctl(send_body: &str) -> (SecretService, crate::store::test_dir::TestDir) {
+        let (mut svc, dir) = with_fake("exit 1", CALL_LIMIT);
+        install_tool(&dir, "dbus-send", send_body);
+        svc.path = Some(dir.as_os_str().to_os_string());
+        (svc, dir)
+    }
+
+    #[test]
+    fn without_busctl_a_silent_miss_on_a_locked_keyring_is_a_locked_error_and_so_is_a_revoke() {
+        let (svc, _dir) = without_busctl(SEND_LOCKED);
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Locked(m)) if m.contains("locked") && m.contains("no new key")),
+            "{got:?}"
+        );
+        assert!(matches!(svc.delete("store-a"), Err(Error::Locked(_))));
+    }
+
+    #[test]
+    fn without_busctl_a_missing_collection_is_a_locked_error_too() {
+        let (svc, _dir) = without_busctl(SEND_GONE);
+        let got = svc.get("store-a");
+        assert!(
+            matches!(&got, Err(Error::Locked(m)) if m.contains("no default collection")),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn without_busctl_an_unlocked_keyring_is_still_a_miss_and_a_clear_of_nothing_is_fine() {
+        let body = format!(
+            "case \"$*\" in *SearchItems*) echo 'method return'; echo '   array ['; echo '   ]'; echo '   array ['; echo '   ]';; *) {SEND_UNLOCKED};; esac"
+        );
+        let (svc, _dir) = without_busctl(&body);
+        assert!(svc.get("store-a").unwrap().is_none());
+        svc.delete("store-a").unwrap();
+    }
+
+    #[test]
+    fn without_busctl_a_clear_that_leaves_the_item_is_an_error_not_success() {
+        let item = "echo '      object path \"/org/freedesktop/secrets/collection/k/1\"'";
+        for (unlocked, locked) in [(item, "true"), ("true", item)] {
+            let body = format!(
+                "case \"$*\" in *SearchItems*) echo \"$*\" > \"$0.search\"; echo 'method return'; echo '   array ['; {unlocked}; echo '   ]'; echo '   array ['; {locked}; echo '   ]';; *) {SEND_UNLOCKED};; esac"
+            );
+            let (svc, dir) = without_busctl(&body);
+            let got = svc.delete("store-a");
+            assert!(
+                matches!(&got, Err(Error::Store(m)) if m.contains("still")),
+                "{got:?}"
+            );
+            let asked = std::fs::read_to_string(dir.join("dbus-send.search")).unwrap();
+            assert!(
+                asked.contains("dict:string:string:service,klatch-unit,name,store-a"),
+                "{asked}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dbus_send_reply_that_is_not_understood_leaves_the_miss_a_miss() {
+        for body in ["echo 'boom' >&2; exit 1", "echo 'something else'"] {
+            let (svc, _dir) = without_busctl(body);
+            assert!(svc.get("store-a").unwrap().is_none(), "{body}");
+            svc.delete("store-a").unwrap();
+        }
+    }
+
+    #[test]
+    fn dbus_send_is_not_asked_when_busctl_answers_or_hangs() {
+        for (bus, limit) in [("echo 'b false'", CALL_LIMIT), ("sleep 30", HANG_LIMIT)] {
+            let (svc, dir) = with_fake("exit 1", limit);
+            install_busctl(&dir, bus);
+            install_tool(&dir, "dbus-send", "touch \"$0.ran\"");
+            assert!(svc.get("store-a").unwrap().is_none(), "{bus}");
+            assert!(!dir.join("dbus-send.ran").exists(), "{bus}");
+        }
+    }
+
     #[test]
     fn a_key_found_is_returned_without_asking_whether_the_keyring_is_locked() {
         let body = format!("echo {}", hex(&[7; KEY_LEN]).as_str());
@@ -917,8 +1069,9 @@ mod tests {
 
     #[test]
     fn each_program_is_started_under_its_own_name() {
-        assert_eq!(Tool::SecretTool.name(), "secret-tool");
-        assert_eq!(Tool::Busctl.name(), "busctl");
+        assert_eq!(Program::SecretTool.name(), "secret-tool");
+        assert_eq!(Program::Busctl.name(), "busctl");
+        assert_eq!(Program::DbusSend.name(), "dbus-send");
     }
 
     #[test]
@@ -931,7 +1084,10 @@ mod tests {
             limit: CALL_LIMIT,
             prefetched: Default::default(),
         };
-        for (tool, name) in [(Tool::SecretTool, "secret-tool"), (Tool::Busctl, "busctl")] {
+        for (tool, name) in [
+            (Program::SecretTool, "secret-tool"),
+            (Program::Busctl, "busctl"),
+        ] {
             let got = svc.run_program(tool, &[], None);
             assert!(
                 matches!(&got, Err(Error::Store(m)) if m.starts_with(&format!("{name}: "))),
@@ -939,7 +1095,10 @@ mod tests {
             );
         }
         // and a call ended at the limit says which program hung, in full
-        for (tool, name) in [(Tool::SecretTool, "secret-tool"), (Tool::Busctl, "busctl")] {
+        for (tool, name) in [
+            (Program::SecretTool, "secret-tool"),
+            (Program::Busctl, "busctl"),
+        ] {
             let (svc, dir) = with_fake("sleep 30", Duration::from_millis(300));
             install_busctl(&dir, "sleep 30");
             let got = svc.run_program(tool, &[], None);

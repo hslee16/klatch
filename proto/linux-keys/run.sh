@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Build the Linux key custody test images and run the key tests inside them (epic #387, #381).
 #
-# Usage: proto/linux-keys/run.sh [bus|locked|nobus|bare|kwallet|keepassxc|all] [--bench]
+# Usage: proto/linux-keys/run.sh [bus|locked|nobus|bare|alpine|kwallet|keepassxc|all] [--bench]
 #   bus    a session bus and an unlocked gnome-keyring login collection (the Secret Service backend, for real)
 #   locked the same bus, but the keyring is locked and there is no display to ask on
 #   nobus  secret-tool installed, no session bus (a headless box: the key file fallback)
 #   bare   no secret-tool at all
+#   alpine     Alpine (musl) with a gnome-keyring and no `busctl`: locked, missing and unlocked keyring (#563). Its own
+#              cache volumes. Not part of `all`.
 #   kwallet    KWallet (ksecretd) as the Secret Service provider, on a virtual display (#563). Slow: it drives the
 #              wallet wizard and unlock prompts with xdotool. Not part of `all`.
 #   keepassxc  KeePassXC as the Secret Service provider, the same way (#563). Not part of `all`.
@@ -13,6 +15,7 @@
 #   KLATCH_KEYS_PLATFORM=linux/amd64 runs every image under that platform (emulated on an arm64 host, with its own
 #          cache volumes). KLATCH_KEYS_KEYRING_ONLY=1 skips the encrypted and linux_headless suites, which take over
 #          half an hour under emulation and do not touch the keyring.
+#   KLATCH_KEYS_DOCKER_ARGS  extra `docker run` words, for example "--cpus 4 --memory 5g"
 #   --bench  also measure key fetch and hook latency (#384) and print the numbers
 #   clean    remove the images and cache volumes this made
 #
@@ -26,18 +29,19 @@ variants=()
 bench=0
 for arg in "$@"; do
   case "$arg" in
-    bus | locked | nobus | bare | kwallet | keepassxc) variants+=("$arg") ;;
+    bus | locked | nobus | bare | alpine | kwallet | keepassxc) variants+=("$arg") ;;
     all) variants=(bus locked nobus bare) ;;
     --bench) bench=1 ;;
     clean)
       docker image rm -f klatch-linux-keys:bus klatch-linux-keys:nobus klatch-linux-keys:bare klatch-linux-keys:base \
-        klatch-linux-keys:kwallet klatch-linux-keys:keepassxc 2> /dev/null || true
+        klatch-linux-keys:kwallet klatch-linux-keys:keepassxc klatch-linux-keys:alpine 2> /dev/null || true
       docker volume rm -f klatch-linux-keys-target klatch-linux-keys-registry klatch-linux-keys-target-amd64 \
-        klatch-linux-keys-registry-amd64 > /dev/null
+        klatch-linux-keys-registry-amd64 klatch-linux-keys-target-alpine klatch-linux-keys-registry-alpine \
+        klatch-linux-keys-target-alpine-amd64 klatch-linux-keys-registry-alpine-amd64 > /dev/null
       exit 0
       ;;
     -h | --help)
-      sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -58,15 +62,18 @@ if [ -n "${KLATCH_KEYS_PLATFORM:-}" ]; then
   suffix="-${KLATCH_KEYS_PLATFORM##*/}"
 fi
 target_vol="klatch-linux-keys-target$suffix"
-registry_vol="klatch-linux-keys-registry$suffix"
+# extra `docker run` words, split on spaces on purpose
+read -r -a extra <<< "${KLATCH_KEYS_DOCKER_ARGS:-}"
 run_in() { # image, then the in-container arguments
-  local image="$1"
+  local image="$1" libc=""
   shift
+  # musl and glibc builds never share a cache
+  [ "$image" = alpine ] && libc="-alpine"
   # the container user owns the volumes' mount points, so a first run can write the caches
-  docker run --rm "${platform[@]}" \
+  docker run --rm --init ${platform[@]+"${platform[@]}"} ${extra[@]+"${extra[@]}"} \
     -v "$root:/src:ro" \
-    -v "$target_vol:/home/tester/target" \
-    -v "$registry_vol:/home/tester/.cargo/registry" \
+    -v "klatch-linux-keys-target$libc$suffix:/home/tester/target" \
+    -v "klatch-linux-keys-registry$libc$suffix:/home/tester/.cargo/registry" \
     -e KLATCH_KEYS_KEYRING_ONLY="${KLATCH_KEYS_KEYRING_ONLY:-0}" \
     "klatch-linux-keys:$image$suffix" "$@"
 }
