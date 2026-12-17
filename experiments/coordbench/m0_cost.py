@@ -127,11 +127,6 @@ def _model_lines(model, budget):
     k = price_ratio(model)
     L = ["Model **%s**: every figure below is the Haiku figure times %.1f, the price of %s over Haiku in prices.json (same "
          "tokens per run as Haiku is assumed; a stronger model may use fewer or more, so measure with a pilot)." % (model, k, model)]
-    with open(os.path.join(HERE, "cost_model.json"), encoding="utf-8") as f:
-        planned = json.load(f).get("model_ratio", {}).get(model)
-    if planned is not None and abs(planned - k) > 1e-9:
-        L.append("cost_model.json assumes a ratio of %g for %s; prices.json gives %.1f. This table uses prices.json. The owner "
-                 "should say which holds." % (planned, model, k))
     if budget is not None:
         n = n_for_budget(model, budget)
         L.append("Budget %.2f USD: %d runs per arm fit at the central estimate (same N in every scenario and arm of this table)."
