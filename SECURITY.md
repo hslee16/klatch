@@ -435,16 +435,20 @@ Supported versions: the newest release only, the current practice and not a poli
   write an ordinary audit row, and klatch keeps a copy of that number outside the store, in `<key name>.gen` beside the
   key files. A store that holds a lower number than the file is refused (`KLATCH_ACCEPT_OLDER_STORE=1` takes it on
   purpose, and `klatch doctor` warns). This is a check against some accidental rollbacks, not proof that the store is
-  current. **The file is written only when the store is opened, not when an act is recorded.** An act reaches it at the
-  next open by any klatch process, so an older copy put back before that open is accepted without a word, and the
-  revocations, removed grants, passphrase verifier and audit rows it lacks are undone. A long running process that
-  records acts does not update the file itself. Also not caught: a copy with the same or a higher count (messages, posts
-  and other changes that write no ordinary audit row do not count, nor do the bounded tripwire rows); a rollback that
-  takes the `.gen` file back too (a restore of the whole home folder, a machine or disk snapshot, or `KLATCH_KEY_DIR`
-  inside the folder that was restored); a `.gen` file that was deleted or cannot be read, or a different key directory;
-  a worker that reads its keys from a bundle (the check is off); and anyone who can write as you, who can edit the
+  current. The file is written right after an act commits, and again at an open if it is behind. **It is a second
+  write after the commit, not part of it:** a process that dies between the two, or that cannot write the file (it says
+  so on stderr; the act stands), leaves the number behind until a later act or open, and an older copy put back before
+  then that holds at least the number in the file is accepted without a word. The revocations, removed grants,
+  passphrase verifier and audit rows it lacks are undone. A klatch process of an earlier release writes the file only
+  at an open. The other way round, the store's last commits are not flushed to disk one by one, so after a power loss
+  the file can be ahead of an untouched store, which is then refused; check what is missing before accepting it. Also
+  not caught: a copy with the same or a higher count (messages, posts and other changes that write no ordinary audit
+  row do not count, nor do the bounded tripwire rows); a rollback that takes the `.gen` file back too (a restore of the
+  whole home folder, a machine or disk snapshot, or `KLATCH_KEY_DIR` inside the folder that was restored); a `.gen`
+  file that was deleted or cannot be read, or a different key directory; a worker that reads its keys from a bundle
+  (the check is off); and anyone who can write as you, who can edit the
   file. `klatch admin restore` forgets the number on purpose. After putting back a store file by hand, do not rely on
-  the absence of a refusal or on `klatch doctor` saying "none missing": check the revocations, grants and audit rows
+  the absence of a refusal or on an "ok" from `klatch doctor`: check the revocations, grants and audit rows
   (`klatch admin audit`) yourself and revoke again what came back.
 - **Label names that share a key name.** A label's key is kept under a name made from the label, with characters
   outside letters, digits, `-` and `_` folded to `_`, so `a.b` and `a_b` would share one key, and rotating a label

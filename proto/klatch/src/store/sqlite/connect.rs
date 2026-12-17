@@ -436,6 +436,8 @@ impl SqliteStore {
             audit_rows_dropped: std::cell::Cell::default(),
             throttled: std::cell::RefCell::default(),
             rollback_errors: std::cell::Cell::default(),
+            generation_raised: std::cell::Cell::default(),
+            after_generation: std::cell::OnceCell::new(),
             owns_txn: std::cell::Cell::default(),
             read_only_txn: std::cell::Cell::default(),
             #[cfg(test)]

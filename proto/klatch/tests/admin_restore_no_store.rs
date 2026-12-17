@@ -232,7 +232,9 @@ fn restore_never_replaces_a_store_or_a_key_that_is_there() {
     // a key that is there, with no store: the key is not replaced
     let with_key = Home::new();
     with_key.ok("carol", &["join", "lobby"]);
-    let keys = files_under(&with_key.0.join("keys"));
+    // only the keys: the kept store generation is beside them (#2977)
+    let mut keys = files_under(&with_key.0.join("keys"));
+    keys.retain(|f| f.extension().is_some_and(|e| e == "key"));
     assert_eq!(keys.len(), 1);
     let key_before = std::fs::read(&keys[0]).unwrap();
     for f in std::fs::read_dir(&with_key.0).unwrap().flatten() {

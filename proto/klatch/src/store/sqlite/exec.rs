@@ -166,6 +166,7 @@ impl SqliteStore {
         self.clear_dead_txn()?;
         self.conn.execute_batch("BEGIN IMMEDIATE").map_err(be)?;
         self.owns_txn.set(true);
+        self.generation_raised.set(false);
         // a panic in `f` unwinds through this guard, which closes the transaction (#1591): a later write would
         // otherwise join the open one and never commit
         let guard = CloseOnUnwind(self);
@@ -175,6 +176,9 @@ impl SqliteStore {
         };
         std::mem::forget(guard);
         self.close_failed();
+        if out.is_ok() {
+            self.tell_generation();
+        }
         self.flush_deferred_audit();
         out
     }

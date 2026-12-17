@@ -76,6 +76,9 @@ pub struct SqliteStore {
     audit_rows_dropped: std::cell::Cell<u64>,
     /// Refusals the throttle left unwritten that are not yet in their minute's summary row (#1709): minute, count.
     throttled: std::cell::RefCell<std::collections::BTreeMap<i64, u64>>,
+    /// Whether the transaction now open raised the store generation, and what to tell once it has committed (#2977).
+    generation_raised: std::cell::Cell<bool>,
+    after_generation: std::cell::OnceCell<GenerationHook>,
     /// ROLLBACKs that failed (#1678): the transaction they should have closed may still be open.
     rollback_errors: std::cell::Cell<u64>,
     /// Whether this store opened the transaction now open on the connection (#1678): `immediate` joins only that.
@@ -96,6 +99,9 @@ pub struct SqliteStore {
 /// A refusal audit row waiting for a flush: `(action, target, ts, failed)`; `failed` once a flush of it has failed,
 /// so a row that fails N flushes is one failure (#1677).
 type QueuedAudit = (&'static str, String, i64, bool);
+
+/// Called with the store generation after a commit that raised it (#2977).
+type GenerationHook = Box<dyn Fn(u64) + Send>;
 
 fn credential_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::store::CredentialRecord> {
     Ok(crate::store::CredentialRecord {
