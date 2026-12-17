@@ -30,7 +30,7 @@
 # default 2), TEAM_MAX_SECONDS (wall clock cap; default 3600; claude has no turn cap flag), TEAM_MODEL (optional),
 # TEAM_PERMISSION_MODE (default dontAsk: nobody is there to answer a prompt, so anything not on the allowlist is
 # denied; bypassPermissions only when asked, #594), TEAM_ALLOWED_TOOLS (comma separated tool rules replacing the default
-# allowlist: rules for the klatch commands a worker needs by absolute path, git, `gh pr create/view/checks`, a plain GET
+# allowlist: rules for the klatch commands a worker needs by absolute path (and, with --discover, in the spellings the convention prints, #3037), git, `gh pr create/view/checks`, a plain GET
 # of the worker's own ticket, the build and test tools and file edits; no rule names klatch admin or worker, a push
 # other than of its own alee/NAME or gh api with a method or body. That is a statement about the rule text only: cargo
 # (build.rs, tests) and Write or Edit run arbitrary code whatever the list says, so no list is a boundary). RELAUNCH (#1011, #591): a worker that ends (budget, watchdog, crash or a finished turn)
@@ -96,9 +96,31 @@ token_file="${TEAM_WORKER_GH_TOKEN_FILE:-}"
 # worker's own ticket and its comments. `gh pr create/view/checks` cannot merge or edit, so those take arguments. This
 # narrows the rules themselves, not what code run through cargo or a script can do. Cargo (build.rs) and Write imply
 # arbitrary code execution, so no list is a boundary; the boundary is the OS or harness (see ISOLATION and CONTRIBUTING.md).
+# The convention text a worker is shown writes `<klatch> --discover <verb>` (#3037), and names the binary as
+# domain/model_bin.rs does: the bare `klatch` when PATH finds this file, ~/... under HOME, else the path (the resolved
+# one on Linux). Each spelling of the one binary gets a rule per taught verb, and no other; test-team.sh reads the verbs
+# from convention.rs. --discover changes nothing for a worker: its credential (KLATCH_IDENTITY_FILE) decides who it is
+# before discovery is looked at, and over the daemon socket the flag is not read. `status` is not served over the
+# daemon yet, so klatch itself refuses it.
+# shellcheck disable=SC2088  # the ~ is literal: it is the text of the command a worker types
+klatch_spellings() { # one per line
+  local p h="${HOME%/}" real found
+  real="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$klatch" 2> /dev/null)"
+  for p in "$klatch" "$real"; do
+    [ -n "$p" ] || continue
+    printf '%s\n' "$p"
+    [ -n "$h" ] && case "$p" in "$h"/*) printf '~/%s\n' "${p#"$h"/}" ;; esac
+  done
+  found="$(command -v klatch 2> /dev/null)"
+  case "$found" in /*) [ "$found" -ef "$klatch" ] && echo klatch ;; esac
+}
 default_allowed() { # name ticket
   local k="$klatch" out="Read,Write,Edit,Glob,Grep" c n="$1" t="$2"
   for c in join post claim release read wait who board claims history ask answer find dm; do out="$out,Bash($k $c:*)"; done
+  local b
+  while IFS= read -r b; do
+    for c in post claim release read wait who ask answer find dm status question; do out="$out,Bash($b --discover $c:*)"; done
+  done < <(klatch_spellings | awk '!seen[$0]++')
   for c in "git add" "git commit" "git status" "git diff" "git log" "git show" "git fetch" "git merge" "git checkout" "git branch" \
     "git worktree" "git rev-parse" "gh pr create" "gh pr view" "gh pr checks" "cargo" "rustc" "rustfmt" \
     "release/changelog-fragments.sh" "release/design-fragments.sh" \
