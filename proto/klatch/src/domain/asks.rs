@@ -495,7 +495,21 @@ pub(crate) fn after<'a>(
     ask: &Message,
 ) -> impl Iterator<Item = &'a Message> {
     let seq = ask.seq;
-    messages.iter().filter(move |m| m.seq > seq)
+    messages.iter().filter(move |m| {
+        looked();
+        m.seq > seq
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many messages the folds looked at on this thread, so a test can bound the work (#2973).
+    pub(crate) static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn looked() {
+    #[cfg(test)]
+    LOOKED.with(|c| c.set(c.get() + 1));
 }
 
 /// How the asker last closed `ask` in `messages`, if a close of theirs is newer than their latest reopen.
@@ -588,8 +602,9 @@ pub fn moved_target(body: &str) -> Option<(i64, String)> {
 
 /// The latest `moved #<seq>:` that points at a dm the asker is in: posted after the ask by the asker, or by anyone
 /// naming the asker, so a third pair cannot keep someone else's ask alive (#1188).
-fn moved_to(messages: &[Message], ask: &Message) -> Option<MovedDm> {
-    after(messages, ask)
+fn moved_to(words: &[&Message], ask: &Message) -> Option<MovedDm> {
+    words
+        .iter()
         .filter_map(|m| {
             let (n, with) = moved_target(&m.body)?;
             let involves = m.sender == ask.sender || with == ask.sender;
@@ -614,16 +629,49 @@ pub fn still_ended(latest_end: Option<i64>, latest_reopen: Option<i64>) -> bool 
     }
 }
 
+/// The messages of a room by the ask or question number they name, so a fold of many looks at each message a few
+/// times, not once for every ask (#2973). A message names a number by a word at its start (`word_target`) or by the
+/// `(from question #N)` an ask ends with; a predicate that reads a number from a body must be one of those two.
+pub(crate) struct Named<'a>(std::collections::HashMap<i64, Vec<&'a Message>>);
+
+impl<'a> Named<'a> {
+    pub(crate) fn of(messages: &'a [Message]) -> Self {
+        let mut named: std::collections::HashMap<i64, Vec<&'a Message>> = Default::default();
+        for m in messages {
+            looked();
+            let promoted = crate::domain::promoted_from(&m.body);
+            for n in word_target(&m.body).into_iter().chain(promoted) {
+                named.entry(n).or_default().push(m);
+            }
+        }
+        Self(named)
+    }
+
+    /// The messages naming `ask` that were posted after it, in the order they were given: the rule of `after`.
+    pub(crate) fn after(&self, ask: &Message) -> Vec<&'a Message> {
+        let naming = self.0.get(&ask.seq).map_or(&[][..], Vec::as_slice);
+        naming
+            .iter()
+            .copied()
+            .inspect(|_| looked())
+            .filter(|m| m.seq > ask.seq)
+            .collect()
+    }
+}
+
 /// The asks in `messages` that are still open. `live_claims` are unexpired claims.
 pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
     let mut asks: Vec<&Message> = messages.iter().filter(|m| is_ask(&m.body)).collect();
     asks.sort_by_key(|m| m.seq);
+    let named = Named::of(messages);
     asks.into_iter()
-        .filter(|a| {
+        .map(|a| (a, named.after(a)))
+        .filter(|(a, words)| {
             // An answer by someone else or a close by the asker (by another member for a `review:` ask) ends the ask; a `reopen` by the asker after the
             // latest of those (#232) puts it back. Only the asker's reopen counts.
             let latest = |ends: bool| {
-                after(messages, a)
+                words
+                    .iter()
                     .filter(|m| {
                         if ends {
                             (m.sender != a.sender && answer_target(&m.body) == Some(a.seq))
@@ -638,7 +686,7 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
             };
             !still_ended(latest(true), latest(false))
         })
-        .map(|a| OpenAsk {
+        .map(|(a, words)| OpenAsk {
             seq: a.seq,
             sender: a.sender.clone(),
             text: a.body.clone(),
@@ -646,7 +694,8 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
             claimed: live_claims
                 .iter()
                 .any(|c| c.path == format!("ask:{}", a.seq)),
-            outcomes: after(messages, a)
+            outcomes: words
+                .iter()
                 .filter(|m| m.sender != a.sender)
                 .filter_map(|m| {
                     let (kind, n, why) = parse_outcome(&m.body)?;
@@ -657,9 +706,9 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
                     })
                 })
                 .collect(),
-            waiting_on_asker: waiting_on(messages, a),
+            waiting_on_asker: waiting_on(&words, a),
             room: None,
-            moved: moved_to(messages, a),
+            moved: moved_to(&words, a),
             scope: None,
             refs: Vec::new(),
         })
@@ -668,8 +717,8 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
 
 /// The helper's question to the asker that the asker has not answered yet, if any: the latest `need-info` from
 /// someone else, unless the asker has answered with `info` after it.
-fn waiting_on(messages: &[Message], ask: &Message) -> Option<Clarification> {
-    let mut ordered: Vec<&Message> = after(messages, ask).collect();
+fn waiting_on(words: &[&Message], ask: &Message) -> Option<Clarification> {
+    let mut ordered: Vec<&Message> = words.to_vec();
     ordered.sort_by_key(|m| m.seq);
     let mut waiting = None;
     for m in ordered {
@@ -691,5 +740,7 @@ fn waiting_on(messages: &[Message], ask: &Message) -> Option<Clarification> {
     waiting
 }
 
+#[cfg(test)]
+mod fold_cost;
 #[cfg(test)]
 mod tests;
