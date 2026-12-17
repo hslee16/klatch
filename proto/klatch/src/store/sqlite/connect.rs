@@ -109,7 +109,7 @@ impl SqliteStore {
     }
 
     /// Open with an explicit limit on how long a write waits for another writer. Past the limit the
-    /// write fails with `Error::Backend` and leaves nothing behind; it never hangs.
+    /// write fails with `Error::Busy` and leaves nothing behind; it never hangs.
     pub fn open_with_timeout(path: &Path, key: &Key, busy: Duration) -> Result<Self> {
         // Switching a fresh database to WAL and creating its schema can collide with other first-time
         // openers in a way SQLite's own busy handler does not cover, so the whole open is retried on

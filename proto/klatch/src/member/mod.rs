@@ -282,8 +282,7 @@ pub fn spawn_shared_gateway() -> Result<crate::gateway::SharedGateway> {
     let keys_db = db.clone();
     crate::gateway::SharedGateway::spawn_keyed(
         move || {
-            let store = custody::open_store(&db)
-                .map_err(|e| crate::domain::Error::Backend(format!("{e:#}")))?;
+            let store = custody::open_store(&db).map_err(store_error)?;
             let mut gateway =
                 Gateway::new(store, CliClock, ForbidFloors::new(AllowAll)).for_members();
             if let Some(home) = std::env::var_os("HOME") {
@@ -295,12 +294,16 @@ pub fn spawn_shared_gateway() -> Result<crate::gateway::SharedGateway> {
             }
             Ok(gateway)
         },
-        move |labels| {
-            custody::label_ring(&keys_db, labels)
-                .map_err(|e| crate::domain::Error::Backend(format!("{e:#}")))
-        },
+        move |labels| custody::label_ring(&keys_db, labels).map_err(store_error),
     )
-    .map_err(|e| anyhow::anyhow!("{e}"))
+    .map_err(anyhow::Error::from)
+}
+
+/// A failure to open the store as the gateway's error: a store error stays what it was, so a locked store is still
+/// `Busy` (#2972); anything else is a backend failure with its whole chain.
+fn store_error(e: anyhow::Error) -> crate::domain::Error {
+    e.downcast::<crate::domain::Error>()
+        .unwrap_or_else(|e| crate::domain::Error::Backend(format!("{e:#}")))
 }
 
 impl Member {
@@ -392,5 +395,19 @@ mod wake_pointer_tests {
             .into_owned();
         // under a test binary the safe name may equal the raw path, but never a raw hostile one
         assert!(bin == raw || !bin.contains(&raw), "{bin}");
+    }
+}
+
+#[cfg(test)]
+mod store_error_tests {
+    use super::*;
+    use crate::domain::Error;
+
+    #[test]
+    fn a_locked_store_stays_busy_and_any_other_failure_is_a_backend_one() {
+        let busy = anyhow::Error::from(Error::Busy("database is locked".into()));
+        assert_eq!(store_error(busy), Error::Busy("database is locked".into()));
+        let other = anyhow::anyhow!("no key").context("opening");
+        assert_eq!(store_error(other), Error::Backend("opening: no key".into()));
     }
 }
