@@ -84,3 +84,39 @@ fn the_ephemeral_opt_out_keeps_a_typed_name_shared_as_before() {
     );
     assert!(text(&claim).contains("claimed"), "{}", text(&claim));
 }
+
+/// The ticket's "done when" (#2771): two restarts of the session behind a seat do not strand an open ask.
+#[test]
+fn two_restarts_do_not_strand_an_open_ask() {
+    let h = Home::new().with_store();
+    hook(&h, "landing", "sess-one", "SessionStart", false);
+    h.ok("alice", &["join", "lobby"]);
+    h.ok("alice", &["ask", "--to", "landing", "which slug crate?"]);
+    h.ok("alice", &["ask", "lobby", "@landing is the release ready?"]);
+
+    let mut last = String::new();
+    for (old, new) in [("sess-one", "sess-two"), ("sess-two", "sess-three")] {
+        hook(&h, "landing", old, "SessionEnd", false);
+        last = text(&hook(&h, "landing", new, "SessionStart", false));
+        assert_lacks(&last, &["seat-held", "seat-superseded"]);
+    }
+    // the second successor is told of both asks at its start, under the same name
+    assert_has(
+        &last,
+        &[
+            "back in lobby as landing",
+            "which slug crate?",
+            "@landing is the release ready?",
+        ],
+    );
+    // both are still open, and it can answer them to the asker
+    for (room, to, reply) in [
+        ("dm.alice.landing", "dm:alice", "the slug crate"),
+        ("lobby", "lobby", "release is ready"),
+    ] {
+        assert_has(&h.ok("landing", &["asks", room]), &["#1 alice unclaimed"]);
+        h.ok("landing", &["answer", to, "1", reply]);
+        assert_has(&h.ok("alice", &["read", room]), &[reply]);
+        assert_lacks(&h.ok("landing", &["asks", room]), &["#1 "]);
+    }
+}
