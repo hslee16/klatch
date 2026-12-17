@@ -176,6 +176,8 @@ class Runner(unittest.TestCase):
             calls = f.read()
         self.assertNotIn("|%s|" % live, calls)
         self.assertIn("init --scope project --yes", calls)
+        self.assertIn("observer|", calls)
+        self.assertIn("join lobby", calls, "without a third member the 2 member cell could never be nudged")
 
     def test_only_the_owner_of_the_code_gets_it_and_members_share_the_project_files(self):
         self.assertEqual(self.go().returncode, 0)

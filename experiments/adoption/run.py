@@ -113,6 +113,7 @@ class Cell:
         write_files(self.project, self.scenario["files"])
         if self.klatch_as("observer", "init", "--scope", "project", "--yes").returncode != 0:
             raise Refused("klatch init failed")
+        # a third name in the lobby, as in dm-adoption: klatch prints no dm move line in a room of two members
         self.klatch_as("observer", "join", "lobby")
 
     def command(self, name, private):
