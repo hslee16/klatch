@@ -55,6 +55,7 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
   `prompt_sha256`; see Fixtures, #1516), and how the report keeps hash versions apart.
 - `scale.py`, `fixtures/scale/gen.py`, `checks/scale/`: Scenario S7 (see below): the per-member scale metrics, the scaling table,
   the generator of fixture F7 and its hidden checker and oracles.
+- `scale_plot.py`: the scaling curve as an SVG, from the run records (see Scenario S7).
 - `chain.py`: the stream metrics of S3 (a blocked agent's idle and wasted turns, the handoff claim record).
 - `recovery.py`: scenario S6 (failure recovery): the `kill_agent` trigger the harness evaluates and the recovery metrics (see Scenario S6). F6 `recovery` is its fixture.
 - `scenario.py`, `scenarios/`: scenario files (fixture, arms, N, caps, unit-to-path map, metric definitions) and the git
@@ -629,6 +630,10 @@ stream-derived part): `messages_per_agent`; `read_context_tokens_per_member` (to
 report adds a "Scaling curve" section (`scale.scaling`): per arm a table of every metric against N with the ratio of 16 to 8 and
 the runs per size, and the units-per-dollar ratio with its reading (below 1: adding agents stopped helping). It is the median of
 valid runs per size; sizes are never pooled in the per-scenario tables.
+
+`python3 experiments/coordbench/scale_plot.py RESULTS_DIR` draws the same medians as `RESULTS_DIR/scaling.svg`: a panel per
+metric against team size, a line per arm, a gap (not a zero) where there is no value. `--metric NAME` (repeatable) picks the
+panels, `--out` the file; records of more than one model are refused until `--model` names one.
 
 Cost (dry run, Haiku, the model in `scenarios/s7.json`): 5.20 USD a run at 8 agents and 15.20 at 16 (S1's 0.50 per agent, with
 the coordination share growing with the team), so `--runs 6` over B1 and K2 is 12 runs: 46.80 to 78.00 USD at 8 agents and
