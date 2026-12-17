@@ -85,7 +85,7 @@ class ReportSplit(Base):
 
 class CostForModel(unittest.TestCase):
     def test_sonnet_is_priced_from_prices_json_against_haiku(self):
-        self.assertAlmostEqual(m0_cost.price_ratio("sonnet"), 3.0)
+        self.assertAlmostEqual(m0_cost.price_ratio("sonnet-4"), 3.0)
         self.assertAlmostEqual(m0_cost.price_ratio("opus"), 5.0)
         self.assertAlmostEqual(m0_cost.price_ratio("haiku-4-5"), 1.0)
 
@@ -98,7 +98,7 @@ class CostForModel(unittest.TestCase):
 
     def test_totals_scale_by_the_ratio(self):
         h = m0_cost.totals("haiku-4-5")
-        s = m0_cost.totals("sonnet")
+        s = m0_cost.totals("sonnet-4")
         self.assertAlmostEqual(s["central"], 3.0 * h["central"])
         self.assertEqual(s["runs"], h["runs"])
 
@@ -115,8 +115,8 @@ class CostForModel(unittest.TestCase):
 
     def test_runs_per_arm_that_fit_a_budget(self):
         per = sum(c["per_run"] for r in m0_cost.rows("haiku-4-5") for c in r["cells"]) * 3.0
-        self.assertEqual(m0_cost.n_for_budget("sonnet", per * 7.5), 7)
-        self.assertEqual(m0_cost.n_for_budget("sonnet", per * 0.5), 0)
+        self.assertEqual(m0_cost.n_for_budget("sonnet-4", per * 7.5), 7)
+        self.assertEqual(m0_cost.n_for_budget("sonnet-4", per * 0.5), 0)
 
     def test_render_for_a_model_names_it_and_the_ratio(self):
         text = m0_cost.render("opus", budget=500.0)

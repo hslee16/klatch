@@ -1,8 +1,9 @@
 {
-  "comment": "SPEC section 8.1 planning figures, to be replaced by a measured pilot. USD per run on Haiku 4.5, by scenario. The model ratio scales them: the list price of the model over Haiku 4.5 from prices.json (#1464) times token_ratio, the tokens it counts for the same text (Haiku 5.5 about 1.3, the pricing page's tokenizer note; #1380); a test compares the two files. Its models are named in the note of prices.json. The estimate printed by a dry run is the figure times the range factors. The per-run cap proposal is 3 times the assumed cost and the suite cap proposal is 1.25 times the approved estimate.",
+  "comment": "SPEC section 8.1 planning figures, to be replaced by a measured pilot. USD per run on Haiku 4.5, by scenario. The model ratio scales them: the list price of the model over Haiku 4.5 from prices.json (#1464) times token_ratio, the tokens it counts for the same text (Haiku 5.5 and Sonnet 5.5 about 1.3, the pricing page's tokenizer note; #1380, #1464); a test compares the two files. Its models are named in the note of prices.json. Where the prices of a model do not all scale by one figure (Sonnet 5.5), the price ratio is the cost of token_mix on that model over its cost on Haiku 4.5; token_mix is the total token counts of the 160 runs of m0-exploratory (S1 to S3, Haiku 4.5, local records), every cache write taken as a 1 hour write (#1464). The estimate printed by a dry run is the figure times the range factors. The per-run cap proposal is 3 times the assumed cost and the suite cap proposal is 1.25 times the approved estimate.",
   "per_run_haiku_usd": {"s1": 2.0, "s2": 0.6, "s3": 0.8, "s4": 0.6, "s5": 0.6, "s6": 0.8, "trivial": 0.05},
-  "model_ratio": {"haiku": 0.13, "haiku-4-5": 1.0, "sonnet": 3.0, "opus": 5.0},
-  "token_ratio": {"haiku": 1.3},
+  "model_ratio": {"haiku": 0.13, "haiku-4-5": 1.0, "sonnet": 1.8826270156966392, "sonnet-4": 3.0, "opus": 5.0},
+  "token_ratio": {"haiku": 1.3, "sonnet": 1.3},
+  "token_mix": {"input": 127756, "output": 4630870, "cache_read": 709712550, "cache_creation_1h": 17179220},
   "range_factors": [0.75, 1.25],
   "per_run_cap_factor": 3.0,
   "suite_cap_factor": 1.25

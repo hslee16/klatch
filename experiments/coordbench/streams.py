@@ -34,7 +34,7 @@ def load_prices(path=None):
 def price_row(model, per_mtok):
     """The price row for a model id by family; an unknown id gets the dearest row so a cap errs on the safe side."""
     m = (model or "").lower()
-    for fam in ("haiku-4-5", "haiku", "sonnet", "opus", "fake"):
+    for fam in ("haiku-4-5", "haiku", "sonnet-4", "sonnet", "opus", "fake"):
         if fam in m:
             return per_mtok[fam]
     return max((per_mtok[k] for k in ("haiku", "sonnet", "opus")), key=lambda r: r["output"])

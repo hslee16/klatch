@@ -9,14 +9,14 @@ native messaging works under `claude -p`, that K2 joins its room, and that nothi
 
 The M0 model is now Haiku 5.5 (`claude-haiku-5-5`, owner decision 2026-12-17) and the checks to repeat are listed in SPEC 15.10.
 The figures below were made for Haiku 4.5 and are left as the ceilings; the dry run prints the Haiku 5.5 estimate (0.13 times).
-At the price rows of `prices.json` Sonnet costs about 23 times as much as Haiku 5.5 (the dry run says so), not 3 times.
+At the price rows of `prices.json` Sonnet 5.5 costs about 14 times as much as Haiku 5.5 (1.88 against 0.13 of Haiku 4.5).
 
 - Part 1, the messaging probe (two tiny sessions): about $0.05 to $0.15 on Haiku.
 - Part 2, one run per arm on `trivial` (B0, B1, K1, K2; 4 runs of 2 agents each): the dry run prints
   `estimated cost: 0.15 to 0.25 USD` (assumed $0.05 a run on Haiku, range 0.75x to 1.25x). The spec's proposed caps
   ($0.15 a run, $0.25 the suite) are tighter than the estimate's own range allows, so for the pilot the plan proposes
   per-run $0.50 and suite $2.00 as hard stops. Worst case is the suite cap, $2.00.
-- On Sonnet the same pilot is about 3 times as much ($0.45 to $0.75 expected; keep the $2.00 cap). Haiku is enough for
+- On Sonnet 5.5 the same pilot is about 1.9 times the Haiku 4.5 figure ($0.28 to $0.47 expected; keep the $2.00 cap). Haiku is enough for
   mechanics. The pilot replaces the planning figure for `trivial`; it does not measure the M0 scenarios.
 - Total proposed ceiling for part 1 and part 2: $2.50. Name where you approved it (an issue comment link) and pass it as
   `--budget-approved-in`.

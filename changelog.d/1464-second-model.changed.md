@@ -1,0 +1,1 @@
+- coordbench: Sonnet 5.5 (`claude-sonnet-5-5`) is the second model; `prices.json` has its prices (with Sonnet 4.x kept in a `sonnet-4` row), and because its cache reads do not scale like its other prices, its estimate is weighted by the token mix of the recorded runs: 371.96 USD central for the M0 scope, not 592.72 (#1464).

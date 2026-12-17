@@ -40,7 +40,7 @@ class Prices(unittest.TestCase):
                          [0.10, 0.50, 0.01, 0.125, 0.20])
         self.assertEqual(r["long_context"], {"over_prompt_tokens": 100000, "input": 0.50, "output": 2.50, "cache_read": 0.05,
                                              "cache_creation": 0.625, "cache_creation_1h": 1.00})
-        self.assertEqual(row(OLD), {"input": 1.0, "output": 5.0, "cache_read": 0.1, "cache_creation": 1.25})
+        self.assertEqual(row(OLD), {"input": 1.0, "output": 5.0, "cache_read": 0.1, "cache_creation": 1.25, "cache_creation_1h": 2.0})
 
     def test_up_to_100k_prompt_tokens_is_the_low_tier(self):
         got = one_request(MODEL, input_tokens=10000, cache_read_input_tokens=80000, cache_creation_input_tokens=10000,
@@ -74,7 +74,7 @@ class Estimate(unittest.TestCase):
         self.assertAlmostEqual(m0_cost.price_ratio("haiku"), 0.1)
         self.assertAlmostEqual(m0_cost.cost_ratio("haiku"), 0.13)
         self.assertAlmostEqual(m0_cost.cost_ratio("haiku-4-5"), 1.0)
-        self.assertAlmostEqual(m0_cost.cost_ratio("sonnet"), 3.0)
+        self.assertAlmostEqual(m0_cost.cost_ratio("sonnet-4"), 3.0)
 
     def test_the_dry_run_ratio_tells_the_two_haikus_apart(self):
         cm = runcli.load_cost_model()
