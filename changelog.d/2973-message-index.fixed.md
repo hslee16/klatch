@@ -1,0 +1,1 @@
+- Finding open asks, questions and other protocol words no longer reads every message of a room (#2973): an index on the first characters of each message is added when the store is next opened (no schema version change, so older versions still open the store). Closed asks are still read, and sealed messages of the labels you hold a key for are all still read.
