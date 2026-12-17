@@ -89,6 +89,7 @@ impl CredentialStore for SpyStore {
 
 impl PolicyStore for SpyStore {
     fn policy_get(&self, key: &str) -> Result<Option<String>> {
+        self.policy_reads.borrow_mut().push(key.to_string());
         self.inner.policy_get(key)
     }
 
@@ -136,6 +137,7 @@ impl PolicyStore for SpyStore {
     }
 
     fn policy_list(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+        self.policy_reads.borrow_mut().push(prefix.to_string());
         self.inner.policy_list(prefix)
     }
 

@@ -23,6 +23,9 @@ pub struct SpyStore {
     /// How many times a room's open asks were read (`open_asks`), each a test of the body prefix of every message of
     /// the room, so a test can see a digest read them once (#2562).
     pub open_ask_reads: Cell<usize>,
+    /// The key of every policy row read (`policy_get`, and `policy_list` by prefix), so a test can bound the reads
+    /// of one hook (#2973).
+    pub policy_reads: RefCell<Vec<String>>,
     /// Fail only the message id to room lookup (#1328), so a test can see a post fail closed on it alone.
     pub fail_message_room: Cell<bool>,
     /// Called with the key just before a policy write reaches the store: a test uses it to make another connection
@@ -74,6 +77,7 @@ impl SpyStore {
             reads: Cell::new(0),
             fail: Cell::new(false),
             open_ask_reads: Cell::new(0),
+            policy_reads: RefCell::default(),
             fail_message_room: Cell::new(false),
             before_policy_set: RefCell::new(None),
             in_refusal_window: RefCell::new(None),

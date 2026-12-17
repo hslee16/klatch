@@ -10,7 +10,7 @@ use crate::store::Seat;
 impl<S: Store> Gateway<S> {
     /// The two members of a direct-message room, if `room` is one.
     pub(super) fn dm_pair(&self, room: &str) -> Result<Option<(String, String)>> {
-        let pair = self.store.policy_get(&format!("dm:{room}"))?;
+        let pair = self.room_policy(&format!("dm:{room}"))?;
         Ok(pair.and_then(|p| {
             let (a, b) = p.split_once(',')?;
             Some((a.to_string(), b.to_string()))

@@ -7,11 +7,13 @@
 use super::*;
 use crate::domain::delivery::{
     AttemptRow, CLOSING_ATTEMPT, Closed, Cursors, Facts, Input, PRUNE_AFTER_SECS, Path,
-    RETRY_RUNG_SECS, Step, TRACK_EXPIRY_SECS, WAKE_SPACING_SECS, fold, next_step, pair_full,
-    parse_resolved, reply_target, resolution_line, resolved_outcome, still_unread_line, track_kind,
+    RETRY_RUNG_SECS, Step, TRACK_EXPIRY_SECS, TrackKind, WAKE_SPACING_SECS, fold, next_step,
+    pair_full, parse_resolved, reply_target, resolution_line, resolved_outcome, still_unread_line,
+    track_kind,
 };
 use crate::harness::{WakePath, WakeRow, wake_row};
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 
 const TICK_KEY: &str = "delivery:tick";
 const SINCE_KEY: &str = "delivery:since";
@@ -100,11 +102,18 @@ impl<S: Store> Gateway<S> {
         // oldest first, so the oldest messages of a pair take its open slots (the store lists newest first)
         let mut candidates = candidates;
         candidates.sort_by(|(ra, a), (rb, b)| (a.ts, ra, a.seq).cmp(&(b.ts, rb, b.seq)));
+        // a run looks at up to 200 messages of a few rooms: what belongs to a room is read once for all of them (#2973)
+        let _held = self.hold_room_policy();
+        let mut rooms: HashMap<String, Vec<MemberInfo>> = HashMap::new();
         let mut woken: HashSet<String> = HashSet::new();
         let mut steps = 0;
         for (room, m) in candidates {
             if !Self::without_canary(vec![m.clone()]).is_empty() {
-                steps += self.retry_message(&room, &m, port, &mut woken)?;
+                let members = match rooms.entry(room.clone()) {
+                    Entry::Occupied(e) => e.into_mut(),
+                    Entry::Vacant(e) => e.insert(self.store.members(&room)?),
+                };
+                steps += self.retry_message((&room, members), &m, port, &mut woken)?;
             }
         }
         // finished trackings are kept a week past their last row (well past the expiry), then dropped
@@ -114,16 +123,13 @@ impl<S: Store> Gateway<S> {
 
     fn retry_message(
         &self,
-        room: &str,
+        (room, members): (&str, &[MemberInfo]),
         m: &Message,
         port: &dyn WakePort,
         woken: &mut HashSet<String>,
     ) -> Result<usize> {
         let now = self.now();
         let dm_room = self.dm_pair(room)?.is_some();
-        let mut members = self.store.members(room)?;
-        self.with_harness_shown(&mut members)?;
-        self.with_declared_harness(&mut members)?;
         let author = match reply_target(&m.body) {
             Some(n) => self
                 .store
@@ -133,19 +139,10 @@ impl<S: Store> Gateway<S> {
                 .map(|a| a.sender),
             None => None,
         };
-        let cursors = self.store.member_cursors(room)?;
-        let waits = self.store.wait_cursors(room)?;
-        let mut steps = 0;
-        for member in &members {
+        // the recipients first: what is read about a member is read only for one the message is for
+        let mut recipients = Vec::new();
+        for member in members {
             if member.joined > 0 && member.joined > m.ts {
-                continue;
-            }
-            // a subagent has no session of its own to wake: its parent reads for it
-            if self
-                .store
-                .parent_of(&member.name)?
-                .is_some_and(|p| !p.is_empty())
-            {
                 continue;
             }
             let Some(kind) = track_kind(&Facts {
@@ -156,6 +153,27 @@ impl<S: Store> Gateway<S> {
             }) else {
                 continue;
             };
+            // a subagent has no session of its own to wake: its parent reads for it
+            if self
+                .store
+                .parent_of(&member.name)?
+                .is_some_and(|p| !p.is_empty())
+            {
+                continue;
+            }
+            recipients.push((member.clone(), kind));
+        }
+        if recipients.is_empty() {
+            return Ok(0);
+        }
+        let (mut recipients, kinds): (Vec<MemberInfo>, Vec<TrackKind>) =
+            recipients.into_iter().unzip();
+        self.with_harness_shown(&mut recipients)?;
+        self.with_declared_harness(&mut recipients)?;
+        let cursors = self.store.member_cursors(room)?;
+        let waits = self.store.wait_cursors(room)?;
+        let mut steps = 0;
+        for (member, kind) in recipients.iter().zip(kinds) {
             let cursor = cursors.iter().find(|c| c.name == member.name);
             let muted = cursor.is_some_and(|c| c.muted);
             let mentioned = crate::domain::mentions(&m.body, &member.name);
