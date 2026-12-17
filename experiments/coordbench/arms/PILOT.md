@@ -7,6 +7,10 @@ native messaging works under `claude -p`, that K2 joins its room, and that nothi
 
 ## Budget (from SPEC 8.1 and `cost_model.json`)
 
+The M0 model is now Haiku 5.5 (`claude-haiku-5-5`, owner decision 2026-12-17) and the checks to repeat are listed in SPEC 15.10.
+The figures below were made for Haiku 4.5 and are left as the ceilings; the dry run prints the Haiku 5.5 estimate (0.13 times).
+At the price rows of `prices.json` Sonnet costs about 23 times as much as Haiku 5.5 (the dry run says so), not 3 times.
+
 - Part 1, the messaging probe (two tiny sessions): about $0.05 to $0.15 on Haiku.
 - Part 2, one run per arm on `trivial` (B0, B1, K1, K2; 4 runs of 2 agents each): the dry run prints
   `estimated cost: 0.15 to 0.25 USD` (assumed $0.05 a run on Haiku, range 0.75x to 1.25x). The spec's proposed caps
@@ -70,7 +74,7 @@ started 16s ago`) or says `No reachable agents`; a `SendMessage` result is JSON,
 failure. The probe streams are in `tests/fixtures/msgprobe/` (home path stripped) and the tests replay them. To repeat the probe (shared config directory, separate homes), from an empty scratch directory:
 
     P=$(mktemp -d) && cd "$P" && mkdir home-a home-b cfg
-    FLAGS=(--model claude-haiku-4-5-20251001 --setting-sources local --no-session-persistence
+    FLAGS=(--model claude-haiku-5-5 --setting-sources local --no-session-persistence
            --permission-mode acceptEdits --allowedTools SendMessage ListAgents "Bash(sleep:*)"
            --max-turns 12 --max-budget-usd 0.25 --output-format stream-json --verbose
            --settings '{"crossSessionInbound":"accept"}')
@@ -105,7 +109,7 @@ directory did not let the sessions see each other: stop and report. Read `config
 ## Part 2: one run per arm on the trivial fixture
 
     python3 experiments/coordbench/run.py --fixture trivial --suite-id pilot-1365 --arm B0,B1,K1,K2 --runs 1 \
-        --driver claude --model claude-haiku-4-5-20251001 --claude-bin "$(command -v claude)" \
+        --driver claude --model claude-haiku-5-5 --claude-bin "$(command -v claude)" \
         --klatch-bin "$PWD/proto/target/debug/klatch" --logs-dir /tmp/coordbench-pilot-logs \
         --max-run-usd 0.50 --max-suite-usd 2.00 --max-turns 30 --wall-s 600 \
         --arm-text-version proposed-2 --budget-approved-in "ISSUE-COMMENT-URL"
@@ -138,20 +142,21 @@ append-only message file, limitation recorded in every B1 result) applies, and t
 
 The trivial fixture's two tasks are independent, so no agent has a reason to call `SendMessage` (part 1b). S4 (fixture
 `specialists`, three agents, each holds facts the others need) forces asks, so a B1 run of it is the proof that native messaging
-delivers under `-p`. Owner approval of 2026-12-04: a pilot up to 3 USD for this run plus the part 1 probe, Haiku. Nothing runs
+delivers under `-p`. Owner approval of 2026-12-04: a pilot up to 3 USD for this run plus the part 1 probe, Haiku (4.5, used on
+2026-12-06; a repeat on 5.5 needs a new approval). Nothing runs
 before the owner has closed the other interactive sessions and said so.
 
 The launcher is `pilot_b1.py`. It makes no run unless the human made the pilot approval file, and it then starts the one
 `run.py` command below (it passes no `--max-run-usd` or `--max-suite-usd`, so the caps are the file's; `--wall-s` and
 `--max-turns` come from `scenarios/s4.json`):
 
-    python3 experiments/coordbench/pilot_b1.py --pilot-approval FILE --model claude-haiku-4-5-20251001 --dry-run
-    python3 experiments/coordbench/pilot_b1.py --pilot-approval FILE --model claude-haiku-4-5-20251001
+    python3 experiments/coordbench/pilot_b1.py --pilot-approval FILE --model claude-haiku-5-5 --dry-run
+    python3 experiments/coordbench/pilot_b1.py --pilot-approval FILE --model claude-haiku-5-5
 
 which runs
 
     python3 experiments/coordbench/run.py --fixture specialists --suite-id pilot-b1-s4-1365 --arm B1 --runs 1 --driver claude \
-        --model claude-haiku-4-5-20251001 --claude-bin claude --logs-dir /tmp/coordbench-pilot-logs --max-turns 40 --wall-s 900 \
+        --model claude-haiku-5-5 --claude-bin claude --logs-dir /tmp/coordbench-pilot-logs --max-turns 40 --wall-s 900 \
         --arm-text-version proposed-2 --budget-approved-in FILE
 
 FILE is the budget approval of `approval.py` plus four fields. The human writes it at run time, outside the repository, with the
@@ -159,7 +164,7 @@ owner's own numbers (the ticket approves 3 USD for the whole pilot; how it split
 to write, nothing here chooses it):
 
     {"approved_by": "NAME", "approved_on": "YYYY-MM-DD", "suite_budget_usd": OWNER_NUMBER, "per_run_cap_usd": OWNER_NUMBER,
-     "scope": "The B1 pilot on S4 (#1365).", "models": ["claude-haiku-4-5-20251001"], "expires_on": "YYYY-MM-DD",
+     "scope": "The B1 pilot on S4 (#1365).", "models": ["claude-haiku-5-5"], "expires_on": "YYYY-MM-DD",
      "pilot_id": "b1-on-s4-1365", "other_sessions_closed_by": "NAME", "other_sessions_closed_on": "YYYY-MM-DD",
      "billing_mode": "api"}
 
@@ -217,7 +222,7 @@ the shell, never into a file or an argument, and nothing here prints it):
     read -rs CLAUDE_CODE_OAUTH_TOKEN && export CLAUDE_CODE_OAUTH_TOKEN
     unset ANTHROPIC_API_KEY
     P=$(mktemp -d) && mkdir "$P/home" "$P/cfg"
-    echo "Say OK." | env HOME="$P/home" CLAUDE_CONFIG_DIR="$P/cfg" claude -p --model claude-haiku-4-5-20251001 --max-turns 1 \
+    echo "Say OK." | env HOME="$P/home" CLAUDE_CONFIG_DIR="$P/cfg" claude -p --model claude-haiku-5-5 --max-turns 1 \
         --setting-sources local --no-session-persistence
 
 An `OK` means the token authenticates in an isolated HOME and config directory; "Not logged in" means it does not, and the pilot

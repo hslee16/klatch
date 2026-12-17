@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""The M0 cost table (#1380): what the M0 runs of SPEC section 15 cost on Haiku, per arm and scenario, with a low and high band.
+"""The M0 cost table (#1380): what the M0 runs of SPEC section 15 cost on Haiku 5.5, per arm and scenario, with a low and high band.
 
     python3 experiments/coordbench/m0_cost.py            print the table as markdown
     python3 experiments/coordbench/m0_cost.py --model sonnet --budget 500   priced for another model (#1464)
 
-Method. A cell (scenario, arm) uses the mean `total_cost_usd` of the real runs on record where there is one (REAL below: the S1
+Method. Every figure is first worked out on Haiku 4.5, the model of the runs on record, then converted by `cost_ratio`
+(price ratio times token ratio). A cell (scenario, arm) uses the mean `total_cost_usd` of the real runs on record where there is one (REAL below: the S1
 anchor pilot of 2026-11-23, one run per arm, and the S4 B1 pilot of 2026-12-06, one run, #1365). S1 B1 has no run; it takes the mean of S1's other three arms (labelled
 derived). Every other cell uses the SPEC 8.1 planning figure (`cost_model.json`; S10 from its fixture) and is labelled estimate.
 Band: a real or derived cell is the figure times the SPEC 8.1 range factors (0.75 and 1.25; N = 1 gives no variance); an estimate
@@ -27,7 +28,7 @@ ARMS = {"S1": ("B0", "B1", "K1", "K2"), "S2": ("B0", "B1", "K1", "K2"), "S3": ("
 RUNS_PER_ARM = {"S1": 10, "S2": 20, "S3": 10, "S4": 10, "S6": 20, "S10": 20}
 FIXTURE = {"S1": "tallykit", "S10": "injection"}
 
-# Real per-run costs on record (USD, Haiku, harness field total_cost_usd): #1365 anchor pilot 2, 2026-11-23, S1 tallykit.
+# Real per-run costs on record (USD, Haiku 4.5, harness field total_cost_usd): #1365 anchor pilot 2, 2026-11-23, S1 tallykit.
 REAL = {("S1", "B0"): [0.7439], ("S1", "K1"): [0.7664], ("S1", "K2"): [0.8228],
         # S4 B1 pilot of 2026-12-06 (#1365): one run, subscription mode, so this is an estimate from API prices, not a bill.
         ("S4", "B1"): [0.6466]}
@@ -50,15 +51,26 @@ class UnpricedModel(ValueError):
 PRICE_FIELDS = ("input", "output", "cache_read", "cache_creation")
 
 
+BASIS = "haiku-4-5"  # the model the recorded runs and the SPEC 8.1 planning figures are priced on
+
+
+def cost_ratio(model):
+    """What a run costs on `model` over what it costs on the basis (Haiku 4.5): the price ratio from prices.json times the
+    token ratio of cost_model.json (Haiku 5.5 counts about 30 percent more tokens for the same text; 1 where none is listed)."""
+    with open(os.path.join(HERE, "cost_model.json"), encoding="utf-8") as f:
+        tokens = json.load(f)["token_ratio"]
+    return price_ratio(model) * tokens.get(model, 1.0)
+
+
 def price_ratio(model, prices=None):
-    """The price of `model` over the price of Haiku, from prices.json (#1464). It is a ratio only when every price field gives
+    """The price of `model` over the price of Haiku 4.5, from prices.json (#1464). It is a ratio only when every price field gives
     the same figure; a model with no row, a zero or missing price, or fields that disagree (the ratio would depend on the token
     mix, which is not measured per model) is refused instead of estimated."""
     if prices is None:
         with open(os.path.join(HERE, "prices.json"), encoding="utf-8") as f:
             prices = json.load(f)
     table = prices["per_mtok"]
-    row, base = table.get(model), table.get("haiku")
+    row, base = table.get(model), table.get(BASIS)
     if not model or not row or not base:
         raise UnpricedModel("no price for model %r in prices.json (priced: %s)" % (
             model, ", ".join(sorted(m for m in table if m != "fake"))))
@@ -69,7 +81,7 @@ def price_ratio(model, prices=None):
             raise UnpricedModel("no price for model %r: field %s is missing or not positive in prices.json" % (model, k))
         ratios.add(round(a / b, 9))
     if len(ratios) != 1:
-        raise UnpricedModel("model %r has price fields that scale differently from Haiku (%s); a single ratio would depend on "
+        raise UnpricedModel("model %r has price fields that scale differently from Haiku 4.5 (%s); a single ratio would depend on "
                             "an unmeasured token mix" % (model, ", ".join(str(r) for r in sorted(ratios))))
     return ratios.pop()
 
@@ -98,7 +110,7 @@ def cell(scn, arm):
 
 
 def rows(model="haiku"):
-    k = price_ratio(model)
+    k = cost_ratio(model)
     out = []
     for scn, arms in ARMS.items():
         cs = [dict(c, per_run=c["per_run"] * k, low=c["low"] * k, high=c["high"] * k) for c in (cell(scn, a) for a in arms)]
@@ -124,9 +136,11 @@ def n_for_budget(model, budget):
 
 
 def _model_lines(model, budget):
-    k = price_ratio(model)
-    L = ["Model **%s**: every figure below is the Haiku figure times %.1f, the price of %s over Haiku in prices.json (same "
-         "tokens per run as Haiku is assumed; a stronger model may use fewer or more, so measure with a pilot)." % (model, k, model)]
+    k = cost_ratio(model)
+    L = ["Model **%s**: every figure below is the Haiku 4.5 figure (real runs and SPEC 8.1) times %s: the price of %s over Haiku "
+         "4.5 in prices.json (%g) times its token ratio in cost_model.json (%g). Apart from that ratio the same tokens per run as "
+         "on Haiku 4.5 are assumed; no run of this model is in these figures, so measure with a pilot."
+         % (model, round(k, 9), model, round(price_ratio(model), 9), round(k / price_ratio(model), 9))]
     if budget is not None:
         n = n_for_budget(model, budget)
         L.append("Budget %.2f USD: %d runs per arm fit at the central estimate (same N in every scenario and arm of this table)."
@@ -144,7 +158,7 @@ def _detectable_lines(model, budget):
 
 def render(model="haiku", budget=None):
     extra = model != "haiku" or budget is not None
-    head = _model_lines(model, budget) if extra else []
+    head = _model_lines(model, budget)
     L = head + ["| Scenario | Arm | Basis | Per run | Runs | Central | Low | High |", "|---|---|---|---|---|---|---|---|"]
     for r in rows(model):
         n = RUNS_PER_ARM[r["scenario"]]

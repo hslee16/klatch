@@ -87,17 +87,17 @@ class CostForModel(unittest.TestCase):
     def test_sonnet_is_priced_from_prices_json_against_haiku(self):
         self.assertAlmostEqual(m0_cost.price_ratio("sonnet"), 3.0)
         self.assertAlmostEqual(m0_cost.price_ratio("opus"), 5.0)
-        self.assertAlmostEqual(m0_cost.price_ratio("haiku"), 1.0)
+        self.assertAlmostEqual(m0_cost.price_ratio("haiku-4-5"), 1.0)
 
     def test_cost_model_ratios_agree_with_prices_json(self):
         # cost_model.json sizes the dry-run estimate, prices.json the M0 table and the live estimate: one ratio per model
         with open(os.path.join(m0_cost.HERE, "cost_model.json"), encoding="utf-8") as f:
             planned = json.load(f)["model_ratio"]
         for model, ratio in planned.items():
-            self.assertAlmostEqual(ratio, m0_cost.price_ratio(model), msg=model)
+            self.assertAlmostEqual(ratio, m0_cost.cost_ratio(model), msg=model)
 
     def test_totals_scale_by_the_ratio(self):
-        h = m0_cost.totals()
+        h = m0_cost.totals("haiku-4-5")
         s = m0_cost.totals("sonnet")
         self.assertAlmostEqual(s["central"], 3.0 * h["central"])
         self.assertEqual(s["runs"], h["runs"])
@@ -108,13 +108,13 @@ class CostForModel(unittest.TestCase):
                 m0_cost.price_ratio(bad)
 
     def test_nonuniform_price_rows_are_refused(self):
-        prices = {"per_mtok": {"haiku": {"input": 1, "output": 5, "cache_read": .1, "cache_creation": 1.25},
+        prices = {"per_mtok": {"haiku-4-5": {"input": 1, "output": 5, "cache_read": .1, "cache_creation": 1.25},
                                "x": {"input": 2, "output": 5, "cache_read": .1, "cache_creation": 1.25}}}
         with self.assertRaises(m0_cost.UnpricedModel):
             m0_cost.price_ratio("x", prices)
 
     def test_runs_per_arm_that_fit_a_budget(self):
-        per = sum(c["per_run"] for r in m0_cost.rows() for c in r["cells"]) * 3.0
+        per = sum(c["per_run"] for r in m0_cost.rows("haiku-4-5") for c in r["cells"]) * 3.0
         self.assertEqual(m0_cost.n_for_budget("sonnet", per * 7.5), 7)
         self.assertEqual(m0_cost.n_for_budget("sonnet", per * 0.5), 0)
 

@@ -19,8 +19,8 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
   names another path); fake runs need none. `preregister.py check` says whether the record still matches.
 - `m0_cost.py`: prints the M0 cost table (per arm and scenario, central and band, from the real per-run costs on record and the SPEC 8.1
   estimates (SPEC section 15 is the M0 scope and SPEC 8.1 is superseded for M0, #2215); #1380; S6 is 60 runs, 3 arms x 2 variants x N = 10, owner decision 2026-12-05). Arithmetic only, no spend.
-  `--model sonnet|opus [--budget USD]` prices the table for another model as the Haiku figures times the price ratio from
-  `prices.json` (refused for a model with no usable row, never guessed), says how many runs per arm fit the budget, and prints the
+  `--model sonnet|opus [--budget USD]` prices the table for another model as the Haiku 4.5 figures times the price ratio from
+  `prices.json` and the token ratio of `cost_model.json` (the default, `haiku`, is Haiku 5.5) (refused for a model with no usable row, never guessed), says how many runs per arm fit the budget, and prints the
   detectable-effect table (`stats.detectable_table`: Fisher exact, alpha 0.05, power 0.8) for the planned N (#1464).
   `report.py` splits results per model (resolved model id) and refuses to pool records of different models; `--pool-models`
   pools on request and says the result is not a model comparison (SPEC 2.3 rule 6).
@@ -60,6 +60,8 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
 - `recovery.py`: scenario S6 (failure recovery): the `kill_agent` trigger the harness evaluates and the recovery metrics (see Scenario S6). F6 `recovery` is its fixture.
 - `scenario.py`, `scenarios/`: scenario files (fixture, arms, N, caps, unit-to-path map, metric definitions) and the git
   history metrics that need the map.
+- Planning figures and caps quoted in this file and in `scenarios/*.json` as "on Haiku" are Haiku 4.5 figures. M0 runs on
+  Haiku 5.5 (#1380): the dry run, `m0_cost.py` and `m0_plan.py` convert them (SPEC 8.1).
 - `prices.json`, `cost_model.json`: the price table (cost estimates while a run is live) and the SPEC 8.1 planning figures
   (dry-run estimates). Both are planning data to verify before a real run.
 - `results/`: the ledger and the run records (ignored by git, see its README).
