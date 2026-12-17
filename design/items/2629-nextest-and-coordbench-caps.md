@@ -1,0 +1,2 @@
+Local test parallelism is capped outside the gate too (#2629; no schema change; 2026-12-17).
+The build slot set `RUST_TEST_THREADS`, which nextest does not read, so mutation runs used every core for tests; it now sets `NEXTEST_TEST_THREADS` as well. The coordbench test runner started 8 modules at once and runs outside any lock; outside CI and full speed it now starts a third of the cores, between 2 and 4.

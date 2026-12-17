@@ -9,7 +9,7 @@ slot="$here/build-slot"
 work="$(mktemp -d "${TMPDIR:-/tmp}/klatch-build-slot-test.XXXXXX")"
 trap 'kill -9 "${holder:-0}" 2> /dev/null; rm -rf "$work"' EXIT
 # the gate and build-slot itself can run this file: start clean
-unset CARGO_BUILD_JOBS RUST_TEST_THREADS KLATCH_BUILD_SLOT_HOLDER KLATCH_BUILD_SLOT_LOCKER KLATCH_HEAVY_LOCK_HOLDER \
+unset CARGO_BUILD_JOBS RUST_TEST_THREADS NEXTEST_TEST_THREADS KLATCH_BUILD_SLOT_HOLDER KLATCH_BUILD_SLOT_LOCKER KLATCH_HEAVY_LOCK_HOLDER \
   KLATCH_FULL_SPEED KLATCH_HEAVY_WAIT_SECS
 export KLATCH_BUILD_SLOT_LOCK="$work/slot.lock" KLATCH_HEAVY_LOCK_DIR="$work/heavy.d" KLATCH_HEAVY_POLL_SECS=0.2
 fails=0
@@ -45,6 +45,14 @@ got="$("$slot" sh -c "$caps")"
 if [ "$got" = "6 6" ]; then ok "jobs and test threads default to 6"; else bad "default caps: $got"; fi
 got="$(CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=3 "$slot" sh -c "$caps")"
 if [ "$got" = "2 3" ]; then ok "the caller's caps win"; else bad "override: $got"; fi
+# nextest does not read RUST_TEST_THREADS, so it needs its own cap (mutation runs use nextest)
+nx='echo "$NEXTEST_TEST_THREADS"'
+got="$("$slot" sh -c "$nx")"
+if [ "$got" = 6 ]; then ok "nextest test threads default to 6"; else bad "nextest default: $got"; fi
+got="$(RUST_TEST_THREADS=3 "$slot" sh -c "$nx")"
+if [ "$got" = 3 ]; then ok "nextest follows RUST_TEST_THREADS"; else bad "nextest follow: $got"; fi
+got="$(NEXTEST_TEST_THREADS=2 "$slot" sh -c "$nx")"
+if [ "$got" = 2 ]; then ok "the caller's nextest cap wins"; else bad "nextest override: $got"; fi
 base="$(ps -o nice= -p $$ | tr -d ' ')"
 got="$("$slot" sh -c 'ps -o nice= -p $$ | tr -d " "')"
 if [ "$got" -gt "$base" ] || [ "$base" -ge 19 ]; then ok "the command is niced ($base to $got)"; else bad "nice: $base to $got"; fi

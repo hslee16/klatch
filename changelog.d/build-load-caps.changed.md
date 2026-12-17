@@ -1,0 +1,1 @@
+- Local runs load the machine less: `proto/scripts/build-slot` also caps nextest's test threads (which mutation runs use), and the coordbench test runner starts at most 4 modules at once outside CI (was 8).
