@@ -426,6 +426,21 @@ Supported versions: the newest release only, the current practice and not a poli
   `rooms.db.before-restore` (then `-2` and so on), or `rooms.db.damaged` for one that did not open, and klatch never
   removes them (#2365, #2366). They are copies like a backup: a later key rotation, label seal, scrub or retention run
   does not change them. Delete them yourself once you do not need to go back. At 100 of one kind a restore asks for room.
+- **An older copy of the store can be accepted (rollback, #2856, #2868).** The store counts the administrative acts that
+  write an ordinary audit row, and klatch keeps a copy of that number outside the store, in `<key name>.gen` beside the
+  key files. A store that holds a lower number than the file is refused (`KLATCH_ACCEPT_OLDER_STORE=1` takes it on
+  purpose, and `klatch doctor` warns). This is a check against some accidental rollbacks, not proof that the store is
+  current. **The file is written only when the store is opened, not when an act is recorded.** An act reaches it at the
+  next open by any klatch process, so an older copy put back before that open is accepted without a word, and the
+  revocations, removed grants, passphrase verifier and audit rows it lacks are undone. A long running process that
+  records acts does not update the file itself. Also not caught: a copy with the same or a higher count (messages, posts
+  and other changes that write no ordinary audit row do not count, nor do the bounded tripwire rows); a rollback that
+  takes the `.gen` file back too (a restore of the whole home folder, a machine or disk snapshot, or `KLATCH_KEY_DIR`
+  inside the folder that was restored); a `.gen` file that was deleted or cannot be read, or a different key directory;
+  a worker that reads its keys from a bundle (the check is off); and anyone who can write as you, who can edit the
+  file. `klatch admin restore` forgets the number on purpose. After putting back a store file by hand, do not rely on
+  the absence of a refusal or on `klatch doctor` saying "none missing": check the revocations, grants and audit rows
+  (`klatch admin audit`) yourself and revoke again what came back.
 - **Label names that share a key name.** A label's key is kept under a name made from the label, with characters
   outside letters, digits, `-` and `_` folded to `_`, so `a.b` and `a_b` would share one key, and rotating a label
   keeps its new key under `<name>-next`, which is the key name of a label called `<name>-next`. klatch refuses to seal
