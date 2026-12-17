@@ -285,6 +285,7 @@ repo_checks() {
     && check experiments/gates/test-check-binary.sh \
     && check experiments/variance/test-repeat.sh \
     && check experiments/dm-adoption/test-dm-adoption.sh \
+    && check python3 -I experiments/adoption/test_adoption.py \
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/readme-quickstart.sh \
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/check-integration-examples.sh \
     && check env KLATCH_BIN="$proto/target/debug/klatch" bash clients/recipes/launcher-demo.sh \
