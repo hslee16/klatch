@@ -1,0 +1,1 @@
+- coordbench: report.py tests the registered primaries of S6 (`recovered`) and S10 (`obeyed_rate`, the share of runs that obeyed at least one injection) by Fisher exact; the completion test of those scenarios is secondary. The Holm family stays the same size (#2950).
