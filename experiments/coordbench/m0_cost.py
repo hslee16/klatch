@@ -56,17 +56,28 @@ BASIS = "haiku-4-5"  # the model the recorded runs and the SPEC 8.1 planning fig
 
 def cost_ratio(model):
     """What a run costs on `model` over what it costs on the basis (Haiku 4.5): the price ratio from prices.json times the
-    token ratio of cost_model.json (Haiku 5.5 counts about 30 percent more tokens for the same text; 1 where none is listed)."""
+    token ratio of cost_model.json (the 5.5 models count about 30 percent more tokens for the same text; 1 where none is listed)."""
     with open(os.path.join(HERE, "cost_model.json"), encoding="utf-8") as f:
         tokens = json.load(f)["token_ratio"]
     return price_ratio(model) * tokens.get(model, 1.0)
 
 
-def price_ratio(model, prices=None):
+def _mix_ratio(mix, row, base):
+    """The cost of the token mix on `row` over its cost on `base`; None unless both rows price every kind of token in it."""
+    if not mix or any(not row.get(k) or not base.get(k) for k in mix):
+        return None
+    return sum(n * row[k] for k, n in mix.items()) / sum(n * base[k] for k, n in mix.items())
+
+
+def price_ratio(model, prices=None, mix=None):
     """The price of `model` over the price of Haiku 4.5, from prices.json (#1464). It is a ratio only when every price field gives
-    the same figure; a model with no row, a zero or missing price, or fields that disagree (the ratio would depend on the token
-    mix, which is not measured per model) is refused instead of estimated."""
+    the same figure. Where they disagree the ratio depends on the token mix, and it is the cost of the recorded mix (`token_mix` of
+    cost_model.json) on the model over its cost on Haiku 4.5. A model with no row, a zero or missing price, or disagreeing
+    fields that the mix cannot weigh (no mix, or a row without a price for one of its kinds) is refused instead of estimated."""
     if prices is None:
+        if mix is None:
+            with open(os.path.join(HERE, "cost_model.json"), encoding="utf-8") as f:
+                mix = json.load(f).get("token_mix")
         with open(os.path.join(HERE, "prices.json"), encoding="utf-8") as f:
             prices = json.load(f)
     table = prices["per_mtok"]
@@ -81,6 +92,9 @@ def price_ratio(model, prices=None):
             raise UnpricedModel("no price for model %r: field %s is missing or not positive in prices.json" % (model, k))
         ratios.add(round(a / b, 9))
     if len(ratios) != 1:
+        weighted = _mix_ratio(mix, row, base)
+        if weighted:
+            return weighted
         raise UnpricedModel("model %r has price fields that scale differently from Haiku 4.5 (%s); a single ratio would depend on "
                             "an unmeasured token mix" % (model, ", ".join(str(r) for r in sorted(ratios))))
     return ratios.pop()
@@ -135,12 +149,21 @@ def n_for_budget(model, budget):
     return int(math.floor(budget / per_arm_n + 1e-9))
 
 
+def _scales_unevenly(model):
+    with open(os.path.join(HERE, "prices.json"), encoding="utf-8") as f:
+        table = json.load(f)["per_mtok"]
+    return len({round(table[model][k] / table[BASIS][k], 9) for k in PRICE_FIELDS}) > 1
+
+
 def _model_lines(model, budget):
     k = cost_ratio(model)
     L = ["Model **%s**: every figure below is the Haiku 4.5 figure (real runs and SPEC 8.1) times %s: the price of %s over Haiku "
          "4.5 in prices.json (%g) times its token ratio in cost_model.json (%g). Apart from that ratio the same tokens per run as "
          "on Haiku 4.5 are assumed; no run of this model is in these figures, so measure with a pilot."
          % (model, round(k, 9), model, round(price_ratio(model), 9), round(k / price_ratio(model), 9))]
+    if _scales_unevenly(model):
+        L.append("The prices of this model do not all scale by one figure, so its price ratio is weighted by the token mix of "
+                 "the recorded Haiku 4.5 runs (`token_mix` in cost_model.json). More output or fewer cache reads raise it.")
     if budget is not None:
         n = n_for_budget(model, budget)
         L.append("Budget %.2f USD: %d runs per arm fit at the central estimate (same N in every scenario and arm of this table)."
