@@ -136,7 +136,7 @@ fn question_dm(ctx: &Ctx, member: &str, args: &[String], topic: Option<&str>) ->
 /// `klatch questions ROOM [--all]`: the open questions, unanswered ones first.
 pub(super) fn questions(ctx: &Ctx, room: &str, all: bool) -> Result<()> {
     let mut open = ctx.t.open_questions(room, all)?;
-    open.sort_by_key(|q| (!q.unanswered(ctx.now), q.ts, q.seq));
+    klatch::domain::sort_questions(&mut open, ctx.now);
     if open.is_empty() {
         println!("no open questions");
     }

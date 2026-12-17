@@ -139,7 +139,7 @@ pub use question_hint::{
 pub use questions::{
     OpenQuestion, QUESTION_OPEN_SECS, QUESTION_PREFIX, QUESTION_QUIET_SECS, QUESTION_WORDS,
     QuestionText, is_question, open_questions, parse_question, promoted_from, question_body,
-    valid_topic,
+    sort_questions, valid_topic,
 };
 pub use seat::{
     ClaimMode, KIND_PERSISTENT, POLICY_CREDENTIAL, POLICY_SAME_USER, RULE_CREDENTIAL, RULE_HELD,

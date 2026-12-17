@@ -114,6 +114,12 @@
      "params": [
      ],
      "wrappers": {"python": "prune", "typescript": "prune", "rust": "prune"}},
+    {"name": "questions", "mode": "read", "room_arg": "room", "result": "{questions: [...]}",
+     "params": [
+       {"name": "room", "type": "string", "required": true},
+       {"name": "all", "type": "boolean", "required": false}
+     ],
+     "wrappers": {"python": "questions", "typescript": "questions", "rust": "questions"}},
     {"name": "read", "mode": "act", "room_arg": "room", "result": "{messages, omitted?, by_importance?}", "note": "advances the read cursor unless peek",
      "params": [
        {"name": "room", "type": "string", "required": true},
