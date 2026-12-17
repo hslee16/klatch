@@ -5,7 +5,7 @@ socket and holds no credential for one, and everything that talks to anything li
 (`tests/no_network.rs`). Not published or packaged (`publish = false`) until the zero-trust gate.
 
 Phase 1 (#1057) is `klatch-server channel`: a stdio MCP server for Claude Code that is `klatch mcp --stdio` (the same
-member setup from `klatch::member`, the same ten tools) and also a **channel**. On its own it opens no socket (phase 2 below adds an optional loopback listener) and starts no program.
+member setup from `klatch::member`, the same eleven tools) and also a **channel**. On its own it opens no socket (phase 2 below adds an optional loopback listener) and starts no program.
 
 ## Use it with Claude Code
 
@@ -143,7 +143,7 @@ curl -H "X-Klatch-Member: w-1" -H "Authorization: Bearer $TOKEN" -H "X-Klatch-Se
 
 ## MCP over Streamable HTTP (phase 4, #1060)
 
-The listener of `klatch-server http` also serves the nine klatch tools as an MCP server at `POST /mcp` (specification
+The listener of `klatch-server http` also serves the eleven klatch tools as an MCP server at `POST /mcp` (specification
 revision 2025-06-18), on loopback only, with the same two headers on every request (`Authorization: Bearer TOKEN` and
 `X-Klatch-Member: MEMBER`, checked live).
 

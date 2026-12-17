@@ -1,0 +1,1 @@
+- The MCP tool `klatch_questions` (`room`, optional `all`) lists a room's open questions, read only, with the data notice; asking and answering stay `klatch_post` (#2767).
