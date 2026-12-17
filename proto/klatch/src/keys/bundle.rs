@@ -5,7 +5,7 @@
 //! What this is and is not: the token is a bearer credential the gateway issued, expires and can revoke, so a message
 //! can honestly be marked verified. A format 1 bundle holds the store key because there is no daemon, so a hostile
 //! process of the same user that has the file can open the database directly; a format 2 (keyless, #2853) bundle
-//! holds no store key and a worker with it refuses to open the store. It separates labels and attribution; it does
+//! holds no key (neither the store's nor a label's) and a worker with it refuses to open the store. It separates labels and attribution; it does
 //! not isolate a hostile worker (that needs a separate OS user or a daemon).
 
 use crate::domain::shown_path;
@@ -91,9 +91,10 @@ fn at(path: &Path, e: &std::io::Error) -> Error {
 pub struct Bundle {
     pub member: String,
     pub token: Token,
-    /// `None` for a keyless bundle (format 2, #2853): the worker holds its token and label keys only and reaches the
-    /// store through the gateway, never by opening it.
+    /// `None` for a keyless bundle (format 2, #2853): the worker holds its token only and reaches the store through
+    /// the gateway, never by opening it.
     pub store_key: Option<Key>,
+    /// Empty in a keyless bundle, which is refused if it has any: the daemon holds the label keys.
     pub label_keys: Vec<(String, Key)>,
 }
 
@@ -246,6 +247,11 @@ impl Bundle {
                 ["store", k] if store.is_none() && !keyless => {
                     store =
                         Some(unhex(k).ok_or_else(|| bad("the bundle's store key is malformed"))?)
+                }
+                ["label", ..] if keyless => {
+                    return Err(bad(
+                        "a keyless bundle holds no label key: issue the credential again with `klatch worker issue --keyless`",
+                    ));
                 }
                 ["label", l, k] if !labels.iter().any(|(n, _)| n == l) => {
                     labels.push((
@@ -570,6 +576,7 @@ mod tests {
     fn keyless() -> Bundle {
         Bundle {
             store_key: None,
+            label_keys: vec![],
             ..sample()
         }
     }
@@ -588,7 +595,7 @@ mod tests {
         let back = Bundle::read(&p).unwrap();
         assert!(back.store_key.is_none());
         assert_eq!(back.member, "w-1");
-        assert_eq!(back.label_keys.len(), 1);
+        assert!(back.label_keys.is_empty());
     }
 
     #[test]
@@ -610,11 +617,26 @@ mod tests {
     }
 
     #[test]
-    fn a_keyless_key_source_refuses_the_store_key_and_still_answers_label_keys() {
+    fn a_keyless_key_source_refuses_the_store_key_and_holds_no_label_key() {
         let src = keyless().into_source("store-abc");
         let e = src.get("store-abc").unwrap_err().to_string();
         assert!(e.contains("no store key") && e.contains("gateway"), "{e}");
-        assert!(src.get("store-abc.label.private").unwrap().is_some());
+        assert!(src.get("store-abc.label.private").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_keyless_bundle_with_a_label_key_is_refused_and_says_to_issue_again() {
+        let d = dir("keyless-label");
+        let p = d.join("k");
+        keyless().write(&p).unwrap();
+        let k = std::fs::read_to_string(&p).unwrap();
+        let with = format!("{k}label private {}\n", "02".repeat(32));
+        let e = read_text(&d, "with", &with)
+            .err()
+            .expect("a label key was accepted in format 2")
+            .to_string();
+        assert!(e.contains("label key") && e.contains("issue"), "{e}");
+        assert!(!e.contains("0202") && !e.contains("private"), "{e}");
     }
 
     #[test]

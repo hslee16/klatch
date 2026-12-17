@@ -1,0 +1,1 @@
+- A keyless worker key bundle (`klatch worker issue --keyless`) now holds no label key, and a keyless worker cleared to a sealed label can use it through the gateway: the daemon reads the label key for that worker's request only. A keyless bundle issued earlier with a `label` line is refused; issue the credential again (#2853).

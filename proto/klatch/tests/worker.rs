@@ -536,3 +536,26 @@ fn a_keyless_batch_writes_only_keyless_bundles() {
         assert_eq!(lines_of(&dir.join(n), "store "), 0);
     }
 }
+
+#[test]
+fn a_keyless_bundle_holds_no_label_key_even_for_a_sealed_clearance() {
+    let h = Home::new();
+    for args in [
+        &["clear", "alice", "private"][..],
+        &["label", "vault", "private"],
+        &["seal-label", "private"],
+        &["cap", "private"],
+    ] {
+        let r = h.admin(args, &[]);
+        assert!(r.ok(), "{args:?}: {}", r.text);
+    }
+    let keyed = std::fs::read_to_string(issue(&h, "w-1", "private", &[])).unwrap();
+    assert!(keyed.lines().any(|l| l.starts_with("label private ")));
+    let keyless = std::fs::read_to_string(issue(&h, "w-2", "private", &["--keyless"])).unwrap();
+    assert!(
+        !keyless
+            .lines()
+            .any(|l| l.starts_with("label ") || l.starts_with("store ")),
+        "a keyless bundle holds a key"
+    );
+}
