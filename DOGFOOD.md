@@ -212,7 +212,7 @@ Two decisions meet here. #1388 says the real lobby with verified members; the gh
 | Member | What it is | Clearance | Why that is enough | Credential life |
 |---|---|---|---|---|
 | `coordinator` | the coordinator's Claude Code session | `public` | the lowest label; the status room is public, and the coordinator reads the board and posts and answers in it, nothing above | idle 14400 s, hard life 86400 s (`--ttl`, `--max-life`) |
-| `gh-watch` | the receiver, a service (`--member-kind service`) | `public` | it only posts fixed notes to that room | idle 86400 s so a quiet day does not lapse it (each post renews it), hard life 7 days (rotate weekly) |
+| `gh-watch` | the receiver, a service (`--member-kind service`) | `public` | it only posts fixed notes to that room | idle 86400 s so a quiet day does not lapse it (each post renews it), hard life 30 days (a person rotates it; no auto-rotation, #2864) |
 
 Raise a clearance only when the status room is given a higher label, and then only to that label. The issue command never replaces a file: an existing bundle is rotated, not reissued (10.5).
 
@@ -224,7 +224,7 @@ chmod 700 ~/.klatch-status ~/.config/klatch-status/identities
 K=~/.local/share/klatch/klatch
 IDS=~/.config/klatch-status/identities
 KLATCH_HOME=~/.klatch-status $K worker issue coordinator --clearance public --ttl 14400 --max-life 86400 --parent human --out $IDS/coordinator.bundle
-KLATCH_HOME=~/.klatch-status $K worker issue gh-watch --clearance public --ttl 86400 --max-life 604800 --member-kind service --parent human --out $IDS/gh-watch.bundle
+KLATCH_HOME=~/.klatch-status $K worker issue gh-watch --clearance public --ttl 86400 --max-life 2592000 --member-kind service --parent human --out $IDS/gh-watch.bundle
 ls -ld $IDS; ls -l $IDS          # drwx------ and -rw------- on both files
 ```
 
@@ -234,7 +234,7 @@ Each launcher command asks for the admin passphrase at the terminal (SECURITY.md
 
 - Coordinator session: start Claude Code with the path, never the contents, and no typed name (a typed name on top of a bundle is refused):
   `env -u KLATCH_NAME -u KLATCH_DISCOVER KLATCH_HOME=~/.klatch-status KLATCH_IDENTITY_FILE=$IDS/coordinator.bundle claude`. The hooks, `klatch` commands and `proto/scripts/coordinator-check --room lobby` then run as that member. This is the same mechanism `proto/scripts/team` uses for its workers.
-- gh-watch receiver, verified (#1337, built): after you issue the gh-watch credential, `proto/scripts/gh-watch install-launchd --klatch-bin $K --klatch-home ~/.klatch-status --identity-file PATH --room lobby` prints the plists (you save them and run the printed `launchctl` commands); use `--identity-file` instead of `--as-member`, the two are mutually exclusive. The receiver plist carries only the path (`GH_WATCH_IDENTITY_FILE` in `EnvironmentVariables`); the receiver removes it from its own environment and runs each post with `KLATCH_IDENTITY_FILE` set for that call and no `KLATCH_NAME`. The file must be mode 0600, owned by you, outside every repo and not under `~/.claude`. Then check `KLATCH_HOME=~/.klatch-status KLATCH_IDENTITY_FILE=PATH klatch who lobby` shows the member as `credentialed`. Detail: `proto/scripts/PR-SWEEP.md`, "Posting as a verified member".
+- gh-watch receiver, verified (#1337, built): after you issue the gh-watch credential, `proto/scripts/gh-watch install-launchd --klatch-bin $K --klatch-home ~/.klatch-status --identity-file PATH --room lobby` prints the plists (you save them and run the printed `launchctl` commands); use `--identity-file` instead of `--as-member`, the two are mutually exclusive. Add `--coordinator-identity-file PATH` (the coordinator's bundle) so that `gh-watch status` also shows when the coordinator's credential ends (#2864): the receiver only asks `klatch credential-end` with it and never posts with it. The receiver plist carries only the path (`GH_WATCH_IDENTITY_FILE` in `EnvironmentVariables`); the receiver removes it from its own environment and runs each post with `KLATCH_IDENTITY_FILE` set for that call and no `KLATCH_NAME`. The file must be mode 0600, owned by you, outside every repo and not under `~/.claude`. Then check `KLATCH_HOME=~/.klatch-status KLATCH_IDENTITY_FILE=PATH klatch who lobby` shows the member as `credentialed`. Detail: `proto/scripts/PR-SWEEP.md`, "Posting as a verified member".
 - gh-watch receiver with a typed name (the unverified floor): `--as-member gh-watch` posts as `KLATCH_NAME=gh-watch`. Never put a bundle path in a plist by hand together with it: with a bundle set, a typed `KLATCH_NAME` is refused and every post would fail.
 - gh-watch notes are fixed templates (severity, event, PR or run number, no payload text) and the board folds verified feed lines (#2163, #2164). The identity-file option is an explicit `install-launchd` argument; the only environment variable is the plist's path-only `GH_WATCH_IDENTITY_FILE`, so the printed plist stays reviewable.
 
@@ -249,7 +249,7 @@ KLATCH_HOME=~/.klatch-status $K worker list
 ```
 
 - Revoke (the token stops working at once): `KLATCH_HOME=~/.klatch-status $K worker revoke gh-watch`, then `rm -f $IDS/gh-watch.bundle`.
-- Rotate: revoke, remove the file, run the issue command again (weekly for gh-watch, when the coordinator's hard life ends for the coordinator). Restart the session or receiver that used the old file.
+- Rotate: revoke, remove the file, run the issue command again (within 30 days for gh-watch, when the coordinator's hard life ends for the coordinator). Restart the session or receiver that used the old file.
 - A leak (a bundle shown in a log, pasted, committed, copied off the machine): revoke that member now, delete the file, check `worker list` and the room for posts you did not make, issue it again; if the file reached a repository or a remote, treat it as public and rotate the other member too. A bundle is issued, expiring, revocable identity, not isolation from a hostile process of the same user (SECURITY.md).
 
 ### 10.6 An agent session must never
