@@ -1,0 +1,1 @@
+- The bench has a scenario for the delivery retry ladder: a DM to an idle member is pointed at again at 2, 6 and 15 minutes, a member that nothing can wake is reported to the sender at 2 minutes, and a read ends the ladder (#2769).
