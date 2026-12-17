@@ -17,6 +17,7 @@ mod channel;
 mod claims;
 mod credentials;
 mod crossing_view;
+mod delivery_ladder;
 mod delivery_view;
 mod ended_wire;
 mod factory;
@@ -119,6 +120,7 @@ pub fn all() -> Vec<Scenario> {
         admin_role::all(),
         room_capability::all(),
         delivery_view::all(),
+        delivery_ladder::all(),
         rate_limit::all(),
         lease_admin::all(),
         anchors::all(),
