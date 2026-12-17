@@ -302,13 +302,6 @@ fn a_keyless_worker_asks_answers_dms_and_reads_history_until_it_is_revoked() {
     assert!(ok(&["history", "dm.peer.w-1"]).contains("a private word"));
     let private = peer.history("dm.peer.w-1", None, None).unwrap();
     assert!(private.messages.iter().all(|m| m.attribution == "verified"));
-    let promoted = w.worker(&bundle, true, &["ask", "--from-question", "1", "r"]);
-    assert!(
-        said(&promoted).contains("not available through the gateway"),
-        "{}",
-        said(&promoted)
-    );
-
     w.gateway()
         .admin_revoke_credential(&launcher(), "w-1")
         .unwrap();
@@ -324,6 +317,69 @@ fn a_keyless_worker_asks_answers_dms_and_reads_history_until_it_is_revoked() {
     }
     let after = peer.history("r", None, None).unwrap();
     assert_eq!(after.messages.len(), 3, "a revoked worker posted nothing");
+    let made: Vec<_> = files_under(&w.worker_home())
+        .into_iter()
+        .filter(|p| p != &bundle)
+        .collect();
+    assert!(made.is_empty(), "the worker made {made:?}");
+}
+
+#[test]
+fn a_keyless_worker_asks_lists_answers_and_promotes_questions_until_it_is_revoked() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+    let ok = |args: &[&str]| {
+        let out = w.worker(&bundle, true, args);
+        assert!(out.status.success(), "{args:?}: {}", said(&out));
+        said(&out)
+    };
+    let mut peer = w.peer("peer");
+    peer.join("r").unwrap();
+
+    let asked = ok(&[
+        "question", "--to", "peer", "--topic", "db", "r", "which", "index?",
+    ]);
+    assert!(asked.contains("asked question #1 in r"), "{asked}");
+    let listed = ok(&["questions", "r"]);
+    assert!(
+        listed.contains("#1 w-1 ") && listed.contains(" to peer topic db: which index?"),
+        "{listed}"
+    );
+    assert!(ok(&["questions"]).contains("[r]"));
+    peer.post(klatch::client::PostRequest::new(
+        "r",
+        "question: what year?",
+    ))
+    .unwrap();
+    assert!(ok(&["answer", "r", "2", "2024"]).contains("answered question #2 in r"));
+    assert!(ok(&["ask", "--from-question", "1", "r"]).contains("asked #4 in r"));
+    assert!(ok(&["questions", "--all", "r"]).contains("[promoted to ask #4]"));
+    assert!(ok(&["question", "--dm", "peer", "a", "private", "one?"]).contains("dm.peer.w-1"));
+    let history = peer.history("r", None, None).unwrap();
+    assert!(history.messages.iter().all(|m| m.body != "a private one?"));
+    assert_eq!(
+        history.messages[3].body,
+        "seeking: which index? (from question #1)"
+    );
+    assert_eq!(history.messages[0].attribution, "verified");
+
+    w.gateway()
+        .admin_revoke_credential(&launcher(), "w-1")
+        .unwrap();
+    for args in [
+        &["question", "r", "again?"][..],
+        &["question", "--dm", "peer", "no?"],
+        &["questions", "r"],
+        &["answer", "r", "1", "no"],
+        &["ask", "--from-question", "1", "r"],
+    ] {
+        let out = w.worker(&bundle, true, args);
+        assert!(!out.status.success(), "{args:?}: {}", said(&out));
+        assert!(!said(&out).contains("which index?"), "{}", said(&out));
+    }
+    let after = peer.history("r", None, None).unwrap();
+    assert_eq!(after.messages.len(), 4, "a revoked worker posted nothing");
     let made: Vec<_> = files_under(&w.worker_home())
         .into_iter()
         .filter(|p| p != &bundle)
