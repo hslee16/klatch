@@ -55,12 +55,13 @@ What the 0.2.0-alpha.2 prep ran into, so check these before opening the pull req
 - CI stops at the first failing test, so run the whole `klatch` crate locally (`cargo nextest run -p klatch
   --no-fail-fast`) before you push the prep, not just the tests named above.
 
-### Coordination bench (draft, not yet a gate)
+### Coordination bench
 
 Before tagging, record on the release epic whether the full coordination bench suite ran for this version, or why not. A
-real-agent run needs the owner's budget approval. What goes in the release notes and how a regression is handled are drafted
-in [experiments/coordbench/GATE-POLICY.md](experiments/coordbench/GATE-POLICY.md) (#1379); no threshold exists and nothing in
-the draft blocks a release by itself.
+real-agent run needs the owner's budget approval. What goes in the release notes and how a regression is handled are in
+[experiments/coordbench/GATE-POLICY.md](experiments/coordbench/GATE-POLICY.md) (#1379). A confirmed regression does not block
+a release automatically: list it in the release notes with a ticket, and record the owner's decision on the release epic.
+No threshold exists until the M0 baseline (#1380).
 
 ## 2. Merge, tag, approve
 
