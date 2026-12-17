@@ -50,6 +50,12 @@ fn hostile_digest() -> RoomDigest {
             text: evil.into(),
             ..Default::default()
         }],
+        addressed_questions: vec![crate::domain::OpenQuestion {
+            seq: 11,
+            sender: evil.into(),
+            text: evil.into(),
+            ..Default::default()
+        }],
         escalated: vec![a.clone()],
         lapsed: vec![(a, "eve".into())],
         aged: vec![crate::domain::AgedClaim {

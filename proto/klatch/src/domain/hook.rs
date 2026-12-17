@@ -32,6 +32,9 @@ pub struct RoomDigest {
     /// Open questions from others, as pointers only (shown at session start, #2767): a number and a sender, never the
     /// text. Not the escalated ones above, which carry their own line.
     pub open_questions: Vec<crate::domain::OpenQuestion>,
+    /// Open questions addressed to the member (#2767) that no other line of this digest shows: said once and again at
+    /// a session start, printed as a number and a sender, never the text.
+    pub addressed_questions: Vec<crate::domain::OpenQuestion>,
     /// The member's own open asks that enough helpers declined as not able (reported once).
     pub escalated: Vec<OpenAsk>,
     /// The member's own open asks whose claim lapsed without an answer, with the holder (reported once).
@@ -164,6 +167,7 @@ impl RoomDigest {
             && self.backlog.is_empty()
             && self.questions.is_empty()
             && self.open_questions.is_empty()
+            && self.addressed_questions.is_empty()
             && self.unowned_prs.is_empty()
             && self.outside_view.is_none()
             && !has_own_items(self)
