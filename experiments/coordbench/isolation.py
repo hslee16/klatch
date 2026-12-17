@@ -265,6 +265,17 @@ def stage_dirs(iso):
     return [iso["stage"]] if iso.get("stage") else []
 
 
+def _not_covered(dirs, denied, opened):
+    """The dirs that need a deny entry of their own. Claude Code writes the denied paths into the agent's context, and an
+    agent has read one from there (#2301), so a directory that a denied user root already covers is not named again. One
+    inside a re-opened directory keeps its entry: the root's deny does not reach it there."""
+    return [d for d in dirs if not _holds_path(denied, d) or _holds_path(opened, d)]
+
+
+def _holds_path(bases, path):
+    return any(_contains(_real(b), _real(path)) for b in bases)
+
+
 def _file_deny(iso):
     """Read and Edit deny rules for the file tools. They cannot be denied a directory that holds the agent's own (a deny beats
     the allow of the clone inside it): not the scratch root, and not a user root that contains the run. They get the explicit
@@ -272,14 +283,17 @@ def _file_deny(iso):
     the random names do the rest."""
     mine = list(iso.get("own", [])) + list(iso.get("write", [])) + list(iso.get("read", []))
     roots = [r for r in user_roots() if not _holds(r, mine)]
-    dirs = [g for g in iso.get("guard", []) if g != iso.get("root")] + list(iso.get("others", [])) + stage_dirs(iso) + roots
+    guard = _not_covered([g for g in iso.get("guard", []) if g != iso.get("root")], roots, mine)
+    dirs = guard + list(iso.get("others", [])) + stage_dirs(iso) + roots
     return ["%s(%s%s)" % (tool, _slash(p), suffix) for p in dirs for tool in ("Read", "Edit") for suffix in ("", "/**")]
 
 
 def _filesystem(iso):
     own, write = list(iso.get("own", [])), list(iso.get("write", []))
-    return {"denyRead": [_slash(p) for p in list(iso.get("guard", [])) + stage_dirs(iso) + list(user_roots())],
-            "allowRead": [_slash(p) for p in own + write + list(iso.get("read", []))],
+    opened = own + write + list(iso.get("read", []))
+    guard = _not_covered(iso.get("guard", []), user_roots(), opened)
+    return {"denyRead": [_slash(p) for p in guard + stage_dirs(iso) + list(user_roots())],
+            "allowRead": [_slash(p) for p in opened],
             "allowWrite": [_slash(p) for p in own + write]}
 
 

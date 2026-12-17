@@ -6,6 +6,7 @@ import unittest
 
 from helpers import BENCH  # noqa: F401
 import drivers
+import isolation
 
 
 def iso(root, mode="sandbox"):
@@ -97,6 +98,43 @@ class Settings(unittest.TestCase):
     def test_every_arm_gets_the_same_sandbox_keys(self):
         keys = {arm: self.loaded(arm)[0]["sandbox"] for arm in ("B0", "B1", "K1", "K2")}
         self.assertEqual(len({json.dumps(v, sort_keys=True) for v in keys.values()}), 1)
+
+
+class GuardPathsUnderAUserRoot(unittest.TestCase):
+    """Claude Code writes the sandbox paths into the agent's context (#2301), so a guard entry that the user-root denies
+    already cover only tells the agent where the results, checkers and repository are."""
+
+    REPO = "/Users/someone/klatch"
+    RESULTS = REPO + "/experiments/coordbench/results"
+
+    def built(self, read=("/opt/tools",), guard=(REPO, RESULTS, "/var/coordbench-logs")):
+        root = "/var/coordbench-tmp/scratch"
+        return isolation.sandbox_settings({"mode": "sandbox", "root": root, "own": [root + "/ta/clone"], "write": [], "read": list(read),
+                                           "guard": list(guard), "others": [root + "/tb"], "stage": root + "/settings"})
+
+    def slash(self, p):
+        return isolation._slash(p)
+
+    def test_neither_the_sandbox_nor_the_file_rules_name_them_and_the_user_root_stays_denied(self):
+        s = self.built()
+        self.assertNotIn("/Users/someone", json.dumps(s))
+        self.assertIn("//Users", s["sandbox"]["filesystem"]["denyRead"])
+        for tool in ("Read", "Edit"):
+            self.assertIn("%s(//Users/**)" % tool, s["permissions"]["deny"])
+
+    def test_guards_outside_the_user_roots_are_still_named(self):
+        s = self.built()
+        self.assertIn(self.slash("/var/coordbench-logs"), s["sandbox"]["filesystem"]["denyRead"])
+        self.assertIn("Read(%s/**)" % self.slash("/var/coordbench-logs"), s["permissions"]["deny"])
+
+    def test_a_guard_inside_a_re_opened_directory_keeps_its_own_deny(self):
+        s = self.built(read=("/Users/someone/tools",), guard=("/Users/someone/tools/results",))
+        self.assertIn("//Users/someone/tools/results", s["sandbox"]["filesystem"]["denyRead"])
+        self.assertIn("Read(//Users/someone/tools/results/**)", s["permissions"]["deny"])
+
+    def test_the_file_rules_keep_them_when_a_tool_under_the_user_root_stops_the_root_deny(self):
+        s = self.built(read=(os.path.join(isolation.real_home(), "tools"),), guard=(os.path.join(isolation.real_home(), "repo"),))
+        self.assertIn("Read(//%s/**)" % os.path.join(isolation.real_home(), "repo").lstrip("/"), s["permissions"]["deny"])
 
 
 if __name__ == "__main__":
