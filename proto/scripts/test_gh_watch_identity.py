@@ -50,10 +50,11 @@ class IdentityBase(unittest.TestCase):
         return fake
 
     def recorded(self):
+        """The calls, without the credential end question (#2864, test_gh_watch_expiry.py), which runs on a thread."""
         if not os.path.exists(self.calls):
             return []
         with open(self.calls) as f:
-            return f.read().splitlines()
+            return [line for line in f.read().splitlines() if not line.startswith("credential-end ")]
 
     def wait_for(self, pred, what):
         deadline = time.monotonic() + 15

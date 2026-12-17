@@ -144,9 +144,10 @@ class Sink:
         if self._posted(severity):
             self.post("%s %s" % (severity, text if post_text is None else post_text))
 
-    def klatch(self, args, member=None):
+    def klatch(self, args, member=None, answer=None):
         """The only program this file runs: `klatch ARGS` as the member (or `member`, the claim holder), with the
-        caller's KLATCH_HOME. Returns (returncode, stderr text); (-1, "") when it could not run at all."""
+        caller's KLATCH_HOME. Returns (returncode, stderr text); (-1, "") when it could not run at all. Standard
+        output is dropped unless a list is given as `answer`, which gets it."""
         env = dict(os.environ)
         env.pop(CLAIM.IDENTITY_ENV, None)
         env.pop("KLATCH_IDENTITY_FILE", None)  # a stray one never meets a typed name, and ours is set below only
@@ -162,12 +163,34 @@ class Sink:
             env["KLATCH_NAME"] = member or self.member
         try:
             r = subprocess.run([self.klatch_bin] + list(args), env=env, timeout=15, check=False,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                               stdin=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                               stdout=subprocess.DEVNULL if answer is None else subprocess.PIPE)
         except (OSError, subprocess.SubprocessError) as e:
             sys.stderr.write("gh-watch: klatch %s failed: %s\n" % (args[0], type(e).__name__))
             sys.stderr.flush()
             return -1, ""
+        if answer is not None:
+            answer.append(r.stdout.decode("utf-8", "replace"))
         return r.returncode, r.stderr.decode("utf-8", "replace")
+
+    def drop_credential_end(self):
+        """Forget an earlier receiver's answer, which may be about another credential."""
+        try:
+            os.unlink(os.path.join(self.out_dir, CREDENTIAL_STATE_FILE))
+        except OSError:
+            pass
+
+    def read_credential_end(self):
+        """Ask when the bundle's own credential ends (#2864) and record it for `gh-watch status`, which never opens the
+        store. A failed or odd answer (an older klatch, a keyless bundle) keeps what was last read."""
+        answer = []
+        if self.klatch(["credential-end"], answer=answer)[0] != 0:
+            return
+        word = answer[0].strip()
+        if word != "none" and not re.fullmatch(r"[0-9]{1,12}", word):
+            return
+        save_json(os.path.join(self.out_dir, CREDENTIAL_STATE_FILE),
+                  {"ends": None if word == "none" else int(word), "read": time.time()})
 
     def _identity_problem(self, problem):
         """One ALERT per distinct refusal (fixed text, no path), nothing posted."""
@@ -242,6 +265,8 @@ def remember(seen, delivery):
 
 
 POST_STATE_FILE = "post-state.json"
+CREDENTIAL_STATE_FILE = "credential-state.json"
+CREDENTIAL_READ_EVERY = 600
 UNSENT_MAX = 32
 POST_FAIL_LOG_EVERY = 600
 
@@ -633,6 +658,17 @@ class Receiver:
         while not self.stop.wait(1.0):
             self.keeper.tick()
 
+    def _credential_loop(self):
+        self.sink.read_credential_end()
+        while not self.stop.wait(CREDENTIAL_READ_EVERY):
+            self.sink.read_credential_end()
+
+    def _watch_credential(self):
+        """Only a verified member has a credential; a thread, so a slow klatch never delays serving."""
+        self.sink.drop_credential_end()
+        if self.a.klatch_bin and self.a.identity_file:
+            threading.Thread(target=self._credential_loop, daemon=True).start()
+
     def _serve(self):
         if self.keeper and not self.stopping.is_set():
             threading.Thread(target=self._renew_loop, daemon=True).start()
@@ -650,6 +686,7 @@ class Receiver:
             refused = self._take_claim()
             if refused:
                 return refused
+            self._watch_credential()  # after the claim: a refused second receiver leaves the first one's file
             self._serve()
         finally:
             self.stop.set()

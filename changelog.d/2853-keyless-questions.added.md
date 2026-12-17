@@ -1,0 +1,1 @@
+- A keyless worker can use questions through the gateway socket (`KLATCH_SOCKET`): `klatch question` (also `--dm`), `klatch questions`, `klatch answer` on an open question and `klatch ask --from-question` (#2853, #2767).

@@ -1,0 +1,1 @@
+- `gh-watch status` shows when the credential of its verified receiver ends (`gh-watch credential: ends in 5d 3h`), and says to issue a new bundle under 24 hours. The receiver reads it with the new `klatch credential-end`, which needs no admin passphrase and reports only the member in `KLATCH_IDENTITY_FILE` (#2864).

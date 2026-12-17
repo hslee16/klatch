@@ -1,7 +1,6 @@
 //! `dm`, `ask`, `answer` and `history` over the gateway (#2853, third slice). Each is the wire call the direct command's
 //! gateway call maps to (`dm`, `post`, `asks`, `claim`, `release`, `history`), so the daemon checks the credential, the
-//! label, the clearance and the content on each one. Questions (#2767) have no wire method, so `answer` serves open asks
-//! only.
+//! label, the clearance and the content on each one. `answer` on an open question (#2767) claims nothing.
 
 use super::Call;
 use crate::client::{ClaimRequest, Client, Error, PostRequest, RefInput};
@@ -16,13 +15,13 @@ use std::io::Write;
 /// What a call has to say: lines for standard output, then notes for standard error. The helpers return it and `run`
 /// alone writes, so no helper holds a stream.
 #[derive(Default)]
-struct Said {
-    out: Vec<String>,
-    err: Vec<String>,
+pub(super) struct Said {
+    pub(super) out: Vec<String>,
+    pub(super) err: Vec<String>,
 }
 
 impl Said {
-    fn line(line: String) -> Said {
+    pub(super) fn line(line: String) -> Said {
         Said {
             out: vec![line],
             err: Vec::new(),
@@ -30,7 +29,7 @@ impl Said {
     }
 }
 
-fn say(said: Said, out: &mut dyn Write, err: &mut dyn Write) -> std::io::Result<()> {
+pub(super) fn say(said: Said, out: &mut dyn Write, err: &mut dyn Write) -> std::io::Result<()> {
     for line in said.err {
         writeln!(err, "{line}")?;
     }
@@ -100,6 +99,34 @@ fn dm(client: &mut Client, (member, body): (&str, &str), label: Option<&str>) ->
     })
 }
 
+/// The refs of a post as the client sends them.
+pub(super) fn ref_inputs(refs: &[AskRef]) -> Vec<RefInput<'_>> {
+    refs.iter()
+        .map(|r| RefInput {
+            kind: &r.kind,
+            value: &r.value,
+            label: r.label.as_deref(),
+            snippet: r.snippet.as_deref(),
+        })
+        .collect()
+}
+
+/// Refused unless the caller shares a room with `to`, so a mistyped name makes no dm and says nothing about the text.
+pub(super) fn require_shared_room(client: &mut Client, to: &str) -> Result<()> {
+    let shares = client.my_rooms()?.iter().any(|room| {
+        client
+            .who(room)
+            .is_ok_and(|ms| ms.iter().any(|m| m.name == to))
+    });
+    if !shares {
+        bail!(
+            "{} is not a member you share a room with; nothing was sent (join a room they are in, or check the name with `klatch who`)",
+            shown(to)
+        );
+    }
+    Ok(())
+}
+
 /// The body of an ask: `seeking:` once, and some text after it; `None` when there is none.
 fn ask_body(text: &str) -> Option<String> {
     let text = text.trim();
@@ -118,15 +145,7 @@ fn ask(
             shown(room)
         );
     };
-    let inputs: Vec<RefInput> = refs
-        .iter()
-        .map(|r| RefInput {
-            kind: &r.kind,
-            value: &r.value,
-            label: r.label.as_deref(),
-            snippet: r.snippet.as_deref(),
-        })
-        .collect();
+    let inputs = ref_inputs(refs);
     let mut request = PostRequest::new(room, &body).refs(&inputs);
     if let Some(s) = scope {
         request = request.scope(s);
@@ -160,17 +179,7 @@ fn ask_to(client: &mut Client, (to, text): (&str, &str)) -> Result<Said> {
             shown(to)
         );
     };
-    let shares = client.my_rooms()?.iter().any(|room| {
-        client
-            .who(room)
-            .is_ok_and(|ms| ms.iter().any(|m| m.name == to))
-    });
-    if !shares {
-        bail!(
-            "{} is not a member you share a room with; nothing was sent (join a room they are in, or check the name with `klatch who`)",
-            shown(to)
-        );
-    }
+    require_shared_room(client, to)?;
     let (room, seq, _) = client.dm(to, &body, None)?;
     let room = safe_line(&room);
     Ok(Said {
@@ -196,10 +205,12 @@ fn answer(client: &mut Client, (room, n): (&str, i64), text: &str) -> Result<Sai
             shown(n.to_string())
         );
     }
+    if let Some(said) = answer_question(client, (room, n), text)? {
+        return Ok(said);
+    }
     if !client.asks(room)?.iter().any(|a| a["seq"] == n) {
         bail!(
-            "#{} is not an open ask in {} (answered, closed, no such number, or a question, which the gateway client \
-             does not answer yet); nothing was posted",
+            "#{} is not an open ask in {} (answered, closed or no such number); nothing was posted",
             shown(n.to_string()),
             shown(room)
         );
@@ -225,6 +236,35 @@ fn answer(client: &mut Client, (room, n): (&str, i64), text: &str) -> Result<Sai
         "answered #{n} in {} (queued; claim released)",
         safe_line(room)
     )))
+}
+
+/// `answer` on an open question: posts `answer to #N:` with no claim (a question has none). `None` when `n` is not an
+/// open question of the room, so the caller goes on as for an ask.
+fn answer_question(
+    client: &mut Client,
+    (room, n): (&str, i64),
+    text: &str,
+) -> Result<Option<Said>> {
+    let found = super::question::open(client, room, true).unwrap_or_default();
+    let Some((q, _)) = found
+        .iter()
+        .find(|(q, _)| q.seq == n && q.promoted_to.is_none())
+    else {
+        return Ok(None);
+    };
+    if q.sender == client.member {
+        bail!(
+            "question #{} is yours: an answer from you does not end it; close it with `klatch post {} \"closed #{}\"`",
+            shown(n.to_string()),
+            shown(room),
+            shown(n.to_string())
+        );
+    }
+    client.post(PostRequest::new(room, &format!("answer to #{n}: {text}")))?;
+    Ok(Some(Said::line(format!(
+        "answered question #{n} in {} (queued)",
+        safe_line(room)
+    ))))
 }
 
 /// A ref of a wire message as the domain's.
