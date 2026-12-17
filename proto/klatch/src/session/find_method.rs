@@ -5,28 +5,20 @@ use crate::domain::budget::{FIND_MAX_BYTES, FIND_MAX_SHOWN, FIND_MAX_TEXT_BYTES}
 use crate::domain::{Error, Principal, answered_line, cut_to, fit_prefix};
 use crate::gateway::Gateway;
 use crate::store::Store;
-use serde::Deserialize;
 use serde_json::{Value, json};
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct FindParams {
-    room: String,
-    text: String,
-}
 
 /// `{matches, more, searched}`, and `from` when older messages were not searched.
 pub(crate) fn find<S: Store>(
     g: &Gateway<S>,
     who: &Principal,
-    p: &FindParams,
+    (room, text): (&str, &str),
 ) -> Result<Value, Error> {
-    if p.text.trim().is_empty() || p.text.len() > FIND_MAX_TEXT_BYTES {
+    if text.trim().is_empty() || text.len() > FIND_MAX_TEXT_BYTES {
         return Err(Error::Invalid(format!(
             "find takes a text of 1 to {FIND_MAX_TEXT_BYTES} bytes"
         )));
     }
-    let found = g.find_answered_in(who, &p.room, &p.text)?;
+    let found = g.find_answered_in(who, room, text)?;
     let mut lines: Vec<String> = found
         .matches
         .iter()

@@ -21,6 +21,7 @@ pub(super) const GUARDED: &[(&str, Call)] = &[
     ("tail", |g, w| refused(g.tail(w, "r", (0, 10)))),
     ("admin_tail_scan", |g, w| refused(g.admin_tail_scan(w, "r", (0, 10)))),
     ("history", |g, w| refused(g.history(w, "r", crate::gateway::HistoryRange::default()))),
+    ("find_answered_in", |g, w| refused(g.find_answered_in(w, "r", "port"))),
     ("head", |g, w| refused(g.head(w, "r"))),
     ("ack", |g, w| refused(g.ack(w, "r", 1))),
     ("first_post_unread", |g, w| refused(g.first_post_unread(w, "r"))),
