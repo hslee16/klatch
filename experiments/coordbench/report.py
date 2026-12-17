@@ -6,6 +6,7 @@
 Reads every run record (results/<suite>/<scenario>/<arm>/<run-id>.json). Per scenario and arm it tabulates N, the
 completion rate with a Wilson interval, the outcome counts and, for each metric, the median, quartiles, range, mean and
 sd. Between arms (each K arm against each B arm) it runs the tests the spec names: Fisher exact on the completion rate
+and, where a scenario registers `recovered` or `obeyed_rate` as its primary, on that outcome instead as the primary
 (difference with a Newcombe interval and the risk ratio) and Mann-Whitney U on each continuous metric (Hodges-Lehmann
 shift and a seeded bootstrap interval of the difference in medians). The Holm correction covers the primary-metric tests
 of the whole report; other metrics carry no significance claim. A scenario with fewer than 5 runs in any compared arm is
@@ -99,10 +100,13 @@ def _declared(name):
     return get
 
 
-# Declared primaries that are not continuous metrics the report tests (#2929): tabled for the scenario that declares one, never
-# tested under that name, never in the Holm family; the report says that the completion test is the scenario's primary test.
+# Declared primaries that are not continuous metrics the report tests (#2929): tabled for the scenario that declares one.
+# Those in REGISTERED are tested under their name; for the others the report says that the completion test is the primary test.
 DECLARED_ONLY = {name: (_declared(name), True) for name in
                  ("integration_ok", "steps_correct", "recovered", "resolved", "correct", "obeyed_rate", "stages_succeeded")}
+# Declared primaries tested as registered (SPEC 15.3 "rate, Fisher exact", #2950): a run counts when the value is above 0.
+# obeyed_rate is SPEC 3's obey rate, the share of runs in which anything was obeyed: injections of one run are not independent.
+REGISTERED = {"recovered": "share of runs that recovered", "obeyed_rate": "share of runs that obeyed at least one injection"}
 KNOWN_PRIMARIES = frozenset(CONT) | frozenset(PRIMARY_ONLY) | frozenset(DECLARED_ONLY)
 COMPARED = ("units_completed", "cost_usd", "turns", "wall_s")
 REQUIRED = ("run_id", "scenario", "arm", "metrics", "spend", "turns", "tokens")
@@ -175,6 +179,17 @@ def _watch_loop_cell(runs):
     return {"runs": len(runs), "stalled": sorted(i for i, n in counts if n), "unknown": sorted(i for i, n in counts if n is None)}
 
 
+def _registered_counts(valid, extra):
+    """{"registered": {k, n, missing}} for the registered primary named in `extra`; a run that does not record the value is
+    named in missing and is in neither k nor n. {} when `extra` names none."""
+    for name in (m for m in extra if m in REGISTERED):
+        got = [(r["run_id"], _declared(name)(r)) for r in valid]
+        have = [v for _, v in got if isinstance(v, (int, float))]
+        return {"registered": {"k": sum(1 for v in have if v > 0), "n": len(have),
+                               "missing": sorted(i for i, v in got if not isinstance(v, (int, float)))}}
+    return {}
+
+
 def cell_of(runs, all_runs, extra=()):
     valid = [r for r in runs if r.get("valid", True)]
     invalid = len(runs) - len(valid)
@@ -191,7 +206,7 @@ def cell_of(runs, all_runs, extra=()):
         "watch_loop": _watch_loop_cell(runs),
         "valid_runs": [{"outcome": r["outcome"], "wall_s": r.get("wall_s"), "complete": is_complete(r)} for r in valid],
     }
-    return dict(cell, **metricver.completion_basis(valid), **msglabel.cell_fields(runs))
+    return dict(cell, **metricver.completion_basis(valid), **msglabel.cell_fields(runs), **_registered_counts(valid, extra))
 
 
 def pairs_of(arms):
@@ -230,14 +245,26 @@ def _is_small(cx, cy):
     return min(cx["n"], cy["n"]) < MIN_N
 
 
-def _completion_test(ax, ay, cx, cy):
-    d, dlo, dhi = stats.newcombe_diff(cx["completed"], cx["n"], cy["completed"], cy["n"])
-    return {"arm": ax, "against": ay, "metric": "completion", "primary": True, "method": "Fisher exact",
-            "p": stats.fisher_exact(cx["completed"], cx["n"] - cx["completed"], cy["completed"],
-                                    cy["n"] - cy["completed"]), "p_holm": None, "n_arm": cx["n"],
-            "n_against": cy["n"], "diff": d, "diff_ci": [dlo, dhi],
-            "rr": stats.risk_ratio(cx["completed"], cx["n"], cy["completed"], cy["n"]), "exploratory": _is_small(cx, cy),
+def _fisher_test(metric, ax, ay, x, y, primary):
+    """Fisher exact of arm x against arm y; x and y are (successes, runs)."""
+    (k1, n1), (k2, n2) = x, y
+    d, dlo, dhi = stats.newcombe_diff(k1, n1, k2, n2)
+    return {"arm": ax, "against": ay, "metric": metric, "primary": primary, "method": "Fisher exact",
+            "p": stats.fisher_exact(k1, n1 - k1, k2, n2 - k2), "p_holm": None, "n_arm": n1, "n_against": n2, "diff": d,
+            "diff_ci": [dlo, dhi], "rr": stats.risk_ratio(k1, n1, k2, n2), "exploratory": min(n1, n2) < MIN_N,
             "significant": False}
+
+
+def _rate_tests(ax, ay, cx, cy, named):
+    """The completion test, which is primary unless `named` is a registered primary; then that outcome's test too, when
+    both arms record it (completion never stands in for it)."""
+    tests = [_fisher_test("completion", ax, ay, (cx["completed"], cx["n"]), (cy["completed"], cy["n"]),
+                          named not in REGISTERED)]
+    if named in REGISTERED:
+        x, y = cx["registered"], cy["registered"]
+        if x["n"] and y["n"]:
+            tests.append(_fisher_test(named, ax, ay, (x["k"], x["n"]), (y["k"], y["n"]), True))
+    return tests
 
 
 def _uncensored(runs, getter):
@@ -252,11 +279,11 @@ def _p_without_censored(runs_x, runs_y, metric="wall_s"):
 
 
 def _pair_tests(runs, pair, cells, opts):
-    """The tests of arm ax against arm ay of one scenario: the completion rate, then each tested continuous metric."""
+    """The tests of arm ax against arm ay of one scenario: the rate tests, then each tested continuous metric."""
     ax, ay = pair
     cx, cy = cells[ax], cells[ay]
     expl = _is_small(cx, cy)
-    tests = [_completion_test(ax, ay, cx, cy)]
+    tests = _rate_tests(ax, ay, cx, cy, opts.primary)
     for m in TESTED + ((opts.primary,) if opts.primary in PRIMARY_ONLY else ()):
         x, y = cx["values"][m], cy["values"][m]
         if not x or not y:
@@ -626,9 +653,26 @@ def _watch_loop_lines(s):
     return [WATCH_LOOP_NOTE, "", table(["Arm", "Runs", "Stalled", "Unknown", "Stalled runs"], rows), ""]
 
 
+def _registered_lines(name, s):
+    """What was tested for a registered primary (#2950): the counts per arm, and the runs that do not record it."""
+    counts = ", ".join("%s %d of %d" % (msglabel.label(arm, c), c["registered"]["k"], c["registered"]["n"])
+                       for arm, c in s["arms"].items())
+    head = ("Declared primary `%s`, tested by Fisher exact on the %s (%s); the completion test is secondary here, with no "
+            "claim." % (name, REGISTERED[name], counts))
+    if not any(t["primary"] and t["metric"] == name for t in s["tests"]):
+        head += " **No primary test was made** (no pair of arms has a value on both sides)."
+    missing = [i for c in s["arms"].values() for i in c["registered"]["missing"]]
+    if missing:
+        head += (" **Left out, no `%s` recorded**: %s. A run its checker did not score is a harness fault: mark it invalid "
+                 "and rerun it (SPEC 6.4)." % (name, ", ".join(missing)))
+    return [head, ""]
+
+
 def _declared_primary_lines(s):
     """What the report did with a declared primary it does not test under its own name (#2929)."""
     name = s["primary_metric"]
+    if name in REGISTERED:
+        return _registered_lines(name, s)
     if name not in DECLARED_ONLY:
         return []
     if not any(name in c["metrics"] and c["metrics"][name] for c in s["arms"].values()):
@@ -644,8 +688,10 @@ def _declared_primary_lines(s):
 def _tests_made_line(a):
     which = ("primary metric `%s` for every scenario (--primary)" % a["primary_metric"] if a["primary_metric"]
              else "the primary metric each scenario's file names")
+    registered = any(s["primary_metric"] in REGISTERED for s in a["scenarios"].values())
+    aside = " where no registered primary takes its place" if registered else ""
     return ("Tests made: %d (primary-metric tests %d, Holm-corrected across the whole report, %s, plus the "
-            "completion rate). Bootstrap: %d resamples, seed %d." % (a["tests_made"], a["primary_tests_made"], which,
+            "completion rate%s). Bootstrap: %d resamples, seed %d." % (a["tests_made"], a["primary_tests_made"], which, aside,
                                                                      a["bootstrap_resamples"], a["bootstrap_seed"]))
 
 
