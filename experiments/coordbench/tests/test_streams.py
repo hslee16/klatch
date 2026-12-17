@@ -92,8 +92,8 @@ class Fallbacks(unittest.TestCase):
         self.assertFalse(s["result_seen"])
         self.assertEqual(s["turns"], 4)  # four distinct assistant message ids
         self.assertTrue(s["cost_estimated"])
-        # four messages of 100 in, 10 out, 50 cache read, 20 cache creation at the haiku rows of prices.json
-        p = streams.load_prices()["per_mtok"]["haiku"]
+        # four messages of 100 in, 10 out, 50 cache read, 20 cache creation at the haiku-4-5 row of prices.json
+        p = streams.load_prices()["per_mtok"]["haiku-4-5"]
         one = (100 * p["input"] + 10 * p["output"] + 50 * p["cache_read"] + 20 * p["cache_creation"]) / 1e6
         self.assertAlmostEqual(s["cost_usd"], 4 * one, places=9)
         self.assertEqual(s["tokens"]["input"], 400)

@@ -25,7 +25,7 @@ def load_cost_model():
 
 def model_ratio(model, cm):
     m = (model or "").lower()
-    for fam in ("opus", "sonnet", "haiku"):
+    for fam in ("opus", "sonnet", "haiku-4-5", "haiku"):
         if fam in m:
             return cm["model_ratio"][fam]
     return 1.0

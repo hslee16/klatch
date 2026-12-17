@@ -19,6 +19,7 @@ import streamshape
 HERE = os.path.dirname(os.path.abspath(__file__))
 USAGE_KEYS = (("input", "input_tokens"), ("output", "output_tokens"), ("cache_read", "cache_read_input_tokens"),
               ("cache_creation", "cache_creation_input_tokens"))
+ONE_HOUR = "ephemeral_1h_input_tokens"  # the 1 hour part of the cache writes, nested under usage.cache_creation
 COORD_TOOLS = {"SendMessage", "ListAgents"}
 INBOUND_SUBTYPES = ("inbound_message", "cross_session_message", "message_received")
 HUMAN_WORDS = re.compile(r"\b(human|operator|user)\b", re.I)
@@ -33,14 +34,21 @@ def load_prices(path=None):
 def price_row(model, per_mtok):
     """The price row for a model id by family; an unknown id gets the dearest row so a cap errs on the safe side."""
     m = (model or "").lower()
-    for fam in ("haiku", "sonnet", "opus", "fake"):
+    for fam in ("haiku-4-5", "haiku", "sonnet", "opus", "fake"):
         if fam in m:
             return per_mtok[fam]
     return max((per_mtok[k] for k in ("haiku", "sonnet", "opus")), key=lambda r: r["output"])
 
 
 def usd_of(usage, row):
-    return sum((usage.get(src, 0) or 0) * row[k] for k, src in USAGE_KEYS) / 1e6
+    """The price of ONE request. A row with `long_context` prices the whole request at those figures when its prompt (input,
+    cache reads and cache writes) is over the threshold; a row with `cache_creation_1h` prices the 1 hour writes apart."""
+    long = row.get("long_context")
+    if long and sum(usage.get(src, 0) or 0 for k, src in USAGE_KEYS if k != "output") > long["over_prompt_tokens"]:
+        row = long
+    usd = sum((usage.get(src, 0) or 0) * row[k] for k, src in USAGE_KEYS)
+    hour = usage.get(ONE_HOUR, 0) or 0
+    return (usd + hour * (row.get("cache_creation_1h", row["cache_creation"]) - row["cache_creation"])) / 1e6
 
 
 _text_of = ctxcount.text_of
@@ -216,6 +224,9 @@ class StreamState:
     def _note_usage_and_model(self, m, msg):
         if isinstance(msg.get("usage"), dict):
             m["usage"] = streamshape.numbers(msg["usage"])
+            split = streamshape.numbers(msg["usage"].get("cache_creation"))
+            if ONE_HOUR in split:
+                m["usage"][ONE_HOUR] = split[ONE_HOUR]
         if streamshape.text(msg.get("model")):
             m["model"] = msg["model"]
             self._note_model(msg["model"])
