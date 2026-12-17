@@ -148,6 +148,8 @@ fn each_tool_answers_through_the_wire_with_its_shape() {
             ),
             call("klatch_history", json!({"room": "r"})),
             call("klatch_read", json!({"room": "vault"})),
+            call("klatch_questions", json!({"room": "r"})),
+            call("klatch_questions", json!({"room": "vault"})),
         ],
     );
     let sc = |i: usize| out[i]["result"]["structuredContent"].clone();
@@ -163,6 +165,10 @@ fn each_tool_answers_through_the_wire_with_its_shape() {
     // a failure from the wire is a tool error with the code, not a JSON-RPC error
     assert!(out[8]["error"].is_null(), "{}", out[8]);
     assert!(is_err(8), "{}", out[8]);
+    assert!(sc(9)["questions"].is_array(), "{}", out[9]);
+    assert!(sc(9)["notice"].is_string());
+    // a room above the caller's clearance is refused as for the other reads
+    assert!(is_err(10), "{}", out[10]);
 }
 
 #[test]

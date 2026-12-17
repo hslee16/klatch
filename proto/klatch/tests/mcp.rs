@@ -122,7 +122,7 @@ fn initialize_carries_the_room_convention_as_instructions() {
 }
 
 #[test]
-fn tools_list_names_the_ten_tools_with_object_schemas() {
+fn tools_list_names_the_eleven_tools_with_object_schemas() {
     let h = Home::new();
     let mut m = started(&h, "alice");
     let r = m.rpc("tools/list", json!({}));
@@ -138,6 +138,7 @@ fn tools_list_names_the_ten_tools_with_object_schemas() {
             "klatch_invite",
             "klatch_join",
             "klatch_post",
+            "klatch_questions",
             "klatch_read",
             "klatch_release",
             "klatch_wait",
@@ -474,6 +475,49 @@ fn join_asks_and_invite_let_an_mcp_only_member_route() {
     );
     assert!(is_error(&r) && text(&r).contains("invalid"), "{r}");
     let r = a.call("klatch_join", json!({}));
+    assert_eq!(r["error"]["code"], -32602, "{r}");
+}
+
+#[test]
+fn questions_lists_the_open_ones_as_data_and_all_adds_the_promoted() {
+    let h = Home::new();
+    let (mut a, mut b) = (started(&h, "alice"), started(&h, "bob"));
+    b.call("klatch_post", json!({"room": "lobby", "body": "hi"}));
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "question: which port is used?"}),
+    );
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "question: @bob who owns the parser?"}),
+    );
+    let listed = |m: &mut Mcp, args: Value| {
+        let r = m.call("klatch_questions", args);
+        assert!(!is_error(&r), "{r}");
+        let s = r["result"]["structuredContent"].clone();
+        assert!(s["notice"].as_str().unwrap_or("").contains("data"), "{r}");
+        s["questions"].as_array().expect("questions").clone()
+    };
+    let open = listed(&mut b, json!({"room": "lobby"}));
+    assert_eq!(open.len(), 2, "{open:?}");
+    assert_eq!(open[0]["sender"], "alice");
+    assert_eq!(open[1]["to"], "bob");
+    // listing marks nothing read
+    let r = b.call("klatch_read", json!({"room": "lobby"}));
+    let unread = r["result"]["structuredContent"]["messages"].as_array();
+    assert_eq!(unread.map(Vec::len), Some(2), "{r}");
+
+    let seq = open[0]["seq"].as_u64().unwrap();
+    let body = format!("seeking: a port fix (from question #{seq})");
+    let r = a.call("klatch_post", json!({"room": "lobby", "body": body}));
+    assert!(!is_error(&r), "{r}");
+    let open = listed(&mut b, json!({"room": "lobby"}));
+    assert_eq!(open.len(), 1, "{open:?}");
+    let all = listed(&mut b, json!({"room": "lobby", "all": true}));
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert!(all.iter().any(|q| q["promoted_to"].is_u64()), "{all:?}");
+
+    let r = b.call("klatch_questions", json!({}));
     assert_eq!(r["error"]["code"], -32602, "{r}");
 }
 
