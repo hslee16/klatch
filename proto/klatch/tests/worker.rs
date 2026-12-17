@@ -2,7 +2,6 @@
 //! path, and from its first action it is a verified member with the clearance the credential carries.
 mod common;
 
-use common::admin::*;
 use common::*;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
