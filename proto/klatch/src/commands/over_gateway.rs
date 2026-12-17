@@ -51,13 +51,14 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             ref_snippet_files,
             from_question,
         } => {
-            // reading open questions has no wire method
-            if from_question.is_some() {
-                return Err(unsupported("ask --from-question"));
-            }
             let given = ask_refs::given(&refs, &ref_labels, &ref_snippet_files);
             match to {
                 Some(member) => {
+                    if from_question.is_some() {
+                        bail!(
+                            "--from-question goes with a room ask: klatch ask ROOM --from-question N [TEXT]"
+                        );
+                    }
                     if scope.is_some() {
                         bail!(
                             "--scope goes with a room ask: klatch ask ROOM TEXT --scope S (a dm ask carries no scope)"
@@ -75,15 +76,62 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
                     let Some((room, text)) = args.split_first() else {
                         bail!("klatch ask needs a room and text, or --to MEMBER and text");
                     };
-                    Call::Ask {
-                        room: room.clone(),
-                        refs: ask_refs::build_refs(&refs, &ref_labels, &ref_snippet_files)?,
-                        text: text_words(text)?,
-                        scope,
+                    let refs = ask_refs::build_refs(&refs, &ref_labels, &ref_snippet_files)?;
+                    let (room, text) = (room.clone(), text_words(text)?);
+                    match from_question {
+                        Some(number) => Call::Promote {
+                            room,
+                            number,
+                            text,
+                            scope,
+                            refs,
+                        },
+                        None => Call::Ask {
+                            room,
+                            text,
+                            scope,
+                            refs,
+                        },
                     }
                 }
             }
         }
+        MessagingCmd::Question {
+            args,
+            to,
+            dm,
+            topic,
+            refs,
+            ref_labels,
+            ref_snippet_files,
+        } => match dm {
+            Some(member) => {
+                if ask_refs::given(&refs, &ref_labels, &ref_snippet_files) {
+                    bail!(
+                        "--ref goes with a room question: klatch question ROOM TEXT --ref KIND:VALUE (a dm question carries no refs)"
+                    );
+                }
+                Call::QuestionDm {
+                    member,
+                    text: text_words(&args)?,
+                    topic,
+                }
+            }
+            None => {
+                let Some((room, text)) = args.split_first() else {
+                    bail!(
+                        "klatch question needs a room and text: klatch question ROOM <what you want to know>"
+                    );
+                };
+                Call::Question {
+                    room: room.clone(),
+                    text: text_words(text)?,
+                    to,
+                    topic,
+                    refs: ask_refs::build_refs(&refs, &ref_labels, &ref_snippet_files)?,
+                }
+            }
+        },
         MessagingCmd::Answer { room, number, text } => Call::Answer {
             room,
             number,
@@ -119,6 +167,7 @@ fn work(cmd: WorkCmd) -> Result<Call> {
             }
         }
         WorkCmd::Release { room, path, note } => Call::Release { room, path, note },
+        WorkCmd::Questions { room, all } => Call::Questions { room, all },
         _ => return Err(unsupported(&command_name())),
     })
 }
