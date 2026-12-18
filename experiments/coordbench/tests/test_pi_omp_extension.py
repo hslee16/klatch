@@ -202,7 +202,7 @@ class Shutdown(UnitBase):
 
     def test_after_a_compaction_the_checkpoint_is_written_and_own_claims_are_announced(self):
         out, calls, _ = self.drive({"start": {}, "compact": True}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
-        self.assertIn("hook --no-join --checkpoint", calls)
+        self.assertIn("hook --no-join --checkpoint --event Stop", calls)
         self.assertEqual(len(out["sent"]), 1)
         text = out["sent"][0][0]["content"]
         self.assertIn("src/a.rs", text)
@@ -234,6 +234,32 @@ class Shutdown(UnitBase):
 @NEEDS_BIN
 class RealKlatch(UnitBase):
     """The same shutdown against a real klatch binary and a temporary store (fakes cannot show what klatch really does)."""
+
+    def klatch_env(self):
+        home = os.path.join(self.tmp.name, "klatch-home")
+        keys = os.path.join(self.tmp.name, "keys")
+        os.makedirs(home, exist_ok=True)
+        os.makedirs(keys, mode=0o700, exist_ok=True)
+        return {"PATH": os.environ["PATH"], "HOME": self.tmp.name, "KLATCH_HOME": home, "KLATCH_KEY_DIR": keys}
+
+    def test_a_compaction_does_not_swallow_unread_mail(self):
+        env = self.klatch_env()
+
+        def klatch(*args, name):
+            return subprocess.run([KLATCH_BIN, *args], env=dict(env, KLATCH_NAME=name), capture_output=True, text=True,
+                                  stdin=subprocess.DEVNULL, timeout=60)
+
+        klatch("join", "team", name="w1")
+        klatch("post", "team", "@w1 unread-mail-marker", name="w2")
+        r = subprocess.run(["node", "--input-type=module", "-e", NODE_DRIVER, EXT, json.dumps({"compact": True})],
+                           env=dict(env, KLATCH_NAME="w1", KLATCH_BIN=KLATCH_BIN, KLATCH_ROOM="team",
+                                    FAKE_KLATCH_LOG=self.log), capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # the digest the next prompt would get must still hold the mail (a digest call marks what it shows as shown)
+        digest = subprocess.run([KLATCH_BIN, "hook", "--no-join"], env=dict(env, KLATCH_NAME="w1"), capture_output=True,
+                                text=True, input='{"hook_event_name":"UserPromptSubmit"}', timeout=60)
+        self.assertIn("unread-mail-marker", digest.stdout)
 
     def test_a_quit_frees_the_members_claims_and_marks_it_done(self):
         home = os.path.join(self.tmp.name, "klatch-home")

@@ -127,7 +127,9 @@ export default function klatch(pi: any): void {
   // After a compaction the model has forgotten what it claimed: write the machine checkpoint and tell it once.
   const afterCompaction = async () => {
     try {
-      run(bin, ["hook", "--no-join", "--checkpoint"], '{"hook_event_name":"Stop"}');
+      // `--event Stop` is what makes this the checkpoint; without it `hook` prints the digest and marks the mail read,
+      // and nobody shows it to the model (found against a real binary, #3093).
+      run(bin, ["hook", "--no-join", "--checkpoint", "--event", "Stop"], "{}");
       const held = ownClaims();
       if (held.length) {
         const text = "klatch: you still hold these claims in room " + room + ": " + held.join(", ") + ". Release each when you finish with it.";
