@@ -1,0 +1,75 @@
+// klatch extension for Pi and omp, part 1 (#3077): member identity and the convention text.
+//
+// One file for both harnesses. It is a thin shell around the `klatch` binary: it holds no credential, reads no session file,
+// and every klatch call is bounded and wrapped, so a failure never stops the harness. Only syntax that Node can strip is
+// used, so the file can also be loaded outside the harness (the tests do).
+//
+// Environment (set by the launcher):
+//   KLATCH_NAME  the member name. Without it the extension does nothing at all.
+//   KLATCH_BIN   the klatch binary (default `klatch` on PATH).
+//   KLATCH_ROOM  the room (default `lobby`).
+//   KLATCH_TASK  one line naming the task; posted once as `working: <task>` at a fresh start (not on resume).
+import { execFileSync } from "node:child_process";
+
+const MARKER = "[klatch convention";
+const CALL_TIMEOUT_MS = 5000;
+const MAX_CONVENTION_BYTES = 8192;
+
+function run(bin: string, args: string[]): string {
+  return execFileSync(bin, args, {
+    encoding: "utf8",
+    timeout: CALL_TIMEOUT_MS,
+    stdio: ["ignore", "pipe", "ignore"],
+    env: process.env,
+  });
+}
+
+export default function klatch(pi: any): void {
+  const name = process.env.KLATCH_NAME;
+  if (!name) return; // inert without a member name
+  const bin = process.env.KLATCH_BIN || "klatch";
+  const room = process.env.KLATCH_ROOM || "lobby";
+  const task = (process.env.KLATCH_TASK || "").split("\n")[0].trim();
+  let convention = "";
+  let warned = false;
+
+  const warn = (why: string) => {
+    if (warned) return;
+    warned = true;
+    try {
+      console.error("klatch: not available, continuing without it (" + why + ")");
+    } catch {}
+  };
+
+  pi.on("session_start", async (event: any) => {
+    try {
+      run(bin, ["join", room]);
+      const text = run(bin, ["convention", "--name", name, "--room", room]);
+      convention = Buffer.byteLength(text) <= MAX_CONVENTION_BYTES ? text.trim() : "";
+      if (!convention) warn("the convention text is over its size cap");
+      const fresh = !event || event.reason === undefined || event.reason === "startup" || event.reason === "new";
+      if (task && fresh) run(bin, ["post", room, "working: " + task]);
+    } catch (e: any) {
+      warn(e && e.code ? String(e.code) : "klatch failed");
+    }
+  });
+
+  // Runs before every prompt, so it must be idempotent.
+  pi.on("before_agent_start", async (event: any) => {
+    if (!convention) return undefined;
+    try {
+      if (Array.isArray(event.systemPrompt)) {
+        // omp: the system prompt is a list of parts; append ours once, never replace the list.
+        if (event.systemPrompt.some((p: any) => typeof p === "string" && p.includes(MARKER))) return undefined;
+        return { systemPrompt: [...event.systemPrompt, convention] };
+      }
+      // Pi: a named section of the structured options; setting it again changes nothing.
+      const opts = event.systemPromptOptions;
+      if (opts && typeof opts === "object") {
+        opts.sections = opts.sections && typeof opts.sections === "object" ? opts.sections : {};
+        opts.sections.klatch = convention;
+      }
+    } catch {}
+    return undefined;
+  });
+}
