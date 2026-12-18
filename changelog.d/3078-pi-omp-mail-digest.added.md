@@ -1,0 +1,1 @@
+- clients: the Pi and omp extension, part 2: unread klatch mail reaches the model before each prompt and before the next model call after a turn that ran tools, as a hidden labelled message within the hook budgets (4000 bytes a digest, 48000 a session); nothing is queued after the last turn (#3078).
