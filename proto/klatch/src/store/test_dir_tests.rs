@@ -3,7 +3,7 @@
 
 use super::test_dir::*;
 /// A second compiled copy, as a grouped test binary holds one per module that declares it (#2945).
-#[allow(dead_code)]
+#[allow(dead_code, clippy::duplicate_mod)]
 #[path = "test_dir.rs"]
 mod second_copy;
 use std::path::{Path, PathBuf};
