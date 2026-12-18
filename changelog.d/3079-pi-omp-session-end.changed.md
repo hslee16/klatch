@@ -1,0 +1,1 @@
+- clients: the Pi and omp extension ends a session in klatch with `klatch hook --event SessionEnd --checkpoint` (frees the member's claims, marks it done, ends its credential, writes the final checkpoint) instead of releasing claims one by one; a test runs it against a real binary (#3079, #3093).
