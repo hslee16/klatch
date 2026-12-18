@@ -1,0 +1,1 @@
+- Delivery retries now cover a plain reply about a member's own ask or question outside a direct message (`answer to #N:`, `declined #N`, `failed #N`, `partial #N`, `need-info #N`, `closed #N`); before, only a reply that also had an `@` was tracked, so an idle asker was not retried for an answer in the lobby. Expect more retry wakes for askers that neither read nor close (#3039).

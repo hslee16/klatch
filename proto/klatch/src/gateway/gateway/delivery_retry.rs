@@ -11,12 +11,15 @@ use crate::domain::delivery::{
     fold, next_step, pair_full, parse_resolved, reply_target, resolution_line, resolved_outcome,
     settled, still_unread_line, track_kind,
 };
+use crate::domain::{is_ask, parse_question};
 use crate::harness::{WakePath, WakeRow, wake_row};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 const TICK_KEY: &str = "delivery:tick";
 const SINCE_KEY: &str = "delivery:since";
+/// The first run that looked at replies with no `@` (#3039).
+const REPLY_SINCE_KEY: &str = "delivery:reply-since";
 /// The least time between two runs of the driver from the hooks and the watcher.
 const TICK_SECS: i64 = 10;
 /// How many recent messages one run looks at.
@@ -83,18 +86,8 @@ impl<S: Store> Gateway<S> {
     pub fn retry_due_with(&self, port: &dyn WakePort) -> Result<usize> {
         let now = self.now();
         // messages posted before the first run are not tracked, so an upgrade fires nothing for old mail
-        let since = match self
-            .store
-            .policy_get(SINCE_KEY)?
-            .and_then(|v| v.parse::<i64>().ok())
-        {
-            Some(s) => s,
-            None => {
-                self.store
-                    .policy_set(SINCE_KEY, Some(&now.to_string()), now)?;
-                now
-            }
-        };
+        let since = self.first_run(SINCE_KEY, now)?;
+        let reply_since = self.first_run(REPLY_SINCE_KEY, now)?;
         let from = since.max(now - TRACK_EXPIRY_SECS + 1);
         let candidates =
             self.store
@@ -108,7 +101,12 @@ impl<S: Store> Gateway<S> {
         let mut woken: HashSet<String> = HashSet::new();
         let mut steps = 0;
         for (room, m) in candidates {
-            if !Self::without_canary(vec![m.clone()]).is_empty() {
+            // an older reply with no `@` was not tracked when it was posted, so it fires nothing now (#3039)
+            let old_reply = m.ts < reply_since
+                && reply_target(&m.body).is_some()
+                && !m.body.contains('@')
+                && self.dm_pair(&room)?.is_none();
+            if !old_reply && !Self::without_canary(vec![m.clone()]).is_empty() {
                 let held = match rooms.entry(room.clone()) {
                     Entry::Occupied(e) => e.into_mut(),
                     Entry::Vacant(e) => e.insert((
@@ -124,6 +122,19 @@ impl<S: Store> Gateway<S> {
         Ok(steps)
     }
 
+    /// The time kept under `key`, which is `now` on the run that first asks.
+    fn first_run(&self, key: &str, now: i64) -> Result<i64> {
+        if let Some(t) = self
+            .store
+            .policy_get(key)?
+            .and_then(|v| v.parse::<i64>().ok())
+        {
+            return Ok(t);
+        }
+        self.store.policy_set(key, Some(&now.to_string()), now)?;
+        Ok(now)
+    }
+
     fn retry_message(
         &self,
         (room, members, words): (&str, &[MemberInfo], &[Message]),
@@ -133,12 +144,13 @@ impl<S: Store> Gateway<S> {
     ) -> Result<usize> {
         let now = self.now();
         let dm_room = self.dm_pair(room)?.is_some();
+        // only an ask or a question has an asker: a reply word about any other line is about nobody's ask (#3039)
         let author = match reply_target(&m.body) {
             Some(n) => self
                 .store
                 .tail(room, n - 1, 1)?
                 .into_iter()
-                .find(|a| a.seq == n)
+                .find(|a| a.seq == n && (is_ask(&a.body) || parse_question(&a.body).is_some()))
                 .map(|a| a.sender),
             None => None,
         };

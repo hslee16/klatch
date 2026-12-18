@@ -62,7 +62,7 @@ impl SqliteStore {
         limit: usize,
     ) -> Result<Vec<(String, Message)>> {
         // the room is read next to the columns `open_message` reads, so it comes last
-        // the filter is the one of the partial index `messages_tracked_ts`, which holds the rows in this order (#2973)
+        // the filter is the one of the partial index `messages_tracked_reply_ts`, which holds the rows in this order (#2973)
         self.rows(
             &format!(
                 "SELECT {MESSAGE_COLUMNS},room FROM messages WHERE ts>=?1 AND ts<=?2 AND COALESCE(kind,'')<>'archived' AND {} \
