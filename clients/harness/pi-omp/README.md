@@ -5,7 +5,7 @@ tested on 19.7.0) load as an extension (#3077, epic #3074; design: the design it
 `research/notes/3076-pi-omp-harness-surface.md`). It is a thin shell around the `klatch` binary: it holds no credential, reads
 no session file and wraps every klatch call so that a failure never stops the harness.
 
-Part 1 (#3077) does two things, part 2 (#3078) adds a third:
+Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a fourth:
 
 - **Identity.** The member is `KLATCH_NAME` from the environment (set by the launcher; without it the extension does nothing).
   At a fresh start it runs `klatch join ROOM` and, when `KLATCH_TASK` is set, posts `working: <task>` once. A resumed Pi
@@ -19,6 +19,11 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third:
   next model call. After the last turn nothing is queued, since that would start another model call. Not available in a one-shot
   `-p` run: an idle agent is not woken (`proto/scripts/team resume` relaunches with the digest as the prompt). The pre-finish
   check of #3059 waits for the command that #3059 adds.
+- **Compaction and shutdown (#3079).** After a compaction (`session_compact`) it writes the machine checkpoint (`klatch hook
+  --checkpoint`) and tells the model once which claims it still holds, since it has forgotten. At the end of the session
+  (`session_shutdown`; on Pi only a quit, not a reload, new session, resume or fork) it starts a detached release of the member's
+  own claims and the final checkpoint, and returns at once: omp gives the handler 2 seconds, so the 90 second claim lease is the
+  backstop when the process is cut off first. It runs in `--no-session` runs too.
 
 Environment: `KLATCH_NAME` (required), `KLATCH_BIN` (default `klatch`), `KLATCH_ROOM` (default `lobby`), `KLATCH_TASK`
 (optional). Load it with `-e /path/to/klatch.ts` (an explicit path; the install flow of #3081 asks about user scope). Never put
