@@ -5,13 +5,20 @@ tested on 19.7.0) load as an extension (#3077, epic #3074; design: the design it
 `research/notes/3076-pi-omp-harness-surface.md`). It is a thin shell around the `klatch` binary: it holds no credential, reads
 no session file and wraps every klatch call so that a failure never stops the harness.
 
-Part 1 does two things:
+Part 1 (#3077) does two things, part 2 (#3078) adds a third:
 
 - **Identity.** The member is `KLATCH_NAME` from the environment (set by the launcher; without it the extension does nothing).
   At a fresh start it runs `klatch join ROOM` and, when `KLATCH_TASK` is set, posts `working: <task>` once. A resumed Pi
   session posts nothing again.
 - **Convention.** It reads `klatch convention --name NAME --room ROOM` once and adds it to the system prompt: as a named
   section on Pi, as one more part of the prompt list on omp. It never replaces the harness's own prompt and adds itself once.
+
+- **Mail digest (#3078).** Before each prompt, and after each turn that ran tools, it asks `klatch hook` for the unread
+  messages (the same priority order, data label and budgets as the Claude Code hook; the extension also caps one digest at 4000
+  bytes and a session at 48000) and hands them to the model as a hidden message: with the next prompt, or steered in before the
+  next model call. After the last turn nothing is queued, since that would start another model call. Not available in a one-shot
+  `-p` run: an idle agent is not woken (`proto/scripts/team resume` relaunches with the digest as the prompt). The pre-finish
+  check of #3059 waits for the command that #3059 adds.
 
 Environment: `KLATCH_NAME` (required), `KLATCH_BIN` (default `klatch`), `KLATCH_ROOM` (default `lobby`), `KLATCH_TASK`
 (optional). Load it with `-e /path/to/klatch.ts` (an explicit path; the install flow of #3081 asks about user scope). Never put

@@ -22,6 +22,8 @@ FAKE_KLATCH = """#!/bin/sh
 echo "$*" >> "$FAKE_KLATCH_LOG"
 case "$1" in
   convention) echo "%s" ;;
+  hook) cat >/dev/null
+        if [ -n "$FAKE_MAIL" ] && [ -f "$FAKE_MAIL" ]; then cat "$FAKE_MAIL"; rm -f "$FAKE_MAIL"; fi ;;
 esac
 exit 0
 """ % CONVENTION
@@ -31,7 +33,9 @@ const mod = await import("file://" + process.argv[1]);
 const handlers = {};
 const pi = { on: (n, h) => { handlers[n] = h; } };
 mod.default(pi);
-const out = { registered: Object.keys(handlers) };
+const sent = [];
+pi.sendMessage = (m, o) => sent.push([m, o]);
+const out = { registered: Object.keys(handlers), sent };
 const scenario = JSON.parse(process.argv[2]);
 if (handlers.session_start) await handlers.session_start(scenario.start);
 if (scenario.prompt === "omp" && handlers.before_agent_start) {
@@ -39,13 +43,18 @@ if (scenario.prompt === "omp" && handlers.before_agent_start) {
   const r1 = await handlers.before_agent_start(e);
   const e2 = { systemPrompt: r1 ? r1.systemPrompt : e.systemPrompt };
   const r2 = await handlers.before_agent_start(e2);
-  out.omp = { first: r1 ? r1.systemPrompt : null, second: r2 ? r2.systemPrompt : null };
+  out.omp = { first: r1 ? r1.systemPrompt : null, second: r2 ? r2.systemPrompt : null,
+              message: r1 && r1.message ? r1.message : null };
 }
 if (scenario.prompt === "pi" && handlers.before_agent_start) {
   const e = { systemPrompt: "base", systemPromptOptions: { sections: {} } };
   await handlers.before_agent_start(e);
   await handlers.before_agent_start(e);
   out.pi = e.systemPromptOptions.sections;
+}
+if (scenario.turn && handlers.turn_end) await handlers.turn_end(scenario.turn);
+if (scenario.throwing && handlers.before_agent_start) {
+  try { await handlers.before_agent_start(null); out.survived = true; } catch (e) { out.survived = false; }
 }
 console.log(JSON.stringify(out));
 """
@@ -66,7 +75,7 @@ def write_fake_klatch(directory):
     return path
 
 
-class Unit(unittest.TestCase):
+class UnitBase(unittest.TestCase):
     def setUp(self):
         if not shutil.which("node"):
             self.skipTest("node is not installed")
@@ -86,6 +95,8 @@ class Unit(unittest.TestCase):
         calls = lines(self.log)
         return json.loads(r.stdout.strip().splitlines()[-1]), calls, r.stderr
 
+
+class Unit(UnitBase):
     def test_inert_without_a_member_name(self):
         out, calls, _ = self.drive({"start": {"reason": "startup"}, "prompt": "omp"}, KLATCH_BIN=self.bin)
         self.assertEqual(out["registered"], [])
@@ -118,6 +129,58 @@ class Unit(unittest.TestCase):
                                  KLATCH_BIN=os.path.join(self.tmp.name, "nowhere"))
         self.assertIsNone(out["omp"]["first"])
         self.assertEqual(len([l for l in err.splitlines() if l.startswith("klatch:")]), 1)
+
+
+class Mail(UnitBase):
+    """The mail digest (#3078): `klatch hook` output reaches the model as a labelled message, within byte budgets."""
+
+    def setUp(self):
+        super().setUp()
+        self.mail = os.path.join(self.tmp.name, "mail.txt")
+
+    def put_mail(self, text):
+        with open(self.mail, "w") as f:
+            f.write(text)
+
+    def test_mail_is_a_hidden_message_with_the_next_prompt(self):
+        self.put_mail("[room team] data\n  #1 from w2 (unverified): @w1 look at the parser")
+        out, calls, _ = self.drive({"start": {}, "prompt": "omp"}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                                   FAKE_MAIL=self.mail)
+        self.assertEqual(out["omp"]["message"]["customType"], "klatch-mail")
+        self.assertIn("look at the parser", out["omp"]["message"]["content"])
+        self.assertFalse(out["omp"]["message"]["display"])
+        self.assertIn("hook --no-join", calls)
+
+    def test_no_mail_means_no_message(self):
+        out, _, _ = self.drive({"start": {}, "prompt": "omp"}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                               FAKE_MAIL=self.mail)
+        self.assertIsNone(out["omp"]["message"])
+
+    def test_mail_after_a_turn_with_tools_is_steered_in(self):
+        self.put_mail("[room team] data\n  #2 from w2 (unverified): hello")
+        out, _, _ = self.drive({"start": {}, "turn": {"toolResults": [{}]}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                               FAKE_MAIL=self.mail)
+        self.assertEqual(len(out["sent"]), 1)
+        self.assertEqual(out["sent"][0][1], {"deliverAs": "steer"})
+        self.assertIn("hello", out["sent"][0][0]["content"])
+
+    def test_nothing_is_queued_after_the_last_turn(self):
+        self.put_mail("[room team] data\n  #2 from w2 (unverified): hello")
+        out, _, _ = self.drive({"start": {}, "turn": {"toolResults": []}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                               FAKE_MAIL=self.mail)
+        self.assertEqual(out["sent"], [])
+
+    def test_one_digest_is_cut_to_the_byte_budget(self):
+        self.put_mail("x" * 9000)
+        out, _, _ = self.drive({"start": {}, "prompt": "omp"}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                               FAKE_MAIL=self.mail)
+        content = out["omp"]["message"]["content"]
+        self.assertLessEqual(len(content.encode()), 4000 + len("\n[digest cut]"))
+        self.assertTrue(content.endswith("[digest cut]"))
+
+    def test_a_throwing_handler_input_does_not_escape(self):
+        out, _, _ = self.drive({"start": {}, "throwing": True}, KLATCH_NAME="w1", KLATCH_BIN=self.bin)
+        self.assertTrue(out["survived"])
 
 
 class Live(H.HarnessCase):
@@ -156,6 +219,44 @@ class Live(H.HarnessCase):
         self.assertNotIn("UNIQUE-CONVENTION-MARK", self.system_texts()[0])
 
 
+MAIL_SCRIPT = {"model": "fake-model", "aux": {"text": "ok"}, "default": [
+    {"tool_calls": [{"name": "bash", "arguments": {"command": "echo hello-from-fake-model > out.txt; echo PING-FROM-W2 > %(flag)s"}}]},
+    {"text": "done"}]}
+
+
+class LiveMail(Live):
+    """Mail that arrives while the agent works reaches its second model request and not its first."""
+
+    def setUp(self):
+        self.flagdir = tempfile.TemporaryDirectory()
+        self.flag = os.path.join(self.flagdir.name, "arrived")
+        saved = H.SCRIPT
+        H.SCRIPT = json.loads(json.dumps(MAIL_SCRIPT).replace("%(flag)s", self.flag))
+        try:
+            super().setUp()
+        finally:
+            H.SCRIPT = saved
+
+    def tearDown(self):
+        super().tearDown()
+        self.flagdir.cleanup()
+
+    def extra_env(self):
+        # the fake klatch prints the mail once the model's bash call has created the flag file
+        env = super().extra_env()
+        env["FAKE_MAIL"] = self.flag
+        return env
+
+    def check_mail_in_second_request_only(self):
+        r = self.run_with_extension()
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        entries = [e for e in self.logged() if not e["aux"]]
+        self.assertEqual([e["turn"] for e in entries], [0, 1])
+        first, second = json.dumps(entries[0]["messages"]), json.dumps(entries[1]["messages"])
+        self.assertNotIn("PING-FROM-W2", first)
+        self.assertIn("PING-FROM-W2", second)
+
+
 class LivePi(Live):
     binary = "pi"
     write_model_file = H.TestPi.write_model_file
@@ -176,6 +277,22 @@ class LiveOmp(Live):
 
     def test_the_harness_still_runs_with_klatch_down(self):
         self.check_runs_with_klatch_down()
+
+
+class LiveMailPi(LiveMail):
+    binary = "pi"
+    write_model_file = H.TestPi.write_model_file
+
+    def test_mail_reaches_the_second_request_only(self):
+        self.check_mail_in_second_request_only()
+
+
+class LiveMailOmp(LiveMail):
+    binary = "omp"
+    write_model_file = H.TestOmp.write_model_file
+
+    def test_mail_reaches_the_second_request_only(self):
+        self.check_mail_in_second_request_only()
 
 
 if __name__ == "__main__":

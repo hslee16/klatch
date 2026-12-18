@@ -14,14 +14,24 @@ import { execFileSync } from "node:child_process";
 const MARKER = "[klatch convention";
 const CALL_TIMEOUT_MS = 5000;
 const MAX_CONVENTION_BYTES = 8192;
+// The same byte budgets as the Claude Code hook (#3078): the digest of one call, and of one whole session.
+const MAIL_CALL_BYTES = 4000;
+const MAIL_SESSION_BYTES = 48000;
+const MAIL_TYPE = "klatch-mail";
 
-function run(bin: string, args: string[]): string {
+function run(bin: string, args: string[], input?: string): string {
   return execFileSync(bin, args, {
     encoding: "utf8",
     timeout: CALL_TIMEOUT_MS,
-    stdio: ["ignore", "pipe", "ignore"],
+    input,
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
     env: process.env,
   });
+}
+
+function cut(text: string, limit: number): string {
+  const bytes = Buffer.from(text);
+  return bytes.length <= limit ? text : Buffer.from(bytes.subarray(0, limit)).toString() + "\n[digest cut]";
 }
 
 export default function klatch(pi: any): void {
@@ -32,6 +42,23 @@ export default function klatch(pi: any): void {
   const task = (process.env.KLATCH_TASK || "").split("\n")[0].trim();
   let convention = "";
   let warned = false;
+  let mailBytes = 0;
+
+  // The unread messages for this member, as `klatch hook` prints them for a prompt: it marks them read, keeps the
+  // priority order, labels them as data and applies its own budgets; the caps here are a second guard. Empty on any failure.
+  const mail = (): string => {
+    if (mailBytes >= MAIL_SESSION_BYTES) return "";
+    try {
+      const text = run(bin, ["hook", "--no-join"], '{"hook_event_name":"UserPromptSubmit"}').trim();
+      if (!text) return "";
+      const room = Math.min(MAIL_CALL_BYTES, MAIL_SESSION_BYTES - mailBytes);
+      const out = cut(text, room);
+      mailBytes += Buffer.byteLength(out);
+      return out;
+    } catch {
+      return "";
+    }
+  };
 
   const warn = (why: string) => {
     if (warned) return;
@@ -56,20 +83,37 @@ export default function klatch(pi: any): void {
 
   // Runs before every prompt, so it must be idempotent.
   pi.on("before_agent_start", async (event: any) => {
-    if (!convention) return undefined;
+    const result: any = {};
     try {
-      if (Array.isArray(event.systemPrompt)) {
-        // omp: the system prompt is a list of parts; append ours once, never replace the list.
-        if (event.systemPrompt.some((p: any) => typeof p === "string" && p.includes(MARKER))) return undefined;
-        return { systemPrompt: [...event.systemPrompt, convention] };
+      if (convention) {
+        if (Array.isArray(event.systemPrompt)) {
+          // omp: the system prompt is a list of parts; append ours once, never replace the list.
+          if (!event.systemPrompt.some((p: any) => typeof p === "string" && p.includes(MARKER))) {
+            result.systemPrompt = [...event.systemPrompt, convention];
+          }
+        } else {
+          // Pi: a named section of the structured options; setting it again changes nothing.
+          const opts = event.systemPromptOptions;
+          if (opts && typeof opts === "object") {
+            opts.sections = opts.sections && typeof opts.sections === "object" ? opts.sections : {};
+            opts.sections.klatch = convention;
+          }
+        }
       }
-      // Pi: a named section of the structured options; setting it again changes nothing.
-      const opts = event.systemPromptOptions;
-      if (opts && typeof opts === "object") {
-        opts.sections = opts.sections && typeof opts.sections === "object" ? opts.sections : {};
-        opts.sections.klatch = convention;
-      }
+      const text = mail();
+      if (text) result.message = { customType: MAIL_TYPE, content: text, display: false };
     } catch {}
-    return undefined;
+    return Object.keys(result).length ? result : undefined;
+  });
+
+  // Mail that arrives while the agent works reaches it before its next model call: after a turn that ran tools (so the run
+  // goes on), the digest is queued as a steering message. After the last turn nothing is queued (that would start another
+  // model call); the next prompt picks the mail up above.
+  pi.on("turn_end", async (event: any) => {
+    try {
+      if (!Array.isArray(event && event.toolResults) || event.toolResults.length === 0) return;
+      const text = mail();
+      if (text) pi.sendMessage({ customType: MAIL_TYPE, content: text, display: false }, { deliverAs: "steer" });
+    } catch {}
   });
 }
