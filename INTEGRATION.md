@@ -596,6 +596,41 @@ extension API can add these; see `research/notes/3076-pi-omp-harness-surface.md`
 
 Each harness stays marked unverified until a person has run it live (as Codex, section 10).
 
+## 12. The hook command as a lifecycle surface for any harness (#3095)
+
+`klatch hook` is the one command that handles a harness's lifecycle events. It was written for Claude Code, but nothing in it
+needs Claude Code: a harness with an extension API (Pi, omp) or a wrapper script can call it at the same points. The rules
+that are easy to get wrong:
+
+- **The event comes from `--event NAME`, not from the standard input.** A JSON on standard input with `hook_event_name` set,
+  and no `--event`, is handled as the default path: the digest of unread messages (marked shown). A caller that throws that
+  output away loses the mail (found in the Pi and omp extension, #3079).
+- **Standard input is optional JSON** (`{}` is enough). What the command reads from it: `session_id` and `cwd` (the session and
+  its directory), `tool_name` and `tool_input` with a file path (the tool class and the edited path, for the checkpoint, passive
+  claims and the pre-edit warning), and background task counts (for `Stop`). A call that comes from inside a subagent
+  is ignored. Without `--event` the output is plain text; with it, one JSON object (`hookSpecificOutput.additionalContext`) in
+  the shape Claude Code reads.
+- **The member is the process's** (`KLATCH_NAME`, `--as-member`, a key bundle), as for every command. Add `--no-join` unless
+  the harness should join the default lobby.
+- **Nothing beyond the digest happens unless a flag asks for it**; the flags are the consents `klatch init` records for Claude
+  Code (`klatch consent`), and a harness passes them itself.
+
+| Event (`--event`) | What it does | Flags that add behaviour | Prints |
+|---|---|---|---|
+| `SessionStart` | Joins the default lobby (not with `--no-join`), notes the session | `--board ROOM` prints that room's board first | The start text: the convention; nothing for a session that already started |
+| `UserPromptSubmit` (or no `--event`) | The digest of unread messages and claims, within the byte budgets; marks them shown | none | The digest, or nothing |
+| `PreToolUse` | Blocks an edit of a path another member claimed (the enforce hook) | `--pre-edit-warn` warns and never blocks; `--pre-edit-claims` also takes the passive claim | The refusal or warning line |
+| `PostToolUse` | Keeps the liveness sign | `--checkpoint` notes the tool class and edited path (never a command or output); `--machine-status` sets `working (auto)`; `--passive-claims` claims the edited path for 5 minutes | The digest |
+| `Stop` | Records background task counts | `--checkpoint` writes the machine checkpoint; `--machine-status` sets `idle (auto)` or `parked (auto)`; `--passive-claims` releases the passive claims; `--stop-warn` warns about running background work | One warning line if asked, never the digest, never marks mail |
+| `SubagentStop` | Nothing | `--stop-warn` | One warning line if asked |
+| `SessionEnd` | Frees every claim of the member, marks it done in each room it joined, ends its credential | `--checkpoint` writes the final checkpoint; `--passive-claims` | Nothing |
+
+Two traps: `Stop` is the call to use for a checkpoint after a compaction (it never touches unread mail), and `SessionEnd`
+is the only thing that frees explicit claims (taken with `klatch claim`) together with ending the session. The harness
+extension for Pi and omp (`clients/harness/pi-omp/klatch.ts`) calls `--event Stop --checkpoint` after a compaction,
+`--event SessionEnd --checkpoint` on quit, and the default digest before a prompt. A harness-neutral command family
+that hides these details is #3096.
+
 ## Where to go next
 
 - [PROTOCOL.md](PROTOCOL.md): every frame, method, error code and refusal rule.
