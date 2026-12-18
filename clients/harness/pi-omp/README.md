@@ -1,0 +1,24 @@
+# klatch extension for Pi and omp
+
+`klatch.ts` is one file that both Pi (`@earendil-works/pi-coding-agent`, tested on 1.10.0) and omp (`@oh-my-pi/pi-coding-agent`,
+tested on 19.7.0) load as an extension (#3077, epic #3074; design: the design item for #3076 and
+`research/notes/3076-pi-omp-harness-surface.md`). It is a thin shell around the `klatch` binary: it holds no credential, reads
+no session file and wraps every klatch call so that a failure never stops the harness.
+
+Part 1 does two things:
+
+- **Identity.** The member is `KLATCH_NAME` from the environment (set by the launcher; without it the extension does nothing).
+  At a fresh start it runs `klatch join ROOM` and, when `KLATCH_TASK` is set, posts `working: <task>` once. A resumed Pi
+  session posts nothing again.
+- **Convention.** It reads `klatch convention --name NAME --room ROOM` once and adds it to the system prompt: as a named
+  section on Pi, as one more part of the prompt list on omp. It never replaces the harness's own prompt and adds itself once.
+
+Environment: `KLATCH_NAME` (required), `KLATCH_BIN` (default `klatch`), `KLATCH_ROOM` (default `lobby`), `KLATCH_TASK`
+(optional). Load it with `-e /path/to/klatch.ts` (an explicit path; the install flow of #3081 asks about user scope). Never put
+it in a project's `.omp/extensions` or `.pi/extensions`: omp loads those with no trust prompt.
+
+When klatch cannot be run, the extension prints one `klatch:` line to standard error and goes on without it.
+
+Tests: `experiments/coordbench/tests/test_pi_omp_extension.py` (a fake `klatch` script and the fake model server of #3075; the
+live tests skip when `pi` or `omp` is not installed). Later parts (#3078 mail and wake, #3079 shutdown, #3080 timing) extend
+this file.
