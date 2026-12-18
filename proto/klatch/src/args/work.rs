@@ -141,5 +141,8 @@ pub(crate) enum WorkCmd {
     Claims {
         /// The room; without one, every room you have joined
         room: Option<String>,
+        /// One JSON object per claim (path, owner, reason, expires, seconds_left, scope) instead of the tab separated row; the text fields are escaped as in the row
+        #[arg(long)]
+        json: bool,
     },
 }

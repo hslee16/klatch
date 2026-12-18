@@ -209,6 +209,24 @@ impl Claim {
     }
 }
 
+impl Claim {
+    /// The same claim as one line of JSON for `klatch claims --json` (#3097): the fields of the text row, named. Typed text
+    /// is escaped as in the row first (`safe_line`), then as JSON text.
+    pub fn json_row(&self, now: i64) -> String {
+        use super::hook::Escaped;
+        let text = |s: &str| format!("{}", Escaped(&crate::domain::safe_line(s)));
+        format!(
+            "{{\"path\":\"{}\",\"owner\":\"{}\",\"reason\":\"{}\",\"expires\":{},\"seconds_left\":{},\"scope\":\"{}\"}}",
+            text(&self.path),
+            text(&self.owner),
+            text(&self.reason),
+            self.expires,
+            crate::domain::secs_between(self.expires, now),
+            text(&self.scope)
+        )
+    }
+}
+
 /// A claim a member was shown earlier that is no longer held (released, or lapsed).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleasedClaim {

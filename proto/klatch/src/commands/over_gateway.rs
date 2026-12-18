@@ -205,7 +205,7 @@ fn work(cmd: WorkCmd) -> Result<Call> {
         }
         WorkCmd::Release { room, path, note } => Call::Release { room, path, note },
         WorkCmd::Questions { room, all } => Call::Questions { room, all },
-        WorkCmd::Claims { room } => Call::Claims { room },
+        WorkCmd::Claims { room, json } => Call::Claims { room, json },
         // the wire `board` takes no `all`, so the flag is refused rather than dropped
         WorkCmd::Board { all: true, .. } => return Err(unsupported("board --all")),
         WorkCmd::Board { room, all: false } => Call::Board { room },

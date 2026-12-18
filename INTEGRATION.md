@@ -625,6 +625,8 @@ that are easy to get wrong:
 | `SubagentStop` | Nothing | `--stop-warn` | One warning line if asked |
 | `SessionEnd` | Frees every claim of the member, marks it done in each room it joined, ends its credential | `--checkpoint` writes the final checkpoint; `--passive-claims` | Nothing |
 
+For machine-readable reads, `klatch claims ROOM --json` prints one JSON object per claim (more commands follow, #3097).
+
 Two traps: `Stop` is the call to use for a checkpoint after a compaction (it never touches unread mail), and `SessionEnd`
 is the only thing that frees explicit claims (taken with `klatch claim`) together with ending the session. The harness
 extension for Pi and omp (`clients/harness/pi-omp/klatch.ts`) calls `--event Stop --checkpoint` after a compaction,

@@ -33,6 +33,7 @@ pub enum Call {
     /// The live claims of one room, or with none of every joined room.
     Claims {
         room: Option<String>,
+        json: bool,
     },
     Post {
         room: String,

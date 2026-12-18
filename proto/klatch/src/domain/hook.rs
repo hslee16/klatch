@@ -89,7 +89,7 @@ pub fn hook_output_json(event: &str, text: &str, notice: Option<&str>) -> String
 }
 
 /// Text as it is written inside a JSON string: displays with the quotes, backslashes and control characters escaped.
-struct Escaped<'a>(&'a str);
+pub(crate) struct Escaped<'a>(pub(crate) &'a str);
 
 impl std::fmt::Display for Escaped<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
