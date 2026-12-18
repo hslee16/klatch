@@ -518,6 +518,22 @@ steps; `read`, `run` and `hook` (a session-start style hook output) were added f
 `NAME#2` (the restarted agent). `wait_file` (wait for a file in the logs directory: the harness writes `kill.json` there when it
 kills the victim of S6, so a scripted survivor can "notice") and `send` (a `SendMessage` call) were added for S6.
 
+## Fake model server (#3075)
+
+`fake_model_server.py` is an OpenAI-compatible endpoint (`POST /v1/chat/completions`, streaming or not, and
+`GET /v1/models`) that answers from a JSON script, so a coding-agent harness (omp, Pi) runs a real session with no model, no
+key and no network beyond loopback. It binds 127.0.0.1, prints `{"host": ..., "port": ...}` on start, and ends on SIGTERM
+or when its parent ends. The turn it answers is the number of assistant messages already in the request, so it keeps no
+state and the same request always gets the same reply. `--log FILE` appends one JSON line per request (system prompt, tool
+names, all messages, the turn, any refusal), which is what an adapter test asserts on. A request the script cannot answer is
+a 400 "unscripted request", at once. The script format is in the file's docstring; `"aux"` answers every request that has no
+tools, because omp sends about seven tiny tool-less requests before its real session.
+
+Tests: `tests/test_fake_model_server.py` (no harness needed) and `tests/test_fake_model_server_harness.py` (runs `pi` and
+`omp` in a private HOME against the server; each skips when its harness is not installed). Two facts the harness tests
+rely on: `omp -p` reads a piped stdin as part of the prompt and waits for its end, so run it with stdin closed
+(`< /dev/null`); and omp leaves two detached helper processes that outlive the session by a few seconds.
+
 ## The run store export
 
 After each K-arm run the harness calls `klatch-bench store-stats --home KLATCH_HOME --key-dir KLATCH_KEY_DIR --json` on the
