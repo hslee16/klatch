@@ -5,7 +5,7 @@
 #
 # It queues on a lock file with /usr/bin/lockf (macOS) or flock, which the kernel releases when the holder dies, and then
 # takes the gate's heavy-run lock (lowload.sh, #2629) so it never runs on top of a gate either. It defaults
-# CARGO_BUILD_JOBS and RUST_TEST_THREADS to 6 (a value you set wins), runs the command at nice +5 and exits with its status.
+# CARGO_BUILD_JOBS, RUST_TEST_THREADS and NEXTEST_TEST_THREADS to 6 (a value you set wins), runs the command at nice +5 and exits with its status.
 # Without lockf or flock only the heavy-run lock serialises. A command already inside a slot or a gate passes through.
 #
 #   KLATCH_FULL_SPEED=1            run the command as it is
@@ -19,6 +19,8 @@ if [ "${1:-}" = --locked ]; then stage=locked; shift; else stage=queue; fi
 [ "${KLATCH_FULL_SPEED:-}" = 1 ] && exec "$@"
 
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}" RUST_TEST_THREADS="${RUST_TEST_THREADS:-6}"
+# nextest (and so cargo-mutants --test-tool nextest) ignores RUST_TEST_THREADS
+export NEXTEST_TEST_THREADS="${NEXTEST_TEST_THREADS:-$RUST_TEST_THREADS}"
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=proto/scripts/lowload.sh
 . "$here/lowload.sh"
