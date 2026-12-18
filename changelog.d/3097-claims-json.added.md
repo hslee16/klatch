@@ -1,0 +1,1 @@
+- `klatch claims --json` prints one JSON object per claim (path, owner, reason, expires, seconds_left, scope), with the text fields escaped as in the text row, so a harness adapter parses fields instead of tab separated text; the text form is unchanged (#3097, first part).

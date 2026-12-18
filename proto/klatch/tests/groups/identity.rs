@@ -18,6 +18,8 @@ mod could_answer;
 mod identity_hints;
 #[path = "../invite.rs"]
 mod invite;
+#[path = "../json_output.rs"]
+mod json_output;
 #[path = "../lobby.rs"]
 mod lobby;
 #[path = "../member_kind.rs"]

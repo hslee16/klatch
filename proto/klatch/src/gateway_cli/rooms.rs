@@ -24,7 +24,7 @@ pub(super) fn run(client: &mut Client, call: &Call, now: i64, out: &mut dyn Writ
             write!(out, "{}", client.board(room)?)?;
             Ok(())
         })?,
-        Call::Claims { room } => for_rooms(client, room.as_deref(), out, |client, room, out| {
+        Call::Claims { room, json } => for_rooms(client, room.as_deref(), out, |client, room, out| {
             for c in client.claims(room)? {
                 let claim = Claim {
                     path: c.path,
@@ -33,7 +33,7 @@ pub(super) fn run(client: &mut Client, call: &Call, now: i64, out: &mut dyn Writ
                     expires: c.expires,
                     scope: c.scope.unwrap_or_default(),
                 };
-                writeln!(out, "{}", claim.row(now))?;
+                writeln!(out, "{}", if *json { claim.json_row(now) } else { claim.row(now) })?;
             }
             Ok(())
         })?,
@@ -77,6 +77,7 @@ mod tests {
     fn claims(room: Option<&str>) -> Call {
         Call::Claims {
             room: room.map(Into::into),
+            json: false,
         }
     }
 
@@ -100,6 +101,28 @@ mod tests {
         let (one, _) = call(&mut bob, board(Some("r"))).unwrap();
         assert!(one.starts_with("[board r]\n"), "{one}");
         assert!(one.contains("a reviewer"), "{one}");
+    }
+
+    #[test]
+    fn claims_json_through_the_daemon_prints_one_object_per_claim() {
+        let w = World::new("gwcli-claims-json");
+        let (mut alice, mut bob) = (w.member("alice"), w.member("bob"));
+        call(&mut alice, Call::Join { room: "r".into() }).unwrap();
+        call(&mut alice, claim("r", "src/a.rs")).unwrap();
+        let (out, _) = call(
+            &mut bob,
+            Call::Claims {
+                room: Some("r".into()),
+                json: true,
+            },
+        )
+        .unwrap();
+        assert!(
+            out.starts_with("{\"path\":\"src/a.rs\",\"owner\":\"alice\","),
+            "{out:?}"
+        );
+        assert!(out.contains("\"seconds_left\":"), "{out:?}");
+        assert_eq!(out.lines().count(), 1, "{out:?}");
     }
 
     #[test]

@@ -65,7 +65,7 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
                 println!("{}", task.line(ctx.now, true));
             }
         }
-        WorkCmd::Claims { room } => for_rooms(t, room, |room| claims(ctx, room))?,
+        WorkCmd::Claims { room, json } => for_rooms(t, room, |room| claims(ctx, room, json))?,
         WorkCmd::Refusals { limit } => my_refusals(ctx, limit)?,
     }
     Ok(())
@@ -236,9 +236,9 @@ pub(super) fn asks(ctx: &Ctx, room: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn claims(ctx: &Ctx, room: &str) -> Result<()> {
+pub(super) fn claims(ctx: &Ctx, room: &str, json: bool) -> Result<()> {
     for c in ctx.t.claims(room)? {
-        println!("{}", c.row(ctx.now));
+        println!("{}", if json { c.json_row(ctx.now) } else { c.row(ctx.now) });
     }
     Ok(())
 }
