@@ -9,7 +9,7 @@
 //   KLATCH_BIN   the klatch binary (default `klatch` on PATH).
 //   KLATCH_ROOM  the room (default `lobby`).
 //   KLATCH_TASK  one line naming the task; posted once as `working: <task>` at a fresh start (not on resume).
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 const MARKER = "[klatch convention";
 const CALL_TIMEOUT_MS = 5000;
@@ -18,6 +18,13 @@ const MAX_CONVENTION_BYTES = 8192;
 const MAIL_CALL_BYTES = 4000;
 const MAIL_SESSION_BYTES = 48000;
 const MAIL_TYPE = "klatch-mail";
+const CLAIMS_TYPE = "klatch-claims";
+// Run detached at shutdown: release this member's claims, then write the SessionEnd checkpoint. omp gives a shutdown handler
+// 2 seconds, so the handler only starts this and returns; if the process is cut off, the claim lease is the backstop.
+const RELEASE_SCRIPT =
+  '"$KLATCH_BIN" claims "$KLATCH_ROOM" | awk -F"\\t" -v me="$KLATCH_NAME" \'$2==me{print $1}\' | ' +
+  'while IFS= read -r p; do "$KLATCH_BIN" release "$KLATCH_ROOM" "$p" --note "session ended"; done; ' +
+  'echo \'{"hook_event_name":"SessionEnd"}\' | "$KLATCH_BIN" hook --no-join --checkpoint >/dev/null';
 
 function run(bin: string, args: string[], input?: string): string {
   return execFileSync(bin, args, {
@@ -104,6 +111,48 @@ export default function klatch(pi: any): void {
       if (text) result.message = { customType: MAIL_TYPE, content: text, display: false };
     } catch {}
     return Object.keys(result).length ? result : undefined;
+  });
+
+  // The claims this member holds, one per line, from `klatch claims`. Empty on any failure.
+  const ownClaims = (): string[] => {
+    try {
+      return run(bin, ["claims", room])
+        .split("\n")
+        .map((l) => l.split("\t"))
+        .filter((f) => f[1] === name && f[0])
+        .map((f) => f[0] + (f[2] ? " (" + f[2].trim() + ")" : ""));
+    } catch {
+      return [];
+    }
+  };
+
+  // After a compaction the model has forgotten what it claimed: write the machine checkpoint and tell it once.
+  const afterCompaction = async () => {
+    try {
+      run(bin, ["hook", "--no-join", "--checkpoint"], '{"hook_event_name":"Stop"}');
+      const held = ownClaims();
+      if (held.length) {
+        const text = "klatch: you still hold these claims in room " + room + ": " + held.join(", ") + ". Release each when you finish with it.";
+        pi.sendMessage({ customType: CLAIMS_TYPE, content: cut(text, MAIL_CALL_BYTES), display: false }, { deliverAs: "steer" });
+      }
+    } catch {}
+  };
+  pi.on("session_compact", afterCompaction);
+
+  // At the end of the session release the claims and write the final checkpoint, without waiting for either. Pi tells a quit
+  // from a reload, a new session, a resume or a fork (the member lives on in those); omp's event carries no reason.
+  pi.on("session_shutdown", async (event: any) => {
+    try {
+      const reason = event && event.reason;
+      if (reason !== undefined && reason !== "quit") return;
+      const child = spawn("sh", ["-c", RELEASE_SCRIPT], {
+        detached: true,
+        stdio: "ignore",
+        env: { ...process.env, KLATCH_BIN: bin, KLATCH_ROOM: room, KLATCH_NAME: name },
+      });
+      child.on("error", () => {});
+      child.unref();
+    } catch {}
   });
 
   // Mail that arrives while the agent works reaches it before its next model call: after a turn that ran tools (so the run

@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 
 from helpers import BENCH
@@ -22,6 +23,7 @@ FAKE_KLATCH = """#!/bin/sh
 echo "$*" >> "$FAKE_KLATCH_LOG"
 case "$1" in
   convention) echo "%s" ;;
+  claims) printf 'src/a.rs\tw1\t600s left\t\nsrc/b.rs\tw2\t600s left\t\n' ;;
   hook) cat >/dev/null
         if [ -n "$FAKE_MAIL" ] && [ -f "$FAKE_MAIL" ]; then cat "$FAKE_MAIL"; rm -f "$FAKE_MAIL"; fi ;;
 esac
@@ -37,7 +39,7 @@ const sent = [];
 pi.sendMessage = (m, o) => sent.push([m, o]);
 const out = { registered: Object.keys(handlers), sent };
 const scenario = JSON.parse(process.argv[2]);
-if (handlers.session_start) await handlers.session_start(scenario.start);
+if (handlers.session_start && scenario.start) await handlers.session_start(scenario.start);
 if (scenario.prompt === "omp" && handlers.before_agent_start) {
   const e = { systemPrompt: ["base"] };
   const r1 = await handlers.before_agent_start(e);
@@ -52,6 +54,8 @@ if (scenario.prompt === "pi" && handlers.before_agent_start) {
   await handlers.before_agent_start(e);
   out.pi = e.systemPromptOptions.sections;
 }
+if (scenario.compact && handlers.session_compact) await handlers.session_compact({});
+if (scenario.shutdown && handlers.session_shutdown) await handlers.session_shutdown(scenario.shutdown);
 if (scenario.turn && handlers.turn_end) await handlers.turn_end(scenario.turn);
 if (scenario.throwing && handlers.before_agent_start) {
   try { await handlers.before_agent_start(null); out.survived = true; } catch (e) { out.survived = false; }
@@ -183,11 +187,55 @@ class Mail(UnitBase):
         self.assertTrue(out["survived"])
 
 
+def wait_for(predicate, seconds=8):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.1)
+    return predicate()
+
+
+class Shutdown(UnitBase):
+    """Checkpoint after a compaction and release at shutdown (#3079)."""
+
+    def test_after_a_compaction_the_checkpoint_is_written_and_own_claims_are_announced(self):
+        out, calls, _ = self.drive({"start": {}, "compact": True}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        self.assertIn("hook --no-join --checkpoint", calls)
+        self.assertEqual(len(out["sent"]), 1)
+        text = out["sent"][0][0]["content"]
+        self.assertIn("src/a.rs", text)
+        self.assertNotIn("src/b.rs", text, "only the member's own claims are announced")
+
+    def test_a_quit_releases_own_claims_and_writes_the_final_checkpoint_without_waiting(self):
+        self.drive({"start": {}, "shutdown": {"reason": "quit"}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        self.assertTrue(wait_for(lambda: "release team src/a.rs --note session ended" in lines(self.log)), lines(self.log))
+        self.assertTrue(wait_for(lambda: "hook --no-join --checkpoint" in lines(self.log)))
+        self.assertNotIn("release team src/b.rs --note session ended", lines(self.log))
+
+    def test_a_reload_or_resume_keeps_the_claims(self):
+        self.drive({"start": {}, "shutdown": {"reason": "resume"}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        time.sleep(1.5)
+        self.assertFalse([c for c in lines(self.log) if c.startswith("release ")])
+
+    def test_the_handler_returns_at_once_even_when_klatch_is_slow(self):
+        slow = os.path.join(self.tmp.name, "slow-klatch")
+        with open(slow, "w") as f:
+            f.write("#!/bin/sh\nsleep 3\n")
+        os.chmod(slow, 0o755)
+        t0 = time.time()
+        self.drive({"shutdown": {"reason": "quit"}}, KLATCH_NAME="w1", KLATCH_BIN=slow, KLATCH_ROOM="team")
+        self.assertLess(time.time() - t0, 3, "the shutdown handler must not wait for klatch")
+        # no process is left behind: the detached release ends once its (slow) klatch calls end
+        gone = lambda: subprocess.run(["pgrep", "-f", slow], capture_output=True).returncode != 0
+        self.assertTrue(wait_for(gone, 30), "the detached release is still running")
+
+
 class Live(H.HarnessCase):
     """A real harness with the extension loaded: the first model request carries the convention exactly once."""
 
     def extra_env(self):
-        return {"KLATCH_NAME": "w1", "KLATCH_BIN": self.bin, "FAKE_KLATCH_LOG": self.calls}
+        return {"KLATCH_NAME": "w1", "KLATCH_BIN": self.bin, "FAKE_KLATCH_LOG": self.calls, "KLATCH_ROOM": "team"}
 
     def setUp(self):
         super().setUp()
@@ -212,6 +260,11 @@ class Live(H.HarnessCase):
         first = self.system_texts()[0]
         self.assertEqual(first.count("UNIQUE-CONVENTION-MARK"), 1, first[:600])
         self.assertTrue(any(c.startswith("join ") for c in lines(self.calls)))
+
+    def check_claims_are_released_when_the_session_ends(self):
+        self.check_session(self.run_with_extension())
+        self.assertTrue(wait_for(lambda: "release team src/a.rs --note session ended" in lines(self.calls)), lines(self.calls))
+        self.assertNotIn("release team src/b.rs --note session ended", lines(self.calls))
 
     def check_runs_with_klatch_down(self):
         r = self.run_with_extension(klatch_bin=os.path.join(self.tmp.name, "nowhere"))
@@ -267,6 +320,9 @@ class LivePi(Live):
     def test_the_harness_still_runs_with_klatch_down(self):
         self.check_runs_with_klatch_down()
 
+    def test_claims_are_released_when_the_session_ends(self):
+        self.check_claims_are_released_when_the_session_ends()
+
 
 class LiveOmp(Live):
     binary = "omp"
@@ -277,6 +333,9 @@ class LiveOmp(Live):
 
     def test_the_harness_still_runs_with_klatch_down(self):
         self.check_runs_with_klatch_down()
+
+    def test_claims_are_released_when_the_session_ends(self):
+        self.check_claims_are_released_when_the_session_ends()
 
 
 class LiveMailPi(LiveMail):
