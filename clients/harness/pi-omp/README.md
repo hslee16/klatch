@@ -21,8 +21,9 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a
   check of #3059 waits for the command that #3059 adds.
 - **Compaction and shutdown (#3079).** After a compaction (`session_compact`) it writes the machine checkpoint (`klatch hook
   --checkpoint`) and tells the model once which claims it still holds, since it has forgotten. At the end of the session
-  (`session_shutdown`; on Pi only a quit, not a reload, new session, resume or fork) it starts a detached release of the member's
-  own claims and the final checkpoint, and returns at once: omp gives the handler 2 seconds, so the 90 second claim lease is the
+  (`session_shutdown`; on Pi only a quit, not a reload, new session, resume or fork) it starts a detached
+  `klatch hook --event SessionEnd --checkpoint`, which frees the member's claims, marks it done in each room, ends its credential
+  and writes the final checkpoint, and returns at once: omp gives the handler 2 seconds, so the 90 second claim lease is the
   backstop when the process is cut off first. It runs in `--no-session` runs too.
 
 Environment: `KLATCH_NAME` (required), `KLATCH_BIN` (default `klatch`), `KLATCH_ROOM` (default `lobby`), `KLATCH_TASK`

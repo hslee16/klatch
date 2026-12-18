@@ -19,12 +19,10 @@ const MAIL_CALL_BYTES = 4000;
 const MAIL_SESSION_BYTES = 48000;
 const MAIL_TYPE = "klatch-mail";
 const CLAIMS_TYPE = "klatch-claims";
-// Run detached at shutdown: release this member's claims, then write the SessionEnd checkpoint. omp gives a shutdown handler
-// 2 seconds, so the handler only starts this and returns; if the process is cut off, the claim lease is the backstop.
-const RELEASE_SCRIPT =
-  '"$KLATCH_BIN" claims "$KLATCH_ROOM" | awk -F"\\t" -v me="$KLATCH_NAME" \'$2==me{print $1}\' | ' +
-  'while IFS= read -r p; do "$KLATCH_BIN" release "$KLATCH_ROOM" "$p" --note "session ended"; done; ' +
-  'echo \'{"hook_event_name":"SessionEnd"}\' | "$KLATCH_BIN" hook --no-join --checkpoint >/dev/null';
+// Run detached at shutdown: `hook --event SessionEnd` frees every claim of the member, marks it done in each room and ends its
+// credential, and `--checkpoint` writes the final checkpoint. omp gives a shutdown handler 2 seconds, so the handler only
+// starts this and returns; if the process is cut off, the claim lease is the backstop.
+const SESSION_END_ARGS = ["hook", "--no-join", "--checkpoint", "--event", "SessionEnd"];
 
 function run(bin: string, args: string[], input?: string): string {
   return execFileSync(bin, args, {
@@ -145,11 +143,9 @@ export default function klatch(pi: any): void {
     try {
       const reason = event && event.reason;
       if (reason !== undefined && reason !== "quit") return;
-      const child = spawn("sh", ["-c", RELEASE_SCRIPT], {
-        detached: true,
-        stdio: "ignore",
-        env: { ...process.env, KLATCH_BIN: bin, KLATCH_ROOM: room, KLATCH_NAME: name },
-      });
+      const child = spawn(bin, SESSION_END_ARGS, { detached: true, stdio: ["pipe", "ignore", "ignore"], env: process.env });
+      child.stdin.on("error", () => {});
+      child.stdin.end("{}");
       child.on("error", () => {});
       child.unref();
     } catch {}

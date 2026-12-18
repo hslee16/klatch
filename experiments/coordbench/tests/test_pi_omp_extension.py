@@ -14,6 +14,7 @@ import unittest
 
 from helpers import BENCH
 import test_fake_model_server_harness as H
+from test_run_fake import NEEDS_BIN, KLATCH_BIN
 
 ROOT = os.path.dirname(os.path.dirname(BENCH))
 EXT = os.path.join(ROOT, "clients", "harness", "pi-omp", "klatch.ts")
@@ -207,16 +208,15 @@ class Shutdown(UnitBase):
         self.assertIn("src/a.rs", text)
         self.assertNotIn("src/b.rs", text, "only the member's own claims are announced")
 
-    def test_a_quit_releases_own_claims_and_writes_the_final_checkpoint_without_waiting(self):
+    def test_a_quit_ends_the_session_in_klatch_and_writes_the_final_checkpoint_without_waiting(self):
         self.drive({"start": {}, "shutdown": {"reason": "quit"}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
-        self.assertTrue(wait_for(lambda: "release team src/a.rs --note session ended" in lines(self.log)), lines(self.log))
-        self.assertTrue(wait_for(lambda: "hook --no-join --checkpoint" in lines(self.log)))
-        self.assertNotIn("release team src/b.rs --note session ended", lines(self.log))
+        # `hook --event SessionEnd` is what frees the member's claims, marks it done and ends its credential
+        self.assertTrue(wait_for(lambda: "hook --no-join --checkpoint --event SessionEnd" in lines(self.log)), lines(self.log))
 
     def test_a_reload_or_resume_keeps_the_claims(self):
         self.drive({"start": {}, "shutdown": {"reason": "resume"}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
         time.sleep(1.5)
-        self.assertFalse([c for c in lines(self.log) if c.startswith("release ")])
+        self.assertFalse([c for c in lines(self.log) if "SessionEnd" in c])
 
     def test_the_handler_returns_at_once_even_when_klatch_is_slow(self):
         slow = os.path.join(self.tmp.name, "slow-klatch")
@@ -229,6 +229,32 @@ class Shutdown(UnitBase):
         # no process is left behind: the detached release ends once its (slow) klatch calls end
         gone = lambda: subprocess.run(["pgrep", "-f", slow], capture_output=True).returncode != 0
         self.assertTrue(wait_for(gone, 30), "the detached release is still running")
+
+
+@NEEDS_BIN
+class RealKlatch(UnitBase):
+    """The same shutdown against a real klatch binary and a temporary store (fakes cannot show what klatch really does)."""
+
+    def test_a_quit_frees_the_members_claims_and_marks_it_done(self):
+        home = os.path.join(self.tmp.name, "klatch-home")
+        keys = os.path.join(self.tmp.name, "keys")
+        os.makedirs(home)
+        os.makedirs(keys, mode=0o700)
+        env = {"PATH": os.environ["PATH"], "HOME": self.tmp.name, "KLATCH_HOME": home, "KLATCH_KEY_DIR": keys, "KLATCH_NAME": "w1"}
+
+        def klatch(*args, name="w1"):
+            return subprocess.run([KLATCH_BIN, *args], env=dict(env, KLATCH_NAME=name), capture_output=True, text=True,
+                                  stdin=subprocess.DEVNULL, timeout=60)
+
+        klatch("join", "team")
+        klatch("claim", "team", "src/a.rs")
+        self.assertIn("src/a.rs", klatch("claims", "team").stdout)
+        r = subprocess.run(["node", "--input-type=module", "-e", NODE_DRIVER, EXT, json.dumps({"shutdown": {"reason": "quit"}})],
+                           env=dict(env, KLATCH_BIN=KLATCH_BIN, KLATCH_ROOM="team", FAKE_KLATCH_LOG=self.log),
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(wait_for(lambda: "src/a.rs" not in klatch("claims", "team").stdout, 20), "the claim was not freed")
+        self.assertIn("done", klatch("who", "team", name="w2").stdout)
 
 
 class Live(H.HarnessCase):
@@ -263,8 +289,7 @@ class Live(H.HarnessCase):
 
     def check_claims_are_released_when_the_session_ends(self):
         self.check_session(self.run_with_extension())
-        self.assertTrue(wait_for(lambda: "release team src/a.rs --note session ended" in lines(self.calls)), lines(self.calls))
-        self.assertNotIn("release team src/b.rs --note session ended", lines(self.calls))
+        self.assertTrue(wait_for(lambda: "hook --no-join --checkpoint --event SessionEnd" in lines(self.calls)), lines(self.calls))
 
     def check_runs_with_klatch_down(self):
         r = self.run_with_extension(klatch_bin=os.path.join(self.tmp.name, "nowhere"))
