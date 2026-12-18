@@ -1,0 +1,1 @@
+- clients: the Pi and omp extension wrote its checkpoint after a compaction with a call that printed the unread mail into a discarded pipe and marked it shown, so the model never saw that mail; it now uses `klatch hook --event Stop --checkpoint`, and a test against a real binary keeps the mail for the next prompt (#3079, #3093).
