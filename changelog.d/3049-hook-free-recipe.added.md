@@ -1,0 +1,1 @@
+- INTEGRATION.md section 11: a hook-free recipe for any command-line agent harness (shared store, one name per worker, the commands a worker needs, what does not apply without hooks), with a test of four fake workers on a real binary: disjoint claims, refusal on overlap, release, and lease expiry after a worker dies (#3049).

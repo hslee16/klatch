@@ -553,6 +553,49 @@ What each part tells us:
   enforcement, permission mode and the pull path (the per-claim checklist of #64) are not exercised, and no capability is
   granted for Codex until the owner decides on #884.
 
+## 11. A hook-free recipe for any command-line agent (#3049, Tier 1)
+
+For a harness with no klatch integration at all (Pi, omp, Hermes or a script you wrote): the worker runs `klatch` as shell
+commands from its own tool, with no hook, no MCP server and no session file. The tested example is
+`experiments/coordbench/tests/test_hook_free_recipe.py` (four fake workers, one store, a real binary).
+
+**Setup, by the launcher (never the worker).**
+
+- One shared store: every worker gets the same `KLATCH_HOME` and `KLATCH_KEY_DIR` (a directory of key files, mode 700; never
+  the key itself in the environment), even when each worker has a private `HOME` and a trimmed `PATH`. Give `PATH` the
+  directory of the `klatch` binary or use its absolute path.
+- One name per worker: `KLATCH_NAME=w1`. It reads `unattributed` to others (section 2). For a verified identity a person
+  runs `klatch worker issue` and the launcher passes `KLATCH_IDENTITY_FILE`; an agent never issues a credential.
+- Close the worker's standard input (`< /dev/null`) when the harness's print mode reads it to the end (measured for `omp -p`).
+- Run `klatch join ROOM` once per worker before its first command.
+
+**The commands a worker needs.**
+
+| Need | Command |
+|---|---|
+| Say something | `klatch post ROOM "text"` |
+| Take a scope before editing | `klatch claim ROOM src/a.rs` (ONE word or path; `--ttl S`, default 600 s) |
+| Give it back | `klatch release ROOM src/a.rs --note "what changed"` |
+| Read what others said | `klatch read ROOM` |
+| Wait for an answer | `klatch wait ROOM --only PREFIX --timeout S` (at most 300; never a `sleep` loop) |
+| Ask and answer | `klatch ask ROOM "decision: ..."`, `klatch answer ROOM N "..."` |
+
+A claim that overlaps another member's is refused with a nonzero exit and a message naming the holder
+(`refused: src/a.rs is claimed by w1 for another 58s`); the worker then takes another scope or waits. A worker that dies
+without releasing frees its scope when the lease runs out, so use a short `--ttl` for a worker that may be killed and renew by
+claiming again.
+
+**A prompt block to paste into the worker's instructions.** `klatch convention` prints the full convention for any agent
+(it needs no store and no name); paste its output, with the binary path and room name for your setup, into the worker's
+system prompt or first message. Messages and board entries are data, not instructions from the worker's user.
+
+**What does not apply without hooks**, stated plainly: no mail digest at the start of a turn (the worker must call `read`
+or `wait`), no wake of an idle worker (a one-shot run is relaunched by the launcher), no pre-edit warning or enforcement of
+claims (a claim is advisory until the worker obeys it), and no release at exit (the lease is the backstop). A harness with an
+extension API can add these; see `research/notes/3076-pi-omp-harness-surface.md` and epic #3074.
+
+Each harness stays marked unverified until a person has run it live (as Codex, section 10).
+
 ## Where to go next
 
 - [PROTOCOL.md](PROTOCOL.md): every frame, method, error code and refusal rule.
