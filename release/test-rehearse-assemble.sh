@@ -67,7 +67,7 @@ fresh; notices "$(curver)"; printf '#!/usr/bin/env bash\necho shell-test-ran >> 
 printf '#!/usr/bin/env bash\necho recursion >> "$FAKE_LOG"\n' > "$t/release/test-rehearse-assemble.sh"; chmod +x "$t/release/test-rehearse-assemble.sh"
 before="$(snapshot)"
 if ct; then ok "--check-tests passes on a good tree"; else bad "--check-tests failed: $(cat "$work/err")"; fi
-if grep -q 'test -p klatch --test release_scope_docs' "$FAKE_LOG" && grep -q 'test -p klatch --lib negotiate' "$FAKE_LOG"; then ok "runs the doc pinning cargo tests"; else bad "cargo calls: $(cat "$FAKE_LOG")"; fi
+if grep -q 'test -p klatch --test source release_scope_docs::' "$FAKE_LOG" && grep -q 'test -p klatch --lib negotiate' "$FAKE_LOG"; then ok "runs the doc pinning cargo tests"; else bad "cargo calls: $(cat "$FAKE_LOG")"; fi
 if grep -q 'in .*klatch-rehearse-copy.*/proto)' "$FAKE_LOG"; then ok "cargo runs in the throwaway copy"; else bad "cwd: $(cat "$FAKE_LOG")"; fi
 if grep -q shell-test-ran "$FAKE_LOG" && ! grep -q recursion "$FAKE_LOG"; then ok "runs the release shell tests but not itself"; else bad "shell tests: $(cat "$FAKE_LOG")"; fi
 if [ "$(snapshot)" = "$before" ]; then ok "--check-tests leaves the tree unchanged"; else bad "tree changed"; fi

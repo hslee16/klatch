@@ -8,6 +8,9 @@ license.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
+# cargo links one binary per test target, so most files of tests/ are modules of the roots in tests/groups (#2945). With
+# this off a file runs only if a [[test]] below or a group root names it; release/check-test-modules.sh checks that.
+autotests = false
 
 # cargo-binstall: install the prebuilt release archive instead of compiling (the archives are built by release.yml).
 # The URL uses the crate version for both the tag and the file, which is right for a stable release (v0.1.0 and
@@ -26,6 +29,119 @@ path = "src/lib.rs"
 name = "klatch"
 path = "src/main.rs"
 required-features = ["cli"]
+
+[[test]]
+name = "admin"
+path = "tests/groups/admin.rs"
+
+[[test]]
+name = "doctor"
+path = "tests/groups/doctor.rs"
+
+[[test]]
+name = "setup"
+path = "tests/groups/setup.rs"
+
+[[test]]
+name = "sessions"
+path = "tests/groups/sessions.rs"
+
+[[test]]
+name = "identity"
+path = "tests/groups/identity.rs"
+
+[[test]]
+name = "rooms"
+path = "tests/groups/rooms.rs"
+
+[[test]]
+name = "wire"
+path = "tests/groups/wire.rs"
+
+[[test]]
+name = "source"
+path = "tests/groups/source.rs"
+
+# these keep a binary of their own, for the reason beside each
+[[test]]
+name = "member_facade" # sets this process's environment
+path = "tests/member_facade.rs"
+
+[[test]]
+name = "ps_fixed_path" # sets this process's PATH
+path = "tests/ps_fixed_path.rs"
+
+[[test]]
+name = "ssh_forced_command" # sets this process's environment
+path = "tests/ssh_forced_command.rs"
+
+[[test]]
+name = "ssh_session_recheck" # sets this process's environment
+path = "tests/ssh_session_recheck.rs"
+
+[[test]]
+name = "linux_keyring" # Linux only, run alone in proto/linux-keys
+path = "tests/linux_keyring.rs"
+
+[[test]]
+name = "linux_locked" # Linux only, run alone in proto/linux-keys
+path = "tests/linux_locked.rs"
+
+[[test]]
+name = "linux_headless" # Linux only, run alone in proto/linux-keys
+path = "tests/linux_headless.rs"
+
+[[test]]
+name = "encrypted" # run alone in proto/linux-keys
+path = "tests/encrypted.rs"
+
+[[test]]
+name = "liveness_real" # ignored, run by hand
+path = "tests/liveness_real.rs"
+
+[[test]]
+name = "properties" # run alone with more cases
+path = "tests/properties.rs"
+
+[[test]]
+name = "models" # run alone with more cases
+path = "tests/models.rs"
+
+[[test]]
+name = "crypto" # run alone with more cases
+path = "tests/crypto.rs"
+
+[[test]]
+name = "harness_peer_identity" # it opens a socket, and tests/telemetry_guard refuses a module include of such a file
+path = "tests/harness_peer_identity.rs"
+
+[[test]]
+name = "no_telemetry" # tests/telemetry_guard names its modules from the crate root
+path = "tests/no_telemetry.rs"
+
+[[test]]
+name = "no_plaintext" # release/test-clock.list
+path = "tests/no_plaintext.rs"
+
+[[test]]
+name = "worker" # release/test-clock.list
+path = "tests/worker.rs"
+
+[[test]]
+name = "golden_admin_audit" # release/test-clock.list
+path = "tests/golden_admin_audit.rs"
+
+[[test]]
+name = "clock" # release/test-clock.list
+path = "tests/clock.rs"
+
+[[test]]
+name = "doctor_credential_expiry" # release/test-clock.list
+path = "tests/doctor_credential_expiry.rs"
+
+[[test]]
+name = "credential_end" # release/test-clock.list
+path = "tests/credential_end.rs"
 
 [features]
 default = ["cli"]

@@ -2,6 +2,10 @@
 //! with a path attribute (the binary, every integration test, the bench) do not each run them again.
 
 use super::test_dir::*;
+/// A second compiled copy, as a grouped test binary holds one per module that declares it (#2945).
+#[allow(dead_code, clippy::duplicate_mod)]
+#[path = "test_dir.rs"]
+mod second_copy;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -43,6 +47,21 @@ fn two_directories_with_one_tag_are_different() {
     assert_ne!(&*a, &*b);
     drop(a);
     assert!(b.exists(), "dropping one removed the other");
+}
+
+#[test]
+fn a_second_copy_of_this_module_does_not_take_a_directory_another_holds() {
+    let first = TestDir::new("two-copies");
+    // the second copy numbers from 0 whatever the first has used: hold the name it would take first
+    let held = first.with_file_name(format!("klatch-store-two-copies-{}-0", std::process::id()));
+    std::fs::create_dir_all(&held).unwrap();
+    std::fs::write(held.join("marker"), "").unwrap();
+    let second = second_copy::TestDir::new("two-copies");
+    let survived = held.join("marker").exists();
+    let taken = *second == *held;
+    drop(second);
+    let _ = std::fs::remove_dir_all(&held);
+    assert!(survived && !taken, "the held directory was taken: {held:?}");
 }
 
 #[test]

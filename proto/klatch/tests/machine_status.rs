@@ -264,7 +264,7 @@ fn median_ms(n: usize, mut one: impl FnMut()) -> u128 {
 }
 
 /// The cost of the hook (#2766): the Stop and PostToolUse hooks with the flag against without it, in a throwaway store.
-/// The numbers print (`cargo test --test machine_status hook_latency -- --nocapture`); the bound is loose on purpose,
+/// The numbers print (`cargo test --test setup hook_latency -- --nocapture`); the bound is loose on purpose,
 /// so a slow machine does not fail it, while a hook that starts to take seconds does.
 #[test]
 fn hook_latency_with_the_machine_status_flag_stays_small() {

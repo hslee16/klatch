@@ -45,12 +45,7 @@ impl TestDir {
         cap: u64,
         on_exceed: impl Fn(&Path) + Send + 'static,
     ) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("klatch-store-{tag}-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = claim_dir(tag);
         let (stop, stopped) = mpsc::channel::<()>();
         let watched = dir.clone();
         let guard = std::thread::spawn(move || {
@@ -76,6 +71,22 @@ impl TestDir {
     pub(crate) fn keep(&mut self) -> PathBuf {
         self.keep = true;
         self.dir.clone()
+    }
+}
+
+/// Make the next free `klatch-store-{tag}-{pid}-{n}` and return it. One test binary can hold several compiled copies of
+/// this module (#2945), each counting from 0, so a name that exists is passed over, never removed.
+fn claim_dir(tag: &str) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("klatch-store-{tag}-{}-{n}", std::process::id()));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return dir,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => panic!("cannot make a test directory {dir:?}: {e}"),
+        }
     }
 }
 
