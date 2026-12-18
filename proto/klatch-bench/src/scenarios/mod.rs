@@ -42,8 +42,10 @@ mod reviewer;
 mod roles_path;
 mod room_capability;
 mod scale;
+mod scale_closed_asks;
 mod scale_members;
 mod scale_sustained;
+mod scale_window;
 mod sessions;
 mod ssh_key;
 
@@ -109,6 +111,7 @@ pub fn all() -> Vec<Scenario> {
         sessions::all(),
         faults::all(),
         scale::all(),
+        scale_closed_asks::all(),
         scale_members::all(),
         scale_sustained::all(),
         factory::all(),
