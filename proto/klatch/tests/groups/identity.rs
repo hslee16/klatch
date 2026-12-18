@@ -1,0 +1,38 @@
+//! Callers, names, seats and scopes (the gate runs this group with a bogus inherited bundle) (#2945): one test binary, each file of `tests/` named here is a module of it.
+//! A file declares `mod common;` for itself, so the helpers are compiled once per module that uses them.
+#![allow(clippy::duplicate_mod)]
+
+#[path = "../anchor.rs"]
+mod anchor;
+#[path = "../board.rs"]
+mod board;
+#[path = "../caller.rs"]
+mod caller;
+#[path = "../claim_target.rs"]
+mod claim_target;
+#[path = "../clarify.rs"]
+mod clarify;
+#[path = "../could_answer.rs"]
+mod could_answer;
+#[path = "../identity_hints.rs"]
+mod identity_hints;
+#[path = "../invite.rs"]
+mod invite;
+#[path = "../lobby.rs"]
+mod lobby;
+#[path = "../member_kind.rs"]
+mod member_kind;
+#[path = "../scope_mismatch.rs"]
+mod scope_mismatch;
+#[path = "../scopes.rs"]
+mod scopes;
+#[path = "../seat_display.rs"]
+mod seat_display;
+#[path = "../seat_dynamic.rs"]
+mod seat_dynamic;
+#[path = "../seat_model.rs"]
+mod seat_model;
+#[path = "../typed_name_shadow.rs"]
+mod typed_name_shadow;
+#[path = "../worker_declared_harness.rs"]
+mod worker_declared_harness;

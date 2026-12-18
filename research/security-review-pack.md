@@ -481,13 +481,13 @@ All commands are from `proto/` unless noted (taken from `CONTRIBUTING.md`; the d
 cargo build --workspace
 cargo test -p klatch --test crypto                      # sealed values, recovery codes, pinned vectors
 cargo test -p klatch --test encrypted
-cargo test -p klatch --test protocol_fuzz
+cargo test -p klatch --test wire protocol_fuzz::
 cargo test -p klatch --test no_plaintext
 cargo test -p klatch --lib encryption                    # the store tests named above run in the library
-cargo test -p klatch --test seat_model                  # seats: takeover and the epoch fence (#2771)
-cargo test -p klatch --test question                    # questions and promotion (#2767)
-cargo test -p klatch --test admin_restore_no_store      # restore and recover on an empty machine (#2367)
-cargo test -p klatch --test security_md_crypto_inventory # SECURITY.md crypto table against Cargo.lock (#2832)
+cargo test -p klatch --test identity seat_model::       # seats: takeover and the epoch fence (#2771)
+cargo test -p klatch --test rooms question::            # questions and promotion (#2767)
+cargo test -p klatch --test admin admin_restore_no_store::  # restore and recover on an empty machine (#2367)
+cargo test -p klatch --test source security_md_crypto_inventory::  # SECURITY.md crypto table against Cargo.lock (#2832)
 cargo test -p klatch --lib delivery_retry               # the retry ladder (#2769)
 cargo test -p klatch-server --test tls tls_listener::
 cargo test -p klatch-server --test tls session_reissue::      # sessions after revoke and reissue (#2344)

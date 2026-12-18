@@ -136,7 +136,7 @@ event from Apalache and some long random ones from `quint run`) and executes eve
 `SqliteStore::open_in_memory`: a claim, release, read (renewal), post, `parked:` post, or a liveness probe made up by
 the test. After each step the outcome (taken, refused by whom, told to yield, over the cap) and the live claims with owner,
 scope and expiry must equal the model's. The few committed traces replay in an ordinary `cargo test` in well under a
-second; `KLATCH_MODEL_TRACES=dir cargo test -p klatch --test model_replay` replays traces you just made.
+second; `KLATCH_MODEL_TRACES=dir cargo test -p klatch --test rooms model_replay::` replays traces you just made.
 
 ## Before you open a pull request: the local gate
 

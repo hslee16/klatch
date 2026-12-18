@@ -89,7 +89,7 @@ if [ "$check_tests" -eq 1 ]; then
   fi
   step "notices carry the workspace version" notices_version
   # shellcheck disable=SC2016
-  step "cargo test release_scope_docs" bash -c 'cd "$1/proto" && "$2" test -p klatch --test release_scope_docs' _ "$copy" "$cargo_bin"
+  step "cargo test release_scope_docs" bash -c 'cd "$1/proto" && "$2" test -p klatch --test source release_scope_docs::' _ "$copy" "$cargo_bin"
   # shellcheck disable=SC2016
   step "cargo test negotiate" bash -c 'cd "$1/proto" && "$2" test -p klatch --lib negotiate' _ "$copy" "$cargo_bin"
   step "release shell tests" shell_tests
