@@ -238,7 +238,14 @@ pub(super) fn asks(ctx: &Ctx, room: &str) -> Result<()> {
 
 pub(super) fn claims(ctx: &Ctx, room: &str, json: bool) -> Result<()> {
     for c in ctx.t.claims(room)? {
-        println!("{}", if json { c.json_row(ctx.now) } else { c.row(ctx.now) });
+        println!(
+            "{}",
+            if json {
+                c.json_row(ctx.now)
+            } else {
+                c.row(ctx.now)
+            }
+        );
     }
     Ok(())
 }

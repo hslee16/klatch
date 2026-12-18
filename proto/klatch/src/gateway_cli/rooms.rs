@@ -24,19 +24,29 @@ pub(super) fn run(client: &mut Client, call: &Call, now: i64, out: &mut dyn Writ
             write!(out, "{}", client.board(room)?)?;
             Ok(())
         })?,
-        Call::Claims { room, json } => for_rooms(client, room.as_deref(), out, |client, room, out| {
-            for c in client.claims(room)? {
-                let claim = Claim {
-                    path: c.path,
-                    owner: c.owner,
-                    reason: c.reason,
-                    expires: c.expires,
-                    scope: c.scope.unwrap_or_default(),
-                };
-                writeln!(out, "{}", if *json { claim.json_row(now) } else { claim.row(now) })?;
-            }
-            Ok(())
-        })?,
+        Call::Claims { room, json } => {
+            for_rooms(client, room.as_deref(), out, |client, room, out| {
+                for c in client.claims(room)? {
+                    let claim = Claim {
+                        path: c.path,
+                        owner: c.owner,
+                        reason: c.reason,
+                        expires: c.expires,
+                        scope: c.scope.unwrap_or_default(),
+                    };
+                    writeln!(
+                        out,
+                        "{}",
+                        if *json {
+                            claim.json_row(now)
+                        } else {
+                            claim.row(now)
+                        }
+                    )?;
+                }
+                Ok(())
+            })?
+        }
         _ => bail!("not a room command"),
     }
     Ok(())

@@ -15,18 +15,28 @@ fn claims_json_is_one_object_per_claim_with_the_fields_of_the_text_row() {
     let h = Home::new();
     h.ok("a", &["join", "lobby"]);
     h.ok("b", &["join", "lobby"]);
-    h.ok("a", &["claim", "lobby", "src/a.rs", "--reason", "parser fix"]);
+    h.ok(
+        "a",
+        &["claim", "lobby", "src/a.rs", "--reason", "parser fix"],
+    );
     h.ok("b", &["claim", "lobby", "ticket:602"]);
     let objects = lines_of(&h.ok("a", &["claims", "lobby", "--json"]));
     assert_eq!(objects.len(), 2, "{objects:?}");
-    let a = objects.iter().find(|o| o["path"] == "src/a.rs").expect("a claim on src/a.rs");
+    let a = objects
+        .iter()
+        .find(|o| o["path"] == "src/a.rs")
+        .expect("a claim on src/a.rs");
     assert_eq!(a["owner"], "a");
     assert_eq!(a["reason"], "parser fix");
     assert!(a["expires"].as_i64().unwrap() > 0, "{a}");
     let left = a["seconds_left"].as_i64().unwrap();
     assert!((1..=600).contains(&left), "{a}");
     assert!(a["scope"].is_string(), "{a}");
-    assert!(objects.iter().any(|o| o["path"] == "ticket:602" && o["owner"] == "b"));
+    assert!(
+        objects
+            .iter()
+            .any(|o| o["path"] == "ticket:602" && o["owner"] == "b")
+    );
 }
 
 #[test]
@@ -40,7 +50,10 @@ fn claims_json_for_no_claims_prints_nothing_and_succeeds() {
 fn the_text_form_of_claims_is_unchanged() {
     let h = Home::new();
     h.ok("a", &["join", "lobby"]);
-    h.ok("a", &["claim", "lobby", "src/a.rs", "--reason", "parser fix"]);
+    h.ok(
+        "a",
+        &["claim", "lobby", "src/a.rs", "--reason", "parser fix"],
+    );
     let text = h.ok("a", &["claims", "lobby"]);
     let row: Vec<&str> = text.trim_end().split('\t').collect();
     assert_eq!(row[0], "src/a.rs");
@@ -56,7 +69,16 @@ fn quotes_survive_and_text_is_escaped_as_in_the_text_row() {
     // can never pass for markup), and the JSON around them stays valid whatever the text holds
     let h = Home::new();
     h.ok("a", &["join", "lobby"]);
-    h.ok("a", &["claim", "lobby", "dir/a\"b\\c.rs", "--reason", "say \"hi\" \\ there"]);
+    h.ok(
+        "a",
+        &[
+            "claim",
+            "lobby",
+            "dir/a\"b\\c.rs",
+            "--reason",
+            "say \"hi\" \\ there",
+        ],
+    );
     let objects = lines_of(&h.ok("a", &["claims", "lobby", "--json"]));
     assert_eq!(objects.len(), 1);
     assert_eq!(objects[0]["path"], "dir/a\"b\\u{5c}c.rs");
