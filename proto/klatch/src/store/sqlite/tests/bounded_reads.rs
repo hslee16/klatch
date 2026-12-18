@@ -262,7 +262,7 @@ fn a_store_without_the_delivery_indexes_gets_them_at_the_next_open_and_keeps_its
         let one = |sql: &str| s.conn.query_row(sql, [], |r| r.get(0)).unwrap();
         (
             one(
-                "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('messages_tracked_ts','delivery_attempts_ts')",
+                "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('messages_tracked_reply_ts','delivery_attempts_ts')",
             ),
             one("PRAGMA user_version"),
         )
@@ -271,13 +271,44 @@ fn a_store_without_the_delivery_indexes_gets_them_at_the_next_open_and_keeps_its
         let s = SqliteStore::open(&path, &key).unwrap();
         s.conn
             .execute_batch(
-                "DROP INDEX IF EXISTS messages_tracked_ts; DROP INDEX IF EXISTS delivery_attempts_ts",
+                "DROP INDEX IF EXISTS messages_tracked_reply_ts; DROP INDEX IF EXISTS delivery_attempts_ts",
             )
             .unwrap();
         indexes(&s).1
     };
     let s = SqliteStore::open(&path, &key).unwrap();
     assert_eq!(indexes(&s), (2, version));
+}
+
+/// A store an older klatch made has the index of the narrower filter under the old name: it is left for that klatch, and
+/// the new one is made beside it.
+#[test]
+fn a_store_with_the_older_tracked_index_gets_the_wider_one_beside_it() {
+    let d = crate::store::test_dir::TestDir::new("delivery-index-older");
+    let path = d.join("k.db");
+    let key = Key::from_bytes([7; 32]);
+    SqliteStore::open(&path, &key)
+        .unwrap()
+        .conn
+        .execute_batch(
+            "DROP INDEX messages_tracked_reply_ts;
+             CREATE INDEX messages_tracked_ts ON messages(ts, seq) WHERE (room LIKE 'dm.%' ESCAPE '\\' OR substr(body,1,9)='question:' OR instr(body,'@')>0)",
+        )
+        .unwrap();
+    let s = SqliteStore::open(&path, &key).unwrap();
+    let n: i64 = s
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('messages_tracked_ts','messages_tracked_reply_ts')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 2);
+    talk(&s, 2);
+    let (found, n) = steps(&s, || s.tracking_candidates(1, 9000, 200).unwrap());
+    assert_eq!(found.len(), 1);
+    assert!(n < 200, "{n} steps");
 }
 
 /// A store that already has working rooms when it first gets the exit table marks each of their members to be looked

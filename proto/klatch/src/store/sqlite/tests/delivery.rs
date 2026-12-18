@@ -129,6 +129,35 @@ fn the_candidates_are_dms_questions_and_mentions_in_the_window_and_not_chatter()
 }
 
 #[test]
+fn a_reply_word_is_a_candidate_without_an_at_sign_and_a_line_that_only_looks_like_one_is_not() {
+    let s = store();
+    s.join("lobby", "a", 1).unwrap();
+    let post = |body: &str| {
+        let m = NewMessage::new(("lobby", "a"), Attribution::Verified, "internal", body);
+        s.post_as(&m, 10).unwrap();
+    };
+    let replies: Vec<String> = crate::domain::delivery::SETTLING_PREFIXES
+        .iter()
+        .map(|p| format!("{p}7: x"))
+        .collect();
+    replies.iter().for_each(|b| post(b));
+    for body in [
+        "answer to the thread",
+        "closed the laptop",
+        "failed again",
+        "see answer to #7:",
+    ] {
+        post(body);
+    }
+    let got = s.tracking_candidates(5, 100, 50).unwrap();
+    let mut bodies: Vec<String> = got.into_iter().map(|(_, m)| m.body).collect();
+    bodies.sort();
+    let mut want = replies.clone();
+    want.sort();
+    assert_eq!(bodies, want);
+}
+
+#[test]
 fn the_wait_cursor_is_kept_apart_from_the_wake_cursor_and_a_rewind_only_goes_back() {
     let s = store();
     s.join("r", "b", 1).unwrap();
