@@ -30,6 +30,13 @@ def selected(everything):
     return [m for m in modules() if everything or m not in SLOW]
 
 
+def default_jobs(env, cores):
+    """Modules run at once: a third of the cores (2 to 4) on a shared machine, 8 in CI or at full speed."""
+    if env.get("CI") or env.get("KLATCH_FULL_SPEED") == "1":
+        return 8
+    return max(2, min(4, cores // 3))
+
+
 def run_one(name):
     p = subprocess.Popen([sys.executable, "-I", "-m", "unittest", "discover", "-s", TESTS, "-p", name + ".py"],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -40,7 +47,7 @@ def run_one(name):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="run the coordbench tests")
     ap.add_argument("--all", action="store_true", help="every module, not only the fast subset")
-    ap.add_argument("--jobs", type=int, default=8)
+    ap.add_argument("--jobs", type=int, default=default_jobs(os.environ, os.cpu_count() or 4))
     a = ap.parse_args(argv)
     todo, running, failed, started = selected(a.all), [], [], time.time()
     total = len(todo)

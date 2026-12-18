@@ -273,6 +273,69 @@ fn an_answer_the_asker_closed_on_is_not_retried() {
     );
 }
 
+/// bob posts `first` in the lobby (message 1) and alice posts `reply` (message 2) with no `@`; returns who was woken
+/// for which message by the first rung.
+fn woken_by_a_plain_reply(first: &str, reply: &str) -> Vec<(String, String, i64)> {
+    let (g, t) = timed();
+    issue(&g, "bob", DeclaredHarness::ClaudeCode);
+    g.join(&alice(), "lobby").unwrap();
+    g.join(&bob(), "lobby").unwrap();
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    g.store
+        .policy_set("delivery:reply-since", Some("0"), T0)
+        .unwrap();
+    g.post(&bob(), "lobby", first).unwrap();
+    g.post(&alice(), "lobby", reply).unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 120, &calls);
+    calls.0.take()
+}
+
+#[test]
+fn a_plain_reply_about_the_recipients_own_ask_or_question_is_retried() {
+    for (first, reply) in [
+        ("seeking: review it", "answer to #1: done"),
+        ("seeking: review it", "need-info #1: which one"),
+        ("seeking: review it", "declined #1 busy: later"),
+        ("seeking: review it", "closed #1"),
+        ("question: which port?", "answer to #1: 7878"),
+    ] {
+        assert_eq!(
+            woken_by_a_plain_reply(first, reply),
+            vec![("lobby".to_string(), "bob".to_string(), 2)],
+            "{reply}"
+        );
+    }
+}
+
+#[test]
+fn a_reply_word_on_a_line_that_is_not_an_ask_or_not_the_recipients_wakes_nobody() {
+    for (first, reply) in [
+        ("just talk", "answer to #1: done"),
+        ("seeking: review it", "answer to #9: not yours"),
+        ("seeking: review it", "answer to the question, done"),
+    ] {
+        assert!(woken_by_a_plain_reply(first, reply).is_empty(), "{reply}");
+    }
+}
+
+#[test]
+fn a_plain_reply_posted_before_the_first_run_that_tracks_replies_is_left_alone() {
+    let (g, t) = timed();
+    issue(&g, "bob", DeclaredHarness::ClaudeCode);
+    g.join(&alice(), "lobby").unwrap();
+    g.join(&bob(), "lobby").unwrap();
+    // a store an older klatch has tracked for a while: it has the first key and not the second
+    g.store.policy_set("delivery:since", Some("0"), T0).unwrap();
+    g.post(&bob(), "lobby", "seeking: review it").unwrap();
+    g.post(&alice(), "lobby", "answer to #1: done").unwrap();
+    let calls = Calls::default();
+    run_at(&g, &t, 900, &calls);
+    run_at(&g, &t, 1_000, &calls);
+    assert!(calls.0.borrow().is_empty(), "{:?}", calls.0.borrow());
+    assert!(g.store.attempts_of("lobby", 2, "bob").unwrap().is_empty());
+}
+
 #[test]
 fn old_mail_from_before_the_first_run_is_not_tracked() {
     let (g, t) = dm_to(DeclaredHarness::ClaudeCode);
