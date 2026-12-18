@@ -403,3 +403,31 @@ before the tests.
 Done with the config applied: store-crypto, custody, keys, archive. Partial: gateway-policy (126 of 284). Not started: the rest of
 gateway-policy, gateway-claims (277), store-claims (331), domain-security (769). Totals are `proto/scripts/mutants --list` at fc92bfe2.
 
+
+# Seventh run, more of gateway-policy (#2293)
+
+Run by hand on 2026-12-17 (PST) at main commit 4fc94cb5, cargo-mutants 27.1.0, macOS, with `--test-tool nextest`,
+`--shard k/8 --sharding slice` over `gateway/{policy,scrub,tripwire,checks}.rs` (148 mutants), through
+`proto/scripts/build-slot`, library tests only (`--cargo-test-arg=--lib`). Shards 0, 1 and 2 ran; the run was then
+stopped to reduce load on the machine. The real Keychain was not touched. **This measures the tests, not the code.**
+
+The config is applied: `--list` gives 437 mutants for `keys` with `--config .cargo/mutants.toml` and 441 without it
+(`exclude_re`). For gateway-policy, domain-security, gateway-claims and store-claims the listed counts are the same
+with and without it (284, 769, 277, 331), because their file globs name no excluded file; for them the config changes
+only the timeout limits.
+
+| Run | Total | Caught | Missed | Timeout | Unviable |
+|---|---|---|---|---|---|
+| shards 0 to 2 of 8 | 57 | 55 | 0 | 0 | 2 |
+
+That is all 50 mutants of `gateway/policy.rs` and 7 of the 16 of `gateway/scrub.rs`. No survivors.
+
+## Where the re-run stands (#2293), after the seventh run
+
+- Done with the config applied: store-crypto, custody, keys, archive.
+- gateway-policy: 183 of 284 (161 caught, 14 unviable, 8 missed by the library tests, which are the `crossing.rs`
+  survivors of the sixth run and have tests now). This adds runs from two commits (fc92bfe2 and 4fc94cb5).
+- Not run in gateway-policy (101): 10 of `gateway/crossing.rs`, 9 of `gateway/scrub.rs`, `gateway/tripwire.rs` (39),
+  `gateway/checks.rs` (43). `crossing.rs` changed between the two commits, and which 10 were left out was not kept, so
+  run the whole file again.
+- Not started: gateway-claims (277), store-claims (331), domain-security (769).
