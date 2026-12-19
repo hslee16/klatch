@@ -226,7 +226,8 @@ if grep -Eq '^[0-9]+(\.[0-9]+)?$' <<< "$got"; then ok "the real load average sou
 # CI runs cargo directly, never the gate or this helper
 # The one exception is the nightly gate on main (#2747): a scheduled run, never a pull request trigger, at full speed. Any other
 # workflow that names the helper or the gate still fails here.
-others="$(grep -rEl 'lowload|scripts/gate' "$here/../../.github/workflows" | grep -v '/nightly-gate\.yml$' || true)"
+# gate-scope (#3113) is the question "does this change touch Rust?", not the gate: CI may run it to choose its jobs
+others="$(grep -rEl 'lowload|scripts/gate($|[^-])' "$here/../../.github/workflows" | grep -v '/nightly-gate\.yml$' || true)"
 if [ -z "$others" ]; then ok "no CI workflow but the nightly gate uses the helper or the gate, so CI is unchanged"; else bad "a workflow other than nightly-gate.yml references lowload or the gate"; fi
 if ! grep -Eq '^[[:space:]]*pull_request' "$here/../../.github/workflows/nightly-gate.yml"; then ok "the nightly gate does not run on pull requests"; else bad "nightly-gate.yml has a pull_request trigger"; fi
 
