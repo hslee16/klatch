@@ -25,6 +25,10 @@ pub(crate) enum WaitCmd {
         /// Return the messages without marking them read
         #[arg(long)]
         peek: bool,
+        /// One JSON object per message (the fields of `read --json`, plus `room`), or a last `{"timeout":S,"rooms":"..."}`
+        /// object when nothing came; no notes (#3097)
+        #[arg(long)]
+        json: bool,
     },
     /// Watch for unread messages and, when one arrives, exit 2 with a one-line pointer (no content): the command
     /// of an `asyncRewake` hook. Quiet at its timeout. Moves no read cursor; refreshes presence.
