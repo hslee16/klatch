@@ -335,11 +335,15 @@ class LauncherStateTests(unittest.TestCase):
 
     def test_ensure_reports_other_failures_from_serve_out(self):
         env = {"PATH": self.bin + ":/usr/bin:/bin", "HOME": self.t, "TMPDIR": self.t}
+        t0 = time.monotonic()
         r = subprocess.run([LAUNCHER, "ensure", "--out-dir", self.state, "--port", str(self.port), "--klatch-bin", "/bin/true"],
                            env=env, capture_output=True, text=True, timeout=60)
+        took = time.monotonic() - t0
         self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
         self.assertIn("did not start", r.stdout)
         self.assertIn("serve.out", r.stdout)
+        # a receiver that ended is noticed at once, not after the ten second wait for its port (#3124)
+        self.assertLess(took, 6, "ensure waited %.1f s for a receiver that had already ended" % took)
 
     def test_ensure_ok_when_forwarder_present(self):
         self.set_ps([self.FORWARDER % self.port])

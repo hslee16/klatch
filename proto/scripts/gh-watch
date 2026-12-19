@@ -543,7 +543,8 @@ cmd_ensure() {
     local child=$!
     disown 2>/dev/null
     local i=0
-    while [ "$i" -lt 100 ] && ! receiver_up; do i=$((i + 1)); sleep 0.1; done
+    # a receiver that has already ended will never bind its port: stop waiting then (#3124)
+    while [ "$i" -lt 100 ] && ! receiver_up && kill -0 "$child" 2>/dev/null; do i=$((i + 1)); sleep 0.1; done
     # The receiver binds its port BEFORE it claims watch:gh, so "up" can be momentary: a refused receiver exits 2 a moment
     # later. With a claim to take, wait for its verdict (a claim line in the log) or for the process to end (#1601).
     case " ${rest[*]-} " in *" --klatch-bin "*) i=0

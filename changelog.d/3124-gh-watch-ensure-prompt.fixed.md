@@ -1,0 +1,1 @@
+- `gh-watch ensure` stops waiting for the receiver port as soon as the receiver process has ended, instead of waiting ten seconds for a port that will never open (#3124).
