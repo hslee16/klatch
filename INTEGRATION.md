@@ -609,7 +609,10 @@ that are easy to get wrong:
   its directory), `tool_name` and `tool_input` with a file path (the tool class and the edited path, for the checkpoint, passive
   claims and the pre-edit warning), and background task counts (for `Stop`). A call that comes from inside a subagent
   is ignored. Without `--event` the output is plain text; with it, one JSON object (`hookSpecificOutput.additionalContext`) in
-  the shape Claude Code reads.
+  the shape Claude Code reads. `--format context` (#3116) prints one JSON object with only a `context` key (and nothing
+  when there is no mail), the shape Hermes reads from a `pre_llm_call` shell hook; it wins over the shape `--event` gives. A
+  Hermes hook command is `klatch hook --no-join --format context`, allowlisted by Hermes itself (`hermes hooks doctor`).
+  Without it Hermes ignores the output, so the mail is marked shown and never seen.
 - **The member is the process's** (`KLATCH_NAME`, `--as-member`, a key bundle), as for every command. Add `--no-join` unless
   the harness should join the default lobby.
 - **Nothing beyond the digest happens unless a flag asks for it**; the flags are the consents `klatch init` records for Claude

@@ -176,8 +176,9 @@ pub use dm::{
 pub use error::{Error, NEXT_STEP, Result};
 pub use evidence::EvidenceLevel;
 pub use hook::{
-    RoomDigest, cut_lines_to_fit, hook_context_json, hook_output_json, outside_view_line,
-    printed_len, refused_lines_within, render_hook, render_hook_at, render_hook_within,
+    RoomDigest, bare_context_json, cut_lines_to_fit, hook_context_json, hook_output_json,
+    outside_view_line, printed_len, refused_lines_within, render_hook, render_hook_at,
+    render_hook_within,
 };
 pub use hosted_judge::{HostedConfig, HostedJudge, HostedTransport, label_below_ceiling};
 pub use judge::{Judge, NullJudge, ReviewItem, Verdict};

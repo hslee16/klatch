@@ -22,6 +22,7 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
         } => mediator(ctx, &room, (once, interval))?,
         AgentsCmd::Hook {
             event,
+            format,
             board,
             no_join,
             checkpoint,
@@ -34,6 +35,7 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
             ctx,
             &HookArgs {
                 event,
+                bare_context: format.as_deref() == Some("context"),
                 board,
                 no_join,
                 checkpoint,
@@ -136,6 +138,8 @@ pub(super) fn my_refusals(ctx: &Ctx, limit: usize) -> Result<()> {
 /// What a hook was started with.
 pub(super) struct HookArgs {
     pub(super) event: Option<String>,
+    /// `--format context` (#3116): print the digest as `{"context": text}` and nothing else.
+    pub(super) bare_context: bool,
     pub(super) board: Option<String>,
     pub(super) no_join: bool,
     /// The machine checkpoint consent (#1408): the hook command carries `--checkpoint`.
@@ -291,6 +295,10 @@ fn print_hook(ctx: &Ctx, args: &HookArgs, text: &str, notice: Option<&str>) {
     let _ = ctx
         .t
         .record_hook_run(args.event.as_deref().unwrap_or("hook"), text.len());
+    if args.bare_context {
+        print!("{}", klatch::domain::bare_context_json(text));
+        return;
+    }
     match &args.event {
         Some(e) => print!("{}", hook_output_json(e, text, notice)),
         None => print!("{text}"),

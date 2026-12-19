@@ -13,6 +13,7 @@ use std::path::Path;
 pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
     if let Cmd::Agents(AgentsCmd::Hook {
         event,
+        format,
         board,
         no_join,
         checkpoint,
@@ -25,6 +26,7 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
     {
         let args = HookArgs {
             event,
+            bare_context: format.as_deref() == Some("context"),
             board,
             no_join,
             checkpoint,
