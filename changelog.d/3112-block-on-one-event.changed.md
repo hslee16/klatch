@@ -1,0 +1,1 @@
+- The PR rules of agents (`proto/scripts/AGENT-PR-RULES.md`, the `team` brief, CLAUDE.md) now say to wait for a pull request on one event, `gh event listen ... check_suite.status.changed.v1 --timeout S` (a Monitor on it in Claude Code), and read the state once afterwards, not to poll `pr-ledger` in a loop; a harness with neither keeps the read at most every 3 minutes (#3112).

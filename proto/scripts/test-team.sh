@@ -216,7 +216,7 @@ if [ -z "$lc_missing" ]; then ok "the brief tells members to post pr: #N <title>
 # shellcheck disable=SC2016
 if grep -qF 'post `pr: #PR <title>`' "$here/AGENT-PR-RULES.md" && grep -qF 'pr:PR --shared' "$here/AGENT-PR-RULES.md" && grep -qF 'merged: #PR' "$here/AGENT-PR-RULES.md"; then ok "AGENT-PR-RULES.md carries the same PR lifecycle words"; else bad "AGENT-PR-RULES.md lacks the PR lifecycle words"; fi
 # shellcheck disable=SC2016
-for want in 'at most once every 3 minutes' '--budget-floor' '--timeout 180'; do
+for want in 'at most once every 3 minutes' '--budget-floor' '--timeout 180' 'gh event listen' 'check_suite.status.changed' 'on one event, never in a loop'; do
   grep -qF -- "$want" <<< "$args" || pr_missing="$pr_missing [$want]"
   grep -qF -- "$want" "$here/AGENT-PR-RULES.md" || pr_missing="$pr_missing [rules: $want]"
 done
