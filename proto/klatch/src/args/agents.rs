@@ -65,6 +65,11 @@ pub(crate) enum AgentsCmd {
         /// stdout does not reach the model). Without it, plain text.
         #[arg(long)]
         event: Option<String>,
+        /// The shape of the digest on standard output (#3116). `context` prints one JSON object with only a `context`
+        /// key (what Hermes reads from a `pre_llm_call` hook), and nothing when there is no mail; it wins over the shape
+        /// `--event` gives. `claude` and `plain` name what `--event` and no `--event` already print.
+        #[arg(long, value_parser = ["claude", "plain", "context"])]
+        format: Option<String>,
         /// At session start also print this room's board (open asks, offers, members) without joining it.
         /// Consent lives here: only a hook command that carries this flag reads a room before joining it.
         #[arg(long)]

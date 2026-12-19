@@ -68,6 +68,15 @@ pub fn hook_context_json(event: &str, text: &str) -> String {
     hook_output_json(event, text, None)
 }
 
+/// The JSON a harness that reads only a `context` key takes from a hook (Hermes `pre_llm_call`, #3116): one object with that
+/// one key. Empty text prints nothing.
+pub fn bare_context_json(text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    format!("{{\"context\":\"{}\"}}\n", Escaped(text))
+}
+
 /// `hook_context_json` with a notice for the human: Claude Code shows `systemMessage` to the user, while
 /// `additionalContext` goes to the model. Either may be empty; both empty prints nothing.
 pub fn hook_output_json(event: &str, text: &str, notice: Option<&str>) -> String {
