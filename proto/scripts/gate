@@ -25,7 +25,8 @@
 #
 # The Hegel seed is taken from the commit you are on, so a failure repeats exactly and each commit tries different
 # cases. Set HEGEL_SEED yourself to use another. `proto/scripts/install-git-hook` makes a pre-push hook that runs this
-# (opt in; never installed by default). Set GATE_LOG=<file> to append the full output of each release and shell check (#1081).
+# (opt in; never installed by default). Set GATE_LOG=<file> to append the full output of each release and shell check (#1081). Set GATE_TIMES=<file> to append one line
+# per step (number, name, ok|skipped|FAILED, seconds, short commit, load average), skipped steps included (#3105).
 # A release or shell check that runs longer than GATE_CHECK_TIMEOUT_SECS (default 600) is killed and fails the gate, naming it (#2169).
 #
 # Keeping the machine usable (#2629): several gates at once have pushed the load average past 100 on 12 cores. The gate runs at
@@ -160,6 +161,13 @@ replay_hint() {
   echo "A failing property also prints its shrunk input and a line #[hegel::reproduce_failure(\"...\")]: add it under"
   echo "#[hegel::test] to replay that one failure from the blob alone (CONTRIBUTING.md, \"Property tests\")."
 }
+# record_time <name> <ok|skipped|FAILED> <seconds>: with GATE_TIMES=<file> set, append one tab separated line per step: number, name,
+# status, seconds, short commit, one minute load average (#3105). Off when unset; a write that fails never fails the gate.
+record_time() {
+  [ -n "${GATE_TIMES:-}" ] || return 0
+  printf '%d\t%s\t%s\t%s\t%s\t%s\n' "$n" "$1" "$2" "$3" "$(git -C "$root" rev-parse --short HEAD 2> /dev/null || echo unknown)" \
+    "$(lowload_loadavg 2> /dev/null || echo 0)" >> "$GATE_TIMES" 2> /dev/null || true
+}
 # step <name> <hegel?> <dir> <command...>
 step() {
   local name="$1" hegel="$2" dir="$3"
@@ -168,8 +176,10 @@ step() {
   local t0=$SECONDS
   if (cd "$dir" && "$@") > "$log" 2>&1; then
     printf '[%d/%d] %-34s ok (%ds)\n' "$n" "$total" "$name" $((SECONDS - t0))
+    record_time "$name" ok $((SECONDS - t0))
   else
     printf '[%d/%d] %-34s FAILED\n' "$n" "$total" "$name"
+    record_time "$name" FAILED $((SECONDS - t0))
     echo
     echo "FAILED at step $n: $name"
     echo "----- last lines of its output -----"
@@ -192,6 +202,7 @@ step() {
 rust_step() {
   if [ "$rust_skip" -eq 1 ]; then
     n=$((n + 1)); printf '[%d/%d] %-34s skipped (no Rust-relevant change: %s)\n' "$n" "$total" "$1" "$scope_why"
+    record_time "$1" skipped 0
   else
     step "$@"
   fi
@@ -240,7 +251,7 @@ rust_step "immune to an inherited bundle" no   "$proto" env KLATCH_IDENTITY_FILE
 if cargo deny --version > /dev/null 2>&1; then
   rust_step "cargo deny"            no    "$proto" cargo deny --manifest-path Cargo.toml check
 else
-  n=$((n + 1)); printf '[%d/%d] %-34s skipped (cargo-deny is not installed; CI runs it)\n' "$n" "$total" "cargo deny"
+  n=$((n + 1)); printf '[%d/%d] %-34s skipped (cargo-deny is not installed; CI runs it)\n' "$n" "$total" "cargo deny"; record_time "cargo deny" skipped 0
 fi
 # The tests that need the test-clock build come from release/test-clock.list, the list CI runs too (#2447).
 rust_step "test-clock build tests"       no    "$root" release/run-test-clock.sh
@@ -400,12 +411,12 @@ if command -v node > /dev/null 2>&1 && command -v npm > /dev/null 2>&1; then
   }
   step "TypeScript client tests"    no    "$root" ts_tests
 else
-  n=$((n + 1)); printf '[%d/%d] %-34s skipped (node is not installed; CI runs it)\n' "$n" "$total" "TypeScript client tests"
+  n=$((n + 1)); printf '[%d/%d] %-34s skipped (node is not installed; CI runs it)\n' "$n" "$total" "TypeScript client tests"; record_time "TypeScript client tests" skipped 0
 fi
 if command -v cargo-about > /dev/null 2>&1; then
   rust_step "licence notices"       no    "$proto" ./check-notices.sh
 else
-  n=$((n + 1)); printf '[%d/%d] %-34s skipped (cargo-about is not installed; CI runs it)\n' "$n" "$total" "licence notices"
+  n=$((n + 1)); printf '[%d/%d] %-34s skipped (cargo-about is not installed; CI runs it)\n' "$n" "$total" "licence notices"; record_time "licence notices" skipped 0
 fi
 
 sleepers_after="$(sleepers)"
