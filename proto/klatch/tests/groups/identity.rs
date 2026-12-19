@@ -4,6 +4,8 @@
 
 #[path = "../anchor.rs"]
 mod anchor;
+#[path = "../asks_json.rs"]
+mod asks_json;
 #[path = "../board.rs"]
 mod board;
 #[path = "../caller.rs"]
