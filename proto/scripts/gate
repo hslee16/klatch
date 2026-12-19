@@ -25,7 +25,7 @@
 #
 # The Hegel seed is taken from the commit you are on, so a failure repeats exactly and each commit tries different
 # cases. Set HEGEL_SEED yourself to use another. `proto/scripts/install-git-hook` makes a pre-push hook that runs this
-# (opt in; never installed by default). Set GATE_LOG=<file> to append the full output of each release and shell check (#1081). Set GATE_TIMES=<file> to append one line
+# (opt in; never installed by default). Set GATE_LOG=<file> to append the full output of each release and shell check (#1081). Set GATE_CHECK_TIMES=<file> for one line per release and shell check (#3105). Set GATE_TIMES=<file> to append one line
 # per step (number, name, ok|skipped|FAILED, seconds, short commit, load average), skipped steps included (#3105).
 # A release or shell check that runs longer than GATE_CHECK_TIMEOUT_SECS (default 600) is killed and fails the gate, naming it (#2169).
 #
@@ -168,6 +168,12 @@ record_time() {
   printf '%d\t%s\t%s\t%s\t%s\t%s\n' "$n" "$1" "$2" "$3" "$(git -C "$root" rev-parse --short HEAD 2> /dev/null || echo unknown)" \
     "$(lowload_loadavg 2> /dev/null || echo 0)" >> "$GATE_TIMES" 2> /dev/null || true
 }
+# record_check <status> <seconds> <command>: with GATE_CHECK_TIMES=<file> set, append one tab separated line per check run through
+# the watchdog: seconds, exit status, one minute load average, the command (#3105, #3125). Lets step 11 be read check by check.
+record_check() {
+  [ -n "${GATE_CHECK_TIMES:-}" ] || return 0
+  printf '%d\t%d\t%s\t%s\n' "$2" "$1" "$(lowload_loadavg 2> /dev/null || echo 0)" "$3" >> "$GATE_CHECK_TIMES" 2> /dev/null || true
+}
 # step <name> <hegel?> <dir> <command...>
 step() {
   local name="$1" hegel="$2" dir="$3"
@@ -282,7 +288,7 @@ kill_tree() {
   for p in $all; do kill -9 "$p" 2> /dev/null; done
 }
 check() {
-  local out rc=0 cp wd gate_pid=$$
+  local out rc=0 cp wd gate_pid=$$ t0=$SECONDS
   out="$(mktemp "${TMPDIR:-/tmp}/klatch-gate-check.XXXXXX")"
   "$@" > "$out" 2>&1 &
   cp=$!
@@ -307,6 +313,7 @@ check() {
     tail -n 40 "$out"
   fi
   rm -f "$out"
+  record_check "$rc" $((SECONDS - t0)) "$*"
   return "$rc"
 }
 # The cheap release checks come from release/cheap-checks.list, the list CI runs too (#2185), each through the watchdog above.
