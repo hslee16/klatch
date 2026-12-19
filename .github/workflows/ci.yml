@@ -109,11 +109,12 @@ jobs:
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
         with:
           tool: nextest
-      # The klatch-bench tests drive a test-clock build of klatch in `target/bench-bin` (`build_args` in
-      # proto/klatch-bench/src/lib.rs). Without this step the first of them builds it inside the test run, about 50 s that
-      # showed as a slow test in every shard (#3151). The same command, so the tests find it fresh and skip their own build.
-      - name: Build the test-clock klatch the bench tests drive
-        run: cargo build -q -p klatch --features test-clock --target-dir target/bench-bin
+      # Some tests drive a test-clock build of klatch. Without this step the first of them builds it inside the test run, about
+      # 50 s that showed as a slow test in every shard (#3151). The script runs the command those tests run, so they find the
+      # build fresh and skip their own.
+      - name: Build the test-clock klatch the tests drive
+        working-directory: .
+        run: release/prebuild-test-clock.sh
       - name: Unit and integration tests (one partition)
         run: cargo nextest run --workspace --locked --partition count:${{ matrix.partition }}/3
 

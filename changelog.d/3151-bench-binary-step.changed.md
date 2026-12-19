@@ -1,1 +1,1 @@
-- CI: the shard jobs build the test-clock klatch that the klatch-bench tests drive in a step of their own, so the time (about 50 s) shows as a step and not as six slow tests (#3151).
+- CI: the shard jobs build the test-clock klatch that the klatch-bench tests drive in a step of its own, so the time (about 50 s) shows as a step and not as six slow tests (#3151).
