@@ -16,12 +16,46 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Which jobs a pull request needs (#3113): the Rust jobs (`lint`, `shard`, `extras`) run only when `proto/scripts/gate-scope`,
+  # the same script the local gate asks, finds a change that can touch Rust; anything unclear is a full run, and every push to
+  # main and the nightly gate run everything. The required check `test (ubuntu-latest)` judges the result in
+  # release/check-ci-results.sh: a skipped Rust job passes only when this job said "no".
+  scope:
+    name: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.scope.outputs.rust }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")" || base=""
+            line="$(proto/scripts/gate-scope --base "$base" --head "$HEAD_SHA")"
+          else
+            line="rust: yes (not a pull request, so a full run)"
+          fi
+          echo "$line"
+          case "$line" in
+            "rust: no "*) echo "rust=no" >> "$GITHUB_OUTPUT" ;;
+            *) echo "rust=yes" >> "$GITHUB_OUTPUT" ;;
+          esac
+
   # The required check `test (ubuntu-latest)` is split into parallel jobs so the wall time is the longest of them, not the sum:
   # `lint` (format, clippy, builds, the publish dry run), `shard` (the nextest suite in 3 partitions), `extras` (doctests and
   # the test-clock tests). The job named `test (ubuntu-latest)` at the end only aggregates them, so branch protection and
   # gh-watch still see one pass or fail for the head commit.
   lint:
     name: lint (ubuntu-latest)
+    needs: scope
+    if: ${{ needs.scope.outputs.rust == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -53,6 +87,8 @@ jobs:
   # test binaries itself and shares one cache key.
   shard:
     name: shard ${{ matrix.partition }}/3
+    needs: scope
+    if: ${{ needs.scope.outputs.rust == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -78,6 +114,8 @@ jobs:
 
   extras:
     name: extras (ubuntu-latest)
+    needs: scope
+    if: ${{ needs.scope.outputs.rust == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -97,25 +135,27 @@ jobs:
         working-directory: .
         run: release/run-test-clock.sh
 
-  # The required check. It reports one result: it fails if any job it needs failed, was cancelled or was skipped.
+  # The required check. It reports one result: it fails if any job it needs failed or was cancelled, or was skipped while the
+  # scope job said the change touches Rust (release/check-ci-results.sh, tested by release/test-check-ci-results.sh).
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    needs: [lint, shard, extras]
+    needs: [scope, lint, shard, extras]
     if: ${{ always() }}
     timeout-minutes: 5
     strategy:
       matrix:
         os: [ubuntu-latest]
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Every job this check stands for passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "results: $RESULTS"
-          for r in $RESULTS; do
-            [ "$r" = success ] || { echo "a job did not succeed: $r" >&2; exit 1; }
-          done
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          RUST: ${{ needs.scope.outputs.rust }}
+          LINT: ${{ needs.lint.result }}
+          SHARD: ${{ needs.shard.result }}
+          EXTRAS: ${{ needs.extras.result }}
+        run: release/check-ci-results.sh "$SCOPE_RESULT" "$RUST" "$LINT" "$SHARD" "$EXTRAS"
 
   # The second job (#1349): the client suites and the repository checks, in parallel with `test` so the critical path is the
   # longer of the two. It builds the klatch binary on its own (a distinct cache key, so the two jobs do not fight over one
