@@ -28,7 +28,7 @@ is new (see "Tickets"; if it cannot run, carry on with the fallback in the skill
 
 Never write an `until grep` or `sleep` loop to wait on an event or a file (14 duplicate loops were left behind by one builder
 on 2026-11-22). For a long command start it once with `run_in_background`, post `parked:` and end the turn; one wait per long
-command. To wait on a room use `klatch wait ROOM --only PREFIX --timeout S`. Background tasks and Monitors end with the
+command. To wait on a room use `klatch wait ROOM --only PREFIX --timeout S`; to wait on a pull request block on one event, `gh event listen --resource PR_URL --event com.github.pull_request.check_suite.status.changed.v1 --timeout S`, then read the state once (#3112). Background tasks and Monitors end with the
 session. Detail: [INTEGRATION.md](INTEGRATION.md), "How an agent learns of events without a shell loop".
 
 ## Heavy commands
