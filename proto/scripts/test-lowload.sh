@@ -154,7 +154,11 @@ rm -rf "$work/lock.d"
 
 # the trap releases the lock on normal exit, on SIGTERM and on SIGHUP
 # (SIGINT is not tested by signal: a background job starts with SIGINT ignored; the trap is the same one)
+# A run under `nohup` ignores SIGHUP, and a shell cannot trap a signal that was ignored when it started, so the HUP case
+# cannot pass there: it is skipped, loudly, rather than reported as a lock left behind (#3141).
+hup_ignored() { [ "$(sh -c 'kill -HUP $$; echo alive' 2> /dev/null)" = alive ]; }
 for how in exit TERM HUP; do
+  if [ "$how" = HUP ] && hup_ignored; then ok "the HUP case is skipped: SIGHUP is ignored in this run (started under nohup?)"; continue; fi
   rm -rf "$work/lock.d" "$fifo_dir"/*; start_holder t
   if [ ! -d "$work/lock.d" ]; then bad "release on $how: holder did not take the lock"; continue; fi
   if [ "$how" = exit ]; then release_holder t; else kill -"$how" "$pid_t"; fi
