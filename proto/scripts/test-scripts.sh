@@ -86,6 +86,17 @@ if GATE_TIMES="$work/times" GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_g
   ok "GATE_TIMES records one line per step (number, name, ok or skipped, seconds, commit, load), skipped steps included (#3105)"
 else bad "gate times: $(head -20 "$work/times" 2>&1) // $(tail -5 "$work/out")"; fi
 rm -f "$work/times"
+# GATE_CHECK_TIMES=<file> (#3105, #3125): one tab separated line per check run through the watchdog, so step 11 can be read
+# check by check: seconds, exit status, one minute load average, the command. Off when unset.
+rm -f "$work/ctimes"
+if GATE_CHECK_TIMES="$work/ctimes" GATE_FULL=1 run_gate "" \
+  && [ "$(grep -c . "$work/ctimes")" -ge 1 ] \
+  && awk -F'\t' 'NF != 4 || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+([.,][0-9]+)?$/ || $4 == "" { exit 1 }' "$work/ctimes" \
+  && grep -q "repo-checks" "$work/ctimes"; then
+  ok "GATE_CHECK_TIMES records one line per watchdog check (seconds, status, load, command) (#3105)"
+else bad "check times: $(cat "$work/ctimes" 2>&1)"; fi
+rm -f "$work/ctimes"
+if GATE_FULL=1 run_gate "" && [ ! -e "$work/ctimes" ]; then ok "with GATE_CHECK_TIMES unset no check record is written (#3105)"; else bad "a check times file appeared without GATE_CHECK_TIMES"; fi
 if GATE_FULL=1 run_gate "" && [ ! -e "$work/times" ]; then ok "with GATE_TIMES unset the gate writes no record (#3105)"; else bad "a times file appeared without GATE_TIMES"; fi
 if GATE_TIMES="$work/times" GATE_FULL=1 run_gate "--layer fault"; then bad "the gate passed with a failing step"; elif [ "$(tail -1 "$work/times" | cut -f3)" = "FAILED" ]; then ok "a failed step is the last line of the record, marked FAILED (#3105)"; else bad "failed step not recorded: $(cat "$work/times" 2>&1)"; fi
 rm -f "$work/times"
