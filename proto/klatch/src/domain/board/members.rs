@@ -109,6 +109,47 @@ pub fn render_who_probed(members: &[MemberInfo], now: i64, all: bool, exited: &[
     out
 }
 
+/// `klatch who --json` (#3097): one line of JSON per member, the fields of the text line, named. The same members are
+/// listed as in the text form (a member not seen for over its window is left out unless `all`), without the closing
+/// count line. Typed text is escaped as the text form escapes it first, then as JSON text.
+pub fn render_who_json(members: &[MemberInfo], now: i64, all: bool, exited: &[String]) -> String {
+    use crate::domain::hook::Escaped;
+    let text = |s: &str| format!("{}", Escaped(s));
+    let opt = |s: Option<String>| s.map_or("null".to_string(), |s| format!("\"{}\"", text(&s)));
+    let n = Now(now);
+    let mut out = String::new();
+    for m in members {
+        if !all && is_stale(m, n) {
+            continue;
+        }
+        let place = m.place.as_ref();
+        out.push_str(&format!(
+            "{{\"name\":\"{}\",\"last_seen\":{},\"seconds_since_seen\":{},\"exited\":{},\"parent\":{},\"kind\":{},\"status\":{},\"status_set\":{},\"parked\":{},\"repo\":{},\"dir\":{},\"advisory\":{},\"mode\":{},\"harness\":{},\"harness_declared\":{},\"evidence\":\"{}\"}}\n",
+            text(&flat(&m.name)),
+            m.last_seen,
+            crate::domain::secs_between(now, m.last_seen),
+            exited.contains(&m.name),
+            opt(m.parent.as_deref().map(flat)),
+            opt(m.kind.map(|k| k.word().to_string())),
+            opt(m.status.as_deref().map(body_flat)),
+            m.status_ts,
+            opt(m
+                .parked
+                .as_ref()
+                .filter(|p| p.holds(now))
+                .map(|p| body_flat(&p.phrase(now)))),
+            opt(place.and_then(|p| p.repository.as_deref()).map(body_flat)),
+            opt(place.and_then(|p| p.directory.as_deref()).map(body_flat)),
+            m.advisory,
+            opt(m.mode.as_deref().map(flat)),
+            opt(harness_text(m.harness_shown.as_deref())),
+            opt(harness_text(m.declared_harness.as_deref())),
+            m.evidence.word()
+        ));
+    }
+    out
+}
+
 /// The most characters of a harness shown (#1561): the words klatch supplies are far shorter, so this only bounds text
 /// that is not one of them.
 const HARNESS_SHOWN_CHARS: usize = 24;

@@ -40,5 +40,7 @@ mod seat_model;
 mod session_events;
 #[path = "../typed_name_shadow.rs"]
 mod typed_name_shadow;
+#[path = "../who_json.rs"]
+mod who_json;
 #[path = "../worker_declared_harness.rs"]
 mod worker_declared_harness;

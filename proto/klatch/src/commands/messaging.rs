@@ -75,7 +75,12 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             "{}",
             klatch::domain::render_receipts(&t.receipt(&room, seq)?, ctx.now)
         ),
-        MessagingCmd::Who { room, all, probe } => who(t, room.as_deref(), ctx.now, (all, probe))?,
+        MessagingCmd::Who {
+            room,
+            all,
+            probe,
+            json,
+        } => who(t, room.as_deref(), ctx.now, (all, probe, json))?,
         MessagingCmd::Status { room, status } => {
             t.set_status(&room, &text_words(&status)?)?;
             println!("status set");
@@ -536,7 +541,7 @@ pub(super) fn who(
     t: &dyn Transport,
     room: Option<&str>,
     now: i64,
-    (all, probe): (bool, bool),
+    (all, probe, json): (bool, bool, bool),
 ) -> Result<()> {
     for_rooms(t, room.map(String::from), |room| {
         let members = t.who(room)?;
@@ -545,6 +550,13 @@ pub(super) fn who(
         } else {
             Vec::new()
         };
+        if json {
+            print!(
+                "{}",
+                klatch::domain::render_who_json(&members, now, all, &exited)
+            );
+            return Ok(());
+        }
         print!("{}", render_who_probed(&members, now, all, &exited));
         Ok(())
     })

@@ -179,6 +179,7 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             room,
             all,
             probe: false,
+            json: false,
         } => Call::Who { room, all },
         _ => return Err(unsupported(&command_name())),
     })
