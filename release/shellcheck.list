@@ -1,4 +1,4 @@
-# The files shellcheck runs on (#2747): ONE list for the gate (proto/scripts/gate, step "release and shell checks") and CI (the test-clients job),
+# The files shellcheck runs on (#2747): ONE list for the gate (proto/scripts/gate, step "release and shell checks") and CI (the repo-checks job),
 # through release/run-shellcheck.sh, so the two cannot drift. One path or glob per line, from the repository root; `#` and blank lines are skipped.
 install/*.sh
 release/*.sh
