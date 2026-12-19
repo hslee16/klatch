@@ -58,7 +58,9 @@ printf '#!/bin/sh\necho "rust: no (stub: nothing Rust reads changed)"\n' > "$wor
 printf '#!/bin/sh\necho "rust: yes (stub: a Rust file changed)"\n' > "$work/scope-yes"
 printf '#!/bin/sh\necho "garbage"\nexit 3\n' > "$work/scope-bad"
 # stubs that also answer the --tools question (#3115): scope-tools-no says the script tests may be skipped, scope-tools-yes not
+# shellcheck disable=SC2016
 printf '#!/bin/sh\ncase "$1" in --tools) echo "tools: no (stub: only a Rust source changed)" ;; *) echo "rust: yes (stub: a Rust file changed)" ;; esac\n' > "$work/scope-tools-no"
+# shellcheck disable=SC2016
 printf '#!/bin/sh\ncase "$1" in --tools) echo "tools: yes (stub: a script changed)" ;; *) echo "rust: yes (stub: a Rust file changed)" ;; esac\n' > "$work/scope-tools-yes"
 chmod +x "$work/scope-no" "$work/scope-yes" "$work/scope-bad" "$work/scope-tools-no" "$work/scope-tools-yes"
 rust_steps="clippy|--no-default-features|jev-http|nextest run|test --workspace|--test identity|deny --manifest-path|run-test-clock|--test properties|shuttle|publish"
