@@ -1,0 +1,1 @@
+- The migration tests assert the literal schema version once, and the six other tests that wrote it check the migrated store against SCHEMA_VERSION, so a schema bump edits one line of tests instead of seven (#3108).
