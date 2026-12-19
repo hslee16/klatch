@@ -8,7 +8,7 @@ mod messaging;
 mod wait;
 mod work;
 
-pub(crate) use agents::AgentsCmd;
+pub(crate) use agents::{AgentsCmd, SessionCmd};
 pub(crate) use messaging::MessagingCmd;
 pub(crate) use wait::WaitCmd;
 pub(crate) use work::WorkCmd;

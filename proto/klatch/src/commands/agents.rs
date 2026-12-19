@@ -36,6 +36,7 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
             &HookArgs {
                 event,
                 bare_context: format.as_deref() == Some("context"),
+                plain_text: format.as_deref() == Some("text"),
                 board,
                 no_join,
                 checkpoint,
@@ -140,6 +141,8 @@ pub(super) struct HookArgs {
     pub(super) event: Option<String>,
     /// `--format context` (#3116): print the digest as `{"context": text}` and nothing else.
     pub(super) bare_context: bool,
+    /// `--format text` (#3096): the plain text of the event, with no harness JSON.
+    pub(super) plain_text: bool,
     pub(super) board: Option<String>,
     pub(super) no_join: bool,
     /// The machine checkpoint consent (#1408): the hook command carries `--checkpoint`.
@@ -297,6 +300,10 @@ fn print_hook(ctx: &Ctx, args: &HookArgs, text: &str, notice: Option<&str>) {
         .record_hook_run(args.event.as_deref().unwrap_or("hook"), text.len());
     if args.bare_context {
         print!("{}", klatch::domain::bare_context_json(text));
+        return;
+    }
+    if args.plain_text {
+        print!("{text}");
         return;
     }
     match &args.event {

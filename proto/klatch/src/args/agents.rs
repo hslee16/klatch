@@ -67,8 +67,9 @@ pub(crate) enum AgentsCmd {
         event: Option<String>,
         /// The shape of the digest on standard output (#3116). `context` prints one JSON object with only a `context`
         /// key (what Hermes reads from a `pre_llm_call` hook), and nothing when there is no mail; it wins over the shape
-        /// `--event` gives. `claude` and `plain` name what `--event` and no `--event` already print.
-        #[arg(long, value_parser = ["claude", "plain", "context"])]
+        /// `--event` gives. `claude` and `plain` name what `--event` and no `--event` already print. `text` (what
+        /// `klatch session` uses, #3096) prints the plain text of the event named by `--event`, with no harness JSON.
+        #[arg(long, value_parser = ["claude", "plain", "context", "text"])]
         format: Option<String>,
         /// At session start also print this room's board (open asks, offers, members) without joining it.
         /// Consent lives here: only a hook command that carries this flag reads a room before joining it.
@@ -111,4 +112,31 @@ pub(crate) enum AgentsCmd {
         #[arg(long, requires = "pre_edit_warn")]
         pre_edit_claims: bool,
     },
+}
+
+/// The lifecycle of a session as plain commands (#3096): a thin front for `klatch hook`, for a harness that has no
+/// Claude Code JSON to hand over.
+#[derive(Subcommand)]
+pub(crate) enum SessionCmd {
+    /// The session start: join the default lobby (the first act of a session) and print the board and the convention
+    Start {
+        /// Also print this room's board without joining it
+        #[arg(long)]
+        board: Option<String>,
+        /// Do not join the default lobby
+        #[arg(long)]
+        no_join: bool,
+        /// One JSON object with only a `context` key, and nothing when there is nothing to say
+        #[arg(long)]
+        json: bool,
+    },
+    /// The budgeted digest of what is new in your rooms, for the start of a turn
+    Prompt {
+        /// One JSON object with only a `context` key, and nothing when there is nothing to say
+        #[arg(long)]
+        json: bool,
+    },
+    /// The end of the session: frees every claim you hold, sets your room status, marks you done and ends a worker's
+    /// credential. Prints nothing. To free only your claims in the middle of a session use `release ROOM --all`
+    End,
 }

@@ -169,6 +169,13 @@ enum Cmd {
     Work(WorkCmd),
     #[command(flatten)]
     Agents(AgentsCmd),
+    /// The lifecycle of a session as plain commands, for a harness with no Claude Code hooks (#3096): `start`, `prompt`
+    /// and `end`; the same acts as `klatch hook`, printed as plain text
+    #[command(display_order = 46)]
+    Session {
+        #[command(subcommand)]
+        cmd: SessionCmd,
+    },
     /// Issue, revoke and list the credentials of workers (for a launcher; see `klatch worker --help`)
     #[command(display_order = 15)]
     Worker {
@@ -577,11 +584,15 @@ fn run_main() -> Result<()> {
     if let Ok(text) = std::env::var("KLATCH_TEST_PANIC") {
         panic!("{text}");
     }
-    let cli: Cli = clap_safe::parse();
+    let mut cli: Cli = clap_safe::parse();
+    // `klatch session EVENT` is the hook of that event with the plain text shape: from here on it is one
+    cli.cmd = session_as_hook(cli.cmd);
     let hook_event = match &cli.cmd {
         Cmd::Agents(AgentsCmd::Hook { event, .. }) => Some(event.clone()),
         _ => None,
     };
+    let plain_failure =
+        matches!(&cli.cmd, Cmd::Agents(AgentsCmd::Hook { format: Some(f), .. }) if f == "text");
     let names_installed = !matches!(
         cli.cmd,
         Cmd::Init { .. }
@@ -600,6 +611,7 @@ fn run_main() -> Result<()> {
             let line = failure_line(&e, event.as_deref().unwrap_or(""));
             match event.as_deref() {
                 Some("SessionEnd") => {}
+                Some(_) if plain_failure => println!("{line}"),
                 Some(event) => print!(
                     "{}",
                     klatch::domain::hook_output_json(event, &line, Some(&line))
@@ -987,6 +999,36 @@ fn run_direct(
         unreadable: caller.unreadable_input,
     };
     run(&ctx, cmd)
+}
+
+/// `klatch session start|prompt|end` (#3096) is `klatch hook` for that event, printed as plain text (or, with `--json`,
+/// as the one `context` object), so every rule of a hook holds for it: it fails open, reads no more than a hook does,
+/// and ends a session as `SessionEnd` does.
+fn session_as_hook(cmd: Cmd) -> Cmd {
+    let Cmd::Session { cmd } = cmd else {
+        return cmd;
+    };
+    let hook = |event: &str, json: bool, board: Option<String>, no_join: bool| AgentsCmd::Hook {
+        event: Some(event.to_string()),
+        format: Some(if json { "context" } else { "text" }.to_string()),
+        board,
+        no_join,
+        checkpoint: false,
+        machine_status: false,
+        stop_warn: false,
+        passive_claims: false,
+        pre_edit_warn: false,
+        pre_edit_claims: false,
+    };
+    Cmd::Agents(match cmd {
+        SessionCmd::Start {
+            board,
+            no_join,
+            json,
+        } => hook("SessionStart", json, board, no_join),
+        SessionCmd::Prompt { json } => hook("UserPromptSubmit", json, None, false),
+        SessionCmd::End => hook("SessionEnd", false, None, false),
+    })
 }
 
 /// The event of a hook command (`SessionStart`, `PostToolUse`, ...), else `None`.

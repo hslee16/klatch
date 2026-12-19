@@ -27,6 +27,7 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
         let args = HookArgs {
             event,
             bare_context: format.as_deref() == Some("context"),
+            plain_text: format.as_deref() == Some("text"),
             board,
             no_join,
             checkpoint,
