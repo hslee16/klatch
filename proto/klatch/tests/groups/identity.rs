@@ -16,6 +16,8 @@ mod clarify;
 mod could_answer;
 #[path = "../identity_hints.rs"]
 mod identity_hints;
+#[path = "../claims_mine.rs"]
+mod claims_mine;
 #[path = "../invite.rs"]
 mod invite;
 #[path = "../json_output.rs"]

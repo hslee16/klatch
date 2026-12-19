@@ -1,0 +1,1 @@
+- `klatch claims ROOM --mine` lists only the claims you hold, and `klatch release ROOM --all [--note TEXT]` frees every claim you hold in the room (an ask claim too) without ending the session or marking you done (#3098).

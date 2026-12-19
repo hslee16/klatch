@@ -38,7 +38,12 @@ pub(crate) enum WorkCmd {
     #[command(display_order = 23)]
     Release {
         room: String,
-        path: String,
+        /// The claim to release; or pass `--all`
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        path: Option<String>,
+        /// Release every claim you hold in the room, and nothing else of a session end (no done mark, no credential change)
+        #[arg(long)]
+        all: bool,
         /// What you changed, for the next member to claim it (re-read before editing)
         #[arg(long)]
         note: Option<String>,
@@ -144,5 +149,8 @@ pub(crate) enum WorkCmd {
         /// One JSON object per claim (path, owner, reason, expires, seconds_left, scope) instead of the tab separated row; the text fields are escaped as in the row
         #[arg(long)]
         json: bool,
+        /// Only the claims you hold
+        #[arg(long)]
+        mine: bool,
     },
 }
