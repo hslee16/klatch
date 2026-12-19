@@ -1,0 +1,1 @@
+- `ask-supervisor --once` notices a helper that has ended within a fifth of a second instead of a whole second, and the integrator test waits for the forwarder restart instead of a fixed 5 s, which cuts about 32 s and 32 s from the gate (#3124).

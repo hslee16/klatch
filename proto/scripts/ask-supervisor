@@ -167,6 +167,14 @@ nap() { # seconds, in one second slices run in the background and waited for: a 
     left=$((left - 1))
   done
 }
+# one short slice, for --once waiting on the helpers it started: a helper that has ended is noticed within a fifth of a second,
+# not a whole one (#3124)
+short_nap() {
+  sup_alive || return 0
+  /bin/sleep 0.2 &
+  napid=$!
+  wait "$napid"
+}
 
 # ---------------------------------------------------------------------------------------------------------------------
 # process control
@@ -391,7 +399,7 @@ say "watching room $room for unanswered asks (candidates: $candidates; at most $
 while sup_alive; do
   pass
   if [ "$once" -eq 1 ]; then
-    while sup_alive && [ -n "$(running_ids)" ]; do nap 1; reap; done
+    while sup_alive && [ -n "$(running_ids)" ]; do short_nap; reap; done
     exit 0
   fi
   nap "$poll"
