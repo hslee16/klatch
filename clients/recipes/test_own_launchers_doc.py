@@ -46,9 +46,6 @@ def klatch_lines(text):
 
 
 class OwnLaunchersDoc(unittest.TestCase):
-    def test_the_page_exists(self):
-        self.assertTrue(os.path.exists(PAGE))
-
     def test_each_make_klatch_command_is_one_the_ci_demo_runs(self):
         with open(DEMO, encoding="utf-8") as f:
             demo = f.read()

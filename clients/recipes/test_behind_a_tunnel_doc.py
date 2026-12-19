@@ -25,9 +25,6 @@ def page():
 
 
 class BehindATunnelDoc(unittest.TestCase):
-    def test_the_page_exists(self):
-        self.assertTrue(os.path.exists(PAGE))
-
     def test_every_klatch_server_listen_address_is_loopback(self):
         text = page()
         listens = re.findall(r"klatch-server\s+http[^\n`]*--listen\s+(\S+)", text)
