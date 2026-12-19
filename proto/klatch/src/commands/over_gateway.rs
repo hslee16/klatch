@@ -168,7 +168,12 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             number,
             text: text_words(&text)?,
         },
-        MessagingCmd::Read { room, peek, count } => Call::Read { room, peek, count },
+        MessagingCmd::Read {
+            room,
+            peek,
+            count,
+            json: false,
+        } => Call::Read { room, peek, count },
         MessagingCmd::History {
             room,
             last,

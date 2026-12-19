@@ -20,6 +20,8 @@ mod clarify;
 mod could_answer;
 #[path = "../history_json.rs"]
 mod history_json;
+#[path = "../read_json.rs"]
+mod read_json;
 #[path = "../identity_hints.rs"]
 mod identity_hints;
 #[path = "../invite.rs"]
