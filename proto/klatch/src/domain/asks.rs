@@ -171,6 +171,24 @@ pub struct MovedDm {
 }
 
 impl OpenAsk {
+    /// The ask as one line of JSON for `klatch asks --json` (#3097): the fields of the text line, named. Typed text is
+    /// escaped as the text form escapes it (`body_flat`), then as JSON text.
+    pub fn json_row(&self, now: i64) -> String {
+        use crate::domain::hook::Escaped;
+        let text = |s: &str| format!("{}", Escaped(s));
+        let opt = |s: Option<&str>| s.map_or("null".to_string(), |s| format!("\"{}\"", text(s)));
+        format!(
+            "{{\"seq\":{},\"sender\":\"{}\",\"claimed\":{},\"seconds_ago\":{},\"summary\":\"{}\",\"scope\":{},\"text\":\"{}\"}}",
+            self.seq,
+            text(&crate::domain::flat(&self.sender)),
+            self.claimed,
+            crate::domain::secs_between(now, self.ts),
+            text(&self.summary(now)),
+            opt(self.scope.as_deref()),
+            text(&crate::domain::body_flat(&self.text))
+        )
+    }
+
     /// How many distinct helpers gave this outcome.
     pub fn distinct(&self, kind: OutcomeKind) -> usize {
         let mut who: Vec<&str> = self

@@ -93,6 +93,9 @@ pub(crate) enum WorkCmd {
     Asks {
         /// The room; without one, every room you have joined
         room: Option<String>,
+        /// One JSON object per open ask, with the fields of the text line (#3097)
+        #[arg(long)]
+        json: bool,
     },
     /// List the open questions in a room (#2767): unanswered ones first. `--all` also lists those older than 24 hours
     /// and those promoted to an ask

@@ -52,7 +52,7 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
             Ok(())
         })?,
         WorkCmd::Card { room, member } => card(ctx, &room, member.as_deref())?,
-        WorkCmd::Asks { room } => for_rooms(t, room, |room| asks(ctx, room))?,
+        WorkCmd::Asks { room, json } => for_rooms(t, room, |room| asks(ctx, room, json))?,
         WorkCmd::Questions { room, all } => {
             for_rooms(t, room, |room| super::questions::questions(ctx, room, all))?
         }
@@ -217,8 +217,15 @@ pub(super) fn card(ctx: &Ctx, room: &str, member: Option<&str>) -> Result<()> {
     }
 }
 
-pub(super) fn asks(ctx: &Ctx, room: &str) -> Result<()> {
+pub(super) fn asks(ctx: &Ctx, room: &str, json: bool) -> Result<()> {
     let open = ctx.t.open_asks(room)?;
+    if json {
+        // the open asks only: the cycle and the unanswered-questions lines are text-form notes (#3097)
+        for a in &open {
+            println!("{}", a.json_row(ctx.now));
+        }
+        return Ok(());
+    }
     for a in &open {
         let summary = a.summary(ctx.now);
         let gap = if summary.is_empty() { "" } else { " " };
