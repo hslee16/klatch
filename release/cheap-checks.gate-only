@@ -3,3 +3,4 @@
 release/check-archive.sh @@ needs a built release archive as its argument; the release workflow runs it, and test-package-archive.sh covers it with fixtures
 release/check-package-contents.sh @@ needs a built wheel or npm tarball as its argument; the release workflow runs it, and test-check-package-contents.sh covers it with fixtures
 release/check-packaged-server.sh @@ needs a built klatch-server binary as its argument; the release workflow runs it, and test-package-archive.sh covers it
+release/check-ci-results.sh @@ takes the job results of a CI run as arguments; the test job of ci.yml runs it, and test-check-ci-results.sh covers it

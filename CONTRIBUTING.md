@@ -2,7 +2,7 @@
 
 ## CI is kept light, on purpose
 
-The human's rule (2026-11-14): **keep CI lightweight for now.** Every pull request runs parallel jobs on Linux, `test` (itself split into lint, three shards and extras), `test-clients` and `repo-checks` (#1349, #3106). A heavier check is added to CI only when it earns its place, and the default for a new
+The human's rule (2026-11-14): **keep CI lightweight for now.** Every pull request runs parallel jobs on Linux, `test` (itself split into lint, three shards and extras), `test-clients` and `repo-checks` (#1349, #3106). The Rust jobs of `test` (lint, shards, extras) run only when `proto/scripts/gate-scope`, the script the local gate asks, finds a change that can touch Rust; `test (ubuntu-latest)` stays the one required check and counts a skipped Rust job as passing only then (`release/check-ci-results.sh`, #3113). A push to main and the nightly gate run everything. A heavier check is added to CI only when it earns its place, and the default for a new
 heavy check is a **manual** workflow (`workflow_dispatch`) that is run by hand, not a trigger on pull requests.
 
 **Runs on every pull request** (`.github/workflows/ci.yml`, job `test` for the Rust checks and job `test-clients` for the client suites and recipes, and job `repo-checks` for the release checks, shellcheck, workflow lint and policy checks): `cargo fmt --check`, clippy with warnings as errors, build,
