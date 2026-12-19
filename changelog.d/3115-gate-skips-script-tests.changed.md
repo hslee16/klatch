@@ -1,0 +1,1 @@
+- `proto/scripts/gate` skips the script tests of proto/scripts in step 11 when the change touches no script, release check, workflow or manifest and no file a script names (`gate-scope --tools`); it prints a line saying so, `--full` runs them, and the nightly gate always does (#3115).

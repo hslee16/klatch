@@ -17,6 +17,8 @@ mkdir -p "$repo/proto/klatch/tests" "$repo/clients/python" "$repo/changelog.d" "
 (
   cd "$repo" && git init -q . && git config user.email t@example.invalid && git config user.name t
   printf '%s\n' 'fn t() { read("clients/python/klatch_client.py"); }' > proto/klatch/tests/client.rs
+  mkdir -p proto/scripts && printf '%s\n' 'mkdir -p r/proto/klatch/src/gateway; echo x > r/proto/klatch/src/gateway/mod.rs; cat READ-BY-A-SCRIPT.md' > proto/scripts/test-names-a-rust-file.sh
+  printf '%s\n' 'see INTEGRATION.md' > proto/scripts/NOTES.md
   : > clients/python/klatch_client.py
   : > clients/python/other.py
   : > INTEGRATION.md
@@ -56,6 +58,43 @@ want no  "two independent files need none" changelog.d/3-z.changed.md experiment
 # the reason names the file that decided it
 out="$(verdict changelog.d/4-w.added.md INTEGRATION.md)"
 if grep -q "INTEGRATION.md" <<< "$out"; then ok "the answer names the deciding file"; else bad "no file named: $out"; fi
+
+# --tools (#3115): may the script tests of proto/scripts (shell and Python tools that never build klatch) be skipped? Only when
+# no file is under a root the tools read (scripts, install, release, workflows, manifests) and no script names it.
+tverdict() {
+  local f
+  (cd "$repo" && git reset -q --hard "$base" && for f in "$@"; do mkdir -p "$(dirname "$f")"; echo "x$RANDOM" >> "$f"; done && git add -A && git commit -q -m c)
+  "$scope" --repo "$repo" --base "$base" --tools
+}
+twant() { # twant <yes|no> <label> <path...>
+  local expect="$1" label="$2" out
+  shift 2
+  out="$(tverdict "$@")"
+  case "$out" in
+    "tools: $expect"*) ok "tools, $label: $out" ;;
+    *) bad "tools, $label: wanted tools: $expect, got: $out" ;;
+  esac
+}
+twant no  "a Rust source of a crate alone" proto/klatch/src/a.rs
+twant no  "a Rust test of a crate alone" proto/klatch/tests/new_test.rs
+twant no  "a fragment, a design item and a note" changelog.d/5-a.fixed.md design/items/5-a.md research/notes/5-a.md
+twant no  "a Rust source with a fragment" proto/klatch/src/b.rs changelog.d/6-a.fixed.md
+twant yes "a script under proto/scripts" proto/scripts/gate
+twant yes "a Rust source among a script change" proto/klatch/src/a.rs proto/scripts/gate-scope
+twant yes "a release check" release/check-x.sh
+twant yes "a workflow" .github/workflows/ci.yml
+twant yes "an install script" install/install.sh
+twant no  "a top-level document no script names (a note that only mentions it does not count)" INTEGRATION.md
+twant yes "a top-level document a script names" READ-BY-A-SCRIPT.md
+twant no  "a client file no script names" clients/python/other.py
+twant no  "a coordbench file" experiments/coordbench/new_test.py
+twant yes "a codescene component file" .codescene/components.json
+twant yes "a manifest of a crate" proto/klatch/Cargo.toml
+twant yes "a Rust source that a script names" proto/klatch/src/gateway/mod.rs
+out="$("$scope" --repo "$repo" --base "$base" --tools --full)"
+case "$out" in "tools: yes"*) ok "--tools with --full asks for every test: $out" ;; *) bad "tools --full: $out" ;; esac
+out="$("$scope" --repo "$work/not-a-repo" --base "$base" --tools)"
+case "$out" in "tools: yes"*) ok "--tools without a repository asks for every test: $out" ;; *) bad "tools no repo: $out" ;; esac
 
 # --full and GATE_FULL=1 always want the Rust steps
 (cd "$repo" && git reset -q --hard "$base" && mkdir -p changelog.d && echo x >> changelog.d/f.md && git add -A && git commit -q -m c)

@@ -18,7 +18,10 @@
 # says how it decides; a changelog fragment, a research note, a Python or TypeScript client file no Rust test names), the steps that
 # only compile or test Rust are skipped, each named with its reason, and the step count stays 16. Anything unclear is a full run;
 # --full or GATE_FULL=1 forces one, and the nightly gate always runs everything. The repository checks, coordbench, the bench
-# scenarios and the TypeScript tests still run.
+# scenarios and the TypeScript tests still run. Step 11 has its own, narrower rule (`gate-scope --tools`): when no changed file is a
+# script, a release check, a workflow, a manifest or a file a script names, the script tests of proto/scripts (about 12 minutes,
+# shell and Python tools that never build klatch) are skipped and the gate prints a line saying so; the cheap release checks,
+# the Python suites and the recipe demos still run.
 #
 # The Hegel seed is taken from the commit you are on, so a failure repeats exactly and each commit tries different
 # cases. Set HEGEL_SEED yourself to use another. `proto/scripts/install-git-hook` makes a pre-push hook that runs this
@@ -124,6 +127,20 @@ case "$scope_line" in
   *) scope_line="rust: yes (the scope answer could not be read, so a full run)" ;;
 esac
 echo "gate: scope: $scope_line"
+# #3115, step 11: the script tests of proto/scripts (about 12 minutes of the gate) test shell and Python tools that never build
+# klatch; a change that is only Rust sources, fragments, design items and notes cannot affect them. Same rule: only an exact
+# "tools: no (...)" skips them; --full, a missing gate-scope or any other answer runs every one.
+tools_skip=0
+tools_line=""
+if [ "$full" -eq 0 ] && [ -x "$scope_cmd" ]; then
+  tools_line="$("$scope_cmd" --tools 2> /dev/null)"
+  tools_line="${tools_line%%$'\n'*}"
+fi
+case "$tools_line" in
+  "tools: no ("*")") tools_skip=1; echo "gate: scope: $tools_line (step 11 skips the script tests of proto/scripts)" ;;
+  "tools: yes ("*")") echo "gate: scope: $tools_line" ;;
+esac
+export GATE_SKIP_SCRIPT_TESTS="$tools_skip"
 # #2629: one gate at a time on this machine (across worktrees): wait for the lock, never kill its holder, give up with a clear
 # message after KLATCH_HEAVY_WAIT_SECS (default 3600). The lock is released on exit and on INT, TERM and HUP. A gate started by
 # another script that holds the lock (test-scripts.sh) passes through. KLATCH_FULL_SPEED=1 skips it.
@@ -295,33 +312,39 @@ cheap_release_checks() {
 }
 # GATE_REPO_CHECKS_RUNNER is a test seam like the coordbench one below: proto/scripts/test-scripts.sh points it at a stub, or
 # every passing gate it starts would run all of these again (#2942). The gate says so when it is set.
+# tool_check <command...>: a script test of proto/scripts that never builds klatch; skipped when the scope allows (#3115)
+tool_check() {
+  [ "${GATE_SKIP_SCRIPT_TESTS:-0}" = 1 ] && return 0
+  check "$@"
+}
+
 repo_checks() {
   if [ -n "${GATE_REPO_CHECKS_RUNNER:-}" ]; then check "$GATE_REPO_CHECKS_RUNNER"; return; fi
   cargo build -p klatch --locked --manifest-path "$proto/Cargo.toml" > /dev/null 2>&1 || true
   cheap_release_checks \
     && check bash -c 'cd clients/python && python3 -m unittest discover' \
     && check python3 -m unittest discover -s clients/recipes -p 'test_*.py' \
-    && check proto/scripts/test-lowload.sh \
-    && check proto/scripts/test-gate-scope.sh \
-    && check proto/scripts/test-build-slot.sh \
-    && check proto/scripts/test-prune-worktrees.sh \
-    && check proto/scripts/test-team.sh \
-    && check proto/scripts/test-sweep.sh \
-    && check proto/scripts/test-gh-watch.sh \
-    && check proto/scripts/test-codescene-components.sh \
+    && tool_check proto/scripts/test-lowload.sh \
+    && tool_check proto/scripts/test-gate-scope.sh \
+    && tool_check proto/scripts/test-build-slot.sh \
+    && tool_check proto/scripts/test-prune-worktrees.sh \
+    && tool_check proto/scripts/test-team.sh \
+    && tool_check proto/scripts/test-sweep.sh \
+    && tool_check proto/scripts/test-gh-watch.sh \
+    && tool_check proto/scripts/test-codescene-components.sh \
     && check proto/scripts/test-integrator.sh \
-    && check proto/scripts/test-integrator-batch.sh \
-    && check proto/scripts/test-integrator-shadow.sh \
-    && check proto/scripts/test-ask-supervisor.sh \
-    && check proto/scripts/test-shuttle.sh \
-    && check proto/scripts/test-coordinator-check.sh \
-    && check proto/scripts/test-dogfood-report.sh \
-    && check proto/scripts/test-status-room-plan.sh \
+    && tool_check proto/scripts/test-integrator-batch.sh \
+    && tool_check proto/scripts/test-integrator-shadow.sh \
+    && tool_check proto/scripts/test-ask-supervisor.sh \
+    && tool_check proto/scripts/test-shuttle.sh \
+    && tool_check proto/scripts/test-coordinator-check.sh \
+    && tool_check proto/scripts/test-dogfood-report.sh \
+    && tool_check proto/scripts/test-status-room-plan.sh \
     && check proto/scripts/test-codex-live-check.sh \
-    && check proto/scripts/test-gh-watch-supervise.sh \
-    && check proto/scripts/test-merge-union.sh \
-    && check proto/scripts/test-fmt-after-merge.sh \
-    && check proto/scripts/test-project-history.sh \
+    && tool_check proto/scripts/test-gh-watch-supervise.sh \
+    && tool_check proto/scripts/test-merge-union.sh \
+    && tool_check proto/scripts/test-fmt-after-merge.sh \
+    && tool_check proto/scripts/test-project-history.sh \
     && check sh install/test-install.sh \
     && check experiments/gates/test-check-binary.sh \
     && check experiments/variance/test-repeat.sh \

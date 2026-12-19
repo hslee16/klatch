@@ -5,7 +5,13 @@
 #   rust: no (<why>)     the Rust steps (clippy, builds, tests, models, shuttle, deny, test-clock, publish dry run, licence
 #                        notices) cannot be affected by this change; the gate skips them and says so
 #
-#   proto/scripts/gate-scope [--repo DIR] [--base REF] [--head REF] [--full]
+#   proto/scripts/gate-scope [--repo DIR] [--base REF] [--head REF] [--full] [--tools]
+#
+# --tools asks the other question of step 11 (the release and shell checks): may the script tests of proto/scripts (shell and
+# Python tools that never build klatch) be skipped? The answer is one line, `tools: no (<why>)` (skip them) or `tools: yes
+# (<why>)` (run them). It is "no" only when no changed file is under proto/scripts, install/, release/, .github/,
+# .codescene/, wire/ or fixtures/, none is a manifest or toolchain file, and no script of proto/scripts or install/ (other than a Markdown file or
+# its own test) names the path. Anything unclear is "yes".
 #
 # The files compared are the commits since the merge base with origin/main (the commit CI will see); --base and --head name
 # another pair (a replay over merged pull requests uses them). It answers "no" only when EVERY changed file is independent of Rust. A file is independent when it is outside the
@@ -18,20 +24,25 @@ repo=""
 base=""
 head="HEAD"
 full=0
+tools=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) repo="${2:-}"; shift 2 ;;
     --base) base="${2:-}"; shift 2 ;;
     --head) head="${2:-}"; shift 2 ;;
     --full) full=1; shift ;;
-    -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --tools) tools=1; shift ;;
+    -h | --help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-scope: unknown option $1" >&2; exit 2 ;;
   esac
 done
 here="$(cd "$(dirname "$0")" && pwd)"
 [ -n "$repo" ] || repo="$(cd "$here/../.." && pwd)"
 
-yes() { echo "rust: yes ($1)"; exit 0; }
+yes() {
+  if [ "$tools" -eq 1 ]; then echo "tools: yes ($1)"; else echo "rust: yes ($1)"; fi
+  exit 0
+}
 
 if [ "$full" -eq 1 ] || [ "${GATE_FULL:-0}" = 1 ]; then yes "full run asked for"; fi
 git -C "$repo" rev-parse --git-dir > /dev/null 2>&1 || yes "not a git repository, so a full run"
@@ -41,6 +52,23 @@ fi
 git -C "$repo" rev-parse --verify --quiet "$base^{commit}" > /dev/null 2>&1 || yes "base $base not found, so a full run"
 files="$(git -C "$repo" diff --name-only "$base" "$head" 2> /dev/null)" || yes "could not list the changed files, so a full run"
 [ -n "$files" ] || yes "no changed files to classify, so a full run"
+
+if [ "$tools" -eq 1 ]; then
+  count=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    count=$((count + 1))
+    case "$f" in
+      proto/scripts/* | install/* | release/* | .github/* | .codescene/* | wire/* | fixtures/* | Cargo.* | deny.toml | rust-toolchain* | */Cargo.toml | */Cargo.lock)
+        yes "$f is a script, a check, a workflow, a manifest or an input of the tools" ;;
+    esac
+    if grep -rqF --exclude='*.md' --exclude='test-gate-scope.sh' -- "$f" "$repo/proto/scripts" "$repo/install" 2> /dev/null; then
+      yes "$f is named by a script of proto/scripts or install/"
+    fi
+  done <<< "$files"
+  echo "tools: no ($count changed file(s), none a script, a check, a workflow, a manifest or something a script names)"
+  exit 0
+fi
 
 count=0
 while IFS= read -r f; do
