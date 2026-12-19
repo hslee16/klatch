@@ -176,6 +176,22 @@ To run the gate automatically before every push, opt in with
 `--uninstall` removes it; `git push --no-verify` skips it). Nothing installs the hook for you.
 `proto/scripts/test-scripts.sh` tests the gate and the installer themselves.
 
+### Measuring the gate and CI (#3105)
+
+`GATE_TIMES=<file> proto/scripts/gate` appends one tab separated line per step: the step number, its name, `ok`, `skipped` or `FAILED`, the seconds, the short commit and the one minute load average. A skipped step is a line too, so a record always has the same 16 names, and a failed run ends with its `FAILED` line. Nothing is written unless the variable is set. Keep the files of a few runs and compare the same step across them; read the load column before blaming a step, because a loaded machine doubles the time of a test (#3104).
+
+CI numbers come from the REST API only (never GraphQL). Wall time of the `CI` workflow on pull requests (median and 90th percentile, in seconds, over the last 100 completed runs):
+
+```sh
+gh api 'repos/hslee16/klatch/actions/runs?per_page=100&event=pull_request&status=completed' --jq '[.workflow_runs[]|select(.name=="CI")|((.updated_at|fromdate)-(.run_started_at|fromdate))]|sort|{n:length,median:.[length/2|floor],p90:.[length*0.9|floor]}'
+```
+
+Seconds per job of one run (take the run id from the pull request's checks page or from the call above):
+
+```sh
+gh api "repos/hslee16/klatch/actions/runs/RUN_ID/jobs?per_page=100" --jq '.jobs[]|[.name,((.completed_at|fromdate)-(.started_at|fromdate))]|@tsv'
+```
+
 ### Keeping the machine usable (#2629)
 
 Gates and whole-lib runs started side by side each start thousands of threads and many temp dirs; on a 12 core machine they have

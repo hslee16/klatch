@@ -50,7 +50,7 @@ run_gate() { # fail-pattern, args...
   FAKE_LOG="$work/log"; : > "$FAKE_LOG"
   FAKE_FAIL="$1"; shift
   # --allow-dirty: these tests run in whatever checkout they are in, which may have uncommitted changes (#763)
-  env PATH="$shim:$PATH" GATE_FULL="${GATE_FULL:-1}" GATE_SCOPE_RUNNER="${GATE_SCOPE_RUNNER:-}" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
+  env PATH="$shim:$PATH" GATE_FULL="${GATE_FULL:-1}" GATE_SCOPE_RUNNER="${GATE_SCOPE_RUNNER:-}" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_TIMES="${GATE_TIMES:-}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
 }
 
 # #3115: the gate skips the Rust steps for a change that cannot touch them. gate-scope is replaced by stubs that print its answer.
@@ -74,6 +74,21 @@ if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_gate ""; then
 else bad "the gate failed with scope rust: no: $(cat "$work/out")"; fi
 
 if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-yes" run_gate "" && ! grep -q "skipped (no Rust-relevant change" "$work/out" && grep -qE "clippy" "$work/log" && grep -q "gate: scope: rust: yes" "$work/out"; then ok "a scope of rust: yes runs every step (#3115)"; else bad "scope yes: $(cat "$work/out")"; fi
+
+# GATE_TIMES=<file> (#3105): one tab separated line per step, in order: step number, name, ok|skipped|FAILED, seconds, short commit,
+# one minute load average. Off when unset. A skipped step is a line too, so a record always has the same 16 names.
+rm -f "$work/times"
+if GATE_TIMES="$work/times" GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_gate "" \
+  && [ "$(grep -c . "$work/times")" -eq 16 ] && [ "$(cut -f1 "$work/times" | tr '\n' ' ')" = "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 " ] \
+  && [ "$(cut -f3 "$work/times" | grep -c '^skipped$')" -ge 10 ] && [ "$(cut -f3 "$work/times" | grep -c '^ok$')" -ge 4 ] \
+  && awk -F'\t' 'NF != 6 || $4 !~ /^[0-9]+$/ || $5 !~ /^[0-9a-f]+$/ || $6 !~ /^[0-9]+([.,][0-9]+)?$/ { exit 1 }' "$work/times" \
+  && [ "$(cut -f2 "$work/times" | sed -n 1p)" = "fmt" ]; then
+  ok "GATE_TIMES records one line per step (number, name, ok or skipped, seconds, commit, load), skipped steps included (#3105)"
+else bad "gate times: $(head -20 "$work/times" 2>&1) // $(tail -5 "$work/out")"; fi
+rm -f "$work/times"
+if GATE_FULL=1 run_gate "" && [ ! -e "$work/times" ]; then ok "with GATE_TIMES unset the gate writes no record (#3105)"; else bad "a times file appeared without GATE_TIMES"; fi
+if GATE_TIMES="$work/times" GATE_FULL=1 run_gate "--layer fault"; then bad "the gate passed with a failing step"; elif [ "$(tail -1 "$work/times" | cut -f3)" = "FAILED" ]; then ok "a failed step is the last line of the record, marked FAILED (#3105)"; else bad "failed step not recorded: $(cat "$work/times" 2>&1)"; fi
+rm -f "$work/times"
 
 # the script tests of step 11 (#3115): skipped only when the scope says tools: no; a full Rust run can still skip them
 if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-tools-no" run_gate "" && grep -q "gate: scope: tools: no" "$work/out" && grep -q "^REPO-CHECKS skip=1" "$work/log"; then
