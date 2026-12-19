@@ -54,6 +54,35 @@ impl Message {
             .map_or(String::new(), |s| format!(" [scope {s}]"))
     }
 
+    /// The message as one line of JSON for `klatch history --json` (#3097): the fields of the text row, named. The text is
+    /// escaped as the text row escapes it (`body_flat`; the sender is its name, with `verified` and `advisory` as fields), then as JSON text; `marks` is the scope, reference
+    /// and handoff notes the row ends with, or null.
+    pub fn json_row(&self) -> String {
+        use super::hook::Escaped;
+        let text = |s: &str| format!("{}", Escaped(s));
+        let marks = format!(
+            "{}{}{}",
+            self.scope_mark(),
+            self.refs_mark(),
+            self.handoff_mark()
+        );
+        let marks = marks.trim();
+        format!(
+            "{{\"seq\":{},\"ts\":{},\"sender\":\"{}\",\"verified\":{},\"advisory\":{},\"text\":\"{}\",\"marks\":{}}}",
+            self.seq,
+            self.ts,
+            text(&crate::domain::flat(&self.sender)),
+            matches!(self.attribution, Attribution::Verified),
+            self.advisory,
+            text(&crate::domain::body_flat(&self.body)),
+            if marks.is_empty() {
+                "null".to_string()
+            } else {
+                format!("\"{}\"", text(marks))
+            }
+        )
+    }
+
     /// ` [refs pr o/r#12, ticket #4 +2]` after an ask that carries refs (#1318): the first few, inert and on one line.
     /// Empty for every other message.
     pub fn refs_mark(&self) -> String {

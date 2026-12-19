@@ -18,6 +18,8 @@ mod claims_mine;
 mod clarify;
 #[path = "../could_answer.rs"]
 mod could_answer;
+#[path = "../history_json.rs"]
+mod history_json;
 #[path = "../identity_hints.rs"]
 mod identity_hints;
 #[path = "../invite.rs"]
