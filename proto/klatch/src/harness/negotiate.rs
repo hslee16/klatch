@@ -255,6 +255,59 @@ impl Harness for Codex {
     }
 }
 
+/// What the Pi and omp native claims rest on: the desk research and live checks of #3076. Both adapters share it.
+pub const PI_OMP_BASIS: &str = "research/notes/3076-pi-omp-harness-surface.md";
+
+/// The level both Pi and omp declare (#3099), from the research note of #3076 and the rule that only `native` satisfies a
+/// requirement and an unverified claim is `degraded`. Declared on paper like Codex (#548): nothing here runs `pi` or
+/// `omp`.
+/// - context-injection: degraded; the extension appends the convention, but whether it is loaded is not known here.
+/// - session-identity: degraded; a name from the environment (the process-tree check is Claude Code specific).
+/// - wake: degraded; Pi `agent_settled` and omp `session_stop` can wake, not in a one-shot `-p` run.
+/// - pre-action-enforcement: degraded; only with the opt-in `tool_call` handler of #3081.
+/// - permission-mode: absent.
+/// - headless-worker, pull-path: native.
+fn pi_omp_level(c: Capability) -> Level {
+    match c {
+        Capability::HeadlessWorker | Capability::PullPath => Level::Native,
+        Capability::PermissionMode => Level::Absent,
+        Capability::ContextInjection
+        | Capability::SessionIdentity
+        | Capability::Wake
+        | Capability::PreActionEnforcement => Level::Degraded,
+    }
+}
+
+/// Pi (the `pi` coding agent) as declared on paper (#3099).
+pub struct Pi;
+
+impl Harness for Pi {
+    fn id(&self) -> &str {
+        "pi"
+    }
+    fn level(&self, c: Capability) -> Level {
+        pi_omp_level(c)
+    }
+    fn basis(&self, c: Capability) -> Option<&'static str> {
+        (self.level(c) == Level::Native).then_some(PI_OMP_BASIS)
+    }
+}
+
+/// omp (oh-my-pi) as declared on paper (#3099).
+pub struct Omp;
+
+impl Harness for Omp {
+    fn id(&self) -> &str {
+        "omp"
+    }
+    fn level(&self, c: Capability) -> Level {
+        pi_omp_level(c)
+    }
+    fn basis(&self, c: Capability) -> Option<&'static str> {
+        (self.level(c) == Level::Native).then_some(PI_OMP_BASIS)
+    }
+}
+
 /// The floor (rule 3): the CLI and an instructions file. What a caller that names no harness is taken to be.
 pub struct Generic;
 
@@ -454,6 +507,54 @@ mod tests {
         assert_eq!(old.level(Capability::Wake), Level::Degraded);
         let unknown = ClaudeCode::new(Support::Unknown("no claude".into()));
         assert_eq!(unknown.level(Capability::Wake), Level::Degraded);
+    }
+
+    #[test]
+    fn pi_and_omp_are_declared_on_paper_and_only_headless_and_pull_are_native() {
+        for h in [&Pi as &dyn Harness, &Omp as &dyn Harness] {
+            let native: Vec<Capability> = Capability::ALL
+                .into_iter()
+                .filter(|c| h.level(*c) == Level::Native)
+                .collect();
+            assert_eq!(
+                native,
+                vec![Capability::HeadlessWorker, Capability::PullPath],
+                "{}",
+                h.id()
+            );
+            for c in native {
+                assert_eq!(h.basis(c), Some(PI_OMP_BASIS), "{} {c:?}", h.id());
+            }
+            // an extension that may not be loaded, a name from the environment, a wake that a one-shot run lacks and an
+            // opt-in handler are all declared, never native
+            for c in [
+                Capability::ContextInjection,
+                Capability::SessionIdentity,
+                Capability::Wake,
+                Capability::PreActionEnforcement,
+            ] {
+                assert_eq!(h.level(c), Level::Degraded, "{} {c:?}", h.id());
+                assert_eq!(h.basis(c), None);
+            }
+            assert_eq!(h.level(Capability::PermissionMode), Level::Absent);
+        }
+        assert_eq!((Pi.id(), Omp.id()), ("pi", "omp"));
+    }
+
+    #[test]
+    fn a_room_that_requires_wake_or_enforcement_refuses_a_pi_member() {
+        let req = Requirement::parse("refuse:wake,pre-action-enforcement,pull-path").unwrap();
+        assert_eq!(
+            negotiate(&req, &Pi),
+            Admission::Refuse(vec![Capability::Wake, Capability::PreActionEnforcement])
+        );
+        let flag = Requirement::parse("flag:session-identity").unwrap();
+        assert_eq!(
+            negotiate(&flag, &Omp),
+            Admission::Flag(vec![Capability::SessionIdentity])
+        );
+        let ok = Requirement::parse("refuse:pull-path,headless-worker").unwrap();
+        assert_eq!(negotiate(&ok, &Pi), Admission::Admit);
     }
 
     #[test]
