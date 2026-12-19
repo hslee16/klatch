@@ -88,6 +88,7 @@ else bad "gate times: $(head -20 "$work/times" 2>&1) // $(tail -5 "$work/out")";
 rm -f "$work/times"
 # #3125: the biggest independent script tests of step 11 run two at a time. GATE_TOGETHER_RUNNER is the test seam: the gate runs
 # `check_together` on two invocations of that runner (named one and two), which log their start and end.
+# shellcheck disable=SC2016
 printf '#!/bin/sh\necho "start $1" >> "$FAKE_LOG"\necho "output of $1"\n/bin/sleep 2\necho "end $1" >> "$FAKE_LOG"\ncase " $FAKE_TOGETHER_FAIL " in *" $1 "*) exit 1 ;; esac\nexit 0\n' > "$work/together-stub"
 chmod +x "$work/together-stub"
 rm -f "$work/together.log"
