@@ -134,6 +134,10 @@ fn digest(
         print!("{}", klatch::domain::bare_context_json(&text));
         return Ok(());
     }
+    if args.plain_text {
+        print!("{text}");
+        return Ok(());
+    }
     match event {
         Some(e) => print!("{}", hook_output_json(e, &text, notice.as_deref())),
         None => print!("{text}"),
