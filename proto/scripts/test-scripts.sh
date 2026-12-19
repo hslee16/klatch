@@ -39,7 +39,7 @@ if command -v node > /dev/null 2>&1; then
 fi
 # a stub for the release and shell checks of step 11 (#2942): they are every script test in the repository, minutes per gate
 # shellcheck disable=SC2016
-printf '#!/bin/sh\necho REPO-CHECKS >> "$FAKE_LOG"\n[ -z "$FAKE_CHECKS_FAIL" ] || { echo "stub repo checks failure"; exit 1; }\n' > "$work/repo-checks"
+printf '#!/bin/sh\necho "REPO-CHECKS skip=${GATE_SKIP_SCRIPT_TESTS:-0}" >> "$FAKE_LOG"\n[ -z "$FAKE_CHECKS_FAIL" ] || { echo "stub repo checks failure"; exit 1; }\n' > "$work/repo-checks"
 chmod +x "$work/repo-checks"
 # a stub for the coordbench runner (#1471): the real fast subset takes over a minute, and these tests run the gate many times
 printf 'import os, sys\nprint("stub coordbench runner")\nopen(os.environ["FAKE_LOG"], "a").write("COORDBENCH-RUNNER\\n") if os.environ.get("FAKE_LOG") else None\nsys.exit(0)\n' > "$work/cb-ok.py"
@@ -57,7 +57,10 @@ run_gate() { # fail-pattern, args...
 printf '#!/bin/sh\necho "rust: no (stub: nothing Rust reads changed)"\n' > "$work/scope-no"
 printf '#!/bin/sh\necho "rust: yes (stub: a Rust file changed)"\n' > "$work/scope-yes"
 printf '#!/bin/sh\necho "garbage"\nexit 3\n' > "$work/scope-bad"
-chmod +x "$work/scope-no" "$work/scope-yes" "$work/scope-bad"
+# stubs that also answer the --tools question (#3115): scope-tools-no says the script tests may be skipped, scope-tools-yes not
+printf '#!/bin/sh\ncase "$1" in --tools) echo "tools: no (stub: only a Rust source changed)" ;; *) echo "rust: yes (stub: a Rust file changed)" ;; esac\n' > "$work/scope-tools-no"
+printf '#!/bin/sh\ncase "$1" in --tools) echo "tools: yes (stub: a script changed)" ;; *) echo "rust: yes (stub: a Rust file changed)" ;; esac\n' > "$work/scope-tools-yes"
+chmod +x "$work/scope-no" "$work/scope-yes" "$work/scope-bad" "$work/scope-tools-no" "$work/scope-tools-yes"
 rust_steps="clippy|--no-default-features|jev-http|nextest run|test --workspace|--test identity|deny --manifest-path|run-test-clock|--test properties|shuttle|publish"
 
 if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_gate ""; then
@@ -70,6 +73,16 @@ else bad "the gate failed with scope rust: no: $(cat "$work/out")"; fi
 
 if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-yes" run_gate "" && ! grep -q "skipped (no Rust-relevant change" "$work/out" && grep -qE "clippy" "$work/log" && grep -q "gate: scope: rust: yes" "$work/out"; then ok "a scope of rust: yes runs every step (#3115)"; else bad "scope yes: $(cat "$work/out")"; fi
 
+# the script tests of step 11 (#3115): skipped only when the scope says tools: no; a full Rust run can still skip them
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-tools-no" run_gate "" && grep -q "gate: scope: tools: no" "$work/out" && grep -q "^REPO-CHECKS skip=1" "$work/log"; then
+  ok "a tools scope of no tells step 11 to skip the script tests and the gate says so (#3115)"
+else bad "tools no: $(cat "$work/log") // $(cat "$work/out")"; fi
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-tools-yes" run_gate "" && grep -q "^REPO-CHECKS skip=0" "$work/log"; then ok "a tools scope of yes runs every script test (#3115)"
+else bad "tools yes: $(cat "$work/log")"; fi
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_gate "" && grep -q "^REPO-CHECKS skip=0" "$work/log"; then ok "a tools answer the gate cannot read runs every script test (#3115)"
+else bad "tools unreadable: $(cat "$work/log")"; fi
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-tools-no" run_gate "" --full && grep -q "^REPO-CHECKS skip=0" "$work/log"; then ok "--full runs every script test even when the tools scope says no (#3115)"
+else bad "tools full: $(cat "$work/log")"; fi
 if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_gate "" --full && ! grep -q "skipped (no Rust-relevant change" "$work/out" && grep -qE "clippy" "$work/log"; then ok "--full runs every step although the scope says rust: no (#3115)"; else bad "--full: $(cat "$work/out")"; fi
 
 if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-bad" run_gate "" && ! grep -q "skipped (no Rust-relevant change" "$work/out" && grep -qE "clippy" "$work/log" && grep -q "full run" "$work/out"; then ok "a scope answer the gate cannot read means a full run, never a skip (#3115)"; else bad "bad scope: $(cat "$work/out")"; fi

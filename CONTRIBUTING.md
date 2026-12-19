@@ -150,7 +150,7 @@ Scope (#3115): when every file a change touches is independent of Rust (a change
 TypeScript or coordbench file that no Rust source names), the gate skips the eleven steps that only compile or test Rust,
 names each skipped step with its reason, and runs the rest. `proto/scripts/gate-scope` decides; a file under `proto/`,
 `.github/`, `release/`, `install/`, `fixtures/` or `wire/`, a top-level file, or a file a Rust source names by its exact path
-is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step.
+is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step. Step 11 has a narrower rule (`gate-scope --tools`): when no changed file is a script, a release check, a workflow, a manifest or a file a script of `proto/scripts` or `install/` names, the script tests of `proto/scripts` (about 12 minutes) are skipped and the gate says so.
 
 Commit first: the gate checks the commit CI will see, and it refuses (naming the files, running nothing) when a tracked file has uncommitted changes, because fmt, clippy and the tests read the working tree and a file edited after the commit could pass here and fail in CI (#763). `--allow-dirty` checks the working tree anyway and says so.
 
