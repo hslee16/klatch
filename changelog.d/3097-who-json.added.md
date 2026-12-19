@@ -1,0 +1,1 @@
+- `klatch who --json` prints one JSON object per member with the fields of the text line (name, last seen, status, kind, parent, place, parked, harness, evidence); the text form is unchanged (#3097).

@@ -115,8 +115,8 @@ pub use board::{
     BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS,
     MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, STATUS_PREFIX, WITHDRAW_PREFIX, age_hm,
     ask_reach_note, current_offers, dm_wake_note, is_offer, is_quiet, nudge_skipped_note,
-    question_line, render_board, render_board_all, render_who, render_who_probed, short_dir_name,
-    statuses,
+    question_line, render_board, render_board_all, render_who, render_who_json, render_who_probed,
+    short_dir_name, statuses,
 };
 pub use briefing::{
     BRIEFING_MAX_BYTES, BRIEFING_RECENT_MESSAGES, BriefingInput, Standing, StartSource, headline,

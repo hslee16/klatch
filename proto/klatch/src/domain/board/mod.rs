@@ -16,7 +16,7 @@ use crate::domain::{OpenAsk, flat};
 pub use members::{
     BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS, MemberStatus, STATUS_PREFIX, age_hm,
     age_phrase, ask_reach_note, dm_wake_note, is_quiet, nudge_skipped_note, render_who,
-    render_who_probed, short_dir_name, statuses,
+    render_who_json, render_who_probed, short_dir_name, statuses,
 };
 pub use offers::{OFFER_PREFIX, OFFER_TTL_SECS, Offer, WITHDRAW_PREFIX, current_offers, is_offer};
 

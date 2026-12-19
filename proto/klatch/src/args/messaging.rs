@@ -229,6 +229,9 @@ pub(crate) enum MessagingCmd {
         /// sessions of this machine and user; no mark means alive or unknown)
         #[arg(long)]
         probe: bool,
+        /// One JSON object per member, with the fields of the text line (#3097)
+        #[arg(long)]
+        json: bool,
     },
     /// Show what you can learn about each recipient of your message SEQ in ROOM: parked, seen active after the post,
     /// or not seen since. Liveness only (what `who` already shows); not proof anyone was shown or read it
