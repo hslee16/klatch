@@ -118,6 +118,11 @@ impl std::fmt::Display for Escaped<'_> {
     }
 }
 
+/// `s` as the inside of a JSON string, for the `--json` outputs of the command line (#3097).
+pub fn json_text(s: &str) -> String {
+    format!("{}", Escaped(s))
+}
+
 /// A room's name as the hook prints it.
 #[derive(Clone, Copy)]
 struct RoomName<'a>(&'a str);

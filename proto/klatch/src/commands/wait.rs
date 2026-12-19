@@ -12,6 +12,7 @@ pub(super) fn run_wait(ctx: &Ctx, cmd: WaitCmd) -> Result<()> {
             only,
             from,
             peek,
+            json,
         } => {
             let global = klatch::domain::WaitFilter {
                 only,
@@ -28,6 +29,7 @@ pub(super) fn run_wait(ctx: &Ctx, cmd: WaitCmd) -> Result<()> {
                     rooms: &rooms,
                     timeout,
                     peek,
+                    json,
                     caller: (ctx.me, ctx.now),
                 },
             )?
@@ -81,6 +83,8 @@ pub(super) struct WaitArgs<'a> {
     pub(super) rooms: &'a [(String, klatch::domain::WaitFilter)],
     pub(super) timeout: u64,
     pub(super) peek: bool,
+    /// `--json` (#3097): rows as JSON objects, no notes.
+    pub(super) json: bool,
     pub(super) caller: (&'a str, i64),
 }
 
@@ -361,6 +365,13 @@ pub(super) fn print_exited_askers(t: &dyn Transport, a: &WaitArgs, waited: u64) 
 /// The marker a wait that timed out prints, then the notes that go with it.
 pub(super) fn print_timeout(t: &dyn Transport, a: &WaitArgs, timeout: u64) {
     let names: Vec<&str> = a.rooms.iter().map(|(r, _)| r.as_str()).collect();
+    if a.json {
+        println!(
+            "{{\"timeout\":{timeout},\"rooms\":\"{}\"}}",
+            klatch::domain::json_text(&names.join(","))
+        );
+        return;
+    }
     println!(
         "[klatch wait: timeout room={} after={timeout}s]",
         names.join(",")
@@ -384,7 +395,9 @@ pub(super) fn print_ask_cycle_notes(t: &dyn Transport, a: &WaitArgs) {
 }
 
 pub(super) fn wait(t: &dyn Transport, a: &WaitArgs) -> Result<()> {
-    print_ask_cycle_notes(t, a);
+    if !a.json {
+        print_ask_cycle_notes(t, a);
+    }
     let (timeout, clamped) = effective_timeout(a.timeout);
     if clamped {
         eprintln!("klatch wait: timeout clamped to {timeout}s (the most one call may wait)");
@@ -403,7 +416,7 @@ pub(super) fn wait(t: &dyn Transport, a: &WaitArgs) -> Result<()> {
             print_timeout(t, a, timeout);
             return Ok(());
         }
-        if exit_check.due() && print_exited_askers(t, a, started.elapsed().as_secs()) {
+        if !a.json && exit_check.due() && print_exited_askers(t, a, started.elapsed().as_secs()) {
             return Ok(());
         }
         // Wake on a store change; the old 200 ms poll stays as the fallback for a store with no token. The pause

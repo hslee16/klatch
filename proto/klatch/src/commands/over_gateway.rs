@@ -247,6 +247,7 @@ fn wait(cmd: WaitCmd) -> Result<Call> {
         only,
         from,
         peek,
+        json: false,
     } = cmd
     else {
         return Err(unsupported(&command_name()));

@@ -166,6 +166,25 @@ pub(super) fn print_capped(
     shown
 }
 
+/// `print_capped` for `--json` (#3097): each row names its room first. Returns how many were printed.
+fn print_capped_json(
+    room: &str,
+    messages: &[klatch::domain::Message],
+    (max_messages, max_bytes): (usize, usize),
+) -> usize {
+    let head = format!("{{\"room\":\"{}\",", klatch::domain::json_text(room));
+    let rows: Vec<String> = messages
+        .iter()
+        .map(|m| format!("{head}{}", &m.json_row()[1..]))
+        .collect();
+    let sizes: Vec<usize> = rows.iter().map(String::len).collect();
+    let shown = klatch::domain::fit_prefix(&sizes, max_messages, max_bytes);
+    for row in &rows[..shown] {
+        println!("{row}");
+    }
+    shown
+}
+
 /// What a wait found in one room, before anything is marked: the messages that woke it, and how far it looked.
 pub(super) struct Looked {
     pub(super) found: Vec<klatch::domain::Message>,
@@ -221,9 +240,15 @@ pub(super) fn print_woken(t: &dyn Transport, a: &WaitArgs, waited: u64) -> Resul
     let Looked { seen, seen_to, .. } = looked;
     let found: Vec<klatch::domain::Message> = ranked.into_iter().map(|(_, m)| m).collect();
     let consuming = filter.is_open() && !a.peek;
-    let shown = print_capped(room, &found, (true, (WAIT_MAX_MESSAGES, WAIT_MAX_BYTES)));
+    let shown = if a.json {
+        print_capped_json(room, &found, (WAIT_MAX_MESSAGES, WAIT_MAX_BYTES))
+    } else {
+        print_capped(room, &found, (true, (WAIT_MAX_MESSAGES, WAIT_MAX_BYTES)))
+    };
     let omitted = &found[shown..];
-    if !omitted.is_empty() {
+    if a.json && !omitted.is_empty() {
+        println!("{{\"more\":{}}}", omitted.len());
+    } else if !omitted.is_empty() {
         println!(
             "{}",
             wait_omitted_note(room, omitted, consuming, a.caller.0)
@@ -237,6 +262,9 @@ pub(super) fn print_woken(t: &dyn Transport, a: &WaitArgs, waited: u64) -> Resul
     )?;
     // a wait that consumed what it returned hands the dm help over itself; a peek or a filter leaves the messages
     // unread, so the hook digest carries it (#1209)
+    if a.json {
+        return Ok(true);
+    }
     if consuming {
         for line in dm_help_lines(t, a.caller.0, room, &found[..shown]) {
             println!("{line}");
