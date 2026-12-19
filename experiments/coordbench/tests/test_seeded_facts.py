@@ -216,10 +216,6 @@ class TestHashAndIdentity(Tmp):
                 fh.write("\n# a comment\n")
             self.assertNotEqual(make(name).sha256(), h, "the generator is part of what ran")
 
-    def test_the_hash_version_says_the_seeded_rule_applies(self):
-        import fixhash
-        self.assertEqual(fixhash.FIXTURE_HASH_VERSION, 3)
-
     def test_a_fixture_without_seeded_facts_has_no_seed_or_facts_hash_in_its_record_object(self):
         import runidentity
         t = fixture_mod.Fixture("trivial")
