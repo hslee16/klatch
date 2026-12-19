@@ -1,0 +1,1 @@
+- `proto/scripts/ticket-start N` runs the history `brief` and `inflight` checks before a ticket and prints one line when both are empty (#3112).
