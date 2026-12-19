@@ -1008,6 +1008,13 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
     let Cmd::Session { cmd } = cmd else {
         return cmd;
     };
+    // `tool`, `stop` and `compact` take their facts from flags and run in commands/session.rs
+    if !matches!(
+        cmd,
+        SessionCmd::Start { .. } | SessionCmd::Prompt { .. } | SessionCmd::End
+    ) {
+        return Cmd::Session { cmd };
+    }
     let hook = |event: &str, json: bool, board: Option<String>, no_join: bool| AgentsCmd::Hook {
         event: Some(event.to_string()),
         format: Some(if json { "context" } else { "text" }.to_string()),
@@ -1028,6 +1035,9 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
         } => hook("SessionStart", json, board, no_join),
         SessionCmd::Prompt { json } => hook("UserPromptSubmit", json, None, false),
         SessionCmd::End => hook("SessionEnd", false, None, false),
+        SessionCmd::Tool { .. } | SessionCmd::Stop { .. } | SessionCmd::Compact { .. } => {
+            unreachable!("returned above")
+        }
     })
 }
 

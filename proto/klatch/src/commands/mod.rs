@@ -18,6 +18,7 @@ pub(crate) mod over_gateway;
 mod passive;
 mod pre_edit;
 mod questions;
+mod session;
 mod stop_warn;
 mod summary_main;
 mod tool_input;
@@ -95,6 +96,7 @@ pub(crate) fn run(ctx: &Ctx, cmd: Cmd) -> Result<()> {
         Cmd::Wait(cmd) => run_wait(ctx, cmd),
         Cmd::Work(cmd) => run_work(ctx, cmd),
         Cmd::Agents(cmd) => run_agents(ctx, cmd),
+        Cmd::Session { cmd } => session::run(ctx, cmd),
         _ => unreachable!("handled before dispatch"),
     }
 }

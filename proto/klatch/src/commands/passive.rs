@@ -39,6 +39,14 @@ pub(super) fn claim_edits(
     })
 }
 
+/// Claim one repo-relative path (`klatch session tool`, #3096); the line to print when another member holds it.
+pub(super) fn claim_path(t: &dyn Transport, path: &str) -> Option<String> {
+    match t.passive_claim(path) {
+        Ok(PassiveOutcome::Refused(r)) => Some(refusal_line(path, &r)),
+        _ => None,
+    }
+}
+
 /// Release the passive claims at the end of a turn or a session, when the hook carries the consent. A failure is
 /// swallowed: the lease frees them anyway.
 pub(super) fn release(t: &dyn Transport, consent: bool) {
