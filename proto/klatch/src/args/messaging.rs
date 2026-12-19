@@ -186,6 +186,10 @@ pub(crate) enum MessagingCmd {
         /// Only messages after this seq; alone, the next 20, so a long room can be paged
         #[arg(long)]
         since: Option<i64>,
+        /// One JSON object per message, with the fields of the text row, and a last `{"more":N,"resume_since":S}`
+        /// object when the cap left messages out (#3097)
+        #[arg(long)]
+        json: bool,
     },
     /// Find earlier asks in a room's history that someone already answered and that look like the text (#239), with
     /// the answer. A match is the text as a substring of the ask, or two shared words of 4 or more letters (one

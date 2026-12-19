@@ -169,7 +169,12 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             text: text_words(&text)?,
         },
         MessagingCmd::Read { room, peek, count } => Call::Read { room, peek, count },
-        MessagingCmd::History { room, last, since } => Call::History { room, last, since },
+        MessagingCmd::History {
+            room,
+            last,
+            since,
+            json: false,
+        } => Call::History { room, last, since },
         MessagingCmd::Find { room, text } => Call::Find {
             room,
             text: text.join(" "),

@@ -63,7 +63,12 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
                 read(t, (ctx.me, ctx.now), &room, peek)?
             }
         }
-        MessagingCmd::History { room, last, since } => history_of(t, room, since, last)?,
+        MessagingCmd::History {
+            room,
+            last,
+            since,
+            json,
+        } => history_of(t, room, (since, last), json)?,
         MessagingCmd::Find { room, text } => find(t, &room, &text.join(" "))?,
         MessagingCmd::Invite { member, room, via } => invite(ctx, (&member, &room), &via)?,
         MessagingCmd::Grant {
@@ -496,13 +501,13 @@ pub(super) fn unread_count(t: &dyn Transport, room: &str) -> Result<()> {
 pub(super) fn history_of(
     t: &dyn Transport,
     room: Option<String>,
-    since: Option<i64>,
-    last: Option<usize>,
+    (since, last): (Option<i64>, Option<usize>),
+    json: bool,
 ) -> Result<()> {
     if room.is_none() && since.is_some() {
         bail!("--since is a seq in one room: name the room, `klatch history ROOM --since N`");
     }
-    for_rooms(t, room, |room| history(t, room, since, last))
+    for_rooms(t, room, |room| history(t, room, since, last, json))
 }
 
 pub(super) fn history(
@@ -510,17 +515,22 @@ pub(super) fn history(
     room: &str,
     since: Option<i64>,
     last: Option<usize>,
+    json: bool,
 ) -> Result<()> {
     let found = t.history(room, klatch::gateway::HistoryRange { since, last })?;
     if found.messages.is_empty() {
-        eprintln!("klatch: no messages in that range.");
+        if !json {
+            eprintln!("klatch: no messages in that range.");
+        }
         return Ok(());
     }
-    eprintln!("{DATA_RULE}");
+    if !json {
+        eprintln!("{DATA_RULE}");
+    }
     let mut used = 0;
     let mut shown = 0;
     for m in &found.messages {
-        let row = message_row(m);
+        let row = if json { m.json_row() } else { message_row(m) };
         if shown > 0 && used + row.len() + 1 > klatch::domain::budget::HISTORY_MAX_BYTES {
             break;
         }
@@ -531,7 +541,13 @@ pub(super) fn history(
     let left = found.messages.len() - shown + found.more;
     if left > 0 {
         let resume = found.messages[shown - 1].seq;
-        println!("[{left} more messages not shown; run `klatch history {room} --since {resume}`]");
+        if json {
+            println!("{{\"more\":{left},\"resume_since\":{resume}}}");
+        } else {
+            println!(
+                "[{left} more messages not shown; run `klatch history {room} --since {resume}`]"
+            );
+        }
     }
     Ok(())
 }
