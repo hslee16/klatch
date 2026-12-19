@@ -1,0 +1,1 @@
+- The release documents test is one drift guard (VERSIONING.md states this build protocol and schema versions, CHANGELOG.md has this version) instead of four tests; the checks that RELEASING.md merely names a file or a command are removed, since `release/check-versions.sh` covers the places a version lives (#3109).
