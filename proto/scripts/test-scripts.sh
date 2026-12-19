@@ -50,8 +50,33 @@ run_gate() { # fail-pattern, args...
   FAKE_LOG="$work/log"; : > "$FAKE_LOG"
   FAKE_FAIL="$1"; shift
   # --allow-dirty: these tests run in whatever checkout they are in, which may have uncommitted changes (#763)
-  env PATH="$shim:$PATH" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
+  env PATH="$shim:$PATH" GATE_FULL="${GATE_FULL:-1}" GATE_SCOPE_RUNNER="${GATE_SCOPE_RUNNER:-}" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
 }
+
+# #3115: the gate skips the Rust steps for a change that cannot touch them. gate-scope is replaced by stubs that print its answer.
+printf '#!/bin/sh\necho "rust: no (stub: nothing Rust reads changed)"\n' > "$work/scope-no"
+printf '#!/bin/sh\necho "rust: yes (stub: a Rust file changed)"\n' > "$work/scope-yes"
+printf '#!/bin/sh\necho "garbage"\nexit 3\n' > "$work/scope-bad"
+chmod +x "$work/scope-no" "$work/scope-yes" "$work/scope-bad"
+rust_steps="clippy|--no-default-features|jev-http|nextest run|test --workspace|--test identity|deny --manifest-path|run-test-clock|--test properties|shuttle|publish"
+
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_gate ""; then
+  skipped="$(grep -c 'skipped (no Rust-relevant change' "$work/out")"
+  if grep -q "gate: scope: rust: no" "$work/out" && [ "$skipped" -ge 10 ] && grep -q "GATE PASSED" "$work/out" && grep -q "\[16/16\]" "$work/out" \
+    && grep -q "^fmt" "$work/log" && ! grep -qE "$rust_steps" "$work/log" && grep -q "^REPO-CHECKS" "$work/log" && grep -q "^COORDBENCH-RUNNER" "$work/log"; then
+    ok "a scope of rust: no skips the Rust steps ($skipped, each named with its reason), still runs fmt, the repository checks and coordbench, and counts 16 steps (#3115)"
+  else bad "scope no: skipped=$skipped // $(cat "$work/log") // $(cat "$work/out")"; fi
+else bad "the gate failed with scope rust: no: $(cat "$work/out")"; fi
+
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-yes" run_gate "" && ! grep -q "skipped (no Rust-relevant change" "$work/out" && grep -qE "clippy" "$work/log" && grep -q "gate: scope: rust: yes" "$work/out"; then ok "a scope of rust: yes runs every step (#3115)"; else bad "scope yes: $(cat "$work/out")"; fi
+
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_gate "" --full && ! grep -q "skipped (no Rust-relevant change" "$work/out" && grep -qE "clippy" "$work/log"; then ok "--full runs every step although the scope says rust: no (#3115)"; else bad "--full: $(cat "$work/out")"; fi
+
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-bad" run_gate "" && ! grep -q "skipped (no Rust-relevant change" "$work/out" && grep -qE "clippy" "$work/log" && grep -q "full run" "$work/out"; then ok "a scope answer the gate cannot read means a full run, never a skip (#3115)"; else bad "bad scope: $(cat "$work/out")"; fi
+
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_gate "--layer fault" ; then bad "the gate passed although a bench run failed with the Rust steps skipped"; else
+  if grep -q "FAILED at step 13: bench scenarios" "$work/out"; then ok "a step that still runs fails the gate at its own number when the Rust steps are skipped (#3115)"; else bad "failure number: $(cat "$work/out")"; fi
+fi
 
 # the seed the gate must derive from this commit
 sha="$(git -C "$repo" rev-parse --short=8 HEAD)"

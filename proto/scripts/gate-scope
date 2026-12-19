@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Which change needs the Rust steps of the gate (#3115). Prints one line:
+#
+#   rust: yes (<why>)    run every step, as the gate always did
+#   rust: no (<why>)     the Rust steps (clippy, builds, tests, models, shuttle, deny, test-clock, publish dry run, licence
+#                        notices) cannot be affected by this change; the gate skips them and says so
+#
+#   proto/scripts/gate-scope [--repo DIR] [--base REF] [--head REF] [--full]
+#
+# The files compared are the commits since the merge base with origin/main (the commit CI will see); --base and --head name
+# another pair (a replay over merged pull requests uses them). It answers "no" only when EVERY changed file is independent of Rust. A file is independent when it is outside the
+# roots Rust builds or reads (proto/, .github/, release/, install/, fixtures/, wire/, Cargo and toolchain files, and any file
+# at the top level, which a hygiene test lists) and its exact path is not named in any Rust source under proto/ (a test that
+# reads a client file or a document names it). Anything it cannot work out (no repository, no base, no difference) is
+# "yes": a full run. --full or GATE_FULL=1 is always "yes". The nightly gate runs everything either way.
+set -uo pipefail
+repo=""
+base=""
+head="HEAD"
+full=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) repo="${2:-}"; shift 2 ;;
+    --base) base="${2:-}"; shift 2 ;;
+    --head) head="${2:-}"; shift 2 ;;
+    --full) full=1; shift ;;
+    -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "gate-scope: unknown option $1" >&2; exit 2 ;;
+  esac
+done
+here="$(cd "$(dirname "$0")" && pwd)"
+[ -n "$repo" ] || repo="$(cd "$here/../.." && pwd)"
+
+yes() { echo "rust: yes ($1)"; exit 0; }
+
+if [ "$full" -eq 1 ] || [ "${GATE_FULL:-0}" = 1 ]; then yes "full run asked for"; fi
+git -C "$repo" rev-parse --git-dir > /dev/null 2>&1 || yes "not a git repository, so a full run"
+if [ -z "$base" ]; then
+  base="$(git -C "$repo" merge-base "$head" origin/main 2> /dev/null)" || yes "no origin/main to compare with, so a full run"
+fi
+git -C "$repo" rev-parse --verify --quiet "$base^{commit}" > /dev/null 2>&1 || yes "base $base not found, so a full run"
+files="$(git -C "$repo" diff --name-only "$base" "$head" 2> /dev/null)" || yes "could not list the changed files, so a full run"
+[ -n "$files" ] || yes "no changed files to classify, so a full run"
+
+count=0
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  count=$((count + 1))
+  case "$f" in
+    proto/* | .github/* | release/* | install/* | fixtures/* | wire/* | Cargo.* | deny.toml | rust-toolchain* | */Cargo.toml | */Cargo.lock)
+      yes "$f is under a root the Rust build or its tests read" ;;
+    */*) ;;
+    *) yes "$f is a top-level file, which Rust tests read or list" ;;
+  esac
+  if grep -rqF --include='*.rs' -- "$f" "$repo/proto" 2> /dev/null; then
+    yes "$f is named by a Rust source"
+  fi
+done <<< "$files"
+echo "rust: no ($count changed file(s), none read or built by Rust)"
