@@ -205,9 +205,21 @@ fn work(cmd: WorkCmd) -> Result<Call> {
                 shared,
             }
         }
-        WorkCmd::Release { room, path, note } => Call::Release { room, path, note },
+        WorkCmd::Release {
+            room,
+            path: Some(path),
+            all: false,
+            note,
+        } => Call::Release { room, path, note },
+        // the wire `release` names one path: `--all` is a loop over the caller's claims, run directly
+        WorkCmd::Release { .. } => return Err(unsupported("release --all")),
         WorkCmd::Questions { room, all } => Call::Questions { room, all },
-        WorkCmd::Claims { room, json } => Call::Claims { room, json },
+        WorkCmd::Claims {
+            room,
+            json,
+            mine: false,
+        } => Call::Claims { room, json },
+        WorkCmd::Claims { mine: true, .. } => return Err(unsupported("claims --mine")),
         // the wire `board` takes no `all`, so the flag is refused rather than dropped
         WorkCmd::Board { all: true, .. } => return Err(unsupported("board --all")),
         WorkCmd::Board { room, all: false } => Call::Board { room },

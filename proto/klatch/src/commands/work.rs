@@ -27,7 +27,13 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
         )?,
         WorkCmd::Scope { scope } => scope_cmd(t, scope)?,
         WorkCmd::Role => println!("{}", t.my_role()?.as_deref().unwrap_or("none")),
-        WorkCmd::Release { room, path, note } => release(t, &room, &path, note.as_deref())?,
+        WorkCmd::Release {
+            room,
+            path: Some(path),
+            all: false,
+            note,
+        } => release(t, &room, &path, note.as_deref())?,
+        WorkCmd::Release { room, note, .. } => release_all(ctx, &room, note.as_deref())?,
         WorkCmd::Cross { room, seq, to } => {
             let id = t.request_crossing(&room, seq, &to)?;
             println!("crossing {id} queued: {room}#{seq} to {to}, waiting for a verdict");
@@ -65,7 +71,9 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
                 println!("{}", task.line(ctx.now, true));
             }
         }
-        WorkCmd::Claims { room, json } => for_rooms(t, room, |room| claims(ctx, room, json))?,
+        WorkCmd::Claims { room, json, mine } => {
+            for_rooms(t, room, |room| claims(ctx, room, json, mine))?
+        }
         WorkCmd::Refusals { limit } => my_refusals(ctx, limit)?,
     }
     Ok(())
@@ -236,8 +244,31 @@ pub(super) fn asks(ctx: &Ctx, room: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn claims(ctx: &Ctx, room: &str, json: bool) -> Result<()> {
+/// `klatch release ROOM --all`: free every claim the caller holds in the room, one release each (with the note), and nothing
+/// of a session end (#3098). Another member's claim is never touched: the list is filtered by owner first.
+fn release_all(ctx: &Ctx, room: &str, note: Option<&str>) -> Result<()> {
+    let mine: Vec<String> = ctx
+        .t
+        .claims(room)?
+        .into_iter()
+        .filter(|c| c.owner == ctx.me)
+        .map(|c| c.path)
+        .collect();
+    for path in &mine {
+        match note {
+            Some(n) => ctx.t.release_with_note(room, path, n)?,
+            None => ctx.t.release(room, path)?,
+        }
+    }
+    println!("released {} claim(s) in {room}", mine.len());
+    Ok(())
+}
+
+pub(super) fn claims(ctx: &Ctx, room: &str, json: bool, mine: bool) -> Result<()> {
     for c in ctx.t.claims(room)? {
+        if mine && c.owner != ctx.me {
+            continue;
+        }
         println!(
             "{}",
             if json {
