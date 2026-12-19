@@ -141,9 +141,16 @@ second; `KLATCH_MODEL_TRACES=dir cargo test -p klatch --test rooms model_replay:
 ## Before you open a pull request: the local gate
 
 ```
-proto/scripts/gate            # about a minute; stops at the first failure and says how to replay it
+proto/scripts/gate            # about 30 minutes for a Rust change on a quiet machine (measured 1943 s, #3104), less when the change cannot touch Rust; stops at the first failure and says how to replay it
+proto/scripts/gate --full     # every step, even when the change cannot touch Rust (the nightly gate always does)
 proto/scripts/gate --long     # 5000 property cases and sequences each, by hand, takes minutes
 ```
+
+Scope (#3115): when every file a change touches is independent of Rust (a changelog fragment, a research note, a Python,
+TypeScript or coordbench file that no Rust source names), the gate skips the eleven steps that only compile or test Rust,
+names each skipped step with its reason, and runs the rest. `proto/scripts/gate-scope` decides; a file under `proto/`,
+`.github/`, `release/`, `install/`, `fixtures/` or `wire/`, a top-level file, or a file a Rust source names by its exact path
+is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step.
 
 Commit first: the gate checks the commit CI will see, and it refuses (naming the files, running nothing) when a tracked file has uncommitted changes, because fmt, clippy and the tests read the working tree and a file edited after the commit could pass here and fail in CI (#763). `--allow-dirty` checks the working tree anyway and says so.
 
