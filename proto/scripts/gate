@@ -305,7 +305,11 @@ check() {
     tail -n 40 "$out"
   fi
   if [ -n "${GATE_LOG:-}" ]; then
-    { printf '### %s\n' "$*"; cat "$out"; printf '### exit status %d\n' "$rc"; } >> "$GATE_LOG" 2> /dev/null || true
+    # the block is built in a file first and appended in one go, so two checks that run together (check_together) do not
+    # interleave their blocks
+    { printf '### %s\n' "$*"; cat "$out"; printf '### exit status %d\n' "$rc"; } > "$out.blk" 2> /dev/null
+    cat "$out.blk" >> "$GATE_LOG" 2> /dev/null || true
+    rm -f "$out.blk"
   fi
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
     printf 'check failed (exit status %d): %s\n' "$rc" "$*"
@@ -315,6 +319,25 @@ check() {
   rm -f "$out"
   record_check "$rc" $((SECONDS - t0)) "$*"
   return "$rc"
+}
+# check_together A B: run two checks at the same time, each through `check` (watchdog, log, record), and return failure when
+# either failed (#3125). A and B are command lines (a function and its arguments, or a script). Each one's output is held and
+# printed after both have ended, so a failure shows its own last lines, not a mix. Only two at once: the load rule of #2629.
+check_together() {
+  local a="$1" b="$2" ra=0 rb=0 oa ob pa pb
+  oa="$(mktemp "${TMPDIR:-/tmp}/klatch-gate-together.XXXXXX")"
+  ob="$(mktemp "${TMPDIR:-/tmp}/klatch-gate-together.XXXXXX")"
+  # shellcheck disable=SC2086
+  (eval "$a") > "$oa" 2>&1 &
+  pa=$!
+  # shellcheck disable=SC2086
+  (eval "$b") > "$ob" 2>&1 &
+  pb=$!
+  wait "$pa" || ra=$?
+  wait "$pb" || rb=$?
+  cat "$oa" "$ob"
+  rm -f "$oa" "$ob"
+  [ "$ra" -eq 0 ] && [ "$rb" -eq 0 ]
 }
 # The cheap release checks come from release/cheap-checks.list, the list CI runs too (#2185), each through the watchdog above.
 # A line is a command and its arguments, split on spaces on purpose.
@@ -336,30 +359,29 @@ tool_check() {
   check "$@"
 }
 
+# The eight largest independent script tests (about 700 of the 1,016 s of this step, #3105) run two at a time, in four pairs, through
+# check_together (#3125, owner decision 2026-12-19); the load rule stays: two at once, the watchdog on each, the rest serial.
 repo_checks() {
+  if [ -n "${GATE_TOGETHER_RUNNER:-}" ]; then check_together "check $GATE_TOGETHER_RUNNER one" "check $GATE_TOGETHER_RUNNER two"; return; fi
   if [ -n "${GATE_REPO_CHECKS_RUNNER:-}" ]; then check "$GATE_REPO_CHECKS_RUNNER"; return; fi
   cargo build -p klatch --locked --manifest-path "$proto/Cargo.toml" > /dev/null 2>&1 || true
   cheap_release_checks \
-    && check bash -c 'cd clients/python && python3 -m unittest discover' \
     && check python3 -m unittest discover -s clients/recipes -p 'test_*.py' \
+    && check_together "check bash -c 'cd clients/python && python3 -m unittest discover'" "check proto/scripts/test-integrator.sh" \
+    && check_together "tool_check proto/scripts/test-gh-watch.sh" "tool_check proto/scripts/test-ask-supervisor.sh" \
+    && check_together "tool_check proto/scripts/test-team.sh" "tool_check proto/scripts/test-sweep.sh" \
+    && check_together "tool_check proto/scripts/test-gh-watch-supervise.sh" "tool_check proto/scripts/test-integrator-batch.sh" \
     && tool_check proto/scripts/test-lowload.sh \
     && tool_check proto/scripts/test-gate-scope.sh \
     && tool_check proto/scripts/test-build-slot.sh \
     && tool_check proto/scripts/test-prune-worktrees.sh \
-    && tool_check proto/scripts/test-team.sh \
-    && tool_check proto/scripts/test-sweep.sh \
-    && tool_check proto/scripts/test-gh-watch.sh \
     && tool_check proto/scripts/test-codescene-components.sh \
-    && check proto/scripts/test-integrator.sh \
-    && tool_check proto/scripts/test-integrator-batch.sh \
     && tool_check proto/scripts/test-integrator-shadow.sh \
-    && tool_check proto/scripts/test-ask-supervisor.sh \
     && tool_check proto/scripts/test-shuttle.sh \
     && tool_check proto/scripts/test-coordinator-check.sh \
     && tool_check proto/scripts/test-dogfood-report.sh \
     && tool_check proto/scripts/test-status-room-plan.sh \
     && check proto/scripts/test-codex-live-check.sh \
-    && tool_check proto/scripts/test-gh-watch-supervise.sh \
     && tool_check proto/scripts/test-merge-union.sh \
     && tool_check proto/scripts/test-fmt-after-merge.sh \
     && tool_check proto/scripts/test-project-history.sh \

@@ -86,6 +86,23 @@ if GATE_TIMES="$work/times" GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_g
   ok "GATE_TIMES records one line per step (number, name, ok or skipped, seconds, commit, load), skipped steps included (#3105)"
 else bad "gate times: $(head -20 "$work/times" 2>&1) // $(tail -5 "$work/out")"; fi
 rm -f "$work/times"
+# #3125: the biggest independent script tests of step 11 run two at a time. GATE_TOGETHER_RUNNER is the test seam: the gate runs
+# `check_together` on two invocations of that runner (named one and two), which log their start and end.
+printf '#!/bin/sh\necho "start $1" >> "$FAKE_LOG"\necho "output of $1"\n/bin/sleep 2\necho "end $1" >> "$FAKE_LOG"\ncase " $FAKE_TOGETHER_FAIL " in *" $1 "*) exit 1 ;; esac\nexit 0\n' > "$work/together-stub"
+chmod +x "$work/together-stub"
+rm -f "$work/together.log"
+if GATE_TOGETHER_RUNNER="$work/together-stub" GATE_LOG="$work/together.log" GATE_FULL=1 run_gate "" \
+  && [ "$(grep -n '^start' "$work/log" | tail -2 | cut -d: -f1 | tr '\n' ' ')" != "" ] \
+  && [ "$(grep -E '^(start|end) (one|two)$' "$work/log" | sed -n 1,2p | cut -d' ' -f1 | sort -u)" = "start" ] \
+  && [ "$(grep -c '^### exit status' "$work/together.log")" -eq 2 ] \
+  && [ "$(grep '^###' "$work/together.log" | awk '{print $2}' | sed -n 1,4p | tr '\n' ' ')" = "$work/together-stub exit $work/together-stub exit " ]; then
+  ok "check_together starts both checks before either ends, and their GATE_LOG blocks stay whole (#3125)"
+else bad "together: $(grep -E '^(start|end)' "$work/log") // $(grep '^###' "$work/together.log" 2>&1)"; fi
+if FAKE_TOGETHER_FAIL=two GATE_TOGETHER_RUNNER="$work/together-stub" GATE_FULL=1 run_gate ""; then bad "the gate passed with a failing paired check"
+elif grep -q "^end one" "$work/log" && grep -q "^end two" "$work/log" && grep -q "check failed (exit status 1)" "$work/out" && grep -q "output of two" "$work/out"; then
+  ok "a failing paired check fails the gate, the other one still finishes, and the failure shows its output (#3125)"
+else bad "together fail: $(cat "$work/log") // $(tail -12 "$work/out")"; fi
+
 # GATE_CHECK_TIMES=<file> (#3105, #3125): one tab separated line per check run through the watchdog, so step 11 can be read
 # check by check: seconds, exit status, one minute load average, the command. Off when unset.
 rm -f "$work/ctimes"
