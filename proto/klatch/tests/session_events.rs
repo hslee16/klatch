@@ -67,3 +67,163 @@ fn an_unknown_event_is_refused() {
     let o = h.run("a", &["session", "bogus"]);
     assert!(!o.status.success());
 }
+
+fn status_of(h: &Home, member: &str) -> String {
+    h.ok("watcher", &["who", "lobby"])
+        .lines()
+        .find(|l| l.starts_with(&format!("{member}\t")))
+        .and_then(|l| {
+            l.split('\t')
+                .find_map(|p| p.strip_prefix("status: ").map(String::from))
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn session_tool_claims_an_edited_path_only_with_the_consent_and_only_for_an_edit_or_write() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    // no consent flag: nothing is claimed
+    h.ok("a", &["session", "tool", "edit", "--path", "src/none.rs"]);
+    // a run or a read has no file worth claiming
+    h.ok(
+        "a",
+        &[
+            "session",
+            "tool",
+            "run",
+            "--path",
+            "src/run.rs",
+            "--passive-claims",
+        ],
+    );
+    h.ok(
+        "a",
+        &[
+            "session",
+            "tool",
+            "edit",
+            "--path",
+            "src/a.rs",
+            "--passive-claims",
+        ],
+    );
+    let claims = h.ok("a", &["claims", "lobby", "--mine"]);
+    assert!(claims.contains("src/a.rs"), "{claims}");
+    assert!(
+        !claims.contains("src/none.rs") && !claims.contains("src/run.rs"),
+        "{claims}"
+    );
+}
+
+#[test]
+fn session_tool_tells_when_another_member_holds_the_path_and_never_blocks() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    h.ok("b", &["join", "lobby"]);
+    h.ok("b", &["claim", "lobby", "src/a.rs"]);
+    let o = h.run(
+        "a",
+        &[
+            "session",
+            "tool",
+            "edit",
+            "--path",
+            "src/a.rs",
+            "--passive-claims",
+        ],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        text(&o).contains("src/a.rs"),
+        "one line about the held path: {}",
+        text(&o)
+    );
+}
+
+#[test]
+fn session_tool_refuses_an_unknown_class_and_a_path_that_is_not_repo_relative() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    for args in [
+        vec!["session", "tool", "frobnicate"],
+        vec!["session", "tool", "edit", "--path", "/etc/hosts"],
+        vec!["session", "tool", "edit", "--path", "../x"],
+    ] {
+        assert!(!h.run("a", &args).status.success(), "{args:?}");
+    }
+}
+
+#[test]
+fn session_stop_sets_the_machine_status_and_frees_passive_claims() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    h.ok("watcher", &["join", "lobby"]);
+    h.ok(
+        "a",
+        &[
+            "session",
+            "tool",
+            "edit",
+            "--path",
+            "src/a.rs",
+            "--passive-claims",
+            "--machine-status",
+        ],
+    );
+    assert!(
+        status_of(&h, "a").starts_with("working (auto)"),
+        "{}",
+        status_of(&h, "a")
+    );
+    h.ok(
+        "a",
+        &["session", "stop", "--passive-claims", "--machine-status"],
+    );
+    assert!(
+        status_of(&h, "a").starts_with("idle (auto)"),
+        "{}",
+        status_of(&h, "a")
+    );
+    assert!(
+        !h.ok("a", &["claims", "lobby", "--mine"])
+            .contains("src/a.rs")
+    );
+    h.ok("a", &["session", "stop", "--machine-status", "--waiting"]);
+    assert!(
+        status_of(&h, "a").starts_with("parked (auto)"),
+        "{}",
+        status_of(&h, "a")
+    );
+}
+
+#[test]
+fn session_stop_and_compact_write_the_checkpoint_with_classes_and_paths_only() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    h.ok("a", &["post", "lobby", "working: parser"]);
+    h.ok(
+        "a",
+        &[
+            "session",
+            "tool",
+            "edit",
+            "--path",
+            "src/a.rs",
+            "--checkpoint",
+        ],
+    );
+    h.ok("a", &["session", "stop", "--checkpoint"]);
+    let tasks = h.ok("b", &["tasks", "lobby"]);
+    assert!(
+        tasks.contains("machine checkpoint") && tasks.contains("src/a.rs"),
+        "{tasks}"
+    );
+    let o = h.run("a", &["session", "compact", "--checkpoint"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        !text(&o).trim_start().starts_with('{'),
+        "plain text: {}",
+        text(&o)
+    );
+}

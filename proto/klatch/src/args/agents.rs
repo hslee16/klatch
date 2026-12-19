@@ -136,6 +136,42 @@ pub(crate) enum SessionCmd {
         #[arg(long)]
         json: bool,
     },
+    /// One finished tool call: its class (edit, write, run, read or other) and, for an edit or a write, a repo-relative
+    /// path. Never the tool's arguments or output. Each consent is a flag, as on `klatch hook`
+    Tool {
+        /// edit, write, run, read or other
+        class: String,
+        /// The repo-relative path an edit or a write touched
+        #[arg(long)]
+        path: Option<String>,
+        /// Keep the machine checkpoint trail (`klatch init --checkpoint`)
+        #[arg(long)]
+        checkpoint: bool,
+        /// Set the machine status to working (`klatch init --machine-status`)
+        #[arg(long)]
+        machine_status: bool,
+        /// Claim the path for a short lease, renewed by each edit (`klatch init --passive-claims`)
+        #[arg(long)]
+        passive_claims: bool,
+    },
+    /// A turn ended: record it (parked when background work still runs, idle otherwise), write the checkpoint and free
+    /// the passive claims, each under its consent flag. Prints nothing
+    Stop {
+        /// Background tasks or crons still run
+        #[arg(long)]
+        waiting: bool,
+        #[arg(long)]
+        checkpoint: bool,
+        #[arg(long)]
+        machine_status: bool,
+        #[arg(long)]
+        passive_claims: bool,
+    },
+    /// Before the harness compacts its context: write the checkpoint and print what the next start needs
+    Compact {
+        #[arg(long)]
+        checkpoint: bool,
+    },
     /// The end of the session: frees every claim you hold, sets your room status, marks you done and ends a worker's
     /// credential. Prints nothing. To free only your claims in the middle of a session use `release ROOM --all`
     End,

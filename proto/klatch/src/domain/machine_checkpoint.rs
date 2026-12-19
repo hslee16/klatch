@@ -48,6 +48,13 @@ impl ToolClass {
         }
     }
 
+    /// The class named by one of its words (`edit`, `write`, `run`, `read`, `other`), as `klatch session tool` takes it.
+    pub fn from_word(word: &str) -> Option<Self> {
+        [Self::Edit, Self::Write, Self::Run, Self::Read, Self::Other]
+            .into_iter()
+            .find(|c| c.word() == word)
+    }
+
     /// Only an edit or a write names a file worth recording.
     pub fn keeps_paths(self) -> bool {
         matches!(self, Self::Edit | Self::Write)
@@ -60,6 +67,12 @@ pub fn repo_relative(path: &str, root: &str) -> Option<String> {
     let root = root.trim_end_matches('/');
     let rest = path.strip_prefix(root)?.strip_prefix('/')?;
     keepable(rest).then(|| rest.to_string())
+}
+
+/// A path a caller names as already repo-relative: not absolute, no `..` part, and keepable (no control character, not
+/// too long). Nothing is opened or resolved.
+pub fn is_plain_repo_path(path: &str) -> bool {
+    keepable(path) && !path.starts_with('/') && !path.split('/').any(|part| part == "..")
 }
 
 fn keepable(rest: &str) -> bool {

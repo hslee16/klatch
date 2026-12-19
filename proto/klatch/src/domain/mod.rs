@@ -125,7 +125,7 @@ pub use briefing::{
 pub use card::{Card, card_of, render_card};
 pub use machine_checkpoint::{
     MACHINE_MARK, MACHINE_MAX_BYTES, MachineCheckpoint, MachineState, TRAIL_PATH_MAX_BYTES,
-    ToolClass, Trail, end_word, machine_body, repo_relative, status_word,
+    ToolClass, Trail, end_word, is_plain_repo_path, machine_body, repo_relative, status_word,
 };
 pub use machine_status::{
     MACHINE_STATUS_WINDOW_SECS, MachineClass, SESSION_END_STATUS, is_machine_status, machine_owned,
