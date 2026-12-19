@@ -41,7 +41,7 @@ pub use codex_record::{
 pub use host::SysHost;
 pub use liveness::{Liveness, check, pid_domain_for, this_pid_domain};
 pub use negotiate::{
-    Admission, Capability, ClaudeCode, Codex, Generic, Harness, HookTrust, Level, Mode,
+    Admission, Capability, ClaudeCode, Codex, Generic, Harness, HookTrust, Level, Mode, Omp, Pi,
     Requirement, negotiate,
 };
 pub use probe::{

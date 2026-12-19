@@ -12,7 +12,9 @@
 //! 4. Nothing is `Native` on a guess: with the probe unanswered, a capability that rides on the probe is not
 //!    `Native`, and no capability is better than it is with the probe answered well.
 
-use super::negotiate::{Capability, ClaudeCode, Codex, Generic, Harness, HookTrust, Level};
+use super::negotiate::{
+    Capability, ClaudeCode, Codex, Generic, Harness, HookTrust, Level, Omp, Pi,
+};
 use super::{Support, Version};
 use std::path::Path;
 
@@ -42,6 +44,18 @@ pub fn adapters() -> Vec<Adapter> {
             probed: Box::new(Codex::paper(HookTrust::Trusted)),
             unprobed: Box::new(Codex::paper(HookTrust::Unknown)),
             probe_dependent: &[Capability::SessionIdentity],
+        },
+        Adapter {
+            name: "pi",
+            probed: Box::new(Pi),
+            unprobed: Box::new(Pi),
+            probe_dependent: &[],
+        },
+        Adapter {
+            name: "omp",
+            probed: Box::new(Omp),
+            unprobed: Box::new(Omp),
+            probe_dependent: &[],
         },
         Adapter {
             name: "generic",
