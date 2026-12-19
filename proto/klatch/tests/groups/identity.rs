@@ -10,14 +10,14 @@ mod board;
 mod caller;
 #[path = "../claim_target.rs"]
 mod claim_target;
+#[path = "../claims_mine.rs"]
+mod claims_mine;
 #[path = "../clarify.rs"]
 mod clarify;
 #[path = "../could_answer.rs"]
 mod could_answer;
 #[path = "../identity_hints.rs"]
 mod identity_hints;
-#[path = "../claims_mine.rs"]
-mod claims_mine;
 #[path = "../invite.rs"]
 mod invite;
 #[path = "../json_output.rs"]
