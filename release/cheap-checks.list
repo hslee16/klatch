@@ -1,6 +1,6 @@
 # The cheap repository checks (#2185): pure shell or python, no cargo build, no network, seconds each. ONE list that both the
 # gate (proto/scripts/gate, step "release and shell checks", through `release/run-cheap-checks.sh --list`) and CI (the
-# test-clients job, through `release/run-cheap-checks.sh`) run, so a PR that turns the gate red on one of these turns CI red.
+# repo-checks job, through `release/run-cheap-checks.sh`) run, so a PR that turns the gate red on one of these turns CI red.
 # One command per line, run from the repository root; `#` lines and blank lines are skipped. A new release/check-*.sh or
 # release/test-*.sh goes here, or in release/cheap-checks.gate-only with a reason: release/check-cheap-checks.sh fails otherwise.
 release/check-timeouts.sh

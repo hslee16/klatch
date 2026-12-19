@@ -153,6 +153,31 @@ jobs:
       - name: The installer (install/install.sh) against a fake release, no network
         working-directory: .
         run: sh install/test-install.sh
+      - name: The README quickstart runs against the real binary
+        run: |
+          export KLATCH_BIN="$PWD/target/debug/klatch"
+          ../clients/recipes/readme-quickstart.sh
+      - name: The integration guide examples run against the real binary (INTEGRATION.md, a few seconds)
+        run: KLATCH_BIN="$PWD/target/debug/klatch" ../clients/recipes/check-integration-examples.sh
+      - name: The launcher recipe, a whole run against the real binary (FACTORY.md)
+        run: KLATCH_BIN="$PWD/target/debug/klatch" ../clients/recipes/launcher-demo.sh
+
+  # The repository checks that need no built binary run in their own job beside `test-clients`, so the wall time of the two is
+  # the longer of them, not the sum (#3106). Same checks, same lists as the gate; not a required check, like `test-clients`.
+  repo-checks:
+    name: repo-checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    defaults:
+      run:
+        working-directory: proto
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       # The cheap repository checks, the same list the gate runs (release/cheap-checks.list, #2185): the release number, the
       # changelog, design and research fragments, the sigpipe and timeout guards and the release script tests.
       - name: The cheap repository checks (one list shared with the gate)
@@ -179,14 +204,6 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: .
         run: release/run-shellcheck.sh
-      - name: The README quickstart runs against the real binary
-        run: |
-          export KLATCH_BIN="$PWD/target/debug/klatch"
-          ../clients/recipes/readme-quickstart.sh
-      - name: The integration guide examples run against the real binary (INTEGRATION.md, a few seconds)
-        run: KLATCH_BIN="$PWD/target/debug/klatch" ../clients/recipes/check-integration-examples.sh
-      - name: The launcher recipe, a whole run against the real binary (FACTORY.md)
-        run: KLATCH_BIN="$PWD/target/debug/klatch" ../clients/recipes/launcher-demo.sh
       - name: Install cargo-about (pinned release, checksum verified)
         if: runner.os == 'Linux'
         env:

@@ -2,10 +2,10 @@
 
 ## CI is kept light, on purpose
 
-The human's rule (2026-11-14): **keep CI lightweight for now.** Every pull request runs two parallel jobs on Linux, `test` and `test-clients` (#1349). A heavier check is added to CI only when it earns its place, and the default for a new
+The human's rule (2026-11-14): **keep CI lightweight for now.** Every pull request runs parallel jobs on Linux, `test` (itself split into lint, three shards and extras), `test-clients` and `repo-checks` (#1349, #3106). A heavier check is added to CI only when it earns its place, and the default for a new
 heavy check is a **manual** workflow (`workflow_dispatch`) that is run by hand, not a trigger on pull requests.
 
-**Runs on every pull request** (`.github/workflows/ci.yml`, job `test` for the Rust checks and job `test-clients` for the client suites, recipes, release checks and policy checks): `cargo fmt --check`, clippy with warnings as errors, build,
+**Runs on every pull request** (`.github/workflows/ci.yml`, job `test` for the Rust checks and job `test-clients` for the client suites and recipes, and job `repo-checks` for the release checks, shellcheck, workflow lint and policy checks): `cargo fmt --check`, clippy with warnings as errors, build,
 the whole test suite, the `client` and bare feature builds, `cargo publish --dry-run`, the Python and TypeScript
 client suites, the launcher demo, the README quickstart, the installer tests, the release version agreement check
 (`release/check-versions.sh`), the test-clock tests, shellcheck, actionlint, the licence notices check and, on Linux,
@@ -167,7 +167,7 @@ different cases; when a Hegel step fails the gate prints the exact `HEGEL_SEED=.
 It is stricter than CI on purpose, because CI stays light (see above): CI runs the cheap subset on every pull request
 and does not call this script. The cheap repository checks (the release number, the changelog, design and research fragment
 checks, the sigpipe and timeout guards, the release script tests; pure shell or python, no build, no network, about two
-minutes together) are ONE list, `release/cheap-checks.list`, that both the gate and the `test-clients` job run through
+minutes together) are ONE list, `release/cheap-checks.list`, that both the gate and the `repo-checks` job run through
 `release/run-cheap-checks.sh` (#2185), so a pull request that turns the gate red on one of them turns CI red; before that
 CI ran only some, and two red gates merged green. A new `release/check-*.sh` or `release/test-*.sh` goes in that list, or
 in `release/cheap-checks.gate-only` with the reason CI cannot run it; `release/check-cheap-checks.sh` fails otherwise.
