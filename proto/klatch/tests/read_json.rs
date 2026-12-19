@@ -35,7 +35,10 @@ fn read_json_advances_the_cursor_and_peek_does_not() {
     let h = seeded();
     let peeked = rows(&h.ok("b", &["read", "lobby", "--peek", "--json"]));
     assert_eq!(peeked.len(), 2);
-    assert_eq!(rows(&h.ok("b", &["read", "lobby", "--peek", "--json"])).len(), 2);
+    assert_eq!(
+        rows(&h.ok("b", &["read", "lobby", "--peek", "--json"])).len(),
+        2
+    );
     assert_eq!(rows(&h.ok("b", &["read", "lobby", "--json"])).len(), 2);
     let again = h.ok("b", &["read", "lobby", "--json"]);
     assert!(rows(&again).is_empty(), "{again}");
