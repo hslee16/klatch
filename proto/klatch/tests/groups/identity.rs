@@ -30,6 +30,8 @@ mod json_output;
 mod lobby;
 #[path = "../member_kind.rs"]
 mod member_kind;
+#[path = "../read_json.rs"]
+mod read_json;
 #[path = "../scope_mismatch.rs"]
 mod scope_mismatch;
 #[path = "../scopes.rs"]

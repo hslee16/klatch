@@ -52,6 +52,28 @@ pub(super) fn read(
     Ok(())
 }
 
+/// `read --json` (#3097): the unread messages as one JSON object per line, the same cap as the text form, a last
+/// `{"more":N}` object when some were left out, and only what was shown marked read. No help or ask lines.
+pub(super) fn read_json(t: &dyn Transport, room: &str, peek: bool) -> Result<()> {
+    use klatch::domain::budget::{READ_MAX_BYTES, READ_MAX_MESSAGES};
+    let messages: Vec<klatch::domain::Message> =
+        t.read_ranked(room)?.into_iter().map(|(_, m)| m).collect();
+    let rows: Vec<String> = messages.iter().map(|m| m.json_row()).collect();
+    let sizes: Vec<usize> = rows.iter().map(String::len).collect();
+    let shown = klatch::domain::fit_prefix(&sizes, READ_MAX_MESSAGES, READ_MAX_BYTES);
+    for row in &rows[..shown] {
+        println!("{row}");
+    }
+    if shown < rows.len() {
+        println!("{{\"more\":{}}}", rows.len() - shown);
+    }
+    if !peek && shown > 0 {
+        let seqs: Vec<i64> = messages[..shown].iter().map(|m| m.seq).collect();
+        t.mark_shown(room, klatch::store::Shown::Read, &seqs)?;
+    }
+    Ok(())
+}
+
 /// ", N of them mention you" when any of the messages left out mention the reader, else nothing.
 fn mention_note(omitted: &[klatch::domain::Message], me: &str) -> String {
     let for_you = klatch::domain::mentioning(omitted, me);

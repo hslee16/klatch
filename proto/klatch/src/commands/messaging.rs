@@ -56,9 +56,16 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             let room = resolve_answer_room(ctx.me, &room)?;
             answer(ctx, &room, number, &text)?
         }
-        MessagingCmd::Read { room, peek, count } => {
+        MessagingCmd::Read {
+            room,
+            peek,
+            count,
+            json,
+        } => {
             if count {
                 unread_count(t, &room)?
+            } else if json {
+                capped::read_json(t, &room, peek)?
             } else {
                 read(t, (ctx.me, ctx.now), &room, peek)?
             }

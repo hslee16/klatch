@@ -173,6 +173,10 @@ pub(crate) enum MessagingCmd {
         /// Print only how many messages are unread and leave them unread (read only, implies --peek; #1011)
         #[arg(long)]
         count: bool,
+        /// One JSON object per message (the fields of `history --json`), and a last `{"more":N}` object when the cap
+        /// left messages out; marks what it showed read like the text form (#3097)
+        #[arg(long)]
+        json: bool,
     },
     /// Look back in a room: the newest 20 messages, or `--last N`, or the next 20 after `--since SEQ`. Prints
     /// everyone's messages as `read` does and moves no read cursor.
