@@ -113,7 +113,8 @@ scope_cmd="${GATE_SCOPE_RUNNER:-$here/gate-scope}"
 if [ "$full" -eq 1 ]; then
   scope_line="rust: yes (--full)"
 elif [ -x "$scope_cmd" ]; then
-  scope_line="$("$scope_cmd" 2> /dev/null | head -n 1)"
+  scope_line="$("$scope_cmd" 2> /dev/null)"
+  scope_line="${scope_line%%$'\n'*}" # the first line only, without a pipe into an early exit (#1357)
 else
   scope_line="rust: yes (no gate-scope beside the gate, so a full run)"
 fi

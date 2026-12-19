@@ -55,7 +55,7 @@ want no  "two independent files need none" changelog.d/3-z.changed.md experiment
 
 # the reason names the file that decided it
 out="$(verdict changelog.d/4-w.added.md INTEGRATION.md)"
-if printf '%s' "$out" | grep -q "INTEGRATION.md"; then ok "the answer names the deciding file"; else bad "no file named: $out"; fi
+if grep -q "INTEGRATION.md" <<< "$out"; then ok "the answer names the deciding file"; else bad "no file named: $out"; fi
 
 # --full and GATE_FULL=1 always want the Rust steps
 (cd "$repo" && git reset -q --hard "$base" && mkdir -p changelog.d && echo x >> changelog.d/f.md && git add -A && git commit -q -m c)
