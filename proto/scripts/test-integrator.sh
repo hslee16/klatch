@@ -98,7 +98,12 @@ if [ "$(calls 'pulls?state=open')" -ge 2 ]; then ok "the open PR list is read at
 
 # ---- a forwarder that dies once is restarted and reconciled; one that cannot run ends the process, claim released ----
 newworld; echo die-once > "$fake/forward-mode"
-runint_bg; waitfor "$fake/forward.log" 'start.*start|start' 10; /bin/sleep 5
+runint_bg; waitfor "$fake/forward.log" 'start.*start|start' 10
+# wait until the forwarder was started again and the open PR list was read again (what the check below asserts), not a fixed 5 s (#3124)
+for _ in $(seq 1 100); do
+  [ "$(grep -c '^start' "$fake/forward.log" 2> /dev/null)" -ge 2 ] && [ "$(calls 'pulls?state=open')" -ge 2 ] && break
+  /bin/sleep 0.2
+done
 kill -TERM "$ipid" 2> /dev/null; wait "$ipid" 2> /dev/null; rc=$?
 if [ "$(grep -c '^start' "$fake/forward.log")" -ge 2 ] && [ "$(calls 'pulls?state=open')" -ge 2 ] && [ "$rc" -eq 0 ]; then ok "a forwarder that died is started again and the open PR list is read again"; else bad "restart: starts=$(grep -c '^start' "$fake/forward.log") reads=$(calls 'pulls?state=open') rc=$rc $(cat "$fake/out")"; fi
 newworld; echo die > "$fake/forward-mode"

@@ -156,6 +156,15 @@ newworld; ask 5 alice; yes_for 5 helper1; touch "$fake/asks-fail"
 run_once; rc=$?
 if [ "$rc" -eq 0 ] && [ "$(launches)" -eq 0 ]; then ok "an asks call that fails starts nobody and is not fatal"; else bad "asks-fail rc=$rc"; fi
 
+# ---- --once does not wait a whole second for a helper that has already ended (#3124) ----
+# The 40 --once runs of this file each paid a one second slice while waiting for the helper; a slice of a fifth of a second
+# gives the same result (the helper ended, the run ended) in a fraction of the time. The bound is generous (the run, its
+# fakes and the process starts take about 0.4 s), and it is far below the old floor of 1.2 s.
+newworld; ask 5 alice; yes_for 5 helper1
+t0="$EPOCHREALTIME"; run_once; t1="$EPOCHREALTIME"
+took_ms="$(awk -v a="${t0/,/.}" -v b="${t1/,/.}" 'BEGIN { printf "%d", (b - a) * 1000 }')"
+if [ "$(launches)" -eq 1 ] && [ "$took_ms" -lt 1000 ]; then ok "a --once run with a helper that ends at once is done in under a second (${took_ms} ms)"; else bad "once took ${took_ms} ms, launches=$(launches)"; fi
+
 # ---- which asks are eligible ----
 newworld; printf '#5 alice claimed 600s: x\nask cycle: #1 -> #2; bob yields\n' > "$fake/asks.txt"; ask 6 alice 10; yes_for 5 helper1; yes_for 6 helper1
 ASKSUP_MIN_AGE_SECS=60 run_once
