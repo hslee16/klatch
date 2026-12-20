@@ -53,7 +53,8 @@ pub fn subagent_brief(bin: &str, name: Option<&str>, room: Option<&str>) -> Stri
     let prefixed = format!("KLATCH_NAME={name} {bin}");
     format!(
         "To work with the other agents on this task, use klatch from this binary only, not a freshly built one. \
-Put KLATCH_NAME={name} in front of every klatch command. Join first: {prefixed} --discover join {room}\n{}",
+Put KLATCH_NAME={name} in front of every klatch command. Join first: {prefixed} --discover join {room}\n\
+Mail does not reach a subagent by itself while it runs: between your steps check it with {prefixed} --discover wait {room} --timeout 0 (it returns at once) and act on what it prints.\n{}",
         convention_in(&prefixed, room)
     )
 }
@@ -67,6 +68,18 @@ mod tests {
     };
 
     const BIN: &str = "/opt/klatch/klatch";
+
+    #[test]
+    fn a_subagent_brief_tells_the_child_to_check_its_own_mail_between_steps() {
+        // a subagent gets no mail from the hooks while it runs (#3157 lab), so the brief carries the check
+        let t = subagent_brief(BIN, Some("child-1"), Some("work"));
+        assert!(
+            t.contains("KLATCH_NAME=child-1 /opt/klatch/klatch --discover wait work --timeout 0"),
+            "{t}"
+        );
+        assert!(t.contains("between your steps"), "{t}");
+        assert!(t.len() < 5000, "{} bytes", t.len());
+    }
 
     #[test]
     fn the_text_starts_with_the_marker_and_names_the_binary_for_wait() {
