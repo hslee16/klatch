@@ -95,6 +95,11 @@ pub(crate) enum AgentsCmd {
         /// command that carries this flag prints it (`klatch init --stop-warn`).
         #[arg(long)]
         stop_warn: bool,
+        /// Hand a headless worker its unread mail when it is about to stop (#3059, #3157): the Stop hook blocks the
+        /// stop once, with the mail as the reason. Consent lives here: only a hook command that carries this flag
+        /// does it (`klatch init --stop-mail`).
+        #[arg(long)]
+        stop_mail: bool,
         /// Claim files as they are edited (#1401): on PostToolUse claim the repo-relative path of each file an edit or
         /// write touched, for a short lease that every further edit renews, and print one line when another member
         /// holds it (never a block); on Stop and SessionEnd release those claims. Consent lives here: only a hook

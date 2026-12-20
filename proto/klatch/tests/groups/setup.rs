@@ -32,6 +32,8 @@ mod init_mode;
 mod init_passive_claims;
 #[path = "../init_pre_edit.rs"]
 mod init_pre_edit;
+#[path = "../init_stop_mail.rs"]
+mod init_stop_mail;
 #[path = "../init_stop_warn.rs"]
 mod init_stop_warn;
 #[path = "../installed_binary.rs"]
@@ -50,5 +52,7 @@ mod pr_line_hint;
 mod pre_edit_warn;
 #[path = "../settings_read.rs"]
 mod settings_read;
+#[path = "../stop_mail_hook.rs"]
+mod stop_mail_hook;
 #[path = "../toolguard.rs"]
 mod toolguard;

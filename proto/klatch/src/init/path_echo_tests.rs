@@ -19,6 +19,7 @@ fn options(yes: bool) -> Options {
         passive_claims: flags::Switch::Keep,
         machine_status: flags::Switch::Keep,
         stop_warn: flags::Switch::Keep,
+        stop_mail: flags::Switch::Keep,
         pre_edit_warn: flags::Switch::Keep,
         pre_edit_claims: flags::Switch::Keep,
         ensure_receivers: Ensure::Keep,
