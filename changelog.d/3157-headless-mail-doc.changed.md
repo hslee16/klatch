@@ -1,0 +1,1 @@
+- INTEGRATION.md: a table of when mail reaches a headless worker or a subagent (between tool calls, at the end of a turn with `init --stop-mail`, after it ended, in a subagent), and the shapes of `klatch wait` that do not poll, including that `--only` matches the start of the message body (#3157).
