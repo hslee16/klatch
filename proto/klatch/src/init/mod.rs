@@ -40,6 +40,9 @@ pub struct Options {
     /// The stop warning (#1344): a flag on the PostToolUse and SessionEnd hooks and the shared Stop hook, which prints one
     /// warn-only line when a turn ends with background tasks or crons still running. Opt in, opt out, or leave as is.
     pub stop_warn: Switch,
+    /// The stop mail (#3059, #3157): a flag on the PostToolUse and SessionEnd hooks and the shared Stop hook, which blocks a
+    /// headless worker's stop while mail addressed to it is unread. Opt in, opt out, or leave as is.
+    pub stop_mail: Switch,
     /// The pre-edit warning (#1402): an own PreToolUse entry that tells a member when another holds the path it is about
     /// to edit. Opt in, opt out, or leave as is.
     pub pre_edit_warn: Switch,
@@ -83,6 +86,7 @@ struct Choices {
     passive_claims: Switch,
     machine_status: Switch,
     stop_warn: Switch,
+    stop_mail: Switch,
     pre_edit_warn: Switch,
     pre_edit_claims: Switch,
     ensure: Ensure,
@@ -208,6 +212,7 @@ impl Io<'_> {
             passive_claims: options.passive_claims,
             machine_status: options.machine_status,
             stop_warn: options.stop_warn,
+            stop_mail: options.stop_mail,
             pre_edit_warn: options.pre_edit_warn,
             pre_edit_claims: options.pre_edit_claims,
             ensure: options.ensure_receivers.clone(),
@@ -282,6 +287,7 @@ fn plan(label: &'static str, path: PathBuf, bin: &str, choices: &Choices) -> any
     set_passive_claims(&mut merged, bin, choices.passive_claims).map_err(refuse)?;
     set_machine_status(&mut merged, bin, machine_status).map_err(refuse)?;
     set_stop_warn(&mut merged, bin, choices.stop_warn).map_err(refuse)?;
+    set_stop_mail(&mut merged, bin, choices.stop_mail).map_err(refuse)?;
     drop_orphan_pre_edit_claims(&mut merged, bin).map_err(refuse)?;
     set_pre_edit_warn(&mut merged, bin, choices.pre_edit_warn).map_err(refuse)?;
     set_pre_edit_claims(&mut merged, bin, choices.pre_edit_claims).map_err(refuse)?;

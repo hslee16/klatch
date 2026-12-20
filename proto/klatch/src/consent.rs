@@ -35,6 +35,8 @@ pub enum Setting {
     MachineStatus(bool),
     /// The stop warning (#1344).
     StopWarn(bool),
+    /// The stop mail (#3059, #3157).
+    StopMail(bool),
     /// The pre-edit overlap warning (#1402).
     PreEditWarn(bool),
     /// The first-edit passive claim (#1458).
@@ -55,6 +57,7 @@ pub struct State {
     pub passive_claims: bool,
     pub machine_status: bool,
     pub stop_warn: bool,
+    pub stop_mail: bool,
     pub pre_edit_warn: bool,
     pub pre_edit_claims: bool,
     /// The command the ensure-receivers hooks run (#1341), none when they are not installed.
@@ -74,6 +77,7 @@ const LEGEND: &str = "What each one changes (only klatch's own hook entries in t
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -109,6 +113,7 @@ pub fn read_state(settings: &Value) -> Option<State> {
         passive_claims: stop_flags(&found).0,
         machine_status: stop_flags(&found).2,
         stop_warn: stop_flags(&found).3,
+        stop_mail: stop_flags(&found).4,
         pre_edit_warn: init::pre_edit_state(settings).0,
         pre_edit_claims: init::pre_edit_state(settings).1,
         ensure_receivers: init::ensure_state(settings),
@@ -116,9 +121,9 @@ pub fn read_state(settings: &Value) -> Option<State> {
     })
 }
 
-/// The consents the Stop hooks of klatch's carry, as `(passive claims, checkpoint, machine status, stop warning)`.
-fn stop_flags(found: &[(String, String, HookKind)]) -> (bool, bool, bool, bool) {
-    let mut flags = (false, false, false, false);
+/// The consents the Stop hooks of klatch's carry, as `(passive claims, checkpoint, machine status, stop warning, stop mail)`.
+fn stop_flags(found: &[(String, String, HookKind)]) -> (bool, bool, bool, bool, bool) {
+    let mut flags = (false, false, false, false, false);
     for (_, cmd, _) in found
         .iter()
         .filter(|(e, _, k)| e == "Stop" && *k == HookKind::Base)
@@ -128,6 +133,7 @@ fn stop_flags(found: &[(String, String, HookKind)]) -> (bool, bool, bool, bool) 
         flags.1 |= w.contains(&"--checkpoint");
         flags.2 |= w.contains(&"--machine-status");
         flags.3 |= w.contains(&"--stop-warn");
+        flags.4 |= w.contains(&"--stop-mail");
     }
     flags
 }
@@ -149,6 +155,7 @@ impl State {
             format!("passive-claims: {}", on_off(self.passive_claims)),
             format!("machine-status: {}", on_off(self.machine_status)),
             format!("stop-warn: {}", on_off(self.stop_warn)),
+            format!("stop-mail: {}", on_off(self.stop_mail)),
             format!("pre-edit-warn: {}", on_off(self.pre_edit_warn)),
             format!("pre-edit-claims: {}", on_off(self.pre_edit_claims)),
             format!(
@@ -179,6 +186,7 @@ impl Setting {
             "passive-claims" => switch().map(Self::PassiveClaims),
             "machine-status" => switch().map(Self::MachineStatus),
             "stop-warn" => switch().map(Self::StopWarn),
+            "stop-mail" => switch().map(Self::StopMail),
             "pre-edit-warn" => switch().map(Self::PreEditWarn),
             "pre-edit-claims" => switch().map(Self::PreEditClaims),
             "ensure-receivers" if value == "on" => Err(
@@ -187,7 +195,7 @@ impl Setting {
             ),
             "ensure-receivers" => switch().map(Self::EnsureReceivers),
             other => Err(format!(
-                "unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims or ensure-receivers"
+                "unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims or ensure-receivers"
             )),
         }
     }
@@ -240,6 +248,7 @@ pub fn apply(settings: &mut Value, setting: &Setting) -> Result<(), String> {
         }
         Setting::MachineStatus(on) => init::set_machine_status(&mut next, bin, switch_of(*on))?,
         Setting::StopWarn(on) => init::set_stop_warn(&mut next, bin, switch_of(*on))?,
+        Setting::StopMail(on) => init::set_stop_mail(&mut next, bin, switch_of(*on))?,
         Setting::PreEditWarn(on) => init::set_pre_edit_warn(&mut next, bin, switch_of(*on))?,
         Setting::PreEditClaims(on) => init::set_pre_edit_claims(&mut next, bin, switch_of(*on))?,
         Setting::EnsureReceivers(_) => {

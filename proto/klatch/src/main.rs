@@ -270,6 +270,15 @@ enum Cmd {
         /// Remove the stop warning flag (and the Stop hook when nothing else needs it)
         #[arg(long)]
         no_stop_warn: bool,
+        /// Hand a headless worker its unread mail before it may stop (off by default; #3059, #3157): a flag on the
+        /// PostToolUse hook and a Stop hook that blocks the stop once, with the mail as the reason, so the worker
+        /// continues. Check-once, never a wait; a stop that follows a block is allowed. For `claude -p` workers, not
+        /// interactive sessions
+        #[arg(long, conflicts_with = "no_stop_mail")]
+        stop_mail: bool,
+        /// Remove the stop mail flag (and the Stop hook when nothing else needs it)
+        #[arg(long)]
+        no_stop_mail: bool,
         /// Warn before an edit (off by default; #1402): an own PreToolUse hook for Edit, Write, MultiEdit and
         /// NotebookEdit prints one bounded line when another member holds a live claim on the path about to be
         /// changed (names and counts only, never a reason or message text). It never blocks (that is --enforce)
@@ -313,15 +322,15 @@ enum Cmd {
         /// and keys
         #[arg(
             long,
-            conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims", "ensure_receivers", "ensure_arg", "no_ensure_receivers"]
+            conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "stop_mail", "no_stop_mail", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims", "ensure_receivers", "ensure_arg", "no_ensure_receivers"]
         )]
         uninstall: bool,
     },
-    /// Show the consents `klatch init` granted (board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims, ensure-receivers), or switch one on or off
+    /// Show the consents `klatch init` granted (board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims, ensure-receivers), or switch one on or off
     /// later; edits only klatch's own hook entries, after a diff and a yes
     #[command(display_order = 35)]
     Consent {
-        /// The consent to change: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims or ensure-receivers (off only) (none: show them all)
+        /// The consent to change: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims or ensure-receivers (off only) (none: show them all)
         name: Option<String>,
         /// on or off (for board: off or a room name)
         value: Option<String>,
@@ -660,6 +669,8 @@ fn run_cli(cli: Cli) -> Result<()> {
             no_machine_status,
             stop_warn,
             no_stop_warn,
+            stop_mail,
+            no_stop_mail,
             pre_edit_warn,
             no_pre_edit_warn,
             pre_edit_claims,
@@ -683,6 +694,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             passive_claims: init::Switch::from_flags(passive_claims, no_passive_claims),
             machine_status: init::Switch::from_flags(machine_status, no_machine_status),
             stop_warn: init::Switch::from_flags(stop_warn, no_stop_warn),
+            stop_mail: init::Switch::from_flags(stop_mail, no_stop_mail),
             pre_edit_warn: init::Switch::from_flags(pre_edit_warn, no_pre_edit_warn),
             pre_edit_claims: init::Switch::from_flags(pre_edit_claims, no_pre_edit_claims),
             ensure_receivers: init::Ensure::from_flags(
@@ -1023,6 +1035,7 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
         checkpoint: false,
         machine_status: false,
         stop_warn: false,
+        stop_mail: false,
         passive_claims: false,
         pre_edit_warn: false,
         pre_edit_claims: false,

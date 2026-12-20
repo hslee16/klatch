@@ -368,7 +368,7 @@ pub fn set_session_end(settings: &mut Value, bin: &str, on: bool) -> Result<(), 
     let post = hooks
         .get("PostToolUse")
         .and_then(Value::as_array)
-        .map_or((false, false, false, false), |l| carried_flags(l));
+        .map_or((false, false, false, false, false), |l| carried_flags(l));
     let list = event_list(hooks, EVENT)?;
     cmd = with_flags(&cmd, either(carried_flags(list), post));
     if !sync_entries(list, &cmd, on) && on {
