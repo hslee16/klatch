@@ -220,7 +220,10 @@ mod tests {
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(notes[0].contains("last seen 5m ago"), "{notes:?}");
         assert!(notes[0].contains("next prompt"), "{notes:?}");
-        assert!(notes[0].contains("next prompt or start") && notes[0].contains("tool call"), "a headless worker, working or ended, is named: {notes:?}");
+        assert!(
+            notes[0].contains("next prompt or start") && notes[0].contains("tool call"),
+            "a headless worker, working or ended, is named: {notes:?}"
+        );
     }
 
     #[test]
