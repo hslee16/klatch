@@ -42,7 +42,7 @@ Use the `project-history` skill (`proto/scripts/project-history`) at each of the
 history and checks the claims against the code:
 
 - Before filing a GitHub issue. The body ends with `History checked:` (the queries and the related numbers).
-- Before starting work on a ticket: `brief N` and `inflight N`, then look for later decisions that supersede it.
+- Before starting work on a ticket: `proto/scripts/ticket-start N` (runs `brief N` and `inflight N`, one line when both are empty), then look for later decisions that supersede it.
 - Before closing, re-scoping or calling a ticket a duplicate. Link the evidence.
 - Before changing behaviour that looks wrong: it may have been decided on purpose.
 

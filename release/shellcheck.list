@@ -47,6 +47,7 @@ proto/scripts/test-codex-live-check.sh
 proto/scripts/status-room-plan
 proto/scripts/test-status-room-plan.sh
 proto/scripts/project-history
+proto/scripts/ticket-start
 proto/scripts/test-project-history.sh
 proto/scripts/test-integrator-batch.sh
 proto/scripts/integrator-testlib.sh
