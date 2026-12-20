@@ -218,7 +218,7 @@ fn who_line(m: &MemberInfo, now: Now, exited: bool) -> String {
         && m.last_seen != crate::domain::NEVER_SEEN
         && crate::domain::secs_between(now.0, m.last_seen) > crate::domain::QUIET_SECS
     {
-        out.push_str("\tnot watching: idle, so a post waits for its next prompt");
+        out.push_str("\tnot watching: idle, so a post waits for its next prompt or start");
     }
     if m.advisory {
         out.push_str("\tadvisory: harness lacks a capability this room asked for");

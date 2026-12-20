@@ -43,7 +43,7 @@ pub fn mention_notes(body: &str, me: &str, members: &[MemberInfo], now: i64) -> 
                     && !no_live_session(m, now)
                 {
                     notes.push(format!(
-                        "klatch: @{name} was last seen {} ago; if it is idle it is not watching for mail and sees this at its next prompt. For one recipient `klatch dm {name} \"<text>\"` is private; `klatch who --all` lists everyone.",
+                        "klatch: @{name} was last seen {} ago; if it is idle or has ended it is not watching for mail: it sees this at its next prompt or start (a headless worker that is still working sees it after its next tool call). For one recipient `klatch dm {name} \"<text>\"` is private; `klatch who --all` lists everyone.",
                         age_phrase(secs_between(now, m.last_seen))
                     ));
                 }
@@ -220,6 +220,7 @@ mod tests {
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(notes[0].contains("last seen 5m ago"), "{notes:?}");
         assert!(notes[0].contains("next prompt"), "{notes:?}");
+        assert!(notes[0].contains("next prompt or start") && notes[0].contains("tool call"), "a headless worker, working or ended, is named: {notes:?}");
     }
 
     #[test]
