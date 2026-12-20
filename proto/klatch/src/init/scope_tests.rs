@@ -21,6 +21,7 @@ fn opts(scope: Option<Scope>, yes: bool) -> Options {
         passive_claims: Switch::Keep,
         machine_status: Switch::Keep,
         stop_warn: Switch::Keep,
+        stop_mail: Switch::Keep,
         pre_edit_warn: Switch::Keep,
         pre_edit_claims: Switch::Keep,
         ensure_receivers: Ensure::Keep,
