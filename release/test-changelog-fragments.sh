@@ -38,4 +38,32 @@ if [ "$(grep -c '^### ' <<< "$out")" = 2 ] && grep -q '^### Added' <<< "$out" &&
   && [ "$(grep -n 'First\|Third\|Second' <<< "$out" | cut -d: -f1 | tr '\n' ' ')" = "3 4 8 " ]; then
   echo "  ok  collect groups by category"
 else echo "FAIL  collect output wrong:" >&2; echo "$out" >&2; fails=1; fi
+
+# uncovered [root] [since]: the pull requests merged since a tag that have no fragment, as one line each from the PR title (#3112)
+gitrepo() { # a throwaway repository with one tag and merge commits shaped like GitHub's
+  rm -rf "$work/g"; mkdir -p "$work/g/changelog.d"; (
+    cd "$work/g" && git init -q -b main . && git config user.email t@example.invalid && git config user.name t
+    echo '# readme' > changelog.d/README.md; git add -A; git commit -q -m start; git tag v0.0.1
+    merged() { # number branch title
+      git checkout -q -b "$2" main; echo "$1" > "f$1"; git add -A; git commit -q -m "work $1"
+      git checkout -q main; git merge -q --no-ff -m "Merge pull request #$1 from u/$2" -m "$3" "$2"
+    }
+    merged 10 alee/100-covered-by-name "Covered by a fragment name"
+    merged 11 alee/101-covered-by-text "Covered by text in a fragment"
+    merged 12 alee/102-has-none "Gate: run things in pairs"
+    merged 13 alee/103-has-none-either "Docs: a note"
+    git checkout -q main
+    echo '- Something.' > changelog.d/100-x.added.md; echo '- Does a thing (#101).' > changelog.d/y.changed.md; git add -A; git commit -q -m fragments
+  )
+}
+gitrepo
+out="$("$here/changelog-fragments.sh" uncovered "$work/g" v0.0.1 2>&1)" || true
+if grep -qF -- '- Gate: run things in pairs (#12)' <<< "$out" && grep -qF -- '- Docs: a note (#13)' <<< "$out" \
+  && ! grep -q 'Covered' <<< "$out" && ! grep -qE '#(10|11)\)' <<< "$out"; then
+  echo "  ok  uncovered lists the pull requests with no fragment, from their titles, and skips covered ones"
+else echo "FAIL  uncovered output wrong:" >&2; echo "$out" >&2; fails=1; fi
+if "$here/changelog-fragments.sh" uncovered "$work/g" v0.0.1 > /dev/null 2>&1; then echo "  ok  uncovered changes nothing and exits 0"; else echo "FAIL  uncovered exited non-zero" >&2; fails=1; fi
+if [ -z "$(cd "$work/g" && git status --porcelain)" ]; then echo "  ok  uncovered leaves the tree clean"; else echo "FAIL  uncovered changed the tree" >&2; fails=1; fi
+out="$("$here/changelog-fragments.sh" uncovered "$work/g" no-such-tag 2>&1)" && rc=0 || rc=$?
+if [ "$rc" = 2 ] && grep -q 'unknown' <<< "$out"; then echo "  ok  uncovered refuses an unknown starting point"; else echo "FAIL  unknown tag: rc=$rc $out" >&2; fails=1; fi
 exit "$fails"
