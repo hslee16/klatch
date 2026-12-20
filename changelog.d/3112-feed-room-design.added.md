@@ -1,0 +1,1 @@
+- Design item for #3112: builders stop posting `pr:` and `merged:` when a verified feed room runs; `ready:` stays; three options and a measure (no code change).
