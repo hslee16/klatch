@@ -301,10 +301,10 @@ printf 'slow | 5 | wait\n' > "$work/tsk"
 # the daemons of one test directory: every pid the stand-in recorded
 server_pids() { sed -n 's/.* pid=\([0-9]*\) .*/\1/p' "$fake/server.log" 2> /dev/null; }
 starts() { server_pids | grep -c .; true; }
-# 0 when every recorded daemon is gone within about 6 seconds
+# 0 when every recorded daemon is gone within about 15 seconds (a loaded machine took longer than 6 twice, #3149)
 daemons_gone() {
   local i=0 p live
-  while [ "$i" -lt 60 ]; do
+  while [ "$i" -lt 150 ]; do
     live=""
     for p in $(server_pids); do kill -0 "$p" 2> /dev/null && live=1; done
     [ -z "$live" ] && return 0
@@ -322,7 +322,9 @@ so="$(sockof alpha)"
 if [ -n "$so" ] && grep -q '^daemon=up$' "$fake/claude-alpha/env" && grep -q '^daemon=up$' "$fake/claude-beta/env"; then ok "a worker has KLATCH_SOCKET naming a daemon that answers"; else bad "socket: $(cat "$fake/claude-alpha/env")"; fi
 if grep -q '^keydir=unset$' "$fake/claude-alpha/env" && ! grep -q "^home=$work/home$" "$fake/claude-alpha/env"; then ok "a worker is given neither the store home nor the key directory"; else bad "worker env: $(cat "$fake/claude-alpha/env")"; fi
 if [ "$(starts)" -eq 1 ] && grep -q "^daemon --socket $so pid=[0-9]* sock= id= name=$" "$fake/server.log"; then ok "start starts one daemon, with no worker or socket variable of its own"; else bad "daemon starts: $(cat "$fake/server.log" 2> /dev/null)"; fi
-if [ -n "$so" ] && daemons_gone && [ ! -e "$so" ]; then ok "the daemon the launcher started is stopped, and its socket removed, when the last worker ends"; else bad "daemon left: $(server_pids) $so"; fi
+# the launcher removes the socket after the daemon is gone, so the socket is polled too, not read once (#3149)
+sock_gone() { local i=0; while [ -e "$1" ] && [ "$i" -lt 150 ]; do /bin/sleep 0.1; i=$((i + 1)); done; [ ! -e "$1" ]; }
+if [ -n "$so" ] && daemons_gone && sock_gone "$so"; then ok "the daemon the launcher started is stopped, and its socket removed, when the last worker ends"; else bad "daemon left: pids=$(server_pids | tr '\n' ' ') alive=$(for p in $(server_pids); do kill -0 "$p" 2> /dev/null && printf '%s ' "$p"; done) socket_exists=$([ -e "$so" ] && echo yes || echo no) $so"; fi
 if grep -q '^worker revoke ' "$fake/klatch.env" && ! grep '^worker revoke ' "$fake/klatch.env" | grep -v " sock= id= home=$work/home$" > /dev/null; then ok "a credential is revoked with the launcher's environment, never the worker's"; else bad "revoke env: $(grep revoke "$fake/klatch.env")"; fi
 
 newenv
