@@ -115,7 +115,7 @@ harness/negotiate.rs	parse	"unknown mode {other:?}; use refuse or flag"	other	th
 harness/codex_record.rs	prune	"{}.json"	rec.pid	a process id, a number
 harness/capability.rs	fmt	"{}.{}.{}"	self.0	a version number of three integers
 consent.rs	parse	"board takes off or a room name, not {value:?}"	value	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
-consent.rs	parse	"unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims or ensure-receivers"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
+consent.rs	parse	"unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims or ensure-receivers"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	parse	"{name} takes on or off, not {other:?}"	name	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	parse	"{name} takes on or off, not {other:?}"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	plan	"{}: {e}; nothing was written"	e	the error of applying a setting to the operator's own hook settings (apply: fixed sentences about the hooks it expects), shown on their terminal; nothing of a caller
