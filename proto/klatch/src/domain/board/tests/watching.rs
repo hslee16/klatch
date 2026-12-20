@@ -15,7 +15,7 @@ fn an_idle_member_not_seen_lately_is_shown_as_not_watching() {
     );
     let line = |n: &str| text.lines().find(|l| l.starts_with(n)).unwrap().to_string();
     assert!(line("quiet").contains("\tnot watching: idle"), "{text}");
-    assert!(line("quiet").contains("next prompt"), "{text}");
+    assert!(line("quiet").contains("next prompt or start"), "{text}");
     for n in ["watching", "busy", "manual"] {
         assert!(!line(n).contains("not watching"), "{n}: {text}");
     }
