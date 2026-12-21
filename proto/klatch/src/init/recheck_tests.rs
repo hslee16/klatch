@@ -63,6 +63,7 @@ fn options(uninstall: bool) -> Options {
         no_session_end: false,
         enforce: flags::Switch::Keep,
         wake: flags::Switch::Keep,
+        wake_inbox: flags::Switch::Keep,
         checkpoint: flags::Switch::Keep,
         passive_claims: flags::Switch::Keep,
         machine_status: flags::Switch::Keep,

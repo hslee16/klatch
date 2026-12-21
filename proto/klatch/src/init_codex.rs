@@ -32,6 +32,7 @@ fn refuse_claude_only(options: &Options) -> anyhow::Result<()> {
         ),
         (options.stop_warn != init::Switch::Keep, "--stop-warn"),
         (options.stop_mail != init::Switch::Keep, "--stop-mail"),
+        (options.wake_inbox != init::Switch::Keep, "--wake-inbox"),
         (
             options.pre_edit_warn != init::Switch::Keep,
             "--pre-edit-warn",

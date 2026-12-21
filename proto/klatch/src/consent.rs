@@ -27,6 +27,7 @@ pub enum Setting {
     SessionEnd(bool),
     Enforce(bool),
     Wake(bool),
+    WakeInbox(bool),
     /// The machine checkpoint (#1408).
     Checkpoint(bool),
     /// Passive claims (#1401).
@@ -53,6 +54,7 @@ pub struct State {
     pub session_end: bool,
     pub enforce: bool,
     pub wake: bool,
+    pub wake_inbox: bool,
     pub checkpoint: bool,
     pub passive_claims: bool,
     pub machine_status: bool,
@@ -73,6 +75,7 @@ const LEGEND: &str = "What each one changes (only klatch's own hook entries in t
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
@@ -109,6 +112,9 @@ pub fn read_state(settings: &Value) -> Option<State> {
         session_end: has("SessionEnd", HookKind::Base),
         enforce: has("PreToolUse", HookKind::Enforce),
         wake: found.iter().any(|(_, _, kind)| *kind == HookKind::Wake),
+        wake_inbox: found
+            .iter()
+            .any(|(_, _, kind)| *kind == HookKind::WakeInbox),
         checkpoint: stop_flags(&found).1,
         passive_claims: stop_flags(&found).0,
         machine_status: stop_flags(&found).2,
@@ -151,6 +157,7 @@ impl State {
             format!("session-end: {}", on_off(self.session_end)),
             format!("enforce: {}", on_off(self.enforce)),
             format!("wake: {}", on_off(self.wake)),
+            format!("wake-inbox: {}", on_off(self.wake_inbox)),
             format!("checkpoint: {}", on_off(self.checkpoint)),
             format!("passive-claims: {}", on_off(self.passive_claims)),
             format!("machine-status: {}", on_off(self.machine_status)),
@@ -182,6 +189,7 @@ impl Setting {
             "session-end" => switch().map(Self::SessionEnd),
             "enforce" => switch().map(Self::Enforce),
             "wake" => switch().map(Self::Wake),
+            "wake-inbox" => switch().map(Self::WakeInbox),
             "checkpoint" => switch().map(Self::Checkpoint),
             "passive-claims" => switch().map(Self::PassiveClaims),
             "machine-status" => switch().map(Self::MachineStatus),
@@ -195,7 +203,7 @@ impl Setting {
             ),
             "ensure-receivers" => switch().map(Self::EnsureReceivers),
             other => Err(format!(
-                "unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims or ensure-receivers"
+                "unknown consent {other:?}: board, join, session-end, enforce, wake, wake-inbox, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims or ensure-receivers"
             )),
         }
     }
@@ -240,6 +248,7 @@ pub fn apply(settings: &mut Value, setting: &Setting) -> Result<(), String> {
         Setting::SessionEnd(on) => init::set_session_end(&mut next, bin, *on)?,
         Setting::Enforce(on) => init::set_enforce(&mut next, bin, switch_of(*on))?,
         Setting::Wake(on) => init::set_wake(&mut next, bin, switch_of(*on))?,
+        Setting::WakeInbox(on) => init::set_wake_inbox(&mut next, bin, switch_of(*on))?,
         Setting::Checkpoint(on) => init::set_checkpoint(&mut next, bin, switch_of(*on))?,
         Setting::PassiveClaims(on) => {
             init::set_passive_claims(&mut next, bin, switch_of(*on))?;
