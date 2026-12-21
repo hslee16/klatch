@@ -93,11 +93,11 @@ class InfosplitDesign(unittest.TestCase):
         # the first calibration (#3060, 2026-12-20) had 3 options and 12 facts: a solo Haiku solved it 3 of 3 in ten seconds
         views = self.views()
         options = {k for v in views for k in v}
-        self.assertGreaterEqual(len(options), 6, options)
+        self.assertGreaterEqual(len(options), 10, options)
         for m, v in zip("abcd", views):
             with open(os.path.join(FIXTURE, "task-%s.md" % m)) as f:
                 lines = f.read().splitlines()
-            self.assertGreaterEqual(sum(1 for l in lines if l.startswith("FACT ")), 8, m)
+            self.assertGreaterEqual(sum(1 for l in lines if l.startswith("FACT ")), 30, m)
             self.assertGreaterEqual(sum(1 for l in lines if l.startswith("NOTE ")), 2, "notes that are not scored: " + m)
 
     def test_the_decoy_lead_is_small_and_the_right_option_wins_by_a_margin(self):

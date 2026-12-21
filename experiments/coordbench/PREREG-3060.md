@@ -32,3 +32,14 @@ A record signed for this plan is accepted for these two fixtures only; any other
   per member that sound like facts, a decoy that leads three of the four single views by one to three points, and the right
   option ahead by eight points only in the sum of all four views. The checker is unchanged. The stage runs again on the new fixtures
   within the same caps (N=3, at most 10 USD for the stage in all, the first calibration's 0.0132 USD counted).
+- 2026-12-20, second calibration: 3 solo runs of the six-option fixture passed 3 of 3 for 0.0115 USD in about 13.5 seconds each, so the
+  gate was not met again (stage spend so far 0.0247 USD of the 10 USD cap). The fixture was made harder again for free: ten options,
+  about 40 scored facts per member (159 in all), eight NOTE lines per member, basalt still leading three of the four single views and
+  orchid still ahead only in the sum (15 against 11). The checker is unchanged. The stage runs a third time on the new fixtures within
+  the same caps, authorised by the owner's chat approval of 2026-12-20 ("go ahead", then "you can just do what I tell you to do").
+- 2026-12-20, third calibration: 3 solo runs of the ten-option fixture (159 scored facts) passed 3 of 3 for 0.0201 USD (16 to 26
+  seconds each; stage spend 0.0525 USD of the 10 USD cap). The gate was not met a third time. By the rule above, an all-pass result
+  is written up as it is: a solo Haiku adds up even 159 facts reliably, so on this fixture the solo arm leaves no room for a team to
+  beat it, and a comparison H on `infosplit` would say little. No further hardening of the same shape is planned; the next step
+  (a different task shape where the facts cannot be summed in one pass, or going straight to the team arms for the record) needs
+  the owner's decision.
