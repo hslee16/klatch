@@ -133,6 +133,7 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: off
   passive-claims: off
   machine-status: on
@@ -147,6 +148,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
@@ -174,6 +176,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
@@ -388,6 +391,7 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: on
   wake: on
+  wake-inbox: off
   checkpoint: off
   passive-claims: off
   machine-status: on
@@ -402,6 +406,7 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set

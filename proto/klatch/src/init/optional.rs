@@ -19,13 +19,26 @@ pub(super) const WAKE_WATCH_SECS: u64 = 3500;
 pub(super) const WAKE_HOOK_TIMEOUT_SECS: u64 = 3600;
 
 pub(super) fn is_wake_command(cmd: &str) -> bool {
-    cmd.contains("klatch") && cmd.contains(" --discover wake")
+    cmd.contains("klatch") && cmd.contains(" --discover wake") && !cmd.contains(" --inbox")
 }
 
 pub(super) fn is_wake(hook: &Value) -> bool {
     hook.get("command")
         .and_then(Value::as_str)
         .is_some_and(is_wake_command)
+}
+
+pub(super) fn is_wake_inbox(hook: &Value) -> bool {
+    hook.get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|c| c.contains("klatch") && c.contains(" --discover wake --inbox"))
+}
+
+/// No `asyncRewake` and no timeout: the watcher ends with its session, and Claude Code delivers the pointer itself.
+pub(super) fn wake_inbox_entry(bin: &str) -> Result<Value, String> {
+    check_bin_path(bin)?;
+    let cmd = format!("{} --discover wake --inbox", shell_path(bin));
+    Ok(json!({"hooks": [{"type": "command", "command": cmd, "async": true}]}))
 }
 
 pub(super) fn enforce_entry(bin: &str) -> Result<Value, String> {
@@ -129,4 +142,16 @@ pub fn set_wake(settings: &mut Value, bin: &str, how: Switch) -> Result<(), Stri
         set_optional(settings, bin, (&spec, how))?;
     }
     Ok(())
+}
+
+/// The inbox wake (#3168): one watcher per session, started at SessionStart, that writes a content-free pointer to the
+/// session's own inbox socket when mail arrives. Opt in with `--wake-inbox`; needs Claude Code 2.1.224 or later.
+pub fn set_wake_inbox(settings: &mut Value, bin: &str, how: Switch) -> Result<(), String> {
+    let spec = Optional {
+        event: "SessionStart",
+        entry: wake_inbox_entry,
+        owns: is_wake_inbox,
+        refresh: true,
+    };
+    set_optional(settings, bin, (&spec, how))
 }

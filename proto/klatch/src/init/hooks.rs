@@ -106,6 +106,8 @@ pub enum HookKind {
     Enforce,
     /// The asyncRewake watcher (`--wake`).
     Wake,
+    /// The inbox watcher (`--wake-inbox`).
+    WakeInbox,
     /// The PreToolUse hook that warns before an edit of a path another member holds (`--pre-edit-warn`).
     PreEdit,
 }
@@ -141,6 +143,8 @@ pub(super) fn klatch_hooks_in<'a>(
 pub(crate) fn hook_kind(event: &str, hook: &Value) -> Option<HookKind> {
     if is_wake(hook) {
         Some(HookKind::Wake)
+    } else if is_wake_inbox(hook) {
+        Some(HookKind::WakeInbox)
     } else if !is_ours(hook) {
         None
     } else if event == "PreToolUse" && is_pre_edit(hook) {

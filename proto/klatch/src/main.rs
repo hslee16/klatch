@@ -237,6 +237,13 @@ enum Cmd {
         /// Remove klatch's wake hook
         #[arg(long)]
         no_wake: bool,
+        /// Install the inbox wake: an async SessionStart hook that wakes an idle Claude Code session (2.1.224 or later)
+        /// through its own inbox socket, with no time limit (off by default)
+        #[arg(long, conflicts_with = "no_wake_inbox")]
+        wake_inbox: bool,
+        /// Remove klatch's inbox wake hook
+        #[arg(long)]
+        no_wake_inbox: bool,
         /// Keep a machine checkpoint of each session (off by default): a Stop hook, and a flag on the PostToolUse and
         /// SessionEnd hooks, record tool classes and edited paths (never a command, content or output) and write a
         /// compact checkpoint beside the member's task for a successor or a resume
@@ -322,11 +329,11 @@ enum Cmd {
         /// and keys
         #[arg(
             long,
-            conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "stop_mail", "no_stop_mail", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims", "ensure_receivers", "ensure_arg", "no_ensure_receivers"]
+            conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "wake_inbox", "no_wake_inbox", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "stop_mail", "no_stop_mail", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims", "ensure_receivers", "ensure_arg", "no_ensure_receivers"]
         )]
         uninstall: bool,
     },
-    /// Show the consents `klatch init` granted (board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims, ensure-receivers), or switch one on or off
+    /// Show the consents `klatch init` granted (board, join, session-end, enforce, wake, wake-inbox, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims, ensure-receivers), or switch one on or off
     /// later; edits only klatch's own hook entries, after a diff and a yes
     #[command(display_order = 35)]
     Consent {
@@ -661,6 +668,8 @@ fn run_cli(cli: Cli) -> Result<()> {
             no_enforce,
             wake,
             no_wake,
+            wake_inbox,
+            no_wake_inbox,
             checkpoint,
             no_checkpoint,
             passive_claims,
@@ -690,6 +699,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             no_session_end,
             enforce: init::Switch::from_flags(enforce, no_enforce),
             wake: init::Switch::from_flags(wake, no_wake),
+            wake_inbox: init::Switch::from_flags(wake_inbox, no_wake_inbox),
             checkpoint: init::Switch::from_flags(checkpoint, no_checkpoint),
             passive_claims: init::Switch::from_flags(passive_claims, no_passive_claims),
             machine_status: init::Switch::from_flags(machine_status, no_machine_status),

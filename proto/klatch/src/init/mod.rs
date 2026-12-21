@@ -28,6 +28,8 @@ pub struct Options {
     /// The PreToolUse claim hook (#33) and the wake hook (#37): opt in, opt out, or leave as is.
     pub enforce: Switch,
     pub wake: Switch,
+    /// The inbox wake (#3168): a plain async SessionStart hook that wakes an idle session through its own inbox socket.
+    pub wake_inbox: Switch,
     /// The machine checkpoint (#1408): the Stop hook, and a flag on the PostToolUse and SessionEnd hooks that records
     /// tool classes and edited paths and writes the checkpoint. Opt in, opt out, or leave as is.
     pub checkpoint: Switch,
@@ -82,6 +84,7 @@ struct Choices {
     session_end: bool,
     enforce: Switch,
     wake: Switch,
+    wake_inbox: Switch,
     checkpoint: Switch,
     passive_claims: Switch,
     machine_status: Switch,
@@ -208,6 +211,7 @@ impl Io<'_> {
             session_end,
             enforce: options.enforce,
             wake: options.wake,
+            wake_inbox: options.wake_inbox,
             checkpoint: options.checkpoint,
             passive_claims: options.passive_claims,
             machine_status: options.machine_status,
@@ -283,6 +287,7 @@ fn plan(label: &'static str, path: PathBuf, bin: &str, choices: &Choices) -> any
     set_session_end(&mut merged, bin, choices.session_end).map_err(refuse)?;
     set_enforce(&mut merged, bin, choices.enforce).map_err(refuse)?;
     set_wake(&mut merged, bin, choices.wake).map_err(refuse)?;
+    set_wake_inbox(&mut merged, bin, choices.wake_inbox).map_err(refuse)?;
     set_checkpoint(&mut merged, bin, choices.checkpoint).map_err(refuse)?;
     set_passive_claims(&mut merged, bin, choices.passive_claims).map_err(refuse)?;
     set_machine_status(&mut merged, bin, machine_status).map_err(refuse)?;
@@ -469,6 +474,8 @@ mod scope;
 mod scope_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wake_inbox_tests;
 pub use diff::*;
 pub use ensure::*;
 pub use flags::*;

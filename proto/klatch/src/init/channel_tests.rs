@@ -17,6 +17,7 @@ fn opts(channel: Request) -> Options {
         no_session_end: false,
         enforce: Switch::Keep,
         wake: Switch::Keep,
+        wake_inbox: Switch::Keep,
         checkpoint: Switch::Keep,
         passive_claims: Switch::Keep,
         machine_status: Switch::Keep,
