@@ -1,7 +1,7 @@
 # klatch extension for Pi and omp
 
 `klatch.ts` is one file that both Pi (`@earendil-works/pi-coding-agent`, tested on 1.10.0) and omp (`@oh-my-pi/pi-coding-agent`,
-tested on 19.7.0) load as an extension (#3077, epic #3074; design: the design item for #3076 and
+tested on 19.7.0) load as an extension (#3077, epic #3074; design: the design item 732 and
 `research/notes/3076-pi-omp-harness-surface.md`). It is a thin shell around the `klatch` binary: it holds no credential, reads
 no session file and wraps every klatch call so that a failure never stops the harness.
 

@@ -1,1 +1,0 @@
-- Processes opening the store at the same moment are no longer refused as using "an older copy" when another process records an administrative act during the check; `klatch doctor` compares the two numbers the same way (#2934).

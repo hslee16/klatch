@@ -1,1 +1,0 @@
-- Tests and check scripts no longer leave stand-ins, servers or watchers running when the test process is killed (#2939).

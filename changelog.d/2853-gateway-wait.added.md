@@ -1,1 +1,0 @@
-- A keyless worker can `klatch wait ROOM...` through the gateway socket (`KLATCH_SOCKET`): it wakes on a post, shows and marks read what arrived, and ends when its credential is revoked (#2853).

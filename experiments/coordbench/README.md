@@ -784,4 +784,4 @@ suite id only, and each says so in its records and ledger header:
 - `--unregistered-baseline`, suite id `m0-exploratory`: an exploratory M0 baseline run before the official release. It reads as
   "exploratory, no significance claim": use it to find where klatch is weak and to write improvement tickets, never to claim a win.
   The registered M0 (suite id `m0`) still needs `preregister.py sign`, and its runs are not pooled with the exploratory ones.
-  Four of its runs were reclassified by hand on 2026-12-16; see the research note for #2309 before quoting its figures.
+  Four of its runs were reclassified by hand on 2026-12-16; see the research note section 74 before quoting its figures.

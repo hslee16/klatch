@@ -1,1 +1,0 @@
-- The echoed confirmation on macOS draws at most 40 columns of the typed line and shows anything that may be double width as `?`, so erasing with backspaces no longer leaves marks on a wrapped row or misplaces the cursor (#2708).

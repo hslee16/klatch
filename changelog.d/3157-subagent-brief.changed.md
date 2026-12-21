@@ -1,1 +1,0 @@
-- The brief `klatch convention` gives for a subagent now tells it to check its own mail between steps with `wait --timeout 0`, because a subagent gets no mail from the hooks while it runs (#3157).

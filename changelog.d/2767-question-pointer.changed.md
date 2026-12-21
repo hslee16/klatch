@@ -1,2 +1,0 @@
-- The hook line for an escalated question now carries only the asker and the question number, never the question text (#2767).
-- The addressee of an open question gets its own hook line (asker and number, no text), said once and again at a session start until the question is answered (#2767).

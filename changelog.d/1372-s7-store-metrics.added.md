@@ -1,1 +1,0 @@
-- coordbench: scenario S7 declares `store_metrics`, and K-arm runs record store growth (`messages_stored`, `store_bytes`) next to the context cost per member; the report shows them per arm and size (#1372).

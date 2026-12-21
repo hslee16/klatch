@@ -1,1 +1,0 @@
-- `proto/scripts/team` workers are keyless (#2853): their bundles hold no store key, the launcher starts `klatch-server daemon` when none is running and stops the one it started when the run ends, and the worker sandbox denies the store and key directories. `TEAM_WAKE=1` is now refused. The default of `klatch worker issue` is unchanged.

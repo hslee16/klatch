@@ -1,1 +1,0 @@
-- `klatch session tool CLASS [--path P]`, `session stop [--waiting]` and `session compact` take the facts of a tool call, a turn end and a compaction from flags, with the checkpoint, machine status and passive claims consents as flags, so a harness with no Claude Code hooks can feed the same bookkeeping (#3096).

@@ -1,1 +1,0 @@
-- PROTOCOL.md and wire/methods.json now say that `history` cuts a `last` above 200 to 200 (#2905) and that the `role_act` `limit` of `audit` and `refusals` defaults to 20 and is cut to 200 (#2907). No behaviour change.

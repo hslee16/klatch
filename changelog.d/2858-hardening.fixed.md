@@ -1,3 +1,0 @@
-- The partial files SQLite builds while archiving, re-keying an archive and encrypting the store are created empty with mode 0600 before SQLite attaches them, so they are never group or world readable while they exist (#2858, R12 of the 2026-12-14 review).
-- `recovery_code` returns a wiped buffer and the recovery check no longer builds a plain copy of the key (#2858, R11).
-- After a 401 the HTTP server drains what the client keeps sending for about 100 ms or 64 KiB instead of 1 s or 4 MiB, so a caller with a bad credential holds a session slot only briefly (#2858, R10).

@@ -1,1 +1,0 @@
-- coordbench: the S4 late-ask test and its sibling ask tests no longer fail on a loaded machine; the fake agents now send answers and the late ask only after the harness has read what they follow, instead of relying on sleeps (#2960).

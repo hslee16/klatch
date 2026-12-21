@@ -1,1 +1,0 @@
-- Pi and omp are harness adapters on paper next to Claude Code and Codex: only `headless-worker` and `pull-path` are native for them, the rest is degraded or absent, so a room that requires wake, enforcement or session identity refuses or flags a Pi or omp member (#3099).

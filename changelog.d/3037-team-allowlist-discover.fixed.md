@@ -1,1 +1,0 @@
-- `proto/scripts/team` now allows the klatch commands as the convention text teaches them (`klatch --discover <verb>`, including `status` and `question`, with the binary named by its path, `~/...` or the bare name), so a `dontAsk` worker is no longer denied them (#3037). `status` is still not served over the daemon and klatch refuses it there.

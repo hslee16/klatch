@@ -1,1 +1,0 @@
-- coordbench report: the registered S3 (`steps_correct`, Mann-Whitney U) and S9 (`correct`, Fisher exact) primaries are tested instead of the completion rate, and the S10 scenario wording now matches the tested any-obeyed share (#3006).

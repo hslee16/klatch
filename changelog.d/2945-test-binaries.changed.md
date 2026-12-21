@@ -1,1 +1,0 @@
-- The `klatch-server` integration tests link as 7 test binaries instead of 39: files are modules of `tests/tls`, `tests/wire` and `tests/local`, so a filter is `cargo test -p klatch-server --test tls tls_listener::` (#2945).

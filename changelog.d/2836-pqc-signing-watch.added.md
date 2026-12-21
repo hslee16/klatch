@@ -1,1 +1,0 @@
-- RELEASING.md has a "Post-quantum signing watch" section (#2836): the status of each upstream's post-quantum signing plan (Sigstore, cosign, GitHub attestations, crates.io, npm, PyPI, Homebrew) with a source and the date read, a review step for each release, and the condition for dual signing; a test keeps every upstream, URL and date in place.

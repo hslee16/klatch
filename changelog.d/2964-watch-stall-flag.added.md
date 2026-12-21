@@ -1,1 +1,0 @@
-- coordbench records how far apart the harness read the agents' streams (`watch_loop`) and notes a run with a stall over 1 s, whose ask metrics may be miscounted (#2964).

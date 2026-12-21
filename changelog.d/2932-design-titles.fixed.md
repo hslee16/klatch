@@ -1,1 +1,0 @@
-- Every design item fragment has a real title line again, and `release/design-fragments.sh check` rejects `---`, any title that is not one sentence ending in a period, and `---` lines in a fragment (#2932).

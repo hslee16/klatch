@@ -1,1 +1,0 @@
-- `klatch history --json` prints one JSON object per message (seq, time, sender with verified and advisory flags, text, marks) and, when the cap left messages out, a last `{"more":N,"resume_since":S}` object; it moves no cursor and the text form is unchanged (#3097).

@@ -1,1 +1,0 @@
-- Research note: how an agent waits for an event in Pi, Hermes and Codex, the table behind the wait-on-one-event rule (#3112).

@@ -1,1 +1,0 @@
-- `klatch doctor` warns while live worker credentials mix keyed and keyless key bundles, naming which workers still hold the store key (#2853). The audit row of each `worker issue` now records `bundle=keyed` or `bundle=keyless`; a credential issued by an earlier klatch records neither and is reported as unrecorded, not guessed.

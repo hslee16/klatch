@@ -1,1 +1,0 @@
-- SECURITY.md now says what the older-copy check of the store does not catch (#2856).
