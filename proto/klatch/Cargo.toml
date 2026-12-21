@@ -112,6 +112,10 @@ name = "crypto" # run alone with more cases
 path = "tests/crypto.rs"
 
 [[test]]
+name = "wake_inbox" # it opens a socket, and tests/telemetry_guard refuses a module include of such a file
+path = "tests/wake_inbox.rs"
+
+[[test]]
 name = "harness_peer_identity" # it opens a socket, and tests/telemetry_guard refuses a module include of such a file
 path = "tests/harness_peer_identity.rs"
 
