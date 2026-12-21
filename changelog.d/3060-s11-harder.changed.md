@@ -1,0 +1,1 @@
+- coordbench S11 `infosplit` is harder after two solo Haiku calibrations passed 3 of 3: ten options and about 40 scored facts per member (159 in all), eight unscored NOTE lines per member, same decoy and checker; the plan record (PREREG-3060.md) lists the three calibrations and their cost (#3060).
