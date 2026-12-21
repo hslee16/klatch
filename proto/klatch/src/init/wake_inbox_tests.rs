@@ -9,7 +9,7 @@ fn inbox_entries(v: &Value) -> Vec<Value> {
         .into_iter()
         .flatten()
         .flat_map(|m| m["hooks"].as_array().cloned().unwrap_or_default())
-        .filter(|h| is_wake_inbox(h))
+        .filter(is_wake_inbox)
         .collect()
 }
 
