@@ -1,4 +1,4 @@
-//! Internal delivery tracking and the retry ladder (#2769, design/items/2769-internal-receipts-retries.md and the owner's
+//! Internal delivery tracking and the retry ladder (#2769, design item 639 and the owner's
 //! answers on the ticket). Klatch keeps the state of a message for each recipient (posted, attempted, delivered, shown,
 //! read) and uses it to retry and to resolve, never to show the sender a receipt. Everything here is a pure function of
 //! structured facts (room kind, cursors, the harness row, a clock the caller passes): no wake path is started, no store

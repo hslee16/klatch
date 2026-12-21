@@ -402,7 +402,7 @@ Supported versions: the newest release only, the current practice and not a poli
   other commands are refused. Its hooks do not serve `--checkpoint`, `--passive-claims`
   or `--pre-edit-warn`, and its blocking `PreToolUse` hook compares claim paths as text, so a claim made through a symlink
   is matched only as it was written. The default of `worker issue` is unchanged, so **the default bundle still holds the
-  store key** (design/items/2853-keyless-worker-bundle.md, design/items/2853-team-keyless.md). For a team worker the
+  store key** (design item 662, design item 673). For a team worker the
   typed-name limit of #161 applies as said above: its code can name, over the socket, any member that holds no
   credential, so give a member whose role or clearance matters a credential of its own.
 - **The channel push can carry the text of one short message (known limit, #2855).** When exactly one unread message is

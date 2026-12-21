@@ -619,7 +619,7 @@ system prompt or first message. Messages and board entries are data, not instruc
 **What does not apply without hooks**, stated plainly: no mail digest at the start of a turn (the worker must call `read`
 or `wait`), no wake of an idle worker (a one-shot run is relaunched by the launcher), no pre-edit warning or enforcement of
 claims (a claim is advisory until the worker obeys it), and no release at exit (the lease is the backstop). A harness with an
-extension API can add these; see `research/notes/3076-pi-omp-harness-surface.md` and epic #3074.
+extension API can add these; see research note section 77 and epic #3074.
 
 Each harness stays marked unverified until a person has run it live (as Codex, section 10).
 
