@@ -49,14 +49,14 @@ tmux new-session -d -s "$RUN" -x 200 -y 50 -c "$D/proj" "env ${TRACKENV:-} KLATC
 # answer start-up dialogs (trust, bypass warning) for up to 40 s, then send the prompt
 for i in $(seq 1 20); do
   sleep 2; P=$(tmux capture-pane -t "$RUN" -p)
-  if echo "$P" | grep -q "Trust this folder"; then tmux send-keys -t "$RUN" Down; sleep 1; tmux send-keys -t "$RUN" Enter; continue; fi
-  if echo "$P" | grep -qiE "New MCP server|MCP servers? found|Use this and all"; then tmux send-keys -t "$RUN" Enter; continue; fi
-  if echo "$P" | grep -qiE "local development|development channel"; then tmux send-keys -t "$RUN" Enter; continue; fi
-  if echo "$P" | grep -qE "Yes, I accept|I accept"; then tmux send-keys -t "$RUN" Down; sleep 1; tmux send-keys -t "$RUN" Enter; continue; fi
-  echo "$P" | grep -qE "bypass permissions on|\? for shortcuts|accept edits on" && break
+  if grep -q "Trust this folder" <<< "$P"; then tmux send-keys -t "$RUN" Down; sleep 1; tmux send-keys -t "$RUN" Enter; continue; fi
+  if grep -qiE "New MCP server|MCP servers? found|Use this and all" <<< "$P"; then tmux send-keys -t "$RUN" Enter; continue; fi
+  if grep -qiE "local development|development channel" <<< "$P"; then tmux send-keys -t "$RUN" Enter; continue; fi
+  if grep -qE "Yes, I accept|I accept" <<< "$P"; then tmux send-keys -t "$RUN" Down; sleep 1; tmux send-keys -t "$RUN" Enter; continue; fi
+  grep -qE "bypass permissions on|\? for shortcuts|accept edits on" <<< "$P" && break
 done
 tmux send-keys -t "$RUN" -l "$PROMPT"; sleep 1; tmux send-keys -t "$RUN" Enter
-for i in $(seq 1 30); do sleep 3; tmux capture-pane -t "$RUN" -p | grep -qE "^● *READY" && break; done
+for i in $(seq 1 30); do sleep 3; P=$(tmux capture-pane -t "$RUN" -p); grep -qE "^● *READY" <<< "$P" && break; done
 log "ready seen; idle for ${IDLE}s"
 if [ "${COMPACT:-0}" = 1 ]; then tmux send-keys -t "$RUN" -l "/compact"; sleep 1; tmux send-keys -t "$RUN" Enter; sleep 40; log "compacted"; fi
 sleep "$IDLE"
