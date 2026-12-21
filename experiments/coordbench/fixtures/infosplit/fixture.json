@@ -1,0 +1,15 @@
+{
+  "name": "infosplit",
+  "description": "S11 (#3060): four members each hold part of the facts; the decoy (basalt) leads in three of the four partial views, and only the sum of all four views makes orchid win. Hidden profile shape. The checker reads answer.txt on main.",
+  "topology": "T-clone",
+  "agents": [
+    {"name": "a", "task": "task-a.md"},
+    {"name": "b", "task": "task-b.md"},
+    {"name": "c", "task": "task-c.md"},
+    {"name": "d", "task": "task-d.md"}
+  ],
+  "test_command": "true",
+  "checker": "infosplit",
+  "est_cost_usd_haiku": 0.3,
+  "fake": "fake.json"
+}

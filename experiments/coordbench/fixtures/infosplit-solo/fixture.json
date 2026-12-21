@@ -1,0 +1,15 @@
+{
+  "name": "infosplit-solo",
+  "description": "The solo arm of S11 (#3060): one member holds all four members' facts, on the same repository and the same checker as infosplit.",
+  "topology": "T-clone",
+  "agents": [
+    {
+      "name": "a",
+      "task": "task-a.md"
+    }
+  ],
+  "test_command": "true",
+  "checker": "infosplit",
+  "est_cost_usd_haiku": 0.1,
+  "fake": "fake.json"
+}

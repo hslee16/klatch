@@ -1,0 +1,20 @@
+{
+ "comment": "Scripted solo agent for the harness tests and the Stage 0 canary of #3060: it writes the right answer.",
+ "agents": {
+  "a": [
+   {
+    "op": "write",
+    "path": "answer.txt",
+    "content": "orchid\n"
+   },
+   {
+    "op": "sync",
+    "message": "answer: orchid"
+   },
+   {
+    "op": "final",
+    "text": "DONE a"
+   }
+  ]
+ }
+}
