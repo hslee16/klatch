@@ -1,0 +1,1 @@
+- coordbench: a plan-scoped pre-registration (`preregister.py sign --plan DOC --fixture NAME`): the owner can sign one plan document and its fixtures, and a paid run of those fixtures needs no SPEC section 15 sign-off; the record is refused for any other fixture and after any change to the document (#3060).

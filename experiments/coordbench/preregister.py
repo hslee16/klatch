@@ -134,6 +134,50 @@ def sign(spec_path, out_path, name, on=None, fixtures=None):
     return rec
 
 
+def _plan_text(doc):
+    """The text of a plan document, refused while it holds a number to decide or a DRAFT marking."""
+    text = _read(doc)
+    _refuse_open_plan(text, doc)
+    return text
+
+
+def _refuse_open_plan(text, doc):
+    if open_items(text):
+        raise PreregError("pre-registration: %s still has %d number(s) marked %s; fill them in, then sign" % (
+            os.path.basename(doc), open_items(text), OPEN_MARK))
+    if re.search(r"\bDRAFT\b", text):
+        raise PreregError("pre-registration: %s is still marked DRAFT; the owner removes the marking when signing off" %
+                          os.path.basename(doc))
+
+
+def sign_plan(doc_path, out_path, name, on=None, fixtures=None):
+    """Write a plan-scoped record (#3060): the hash of one plan document, the owner's name and date, the metric version and the
+    hashes of the fixtures of that plan only. `fixtures` is the list of fixture names the plan covers. A run of any other fixture
+    is refused. Raises PreregError (nothing written) for a blank name, a bad date, a missing or open plan, or an unknown fixture."""
+    if not isinstance(name, str) or not name.strip():
+        raise PreregError("pre-registration: --name must be the owner's name (non-empty)")
+    on = _signing_date(on)
+    text = _plan_text(doc_path)
+    if not fixtures:
+        raise PreregError("pre-registration: a plan record names the fixtures it covers (--fixture NAME, repeatable)")
+    import fixture as fixture_mod
+    pinned = {}
+    for fx_name in fixtures:
+        try:
+            fx = fixture_mod.Fixture(fx_name)
+        except fixture_mod.FixtureError as e:
+            raise PreregError("pre-registration: fixture %s: %s" % (fx_name, e))
+        pinned[fx.name] = {"sha256": fx.sha256(), "checker_sha256": fx.checker_sha256()}
+    rec = {"schema": SCHEMA, "section_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "signed_by": name.strip(),
+           "signed_on": on, "metric_version": metricver.METRIC_VERSION, "fixtures": pinned,
+           "plan": {"doc": os.path.basename(doc_path), "path": os.path.abspath(doc_path)}}
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    with open(out_path, "w") as f:
+        json.dump(rec, f, indent=2, sort_keys=True)
+        f.write("\n")
+    return rec
+
+
 def _read_record(path):
     """The parsed JSON of the record, or the PreregError for a missing or unparseable file."""
     try:
@@ -178,6 +222,8 @@ def problem(path, spec_path=None, fixture=None):
     except PreregError as e:
         return str(e)  # every message names the pre-registration and, where the owner can act, the sign command
     who = "signed by %s on %s" % (rec["signed_by"], rec["signed_on"])
+    if rec.get("plan"):
+        return _plan_problem(rec, who, fixture)
     if now != rec["section_sha256"]:
         return ("pre-registration: SPEC section 15 changed after sign-off (%s); revert the change or the owner signs again: %s"
                 % (who, SIGN_HINT))
@@ -185,6 +231,28 @@ def problem(path, spec_path=None, fixture=None):
         return ("pre-registration: the metric version is now %s, the record (%s) froze %s; the owner signs again: %s"
                 % (metricver.METRIC_VERSION, who, rec["metric_version"], SIGN_HINT))
     return None if fixture is None else _fixture_problem(rec, who, fixture)
+
+
+def _plan_problem(rec, who, fixture):
+    """Why a run is refused under a plan-scoped record, or None: the plan document must still hash to what was signed, the metric
+    version must match, and the fixture about to run must be one the plan pinned (an unpinned fixture is not part of the plan)."""
+    try:
+        doc = os.path.join(HERE, rec["plan"].get("doc", ""))  # the document beside this script; the signed path when it is not there
+        now = hashlib.sha256(_read(doc if os.path.isfile(doc) else rec["plan"].get("path", "")).encode("utf-8")).hexdigest()
+    except PreregError as e:
+        return str(e)
+    if now != rec["section_sha256"]:
+        return "pre-registration: the plan %s changed after sign-off (%s); revert the change or the owner signs again" % (
+            rec["plan"].get("doc"), who)
+    if rec["metric_version"] != metricver.METRIC_VERSION:
+        return "pre-registration: the metric version is now %s, the record (%s) froze %s; the owner signs again" % (
+            metricver.METRIC_VERSION, who, rec["metric_version"])
+    if fixture is None:
+        return None
+    if fixture.name not in (rec.get("fixtures") or {}):
+        return "pre-registration: fixture %s is not part of the plan %s (%s); this record covers only %s" % (
+            fixture.name, rec["plan"].get("doc"), who, ", ".join(sorted(rec["fixtures"])))
+    return _fixture_problem(rec, who, fixture)
 
 
 def identity(path):
@@ -201,6 +269,8 @@ def main(argv=None):
     s.add_argument("--spec", default=os.path.join(HERE, "SPEC.md"))
     s.add_argument("--out", default=os.path.join(HERE, "results", "preregistration.json"))
     s.add_argument("--on", help="the date, YYYY-MM-DD (default today)")
+    s.add_argument("--plan", metavar="DOC", help="sign a plan document instead of SPEC section 15 (#3060); needs --fixture")
+    s.add_argument("--fixture", action="append", default=[], help="a fixture the plan covers (repeatable; with --plan)")
     c = sub.add_parser("check", help="say whether the record still matches (exit 0) or why not (exit 2)")
     c.add_argument("--spec", default=os.path.join(HERE, "SPEC.md"))
     c.add_argument("--record", default=os.path.join(HERE, "results", "preregistration.json"))
@@ -210,7 +280,7 @@ def main(argv=None):
         print(why or "the pre-registration record matches SPEC section 15", file=sys.stderr if why else sys.stdout)
         return 2 if why else 0
     try:
-        rec = sign(a.spec, a.out, a.name, a.on)
+        rec = (sign_plan(a.plan, a.out, a.name, a.on, a.fixture) if a.plan else sign(a.spec, a.out, a.name, a.on))
     except PreregError as e:
         print("preregister.py: %s" % e, file=sys.stderr)
         return 2
