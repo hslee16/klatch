@@ -2715,9 +2715,9 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- klatch 0.2.0-alpha.3 (https://github.com/hslee16/klatch)
-- klatch-bench 0.2.0-alpha.3
-- klatch-server 0.2.0-alpha.3 (https://github.com/hslee16/klatch)
+- klatch 0.2.0-alpha.4 (https://github.com/hslee16/klatch)
+- klatch-bench 0.2.0-alpha.4
+- klatch-server 0.2.0-alpha.4 (https://github.com/hslee16/klatch)
 
 MIT License
 

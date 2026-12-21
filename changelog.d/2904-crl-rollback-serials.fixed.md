@@ -1,1 +1,0 @@
-- A TLS reload of `klatch-server https` also refuses a client CRL file that has the same number of revoked certificates but leaves out a serial the CRL in force lists (#2904). Before, only the `thisUpdate` and the count were compared, so one swapped entry un-revoked a certificate.

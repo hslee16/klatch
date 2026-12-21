@@ -1,1 +1,0 @@
-- coordbench: `experiments/coordbench/scale_plot.py` draws the scenario S7 scaling curve (team size against each metric, a line per arm) as an SVG from the run records; no real run has been made (#1372).

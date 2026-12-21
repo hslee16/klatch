@@ -1,2 +1,0 @@
-- `proto/scripts/build-slot` runs one heavy command at a time on a machine, with capped build jobs and test threads, so parallel builders no longer overload it (#2945).
-- The dev and test profiles keep line tables only, which makes target folders smaller; set `CARGO_PROFILE_DEV_DEBUG=2` for a debugger session (#2945).

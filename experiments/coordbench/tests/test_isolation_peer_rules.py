@@ -1,7 +1,7 @@
 """#2985: Claude Code writes the deny paths into the agent's context, so the settings must not name another agent's directory
 (or the random log directory). One rule over the agents root replaces the list of names: a directory there is another agent's
 when its first character is not the agent's own. What Claude Code does with the rule was measured against a local stub API
-(design/items/2985-coordbench-peer-rules.md); these tests pin the rule that was measured. Nothing here starts claude."""
+(design item 721); these tests pin the rule that was measured. Nothing here starts claude."""
 import fnmatch
 import json
 import os

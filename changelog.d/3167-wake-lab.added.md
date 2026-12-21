@@ -1,1 +1,0 @@
-- `experiments/wake/trial.sh`: a lab that measures, on a real interactive Claude Code session in a throwaway store, how long an idle session takes to act on a mention for each wake route (wake hook, Monitor, own-session inbox socket, channel, tmux, cron); the results are in the research note for #3167.

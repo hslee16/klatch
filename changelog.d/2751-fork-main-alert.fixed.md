@@ -1,1 +1,0 @@
-- `gh-watch` no longer logs `ALERT ... main is red` for a failing check on a fork pull request made from the fork's own `main` (#2751).

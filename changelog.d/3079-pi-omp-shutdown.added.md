@@ -1,1 +1,0 @@
-- clients: the Pi and omp extension, part 3: after a compaction it writes the machine checkpoint and tells the model which claims it still holds; at the end of the session it releases the member's own claims and writes the final checkpoint in a detached process, without waiting (#3079).

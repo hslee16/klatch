@@ -1,1 +1,0 @@
-- The session start digest points at an open question from another member as one line, `open question #N from NAME (`klatch questions ROOM` lists it)`, with no question text (#2767).

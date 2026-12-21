@@ -1,1 +1,0 @@
-- `proto/scripts/coordinator-check` runs the klatch the hooks run (override `KLATCH_BIN`) instead of the one on PATH, and prints a failing klatch's whole output (#2921).

@@ -1,1 +1,0 @@
-- The `klatch` integration tests link as 28 test binaries instead of 188: most files of `proto/klatch/tests` are modules of a root in `tests/groups`, so a filter is `cargo test -p klatch --test rooms question::` (#2945).

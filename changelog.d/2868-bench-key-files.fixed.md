@@ -1,1 +1,0 @@
-- The key-rotation and restore bench scenarios no longer count the store generation copy beside the key as a leftover key file (#2868).

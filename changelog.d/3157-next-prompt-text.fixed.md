@@ -1,1 +1,0 @@
-- The notes that said an idle member "sees this at its next prompt" now say it sees it at its next prompt or start, and that a headless worker still working sees it after its next tool call; measured in a lab room with headless workers (#3157).

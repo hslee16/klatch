@@ -44,7 +44,7 @@ needs the version spelled out; this builds `klatch`, and `klatch-server` is buil
 `cargo build --release -p klatch-server` in `proto/`):
 
 ```
-cargo install klatch --version 0.2.0-alpha.3
+cargo install klatch --version 0.2.0-alpha.4
 ```
 
 This needs Rust 1.89 or newer (edition 2024). The cargo that Debian and Ubuntu ship is older and stops with a manifest

@@ -1,1 +1,0 @@
-- `klatch doctor` checks the program each klatch hook in the Codex files runs, as it already does for Claude Code settings: a binary that does not exist is a failure and another klatch is a warning, each with the fix (#1416).

@@ -1,1 +1,0 @@
-- `release-notes.sh` keeps an open known limit whose words contain "fixed" ("a fixed seed", "unprefixed"); only an explicit marker (a ticket cell starting with "fixed", or "fixed here" or "fixed in #N") drops a row (#2754).

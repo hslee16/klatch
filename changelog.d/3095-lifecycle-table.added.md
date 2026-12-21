@@ -1,1 +1,0 @@
-- INTEGRATION.md section 12: the `klatch hook` command as a lifecycle surface for any harness: the event comes from `--event`, what standard input is read for, and a table of every event with its flags and what it prints, with a test that keeps the flags in step with `klatch hook --help` (#3095).

@@ -7,7 +7,7 @@ name: Bench on paths
 #
 # This is NOT a required check and ci.yml does not need it: branch protection requires only `test (ubuntu-latest)`. A pull
 # request outside the filter never starts this workflow, so nothing waits on it. release/check-cheap-checks.sh guards that.
-# The filter below is the list design/items/2825-bench-paths-on-prs.md justifies, entry by entry.
+# The filter below is the list design item 652 justifies, entry by entry.
 on:
   pull_request:
     paths:

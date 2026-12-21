@@ -1,1 +1,0 @@
-- `test-team.sh`: the check that the launcher stopped its daemon waits up to 15 seconds for the process and for its socket to go, and says which of the two was left, so a loaded machine no longer reads a slow exit as a leak (#3149).

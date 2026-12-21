@@ -1,1 +1,0 @@
-- `klatch doctor` in a git worktree (or a subdirectory of a repository) now also checks the `.claude/settings.local.json` at the main checkout's root, which Claude Code 2.1.211 or later reads there, hooks included, and the no-hooks pointer no longer appears when klatch's hooks are in that file (#2922).

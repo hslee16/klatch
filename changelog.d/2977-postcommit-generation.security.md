@@ -1,2 +1,0 @@
-- The count of administrative acts kept beside the key is now written as each act commits, not only at the next open, so an older copy of rooms.db put back right after a revocation or grant is refused; a count that cannot be written is said on stderr (#2977).
-- `klatch doctor` no longer says "none missing" about the store generation; it states both numbers and that they do not show that nothing is missing (#2977).
