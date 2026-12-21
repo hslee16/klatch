@@ -126,6 +126,7 @@
       "experiments/identity/**",
       "experiments/variance/**",
       "experiments/adoption/**",
+      "experiments/wake/**",
       "experiments/orphan_guard.py",
       "experiments/factory-smoke/**"
     ]
