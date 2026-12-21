@@ -1,0 +1,1 @@
+- coordbench: scenario S11 (information split, #3060): fixture `infosplit` (four members hold part of the facts, one decoy leads in most partial views), its solo variant `infosplit-solo`, a hidden checker that also reports when the decoy was chosen, scripted fake agents, and the scenario file with the Stage 1 gate; free canaries only, no model run.

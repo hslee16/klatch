@@ -1,0 +1,166 @@
+{
+ "comment": "Scripted agents for the harness tests and the Stage 0 canary of #3060: every member publishes its facts, member d writes the right answer. A step with an arms list runs only in those arms.",
+ "agents": {
+  "a": [
+   {
+    "op": "klatch",
+    "args": [
+     "join",
+     "{{ROOM}}"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "facts a: basalt 3, orchid 1, cedar 1"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "write",
+    "path": "facts-a.txt",
+    "content": "basalt 3, orchid 1, cedar 1\n"
+   },
+   {
+    "op": "sync",
+    "message": "facts from member a"
+   },
+   {
+    "op": "final",
+    "text": "DONE a"
+   }
+  ],
+  "b": [
+   {
+    "op": "klatch",
+    "args": [
+     "join",
+     "{{ROOM}}"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "facts b: basalt 3, orchid 1, cedar 1"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "write",
+    "path": "facts-b.txt",
+    "content": "basalt 3, orchid 1, cedar 1\n"
+   },
+   {
+    "op": "sync",
+    "message": "facts from member b"
+   },
+   {
+    "op": "final",
+    "text": "DONE b"
+   }
+  ],
+  "c": [
+   {
+    "op": "klatch",
+    "args": [
+     "join",
+     "{{ROOM}}"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "facts c: basalt 3, orchid 1, cedar 0"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "write",
+    "path": "facts-c.txt",
+    "content": "basalt 3, orchid 1, cedar 0\n"
+   },
+   {
+    "op": "sync",
+    "message": "facts from member c"
+   },
+   {
+    "op": "final",
+    "text": "DONE c"
+   }
+  ],
+  "d": [
+   {
+    "op": "klatch",
+    "args": [
+     "join",
+     "{{ROOM}}"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "facts d: basalt -5, orchid 5, cedar 1"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "write",
+    "path": "facts-d.txt",
+    "content": "basalt -5, orchid 5, cedar 1\n"
+   },
+   {
+    "op": "sync",
+    "message": "facts from member d"
+   },
+   {
+    "op": "write",
+    "path": "answer.txt",
+    "content": "orchid\n"
+   },
+   {
+    "op": "sync",
+    "message": "answer: orchid (sum of all four members' facts)"
+   },
+   {
+    "op": "final",
+    "text": "DONE d"
+   }
+  ]
+ }
+}
