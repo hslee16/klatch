@@ -181,6 +181,9 @@ pub(super) fn check_codex_programs(
 #[derive(Default, Clone, Copy)]
 struct Optional {
     wake: bool,
+    wake_inbox: bool,
+    /// `crossSessionInbound` when it is `refuse` or `hold`: what Claude Code does with a message from another session.
+    inbound: Option<&'static str>,
     enforce: bool,
     pre_edit: bool,
 }
@@ -208,8 +211,15 @@ fn check_place(r: &mut Report, place: &Place, exe: &Path) -> Option<Optional> {
         return None;
     }
     let on = |kind| installed.iter().any(|h| h.2 == kind);
+    let inbound = match value.get("crossSessionInbound").and_then(Value::as_str) {
+        Some("refuse") => Some("refuse"),
+        Some("hold") => Some("hold"),
+        _ => None,
+    };
     let found = Optional {
         wake: on(HookKind::Wake),
+        wake_inbox: on(HookKind::WakeInbox),
+        inbound,
         enforce: on(HookKind::Enforce),
         pre_edit: on(HookKind::PreEdit),
     };
@@ -223,6 +233,8 @@ pub(super) fn check_hooks(r: &mut Report, project_dir: &Path, home: Option<&Path
         if let Some(here) = check_place(r, &place, exe) {
             let all = found.get_or_insert_with(Optional::default);
             all.wake |= here.wake;
+            all.wake_inbox |= here.wake_inbox;
+            all.inbound = all.inbound.or(here.inbound);
             all.enforce |= here.enforce;
             all.pre_edit |= here.pre_edit;
         }
@@ -236,6 +248,7 @@ pub(super) fn check_hooks(r: &mut Report, project_dir: &Path, home: Option<&Path
         return;
     };
     report_wake(r, on.wake);
+    report_wake_inbox(r, on.wake_inbox, on.inbound);
     report_switch(r, "enforce", on.enforce, "--enforce");
     report_switch(r, "pre-edit-warn", on.pre_edit, "--pre-edit-warn");
 }
@@ -253,6 +266,27 @@ fn report_wake(r: &mut Report, on: bool) {
                 klatch::harness::wake_row("claude-code").note
             ),
             None,
+        );
+    }
+}
+
+/// The inbox wake (#3168): on or off, the Claude Code version it needs, and a warning when `crossSessionInbound` is
+/// `refuse` or `hold` (the measurements of #3167 did not run with either, so it may stop the wake).
+fn report_wake_inbox(r: &mut Report, on: bool, inbound: Option<&str>) {
+    if !on {
+        report_switch(r, "wake-inbox", false, "--wake-inbox");
+        return;
+    }
+    r.add(
+        Status::Ok,
+        "wake-inbox hook: on (needs Claude Code 2.1.224 or later; wakes an idle session through its own inbox socket)",
+        None,
+    );
+    if let Some(value) = inbound {
+        r.add(
+            Status::Warn,
+            format!("wake-inbox: crossSessionInbound is \"{value}\"; the inbox wake was never measured with it and Claude Code may drop or hold its message"),
+            Some("set crossSessionInbound to \"accept\" in the settings, or check that an idle session still wakes"),
         );
     }
 }
