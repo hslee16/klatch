@@ -4,9 +4,9 @@
 
 use super::allowed::{NET_ALLOWED, NetAllowance, net_allowance_for, net_problems};
 use super::{
-    CLIENT_CONNECTS, SOCKETS, all_sources, corpus, declared_under_cfg_test, manifest,
-    may_connect_tcp, may_connect_unix_socket, may_open_loopback_socket, module_name, never,
-    parent_text, rel_of, socket_allowed,
+    CLIENT_CONNECTS, SESSION_INBOX, SOCKETS, all_sources, corpus, declared_under_cfg_test,
+    manifest, may_connect_tcp, may_connect_unix_socket, may_open_loopback_socket, module_name,
+    never, parent_text, rel_of, socket_allowed,
 };
 use crate::net_scan;
 
@@ -77,10 +77,10 @@ fn assert_allowance_is_exact(a: &NetAllowance, declared: &dyn Fn(&str) -> Option
 
 /// The allowance is for one line of one file, declared one way. It is the whole list, and growing it is a deliberate act.
 #[test]
-fn the_network_allowance_is_five_exact_lines_and_covers_nothing_else() {
+fn the_network_allowance_is_seven_exact_lines_and_covers_nothing_else() {
     assert_eq!(
         NET_ALLOWED.len(),
-        5,
+        7,
         "a new allowance needs a review and this number changed"
     );
     for a in NET_ALLOWED {
@@ -164,6 +164,51 @@ fn each_client_connect_may_name_only_its_own_socket_type() {
     }
     assert!(may_connect_unix_socket("src/client/socket.rs"));
     assert!(!may_connect_unix_socket("src/client/http.rs"));
+}
+
+/// The session inbox connect (#3168) is one shipped file that names `UnixStream` and nothing else of the kind, takes its path
+/// from the environment, connects once, and has no listener, no bind and no network path.
+#[test]
+fn the_session_inbox_connect_is_one_file_that_names_only_unixstream_and_reads_its_path_from_the_environment()
+ {
+    assert_eq!(SESSION_INBOX.len(), 1);
+    for c in SESSION_INBOX {
+        for socket in SOCKETS {
+            assert_eq!(
+                socket_allowed(c.file, socket),
+                socket == c.socket,
+                "{}: {socket}",
+                c.file
+            );
+        }
+        let text = std::fs::read_to_string(manifest(c.file)).unwrap();
+        assert!(
+            text.contains(c.env),
+            "{}: the path comes from {}",
+            c.file,
+            c.env
+        );
+        assert_eq!(
+            text.matches("UnixStream::connect(").count(),
+            1,
+            "{}",
+            c.file
+        );
+        for banned in [
+            "UnixListener",
+            "UnixDatagram",
+            "TcpStream",
+            "std::net::",
+            "bind(",
+            "listen(",
+            "libc",
+        ] {
+            assert!(!text.contains(banned), "{}: {banned}", c.file);
+        }
+    }
+    assert!(may_connect_unix_socket("src/commands/wake_inbox.rs"));
+    assert!(!may_connect_unix_socket("src/commands/wait.rs"));
+    assert!(!may_connect_unix_socket("src/commands/wake_inbox_tests.rs"));
 }
 
 /// Declarations are read from tokens: a comment, odd spacing or a second declaration cannot fake the one that is
