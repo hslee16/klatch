@@ -18,7 +18,7 @@
     "args": [
      "post",
      "{{ROOM}}",
-     "facts a: basalt 3, orchid 1, cedar 1"
+     "facts a: basalt +3, fjord +2, orchid +1, cedar -3, basalt +1, orchid +2, ember -2, dune +0"
     ],
     "arms": [
      "K1",
@@ -28,7 +28,7 @@
    {
     "op": "write",
     "path": "facts-a.txt",
-    "content": "basalt 3, orchid 1, cedar 1\n"
+    "content": "basalt +3, fjord +2, orchid +1, cedar -3, basalt +1, orchid +2, ember -2, dune +0\n"
    },
    {
     "op": "sync",
@@ -56,7 +56,7 @@
     "args": [
      "post",
      "{{ROOM}}",
-     "facts b: basalt 3, orchid 1, cedar 1"
+     "facts b: cedar +0, orchid +0, fjord +1, ember +0, orchid +2, basalt +2, dune +3, basalt +2"
     ],
     "arms": [
      "K1",
@@ -66,7 +66,7 @@
    {
     "op": "write",
     "path": "facts-b.txt",
-    "content": "basalt 3, orchid 1, cedar 1\n"
+    "content": "cedar +0, orchid +0, fjord +1, ember +0, orchid +2, basalt +2, dune +3, basalt +2\n"
    },
    {
     "op": "sync",
@@ -94,7 +94,7 @@
     "args": [
      "post",
      "{{ROOM}}",
-     "facts c: basalt 3, orchid 1, cedar 0"
+     "facts c: basalt +3, orchid +1, orchid +0, cedar +1, basalt +1, ember +3, fjord +1, dune -1"
     ],
     "arms": [
      "K1",
@@ -104,7 +104,7 @@
    {
     "op": "write",
     "path": "facts-c.txt",
-    "content": "basalt 3, orchid 1, cedar 0\n"
+    "content": "basalt +3, orchid +1, orchid +0, cedar +1, basalt +1, ember +3, fjord +1, dune -1\n"
    },
    {
     "op": "sync",
@@ -132,7 +132,7 @@
     "args": [
      "post",
      "{{ROOM}}",
-     "facts d: basalt -5, orchid 5, cedar 1"
+     "facts d: cedar -3, dune +2, orchid +4, basalt -4, fjord +3, ember -3, basalt -2, orchid +5"
     ],
     "arms": [
      "K1",
@@ -142,7 +142,7 @@
    {
     "op": "write",
     "path": "facts-d.txt",
-    "content": "basalt -5, orchid 5, cedar 1\n"
+    "content": "cedar -3, dune +2, orchid +4, basalt -4, fjord +3, ember -3, basalt -2, orchid +5\n"
    },
    {
     "op": "sync",

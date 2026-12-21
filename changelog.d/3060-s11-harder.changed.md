@@ -1,0 +1,1 @@
+- coordbench S11: the information-split fixture is harder after its first calibration (a lone Haiku solved the three-option version 3 of 3): six options, eight scored facts per member, unscored NOTE lines that sound like facts, and the decoy leading three of four single views by one to three points; the checker is unchanged (#3060).

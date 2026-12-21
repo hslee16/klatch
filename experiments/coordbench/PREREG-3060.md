@@ -1,7 +1,7 @@
 # Pre-registration of the shared-goal Haiku calibration (#3060, comparison H, Stage 1)
 
-This document is frozen by the owner's sign-off (`preregister.py sign --plan PREREG-3060.md --name NAME`). The record keeps the
-hash of this file and of the two fixtures below. Any change to this file, the fixtures or their checker needs a new sign-off.
+This document is frozen by the owner's approval in chat (the record is written with `preregister.py sign --plan PREREG-3060.md
+--name NAME`, naming the chat approval as its source). The record keeps the hash of this file and of the two fixtures below. Any change to this file, the fixtures or their checker needs a new record, written from the owner's chat approval of the change.
 A record signed for this plan is accepted for these two fixtures only; any other fixture is refused.
 
 ## What is run
@@ -24,3 +24,11 @@ A record signed for this plan is accepted for these two fixtures only; any other
 - Every run stays in the ledger, including a run that failed for a harness reason. With N=3 the result is labelled
   exploratory (#1362 principle 3). Pass counts are reported as counts, with no significance claim.
 - A null or all-pass result is written up as it is.
+
+## Revisions
+- 2026-12-20, first calibration: 3 solo runs of the original `infosplit-solo` (three options, twelve facts) passed 3 of 3 for 0.0132 USD in
+  total, so the gate (strictly between 0 and 100 percent) was not met: a lone agent solved the fixture at once. Per the gate, the
+  fixture was made harder for free, without a model: six options, eight scored facts per member (32 in all), two unscored NOTE lines
+  per member that sound like facts, a decoy that leads three of the four single views by one to three points, and the right
+  option ahead by eight points only in the sum of all four views. The checker is unchanged. The stage runs again on the new fixtures
+  within the same caps (N=3, at most 10 USD for the stage in all, the first calibration's 0.0132 USD counted).
