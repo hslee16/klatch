@@ -1,0 +1,1 @@
+- coordbench: `COST-RULE-3060-L.md` is a draft cost rule for the local-model comparison (#3060): equal completion first, then wall time and tool calls against git-only B0 and solo, with bands and a paired count; it is not registered until the owner approves it.
