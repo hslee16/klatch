@@ -95,7 +95,7 @@ fn three_holders_read_the_process_table_once() {
         reads: reads.clone(),
     };
     let out = observe_many_in(
-        &reg,
+        (&reg, None),
         &table,
         &host,
         "darwin",
@@ -122,7 +122,7 @@ fn a_batch_answers_as_each_single_observation_would() {
     let host = Host2 {
         reads: Rc::new(Cell::new(0)),
     };
-    let all = observe_many_in(&reg, &table, &host, "darwin", &["s-live", "s-dead"]);
+    let all = observe_many_in((&reg, None), &table, &host, "darwin", &["s-live", "s-dead"]);
     let alive = Some([5000u32, 5001].into_iter().collect());
     for (i, s) in ["s-live", "s-dead"].iter().enumerate() {
         assert_eq!(all[i], observe_in(&reg, &table, &host, "darwin", s, &alive));

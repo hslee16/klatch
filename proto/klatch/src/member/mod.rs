@@ -10,7 +10,7 @@
 //! private. A move only: behaviour, output and every check are those the binary had.
 
 use crate::domain::Principal;
-use crate::gateway::{AllowAll, ForbidFloors, Gateway, SysLeaseSource};
+use crate::gateway::{AllowAll, ForbidFloors, Gateway};
 use crate::store::SqliteStore;
 use anyhow::{Context, Result};
 use std::path::PathBuf;
@@ -26,7 +26,7 @@ mod scope;
 pub mod seat;
 pub mod seat_dynamic;
 
-pub use codex_harness::codex_harness;
+pub use codex_harness::{codex_harness, piomp_dir};
 pub use hook_input::Unreadable;
 
 /// The hook input of this process: the whole of it, or for an unreadable one the few fields kept and why (#2384).
@@ -255,7 +255,7 @@ fn settle_member(store: SqliteStore, caller: Caller, who: &Who) -> Result<Member
     let mut gateway = Gateway::new(store, CliClock, ForbidFloors::new(AllowAll)).for_members();
     // claims follow their holder's liveness (DESIGN section 29, #304); no home means no registry to probe
     if let Some(home) = std::env::var_os("HOME") {
-        gateway = gateway.with_leases(SysLeaseSource::under_home(std::path::Path::new(&home)));
+        gateway = gateway.with_leases(codex_harness::lease_source(std::path::Path::new(&home)));
     }
     if let Some(records) = harness_records() {
         gateway = gateway.with_harness_records(records);
@@ -293,7 +293,7 @@ pub fn spawn_shared_gateway() -> Result<crate::gateway::SharedGateway> {
                 Gateway::new(store, CliClock, ForbidFloors::new(AllowAll)).for_members();
             if let Some(home) = std::env::var_os("HOME") {
                 gateway =
-                    gateway.with_leases(SysLeaseSource::under_home(std::path::Path::new(&home)));
+                    gateway.with_leases(codex_harness::lease_source(std::path::Path::new(&home)));
             }
             if let Some(records) = harness_records() {
                 gateway = gateway.with_harness_records(records);

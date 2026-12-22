@@ -100,6 +100,7 @@ mod tests {
             name: None,
             proc_start: T0.into(),
             pid_domain: "darwin".into(),
+            program: None,
         }
     }
 

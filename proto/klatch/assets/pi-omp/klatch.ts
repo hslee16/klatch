@@ -73,9 +73,23 @@ export default function klatch(pi: any): void {
     } catch {}
   };
 
-  pi.on("session_start", async (event: any) => {
+  // Once per session (#3185): hand klatch the harness's own session id and process id, so that a claim of this session
+  // lapses soon after the harness ends. Neither is trusted: klatch records the pid only when it is a process above the
+  // call, and refuses a session id another member holds. Best effort; a failure is one line and changes nothing else.
+  const bindSession = (ctx: any): void => {
+    try {
+      const id = ctx && ctx.sessionManager && ctx.sessionManager.getSessionId && ctx.sessionManager.getSessionId();
+      if (typeof id !== "string" || !/^[A-Za-z0-9._-]{1,80}$/.test(id)) return;
+      run(bin, ["session", "bind", "--session-id", id, "--harness-pid", String(process.pid)]);
+    } catch (e: any) {
+      warn(e && e.code ? String(e.code) : "klatch session bind failed");
+    }
+  };
+
+  pi.on("session_start", async (event: any, ctx: any) => {
     try {
       run(bin, ["join", room]);
+      bindSession(ctx);
       const text = run(bin, ["convention", "--name", name, "--room", room]);
       convention = Buffer.byteLength(text) <= MAX_CONVENTION_BYTES ? text.trim() : "";
       if (!convention) warn("the convention text is over its size cap");

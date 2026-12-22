@@ -18,6 +18,8 @@ pub trait Hooks {
     fn note_member_mode(&self, mode: &str) -> Result<()>;
     /// Remember that the caller is the member of harness session `session_id`.
     fn note_session(&self, session_id: &str) -> Result<()>;
+    /// `note_session` for a harness session that is not the caller's to name: refused when another member holds it (#3185).
+    fn bind_session(&self, session_id: &str) -> Result<()>;
     /// The Stop hook: end any park, then park the caller if background tasks or crons still run.
     fn record_stop(&self, background_tasks: usize, crons: usize) -> Result<()>;
     /// A tool call, for the caller's working trail (#1408): its class word and, for an edit or a write, the repo-relative path.
@@ -42,6 +44,9 @@ impl<S: Store, G: Deref<Target = Gateway<S>>> Hooks for Direct<S, G> {
     }
     fn note_session(&self, session_id: &str) -> Result<()> {
         self.gateway.note_session(&self.principal, session_id)
+    }
+    fn bind_session(&self, session_id: &str) -> Result<()> {
+        self.gateway.bind_session(&self.principal, session_id)
     }
     fn record_stop(&self, background_tasks: usize, crons: usize) -> Result<()> {
         self.gateway
@@ -68,6 +73,7 @@ impl Hooks for SharedTransport {
         hook_runs(member: &str) -> Result<Vec<crate::domain::HookRun>>;
         note_member_mode(mode: &str) -> Result<()>;
         note_session(session_id: &str) -> Result<()>;
+        bind_session(session_id: &str) -> Result<()>;
         record_stop(background_tasks: usize, crons: usize) -> Result<()>;
         note_tool(class: &str, path: Option<&str>) -> Result<()>;
         write_machine_checkpoint(ended: Option<&str>) -> Result<usize>;

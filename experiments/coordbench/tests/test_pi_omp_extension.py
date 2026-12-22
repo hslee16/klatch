@@ -38,9 +38,11 @@ const pi = { on: (n, h) => { handlers[n] = h; } };
 mod.default(pi);
 const sent = [];
 pi.sendMessage = (m, o) => sent.push([m, o]);
-const out = { registered: Object.keys(handlers), sent };
+const out = { registered: Object.keys(handlers), sent, pid: process.pid };
 const scenario = JSON.parse(process.argv[2]);
-if (handlers.session_start && scenario.start) await handlers.session_start(scenario.start);
+const ctx = scenario.sessionId ? { sessionManager: { getSessionId: () => scenario.sessionId } }
+  : scenario.brokenSessionId ? { sessionManager: { getSessionId: () => { throw new Error("no session"); } } } : undefined;
+if (handlers.session_start && scenario.start) await handlers.session_start(scenario.start, ctx);
 if (scenario.prompt === "omp" && handlers.before_agent_start) {
   const e = { systemPrompt: ["base"] };
   const r1 = await handlers.before_agent_start(e);
@@ -134,6 +136,34 @@ class Unit(UnitBase):
                                  KLATCH_BIN=os.path.join(self.tmp.name, "nowhere"))
         self.assertIsNone(out["omp"]["first"])
         self.assertEqual(len([l for l in err.splitlines() if l.startswith("klatch:")]), 1)
+
+
+class Bind(UnitBase):
+    """#3185: once per session the extension tells klatch its native session id and its own process id, so that the lease
+    rules can see the session end. Both are handed over as facts; klatch checks the pid is a process above the call."""
+
+    def test_the_session_id_and_the_harness_pid_are_handed_to_klatch_after_the_join(self):
+        out, calls, _ = self.drive({"start": {"reason": "startup"}, "sessionId": "0b1f3c2e-aaaa-4bbb-8ccc-123456789abc"},
+                                   KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        want = "session bind --session-id 0b1f3c2e-aaaa-4bbb-8ccc-123456789abc --harness-pid %d" % out["pid"]
+        self.assertIn(want, calls)
+        self.assertLess(calls.index("join team"), calls.index(want))
+
+    def test_no_session_id_means_no_bind(self):
+        _, calls, _ = self.drive({"start": {"reason": "startup"}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        self.assertEqual([c for c in calls if c.startswith("session bind")], [])
+
+    def test_a_session_id_that_cannot_be_read_does_not_stop_the_join_or_the_convention(self):
+        _, calls, _ = self.drive({"start": {"reason": "startup"}, "brokenSessionId": True},
+                                 KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        self.assertEqual([c for c in calls if c.startswith("session bind")], [])
+        self.assertTrue(any(c.startswith("convention") for c in calls))
+
+    def test_a_session_id_that_is_not_a_plain_id_is_never_passed_on(self):
+        for bad in ("has space", "semi;colon", "x" * 200):
+            _, calls, _ = self.drive({"start": {"reason": "startup"}, "sessionId": bad},
+                                     KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+            self.assertEqual([c for c in calls if c.startswith("session bind")], [], bad)
 
 
 class Mail(UnitBase):

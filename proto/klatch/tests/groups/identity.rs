@@ -42,6 +42,8 @@ mod seat_display;
 mod seat_dynamic;
 #[path = "../seat_model.rs"]
 mod seat_model;
+#[path = "../session_bind.rs"]
+mod session_bind;
 #[path = "../session_events.rs"]
 mod session_events;
 #[path = "../typed_name_shadow.rs"]

@@ -19,6 +19,7 @@ mod linux_shaped;
 mod liveness;
 mod negotiate;
 mod own_records;
+pub(crate) mod piomp_record;
 mod probe;
 mod proc_stat;
 mod process;
@@ -44,9 +45,13 @@ pub use negotiate::{
     Admission, Capability, ClaudeCode, Codex, Generic, Harness, HookTrust, Level, Mode, Omp, Pi,
     Requirement, negotiate,
 };
+pub use piomp_record::{
+    NotRecorded as NotRecordedPiOmp, SessionFacts as SessionFactsPiOmp, is_above as piomp_is_above,
+    write_session_record as write_piomp_record,
+};
 pub use probe::{
     Evidence, FileMeta, Host, LAYERS, Probe, ProcRow, Sample, Status, Thresholds, Turn, Verdict,
-    parse_turn, probe,
+    parse_turn, probe, probe_recorded,
 };
 pub use process::{Lookup, ProcInfo, ProcessTable, PsTable};
 pub use ps_snapshot::{

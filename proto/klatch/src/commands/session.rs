@@ -62,9 +62,49 @@ pub(super) fn run(ctx: &Ctx, cmd: SessionCmd) -> Result<()> {
             })?;
             print!("{text}");
         }
+        SessionCmd::Bind {
+            session_id,
+            harness_pid,
+        } => bind(t, ctx.me, (&session_id, harness_pid))?,
         SessionCmd::Start { .. } | SessionCmd::Prompt { .. } | SessionCmd::End => {
             unreachable!("rewritten to a hook before dispatch")
         }
     }
+    Ok(())
+}
+
+/// `klatch session bind` (#3185): record the harness process above this command and note the session id for the caller.
+/// The pid is checked first (a process above this command, nothing else), then the id is noted (refused when another
+/// member holds it), then the record is written; a refusal writes nothing.
+fn bind(t: &dyn Transport, me: &str, (session_id, harness_pid): (&str, u32)) -> Result<()> {
+    use klatch::harness::{NotRecordedPiOmp, PsTable, SessionFactsPiOmp};
+    let from = std::process::id();
+    let dir = klatch::member::piomp_dir().ok_or_else(|| {
+        anyhow::anyhow!("klatch's home is not known (no HOME), so nothing can be recorded")
+    })?;
+    let domain = klatch::harness::this_pid_domain();
+    let refused = |why: NotRecordedPiOmp| match why {
+        NotRecordedPiOmp::NotAncestor => anyhow::anyhow!(
+            "--harness-pid {harness_pid} is not a process above this command: only the harness that runs klatch can be recorded"
+        ),
+        NotRecordedPiOmp::TableUnreadable => {
+            anyhow::anyhow!("the process table could not be read; nothing was recorded")
+        }
+        NotRecordedPiOmp::Unwritable => {
+            anyhow::anyhow!("the record could not be written safely; nothing was recorded")
+        }
+    };
+    klatch::harness::piomp_is_above(from, harness_pid, &PsTable).map_err(refused)?;
+    t.bind_session(session_id)?;
+    let cwd = std::env::current_dir()
+        .map(|d| d.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let facts = SessionFactsPiOmp {
+        session_id,
+        cwd: &cwd,
+        name: Some(me),
+    };
+    klatch::harness::write_piomp_record(&dir, (from, harness_pid), &facts, (&PsTable, domain))
+        .map_err(refused)?;
     Ok(())
 }

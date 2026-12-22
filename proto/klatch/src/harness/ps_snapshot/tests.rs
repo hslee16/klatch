@@ -56,6 +56,7 @@ fn rec(pid: u32, start: &str) -> Record {
         name: None,
         proc_start: start.into(),
         pid_domain: "darwin".into(),
+        program: None,
     }
 }
 
