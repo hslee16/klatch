@@ -2,7 +2,6 @@
 //! `PATH` it asks it for its version and stops before writing anything if that is older. No `claude` on `PATH`, or an
 //! answer that is not a version, is not an error: the requirement is said and the install goes on.
 
-use std::ffi::OsStr;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -26,10 +25,9 @@ pub(super) fn parse(text: &str) -> Option<(u32, u32, u32)> {
     parts.next().is_none().then_some(v)
 }
 
-/// The version of the `claude` on `path`, if there is one and it answers in time.
-fn installed(path: Option<&OsStr>) -> Option<String> {
-    let claude = super::channel::find_on_path("claude", path)?;
-    let mut child = Command::new(claude)
+/// The version of the `claude` on `PATH`, if there is one and it answers in time.
+fn installed() -> Option<String> {
+    let mut child = Command::new("claude")
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -54,9 +52,9 @@ fn installed(path: Option<&OsStr>) -> Option<String> {
     Some(text.trim().to_string())
 }
 
-/// Err with the reason when the `claude` on `path` is older than the inbox wake needs.
-pub(super) fn check(path: Option<&OsStr>) -> Result<(), String> {
-    let Some(text) = installed(path) else {
+/// Err with the reason when the `claude` on `PATH` is older than the inbox wake needs.
+pub(super) fn check() -> Result<(), String> {
+    let Some(text) = installed() else {
         return Ok(());
     };
     match parse(&text) {

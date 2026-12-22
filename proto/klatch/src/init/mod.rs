@@ -442,8 +442,7 @@ pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()
         return uninstall(options, io, places);
     }
     if options.wake_inbox == Switch::On {
-        claude_version::check(std::env::var_os("PATH").as_deref())
-            .map_err(|why| anyhow::anyhow!("{why}; nothing was written"))?;
+        claude_version::check().map_err(|why| anyhow::anyhow!("{why}; nothing was written"))?;
         writeln!(io.out, "note: {}", claude_version::WAKE_INBOX_NEEDS)?;
     }
     let bin = places
