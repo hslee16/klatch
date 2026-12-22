@@ -68,10 +68,53 @@ fn a_flood_of_long_messages_is_cut_by_bytes_with_a_pointer_to_the_rest() {
     }
     let out = h.ok("alice", &["history", "r", "--last", "10"]);
     assert!(out.len() < 20_000, "{} bytes", out.len());
+    // the newest are kept and the older ones are counted, with the command that reads them (#3186)
     assert!(
-        out.contains("more messages not shown; run `klatch history r --since"),
+        out.contains("older messages not shown; run `klatch history r --since"),
         "{out}"
     );
+}
+
+/// `--last N` is the NEWEST N: when the byte budget cuts it, what is cut is the oldest, and the note comes first so a
+/// reader cannot miss that the window starts later than asked (#3186).
+#[test]
+fn a_wide_last_window_cut_by_bytes_keeps_the_newest_and_says_how_many_older_were_left_out() {
+    let h = Home::new();
+    h.ok("alice", &["join", "r"]);
+    for i in 0..10 {
+        h.ok("bob", &["post", "r", &format!("{i} {}", "x".repeat(5000))]);
+    }
+    let out = h.ok("alice", &["history", "r", "--last", "10"]);
+    assert!(
+        out.contains("] 9 xxx"),
+        "the newest message is shown: {out}"
+    );
+    assert!(
+        !out.contains("] 0 xxx"),
+        "the oldest is the one left out: {out}"
+    );
+    let note = out.find("older messages not shown").expect("a note");
+    let first_row = out.find("] 9 xxx").expect("a row");
+    assert!(
+        note < first_row,
+        "the note comes before the messages: {out}"
+    );
+    assert!(!out.contains("more messages not shown"), "{out}");
+}
+
+#[test]
+fn the_json_form_of_a_cut_newest_window_ends_with_the_older_count_and_where_to_read_them() {
+    let h = Home::new();
+    h.ok("alice", &["join", "r"]);
+    for i in 0..10 {
+        h.ok("bob", &["post", "r", &format!("{i} {}", "x".repeat(5000))]);
+    }
+    let out = h.ok("alice", &["history", "r", "--last", "10", "--json"]);
+    let last = out.lines().last().unwrap();
+    let v: serde_json::Value = serde_json::from_str(last).unwrap();
+    assert!(v["older"].as_u64().unwrap() >= 1, "{last}");
+    assert!(v["since"].as_i64().is_some(), "{last}");
+    assert!(out.contains("9 xxx"), "{out}");
 }
 
 #[test]
