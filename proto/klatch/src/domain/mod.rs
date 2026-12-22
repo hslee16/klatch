@@ -14,6 +14,7 @@ mod briefing;
 mod card;
 mod cascade_judge;
 mod claim_age;
+mod claim_holder;
 mod convention;
 mod convention_words;
 mod could_answer;
@@ -51,6 +52,7 @@ mod priority;
 mod seat;
 mod seat_dynamic;
 mod session_budget;
+pub use claim_holder::{Holder, STALE_HOLDER_SECS, holder_of};
 pub use merge_claim::{MERGE_CLAIM, MERGE_CLAIM_MAX_SECS, MERGE_PARK_MAX_SECS, is_merge_claim};
 pub use passive_claim::{
     PASSIVE_CLAIM_SECS, PASSIVE_REASON, PassiveOutcome, PassiveRefusal, PassiveTaken, covers,

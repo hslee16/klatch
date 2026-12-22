@@ -39,6 +39,27 @@ fn claims_json_is_one_object_per_claim_with_the_fields_of_the_text_row() {
     );
 }
 
+/// #3177: a claim row says how its holder is doing. A holder that just ran something adds nothing to the text row, and
+/// the JSON row always carries `holder_seen_s` (seconds) and `holder_ended`.
+#[test]
+fn a_claim_row_carries_the_holder_and_a_fresh_holder_adds_nothing_to_the_text() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    h.ok("a", &["claim", "lobby", "src/a.rs", "--reason", "fix"]);
+    let o = &lines_of(&h.ok("b", &["claims", "lobby", "--json"]))[0];
+    assert!(
+        o["holder_seen_s"]
+            .as_i64()
+            .is_some_and(|s| (0..120).contains(&s)),
+        "{o}"
+    );
+    assert_eq!(o["holder_ended"], false, "{o}");
+    let text = h.ok("b", &["claims", "lobby"]);
+    assert!(!text.contains("holder"), "{text}");
+    let probed = h.ok("b", &["claims", "lobby", "--probe", "--json"]);
+    assert_eq!(lines_of(&probed)[0]["holder_ended"], false, "{probed}");
+}
+
 #[test]
 fn claims_json_for_no_claims_prints_nothing_and_succeeds() {
     let h = Home::new();

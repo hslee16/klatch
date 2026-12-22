@@ -155,5 +155,8 @@ pub(crate) enum WorkCmd {
         /// Only the claims you hold
         #[arg(long)]
         mine: bool,
+        /// Also check whether a holder's process is gone, as `who --probe` does, and say "holder session ended"
+        #[arg(long)]
+        probe: bool,
     },
 }
