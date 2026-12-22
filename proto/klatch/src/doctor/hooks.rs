@@ -257,7 +257,12 @@ pub(super) fn check_hooks(r: &mut Report, project_dir: &Path, home: Option<&Path
 /// session that is idle.
 fn report_wake(r: &mut Report, on: bool) {
     if on {
-        report_switch(r, "wake", true, "--wake");
+        // retired in #3168: the asyncRewake watcher stops after 3500 s, so a session idle for longer is deaf
+        r.add(
+            Status::Warn,
+            "wake hook: on, but retired (its watcher stops after 3500 s, so a long idle session is deaf)".to_string(),
+            Some("run `klatch init --no-wake --wake-inbox` (the inbox wake needs Claude Code 2.1.224 or later)"),
+        );
     } else {
         r.add(
             Status::Ok,
@@ -269,7 +274,6 @@ fn report_wake(r: &mut Report, on: bool) {
         );
     }
 }
-
 /// The inbox wake (#3168): on or off, the Claude Code version it needs, and a warning when `crossSessionInbound` is
 /// `refuse` or `hold` (the measurements of #3167 did not run with either, so it may stop the wake).
 fn report_wake_inbox(r: &mut Report, on: bool, inbound: Option<&str>) {

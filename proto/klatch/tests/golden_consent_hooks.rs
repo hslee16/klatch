@@ -122,7 +122,7 @@ fn the_whole_settings_file_for_no_consent_for_every_consent_and_for_the_board_en
                 "--board",
                 "lobby",
                 "--enforce",
-                "--wake",
+                "--wake-inbox",
                 "--passive-claims",
                 "--checkpoint",
                 "--machine-status",
@@ -133,7 +133,7 @@ fn the_whole_settings_file_for_no_consent_for_every_consent_and_for_the_board_en
         ),
         (
             "board, enforce and wake only",
-            vec!["--board", "lobby", "--enforce", "--wake"],
+            vec!["--board", "lobby", "--enforce", "--wake-inbox"],
         ),
     ];
     for (label, extra) in cases {

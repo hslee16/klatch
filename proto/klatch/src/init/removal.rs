@@ -31,6 +31,7 @@ fn strip_klatch(list: &mut Vec<Value>) -> bool {
     let had_entries = !list.is_empty();
     sync_owned(list, "", false, is_ours);
     sync_owned(list, "", false, is_wake);
+    sync_owned(list, "", false, is_wake_inbox);
     sync_owned(list, "", false, is_ensure);
     had_entries && list.is_empty()
 }

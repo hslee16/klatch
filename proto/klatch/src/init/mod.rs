@@ -432,8 +432,19 @@ pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()
     if let Some(harness) = options.harness {
         return crate::init_pi_omp::run(harness, options, io, places);
     }
+    if options.wake == Switch::On {
+        bail!(
+            "--wake is retired: its watcher stopped after 3500 s. Use --wake-inbox ({}); `klatch init --no-wake` removes an installed wake hook",
+            claude_version::WAKE_INBOX_NEEDS
+        );
+    }
     if options.uninstall {
         return uninstall(options, io, places);
+    }
+    if options.wake_inbox == Switch::On {
+        claude_version::check(std::env::var_os("PATH").as_deref())
+            .map_err(|why| anyhow::anyhow!("{why}; nothing was written"))?;
+        writeln!(io.out, "note: {}", claude_version::WAKE_INBOX_NEEDS)?;
     }
     let bin = places
         .bin
@@ -494,6 +505,7 @@ mod atomic;
 pub mod channel;
 #[cfg(test)]
 mod channel_tests;
+mod claude_version;
 mod diff;
 mod ensure;
 mod flags;

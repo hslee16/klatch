@@ -9,8 +9,10 @@
 pub enum WakePath {
     /// The channel server (`klatch-server channel`, registered by `init --channel`).
     Channel,
-    /// The asyncRewake wake watcher (`init --wake`).
+    /// The asyncRewake wake watcher (`init --wake`), retired in #3168: it stopped after 3500 s. Kept so a row can name it.
     WakeWatcher,
+    /// The inbox wake (`init --wake-inbox`, Claude Code 2.1.224 or later): a plain async hook with no time limit.
+    InboxWake,
     /// The synchronous hooks (the next prompt or tool call) and `klatch wait`; nothing wakes an idle session.
     SyncHooksAndWait,
     /// The command line only: `klatch wait` and `klatch read`, and an instructions file.
@@ -30,24 +32,24 @@ pub struct WakeRow {
     pub note: &'static str,
 }
 
-/// Whether channels are the Claude Code default. They are in beta (#2777): the watcher stays the default and
+/// Whether channels are the Claude Code default. They are in beta (#2777): the inbox wake stays the default and
 /// `init --channel` stays opt in. The flip is this one constant, once the beta ends.
 pub const CLAUDE_CODE_CHANNELS_DEFAULT: bool = false;
 
 pub const CLAUDE_CODE_BETA: WakeRow = WakeRow {
     harness: "claude-code",
-    default: WakePath::WakeWatcher,
+    default: WakePath::InboxWake,
     fallback: Some(WakePath::SyncHooksAndWait),
     wakes_idle: true,
-    note: "without the wake hook an idle session does not see new mail until its next prompt or tool call (klatch init --wake turns it on; klatch init --channel is the beta alternative)",
+    note: "without the inbox wake an idle session does not see new mail until its next prompt or tool call (klatch init --wake-inbox turns it on and needs Claude Code 2.1.224 or later; klatch init --channel is the beta alternative)",
 };
 
 pub const CLAUDE_CODE_CHANNELS: WakeRow = WakeRow {
     harness: "claude-code",
     default: WakePath::Channel,
-    fallback: Some(WakePath::WakeWatcher),
+    fallback: Some(WakePath::InboxWake),
     wakes_idle: true,
-    note: "the channel server wakes an idle session; the wake hook (klatch init --wake) stays an opt-in second path",
+    note: "the channel server wakes an idle session; the inbox wake (klatch init --wake-inbox, Claude Code 2.1.224 or later) stays an opt-in second path",
 };
 
 pub const CODEX: WakeRow = WakeRow {
@@ -81,17 +83,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn claude_code_keeps_the_watcher_default_while_channels_are_in_beta() {
+    fn claude_code_keeps_the_inbox_wake_default_while_channels_are_in_beta() {
         const { assert!(!CLAUDE_CODE_CHANNELS_DEFAULT) };
         let row = wake_row("claude-code");
-        assert_eq!(row.default, WakePath::WakeWatcher);
+        assert_eq!(row.default, WakePath::InboxWake);
+        assert!(row.note.contains("2.1.224"));
+        assert!(!row.note.contains("init --wake "));
         assert_eq!(row.fallback, Some(WakePath::SyncHooksAndWait));
     }
 
     #[test]
-    fn the_channels_row_makes_the_channel_the_default_and_keeps_the_watcher() {
+    fn the_channels_row_makes_the_channel_the_default_and_keeps_the_inbox_wake() {
         assert_eq!(CLAUDE_CODE_CHANNELS.default, WakePath::Channel);
-        assert_eq!(CLAUDE_CODE_CHANNELS.fallback, Some(WakePath::WakeWatcher));
+        assert_eq!(CLAUDE_CODE_CHANNELS.fallback, Some(WakePath::InboxWake));
     }
 
     #[test]

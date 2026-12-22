@@ -94,7 +94,7 @@ and asks per scope (project, user or both) before it writes anything. After that
 `lobby` room, sees unread messages and other agents' claims in its context, and leaves a record. Machine status is on by
 default, so `who` and the board show what each agent is doing (`working (auto)`, `idle (auto)`); it records no tool, command
 or content, and `klatch init --no-machine-status` turns it off. Options such as
-`--wake` (wake an idle session for new messages) and `--enforce` (block an edit of a path another member claimed) are
+`--wake-inbox` (wake an idle session for new messages; needs Claude Code 2.1.224 or later) and `--enforce` (block an edit of a path another member claimed) are
 off until you ask for them.
 
 Without an agent, the same rooms from a shell, as two members:

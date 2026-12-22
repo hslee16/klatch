@@ -1,0 +1,1 @@
+- `klatch init --uninstall` now also removes the inbox wake hook (`--wake-inbox`); it was left behind (#3168).

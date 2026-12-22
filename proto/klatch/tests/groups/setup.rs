@@ -38,6 +38,8 @@ mod init_pre_edit;
 mod init_stop_mail;
 #[path = "../init_stop_warn.rs"]
 mod init_stop_warn;
+#[path = "../init_wake_retired.rs"]
+mod init_wake_retired;
 #[path = "../installed_binary.rs"]
 mod installed_binary;
 #[path = "../machine_status.rs"]
