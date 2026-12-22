@@ -28,6 +28,8 @@ fn opts(channel: Request) -> Options {
         ensure_receivers: Ensure::Keep,
         uninstall: false,
         codex: false,
+        harness: None,
+        extension_dir: None,
         channel: Some(channel),
     }
 }
