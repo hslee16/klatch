@@ -64,6 +64,8 @@
       "proto/klatch/src/exit_code.rs",
       "proto/klatch/src/init/**",
       "proto/klatch/src/init_codex.rs",
+      "proto/klatch/src/init_pi_omp.rs",
+      "proto/klatch/assets/**",
       "proto/klatch/src/judge.rs",
       "proto/klatch/src/lib.rs",
       "proto/klatch/src/main.rs",
