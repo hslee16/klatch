@@ -296,6 +296,7 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
         eprintln!("{hint}");
     }
     super::never_read::note(t, room);
+    super::never_read::mail_note(t, room);
     mention_notes(t, room, (me, now), &body);
     super::gone::mention_notes(t, room, (me, now), &body, posted_seq);
     // an ask word posted for an ask that is not open, and the asker closing its own review ask (which leaves it open),
@@ -351,6 +352,7 @@ pub(super) fn ask(
         posted.seq
     );
     super::never_read::note(ctx.t, room);
+    super::never_read::mail_note(ctx.t, room);
     mention_notes(ctx.t, room, (ctx.me, ctx.now), &body);
     ask_notes(ctx.t, room, (ctx.me, ctx.now));
     Ok(())

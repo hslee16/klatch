@@ -211,3 +211,62 @@ fn a_first_dm_to_someone_with_no_thread_yet_gets_no_notice() {
     assert!(o.status.success(), "the dm itself went in: {}", stderr(&o));
     assert!(!stderr(&o).contains("klatch read"), "{}", stderr(&o));
 }
+
+// ---- mail for you, said after a post (#3178) -------------------------------------------------------------------
+
+/// `worker` is in `lobby` and has already posted there, so the first-post notice (#1411) is out of the way.
+fn caught_up() -> Home {
+    let h = Home::new();
+    h.ok("worker", &["join", "lobby"]);
+    h.ok("worker", &["post", "lobby", "ready"]);
+    h
+}
+
+#[test]
+fn a_post_says_when_a_message_addressed_to_the_poster_is_waiting() {
+    let h = caught_up();
+    h.ok(
+        "old",
+        &[
+            "post",
+            "lobby",
+            "@worker",
+            "the",
+            "temperatures",
+            "are",
+            "25C",
+        ],
+    );
+    let err = stderr(&h.run("worker", &["post", "lobby", "thanks"]));
+    let line: Vec<&str> = err.lines().filter(|l| l.contains("for you")).collect();
+    assert_eq!(line.len(), 1, "{err}");
+    assert!(line[0].contains("1 message"), "{err}");
+    assert!(line[0].contains("klatch read lobby"), "{err}");
+    assert!(line[0].contains("DATA"), "{err}");
+    assert!(!err.contains("temperatures"), "never the content: {err}");
+}
+
+#[test]
+fn a_post_says_nothing_when_only_messages_for_others_wait() {
+    let h = caught_up();
+    h.ok("old", &["post", "lobby", "just", "talking", "to", "nobody"]);
+    let err = stderr(&h.run("worker", &["post", "lobby", "thanks"]));
+    assert!(!err.contains("for you"), "{err}");
+}
+
+#[test]
+fn a_post_says_nothing_after_the_poster_read_the_mail() {
+    let h = caught_up();
+    h.ok("old", &["post", "lobby", "@worker", "hello"]);
+    h.ok("worker", &["read", "lobby"]);
+    let err = stderr(&h.run("worker", &["post", "lobby", "thanks"]));
+    assert!(!err.contains("for you"), "{err}");
+}
+
+#[test]
+fn an_ask_says_it_too() {
+    let h = caught_up();
+    h.ok("old", &["post", "lobby", "@worker", "are", "you", "there"]);
+    let err = stderr(&h.run("worker", &["ask", "lobby", "decision: A or B?"]));
+    assert!(err.contains("for you"), "{err}");
+}
