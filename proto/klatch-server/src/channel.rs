@@ -186,8 +186,10 @@ impl Selector {
     pub fn look(&mut self, src: &dyn Rooms) -> Result<Vec<Event>> {
         let mut events = Vec::new();
         for room in src.rooms()? {
-            if self.seen.insert(room.clone()) {
-                // a room joined after the channel started: what it already holds is not news
+            // a room first seen later is a room joined after the channel started: what it already holds is not news. A
+            // direct message room is made by the first message to the member, which is news: it is looked at (#3180)
+            let first = self.seen.insert(room.clone());
+            if first && !room.starts_with(klatch::domain::DM_PREFIX) {
                 src.wake_mark(&room)?;
                 continue;
             }

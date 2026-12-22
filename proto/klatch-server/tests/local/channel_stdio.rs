@@ -417,3 +417,73 @@ fn a_dropped_server_does_not_outlive_its_test_even_with_its_input_open() {
     drop(s);
     assert!(!alive(pid), "the server child {pid} was left running");
 }
+
+/// Bob sends `to` a direct message through the library (the eleven tools have no dm), as `from`.
+fn dm_from(home: &Path, from: &str, to: &str, body: &str) -> String {
+    use klatch::member::{Call, Who, open_member};
+    let _lock: MutexGuard<()> = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: the ENV mutex is held, and no other test in this file reads the environment of this process.
+    unsafe {
+        std::env::set_var("HOME", home);
+        std::env::set_var("KLATCH_HOME", home);
+        std::env::set_var("KLATCH_KEY_DIR", home.join("keys"));
+        std::env::set_var("KLATCH_NAME", from);
+        std::env::set_var("KLATCH_SCOPE", "bot:channel");
+        std::env::remove_var("KLATCH_IDENTITY_FILE");
+        std::env::remove_var("KLATCH_DISCOVER");
+    }
+    let m = open_member(&Who::default(), Call::default())
+        .unwrap()
+        .unwrap();
+    m.gateway.dm(m.principal(), to, body, None).unwrap().0
+}
+
+/// #3180: a direct message is announced once. After the session read it, the channel says nothing more about it.
+#[test]
+fn a_direct_message_is_announced_once_and_not_again_after_it_was_read() {
+    let home = Home::new();
+    let mut alice = Server::start(&home.0, "alice");
+    join_lobby(&mut alice);
+    let mut bob = Server::start(&home.0, "bob");
+    join_lobby(&mut bob);
+    // the dm room exists before the channel looks at it again: a room first seen later is not news (see the next test)
+    dm_from(&home.0, "bob", "alice", "hello");
+    std::thread::sleep(SETTLE);
+    let before = alice.channel_events(QUIET).len();
+    let long = format!(
+        "please check the clause list for the 26th {}",
+        "x".repeat(200)
+    );
+    let room = dm_from(&home.0, "bob", "alice", &long);
+    let events = alice.wait_for_events(before + 1, Duration::from_secs(15));
+    assert_eq!(events.len() - before, 1, "{events:?}");
+    let read = alice.call("klatch_read", json!({"room": room}));
+    assert!(read.to_string().contains("clause list"), "{read}");
+    let after = alice.channel_events(QUIET);
+    assert_eq!(
+        after.len(),
+        before + 1,
+        "announced again after it was read: {:?}",
+        &after[before + 1..]
+    );
+    alice.stop();
+    bob.stop();
+}
+
+/// #3180: the first direct message from a member, in a room that did not exist when the channel started, is announced
+/// (today `Selector::look` marks a room it first sees as seen and says nothing, so a first dm is never pushed).
+#[test]
+fn the_first_direct_message_from_a_new_member_is_announced() {
+    let home = Home::new();
+    let mut alice = Server::start(&home.0, "alice");
+    join_lobby(&mut alice);
+    let mut bob = Server::start(&home.0, "bob");
+    join_lobby(&mut bob);
+    std::thread::sleep(SETTLE);
+    let before = alice.channel_events(QUIET).len();
+    dm_from(&home.0, "bob", "alice", "are you there");
+    let events = alice.wait_for_events(before + 1, Duration::from_secs(15));
+    assert_eq!(events.len() - before, 1, "{events:?}");
+    alice.stop();
+    bob.stop();
+}
