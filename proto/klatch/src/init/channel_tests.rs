@@ -259,20 +259,22 @@ fn the_env_merge_keeps_other_settings_and_other_env() {
 }
 
 #[test]
-fn the_wake_hook_is_left_alone_by_the_channel() {
+fn the_inbox_wake_hook_is_left_alone_by_the_channel() {
     let d = TestDir::new("chan-wake");
     let mut o = opts({
         let mut r = request(Some(McpScope::Project), None);
         r.print = true;
         r
     });
-    o.wake = Switch::On;
+    o.wake_inbox = Switch::On;
     let (_, r) = go(&o, &d, "\n\n\ny\n");
     r.unwrap();
     let s = settings(&d);
     assert!(
-        s["hooks"]["Stop"].to_string().contains("--discover wake"),
+        s["hooks"]["SessionStart"]
+            .to_string()
+            .contains("--discover wake --inbox"),
         "{}",
-        s["hooks"]["Stop"]
+        s["hooks"]["SessionStart"]
     );
 }
