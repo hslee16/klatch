@@ -188,7 +188,7 @@ fn enforce_and_wake_install_remove_and_survive_a_plain_rerun() {
         "--yes",
         "--no-machine-status",
         "--enforce",
-        "--wake",
+        "--wake-inbox",
     ]);
     let v = Setup::read(&s.project_settings());
     assert_eq!(hook_cmds(&v, "PreToolUse").len(), 1);
@@ -215,7 +215,7 @@ fn enforce_and_wake_install_remove_and_survive_a_plain_rerun() {
             .iter()
             .any(|c| c.contains(" wake "))
     );
-    ok(&["--scope", "project", "--yes", "--no-wake"]);
+    ok(&["--scope", "project", "--yes", "--no-wake-inbox"]);
     let v = Setup::read(&s.project_settings());
     assert_eq!(v["hooks"]["SessionStart"].as_array().unwrap().len(), 1);
     assert!(v["hooks"].get("Stop").is_none());
@@ -258,7 +258,10 @@ fn commands_anywhere(v: &serde_json::Value) -> Vec<String> {
 fn install_everything(s: &Setup) {
     std::fs::create_dir_all(s.project().join(".claude")).unwrap();
     std::fs::write(s.project_settings(), OTHERS).unwrap();
-    let o = s.init(&["--scope", "project", "--yes", "--enforce", "--wake"], "");
+    let o = s.init(
+        &["--scope", "project", "--yes", "--enforce", "--wake-inbox"],
+        "",
+    );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let before = commands_anywhere(&Setup::read(&s.project_settings()));
     assert!(
@@ -418,7 +421,10 @@ fn uninstall_cleans_both_scopes() {
 #[test]
 fn uninstall_deletes_a_settings_file_that_holds_nothing_but_klatchs_hooks() {
     let s = Setup::new();
-    s.init(&["--scope", "both", "--yes", "--enforce", "--wake"], "");
+    s.init(
+        &["--scope", "both", "--yes", "--enforce", "--wake-inbox"],
+        "",
+    );
     let o = s.init(&["--uninstall", "--scope", "both", "--yes"], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(

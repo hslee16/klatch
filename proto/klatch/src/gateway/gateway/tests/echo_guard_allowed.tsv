@@ -257,6 +257,8 @@ store/sqlite/archive.rs	place_failed	"putting {} in place: {e}"	e	the error of t
 store/area.rs	unsupported	"this store does not keep {what}"	what	every caller passes a literal (an audit, ...); the text is the code's own
 keys/linux.rs	put	"<push_str>"	self.attrs(name)	the argument vector of the secret-tool command (store --label ..), not an error message: the name args only matches an identifier a sink reads in this file; the attrs are the validated key name (check_name) and fixed words
 init/mod.rs	run	"--ensure-receivers: {e}; nothing was written"	e	the error of Ensure::resolved, which wraps every operator-typed path or argument in shown() (ensure_receivers.rs); a local CLI echo
+init/mod.rs	run	"{why}; nothing was written"	why	the sentence claude_version::check builds from fixed text and three version numbers parsed to integers, on the operator's own terminal
+init/claude_version.rs	check	"{WAKE_INBOX_NEEDS}, and the claude on PATH is {}.{}.{}; update Claude Code, or leave --wake-inbox out"	v.0	three integers parsed from the output of the operator's own claude --version, never text
 ensure_receivers.rs	run	"refused: {e}"	e	the error of resolve or check_arg, which wrap every operator-typed word in shown() (escaped, capped); one fixed status line a hook prints
 ensure_receivers.rs	run	"{PREFIX} {what}"	what	the line helper: a fixed prefix plus text built from fixed words and shown() values; the one status line
 gateway/gateway/admin.rs	admin_close_ask	"#{n} is not an open ask in {}"	n	an integer (checked to be 1 or more), formatted as digits; it carries no text of a caller

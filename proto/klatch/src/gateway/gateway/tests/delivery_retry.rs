@@ -547,7 +547,7 @@ mod retry_path {
     fn a_default_that_does_not_wake_idle_falls_back_to_a_waking_fallback() {
         let mut row = CLAUDE_CODE_CHANNELS;
         row.wakes_idle = false;
-        row.fallback = Some(WakePath::WakeWatcher);
+        row.fallback = Some(WakePath::InboxWake);
         assert_eq!(path_of_row(&row), Path::Watcher);
     }
 }

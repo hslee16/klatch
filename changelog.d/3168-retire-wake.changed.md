@@ -1,0 +1,2 @@
+- `klatch init --wake` is retired and refused: its asyncRewake watcher stopped after 3500 s, so a session idle for longer was deaf. Use `--wake-inbox` (a plain async hook with no time limit); `init --no-wake` still removes a wake hook an older klatch wrote, `klatch doctor` warns about one, and the wake rows (`doctor`, delivery retry) now name the inbox wake (#3168).
+- `klatch init --wake-inbox` says it needs Claude Code 2.1.224 or later and, when a `claude` is on `PATH`, asks it for its version and stops before writing anything if it is older (#3168).

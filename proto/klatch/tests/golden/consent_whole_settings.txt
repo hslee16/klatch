@@ -161,6 +161,7 @@ A change takes effect at the next session; one already running keeps the hooks i
 (ended: ok)
 
 ### klatch init: every consent on
+note: the inbox wake needs Claude Code 2.1.224 or later
 [stderr]
 Error: --checkpoint needs the SessionEnd hook, which --no-session-end leaves out
 (ended: refused)
@@ -189,6 +190,7 @@ A change takes effect at the next session; one already running keeps the hooks i
 (ended: ok)
 
 ### klatch init: board, enforce and wake only
+note: the inbox wake needs Claude Code 2.1.224 or later
 <PROJECT>/.claude/settings.local.json (project):
 + {
 +   "hooks": {
@@ -206,10 +208,8 @@ A change takes effect at the next session; one already running keeps the hooks i
 +         "hooks": [
 +           {
 +             "type": "command",
-+             "command": "<KLATCH> --discover wake --timeout 3500",
-+             "async": true,
-+             "asyncRewake": true,
-+             "timeout": 3600
++             "command": "<KLATCH> --discover wake --inbox",
++             "async": true
 +           }
 +         ]
 +       }
@@ -264,17 +264,6 @@ A change takes effect at the next session; one already running keeps the hooks i
 +         "hooks": [
 +           {
 +             "type": "command",
-+             "command": "<KLATCH> --discover wake --timeout 3500",
-+             "async": true,
-+             "asyncRewake": true,
-+             "timeout": 3600
-+           }
-+         ]
-+       },
-+       {
-+         "hooks": [
-+           {
-+             "type": "command",
 +             "command": "<KLATCH> --discover hook --event Stop --machine-status",
 +             "timeout": 30
 +           }
@@ -306,10 +295,8 @@ Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (ini
         "hooks": [
           {
             "type": "command",
-            "command": "<KLATCH> --discover wake --timeout 3500",
-            "async": true,
-            "asyncRewake": true,
-            "timeout": 3600
+            "command": "<KLATCH> --discover wake --inbox",
+            "async": true
           }
         ]
       }
@@ -364,17 +351,6 @@ Set that passphrase yourself, in a terminal: `klatch admin init-passphrase` (ini
         "hooks": [
           {
             "type": "command",
-            "command": "<KLATCH> --discover wake --timeout 3500",
-            "async": true,
-            "asyncRewake": true,
-            "timeout": 3600
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
             "command": "<KLATCH> --discover hook --event Stop --machine-status",
             "timeout": 30
           }
@@ -390,8 +366,8 @@ project (<PROJECT>/.claude/settings.local.json):
   join: on
   session-end: on
   enforce: on
-  wake: on
-  wake-inbox: off
+  wake: off
+  wake-inbox: on
   checkpoint: off
   passive-claims: off
   machine-status: on

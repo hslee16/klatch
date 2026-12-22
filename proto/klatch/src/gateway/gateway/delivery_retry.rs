@@ -53,7 +53,8 @@ fn path_of(harness: Option<&str>) -> Path {
 /// the CLI pull paths wake nothing, so a row that has only those has no path.
 pub(super) fn path_of_row(row: &WakeRow) -> Path {
     let by = |p: WakePath| match p {
-        WakePath::WakeWatcher => Some(Path::Watcher),
+        // the inbox watcher keeps the same wake cursor as the retired asyncRewake one (#3168)
+        WakePath::WakeWatcher | WakePath::InboxWake => Some(Path::Watcher),
         WakePath::Channel => Some(Path::Channel),
         _ => None,
     };

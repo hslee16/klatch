@@ -122,10 +122,10 @@ fn it_leaves_the_wake_watcher_and_other_hooks_alone_and_uninstall_takes_everythi
     std::fs::create_dir_all(s.project().join(".claude")).unwrap();
     std::fs::write(
         s.project_settings(),
-        r#"{"theme":"dark","hooks":{"Stop":[{"hooks":[{"type":"command","command":"/usr/bin/audit"}]}]}}"#,
+        r#"{"theme":"dark","hooks":{"Stop":[{"hooks":[{"type":"command","command":"/usr/bin/audit"}]},{"hooks":[{"type":"command","command":"/x/klatch --discover wake --timeout 3500","async":true,"asyncRewake":true}]}]}}"#,
     )
     .unwrap();
-    s.init(&with(&["--wake", "--passive-claims"]), "");
+    s.init(&with(&["--passive-claims"]), "");
     let v = Setup::read(&s.project_settings());
     assert_eq!(v["theme"], "dark");
     let stop = cmds(&v, "Stop");

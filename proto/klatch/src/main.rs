@@ -232,10 +232,10 @@ enum Cmd {
         /// Remove klatch's PreToolUse hook
         #[arg(long)]
         no_enforce: bool,
-        /// Install the asyncRewake hook that wakes an idle session for unread messages (off by default)
+        /// Retired (#3168): the asyncRewake watcher stopped after 3500 s. Refused; use --wake-inbox (Claude Code 2.1.224 or later)
         #[arg(long, conflicts_with = "no_wake")]
         wake: bool,
-        /// Remove klatch's wake hook
+        /// Remove klatch's retired wake hook (an older klatch installed it)
         #[arg(long)]
         no_wake: bool,
         /// Install the inbox wake: an async SessionStart hook that wakes an idle Claude Code session (2.1.224 or later)
