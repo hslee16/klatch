@@ -83,6 +83,7 @@ const SCANNED_FILES: &[&str] = &[
     "ensure_receivers.rs",
     "exit_code.rs",
     "init_codex.rs",
+    "init_pi_omp.rs",
     "lib.rs",
     "sync.rs",
     "mediator.rs",

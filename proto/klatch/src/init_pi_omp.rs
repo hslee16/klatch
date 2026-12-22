@@ -1,0 +1,227 @@
+//! `klatch init --harness pi|omp` (#3081): put the Pi and omp extension (`assets/pi-omp/klatch.ts`, built into this binary)
+//! where the harness loads it. Two places only, chosen by the user: the user scope (`~/.pi/agent/extensions` or
+//! `~/.omp/agent/extensions`) or an explicit directory the launcher loads with `-e PATH`. Never a project: omp loads a
+//! project's `.omp/extensions` with no trust prompt, and Pi skips untrusted project resources when headless (owner decision
+//! on #3081, 2026-12-18). The file is shown before it is written, a copy klatch did not write is never replaced, and
+//! `--uninstall` removes only klatch's own copy. Nothing is read from the harness's directories except the one file.
+
+use crate::init::{self, Io, Options, Places};
+use anyhow::{Context, bail};
+use klatch::domain::shown_path;
+use std::path::{Path, PathBuf};
+
+/// The extension this binary carries (one file for both harnesses).
+const EXTENSION: &str = include_str!("../assets/pi-omp/klatch.ts");
+
+/// The first words of every copy klatch has written; a file without them is someone else's.
+const MARKER: &str = "// klatch extension for Pi and omp";
+
+/// The file name the harness loads.
+const FILE: &str = "klatch.ts";
+
+/// The harnesses the extension runs under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Harness {
+    Pi,
+    Omp,
+}
+
+impl Harness {
+    fn dir_name(self) -> &'static str {
+        match self {
+            Harness::Pi => ".pi",
+            Harness::Omp => ".omp",
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Harness::Pi => "pi",
+            Harness::Omp => "omp",
+        }
+    }
+
+    /// The versions the extension was tested on (#3077); a harness outside them is not promised.
+    fn tested_on(self) -> &'static str {
+        match self {
+            Harness::Pi => "Pi 1.10.0 (the 1.10 line)",
+            Harness::Omp => "omp 19.7.0",
+        }
+    }
+}
+
+/// Whether a file is a copy klatch wrote (this one or an older release's).
+fn is_klatchs(text: &str) -> bool {
+    text.starts_with(MARKER)
+}
+
+/// Where the file goes, asking when no flag said.
+fn destination(
+    harness: Harness,
+    options: &Options,
+    io: &mut Io,
+    places: &Places,
+) -> anyhow::Result<(PathBuf, bool)> {
+    let user_file = |places: &Places| -> anyhow::Result<PathBuf> {
+        let home = places.home.context(
+            "HOME is not set, so the user scope cannot be found; use --extension-dir DIR",
+        )?;
+        Ok(home
+            .join(harness.dir_name())
+            .join("agent")
+            .join("extensions")
+            .join(FILE))
+    };
+    if let Some(dir) = &options.extension_dir {
+        return Ok((dir.join(FILE), true));
+    }
+    match options.scope {
+        Some(init::Scope::User) => return Ok((user_file(places)?, false)),
+        Some(_) => bail!(
+            "the extension is never in a project (omp loads a project's extensions with no trust prompt): use --scope user or --extension-dir DIR"
+        ),
+        None => {}
+    }
+    if options.yes {
+        bail!(
+            "init --harness {} --yes asks nothing, so it needs --scope user or --extension-dir DIR",
+            harness.word()
+        );
+    }
+    write!(
+        io.out,
+        "Install the extension in the user scope or an explicit path you load with -e? Say user (~/{}/agent/extensions) or path: ",
+        harness.dir_name()
+    )?;
+    io.out.flush()?;
+    let mut line = String::new();
+    io.input.read_line(&mut line)?;
+    match line.trim().to_ascii_lowercase().as_str() {
+        "" | "user" => Ok((user_file(places)?, false)),
+        "path" => {
+            write!(io.out, "Directory to put {FILE} in: ")?;
+            io.out.flush()?;
+            let mut dir = String::new();
+            io.input.read_line(&mut dir)?;
+            let dir = dir.trim();
+            if dir.is_empty() {
+                bail!("no directory given; nothing was written");
+            }
+            Ok((Path::new(dir).join(FILE), true))
+        }
+        other => bail!(
+            "unknown answer \"{}\": say user or path",
+            klatch::domain::shown(other)
+        ),
+    }
+}
+
+/// Run `init --harness`: choose the place, show what is written, write on a yes (or `--yes`).
+pub fn run(
+    harness: Harness,
+    options: &Options,
+    io: &mut Io,
+    places: &Places,
+) -> anyhow::Result<()> {
+    if let Some(flag) = init::claude_only_flag(options, true) {
+        bail!(
+            "{flag} is for Claude Code's settings; with --harness klatch writes only the extension file"
+        );
+    }
+    let (path, by_path) = destination(harness, options, io, places)?;
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => bail!("{}: {e}; nothing was written", shown_path(&path)),
+    };
+    if options.uninstall {
+        return uninstall(&path, existing, options, io);
+    }
+    match &existing {
+        Some(text) if text == EXTENSION => {
+            writeln!(io.out, "already installed: {}", shown_path(&path))?;
+            return after(harness, &path, by_path, io);
+        }
+        Some(text) if !is_klatchs(text) => bail!(
+            "{} exists and was not written by klatch; nothing was written",
+            shown_path(&path)
+        ),
+        _ => {}
+    }
+    let what = if existing.is_some() {
+        "Replace klatch's older copy of the extension at"
+    } else {
+        "Write the klatch extension (a thin shell around this binary; it holds no credential) to"
+    };
+    let question = format!("{what} {} ({} bytes)?", shown_path(&path), EXTENSION.len());
+    if !options.yes && !io.ask(&question, true)? {
+        writeln!(io.out, "nothing written")?;
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("cannot create {}", shown_path(parent)))?;
+    }
+    init::write_whole(&path, EXTENSION)?;
+    writeln!(io.out, "wrote {}", shown_path(&path))?;
+    after(harness, &path, by_path, io)
+}
+
+/// What to do next, said after an install: how it is loaded, what it needs, what it has not been tested on.
+fn after(harness: Harness, path: &Path, by_path: bool, io: &mut Io) -> anyhow::Result<()> {
+    if by_path {
+        writeln!(
+            io.out,
+            "Load it from the launcher with: -e {}",
+            shown_path(path)
+        )?;
+    } else {
+        writeln!(
+            io.out,
+            "{} loads it from its user extensions directory at the next start.",
+            harness.word()
+        )?;
+    }
+    writeln!(
+        io.out,
+        "The launcher sets KLATCH_NAME (the member; without it the extension does nothing), and optionally KLATCH_ROOM, KLATCH_TASK and KLATCH_BIN."
+    )?;
+    writeln!(
+        io.out,
+        "Tested on {}. {} is not verified until a person has run it live; klatch never installs this into a project.",
+        harness.tested_on(),
+        harness.word()
+    )?;
+    writeln!(
+        io.out,
+        "Claim enforcement (blocking an edit on a path another member holds) is not part of the extension yet: it arrives with #3194, off by default."
+    )?;
+    Ok(())
+}
+
+fn uninstall(
+    path: &Path,
+    existing: Option<String>,
+    options: &Options,
+    io: &mut Io,
+) -> anyhow::Result<()> {
+    match existing {
+        Some(text) if is_klatchs(&text) => {
+            let question = format!("Remove {}?", shown_path(path));
+            if !options.yes && !io.ask(&question, true)? {
+                writeln!(io.out, "nothing removed")?;
+                return Ok(());
+            }
+            std::fs::remove_file(path)
+                .with_context(|| format!("cannot remove {}", shown_path(path)))?;
+            writeln!(io.out, "removed {}", shown_path(path))?;
+        }
+        Some(_) => writeln!(
+            io.out,
+            "{} was not written by klatch; left alone",
+            shown_path(path)
+        )?,
+        None => writeln!(io.out, "no klatch extension at {}", shown_path(path))?,
+    }
+    Ok(())
+}

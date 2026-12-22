@@ -16,37 +16,7 @@ const TRUST_STEP: &str = "Codex runs a hook only after you review it: open Codex
 
 /// Options that only mean something for Claude Code's settings.
 fn refuse_claude_only(options: &Options) -> anyhow::Result<()> {
-    let claude_only = [
-        (options.scope.is_some(), "--scope"),
-        (options.no_session_end, "--no-session-end"),
-        (options.enforce != init::Switch::Keep, "--enforce"),
-        (options.wake != init::Switch::Keep, "--wake"),
-        (options.checkpoint != init::Switch::Keep, "--checkpoint"),
-        (
-            options.passive_claims != init::Switch::Keep,
-            "--passive-claims",
-        ),
-        (
-            options.machine_status != init::Switch::Keep,
-            "--machine-status",
-        ),
-        (options.stop_warn != init::Switch::Keep, "--stop-warn"),
-        (options.stop_mail != init::Switch::Keep, "--stop-mail"),
-        (options.wake_inbox != init::Switch::Keep, "--wake-inbox"),
-        (
-            options.pre_edit_warn != init::Switch::Keep,
-            "--pre-edit-warn",
-        ),
-        (
-            options.pre_edit_claims != init::Switch::Keep,
-            "--pre-edit-claims",
-        ),
-        (
-            options.ensure_receivers != init::Ensure::Keep,
-            "--ensure-receivers",
-        ),
-    ];
-    if let Some((_, flag)) = claude_only.iter().find(|(set, _)| *set) {
+    if let Some(flag) = init::claude_only_flag(options, false) {
         bail!(
             "{flag} is for Claude Code's settings; with --codex klatch writes only Codex's hooks.json (the synchronous hooks, never the wake or claim hooks)"
         );

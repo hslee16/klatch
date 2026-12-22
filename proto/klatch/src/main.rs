@@ -13,6 +13,7 @@ mod doctor;
 mod ensure_receivers;
 mod init;
 mod init_codex;
+mod init_pi_omp;
 mod judge;
 /// The hostile path and the checks of the path echo tests (#1805), compiled into the binary's tests too.
 #[cfg(test)]
@@ -319,6 +320,19 @@ enum Cmd {
         /// in this project's settings, so the hooks and the channel are one member. Needs a terminal or a SCOPE
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, value_name = "SCOPE", conflicts_with = "uninstall")]
         channel: Option<Option<init::channel::McpScope>>,
+        /// Install the klatch extension for Pi or omp instead of Claude Code's hooks (#3081): into the user scope
+        /// (--scope user) or a directory you load with -e (--extension-dir), never a project. Shows what it writes and
+        /// asks first; --uninstall removes only klatch's own copy
+        #[arg(long, value_enum, value_name = "HARNESS")]
+        harness: Option<init_pi_omp::Harness>,
+        /// With --harness: put the extension in this directory (a launcher loads it with -e PATH)
+        #[arg(
+            long,
+            value_name = "DIR",
+            requires = "harness",
+            conflicts_with = "scope"
+        )]
+        extension_dir: Option<PathBuf>,
         /// The seat name of the channel member (default: this directory's name made safe)
         #[arg(long, value_name = "NAME", requires = "channel")]
         name: Option<String>,
@@ -688,10 +702,14 @@ fn run_cli(cli: Cli) -> Result<()> {
             ensure_arg,
             no_ensure_receivers,
             channel,
+            harness,
+            extension_dir,
             name,
             print,
             uninstall,
         } => run_init(&init::Options {
+            harness,
+            extension_dir,
             scope,
             board,
             yes,

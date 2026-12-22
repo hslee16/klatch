@@ -659,7 +659,7 @@ For machine-readable reads, `klatch claims ROOM --json` prints one JSON object p
 
 Two traps: `Stop` is the call to use for a checkpoint after a compaction (it never touches unread mail), and `SessionEnd`
 is the only thing that frees explicit claims (taken with `klatch claim`) together with ending the session. The harness
-extension for Pi and omp (`clients/harness/pi-omp/klatch.ts`) calls `--event Stop --checkpoint` after a compaction,
+extension for Pi and omp (`proto/klatch/assets/pi-omp/klatch.ts`) calls `--event Stop --checkpoint` after a compaction,
 `--event SessionEnd --checkpoint` on quit, and the default digest before a prompt. A harness-neutral command family
 that hides these details is #3096.
 

@@ -57,6 +57,10 @@ pub struct Options {
     pub uninstall: bool,
     /// Install into Codex's hooks.json instead of Claude Code's settings (#782).
     pub codex: bool,
+    /// Install the Pi or omp extension instead of Claude Code's hooks (#3081), in the user scope or at `extension_dir`.
+    pub harness: Option<crate::init_pi_omp::Harness>,
+    /// The directory the extension is put in, to be loaded with `-e` (never a project).
+    pub extension_dir: Option<PathBuf>,
     /// Register the klatch channel MCP server with Claude Code (#2784): `--channel[=SCOPE]`.
     pub channel: Option<channel::Request>,
 }
@@ -369,6 +373,35 @@ impl std::fmt::Display for Changed {
 
 impl std::error::Error for Changed {}
 
+/// Write a file whole or not at all, keeping its mode of an existing one (#1722); see `atomic`.
+pub(crate) fn write_whole(path: &Path, text: &str) -> anyhow::Result<()> {
+    Ok(atomic::write_keeping_mode(path, text)?)
+}
+
+/// The first option set that only means something for Claude Code's settings, by its flag; `--scope` is not counted when
+/// `allow_scope` (a harness installer has a scope of its own).
+pub(crate) fn claude_only_flag(options: &Options, allow_scope: bool) -> Option<&'static str> {
+    let set = [
+        (options.scope.is_some() && !allow_scope, "--scope"),
+        (options.no_session_end, "--no-session-end"),
+        (options.enforce != Switch::Keep, "--enforce"),
+        (options.wake != Switch::Keep, "--wake"),
+        (options.checkpoint != Switch::Keep, "--checkpoint"),
+        (options.passive_claims != Switch::Keep, "--passive-claims"),
+        (options.machine_status != Switch::Keep, "--machine-status"),
+        (options.stop_warn != Switch::Keep, "--stop-warn"),
+        (options.stop_mail != Switch::Keep, "--stop-mail"),
+        (options.wake_inbox != Switch::Keep, "--wake-inbox"),
+        (options.pre_edit_warn != Switch::Keep, "--pre-edit-warn"),
+        (options.pre_edit_claims != Switch::Keep, "--pre-edit-claims"),
+        (
+            options.ensure_receivers != Ensure::Keep,
+            "--ensure-receivers",
+        ),
+    ];
+    set.iter().find(|(on, _)| *on).map(|(_, flag)| *flag)
+}
+
 /// Write a settings file whole or not at all, keeping its mode (#1722); see `atomic`. `read_then` is what the plan
 /// was built from; a file that differs now is not written (#2387).
 pub(crate) fn write_settings(
@@ -395,6 +428,9 @@ struct Removal {
 pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()> {
     if options.codex {
         return crate::init_codex::run(options, io, places);
+    }
+    if let Some(harness) = options.harness {
+        return crate::init_pi_omp::run(harness, options, io, places);
     }
     if options.uninstall {
         return uninstall(options, io, places);

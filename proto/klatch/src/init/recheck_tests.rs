@@ -74,6 +74,8 @@ fn options(uninstall: bool) -> Options {
         ensure_receivers: Ensure::Keep,
         uninstall,
         codex: false,
+        harness: None,
+        extension_dir: None,
         channel: None,
     }
 }
