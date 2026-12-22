@@ -25,6 +25,21 @@ pub(super) fn note(t: &dyn Transport, room: &str) {
 /// first-post notice (#1411) already covers a member that never read the room, so this stays quiet then. A failure to
 /// count says nothing.
 pub(super) fn mail_note(t: &dyn Transport, room: &str) {
+    // The room posted in, then the member's own direct-message rooms: a dm is a room of its own, so mail there waits
+    // unseen the same way.
+    let mut rooms = vec![room.to_string()];
+    if let Ok(all) = t.rooms() {
+        rooms.extend(
+            all.into_iter()
+                .filter(|r| r.starts_with(klatch::domain::DM_PREFIX) && r != room),
+        );
+    }
+    for r in rooms {
+        say_mail(t, &r);
+    }
+}
+
+fn say_mail(t: &dyn Transport, room: &str) {
     let Ok(ranked) = t.read_ranked(room) else {
         return;
     };
