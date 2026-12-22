@@ -30,6 +30,8 @@ mod init_machine_status;
 mod init_mode;
 #[path = "../init_passive_claims.rs"]
 mod init_passive_claims;
+#[path = "../init_pi_omp.rs"]
+mod init_pi_omp;
 #[path = "../init_pre_edit.rs"]
 mod init_pre_edit;
 #[path = "../init_stop_mail.rs"]

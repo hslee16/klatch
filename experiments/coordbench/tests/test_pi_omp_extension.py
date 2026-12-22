@@ -1,6 +1,6 @@
 """The klatch extension for Pi and omp, part 1 (#3077): identity and the convention text. No model, no real klatch.
 
-Two kinds of test. Unit tests load clients/harness/pi-omp/klatch.ts under Node with a fake harness object and a fake
+Two kinds of test. Unit tests load proto/klatch/assets/pi-omp/klatch.ts under Node with a fake harness object and a fake
 `klatch` script that logs its arguments. Live tests run a real `pi` or `omp` (skipped when not installed) against the
 scripted fake model server of #3075 and check what its first request carries."""
 import json
@@ -17,7 +17,7 @@ import test_fake_model_server_harness as H
 from test_run_fake import NEEDS_BIN, KLATCH_BIN
 
 ROOT = os.path.dirname(os.path.dirname(BENCH))
-EXT = os.path.join(ROOT, "clients", "harness", "pi-omp", "klatch.ts")
+EXT = os.path.join(ROOT, "proto", "klatch", "assets", "pi-omp", "klatch.ts")
 CONVENTION = "[klatch convention v2] You share the room with others. UNIQUE-CONVENTION-MARK"
 
 FAKE_KLATCH = """#!/bin/sh

@@ -26,6 +26,17 @@ Running it again says there is nothing to remove, and `klatch init` puts the hoo
 
 Sessions that are already open keep the hooks they started with until they end.
 
+### The Pi and omp extension
+
+```
+klatch init --harness pi  --uninstall --scope user          # ~/.pi/agent/extensions/klatch.ts
+klatch init --harness omp --uninstall --scope user          # ~/.omp/agent/extensions/klatch.ts
+klatch init --harness omp --uninstall --extension-dir DIR   # DIR/klatch.ts, where you put it
+```
+
+It asks, then removes only `klatch.ts` and only when klatch wrote it (the file starts with klatch's own first line); any
+other file in that directory, and a `klatch.ts` someone else wrote, is left alone. The directory is left in place.
+
 ## Stop klatch-server, its daemon and its socket
 
 Do this before removing the binaries. Stop every `klatch-server` you started (`daemon`, `http`, `channel`): a Ctrl-C in its
