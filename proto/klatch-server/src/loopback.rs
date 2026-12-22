@@ -333,23 +333,32 @@ pub fn parse_head(raw: &[u8]) -> Result<Head, Fault> {
     })
 }
 
+/// The longest one read waits before it looks at the socket again. A read blocked on a local socket pair can miss the
+/// wake-up when the peer shuts its end for writing at the moment the read begins (seen on macOS, #3120: a half-closed
+/// request answered 408 after the whole deadline instead of 400 at once). Reading in slices makes a missed wake-up cost
+/// one slice, not the deadline.
+const READ_SLICE: Duration = Duration::from_millis(250);
+
 /// Read some bytes before `deadline`.
-fn read_some(stream: &mut TcpStream, buf: &mut [u8], deadline: Instant) -> Result<usize, Fault> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    if left.is_zero() {
-        return Err(Fault::Timeout);
-    }
-    stream
-        .set_read_timeout(Some(left))
-        .map_err(|_| Fault::Closed)?;
+pub(crate) fn read_some(
+    stream: &mut TcpStream,
+    buf: &mut [u8],
+    deadline: Instant,
+) -> Result<usize, Fault> {
     loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(Fault::Timeout);
+        }
+        stream
+            .set_read_timeout(Some(left.min(READ_SLICE)))
+            .map_err(|_| Fault::Closed)?;
         match stream.read(buf) {
             Ok(0) => return Err(Fault::Truncated),
             Ok(n) => return Ok(n),
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                return Err(Fault::Timeout);
-            }
+            // this slice is over: look again, until the deadline
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
             Err(_) => return Err(Fault::Closed),
         }
     }
