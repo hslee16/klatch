@@ -270,3 +270,44 @@ fn an_ask_says_it_too() {
     let err = stderr(&h.run("worker", &["ask", "lobby", "decision: A or B?"]));
     assert!(err.contains("for you"), "{err}");
 }
+
+#[test]
+fn a_post_says_when_a_direct_message_is_waiting_in_its_own_room() {
+    let h = caught_up();
+    h.ok(
+        "old",
+        &["dm", "worker", "the", "temperatures", "are", "25C"],
+    );
+    let err = stderr(&h.run("worker", &["post", "lobby", "thanks"]));
+    let line: Vec<&str> = err.lines().filter(|l| l.contains("for you")).collect();
+    assert_eq!(line.len(), 1, "{err}");
+    assert!(line[0].contains("1 message"), "{err}");
+    assert!(line[0].contains("klatch read dm."), "{err}");
+    assert!(!err.contains("temperatures"), "never the content: {err}");
+}
+
+#[test]
+fn an_ask_says_when_a_direct_message_is_waiting() {
+    let h = caught_up();
+    h.ok("old", &["post", "lobby", "here"]);
+    h.ok("old", &["dm", "worker", "are", "you", "there"]);
+    let err = stderr(&h.run("worker", &["ask", "lobby", "decision: A or B?"]));
+    assert!(err.contains("for you"), "{err}");
+}
+
+#[test]
+fn a_post_says_nothing_after_the_direct_message_was_read() {
+    let h = caught_up();
+    h.ok("old", &["dm", "worker", "hello"]);
+    let said = stderr(&h.run("worker", &["post", "lobby", "first"]));
+    let room = said
+        .split("klatch read ")
+        .nth(1)
+        .and_then(|r| r.split(|c: char| c == '`' || c.is_whitespace()).next())
+        .expect("the notice names the dm room")
+        .to_string();
+    assert!(room.starts_with("dm."), "{said}");
+    h.ok("worker", &["read", &room]);
+    let err = stderr(&h.run("worker", &["post", "lobby", "thanks"]));
+    assert!(!err.contains("for you"), "{err}");
+}
