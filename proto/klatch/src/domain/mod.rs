@@ -229,7 +229,7 @@ pub(crate) mod claim_chars_corpus;
 #[allow(dead_code)]
 pub(crate) mod path_echo_fixture;
 pub use mention_notes::{
-    GONE_QUIET_SECS, QUIET_SECS, gone_mentions, gone_note, is_gone, mention_notes,
+    GONE_QUIET_SECS, QUIET_SECS, absent_names, gone_mentions, gone_note, is_gone, mention_notes,
 };
 pub use model_bin::{model_bin, model_bin_here};
 #[cfg(kani)]
