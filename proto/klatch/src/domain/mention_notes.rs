@@ -29,6 +29,18 @@ fn named(body: &str) -> Vec<String> {
     found
 }
 
+/// The `@name`s of a post by `me` that no member of the room bears, in the order named (#3188). A name that is a member is
+/// not listed whatever its state; this is only who cannot have been addressed at all.
+pub fn absent_names(body: &str, me: &str, members: &[MemberInfo]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in named(body) {
+        if name != me && !members.iter().any(|m| m.name == name) && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 /// The notes for a post by `me` with `body`, given the room's members at `now`. At most one line per name.
 pub fn mention_notes(body: &str, me: &str, members: &[MemberInfo], now: i64) -> Vec<String> {
     let mut notes = Vec::new();

@@ -251,6 +251,28 @@ fn mention_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64), body: &s
     }
 }
 
+/// The line `post` prints on standard output. When the text names `@name`s that no member of the room bears, the line says
+/// so itself (#3188): the separate note on standard error is easy to miss, and "posted" alone reads as delivered.
+fn confirmation(t: &dyn Transport, room: &str, me: &str, body: &str) -> String {
+    const PLAIN: &str = "posted (queued; not proof of read)";
+    if !body.contains('@') {
+        return PLAIN.to_string();
+    }
+    let Ok(members) = t.who(room) else {
+        return PLAIN.to_string();
+    };
+    let absent = klatch::domain::absent_names(body, me, &members);
+    if absent.is_empty() {
+        return PLAIN.to_string();
+    }
+    let names: Vec<String> = absent.iter().map(|n| format!("@{n}")).collect();
+    let verb = if names.len() == 1 { "is" } else { "are" };
+    format!(
+        "posted (queued; not proof of read; not addressed: {} {verb} not in this room)",
+        names.join(", ")
+    )
+}
+
 /// What `post` sends and who it is: the caller and the client clock are for the note about an ask nobody can see.
 pub(super) struct PostArgs<'a> {
     pub(super) room: &'a str,
@@ -291,7 +313,7 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
         None => t.post_labeled(room, &body, label)?,
     };
     let posted_seq = posted.seq;
-    println!("posted (queued; not proof of read)");
+    println!("{}", confirmation(t, room, me, &body));
     if let Some(hint) = klatch::domain::untracked_hint(&body) {
         eprintln!("{hint}");
     }
