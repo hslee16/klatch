@@ -5,9 +5,10 @@
 //! (`Gateway::wake_summary`: unread, from others, past both cursors, only mentions when the room is muted, only what the
 //! member's view holds), and an announcement is remembered with `Gateway::wake_mark`, exactly as `klatch wait wake`
 //! does, so the same messages are never announced twice. A push carries a count, a sequence number and the newest
-//! sender's name; when exactly one message is unread and its body is at most `SHOW_WHOLE_CHARS` characters, that one
-//! short body is in the content too, flattened and with hidden and reordering characters shown as `\u{..}` escapes (the
-//! hook digest's `body_flat`, #2855). Longer text stays a `klatch_read` away, where it carries the data notice.
+//! sender's name, and the unread messages themselves (#3180): the newest `MAX_SHOWN_MESSAGES`, each with its sender and
+//! sequence number, flattened and with hidden and reordering characters shown as `\u{..}` escapes (the hook digest's
+//! `body_flat`, #2855), up to `MESSAGE_BUDGET_CHARS` characters of text in all. What does not fit stays a `klatch_read`
+//! away, where it carries the data notice.
 
 use anyhow::Result;
 use klatch::domain::Principal;
@@ -45,9 +46,10 @@ pub trait Rooms {
     fn outside_view(&self, room: &str) -> Result<Option<(usize, i64)>>;
     /// The sender of the message with this seq, as the digest names it.
     fn sender_of(&self, room: &str, seq: i64) -> Result<Option<String>>;
-    /// The text of the message with this seq (what the member may read; `None` when it cannot be found).
-    fn text_of(&self, _room: &str, _seq: i64) -> Result<Option<String>> {
-        Ok(None)
+    /// The messages that would wake the member in the room, oldest first (what it may read; empty when they cannot be
+    /// found), for the notice to show (#3180).
+    fn unread_messages(&self, _room: &str) -> Result<Vec<Shown>> {
+        Ok(Vec::new())
     }
     /// Remember that everything unread in the room was pointed at (`Gateway::wake_mark`).
     fn wake_mark(&self, room: &str) -> Result<()>;
@@ -78,9 +80,17 @@ impl Rooms for Live<'_> {
             .find(|m| m.seq == seq)
             .map(|m| m.sender_label()))
     }
-    fn text_of(&self, room: &str, seq: i64) -> Result<Option<String>> {
-        let found = self.gateway.tail(self.who, room, (seq - 1, 1))?;
-        Ok(found.into_iter().find(|m| m.seq == seq).map(|m| m.body))
+    fn unread_messages(&self, room: &str) -> Result<Vec<Shown>> {
+        Ok(self
+            .gateway
+            .wake_unread_messages(self.who, room)?
+            .into_iter()
+            .map(|m| Shown {
+                seq: m.seq,
+                sender: m.sender_label(),
+                text: m.body,
+            })
+            .collect())
     }
     fn wake_mark(&self, room: &str) -> Result<()> {
         Ok(self.gateway.wake_mark(self.who, room)?)
@@ -90,6 +100,21 @@ impl Rooms for Live<'_> {
     }
 }
 
+/// One unread message as the notice shows it (#3180).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub seq: i64,
+    pub sender: String,
+    pub text: String,
+}
+
+/// The most unread messages one notice shows whole; the newest ones, and the rest are counted.
+const MAX_SHOWN_MESSAGES: usize = 5;
+/// The characters of message text one notice carries: one message may use all of it, several share it (a message
+/// is never shorter than `MIN_EACH_CHARS` unless it is). The rest is read with `klatch_read`.
+const MESSAGE_BUDGET_CHARS: usize = 1500;
+const MIN_EACH_CHARS: usize = 200;
+
 /// One thing worth telling the session: a room with unread messages for the member.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
@@ -97,8 +122,8 @@ pub struct Event {
     pub unread: usize,
     pub newest: i64,
     pub sender: Option<String>,
-    /// The newest message's text, kept only when it is the one unread message and short enough to show whole (#2784).
-    pub text: Option<String>,
+    /// The unread messages that would wake the member, oldest first, shown whole up to a budget (#2784, #3180).
+    pub messages: Vec<Shown>,
     pub outside_view: Option<(usize, i64)>,
 }
 
@@ -119,18 +144,12 @@ impl Event {
     /// No sender unless one short unread message is shown whole; that body goes through `body_flat`, so tag, bidi and
     /// zero width characters appear as escapes (#2855). The sender is also in `meta`.
     pub fn content(&self) -> String {
-        let mut text = match (&self.sender, &self.text) {
-            (Some(sender), Some(body)) if self.unread == 1 => format!(
-                "{sender} in {}: \"{}\" (#{}). Read with the klatch_read tool.",
-                self.room,
-                klatch::domain::body_flat(body),
-                self.newest
-            ),
-            _ => format!(
+        let mut text = self.messages_text().unwrap_or_else(|| {
+            format!(
                 "{} unread in {}, newest #{}; read them with the klatch_read tool (the prompt hook shows them too).",
                 self.unread, self.room, self.newest
-            ),
-        };
+            )
+        });
         if let Some((n, newest)) = self.outside_view {
             text.push(' ');
             text.push_str(&klatch::domain::outside_view_line(&self.room, n, newest));
@@ -139,6 +158,65 @@ impl Event {
         text.push(' ');
         text.push_str(DATA_NOTICE);
         text
+    }
+
+    /// The unread messages shown whole: each as `sender: "text" (#seq)`, the newest `MAX_SHOWN_MESSAGES`, the text
+    /// through `body_flat` (tag, bidi and zero width characters as escapes, #2855) and cut at its share of the budget.
+    fn messages_text(&self) -> Option<String> {
+        let from = self.messages.len().saturating_sub(MAX_SHOWN_MESSAGES);
+        let shown = &self.messages[from..];
+        if shown.is_empty() {
+            return None;
+        }
+        let each = if shown.len() == 1 {
+            MESSAGE_BUDGET_CHARS
+        } else {
+            (MESSAGE_BUDGET_CHARS / shown.len()).max(MIN_EACH_CHARS)
+        };
+        let mut cut = false;
+        let items: Vec<String> = shown
+            .iter()
+            .map(|m| {
+                let flat = klatch::domain::body_flat(&m.text);
+                let body: String = if flat.chars().count() > each {
+                    cut = true;
+                    flat.chars().take(each).collect()
+                } else {
+                    flat
+                };
+                (m.seq, klatch::domain::body_flat(&m.sender), body)
+            })
+            .map(|(seq, sender, body)| format!("{sender}: \"{body}\" (#{seq})"))
+            .collect();
+        let mut text = if self.unread == 1 && shown.len() == 1 {
+            // one message keeps the form of the single short message (#2784)
+            let m = &shown[0];
+            let (_, rest) = items[0].split_once(": ").unwrap_or(("", &items[0]));
+            format!(
+                "{} in {}: {rest}.",
+                klatch::domain::body_flat(&m.sender),
+                self.room
+            )
+        } else {
+            format!(
+                "{} unread in {}, newest #{}: {}.",
+                self.unread,
+                self.room,
+                self.newest,
+                items.join("; ")
+            )
+        };
+        let left_out = self.unread.saturating_sub(shown.len());
+        if left_out > 0 {
+            text.push_str(&format!(
+                " ({left_out} more, read them with the klatch_read tool)"
+            ));
+        }
+        if cut {
+            text.push_str(" (shortened; read the rest with the klatch_read tool)");
+        }
+        text.push_str(" Read with the klatch_read tool.");
+        Some(text)
     }
 
     /// The JSON-RPC notification Claude Code reads (`notifications/claude/channel`): no `id`, no answer.
@@ -150,9 +228,6 @@ impl Event {
         })
     }
 }
-
-/// A message shown whole in the notice only when it is this short (longer ones are read with `klatch_read`).
-const SHOW_WHOLE_CHARS: usize = 160;
 
 /// A value kept short and on one line.
 fn short(s: &str) -> String {
@@ -200,21 +275,14 @@ impl Selector {
             // what the view holds back is counted before marking moves the wake cursor past it
             let outside_view = src.outside_view(&room).ok().flatten();
             let sender = src.sender_of(&room, newest).ok().flatten();
-            let text = if unread == 1 {
-                src.text_of(&room, newest)
-                    .ok()
-                    .flatten()
-                    .filter(|t| t.chars().count() <= SHOW_WHOLE_CHARS)
-            } else {
-                None
-            };
+            let messages = src.unread_messages(&room).unwrap_or_default();
             src.wake_mark(&room)?;
             events.push(Event {
                 room,
                 unread,
                 newest,
                 sender,
-                text,
+                messages,
                 outside_view,
             });
         }

@@ -133,6 +133,12 @@ impl<S: Store> Gateway<S> {
         self.wake_visible(who, room, unread)
     }
 
+    /// The unread messages that would wake the caller, oldest first, with their text: what a push shows (#3180). Moves no
+    /// cursor; the admission is that of a read that does not advance.
+    pub fn wake_unread_messages(&self, who: &Principal, room: &str) -> Result<Vec<Message>> {
+        self.wake_unread(who, room)
+    }
+
     /// Why the caller would be woken by the room's unread messages, by kind (#2772): counts and ask numbers only, never
     /// text or a sender. Empty when the wake comes from a view the member chose and not from mail for it.
     pub fn wake_why(&self, who: &Principal, room: &str) -> Result<crate::domain::WakeWhy> {
