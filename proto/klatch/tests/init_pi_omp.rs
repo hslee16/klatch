@@ -34,7 +34,8 @@ impl Ext {
     }
     fn init(&self, harness: &str, args: &[&str], stdin: &str) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_klatch"));
-        cmd.env_clear()
+        cmd.env_remove("KLATCH_IDENTITY_FILE")
+            .env_clear()
             .current_dir(self.setup.project())
             .env("HOME", self.setup.home())
             .args(["init", "--harness", harness])
