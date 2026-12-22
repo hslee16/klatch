@@ -1,0 +1,1 @@
+- The channel announces the first direct message from a member (#3180): a room the channel first saw after it started was marked as seen and skipped, and a direct message room is made by that first message, so it was never pushed. Direct message rooms are now looked at the first time they are seen; other rooms joined later still start quiet.
