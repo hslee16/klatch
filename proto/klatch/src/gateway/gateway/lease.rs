@@ -23,6 +23,10 @@ pub const DEFAULT_GRACE_SECS: i64 = 300;
 /// through the policy key `lease:cap` (seconds).
 pub const DEFAULT_CAP_SECS: i64 = 4 * 3600;
 
+/// The policy key prefix of a room's own lease grace (#3187), and the least it may be.
+const ROOM_GRACE: &str = "lease:grace:";
+const ROOM_GRACE_FLOOR_SECS: i64 = 30;
+
 /// One lease setting a human may change: the admin action name, its policy key and the most it may be.
 struct Knob {
     action: &'static str,
@@ -152,6 +156,64 @@ impl<S: Store> Gateway<S> {
             self.store
                 .policy_set(key, secs.map(|s| s.to_string()).as_deref(), now)?;
             Ok(String::new())
+        })
+    }
+
+    /// The lease grace the owner of `room` set for it, in seconds, if any (#3187).
+    pub fn room_lease_grace(&self, room: &str) -> Result<Option<i64>> {
+        Ok(self
+            .store
+            .policy_get(&format!("{ROOM_GRACE}{room}"))?
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .filter(|v| *v >= ROOM_GRACE_FLOOR_SECS))
+    }
+
+    /// The owner of `room` (its creator, the room grantor) sets how long a gone holder's claims linger there, in
+    /// seconds, or with `None` puts the grace in force back (#3187). Never below 30 s, never longer than the grace in
+    /// force, and nobody else may: a claim cannot set its own. Takeover stays decided against (#1182).
+    pub fn set_room_lease_grace(
+        &self,
+        who: &Principal,
+        room: &str,
+        secs: Option<i64>,
+    ) -> Result<()> {
+        check_member(who)?;
+        check_room(room)?;
+        self.authorize(who, &Operation::RoomLeaseGrace { room: room.into() })?;
+        self.check_own_record_live(who)?;
+        if self.room_grantor(room)?.as_deref() != Some(who.member.as_str()) {
+            let e = Error::Refused {
+                rule: "room-owner".into(),
+                reason: format!(
+                    "only the owner of room {} sets its lease grace",
+                    shown(room)
+                ),
+            };
+            self.note_refusal(who, (room, "set_room_lease_grace"), &e);
+            return Err(e);
+        }
+        let in_force = self.lease_policy()?.grace_secs;
+        if let Some(s) = secs
+            && !(ROOM_GRACE_FLOOR_SECS..=in_force).contains(&s)
+        {
+            return Err(Error::Invalid(format!(
+                "a room's lease grace is {ROOM_GRACE_FLOOR_SECS} to {in_force} seconds, or off for the default"
+            )));
+        }
+        let now = self.now();
+        let value = secs.map(|s| s.to_string());
+        self.store.atomically(&mut || {
+            self.store
+                .policy_set(&format!("{ROOM_GRACE}{room}"), value.as_deref(), now)?;
+            let detail = format!(
+                "{} set the lease grace of {room} to {}",
+                who.member,
+                secs.map_or("off".to_string(), |s| s.to_string())
+            );
+            self.store.record_audit(
+                &crate::store::NewAudit::new("room-lease-grace", room, &detail),
+                now,
+            )
         })
     }
 
@@ -314,6 +376,16 @@ impl<S: Store> Gateway<S> {
             }
         }
         let seen_all = source.observe_all(&holders, now_ms);
+        let room_graces: Vec<(String, i64)> = self
+            .store
+            .policy_list(ROOM_GRACE)?
+            .into_iter()
+            .filter_map(|(key, value)| {
+                let secs = value.trim().parse::<i64>().ok()?;
+                (secs >= ROOM_GRACE_FLOOR_SECS)
+                    .then(|| (key.trim_start_matches(ROOM_GRACE).to_string(), secs))
+            })
+            .collect();
         for ((owner, _), seen) in holders.iter().zip(seen_all) {
             let Some(seen) = seen else {
                 continue;
@@ -325,6 +397,11 @@ impl<S: Store> Gateway<S> {
                 }
                 LeaseAction::Shorten(until) => {
                     self.store.retime_member_claims(owner, until, false)?;
+                    // a room whose owner set a shorter grace cuts this holder's claims there sooner (#3187)
+                    for (room, secs) in &room_graces {
+                        let until = now + (*secs).min(policy.grace_secs);
+                        self.store.shorten_member_claims_in(room, owner, until)?;
+                    }
                 }
                 LeaseAction::Release => {
                     self.store.release_member_claims(owner, now)?;

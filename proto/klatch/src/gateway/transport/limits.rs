@@ -25,6 +25,9 @@ pub trait Limits {
     /// built-in value (#242).
     fn admin_set_room_stale(&self, room: &str, secs: Option<i64>) -> Result<()>;
     fn admin_set_room_ask_lease(&self, room: &str, secs: Option<i64>) -> Result<()>;
+    /// As the room's creator: how long a gone holder's claims linger in `room`, or with `None` the grace in force
+    /// (#3187).
+    fn set_room_lease_grace(&self, room: &str, secs: Option<i64>) -> Result<()>;
     /// Switch ask routing in a room on, off, or with `None` back to the default (on) (#1460).
     fn admin_set_room_ask_routing(&self, room: &str, state: Option<bool>) -> Result<()>;
     /// Whether ask routing is on in a room, the read side of the switch above (#1716).
@@ -57,6 +60,10 @@ impl<S: Store, G: Deref<Target = Gateway<S>>> Limits for Direct<S, G> {
         self.gateway
             .admin_set_room_stale(&self.principal, room, secs)
     }
+    fn set_room_lease_grace(&self, room: &str, secs: Option<i64>) -> Result<()> {
+        self.gateway
+            .set_room_lease_grace(&self.principal, room, secs)
+    }
     fn admin_set_room_ask_lease(&self, room: &str, secs: Option<i64>) -> Result<()> {
         self.gateway
             .admin_set_room_ask_lease(&self.principal, room, secs)
@@ -84,6 +91,7 @@ impl Limits for SharedTransport {
         admin_set_crossing_cap(cap: Option<usize>) -> Result<()>;
         admin_set_room_stale(room: &str, secs: Option<i64>) -> Result<()>;
         admin_set_room_ask_lease(room: &str, secs: Option<i64>) -> Result<()>;
+        set_room_lease_grace(room: &str, secs: Option<i64>) -> Result<()>;
         admin_set_room_ask_routing(room: &str, state: Option<bool>) -> Result<()>;
         admin_room_ask_routing(room: &str) -> Result<bool>;
         admin_set_room_require(room: &str, spec: Option<&str>) -> Result<()>;

@@ -83,6 +83,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             member,
             label,
         } => grant(t, (&room, &member), &label)?,
+        MessagingCmd::LeaseGrace { room, secs } => lease_grace::run(t, &room, &secs)?,
         MessagingCmd::Receipt { room, seq } => print!(
             "{}",
             klatch::domain::render_receipts(&t.receipt(&room, seq)?, ctx.now)
@@ -583,4 +584,5 @@ pub(super) fn invite(ctx: &Ctx, (member, room): (&str, &str), via: &str) -> Resu
 #[cfg(test)]
 mod hint_tests;
 mod history;
+mod lease_grace;
 pub(in crate::commands) use history::history_of;

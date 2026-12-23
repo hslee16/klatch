@@ -85,6 +85,10 @@ impl ClaimStore for SqliteStore {
         self.retime_claims(member, until, extend)
     }
 
+    fn shorten_member_claims_in(&self, room: &str, member: &str, until: i64) -> Result<usize> {
+        self.shorten_claims_in(room, member, until)
+    }
+
     fn claims(&self, room: &str, now: i64) -> Result<Vec<Claim>> {
         self.rows("SELECT path,owner,reason,expires,scope FROM claims WHERE room=?1 AND expires>?2 ORDER BY path", params![room, now], |r| {
             Ok(Claim {

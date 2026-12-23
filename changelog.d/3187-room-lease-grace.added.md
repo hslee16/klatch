@@ -1,0 +1,1 @@
+- `klatch lease-grace ROOM SECS|off`: the creator of a room may set a shorter lease grace for it (30 s up to the grace in force, 300 s by default), so a gone holder's claims in an agent room lapse sooner. Nobody else may, a claim cannot set its own, other rooms keep their grace, and takeover stays decided against (#3187).

@@ -43,6 +43,23 @@ impl SqliteStore {
             })
         }
     }
+
+    /// Move the expiry of `member`'s claims in `room` earlier, to `until`, never later (#3187). `ask:<N>` claims keep
+    /// their own lease; the next digest tells each member of the shorter claim.
+    pub(super) fn shorten_claims_in(&self, room: &str, member: &str, until: i64) -> Result<usize> {
+        self.immediate(|| {
+            self.exec(
+                "UPDATE claims_seen SET claim=0 WHERE room=?1 AND owner=?2 AND EXISTS (SELECT 1 FROM claims c
+                     WHERE c.room=claims_seen.room AND c.owner=?2 AND c.path=claims_seen.path
+                       AND c.expires>?3 AND c.path NOT LIKE 'ask:%')",
+                params![room, member, until],
+            )?;
+            self.exec(
+                "UPDATE claims SET expires=?3 WHERE room=?1 AND owner=?2 AND expires>?3 AND path NOT LIKE 'ask:%'",
+                params![room, member, until],
+            )
+        })
+    }
 }
 
 #[cfg(test)]
