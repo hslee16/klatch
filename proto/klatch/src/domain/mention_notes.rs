@@ -11,6 +11,11 @@ use crate::domain::{MemberInfo, NEVER_SEEN, mentions, secs_between};
 /// seconds) and a working session runs a klatch command far more often.
 pub const QUIET_SECS: i64 = 180;
 
+/// Whether `name` is worth listing: not empty, not the `@all` broadcast, and not listed already.
+fn is_new_name(found: &[String], name: &str) -> bool {
+    !name.is_empty() && name != "all" && !found.iter().any(|n| n == name)
+}
+
 /// The `@name`s in `body`, each once, without a trailing full stop. `@all` is left out: it is a broadcast.
 fn named(body: &str) -> Vec<String> {
     let name_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
@@ -22,7 +27,7 @@ fn named(body: &str) -> Vec<String> {
         let rest = &body[i + 1..];
         let end = rest.find(|c: char| !name_char(c)).unwrap_or(rest.len());
         let name = rest[..end].trim_end_matches('.');
-        if !name.is_empty() && name != "all" && !found.iter().any(|n| n == name) {
+        if is_new_name(&found, name) {
             found.push(name.to_string());
         }
     }
@@ -41,50 +46,57 @@ pub fn absent_names(body: &str, me: &str, members: &[MemberInfo]) -> Vec<String>
     out
 }
 
+/// The note for an addressed member that has not been seen for a while, or `None` when it is fresh, never seen, or
+/// has no live session at all (`gone_note` speaks for that case).
+fn quiet_note(name: &str, m: &MemberInfo, now: i64) -> Option<String> {
+    let quiet = m.last_seen != NEVER_SEEN
+        && secs_between(now, m.last_seen) > QUIET_SECS
+        && !no_live_session(m, now);
+    quiet.then(|| {
+        format!(
+            "klatch: @{name} was last seen {} ago; if it is idle or has ended it is not watching for mail: it sees this at its next prompt or start (a headless worker that is still working sees it after its next tool call). For one recipient `klatch dm {name} \"<text>\"` is private; `klatch who --all` lists everyone.",
+            age_phrase(secs_between(now, m.last_seen))
+        )
+    })
+}
+
+/// The members whose name is `name` plus a dash, or that `name` extends with a dash: a prefix mistake or a restart.
+fn like_names<'a>(name: &str, me: &str, members: &'a [MemberInfo]) -> Vec<&'a str> {
+    let is_like = |m: &MemberInfo| {
+        m.name != me
+            && (m.name.starts_with(&format!("{name}-"))
+                || name.starts_with(&format!("{}-", m.name)))
+    };
+    members
+        .iter()
+        .filter(|m| is_like(m))
+        .map(|m| m.name.as_str())
+        .collect()
+}
+
+/// The note for a `@name` that no member of the room bears, with the members it may have meant.
+fn unknown_note(name: &str, me: &str, members: &[MemberInfo]) -> String {
+    let like = like_names(name, me, members);
+    if like.is_empty() {
+        return format!(
+            "klatch: no member named @{name} in this room, so no one is addressed; `klatch who --all` lists the members."
+        );
+    }
+    let guesses: Vec<String> = like.iter().map(|n| format!("@{n}")).collect();
+    format!(
+        "klatch: no member named @{name}, so no one is addressed. Did you mean {}? A restarted session is a new name; `klatch who --all` shows the current ones.",
+        guesses.join(" or ")
+    )
+}
+
 /// The notes for a post by `me` with `body`, given the room's members at `now`. At most one line per name.
 pub fn mention_notes(body: &str, me: &str, members: &[MemberInfo], now: i64) -> Vec<String> {
     let mut notes = Vec::new();
-    for name in named(body) {
-        if name == me {
-            continue;
-        }
+    for name in named(body).into_iter().filter(|n| n != me) {
         match members.iter().find(|m| m.name == name) {
-            Some(m) if mentions(body, &m.name) => {
-                if m.last_seen != NEVER_SEEN
-                    && secs_between(now, m.last_seen) > QUIET_SECS
-                    && !no_live_session(m, now)
-                {
-                    notes.push(format!(
-                        "klatch: @{name} was last seen {} ago; if it is idle or has ended it is not watching for mail: it sees this at its next prompt or start (a headless worker that is still working sees it after its next tool call). For one recipient `klatch dm {name} \"<text>\"` is private; `klatch who --all` lists everyone.",
-                        age_phrase(secs_between(now, m.last_seen))
-                    ));
-                }
-            }
+            Some(m) if mentions(body, &m.name) => notes.extend(quiet_note(&name, m, now)),
             Some(_) => {}
-            None => {
-                let like: Vec<&str> = members
-                    .iter()
-                    .filter(|m| {
-                        m.name != me
-                            && (m.name.starts_with(&format!("{name}-"))
-                                || name.starts_with(&format!("{}-", m.name)))
-                    })
-                    .map(|m| m.name.as_str())
-                    .collect();
-                if like.is_empty() {
-                    notes.push(format!(
-                        "klatch: no member named @{name} in this room, so no one is addressed; `klatch who --all` lists the members."
-                    ));
-                } else {
-                    notes.push(format!(
-                        "klatch: no member named @{name}, so no one is addressed. Did you mean {}? A restarted session is a new name; `klatch who --all` shows the current ones.",
-                        like.iter()
-                            .map(|n| format!("@{n}"))
-                            .collect::<Vec<_>>()
-                            .join(" or ")
-                    ));
-                }
-            }
+            None => notes.push(unknown_note(&name, me, members)),
         }
     }
     notes
