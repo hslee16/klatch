@@ -194,7 +194,7 @@ fn after(harness: Harness, path: &Path, by_path: bool, io: &mut Io) -> anyhow::R
     )?;
     writeln!(
         io.out,
-        "Claim enforcement (blocking an edit on a path another member holds) is not part of the extension yet: it arrives with #3194, off by default."
+        "Claim enforcement (blocking an edit on a path another member holds) is in the extension and off by default (#3194): start the harness with KLATCH_ENFORCE=1 to turn it on. Unverified in a live session."
     )?;
     Ok(())
 }

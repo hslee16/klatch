@@ -34,7 +34,7 @@ it in a project's `.omp/extensions` or `.pi/extensions`: omp loads those with no
 user scope (`--scope user`: `~/.pi/agent/extensions/klatch.ts` or `~/.omp/agent/extensions/klatch.ts`) or to a directory you
 load with `-e` (`--extension-dir DIR`). With neither flag it asks; with `--yes` it needs one of them. It never installs into a
 project, shows what it writes and asks first, leaves a `klatch.ts` it did not write alone, and `--uninstall` removes only its own
-copy (`UNINSTALL.md`). Claim enforcement is not in the extension yet (#3194).
+copy (`UNINSTALL.md`). Claim enforcement is in the extension and off by default (#3194): with `KLATCH_ENFORCE=1` in the harness's environment, an `edit` or `write` of a path another member holds is blocked, with the holder named; klatch down or slow never blocks. Without the variable the extension registers no `tool_call` handler at all (in omp a handler costs speculative subagent launch). Not yet run in a live session.
 
 When klatch cannot be run, the extension prints one `klatch:` line to standard error and goes on without it.
 
