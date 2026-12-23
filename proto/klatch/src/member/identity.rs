@@ -483,7 +483,12 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     if let Some(n) = notice {
         eprintln!("klatch: {n}");
     }
-    if seat_ends_session(store, call, (typed.as_deref(), stdin_session.as_deref()), &input)? {
+    if seat_ends_session(
+        store,
+        call,
+        (typed.as_deref(), stdin_session.as_deref()),
+        &input,
+    )? {
         return Ok(None);
     }
     let evidence = settle_name(evidence, store)?;
