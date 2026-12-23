@@ -18,6 +18,13 @@ pub(super) struct Entry {
     pub(super) env: Vec<(String, String)>,
 }
 
+/// One `KEY=VALUE` line of the environment block, or `None` when the block has ended (no `=`, or a key that is empty
+/// or holds a space).
+fn env_line(t: &str) -> Option<(String, String)> {
+    let (k, v) = t.split_once('=')?;
+    (!k.is_empty() && !k.contains(' ')).then(|| (k.to_string(), v.to_string()))
+}
+
 /// Read the text of `claude mcp get NAME`: `Command: X`, `Args: a b` and, under `Environment:`, `KEY=VALUE` lines.
 pub(super) fn parse_entry(text: &str) -> Option<Entry> {
     let mut command = None;
@@ -35,12 +42,7 @@ pub(super) fn parse_entry(text: &str) -> Option<Entry> {
         } else if t.starts_with("Environment:") {
             in_env = true;
         } else if in_env {
-            match t.split_once('=') {
-                Some((k, v)) if !k.is_empty() && !k.contains(' ') => {
-                    env.push((k.to_string(), v.to_string()));
-                }
-                _ => in_env = false,
-            }
+            in_env = env_line(t).map(|kv| env.push(kv)).is_some();
         }
     }
     command
@@ -50,20 +52,7 @@ pub(super) fn parse_entry(text: &str) -> Option<Entry> {
 
 /// Add one line for the klatch MCP entry, if there is one.
 pub(super) fn check_channel(r: &mut Report, claude: Option<&Path>, do_not_track: Option<&str>) {
-    let Some(claude) = claude.map(Path::to_path_buf) else {
-        return;
-    };
-    let got = within(LIMIT, move || {
-        crate::init::channel::claude_command(&claude)
-            .args(["mcp", "get", "klatch"])
-            .stdin(std::process::Stdio::null())
-            .output()
-    });
-    let Some(Ok(out)) = got else { return };
-    if !out.status.success() {
-        return;
-    }
-    let Some(entry) = parse_entry(&String::from_utf8_lossy(&out.stdout)) else {
+    let Some(entry) = klatch_entry(claude) else {
         return;
     };
     if entry.args.first().map(String::as_str) != Some("channel") {
@@ -76,8 +65,29 @@ pub(super) fn check_channel(r: &mut Report, claude: Option<&Path>, do_not_track:
             Some("start Claude Code with DO_NOT_TRACK=0 (or unset) for a session that should receive channel events"),
         );
     }
-    let (command, env) = (entry.command.clone(), entry.env.clone());
-    let started = super::channel_start::dry_start(&command, env, LIMIT);
+    report_start(r, &entry);
+}
+
+/// The klatch MCP entry of the `claude` on PATH, or `None` when there is no `claude`, it does not answer in time, or
+/// it has no such entry.
+fn klatch_entry(claude: Option<&Path>) -> Option<Entry> {
+    let claude = claude.map(Path::to_path_buf)?;
+    let got = within(LIMIT, move || {
+        crate::init::channel::claude_command(&claude)
+            .args(["mcp", "get", "klatch"])
+            .stdin(std::process::Stdio::null())
+            .output()
+    });
+    let Some(Ok(out)) = got else { return None };
+    if !out.status.success() {
+        return None;
+    }
+    parse_entry(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Run the entry's own start check and say whether it can start.
+fn report_start(r: &mut Report, entry: &Entry) {
+    let started = super::channel_start::dry_start(&entry.command, entry.env.clone(), LIMIT);
     match started {
         Some(Ok(o)) if o.status.success() => {
             r.add(Status::Ok, "channel: the klatch MCP entry can start", None);
