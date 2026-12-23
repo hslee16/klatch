@@ -278,6 +278,50 @@ fn check_shown_whole(what: &str) -> Result<(), ProofError> {
     Ok(())
 }
 
+/// Ask for the passphrase. No terminal is a refusal (audited, throttled) that charges nothing.
+fn ask_secret<S: PolicyStore + ?Sized>(
+    store: &S,
+    prompt: &mut dyn Prompt,
+    what: &str,
+    at: i64,
+) -> Result<Zeroizing<String>, ProofError> {
+    let typed = prompt.secret(&format!("admin passphrase to approve `{what}`"));
+    if matches!(typed, Err(ProofError::NoTerminal)) {
+        audit_throttled(store, "proof-refused", "no-terminal", "", at);
+    }
+    typed
+}
+
+/// After a right passphrase: a verifier of an older cost is rewritten under the current one, only if the row is still
+/// exactly the one that was verified, in one transaction. The id of the new verifier when it was rewritten.
+fn rehash_if_stale<S: PolicyStore + ?Sized>(
+    store: &S,
+    verifier: &Verifier,
+    typed: &str,
+    at: i64,
+) -> Result<Option<String>, ProofError> {
+    if !verifier.is_stale() {
+        return Ok(None);
+    }
+    let Ok(fresh) = Verifier::create(typed, verifier::CURRENT) else {
+        return Ok(None);
+    };
+    let old = verifier.encode();
+    let swapped = std::cell::Cell::new(false);
+    store.atomically(&mut || {
+        if store.policy_get(VERIFIER_KEY)?.as_deref() == Some(old.as_str()) {
+            store.reserved_policy_set(&ProofCap::new(), VERIFIER_KEY, Some(&fresh.encode()), at)?;
+            swapped.set(true);
+        }
+        Ok(())
+    })?;
+    if !swapped.get() {
+        return Ok(None);
+    }
+    audit(store, "passphrase-rehashed", "", "cost raised", at);
+    Ok(Some(fresh.id()))
+}
+
 /// Ask for the passphrase (unless the window of `unlock` is open for it) and build the proof.
 ///
 /// Order: the window; the wait of the failure limit (nothing is asked while it runs); the prompt (no terminal is
@@ -314,14 +358,7 @@ pub fn prove<S: PolicyStore + ?Sized>(
         );
         return Err(ProofError::Locked(wait));
     }
-    let typed = match prompt.secret(&format!("admin passphrase to approve `{what}`")) {
-        Ok(t) => t,
-        Err(ProofError::NoTerminal) => {
-            audit_throttled(store, "proof-refused", "no-terminal", "", at.unix);
-            return Err(ProofError::NoTerminal);
-        }
-        Err(e) => return Err(e),
-    };
+    let typed = ask_secret(store, prompt, what, at.unix)?;
     // the time is taken again now that the prompt has returned (#2258): a prompt held open must not stamp its attempt
     // with the time it was opened. The window below still starts from the time given.
     let at = opened.after_prompt();
@@ -343,30 +380,7 @@ pub fn prove<S: PolicyStore + ?Sized>(
         return Err(ProofError::Wrong);
     }
     limit::clear(store, &term, at.unix)?;
-    let mut opened_for = id;
-    if verifier.is_stale()
-        && let Ok(fresh) = Verifier::create(&typed, verifier::CURRENT)
-    {
-        // rewritten only if the row is still exactly the one that was verified, in one transaction
-        let old = verifier.encode();
-        let swapped = std::cell::Cell::new(false);
-        store.atomically(&mut || {
-            if store.policy_get(VERIFIER_KEY)?.as_deref() == Some(old.as_str()) {
-                store.reserved_policy_set(
-                    &ProofCap::new(),
-                    VERIFIER_KEY,
-                    Some(&fresh.encode()),
-                    at.unix,
-                )?;
-                swapped.set(true);
-            }
-            Ok(())
-        })?;
-        if swapped.get() {
-            audit(store, "passphrase-rehashed", "", "cost raised", at.unix);
-            opened_for = fresh.id();
-        }
-    }
+    let opened_for = rehash_if_stale(store, &verifier, &typed, at.unix)?.unwrap_or(id);
     unlock.open(opened, &opened_for);
     audit(
         store,

@@ -623,8 +623,29 @@ fn run_main() -> Result<()> {
     };
     let plain_failure =
         matches!(&cli.cmd, Cmd::Agents(AgentsCmd::Hook { format: Some(f), .. }) if f == "text");
-    let names_installed = !matches!(
-        cli.cmd,
+    let installed = names_installed(&cli.cmd);
+    match run_cli(cli) {
+        // A hook never fails a session: it says what went wrong where the model reads it, and exits 0. The session
+        // is over at SessionEnd, so there is nothing to tell it.
+        Err(e) if hook_event.is_some() => {
+            print_hook_failure(&e, hook_event.flatten().as_deref(), plain_failure);
+            Ok(())
+        }
+        Err(e) => {
+            if let Some(line) = other_binary_line().filter(|_| installed) {
+                eprintln!("{line}");
+            }
+            Err(e)
+        }
+        ok => ok,
+    }
+}
+
+/// Whether the command is one that runs from an installed binary, so a failure may name another binary as the
+/// installed one (#513): the setup and diagnostic commands do not.
+fn names_installed(cmd: &Cmd) -> bool {
+    !matches!(
+        cmd,
         Cmd::Init { .. }
             | Cmd::Consent { .. }
             | Cmd::Doctor
@@ -632,31 +653,20 @@ fn run_main() -> Result<()> {
             | Cmd::Convention { .. }
             | Cmd::Sessions { .. }
             | Cmd::Seat { .. }
-    );
-    match run_cli(cli) {
-        // A hook never fails a session: it says what went wrong where the model reads it, and exits 0. The session
-        // is over at SessionEnd, so there is nothing to tell it.
-        Err(e) if hook_event.is_some() => {
-            let event = hook_event.flatten();
-            let line = failure_line(&e, event.as_deref().unwrap_or(""));
-            match event.as_deref() {
-                Some("SessionEnd") => {}
-                Some(_) if plain_failure => println!("{line}"),
-                Some(event) => print!(
-                    "{}",
-                    klatch::domain::hook_output_json(event, &line, Some(&line))
-                ),
-                None => println!("{line}"),
-            }
-            Ok(())
-        }
-        Err(e) => {
-            if let Some(line) = other_binary_line().filter(|_| names_installed) {
-                eprintln!("{line}");
-            }
-            Err(e)
-        }
-        ok => ok,
+    )
+}
+
+/// What a failed hook says where the model reads it: the line as plain text or as the hook's JSON for `event`.
+fn print_hook_failure(e: &anyhow::Error, event: Option<&str>, plain: bool) {
+    let line = failure_line(e, event.unwrap_or(""));
+    match event {
+        Some("SessionEnd") => {}
+        Some(_) if plain => println!("{line}"),
+        Some(event) => print!(
+            "{}",
+            klatch::domain::hook_output_json(event, &line, Some(&line))
+        ),
+        None => println!("{line}"),
     }
 }
 

@@ -273,3 +273,5 @@ gateway_cli/question.rs	list	"<push_str>"	ref_lines(&q.refs,false)	every part of
 commands/session.rs	bind	"--harness-pid {harness_pid} is not a process above this command: only the harness that runs klatch can be recorded"	harness_pid	a u32 parsed by the argument parser, no caller text (#3185)
 harness/piomp_record.rs	prune	"{}.json"	rec.pid	a u32 read from a record file, used as a file name only, never in an error (#3185)
 gateway/gateway/lease.rs	set_room_lease_grace	"a room's lease grace is {ROOM_GRACE_FLOOR_SECS} to {in_force} seconds, or off for the default"	in_force	an i64 read from the policy table and a constant, no caller text (#3187)
+commands/questions.rs	check_addressee	"`{}` is not a member name: {usage}"	usage	a literal usage line the call site passes in (a constant string of the command, never caller text; the name itself is shown through shown())
+commands/questions.rs	check_addressee	"you cannot ask yourself a question: {usage}"	usage	a literal usage line the call site passes in (a constant string of the command, never caller text; the name itself is shown through shown())

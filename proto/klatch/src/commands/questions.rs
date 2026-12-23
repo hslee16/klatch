@@ -16,15 +16,7 @@ pub(super) fn question(
                 "--ref goes with a room question: klatch question ROOM TEXT --ref KIND:VALUE (a dm question carries no refs)"
             );
         }
-        if !klatch::domain::valid_name(member) {
-            bail!(
-                "`{}` is not a member name: klatch question --dm MEMBER <text>",
-                klatch::domain::shown(member)
-            );
-        }
-        if member == ctx.me {
-            bail!("you cannot ask yourself a question: klatch question --dm MEMBER <text>");
-        }
+        check_addressee(ctx, member, "klatch question --dm MEMBER <text>")?;
         question_dm(ctx, member, &args, topic)?;
         return Ok(());
     }
@@ -34,33 +26,17 @@ pub(super) fn question(
         );
     };
     if let Some(to) = to {
-        if !klatch::domain::valid_name(to) {
-            bail!(
-                "`{}` is not a member name: klatch question ROOM --to MEMBER <text>",
-                klatch::domain::shown(to)
-            );
-        }
-        if to == ctx.me {
-            bail!("you cannot ask yourself a question: klatch question ROOM --to MEMBER <text>");
-        }
+        check_addressee(ctx, to, "klatch question ROOM --to MEMBER <text>")?;
     }
-    if let Some(topic) = topic
-        && !klatch::domain::valid_topic(topic)
-    {
-        bail!("a topic is one word of a-z 0-9 _ . - (up to 32 characters)");
-    }
-    let text = text_words(text)?;
-    let text = text.trim();
-    let text = text
-        .strip_prefix(klatch::domain::QUESTION_PREFIX)
-        .unwrap_or(text)
-        .trim();
+    check_topic(topic)?;
+    let text = question_text(text)?;
     if text.is_empty() {
         bail!(
             "a question needs text: klatch question {} <what you want to know>",
             klatch::domain::shown(room)
         );
     }
+    let text = text.as_str();
     let refs = super::ask_refs::build_refs(refs, labels, files)?;
     let body = klatch::domain::question_body(to, topic, text);
     let posted = if refs.is_empty() {
@@ -87,22 +63,48 @@ pub(super) fn question(
     Ok(())
 }
 
-/// `klatch question --dm MEMBER TEXT` (#2767): the question as a dm, through the same `dm` as `klatch ask --to` (no new
-/// privilege; the ceiling, labels and content checks are the dm's). The body names the member with `@`, as `--to`
-/// does, so the list, the promotion rule and the gone display read it the same way. Nothing is posted in a shared
-/// room, and a dm question is never escalated to a coordinator: the dm is private.
-fn question_dm(ctx: &Ctx, member: &str, args: &[String], topic: Option<&str>) -> Result<()> {
+/// The member a question is addressed to must be a name, and not the asker. `usage` is the command line shown with it.
+fn check_addressee(ctx: &Ctx, name: &str, usage: &str) -> Result<()> {
+    if !klatch::domain::valid_name(name) {
+        bail!(
+            "`{}` is not a member name: {usage}",
+            klatch::domain::shown(name)
+        );
+    }
+    if name == ctx.me {
+        bail!("you cannot ask yourself a question: {usage}");
+    }
+    Ok(())
+}
+
+/// A topic, when given, is one word.
+fn check_topic(topic: Option<&str>) -> Result<()> {
     if let Some(topic) = topic
         && !klatch::domain::valid_topic(topic)
     {
         bail!("a topic is one word of a-z 0-9 _ . - (up to 32 characters)");
     }
-    let text = text_words(args)?;
+    Ok(())
+}
+
+/// The words of a question joined, trimmed, without a leading `question:` the asker typed.
+fn question_text(words: &[String]) -> Result<String> {
+    let text = text_words(words)?;
     let text = text.trim();
     let text = text
         .strip_prefix(klatch::domain::QUESTION_PREFIX)
         .unwrap_or(text)
         .trim();
+    Ok(text.to_string())
+}
+
+/// `klatch question --dm MEMBER TEXT` (#2767): the question as a dm, through the same `dm` as `klatch ask --to` (no new
+/// privilege; the ceiling, labels and content checks are the dm's). The body names the member with `@`, as `--to`
+/// does, so the list, the promotion rule and the gone display read it the same way. Nothing is posted in a shared
+/// room, and a dm question is never escalated to a coordinator: the dm is private.
+fn question_dm(ctx: &Ctx, member: &str, args: &[String], topic: Option<&str>) -> Result<()> {
+    check_topic(topic)?;
+    let text = question_text(args)?;
     if text.is_empty() {
         bail!(
             "a question needs text: klatch question --dm {} <what you want to know>",
@@ -122,7 +124,7 @@ fn question_dm(ctx: &Ctx, member: &str, args: &[String], topic: Option<&str>) ->
             klatch::domain::shown(member)
         );
     }
-    let body = klatch::domain::question_body(Some(member), topic, text);
+    let body = klatch::domain::question_body(Some(member), topic, &text);
     let (room, posted) = ctx.t.dm(member, &body, None)?;
     println!(
         "asked question #{} of {member} in room {room} (private, queued; no deliverable owed; `klatch wait {room}` for the answer)",
