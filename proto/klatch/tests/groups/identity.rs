@@ -32,6 +32,8 @@ mod lobby;
 mod member_kind;
 #[path = "../read_json.rs"]
 mod read_json;
+#[path = "../room_lease_grace_cli.rs"]
+mod room_lease_grace_cli;
 #[path = "../scope_mismatch.rs"]
 mod scope_mismatch;
 #[path = "../scopes.rs"]

@@ -61,6 +61,11 @@ impl ClaimStore for SpyStore {
         self.inner.retime_member_claims(member, until, extend)
     }
 
+    fn shorten_member_claims_in(&self, room: &str, member: &str, until: i64) -> Result<usize> {
+        self.gate()?;
+        self.inner.shorten_member_claims_in(room, member, until)
+    }
+
     fn claims(&self, room: &str, now: i64) -> Result<Vec<Claim>> {
         self.gate()?;
         self.inner.claims(room, now)

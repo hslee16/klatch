@@ -7,6 +7,7 @@ use super::*;
 pub(super) const GUARDED: &[(&str, Call)] = &[
     ("admin_set_room_grantor", |g, w| refused(g.admin_set_room_grantor(w, "r", "bob", true))),
     ("prune_members", |g, w| refused(g.prune_members(w, 0))),
+    ("set_room_lease_grace", |g, w| refused(g.set_room_lease_grace(w, "plain", Some(60)))),
     // the administrative acts
     // admin_close_room closes room "r": a closed room refuses before the guard is asked, so this area runs last in
     // the order of `zero_trust.rs` and this call stays at the head of the closing ones
@@ -40,6 +41,7 @@ pub(super) const OWN_RECORD: &[(&str, &str)] = &[
     ("room_grantor", "a policy lookup that takes no principal and returns one member name for a room (#893); the decision to grant reads it inside `grant_room_clearance`, which is GUARDED"),
     ("note_member_mode", "the caller's own permission mode, a short word with no content"),
     ("bind_session", "the caller's own harness session id, checked as a plain id and refused when another member holds it (#3185)"),
+    ("room_lease_grace", "a policy lookup that takes no principal: the lease grace the owner of a room set for it (#3187)"),
     ("scope_of", "the caller's own scope"),
     ("my_role", "the caller's own role, one fixed word (#1090)"),
     ("set_scope", "the caller's own scope"),
@@ -61,6 +63,7 @@ pub(super) const NO_PRINCIPAL: &[&str] = &[
     "is_librarian",
     "is_facilitator",
     "can_create_rooms",
+    "room_lease_grace",
 ];
 
 #[rustfmt::skip]

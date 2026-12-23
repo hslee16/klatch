@@ -225,6 +225,14 @@ pub(crate) enum MessagingCmd {
         member: String,
         label: String,
     },
+    /// Set how long a gone holder's claims linger in a room you created (#3187): SECS (30 up to the grace in force,
+    /// 300 by default) or `off` for the default. Only the room's creator may; a claim cannot set its own. Audited.
+    #[command(display_order = 11)]
+    LeaseGrace {
+        room: String,
+        /// Seconds, or `off`
+        secs: String,
+    },
     /// List members of a room with last activity
     #[command(display_order = 12)]
     Who {
