@@ -79,7 +79,10 @@ fn the_user_scope_installs_the_extension_for_each_harness() {
             text.contains("not verified"),
             "stays unverified until run live: {text}"
         );
-        assert!(text.contains("#3194"), "enforcement arrives later: {text}");
+        assert!(
+            text.contains("KLATCH_ENFORCE=1"),
+            "how to turn enforcement on: {text}"
+        );
     }
 }
 

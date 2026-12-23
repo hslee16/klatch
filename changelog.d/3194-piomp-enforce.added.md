@@ -1,0 +1,1 @@
+- The Pi and omp extension can block an `edit` or `write` of a path another member holds a claim on (the same check as `init --enforce` on Claude Code), off by default: it exists only when the harness is started with `KLATCH_ENFORCE=1`. klatch down, slow or failing never blocks. Not yet run in a live Pi or omp session (#3194).
