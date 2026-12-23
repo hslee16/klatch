@@ -587,6 +587,16 @@ mod tests {
             server_side.write_timeout().unwrap(),
         );
         assert!(rd.is_some() && wr.is_some(), "read {rd:?} write {wr:?}");
-        assert!(wr.unwrap() <= Duration::from_millis(150));
+        // Linux stores a socket timeout in whole kernel ticks and rounds up, so 150 ms reads back as 152 ms at 250 Hz
+        // (and up to 160 ms at 100 Hz): one tick of slack, still far below any unbounded or default setting (#3215).
+        let slack = Duration::from_millis(10);
+        assert!(
+            wr.unwrap() <= Duration::from_millis(150) + slack,
+            "write {wr:?}"
+        );
+        assert!(
+            rd.unwrap() <= Duration::from_millis(150) + slack,
+            "read {rd:?}"
+        );
     }
 }
