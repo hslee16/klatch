@@ -212,6 +212,29 @@ const POLL: Duration = Duration::from_millis(10);
 /// The most of an answer that is read. A version is a few dozen bytes.
 const ANSWER_CAP: u64 = 64 * 1024;
 
+/// Whether a failed spawn is the passing "busy" state and there is still time to try again.
+fn worth_retrying(e: &std::io::Error, started: Instant, deadline: Instant) -> bool {
+    e.kind() == std::io::ErrorKind::ExecutableFileBusy
+        && started.elapsed() < BUSY_LIMIT
+        && Instant::now() < deadline
+}
+
+/// Start the child, trying again while the program is busy; any other failure is the probe's answer.
+fn spawn_retrying(
+    claude: &mut Command,
+    started: Instant,
+    deadline: Instant,
+) -> Result<std::process::Child, ClaudeProbe> {
+    loop {
+        match claude.spawn() {
+            Ok(child) => return Ok(child),
+            Err(e) if worth_retrying(&e, started, deadline) => std::thread::sleep(BUSY_PAUSE),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(ClaudeProbe::Missing),
+            Err(e) => return Err(ClaudeProbe::Broken(e.to_string())),
+        }
+    }
+}
+
 /// Run `claude --version` once, for at most `limit`, and say what came of it. A child that is still running at the
 /// limit is killed and reaped before this returns, so a try that got no answer leaves no process behind, in a command
 /// that ends or in a daemon that does not (#2385). The child runs in a process group of its own on unix and the group is
@@ -234,19 +257,9 @@ fn version_of(claude: &mut Command, limit: Duration) -> ClaudeProbe {
     // terminal Ctrl-C with klatch
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(claude, 0);
-    let mut child = loop {
-        match claude.spawn() {
-            Ok(child) => break child,
-            Err(e)
-                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
-                    && started.elapsed() < BUSY_LIMIT
-                    && Instant::now() < deadline =>
-            {
-                std::thread::sleep(BUSY_PAUSE);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ClaudeProbe::Missing,
-            Err(e) => return ClaudeProbe::Broken(e.to_string()),
-        }
+    let mut child = match spawn_retrying(claude, started, deadline) {
+        Ok(child) => child,
+        Err(probe) => return probe,
     };
     let (sender, output) = std::sync::mpsc::channel();
     if let Some(stdout) = child.stdout.take() {
