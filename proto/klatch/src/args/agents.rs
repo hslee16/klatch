@@ -177,6 +177,17 @@ pub(crate) enum SessionCmd {
         #[arg(long)]
         checkpoint: bool,
     },
+    /// For Pi and omp (#3185): tell klatch which harness session and process you run in, once per session, so that a claim of
+    /// yours lapses soon after the harness ends. The process must be one above this command (the extension runs klatch as a
+    /// child of the harness); nothing else is recorded
+    Bind {
+        /// The harness's own session id (letters, digits, `-`, `_`, `.`; at most 80 characters)
+        #[arg(long)]
+        session_id: String,
+        /// The process id of the harness: a process above this command, never any other
+        #[arg(long)]
+        harness_pid: u32,
+    },
     /// The end of the session: frees every claim you hold, sets your room status, marks you done and ends a worker's
     /// credential. Prints nothing. To free only your claims in the middle of a session use `release ROOM --all`
     End,

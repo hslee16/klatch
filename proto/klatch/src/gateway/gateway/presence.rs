@@ -139,6 +139,24 @@ impl<S: Store> Gateway<S> {
         self.store.note_session(session_id, &who.member, self.now())
     }
 
+    /// `note_session` for a harness session whose id the caller declares itself (Pi and omp, #3185): refused when another
+    /// member already holds the id, so naming a session cannot take it over from the member that has it.
+    pub fn bind_session(&self, who: &Principal, session_id: &str) -> Result<()> {
+        check_member(who)?;
+        self.check_own_record_live(who)?;
+        check_session_id(session_id)?;
+        if self
+            .store
+            .member_of_session(session_id)?
+            .is_some_and(|held| held != who.member)
+        {
+            return Err(Error::Invalid(
+                "that session id is already noted for another member".into(),
+            ));
+        }
+        self.store.note_session(session_id, &who.member, self.now())
+    }
+
     /// Housekeeping at session start: remove members not seen for `older_than` seconds. Returns how many.
     pub fn prune_members(&self, who: &Principal, older_than: i64) -> Result<usize> {
         check_member(who)?;

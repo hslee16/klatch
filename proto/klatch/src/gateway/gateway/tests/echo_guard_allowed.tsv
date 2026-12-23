@@ -270,3 +270,5 @@ commands/questions.rs	question	"<moved>"	member	the --dm member is checked with 
 member/identity.rs	unshadowed_principal	"klatch: {}"	crate::gateway::shadow_notice(&typed,&principal.member)	a member name that passed validation before it was put in the notice, shown to the typed user only (#2854)
 keys/bundle.rs	get	"<expression>"	KEYLESS_REFUSAL.to_owned()	a fixed constant text, no caller value in it (#2853)
 gateway_cli/question.rs	list	"<push_str>"	ref_lines(&q.refs,false)	every part of a ref line is escaped by AskRef::line (inert), and these lines are standard output on a success, as the direct command prints them
+commands/session.rs	bind	"--harness-pid {harness_pid} is not a process above this command: only the harness that runs klatch can be recorded"	harness_pid	a u32 parsed by the argument parser, no caller text (#3185)
+harness/piomp_record.rs	prune	"{}.json"	rec.pid	a u32 read from a record file, used as a file name only, never in an error (#3185)

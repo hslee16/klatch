@@ -7,6 +7,7 @@
 //! credential, or the session id from the environment as proof: the id names the member, the record decides.
 
 use super::identity::Caller;
+use crate::gateway::SysLeaseSource;
 use crate::harness::{
     CodexRecorded, OwnRegistry, PsTable, SessionFacts, codex_registry_dir, this_pid_domain,
     this_uid, verified_session, write_session_record,
@@ -18,6 +19,23 @@ fn klatch_home() -> Option<PathBuf> {
     match std::env::var_os("KLATCH_HOME") {
         Some(p) => Some(PathBuf::from(p)),
         None => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".klatch")),
+    }
+}
+
+/// The Pi and omp registry directory under klatch's home, which the lease rules read (#3185).
+pub fn piomp_dir() -> Option<PathBuf> {
+    Some(crate::harness::piomp_record::piomp_registry_dir(
+        &klatch_home()?,
+    ))
+}
+
+/// The lease source of a member command: the Claude Code registry under `$HOME`, and the Pi and omp records under klatch's
+/// home when that is known (#304, #3185).
+pub(super) fn lease_source(home: &std::path::Path) -> SysLeaseSource {
+    let source = SysLeaseSource::under_home(home);
+    match piomp_dir() {
+        Some(dir) => source.with_piomp_dir(dir),
+        None => source,
     }
 }
 

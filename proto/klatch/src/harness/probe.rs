@@ -138,8 +138,30 @@ pub fn probe(
     prev: Option<&Sample>,
     t: &Thresholds,
 ) -> Probe {
+    probe_identified(rec, liveness::check(rec, procs, domain), (host, prev, t))
+}
+
+/// `probe` for a record klatch wrote itself (Pi and omp, #3185): the identity is checked against the program the
+/// record names, not Claude Code's.
+pub fn probe_recorded(
+    rec: &Record,
+    procs: &dyn ProcessTable,
+    domain: &str,
+    (host, prev, t): (&dyn Host, Option<&Sample>, &Thresholds),
+) -> Probe {
+    probe_identified(
+        rec,
+        crate::harness::piomp_record::check_recorded(rec, procs, domain),
+        (host, prev, t),
+    )
+}
+
+fn probe_identified(
+    rec: &Record,
+    identity: Liveness,
+    (host, prev, t): (&dyn Host, Option<&Sample>, &Thresholds),
+) -> Probe {
     let now = host.now_ms();
-    let identity = liveness::check(rec, procs, domain);
     let mut ev = Evidence::empty(identity);
     match identity {
         Liveness::Live => {}
@@ -405,6 +427,7 @@ mod tests {
             name: None,
             proc_start: T0.into(),
             pid_domain: "darwin".into(),
+            program: None,
         }
     }
 

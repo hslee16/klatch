@@ -1076,7 +1076,10 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
         } => hook("SessionStart", json, board, no_join),
         SessionCmd::Prompt { json } => hook("UserPromptSubmit", json, None, false),
         SessionCmd::End => hook("SessionEnd", false, None, false),
-        SessionCmd::Tool { .. } | SessionCmd::Stop { .. } | SessionCmd::Compact { .. } => {
+        SessionCmd::Tool { .. }
+        | SessionCmd::Stop { .. }
+        | SessionCmd::Compact { .. }
+        | SessionCmd::Bind { .. } => {
             unreachable!("returned above")
         }
     })
