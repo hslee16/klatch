@@ -194,6 +194,11 @@ fn after(harness: Harness, path: &Path, by_path: bool, io: &mut Io) -> anyhow::R
     )?;
     writeln!(
         io.out,
+        "Text klatch gives {} is sent to its model provider and saved in plaintext in its session file: do not use it with sealed rooms (SECURITY.md).",
+        harness.word()
+    )?;
+    writeln!(
+        io.out,
         "Claim enforcement (blocking an edit on a path another member holds) is not part of the extension yet: it arrives with #3194, off by default."
     )?;
     Ok(())
