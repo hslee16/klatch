@@ -6,14 +6,14 @@ use crate::harness::{Lookup, OwnRegistry, ProcInfo, Status};
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 
-const NOW: u64 = 10_000_000;
-const START: &str = "Fri Nov 27 01:00:00 2026";
+pub(super) const NOW: u64 = 10_000_000;
+pub(super) const START: &str = "Fri Nov 27 01:00:00 2026";
 
 #[derive(Default)]
-struct Table(HashMap<u32, ProcInfo>);
+pub(super) struct Table(pub(super) HashMap<u32, ProcInfo>);
 
 impl Table {
-    fn with(mut self, pid: u32, start: &str, command: &str) -> Table {
+    pub(super) fn with(mut self, pid: u32, start: &str, command: &str) -> Table {
         self.0.insert(
             pid,
             ProcInfo {
@@ -35,7 +35,7 @@ impl ProcessTable for Table {
     }
 }
 
-struct Fake(Vec<u32>);
+pub(super) struct Fake(pub(super) Vec<u32>);
 
 impl Host for Fake {
     fn now_ms(&self) -> u64 {
@@ -107,7 +107,7 @@ fn seen(d: &Dirs, table: &Table, session: &str) -> Option<Observed> {
     let host = Fake(procs.clone());
     let alive = Some(procs.into_iter().collect());
     observe_in_with(
-        (&d.claude, Some(&d.own)),
+        (&d.claude, Some(&d.own), None),
         table,
         &host,
         "darwin",

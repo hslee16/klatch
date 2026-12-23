@@ -1,4 +1,4 @@
-//! The real lease source: finds a member's session in the harness registry and probes it (#304). Same machine and
+//! The real lease source: finds a member's session in the harness registry (and in klatch's own Pi, omp and Codex records) and probes it (#304). Same machine and
 //! same user only; a session that is not in the registry (another machine, a bot, a registry that moved) is not
 //! probed at all, so its claims keep their TTL.
 
@@ -10,10 +10,19 @@ use crate::harness::{
 };
 use std::path::{Path, PathBuf};
 
+/// What a lookup reads: the Claude Code registry, klatch's own Pi and omp records, and its Codex records.
+type Registries<'a> = (
+    &'a FsRegistry,
+    Option<&'a OwnRegistry>,
+    Option<&'a OwnRegistry>,
+);
+
 pub struct SysLeaseSource {
     registry: FsRegistry,
     /// klatch's own records of Pi and omp sessions (#3185); none when klatch's home is not known.
     own: Option<OwnRegistry>,
+    /// The Codex records (#884, #3198) under klatch's home; none when it is not known.
+    codex: Option<OwnRegistry>,
     host: SysHost,
     domain: &'static str,
 }
@@ -27,6 +36,7 @@ impl SysLeaseSource {
                 dir: host.registry_dir.clone(),
             },
             own: None,
+            codex: None,
             host,
             domain: crate::harness::this_pid_domain(),
         }
@@ -35,6 +45,15 @@ impl SysLeaseSource {
     /// Also read the Pi and omp records in `dir` (`harness/piomp` under klatch's home, #3185).
     pub fn with_piomp_dir(mut self, dir: PathBuf) -> SysLeaseSource {
         self.own = Some(OwnRegistry {
+            dir,
+            uid: crate::harness::this_uid(),
+        });
+        self
+    }
+
+    /// Also read the Codex records in `dir` (`harness/codex` under klatch's home, #3198).
+    pub fn with_codex_dir(mut self, dir: PathBuf) -> SysLeaseSource {
+        self.codex = Some(OwnRegistry {
             dir,
             uid: crate::harness::this_uid(),
         });
@@ -81,7 +100,7 @@ impl LeaseSource for SysLeaseSource {
         };
         let sessions: Vec<&str> = holders.iter().map(|(_, s)| s.as_str()).collect();
         observe_many_in(
-            (&self.registry, self.own.as_ref()),
+            (&self.registry, self.own.as_ref(), self.codex.as_ref()),
             &PsTable,
             &host,
             self.domain,
@@ -117,7 +136,7 @@ impl Host for Listed<'_> {
 /// `observe_in` for several sessions with one pin of the process table and one listing of it (#2499). Each answer is
 /// the one `observe_in` gives for that session alone.
 fn observe_many_in(
-    registry: (&FsRegistry, Option<&OwnRegistry>),
+    registry: Registries,
     procs: &dyn ProcessTable,
     host: &dyn Host,
     domain: &str,
@@ -169,14 +188,21 @@ fn observe_in(
     session_id: &str,
     alive: &Option<std::collections::HashSet<u32>>,
 ) -> Option<Observed> {
-    observe_in_with((registry, None), procs, host, domain, session_id, alive)
+    observe_in_with(
+        (registry, None, None),
+        procs,
+        host,
+        domain,
+        session_id,
+        alive,
+    )
 }
 
 /// `observe_in` that also counts klatch's own records of Pi and omp sessions (#3185): a record of the session found there
 /// is probed against the program it names and weighed with the Claude Code ones by the same rules (more than one record
 /// of a session that do not all read as gone leaves the lease alone).
 fn observe_in_with(
-    (registry, own): (&FsRegistry, Option<&OwnRegistry>),
+    (registry, own, codex): Registries,
     procs: &dyn ProcessTable,
     host: &dyn Host,
     domain: &str,
@@ -225,6 +251,27 @@ fn observe_in_with(
                 }),
         );
     }
+    // klatch's Codex records (#3198): a Codex record carries no program, and the program is `codex`, the one its writer looked
+    // for; so one that has none is read as that, and a record that already names one keeps it
+    if let Some(codex) = codex {
+        use crate::harness::Registry;
+        let (records, _) = codex.records_ranked(alive.as_ref());
+        seen.extend(
+            records
+                .into_iter()
+                .filter(|r| r.session_id == session_id)
+                .map(|mut rec| {
+                    rec.program
+                        .get_or_insert_with(|| crate::harness::CODEX_PROGRAM.to_string());
+                    let p =
+                        probe_recorded(&rec, procs, domain, (host, None, &Thresholds::default()));
+                    Observed {
+                        verdict: p.verdict,
+                        quiet_for_ms: p.evidence.quiet_for_ms,
+                    }
+                }),
+        );
+    }
     // claims read past the record bound, of pids that do not run (#1712): each is a Gone claim
     let gone = Observed {
         verdict: Verdict::Gone,
@@ -254,6 +301,9 @@ mod observe_tests;
 
 #[cfg(test)]
 mod piomp_tests;
+
+#[cfg(test)]
+mod codex_tests;
 
 #[cfg(test)]
 mod batch_tests;
