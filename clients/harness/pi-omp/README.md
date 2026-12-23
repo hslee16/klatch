@@ -36,6 +36,10 @@ load with `-e` (`--extension-dir DIR`). With neither flag it asks; with `--yes` 
 project, shows what it writes and asks first, leaves a `klatch.ts` it did not write alone, and `--uninstall` removes only its own
 copy (`UNINSTALL.md`). Claim enforcement is not in the extension yet (#3194).
 
+**Where the text goes (#3087).** What the extension adds to a session is sent to the model provider and saved in plaintext in
+the harness's own session file, and the digest is not displayed. Do not use it with sealed rooms. The extension itself runs
+in process with your rights and environment. See `SECURITY.md`, "What a coding harness does with text klatch gives it".
+
 When klatch cannot be run, the extension prints one `klatch:` line to standard error and goes on without it.
 
 Tests: `experiments/coordbench/tests/test_pi_omp_extension.py` (a fake `klatch` script and the fake model server of #3075; the

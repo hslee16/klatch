@@ -468,6 +468,27 @@ Supported versions: the newest release only, the current practice and not a poli
   labels of a pair before this check has one key for both; renaming a label is a change of the label order and does not
   move texts already sealed.
 
+### What a coding harness does with text klatch gives it
+
+klatch encrypts its store, but text it gives to an agent leaves klatch. The hook digest, asks, direct messages and what the
+agent reads with a klatch command all become part of the harness's session (#3087):
+
+- **It goes to the model provider.** The harness sends its context to whichever model provider you configured, under that
+  provider's terms. Only a model served on your own machine keeps it there.
+- **It is saved in plaintext.** Claude Code writes it to its transcript, Pi to its session file (`PI_SESSION_FILE`) and omp
+  to its session store. klatch does not encrypt, scrub or delete these copies, and a label seal, key rotation, scrub or
+  retention run in klatch does not reach them. A run without a session file (`--no-session` in Pi and omp) still sends the
+  text to the provider.
+- **You may not see it.** The Pi and omp extension adds the digest as a message the harness does not display.
+
+**Do not use sealed rooms with such a harness.** Sealing protects the text in klatch's store, not the copy a cleared member's
+harness makes. Keep a member that runs in one out of sealed rooms and do not clear it for their labels, unless you accept
+both copies.
+
+**An extension runs inside the harness**, with your user's rights and its whole environment, provider keys included. That is
+true of klatch's own Pi and omp extension and of every other one you load, so an extension you do not trust can read all of
+the above.
+
 ### Known limits of the source guards
 
 The no-network and no-telemetry claims above are pinned by tests that read the source text of `klatch` and

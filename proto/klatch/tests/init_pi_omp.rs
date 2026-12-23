@@ -80,6 +80,14 @@ fn the_user_scope_installs_the_extension_for_each_harness() {
             "stays unverified until run live: {text}"
         );
         assert!(text.contains("#3194"), "enforcement arrives later: {text}");
+        let copies: Vec<&str> = text
+            .lines()
+            .filter(|l| l.contains("model provider"))
+            .collect();
+        assert_eq!(copies.len(), 1, "where the text goes (#3087): {text}");
+        for part in ["plaintext", "session file", "sealed rooms", "SECURITY.md"] {
+            assert!(copies[0].contains(part), "{part}: {text}");
+        }
     }
 }
 
