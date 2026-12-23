@@ -27,15 +27,20 @@ pub(super) fn note(t: &dyn Transport, room: &str) {
 pub(super) fn mail_note(t: &dyn Transport, room: &str) {
     // The room posted in, then the member's own direct-message rooms: a dm is a room of its own, so mail there waits
     // unseen the same way.
-    let mut rooms = vec![room.to_string()];
-    if let Ok(all) = t.rooms() {
-        rooms.extend(
-            all.into_iter()
-                .filter(|r| r.starts_with(klatch::domain::DM_PREFIX) && r != room),
-        );
-    }
+    say_mail(t, room);
+    other_dm_mail_note(t, room);
+}
+
+/// The same line for the member's direct-message rooms other than `room` (#3178). After a dm this is the whole notice:
+/// the thread just written in keeps its own once-only notice (#1415), so a reply is not told about the mail it answers.
+pub(super) fn other_dm_mail_note(t: &dyn Transport, room: &str) {
+    let Ok(rooms) = t.rooms() else {
+        return;
+    };
     for r in rooms {
-        say_mail(t, &r);
+        if r.starts_with(klatch::domain::DM_PREFIX) && r != room {
+            say_mail(t, &r);
+        }
     }
 }
 

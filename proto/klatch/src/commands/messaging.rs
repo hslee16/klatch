@@ -221,6 +221,7 @@ pub(super) fn dm(ctx: &Ctx, member: &str, body: &[String], label: Option<&str>) 
         "sent to {member} in room {room} (queued; `klatch read {room}` shows the thread). To wait for the reply: `klatch wait {room}`"
     );
     super::never_read::note(t, &room);
+    super::never_read::other_dm_mail_note(t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(member));
     super::gone::dm_note(ctx, member, &room, posted.seq);
     Ok(())
@@ -419,6 +420,7 @@ pub(super) fn ask_to(ctx: &Ctx, to: &str, text: &[String]) -> Result<()> {
         "asked #{} of {to} in room {room} (private, queued; `klatch wait {room}` for the answer)",
         posted.seq
     );
+    super::never_read::other_dm_mail_note(ctx.t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(to));
     super::gone::dm_note(ctx, to, &room, posted.seq);
     Ok(())
