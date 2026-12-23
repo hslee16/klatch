@@ -1,6 +1,6 @@
 //! A worker's commands over the gateway, not over the store (#2853, slice two). With `KLATCH_SOCKET` (or `--socket`)
 //! naming a `klatch-server daemon --socket PATH` socket, the commands a keyless worker uses (`post`, `dm`, `ask`,
-//! `answer`, `question`, `questions`, `join`, `board`, `claims`, `read`, `history`, `find`, `wait` (filters included), `claim`, `release`, `who` and `hook`; `dm`, `ask`, `answer`, `history` and `find` are in `talk`, questions in `question`, `wait` in `wait`, `join`, `board` and `claims` in `rooms`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
+//! `answer`, `question`, `questions`, `join`, `board`, `claims`, `read`, `history`, `find`, `wait` (filters included), `claim`, `release`, `who`, `status` and `hook`; `dm`, `ask`, `answer`, `history` and `find` are in `talk`, questions in `question`, `wait` in `wait`, `join`, `board` and `claims` in `rooms`) are sent to the daemon with the credential in the worker's key bundle (`KLATCH_IDENTITY_FILE`), as
 //! the `identify` first request. The daemon holds the store key, opens the store, and checks the credential live on
 //! every connection; this side never opens `rooms.db`, never reads a store key and never starts a daemon (the human does,
 //! outside the worker's sandbox). It is the Rust client of `client/socket.rs` (which alone names the socket type, and
@@ -62,6 +62,11 @@ pub enum Call {
     Who {
         room: Option<String>,
         all: bool,
+    },
+    /// The caller's own status in one room.
+    Status {
+        room: String,
+        status: String,
     },
     Dm {
         member: String,
@@ -137,7 +142,7 @@ pub enum Call {
 pub fn unsupported(command: &str) -> anyhow::Error {
     anyhow::anyhow!(
         "`klatch {}` is not available through the gateway yet (#2853); with KLATCH_SOCKET set a worker may use \
-         post, dm, ask, answer, question, questions, join, board, claims, read, history, find, wait, claim, release, who and hook",
+         post, dm, ask, answer, question, questions, join, board, claims, read, history, find, wait, claim, release, who, status and hook",
         crate::domain::shown(command)
     )
 }
@@ -266,6 +271,10 @@ pub fn run_call(
         Call::Release { room, path, note } => {
             client.release(room, path, note.as_deref())?;
             writeln!(out, "released {}", safe_line(path))?;
+        }
+        Call::Status { room, status } => {
+            client.set_status(room, status)?;
+            writeln!(out, "status set")?;
         }
         Call::Join { .. } | Call::Board { .. } | Call::Claims { .. } => {
             rooms::run(client, call, now, out)?
@@ -596,6 +605,34 @@ pub(super) mod tests {
         )
         .unwrap();
         assert!(every.contains("[r]") && every.contains("bob"), "{every}");
+    }
+
+    #[test]
+    fn a_status_is_the_callers_own_and_a_bad_one_changes_nothing() {
+        let w = World::new("gwcli-status");
+        let (mut alice, mut bob) = (w.member("alice"), w.member("bob"));
+        call(&mut alice, post("r", "hi")).unwrap();
+        call(&mut bob, post("r", "hi back")).unwrap();
+        let status = |text: &str| Call::Status {
+            room: "r".into(),
+            status: text.into(),
+        };
+        let (said, note) = call(&mut alice, status("available")).unwrap();
+        assert_eq!((said.as_str(), note.as_str()), ("status set\n", ""));
+        for bad in ["", "two\nlines", &"x".repeat(81)] {
+            assert!(call(&mut alice, status(bad)).is_err(), "{bad:?}");
+        }
+        let shown: Vec<_> = bob
+            .who("r")
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.name, m.status))
+            .collect();
+        assert!(
+            shown.contains(&("alice".into(), Some("available".into()))),
+            "{shown:?}"
+        );
+        assert!(shown.contains(&("bob".into(), None)), "{shown:?}");
     }
 
     #[test]
