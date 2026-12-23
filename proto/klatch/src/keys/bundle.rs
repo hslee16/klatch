@@ -183,42 +183,18 @@ impl Bundle {
 
     /// Read a bundle. A file other users can read is refused, and so is anything not exactly the format.
     pub fn read(path: &Path) -> Result<Self, Error> {
-        // opened once, never through a symbolic link and without blocking; judged on the descriptor, not the path, so
-        // what is checked is what is read (#2252)
-        let mut file = open_secret_file(path).map_err(|e| {
-            if is_symlink_refusal(&e) {
-                bad(format!(
-                    "{} is a symbolic link; a key bundle must be the file itself",
-                    shown_path(path)
-                ))
-            } else {
-                at(path, &e)
-            }
-        })?;
-        match fault_of(&file).map_err(|e| at(path, &e))? {
-            Some(Fault::NotRegular) => {
-                return Err(bad(format!("{} is not a regular file", shown_path(path))));
-            }
-            Some(Fault::NotOurs) => {
-                return Err(bad(format!(
-                    "{} is not owned by the user running klatch",
-                    shown_path(path)
-                )));
-            }
-            Some(Fault::Loose(mode)) => {
-                return Err(bad(format!(
-                    "{} is readable by other users (mode {mode:o}); a key bundle must be chmod 600",
-                    shown_path(path)
-                )));
-            }
-            None => {}
-        }
+        let mut file = open_checked(path)?;
         let len = file.metadata().map(|m| m.len()).map_err(|e| at(path, &e))?;
         let raw = read_secret_sized(&mut file, BUNDLE_MAX, len).map_err(|e| match e.kind() {
             std::io::ErrorKind::InvalidData => bad("the key bundle is too large to be one"),
             _ => at(path, &e),
         })?;
         let text = std::str::from_utf8(&raw).map_err(|_| bad("the key bundle is not text"))?;
+        Self::parse(text)
+    }
+
+    /// The bundle in `text`: the format line, then the member, token, store key and label lines.
+    fn parse(text: &str) -> Result<Self, Error> {
         let mut lines = text.lines();
         // format 1 carries the store key; format 2 (#2853) is keyless and refuses a `store` line, so a keyless
         // bundle cannot be turned into a keyed one by adding a line
@@ -283,6 +259,41 @@ impl Bundle {
             label_keys: self.label_keys,
         }
     }
+}
+
+/// Open the bundle file once, never through a symbolic link and without blocking; judged on the descriptor, not the
+/// path, so what is checked is what is read (#2252). A file that is not ours, not a regular file or readable by other
+/// users is refused.
+fn open_checked(path: &Path) -> Result<std::fs::File, Error> {
+    let file = open_secret_file(path).map_err(|e| {
+        if is_symlink_refusal(&e) {
+            bad(format!(
+                "{} is a symbolic link; a key bundle must be the file itself",
+                shown_path(path)
+            ))
+        } else {
+            at(path, &e)
+        }
+    })?;
+    match fault_of(&file).map_err(|e| at(path, &e))? {
+        Some(Fault::NotRegular) => {
+            return Err(bad(format!("{} is not a regular file", shown_path(path))));
+        }
+        Some(Fault::NotOurs) => {
+            return Err(bad(format!(
+                "{} is not owned by the user running klatch",
+                shown_path(path)
+            )));
+        }
+        Some(Fault::Loose(mode)) => {
+            return Err(bad(format!(
+                "{} is readable by other users (mode {mode:o}); a key bundle must be chmod 600",
+                shown_path(path)
+            )));
+        }
+        None => {}
+    }
+    Ok(file)
 }
 
 /// A member name is 1 to 40 characters of letters, digits, dot, dash and underscore.

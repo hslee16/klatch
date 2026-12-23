@@ -65,6 +65,14 @@ fn hex(b: u8) -> Option<u8> {
     (b as char).to_digit(16).map(|d| d as u8)
 }
 
+/// The byte a `%HH` escape at `i` stands for, when there is one.
+fn escape_at(bytes: &[u8], i: usize) -> Option<u8> {
+    if bytes[i] != b'%' || i + 2 >= bytes.len() {
+        return None;
+    }
+    Some(hex(bytes[i + 1])? * 16 + hex(bytes[i + 2])?)
+}
+
 /// `%HH` escapes as the bytes they stand for; bytes that are not UTF-8 become the replacement character.
 fn percent(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -72,11 +80,8 @@ fn percent(text: &str) -> String {
     let mut found = false;
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
-        {
-            out.push(h * 16 + l);
+        if let Some(byte) = escape_at(bytes, i) {
+            out.push(byte);
             found = true;
             i += 3;
             continue;
@@ -101,35 +106,37 @@ pub(super) fn window(body: &str) -> &[u8] {
     &bytes[..bytes.len().min(MAX_NAME + 1)]
 }
 
+/// Whether `s` is one to `max` bytes, every one of them `ok`.
+fn digits_within(s: &str, max: usize, ok: fn(&u8) -> bool) -> bool {
+    !s.is_empty() && s.len() <= max && s.as_bytes().iter().all(ok)
+}
+
+/// The character a numeric reference (`73`, `x49`: the text after the `#`) stands for.
+fn numeric(num: &str) -> Option<char> {
+    let code = match num.strip_prefix(['x', 'X']) {
+        Some(h) if digits_within(h, 6, |b| b.is_ascii_hexdigit()) => {
+            u32::from_str_radix(h, 16).ok()?
+        }
+        None if digits_within(num, 7, |b| b.is_ascii_digit()) => num.parse().ok()?,
+        _ => return None,
+    };
+    char::from_u32(code).filter(|c| *c != '\0')
+}
+
 /// The character an entity name (`#73`, `#x49`, `amp`) stands for.
 pub(super) fn named(name: &str) -> Option<char> {
-    Some(if let Some(num) = name.strip_prefix('#') {
-        let code = match num.strip_prefix(['x', 'X']) {
-            Some(h)
-                if !h.is_empty() && h.len() <= 6 && h.bytes().all(|b| b.is_ascii_hexdigit()) =>
-            {
-                u32::from_str_radix(h, 16).ok()?
-            }
-            None if !num.is_empty()
-                && num.len() <= 7
-                && num.bytes().all(|b| b.is_ascii_digit()) =>
-            {
-                num.parse().ok()?
-            }
-            _ => return None,
-        };
-        char::from_u32(code).filter(|c| *c != '\0')?
-    } else {
-        match name {
-            "amp" => '&',
-            "lt" => '<',
-            "gt" => '>',
-            "quot" => '"',
-            "apos" => '\'',
-            "nbsp" => ' ',
-            _ => return None,
-        }
-    })
+    if let Some(num) = name.strip_prefix('#') {
+        return numeric(num);
+    }
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        "nbsp" => Some(' '),
+        _ => None,
+    }
 }
 
 /// The character a reference stands for (`&#73;`, `&#x49;`, and the five of XML plus the no-break space), and the
