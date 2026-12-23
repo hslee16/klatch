@@ -100,8 +100,7 @@ token_file="${TEAM_WORKER_GH_TOKEN_FILE:-}"
 # domain/model_bin.rs does: the bare `klatch` when PATH finds this file, ~/... under HOME, else the path (the resolved
 # one on Linux). Each spelling of the one binary gets a rule per taught verb, and no other; test-team.sh reads the verbs
 # from convention.rs. --discover changes nothing for a worker: its credential (KLATCH_IDENTITY_FILE) decides who it is
-# before discovery is looked at, and over the daemon socket the flag is not read. `status` is not served over the
-# daemon yet, so klatch itself refuses it.
+# before discovery is looked at, and over the daemon socket the flag is not read.
 # shellcheck disable=SC2088  # the ~ is literal: it is the text of the command a worker types
 klatch_spellings() { # one per line
   local p h="${HOME%/}" real found

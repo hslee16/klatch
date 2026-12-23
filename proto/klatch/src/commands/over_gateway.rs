@@ -193,6 +193,10 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             probe: false,
             json: false,
         } => Call::Who { room, all },
+        MessagingCmd::Status { room, status } => Call::Status {
+            room,
+            status: text_words(&status)?,
+        },
         _ => return Err(unsupported(&command_name())),
     })
 }

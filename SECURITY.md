@@ -395,7 +395,7 @@ Supported versions: the newest release only, the current practice and not a poli
   `store` line and no label key, and a worker holding one refuses to open the store. With `KLATCH_SOCKET` naming the socket of a
   `klatch-server daemon` that the human runs, such a worker can post, dm, ask, answer, use questions, read, look back,
   wait (filtered or peeking too: what it looked at is recorded for that member's own later waits only, moves no read
-  cursor and hides nothing from anyone else), claim, release, list members, find answered asks (`find`: only over what `history` shows the member) and run hooks (one `hook` request, rendered by the daemon for the member of the credential, with bounded input, and no path opened or resolved by the daemon); the daemon checks its credential on each request. For a sealed label the daemon reads the key from the human's keystore for
+  cursor and hides nothing from anyone else), claim, release, list members, set its own status, find answered asks (`find`: only over what `history` shows the member) and run hooks (one `hook` request, rendered by the daemon for the member of the credential, with bounded input, and no path opened or resolved by the daemon); the daemon checks its credential on each request. For a sealed label the daemon reads the key from the human's keystore for
   one request of a member cleared to it, so lowering the clearance or revoking the credential ends that worker's access.
   The socket also accepts a typed name from any process of the same user (see Identity below), so this binds the worker's
   credential, not a worker that types another cleared name that holds no credential. It is still not a full worker: the
