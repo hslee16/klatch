@@ -194,6 +194,7 @@ impl ClaimStore for MinimalStore {
                 reason: q.reason.to_string(),
                 expires: now + q.ttl,
                 scope: q.scope.to_string(),
+                since: 0,
             },
             now + q.ttl,
         ));

@@ -171,6 +171,7 @@ mod tests {
             reason: reason.into(),
             expires: 2000,
             scope: String::new(),
+            since: 0,
         }
     }
 

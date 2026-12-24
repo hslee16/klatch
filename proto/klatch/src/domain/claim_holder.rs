@@ -87,6 +87,7 @@ mod tests {
             reason: "index map".into(),
             expires: 1_300,
             scope: String::new(),
+            since: 0,
         }
     }
 

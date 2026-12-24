@@ -319,6 +319,7 @@ mod tests {
             reason: String::new(),
             expires: NOW + 60,
             scope: String::new(),
+            since: 0,
         }
     }
 

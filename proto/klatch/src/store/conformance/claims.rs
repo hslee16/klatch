@@ -251,7 +251,8 @@ pub fn an_owner_can_reclaim_and_replace_their_own_path<S: Store>(make: fn() -> S
             owner: "bob".into(),
             reason: "b".into(),
             expires: 200,
-            scope: String::new()
+            scope: String::new(),
+            since: 0,
         }]
     );
 }

@@ -73,6 +73,7 @@ fn claim(path: &str, owner: &str) -> Claim {
         reason: String::new(),
         expires: 9999,
         scope: String::new(),
+        since: 0,
     }
 }
 
