@@ -125,6 +125,29 @@ pub(super) fn check_registry(r: &mut Report) {
         None,
     );
     check_liveness(r, &found.live, domain);
+    if let Some(table) = klatch::harness::channel_flag::read_table() {
+        report_channel_flags(r, &found.live, &table);
+    }
+}
+
+/// A live session launched to load the klatch channel that runs no klatch channel server (#3213).
+pub(super) fn report_channel_flags(r: &mut Report, live: &[klatch::harness::Record], table: &str) {
+    let pids: Vec<u32> = live.iter().map(|rec| rec.pid).collect();
+    for pid in klatch::harness::channel_flag::flagged_without_server(table, &pids) {
+        let Some(rec) = live.iter().find(|rec| rec.pid == pid) else {
+            continue;
+        };
+        let who = klatch::domain::shown(rec.name.as_deref().unwrap_or(&rec.session_id));
+        r.add(
+            Status::Warn,
+            format!(
+                "session {who} (pid {pid}) was launched with --dangerously-load-development-channels server:klatch but runs no klatch channel server: Claude Code ignored the flag, so it relies on its wake hook alone"
+            ),
+            Some(
+                "if the project has no klatch MCP entry, run `klatch init --channel --name SEAT --yes` there and restart the session; if it has one and the server exited, run /mcp reconnect. init pins KLATCH_NAME: a session whose settings did not pin one is called SEAT after the restart, so asks, claims and @mentions aimed at its old name point at a member that ended",
+            ),
+        );
+    }
 }
 
 /// Which layers of the liveness probe (DESIGN section 43) can be read on this machine, tried on the live sessions.

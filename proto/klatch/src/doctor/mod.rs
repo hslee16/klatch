@@ -4,6 +4,8 @@
 //! store it reads, #1701) and never prints a key.
 
 mod channel;
+#[cfg(test)]
+mod channel_flag_tests;
 mod channel_start;
 mod credentials;
 mod generation;
