@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 mod agents;
 mod ask_refs;
 mod capped;
+mod channel_notice;
 mod checkpoint;
 mod find;
 mod gone;
