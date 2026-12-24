@@ -401,21 +401,6 @@ impl Principal {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn principals_carry_their_attribution() {
-        assert_eq!(Principal::verified("a").attribution, Attribution::Verified);
-        assert_eq!(
-            Principal::unattributed("a").attribution,
-            Attribution::Unattributed
-        );
-        assert_eq!(Principal::verified("a").member, "a");
-    }
-}
-
 /// The latest run of one hook event for a member: when, how many times so far, and how much it printed.
 /// Never the content, only its size.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -429,4 +414,19 @@ pub struct HookRun {
     pub max_bytes: i64,
     /// Bytes this event has injected since the member's latest `SessionStart`: the part of the session budget it spent.
     pub since_start: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn principals_carry_their_attribution() {
+        assert_eq!(Principal::verified("a").attribution, Attribution::Verified);
+        assert_eq!(
+            Principal::unattributed("a").attribution,
+            Attribution::Unattributed
+        );
+        assert_eq!(Principal::verified("a").member, "a");
+    }
 }
