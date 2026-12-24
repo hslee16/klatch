@@ -8,6 +8,7 @@ mod goals;
 mod idle;
 mod notes;
 mod offers;
+mod part_watch;
 mod render;
 mod seat;
 mod watching;

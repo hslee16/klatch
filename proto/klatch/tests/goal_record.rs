@@ -124,3 +124,34 @@ fn goal_check_of_a_goal_that_is_not_open_is_an_error_and_says_so() {
             .contains("no open goal")
     );
 }
+
+#[test]
+fn wait_part_returns_the_moment_the_part_is_done_and_names_the_holder_at_the_timeout() {
+    let (h, _g, [lexer, ..]) = setup();
+    h.ok("dev1", &["claim", "lobby", &format!("part:{lexer}")]);
+    let timed = h.ok("dev2", &["wait-part", "lobby", &lexer, "--timeout", "0"]);
+    assert!(timed.contains("held by dev1"), "{timed}");
+    let waiter = h.spawn("dev2", &["wait-part", "lobby", &lexer, "--timeout", "30"]);
+    std::thread::sleep(std::time::Duration::from_millis(3000));
+    h.ok("dev1", &["part-done", "lobby", &lexer]);
+    let out = waiter.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains(&format!("part #{lexer} is done")), "{text}");
+}
+
+#[test]
+fn wait_part_says_so_when_the_holder_lets_go_without_finishing_and_refuses_an_unknown_part() {
+    let (h, _g, [lexer, ..]) = setup();
+    h.ok("dev1", &["claim", "lobby", &format!("part:{lexer}")]);
+    let waiter = h.spawn("dev2", &["wait-part", "lobby", &lexer, "--timeout", "30"]);
+    std::thread::sleep(std::time::Duration::from_millis(3000));
+    h.ok("dev1", &["release", "lobby", &format!("part:{lexer}")]);
+    let out = waiter.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("dev1 held it and released it"), "{text}");
+    assert!(
+        h.fail("dev2", &["wait-part", "lobby", "999", "--timeout", "0"])
+            .contains("no open goal")
+    );
+}

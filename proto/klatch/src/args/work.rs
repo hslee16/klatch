@@ -164,6 +164,18 @@ pub(crate) enum WorkCmd {
         /// The goal's number, as the board shows it
         goal: i64,
     },
+    /// Wait for a part you are blocked on (#3069): returns the moment the part is done, or was held and is free again
+    /// (released, or its claim lapsed), with one line saying which; at the timeout it says who holds it. One command,
+    /// no `sleep` loop. Exit 0
+    #[command(display_order = 47)]
+    WaitPart {
+        room: String,
+        /// The part's number, as the board shows it
+        part: i64,
+        /// Seconds to wait (default 60, at most 300); 0 looks once
+        #[arg(long, default_value_t = 60)]
+        timeout: u64,
+    },
     /// List active claims in a room
     #[command(display_order = 44)]
     Claims {
