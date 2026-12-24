@@ -23,6 +23,7 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
         passive_claims,
         pre_edit_warn,
         pre_edit_claims,
+        source,
     }) = cmd
     {
         let args = HookArgs {
@@ -38,6 +39,7 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
             passive_claims,
             pre_edit_warn,
             pre_edit_claims,
+            source,
         };
         return super::hook_over_gateway::run(socket, &args)
             .map_err(|e| e.context(klatch::gateway_cli::HookUnserved));
