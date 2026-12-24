@@ -15,12 +15,16 @@ pub(super) fn run(ctx: &Ctx, room: &str, part: i64, timeout: u64) -> Result<()> 
     loop {
         let goals = ctx.t.board(room)?.goals;
         let state = match watch.look(&goals, part) {
-            PartStep::Done => return Ok(println!("part #{part} is done")),
+            PartStep::Done => {
+                println!("part #{part} is done");
+                return Ok(());
+            }
             PartStep::Freed(who) => {
-                return Ok(println!(
+                println!(
                     "part #{part} is not done and nobody holds it now: {} held it and released it or its claim lapsed",
                     klatch::domain::flat(&who)
-                ));
+                );
+                return Ok(());
             }
             PartStep::Unknown => bail!(
                 "no open goal in this room has a part with that number; `klatch board` lists the parts"
@@ -33,9 +37,8 @@ pub(super) fn run(ctx: &Ctx, room: &str, part: i64, timeout: u64) -> Result<()> 
                 PartState::Blocked(a) => format!("blocked by #{a}"),
                 _ => "open and nobody holds it".to_string(),
             };
-            return Ok(println!(
-                "no change before the timeout: part #{part} is {now}"
-            ));
+            println!("no change before the timeout: part #{part} is {now}");
+            return Ok(());
         }
         std::thread::sleep(LOOK_EVERY.min(deadline.saturating_duration_since(Instant::now())));
     }
