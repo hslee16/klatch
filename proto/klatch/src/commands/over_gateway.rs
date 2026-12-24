@@ -66,6 +66,14 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             label,
             handoff: kind.map(|k| (k, payload)),
         },
+        MessagingCmd::Fact { room, how, what } => Call::Post {
+            room,
+            body: text_words(&[
+                klatch::domain::fact_body(&what.join(" "), &how).map_err(|e| anyhow::anyhow!(e))?
+            ])?,
+            label: None,
+            handoff: None,
+        },
         MessagingCmd::Dm {
             member,
             body,

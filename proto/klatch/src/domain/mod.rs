@@ -27,6 +27,7 @@ pub mod delivery;
 mod dm;
 mod error;
 mod evidence;
+mod fact;
 mod feed_fold;
 mod mention_notes;
 mod question_hint;
@@ -228,6 +229,7 @@ pub(crate) mod claim_chars_corpus;
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) mod path_echo_fixture;
+pub use fact::{fact_body, is_fact};
 pub use mention_notes::{
     GONE_QUIET_SECS, QUIET_SECS, absent_names, gone_mentions, gone_note, is_gone, mention_notes,
 };

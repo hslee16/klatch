@@ -48,6 +48,18 @@ pub(crate) enum MessagingCmd {
         #[arg(long)]
         label: Option<String>,
     },
+    /// Post what you observed and how you checked it, as `fact: WHAT | how: HOW` (#3057): evidence kept apart from a
+    /// recommendation, so a teammate can weigh it before agreeing. Flags go before the text
+    #[command(display_order = 2)]
+    Fact {
+        room: String,
+        /// How you checked it (required): the command you ran, the file you read, the log line
+        #[arg(long)]
+        how: String,
+        /// What you observed: everything after the room is text
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        what: Vec<String>,
+    },
     /// Post a message to a room. Give `-` as the text to read it from stdin, so private text is not a process
     /// argument (visible to `ps`). Flags go before the text: everything after the room is the message, so
     /// a `--word` there is posted as words
