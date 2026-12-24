@@ -27,6 +27,8 @@
 #   KLATCH_LOAD_POLL_SECS     how often it looks (default 10)
 #   KLATCH_SWAP_MAX           the share of swap in use (percent, default 80) at or above which the machine counts as busy: a start waits,
 #                             the caps drop to 2 jobs and 2 test threads, and it is never "quiet" (#3232); 0 turns this off
+#   KLATCH_MEM_FREE_MIN       free memory (percent, default 25) below which high swap use counts: both must hold (#3232 follow-up)
+#   KLATCH_MEM_SOURCE         a file holding a number, read instead of the real free memory share (tests)
 #   KLATCH_SWAP_SOURCE        a file holding a number, read instead of the real swap use (tests)
 #   KLATCH_LOAD_SOURCE        a file holding a number, read instead of the real load average (tests)
 #   KLATCH_HEAVY_LOCK_DIR     the lock directory (default /tmp/klatch-heavy-<uid>.lock.d, the same for every worktree and shell)
@@ -73,11 +75,29 @@ lowload_swap_pct() {
   echo "$v"
 }
 
-# lowload_starved: swap use is at or above KLATCH_SWAP_MAX percent (default 80). The machine is paging, so more work only slows it.
+# lowload_mem_free_pct: the share of memory that is free or easy to reclaim now, a whole number 0 to 100; 100 when it cannot
+# be read (so an unreadable value never starves a start). macOS: `memory_pressure` ("System-wide memory free percentage");
+# Linux: MemAvailable over MemTotal. KLATCH_MEM_SOURCE is a file holding a number, read instead (tests).
+lowload_mem_free_pct() {
+  local v=""
+  if [ -n "${KLATCH_MEM_SOURCE:-}" ]; then v="$(cat "$KLATCH_MEM_SOURCE" 2> /dev/null)"
+  elif [ -r /proc/meminfo ]; then
+    v="$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (t > 0) printf "%d", a * 100 / t }' /proc/meminfo 2> /dev/null)"
+  else
+    v="$(memory_pressure 2> /dev/null | sed -n 's/.*free percentage: *\([0-9]*\)%.*/\1/p' | head -1)"
+  fi
+  case "$v" in '' | *[!0-9]*) v=100 ;; esac
+  echo "$v"
+}
+
+# lowload_starved: the machine is paging NOW (#3232): swap use is at or above KLATCH_SWAP_MAX percent (default 80) and free
+# memory is below KLATCH_MEM_FREE_MIN percent (default 25). Swap use alone is not enough: macOS leaves pages in swap long
+# after the memory pressure that put them there has gone, so a machine can sit at 90 percent swap and 60 percent free.
 lowload_starved() {
-  local max="${KLATCH_SWAP_MAX:-80}"
+  local max="${KLATCH_SWAP_MAX:-80}" min="${KLATCH_MEM_FREE_MIN:-25}"
   case "$max" in '' | *[!0-9]*) max=80 ;; esac
-  [ "$max" -gt 0 ] && [ "$(lowload_swap_pct)" -ge "$max" ]
+  case "$min" in '' | *[!0-9]*) min=25 ;; esac
+  [ "$max" -gt 0 ] && [ "$(lowload_swap_pct)" -ge "$max" ] && [ "$(lowload_mem_free_pct)" -lt "$min" ]
 }
 
 # lowload_is_quiet: the load is already low (see LOWLOAD_QUIET_DIVISOR); false when it cannot be read
