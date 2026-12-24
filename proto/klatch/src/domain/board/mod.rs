@@ -4,6 +4,7 @@
 //! not been seen for a while (DESIGN section 25.8).
 
 mod asks;
+mod goal_lint;
 mod goals;
 mod members;
 mod offers;
@@ -14,6 +15,7 @@ mod queue;
 mod tasks;
 
 use crate::domain::{OpenAsk, flat};
+pub use goal_lint::lint_goal;
 pub use goals::{
     GOAL_PREFIX, Goal, PART_DONE_PREFIX, PART_PREFIX, Part, PartState, goal_body, open_goals,
     part_body, part_done_body,

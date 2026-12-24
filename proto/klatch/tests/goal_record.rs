@@ -87,3 +87,40 @@ fn a_room_without_a_goal_has_no_goals_section_and_empty_text_is_refused() {
     assert!(!h.ok("lead", &["board", "lobby"]).contains("goals:"));
     assert!(h.fail("lead", &["goal", "lobby"]).contains("text"));
 }
+
+#[test]
+fn goal_check_prints_one_line_per_warning_and_nothing_for_a_well_formed_goal() {
+    let (h, g, _) = setup();
+    assert_eq!(h.ok("lead", &["goal-check", "lobby", &g]).trim(), "");
+    let h = Home::new();
+    h.ok("lead", &["join", "lobby"]);
+    h.ok("lead", &["goal", "lobby", "ship it"]);
+    let g = number_before(&h.ok("lead", &["board", "lobby"]), "ship it");
+    h.ok("lead", &["part", "lobby", &g, "first"]);
+    let a = number_before(&h.ok("lead", &["board", "lobby"]), "first");
+    h.ok("lead", &["part", "lobby", &g, "--after", &a, "second"]);
+    let b = number_before(&h.ok("lead", &["board", "lobby"]), "second");
+    h.ok("lead", &["part", "lobby", &g, "--after", &b, "third"]);
+    let out = h.ok("lead", &["goal-check", "lobby", &g]);
+    assert!(out.starts_with("pipeline:"), "{out}");
+    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(
+        !out.contains("second"),
+        "a warning never repeats part text: {out}"
+    );
+    // advice only: the record is as it was
+    assert!(
+        h.ok("lead", &["board", "lobby"])
+            .contains("0 of 3 parts done")
+    );
+}
+
+#[test]
+fn goal_check_of_a_goal_that_is_not_open_is_an_error_and_says_so() {
+    let h = Home::new();
+    h.ok("lead", &["join", "lobby"]);
+    assert!(
+        h.fail("lead", &["goal-check", "lobby", "99"])
+            .contains("no open goal")
+    );
+}
