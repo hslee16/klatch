@@ -8,6 +8,7 @@ mod goal_lint;
 mod goals;
 mod members;
 mod offers;
+mod part_watch;
 mod questions;
 pub use questions::line as question_line;
 mod prs;
@@ -26,6 +27,7 @@ pub use members::{
     render_who_json, render_who_probed, short_dir_name, statuses,
 };
 pub use offers::{OFFER_PREFIX, OFFER_TTL_SECS, Offer, WITHDRAW_PREFIX, current_offers, is_offer};
+pub use part_watch::{PartStep, PartWatch};
 
 /// The most entries the board lists per section; the rest are counted.
 pub const BOARD_LIST_LIMIT: usize = 20;

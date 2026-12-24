@@ -79,6 +79,11 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
         } => for_rooms(t, room, |room| claims(ctx, room, (json, mine, probe)))?,
         WorkCmd::Refusals { limit } => my_refusals(ctx, limit)?,
         WorkCmd::Stats { room, me, json } => super::self_stats::run(ctx, room, me, json)?,
+        WorkCmd::WaitPart {
+            room,
+            part,
+            timeout,
+        } => super::wait_part::run(ctx, &room, part, timeout)?,
         WorkCmd::GoalCheck { room, goal } => {
             let goals = t.board(&room)?.goals;
             let Some(g) = goals.iter().find(|g| g.seq == goal) else {
