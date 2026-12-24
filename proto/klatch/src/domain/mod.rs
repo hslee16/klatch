@@ -169,8 +169,8 @@ pub use cascade_judge::{
 };
 pub use claim_age::{AgedClaim, FIRST_MILESTONE_SECS, due_milestone, milestone};
 pub use convention::{
-    COMPACT_MARKER, CONVENTION_MARKER, FEED_ROOM, compact_brief, convention, convention_in,
-    subagent_brief,
+    COMPACT_MARKER, CONVENTION_MARKER, FEED_ROOM, TEAM_MARKER, compact_brief, convention,
+    convention_in, subagent_brief, team_convention,
 };
 pub use convention_words::{CONVENTION_WORDS, ConventionWord};
 pub use could_answer::{Blocker, CouldAnswer};

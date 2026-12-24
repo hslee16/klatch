@@ -246,3 +246,25 @@ fn session_start_takes_the_source_as_a_flag_and_a_compact_start_says_so() {
     let bad = h.fail("a", &["session", "start", "--source", "whatever"]);
     assert!(bad.contains("startup, resume, clear, compact"), "{bad}");
 }
+
+#[test]
+fn a_session_start_in_a_room_with_a_goal_carries_the_team_block_and_one_without_does_not() {
+    let h = Home::new();
+    h.ok("lead", &["join", "lobby"]);
+    let before = h.ok("dev1", &["session", "start"]);
+    assert!(
+        !before.contains("[klatch team v1]"),
+        "no goal, no team block: {before}"
+    );
+    h.ok("lead", &["goal", "lobby", "ship the parser"]);
+    h.ok("lead", &["part", "lobby", "1", "write the lexer"]);
+    let after = h.ok("dev2", &["session", "start"]);
+    assert!(after.contains("[klatch team v1]"), "{after}");
+    assert!(after.contains("wait-part"), "{after}");
+    // the full convention is there once as well, and the team block comes after the briefing
+    assert_eq!(
+        after.matches("[klatch convention v4]").count(),
+        1,
+        "{after}"
+    );
+}
