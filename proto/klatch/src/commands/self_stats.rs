@@ -1,12 +1,23 @@
-//! `klatch stats --me` (#3066): the member's own numbers, from the board and the claims it can already read.
+//! `klatch stats --me` (#3066): the member's own numbers, from the board and the claims it can already read; and
+//! `klatch stats ROOM` (#3058): the counts of a room the member has joined.
 
 use super::*;
 
 pub(super) fn run(ctx: &Ctx, room: Option<String>, me: bool, json: bool) -> Result<()> {
     if !me {
-        bail!(
-            "klatch stats shows your own numbers: run `klatch stats --me` (the room view is a separate ticket, #3058)"
-        );
+        // the room view (#3058): one room, counts only, for a member of it
+        let Some(room) = room else {
+            bail!(
+                "klatch stats ROOM shows the counts of a room you have joined; klatch stats --me shows your own"
+            );
+        };
+        let stats = ctx.t.room_stats(&room)?;
+        if json {
+            println!("{}", stats.to_json());
+        } else {
+            print!("{}", stats.to_text());
+        }
+        return Ok(());
     }
     let rooms = match room {
         Some(room) => vec![room],

@@ -22,6 +22,16 @@ pub trait RoomStore {
         super::unsupported("rooms to delete")
     }
 
+    /// The counts report of `opts` over this store (#3058): the same query `klatch admin stats` runs, which the room tier
+    /// asks for one room. The caller (the gateway) has checked that the reader is a member of that room. The default is an
+    /// error: a store that cannot count must not report zeros.
+    fn usage_stats_of(
+        &self,
+        _opts: &crate::domain::StatsOptions,
+    ) -> Result<crate::domain::UsageStats> {
+        super::unsupported("usage statistics")
+    }
+
     /// The label keys this principal holds (DESIGN section 32 item 8). Required, with no default (#485): a store that
     /// ignored them would keep sealed text in the clear.
     fn set_label_keys(&self, keys: crate::keys::LabelKeys);

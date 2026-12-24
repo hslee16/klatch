@@ -14,6 +14,13 @@ impl RoomStore for SqliteStore {
         self.do_delete_rooms_with_prefix(prefix, _now)
     }
 
+    fn usage_stats_of(
+        &self,
+        opts: &crate::domain::StatsOptions,
+    ) -> Result<crate::domain::UsageStats> {
+        self.usage_stats(opts)
+    }
+
     fn features(&self) -> crate::store::Features {
         crate::store::Features::all()
     }

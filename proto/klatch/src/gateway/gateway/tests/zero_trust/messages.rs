@@ -33,6 +33,7 @@ pub(super) const GUARDED: &[(&str, Call)] = &[
     ("stuck", |g, w| refused(g.stuck(w, "r"))),
     ("ask_routes", |g, w| refused(g.ask_routes(w, "r"))),
     ("member_card", |g, w| refused(g.member_card(w, "r", "bob"))),
+    ("room_stats", |g, w| refused(g.room_stats(w, "r"))),
     // another member's data
     ("hook_runs", |g, w| refused(g.hook_runs(w, "bob"))),
 ];

@@ -110,6 +110,7 @@ mod room_lease_grace;
 mod room_require;
 mod room_require_seating;
 mod room_settings;
+mod room_stats;
 mod runs;
 mod scrub;
 mod scrub_lookalikes;
