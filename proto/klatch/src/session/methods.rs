@@ -462,7 +462,7 @@ fn receipts_json(r: &crate::domain::Receipts, now: i64) -> Value {
 fn claims_json(cs: &[Claim]) -> Value {
     let one = |c: &Claim| {
         let mut v = json!({
-            "path": c.path, "owner": c.owner, "reason": c.reason, "expires": c.expires
+            "path": c.path, "owner": c.owner, "reason": c.reason, "expires": c.expires, "since": c.since
         });
         if !c.scope.is_empty() {
             v["scope"] = json!(c.scope);

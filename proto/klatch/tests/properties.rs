@@ -194,6 +194,7 @@ fn claim_for(tc: &TestCase) -> klatch::domain::Claim {
         reason: nasty_text(tc),
         expires: 2_000,
         scope: String::new(),
+        since: 0,
     }
 }
 

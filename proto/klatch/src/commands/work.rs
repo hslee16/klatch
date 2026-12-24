@@ -383,6 +383,7 @@ mod echo_tests {
             reason: "r\u{200b}x\u{2800}".into(),
             expires: 100,
             scope: "git:\u{202e}x".into(),
+            since: 0,
         };
         let line = c.row(40);
         assert!(line.contains("src/\\u{202e}txt.exe"), "{line}");
@@ -406,6 +407,7 @@ mod echo_tests {
             reason: format!("r{text}"),
             expires: 100,
             scope: String::new(),
+            since: 0,
         };
         let n = klatch::domain::ReleaseNote {
             owner: "bob".into(),
@@ -442,6 +444,7 @@ mod echo_tests {
             reason: p.into(),
             expires: 100,
             scope: String::new(),
+            since: 0,
         };
         let row = |p: &str| claim(p).row(40);
         let path = |p: &str| row(p).split('\t').next().unwrap().to_string();

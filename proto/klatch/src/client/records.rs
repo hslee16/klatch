@@ -84,6 +84,8 @@ pub struct ClaimInfo {
     pub reason: String,
     pub expires: i64,
     pub scope: Option<String>,
+    /// Unix seconds the holder first took the claim; 0 from a server that predates it (#3048).
+    pub since: i64,
 }
 
 /// A member waiting on a live claim, as `claim_waiters` lists it (#1725).

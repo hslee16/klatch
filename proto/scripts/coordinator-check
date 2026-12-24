@@ -28,6 +28,8 @@ import subprocess
 import sys
 
 STALE_SECONDS = 3600
+# A claim held longer than this that is the only live one of its set is printed (#3048); COORDCHECK_LONE_SECONDS changes it.
+LONE_SECONDS = int(os.environ.get("COORDCHECK_LONE_SECONDS") or 1800)
 CAP = 20
 LINE_MAX = 120
 TIMEOUT = 30
@@ -157,8 +159,36 @@ def claim_rows(claim_lines):
     for l in claim_lines:
         parts = l.split("\t")
         if len(parts) >= 2 and parts[0].strip():
-            rows.append((clean(parts[0]), clean(parts[1]), clean(parts[2]) if len(parts) > 2 else ""))
+            rows.append((clean(parts[0]), clean(parts[1]), clean(parts[2]) if len(parts) > 2 else "", held_seconds(l)))
     return rows
+
+
+def claim_set(path):
+    """The set a claim belongs to: the word before the first colon (`run7:part-3`), else the first path segment."""
+    head = path.split(":", 1)[0] if ":" in path else path.split("/", 1)[0]
+    return head or path
+
+
+def held_seconds(row):
+    """The `held: Ns` a claim row carries (a holder note may follow it), or None when the row has none (a store that does not know the start)."""
+    m = re.search(r"\theld: (\d+)s(\t|\s*$)", row)
+    return int(m.group(1)) if m else None
+
+
+def lone_old(lines):
+    """Claims held longer than LONE_SECONDS that are the only live claim of their set. A holder that keeps working is
+    never stale, so this is a different question: it prints, it never acts."""
+    parsed = []
+    for l in lines:
+        parts = l.split("\t")
+        if len(parts) >= 2 and parts[0].strip():
+            parsed.append((clean(parts[0]), clean(parts[1]), held_seconds(l)))
+    sets = {}
+    for path, _, _ in parsed:
+        sets[claim_set(path)] = sets.get(claim_set(path), 0) + 1
+    return ["%s  %s  held %ds, the only live claim of %s" % (path, who, held, claim_set(path))
+            for path, who, held in parsed
+            if held is not None and held >= LONE_SECONDS and sets[claim_set(path)] == 1]
 
 
 def main(argv):
@@ -201,7 +231,7 @@ def main(argv):
 
     claims, claims_err = run("claims", room)
     rows = claim_rows(claims) if claims is not None else None
-    out += section("CLAIMS", capped(["%s  %s  %s" % r for r in rows]) if rows else None, claims_err, "no active claims")
+    out += section("CLAIMS", capped(["%s  %s  %s%s" % (p, h, left, "" if age is None else "  held: %ds" % age) for p, h, left, age in rows]) if rows else None, claims_err, "no active claims")
 
     title = "STALE CLAIMS (holder last seen more than %ds ago on the board, or not on it)" % STALE_SECONDS
     if claims_err or board_err:
@@ -209,12 +239,19 @@ def main(argv):
     else:
         seen = members(board)
         stale = []
-        for path, holder, left in rows:
+        for path, holder, left, _ in rows:
             if holder not in seen:
                 stale.append("%s  %s  holder not on the board" % (path, holder))
             elif seen[holder] > STALE_SECONDS:
                 stale.append("%s  %s  holder last seen %ds ago" % (path, holder, seen[holder]))
         out += section(title, capped(stale) if stale else None, None, "none")
+
+    lone_title = "LONE OLD CLAIMS (held at least %ds, the only live claim of its set; printed, never acted on)" % LONE_SECONDS
+    if claims_err:
+        out += section(lone_title, None, "error: needs claims (see the error above)", "")
+    else:
+        lone = lone_old(claims or [])
+        out += section(lone_title, capped(lone) if lone else None, None, "none")
 
     stuck, stuck_err = run("stuck", room)
     out += section("STUCK (klatch stuck)", capped([clean(l) for l in stuck if l.strip()]) if stuck else None, stuck_err, "none")
