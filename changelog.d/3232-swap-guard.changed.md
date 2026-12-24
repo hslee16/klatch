@@ -1,0 +1,1 @@
+- The load guard of the gate and the build slot counts swap use as load (#3232): at 80 percent of swap or more (KLATCH_SWAP_MAX, 0 turns it off) a start waits as it does for a high load average, the job and thread caps drop to 2 if it goes on, and the message says both numbers.

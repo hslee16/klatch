@@ -202,7 +202,7 @@ lone run is not slowed, and nice +10 stays),
 take a machine-wide lock so one gate or whole-lib run goes at a time (a directory under `/tmp`, shared by every worktree; it
 waits up to `KLATCH_HEAVY_WAIT_SECS`, default 3600 (60 minutes), prints who holds it and since when, never kills the holder, takes over a
 lock whose holder is gone, and fails with a clear message when the wait runs out), and wait up to `KLATCH_LOAD_WAIT_SECS`
-(default 600) while the 1-minute load average is above `KLATCH_LOAD_MAX` (default twice the cores), then go on and say so. Run a
+(default 600) while the 1-minute load average is above `KLATCH_LOAD_MAX` (default twice the cores) or swap use is at or above `KLATCH_SWAP_MAX` percent (default 80; 0 turns it off), then go on and say so, with the job and thread caps at 2 while swap is high (#3232). If the machine is paging with nothing of yours running, a bloated `fseventsd` is the usual cause: restart it. Run a
 whole-lib test the same way: `proto/scripts/heavy cargo test -p klatch --lib`. `KLATCH_FULL_SPEED=1` turns all of it off and
 restores the plain commands. CI is not affected: it runs cargo directly and never sources `proto/scripts/lowload.sh`. To compare,
 run `KLATCH_FULL_SPEED=1 proto/scripts/gate` and `proto/scripts/gate` on a quiet machine and watch `uptime`.
