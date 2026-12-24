@@ -36,6 +36,7 @@ impl<S: Store> Gateway<S> {
             room: room.into(),
             tasks,
             goals: crate::domain::open_goals(&messages, &self.store.claims(room, now)?),
+            goal_times: crate::domain::goal_times(&messages),
             prs: self.open_prs_of(room, now)?,
             queue,
             merge_holder,
