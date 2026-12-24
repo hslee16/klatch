@@ -3,6 +3,7 @@ use super::offers::*;
 use super::*;
 use crate::domain::{Attribution, MemberInfo, MemberPlace, Message, OpenAsk, Parked};
 
+mod goal_lint;
 mod goals;
 mod idle;
 mod notes;

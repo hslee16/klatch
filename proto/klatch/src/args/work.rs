@@ -156,6 +156,14 @@ pub(crate) enum WorkCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Advice about a recorded goal (#3070): one line per warning (a pipeline shape, a part everyone waits on, two parts
+    /// naming one file, a serial tail, fewer than three parts), nothing when there is none. Read only; exit 0
+    #[command(display_order = 46)]
+    GoalCheck {
+        room: String,
+        /// The goal's number, as the board shows it
+        goal: i64,
+    },
     /// List active claims in a room
     #[command(display_order = 44)]
     Claims {
