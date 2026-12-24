@@ -50,7 +50,7 @@ run_gate() { # fail-pattern, args...
   FAKE_LOG="$work/log"; : > "$FAKE_LOG"
   FAKE_FAIL="$1"; shift
   # --allow-dirty: these tests run in whatever checkout they are in, which may have uncommitted changes (#763)
-  env PATH="$shim:$PATH" GATE_FULL="${GATE_FULL:-1}" GATE_SCOPE_RUNNER="${GATE_SCOPE_RUNNER:-}" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_TIMES="${GATE_TIMES:-}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
+  env PATH="$shim:$PATH" GATE_FULL="${GATE_FULL:-1}" GATE_SCOPE_RUNNER="${GATE_SCOPE_RUNNER:-}" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_TIMES="${GATE_TIMES:-}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" GATE_CHEAP_LIST_RUNNER="${GATE_CHEAP_LIST_RUNNER:-}" FAKE_CHEAP_FAIL="${FAKE_CHEAP_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
 }
 
 # #3115: the gate skips the Rust steps for a change that cannot touch them. gate-scope is replaced by stubs that print its answer.
@@ -103,6 +103,19 @@ if FAKE_TOGETHER_FAIL=two GATE_TOGETHER_RUNNER="$work/together-stub" GATE_FULL=1
 elif grep -q "^end one" "$work/log" && grep -q "^end two" "$work/log" && grep -q "check failed (exit status 1)" "$work/out" && grep -q "output of two" "$work/out"; then
   ok "a failing paired check fails the gate, the other one still finishes, and the failure shows its output (#3125)"
 else bad "together fail: $(cat "$work/log") // $(tail -12 "$work/out")"; fi
+
+# #3105: the cheap release checks run two at a time, in list order, an odd last one alone, and a failing pair stops the rest.
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" = --list ] && { echo "$0 a"; echo "$0 b"; echo "$0 c"; echo "$0 d"; echo "$0 e"; exit 0; }\necho "start $1" >> "$FAKE_LOG"\n/bin/sleep 2\necho "end $1" >> "$FAKE_LOG"\ncase " $FAKE_CHEAP_FAIL " in *" $1 "*) exit 1 ;; esac\nexit 0\n' > "$work/cheap-stub"
+chmod +x "$work/cheap-stub"
+if GATE_CHEAP_LIST_RUNNER="$work/cheap-stub" GATE_FULL=1 run_gate "" \
+  && [ "$(grep -E '^(start|end) ' "$work/log" | sed -n 1,2p | sort | tr '\n' ' ')" = "start a start b " ] \
+  && [ "$(grep -c '^end' "$work/log")" -eq 5 ] && [ "$(grep -E '^(start|end) ' "$work/log" | sed -n 9,10p | tr '\n' ' ')" = "start e end e " ]; then
+  ok "the cheap release checks run two at a time and an odd last one alone (#3105)"
+else bad "cheap pairs: $(tr '\n' ' ' < "$work/log") // $(tail -5 "$work/out")"; fi
+if FAKE_CHEAP_FAIL=b GATE_CHEAP_LIST_RUNNER="$work/cheap-stub" GATE_FULL=1 run_gate ""; then bad "the gate passed with a failing cheap check"
+elif ! grep -q "start c" "$work/log" && grep -q "end a" "$work/log"; then ok "a failing cheap check fails the gate and the later pairs do not start (#3105)"
+else bad "cheap fail: $(tr '\n' ' ' < "$work/log")"; fi
 
 # GATE_CHECK_TIMES=<file> (#3105, #3125): one tab separated line per check run through the watchdog, so step 11 can be read
 # check by check: seconds, exit status, one minute load average, the command. Off when unset.
@@ -372,7 +385,8 @@ printf '#!/bin/sh\necho SLOW-START\n/bin/sleep 271 &\nwait\n' > "$w/release/chec
 printf '#!/bin/sh\necho SHOULD-NOT-RUN >> "%s/ran-slow"\nexit 0\n' "$work" > "$w/release/check-versions.sh"
 cp "$here/../../release/run-cheap-checks.sh" "$w/release/run-cheap-checks.sh"
 cp "$here/../../release/run-test-clock.sh" "$here/../../release/test-clock.list" "$w/release/"
-printf 'release/check-timeouts.sh\nrelease/check-versions.sh\n' > "$w/release/cheap-checks.list"
+printf '#!/bin/sh\nexit 0\n' > "$w/release/check-pair.sh"
+printf 'release/check-timeouts.sh\nrelease/check-pair.sh\nrelease/check-versions.sh\n' > "$w/release/cheap-checks.list"
 chmod +x "$w/proto/scripts/shuttle" "$w"/release/*.sh
 rm -f "$work/ran-slow"
 FAKE_LOG="$work/log"; : > "$FAKE_LOG"

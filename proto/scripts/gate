@@ -344,12 +344,18 @@ check_together() {
 cheap_release_checks() {
   local line cmds
   # an unreadable or empty list is a failure, not a step that runs nothing (#2889)
-  cmds="$(release/run-cheap-checks.sh --list)" || { echo "gate: release/run-cheap-checks.sh --list failed" >&2; return 1; }
+  cmds="$(${GATE_CHEAP_LIST_RUNNER:-release/run-cheap-checks.sh} --list)" || { echo "gate: release/run-cheap-checks.sh --list failed" >&2; return 1; }
   [ -n "$cmds" ] || { echo "gate: release/run-cheap-checks.sh --list printed no checks" >&2; return 1; }
+  # two at a time through check_together (#3105): the 38 checks ran strictly one after the other, about 150 s; the load rule of
+  # #2629 still holds (two at once, the watchdog on each). An odd last line runs alone.
+  local first=""
   while IFS= read -r line; do
-    # shellcheck disable=SC2086
-    check $line || return 1
+    if [ -z "$first" ]; then first="$line"; continue; fi
+    check_together "check $first" "check $line" || return 1
+    first=""
   done <<< "$cmds"
+  # shellcheck disable=SC2086
+  if [ -n "$first" ]; then check $first || return 1; fi
 }
 # GATE_REPO_CHECKS_RUNNER is a test seam like the coordbench one below: proto/scripts/test-scripts.sh points it at a stub, or
 # every passing gate it starts would run all of these again (#2942). The gate says so when it is set.
@@ -362,6 +368,8 @@ tool_check() {
 # The eight largest independent script tests (about 700 of the 1,016 s of this step, #3105) run two at a time, in four pairs, through
 # check_together (#3125, owner decision 2026-12-19); the load rule stays: two at once, the watchdog on each, the rest serial.
 repo_checks() {
+  # GATE_CHEAP_LIST_RUNNER: test seam, a stand-in for release/run-cheap-checks.sh; only the cheap checks run (#3105)
+  if [ -n "${GATE_CHEAP_LIST_RUNNER:-}" ]; then cheap_release_checks; return; fi
   if [ -n "${GATE_TOGETHER_RUNNER:-}" ]; then check_together "check $GATE_TOGETHER_RUNNER one" "check $GATE_TOGETHER_RUNNER two"; return; fi
   if [ -n "${GATE_REPO_CHECKS_RUNNER:-}" ]; then check "$GATE_REPO_CHECKS_RUNNER"; return; fi
   cargo build -p klatch --locked --manifest-path "$proto/Cargo.toml" > /dev/null 2>&1 || true
