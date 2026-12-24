@@ -19,6 +19,7 @@ pub(crate) mod over_gateway;
 mod passive;
 mod pre_edit;
 mod questions;
+mod self_stats;
 mod session;
 mod stop_warn;
 mod summary_main;

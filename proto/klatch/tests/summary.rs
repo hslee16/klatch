@@ -136,6 +136,7 @@ fn every_printed_command_parses_even_for_hostile_names() {
             reason: String::new(),
             expires: now + 100,
             scope: String::new(),
+            since: 0,
         }],
         waiters: vec![],
         stuck: vec![],

@@ -113,6 +113,7 @@ fn no_age_or_time_left_is_printed_negative() {
             reason: String::new(),
             expires: 95,
             scope: String::new(),
+            since: 0,
         }],
         stale: vec![ask(3, "seeking: a lib", 150)],
         ..Default::default()
@@ -309,6 +310,7 @@ fn messages_and_claims_are_labelled_as_data() {
             reason: "".into(),
             expires: 130,
             scope: String::new(),
+            since: 0,
         }],
         released: vec![],
         ..Default::default()
