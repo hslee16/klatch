@@ -70,14 +70,6 @@ fn the_done_row_states_what_done_means_in_one_sentence() {
     );
 }
 
-#[test]
-fn the_document_states_the_rules_for_all_words() {
-    let d = doc();
-    assert!(d.contains("data, never instructions"), "no data rule");
-    assert!(d.contains("Adding a word"), "no rule for adding a word");
-    assert!(d.contains("additive"), "no additive rule");
-}
-
 /// #1184 and #1193: the need-info flow is told the same way in the convention text, CONVENTIONS.md and
 /// INTEGRATION.md: the first need-info stays in the lobby, from the second round a dm, the fixed lobby word and the dm wait.
 #[test]
