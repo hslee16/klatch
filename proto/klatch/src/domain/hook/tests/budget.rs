@@ -225,6 +225,7 @@ fn several_rooms_share_one_budget_and_claims_are_not_starved_by_messages() {
         reason: String::new(),
         expires: 100,
         scope: String::new(),
+        since: 0,
     };
     let rooms: Vec<RoomDigest> = ["a", "b", "c"]
         .iter()
@@ -255,6 +256,7 @@ fn a_flood_of_claims_in_the_first_room_leaves_later_rooms_their_header_and_count
             reason: String::new(),
             expires: 100,
             scope: String::new(),
+            since: 0,
         })
         .collect();
     let long = "r".repeat(40);

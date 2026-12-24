@@ -182,5 +182,17 @@ if printf '%s\n' "$cmds" | q 'pr merge\|gh '; then bad "the command list mention
 if grep -nE 'pr merge|"(post|claim|release|answer|dm|admin|run|worker|join|mute|ask)"' "$cc" | q .; then bad "the script source names a mutating subcommand: $(grep -nE 'pr merge|"(post|claim|release|answer|dm|admin|run|worker|join|mute|ask)"' "$cc")"; else ok "the script source names no mutating subcommand and no pr merge"; fi
 if grep -nE '"(start|install|ensure)"' "$cc" | q .; then bad "the script may start something"; else ok "the script never calls gh-watch start, ensure or install"; fi
 
+# A claim that is old and the only live one of its set is printed (#3048); nothing is ever acted on.
+printf 'run7:part-3\tbuilder-a\t500s left\t\tscope: *\theld: 2400s\nsrc/a.rs\tbuilder-a\t500s left\t\tscope: *\theld: 2600s\nsrc/b.rs\tbuilder-a\t500s left\t\tscope: *\theld: 100s\nrun8:part-1\tbuilder-a\t500s left\t\tscope: *\theld: 90s\nrun9:part-2\tbuilder-a\t500s left\t\tscope: *\theld: 3000s\tholder last seen 400s ago\n' > "$fake/claims.txt"
+run
+if section LONE | q "run7:part-3.*builder-a.*held 2400s"; then ok "the only live claim of its set, held 2400 s, is flagged"; else bad "lone: $(cat "$work/out")"; fi
+if section LONE | q "run9:part-2.*held 3000s"; then ok "a holder note after the held time does not hide the claim"; else bad "note: $(cat "$work/out")"; fi
+if section LONE | q "src/a.rs"; then bad "a claim with a live sibling in its set was flagged"; else ok "a claim with a live sibling in its set is not flagged"; fi
+if section LONE | q "run8"; then bad "a young lone claim was flagged"; else ok "a young lone claim is not flagged"; fi
+if section CLAIMS | q "held: 2400s"; then ok "the claim rows keep the held time"; else bad "claims: $(cat "$work/out")"; fi
+printf 'run7:part-3\tbuilder-a\t500s left\t\tscope: *\n' > "$fake/claims.txt"
+run
+if section LONE | q "none"; then ok "a claim whose age is unknown is never flagged"; else bad "unknown age: $(cat "$work/out")"; fi
+
 echo
 if [ "$fails" -eq 0 ]; then echo "coordinator-check tests: all passed"; else echo "coordinator-check tests: $fails FAILED"; exit 1; fi

@@ -25,6 +25,7 @@ fn claim(path: &str) -> Claim {
         reason: String::new(),
         expires: 1000,
         scope: String::new(),
+        since: 0,
     }
 }
 

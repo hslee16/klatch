@@ -218,9 +218,16 @@ pub struct Claim {
     /// The scope the claim lives in: empty for a member with none, `*` for a shared or room-wide claim, otherwise
     /// the claimer's scope (DESIGN section 27).
     pub scope: String,
+    /// Unix seconds at which the holder first took the claim (a renewal keeps it); 0 when the store does not know.
+    pub since: i64,
 }
 
 impl Claim {
+    /// Seconds the holder has held the claim, or `None` when the start is unknown.
+    pub fn held(&self, now: i64) -> Option<i64> {
+        (self.since > 0).then(|| crate::domain::secs_between(now, self.since))
+    }
+
     /// One `klatch claims` row, every typed field escaped.
     pub fn row(&self, now: i64) -> String {
         let scope = if self.scope.is_empty() {
@@ -228,8 +235,12 @@ impl Claim {
         } else {
             format!("\tscope: {}", crate::domain::safe_line(&self.scope))
         };
+        let held = self
+            .held(now)
+            .map(|n| format!("\theld: {n}s"))
+            .unwrap_or_default();
         format!(
-            "{}\t{}\t{}s left\t{}{scope}",
+            "{}\t{}\t{}s left\t{}{scope}{held}",
             crate::domain::safe_line(&self.path),
             crate::domain::safe_line(&self.owner),
             crate::domain::secs_between(self.expires, now),
@@ -245,13 +256,14 @@ impl Claim {
         use super::hook::Escaped;
         let text = |s: &str| format!("{}", Escaped(&crate::domain::safe_line(s)));
         format!(
-            "{{\"path\":\"{}\",\"owner\":\"{}\",\"reason\":\"{}\",\"expires\":{},\"seconds_left\":{},\"scope\":\"{}\"}}",
+            "{{\"path\":\"{}\",\"owner\":\"{}\",\"reason\":\"{}\",\"expires\":{},\"seconds_left\":{},\"scope\":\"{}\",\"held_seconds\":{}}}",
             text(&self.path),
             text(&self.owner),
             text(&self.reason),
             self.expires,
             crate::domain::secs_between(self.expires, now),
-            text(&self.scope)
+            text(&self.scope),
+            self.held(now).map_or("null".to_string(), |n| n.to_string())
         )
     }
 }
