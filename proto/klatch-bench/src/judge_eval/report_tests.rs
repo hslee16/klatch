@@ -71,7 +71,7 @@ fn rich() -> Vec<Record> {
         if r.verdict != Called::Defer {
             r.raw = Some((truths[(i + 1) % 4], ((i * 37) % 100) as f64 / 100.0));
         }
-        r.probability = (i % 3 == 0).then(|| (i % 10) as f64 / 10.0);
+        r.probability = (i % 3 == 0).then_some((i % 10) as f64 / 10.0);
         r.stage = Some(if i % 4 == 0 { "second" } else { "first" }.to_string());
         r.latency_ms = 10.0 + (i * 7 % 23) as f64 * 13.0;
         r.tokens_in = Some(100 + i as u64);
