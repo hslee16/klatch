@@ -255,7 +255,8 @@ if [ "$got" = "jobs=2 threads=2" ]; then ok "a low load with swap at 90 percent 
 got="$(KLATCH_LOAD_SOURCE="$work/lowl" KLATCH_SWAP_SOURCE="$work/swap0" KLATCH_LOWLOAD_CORES=12 sub 'lowload_apply; echo "jobs=${CARGO_BUILD_JOBS:-unset} threads=${LOWLOAD_TEST_THREADS:-unset}"')"
 if [ "$got" = "jobs=unset threads=unset" ]; then ok "a low load with no swap use keeps the caps lifted"; else bad "quiet caps: $got"; fi
 got="$(KLATCH_LOAD_SOURCE="$work/lowl" KLATCH_SWAP_SOURCE="$work/swap90" KLATCH_LOWLOAD_CORES=12 KLATCH_LOAD_WAIT_SECS=2 KLATCH_LOAD_POLL_SECS=1 sub 'lowload_load_guard; echo returned' 2>&1)"
-if echo "$got" | grep -q "swap is 90% used" && echo "$got" | grep -q "proceeding anyway" && echo "$got" | tail -1 | grep -q returned; then ok "the load guard waits on swap alone, says so, then proceeds anyway"; else bad "guard on swap: $got"; fi
+case "$got" in *"swap is 90% used"*"proceeding anyway"*returned) swap_ok=1 ;; *) swap_ok=0 ;; esac
+if [ "$swap_ok" = 1 ]; then ok "the load guard waits on swap alone, says so, then proceeds anyway"; else bad "guard on swap: $got"; fi
 got="$(KLATCH_LOAD_SOURCE="$work/lowl" KLATCH_SWAP_SOURCE="$work/swap0" KLATCH_LOWLOAD_CORES=12 KLATCH_LOAD_WAIT_SECS=2 sub 'lowload_load_guard; echo returned' 2>&1)"
 if [ "$got" = returned ]; then ok "the load guard does not wait when load and swap are both low"; else bad "guard quiet: $got"; fi
 
