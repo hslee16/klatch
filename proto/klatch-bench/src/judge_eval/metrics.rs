@@ -211,7 +211,7 @@ fn rate(part: usize, whole: usize) -> f64 {
 }
 
 fn ratio(part: usize, whole: usize) -> Option<f64> {
-    (whole > 0).then(|| part as f64 / whole as f64)
+    (whole > 0).then_some(part as f64 / whole as f64)
 }
 
 /// The nearest-rank percentile of sorted values.

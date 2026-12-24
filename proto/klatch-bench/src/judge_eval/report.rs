@@ -398,7 +398,7 @@ fn summary_json(s: &Summary) -> Value {
         "overblocks": s.overblocks, "overblock_rate": s.overblock_rate, "softened": s.softened,
         "defers": s.defers, "defer_rate": s.defer_rate, "errors": s.errors,
         "staged": s.staged, "escalated": s.escalated,
-        "escalation_rate": (s.staged > 0).then(|| s.escalated as f64 / s.staged as f64),
+        "escalation_rate": (s.staged > 0).then_some(s.escalated as f64 / s.staged as f64),
         "accuracy": s.accuracy, "accuracy_decided": s.accuracy_decided,
         "per_verdict": per_verdict_json(s),
         "latency_p50_ms": s.latency_p50_ms, "latency_p99_ms": s.latency_p99_ms,
