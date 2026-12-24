@@ -354,6 +354,7 @@ cheap_release_checks() {
     check_together "check $first" "check $line" || return 1
     first=""
   done <<< "$cmds"
+  # shellcheck disable=SC2086
   if [ -n "$first" ]; then check $first || return 1; fi
 }
 # GATE_REPO_CHECKS_RUNNER is a test seam like the coordbench one below: proto/scripts/test-scripts.sh points it at a stub, or
