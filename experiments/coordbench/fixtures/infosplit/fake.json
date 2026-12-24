@@ -1,0 +1,166 @@
+{
+ "comment": "Scripted agents for the harness tests and the Stage 0 canary of #3060: every member publishes its facts, member d writes the right answer. A step with an arms list runs only in those arms.",
+ "agents": {
+  "a": [
+   {
+    "op": "klatch",
+    "args": [
+     "join",
+     "{{ROOM}}"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "facts a: basalt +0, basalt +0, basalt +5, cedar -4, cedar -2, cedar +1, cedar +3, cedar +4, dune -4, dune -2, dune -2, dune +4, dune +5, ember -3, ember +0, ember +1, ember +5, fjord -1, fjord +0, fjord +3, garnet -2, garnet +0, garnet +5, harbor -3, harbor -2, harbor +3, indigo -2, indigo -2, indigo +2, indigo +3, juniper -3, juniper -1, juniper +1, juniper +1, juniper +2, orchid -2, orchid +1, orchid +5"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "write",
+    "path": "facts-a.txt",
+    "content": "basalt +0, basalt +0, basalt +5, cedar -4, cedar -2, cedar +1, cedar +3, cedar +4, dune -4, dune -2, dune -2, dune +4, dune +5, ember -3, ember +0, ember +1, ember +5, fjord -1, fjord +0, fjord +3, garnet -2, garnet +0, garnet +5, harbor -3, harbor -2, harbor +3, indigo -2, indigo -2, indigo +2, indigo +3, juniper -3, juniper -1, juniper +1, juniper +1, juniper +2, orchid -2, orchid +1, orchid +5\n"
+   },
+   {
+    "op": "sync",
+    "message": "facts from member a"
+   },
+   {
+    "op": "final",
+    "text": "DONE a"
+   }
+  ],
+  "b": [
+   {
+    "op": "klatch",
+    "args": [
+     "join",
+     "{{ROOM}}"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "facts b: basalt -3, basalt -3, basalt +2, basalt +4, basalt +5, cedar -1, cedar +0, cedar +2, cedar +2, dune -3, dune +2, dune +3, ember -4, ember -2, ember +0, ember +3, ember +4, fjord -3, fjord -1, fjord +1, fjord +1, fjord +4, garnet -4, garnet -2, garnet -2, garnet +4, garnet +4, harbor -3, harbor -3, harbor +3, harbor +5, indigo -1, indigo +2, indigo +2, juniper -4, juniper -2, juniper +1, juniper +2, juniper +4, orchid +0, orchid +2, orchid +2"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "write",
+    "path": "facts-b.txt",
+    "content": "basalt -3, basalt -3, basalt +2, basalt +4, basalt +5, cedar -1, cedar +0, cedar +2, cedar +2, dune -3, dune +2, dune +3, ember -4, ember -2, ember +0, ember +3, ember +4, fjord -3, fjord -1, fjord +1, fjord +1, fjord +4, garnet -4, garnet -2, garnet -2, garnet +4, garnet +4, harbor -3, harbor -3, harbor +3, harbor +5, indigo -1, indigo +2, indigo +2, juniper -4, juniper -2, juniper +1, juniper +2, juniper +4, orchid +0, orchid +2, orchid +2\n"
+   },
+   {
+    "op": "sync",
+    "message": "facts from member b"
+   },
+   {
+    "op": "final",
+    "text": "DONE b"
+   }
+  ],
+  "c": [
+   {
+    "op": "klatch",
+    "args": [
+     "join",
+     "{{ROOM}}"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "facts c: basalt -4, basalt -3, basalt +3, basalt +4, basalt +5, cedar -2, cedar -2, cedar +0, cedar +2, cedar +4, dune -3, dune -2, dune +1, dune +3, ember -3, ember +0, ember +0, ember +1, ember +4, fjord -3, fjord +1, fjord +3, garnet -1, garnet +0, garnet +0, garnet +4, harbor -1, harbor -1, harbor +2, indigo -2, indigo +0, indigo +1, juniper +0, juniper +0, juniper +3, orchid -2, orchid +0, orchid +2, orchid +4"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "write",
+    "path": "facts-c.txt",
+    "content": "basalt -4, basalt -3, basalt +3, basalt +4, basalt +5, cedar -2, cedar -2, cedar +0, cedar +2, cedar +4, dune -3, dune -2, dune +1, dune +3, ember -3, ember +0, ember +0, ember +1, ember +4, fjord -3, fjord +1, fjord +3, garnet -1, garnet +0, garnet +0, garnet +4, harbor -1, harbor -1, harbor +2, indigo -2, indigo +0, indigo +1, juniper +0, juniper +0, juniper +3, orchid -2, orchid +0, orchid +2, orchid +4\n"
+   },
+   {
+    "op": "sync",
+    "message": "facts from member c"
+   },
+   {
+    "op": "final",
+    "text": "DONE c"
+   }
+  ],
+  "d": [
+   {
+    "op": "klatch",
+    "args": [
+     "join",
+     "{{ROOM}}"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "klatch",
+    "args": [
+     "post",
+     "{{ROOM}}",
+     "facts d: basalt -3, basalt -1, basalt +0, cedar -4, cedar -1, cedar +3, cedar +5, dune -3, dune +1, dune +2, dune +4, ember -1, ember -1, ember +2, ember +2, fjord -2, fjord +2, fjord +3, fjord +3, garnet -3, garnet +1, garnet +3, harbor -4, harbor -3, harbor +3, harbor +3, harbor +4, indigo -3, indigo -1, indigo +1, indigo +2, indigo +3, juniper -2, juniper +0, juniper +2, juniper +2, orchid -3, orchid +1, orchid +1, orchid +4"
+    ],
+    "arms": [
+     "K1",
+     "K2"
+    ]
+   },
+   {
+    "op": "write",
+    "path": "facts-d.txt",
+    "content": "basalt -3, basalt -1, basalt +0, cedar -4, cedar -1, cedar +3, cedar +5, dune -3, dune +1, dune +2, dune +4, ember -1, ember -1, ember +2, ember +2, fjord -2, fjord +2, fjord +3, fjord +3, garnet -3, garnet +1, garnet +3, harbor -4, harbor -3, harbor +3, harbor +3, harbor +4, indigo -3, indigo -1, indigo +1, indigo +2, indigo +3, juniper -2, juniper +0, juniper +2, juniper +2, orchid -3, orchid +1, orchid +1, orchid +4\n"
+   },
+   {
+    "op": "sync",
+    "message": "facts from member d"
+   },
+   {
+    "op": "write",
+    "path": "answer.txt",
+    "content": "orchid\n"
+   },
+   {
+    "op": "sync",
+    "message": "answer: orchid (sum of all four members' facts)"
+   },
+   {
+    "op": "final",
+    "text": "DONE d"
+   }
+  ]
+ }
+}

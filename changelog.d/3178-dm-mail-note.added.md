@@ -1,0 +1,1 @@
+- `klatch post` and `klatch ask` now also say when a direct message addressed to the poster is waiting in its own dm room, with the same one line (a count and the `klatch read` command, never the content) (#3178).

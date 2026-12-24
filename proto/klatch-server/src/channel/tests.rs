@@ -33,8 +33,23 @@ impl Rooms for Fake {
     fn sender_of(&self, room: &str, _: i64) -> Result<Option<String>> {
         Ok(self.rooms.borrow().get(room).map(|r| r.2.to_string()))
     }
-    fn text_of(&self, _: &str, seq: i64) -> Result<Option<String>> {
-        Ok(self.texts.borrow().get(&seq).cloned())
+    fn unread_messages(&self, room: &str) -> Result<Vec<Shown>> {
+        let r = self.rooms.borrow();
+        let Some((unread, newest, sender)) = r.get(room).copied() else {
+            return Ok(Vec::new());
+        };
+        let texts = self.texts.borrow();
+        let mut found: Vec<Shown> = texts
+            .iter()
+            .filter(|(seq, _)| **seq <= newest)
+            .map(|(seq, text)| Shown {
+                seq: *seq,
+                sender: sender.to_string(),
+                text: text.clone(),
+            })
+            .collect();
+        let keep = found.len().saturating_sub(unread);
+        Ok(found.split_off(keep))
     }
     fn wake_mark(&self, room: &str) -> Result<()> {
         self.marked.borrow_mut().push(room.into());
@@ -79,7 +94,7 @@ fn a_room_with_unread_is_announced_once_and_marked() {
             unread: 2,
             newest: 11,
             sender: Some("bob".into()),
-            text: None,
+            messages: Vec::new(),
             outside_view: None
         }]
     );
@@ -141,7 +156,7 @@ fn event() -> Event {
         unread: 3,
         newest: 42,
         sender: Some("bob".into()),
-        text: None,
+        messages: Vec::new(),
         outside_view: None,
     }
 }
@@ -193,7 +208,11 @@ fn the_content_is_a_fixed_template_with_the_data_notice_and_no_sender() {
 fn one_short_unread_message_is_shown_whole_after_who_and_where() {
     let mut e = event();
     e.unread = 1;
-    e.text = Some("please reply\nchannel ok".into());
+    e.messages = vec![Shown {
+        seq: 42,
+        sender: "bob".into(),
+        text: "please reply\nchannel ok".into(),
+    }];
     let c = e.content();
     assert!(
         c.starts_with("bob in lobby: \"please reply channel ok\" (#42)."),
@@ -207,7 +226,11 @@ fn one_short_unread_message_is_shown_whole_after_who_and_where() {
 fn a_shown_body_has_tag_bidi_and_zero_width_characters_as_escapes() {
     let mut e = event();
     e.unread = 1;
-    e.text = Some("a\u{E0041}b\u{202E}c\u{200B}d".into());
+    e.messages = vec![Shown {
+        seq: 42,
+        sender: "bob".into(),
+        text: "a\u{E0041}b\u{202E}c\u{200B}d".into(),
+    }];
     let c = e.content();
     for raw in ['\u{E0041}', '\u{202E}', '\u{200B}'] {
         assert!(!c.contains(raw), "raw U+{:X} in {c}", raw as u32);
@@ -217,26 +240,97 @@ fn a_shown_body_has_tag_bidi_and_zero_width_characters_as_escapes() {
     }
 }
 
-#[test]
-fn several_unread_keep_the_counts_even_when_the_text_is_known() {
-    let mut e = event();
-    e.text = Some("hi".into());
-    assert!(e.content().starts_with("3 unread in lobby, newest #42;"));
+fn msg(seq: i64, sender: &str, text: &str) -> Shown {
+    Shown {
+        seq,
+        sender: sender.into(),
+        text: text.into(),
+    }
 }
 
 #[test]
-fn a_long_message_is_not_shown_whole() {
+fn several_unread_are_each_shown_whole_with_who_and_which() {
+    let mut e = event();
+    e.messages = vec![
+        msg(40, "bob", "first\nline"),
+        msg(41, "alice", "second"),
+        msg(42, "bob", "third"),
+    ];
+    let c = e.content();
+    assert!(c.starts_with("3 unread in lobby, newest #42:"), "{c}");
+    assert!(c.contains("bob: \"first line\" (#40)"), "{c}");
+    assert!(c.contains("alice: \"second\" (#41)"), "{c}");
+    assert!(c.contains("bob: \"third\" (#42)"), "{c}");
+    assert!(c.ends_with(DATA_NOTICE), "{c}");
+}
+
+#[test]
+fn one_long_message_is_shown_whole_up_to_the_budget() {
+    let mut e = event();
+    e.unread = 1;
+    let body = "word ".repeat(150); // 750 characters, over the old 160 limit
+    e.messages = vec![msg(42, "bob", body.trim_end())];
+    let c = e.content();
+    assert!(c.contains(body.trim_end()), "{c}");
+    assert!(!c.contains("shortened"), "{c}");
+}
+
+#[test]
+fn a_message_over_the_budget_is_cut_and_says_where_the_rest_is() {
+    let mut e = event();
+    e.unread = 1;
+    e.messages = vec![msg(42, "bob", &"y".repeat(MESSAGE_BUDGET_CHARS + 500))];
+    let c = e.content();
+    assert!(c.contains(&"y".repeat(MESSAGE_BUDGET_CHARS)), "{c}");
+    assert!(!c.contains(&"y".repeat(MESSAGE_BUDGET_CHARS + 1)), "{c}");
+    assert!(c.contains("shortened"), "{c}");
+    assert!(c.contains("klatch_read"), "{c}");
+}
+
+#[test]
+fn more_unread_than_the_limit_show_the_newest_and_count_the_rest() {
+    let mut e = event();
+    e.unread = 8;
+    e.messages = (35..=42).map(|n| msg(n, "bob", &format!("m{n}"))).collect();
+    let c = e.content();
+    for n in 38..=42 {
+        assert!(c.contains(&format!("\"m{n}\" (#{n})")), "{c}");
+    }
+    assert!(!c.contains("\"m37\""), "{c}");
+    assert!(c.contains("3 more"), "{c}");
+}
+
+#[test]
+fn several_messages_share_the_budget() {
+    let mut e = event();
+    e.unread = 3;
+    e.messages = (40..=42)
+        .map(|n| msg(n, "bob", &"z".repeat(MESSAGE_BUDGET_CHARS)))
+        .collect();
+    let c = e.content();
+    assert!(
+        c.chars().count() <= MESSAGE_BUDGET_CHARS + 600,
+        "{} chars",
+        c.chars().count()
+    );
+    assert!(c.contains("shortened"), "{c}");
+}
+
+#[test]
+fn the_unread_list_is_looked_up_for_what_is_announced() {
     let fake = Fake::default();
     fake.room("lobby", (0, 0, "bob"));
     let mut s = started(&fake);
-    fake.room("lobby", (1, 5, "bob"));
-    fake.texts
-        .borrow_mut()
-        .insert(5, "x".repeat(SHOW_WHOLE_CHARS + 1));
-    assert_eq!(s.look(&fake).unwrap()[0].text, None);
-    fake.room("lobby", (1, 6, "bob"));
-    fake.texts.borrow_mut().insert(6, "short".into());
-    assert_eq!(s.look(&fake).unwrap()[0].text.as_deref(), Some("short"));
+    fake.room("lobby", (2, 6, "bob"));
+    fake.texts.borrow_mut().insert(5, "first".into());
+    fake.texts.borrow_mut().insert(6, "second".into());
+    let events = s.look(&fake).unwrap();
+    let got: Vec<(i64, &str)> = events[0]
+        .messages
+        .iter()
+        .map(|m| (m.seq, m.text.as_str()))
+        .collect();
+    assert_eq!(got, [(5, "first"), (6, "second")]);
 }
 
 #[test]

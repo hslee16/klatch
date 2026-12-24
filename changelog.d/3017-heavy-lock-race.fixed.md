@@ -1,1 +1,0 @@
-- The heavy-run lock no longer lets two runs in at once where `mkdir` can succeed for two processes (uutils coreutils on Ubuntu 26.04): the holder is now the one that creates the pid file exclusively (#3017).

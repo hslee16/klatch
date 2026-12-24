@@ -19,6 +19,7 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
         checkpoint,
         machine_status,
         stop_warn,
+        stop_mail,
         passive_claims,
         pre_edit_warn,
         pre_edit_claims,
@@ -33,6 +34,7 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
             checkpoint,
             machine_status,
             stop_warn,
+            stop_mail,
             passive_claims,
             pre_edit_warn,
             pre_edit_claims,
@@ -191,6 +193,10 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             probe: false,
             json: false,
         } => Call::Who { room, all },
+        MessagingCmd::Status { room, status } => Call::Status {
+            room,
+            status: text_words(&status)?,
+        },
         _ => return Err(unsupported(&command_name())),
     })
 }
@@ -230,8 +236,11 @@ fn work(cmd: WorkCmd) -> Result<Call> {
             room,
             json,
             mine: false,
+            probe: false,
         } => Call::Claims { room, json },
         WorkCmd::Claims { mine: true, .. } => return Err(unsupported("claims --mine")),
+        // the probe reads the process table of this machine; the wire `claims` rows carry no holder state either
+        WorkCmd::Claims { probe: true, .. } => return Err(unsupported("claims --probe")),
         // the wire `board` takes no `all`, so the flag is refused rather than dropped
         WorkCmd::Board { all: true, .. } => return Err(unsupported("board --all")),
         WorkCmd::Board { room, all: false } => Call::Board { room },

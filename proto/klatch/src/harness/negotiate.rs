@@ -255,8 +255,9 @@ impl Harness for Codex {
     }
 }
 
-/// What the Pi and omp native claims rest on: the desk research and live checks of #3076. Both adapters share it.
-pub const PI_OMP_BASIS: &str = "research/notes/3076-pi-omp-harness-surface.md";
+/// What the Pi and omp native claims rest on: the desk research and live checks of #3076, research note section 77 of
+/// RESEARCH-NOTES.md (a numbered section once released, a file under research/notes/ before). Both adapters share it.
+pub const PI_OMP_BASIS: &str = "RESEARCH-NOTES.md";
 
 /// The level both Pi and omp declare (#3099), from the research note of #3076 and the rule that only `native` satisfies a
 /// requirement and an unverified claim is `degraded`. Declared on paper like Codex (#548): nothing here runs `pi` or

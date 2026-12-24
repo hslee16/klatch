@@ -1,1 +1,0 @@
-- `klatch wait ROOM --json` prints the messages that woke it as one JSON object per line (the fields of `read --json` plus `room`), a last `{"more":N}` object when the cap left some out, or `{"timeout":S,"rooms":"..."}` when nothing came; it prints no notes and moves the cursor like the text form (#3097).

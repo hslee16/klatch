@@ -1,1 +1,0 @@
-- CI: a pull request that changes no Rust-relevant file (the same rule as the local gate, `proto/scripts/gate-scope`) skips the lint, shard and extras jobs; `test (ubuntu-latest)` is still the one required check and counts a skipped Rust job as passing only when the scope job said so. Pushes to main and the nightly gate run everything (#3113).

@@ -225,8 +225,31 @@ fn client_may_name(rel: &str, socket: &str) -> bool {
     })
 }
 
+/// A connect that is in every build, the only one: the inbox of the member's own Claude Code session (#3168, owner decision
+/// 2026-12-21). `src/commands/wake_inbox.rs` may name `UnixStream` (no other socket type) to write one user message to the
+/// path in the environment variable `env`, which Claude Code sets for the hooks of a session. It connects to that path on
+/// this machine, never opens a listener and names no path of its own; no network is involved. A new entry needs this
+/// list, a review and the count in `the_session_inbox_connect_is_one_file_...` to change.
+pub struct SessionInbox {
+    pub file: &'static str,
+    pub socket: &'static str,
+    pub env: &'static str,
+}
+
+pub const SESSION_INBOX: &[SessionInbox] = &[SessionInbox {
+    file: "src/commands/wake_inbox.rs",
+    socket: "UnixStream",
+    env: "CLAUDE_CODE_MESSAGING_SOCKET",
+}];
+
+fn inbox_may_name(rel: &str, socket: &str) -> bool {
+    SESSION_INBOX
+        .iter()
+        .any(|c| c.file == rel && c.socket == socket)
+}
+
 pub fn may_connect_unix_socket(rel: &str) -> bool {
-    client_may_name(rel, "UnixStream")
+    client_may_name(rel, "UnixStream") || inbox_may_name(rel, "UnixStream")
 }
 
 pub fn may_connect_tcp(rel: &str) -> bool {
@@ -247,7 +270,7 @@ pub const SOCKETS: [&str; 9] = [
 
 /// Whether the file at `rel` is allowed to name this socket type.
 pub fn socket_allowed(rel: &str, socket: &str) -> bool {
-    may_open_loopback_socket(rel) || client_may_name(rel, socket)
+    may_open_loopback_socket(rel) || client_may_name(rel, socket) || inbox_may_name(rel, socket)
 }
 
 /// The `std::net` items that only a socket user, or a resolver, needs.

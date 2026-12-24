@@ -33,6 +33,7 @@ pub(super) fn run(client: &mut Client, call: &Call, now: i64, out: &mut dyn Writ
                         reason: c.reason,
                         expires: c.expires,
                         scope: c.scope.unwrap_or_default(),
+                        since: c.since,
                     };
                     writeln!(
                         out,
@@ -132,6 +133,7 @@ mod tests {
             "{out:?}"
         );
         assert!(out.contains("\"seconds_left\":"), "{out:?}");
+        assert!(out.contains("\"held_seconds\":"), "{out:?}");
         assert_eq!(out.lines().count(), 1, "{out:?}");
     }
 
@@ -147,6 +149,10 @@ mod tests {
         let (one, _) = call(&mut bob, claims(Some("r"))).unwrap();
         assert!(one.starts_with("src/a.rs\talice\t"), "{one:?}");
         assert!(one.contains("s left\t"), "{one:?}");
+        assert!(
+            one.contains("\theld: "),
+            "the row says how long it has been held: {one:?}"
+        );
         let (every, _) = call(&mut alice, claims(None)).unwrap();
         assert!(every.contains("[r]\nsrc/a.rs\t"), "{every:?}");
         assert!(every.contains("[s]\nsrc/b"), "{every:?}");

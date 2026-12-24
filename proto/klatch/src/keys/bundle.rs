@@ -183,95 +183,25 @@ impl Bundle {
 
     /// Read a bundle. A file other users can read is refused, and so is anything not exactly the format.
     pub fn read(path: &Path) -> Result<Self, Error> {
-        // opened once, never through a symbolic link and without blocking; judged on the descriptor, not the path, so
-        // what is checked is what is read (#2252)
-        let mut file = open_secret_file(path).map_err(|e| {
-            if is_symlink_refusal(&e) {
-                bad(format!(
-                    "{} is a symbolic link; a key bundle must be the file itself",
-                    shown_path(path)
-                ))
-            } else {
-                at(path, &e)
-            }
-        })?;
-        match fault_of(&file).map_err(|e| at(path, &e))? {
-            Some(Fault::NotRegular) => {
-                return Err(bad(format!("{} is not a regular file", shown_path(path))));
-            }
-            Some(Fault::NotOurs) => {
-                return Err(bad(format!(
-                    "{} is not owned by the user running klatch",
-                    shown_path(path)
-                )));
-            }
-            Some(Fault::Loose(mode)) => {
-                return Err(bad(format!(
-                    "{} is readable by other users (mode {mode:o}); a key bundle must be chmod 600",
-                    shown_path(path)
-                )));
-            }
-            None => {}
-        }
+        let mut file = open_checked(path)?;
         let len = file.metadata().map(|m| m.len()).map_err(|e| at(path, &e))?;
         let raw = read_secret_sized(&mut file, BUNDLE_MAX, len).map_err(|e| match e.kind() {
             std::io::ErrorKind::InvalidData => bad("the key bundle is too large to be one"),
             _ => at(path, &e),
         })?;
         let text = std::str::from_utf8(&raw).map_err(|_| bad("the key bundle is not text"))?;
+        Self::parse(text)
+    }
+
+    /// The bundle in `text`: the format line, then the member, token, store key and label lines.
+    fn parse(text: &str) -> Result<Self, Error> {
         let mut lines = text.lines();
-        // format 1 carries the store key; format 2 (#2853) is keyless and refuses a `store` line, so a keyless
-        // bundle cannot be turned into a keyed one by adding a line
-        let keyless = match lines.next() {
-            Some("klatch-bundle 1") => false,
-            Some("klatch-bundle 2") => true,
-            _ => {
-                return Err(bad(
-                    "not a klatch key bundle of a version this klatch knows",
-                ));
-            }
-        };
-        let (mut member, mut token, mut store) = (None, None, None);
-        let mut labels: Vec<(String, Key)> = Vec::new();
+        let keyless = keyless_format(lines.next())?;
+        let mut fields = Fields::default();
         for line in lines {
-            let parts: Vec<&str> = line.split(' ').collect();
-            match parts.as_slice() {
-                ["member", m] if member.is_none() && klatch_valid_member(m) => {
-                    member = Some((*m).to_string())
-                }
-                ["token", t] if token.is_none() => {
-                    token = Some(
-                        Token::parse(t).ok_or_else(|| bad("the bundle's token is malformed"))?,
-                    )
-                }
-                ["store", k] if store.is_none() && !keyless => {
-                    store =
-                        Some(unhex(k).ok_or_else(|| bad("the bundle's store key is malformed"))?)
-                }
-                ["label", ..] if keyless => {
-                    return Err(bad(
-                        "a keyless bundle holds no label key: issue the credential again with `klatch worker issue --keyless`",
-                    ));
-                }
-                ["label", l, k] if !labels.iter().any(|(n, _)| n == l) => {
-                    labels.push((
-                        (*l).to_string(),
-                        unhex(k).ok_or_else(|| bad("a label key in the bundle is malformed"))?,
-                    ));
-                }
-                _ => return Err(bad("the key bundle has a line this klatch does not accept")),
-            }
+            fields.take(line, keyless)?;
         }
-        Ok(Self {
-            member: member.ok_or_else(|| bad("the bundle names no member"))?,
-            token: token.ok_or_else(|| bad("the bundle has no token"))?,
-            store_key: match (store, keyless) {
-                (Some(k), false) => Some(k),
-                (None, true) => None,
-                _ => return Err(bad("the bundle has no store key")),
-            },
-            label_keys: labels,
-        })
+        fields.finish(keyless)
     }
 
     /// The bundle as a key source: it answers for the store key and the label keys of the store named
@@ -285,12 +215,139 @@ impl Bundle {
     }
 }
 
+/// Open the bundle file once, never through a symbolic link and without blocking; judged on the descriptor, not the
+/// path, so what is checked is what is read (#2252). A file that is not ours, not a regular file or readable by other
+/// users is refused.
+fn open_checked(path: &Path) -> Result<std::fs::File, Error> {
+    let file = open_secret_file(path).map_err(|e| {
+        if is_symlink_refusal(&e) {
+            bad(format!(
+                "{} is a symbolic link; a key bundle must be the file itself",
+                shown_path(path)
+            ))
+        } else {
+            at(path, &e)
+        }
+    })?;
+    match fault_of(&file).map_err(|e| at(path, &e))? {
+        Some(Fault::NotRegular) => {
+            return Err(bad(format!("{} is not a regular file", shown_path(path))));
+        }
+        Some(Fault::NotOurs) => {
+            return Err(bad(format!(
+                "{} is not owned by the user running klatch",
+                shown_path(path)
+            )));
+        }
+        Some(Fault::Loose(mode)) => {
+            return Err(bad(format!(
+                "{} is readable by other users (mode {mode:o}); a key bundle must be chmod 600",
+                shown_path(path)
+            )));
+        }
+        None => {}
+    }
+    Ok(file)
+}
+
 /// A member name is 1 to 40 characters of letters, digits, dot, dash and underscore.
 fn klatch_valid_member(m: &str) -> bool {
     !m.is_empty()
         && m.len() <= 40
         && m.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// Whether the format line says keyless: format 1 carries the store key; format 2 (#2853) is keyless and refuses a
+/// `store` line, so a keyless bundle cannot be turned into a keyed one by adding a line.
+fn keyless_format(first: Option<&str>) -> Result<bool, Error> {
+    match first {
+        Some("klatch-bundle 1") => Ok(false),
+        Some("klatch-bundle 2") => Ok(true),
+        _ => Err(bad(
+            "not a klatch key bundle of a version this klatch knows",
+        )),
+    }
+}
+
+/// The refusal of a line the format does not allow there.
+fn refused() -> Error {
+    bad("the key bundle has a line this klatch does not accept")
+}
+
+/// The lines of a bundle read so far.
+#[derive(Default)]
+struct Fields {
+    member: Option<String>,
+    token: Option<Token>,
+    store: Option<Key>,
+    labels: Vec<(String, Key)>,
+}
+
+impl Fields {
+    /// Take one line after the format line, or refuse it.
+    fn take(&mut self, line: &str, keyless: bool) -> Result<(), Error> {
+        let parts: Vec<&str> = line.split(' ').collect();
+        match parts.as_slice() {
+            ["label", ..] if keyless => Err(bad(
+                "a keyless bundle holds no label key: issue the credential again with `klatch worker issue --keyless`",
+            )),
+            ["member", m] => self.set_member(m),
+            ["token", t] => self.set_token(t),
+            ["store", k] => self.set_store(k, keyless),
+            ["label", l, k] => self.add_label(l, k),
+            _ => Err(refused()),
+        }
+    }
+
+    fn set_member(&mut self, m: &str) -> Result<(), Error> {
+        if self.member.is_some() || !klatch_valid_member(m) {
+            return Err(refused());
+        }
+        self.member = Some(m.to_string());
+        Ok(())
+    }
+
+    fn set_token(&mut self, t: &str) -> Result<(), Error> {
+        if self.token.is_some() {
+            return Err(refused());
+        }
+        self.token = Some(Token::parse(t).ok_or_else(|| bad("the bundle's token is malformed"))?);
+        Ok(())
+    }
+
+    fn set_store(&mut self, k: &str, keyless: bool) -> Result<(), Error> {
+        if self.store.is_some() || keyless {
+            return Err(refused());
+        }
+        self.store = Some(unhex(k).ok_or_else(|| bad("the bundle's store key is malformed"))?);
+        Ok(())
+    }
+
+    fn add_label(&mut self, l: &str, k: &str) -> Result<(), Error> {
+        if self.labels.iter().any(|(n, _)| n == l) {
+            return Err(refused());
+        }
+        let key = unhex(k).ok_or_else(|| bad("a label key in the bundle is malformed"))?;
+        self.labels.push((l.to_string(), key));
+        Ok(())
+    }
+
+    /// The bundle, once every line is read: a member and a token, and a store key exactly when the bundle is keyed.
+    fn finish(self, keyless: bool) -> Result<Bundle, Error> {
+        Ok(Bundle {
+            member: self
+                .member
+                .ok_or_else(|| bad("the bundle names no member"))?,
+            token: self.token.ok_or_else(|| bad("the bundle has no token"))?,
+            store_key: match (self.store, keyless) {
+                (Some(k), false) => Some(k),
+                (None, true) => None,
+                _ => return Err(bad("the bundle has no store key")),
+            },
+            label_keys: self.labels,
+        })
+    }
 }
 
 /// A read-only key source backed by a worker's bundle.

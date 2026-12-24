@@ -144,6 +144,18 @@ pub(crate) enum WorkCmd {
     /// List the open durable tasks in a room with their full latest checkpoint (working, checkpoint, handoff)
     #[command(display_order = 43)]
     Tasks { room: String },
+    /// Your own numbers: asks that name you and wait for a reply, asks you opened, claims you hold (counts only, no message text)
+    #[command(display_order = 45)]
+    Stats {
+        /// The room; without one, every room you have joined
+        room: Option<String>,
+        /// Show your own numbers (the only form for now)
+        #[arg(long)]
+        me: bool,
+        /// One JSON object instead of text
+        #[arg(long)]
+        json: bool,
+    },
     /// List active claims in a room
     #[command(display_order = 44)]
     Claims {
@@ -155,5 +167,8 @@ pub(crate) enum WorkCmd {
         /// Only the claims you hold
         #[arg(long)]
         mine: bool,
+        /// Also check whether a holder's process is gone, as `who --probe` does, and say "holder session ended"
+        #[arg(long)]
+        probe: bool,
     },
 }

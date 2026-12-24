@@ -167,6 +167,7 @@ mod tests {
                     name: name.map(Into::into),
                     proc_start: start.into(),
                     pid_domain: "darwin".into(),
+                    program: None,
                 },
             );
             self

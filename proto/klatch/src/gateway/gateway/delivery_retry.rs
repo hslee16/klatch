@@ -25,6 +25,38 @@ const TICK_SECS: i64 = 10;
 /// How many recent messages one run looks at.
 const CANDIDATE_LIMIT: usize = 200;
 
+impl RetryCtx<'_> {
+    /// An attempt row for `recipient` at this message, stamped now.
+    fn row(
+        &self,
+        recipient: &str,
+        (attempt, path): (i64, Path),
+        outcome: String,
+        told: bool,
+    ) -> AttemptRow {
+        AttemptRow {
+            room: self.room.to_string(),
+            seq: self.m.seq,
+            recipient: recipient.to_string(),
+            attempt,
+            ts: self.now,
+            path: path.word().to_string(),
+            outcome,
+            told,
+        }
+    }
+}
+
+/// What every recipient of one message shares during a retry: the message, the room's words, the time and the cursors.
+struct RetryCtx<'a> {
+    room: &'a str,
+    m: &'a Message,
+    words: &'a [Message],
+    now: i64,
+    cursors: Vec<crate::domain::MemberCursor>,
+    waits: Vec<(String, i64)>,
+}
+
 /// How the driver wakes a recipient that has a watcher: the one thing it does outside the store. A test passes a fake
 /// that records the calls.
 pub trait WakePort {
@@ -53,7 +85,8 @@ fn path_of(harness: Option<&str>) -> Path {
 /// the CLI pull paths wake nothing, so a row that has only those has no path.
 pub(super) fn path_of_row(row: &WakeRow) -> Path {
     let by = |p: WakePath| match p {
-        WakePath::WakeWatcher => Some(Path::Watcher),
+        // the inbox watcher keeps the same wake cursor as the retired asyncRewake one (#3168)
+        WakePath::WakeWatcher | WakePath::InboxWake => Some(Path::Watcher),
         WakePath::Channel => Some(Path::Channel),
         _ => None,
     };
@@ -114,7 +147,7 @@ impl<S: Store> Gateway<S> {
                         self.store.words(&room, &SETTLING_PREFIXES)?,
                     )),
                 };
-                steps += self.retry_message((&room, &held.0, &held.1), &m, port, &mut woken)?;
+                steps += self.retry_message((&room, &held.0, &held.1), &m, (port, &mut woken))?;
             }
         }
         // finished trackings are kept a week past their last row (well past the expiry), then dropped
@@ -135,26 +168,29 @@ impl<S: Store> Gateway<S> {
         Ok(now)
     }
 
-    fn retry_message(
-        &self,
-        (room, members, words): (&str, &[MemberInfo], &[Message]),
-        m: &Message,
-        port: &dyn WakePort,
-        woken: &mut HashSet<String>,
-    ) -> Result<usize> {
-        let now = self.now();
-        let dm_room = self.dm_pair(room)?.is_some();
-        // only an ask or a question has an asker: a reply word about any other line is about nobody's ask (#3039)
-        let author = match reply_target(&m.body) {
-            Some(n) => self
-                .store
-                .tail(room, n - 1, 1)?
-                .into_iter()
-                .find(|a| a.seq == n && (is_ask(&a.body) || parse_question(&a.body).is_some()))
-                .map(|a| a.sender),
-            None => None,
+    /// The author of the ask or question that `m` is a reply word about. Only an ask or a question has an asker: a
+    /// reply word about any other line is about nobody's ask (#3039).
+    fn reply_author(&self, room: &str, m: &Message) -> Result<Option<String>> {
+        let Some(n) = reply_target(&m.body) else {
+            return Ok(None);
         };
-        // the recipients first: what is read about a member is read only for one the message is for
+        Ok(self
+            .store
+            .tail(room, n - 1, 1)?
+            .into_iter()
+            .find(|a| a.seq == n && (is_ask(&a.body) || parse_question(&a.body).is_some()))
+            .map(|a| a.sender))
+    }
+
+    /// The members `m` is tracked for, with the kind of tracking. What is read about a member is read only for one the
+    /// message is for.
+    fn tracked_recipients(
+        &self,
+        (room, members): (&str, &[MemberInfo]),
+        m: &Message,
+        author: Option<&str>,
+    ) -> Result<Vec<(MemberInfo, TrackKind)>> {
+        let dm_room = self.dm_pair(room)?.is_some();
         let mut recipients = Vec::new();
         for member in members {
             if member.joined > 0 && member.joined > m.ts {
@@ -164,7 +200,7 @@ impl<S: Store> Gateway<S> {
                 message: m,
                 recipient: &member.name,
                 dm_room,
-                ask_author: author.as_deref(),
+                ask_author: author,
             }) else {
                 continue;
             };
@@ -178,6 +214,18 @@ impl<S: Store> Gateway<S> {
             }
             recipients.push((member.clone(), kind));
         }
+        Ok(recipients)
+    }
+
+    fn retry_message(
+        &self,
+        (room, members, words): (&str, &[MemberInfo], &[Message]),
+        m: &Message,
+        sinks: (&dyn WakePort, &mut HashSet<String>),
+    ) -> Result<usize> {
+        let (port, woken) = sinks;
+        let author = self.reply_author(room, m)?;
+        let recipients = self.tracked_recipients((room, members), m, author.as_deref())?;
         if recipients.is_empty() {
             return Ok(0);
         }
@@ -185,131 +233,148 @@ impl<S: Store> Gateway<S> {
             recipients.into_iter().unzip();
         self.with_harness_shown(&mut recipients)?;
         self.with_declared_harness(&mut recipients)?;
-        let cursors = self.store.member_cursors(room)?;
-        let waits = self.store.wait_cursors(room)?;
+        let ctx = RetryCtx {
+            room,
+            m,
+            words,
+            now: self.now(),
+            cursors: self.store.member_cursors(room)?,
+            waits: self.store.wait_cursors(room)?,
+        };
         let mut steps = 0;
         for (member, kind) in recipients.iter().zip(kinds) {
-            let cursor = cursors.iter().find(|c| c.name == member.name);
-            let muted = cursor.is_some_and(|c| c.muted);
-            let mentioned = crate::domain::mentions(&m.body, &member.name);
-            // a muted room is for mentions only
-            if muted && !mentioned {
-                continue;
-            }
-            let rows = self.store.attempts_of(room, m.seq, &member.name)?;
-            let state = fold(
-                m.seq,
-                mentioned,
-                &Cursors {
-                    read: cursor.map_or(0, |c| c.read),
-                    hook: cursor.map_or(0, |c| c.hook),
-                    wait: waits
-                        .iter()
-                        .find(|(n, _)| *n == member.name)
-                        .map_or(0, |(_, w)| *w),
-                    muted,
-                },
-            );
-            let input = Input {
-                posted: m.ts,
-                state,
-                answered: settled(m, &member.name, words),
-                path: path_of(
-                    member
-                        .harness_shown
-                        .as_deref()
-                        .or(member.declared_harness.as_deref()),
-                ),
-                rungs_done: rows.iter().filter(|r| r.attempt < CLOSING_ATTEMPT).count() as i64,
-                closed: rows.iter().any(|r| r.attempt == CLOSING_ATTEMPT),
-                parked_until: member
-                    .parked
-                    .as_ref()
-                    .filter(|p| p.holds(now))
-                    .map(|p| p.back_by),
-                gone: member.status.as_deref() == Some("done"),
-            };
-            let row = |attempt: i64, path: Path, outcome: String, told: bool| AttemptRow {
-                room: room.to_string(),
-                seq: m.seq,
-                recipient: member.name.clone(),
-                attempt,
-                ts: now,
-                path: path.word().to_string(),
-                outcome,
-                told,
-            };
-            let step = next_step(&input, now);
-            // the pair already has its most open trackings: this message is delivered the ordinary way and closed here,
-            // so the decision is the same on every later run
-            if rows.is_empty()
-                && matches!(
-                    step,
-                    Step::Rung { .. } | Step::Skip { .. } | Step::Resolve { .. }
-                )
-                && pair_full(self.store.open_tracked_from(&m.sender, &member.name)?)
-            {
-                let r = row(
-                    CLOSING_ATTEMPT,
-                    Path::None,
-                    format!("closed:{}", Closed::Capped.word()),
-                    true,
-                );
-                steps += usize::from(self.store.record_attempt(&r)?);
-                continue;
-            }
-            match step {
-                Step::Wait { .. } | Step::Close(crate::domain::delivery::Closed::Already) => {}
-                Step::Close(why) => {
-                    let r = row(
-                        CLOSING_ATTEMPT,
-                        Path::None,
-                        format!("closed:{}", why.word()),
-                        true,
-                    );
-                    steps += usize::from(self.store.record_attempt(&r)?);
-                }
-                Step::Skip { n, reason } => {
-                    let r = row(n, input.path, format!("skipped:{reason}"), true);
-                    steps += usize::from(self.store.record_attempt(&r)?);
-                }
-                Step::Resolve { outcome, cause } => {
-                    let o = resolved_outcome(outcome, cause, kind);
-                    steps += usize::from(self.store.record_attempt(&row(
-                        CLOSING_ATTEMPT,
-                        input.path,
-                        o,
-                        false,
-                    ))?);
-                }
-                Step::Rung { n, path, .. } => {
-                    let wakes = matches!(path, Path::Watcher | Path::Channel);
-                    if wakes && !woken.contains(&member.name) {
-                        // at most one wake of a recipient in the spacing, across every sender; messages that fall due in
-                        // the same run share the wake
-                        let recent = self.store.last_wake_attempt(&member.name, (room, m.seq))?;
-                        if recent.is_some_and(|t| now - t < WAKE_SPACING_SECS) {
-                            continue;
-                        }
-                    }
-                    // the row is written first: a second run finds it and does nothing
-                    if self.store.record_attempt(&row(
-                        n,
-                        path,
-                        "tried".into(),
-                        !matches!(path, Path::Hook),
-                    ))? {
-                        steps += 1;
-                        if wakes {
-                            woken.insert(member.name.clone());
-                            // a failed wake leaves the row (the rung was tried); the next rung is the retry
-                            let _ = port.rewake(room, &member.name, m.seq);
-                        }
-                    }
-                }
-            }
+            steps += self.retry_member(&ctx, (member, kind), (port, &mut *woken))?;
         }
         Ok(steps)
+    }
+
+    /// What the pure ladder is asked about one recipient: the folded state of its cursors, whether the message was
+    /// answered, the wake path, and what the earlier attempts left.
+    fn input_of(
+        ctx: &RetryCtx,
+        member: &MemberInfo,
+        rows: &[AttemptRow],
+        mentioned: bool,
+    ) -> Input {
+        let cursor = ctx.cursors.iter().find(|c| c.name == member.name);
+        let wait = ctx
+            .waits
+            .iter()
+            .find(|(n, _)| *n == member.name)
+            .map_or(0, |(_, w)| *w);
+        let state = fold(
+            ctx.m.seq,
+            mentioned,
+            &Cursors {
+                read: cursor.map_or(0, |c| c.read),
+                hook: cursor.map_or(0, |c| c.hook),
+                wait,
+                muted: cursor.is_some_and(|c| c.muted),
+            },
+        );
+        let shown = member.harness_shown.as_deref();
+        Input {
+            posted: ctx.m.ts,
+            state,
+            answered: settled(ctx.m, &member.name, ctx.words),
+            path: path_of(shown.or(member.declared_harness.as_deref())),
+            rungs_done: rows.iter().filter(|r| r.attempt < CLOSING_ATTEMPT).count() as i64,
+            closed: rows.iter().any(|r| r.attempt == CLOSING_ATTEMPT),
+            parked_until: member
+                .parked
+                .as_ref()
+                .filter(|p| p.holds(ctx.now))
+                .map(|p| p.back_by),
+            gone: member.status.as_deref() == Some("done"),
+        }
+    }
+
+    /// One recipient of `ctx.m`: fold its state, ask what is due, and do it. The number of rows written.
+    fn retry_member(
+        &self,
+        ctx: &RetryCtx,
+        (member, kind): (&MemberInfo, TrackKind),
+        sinks: (&dyn WakePort, &mut HashSet<String>),
+    ) -> Result<usize> {
+        let (room, m) = (ctx.room, ctx.m);
+        let muted = ctx
+            .cursors
+            .iter()
+            .find(|c| c.name == member.name)
+            .is_some_and(|c| c.muted);
+        let mentioned = crate::domain::mentions(&m.body, &member.name);
+        // a muted room is for mentions only
+        if muted && !mentioned {
+            return Ok(0);
+        }
+        let rows = self.store.attempts_of(room, m.seq, &member.name)?;
+        let input = Self::input_of(ctx, member, &rows, mentioned);
+        let step = next_step(&input, ctx.now);
+        // the pair already has its most open trackings: this message is delivered the ordinary way and closed here,
+        // so the decision is the same on every later run
+        let ordinary = matches!(
+            step,
+            Step::Rung { .. } | Step::Skip { .. } | Step::Resolve { .. }
+        );
+        if rows.is_empty()
+            && ordinary
+            && pair_full(self.store.open_tracked_from(&m.sender, &member.name)?)
+        {
+            let capped = format!("closed:{}", Closed::Capped.word());
+            let r = ctx.row(&member.name, (CLOSING_ATTEMPT, Path::None), capped, true);
+            return Ok(usize::from(self.store.record_attempt(&r)?));
+        }
+        self.apply_step(ctx, (member, kind), (&input, step), sinks)
+    }
+
+    /// Do what the ladder says is due for one recipient. The number of rows written.
+    fn apply_step(
+        &self,
+        ctx: &RetryCtx,
+        (member, kind): (&MemberInfo, TrackKind),
+        (input, step): (&Input, Step),
+        (port, woken): (&dyn WakePort, &mut HashSet<String>),
+    ) -> Result<usize> {
+        let (room, m, now) = (ctx.room, ctx.m, ctx.now);
+        let name = member.name.as_str();
+        let record = |attempt: (i64, Path), outcome: String, told: bool| -> Result<usize> {
+            let r = ctx.row(name, attempt, outcome, told);
+            Ok(usize::from(self.store.record_attempt(&r)?))
+        };
+        match step {
+            Step::Wait { .. } | Step::Close(Closed::Already) => Ok(0),
+            Step::Close(why) => record(
+                (CLOSING_ATTEMPT, Path::None),
+                format!("closed:{}", why.word()),
+                true,
+            ),
+            Step::Skip { n, reason } => record((n, input.path), format!("skipped:{reason}"), true),
+            Step::Resolve { outcome, cause } => {
+                let o = resolved_outcome(outcome, cause, kind);
+                record((CLOSING_ATTEMPT, input.path), o, false)
+            }
+            Step::Rung { n, path, .. } => {
+                let wakes = matches!(path, Path::Watcher | Path::Channel);
+                if wakes && !woken.contains(name) {
+                    // at most one wake of a recipient in the spacing, across every sender; messages that fall due in
+                    // the same run share the wake
+                    let recent = self.store.last_wake_attempt(name, (room, m.seq))?;
+                    if recent.is_some_and(|t| now - t < WAKE_SPACING_SECS) {
+                        return Ok(0);
+                    }
+                }
+                // the row is written first: a second run finds it and does nothing
+                if record((n, path), "tried".into(), !matches!(path, Path::Hook))? == 0 {
+                    return Ok(0);
+                }
+                if wakes {
+                    woken.insert(name.to_string());
+                    // a failed wake leaves the row (the rung was tried); the next rung is the retry
+                    let _ = port.rewake(room, name, m.seq);
+                }
+                Ok(1)
+            }
+        }
     }
 
     /// The lines the caller gets at its hook in a room, once each: the end-of-ladder line for a message it sent, and the

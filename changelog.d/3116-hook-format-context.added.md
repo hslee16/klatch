@@ -1,1 +1,0 @@
-- `klatch hook --format context`: print the digest as one JSON object with only a `context` key (nothing when there is no mail), the shape a harness such as Hermes reads from a `pre_llm_call` hook; without it Hermes ignored the digest, marked it shown and never showed it to the model (#3116).

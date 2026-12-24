@@ -4,6 +4,8 @@
 //! store it reads, #1701) and never prints a key.
 
 mod channel;
+#[cfg(test)]
+mod channel_flag_tests;
 mod channel_start;
 mod credentials;
 mod generation;
@@ -121,7 +123,8 @@ fn run_with(
         session::check_registry(&mut r);
         // `claude` is asked about its MCP entry only when it answered the version probe (a stuck one is left alone)
         if claude_answers {
-            channel::check_channel(&mut r, channel::find_claude().as_deref());
+            let dnt = std::env::var("DO_NOT_TRACK").ok();
+            channel::check_channel(&mut r, channel::find_claude().as_deref(), dnt.as_deref());
         }
     }
     Ok(r.print(out)? == 0)

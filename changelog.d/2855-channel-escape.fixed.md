@@ -1,1 +1,0 @@
-- The channel push shows its one short unread message body through `body_flat`, so Unicode tag characters, bidi overrides and zero-width characters appear as `\u{..}` escapes instead of reaching the model raw; the 160-character limit is unchanged, and the header and doc comments of `channel.rs` no longer say a push never carries message text (#2855).

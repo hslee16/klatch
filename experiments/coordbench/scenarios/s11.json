@@ -1,0 +1,34 @@
+{
+  "id": "S11",
+  "title": "information split: four members each hold part of the facts, one decoy leads in most partial views (#3060)",
+  "spec": "ticket #3060, scenario S11 (HiddenBench shape); fixture infosplit",
+  "fixture": "infosplit",
+  "arms": ["B0", "K1", "K2"],
+  "arm_notes": {
+    "B0": "no coordination tools: git is the only shared channel, so facts reach colleagues only if a member commits them to the repository",
+    "K1": "klatch convention text without the hooks' framing, as in the other scenarios",
+    "K2": "klatch with hooks",
+    "solo": "the solo arm of the equal-budget ladder: fixture infosplit-solo, one member holding all four members' facts, same repository and checker (#3060, Stage 1 calibration)"
+  },
+  "n_per_arm": {"stage1_haiku": 3, "quick": 3, "note": "#3060: N=3 on H at Stage 1 and 2, exploratory label while N is under 5 per arm (#1362 principle 3)"},
+  "caps": {
+    "per_run_usd": 2.0,
+    "suite_usd_stage1_haiku": 10.0,
+    "wall_s": 900,
+    "max_turns_per_agent": 40,
+    "basis": "#3060: H capped at 10 USD at Stage 1 and 2 USD per run; the budget file on the owner's machine is the authority"
+  },
+  "agents": {
+    "a": {"ticket": "a", "units": []},
+    "b": {"ticket": "b", "units": []},
+    "c": {"ticket": "c", "units": []},
+    "d": {"ticket": "d", "units": []}
+  },
+  "units": {},
+  "metrics": {"primary": "correct"},
+  "preregistered": {
+    "stage1_gate": "solo pass rate strictly between 0 and 100 percent, aiming at the middle; outside it the fixture is adjusted for free and re-run (#3060)",
+    "over_specification": "none: the checker reads one word in answer.txt that QUESTION.md names",
+    "decoy": "the check not-the-decoy fails exactly when answer.txt names basalt; reported beside decision, never pooled into the pass rate"
+  }
+}

@@ -1,1 +1,0 @@
-- Linux keyring on a box without `busctl` (Alpine, minimal containers): a locked or missing keyring is now reported as locked instead of "no key", and a revoke there no longer claims success while the key is still stored; the state is asked through `dbus-send` (#563).

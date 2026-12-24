@@ -45,41 +45,14 @@ pub fn key_home(db: &Path) -> KeyHome {
     let name = crate::keys::store_key_name(home);
     // A worker is handed the path of its key bundle and reads no keystore: its keys are the ones the launcher chose.
     if let Some(path) = std::env::var_os("KLATCH_IDENTITY_FILE") {
-        let source: Box<dyn KeySource> = match crate::keys::Bundle::read(Path::new(&path)) {
-            Ok(bundle) => Box::new(bundle.into_source(&name)),
-            Err(e) => Box::new(BrokenKeys(e.to_string(), "key bundle")),
-        };
-        return KeyHome {
-            source,
-            name,
-            warning: None,
-        };
+        return identity_home(Path::new(&path), name);
     }
     if let Some(dir) = std::env::var_os("KLATCH_KEY_DIR") {
-        return KeyHome {
-            source: Box::new(crate::keys::FileKeys::new(Path::new(&dir))),
-            name,
-            warning: None,
-        };
+        return plain_home(Box::new(crate::keys::FileKeys::new(Path::new(&dir))), name);
     }
     let dir = match state_dir() {
         Ok(dir) => dir,
-        Err(why) => {
-            // the Linux keyring needs no directory, so it still answers; anything that would write a key file refuses
-            #[cfg(target_os = "linux")]
-            if let Some(s) = crate::keys::SecretService::detect(&name) {
-                return KeyHome {
-                    source: Box::new(s),
-                    name,
-                    warning: None,
-                };
-            }
-            return KeyHome {
-                source: Box::new(BrokenKeys(why.to_string(), "key file")),
-                name,
-                warning: None,
-            };
-        }
+        Err(why) => return no_state_dir_home(why.to_string(), name),
     };
     let (source, warning) = crate::keys::default_source(&dir, &name);
     KeyHome {
@@ -87,6 +60,33 @@ pub fn key_home(db: &Path) -> KeyHome {
         name,
         warning,
     }
+}
+
+fn plain_home(source: Box<dyn KeySource>, name: String) -> KeyHome {
+    KeyHome {
+        source,
+        name,
+        warning: None,
+    }
+}
+
+/// The keys of a worker that is handed the path of its key bundle (and reads no keystore): the ones the launcher chose.
+fn identity_home(path: &Path, name: String) -> KeyHome {
+    let source: Box<dyn KeySource> = match crate::keys::Bundle::read(path) {
+        Ok(bundle) => Box::new(bundle.into_source(&name)),
+        Err(e) => Box::new(BrokenKeys(e.to_string(), "key bundle")),
+    };
+    plain_home(source, name)
+}
+
+/// There is no place for a key file. The Linux keyring needs no directory, so it still answers; anything that would
+/// write a key file refuses.
+fn no_state_dir_home(why: String, name: String) -> KeyHome {
+    #[cfg(target_os = "linux")]
+    if let Some(s) = crate::keys::SecretService::detect(&name) {
+        return plain_home(Box::new(s), name);
+    }
+    plain_home(Box::new(BrokenKeys(why, "key file")), name)
 }
 
 /// What stands in for the key source when it cannot be used (the key bundle is unreadable, there is no place for a
@@ -165,6 +165,11 @@ fn migrating() -> bool {
     std::env::var_os(MIGRATE_ENV).is_some_and(|v| v == "1")
 }
 
+/// Whether the file at `db` is a plaintext database that nobody has agreed to convert.
+fn needs_consent(db: &Path) -> bool {
+    !migrating() && has_data(db) && is_plaintext(db)
+}
+
 /// A plaintext database at the store path is never adopted silently: anyone who can write the file (a synced folder,
 /// a restored backup, another account) could plant forged rooms, policy or audit rows that klatch would then encrypt
 /// under the real key and trust (#2245). Converting an old prototype store is a deliberate act: set
@@ -172,7 +177,7 @@ fn migrating() -> bool {
 /// was here, so a plaintext file now is a replacement, and the message says so. An old store from before encryption
 /// has no key yet, so the two shapes differ only in the wording; both need the consent.
 fn refuse_unconsented_plaintext(db: &Path, kh: &KeyHome) -> Result<()> {
-    if migrating() || !has_data(db) || !is_plaintext(db) {
+    if !needs_consent(db) {
         return Ok(());
     }
     let replaced = kh.source.get(&kh.name).ok().flatten().is_some();
@@ -417,19 +422,7 @@ fn open_store_unchecked(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
     };
     // `ensure_encrypted` locks the directory itself, and there is nothing to convert in a store made just now
     if guard.is_none() {
-        if has_data(db) && is_plaintext(db) {
-            // before the backup: a conversion that cannot finish must not leave a plaintext copy per attempt (#2363)
-            crate::store::encrypt::check_old_name(db)?;
-        }
-        // The consent is judged again under the directory lock, with the backup made there, so a plaintext file that
-        // appears after the check above is refused, not adopted (#2856).
-        let backup = || {
-            backup_before_migration(db)
-                .map_err(|e| crate::domain::Error::Backend(crate::domain::shown(e.to_string())))
-        };
-        let consent: Option<&dyn Fn() -> crate::domain::Result<()>> =
-            migrating().then_some(&backup);
-        crate::store::encrypt::ensure_encrypted_consenting(db, &key, consent)?;
+        convert_if_plaintext(db, &key)?;
     }
     // A key rotation holds the directory lock from its first step to its last (#629), so the key is read again and the
     // store opened under that lock: a key read before it was taken may be the old one, and an open that overlapped a
@@ -452,20 +445,41 @@ fn open_store_unchecked(db: &Path, kh: &KeyHome) -> Result<SqliteStore> {
         }
         None => open_beside_rotation(db, kh, key)?,
     };
-    if created && std::io::stderr().is_terminal() {
+    tell_on_terminal(kh, created);
+    Ok(store)
+}
+
+/// Convert an old plaintext store, when the person agreed to it.
+fn convert_if_plaintext(db: &Path, key: &Key) -> Result<()> {
+    if has_data(db) && is_plaintext(db) {
+        // before the backup: a conversion that cannot finish must not leave a plaintext copy per attempt (#2363)
+        crate::store::encrypt::check_old_name(db)?;
+    }
+    // The consent is judged again under the directory lock, with the backup made there, so a plaintext file that
+    // appears after the check above is refused, not adopted (#2856).
+    let backup = || {
+        backup_before_migration(db)
+            .map_err(|e| crate::domain::Error::Backend(crate::domain::shown(e.to_string())))
+    };
+    let consent: Option<&dyn Fn() -> crate::domain::Result<()>> = migrating().then_some(&backup);
+    crate::store::encrypt::ensure_encrypted_consenting(db, key, consent)?;
+    Ok(())
+}
+
+/// What a person at a terminal is told when a key was made, and any warning about where it is kept.
+fn tell_on_terminal(kh: &KeyHome, created: bool) {
+    if !std::io::stderr().is_terminal() {
+        return;
+    }
+    if created {
         eprintln!(
             "klatch: made an encryption key for this store in the {}; `klatch admin recovery` shows the code that restores it",
             kh.source.describe()
         );
     }
-    if let Some(w) = kh
-        .warning
-        .as_ref()
-        .filter(|_| std::io::stderr().is_terminal())
-    {
+    if let Some(w) = kh.warning.as_ref() {
         eprintln!("klatch: {w}");
     }
-    Ok(store)
 }
 
 /// Open under the shared directory lock: a rotation (exclusive) is kept out, but openers do not queue behind each

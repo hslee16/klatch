@@ -18,13 +18,24 @@ klatch init --uninstall --scope both
 ```
 
 It shows a diff and asks before writing each file (`--yes` skips the question). It removes only the hook entries klatch
-wrote (the session, prompt, tool, session end, `--enforce` and `--wake` hooks) and leaves every other hook and every
+wrote (the session, prompt, tool, session end, `--enforce`, `--wake-inbox` and the retired `--wake` hooks) and leaves every other hook and every
 other setting as it was; an event that held only klatch's entries disappears, and a hook that merely mentions klatch is
 not touched. A settings file that holds nothing else once klatch's hooks are out (exactly `{}`, which is what `init`
 leaves when it created the file) is deleted, so no empty file stays behind; a file with any other setting is kept.
 Running it again says there is nothing to remove, and `klatch init` puts the hooks back.
 
 Sessions that are already open keep the hooks they started with until they end.
+
+### The Pi and omp extension
+
+```
+klatch init --harness pi  --uninstall --scope user          # ~/.pi/agent/extensions/klatch.ts
+klatch init --harness omp --uninstall --scope user          # ~/.omp/agent/extensions/klatch.ts
+klatch init --harness omp --uninstall --extension-dir DIR   # DIR/klatch.ts, where you put it
+```
+
+It asks, then removes only `klatch.ts` and only when klatch wrote it (the file starts with klatch's own first line); any
+other file in that directory, and a `klatch.ts` someone else wrote, is left alone. The directory is left in place.
 
 ## Stop klatch-server, its daemon and its socket
 

@@ -1,1 +1,0 @@
-- DESIGN.md items 600, 602, 603 and 604 have their titles back instead of `---`, and the design fragment check now rejects a DESIGN.md item whose title has no words (#2953).

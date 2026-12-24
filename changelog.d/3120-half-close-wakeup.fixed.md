@@ -1,0 +1,1 @@
+- The TLS listener no longer answers a request that the client half-closed with a 408 after the whole five second deadline when a blocked read misses the wake-up (seen on macOS): the handler reads in 250 ms slices, so the end of input is seen at once and the answer is the 400 (#3120).

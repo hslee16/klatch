@@ -1,1 +1,0 @@
-- CI: the repository checks (cheap checks, shellcheck, actionlint, licence notices, dependency policy) run in their own job `repo-checks`, beside `test-clients`, which keeps the client suites and recipes, so the two no longer add up to one 300 second job (#3106). `test (ubuntu-latest)` is still the one required check.

@@ -1,6 +1,6 @@
 """The klatch extension for Pi and omp, part 1 (#3077): identity and the convention text. No model, no real klatch.
 
-Two kinds of test. Unit tests load clients/harness/pi-omp/klatch.ts under Node with a fake harness object and a fake
+Two kinds of test. Unit tests load proto/klatch/assets/pi-omp/klatch.ts under Node with a fake harness object and a fake
 `klatch` script that logs its arguments. Live tests run a real `pi` or `omp` (skipped when not installed) against the
 scripted fake model server of #3075 and check what its first request carries."""
 import json
@@ -17,7 +17,7 @@ import test_fake_model_server_harness as H
 from test_run_fake import NEEDS_BIN, KLATCH_BIN
 
 ROOT = os.path.dirname(os.path.dirname(BENCH))
-EXT = os.path.join(ROOT, "clients", "harness", "pi-omp", "klatch.ts")
+EXT = os.path.join(ROOT, "proto", "klatch", "assets", "pi-omp", "klatch.ts")
 CONVENTION = "[klatch convention v2] You share the room with others. UNIQUE-CONVENTION-MARK"
 
 FAKE_KLATCH = """#!/bin/sh
@@ -25,7 +25,14 @@ echo "$*" >> "$FAKE_KLATCH_LOG"
 case "$1" in
   convention) echo "%s" ;;
   claims) printf 'src/a.rs\tw1\t600s left\t\nsrc/b.rs\tw2\t600s left\t\n' ;;
-  hook) cat >/dev/null
+  hook) in=$(cat)
+        echo "$in" >> "$FAKE_KLATCH_LOG.stdin"
+        case "$in" in *PreToolUse*)
+          [ -n "$FAKE_HOOK_SLOW" ] && sleep 10
+          [ -n "$FAKE_HOOK_FAIL" ] && exit 1
+          case "$in" in *"$FAKE_BLOCK_PATH"*) [ -n "$FAKE_BLOCK_PATH" ] && { echo "klatch: $FAKE_BLOCK_PATH is claimed by w2 (editing the parser); ask w2 or pick another file" >&2; exit 2; } ;; esac
+          exit 0 ;;
+        esac
         if [ -n "$FAKE_MAIL" ] && [ -f "$FAKE_MAIL" ]; then cat "$FAKE_MAIL"; rm -f "$FAKE_MAIL"; fi ;;
 esac
 exit 0
@@ -38,9 +45,11 @@ const pi = { on: (n, h) => { handlers[n] = h; } };
 mod.default(pi);
 const sent = [];
 pi.sendMessage = (m, o) => sent.push([m, o]);
-const out = { registered: Object.keys(handlers), sent };
+const out = { registered: Object.keys(handlers), sent, pid: process.pid };
 const scenario = JSON.parse(process.argv[2]);
-if (handlers.session_start && scenario.start) await handlers.session_start(scenario.start);
+const ctx = scenario.sessionId ? { sessionManager: { getSessionId: () => scenario.sessionId } }
+  : scenario.brokenSessionId ? { sessionManager: { getSessionId: () => { throw new Error("no session"); } } } : undefined;
+if (handlers.session_start && scenario.start) await handlers.session_start(scenario.start, ctx);
 if (scenario.prompt === "omp" && handlers.before_agent_start) {
   const e = { systemPrompt: ["base"] };
   const r1 = await handlers.before_agent_start(e);
@@ -54,6 +63,11 @@ if (scenario.prompt === "pi" && handlers.before_agent_start) {
   await handlers.before_agent_start(e);
   await handlers.before_agent_start(e);
   out.pi = e.systemPromptOptions.sections;
+}
+if (scenario.tool && handlers.tool_call) {
+  const t0 = Date.now();
+  try { out.tool = (await handlers.tool_call(scenario.tool, { cwd: "/work" })) ?? null; } catch (e) { out.toolThrew = true; }
+  out.toolMs = Date.now() - t0;
 }
 if (scenario.compact && handlers.session_compact) await handlers.session_compact({});
 if (scenario.shutdown && handlers.session_shutdown) await handlers.session_shutdown(scenario.shutdown);
@@ -134,6 +148,97 @@ class Unit(UnitBase):
                                  KLATCH_BIN=os.path.join(self.tmp.name, "nowhere"))
         self.assertIsNone(out["omp"]["first"])
         self.assertEqual(len([l for l in err.splitlines() if l.startswith("klatch:")]), 1)
+
+
+class Bind(UnitBase):
+    """#3185: once per session the extension tells klatch its native session id and its own process id, so that the lease
+    rules can see the session end. Both are handed over as facts; klatch checks the pid is a process above the call."""
+
+    def test_the_session_id_and_the_harness_pid_are_handed_to_klatch_after_the_join(self):
+        out, calls, _ = self.drive({"start": {"reason": "startup"}, "sessionId": "0b1f3c2e-aaaa-4bbb-8ccc-123456789abc"},
+                                   KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        want = "session bind --session-id 0b1f3c2e-aaaa-4bbb-8ccc-123456789abc --harness-pid %d" % out["pid"]
+        self.assertIn(want, calls)
+        self.assertLess(calls.index("join team"), calls.index(want))
+
+    def test_no_session_id_means_no_bind(self):
+        _, calls, _ = self.drive({"start": {"reason": "startup"}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        self.assertEqual([c for c in calls if c.startswith("session bind")], [])
+
+    def test_a_session_id_that_cannot_be_read_does_not_stop_the_join_or_the_convention(self):
+        _, calls, _ = self.drive({"start": {"reason": "startup"}, "brokenSessionId": True},
+                                 KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        self.assertEqual([c for c in calls if c.startswith("session bind")], [])
+        self.assertTrue(any(c.startswith("convention") for c in calls))
+
+    def test_a_session_id_that_is_not_a_plain_id_is_never_passed_on(self):
+        for bad in ("has space", "semi;colon", "x" * 200):
+            _, calls, _ = self.drive({"start": {"reason": "startup"}, "sessionId": bad},
+                                     KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+            self.assertEqual([c for c in calls if c.startswith("session bind")], [], bad)
+
+
+class Enforce(UnitBase):
+    """Opt-in claim enforcement (#3194): a `tool_call` handler that exists only when KLATCH_ENFORCE=1."""
+
+    def drive(self, scenario, **env):
+        env.setdefault("KLATCH_BIN", self.bin)
+        return super().drive(scenario, **env)
+
+    def edit(self, path="src/b.rs", tool="edit"):
+        return {"tool": {"toolName": tool, "toolCallId": "c1", "input": {"path": path}}}
+
+    def stdin_lines(self):
+        return lines(self.log + ".stdin")
+
+    def test_without_the_variable_no_tool_call_handler_exists(self):
+        for env in ({}, {"KLATCH_ENFORCE": "0"}, {"KLATCH_ENFORCE": "yes"}):
+            out, calls, _ = self.drive(self.edit(), KLATCH_NAME="w1", FAKE_BLOCK_PATH="src/b.rs", **env)
+            self.assertNotIn("tool_call", out["registered"], env)
+            self.assertNotIn("tool", out)
+
+    def test_an_edit_of_a_path_another_member_holds_is_blocked_with_the_holders_name(self):
+        out, calls, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs")
+        self.assertIs(out["tool"]["block"], True)
+        self.assertIn("w2", out["tool"]["reason"])
+        sent = [json.loads(l) for l in self.stdin_lines() if "PreToolUse" in l]
+        self.assertEqual(len(sent), 1, "asked klatch once")
+        self.assertEqual(sent[0]["tool_name"], "Edit")
+        self.assertEqual(sent[0]["tool_input"]["file_path"], "src/b.rs")
+        self.assertEqual(sent[0]["cwd"], "/work")
+        self.assertIn("hook --no-join --event PreToolUse", "\n".join(calls))
+
+    def test_a_write_is_asked_as_a_write(self):
+        out, _, _ = self.drive(self.edit(tool="write"), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs")
+        self.assertIs(out["tool"]["block"], True)
+        sent = [json.loads(l) for l in self.stdin_lines() if "PreToolUse" in l]
+        self.assertEqual(sent[0]["tool_name"], "Write")
+
+    def test_a_path_nobody_holds_goes_through(self):
+        out, _, _ = self.drive(self.edit("src/free.rs"), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs")
+        self.assertIsNone(out["tool"])
+
+    def test_other_tools_are_never_sent_to_klatch(self):
+        for tool in ("read", "bash", "grep"):
+            out, _, _ = self.drive(self.edit(tool=tool), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs")
+            self.assertIsNone(out["tool"], tool)
+        self.assertEqual([l for l in self.stdin_lines() if "PreToolUse" in l], [])
+
+    def test_klatch_failing_or_missing_never_blocks(self):
+        out, _, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs", FAKE_HOOK_FAIL="1")
+        self.assertIsNone(out["tool"])
+        out, _, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="1", KLATCH_BIN="/nonexistent/klatch")
+        self.assertIsNone(out["tool"])
+
+    def test_a_slow_klatch_is_cut_off_and_never_blocks(self):
+        out, _, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs", FAKE_HOOK_SLOW="1")
+        self.assertIsNone(out["tool"])
+        self.assertLess(out["toolMs"], 6000, "the handler must return well inside omp's 30 second budget")
+
+    def test_an_event_without_a_path_does_not_throw(self):
+        out, _, _ = self.drive({"tool": {"toolName": "edit", "input": None}}, KLATCH_NAME="w1", KLATCH_ENFORCE="1")
+        self.assertNotIn("toolThrew", out)
+        self.assertIsNone(out["tool"])
 
 
 class Mail(UnitBase):
@@ -260,6 +365,34 @@ class RealKlatch(UnitBase):
         digest = subprocess.run([KLATCH_BIN, "hook", "--no-join"], env=dict(env, KLATCH_NAME="w1"), capture_output=True,
                                 text=True, input='{"hook_event_name":"UserPromptSubmit"}', timeout=60)
         self.assertIn("unread-mail-marker", digest.stdout)
+
+    def test_enforcement_blocks_an_edit_of_a_path_another_member_holds_and_only_that(self):
+        env = self.klatch_env()
+
+        def klatch(*args, name):
+            return subprocess.run([KLATCH_BIN, *args], env=dict(env, KLATCH_NAME=name), capture_output=True, text=True,
+                                  stdin=subprocess.DEVNULL, timeout=60)
+
+        klatch("join", "team", name="w1")
+        klatch("join", "team", name="w2")
+        klatch("claim", "team", "src/b.rs", "--reason", "editing the parser", name="w2")
+        self.assertIn("src/b.rs", klatch("claims", "team", name="w1").stdout)
+
+        def edit(path, name="w1"):
+            tool = {"toolName": "edit", "toolCallId": "c1", "input": {"path": path}}
+            r = subprocess.run(["node", "--input-type=module", "-e", NODE_DRIVER, EXT, json.dumps({"tool": tool})],
+                               env=dict(env, KLATCH_NAME=name, KLATCH_BIN=KLATCH_BIN, KLATCH_ROOM="team", KLATCH_ENFORCE="1",
+                                        FAKE_KLATCH_LOG=self.log), capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                               timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return json.loads(r.stdout.strip().splitlines()[-1])["tool"]
+
+        blocked = edit("/work/src/b.rs")
+        self.assertIsNotNone(blocked, "the real klatch did not block a path w2 holds")
+        self.assertIs(blocked["block"], True)
+        self.assertIn("w2", blocked["reason"])
+        self.assertIsNone(edit("/work/src/free.rs"))
+        self.assertIsNone(edit("/work/src/b.rs", name="w2"), "a member may edit what it holds itself")
 
     def test_a_quit_frees_the_members_claims_and_marks_it_done(self):
         home = os.path.join(self.tmp.name, "klatch-home")

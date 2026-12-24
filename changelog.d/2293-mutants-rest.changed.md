@@ -1,1 +1,0 @@
-- Mutation testing re-run (#2293): 57 more gateway-policy mutants measured with the config applied, none missed; results in proto/MUTANTS-RESULTS.md.

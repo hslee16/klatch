@@ -1,8 +1,8 @@
 # klatch extension for Pi and omp
 
-`klatch.ts` is one file that both Pi (`@earendil-works/pi-coding-agent`, tested on 1.10.0) and omp (`@oh-my-pi/pi-coding-agent`,
-tested on 19.7.0) load as an extension (#3077, epic #3074; design: the design item for #3076 and
-`research/notes/3076-pi-omp-harness-surface.md`). It is a thin shell around the `klatch` binary: it holds no credential, reads
+`klatch.ts` (now `proto/klatch/assets/pi-omp/klatch.ts`, inside the klatch crate so the binary can embed it and `klatch init --harness pi|omp` can install it, #3081) is one file that both Pi (`@earendil-works/pi-coding-agent`, tested on 1.10.0) and omp (`@oh-my-pi/pi-coding-agent`,
+tested on 19.7.0) load as an extension (#3077, epic #3074; design: the design item 732 and
+research note section 77). It is a thin shell around the `klatch` binary: it holds no credential, reads
 no session file and wraps every klatch call so that a failure never stops the harness.
 
 Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a fourth:
@@ -29,6 +29,12 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a
 Environment: `KLATCH_NAME` (required), `KLATCH_BIN` (default `klatch`), `KLATCH_ROOM` (default `lobby`), `KLATCH_TASK`
 (optional). Load it with `-e /path/to/klatch.ts` (an explicit path; the install flow of #3081 asks about user scope). Never put
 it in a project's `.omp/extensions` or `.pi/extensions`: omp loads those with no trust prompt.
+
+**Install (#3081).** `klatch init --harness pi` or `--harness omp` writes the extension, which the klatch binary carries, to the
+user scope (`--scope user`: `~/.pi/agent/extensions/klatch.ts` or `~/.omp/agent/extensions/klatch.ts`) or to a directory you
+load with `-e` (`--extension-dir DIR`). With neither flag it asks; with `--yes` it needs one of them. It never installs into a
+project, shows what it writes and asks first, leaves a `klatch.ts` it did not write alone, and `--uninstall` removes only its own
+copy (`UNINSTALL.md`). Claim enforcement is in the extension and off by default (#3194): with `KLATCH_ENFORCE=1` in the harness's environment, an `edit` or `write` of a path another member holds is blocked, with the holder named; klatch down or slow never blocks. Without the variable the extension registers no `tool_call` handler at all (in omp a handler costs speculative subagent launch). Not yet run in a live session.
 
 When klatch cannot be run, the extension prints one `klatch:` line to standard error and goes on without it.
 

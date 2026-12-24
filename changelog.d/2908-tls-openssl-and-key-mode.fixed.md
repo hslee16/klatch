@@ -1,1 +1,0 @@
-- The `klatch-server` TLS 1.1 listener test fails when no openssl is found (set `KLATCH_ALLOW_NO_OPENSSL=1` to skip it on purpose) instead of passing silently (#2908); the Linux portability workflow now fails when a key file is not mode 600 (#2909).

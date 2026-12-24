@@ -1,1 +1,0 @@
-- `integrator-shadow.py` counts a pull request as a revert only when it has the integrator's title and its head branch `revert-N` in this repository, not on the title alone (#2910). The GitHub watcher's log line now ends with `from another repository` for a fork head (restart the receiver to get it).

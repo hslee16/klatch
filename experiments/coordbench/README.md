@@ -17,6 +17,10 @@ work (#1366 to #1380), and the arm prompts are PROPOSED by #1365 and stay unused
   `results/preregistration.json` (section hash, name, date, metric version, fixture and checker hashes) and refuses while a number is
   still `TO DECIDE`. `run.py --driver claude` refuses a paid run without a record that still matches (`--preregistration FILE`
   names another path); fake runs need none. `preregister.py check` says whether the record still matches.
+- `preregister.py sign --plan DOC --fixture NAME [--fixture NAME] --name NAME --out FILE`: a plan-scoped sign-off (#3060). The record
+  keeps the hash of one plan document (`PREREG-3060.md`) and of the named fixtures only; `run.py --preregistration FILE` accepts it for
+  those fixtures and refuses every other one, and a change to the document or a fixture needs a new sign-off. It does not need SPEC
+  section 15 to be signed. The owner signs; an agent never does.
 - `m0_cost.py`: prints the M0 cost table (per arm and scenario, central and band, from the real per-run costs on record and the SPEC 8.1
   estimates (SPEC section 15 is the M0 scope and SPEC 8.1 is superseded for M0, #2215); #1380; S6 is 60 runs, 3 arms x 2 variants x N = 10, owner decision 2026-12-05). Arithmetic only, no spend.
   `--model sonnet|opus [--budget USD]` prices the table for another model as the Haiku 4.5 figures times the price ratio from
@@ -780,4 +784,4 @@ suite id only, and each says so in its records and ledger header:
 - `--unregistered-baseline`, suite id `m0-exploratory`: an exploratory M0 baseline run before the official release. It reads as
   "exploratory, no significance claim": use it to find where klatch is weak and to write improvement tickets, never to claim a win.
   The registered M0 (suite id `m0`) still needs `preregister.py sign`, and its runs are not pooled with the exploratory ones.
-  Four of its runs were reclassified by hand on 2026-12-16; see the research note for #2309 before quoting its figures.
+  Four of its runs were reclassified by hand on 2026-12-16; see the research note section 74 before quoting its figures.

@@ -83,6 +83,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             member,
             label,
         } => grant(t, (&room, &member), &label)?,
+        MessagingCmd::LeaseGrace { room, secs } => lease_grace::run(t, &room, &secs)?,
         MessagingCmd::Receipt { room, seq } => print!(
             "{}",
             klatch::domain::render_receipts(&t.receipt(&room, seq)?, ctx.now)
@@ -220,6 +221,7 @@ pub(super) fn dm(ctx: &Ctx, member: &str, body: &[String], label: Option<&str>) 
         "sent to {member} in room {room} (queued; `klatch read {room}` shows the thread). To wait for the reply: `klatch wait {room}`"
     );
     super::never_read::note(t, &room);
+    super::never_read::other_dm_mail_note(t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(member));
     super::gone::dm_note(ctx, member, &room, posted.seq);
     Ok(())
@@ -249,6 +251,28 @@ fn mention_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64), body: &s
             eprintln!("{note}");
         }
     }
+}
+
+/// The line `post` prints on standard output. When the text names `@name`s that no member of the room bears, the line says
+/// so itself (#3188): the separate note on standard error is easy to miss, and "posted" alone reads as delivered.
+fn confirmation(t: &dyn Transport, room: &str, me: &str, body: &str) -> String {
+    const PLAIN: &str = "posted (queued; not proof of read)";
+    if !body.contains('@') {
+        return PLAIN.to_string();
+    }
+    let Ok(members) = t.who(room) else {
+        return PLAIN.to_string();
+    };
+    let absent = klatch::domain::absent_names(body, me, &members);
+    if absent.is_empty() {
+        return PLAIN.to_string();
+    }
+    let names: Vec<String> = absent.iter().map(|n| format!("@{n}")).collect();
+    let verb = if names.len() == 1 { "is" } else { "are" };
+    format!(
+        "posted (queued; not proof of read; not addressed: {} {verb} not in this room)",
+        names.join(", ")
+    )
 }
 
 /// What `post` sends and who it is: the caller and the client clock are for the note about an ask nobody can see.
@@ -291,11 +315,12 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
         None => t.post_labeled(room, &body, label)?,
     };
     let posted_seq = posted.seq;
-    println!("posted (queued; not proof of read)");
+    println!("{}", confirmation(t, room, me, &body));
     if let Some(hint) = klatch::domain::untracked_hint(&body) {
         eprintln!("{hint}");
     }
     super::never_read::note(t, room);
+    super::never_read::mail_note(t, room);
     mention_notes(t, room, (me, now), &body);
     super::gone::mention_notes(t, room, (me, now), &body, posted_seq);
     // an ask word posted for an ask that is not open, and the asker closing its own review ask (which leaves it open),
@@ -351,6 +376,7 @@ pub(super) fn ask(
         posted.seq
     );
     super::never_read::note(ctx.t, room);
+    super::never_read::mail_note(ctx.t, room);
     mention_notes(ctx.t, room, (ctx.me, ctx.now), &body);
     ask_notes(ctx.t, room, (ctx.me, ctx.now));
     Ok(())
@@ -394,6 +420,7 @@ pub(super) fn ask_to(ctx: &Ctx, to: &str, text: &[String]) -> Result<()> {
         "asked #{} of {to} in room {room} (private, queued; `klatch wait {room}` for the answer)",
         posted.seq
     );
+    super::never_read::other_dm_mail_note(ctx.t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(to));
     super::gone::dm_note(ctx, to, &room, posted.seq);
     Ok(())
@@ -559,4 +586,5 @@ pub(super) fn invite(ctx: &Ctx, (member, room): (&str, &str), via: &str) -> Resu
 #[cfg(test)]
 mod hint_tests;
 mod history;
+mod lease_grace;
 pub(in crate::commands) use history::history_of;

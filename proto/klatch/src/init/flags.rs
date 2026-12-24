@@ -4,12 +4,12 @@ use super::*;
 
 /// The consents either of two flag sets carries.
 pub(super) fn either(a: Flags, b: Flags) -> Flags {
-    (a.0 || b.0, a.1 || b.1, a.2 || b.2, a.3 || b.3)
+    (a.0 || b.0, a.1 || b.1, a.2 || b.2, a.3 || b.3, a.4 || b.4)
 }
 
 /// Whether any consent is on.
 pub(super) fn any_on(f: Flags) -> bool {
-    f.0 || f.1 || f.2 || f.3
+    f.0 || f.1 || f.2 || f.3 || f.4
 }
 
 /// The flag that is the machine checkpoint consent (#1408): a hook command carries it, or records nothing.
@@ -21,10 +21,13 @@ pub(super) const PASSIVE_FLAG: &str = " --passive-claims";
 pub(super) const MACHINE_STATUS_FLAG: &str = " --machine-status";
 /// The flag that is the stop warning consent (#1344): a hook command carries it, or prints no warning.
 pub(super) const STOP_WARN_FLAG: &str = " --stop-warn";
+/// The flag that is the stop mail consent (#3059, #3157): the Stop hook carrying it blocks a headless worker's stop while
+/// mail addressed to it is unread, or does nothing.
+pub(super) const STOP_MAIL_FLAG: &str = " --stop-mail";
 
-/// The consents a hook command carries, as `(passive claims, checkpoint, machine status, stop warning)`. Read word by word, so the
+/// The consents a hook command carries, as `(passive claims, checkpoint, machine status, stop warning, stop mail)`. Read word by word, so the
 /// order they are written in does not matter.
-pub(super) type Flags = (bool, bool, bool, bool);
+pub(super) type Flags = (bool, bool, bool, bool, bool);
 
 pub(super) fn flags_of(cmd: &str) -> Flags {
     let has = |flag: &str| cmd.split(' ').any(|w| w == flag.trim_start());
@@ -33,6 +36,7 @@ pub(super) fn flags_of(cmd: &str) -> Flags {
         has(CHECKPOINT_FLAG),
         has(MACHINE_STATUS_FLAG),
         has(STOP_WARN_FLAG),
+        has(STOP_MAIL_FLAG),
     )
 }
 
@@ -45,6 +49,7 @@ pub(super) fn bare(cmd: &str) -> String {
                 CHECKPOINT_FLAG,
                 MACHINE_STATUS_FLAG,
                 STOP_WARN_FLAG,
+                STOP_MAIL_FLAG,
             ]
             .iter()
             .any(|f| *w == f.trim_start())
@@ -55,7 +60,10 @@ pub(super) fn bare(cmd: &str) -> String {
 
 /// `cmd` carrying exactly the flags given, in one fixed order (passive claims, checkpoint, machine status, stop warning), so a command always
 /// reads the same for the same consents.
-pub(super) fn with_flags(cmd: &str, (passive, checkpoint, status, stop_warn): Flags) -> String {
+pub(super) fn with_flags(
+    cmd: &str,
+    (passive, checkpoint, status, stop_warn, stop_mail): Flags,
+) -> String {
     let mut out = bare(cmd);
     if passive {
         out.push_str(PASSIVE_FLAG);
@@ -69,6 +77,9 @@ pub(super) fn with_flags(cmd: &str, (passive, checkpoint, status, stop_warn): Fl
     if stop_warn {
         out.push_str(STOP_WARN_FLAG);
     }
+    if stop_mail {
+        out.push_str(STOP_MAIL_FLAG);
+    }
     out
 }
 
@@ -80,7 +91,7 @@ pub(super) fn carried_flags(list: &[Value]) -> Flags {
         .filter(|h| is_ours(h))
         .filter_map(|h| h.get("command").and_then(Value::as_str))
         .map(flags_of)
-        .fold((false, false, false, false), either)
+        .fold((false, false, false, false, false), either)
 }
 
 /// The Stop entry that carries the consents: klatch's own Stop hook, never the wake watcher.
@@ -135,7 +146,7 @@ pub(super) fn sync_subagent_stop(settings: &mut Value, bin: &str) -> Result<(), 
     }
     let cmd = with_flags(
         &hook_command(bin, "SubagentStop", None, true)?,
-        (false, false, false, true),
+        (false, false, false, true, false),
     );
     let entry = json!({"type": "command", "command": cmd, "timeout": HOOK_TIMEOUT_SECS});
     let hooks = hooks_of(settings)?;
@@ -154,7 +165,7 @@ pub(super) fn sync_subagent_stop(settings: &mut Value, bin: &str) -> Result<(), 
 /// The consents the PostToolUse hook carries, none when it has no entry.
 pub(super) fn post_tool_use_flags(settings: &mut Value) -> Result<Flags, String> {
     if event_absent(settings, "PostToolUse") {
-        return Ok((false, false, false, false));
+        return Ok((false, false, false, false, false));
     }
     Ok(carried_flags(event_list(
         hooks_of(settings)?,
@@ -194,12 +205,13 @@ pub(super) fn flag_event(
         let Some(cmd) = hook.get("command").and_then(Value::as_str) else {
             continue;
         };
-        let (passive, checkpoint, status, warn) = flags_of(cmd);
+        let (passive, checkpoint, status, warn, mail) = flags_of(cmd);
         let flags = match flag {
-            PASSIVE_FLAG => (on, checkpoint, status, warn),
-            CHECKPOINT_FLAG => (passive, on, status, warn),
-            MACHINE_STATUS_FLAG => (passive, checkpoint, on, warn),
-            _ => (passive, checkpoint, status, on),
+            PASSIVE_FLAG => (on, checkpoint, status, warn, mail),
+            CHECKPOINT_FLAG => (passive, on, status, warn, mail),
+            MACHINE_STATUS_FLAG => (passive, checkpoint, on, warn, mail),
+            STOP_WARN_FLAG => (passive, checkpoint, status, on, mail),
+            _ => (passive, checkpoint, status, warn, on),
         };
         hook["command"] = json!(with_flags(cmd, flags));
     }
@@ -234,6 +246,13 @@ pub fn set_machine_status(settings: &mut Value, bin: &str, how: Switch) -> Resul
 /// they are.
 pub fn set_stop_warn(settings: &mut Value, bin: &str, how: Switch) -> Result<(), String> {
     set_flag(settings, bin, STOP_WARN_FLAG, how)
+}
+
+/// The stop mail (#3059, #3157): the `--stop-mail` flag on klatch's PostToolUse and SessionEnd commands and on its Stop
+/// hook, so a headless worker that is about to stop is handed any unread mail addressed to it and continues. The flag
+/// is the consent: a hook command without it blocks nothing. `Switch::Keep` leaves things as they are.
+pub fn set_stop_mail(settings: &mut Value, bin: &str, how: Switch) -> Result<(), String> {
+    set_flag(settings, bin, STOP_MAIL_FLAG, how)
 }
 
 pub(super) fn set_flag(

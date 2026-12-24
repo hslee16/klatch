@@ -34,7 +34,7 @@ pub(super) fn run_wait(ctx: &Ctx, cmd: WaitCmd) -> Result<()> {
                 },
             )?
         }
-        WaitCmd::Wake { timeout } => wake(t, (ctx.me, timeout))?,
+        WaitCmd::Wake { timeout, inbox } => super::wake_inbox::run(t, (ctx.me, timeout), inbox)?,
     }
     Ok(())
 }
@@ -445,7 +445,7 @@ pub(super) struct WakeLock {
 }
 
 impl WakeLock {
-    fn is_mine(&self) -> bool {
+    pub(super) fn is_mine(&self) -> bool {
         std::fs::read_to_string(&self.path).is_ok_and(|t| t == self.token)
     }
 }
@@ -466,10 +466,9 @@ pub(super) fn wake_lock(me: &str) -> Result<WakeLock> {
     Ok(lock)
 }
 
-/// Watch the member's rooms for unread messages. The first one ends it with exit 2 and a pointer that carries no
-/// message text (the model reads standard error as the reason it woke, and message text is data); it names the senders
-/// and the kind of mail, which are validated member names and fixed words; at
-/// the timeout it ends quietly with exit 0. It reads nothing: the hook shows the messages as it always does.
+/// Watch the member's rooms for unread messages. The first one ends it with exit 2 and a pointer that carries no message
+/// text (the model reads standard error as the reason it woke, and message text is data); it names the senders and the kind
+/// of mail (validated member names and fixed words); at the timeout it ends quietly with exit 0. It reads nothing.
 pub(super) fn wake(t: &dyn Transport, (me, timeout): (&str, u64)) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(timeout.min(MAX_WAKE_SECONDS));
     // Only the newest watcher of a member stays: each turn starts one, and they must not pile up.
@@ -498,7 +497,7 @@ pub(super) fn wake(t: &dyn Transport, (me, timeout): (&str, u64)) -> Result<()> 
 }
 
 /// The pointer a wake prints for a room with unread messages; marking it moves the wake cursor past what it points at.
-fn wake_pointer(
+pub(super) fn wake_pointer(
     t: &dyn Transport,
     me: &str,
     (room, unread, newest): (&str, usize, i64),

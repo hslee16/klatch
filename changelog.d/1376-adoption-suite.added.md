@@ -1,1 +1,0 @@
-- The unprompted adoption suite has a registration, metrics over recorded transcripts and a replay of the second need-info dm nudge (`experiments/adoption`, #1376). No agent has been run.

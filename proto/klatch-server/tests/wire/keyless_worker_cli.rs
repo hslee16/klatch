@@ -291,6 +291,43 @@ fn a_keyless_worker_joins_and_reads_the_board_and_claims_until_it_is_revoked() {
 }
 
 #[test]
+fn a_keyless_worker_sets_its_status_as_the_convention_teaches_until_it_is_revoked() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+    let mut peer = w.peer("peer");
+    peer.join("r").unwrap();
+    let mut status_of = |name: &str| {
+        let members = peer.who("r").unwrap();
+        members.into_iter().find(|m| m.name == name).unwrap().status
+    };
+
+    // the command as the convention text spells it (#3040)
+    assert!(
+        klatch::domain::convention_in("klatch", "r").contains("klatch --discover status r done")
+    );
+    for text in ["available", "done"] {
+        let out = w.worker(&bundle, true, &["--discover", "status", "r", text]);
+        assert!(out.status.success(), "{}", said(&out));
+        assert_eq!(said(&out), "status set\n");
+        assert_eq!(status_of("w-1").as_deref(), Some(text));
+    }
+    assert_eq!(status_of("peer"), None, "only the caller's own status");
+
+    w.gateway()
+        .admin_revoke_credential(&launcher(), "w-1")
+        .unwrap();
+    let out = w.worker(&bundle, true, &["status", "r", "available"]);
+    assert!(!out.status.success(), "{}", said(&out));
+    assert_eq!(status_of("w-1").as_deref(), Some("done"));
+    let made: Vec<_> = files_under(&w.worker_home())
+        .into_iter()
+        .filter(|p| p != &bundle)
+        .collect();
+    assert!(made.is_empty(), "the worker made {made:?}");
+}
+
+#[test]
 fn a_revoked_credential_stops_a_keyless_worker_at_once_and_posts_nothing() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let w = World::new();

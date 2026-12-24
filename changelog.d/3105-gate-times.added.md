@@ -1,1 +1,0 @@
-- `GATE_TIMES=<file> proto/scripts/gate` appends one line per step (number, name, ok or skipped or FAILED, seconds, short commit, load average), and CONTRIBUTING.md documents the REST calls that give the median and 90th percentile CI time and the seconds per job (#3105).

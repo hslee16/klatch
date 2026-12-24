@@ -32,6 +32,8 @@ mod lobby;
 mod member_kind;
 #[path = "../read_json.rs"]
 mod read_json;
+#[path = "../room_lease_grace_cli.rs"]
+mod room_lease_grace_cli;
 #[path = "../scope_mismatch.rs"]
 mod scope_mismatch;
 #[path = "../scopes.rs"]
@@ -42,6 +44,10 @@ mod seat_display;
 mod seat_dynamic;
 #[path = "../seat_model.rs"]
 mod seat_model;
+#[path = "../self_stats.rs"]
+mod self_stats;
+#[path = "../session_bind.rs"]
+mod session_bind;
 #[path = "../session_events.rs"]
 mod session_events;
 #[path = "../typed_name_shadow.rs"]

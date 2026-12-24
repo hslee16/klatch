@@ -250,5 +250,28 @@ rm -rf "$home/venv"
 run search q; rc=$?
 [ "$rc" = 3 ] && grep -F 'project-history setup' "$work/out" > /dev/null && ok "not installed says to run setup" || bad "not installed (rc=$rc)"
 
+# ticket-start N (#3112): runs brief N and inflight N, one line when both are empty
+ts="${TICKET_START_TEST_SCRIPT:-$here/ticket-start}"
+fakeph="$work/fake-project-history"
+cat > "$fakeph" <<'SH'
+#!/bin/sh
+echo "ph $*" >> "$FAKE_LOG"
+case "$1" in
+  brief) printf '%s' "${FAKE_BRIEF:-}" ;;
+  inflight) printf '%s' "${FAKE_INFLIGHT:-}" ;;
+esac
+SH
+chmod +x "$fakeph"
+tstart() { : > "$log"; env KLATCH_PROJECT_HISTORY="$fakeph" FAKE_LOG="$log" "$ts" "$@" > "$work/out" 2>&1; }
+tstart 3112; rc=$?
+[ "$rc" = 0 ] && has 'ph brief 3112' && has 'ph inflight 3112' && grep -F 'nothing superseding #3112' "$work/out" > /dev/null   && ok "ticket-start runs brief and inflight and says so in one line when both are empty" || bad "ticket-start empty (rc=$rc)"
+FAKE_BRIEF="decision: close it" FAKE_INFLIGHT="PR 9 touches it" tstart 3112; rc=$?
+[ "$rc" = 0 ] && grep -F 'decision: close it' "$work/out" > /dev/null && grep -F 'PR 9 touches it' "$work/out" > /dev/null \
+  && ! grep -F 'nothing superseding' "$work/out" > /dev/null && ok "ticket-start prints what the history says and no empty line" || bad "ticket-start output (rc=$rc)"
+tstart; rc=$?
+[ "$rc" = 2 ] && ! has 'ph ' && ok "ticket-start without a number is refused" || bad "ticket-start no number (rc=$rc)"
+tstart 12x; rc=$?
+[ "$rc" = 2 ] && ! has 'ph ' && ok "ticket-start with a non-number is refused" || bad "ticket-start bad number (rc=$rc)"
+
 [ "$fails" = 0 ] && { echo "project-history: all passed"; exit 0; }
 echo "project-history: $fails failed"; exit 1

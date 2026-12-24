@@ -1,1 +1,0 @@
-- The bench channel scenario posts to the member it listens for, since a wake counts only mail addressed to the member (#2772); it had timed out waiting for a notification that is no longer sent (#2820).

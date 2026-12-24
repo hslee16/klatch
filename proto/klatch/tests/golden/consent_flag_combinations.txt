@@ -68,10 +68,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: off
   passive-claims: off
   machine-status: off
   stop-warn: off
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -81,10 +83,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -173,10 +177,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: off
   passive-claims: on
   machine-status: off
   stop-warn: off
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -186,10 +192,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -278,10 +286,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: on
   passive-claims: off
   machine-status: off
   stop-warn: off
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -291,10 +301,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -383,10 +395,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: on
   passive-claims: on
   machine-status: off
   stop-warn: off
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -396,10 +410,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -488,10 +504,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: off
   passive-claims: off
   machine-status: on
   stop-warn: off
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -501,10 +519,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -593,10 +613,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: off
   passive-claims: on
   machine-status: on
   stop-warn: off
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -606,10 +628,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -698,10 +722,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: on
   passive-claims: off
   machine-status: on
   stop-warn: off
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -711,10 +737,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -803,10 +831,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: on
   passive-claims: on
   machine-status: on
   stop-warn: off
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -816,10 +846,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -920,10 +952,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: off
   passive-claims: off
   machine-status: off
   stop-warn: on
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -933,10 +967,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -1037,10 +1073,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: off
   passive-claims: on
   machine-status: off
   stop-warn: on
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -1050,10 +1088,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -1154,10 +1194,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: on
   passive-claims: off
   machine-status: off
   stop-warn: on
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -1167,10 +1209,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -1271,10 +1315,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: on
   passive-claims: on
   machine-status: off
   stop-warn: on
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -1284,10 +1330,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -1388,10 +1436,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: off
   passive-claims: off
   machine-status: on
   stop-warn: on
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -1401,10 +1451,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -1505,10 +1557,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: off
   passive-claims: on
   machine-status: on
   stop-warn: on
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -1518,10 +1572,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -1622,10 +1678,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: on
   passive-claims: off
   machine-status: on
   stop-warn: on
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -1635,10 +1693,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`
@@ -1739,10 +1799,12 @@ project (<PROJECT>/.claude/settings.local.json):
   session-end: on
   enforce: off
   wake: off
+  wake-inbox: off
   checkpoint: on
   passive-claims: on
   machine-status: on
   stop-warn: on
+  stop-mail: off
   pre-edit-warn: off
   pre-edit-claims: off
   ensure-receivers: off
@@ -1752,10 +1814,12 @@ What each one changes (only klatch's own hook entries in the files above; other 
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
   wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
   stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
   ensure-receivers: SessionStart and Stop hooks of their own run the one command you gave `klatch init --ensure-receivers` (for example gh-watch ensure, which starts the local receiver and never the forwarder) with a 30 second limit and print one fixed status line, never what the command printed; the command must stay inside this repository or the klatch install directory; it can be switched off here, and on only by `klatch init --ensure-receivers PATH`

@@ -1,1 +1,0 @@
-- clients: `clients/harness/pi-omp/klatch.ts`, a klatch extension for the Pi and omp coding-agent harnesses, part 1: the member comes from `KLATCH_NAME`, it joins the room, posts `working:` once at a fresh start and adds the klatch convention to the system prompt once; it does nothing without a name and never stops the harness when klatch is down (#3077).

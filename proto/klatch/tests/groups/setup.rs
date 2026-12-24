@@ -30,10 +30,16 @@ mod init_machine_status;
 mod init_mode;
 #[path = "../init_passive_claims.rs"]
 mod init_passive_claims;
+#[path = "../init_pi_omp.rs"]
+mod init_pi_omp;
 #[path = "../init_pre_edit.rs"]
 mod init_pre_edit;
+#[path = "../init_stop_mail.rs"]
+mod init_stop_mail;
 #[path = "../init_stop_warn.rs"]
 mod init_stop_warn;
+#[path = "../init_wake_retired.rs"]
+mod init_wake_retired;
 #[path = "../installed_binary.rs"]
 mod installed_binary;
 #[path = "../machine_status.rs"]
@@ -50,5 +56,7 @@ mod pr_line_hint;
 mod pre_edit_warn;
 #[path = "../settings_read.rs"]
 mod settings_read;
+#[path = "../stop_mail_hook.rs"]
+mod stop_mail_hook;
 #[path = "../toolguard.rs"]
 mod toolguard;

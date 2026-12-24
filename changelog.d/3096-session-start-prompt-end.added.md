@@ -1,1 +1,0 @@
-- `klatch session start|prompt|end` is the session lifecycle as plain commands for a harness with no Claude Code hooks: the same acts as `klatch hook` for SessionStart, UserPromptSubmit and SessionEnd, printed as plain text (or, with `--json`, as one `context` object). `klatch hook --format text` prints the plain text of the event it names (#3096).

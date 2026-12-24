@@ -71,10 +71,14 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
                 println!("{}", task.line(ctx.now, true));
             }
         }
-        WorkCmd::Claims { room, json, mine } => {
-            for_rooms(t, room, |room| claims(ctx, room, json, mine))?
-        }
+        WorkCmd::Claims {
+            room,
+            json,
+            mine,
+            probe,
+        } => for_rooms(t, room, |room| claims(ctx, room, (json, mine, probe)))?,
         WorkCmd::Refusals { limit } => my_refusals(ctx, limit)?,
+        WorkCmd::Stats { room, me, json } => super::self_stats::run(ctx, room, me, json)?,
     }
     Ok(())
 }
@@ -271,23 +275,36 @@ fn release_all(ctx: &Ctx, room: &str, note: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn claims(ctx: &Ctx, room: &str, json: bool, mine: bool) -> Result<()> {
-    for c in ctx.t.claims(room)? {
+/// `klatch claims`: each claim with how its holder is doing (#3177): the JSON row always carries it, the text row only
+/// for a holder not seen for a while or, with `--probe`, one whose process is gone.
+pub(super) fn claims(ctx: &Ctx, room: &str, (json, mine, probe): (bool, bool, bool)) -> Result<()> {
+    let claims = ctx.t.claims(room)?;
+    if claims.is_empty() {
+        return Ok(());
+    }
+    // the holders' state is a courtesy: a refused or failed read of the members leaves the plain row
+    let members = ctx.t.who(room).unwrap_or_default();
+    let exited = if probe {
+        ctx.t.exited_members(room).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    for c in claims {
         if mine && c.owner != ctx.me {
             continue;
         }
+        let holder = klatch::domain::holder_of(&members, &exited, &c.owner, ctx.now);
         println!(
             "{}",
             if json {
-                c.json_row(ctx.now)
+                c.json_row_with_holder(ctx.now, &holder)
             } else {
-                c.row(ctx.now)
+                c.row_with_holder(ctx.now, &holder)
             }
         );
     }
     Ok(())
 }
-
 /// `klatch summary [ROOM]` (#1414): the human's one-screen view. It only reads, through the same guarded reads as
 /// `board`, `claims` and `stuck`. Without a room it covers the rooms the caller joined except dms and ask rooms; a room
 /// whose reads are refused is counted and never named, so it leaves no trace of what the refusal protects.
@@ -367,6 +384,7 @@ mod echo_tests {
             reason: "r\u{200b}x\u{2800}".into(),
             expires: 100,
             scope: "git:\u{202e}x".into(),
+            since: 0,
         };
         let line = c.row(40);
         assert!(line.contains("src/\\u{202e}txt.exe"), "{line}");
@@ -390,6 +408,7 @@ mod echo_tests {
             reason: format!("r{text}"),
             expires: 100,
             scope: String::new(),
+            since: 0,
         };
         let n = klatch::domain::ReleaseNote {
             owner: "bob".into(),
@@ -426,6 +445,7 @@ mod echo_tests {
             reason: p.into(),
             expires: 100,
             scope: String::new(),
+            since: 0,
         };
         let row = |p: &str| claim(p).row(40);
         let path = |p: &str| row(p).split('\t').next().unwrap().to_string();

@@ -78,7 +78,7 @@ fn doctor_creates_nothing() {
 fn installed_hooks_are_reported_as_ok_and_the_optional_ones_as_on_or_off() {
     let s = Setup::new();
     assert!(
-        s.init(&["--scope", "project", "--yes", "--wake"], "")
+        s.init(&["--scope", "project", "--yes", "--wake-inbox"], "")
             .status
             .success()
     );
@@ -88,7 +88,7 @@ fn installed_hooks_are_reported_as_ok_and_the_optional_ones_as_on_or_off() {
         hooks.starts_with("ok") && hooks.contains("SessionStart"),
         "{t}"
     );
-    assert!(line(&t, "wake hook").contains("on"), "{t}");
+    assert!(line(&t, "wake-inbox hook").contains("on"), "{t}");
     assert!(line(&t, "enforce hook").contains("off"), "{t}");
 }
 
@@ -235,7 +235,8 @@ fn a_wake_hook_that_is_off_says_an_idle_session_sees_no_mail() {
     );
     let t = text(&doctor(&s));
     let l = line(&t, "wake hook");
-    assert!(l.contains("off") && l.contains("--wake"), "{t}");
+    assert!(l.contains("off") && l.contains("--wake-inbox"), "{t}");
+    assert!(l.contains("2.1.224"), "{t}");
     assert!(
         l.contains("idle") && l.contains("next prompt or tool call"),
         "{t}"
@@ -331,4 +332,89 @@ fn in_a_subdirectory_the_repository_roots_local_hooks_are_reported_as_such() {
         line(&t, "hooks (project, repository root)").starts_with("ok"),
         "{t}"
     );
+}
+
+#[test]
+fn the_inbox_wake_hook_is_reported_on_or_off_with_the_claude_code_version_it_needs() {
+    let s = Setup::new();
+    assert!(
+        s.init(&["--scope", "project", "--yes"], "")
+            .status
+            .success()
+    );
+    let t = text(&doctor(&s));
+    let l = line(&t, "wake-inbox hook");
+    assert!(l.contains("off") && l.contains("--wake-inbox"), "{t}");
+    assert!(
+        s.init(&["--scope", "project", "--yes", "--wake-inbox"], "")
+            .status
+            .success()
+    );
+    let t = text(&doctor(&s));
+    let l = line(&t, "wake-inbox hook");
+    assert!(
+        l.starts_with("ok") && l.contains("on") && l.contains("2.1.224"),
+        "{t}"
+    );
+}
+
+/// Put `crossSessionInbound` at the top of the project's settings file, beside klatch's hooks.
+fn set_inbound(s: &Setup, value: &str) {
+    let path = s.project_settings();
+    let mut v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    v["crossSessionInbound"] = serde_json::json!(value);
+    std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+}
+
+#[test]
+fn a_cross_session_inbound_of_refuse_or_hold_is_a_warning_when_the_inbox_wake_is_on() {
+    for (value, warns) in [("refuse", true), ("hold", true), ("accept", false)] {
+        let s = Setup::new();
+        assert!(
+            s.init(&["--scope", "project", "--yes", "--wake-inbox"], "")
+                .status
+                .success()
+        );
+        set_inbound(&s, value);
+        let t = text(&doctor(&s));
+        let found = t
+            .lines()
+            .find(|l| l.contains("wake-inbox:") && l.contains("crossSessionInbound"));
+        assert_eq!(found.is_some(), warns, "{value}: {t}");
+        if let Some(l) = found {
+            assert!(l.starts_with("warn") && l.contains(value), "{t}");
+            assert!(t.contains("never measured"), "{t}");
+        }
+    }
+}
+
+#[test]
+fn a_cross_session_inbound_of_refuse_is_not_a_warning_when_the_inbox_wake_is_off() {
+    let s = Setup::new();
+    assert!(
+        s.init(&["--scope", "project", "--yes"], "")
+            .status
+            .success()
+    );
+    set_inbound(&s, "refuse");
+    let t = text(&doctor(&s));
+    assert!(!t.contains("crossSessionInbound"), "{t}");
+}
+
+#[test]
+fn an_installed_wake_hook_is_reported_as_retired_with_the_fix() {
+    let s = Setup::new();
+    std::fs::create_dir_all(s.project().join(".claude")).unwrap();
+    let hook = |event: &str| {
+        serde_json::json!([{"hooks": [{"type": "command", "asyncRewake": true,
+            "command": "klatch --discover wake --event ".to_string() + event}]}])
+    };
+    let old =
+        serde_json::json!({"hooks": {"SessionStart": hook("SessionStart"), "Stop": hook("Stop")}});
+    std::fs::write(s.project_settings(), old.to_string()).unwrap();
+    let t = text(&doctor(&s));
+    let l = line(&t, "wake hook");
+    assert!(l.contains("retired") && l.contains("3500"), "{t}");
+    assert!(t.contains("--no-wake") && t.contains("--wake-inbox"), "{t}");
 }

@@ -6,7 +6,7 @@
 A manifest describes one run: {"run", "scenario", "members", "model", "condition", "streams": {member: stream-json file}},
 paths relative to the manifest. What a member did is read from the klatch commands its own stream ran and that did not fail,
 never from what it says about itself. Who had the opportunity to do what is declared in suite.json, before any run. The
-definitions and the decision rule are in the design item for #1376. This script reads files only: no process, no model.
+definitions and the decision rule are in the design item 612. This script reads files only: no process, no model.
 """
 import json
 import os

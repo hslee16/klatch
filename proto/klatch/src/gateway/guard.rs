@@ -52,6 +52,10 @@ pub enum Operation {
         action: String,
         target: String,
     },
+    /// The creator of a room setting its lease grace (#3187).
+    RoomLeaseGrace {
+        room: String,
+    },
     /// Making a room that does not exist yet, by joining or posting to it (#188).
     CreateRoom {
         room: String,
@@ -117,6 +121,7 @@ impl Operation {
             Operation::Ack { .. } => "ack",
             Operation::Mute { .. } => "mute",
             Operation::Admin { .. } => "admin",
+            Operation::RoomLeaseGrace { .. } => "room_lease_grace",
             Operation::CreateRoom { .. } => "create_room",
             Operation::Invite { .. } => "invite",
             Operation::GrantClearance { .. } => "grant_clearance",
@@ -140,6 +145,7 @@ impl Operation {
             | Operation::Mute { room, .. }
             | Operation::CreateRoom { room }
             | Operation::Invite { room, .. }
+            | Operation::RoomLeaseGrace { room }
             | Operation::GrantClearance { room, .. }
             | Operation::Ack { room } => Some(room),
             Operation::Admin { .. } | Operation::ReviewNext | Operation::ReviewVerdict { .. } => {

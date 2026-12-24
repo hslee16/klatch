@@ -68,6 +68,7 @@ pub const PROGRAM_FILES: &[(&str, &str, Scope)] = &[
     ("claude", "src/gateway/claude_judge.rs", Scope::Shipped),
     ("claude", "src/harness/capability.rs", Scope::Shipped),
     ("claude", "src/init/channel.rs", Scope::Shipped),
+    ("claude", "src/init/claude_version.rs", Scope::Shipped),
     ("sh", "src/harness/process.rs", Scope::InTestItem),
     ("sh", "src/keys/linux.rs", Scope::InTestItem),
     ("sh", "src/proof/filelimit.rs", Scope::InTestItem),

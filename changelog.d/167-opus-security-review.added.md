@@ -1,1 +1,0 @@
-- The report of a read-only security review of klatch by an AI model (Claude Opus, 2026-12-14) is kept in `research/security-review-opus-2026-12-14.md` (#167). It is not a human third-party audit and does not by itself satisfy the independent review gate; its findings are tracked as tickets #2853 to #2859.

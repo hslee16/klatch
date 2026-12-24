@@ -91,6 +91,27 @@ pub fn drain<S: Store>(store: &S, judge: &dyn Judge, now: i64) -> Result<Drained
     Ok(out)
 }
 
+/// What the judge says of one queued item: the verdict, the detail of a missing message, and the judge's note. Bad
+/// output from any judge decides nothing: the item stays queued for the reviewer (#2512, #2522).
+fn judged<S: Store>(
+    store: &S,
+    judge: &dyn Judge,
+    q: &QueuedReview,
+) -> Result<(Verdict, String, Option<String>)> {
+    let Some(item) = load_item(store, q)? else {
+        let missing = "message missing";
+        return Ok((Verdict::Deny(missing.into()), missing.to_string(), None));
+    };
+    let (verdict, note) = judge.judge_noted(&item);
+    let bad = verdict.is_blank_redaction()
+        || verdict.is_oversize_redaction()
+        || verdict.is_oversize_deny();
+    if bad {
+        return Ok((Verdict::Defer, String::new(), None));
+    }
+    Ok((verdict, String::new(), note))
+}
+
 fn drain_one<S: Store>(
     store: &S,
     judge: &dyn Judge,
@@ -103,25 +124,7 @@ fn drain_one<S: Store>(
         out.skipped += 1;
         return Ok(());
     }
-    let (verdict, detail, note) = match load_item(store, q)? {
-        Some(item) => {
-            let (verdict, note) = judge.judge_noted(&item);
-            // bad output from any judge decides nothing: the item stays queued for the reviewer (#2512, #2522)
-            if verdict.is_blank_redaction()
-                || verdict.is_oversize_redaction()
-                || verdict.is_oversize_deny()
-            {
-                (Verdict::Defer, String::new(), None)
-            } else {
-                (verdict, String::new(), note)
-            }
-        }
-        None => (
-            Verdict::Deny("message missing".into()),
-            "message missing".to_string(),
-            None,
-        ),
-    };
+    let (verdict, detail, note) = judged(store, judge, q)?;
     // Counted by what the store took, not by what the judge said: a reviewer may have ruled during the call (#2345).
     if verdict == Verdict::Defer {
         // such an item is not left queued, and a deferral note on it would be about nothing that waits

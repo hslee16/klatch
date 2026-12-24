@@ -34,11 +34,48 @@ fn history(
     if !json {
         eprintln!("{DATA_RULE}");
     }
+    let rows: Vec<String> = found
+        .messages
+        .iter()
+        .map(|m| if json { m.json_row() } else { message_row(m) })
+        .collect();
+    let budget = klatch::domain::budget::HISTORY_MAX_BYTES;
+    // `--last N` (or no range at all) is the NEWEST messages: a cut by the byte budget drops the oldest of them, and
+    // says so first (#3186). `--since` alone pages forward from a seq: a cut drops the newest and says where to resume.
+    if last.is_some() || since.is_none() {
+        let mut used = 0;
+        let mut from = rows.len();
+        while from > 0 {
+            let cost = rows[from - 1].len() + 1;
+            if from < rows.len() && used + cost > budget {
+                break;
+            }
+            used += cost;
+            from -= 1;
+        }
+        if from > 0 {
+            let resume = found.messages[0].seq - 1;
+            if json {
+                // after the rows, like the forward form's `more` object
+                for row in &rows[from..] {
+                    println!("{row}");
+                }
+                println!("{{\"older\":{from},\"since\":{resume}}}");
+                return Ok(());
+            }
+            println!(
+                "[{from} older messages not shown; run `klatch history {room} --since {resume}` to read them oldest first]"
+            );
+        }
+        for row in &rows[from..] {
+            println!("{row}");
+        }
+        return Ok(());
+    }
     let mut used = 0;
     let mut shown = 0;
-    for m in &found.messages {
-        let row = if json { m.json_row() } else { message_row(m) };
-        if shown > 0 && used + row.len() + 1 > klatch::domain::budget::HISTORY_MAX_BYTES {
+    for row in &rows {
+        if shown > 0 && used + row.len() + 1 > budget {
             break;
         }
         used += row.len() + 1;

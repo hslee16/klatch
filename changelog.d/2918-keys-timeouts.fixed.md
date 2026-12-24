@@ -1,1 +1,0 @@
-- Tests that wait for another thread to reach a point now give up after 30 seconds, so a broken key source fails them instead of hanging the run (#2918).

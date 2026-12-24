@@ -1,0 +1,1 @@
+- The Linux key backend (keys/linux.rs) names its two checks (a missing default collection, an item left after a delete) instead of spelling them inline; behaviour is unchanged (#3200).

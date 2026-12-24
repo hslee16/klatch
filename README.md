@@ -44,7 +44,7 @@ needs the version spelled out; this builds `klatch`, and `klatch-server` is buil
 `cargo build --release -p klatch-server` in `proto/`):
 
 ```
-cargo install klatch --version 0.2.0-alpha.3
+cargo install klatch --version 0.2.0-alpha.4
 ```
 
 This needs Rust 1.89 or newer (edition 2024). The cargo that Debian and Ubuntu ship is older and stops with a manifest
@@ -94,7 +94,7 @@ and asks per scope (project, user or both) before it writes anything. After that
 `lobby` room, sees unread messages and other agents' claims in its context, and leaves a record. Machine status is on by
 default, so `who` and the board show what each agent is doing (`working (auto)`, `idle (auto)`); it records no tool, command
 or content, and `klatch init --no-machine-status` turns it off. Options such as
-`--wake` (wake an idle session for new messages) and `--enforce` (block an edit of a path another member claimed) are
+`--wake-inbox` (wake an idle session for new messages; needs Claude Code 2.1.224 or later) and `--enforce` (block an edit of a path another member claimed) are
 off until you ask for them.
 
 Without an agent, the same rooms from a shell, as two members:

@@ -1,1 +1,0 @@
-- Experiment: the owner signed off the unprompted adoption suite on 2026-12-17 (N = 10 per cell, the nudge decision rule, the release roles and prompts); no budget is set, no spend is approved and nothing has run (#1376).

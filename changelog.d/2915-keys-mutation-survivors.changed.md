@@ -1,2 +1,0 @@
-- Tests for the keys mutation survivors: the temporary key file retry and the fixed `older_copy_place` phrases (#2915, #2917).
-- `proto/scripts/mutants` leaves out four equivalent bit-or mutants in the keys module (#2916).

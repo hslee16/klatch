@@ -18,6 +18,13 @@ pub(super) struct Entry {
     pub(super) env: Vec<(String, String)>,
 }
 
+/// One `KEY=VALUE` line of the environment block, or `None` when the block has ended (no `=`, or a key that is empty
+/// or holds a space).
+fn env_line(t: &str) -> Option<(String, String)> {
+    let (k, v) = t.split_once('=')?;
+    (!k.is_empty() && !k.contains(' ')).then(|| (k.to_string(), v.to_string()))
+}
+
 /// Read the text of `claude mcp get NAME`: `Command: X`, `Args: a b` and, under `Environment:`, `KEY=VALUE` lines.
 pub(super) fn parse_entry(text: &str) -> Option<Entry> {
     let mut command = None;
@@ -35,12 +42,7 @@ pub(super) fn parse_entry(text: &str) -> Option<Entry> {
         } else if t.starts_with("Environment:") {
             in_env = true;
         } else if in_env {
-            match t.split_once('=') {
-                Some((k, v)) if !k.is_empty() && !k.contains(' ') => {
-                    env.push((k.to_string(), v.to_string()));
-                }
-                _ => in_env = false,
-            }
+            in_env = env_line(t).map(|kv| env.push(kv)).is_some();
         }
     }
     command
@@ -49,28 +51,43 @@ pub(super) fn parse_entry(text: &str) -> Option<Entry> {
 }
 
 /// Add one line for the klatch MCP entry, if there is one.
-pub(super) fn check_channel(r: &mut Report, claude: Option<&Path>) {
-    let Some(claude) = claude.map(Path::to_path_buf) else {
+pub(super) fn check_channel(r: &mut Report, claude: Option<&Path>, do_not_track: Option<&str>) {
+    let Some(entry) = klatch_entry(claude) else {
         return;
     };
+    if entry.args.first().map(String::as_str) != Some("channel") {
+        return;
+    }
+    if channels_off_by(do_not_track) {
+        r.add(
+            Status::Warn,
+            "channel: DO_NOT_TRACK is set here; a Claude Code started from this environment shows \"Channels are not currently available\"",
+            Some("start Claude Code with DO_NOT_TRACK=0 (or unset) for a session that should receive channel events"),
+        );
+    }
+    report_start(r, &entry);
+}
+
+/// The klatch MCP entry of the `claude` on PATH, or `None` when there is no `claude`, it does not answer in time, or
+/// it has no such entry.
+fn klatch_entry(claude: Option<&Path>) -> Option<Entry> {
+    let claude = claude.map(Path::to_path_buf)?;
     let got = within(LIMIT, move || {
         crate::init::channel::claude_command(&claude)
             .args(["mcp", "get", "klatch"])
             .stdin(std::process::Stdio::null())
             .output()
     });
-    let Some(Ok(out)) = got else { return };
+    let Some(Ok(out)) = got else { return None };
     if !out.status.success() {
-        return;
+        return None;
     }
-    let Some(entry) = parse_entry(&String::from_utf8_lossy(&out.stdout)) else {
-        return;
-    };
-    if entry.args.first().map(String::as_str) != Some("channel") {
-        return;
-    }
-    let (command, env) = (entry.command.clone(), entry.env.clone());
-    let started = super::channel_start::dry_start(&command, env, LIMIT);
+    parse_entry(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Run the entry's own start check and say whether it can start.
+fn report_start(r: &mut Report, entry: &Entry) {
+    let started = super::channel_start::dry_start(&entry.command, entry.env.clone(), LIMIT);
     match started {
         Some(Ok(o)) if o.status.success() => {
             r.add(Status::Ok, "channel: the klatch MCP entry can start", None);
@@ -93,6 +110,12 @@ pub(super) fn check_channel(r: &mut Report, claude: Option<&Path>) {
             Some("run `klatch init --channel` again to point the entry at klatch-server"),
         ),
     }
+}
+
+/// Whether this value of `DO_NOT_TRACK` makes Claude Code report "Channels are not currently available" (#2784, seen in
+/// the #3167 lab): any value but unset, empty or `0`.
+fn channels_off_by(value: Option<&str>) -> bool {
+    value.is_some_and(|v| !v.is_empty() && v != "0")
 }
 
 /// The first executable called `claude` on PATH.
@@ -118,6 +141,15 @@ mod tests {
     }
 
     #[test]
+    fn do_not_track_turns_channels_off_unless_it_is_unset_empty_or_zero() {
+        assert!(channels_off_by(Some("1")));
+        assert!(channels_off_by(Some("true")));
+        assert!(!channels_off_by(None));
+        assert!(!channels_off_by(Some("")));
+        assert!(!channels_off_by(Some("0")));
+    }
+
+    #[test]
     fn the_entry_text_is_parsed() {
         let e = parse_entry(
             "klatch:\n  Scope: Local config\n  Type: stdio\n  Command: /x/klatch-server\n  Args: channel\n  Environment:\n    KLATCH_HOME=/h\n    KLATCH_NAME=a\n",
@@ -132,7 +164,7 @@ mod tests {
     #[test]
     fn no_claude_says_nothing() {
         let mut r = Report { lines: vec![] };
-        check_channel(&mut r, None);
+        check_channel(&mut r, None, None);
         assert!(r.lines.is_empty());
     }
 
@@ -141,7 +173,7 @@ mod tests {
         let d = TestDir::new("doc-chan-none");
         let claude = script(&d, "claude", "exit 1");
         let mut r = Report { lines: vec![] };
-        check_channel(&mut r, Some(&claude));
+        check_channel(&mut r, Some(&claude), None);
         assert!(r.lines.is_empty());
     }
 
@@ -162,7 +194,7 @@ mod tests {
             ),
         );
         let mut r = Report { lines: vec![] };
-        check_channel(&mut r, Some(&claude));
+        check_channel(&mut r, Some(&claude), None);
         assert!(r.lines[0].0 == Status::Warn, "{}", lines(&r));
         assert!(lines(&r).contains("server cannot start"), "{}", lines(&r));
         assert!(lines(&r).contains("no member name given"), "{}", lines(&r));
@@ -185,7 +217,29 @@ mod tests {
             ),
         );
         let mut r = Report { lines: vec![] };
-        check_channel(&mut r, Some(&claude));
+        check_channel(&mut r, Some(&claude), None);
         assert!(r.lines[0].0 == Status::Ok, "{}", lines(&r));
+    }
+
+    #[test]
+    fn a_set_do_not_track_adds_a_warning_beside_the_entry_that_can_start() {
+        let d = TestDir::new("doc-chan-dnt");
+        let server = script(&d, "klatch-server", "echo ok; exit 0");
+        let claude = script(
+            &d,
+            "claude",
+            &format!(
+                "printf '  Command: {}\\n  Args: channel\\n'",
+                server.display()
+            ),
+        );
+        let mut r = Report { lines: vec![] };
+        check_channel(&mut r, Some(&claude), Some("1"));
+        let text = lines(&r);
+        assert!(
+            text.contains("DO_NOT_TRACK") && text.contains("can start"),
+            "{text}"
+        );
+        assert!(r.lines.iter().any(|l| l.0 == Status::Warn), "{text}");
     }
 }

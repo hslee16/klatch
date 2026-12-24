@@ -92,6 +92,12 @@ pub trait ClaimStore {
         Ok(0)
     }
 
+    /// `retime_member_claims` earlier only, for `member`'s claims in one room (a room's own lease grace, #3187).
+    /// `ask:<N>` claims keep their own lease. Returns how many rows changed. The default changes nothing.
+    fn shorten_member_claims_in(&self, _room: &str, _member: &str, _until: i64) -> Result<usize> {
+        Ok(0)
+    }
+
     /// Unexpired claims in a room, ordered by path.
     fn claims(&self, room: &str, now: i64) -> Result<Vec<Claim>>;
 

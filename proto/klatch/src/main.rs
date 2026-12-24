@@ -13,6 +13,7 @@ mod doctor;
 mod ensure_receivers;
 mod init;
 mod init_codex;
+mod init_pi_omp;
 mod judge;
 /// The hostile path and the checks of the path echo tests (#1805), compiled into the binary's tests too.
 #[cfg(test)]
@@ -231,12 +232,19 @@ enum Cmd {
         /// Remove klatch's PreToolUse hook
         #[arg(long)]
         no_enforce: bool,
-        /// Install the asyncRewake hook that wakes an idle session for unread messages (off by default)
+        /// Retired (#3168): the asyncRewake watcher stopped after 3500 s. Refused; use --wake-inbox (Claude Code 2.1.224 or later)
         #[arg(long, conflicts_with = "no_wake")]
         wake: bool,
-        /// Remove klatch's wake hook
+        /// Remove klatch's retired wake hook (an older klatch installed it)
         #[arg(long)]
         no_wake: bool,
+        /// Install the inbox wake: an async SessionStart hook that wakes an idle Claude Code session (2.1.224 or later)
+        /// through its own inbox socket, with no time limit (off by default)
+        #[arg(long, conflicts_with = "no_wake_inbox")]
+        wake_inbox: bool,
+        /// Remove klatch's inbox wake hook
+        #[arg(long)]
+        no_wake_inbox: bool,
         /// Keep a machine checkpoint of each session (off by default): a Stop hook, and a flag on the PostToolUse and
         /// SessionEnd hooks, record tool classes and edited paths (never a command, content or output) and write a
         /// compact checkpoint beside the member's task for a successor or a resume
@@ -270,6 +278,15 @@ enum Cmd {
         /// Remove the stop warning flag (and the Stop hook when nothing else needs it)
         #[arg(long)]
         no_stop_warn: bool,
+        /// Hand a headless worker its unread mail before it may stop (off by default; #3059, #3157): a flag on the
+        /// PostToolUse hook and a Stop hook that blocks the stop once, with the mail as the reason, so the worker
+        /// continues. Check-once, never a wait; a stop that follows a block is allowed. For `claude -p` workers, not
+        /// interactive sessions
+        #[arg(long, conflicts_with = "no_stop_mail")]
+        stop_mail: bool,
+        /// Remove the stop mail flag (and the Stop hook when nothing else needs it)
+        #[arg(long)]
+        no_stop_mail: bool,
         /// Warn before an edit (off by default; #1402): an own PreToolUse hook for Edit, Write, MultiEdit and
         /// NotebookEdit prints one bounded line when another member holds a live claim on the path about to be
         /// changed (names and counts only, never a reason or message text). It never blocks (that is --enforce)
@@ -303,6 +320,19 @@ enum Cmd {
         /// in this project's settings, so the hooks and the channel are one member. Needs a terminal or a SCOPE
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, value_name = "SCOPE", conflicts_with = "uninstall")]
         channel: Option<Option<init::channel::McpScope>>,
+        /// Install the klatch extension for Pi or omp instead of Claude Code's hooks (#3081): into the user scope
+        /// (--scope user) or a directory you load with -e (--extension-dir), never a project. Shows what it writes and
+        /// asks first; --uninstall removes only klatch's own copy
+        #[arg(long, value_enum, value_name = "HARNESS")]
+        harness: Option<init_pi_omp::Harness>,
+        /// With --harness: put the extension in this directory (a launcher loads it with -e PATH)
+        #[arg(
+            long,
+            value_name = "DIR",
+            requires = "harness",
+            conflicts_with = "scope"
+        )]
+        extension_dir: Option<PathBuf>,
         /// The seat name of the channel member (default: this directory's name made safe)
         #[arg(long, value_name = "NAME", requires = "channel")]
         name: Option<String>,
@@ -313,15 +343,15 @@ enum Cmd {
         /// and keys
         #[arg(
             long,
-            conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims", "ensure_receivers", "ensure_arg", "no_ensure_receivers"]
+            conflicts_with_all = ["board", "no_lobby", "no_session_end", "enforce", "no_enforce", "wake", "no_wake", "wake_inbox", "no_wake_inbox", "checkpoint", "no_checkpoint", "passive_claims", "no_passive_claims", "machine_status", "no_machine_status", "stop_warn", "no_stop_warn", "stop_mail", "no_stop_mail", "pre_edit_warn", "no_pre_edit_warn", "pre_edit_claims", "no_pre_edit_claims", "ensure_receivers", "ensure_arg", "no_ensure_receivers"]
         )]
         uninstall: bool,
     },
-    /// Show the consents `klatch init` granted (board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims, ensure-receivers), or switch one on or off
+    /// Show the consents `klatch init` granted (board, join, session-end, enforce, wake, wake-inbox, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims, ensure-receivers), or switch one on or off
     /// later; edits only klatch's own hook entries, after a diff and a yes
     #[command(display_order = 35)]
     Consent {
-        /// The consent to change: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims or ensure-receivers (off only) (none: show them all)
+        /// The consent to change: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims or ensure-receivers (off only) (none: show them all)
         name: Option<String>,
         /// on or off (for board: off or a room name)
         value: Option<String>,
@@ -593,8 +623,29 @@ fn run_main() -> Result<()> {
     };
     let plain_failure =
         matches!(&cli.cmd, Cmd::Agents(AgentsCmd::Hook { format: Some(f), .. }) if f == "text");
-    let names_installed = !matches!(
-        cli.cmd,
+    let installed = names_installed(&cli.cmd);
+    match run_cli(cli) {
+        // A hook never fails a session: it says what went wrong where the model reads it, and exits 0. The session
+        // is over at SessionEnd, so there is nothing to tell it.
+        Err(e) if hook_event.is_some() => {
+            print_hook_failure(&e, hook_event.flatten().as_deref(), plain_failure);
+            Ok(())
+        }
+        Err(e) => {
+            if let Some(line) = other_binary_line().filter(|_| installed) {
+                eprintln!("{line}");
+            }
+            Err(e)
+        }
+        ok => ok,
+    }
+}
+
+/// Whether the command is one that runs from an installed binary, so a failure may name another binary as the
+/// installed one (#513): the setup and diagnostic commands do not.
+fn names_installed(cmd: &Cmd) -> bool {
+    !matches!(
+        cmd,
         Cmd::Init { .. }
             | Cmd::Consent { .. }
             | Cmd::Doctor
@@ -602,31 +653,20 @@ fn run_main() -> Result<()> {
             | Cmd::Convention { .. }
             | Cmd::Sessions { .. }
             | Cmd::Seat { .. }
-    );
-    match run_cli(cli) {
-        // A hook never fails a session: it says what went wrong where the model reads it, and exits 0. The session
-        // is over at SessionEnd, so there is nothing to tell it.
-        Err(e) if hook_event.is_some() => {
-            let event = hook_event.flatten();
-            let line = failure_line(&e, event.as_deref().unwrap_or(""));
-            match event.as_deref() {
-                Some("SessionEnd") => {}
-                Some(_) if plain_failure => println!("{line}"),
-                Some(event) => print!(
-                    "{}",
-                    klatch::domain::hook_output_json(event, &line, Some(&line))
-                ),
-                None => println!("{line}"),
-            }
-            Ok(())
-        }
-        Err(e) => {
-            if let Some(line) = other_binary_line().filter(|_| names_installed) {
-                eprintln!("{line}");
-            }
-            Err(e)
-        }
-        ok => ok,
+    )
+}
+
+/// What a failed hook says where the model reads it: the line as plain text or as the hook's JSON for `event`.
+fn print_hook_failure(e: &anyhow::Error, event: Option<&str>, plain: bool) {
+    let line = failure_line(e, event.unwrap_or(""));
+    match event {
+        Some("SessionEnd") => {}
+        Some(_) if plain => println!("{line}"),
+        Some(event) => print!(
+            "{}",
+            klatch::domain::hook_output_json(event, &line, Some(&line))
+        ),
+        None => println!("{line}"),
     }
 }
 
@@ -652,6 +692,8 @@ fn run_cli(cli: Cli) -> Result<()> {
             no_enforce,
             wake,
             no_wake,
+            wake_inbox,
+            no_wake_inbox,
             checkpoint,
             no_checkpoint,
             passive_claims,
@@ -660,6 +702,8 @@ fn run_cli(cli: Cli) -> Result<()> {
             no_machine_status,
             stop_warn,
             no_stop_warn,
+            stop_mail,
+            no_stop_mail,
             pre_edit_warn,
             no_pre_edit_warn,
             pre_edit_claims,
@@ -668,10 +712,14 @@ fn run_cli(cli: Cli) -> Result<()> {
             ensure_arg,
             no_ensure_receivers,
             channel,
+            harness,
+            extension_dir,
             name,
             print,
             uninstall,
         } => run_init(&init::Options {
+            harness,
+            extension_dir,
             scope,
             board,
             yes,
@@ -679,10 +727,12 @@ fn run_cli(cli: Cli) -> Result<()> {
             no_session_end,
             enforce: init::Switch::from_flags(enforce, no_enforce),
             wake: init::Switch::from_flags(wake, no_wake),
+            wake_inbox: init::Switch::from_flags(wake_inbox, no_wake_inbox),
             checkpoint: init::Switch::from_flags(checkpoint, no_checkpoint),
             passive_claims: init::Switch::from_flags(passive_claims, no_passive_claims),
             machine_status: init::Switch::from_flags(machine_status, no_machine_status),
             stop_warn: init::Switch::from_flags(stop_warn, no_stop_warn),
+            stop_mail: init::Switch::from_flags(stop_mail, no_stop_mail),
             pre_edit_warn: init::Switch::from_flags(pre_edit_warn, no_pre_edit_warn),
             pre_edit_claims: init::Switch::from_flags(pre_edit_claims, no_pre_edit_claims),
             ensure_receivers: init::Ensure::from_flags(
@@ -1023,6 +1073,7 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
         checkpoint: false,
         machine_status: false,
         stop_warn: false,
+        stop_mail: false,
         passive_claims: false,
         pre_edit_warn: false,
         pre_edit_claims: false,
@@ -1035,7 +1086,10 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
         } => hook("SessionStart", json, board, no_join),
         SessionCmd::Prompt { json } => hook("UserPromptSubmit", json, None, false),
         SessionCmd::End => hook("SessionEnd", false, None, false),
-        SessionCmd::Tool { .. } | SessionCmd::Stop { .. } | SessionCmd::Compact { .. } => {
+        SessionCmd::Tool { .. }
+        | SessionCmd::Stop { .. }
+        | SessionCmd::Compact { .. }
+        | SessionCmd::Bind { .. } => {
             unreachable!("returned above")
         }
     })

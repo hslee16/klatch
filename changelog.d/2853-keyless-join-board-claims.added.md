@@ -1,1 +1,0 @@
-- A keyless worker (`KLATCH_SOCKET`) can run `join`, `board` and `claims` through the gateway, with the same output as a keyed worker. `board --all` is still refused, because the wire `board` method takes no such option (#2853).

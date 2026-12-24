@@ -1,1 +1,0 @@
-- `klatch asks --json` prints one JSON object per open ask (number, sender, claimed, seconds ago, summary, scope, text); the text form, with its references and cycle notes, is unchanged (#3097).

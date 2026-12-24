@@ -230,8 +230,8 @@ would have caught it); these are authorization and state surfaces, and the revie
 local, same-user caller can do. The code now has store schema 56 (VERSIONING.md): schema 52 added the `seats` table (#2811),
 schema 53 the `delivery_attempts` table (#2815), store schema 54 the `store_generation` counter (#2868, a count of
 administrative acts that is also kept in a `.gen` file beside the key, so a store file with a lower count than that one is refused; SECURITY.md lists the older copies this does not catch) store schema 55 the `seats.forward` column (#2771, the unread count of a released dynamic seat, shown to its parent once) and store schema 56 the `claims_seen.claim` column (#2973, which claim a member was shown, a row id and no text); all are in `proto/klatch/src/store/sqlite/schema.rs`. The design
-records are `design/items/2771-seat-model.md`, `design/items/2769-internal-receipts-retries.md`,
-`design/items/2767-questions-vs-asks.md` and `design/items/2324-per-harness-wake-defaults.md` (taken from them, with the
+records are design item 645, design item 639,
+design item 634 and design item 617 (taken from them, with the
 owner answers of 2026-12-13 in the ticket comments of #2771, #2769 and #2767).
 
 ### H1. Seats: takeover and the epoch fence (#2771, first slice, PR #2811; the ticket stays open)
@@ -283,7 +283,7 @@ it unless the member holds a key bundle). It adds no new credential or key.
 | File | Function or item | What it does | Basis |
 |---|---|---|---|
 | `proto/klatch/src/harness/wake_default.rs` | `wake_row`, `WakePath`, `WakeRow` | the wake path per harness: Claude Code uses the wake watcher by default while channels are in beta, with the sync hooks as the fallback; Codex and unknown harnesses have no idle wake | read in code |
-| `proto/klatch-server/src/channel.rs` | `Live`, `DATA_NOTICE` | the channel push carries a count, a sequence number and the newest sender's name, and also the text of one short message when exactly one is unread and it is 160 characters or fewer (`SHOW_WHOLE_CHARS`; control characters are replaced, bidirectional, zero-width and tag characters are not escaped, known limit #2855); otherwise the text stays a klatch_read call away, where it carries the data notice; selection is the member's own wake rule (`Gateway::wake_summary`), so the view, mute and cursor rules apply | read in code |
+| `proto/klatch-server/src/channel.rs` | `Live`, `DATA_NOTICE` | the channel push carries a count, a sequence number and the newest sender's name, and the unread messages themselves (#3180): the newest five, each with its sender and sequence number, up to `MESSAGE_BUDGET_CHARS` (1500) characters of text in all, a longer one cut with a pointer to klatch_read; the text goes through the hook digest's body_flat function, so control characters are replaced and bidirectional, zero-width and tag characters are shown as escapes (#2855), and the data notice ends the push; selection is the member's own wake rule (`Gateway::wake_summary`), so the view, mute and cursor rules apply | read in code |
 | `proto/klatch/src/member/mod.rs` | `wake_pointer` | the wake pointer shown to an idle session; ends with the data notice a test pins against `channel.rs` | read in code |
 
 No new network listener was added by these (the channel server runs over standard input and output, taken from the

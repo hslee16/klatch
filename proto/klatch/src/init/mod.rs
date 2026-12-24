@@ -28,6 +28,8 @@ pub struct Options {
     /// The PreToolUse claim hook (#33) and the wake hook (#37): opt in, opt out, or leave as is.
     pub enforce: Switch,
     pub wake: Switch,
+    /// The inbox wake (#3168): a plain async SessionStart hook that wakes an idle session through its own inbox socket.
+    pub wake_inbox: Switch,
     /// The machine checkpoint (#1408): the Stop hook, and a flag on the PostToolUse and SessionEnd hooks that records
     /// tool classes and edited paths and writes the checkpoint. Opt in, opt out, or leave as is.
     pub checkpoint: Switch,
@@ -40,6 +42,9 @@ pub struct Options {
     /// The stop warning (#1344): a flag on the PostToolUse and SessionEnd hooks and the shared Stop hook, which prints one
     /// warn-only line when a turn ends with background tasks or crons still running. Opt in, opt out, or leave as is.
     pub stop_warn: Switch,
+    /// The stop mail (#3059, #3157): a flag on the PostToolUse and SessionEnd hooks and the shared Stop hook, which blocks a
+    /// headless worker's stop while mail addressed to it is unread. Opt in, opt out, or leave as is.
+    pub stop_mail: Switch,
     /// The pre-edit warning (#1402): an own PreToolUse entry that tells a member when another holds the path it is about
     /// to edit. Opt in, opt out, or leave as is.
     pub pre_edit_warn: Switch,
@@ -52,6 +57,10 @@ pub struct Options {
     pub uninstall: bool,
     /// Install into Codex's hooks.json instead of Claude Code's settings (#782).
     pub codex: bool,
+    /// Install the Pi or omp extension instead of Claude Code's hooks (#3081), in the user scope or at `extension_dir`.
+    pub harness: Option<crate::init_pi_omp::Harness>,
+    /// The directory the extension is put in, to be loaded with `-e` (never a project).
+    pub extension_dir: Option<PathBuf>,
     /// Register the klatch channel MCP server with Claude Code (#2784): `--channel[=SCOPE]`.
     pub channel: Option<channel::Request>,
 }
@@ -79,10 +88,12 @@ struct Choices {
     session_end: bool,
     enforce: Switch,
     wake: Switch,
+    wake_inbox: Switch,
     checkpoint: Switch,
     passive_claims: Switch,
     machine_status: Switch,
     stop_warn: Switch,
+    stop_mail: Switch,
     pre_edit_warn: Switch,
     pre_edit_claims: Switch,
     ensure: Ensure,
@@ -204,10 +215,12 @@ impl Io<'_> {
             session_end,
             enforce: options.enforce,
             wake: options.wake,
+            wake_inbox: options.wake_inbox,
             checkpoint: options.checkpoint,
             passive_claims: options.passive_claims,
             machine_status: options.machine_status,
             stop_warn: options.stop_warn,
+            stop_mail: options.stop_mail,
             pre_edit_warn: options.pre_edit_warn,
             pre_edit_claims: options.pre_edit_claims,
             ensure: options.ensure_receivers.clone(),
@@ -278,10 +291,12 @@ fn plan(label: &'static str, path: PathBuf, bin: &str, choices: &Choices) -> any
     set_session_end(&mut merged, bin, choices.session_end).map_err(refuse)?;
     set_enforce(&mut merged, bin, choices.enforce).map_err(refuse)?;
     set_wake(&mut merged, bin, choices.wake).map_err(refuse)?;
+    set_wake_inbox(&mut merged, bin, choices.wake_inbox).map_err(refuse)?;
     set_checkpoint(&mut merged, bin, choices.checkpoint).map_err(refuse)?;
     set_passive_claims(&mut merged, bin, choices.passive_claims).map_err(refuse)?;
     set_machine_status(&mut merged, bin, machine_status).map_err(refuse)?;
     set_stop_warn(&mut merged, bin, choices.stop_warn).map_err(refuse)?;
+    set_stop_mail(&mut merged, bin, choices.stop_mail).map_err(refuse)?;
     drop_orphan_pre_edit_claims(&mut merged, bin).map_err(refuse)?;
     set_pre_edit_warn(&mut merged, bin, choices.pre_edit_warn).map_err(refuse)?;
     set_pre_edit_claims(&mut merged, bin, choices.pre_edit_claims).map_err(refuse)?;
@@ -358,6 +373,35 @@ impl std::fmt::Display for Changed {
 
 impl std::error::Error for Changed {}
 
+/// Write a file whole or not at all, keeping its mode of an existing one (#1722); see `atomic`.
+pub(crate) fn write_whole(path: &Path, text: &str) -> anyhow::Result<()> {
+    Ok(atomic::write_keeping_mode(path, text)?)
+}
+
+/// The first option set that only means something for Claude Code's settings, by its flag; `--scope` is not counted when
+/// `allow_scope` (a harness installer has a scope of its own).
+pub(crate) fn claude_only_flag(options: &Options, allow_scope: bool) -> Option<&'static str> {
+    let set = [
+        (options.scope.is_some() && !allow_scope, "--scope"),
+        (options.no_session_end, "--no-session-end"),
+        (options.enforce != Switch::Keep, "--enforce"),
+        (options.wake != Switch::Keep, "--wake"),
+        (options.checkpoint != Switch::Keep, "--checkpoint"),
+        (options.passive_claims != Switch::Keep, "--passive-claims"),
+        (options.machine_status != Switch::Keep, "--machine-status"),
+        (options.stop_warn != Switch::Keep, "--stop-warn"),
+        (options.stop_mail != Switch::Keep, "--stop-mail"),
+        (options.wake_inbox != Switch::Keep, "--wake-inbox"),
+        (options.pre_edit_warn != Switch::Keep, "--pre-edit-warn"),
+        (options.pre_edit_claims != Switch::Keep, "--pre-edit-claims"),
+        (
+            options.ensure_receivers != Ensure::Keep,
+            "--ensure-receivers",
+        ),
+    ];
+    set.iter().find(|(on, _)| *on).map(|(_, flag)| *flag)
+}
+
 /// Write a settings file whole or not at all, keeping its mode (#1722); see `atomic`. `read_then` is what the plan
 /// was built from; a file that differs now is not written (#2387).
 pub(crate) fn write_settings(
@@ -380,143 +424,26 @@ struct Removal {
     change: Option<(Value, Value)>,
 }
 
-/// Remove every klatch hook from a settings value. Every other hook, and every other setting, stays as it was; an
-/// event klatch emptied is dropped, and so is `hooks` itself if klatch emptied it.
-pub fn remove_hooks(settings: &mut Value) -> Result<(), String> {
-    let Some(hooks) = settings.get_mut("hooks") else {
-        return Ok(());
-    };
-    let map = hooks.as_object_mut().ok_or("\"hooks\" is not an object")?;
-    let emptied: Vec<String> = map
-        .iter_mut()
-        .filter_map(|(event, list)| {
-            let list = list.as_array_mut()?;
-            strip_klatch(list).then(|| event.clone())
-        })
-        .collect();
-    for event in &emptied {
-        map.remove(event);
-    }
-    let klatch_emptied_hooks = !emptied.is_empty() && map.is_empty();
-    if klatch_emptied_hooks && let Some(obj) = settings.as_object_mut() {
-        obj.remove("hooks");
-    }
-    Ok(())
-}
-
-/// Take klatch's entries out of an event's list; whether that left a list that had entries with none.
-fn strip_klatch(list: &mut Vec<Value>) -> bool {
-    let had_entries = !list.is_empty();
-    sync_owned(list, "", false, is_ours);
-    sync_owned(list, "", false, is_wake);
-    sync_owned(list, "", false, is_ensure);
-    had_entries && list.is_empty()
-}
-
-fn plan_removal(label: &'static str, path: PathBuf) -> anyhow::Result<Removal> {
-    let existing = read_settings(&path)?;
-    let change = match existing {
-        None => None,
-        Some(old) => {
-            let mut new = old.clone();
-            remove_hooks(&mut new)
-                .map_err(|e| anyhow::anyhow!("{}: {e}; nothing was written", shown_path(&path)))?;
-            (new != old).then_some((old, new))
-        }
-    };
-    Ok(Removal {
-        label,
-        path,
-        change,
-    })
-}
-
-/// `init --uninstall`: ask the scope, read every file first, then show each diff and remove on a yes.
-fn uninstall(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()> {
-    let scope = io.choose_scope(options)?;
-    remove_from(options.yes, io, targets(scope, places)?)
-}
-
-/// Read every file first, then show each diff and remove klatch's hooks on a yes (or `yes`).
-pub(crate) fn remove_from(
-    yes: bool,
-    io: &mut Io,
-    files: Vec<(&'static str, PathBuf)>,
-) -> anyhow::Result<()> {
-    let removals = files
-        .into_iter()
-        .map(|(label, path)| plan_removal(label, path))
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    for Removal {
-        label,
-        path,
-        change,
-    } in removals
-    {
-        let Some((old, new)) = change else {
-            writeln!(io.out, "{} ({label}): nothing to remove", shown_path(&path))?;
-            continue;
-        };
-        writeln!(io.out, "{} ({label}):", shown_path(&path))?;
-        let empty = is_empty_object(&new);
-        let old_value = Some(old.clone());
-        let (old, new) = (
-            serde_json::to_string_pretty(&old)?,
-            serde_json::to_string_pretty(&new)?,
-        );
-        write!(io.out, "{}", settings_diff(&old, &new))?;
-        if !yes
-            && !io.ask(
-                &format!("Remove klatch's hooks from {}?", shown_path(&path)),
-                false,
-            )?
-        {
-            writeln!(io.out, "skipped {}", shown_path(&path))?;
-            continue;
-        }
-        if empty && !is_symlink(&path) {
-            ensure_unchanged(&path, &old_value)?;
-            delete_empty_settings(&path, io)?;
-        } else {
-            write_settings(&path, &old_value, &new, io)?;
-        }
-    }
-    writeln!(
-        io.out,
-        "Your rooms, messages and keys are not touched; see UNINSTALL.md to remove them."
-    )?;
-    Ok(())
-}
-
-/// Whether removing klatch's hooks left a file with no key at all (#2147): nothing of the user's is in it.
-fn is_empty_object(v: &Value) -> bool {
-    v.as_object().is_some_and(serde_json::Map::is_empty)
-}
-
-fn is_symlink(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
-}
-
-/// Delete a settings file whose only content was klatch's hooks. `init` does not record which files it created, so
-/// the rule is on the result: exactly `{}`. A file with any other key is written back without klatch's entries, never
-/// deleted. A symlinked file is not deleted, so a dotfile manager's link keeps pointing at something.
-fn delete_empty_settings(path: &Path, io: &mut Io) -> anyhow::Result<()> {
-    std::fs::remove_file(path).with_context(|| format!("deleting {}", shown_path(path)))?;
-    writeln!(
-        io.out,
-        "deleted {} (nothing else was in it)",
-        shown_path(path)
-    )?;
-    Ok(())
-}
-
 /// Run `init`: choose scope and board (asking unless `--yes`), show each diff, write only on a yes.
 pub fn run(options: &Options, io: &mut Io, places: &Places) -> anyhow::Result<()> {
     if options.codex {
         return crate::init_codex::run(options, io, places);
     }
+    if let Some(harness) = options.harness {
+        return crate::init_pi_omp::run(harness, options, io, places);
+    }
+    if options.wake == Switch::On {
+        bail!(
+            "--wake is retired: its watcher stopped after 3500 s. Use --wake-inbox ({}); `klatch init --no-wake` removes an installed wake hook",
+            claude_version::WAKE_INBOX_NEEDS
+        );
+    }
     if options.uninstall {
         return uninstall(options, io, places);
+    }
+    if options.wake_inbox == Switch::On {
+        claude_version::check().map_err(|why| anyhow::anyhow!("{why}; nothing was written"))?;
+        writeln!(io.out, "note: {}", claude_version::WAKE_INBOX_NEEDS)?;
     }
     let bin = places
         .bin
@@ -577,6 +504,7 @@ mod atomic;
 pub mod channel;
 #[cfg(test)]
 mod channel_tests;
+mod claude_version;
 mod diff;
 mod ensure;
 mod flags;
@@ -587,14 +515,19 @@ mod path_echo_tests;
 mod pre_edit;
 #[cfg(test)]
 mod recheck_tests;
+mod removal;
 mod scope;
 #[cfg(test)]
 mod scope_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wake_inbox_tests;
 pub use diff::*;
 pub use ensure::*;
 pub use flags::*;
 pub use hooks::*;
 pub use optional::*;
 pub use pre_edit::*;
+use removal::uninstall;
+pub use removal::*;

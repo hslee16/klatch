@@ -15,6 +15,9 @@ pub struct Record {
     /// UTC start time of the harness process, whitespace collapsed.
     pub proc_start: String,
     pub pid_domain: String,
+    /// The program the process was recorded under (`ps -o comm=`), written by klatch for a harness whose program name it
+    /// cannot know in advance (Pi and omp, #3185). Claude Code's records have none.
+    pub program: Option<String>,
 }
 
 /// `None` when the text is not a record with a pid, session id, start time and pid domain. Unknown fields are
@@ -33,6 +36,7 @@ pub fn parse_record(json: &str) -> Option<Record> {
         name: text("name"),
         proc_start: text("procStart")?,
         pid_domain: text("pidDomain")?,
+        program: text("program"),
     })
 }
 

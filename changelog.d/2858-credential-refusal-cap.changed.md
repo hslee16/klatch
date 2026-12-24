@@ -1,1 +1,0 @@
-- A flood of failed credential checks no longer costs a store write each: a minute keeps at most 10 credential refusal rows, the rest are counted in memory and one `credential-refusals-throttled` audit row says how many were left out (#2858, R9). The refusal the caller gets is unchanged.

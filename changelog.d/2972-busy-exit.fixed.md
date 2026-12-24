@@ -1,1 +1,0 @@
-- A command that gives up on a locked store now exits 5, the documented lock timeout code, instead of 1 (also over the daemon socket). Hooks still exit 0. DESIGN.md 8.8 now lists the exit codes the binary really uses: 1 for refusals and "not a member", 2 for usage errors (#2972).

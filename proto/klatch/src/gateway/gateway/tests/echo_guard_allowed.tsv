@@ -44,7 +44,7 @@ keys/sealed.rs	fmt	"a protected value using algorithm {a}, which this klatch doe
 keys/macos.rs	absent_or_err	"keychain: {text}"	text	the Security framework's own error text, shown to the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
 keys/macos.rs	get	"keychain item {name} is not a {KEY_LEN}-byte key"	name	the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
 keys/macos.rs	get	"keychain: no answer in {} s; macOS is probably waiting for a password dialog. Answer it with Always \\\n                 Allow, or run klatch from the build that stored the key (see UNINSTALL.md)"	READ_LIMIT.as_secs()	the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
-keys/bundle.rs	read	"{} is readable by other users (mode {mode:o}); a key bundle must be chmod 600"	mode	the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
+keys/bundle.rs	open_checked	"{} is readable by other users (mode {mode:o}); a key bundle must be chmod 600"	mode	the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
 keys/source.rs	create	"no random source: {e}"	e	the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
 keys/source.rs	fmt	"key store: {m}"	m	the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
 keys/linux.rs	delete	"secret-tool: {m}"	m	the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
@@ -56,7 +56,7 @@ keys/linux.rs	run_program	"{program} did not answer within {} seconds; the keyri
 keys/file.rs	at	"{}: {e}"	e	the io error of the operating system (its text names no path), never a wire caller
 keys/file.rs	read_key_file	"{} is readable by other users (mode {mode:o}); fix it with chmod 600"	mode	the operator at a terminal or the process environment, never a wire caller (local key store; see #1776)
 init/mod.rs	plan	"{}: {e}; nothing was written"	e	the operating system error of a local file the operator named; a local CLI echo (see #1776)
-init/mod.rs	plan_removal	"{}: {e}; nothing was written"	e	the operating system error of a local file the operator named; a local CLI echo (see #1776)
+init/removal.rs	plan_removal	"{}: {e}; nothing was written"	e	the operating system error of a local file the operator named; a local CLI echo (see #1776)
 commands/wait.rs	no_dm_yet	"`{}`: no direct messages with {name} yet; start them with `klatch dm {name} TEXT`"	name	the NAME part of the argument, checked by valid_name in resolve_dm_targets before this runs
 commands/messaging.rs	answer	"#{n} is not an open ask in {} (answered, closed or no such number); nothing was posted"	n	a number (the ask sequence, an i64 parsed by the argument parser), so it holds no text to escape
 commands/messaging.rs	answer	"<expression>"	e.into()	the text of a gateway Error (its own message, already built from escaped values), not typed text
@@ -115,7 +115,7 @@ harness/negotiate.rs	parse	"unknown mode {other:?}; use refuse or flag"	other	th
 harness/codex_record.rs	prune	"{}.json"	rec.pid	a process id, a number
 harness/capability.rs	fmt	"{}.{}.{}"	self.0	a version number of three integers
 consent.rs	parse	"board takes off or a room name, not {value:?}"	value	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
-consent.rs	parse	"unknown consent {other:?}: board, join, session-end, enforce, wake, checkpoint, passive-claims, machine-status, stop-warn, pre-edit-warn, pre-edit-claims or ensure-receivers"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
+consent.rs	parse	"unknown consent {other:?}: board, join, session-end, enforce, wake, wake-inbox, checkpoint, passive-claims, machine-status, stop-warn, stop-mail, pre-edit-warn, pre-edit-claims or ensure-receivers"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	parse	"{name} takes on or off, not {other:?}"	name	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	parse	"{name} takes on or off, not {other:?}"	other	the operator's own argument of klatch consent, shown back on their terminal debug-quoted (escapes control characters)
 consent.rs	plan	"{}: {e}; nothing was written"	e	the error of applying a setting to the operator's own hook settings (apply: fixed sentences about the hooks it expects), shown on their terminal; nothing of a caller
@@ -157,8 +157,8 @@ member/custody.rs	keep_outside_generation	"{w}"	w	the warning of keep_or_warning
 member/custody.rs	make_key_under_lock	"the store's key is missing from the {}; `klatch admin recover` restores it (it asks for the recovery code)"	kh.source.describe()	KeySource::describe returns a &'static str (`key bundle`, `file`, the keystore name): a fixed word
 member/custody.rs	open_keyed	"<expression>"	first.into()	the error of opening the store (a sqlite or key error, not text of a caller), returned to the operator's own command
 member/custody.rs	open_store_accepting	"{w}"	w	the warning of keep_or_warning: fixed words, the shown_path of the kept number file and an io error, printed on the operator's stderr
-member/custody.rs	open_store_unchecked	"klatch: made an encryption key for this store in the {}; `klatch admin recovery` shows the code that restores it"	kh.source.describe()	KeySource::describe returns a &'static str (`key bundle`, `file`, the keystore name): a fixed word
-member/custody.rs	open_store_unchecked	"klatch: {w}"	w	the key source's warning: one of two fixed sentences of keys::default_source
+member/custody.rs	tell_on_terminal	"klatch: made an encryption key for this store in the {}; `klatch admin recovery` shows the code that restores it"	kh.source.describe()	KeySource::describe returns a &'static str (`key bundle`, `file`, the keystore name): a fixed word
+member/custody.rs	tell_on_terminal	"klatch: {w}"	w	the key source's warning: one of two fixed sentences of keys::default_source
 member/custody.rs	put	"<expression>"	self.0.clone()	the error of reading the worker's own key bundle (Bundle::read: shown_path of the file and fixed sentences, never its contents); told to the worker that holds it
 member/custody.rs	restore_key	"this store already has a different key; use `klatch admin rotate-key` to change it, or remove the old key from the {} first"	kh.source.describe()	KeySource::describe returns a &'static str (`key bundle`, `file`, the keystore name): a fixed word
 member/custody/label_recovery.rs	check_opens_the_label	"label {label} has no sealed text that a recovery code could be checked against, so none is taken; nothing was changed. If nothing sealed under it is left to read (backups included), `klatch admin seal-label {label}` makes a new key{unread}"	unread	empty, or the archive files that could not be read, each built from shown_path and shown(..) of the read error
@@ -183,6 +183,9 @@ client.rs	fmt	"{}: {}"	e.code	the code and message of the gateway's own error fr
 client.rs	fmt	"{}: {}"	e.message	the code and message of the gateway's own error frame, which this guard keeps free of raw caller values; shown to the caller that made the request
 init_codex.rs	refuse_claude_only	"{flag} is for Claude Code's settings; with --codex klatch writes only Codex's hooks.json (the synchronous hooks, never the wake or claim hooks)"	flag	the name of a command-line flag the operator typed (--wake and the like), shown back on their own terminal
 init_codex.rs	run	"{}: {e}; nothing was written"	e	the error of merging the Codex hooks (fixed sentences about the hooks.json it expects) after shown_path of the file, on the operator's own terminal
+init_pi_omp.rs	destination	"init --harness {} --yes asks nothing, so it needs --scope user or --extension-dir DIR"	harness.word()	a fixed word from the harness enum (pi or omp), never typed text
+init_pi_omp.rs	run	"{flag} is for Claude Code's settings; with --harness klatch writes only the extension file"	flag	the name of a command-line flag the operator typed (--wake and the like), shown back on their own terminal
+init_pi_omp.rs	run	"{}: {e}; nothing was written"	e	the operating system error of reading the extension file, after shown_path of it, on the operator's own terminal
 domain/pre_edit.rs		"<shadows shown>"	shown	pre_edit::shown is its own cut-and-escape of a path for the pre-edit line (plain alphabet, a cut mark), not a pass-through, and the base of clip: its output is safe text
 domain/router.rs	parse	"a rule is prefix=member, not {text}"	text	the rule text of the operator's own `--rule` argument of klatch router, shown back on their own terminal
 domain/ask_refs.rs	check_kind_value	"ref {n}: a {} ref is {want}"	n	a ref number or a count or a byte total, a number
@@ -254,6 +257,8 @@ store/sqlite/archive.rs	place_failed	"putting {} in place: {e}"	e	the error of t
 store/area.rs	unsupported	"this store does not keep {what}"	what	every caller passes a literal (an audit, ...); the text is the code's own
 keys/linux.rs	put	"<push_str>"	self.attrs(name)	the argument vector of the secret-tool command (store --label ..), not an error message: the name args only matches an identifier a sink reads in this file; the attrs are the validated key name (check_name) and fixed words
 init/mod.rs	run	"--ensure-receivers: {e}; nothing was written"	e	the error of Ensure::resolved, which wraps every operator-typed path or argument in shown() (ensure_receivers.rs); a local CLI echo
+init/mod.rs	run	"{why}; nothing was written"	why	the sentence claude_version::check builds from fixed text and three version numbers parsed to integers, on the operator's own terminal
+init/claude_version.rs	check	"{WAKE_INBOX_NEEDS}, and the claude on PATH is {}.{}.{}; update Claude Code, or leave --wake-inbox out"	v.0	three integers parsed from the output of the operator's own claude --version, never text
 ensure_receivers.rs	run	"refused: {e}"	e	the error of resolve or check_arg, which wrap every operator-typed word in shown() (escaped, capped); one fixed status line a hook prints
 ensure_receivers.rs	run	"{PREFIX} {what}"	what	the line helper: a fixed prefix plus text built from fixed words and shown() values; the one status line
 gateway/gateway/admin.rs	admin_close_ask	"#{n} is not an open ask in {}"	n	an integer (checked to be 1 or more), formatted as digits; it carries no text of a caller
@@ -265,3 +270,8 @@ commands/questions.rs	question	"<moved>"	member	the --dm member is checked with 
 member/identity.rs	unshadowed_principal	"klatch: {}"	crate::gateway::shadow_notice(&typed,&principal.member)	a member name that passed validation before it was put in the notice, shown to the typed user only (#2854)
 keys/bundle.rs	get	"<expression>"	KEYLESS_REFUSAL.to_owned()	a fixed constant text, no caller value in it (#2853)
 gateway_cli/question.rs	list	"<push_str>"	ref_lines(&q.refs,false)	every part of a ref line is escaped by AskRef::line (inert), and these lines are standard output on a success, as the direct command prints them
+commands/session.rs	bind	"--harness-pid {harness_pid} is not a process above this command: only the harness that runs klatch can be recorded"	harness_pid	a u32 parsed by the argument parser, no caller text (#3185)
+harness/piomp_record.rs	prune	"{}.json"	rec.pid	a u32 read from a record file, used as a file name only, never in an error (#3185)
+gateway/gateway/lease.rs	set_room_lease_grace	"a room's lease grace is {ROOM_GRACE_FLOOR_SECS} to {in_force} seconds, or off for the default"	in_force	an i64 read from the policy table and a constant, no caller text (#3187)
+commands/questions.rs	check_addressee	"`{}` is not a member name: {usage}"	usage	a literal usage line the call site passes in (a constant string of the command, never caller text; the name itself is shown through shown())
+commands/questions.rs	check_addressee	"you cannot ask yourself a question: {usage}"	usage	a literal usage line the call site passes in (a constant string of the command, never caller text; the name itself is shown through shown())

@@ -1,1 +1,0 @@
-- Every source file is in a CodeScene component again (experiments/adoption, orphan_guard.py, exit_code.rs, hooks), so the nightly gate gets past its component check (#3021).

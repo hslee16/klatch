@@ -1,1 +1,0 @@
-- klatch-bench: the fake harness and the Codex identity scenario create the store with a join before their hooks, since a hook never creates one; fixes the failing fault and functional scenarios (#2925).

@@ -2,8 +2,8 @@
 
 use super::programs::TEST_ONLY_SPAWNERS;
 use super::{
-    CLIENT_CONNECTS, SOCKETS, TEST_ONLY_LOOPBACK_SERVERS, declared_under_cfg_test, manifest,
-    may_connect_unix_socket, module_name, socket_allowed,
+    CLIENT_CONNECTS, SESSION_INBOX, SOCKETS, TEST_ONLY_LOOPBACK_SERVERS, declared_under_cfg_test,
+    manifest, may_connect_unix_socket, module_name, socket_allowed,
 };
 use crate::net_scan;
 
@@ -63,6 +63,23 @@ pub const NET_ALLOWED: &[NetAllowance] = &[
              hooks-pointer reader a socket file handle so its type check can be tested; no name, no address, nothing \
              leaves the process",
     },
+    NetAllowance {
+        file: "tests/wake_inbox.rs",
+        line: "use std::os::unix::net::UnixListener;",
+        count: 1,
+        test_only: true,
+        reason: "an integration test of `klatch wake --inbox` (#3168): it stands in for a Claude Code session's inbox with a \
+                 Unix listener in its own temporary directory and reads what the watcher writes there; a test crate, never \
+                 part of a shipped binary, and no network is involved",
+    },
+    NetAllowance {
+        file: "tests/wake_inbox.rs",
+        line: "let listener = UnixListener::bind(&path).unwrap();",
+        count: 1,
+        test_only: true,
+        reason: "the same test: the fake session inbox, bound at a path under its own temporary directory so the watcher has \
+                 a socket to connect to; a test crate, no network",
+    },
 ];
 
 pub fn net_allowance_for<'a>(
@@ -88,6 +105,7 @@ pub fn protected_files() -> Vec<&'static str> {
         .chain(TEST_ONLY_SPAWNERS.iter().copied())
         .chain(TEST_ONLY_LOOPBACK_SERVERS.iter().copied())
         .chain(CLIENT_CONNECTS.iter().map(|c| c.file))
+        .chain(SESSION_INBOX.iter().map(|c| c.file))
         .collect()
 }
 

@@ -1,0 +1,1 @@
+- `klatch post` that names an `@name` no member of the room bears now says so on its own confirmation line (`posted (queued; not proof of read; not addressed: @name is not in this room)`), not only in the separate note on standard error; the line is unchanged when every named member is in the room, and the exit code stays 0 because the message is saved (#3188).

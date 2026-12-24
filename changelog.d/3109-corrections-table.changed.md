@@ -1,1 +1,0 @@
-- The review-corrections document test is one table of the sentences found false (seven tests become two), and no longer checks that corrected sentences are present, only that the false ones do not return (#3109).

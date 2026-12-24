@@ -1,1 +1,0 @@
-- `GATE_CHECK_TIMES=<file> proto/scripts/gate` appends one line per release and shell check (seconds, exit status, load, command), so step 11 can be read check by check before any of its checks are run side by side (#3105, #3125).

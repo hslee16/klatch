@@ -386,4 +386,48 @@ mod tests {
         assert!(p.to_app.is_empty());
         assert_eq!(p.moved, 0, "bytes given to the handler counted as movement");
     }
+
+    #[test]
+    fn a_read_gets_bytes_that_arrive_after_a_slice_and_still_stops_at_its_deadline() {
+        // reads go in slices (#3120): data that arrives after the first slice is still taken, and a quiet socket ends at
+        // the deadline, not at the end of a slice
+        let (mut reader, mut writer) = connected_pair().unwrap();
+        let mut buf = [0u8; 8];
+        let late = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            writer.write_all(b"late").unwrap();
+            writer
+        });
+        let got = crate::loopback::read_some(
+            &mut reader,
+            &mut buf,
+            Instant::now() + Duration::from_secs(5),
+        );
+        assert!(matches!(got, Ok(4)), "{got:?}");
+        let _writer = late.join().unwrap();
+        let started = Instant::now();
+        let quiet =
+            crate::loopback::read_some(&mut reader, &mut buf, started + Duration::from_millis(700));
+        assert!(matches!(quiet, Err(crate::loopback::Fault::Timeout)));
+        let took = started.elapsed();
+        assert!(
+            took >= Duration::from_millis(700) && took < Duration::from_millis(1200),
+            "{took:?}"
+        );
+    }
+
+    #[test]
+    fn a_read_ends_at_once_when_the_peer_has_shut_its_end() {
+        let (mut reader, writer) = connected_pair().unwrap();
+        let mut buf = [0u8; 8];
+        writer.shutdown(std::net::Shutdown::Write).unwrap();
+        let started = Instant::now();
+        let got =
+            crate::loopback::read_some(&mut reader, &mut buf, started + Duration::from_secs(5));
+        assert!(
+            matches!(got, Err(crate::loopback::Fault::Truncated)),
+            "{got:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
 }

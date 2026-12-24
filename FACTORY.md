@@ -218,8 +218,8 @@ A coordinating session runs `proto/scripts/gh-watch ensure` and arms a Monitor o
 
 A worker that waits on a room, a file or a long command must not run its own `until grep` or `sleep` loop (14 duplicate loops
 were left behind by one builder on 2026-11-22, #1340). For a long command: start it once with `run_in_background`, post
-`parked:`, end the turn. For a room: `klatch wait ROOM --only PREFIX --timeout S` (at most 300), or the hooks and the wake watcher
-(`klatch init --wake`). The routes, what each needs and the Claude Code facts behind them (background tasks and Monitors end
+`parked:`, end the turn. For a room: `klatch wait ROOM --only PREFIX --timeout S` (at most 300), or the hooks and the inbox wake
+(`klatch init --wake-inbox`, Claude Code 2.1.224 or later). The routes, what each needs and the Claude Code facts behind them (background tasks and Monitors end
 with the session) are in [INTEGRATION.md](INTEGRATION.md), "How an agent learns of events without a shell loop". A launcher that
 starts a worker brief puts the same rule in it (`proto/scripts/team` does).
 

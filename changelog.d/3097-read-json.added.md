@@ -1,1 +1,0 @@
-- `klatch read ROOM --json` prints the unread messages as one JSON object per line (the fields of `history --json`), with a last `{"more":N}` object when the cap left some out; it marks what it showed read like the text form, and `--peek` does not (#3097).

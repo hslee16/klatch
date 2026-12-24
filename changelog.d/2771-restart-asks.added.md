@@ -1,1 +1,0 @@
-- A test that two restarts of the session behind a seat do not strand an open ask (#2771).

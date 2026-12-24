@@ -95,6 +95,11 @@ pub(crate) enum AgentsCmd {
         /// command that carries this flag prints it (`klatch init --stop-warn`).
         #[arg(long)]
         stop_warn: bool,
+        /// Hand a headless worker its unread mail when it is about to stop (#3059, #3157): the Stop hook blocks the
+        /// stop once, with the mail as the reason. Consent lives here: only a hook command that carries this flag
+        /// does it (`klatch init --stop-mail`).
+        #[arg(long)]
+        stop_mail: bool,
         /// Claim files as they are edited (#1401): on PostToolUse claim the repo-relative path of each file an edit or
         /// write touched, for a short lease that every further edit renews, and print one line when another member
         /// holds it (never a block); on Stop and SessionEnd release those claims. Consent lives here: only a hook
@@ -171,6 +176,17 @@ pub(crate) enum SessionCmd {
     Compact {
         #[arg(long)]
         checkpoint: bool,
+    },
+    /// For Pi and omp (#3185): tell klatch which harness session and process you run in, once per session, so that a claim of
+    /// yours lapses soon after the harness ends. The process must be one above this command (the extension runs klatch as a
+    /// child of the harness); nothing else is recorded
+    Bind {
+        /// The harness's own session id (letters, digits, `-`, `_`, `.`; at most 80 characters)
+        #[arg(long)]
+        session_id: String,
+        /// The process id of the harness: a process above this command, never any other
+        #[arg(long)]
+        harness_pid: u32,
     },
     /// The end of the session: frees every claim you hold, sets your room status, marks you done and ends a worker's
     /// credential. Prints nothing. To free only your claims in the middle of a session use `release ROOM --all`

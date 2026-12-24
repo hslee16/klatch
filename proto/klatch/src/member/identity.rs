@@ -483,18 +483,12 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     if let Some(n) = notice {
         eprintln!("klatch: {n}");
     }
-    // A typed name is a persistent seat from its next start (#2771): this session holds it, or is refused and told.
-    if let (true, Some(name), Some(sid)) = (is_hook, typed.as_deref(), stdin_session.as_deref())
-        && crate::domain::valid_name(name)
-        && !super::seat::opted_out()
-        && super::seat::at_hook_as(
-            store,
-            name,
-            sid,
-            (call.session_end, starts_session(input.value.as_ref())),
-            (super::seat::asked_dynamic(), now()),
-        )? == super::seat::SeatStep::EndOnly
-    {
+    if seat_ends_session(
+        store,
+        call,
+        (typed.as_deref(), stdin_session.as_deref()),
+        &input,
+    )? {
         return Ok(None);
     }
     let evidence = settle_name(evidence, store)?;
@@ -513,6 +507,30 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
         claude_code,
         codex_session,
     }))
+}
+
+/// A typed name is a persistent seat from its next start (#2771): this session holds it, or is refused and told.
+/// True when the hook only ends the session and acts as nobody.
+fn seat_ends_session(
+    store: &SqliteStore,
+    call: Call,
+    (typed, stdin_session): (Option<&str>, Option<&str>),
+    input: &HookInput,
+) -> Result<bool> {
+    let (true, Some(name), Some(sid)) = (call.hook, typed, stdin_session) else {
+        return Ok(false);
+    };
+    if !crate::domain::valid_name(name) || super::seat::opted_out() {
+        return Ok(false);
+    }
+    let step = super::seat::at_hook_as(
+        store,
+        name,
+        sid,
+        (call.session_end, starts_session(input.value.as_ref())),
+        (super::seat::asked_dynamic(), now()),
+    )?;
+    Ok(step == super::seat::SeatStep::EndOnly)
 }
 
 /// A typed name that a credentialed member holds is renamed, and the caller is told (#2854): the new name has none of

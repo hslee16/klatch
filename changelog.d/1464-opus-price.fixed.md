@@ -1,1 +1,0 @@
-- coordbench: the dry-run estimate priced Opus at 15 times Haiku (the retired Opus 4.1 price); `cost_model.json` now says 5, the ratio `prices.json` gives, a test keeps the two files in agreement, and `prices.json` names the models its rows price (#1464).

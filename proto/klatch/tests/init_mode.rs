@@ -78,7 +78,7 @@ fn init_keeps_a_0600_user_settings_file_0600_and_a_0640_one_0640() {
 fn init_wake_keeps_the_mode() {
     let s = Setup::new();
     put(&s.project_settings(), 0o600);
-    let o = s.init(&["--scope", "project", "--yes", "--wake"], "");
+    let o = s.init(&["--scope", "project", "--yes", "--wake-inbox"], "");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(mode(&s.project_settings()), 0o600);
 }

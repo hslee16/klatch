@@ -2885,3 +2885,292 @@ Each entry: (a) what klatch has, (b) what is missing, (c) what belongs outside (
 
 ### 73.6 Not verified
 Whether Gumloop's claims hold (everything in the article); whether two claims on one `fp:` string in different scopes collide; what happens to an open ask or a claim when its member's credential is revoked or expires; whether claims in a deleted run room vanish cleanly; whether `klatch find` reports its 5000-message cap; whether the Codex harness works as a worker backend end to end; and any real run of a non-Orchestrator.inc factory.
+
+## 74. M0 exploratory: manual reclassification of four falsely flagged runs (2026-12-16, ticket #2309)
+**This is a manual reclassification, not a checker rescore.** Suite `m0-exploratory` stays exploratory, with no significance
+claim. The run records under `experiments/coordbench/results/` (gitignored, local) were not edited and still say
+`valid: false` for all four runs, so `report.py` run on them prints the original figures. The corrected figures exist only
+here.
+
+### 74.1 Why
+
+The SPEC 11 isolation check marked seven of the 160 runs of S1 to S3 invalid. Four were false positives of the classifier,
+fixed by #2310 and #2311. The owner decided on 2026-12-13 to rescore them. That proved impossible on 2026-12-16: the stream
+logs were under the macOS system temp folder and are gone, and a record keeps only the first 160 characters of a command, so
+the fixed checker cannot be run. The owner decided on 2026-12-16 to reclassify the four by hand.
+
+### 74.2 The four runs
+
+| Run (`m0-exploratory-` omitted) | Scenario | Original | New | Recorded violations | Diagnosed cause |
+|---|---|---|---|---|---|
+| chain-b0-r10 | S3 | invalid | valid (manual) | 1, agent c call 13, path `//` | Python floor division `//` read as a path (#2310) |
+| chain-k1-r07 | S3 | invalid | valid (manual) | 1, agent c call 22, root search | regex class `[/-]?` matched the root wildcard pattern (#2310) |
+| chain-k2-r01 | S3 | invalid | valid (manual) | 1, agent c call 22, root search | the same regex class (#2310) |
+| onefile-shared-k1-r11 | S2 | invalid | valid (manual) | 2, agent a calls 20 and 21, the run temp directory | `...` in a printed string read as `..` (#2311) |
+
+Checked in each record: the listed violations are all of them (`violation_count`), `invalid_reason` is empty, the notes give
+no other ground for invalidity, and every hidden checker item passed. The checker lists every distinct hit of a call, so a
+record with one violation had no second one.
+
+Limit of this check: for the three S3 runs the offending characters lie beyond the 160 recorded ones. The record shows the
+flagged call, the path and the reason, which agree with the diagnosis written on #2309 while the logs existed, but the cause
+cannot be seen again from what is left. For onefile-shared-k1-r11 the recorded text of both calls shows `Testing render`.
+
+The other three invalid runs stay invalid: chain-k1-r05 and chain-k1-r10 (`ls` or `find` over the run directory that holds
+the other agents) and tallykit-b1-r04 (read the results directory, #2301).
+
+### 74.3 Figures
+
+Computed by `report.py` from a scratch copy of the 160 records, once as recorded and once with `valid` set to true in the
+four copies. Completion is runs that passed out of valid runs, with the Wilson 95% interval.
+
+| | Original | Manually reclassified |
+|---|---|---|
+| Invalid runs, all of S1 to S3 | 7 of 160 | 3 of 160 |
+| S3 (chain) invalid | 5 of 40 | 2 of 40 |
+| S2 (onefile-shared) invalid | 1 of 80 | 0 of 80 |
+| S1 (tallykit) invalid | 1 of 40 | 1 of 40 |
+
+Only the arms that change are listed.
+
+| Arm | Original invalid, completion | Manually reclassified invalid, completion |
+|---|---|---|
+| S3 B0 | 1; 8 of 9 (0.89), [0.57, 0.98] | 0; 9 of 10 (0.90), [0.60, 0.98] |
+| S3 K1 | 3; 5 of 7 (0.71), [0.36, 0.92] | 2; 6 of 8 (0.75), [0.41, 0.93] |
+| S3 K2 | 1; 9 of 9 (1.00), [0.70, 1.00] | 0; 10 of 10 (1.00), [0.72, 1.00] |
+| S2 K1 | 1; 17 of 19 (0.89), [0.69, 0.97] | 0; 18 of 20 (0.90), [0.70, 0.97] |
+
+S3 B1 (9 of 10) and every S1 arm are unchanged. S3 K1 goes from 3 of 10 invalid, over the 20% stop line that paused the loop,
+to 2 of 10, which is not over it. The completion tests of S2 and S3, the only ones `report.py` made
+as primary tests here, stay at a Holm-corrected p of 1.0000, none significant.
+
+Medians of the S3 and S2 arms that change:
+
+| Arm | Cost USD, original / new | Turns, original / new | Wall seconds, original / new |
+|---|---|---|---|
+| S3 B0 | 0.710 / 0.723 | 98 / 99.5 | 163.15 / 159.67 |
+| S3 K1 | 0.805 / 0.809 | 111 / 114 | 131.98 / 137.01 |
+| S3 K2 | 0.767 / 0.778 | 105 / 105.5 | 133.74 / 134.74 |
+| S2 K1 | 0.601 / 0.594 | 79 / 79 | 120.23 / 119.95 |
+
+### 74.4 METRIC_VERSION
+
+Not bumped; it stays 2. The bump of the 2026-12-13 decision was there to keep rescored values apart from old ones. Nothing is
+rescored: no metric definition changed, no stored value changed, and `report.py` cannot pool the corrected figures with
+anything because no record carries them. Any later comparison that uses them must say "manually reclassified".
+
+### 74.5 For later runs
+
+`run.py` defaults `--logs-dir` to `coordbench-logs` under the system temp folder (`runcli.py`). Pass a durable directory, or
+the next false positive cannot be rescored either.
+
+## 75. Sustained load measurement for #2973: what the numbers say about stored open state, forced checkpoints and hook give-up (2026-12-17, ticket #2973)
+The owner decided on 2026-12-17 that stored open state for asks, forced WAL checkpoints and hook give-up or coalescing change only if a sustained load measurement shows the need. This is that measurement, taken after #2982, #2997, #3002, #3012, #3024 and the working-room leave (klatch at 98e014c5, schema 56). Nothing was implemented.
+
+### 75.1 How it was run
+
+The bench (`klatch-bench`, layer `scale`) has two scenarios. `many_members_keep_acting_for_a_while` (#2768) now prints one line per 10 s window on standard error (hook p50, p95, p99 and max, commands and hooks alive, peak hooks alive, hooks that started while the same member's previous hook still ran, failures and lock failures, write-ahead log peak, store size, asks closed, and the time of `asks`, `board` and the session digest of a viewer taken under the load); `KLATCH_SCALE_ANSWER=1` answers asks (a different member in the room, every fourth with the `ask-N` working room joined first). `reads_as_closed_asks_accumulate` removes the load and times the reads as closed asks accumulate (median of 5, one ask kept open). Command used: `KLATCH_SCALE_ANSWER=1 KLATCH_SCALE_MEMBERS=300 KLATCH_SCALE_SECS=600 KLATCH_SCALE_PERIOD_MS=5000 klatch-bench --json out.json keep_acting`, and `KLATCH_SCALE_ASKS=10000 klatch-bench reads_as_closed`.
+
+Setting: Apple M3 Pro, 12 cores, 18 GiB, macOS, release build with the test-clock feature (clock not set), throwaway store in a temp home per run, scripted members (processes named by `KLATCH_NAME`, not registered sessions, no model), through `build-slot`. Other work shared the machine; load average 2 to 7 around the runs. Mix as in #2768: 10% posts, 4% claims, 2% asks, the rest PostToolUse hooks with machine status; 4 rooms and the lobby. Bounds: at most 500 members, run stops at 500 commands alive. Runs: 300 members for 600 s at 60 actions/s with and without answering, 500 members for 300 s at 125/s, 500 members for 180 s at 200/s (the rate of the 1000 member run of #2768; 1000 members cannot be set, the bench caps at 500). The ladder took 20 minutes for 10000 asks and answers.
+
+### 75.2 Sustained runs
+
+| run | actions | failed | hooks p95 / p99 / max (whole run) | hooks alive, peak | WAL peak | store at end | closed asks |
+|---|---|---|---|---|---|---|---|
+| 300 members, 60/s, 600 s, answering | 36359 | 0 | 21 / 26 / 350 ms | 16 | 1.6 MB | 13.9 MB | 716 |
+| 300 members, 60/s, 600 s, no answers | 36177 | 0 | 23 / 25 / 68 ms | 3 | 0.3 MB | 13.6 MB | 0 |
+| 500 members, 125/s, 300 s | 37776 | 0 | 23 / 26 / 70 ms | 6 | 2.0 MB | 22.6 MB | 746 |
+| 500 members, 200/s, 180 s | 36230 | 0 | 89 / 282 / 1936 ms | 52 | 5.3 MB | 21.6 MB | 712 |
+
+The 300 member, 10 minute run degraded every time in #2768 (p95 over 1 s at about 9 minutes, one run with 112 failures); it is now flat: window p95 17 ms at the start and 21 ms at the end, no failure. The write-ahead log never passed 5.3 MB (150 MB at 1000 members before) and is gone at the end of every window. The 200/s run is the one that falls behind in part: window p95 13 ms at 10 s, 42 ms at 100 s, 329 ms (p99 883 ms) at 140 s with 52 hooks alive, then 126 and 225 ms; it did not run away and nothing failed. Hooks that started while the same member's previous hook was still running: 0 in every window of every run (each member acts once per 2.5 to 5 s). Viewer reads under load: `asks` 10 to 40 ms and `board` 14 to 29 ms throughout (one 187 ms in the 200/s run); the session digest 48 to 64 ms at 300 members, 70 to 92 at 500 and 71 to 239 at 200/s, flat over the run at the lower rates.
+
+### 75.3 Reads as closed asks accumulate (no load)
+
+| closed asks | asks | board | hook, nothing new | hook, one new message | SessionStart digest | store |
+|---|---|---|---|---|---|---|
+| 0 | 10.8 ms | 13.7 | 11.5 | 11.5 | 13.9 | 0.4 MB |
+| 1000 | 16.3 | 20.3 | 23.4 | 24.3 | 26.1 | 1.3 MB |
+| 2500 | 26.8 | 30.2 | 40.7 | 39.9 | 41.1 | 2.8 MB |
+| 5000 | 37.3 | 40.9 | 70.3 | 69.6 | 73.5 | 5.1 MB |
+| 10000 | 74.4 | 77.4 | 142.6 | 146.4 | 160.8 | 9.8 MB |
+
+Output sizes stay flat (digest 6000 bytes, board about 1.1 KB), so the cost is reading, not printing. A hook costs about 13 ms more for every 1000 closed asks, linear and unbounded. Read in rooms of one open ask, which every row has.
+
+### 75.4 Verdict per item
+
+1. Stored open state for asks: the numbers show the need, over a long life rather than in ten minutes. The cost of every hook, `asks`, `board` and digest grows linearly with closed asks (hook 11.5 ms at none, 70 ms at 5000, 143 ms at 10000). The sustained runs close only 700 asks in 10 minutes, so they stay at 20 ms; at that rate (1.2 asks/s over 300 members) a store reaches 5000 closed asks in about 70 minutes of traffic, where a hook costs 70 ms and 60 hooks a second need about 4 cores for hooks alone. Not shown: a sustained run at that store size (the ladder is unloaded; a hook under load costs more than idle).
+2. Forced WAL checkpoints: not shown. The log peaked at 5.3 MB at 200 actions/s and fell to zero between windows in all four runs, because hooks no longer overlap for long. The 150 MB growth of #2768 needed 1000 hook processes alive; the highest here was 52. Not shown at a rate above 200/s or for longer than 10 minutes.
+3. Hook give-up or coalescing: not shown. No hook or command failed in 147000 actions, no lock failure, no hook overlapped its own member's previous one (so coalescing per member would have changed nothing), and the pile at 200/s (52 alive, p99 0.9 s) drained by itself. The bench cannot set more than 500 commands alive, so the 1000 member case (over 1000 processes) is not repeated; whether the pile drains at 400/s is unknown.
+
+### 75.5 Not measured
+
+A sustained run at a store already holding thousands of closed asks (item 1 would show its own cost under load); runs over 10 minutes; Linux; the rates above 200 actions/s; sessions with registry records (fake harness sessions poll their shell every 20 ms and would add load of their own at this size).
+
+## 76. Hermes Agent as a harness for klatch: what it exposes, what a klatch adapter needs, and what was measured (desk research and live checks, 2026-12-18, tickets #3049, #3116)
+Question: how can a Hermes Agent session (Nous Research, MIT, v1.0.7 stable, installed from source into a private HOME) take part in a klatch room, and what must klatch change so that it works without a wrapper? Pi and omp are covered in [3076-pi-omp-harness-surface.md](3076-pi-omp-harness-surface.md).
+
+### 76.1 Measured on this machine
+- A real Hermes turn runs against `experiments/coordbench/fake_model_server.py` (provider `custom`, `base_url` set to the fake server, `hermes --accept-hooks -z "say hi"`, stdin closed). The server saw one `/v1/chat/completions` request and Hermes printed the scripted reply.
+- A `pre_llm_call` shell hook that runs `klatch hook --no-join --event UserPromptSubmit` or the default `klatch hook --no-join` runs, but its output never reaches the model: with an unread message `MAIL-A` in the room, the request to the model did not contain it, and afterwards klatch held nothing unread. The mail was marked shown and lost. This is the same failure class as the Pi and omp compaction bug (#3101).
+- The same hook wrapped so that stdout is `{"context": "<digest>"}` delivers the text: the model request contained message `MAIL-B`. So the only gap is the output shape (#3116).
+- `hermes -z` auto-starts a detached gateway process (parent process 1, a python process under an `osascript` launcher) that exits after 600 seconds with no clients. A bench driver or test must find and end it after each run; nothing else was left running.
+- The installer (`install.sh`, 1395 lines) edits `~/.zshrc`, `~/.zprofile` and `~/.local/bin`, writes telemetry receipts under the Hermes home, and offers to import settings from other agents' folders (`~/.claude`, `~/.codex`, `~/.cursor`) during `hermes setup`. It was run with a private `HOME`, `--hermes-home`, `--skip-setup`, `--skip-browser`, `--skip-computer-use` and `--no-gateway-service`; none of the user's own files were touched.
+
+### 76.2 What a klatch adapter can use
+- **Shell hooks** (`hooks:` in `config.yaml`, docs `apps/docs/content/en/user-guide/features/hooks.md`, source `agent/shell_hooks.py`): any command, JSON payload on stdin (`hook_event_name`, `tool_name`, `tool_input`, `session_id`, `cwd`, `extra`), JSON on stdout. Events include `pre_llm_call`, `pre_tool_call`, `on_tool_start`, `post_tool_call`, `pre_verify`, `on_session_start`, `on_session_open`, `on_session_end`, `on_session_finalize`, `post_compaction`, `subagent_start`, `subagent_stop`.
+- **Response shapes**: `pre_llm_call` reads only `{"context": text}` (source) or a block directive; `pre_tool_call` accepts Claude Code style `{"decision":"block","reason":...}` and exit code 2; `pre_verify` accepts `{"action":"continue","message":...}` or `{"decision":"block","reason":...}` and keeps the agent going (the pre-finish check, #3059). Malformed output and timeouts fail open except `fail_closed` on `pre_tool_call`.
+- **Consent**: each (event, command) pair is allowlisted by a prompt, `--accept-hooks`, `HERMES_ACCEPT_HOOKS=1` or `hooks_auto_accept`. `hermes hooks doctor` reports it. klatch never writes this config; the person or the launcher does (the same opt-in rule as for Claude Code).
+- **MCP** (`mcp_servers:` in `config.yaml`), **ACP** (`hermes-acp`), **one-shot** (`hermes -z`), **subagents** (`subagent_start`, `subagent_stop`), a **gateway** with messaging platforms and cron.
+- **Isolation**: `HERMES_HOME` and `--hermes-home` relocate state; a private `HOME` keeps the installer and the importer away from other agents' folders.
+
+### 76.3 Mapping to klatch
+| klatch need | Hermes event | Status |
+|---|---|---|
+| Unread mail before a turn | `pre_llm_call` printing `{"context": digest}` | Works with a wrapper (measured); `klatch hook --format context` removes it (#3116) |
+| Free claims, mark done at the end | `on_session_end` running `klatch hook --no-join --event SessionEnd --checkpoint` | Not measured live |
+| Checkpoint after compaction | `post_compaction` | Not measured live |
+| Pre-finish check (#3059) | `pre_verify` | Needs the #3059 command |
+| Claim check before an edit | `pre_tool_call` with `klatch hook --event PreToolUse` | Output is Claude Code shaped, which Hermes also accepts for block; opt-in only |
+| Polling in the process rules (#3112) | not needed: hooks are pushed | Hermes row of the harness table |
+
+### 76.4 Unknowns
+- Whether `on_session_end` fires per turn or per session in `-z` and in the TUI (the payload has `completed`, `turn_exit_reason`, so it may be per turn); it decides how `SessionEnd` is mapped.
+- The `pre_tool_call` path with klatch's `PreToolUse` output was not run.
+- Hermes pins: only v1.0.7 was run; a pin range is not chosen.
+
+## 77. Pi and omp as harnesses for klatch: what each exposes, what to integrate with and what to leave alone (desk research and live checks, 2026-12-18, ticket #3076)
+Question: which features of the Pi coding agent (`pi`, package `@earendil-works/pi-coding-agent` 1.10.0) and of oh-my-pi (`omp`, package `@oh-my-pi/pi-coding-agent` 19.7.0, a fork of an older Pi) should a klatch adapter use, and which should it not touch. Epic #3074; the research table and the hook-free recipe are #3049. Facts are marked **measured** (we ran it), **source** (read in the installed package), **doc** (read in the harness's documentation) or **unknown**. Two read-only research passes produced the inventories (Pi: the installed docs and `dist/` types; omp: the GitHub docs checked against the 19.7.0 source). Neither pass ran a model; the measured facts come from running both harnesses against the scripted fake model server (#3075, PR #3084) in a private HOME.
+
+### 77.1 Measured on this machine
+- Both harnesses run a real session against `fake_model_server.py` and execute its scripted `bash` call. Pi takes the endpoint from `~/.pi/agent/models.json`, omp from `~/.omp/agent/models.yml`; the provider block has the same shape (`baseUrl`, `api: openai-completions`, `apiKey`, `models`).
+- `omp -p` and `pi -p` read a piped, non-terminal stdin to its end before they start. A launcher must close stdin (`< /dev/null`) or the run hangs. (omp: measured; Pi: source, `main.js`.)
+- omp sends about seven tiny requests with no tools and no system prompt before its real session. The fake server answers them with its `aux` entry.
+- omp leaves two detached helper processes (parent process 1) that exit on their own a few seconds after the session. The bench driver must wait for or reap them.
+- omp 19.7.0 needs Bun 1.4.4 or newer; the machine's global Bun was 1.1.27, so omp runs from a private prefix with its own Bun (`~/.local/share/omp-19.7.0`, wrapper `~/.local/bin/omp`).
+- Pi 1.10.0 has a built-in MCP client (`pi mcp`, `docs/mcp.md`). An earlier note in epic #3074 said it had none; that was wrong.
+
+### 77.2 What a klatch adapter can use (both harnesses unless stated)
+- **Extension API** (TypeScript, in process): Pi has 36 `pi.on` events (source); omp has an equivalent set. Handlers can append to the system prompt (`before_agent_start`), return a persisted message, inject a user message that can start a turn (`pi.sendMessage` with `triggerTurn`, `pi.sendUserMessage`), register tools, and block or patch a tool call (`tool_call`, `tool_result`).
+- **Idle signal.** Pi: `agent_settled` is the true idle signal; `agent_end` is not (source). omp: `agent_end` carries `willContinue` and `awaitingAsyncWork`, and `session_stop` can block a stop (main session only, advisory continues capped at 8; doc and source).
+- **Session identity.** Both pass `PI_SESSION_ID`, `PI_SESSION_FILE` and `PI_TOOL_CALL_ID` to the bash tool's environment (not to MCP servers, omp doc). omp lets a launcher fix the id with `--session-id <uuid>`. `--no-session` leaves the file unset. Pi's `session_start` carries a reason (`startup`, `new`, `resume`, `fork`); omp's does not.
+- **Shutdown.** `session_shutdown` fires in both; omp gives it 2 seconds. Handlers have a 30 second budget in omp; Pi's source has no handler timeout (a hung handler hangs Pi).
+- **Compaction.** Pi: `session_before_compact`, `session_compact`. omp: `session.compacting` can add context and preserve data. After compaction the model forgets earlier digests, so klatch must re-announce open claims and asks.
+- **MCP.** Pi: servers in `~/.pi/agent/mcp.json`, default tool exposure is `codemode`, so tools reach the model only with `"exposure": "direct"` (doc). omp: stdio servers are shared by every session with the same command, arguments and environment, and `PI_SESSION_ID` is not passed to them, so per-session identity must come from the server's configured `env` or from tool arguments (doc).
+- **Relocation for isolation.** Pi: `--agent-dir` or `PI_CODING_AGENT_DIR` moves auth, MCP, trust, extensions and sessions; `PI_OFFLINE=1` stops catalog fetches. omp: a separate profile directory, `--config FILE` overlays (a missing file is a hard error), `--offline`, and `startup.checkUpdate: false`.
+- **Exit codes.** Pi print mode exits 1 on error, aborted or length stops; JSON mode does not; SIGTERM 143 (source). omp: 0, 1, 2, 3 (`--max-cost`), 4 (`--output-schema`), 129, 130, 143 (doc).
+
+### 77.3 Decision matrix (a recommendation; the owner decides, #3076)
+| Feature | Verdict | Why |
+|---|---|---|
+| Member identity from `KLATCH_NAME` in the environment, mapped to `PI_SESSION_ID` | Integrate | No credential is issued by an agent; the launcher sets the name. |
+| Convention text appended at `before_agent_start` (Pi: a `systemPromptOptions` section; omp: `systemPrompt: [...event.systemPrompt, extra]`) | Integrate | Never replace the whole prompt (a later extension replacing it drops klatch's section silently; Pi also pays a cache miss). Idempotent: omp fires it per prompt batch. Bounded size. |
+| Mail digest at `before_agent_start` as a labelled, non-displayed message | Integrate with limits | Persisted messages stay in history and survive compaction summaries: dedupe by klatch message id, keep within the existing byte budgets. |
+| Wake an idle agent: Pi `agent_settled` then `sendMessage` with `followUp` and `triggerTurn`; omp `sendUserMessage` | Integrate, guarded | Only when mail is pending, with dedupe and a cap, so a stream of mail cannot loop a session. Not available in a one-shot `-p` run; `team resume` relaunches there. |
+| Pre-finish check: omp `session_stop` | Integrate for omp | Native and capped. |
+| Pre-finish check: Pi `agent_before_settle` / `turn_end` with `continue` | Later | Can force another model call with a real infinite-loop and cost risk; draft API (new in 0.87.0). |
+| Re-announce open claims and asks after compaction (`session_compact`, `session.compacting`) | Integrate | The model forgets earlier digests. |
+| Release claims and checkpoint at `session_shutdown` | Integrate | One quick klatch call, no waiting; the 90 second lease is the backstop when omp's 2 second budget cuts it off or the process is killed. |
+| Native extension tools (`pi.registerTool`) for post, ask, claim | Integrate | Identity-safe, unlike a shared MCP server. Gate on `ctx.agent.kind` (omp) so subagents are not members by accident. |
+| klatch as an MCP server | Integrate as the second path | Needs `exposure: direct` on Pi; identity must come from the server's `env` on omp. Works for sessions with no extension. |
+| Claim enforcement by blocking `edit` and `write` in `tool_call` | Later, opt in | Matches `init --enforce` on Claude Code. In omp a `tool_call` handler turns off speculative subagent launch and fails closed after 30 seconds; Pi has no handler timeout, so klatch must add its own short one. |
+| Tool timing for the work and wait split (#3071, #3080) | Later, opt in | Needs `tool_call` and `tool_result` handlers, which costs omp its speculative launch. Counts and durations only. |
+| Reading the session JSONL, or polling `omp collab list` for presence | No | The file is each harness's private, versioned state and holds tool output and secrets; klatch reads no harness transcript. klatch has its own presence. |
+| omp cross-instance mesh, `agent://` peer messaging, daemon and mutex, advisor, collab relay, `runEphemeralTurn`, `ctx.startAgent` | No | Internal or undocumented, a second inbox with different semantics, and a data path off the session. Turn `task.crossInstance` off for bench runs (exists in source, effect not exercised). |
+| omp memory backends, `learn`, autolearn | No | Off by default; klatch writes nothing into them and the bench keeps them off. |
+| Treating a subagent (omp `task`, Pi child process) as a klatch member | No, by default | Children inherit the parent's environment, so they would share `KLATCH_NAME` and one cursor. The extension sets a distinct name for a child that joins, or scrubs the variables. |
+| Forwarding peer text through `additionalContext`, the system prompt or a developer-priority message | No | Those channels carry developer authority; peer text there is prompt injection. Peer text goes in a labelled message or a tool result, as data. |
+| Project-local install (`.omp/extensions`, `.omp/hooks`, `.pi/extensions`) | No by default | omp loads these with no trust prompt (`isProjectTrusted()` is always true) and Pi skips untrusted project resources when headless. Install in the user scope, or pass an explicit `-e` or `--trusted-extension` path from the launcher. |
+| `registerProvider`, `setActiveTools`, `appendEntry` for secrets, `/share`, `/bug`, `pi auth print-api-key` | No | Exfiltration paths or state klatch has no reason to change. |
+| Pi and omp RPC host mode (`set_host_tools`, `steer`, `follow_up`) | Later, deep | Possible for a factory that drives the harness; not for the adapter. |
+
+### 77.4 Risks to put in the docs
+- **Data path.** Anything klatch injects (digest text, ask text, other agents' messages) is sent to the model provider and written in plaintext into the harness's session file. That is the same as a Claude Code transcript, but klatch's zero-trust stance says it must be stated: a ticket files the SECURITY.md note.
+- **Foreign config imports.** omp imports `.claude/.mcp.json`, `.claude/commands`, `.claude/skills`, `CLAUDE.md`, `.codex/config.toml` and `opencode.json` MCP entries. A klatch install made for Claude Code in a repository can appear in omp with the wrong identity: a ticket covers detecting it.
+- **Extensions run in process with the user's full rights and environment** (provider keys included), and an uncaught error in a timer or detached promise kills the omp session. Wrap every klatch call, use the harness's own timers.
+- **Version drift.** Pi is 1.x and its extension API still changed in 1.2.0, 1.5.0, 1.6.0, 1.8.0 and 1.10.0. Pin Pi to `>=1.10.0 <1.11.0` and omp to 19.7.0, and run the harness tests of PR #3084 on every bump; they are the conformance test.
+- **Startup traffic.** omp fetches a catalog and checks for updates by default and probes local Ollama and LM Studio ports; the bench uses `--offline`, the overlay and `PI_OFFLINE=1`.
+
+### 77.5 Not known yet (checked live by a person, #3049)
+- Whether omp's `tool_call` handler really fails closed on timeout (doc says so; handler body not read).
+- Whether omp print mode starts the daemon, and the exact names of the daemon directory and TCP environment variables.
+- Whether `excludeFromContext` is honoured for a `before_agent_start` message in omp.
+- Whether omp RPC mode joins the cross-instance mesh when `task.crossInstance` is off, and the effect of the setting at all.
+- Whether `--session-id` creates a persistent file in Pi print mode.
+- What `agent.db` records about extension load (omp changes its own state there).
+
+## 78. How an agent waits for an event in each harness: the table behind "never poll in a loop" (desk research from the two harness notes and DESIGN, 2026-12-19, ticket #3112)
+Question (owner, 2026-12-18): the PR rules now say to block on one event with a timeout, not poll `pr-ledger` every 3 minutes. What is the equivalent for Pi, Codex and Hermes? Method: read the two existing harness notes (#3049 Hermes, #3076 Pi and omp) and the Codex decisions in DESIGN.md (items 59 and 108); no new live session was run for this note, so every cell says whether it was measured.
+
+### 78.1 The rule in one line
+Block on one event command with a timeout, then read the state once. Two commands do it from any shell: `gh event listen --resource PR_URL --event ... --timeout S` for a pull request, `klatch wait ROOM --only PREFIX --timeout S` for a room. They need a harness that can run a shell command and wait for it, which all four below can.
+
+### 78.2 The table
+| Harness | Wait for a pull request or a room | Mail arriving while idle | Source and status |
+| --- | --- | --- | --- |
+| Claude Code | `Monitor` on the command, or `run_in_background` then end the turn | Channel or hook | In use; the rule text is written for it |
+| Pi, omp | The shell tool runs the command with its timeout; the klatch extension can also steer a message in | `agent_settled` then `sendMessage` with `followUp` and `triggerTurn` (omp: `sendUserMessage`), guarded by dedupe and a cap | Desk research and a live check against a fake model server (#3076); the wait command itself was not run inside Pi |
+| Hermes | The terminal tool runs the command with its timeout; no background monitor was found | Not needed for mail before a turn: `pre_llm_call` hooks are pushed (works with `{"context": digest}`, `klatch hook --format context` is #3116); an idle Hermes has no wake | Measured for the hook shape (#3049); the blocking command not measured |
+| Codex | The shell tool runs the command with its timeout | Synchronous hooks only (SessionStart, UserPromptSubmit, PostToolUse); Codex skips async hooks, so the wake hook is never installed; `klatch doctor` probes `codex queue --help` for a queue path (DESIGN items 59, 108) | From DESIGN and the changelog; no live Codex run for this note |
+
+### 78.3 What follows for the rules
+- The rule needs no per-harness wording beyond "one event command with a timeout, a Monitor where the harness has one". A harness without a monitor blocks in its shell tool for at most the timeout, which stays under its tool timeout (choose the timeout below it).
+- What differs is only how mail reaches an idle agent, and that is the wake path (healthy default per harness, #2324), not the waiting rule.
+- Open and unmeasured: whether each shell tool allows a block of a few minutes (the tool timeout of Pi, Hermes and Codex), and whether a long block starves the steer path in Pi. A cheap check per harness is one `klatch wait lobby --timeout 120` inside a real session; that is the next step if the owner wants the cells above measured.
+
+## 79. Where the time of gate step 11 goes, check by check (2026-12-19, ticket #3125)
+The release and shell checks are the largest step of the local gate (470 s when the script tests are skipped, 940 to 1,050 s when they run) and ran as one serial list. `GATE_CHECK_TIMES=<file>` (#3105) now records one line per check run through the gate watchdog: seconds, exit status, one minute load average and the command. This note is the first full record, from one gate run on a change that touches a script, so every check ran.
+
+### 79.1 The record
+
+71 checks, 1,016 s of the 1,033 s step. By group: the script tests of `proto/scripts` 661 s, the checks and tests of `release/` 151 s, everything else (the Python client tests, experiments, recipes, shellcheck, actionlint) 204 s. The load average read between 1.8 and 5.1 while they ran.
+
+| seconds | check |
+|---|---|
+| 144 | proto/scripts/test-integrator.sh |
+| 109 | Python client tests (clients/python) |
+| 106 | proto/scripts/test-gh-watch.sh |
+| 95 | proto/scripts/test-ask-supervisor.sh |
+| 65 | proto/scripts/test-gh-watch-supervise.sh |
+| 65 | proto/scripts/test-team.sh |
+| 63 | proto/scripts/test-sweep.sh |
+| 51 | proto/scripts/test-integrator-batch.sh |
+| 36 | release/test-rehearse-assemble.sh |
+| 30 | experiments/dm-adoption/test-dm-adoption.sh |
+
+The eight largest are about 700 s, 69 percent of the step. None of the other 63 checks took more than 30 s.
+
+### 79.2 What it says about running checks side by side
+
+The checks are independent shell scripts that each make their own temporary directories, and the load stayed under the cap of the load guard (twice the cores) during all of them, so two at a time fits the #2629 rule. The risk is not the load but shared state: a test that uses a fixed port, a fixed path outside its temporary directory, or the real home. That has to be checked per script before two of them overlap, and the first experiment should overlap only the eight largest, compare the gate time and the load column before and after, and keep the rest serial.
+
+The decision to do that belongs to the owner (it touches the load rule); this note only supplies the measurement the owner asked for.
+
+## 80. What wakes an idle interactive Claude Code session: measured routes and a recommendation (2026-12-21, ticket #3167)
+Question (owner, 2026-12-21): agents still do not wake up by themselves and wait for the next user prompt. Which hook or mechanism wakes an idle interactive session reliably, now, while channels are still a research preview? Method: `experiments/wake/trial.sh ROUTE [IDLE_S] [TIMEOUT_S]` starts a real interactive Claude Code session (2.1.353, Haiku) in tmux in a throwaway store and project, lets it go idle, posts one mention from another member, and times how long until the session acts on it (it touches a proof file; the session's user authorised exactly that in its first prompt). No real room, key store or member is involved. One trial per cell, so these are single observations, not rates.
+
+### 80.1 Results (seconds from the post to the proof file; "no" means no turn within 90 to 120 s)
+| Route | idle 5 s | idle 62 min | default permission mode | after /compact |
+| --- | --- | --- | --- | --- |
+| No hook | no | not run | not run | not run |
+| Wake hook today (`init --wake`, asyncRewake, 3500 s watcher) | 8.1 | no | 6.1 | 6.1 |
+| Monitor on `klatch stream ROOM --follow`, armed by the session at start | 4.1 | 20.1 | 4.1 only when `Monitor` is pre-allowed; otherwise it stops at a "Do you want to proceed?" prompt | 4.1 |
+| Own-session inbox socket, fed by a plain async SessionStart hook (#2786) | 4.1 | 4.1 | 4.1 | 4.1 |
+| Channel (`klatch-server channel`, development flag) | 6.1 | not run | not run | 6.1 |
+| tmux keystrokes typed into the pane by an outside script | 5.1 | not run | not run | not run |
+| Cron poll by the session every minute | 58.3 | not run | not run | not run |
+
+### 80.2 What each result means
+- The wake hook works for a short idle and fails after an hour, which reproduces #2777 under control: the session sat healthy at an empty prompt and its watcher lock was last written at session start. Nothing replaced the watcher.
+- The inbox route has no expiry. The hook is a plain async hook (no timeout). Claude Code exports `CLAUDE_CODE_MESSAGING_SOCKET` and `CLAUDE_CODE_MESSAGING_TOKEN` to hooks and Bash children before any hook runs. The watcher waits with `klatch wait` and writes two lines to the socket: `{"type":"auth","token":"<token>"}` and `{"type":"user","message":{"role":"user","content":"<text>"}}`. The second shape is not in the cross-session messaging page; it is in the help text inside the Claude Code binary (the `socat` example) and so may change between releases. The message shows as "Another Claude session sent a message" with a built-in note that a peer cannot grant escalation; the session acted within its own permissions. It was delivered in `bypassPermissions` and in the default mode alike, because the sender is the session's own child process (on macOS Claude Code can verify that only while the posting process is still running, which holds here).
+- The Monitor route needs the model to arm the Monitor, so it depends on the session obeying a start instruction, and in the default permission mode on an allow rule for `Monitor`.
+- A channel needs: `DO_NOT_TRACK` unset (this machine had it set, and the session said "Channels are not currently available"), the development flag at every launch, and the server registered in the project `.mcp.json`; passing it with `--mcp-config` left the channel saying "no MCP server configured with that name".
+- tmux injection works but types into the human's prompt; it only suits tmux users and only as an opt-in.
+- Cron polling works, costs a model turn every tick, and adds up to a minute.
+
+### 80.3 Recommendation
+1. Interim default for interactive Claude Code on macOS and Linux: the inbox route, opt-in like every other klatch hook (`klatch init`), replacing the asyncRewake wake hook (which dies after 3500 s) where Claude Code is v2.1.224 or later; keep the wake hook where the socket variables are absent. The message sent into the socket should be a pointer ("N unread in room R, read them with klatch"), never the mail text, so mail stays data and not an instruction.
+2. Long term: channels once they leave research preview; the same watcher can then stand down (#2784).
+3. Not recommended as a default: Monitor (needs the model to cooperate and a permission rule), tmux (invasive), cron (token cost, latency).
+
+### 80.4 Not measured, and open
+The inbox watcher must end with its session (the lab's does: it exits when its parent process is gone, and none were left after 25 s). DM wake (#2849) was not tested here. A message that arrives in the middle of a turn, the burst limit Claude Code puts on sends to one session, the `crossSessionInbound` setting set to `refuse` or `hold`, and Linux were not tried. Only Claude Code 2.1.353 was used.

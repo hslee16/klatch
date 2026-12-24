@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# ticket-start N: the history check before starting work on ticket N (#3112, CLAUDE.md "Tickets"). Runs `project-history brief N`
+# and `project-history inflight N` and prints what they say, or one line when both are empty. It changes nothing and posts
+# nothing. Run `project-history refresh` once per session first. KLATCH_PROJECT_HISTORY replaces the command (tests).
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+ph="${KLATCH_PROJECT_HISTORY:-$here/project-history}"
+n="${1:-}"
+case "$n" in
+  '' | *[!0-9]*) echo "usage: ticket-start TICKET_NUMBER" >&2; exit 2 ;;
+esac
+brief="$("$ph" brief "$n" 2>&1 || true)"
+inflight="$("$ph" inflight "$n" 2>&1 || true)"
+if [ -z "$brief" ] && [ -z "$inflight" ]; then
+  echo "ticket-start: nothing superseding #$n in the history, and nothing in flight on it"
+  exit 0
+fi
+[ -z "$brief" ] || { echo "== brief #$n"; echo "$brief"; }
+[ -z "$inflight" ] || { echo "== in flight on #$n"; echo "$inflight"; }

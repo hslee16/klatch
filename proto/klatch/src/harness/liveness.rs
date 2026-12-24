@@ -30,7 +30,7 @@ pub(crate) fn check_with(
     rec: &Record,
     procs: &dyn ProcessTable,
     domain: &str,
-    is_program: fn(&str) -> bool,
+    is_program: impl Fn(&str) -> bool,
 ) -> Liveness {
     if rec.pid_domain != domain {
         return Liveness::OtherDomain;
@@ -174,6 +174,7 @@ mod tests {
             name: None,
             proc_start: "Fri Nov 6 03:04:05 2026".into(),
             pid_domain: "darwin".into(),
+            program: None,
         }
     }
 
@@ -257,6 +258,7 @@ mod tests {
         Record {
             proc_start: start.into(),
             pid_domain: "linux::pid:[4026532696]".into(),
+            program: None,
             ..rec(pid)
         }
     }
