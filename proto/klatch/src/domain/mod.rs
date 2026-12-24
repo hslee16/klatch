@@ -75,6 +75,7 @@ mod receipt;
 mod router;
 mod scope;
 mod screen;
+mod self_stats;
 mod stuck;
 mod subagent_name;
 mod summary;
@@ -232,6 +233,7 @@ pub use mention_notes::{
     GONE_QUIET_SECS, QUIET_SECS, absent_names, gone_mentions, gone_note, is_gone, mention_notes,
 };
 pub use model_bin::{model_bin, model_bin_here};
+pub use self_stats::{SelfClaim, SelfRoom, owed_line, render_self, render_self_json, self_room};
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
 pub use text::{

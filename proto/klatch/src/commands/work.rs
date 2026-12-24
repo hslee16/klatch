@@ -78,6 +78,7 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
             probe,
         } => for_rooms(t, room, |room| claims(ctx, room, (json, mine, probe)))?,
         WorkCmd::Refusals { limit } => my_refusals(ctx, limit)?,
+        WorkCmd::Stats { room, me, json } => super::self_stats::run(ctx, room, me, json)?,
     }
     Ok(())
 }
