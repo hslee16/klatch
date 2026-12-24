@@ -4,6 +4,7 @@
 //! not been seen for a while (DESIGN section 25.8).
 
 mod asks;
+mod goals;
 mod members;
 mod offers;
 mod questions;
@@ -13,6 +14,10 @@ mod queue;
 mod tasks;
 
 use crate::domain::{OpenAsk, flat};
+pub use goals::{
+    GOAL_PREFIX, Goal, PART_DONE_PREFIX, PART_PREFIX, Part, PartState, goal_body, open_goals,
+    part_body, part_done_body,
+};
 pub use members::{
     BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS, MemberStatus, STATUS_PREFIX, age_hm,
     age_phrase, ask_reach_note, dm_wake_note, is_quiet, nudge_skipped_note, render_who,
@@ -47,6 +52,8 @@ pub struct Board {
     pub stale_members: usize,
     /// Open durable tasks (working, checkpoint, handoff), with owners that are gone marked orphaned.
     pub tasks: Vec<crate::domain::Task>,
+    /// The room's open goals with their parts (#3054); empty when nobody stated a goal.
+    pub goals: Vec<Goal>,
     /// Pull requests said to be open (item 84), with who holds each one's `pr:N` claim, if anyone.
     pub prs: Vec<crate::domain::OpenPr>,
     /// The merge queue (#864): PRs said to be ready and how the integrator says each one is going.
@@ -121,6 +128,7 @@ const SECTIONS: &[Render] = &[
     asks::render,
     questions::render,
     offers::render,
+    goals::render,
     tasks::render,
     prs::render,
     queue::render,
@@ -187,7 +195,14 @@ fn more(out: &mut String, total: usize, what: &str) {
 
 /// The prefixes of every word that `statuses` and `current_offers` fold, for a store query that reads only those
 /// messages at any depth (#731).
-pub const BOARD_WORDS: [&str; 3] = [OFFER_PREFIX, WITHDRAW_PREFIX, STATUS_PREFIX];
+pub const BOARD_WORDS: [&str; 6] = [
+    OFFER_PREFIX,
+    WITHDRAW_PREFIX,
+    STATUS_PREFIX,
+    GOAL_PREFIX,
+    PART_PREFIX,
+    PART_DONE_PREFIX,
+];
 
 #[cfg(test)]
 mod tests;

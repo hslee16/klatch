@@ -506,3 +506,42 @@ fn the_briefing_shows_hidden_characters_of_an_offer_and_a_task_as_escapes() {
         &["help\\u{e0067}\\u{e006f}", "t\\u{202e}t", "c\\u{200b}p"],
     );
 }
+
+#[test]
+fn the_goal_comes_first_with_its_open_parts_and_a_room_without_one_says_nothing_of_goals() {
+    use crate::domain::{Goal, Part, PartState};
+    let part = |seq, state| Part {
+        seq,
+        text: format!("part {seq}"),
+        after: None,
+        state,
+    };
+    let mut board = Board::default();
+    board.asks.push(ask(7, "bob", "review: PR #1"));
+    let (claims, recent) = ([], []);
+    let out = render_briefing(&input(&board, &claims, &recent), BRIEFING_MAX_BYTES);
+    hides(&out, &["goal"]);
+    board.goals.push(Goal {
+        seq: 3,
+        text: "ship the parser \u{202e}".into(),
+        parts: vec![
+            part(4, PartState::Done),
+            part(5, PartState::Held("dev".into())),
+            part(6, PartState::Blocked(5)),
+            part(8, PartState::Open),
+        ],
+    });
+    let out = render_briefing(&input(&board, &claims, &recent), BRIEFING_MAX_BYTES);
+    shows(
+        &out,
+        &[
+            "goal #3: \"ship the parser",
+            "1 of 4 parts done",
+            "part #5 held by dev",
+            "part #8 open",
+        ],
+    );
+    hides(&out, &["\u{202e}", "part #4", "part #6"]);
+    let (goal, asks) = (out.find("goal #3").unwrap(), out.find("open asks").unwrap());
+    assert!(goal < asks, "the goal is named first: {out}");
+}

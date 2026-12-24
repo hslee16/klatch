@@ -68,14 +68,18 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             label,
             handoff: kind.map(|k| (k, payload)),
         },
-        MessagingCmd::Fact { room, how, what } => Call::Post {
-            room,
-            body: text_words(&[
-                klatch::domain::fact_body(&what.join(" "), &how).map_err(|e| anyhow::anyhow!(e))?
-            ])?,
-            label: None,
-            handoff: None,
-        },
+        c @ (MessagingCmd::Goal { .. }
+        | MessagingCmd::Part { .. }
+        | MessagingCmd::PartDone { .. }
+        | MessagingCmd::Fact { .. }) => {
+            let (room, body) = super::records::record_post(&c).expect("a record command")?;
+            Call::Post {
+                room,
+                body: text_words(&[body])?,
+                label: None,
+                handoff: None,
+            }
+        }
         MessagingCmd::Dm {
             member,
             body,

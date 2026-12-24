@@ -60,6 +60,32 @@ pub(crate) enum MessagingCmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         what: Vec<String>,
     },
+    /// State the room's shared goal (#3054): posts `goal: TEXT`. The board lists it with its parts. A record only:
+    /// klatch assigns nothing and closes nothing. Flags go before the text
+    #[command(display_order = 2)]
+    Goal {
+        room: String,
+        /// The goal: everything after the room is text
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        text: Vec<String>,
+    },
+    /// Add a part to a goal (#3054): posts `part: #GOAL TEXT`. Hold a part with `claim ROOM part:N`; `--after N` makes
+    /// it wait on part N. Flags go before the text
+    #[command(display_order = 2)]
+    Part {
+        room: String,
+        /// The goal's number, as the board shows it
+        goal: i64,
+        /// Wait on this part: the board shows this one as blocked until that one is done
+        #[arg(long)]
+        after: Option<i64>,
+        /// What the part is: everything after the goal is text
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        text: Vec<String>,
+    },
+    /// Say a part is done (#3054): posts `part-done: #N`. klatch does not check it
+    #[command(display_order = 2)]
+    PartDone { room: String, part: i64 },
     /// Post a message to a room. Give `-` as the text to read it from stdin, so private text is not a process
     /// argument (visible to `ps`). Flags go before the text: everything after the room is the message, so
     /// a `--word` there is posted as words
