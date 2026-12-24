@@ -54,6 +54,15 @@ pub struct SecretService {
     prefetched: std::cell::RefCell<Option<EarlyRead>>,
 }
 
+/// Whether a failed `Locked` lookup says the default collection does not exist. The text differs by daemon:
+/// gnome-keyring says "Object does not exist at path", others "Unknown object", ksecretd (KWallet) and KeePassXC say
+/// "No such object path" (#563).
+fn collection_is_missing(text: &str) -> bool {
+    ["Unknown object", "does not exist", "No such object path"]
+        .iter()
+        .any(|phrase| text.contains(phrase))
+}
+
 impl SecretService {
     /// A Secret Service backend if `secret-tool` is installed and answers on the session bus; `None` otherwise. A
     /// bus address that points nowhere (an ssh login or a cron job can inherit one) counts as no service, so the
@@ -134,13 +143,7 @@ impl SecretService {
             return Ok(());
         };
         if !out.status.success() {
-            // the text differs by daemon: gnome-keyring says "Object does not exist at path", others "Unknown object",
-            // ksecretd (KWallet) and KeePassXC say "No such object path" (#563)
-            let text = said(&out);
-            return if text.contains("Unknown object")
-                || text.contains("does not exist")
-                || text.contains("No such object path")
-            {
+            return if collection_is_missing(&said(&out)) {
                 Err(Error::Locked(
                     "the keyring has no default collection (no login keyring was created or unlocked); \
                      unlock or create it, then try again. klatch made no new key"
@@ -227,10 +230,7 @@ impl SecretService {
             Program::DbusSend => dbus_send_matches(&reply),
             _ => search_matches(&reply),
         };
-        if out.status.success()
-            && let Some(left) = left
-            && left > 0
-        {
+        if out.status.success() && left.is_some_and(|n| n > 0) {
             return Err(Error::Store(
                 "the secret service refused to delete the key: `secret-tool clear` exited silently and the \
                  item is still there, so the key was not revoked"
