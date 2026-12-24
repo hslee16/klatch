@@ -13,7 +13,7 @@ mod test_dir;
 
 use hegel::TestCase;
 use hegel::generators as gs;
-use klatch::domain::{SHARED_SCOPE, clean_path, overlaps, scopes_collide};
+use klatch::domain::{LabelChain, SHARED_SCOPE, clean_path, overlaps, scopes_collide};
 use klatch::protocol::{decode_client_line, decode_server_line};
 
 /// Path segments that hit the interesting cases often: dots, empties, ordinary names and a non-ASCII one. A test draws
@@ -567,4 +567,71 @@ fn paging_through_tail_and_history_returns_the_whole_log_once_and_moves_no_curso
         (alice_unread, bob_unread),
         "paging moved a cursor"
     );
+}
+
+/// Names a label chain is built from, and names it does not have (#3235).
+const LABELS: [&str; 5] = ["a", "b", "c", "d", "e"];
+const UNKNOWN: [&str; 3] = ["x", "A", "zz"];
+
+/// A chain of 2 to 5 of the names, in a drawn order (a prefix of a rotated list), and one drawn label that may be unknown.
+fn chain_and_labels(tc: &TestCase) -> (LabelChain, Vec<&'static str>) {
+    let len = 2 + tc.draw(gs::integers::<u8>().max_value(3)) as usize;
+    let turn = tc.draw(gs::integers::<u8>().max_value(LABELS.len() as u8 - 1)) as usize;
+    let names: Vec<&str> = (0..len)
+        .map(|i| LABELS[(i + turn) % LABELS.len()])
+        .collect();
+    let chain = LabelChain::new(&names).expect("a prefix of distinct valid names is a chain");
+    let pool: Vec<&'static str> = LABELS.iter().chain(UNKNOWN.iter()).copied().collect();
+    let drawn = (0..3)
+        .map(|_| pool[tc.draw(gs::integers::<u8>().max_value(pool.len() as u8 - 1)) as usize])
+        .collect();
+    (chain, drawn)
+}
+
+#[hegel::test]
+fn label_dominance_is_a_total_preorder_on_the_chain_and_unknown_labels_fail_closed(tc: TestCase) {
+    let (chain, l) = chain_and_labels(&tc);
+    let (a, b, c) = (l[0], l[1], l[2]);
+    let known = |x: &str| chain.rank(x).is_some();
+    for x in [a, b, c] {
+        // reflexive for a label of the chain; an unknown label is never enough, not even for itself
+        assert_eq!(
+            chain.dominates(x, x),
+            known(x),
+            "{x:?} in {}",
+            chain.to_text()
+        );
+    }
+    if known(a) && known(b) {
+        // total, and antisymmetric: both ways means the same label
+        assert!(
+            chain.dominates(a, b) || chain.dominates(b, a),
+            "{a:?} {b:?}"
+        );
+        if chain.dominates(a, b) && chain.dominates(b, a) {
+            assert_eq!(a, b);
+        }
+        // dominance is the order of the ranks
+        assert_eq!(chain.dominates(a, b), chain.rank(a) >= chain.rank(b));
+    }
+    if chain.dominates(a, b) && chain.dominates(b, c) {
+        assert!(
+            chain.dominates(a, c),
+            "not transitive: {a:?} {b:?} {c:?} in {}",
+            chain.to_text()
+        );
+    }
+    // an unknown name is never held enough and never satisfied, whatever the other side is
+    for (x, y) in [(a, b), (b, a)] {
+        if !known(x) {
+            assert!(
+                !chain.dominates(x, y) && !chain.dominates(y, x),
+                "{x:?} {y:?}"
+            );
+            assert_eq!(chain.min(x, y), None);
+        }
+    }
+    // the highest label dominates every known label, and every known label dominates the lowest
+    assert!(chain.dominates(chain.highest(), a) == known(a));
+    assert!(chain.dominates(a, chain.lowest()) == known(a));
 }
