@@ -81,3 +81,31 @@ fn the_commands_the_text_teaches_exist_with_the_shape_it_shows() {
         );
     }
 }
+
+#[test]
+fn compact_is_the_short_brief_for_a_worker_and_keeps_the_name_and_room() {
+    let compact = text(&run(&[
+        "convention",
+        "--compact",
+        "--name",
+        "w1",
+        "--room",
+        "work",
+    ]));
+    let full = text(&run(&["convention", "--name", "w1", "--room", "work"]));
+    let bin = env!("CARGO_BIN_EXE_klatch");
+    assert!(
+        compact.starts_with(klatch::domain::COMPACT_MARKER),
+        "{compact}"
+    );
+    assert!(
+        compact.contains(&format!("KLATCH_NAME=w1 {bin} --discover claim work")),
+        "{compact}"
+    );
+    assert!(
+        compact.len() * 3 < full.len(),
+        "{} against {} bytes",
+        compact.len(),
+        full.len()
+    );
+}
