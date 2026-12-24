@@ -118,7 +118,7 @@ default_allowed() { # name ticket
   for c in join post claim release read wait who board claims history ask answer find dm; do out="$out,Bash($k $c:*)"; done
   local b
   while IFS= read -r b; do
-    for c in post claim release read wait who ask answer find dm status question; do out="$out,Bash($b --discover $c:*)"; done
+    for c in post claim release read wait who ask answer find dm status question board fact part-done wait-part; do out="$out,Bash($b --discover $c:*)"; done
   done < <(klatch_spellings | awk '!seen[$0]++')
   for c in "git add" "git commit" "git status" "git diff" "git log" "git show" "git fetch" "git merge" "git checkout" "git branch" \
     "git worktree" "git rev-parse" "gh pr create" "gh pr view" "gh pr checks" "cargo" "rustc" "rustfmt" \

@@ -149,20 +149,29 @@ pub fn session_start(s: &SessionStart) -> Result<(String, Option<String>)> {
     // The convention, the briefing and the digest share one hook budget (#557, #1409). The convention is whole; the
     // briefing is bounded by its own budget; the digest keeps the rest, and addressed messages first.
     // A hook that does not join and names no board keeps the digest as it was.
-    let briefing = if !briefs {
-        String::new()
+    let rooms = if briefs {
+        briefed_rooms(&d, joined_new, &boards)
     } else {
-        let rooms = briefed_rooms(&d, joined_new, &boards);
+        Vec::new()
+    };
+    let briefing = if briefs {
         briefing_text(s, &mut d, &rooms)
+    } else {
+        String::new()
+    };
+    // A briefed room with an open goal also carries the team block (#3056), after the briefing and counted in the budget.
+    let team = if briefs && !outside {
+        team_text(s, &rooms)
+    } else {
+        String::new()
     };
     let (mut text, refused_len) = refused_text(&d);
     let own = own_lines(s, lobby_refused);
     text.push_str(&own);
     let refused_len = refused_len + printed_len(&own);
-    let digest_budget = budget::DIGEST_MAX_BYTES.min(
-        budget::HOOK_MAX_BYTES
-            .saturating_sub(printed_len(&taught) + printed_len(&briefing) + refused_len),
-    );
+    let digest_budget = budget::DIGEST_MAX_BYTES.min(budget::HOOK_MAX_BYTES.saturating_sub(
+        printed_len(&taught) + printed_len(&briefing) + printed_len(&team) + refused_len,
+    ));
     text.push_str(&crate::domain::render_hook_within(
         &d.rooms,
         d.now,
@@ -170,6 +179,7 @@ pub fn session_start(s: &SessionStart) -> Result<(String, Option<String>)> {
     ));
     text.push_str(&taught);
     text.push_str(&briefing);
+    text.push_str(&team);
     // A room named by `--board` that is not briefed keeps its board.
     if !briefs {
         for room in &boards {
@@ -260,6 +270,19 @@ fn briefing_text(
     }
     out.push_str(&others);
     out
+}
+
+/// The team block (#3056) for the first briefed room that has an open goal; empty when none has, or when the board or
+/// this binary's path cannot be read (a failure here never stops a session start).
+fn team_text(s: &SessionStart, rooms: &[(String, Kind)]) -> String {
+    let Ok(bin) = (s.bin)() else {
+        return String::new();
+    };
+    rooms
+        .iter()
+        .find(|(room, _)| s.t.board(room).is_ok_and(|b| !b.goals.is_empty()))
+        .map(|(room, _)| crate::domain::team_convention(&bin, room))
+        .unwrap_or_default()
 }
 
 /// True when this member's declared scope names another repository than the one it runs in.

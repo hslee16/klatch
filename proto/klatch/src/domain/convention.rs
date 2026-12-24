@@ -62,6 +62,25 @@ Mail does not reach a subagent by itself while it runs: between your steps check
     )
 }
 
+/// The marker of the team block (#3056).
+pub const TEAM_MARKER: &str = "[klatch team v1]";
+
+/// The second convention block, for a member of a room that has a goal (#3056): six behaviours with the exact commands,
+/// and the split rule. Delivered at a session start only when a briefed room has an open goal, never to every session.
+pub fn team_convention(bin: &str, room: &str) -> String {
+    format!(
+        "{TEAM_MARKER} The room \"{room}\" has a goal: {bin} --discover board {room} lists it with its parts. Work as a team:\n\
+  - Share early: post your approach and your first finding before the long work: {bin} --discover post {room} \"<text>\"\n\
+  - Forward evidence, not only conclusions: {bin} --discover fact {room} --how \"<how you checked>\" \"<what you observed>\"\n\
+  - Verify independently: before you agree with a teammate's claim, check it another way, or say you did not.\n\
+  - Keep your answer unless a teammate shows a concrete error; say what changed your mind.\n\
+  - Answer a mention or an ask addressed to you before you take more work.\n\
+  - Before you finish, read the room once ({bin} --discover read {room} --peek) and answer what is open.\n\
+  - Parts: {bin} --discover claim {room} part:<N> takes one; {bin} --discover part-done {room} <N> when it is done; {bin} --discover wait-part {room} <N> waits for a part you depend on.\n\
+  - Ask for a split only when the work is parallel or the information is spread across members.\n"
+    )
+}
+
 /// The compact brief for a worker-style member (#3050): the five commands a worker needs and four rules, for a small model
 /// that pays the text on every start. No ask classes, no handoff words, no offers. It carries its own marker, so a
 /// session that holds it is not told the full convention as well.
@@ -94,6 +113,48 @@ mod tests {
     };
 
     const BIN: &str = "/opt/klatch/klatch";
+
+    #[test]
+    fn the_team_block_teaches_six_behaviours_with_the_exact_commands() {
+        let t = team_convention(BIN, "work");
+        assert!(t.starts_with(TEAM_MARKER), "{t}");
+        let p = "/opt/klatch/klatch --discover";
+        for command in [
+            format!("{p} post work"),
+            format!("{p} fact work --how"),
+            format!("{p} read work --peek"),
+            format!("{p} claim work part:<N>"),
+            format!("{p} part-done work <N>"),
+            format!("{p} wait-part work <N>"),
+        ] {
+            assert!(t.contains(&command), "{command}: {t}");
+        }
+        for rule in [
+            "Share early",
+            "Forward evidence",
+            "Verify independently",
+            "concrete error",
+            "addressed to you",
+            "Before you finish",
+            "parallel",
+        ] {
+            assert!(t.contains(rule), "{rule}: {t}");
+        }
+    }
+
+    #[test]
+    fn the_team_block_has_its_own_cap_and_the_sum_leaves_the_digest_room() {
+        use crate::domain::budget::{DIGEST_MAX_BYTES, HOOK_MAX_BYTES};
+        let team = team_convention(BIN, "lobby");
+        assert!(team.len() < 1600, "{} bytes", team.len());
+        let sum =
+            convention_in(BIN, "lobby").len() + team.len() + crate::domain::BRIEFING_MAX_BYTES;
+        assert!(
+            sum + 2000 <= HOOK_MAX_BYTES,
+            "{sum} bytes before the digest"
+        );
+        let _ = DIGEST_MAX_BYTES;
+    }
 
     #[test]
     fn the_compact_brief_has_the_five_worker_commands_and_none_of_the_rest() {
