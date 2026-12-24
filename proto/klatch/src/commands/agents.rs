@@ -32,6 +32,7 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
             passive_claims,
             pre_edit_warn,
             pre_edit_claims,
+            source,
         } => hook(
             ctx,
             &HookArgs {
@@ -47,6 +48,7 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
                 passive_claims,
                 pre_edit_warn,
                 pre_edit_claims,
+                source,
             },
         )?,
         AgentsCmd::Act { cmd } => roles::act(t, cmd)?,
@@ -161,6 +163,8 @@ pub(super) struct HookArgs {
     pub(super) pre_edit_warn: bool,
     /// The first-edit passive claim consent (#1458): the PreToolUse command carries `--pre-edit-claims`.
     pub(super) pre_edit_claims: bool,
+    /// The start source a flag named (`klatch session start --source`, #3096); else the hook input's own.
+    pub(super) source: Option<String>,
 }
 
 impl HookArgs {
@@ -389,7 +393,11 @@ fn hook_text(ctx: &Ctx, args: &HookArgs) -> Result<(String, Option<String>)> {
             t,
             me: ctx.me,
             now: ctx.now,
-            source: start_source(ctx.stdin),
+            source: args
+                .source
+                .as_deref()
+                .and_then(klatch::domain::StartSource::parse)
+                .or_else(|| start_source(ctx.stdin)),
             board: args.board.as_deref(),
             no_join: args.no_join,
             bin: &klatch::domain::model_bin_here,

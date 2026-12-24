@@ -1078,27 +1078,32 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
     ) {
         return Cmd::Session { cmd };
     }
-    let hook = |event: &str, json: bool, board: Option<String>, no_join: bool| AgentsCmd::Hook {
-        event: Some(event.to_string()),
-        format: Some(if json { "context" } else { "text" }.to_string()),
-        board,
-        no_join,
-        checkpoint: false,
-        machine_status: false,
-        stop_warn: false,
-        stop_mail: false,
-        passive_claims: false,
-        pre_edit_warn: false,
-        pre_edit_claims: false,
-    };
+    let hook =
+        |event: &str, json: bool, board: Option<String>, no_join: bool, source: Option<String>| {
+            AgentsCmd::Hook {
+                event: Some(event.to_string()),
+                format: Some(if json { "context" } else { "text" }.to_string()),
+                board,
+                no_join,
+                checkpoint: false,
+                machine_status: false,
+                stop_warn: false,
+                stop_mail: false,
+                passive_claims: false,
+                pre_edit_warn: false,
+                pre_edit_claims: false,
+                source,
+            }
+        };
     Cmd::Agents(match cmd {
         SessionCmd::Start {
             board,
             no_join,
             json,
-        } => hook("SessionStart", json, board, no_join),
-        SessionCmd::Prompt { json } => hook("UserPromptSubmit", json, None, false),
-        SessionCmd::End => hook("SessionEnd", false, None, false),
+            source,
+        } => hook("SessionStart", json, board, no_join, source),
+        SessionCmd::Prompt { json } => hook("UserPromptSubmit", json, None, false, None),
+        SessionCmd::End => hook("SessionEnd", false, None, false, None),
         SessionCmd::Tool { .. }
         | SessionCmd::Stop { .. }
         | SessionCmd::Compact { .. }

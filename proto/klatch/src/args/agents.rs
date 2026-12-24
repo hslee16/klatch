@@ -116,6 +116,10 @@ pub(crate) enum AgentsCmd {
         /// (`klatch init --pre-edit-claims`, which needs `--passive-claims` so the claim is released at the end of the turn)
         #[arg(long, requires = "pre_edit_warn")]
         pre_edit_claims: bool,
+        /// Why the session started, for a harness that sends no hook JSON (`klatch session start --source`, #3096); the
+        /// hook input's own `source` is used when this is not given
+        #[arg(long, hide = true, value_parser = ["startup", "resume", "clear", "compact"])]
+        source: Option<String>,
     },
 }
 
@@ -134,6 +138,10 @@ pub(crate) enum SessionCmd {
         /// One JSON object with only a `context` key, and nothing when there is nothing to say
         #[arg(long)]
         json: bool,
+        /// Why the session started, as a harness names it: a fresh start, a resume, a clear or a compaction. A compact
+        /// start lists the claims you hold, as `klatch session compact` does
+        #[arg(long, value_parser = ["startup", "resume", "clear", "compact"])]
+        source: Option<String>,
     },
     /// The budgeted digest of what is new in your rooms, for the start of a turn
     Prompt {

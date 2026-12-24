@@ -227,3 +227,22 @@ fn session_stop_and_compact_write_the_checkpoint_with_classes_and_paths_only() {
         text(&o)
     );
 }
+
+#[test]
+fn session_start_takes_the_source_as_a_flag_and_a_compact_start_says_so() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    h.ok("a", &["claim", "lobby", "src/a.rs"]);
+    // the briefing header names a compaction, as the harness's own compact start does
+    let compact = h.ok("a", &["session", "start", "--source", "compact"]);
+    assert!(compact.contains("after compact"), "{compact}");
+    assert!(compact.contains("you hold 1"), "{compact}");
+    let fresh = h.ok("a", &["session", "start", "--source", "startup"]);
+    assert!(!fresh.contains("after compact"), "{fresh}");
+    for source in ["resume", "clear"] {
+        h.ok("a", &["session", "start", "--source", source]);
+    }
+    // anything else is refused with the four names
+    let bad = h.fail("a", &["session", "start", "--source", "whatever"]);
+    assert!(bad.contains("startup, resume, clear, compact"), "{bad}");
+}
