@@ -24,9 +24,11 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             label.as_deref(),
             kind.as_deref().map(|k| (k, payload.as_deref())),
         )?,
-        MessagingCmd::Fact { room, how, what } => {
-            let body =
-                klatch::domain::fact_body(&what.join(" "), &how).map_err(|e| anyhow::anyhow!(e))?;
+        c @ (MessagingCmd::Goal { .. }
+        | MessagingCmd::Part { .. }
+        | MessagingCmd::PartDone { .. }
+        | MessagingCmd::Fact { .. }) => {
+            let (room, body) = super::records::record_post(&c).expect("a record command")?;
             post_command(ctx, (&room, &[body]), None, None)?
         }
         MessagingCmd::Ask {

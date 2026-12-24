@@ -484,6 +484,7 @@ fn clip_line(line: String) -> String {
 /// The sections present in the input, in order of importance.
 fn present_sections(input: &BriefingInput) -> Vec<Section> {
     [
+        goals::goals_section(&input.board.goals),
         asks_section(&input.board.asks, input.now),
         tasks_section(&input.board.tasks, input.now),
         claims_section(input.claims, input.me),
@@ -574,6 +575,8 @@ pub fn other_rooms_line(rooms: &[(String, usize, usize)], cap: usize) -> String 
     }
     line
 }
+
+mod goals;
 
 #[cfg(test)]
 mod tests;

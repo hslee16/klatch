@@ -3,6 +3,7 @@ use super::offers::*;
 use super::*;
 use crate::domain::{Attribution, MemberInfo, MemberPlace, Message, OpenAsk, Parked};
 
+mod goals;
 mod idle;
 mod notes;
 mod offers;
@@ -74,6 +75,7 @@ fn sample() -> Board {
     Board {
         room: "lobby".into(),
         questions: Vec::new(),
+        goals: Vec::new(),
         ended: Vec::new(),
         all: false,
         asks: vec![

@@ -20,6 +20,8 @@ mod clarify;
 mod could_answer;
 #[path = "../fact_post.rs"]
 mod fact_post;
+#[path = "../goal_record.rs"]
+mod goal_record;
 #[path = "../history_json.rs"]
 mod history_json;
 #[path = "../identity_hints.rs"]

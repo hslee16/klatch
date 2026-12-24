@@ -1,0 +1,89 @@
+//! #3054: a shared goal and its parts. `klatch goal`, `part` and `part-done` post the words; the board lists them; a
+//! part is held by an ordinary claim on `part:<N>`. klatch assigns nothing and closes nothing.
+mod common;
+
+use common::*;
+
+/// The number the board prints in front of `needle` on its goal line or part line (`#N` or `part #N`).
+fn number_before(board: &str, needle: &str) -> String {
+    let line = board
+        .lines()
+        .find(|l| l.contains(needle))
+        .unwrap_or_else(|| panic!("no line with {needle}: {board}"));
+    let at = line
+        .find('#')
+        .unwrap_or_else(|| panic!("no number: {line}"))
+        + 1;
+    line[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect()
+}
+
+fn setup() -> (Home, String, [String; 3]) {
+    let h = Home::new();
+    h.ok("lead", &["join", "lobby"]);
+    h.ok("dev1", &["join", "lobby"]);
+    h.ok("dev2", &["join", "lobby"]);
+    h.ok("lead", &["goal", "lobby", "ship the parser"]);
+    let g = number_before(&h.ok("lead", &["board", "lobby"]), "ship the parser");
+    h.ok("lead", &["part", "lobby", &g, "write the lexer"]);
+    let lexer = number_before(&h.ok("lead", &["board", "lobby"]), "write the lexer");
+    h.ok(
+        "lead",
+        &["part", "lobby", &g, "--after", &lexer, "write the grammar"],
+    );
+    h.ok("lead", &["part", "lobby", &g, "write the docs"]);
+    let b = h.ok("lead", &["board", "lobby"]);
+    let parts = [
+        lexer,
+        number_before(&b, "write the grammar"),
+        number_before(&b, "write the docs"),
+    ];
+    (h, g, parts)
+}
+
+#[test]
+fn a_goal_with_three_parts_is_on_the_board_and_a_part_after_another_is_blocked_until_it_is_done() {
+    let (h, _g, [lexer, grammar, _docs]) = setup();
+    let b = h.ok("dev1", &["board", "lobby"]);
+    assert!(b.contains("goals:"), "{b}");
+    assert!(b.contains("0 of 3 parts done"), "{b}");
+    assert!(
+        b.contains(&format!(
+            "part #{grammar} blocked by #{lexer}: write the grammar"
+        )),
+        "{b}"
+    );
+    h.ok("dev1", &["part-done", "lobby", &lexer]);
+    let b = h.ok("dev1", &["board", "lobby"]);
+    assert!(
+        b.contains(&format!("part #{grammar} open: write the grammar")),
+        "{b}"
+    );
+    assert!(
+        b.contains(&format!("part #{lexer} done: write the lexer")),
+        "{b}"
+    );
+}
+
+#[test]
+fn a_held_part_names_its_holder_and_a_second_claim_is_refused_with_who_holds_it() {
+    let (h, _g, [lexer, ..]) = setup();
+    h.ok("dev1", &["claim", "lobby", &format!("part:{lexer}")]);
+    let refused = h.fail("dev2", &["claim", "lobby", &format!("part:{lexer}")]);
+    assert!(refused.contains("dev1"), "{refused}");
+    let b = h.ok("lead", &["board", "lobby"]);
+    assert!(
+        b.contains(&format!("part #{lexer} held by dev1: write the lexer")),
+        "{b}"
+    );
+}
+
+#[test]
+fn a_room_without_a_goal_has_no_goals_section_and_empty_text_is_refused() {
+    let h = Home::new();
+    h.ok("lead", &["join", "lobby"]);
+    assert!(!h.ok("lead", &["board", "lobby"]).contains("goals:"));
+    assert!(h.fail("lead", &["goal", "lobby"]).contains("text"));
+}
