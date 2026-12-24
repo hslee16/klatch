@@ -14,6 +14,9 @@ fails=0
 # exported, or the cases below see its caps, its guard marker and its lock instead of a clean start.
 unset CARGO_BUILD_JOBS KLATCH_TEST_THREADS LOWLOAD_TEST_THREADS LOWLOAD_NICED LOWLOAD_GUARDED KLATCH_HEAVY_LOCK_HOLDER \
   KLATCH_FULL_SPEED KLATCH_LOWLOAD_CORES KLATCH_LOAD_MAX KLATCH_LOAD_WAIT_SECS KLATCH_HEAVY_WAIT_SECS KLATCH_HEAVY_POLL_SECS
+# the machine's own swap must not change a case (#3232): swap reads 0 unless a case sets KLATCH_SWAP_SOURCE itself
+echo 0 > "$work/swap0"; export KLATCH_SWAP_SOURCE="$work/swap0"
+unset KLATCH_SWAP_MAX
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fails=$((fails + 1)); }
 
@@ -230,6 +233,31 @@ if grep -Eq '^[0-9]+(\.[0-9]+)?$' <<< "$got"; then ok "the real load average sou
 others="$(grep -rEl 'lowload|scripts/gate($|[^-])' "$here/../../.github/workflows" | grep -v '/nightly-gate\.yml$' || true)"
 if [ -z "$others" ]; then ok "no CI workflow but the nightly gate uses the helper or the gate, so CI is unchanged"; else bad "a workflow other than nightly-gate.yml references lowload or the gate"; fi
 if ! grep -Eq '^[[:space:]]*pull_request' "$here/../../.github/workflows/nightly-gate.yml"; then ok "the nightly gate does not run on pull requests"; else bad "nightly-gate.yml has a pull_request trigger"; fi
+
+# --- part 9 (#3232): a machine that is paging is busy whatever its load average says ---
+echo 2 > "$work/lowl"; echo 90 > "$work/swap90"; echo 79 > "$work/swap79"
+got="$(KLATCH_SWAP_SOURCE="$work/swap90" sub 'lowload_swap_pct')"
+if [ "$got" = 90 ]; then ok "lowload_swap_pct reads the swap use (KLATCH_SWAP_SOURCE)"; else bad "swap pct: $got"; fi
+got="$(KLATCH_SWAP_SOURCE="$work/nothere" sub 'lowload_swap_pct')"
+if [ "$got" = 0 ]; then ok "an unreadable swap use counts as none"; else bad "swap unreadable: $got"; fi
+got="$(sub 'lowload_swap_pct' 2>&1; env -u KLATCH_SWAP_SOURCE bash -c "source $lib; lowload_swap_pct" | grep -cE '^[0-9]+$')"
+if [ "$(echo "$got" | tail -1)" = 1 ]; then ok "the real swap reading is a whole number 0 to 100 on this machine"; else bad "real swap: $got"; fi
+got="$(KLATCH_SWAP_SOURCE="$work/swap79" sub 'lowload_starved && echo starved || echo fine')"
+if [ "$got" = fine ]; then ok "swap at 79 percent is not starved"; else bad "79: $got"; fi
+got="$(KLATCH_SWAP_SOURCE="$work/swap90" sub 'lowload_starved && echo starved || echo fine')"
+if [ "$got" = starved ]; then ok "swap at 90 percent is starved"; else bad "90: $got"; fi
+got="$(KLATCH_SWAP_SOURCE="$work/swap90" KLATCH_SWAP_MAX=0 sub 'lowload_starved && echo starved || echo fine')"
+if [ "$got" = fine ]; then ok "KLATCH_SWAP_MAX=0 turns the swap rule off"; else bad "max 0: $got"; fi
+got="$(KLATCH_SWAP_SOURCE="$work/swap90" KLATCH_SWAP_MAX=95 sub 'lowload_starved && echo starved || echo fine')"
+if [ "$got" = fine ]; then ok "KLATCH_SWAP_MAX moves the limit"; else bad "max 95: $got"; fi
+got="$(KLATCH_LOAD_SOURCE="$work/lowl" KLATCH_SWAP_SOURCE="$work/swap90" KLATCH_LOWLOAD_CORES=12 sub 'lowload_apply; echo "jobs=${CARGO_BUILD_JOBS:-unset} threads=${LOWLOAD_TEST_THREADS:-unset}"')"
+if [ "$got" = "jobs=2 threads=2" ]; then ok "a low load with swap at 90 percent still caps jobs and test threads at 2"; else bad "starved caps: $got"; fi
+got="$(KLATCH_LOAD_SOURCE="$work/lowl" KLATCH_SWAP_SOURCE="$work/swap0" KLATCH_LOWLOAD_CORES=12 sub 'lowload_apply; echo "jobs=${CARGO_BUILD_JOBS:-unset} threads=${LOWLOAD_TEST_THREADS:-unset}"')"
+if [ "$got" = "jobs=unset threads=unset" ]; then ok "a low load with no swap use keeps the caps lifted"; else bad "quiet caps: $got"; fi
+got="$(KLATCH_LOAD_SOURCE="$work/lowl" KLATCH_SWAP_SOURCE="$work/swap90" KLATCH_LOWLOAD_CORES=12 KLATCH_LOAD_WAIT_SECS=2 KLATCH_LOAD_POLL_SECS=1 sub 'lowload_load_guard; echo returned' 2>&1)"
+if echo "$got" | grep -q "swap is 90% used" && echo "$got" | grep -q "proceeding anyway" && echo "$got" | tail -1 | grep -q returned; then ok "the load guard waits on swap alone, says so, then proceeds anyway"; else bad "guard on swap: $got"; fi
+got="$(KLATCH_LOAD_SOURCE="$work/lowl" KLATCH_SWAP_SOURCE="$work/swap0" KLATCH_LOWLOAD_CORES=12 KLATCH_LOAD_WAIT_SECS=2 sub 'lowload_load_guard; echo returned' 2>&1)"
+if [ "$got" = returned ]; then ok "the load guard does not wait when load and swap are both low"; else bad "guard quiet: $got"; fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all lowload tests passed"; else echo "$fails lowload test(s) failed"; exit 1; fi
