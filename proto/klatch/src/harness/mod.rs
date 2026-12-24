@@ -7,6 +7,7 @@
 
 mod ancestry;
 mod capability;
+pub mod channel_flag;
 mod codex_record;
 pub mod conformance;
 pub mod hooks_pointer;
