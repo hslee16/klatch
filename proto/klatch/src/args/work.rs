@@ -144,12 +144,13 @@ pub(crate) enum WorkCmd {
     /// List the open durable tasks in a room with their full latest checkpoint (working, checkpoint, handoff)
     #[command(display_order = 43)]
     Tasks { room: String },
-    /// Your own numbers: asks that name you and wait for a reply, asks you opened, claims you hold (counts only, no message text)
+    /// Counts only, no message text. `stats --me` is your own numbers (asks that name you and wait for a reply, asks you
+    /// opened, claims you hold); `stats ROOM` is the counts of a room you have joined (messages, senders, asks, claims)
     #[command(display_order = 45)]
     Stats {
         /// The room; without one, every room you have joined
         room: Option<String>,
-        /// Show your own numbers (the only form for now)
+        /// Show your own numbers, not a room's
         #[arg(long)]
         me: bool,
         /// One JSON object instead of text

@@ -408,4 +408,11 @@ impl RoomStore for SpyStore {
     ) -> Result<crate::store::DeletedRooms> {
         self.inner.delete_rooms_with_prefix(prefix, now)
     }
+
+    fn usage_stats_of(
+        &self,
+        opts: &crate::domain::StatsOptions,
+    ) -> Result<crate::domain::UsageStats> {
+        self.inner.usage_stats_of(opts)
+    }
 }

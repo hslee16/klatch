@@ -73,6 +73,7 @@ mod model_bin;
 pub(crate) mod parked;
 mod pr_lifecycle;
 mod receipt;
+mod room_stats;
 mod router;
 mod scope;
 mod screen;
@@ -240,6 +241,7 @@ pub use mention_notes::{
     GONE_QUIET_SECS, QUIET_SECS, absent_names, gone_mentions, gone_note, is_gone, mention_notes,
 };
 pub use model_bin::{model_bin, model_bin_here};
+pub use room_stats::RoomStats;
 pub use self_stats::{SelfClaim, SelfRoom, owed_line, render_self, render_self_json, self_room};
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
