@@ -16,7 +16,8 @@ unset CARGO_BUILD_JOBS KLATCH_TEST_THREADS LOWLOAD_TEST_THREADS LOWLOAD_NICED LO
   KLATCH_FULL_SPEED KLATCH_LOWLOAD_CORES KLATCH_LOAD_MAX KLATCH_LOAD_WAIT_SECS KLATCH_HEAVY_WAIT_SECS KLATCH_HEAVY_POLL_SECS
 # the machine's own swap must not change a case (#3232): swap reads 0 unless a case sets KLATCH_SWAP_SOURCE itself
 echo 0 > "$work/swap0"; export KLATCH_SWAP_SOURCE="$work/swap0"
-unset KLATCH_SWAP_MAX
+echo 10 > "$work/mem10"; echo 60 > "$work/mem60"; export KLATCH_MEM_SOURCE="$work/mem10"
+unset KLATCH_SWAP_MAX KLATCH_MEM_FREE_MIN
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fails=$((fails + 1)); }
 
@@ -246,6 +247,12 @@ got="$(KLATCH_SWAP_SOURCE="$work/swap79" sub 'lowload_starved && echo starved ||
 if [ "$got" = fine ]; then ok "swap at 79 percent is not starved"; else bad "79: $got"; fi
 got="$(KLATCH_SWAP_SOURCE="$work/swap90" sub 'lowload_starved && echo starved || echo fine')"
 if [ "$got" = starved ]; then ok "swap at 90 percent is starved"; else bad "90: $got"; fi
+got="$(KLATCH_SWAP_SOURCE="$work/swap90" KLATCH_MEM_SOURCE="$work/mem60" sub 'lowload_starved && echo starved || echo fine')"
+if [ "$got" = fine ]; then ok "high swap use with plenty of free memory is not starved (stale swap)"; else bad "stale swap: $got"; fi
+got="$(KLATCH_SWAP_SOURCE="$work/swap0" KLATCH_MEM_SOURCE="$work/mem10" sub 'lowload_starved && echo starved || echo fine')"
+if [ "$got" = fine ]; then ok "low free memory without swap use is not starved"; else bad "mem only: $got"; fi
+got="$(KLATCH_MEM_SOURCE="$work/nothere" sub 'lowload_mem_free_pct')"
+if [ "$got" = 100 ]; then ok "an unreadable memory reading counts as all free"; else bad "mem unreadable: $got"; fi
 got="$(KLATCH_SWAP_SOURCE="$work/swap90" KLATCH_SWAP_MAX=0 sub 'lowload_starved && echo starved || echo fine')"
 if [ "$got" = fine ]; then ok "KLATCH_SWAP_MAX=0 turns the swap rule off"; else bad "max 0: $got"; fi
 got="$(KLATCH_SWAP_SOURCE="$work/swap90" KLATCH_SWAP_MAX=95 sub 'lowload_starved && echo starved || echo fine')"
