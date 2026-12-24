@@ -4,6 +4,7 @@ use super::*;
 use crate::domain::{Attribution, MemberInfo, MemberPlace, Message, OpenAsk, Parked};
 
 mod goal_lint;
+mod goal_path;
 mod goals;
 mod idle;
 mod notes;
@@ -78,6 +79,7 @@ fn sample() -> Board {
         room: "lobby".into(),
         questions: Vec::new(),
         goals: Vec::new(),
+        goal_times: Vec::new(),
         ended: Vec::new(),
         all: false,
         asks: vec![

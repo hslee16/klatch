@@ -164,6 +164,15 @@ pub(crate) enum WorkCmd {
         /// The goal's number, as the board shows it
         goal: i64,
     },
+    /// Where the time of a goal went (#3061): the chain of parts that ended last, each with the member that said it done
+    /// and its seconds, the serial tail and the longest part's share. From the timestamps of the goal's posts; no text
+    /// is read. Read only; exit 0
+    #[command(display_order = 48)]
+    GoalPath {
+        room: String,
+        /// The goal's number, as the board shows it
+        goal: i64,
+    },
     /// Wait for a part you are blocked on (#3069): returns the moment the part is done, or was held and is free again
     /// (released, or its claim lapsed), with one line saying which; at the timeout it says who holds it. One command,
     /// no `sleep` loop. Exit 0

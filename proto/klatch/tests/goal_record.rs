@@ -155,3 +155,27 @@ fn wait_part_says_so_when_the_holder_lets_go_without_finishing_and_refuses_an_un
             .contains("no open goal")
     );
 }
+
+#[test]
+fn goal_path_names_the_chain_of_parts_that_ended_last_and_the_members_who_finished_them() {
+    let (h, g, [lexer, grammar, docs]) = setup();
+    assert!(
+        h.ok("lead", &["goal-path", "lobby", &g])
+            .contains("no part of goal")
+    );
+    h.ok("dev1", &["part-done", "lobby", &lexer]);
+    h.ok("dev2", &["part-done", "lobby", &docs]);
+    h.ok("dev1", &["part-done", "lobby", &grammar]);
+    let out = h.ok("lead", &["goal-path", "lobby", &g]);
+    assert!(out.contains(&format!("goal #{g}:")), "{out}");
+    assert!(out.contains(&format!("#{lexer} by dev1")), "{out}");
+    assert!(out.contains(&format!("#{grammar} by dev1")), "{out}");
+    assert!(out.contains("serial tail:"), "{out}");
+    assert!(!out.contains("write the"), "no part text: {out}");
+    // a goal whose parts are all done has left the board's list but its path can still be read
+    assert!(!h.ok("lead", &["board", "lobby"]).contains("goals:"));
+    assert!(
+        h.fail("lead", &["goal-path", "lobby", "999"])
+            .contains("no goal")
+    );
+}

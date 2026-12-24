@@ -84,6 +84,16 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
             part,
             timeout,
         } => super::wait_part::run(ctx, &room, part, timeout)?,
+        WorkCmd::GoalPath { room, goal } => {
+            let times = t.board(&room)?.goal_times;
+            let Some(g) = times.iter().find(|g| g.seq == goal) else {
+                bail!("no goal with that number in this room; `klatch board` lists the goals");
+            };
+            match klatch::domain::critical_path(g) {
+                Some(report) => print!("{}", klatch::domain::render_path(&report)),
+                None => println!("no part of goal #{goal} is done yet"),
+            }
+        }
         WorkCmd::GoalCheck { room, goal } => {
             let goals = t.board(&room)?.goals;
             let Some(g) = goals.iter().find(|g| g.seq == goal) else {

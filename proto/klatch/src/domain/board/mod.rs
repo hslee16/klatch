@@ -5,6 +5,7 @@
 
 mod asks;
 mod goal_lint;
+mod goal_path;
 mod goals;
 mod members;
 mod offers;
@@ -17,6 +18,9 @@ mod tasks;
 
 use crate::domain::{OpenAsk, flat};
 pub use goal_lint::lint_goal;
+pub use goal_path::{
+    GoalTimes, Link, PartTimes, PathReport, critical_path, goal_times, render_path,
+};
 pub use goals::{
     GOAL_PREFIX, Goal, PART_DONE_PREFIX, PART_PREFIX, Part, PartState, goal_body, open_goals,
     part_body, part_done_body,
@@ -58,6 +62,8 @@ pub struct Board {
     pub tasks: Vec<crate::domain::Task>,
     /// The room's open goals with their parts (#3054); empty when nobody stated a goal.
     pub goals: Vec<Goal>,
+    /// The timestamps of every goal, finished ones too (#3061), for `klatch goal-path`.
+    pub goal_times: Vec<GoalTimes>,
     /// Pull requests said to be open (item 84), with who holds each one's `pr:N` claim, if anyone.
     pub prs: Vec<crate::domain::OpenPr>,
     /// The merge queue (#864): PRs said to be ready and how the integrator says each one is going.

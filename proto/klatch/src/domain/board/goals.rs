@@ -85,7 +85,7 @@ pub fn part_done_body(part: i64) -> String {
 }
 
 /// `#<n>` at the start of `s`: the number and the rest of the text after it.
-fn number_ref(s: &str) -> Option<(i64, &str)> {
+pub(super) fn number_ref(s: &str) -> Option<(i64, &str)> {
     let s = s.trim_start().strip_prefix('#')?;
     let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
     let n = s[..end].parse().ok()?;
@@ -93,7 +93,7 @@ fn number_ref(s: &str) -> Option<(i64, &str)> {
 }
 
 /// A `part:` body read back: the goal, the part it waits on and the text.
-fn parse_part(body: &str) -> Option<(i64, Option<i64>, String)> {
+pub(super) fn parse_part(body: &str) -> Option<(i64, Option<i64>, String)> {
     let (goal, rest) = number_ref(body.strip_prefix(PART_PREFIX)?)?;
     if let Some((after, text)) = rest.strip_prefix("after").and_then(number_ref) {
         return Some((goal, Some(after), text.to_string()));
