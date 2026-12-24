@@ -9,6 +9,8 @@ use super::{Board, Claim, mentions, safe_line, secs_between};
 pub struct SelfClaim {
     pub path: String,
     pub seconds_left: i64,
+    /// Seconds the member has held it (renewals included); none when the store does not know.
+    pub held_seconds: Option<i64>,
 }
 
 /// A member's own numbers for one room.
@@ -48,6 +50,7 @@ pub fn self_room(me: &str, now: i64, board: &Board, claims: &[Claim]) -> SelfRoo
             .map(|c| SelfClaim {
                 path: safe_line(&c.path),
                 seconds_left: secs_between(c.expires, now),
+                held_seconds: c.held(now),
             })
             .collect(),
     }
@@ -77,7 +80,14 @@ pub fn render_self(rooms: &[SelfRoom]) -> String {
             r.claims.len()
         ));
         for c in &r.claims {
-            out.push_str(&format!("  claim {}  {}s left\n", c.path, c.seconds_left));
+            let held = c
+                .held_seconds
+                .map(|h| format!(", held {h}s"))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "  claim {}  {}s left{held}\n",
+                c.path, c.seconds_left
+            ));
         }
     }
     out
@@ -93,9 +103,10 @@ pub fn render_self_json(me: &str, rooms: &[SelfRoom]) -> String {
             .iter()
             .map(|c| {
                 format!(
-                    "{{\"path\":\"{}\",\"seconds_left\":{}}}",
+                    "{{\"path\":\"{}\",\"seconds_left\":{},\"held_seconds\":{}}}",
                     text(&c.path),
-                    c.seconds_left
+                    c.seconds_left,
+                    c.held_seconds.map_or("null".to_string(), |h| h.to_string())
                 )
             })
             .collect();
@@ -154,6 +165,7 @@ mod tests {
             reason: "SECRET reason".into(),
             expires: NOW + left,
             scope: String::new(),
+            since: NOW - 300,
         }
     }
 
@@ -199,7 +211,8 @@ mod tests {
             r.claims,
             vec![SelfClaim {
                 path: "src/a.rs".into(),
-                seconds_left: 90
+                seconds_left: 90,
+                held_seconds: Some(300)
             }]
         );
     }
