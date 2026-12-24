@@ -371,6 +371,10 @@ enum Cmd {
         /// The room the child works in (default lobby), named in every command of the brief
         #[arg(long)]
         room: Option<String>,
+        /// The short brief for a worker that only claims, answers, posts and waits (about a quarter of the size; for a
+        /// small model that pays the text on every start, #3050): five commands and four rules, no ask classes
+        #[arg(long)]
+        compact: bool,
     },
     /// The hook that `klatch init --ensure-receivers` installs: runs the configured command for local receivers and prints one status line
     #[command(hide = true)]
@@ -790,7 +794,11 @@ fn run_cli(cli: Cli) -> Result<()> {
             println!("{}", ensure_receivers::run(&event, &argv, timeout, &cwd));
             Ok(())
         }
-        Cmd::Convention { name, room } => run_convention(name.as_deref(), room.as_deref()),
+        Cmd::Convention {
+            name,
+            room,
+            compact,
+        } => run_convention(name.as_deref(), room.as_deref(), compact),
         Cmd::Admin { cmd } => admin::run(cmd),
         Cmd::Worker { cmd } => worker::run(cmd),
         Cmd::Anchor { cmd } => anchor::run(cmd),
@@ -815,7 +823,7 @@ fn wake_is_on() -> bool {
 }
 
 /// `klatch convention`: the brief for a child agent, with this binary's own path.
-fn run_convention(name: Option<&str>, room: Option<&str>) -> Result<()> {
+fn run_convention(name: Option<&str>, room: Option<&str>, compact: bool) -> Result<()> {
     if let Some(n) = name.filter(|n| !klatch::domain::valid_name(n)) {
         bail!(
             "the name '{}' is not a member name (1 to 40 letters, digits, - _ .)",
@@ -829,7 +837,12 @@ fn run_convention(name: Option<&str>, room: Option<&str>) -> Result<()> {
         );
     }
     let bin = klatch::domain::model_bin_here()?;
-    print!("{}", klatch::domain::subagent_brief(&bin, name, room));
+    let text = if compact {
+        klatch::domain::compact_brief(&bin, name, room)
+    } else {
+        klatch::domain::subagent_brief(&bin, name, room)
+    };
+    print!("{text}");
     Ok(())
 }
 
@@ -1347,7 +1360,10 @@ mod echo_tests {
     fn a_refused_convention_name_is_echoed_escaped() {
         let h = "\u{1b}[2J\u{202e}\u{200b}";
         for (name, room) in [(Some(h), None), (None, Some(h))] {
-            let e = format!("{:#}", super::run_convention(name, room).unwrap_err());
+            let e = format!(
+                "{:#}",
+                super::run_convention(name, room, false).unwrap_err()
+            );
             assert!(e.contains("\\u{1b}"), "{e}");
             assert!(
                 !e.chars().any(|c| c.is_control()) && !e.contains(['\u{202e}', '\u{200b}']),
