@@ -4,7 +4,9 @@
 
 use crate::tls_common;
 
-use serde_json::{Value, json};
+#[cfg(feature = "remote-listeners")]
+use serde_json::Value;
+use serde_json::json;
 use tls_common::wire::*;
 use tls_common::ws::*;
 
@@ -14,6 +16,7 @@ fn replace_alice(rig: &PlainRig) -> String {
     issue_credential(&rig.dir, "alice")
 }
 
+#[cfg(feature = "remote-listeners")]
 fn texts(frames: &[Frame]) -> Vec<Value> {
     frames
         .iter()
@@ -24,6 +27,7 @@ fn texts(frames: &[Frame]) -> Vec<Value> {
         .collect()
 }
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn an_idle_unsubscribed_websocket_is_refused_and_closed_after_a_revoke_and_reissue() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -59,6 +63,7 @@ fn an_idle_unsubscribed_websocket_is_refused_and_closed_after_a_revoke_and_reiss
     assert!(!history.to_string().contains("from the old socket"));
 }
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn a_subscribed_websocket_receives_nothing_posted_after_a_revoke_and_reissue() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());

@@ -15,6 +15,18 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// Why a default build refuses what belongs to the WebSocket route (#3264).
+#[cfg(not(feature = "remote-listeners"))]
+pub const UNBUILT: &str = "not in this build, build with --features remote-listeners";
+#[cfg(feature = "remote-listeners")]
+pub const UNBUILT: &str = "";
+
+/// What the readiness line says about the WebSocket route.
+#[cfg(feature = "remote-listeners")]
+pub const LISTENING: &str = " and GET /v1/ws (WebSocket)";
+#[cfg(not(feature = "remote-listeners"))]
+pub const LISTENING: &str = "";
+
 /// Connections per member, by default (always at most `--max-connections`).
 pub const DEFAULT_PER_MEMBER: usize = 4;
 /// The longest a connection lives, by default.
@@ -120,6 +132,9 @@ fn parse_age(flag: &str, text: &str, floor: u64) -> Result<u64> {
 impl<'a> Raw<'a> {
     /// Take one option and its value; an origin is checked at once, a number once the rest is known (`finish`).
     pub fn take(&mut self, flag: &str, value: &'a str) -> Result<()> {
+        if cfg!(not(feature = "remote-listeners")) && flag.starts_with("--ws-") {
+            anyhow::bail!("{flag} is for the WebSocket route: {UNBUILT}");
+        }
         match flag {
             "--ws-allow-origin" => self.origins.push(parse_origin(value)?),
             "--ws-max-per-member" => self.per_member = Some(value),
@@ -365,6 +380,7 @@ mod tests {
         raw.finish(max_connections, short)
     }
 
+    #[cfg(feature = "remote-listeners")]
     #[test]
     fn the_cap_per_member_is_from_one_to_the_connection_cap_and_the_age_from_a_minute_to_a_day() {
         assert!(finish(&[("--ws-max-per-member", "1")], 8, false).is_ok());

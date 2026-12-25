@@ -102,9 +102,18 @@ pub fn tree(args: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// The `cargo tree` arguments that match this test's build (#3264).
+pub const FEATURES: &[&str] = if cfg!(feature = "remote-listeners") {
+    &["--features", "klatch-server/remote-listeners"]
+} else {
+    &[]
+};
+
 /// The names of the crates in klatch-server's dependency tree over the given kinds of edge (`cargo tree`, offline).
 pub fn dependency_names(edges: &str) -> Vec<String> {
-    tree(&["-p", "klatch-server", "--edges", edges])
+    let mut args = vec!["-p", "klatch-server", "--edges", edges];
+    args.extend(FEATURES);
+    tree(&args)
 }
 
 /// Where the crate `ring` is named in `text`, as tokens and not as lines (#1704): the segment that follows each `ring::`

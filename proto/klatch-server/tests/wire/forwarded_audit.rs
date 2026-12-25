@@ -214,6 +214,7 @@ fn a_server_that_saw_none_reports_zero() {
     assert!(summary(&log).contains("requests=0"), "{log}");
 }
 
+#[cfg(feature = "remote-listeners")]
 /// The WebSocket route (#112) is behind the same counter: an upgrade request with forwarded headers is counted by name,
 /// and no value reaches the log.
 #[test]
