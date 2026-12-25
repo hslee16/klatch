@@ -72,6 +72,7 @@ mod model;
 mod model_bin;
 pub(crate) mod parked;
 mod pr_lifecycle;
+mod quiet;
 mod receipt;
 mod room_stats;
 mod router;
@@ -139,8 +140,8 @@ pub use machine_status::{
 };
 pub use parked::{PARKED_DEFAULT_SECS, PARKED_MAX_SECS, PARKED_PREFIX, Parked, parse_parked};
 pub use pr_lifecycle::{
-    MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, is_merged_note, last_opened, open_prs,
-    untracked_hint,
+    MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, claimed_words, is_merged_note, last_opened,
+    open_prs, untracked_hint,
 };
 pub use question_hint::{
     HINT_QUIET_SECS, PostHint, classify as classify_post, hint_note, post_hint,
@@ -150,6 +151,7 @@ pub use questions::{
     QuestionText, is_question, open_questions, parse_question, promoted_from, question_body,
     sort_questions, valid_topic,
 };
+pub use quiet::{BROADCAST, BROADCAST_KIND, is_mail};
 pub use seat::{
     ClaimMode, KIND_PERSISTENT, POLICY_CREDENTIAL, POLICY_SAME_USER, RULE_CREDENTIAL, RULE_HELD,
     RULE_SUPERSEDED, SEAT_LEASE_SECS, SeatClaim, SeatOutcome, SeatRecord, SeatShown, holder_alive,

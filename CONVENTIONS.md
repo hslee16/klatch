@@ -49,6 +49,8 @@ Every word is a message body that starts with the word (a claim path for `ask:N`
 | `halted: main not verified after #N` | An integrator or the human | Shows on the board that the integrator stopped after PR N because main could not be verified; it ends as above; from anyone else it is ignored | Stop or start the integrator |
 | `ask:N` | A helper, as a claim path (`claim lobby ask:N`) | Takes ask N for a short lease (90 seconds by default, renewed by claiming again) | Be held by two members at once |
 
+`pr:`, `merged:`, `working:`, `parked:` and `status:` lines are recorded and shown by `read` and `history`, but are delivered and counted as unread only when they name the reader or `@all`, or are in a direct message (#3248).
+
 Every word above that names ask N counts only when it is posted after message N. A word written earlier, naming a number that is not yet an ask, stays an ordinary message when the ask arrives (#2380).
 
 ## The need-info flow
