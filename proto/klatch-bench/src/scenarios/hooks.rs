@@ -374,7 +374,7 @@ fn digest_budget(w: &World) -> Res {
     )?;
     has(
         &out,
-        "klatch read r --peek",
+        "klatch history r --since ",
         "the line does not say how to read them",
     )?;
     Ok(vec![("digest_hook_ms".into(), digest_hook_ms)])
