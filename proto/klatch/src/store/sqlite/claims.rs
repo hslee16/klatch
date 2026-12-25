@@ -373,6 +373,9 @@ impl SqliteStore {
             "DELETE FROM claims WHERE room=?1 AND owner=?2 AND path=?3",
             params![req.room, req.owner, req.path],
         )?;
+        if req.reason != crate::domain::PASSIVE_REASON {
+            self.record_pr_claim((req.room, req.path), (req.owner, req.reason), since)?;
+        }
         // the holder is back on this path (granted, renewed or passive): an older lapse of it no longer stands, even
         // after a later clean release (#1586)
         self.exec(

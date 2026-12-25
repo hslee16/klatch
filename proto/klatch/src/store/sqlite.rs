@@ -27,6 +27,7 @@ mod leases;
 mod machine_checkpoint;
 mod messaging;
 mod parking;
+mod pr_claims;
 mod releases;
 mod review;
 mod rows;

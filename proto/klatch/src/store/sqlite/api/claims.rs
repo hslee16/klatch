@@ -58,6 +58,10 @@ impl ClaimStore for SqliteStore {
         self.do_release_with(release, now)
     }
 
+    fn pr_claims(&self, room: &str) -> Result<Vec<Claim>> {
+        self.recorded_pr_claims(room)
+    }
+
     fn last_release(&self, room: &str, path: &str) -> Result<Option<ReleaseNote>> {
         self.optional(
             "SELECT owner,note,ts,attribution FROM claim_notes WHERE room=?1 AND path=?2",
