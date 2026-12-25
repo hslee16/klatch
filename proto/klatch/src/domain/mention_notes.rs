@@ -46,17 +46,46 @@ pub fn absent_names(body: &str, me: &str, members: &[MemberInfo]) -> Vec<String>
     out
 }
 
-/// The note for an addressed member that has not been seen for a while, or `None` when it is fresh, never seen, or
-/// has no live session at all (`gone_note` speaks for that case).
-fn quiet_note(name: &str, m: &MemberInfo, now: i64) -> Option<String> {
+/// What klatch saw of an addressee that was seen a while ago, or `None` when it is fresh, never seen, or has no live
+/// session at all (`gone_note` speaks for that case).
+fn quiet_state(name: &str, m: &MemberInfo, now: i64) -> Option<String> {
     let quiet = m.last_seen != NEVER_SEEN
         && secs_between(now, m.last_seen) > QUIET_SECS
         && !no_live_session(m, now);
     quiet.then(|| {
         format!(
-            "klatch: @{name} was last seen {} ago; if it is idle or has ended it is not watching for mail: it sees this at its next prompt or start (a headless worker that is still working sees it after its next tool call). For one recipient `klatch dm {name} \"<text>\"` is private; `klatch who --all` lists everyone.",
+            "klatch: @{name} was last seen {} ago; if it is idle or has ended it is not watching for mail: it sees this at its next prompt or start (a headless worker that is still working sees it after its next tool call).",
             age_phrase(secs_between(now, m.last_seen))
         )
+    })
+}
+
+/// The same for an addressee seen just now (#3252): a session or a watcher of it ran something. Never a claim that it
+/// has read or will read the message.
+fn active_state(name: &str, m: &MemberInfo, now: i64) -> Option<String> {
+    let active = m.last_seen != NEVER_SEEN
+        && secs_between(now, m.last_seen) <= QUIET_SECS
+        && !no_live_session(m, now);
+    active.then(|| {
+        format!(
+            "klatch: @{name} was seen {} ago (working or waiting for mail); that is not proof it has read this.",
+            age_phrase(secs_between(now, m.last_seen))
+        )
+    })
+}
+
+/// The note for the one addressee of a private ask: seen just now or a while ago. A gone one is `gone_note`'s.
+pub fn addressee_state(m: &MemberInfo, now: i64) -> Option<String> {
+    let name = flat(&m.name);
+    active_state(&name, m, now).or_else(|| quiet_state(&name, m, now))
+}
+
+/// The note for a member named in a room: its state, and for a quiet one the private way to reach it.
+fn room_note(name: &str, m: &MemberInfo, now: i64) -> Option<String> {
+    active_state(name, m, now).or_else(|| {
+        quiet_state(name, m, now).map(|s| {
+            format!("{s} For one recipient `klatch dm {name} \"<text>\"` is private; `klatch who --all` lists everyone.")
+        })
     })
 }
 
@@ -94,7 +123,7 @@ pub fn mention_notes(body: &str, me: &str, members: &[MemberInfo], now: i64) -> 
     let mut notes = Vec::new();
     for name in named(body).into_iter().filter(|n| n != me) {
         match members.iter().find(|m| m.name == name) {
-            Some(m) if mentions(body, &m.name) => notes.extend(quiet_note(&name, m, now)),
+            Some(m) if mentions(body, &m.name) => notes.extend(room_note(&name, m, now)),
             Some(_) => {}
             None => notes.push(unknown_note(&name, me, members)),
         }
@@ -251,12 +280,15 @@ mod tests {
     }
 
     #[test]
-    fn a_member_seen_lately_and_the_poster_and_a_broadcast_say_nothing() {
+    fn a_member_seen_lately_is_said_to_be_seen_and_the_poster_and_a_broadcast_say_nothing() {
         let members = [
             member("product-fb", NOW - 10),
             member("landing-50", NOW - 9000),
         ];
-        assert!(mention_notes("@product-fb hi", "landing-50", &members, NOW).is_empty());
+        let notes = mention_notes("@product-fb hi", "landing-50", &members, NOW);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("seen 10s ago"), "{notes:?}");
+        assert!(notes[0].contains("not proof"), "{notes:?}");
         assert!(mention_notes("note to self @landing-50", "landing-50", &members, NOW).is_empty());
         assert!(mention_notes("@all the build is red", "landing-50", &members, NOW).is_empty());
         assert!(mention_notes("no mention here", "landing-50", &members, NOW).is_empty());
@@ -266,7 +298,11 @@ mod tests {
     fn an_address_and_a_sentence_end_are_not_a_name() {
         let members = [member("bob", NOW)];
         assert!(mention_notes("mail me at a@example.com", "x", &members, NOW).is_empty());
-        assert!(mention_notes("thanks @bob.", "x", &members, NOW).is_empty());
+        let notes = mention_notes("thanks @bob.", "x", &members, NOW);
+        assert!(
+            notes.len() == 1 && notes[0].contains("@bob was seen"),
+            "{notes:?}"
+        );
     }
 
     #[test]

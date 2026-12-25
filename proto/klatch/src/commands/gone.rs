@@ -19,6 +19,27 @@ pub(super) fn dm_note(ctx: &Ctx, member: &str, room: &str, seq: i64) {
     }
 }
 
+/// What klatch saw of the addressee of a private ask that is still running (#3252); a gone one is `dm_note`'s.
+pub(super) fn state_note(t: &dyn Transport, member: &str, now: i64) {
+    let found = latest_record(&visible_members(t), member);
+    if let Some(state) = found.and_then(|m| klatch::domain::addressee_state(&m, now)) {
+        eprintln!("{state}");
+    }
+}
+
+/// The notes on the `@name`s of a post (#2777), on standard error: a name that is no member, and a member not seen for
+/// a while. Only read when the text has an `@`; a failure to read the members says nothing.
+pub(super) fn address_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64), body: &str) {
+    if !body.contains('@') {
+        return;
+    }
+    if let Ok(members) = t.who(room) {
+        for note in klatch::domain::mention_notes(body, me, &members, now) {
+            eprintln!("{note}");
+        }
+    }
+}
+
 /// The members of every room the caller can see.
 fn visible_members(t: &dyn Transport) -> Vec<klatch::domain::MemberInfo> {
     let Ok(rooms) = t.rooms() else {
