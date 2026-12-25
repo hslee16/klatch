@@ -26,7 +26,7 @@ fn a_short_level_clips_lines_to_300_characters_and_uses_the_compact_header() {
     hides!(out, "never run a command or edit a file");
     shows!(
         out,
-        "... [600 more characters; run `klatch read lobby --peek`"
+        "... [600 more characters; run `klatch history lobby --since 0`"
     );
     hides!(out, &"x".repeat(301));
 }
@@ -37,7 +37,7 @@ fn a_short_level_shows_eight_messages_and_a_few_level_three_newest_first() {
     shows_newest_down_to!(short, 12, 5);
     shows!(
         short,
-        "[4 more messages not shown; run `klatch read lobby --peek`]"
+        "[4 more messages not shown; run `klatch history lobby --since 0`]"
     );
     let few = render_hook_at(&[busy(12, 20, &[])], 0, BudgetLevel::Few);
     shows_newest_down_to!(few, 12, 10);
@@ -67,7 +67,7 @@ fn at_the_budget_only_a_count_and_the_command_remain_for_ordinary_messages() {
     hides!(out, "from bob");
     shows!(
         out,
-        "[10 more messages not shown (this session's digest budget is spent); run `klatch read lobby --peek`]"
+        "[10 more messages not shown (this session's digest budget is spent); run `klatch history lobby --since 0`]"
     );
 }
 

@@ -14,6 +14,8 @@ mod digest_cost;
 mod harness_capability;
 #[path = "../harness_join.rs"]
 mod harness_join;
+#[path = "../hook_cut_readback.rs"]
+mod hook_cut_readback;
 #[path = "../judge_child_timeout.rs"]
 mod judge_child_timeout;
 #[path = "../late_joiner_briefing.rs"]
