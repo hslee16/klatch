@@ -227,7 +227,13 @@ fn check_place(r: &mut Report, place: &Place, exe: &Path) -> Option<Optional> {
     Some(found)
 }
 
-pub(super) fn check_hooks(r: &mut Report, project_dir: &Path, home: Option<&Path>, exe: &Path) {
+/// `None` with no klatch hooks installed, else whether the inbox wake is among them (the ladder line, #3251).
+pub(super) fn check_hooks(
+    r: &mut Report,
+    project_dir: &Path,
+    home: Option<&Path>,
+    exe: &Path,
+) -> Option<bool> {
     let mut found: Option<Optional> = None;
     for place in settings_places(project_dir, home) {
         if let Some(here) = check_place(r, &place, exe) {
@@ -245,12 +251,13 @@ pub(super) fn check_hooks(r: &mut Report, project_dir: &Path, home: Option<&Path
             "hooks: klatch's hooks are not installed in the project or user settings (they are only needed for Claude Code sessions)",
             Some("klatch init"),
         );
-        return;
+        return None;
     };
     report_wake(r, on.wake);
     report_wake_inbox(r, on.wake_inbox, on.inbound);
     report_switch(r, "enforce", on.enforce, "--enforce");
     report_switch(r, "pre-edit-warn", on.pre_edit, "--pre-edit-warn");
+    Some(on.wake_inbox)
 }
 
 /// The wake switch, with what being without it means (#2324): the other hooks are pull only, so nothing reaches a

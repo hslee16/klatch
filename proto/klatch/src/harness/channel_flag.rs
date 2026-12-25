@@ -56,6 +56,16 @@ pub fn flagged_without_server(table: &str, sessions: &[u32]) -> Vec<u32> {
         .collect()
 }
 
+/// Whether the session `pid` has the klatch channel: launched with the flag and running its server (#3251).
+pub fn has_channel(table: &str, pid: u32) -> bool {
+    let rows = rows(table);
+    rows.iter()
+        .any(|r| r.pid == pid && names_klatch_channel(&r.args))
+        && rows
+            .iter()
+            .any(|r| r.ppid == pid && is_channel_server(&r.args))
+}
+
 /// Whether the arguments ask Claude Code to load klatch's development channel.
 fn names_klatch_channel(args: &[&str]) -> bool {
     args.contains(&FLAG) && args.contains(&SERVER)
@@ -162,5 +172,18 @@ mod tests {
     fn rows_that_do_not_parse_are_skipped() {
         let t = format!("garbage line\n\n{}", table(&[(10, 1, FLAGGED)]));
         assert_eq!(flagged_without_server(&t, &[10]), vec![10]);
+    }
+
+    #[test]
+    fn a_session_has_the_channel_only_with_both_the_flag_and_the_server() {
+        let server = "/usr/local/bin/klatch-server channel";
+        let both = table(&[(10, 1, FLAGGED), (11, 10, server)]);
+        assert!(has_channel(&both, 10));
+        assert!(!has_channel(&table(&[(10, 1, FLAGGED)]), 10));
+        assert!(!has_channel(
+            &table(&[(10, 1, "claude"), (11, 10, server)]),
+            10
+        ));
+        assert!(!has_channel(&both, 11));
     }
 }
