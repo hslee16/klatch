@@ -344,8 +344,8 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
         })
     }
 
-    /// Wait, bounded, for another member's message in any of the rooms: the unread messages of the first poll that has
-    /// any (as `read` returns them, moving the cursor), or the timeout marker. A bad bound is a JSON-RPC error.
+    /// Wait, bounded, for another member's message in any of the rooms: the unread mail of the first poll that has
+    /// any (as `read` returns it, moving the cursor; a status line that names no one is not mail, #3248), or the timeout marker. A bad bound is a JSON-RPC error.
     fn wait(&self, a: &WaitArgs) -> Result<Result<Value, ToolFailure>, RpcError> {
         let secs = a.timeout.unwrap_or(DEFAULT_WAIT_SECS);
         if !wait_bounds_ok(&a.rooms, secs) {
@@ -389,7 +389,7 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
         };
         let share = rooms.len().max(1);
         let params = |room: &String| {
-            json!({"room": room, "max_messages": (WAIT_MAX_MESSAGES / share).max(1),
+            json!({"room": room, "mail": true, "max_messages": (WAIT_MAX_MESSAGES / share).max(1),
                    "max_bytes": WAIT_MAX_BYTES / share})
         };
         for room in rooms {

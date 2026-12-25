@@ -435,12 +435,13 @@ export class Client {
   async readBounded(
     room: string,
     peek = false,
-    opts: { maxMessages?: number; maxBytes?: number; unseen?: boolean } = {},
+    opts: { maxMessages?: number; maxBytes?: number; unseen?: boolean; mail?: boolean } = {},
   ): Promise<{ messages: Message[]; omitted: number | null; byImportance: boolean }> {
     const params: Record<string, unknown> = { room, peek };
     if (opts.maxMessages !== undefined) params["max_messages"] = opts.maxMessages;
     if (opts.maxBytes !== undefined) params["max_bytes"] = opts.maxBytes;
     if (opts.unseen !== undefined) params["unseen"] = opts.unseen;
+    if (opts.mail !== undefined) params["mail"] = opts.mail;
     const r = await this.request("read", params);
     return { messages: r.messages, omitted: r.omitted ?? null, byImportance: r.by_importance ?? false };
   }
