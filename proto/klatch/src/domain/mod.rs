@@ -89,6 +89,7 @@ mod toolguard;
 #[cfg(test)]
 mod toolguard_tests;
 mod usage_stats;
+mod user_decision;
 mod wait_filter;
 mod wake_cap;
 mod wake_path;
@@ -164,6 +165,9 @@ pub use seat_dynamic::{
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,
     Task, WORKING_PREFIX, open_tasks,
+};
+pub use user_decision::{
+    MAX_DECISION_CHARS, USER_DECISION_KIND, is_open_decision, prompt_decisions,
 };
 pub mod budget;
 pub use cascade_judge::{

@@ -232,6 +232,9 @@ pub(crate) enum MessagingCmd {
         /// object when the cap left messages out (#3097)
         #[arg(long)]
         json: bool,
+        /// Only the decisions a user typed into a prompt (#3253), from the whole room
+        #[arg(long, conflicts_with_all = ["json", "last", "since"])]
+        decisions: bool,
     },
     /// Find earlier asks in a room's history that someone already answered and that look like the text (#239), with
     /// the answer. A match is the text as a substring of the ask, or two shared words of 4 or more letters (one

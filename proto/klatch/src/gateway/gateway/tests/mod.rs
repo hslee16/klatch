@@ -124,6 +124,7 @@ mod tasks;
 mod tripwire;
 mod tripwire_bound;
 mod typed_name_shadow;
+mod user_decision;
 mod wake;
 mod worker_credentials;
 mod zero_trust;
