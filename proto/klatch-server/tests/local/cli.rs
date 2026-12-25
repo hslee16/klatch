@@ -47,3 +47,27 @@ fn a_non_loopback_bind_is_refused_before_anything_listens() {
         );
     }
 }
+
+/// The remote listeners (the mutual TLS listener and the WebSocket upgrade) are not in a default build (#3264).
+#[cfg(not(feature = "remote-listeners"))]
+#[test]
+fn a_default_build_refuses_the_remote_listeners_and_says_how_to_get_them() {
+    for args in [
+        &["https", "--listen", "127.0.0.1:0"][..],
+        &["http", "--listen", "127.0.0.1:0", "--ws-allow-origin", "x"][..],
+        &[
+            "http",
+            "--listen",
+            "127.0.0.1:0",
+            "--ws-max-per-member",
+            "1",
+        ][..],
+        &["http", "--listen", "127.0.0.1:0", "--ws-max-age-secs", "1"][..],
+    ] {
+        let out = run(args);
+        assert!(!out.status.success(), "{args:?} was accepted: {out:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("remote-listeners"), "{args:?}: {err}");
+        assert!(!err.contains("listening on"), "{args:?}: {err}");
+    }
+}

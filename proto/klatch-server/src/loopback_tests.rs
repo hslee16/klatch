@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// A connected loopback pair, the server's end first, for a test elsewhere that needs a real `Stream`.
+#[cfg(feature = "remote-listeners")]
 pub(crate) fn connected_pair() -> (Stream, TcpStream) {
     let listener = bind_loopback("127.0.0.1:0").unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();

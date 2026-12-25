@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The checks a release runs on the klatch-server binary it ships (#1236). The claim being kept is the one in SECURITY.md:
-# klatch-server opens loopback listeners only, plus one mutual TLS listener that exists only when you name your own certificates,
+# the released klatch-server opens loopback listeners only,
 # starts no program and makes no outbound connection. This checks the
 # packaged binary's side of it: it names its version, it prints help, it REFUSES a non-loopback bind, and a daemon starts
 # on a Unix socket in a throwaway home and stops on SIGTERM, removing the socket. It never touches a real store or key.
@@ -76,19 +76,11 @@ refuses() {
   case "$out" in *"listening on"*) fail "$* announced a listener before it failed: $out" ;; esac
   case "$out" in *"$fragment"*) ;; *) fail "$* failed, but the message has no '$fragment': $out" ;; esac
 }
-tls_files=(--tls-cert "$tmp/none.pem" --tls-key "$tmp/none.key" --tls-client-ca "$ca")
-refuses "https needs --tls-cert" https --listen 127.0.0.1:0
-refuses "https needs --tls-client-ca" https --listen 127.0.0.1:0 --tls-cert "$tmp/none.pem" --tls-key "$tmp/none.key"
-echo "  ok  https without its TLS options is refused"
-for addr in 0.0.0.0:0 "[::]:0"; do
-  refuses "--allow-off-loopback" https --listen "$addr" "${tls_files[@]}"
-done
-# the flag is what lifts that refusal: with it the failure is about the files, not the address
-if out=$(server https --listen 0.0.0.0:0 "${tls_files[@]}" --allow-off-loopback 2>&1); then
-  fail "https with missing certificate files started: $out"
-fi
-case "$out" in *"is loopback only"*) fail "--allow-off-loopback did not lift the address refusal: $out" ;; esac
-echo "  ok  https off loopback without --allow-off-loopback is refused"
+# the released binary is a default build: the mutual TLS listener and the WebSocket flags are not in it (#3264)
+refuses "remote-listeners" https --listen 127.0.0.1:0
+refuses "remote-listeners" https --listen 0.0.0.0:0 --allow-off-loopback
+refuses "remote-listeners" http --listen 127.0.0.1:0 --ws-allow-origin https://example.invalid
+echo "  ok  https and the WebSocket flags are refused: not in this build"
 
 # a daemon starts and stops
 sock="$tmp/sock/d.sock"

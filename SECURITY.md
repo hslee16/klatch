@@ -4,7 +4,7 @@ klatch is a **public local-only pre-release**: a scoped MVP, **not a 1.0**, with
 (planned for the first unmarked release, #167). **Do not put sensitive data in it.** It runs on one machine for one
 person and their agents. Remote transports (TLS, mutual TLS, an HTTPS front end, a reverse proxy, WebSocket, gRPC,
 exposing `klatch-server` to other machines) are not part of this release (an experimental mutual TLS listener and a WebSocket
-route on the listeners that exist are in the source, off unless you configure them, unreviewed and unsupported); the README lists what is in and out of scope.
+route are in the source, compiled only with `--features remote-listeners`, unreviewed and unsupported); the README lists what is in and out of scope.
 Supported versions: the newest release only, the current practice and not a policy (#460).
 
 ## What is protected
@@ -159,8 +159,9 @@ Supported versions: the newest release only, the current practice and not a poli
   package manager contact the network (GitHub); the documents never tell you to pipe a download into a shell.
 - **`klatch-server` is a second binary with a second, different claim.** It ships next to `klatch` in every archive,
   wheel and Homebrew install, and it does open sockets, so the claim above does not cover it. Its claim is:
-  klatch-server opens loopback listeners only, plus one mutual TLS listener that exists only when you name your own
-  certificates, starts no program and makes no outbound connection. A non-loopback bind of the plaintext listener
+  klatch-server opens loopback listeners only, starts no program and makes no outbound connection. What follows about
+  `https` and `/v1/ws` applies only to a build with `--features remote-listeners` (no release and no default build has it),
+  which adds one mutual TLS listener that exists only when you name your own certificates. A non-loopback bind of the plaintext listener
   (`http --listen 0.0.0.0:0`) is refused before anything listens, a Unix socket (`daemon --socket`) is mode 0600 and
   closes a peer of another user, and no HTTP client is in its dependency tree. The network crates it links are rustls
   (with ring), for `klatch-server https` (#108), and the frame layer of tungstenite for the WebSocket route (below), which is experimental and unreviewed: mutual TLS is mandatory (a client

@@ -17,6 +17,12 @@ publish = false
 name = "klatch-server"
 path = "src/main.rs"
 
+[features]
+# The listeners no supported path ships (#3264, decided on #3250): the mutual TLS listener (`klatch-server https`, #108)
+# and the WebSocket upgrade (`GET /v1/ws`, #112). Off by default, so a default build has none of their code; the local gate
+# and the nightly gate build and test them (release/run-remote-listeners.sh). Remote exposure is future work (#1061).
+remote-listeners = ["dep:rustls", "dep:rustls-pki-types", "dep:tungstenite", "dep:ring"]
+
 [dependencies]
 # the library with its default features: the engine, the member setup (`klatch::member`) and the MCP front end
 klatch = { path = "../klatch" }
@@ -26,17 +32,21 @@ libc = "0.2"
 sha2 = "0.10"
 subtle = "2"
 hmac = "0.12"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-pki-types = { version = "1", features = ["std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rustls-pki-types = { version = "1", features = ["std"], optional = true }
 # The WebSocket frame layer only (#112): no `handshake` feature, so no `http`, `httparse` or `sha1` (that crate is banned by
 # deny.toml); loopback.rs parses the upgrade request and wire_ws.rs makes the accept key. Synchronous, no runtime.
-tungstenite = { version = "0.30", default-features = false }
+tungstenite = { version = "0.30", default-features = false, optional = true }
 # Already in the tree under rustls. Used for one thing here: the SHA-1 that RFC 6455 puts in the upgrade answer (`Sec-WebSocket-
 # Accept`), which proves nothing about anyone and is no security boundary; ring names it for legacy use only.
-ring = { version = "0.17", default-features = false }
+ring = { version = "0.17", default-features = false, optional = true }
 
 [dev-dependencies]
 # the Rust client's socket connect (#1095) and HTTP connect (#1122) are features the server's own binary never links: only
 # these tests ask for them
 klatch = { path = "../klatch", features = ["client-socket", "client-http"] }
+# the listener tests speak TLS themselves; a dev-dependency puts nothing in the shipped binary
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+ring = { version = "0.17", default-features = false }
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring", "pem"] }

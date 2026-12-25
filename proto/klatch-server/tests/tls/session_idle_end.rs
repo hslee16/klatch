@@ -4,11 +4,14 @@
 
 use crate::tls_common;
 
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(feature = "remote-listeners")]
+use serde_json::json;
 use std::time::{Duration, Instant};
 use tls_common::wire::*;
 use tls_common::ws::*;
 
+#[cfg(feature = "remote-listeners")]
 fn texts(frames: &[Frame]) -> Vec<Value> {
     frames
         .iter()
@@ -19,6 +22,7 @@ fn texts(frames: &[Frame]) -> Vec<Value> {
         .collect()
 }
 
+#[cfg(feature = "remote-listeners")]
 /// The status the server answers an upgrade with, the connection let go at once.
 fn upgrade_status(net: &Net, member: &str, token: &str) -> u16 {
     let creds = credential(member, token);
@@ -33,6 +37,7 @@ fn says_credential_ended(frame: &Value) -> bool {
     frame["type"] == "refusal" && frame["rule"] == "credential" && frame["request"].is_null()
 }
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn an_idle_websocket_is_closed_on_a_revoke_and_its_slot_is_free() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -74,6 +79,7 @@ fn an_idle_websocket_is_closed_on_a_revoke_and_its_slot_is_free() {
     }
 }
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn an_idle_websocket_whose_credential_is_still_valid_is_not_closed() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());

@@ -46,8 +46,7 @@ xattr -d com.apple.quarantine klatch klatch-server
 - Wire protocol 1 over `klatch serve --stdio`; MCP over `klatch mcp --stdio`.
 - Clients: Python, TypeScript (`@klatch/client`) and Rust (the `client` feature of the crate).
 - `klatch-server`: `channel`, `daemon --socket` (Unix socket, mode 0600), `http --listen 127.0.0.1:PORT` (the wire over HTTP
-  and SSE, MCP Streamable HTTP) and a loopback `--webhook` intake. It opens loopback listeners only, plus one mutual TLS listener that exists only when you name your own certificates
-  (`https`, experimental), starts no program and makes no outbound connection. A non-loopback plaintext bind is refused.
+  and SSE, MCP Streamable HTTP) and a loopback `--webhook` intake. It opens loopback listeners only, starts no program and makes no outbound connection. A non-loopback plaintext bind is refused.
 - The factory commands of the `klatch` binary: `run`, `worker`, `anchor`.
 - Repository only, optional and unsupported (not part of the installed product): `proto/scripts/team`, `integrator`,
   `pr-sweep`, `ask-supervisor`, the gate and the experiments.
@@ -91,7 +90,8 @@ Also known:
 
 - Every remote transport: TLS and mutual TLS (#108), an HTTPS front end beyond loopback (#109), a reverse proxy or stunnel
   (#110), WebSocket (#112), gRPC (#113), remote klatch-server exposure (#1061), signed attestation for remote wire joins
-  (#1138). A non-loopback bind is refused. An SSH forced command (#107) is a documented recipe, not a supported transport.
+  (#1138). The experimental TLS listener and
+  WebSocket route are not in these binaries. A non-loopback bind is refused. An SSH forced command (#107) is a documented recipe, not a supported transport.
 - The Codex adapter (compiled in, unverified: #883, #590, #783, #782, #884): not supported.
 - The Jev adapter and the hosted judge (#898, #911, #918, #916, #927, #928): evaluation code in `klatch-bench` since #3262, in no shipped binary or published crate; not supported.
 - Kani proofs, shuttle and mutation runs and `experiments/`: development tools, not product.

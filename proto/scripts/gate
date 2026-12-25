@@ -234,7 +234,9 @@ step "fmt"                          no    "$proto" cargo fmt --all --check
 rust_step "clippy (warnings are errors)" no    "$proto" cargo clippy --workspace --all-targets --locked -- -D warnings
 # The CI step "the client feature and the bare build compile on their own" (#910): a module declared without its
 # #[cfg(feature = "cli")] builds under the default features and breaks only these two, so CI alone caught it.
-rust_step "feature and bare builds"      no    "$proto" bash -c 'cargo build -p klatch --no-default-features --features client --locked && cargo build -p klatch --no-default-features --locked'
+# then klatch-server with --features remote-listeners (#3264), which the script skips when nothing it builds changed
+# shellcheck disable=SC2016
+rust_step "feature and bare builds"      no    "$proto" bash -c 'cargo build -p klatch --no-default-features --features client --locked && cargo build -p klatch --no-default-features --locked && "$1"' bash "$here/../../release/run-remote-listeners.sh"
 # the optional real Jev transport (#871), in the bench since #3262, is behind a feature no default build compiles: lint
 # and test it here
 rust_step "jev-http feature"             no    "$proto" bash -c 'cargo clippy -p klatch-bench --features jev-http --all-targets --locked -- -D warnings && cargo test -p klatch-bench --features jev-http --lib --locked jev::'
