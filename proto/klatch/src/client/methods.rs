@@ -84,6 +84,9 @@ impl Client {
         if request.unseen {
             p["unseen"] = json!(true);
         }
+        if request.mail {
+            p["mail"] = json!(true);
+        }
         let r = self.request("read", p)?;
         Ok(BoundedRead {
             messages: r["messages"]

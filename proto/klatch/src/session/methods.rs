@@ -91,6 +91,9 @@ struct ReadParams {
     /// Optional (#2853): only what a `wait` of the caller has not yet looked at; needs `peek`, consumes nothing.
     #[serde(default)]
     unseen: bool,
+    /// Optional (#3248): only what is mail for the caller, as a wait is woken by; needs no other field.
+    #[serde(default)]
+    mail: bool,
 }
 /// Record what a peeking or filtered `wait` of the connection's member looked at (#2853).
 #[derive(Deserialize)]
@@ -249,7 +252,7 @@ fn read_bounded<S: Store>(
     if p.unseen && !p.peek {
         return Err(Error::Invalid("unseen goes with peek".into()));
     }
-    if !p.unseen && p.max_messages.is_none() && p.max_bytes.is_none() {
+    if !p.unseen && !p.mail && p.max_messages.is_none() && p.max_bytes.is_none() {
         let all = g.read(who, &p.room, !p.peek)?;
         return Ok((all.iter().map(message_json).collect(), None, false));
     }
@@ -259,7 +262,17 @@ fn read_bounded<S: Store>(
     } else {
         g.read_ranked(who, &p.room)?
     };
-    let all: Vec<Message> = ranked.into_iter().map(|(_, m)| m).collect();
+    let mut all: Vec<Message> = ranked.into_iter().map(|(_, m)| m).collect();
+    let mut passed = Vec::new();
+    if p.mail {
+        all.retain(|m| {
+            let mail = crate::domain::is_mail(m, &who.member, &p.room);
+            if !mail {
+                passed.push(m.seq);
+            }
+            mail
+        });
+    }
     let max_bytes = p.max_bytes.unwrap_or(usize::MAX).max(MIN_READ_BYTES);
     let mut rows: Vec<Value> = all.iter().map(message_json).collect();
     let sizes: Vec<usize> = rows.iter().map(|v| v.to_string().len()).collect();
@@ -280,7 +293,10 @@ fn read_bounded<S: Store>(
     if !p.peek && shown > 0 {
         // not always a prefix of the unread messages: the cursor moves over the contiguous run and the shown seqs
         // beyond it are remembered (#1405)
-        let seqs: Vec<i64> = all[..shown].iter().map(|m| m.seq).collect();
+        let mut seqs: Vec<i64> = all[..shown].iter().map(|m| m.seq).collect();
+        // what was passed over on the way to the mail goes with it, as a `klatch wait` reads through it (#3248)
+        let through = seqs.iter().copied().max().unwrap_or(0);
+        seqs.extend(passed.into_iter().filter(|s| *s < through));
         g.mark_shown(who, &p.room, crate::store::Shown::Read, &seqs)?;
     }
     let reordered = crate::domain::is_reordered(&all[..shown]);

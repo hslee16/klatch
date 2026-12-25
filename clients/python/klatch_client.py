@@ -331,7 +331,7 @@ class Client:
         message list; `read_bounded` also says how many were left."""
         return self.read_bounded(room, peek, max_messages, max_bytes)["messages"]
 
-    def read_bounded(self, room, peek=False, max_messages=None, max_bytes=None, unseen=None):
+    def read_bounded(self, room, peek=False, max_messages=None, max_bytes=None, unseen=None, mail=None):
         """`read` with the whole answer: {"messages": [...], "omitted": n or None, "by_importance": bool}. `omitted` is
         the number of messages a bounded read left unread (None when no bound was given, as the server sends no count);
         `by_importance` is True when the page is not in `seq` order."""
@@ -339,7 +339,7 @@ class Client:
             "read",
             room=room,
             peek=peek,
-            **_given(("max_messages", max_messages), ("max_bytes", max_bytes), ("unseen", unseen)),
+            **_given(("max_messages", max_messages), ("max_bytes", max_bytes), ("unseen", unseen), ("mail", mail)),
         )
         return {"messages": r["messages"], "omitted": r.get("omitted"), "by_importance": r.get("by_importance", False)}
 

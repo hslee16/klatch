@@ -258,6 +258,41 @@ fn a_refused_post_is_a_tool_error_that_names_the_rule_and_never_repeats_the_text
 }
 
 #[test]
+fn wait_is_not_woken_by_a_status_line_and_read_still_shows_it() {
+    let h = Home::new();
+    let (mut a, mut b) = (started(&h, "alice"), started(&h, "bob"));
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "working: the docs"}),
+    );
+    let r = b.call("klatch_wait", json!({"rooms": ["lobby"], "timeout": 1}));
+    assert_eq!(r["result"]["structuredContent"]["timeout"], true, "{r}");
+    let r = b.call("klatch_read", json!({"room": "lobby", "peek": true}));
+    assert_eq!(bodies(&r), ["working: the docs"], "{r}");
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "status: @bob done"}),
+    );
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "over to you"}),
+    );
+    let r = b.call("klatch_wait", json!({"rooms": ["lobby"], "timeout": 5}));
+    assert_eq!(bodies(&r), ["status: @bob done", "over to you"], "{r}");
+    // what was passed over on the way to the mail is read with it, as `klatch wait` does
+    let r = b.call("klatch_read", json!({"room": "lobby"}));
+    assert_eq!(bodies(&r), Vec::<String>::new(), "{r}");
+}
+
+fn bodies(r: &serde_json::Value) -> Vec<String> {
+    let rows = r["result"]["structuredContent"]["messages"].as_array();
+    rows.into_iter()
+        .flatten()
+        .map(|m| m["body"].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
+#[test]
 fn wait_returns_the_messages_that_arrive_and_the_timeout_marker_when_none_do() {
     let h = Home::new();
     let (mut a, mut b) = (started(&h, "alice"), started(&h, "bob"));
