@@ -291,7 +291,7 @@ fn a_keyless_worker_joins_and_reads_the_board_and_claims_until_it_is_revoked() {
 }
 
 #[test]
-fn a_keyless_worker_sets_its_status_as_the_convention_teaches_until_it_is_revoked() {
+fn a_keyless_worker_sets_its_status_until_it_is_revoked() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let w = World::new();
     let bundle = w.keyless_bundle("w-1");
@@ -302,10 +302,7 @@ fn a_keyless_worker_sets_its_status_as_the_convention_teaches_until_it_is_revoke
         members.into_iter().find(|m| m.name == name).unwrap().status
     };
 
-    // the command as the convention text spells it (#3040)
-    assert!(
-        klatch::domain::convention_in("klatch", "r").contains("klatch --discover status r done")
-    );
+    // the command as CONVENTIONS.md spells it (#3040); the session start text no longer teaches it (#3247)
     for text in ["available", "done"] {
         let out = w.worker(&bundle, true, &["--discover", "status", "r", text]);
         assert!(out.status.success(), "{}", said(&out));
