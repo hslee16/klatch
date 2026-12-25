@@ -3,15 +3,13 @@
 //! cancel must end the wait at once with the cancelled outcome, and only for the look it names. Every wait here has a
 //! deadline, so a regression fails an assertion instead of hanging.
 
-use super::acp::AcpServer;
-use super::{Backend, Outcome, Session, SessionConfig};
+use super::{Backend, Outcome};
 use crate::domain::Principal;
 use crate::gateway::{AllowAll, Gateway, SharedBackend, SharedGateway, SystemClock};
 use crate::session::methods::Call;
 use crate::store::SqliteStore;
 use crate::store::test_dir::{TempDb, temp_db};
-use serde_json::{Value, json};
-use std::io::{self, BufRead, Read, Write};
+use serde_json::json;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -331,110 +329,6 @@ fn two_hundred_cancel_cycles_leave_no_thread_behind() {
         after <= before + 40,
         "threads grew from {before} to {after} over 200 cancel cycles"
     );
-}
-
-/// The agent's input: one chunk per line, from the test. Waits are bounded.
-pub(super) struct ChanInput {
-    pub(super) rx: Receiver<Vec<u8>>,
-    pub(super) buf: Vec<u8>,
-    pub(super) pos: usize,
-}
-
-impl Read for ChanInput {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        let n = self.fill_buf()?.len().min(out.len());
-        out[..n].copy_from_slice(&self.fill_buf()?[..n]);
-        self.consume(n);
-        Ok(n)
-    }
-}
-
-impl BufRead for ChanInput {
-    fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        if self.pos >= self.buf.len() {
-            match self.rx.recv_timeout(WAIT) {
-                Ok(bytes) => self.buf = bytes,
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => self.buf.clear(),
-                Err(_) => return Err(io::Error::new(io::ErrorKind::TimedOut, "no input")),
-            }
-            self.pos = 0;
-        }
-        Ok(&self.buf[self.pos..])
-    }
-    fn consume(&mut self, n: usize) {
-        self.pos += n;
-    }
-}
-
-pub(super) struct LineSink(pub(super) Sender<String>, pub(super) Vec<u8>);
-
-impl Write for LineSink {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        for b in bytes {
-            if *b == b'\n' {
-                let _ = self.0.send(String::from_utf8_lossy(&self.1).into_owned());
-                self.1.clear();
-            } else {
-                self.1.push(*b);
-            }
-        }
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-#[test]
-fn an_acp_cancel_ends_a_prompt_blocked_in_the_backend_while_the_owner_is_still_held() {
-    let (gw, _db) = shared("cancel-acp");
-    let backend = Arc::new(gw.session_backend());
-    let owner = HeldOwner::hold(&gw);
-    let (input_tx, input_rx) = channel::<Vec<u8>>();
-    let (lines_tx, lines) = channel::<String>();
-    let served = {
-        let backend = backend.clone();
-        std::thread::spawn(move || {
-            let who = Principal::unattributed("lib");
-            let config = SessionConfig::default();
-            let session = Session::over(&*backend, &who, &config);
-            let input = ChanInput {
-                rx: input_rx,
-                buf: Vec::new(),
-                pos: 0,
-            };
-            AcpServer::new(&session).serve(input, LineSink(lines_tx, Vec::new()))
-        })
-    };
-    let send = |v: Value| input_tx.send(format!("{v}\n").into_bytes()).unwrap();
-    send(json!({"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}));
-    send(
-        json!({"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{
-        "sessionId":"klatch-librarian-1","prompt":[{"type":"text","text":"who r"}]}}),
-    );
-    wait_in_flight(&backend, 1);
-    let begun = Instant::now();
-    send(
-        json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"klatch-librarian-1"}}),
-    );
-    let mut seen: Vec<Value> = Vec::new();
-    while !seen.iter().any(|m| m["id"] == 3) {
-        let left = PROMPT.saturating_sub(begun.elapsed());
-        let line = lines
-            .recv_timeout(left)
-            .unwrap_or_else(|_| panic!("the cancelled prompt hung; saw {seen:?}"));
-        seen.push(serde_json::from_str(&line).unwrap());
-    }
-    let reply = seen.iter().find(|m| m["id"] == 3).unwrap();
-    assert_eq!(reply["result"]["stopReason"], "cancelled", "{seen:?}");
-    assert!(
-        !seen.iter().any(|m| m["method"] == "session/update"),
-        "a partial answer was sent: {seen:?}"
-    );
-    owner.release();
-    drop(input_tx);
-    served.join().unwrap().unwrap();
-    assert_eq!(backend.in_flight(), 0);
 }
 
 // Mutants of the review of #1658 that no test above turned red (#1661 item 2).

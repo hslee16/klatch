@@ -1,5 +1,5 @@
-//! A plain request that can be cancelled while it is inside the backend (#1562), for the front ends that read their
-//! input on a second thread (ACP, #1042). It is `Session::call` with the request named, so a hook can find it.
+//! A plain request that can be cancelled while it is inside the backend (#1562), for a front end that reads its
+//! input on a second thread (none does since `klatch acp` was removed, #3263). It is `Session::call` with the request named, so a hook can find it.
 
 use super::methods::Call;
 use super::{Backend, CancelHook, Outcome, Session};

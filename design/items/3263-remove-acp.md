@@ -1,0 +1,2 @@
+`klatch acp` is removed (#3263; no schema change; 2026-12-25; owner decision 2026-12-24 on #3250).
+It shipped in no supported path and was never checked against a real editor. The command, its reader thread, tests and audit row are gone; editor support is future work (#3265), recoverable from commit 9a17cbbf. The store and the wire are unchanged. The cancellable look path of #1562 is kept although its one caller was the ACP front end; whether MCP uses it or it goes is decided in #3280. The Turso spike named beside it was already removed by #1456.
