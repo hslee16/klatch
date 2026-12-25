@@ -44,13 +44,6 @@
     ]
   },
   {
-    "name": "jev",
-    "patterns": [
-      "proto/klatch/src/jev.rs",
-      "proto/klatch/src/jev/**"
-    ]
-  },
-  {
     "name": "klatch-core",
     "patterns": [
       "proto/klatch/build.rs",
