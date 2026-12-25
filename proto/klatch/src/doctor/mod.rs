@@ -10,6 +10,7 @@ mod channel_start;
 mod credentials;
 mod generation;
 mod hooks;
+mod ladder;
 mod modes;
 #[cfg(test)]
 mod path_echo_tests;
@@ -116,7 +117,8 @@ fn run_with(
     session::check_codex(&mut r, home, project_dir);
     let claude_answers = session::check_harness(&mut r);
     session::check_process_table_in(&mut r, ps_candidates);
-    hooks::check_hooks(&mut r, project_dir, home, exe);
+    let installed = hooks::check_hooks(&mut r, project_dir, home, exe);
+    ladder::report(&mut r, installed, this_machine);
     hooks::check_codex_programs(&mut r, project_dir, home, exe);
     if this_machine {
         session::check_session(&mut r);

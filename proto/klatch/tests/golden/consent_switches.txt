@@ -197,50 +197,16 @@ SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent wake on
-<PROJECT>/.claude/settings.local.json (project):
-            }
-          ]
-+       },
-+       {
-+         "hooks": [
-+           {
-+             "type": "command",
-+             "command": "<KLATCH> --discover wake --timeout 3500",
-+             "async": true,
-+             "asyncRewake": true,
-+             "timeout": 3600
-+           }
-+         ]
-        }
-      ],
-  ...
-            }
-          ]
-+       },
-+       {
-+         "hooks": [
-+           {
-+             "type": "command",
-+             "command": "<KLATCH> --discover wake --timeout 3500",
-+             "async": true,
-+             "asyncRewake": true,
-+             "timeout": 3600
-+           }
-+         ]
-        }
-      ],
-wrote <PROJECT>/.claude/settings.local.json
-This takes effect at the next session; one already running keeps the hooks it started with.
-(ended: ok)
+[stderr]
+Error: the wake hook is retired and can only be switched off; use `klatch consent wake-inbox on`
+(ended: refused)
 
 ### after consent wake on: the hook commands
 PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --checkpoint --machine-status --stop-warn
 PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
-SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
-Stop: <KLATCH> --discover wake --timeout 3500
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
@@ -275,9 +241,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --mac
 PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
-SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --machine-status --stop-warn
-Stop: <KLATCH> --discover wake --timeout 3500
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
@@ -312,9 +276,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
-SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
-Stop: <KLATCH> --discover wake --timeout 3500
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
@@ -349,9 +311,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --checkpoint --machine
 PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
-SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --checkpoint --machine-status --stop-warn
-Stop: <KLATCH> --discover wake --timeout 3500
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
@@ -386,9 +346,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
-SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
-Stop: <KLATCH> --discover wake --timeout 3500
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
@@ -423,9 +381,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
-SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --stop-warn
-Stop: <KLATCH> --discover wake --timeout 3500
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
@@ -460,9 +416,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
-SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
-Stop: <KLATCH> --discover wake --timeout 3500
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
@@ -527,9 +481,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
-SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status
-Stop: <KLATCH> --discover wake --timeout 3500
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 
 ### klatch consent stop-warn on
@@ -574,9 +526,7 @@ PostToolUse: <KLATCH> --discover hook --event PostToolUse --passive-claims --che
 PreToolUse: <KLATCH> --discover hook --event PreToolUse
 SessionEnd: <KLATCH> --discover hook --event SessionEnd --passive-claims --checkpoint --machine-status --stop-warn
 SessionStart: <KLATCH> --discover hook --event SessionStart --board on
-SessionStart: <KLATCH> --discover wake --timeout 3500
 Stop: <KLATCH> --discover hook --event Stop --passive-claims --checkpoint --machine-status --stop-warn
-Stop: <KLATCH> --discover wake --timeout 3500
 SubagentStop: <KLATCH> --discover hook --event SubagentStop --stop-warn
 UserPromptSubmit: <KLATCH> --discover hook --event UserPromptSubmit
 

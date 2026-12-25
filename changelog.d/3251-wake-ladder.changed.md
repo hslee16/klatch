@@ -1,0 +1,1 @@
+- One wake ladder per harness is documented and `klatch doctor` names the rung a session is on (channel, inbox wake, hooks only, none). `klatch consent wake on` is refused: it could still install the retired wake hook. The hints after a direct message name `--wake-inbox` (#3251).

@@ -76,7 +76,7 @@ fn every_consent_switches_off_and_on_again_byte_for_byte() {
         ("join", "on", "off"),
         ("session-end", "on", "off"),
         ("enforce", "off", "on"),
-        ("wake", "off", "on"),
+        ("wake-inbox", "off", "on"),
         ("board", "off", "lobby"),
     ] {
         let flipped = set(&s, name, off);
@@ -101,10 +101,12 @@ fn a_change_is_reported_by_show() {
     let s = installed();
     set(&s, "join", "off");
     set(&s, "board", "lobby");
-    set(&s, "wake", "on");
+    set(&s, "wake-inbox", "on");
     let shown = show(&s);
     assert!(
-        shown.contains("join: off") && shown.contains("board: lobby") && shown.contains("wake: on"),
+        shown.contains("join: off")
+            && shown.contains("board: lobby")
+            && shown.contains("wake-inbox: on"),
         "{shown}"
     );
 }
@@ -119,10 +121,10 @@ fn an_entry_klatch_did_not_write_is_never_touched() {
         ("join", "off"),
         ("board", "lobby"),
         ("enforce", "on"),
-        ("wake", "on"),
+        ("wake-inbox", "on"),
         ("session-end", "off"),
         ("enforce", "off"),
-        ("wake", "off"),
+        ("wake-inbox", "off"),
         ("board", "off"),
         ("join", "on"),
         ("session-end", "on"),
@@ -201,14 +203,18 @@ fn the_user_scope_is_changed_only_when_asked_for() {
     let user = std::fs::read_to_string(s.user_settings()).unwrap();
     set(&s, "join", "off");
     assert_eq!(std::fs::read_to_string(s.user_settings()).unwrap(), user);
-    let o = s.klatch("consent", &["wake", "on", "--scope", "both", "--yes"], "");
+    let o = s.klatch(
+        "consent",
+        &["wake-inbox", "on", "--scope", "both", "--yes"],
+        "",
+    );
     assert!(o.status.success());
     assert!(
         std::fs::read_to_string(s.user_settings())
             .unwrap()
-            .contains("asyncRewake")
+            .contains("wake --inbox")
     );
-    assert!(text(&s).contains("asyncRewake"));
+    assert!(text(&s).contains("wake --inbox"));
 }
 
 #[test]

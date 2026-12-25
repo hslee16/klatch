@@ -386,7 +386,7 @@ pub fn ask_reach_note(members: &[MemberInfo], me: &str, now: i64) -> Option<Stri
 /// so it claims neither that `to` will be woken nor that it cannot be.
 pub fn dm_wake_note(to: &str) -> String {
     format!(
-        "klatch: this may not wake {}: klatch cannot tell whether it has a wake hook (`klatch init --wake`) or another \
+        "klatch: this may not wake {}: klatch cannot tell whether it has the inbox wake (`klatch init --wake-inbox`) or another \
          push route; if it is idle without one, it does not see this until its next prompt or tool call.",
         flat(to)
     )
@@ -406,7 +406,7 @@ pub fn nudge_skipped_note(members: &[MemberInfo], me: &str, now: i64) -> Option<
     (!skipped.is_empty()).then(|| {
         format!(
             "klatch: no socket nudge for {} (permission mode bypassPermissions: Claude Code holds and drops it). \
-             klatch cannot tell whether a wake hook is installed there (`klatch init --wake`); a member that is idle \
+             klatch cannot tell whether the inbox wake is installed there (`klatch init --wake-inbox`); a member that is idle \
              without one does not see this until its next prompt or tool call.",
             skipped.join(", ")
         )

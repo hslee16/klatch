@@ -74,7 +74,7 @@ const LEGEND: &str = "What each one changes (only klatch's own hook entries in t
   join: SessionStart joins the session to the default lobby (off: --no-join is added to that command)
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
-  wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake: retired (its watcher stopped after an hour); it can only be switched off, wake-inbox replaces it
   wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
@@ -188,6 +188,9 @@ impl Setting {
             "join" => switch().map(Self::Join),
             "session-end" => switch().map(Self::SessionEnd),
             "enforce" => switch().map(Self::Enforce),
+            "wake" if value == "on" => Err(
+                "the wake hook is retired and can only be switched off; use `klatch consent wake-inbox on`".into(),
+            ),
             "wake" => switch().map(Self::Wake),
             "wake-inbox" => switch().map(Self::WakeInbox),
             "checkpoint" => switch().map(Self::Checkpoint),
@@ -587,5 +590,15 @@ mod path_echo_tests {
         install(&project, &v);
         let (_, r) = run_in(&project, ("enforce", "on"), true, "");
         clean(&err(r));
+    }
+
+    #[test]
+    fn the_retired_wake_hook_can_only_be_switched_off() {
+        let refused = Setting::parse("wake", "on").unwrap_err();
+        assert!(
+            refused.contains("retired") && refused.contains("wake-inbox"),
+            "{refused}"
+        );
+        assert_eq!(Setting::parse("wake", "off"), Ok(Setting::Wake(false)));
     }
 }
