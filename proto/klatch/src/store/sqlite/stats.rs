@@ -3,7 +3,7 @@
 //! Every query here selects counts, timestamps, room and member names, or a word from a closed vocabulary. The one
 //! place a message body is selected is the ask fold, which takes at most the first 48 characters of the messages whose
 //! body starts with an ask word (`seeking:`, `answer to #N:`, `closed #N`) to read the number and the sender; that text
-//! is matched and dropped, never stored in the report. A message under a sealed label is never read at all.
+//! is matched and dropped, never stored in the report. Status lines are counted by their first word in SQL. A message under a sealed label is never read at all.
 
 mod asks;
 mod events;
@@ -14,7 +14,8 @@ use super::SqliteStore;
 use super::connect::be;
 use super::schema::{WAIT_WINDOW_SECS, user_version};
 use crate::domain::{
-    ClaimCounts, Counts, Result, StatsOptions, UsageStats, claim_class, day_of, vocab,
+    ClaimCounts, Counts, Result, STATUS_LINE_WORDS, StatsOptions, UsageStats, claim_class, day_of,
+    vocab,
 };
 use crate::keys::Key;
 use crate::store::FORWARDED_IGNORED_ACTION;
@@ -213,6 +214,27 @@ fn fill_senders(conn: &Connection, o: &StatsOptions, s: &mut UsageStats) -> Resu
     Ok(())
 }
 
+/// Status lines among the unsealed live messages. SQL matches the first word; no body is selected.
+fn status_messages(conn: &Connection, o: &StatsOptions) -> Result<i64> {
+    let words: Vec<String> = STATUS_LINE_WORDS
+        .iter()
+        .map(|w| format!("body LIKE '{w}%'"))
+        .collect();
+    let unsealed = if has(conn, "policy")? {
+        " AND label NOT IN (SELECT substr(key,8) FROM policy WHERE key LIKE 'sealed:%')"
+    } else {
+        ""
+    };
+    one(
+        conn,
+        &format!(
+            "SELECT COUNT(*) FROM messages WHERE {LIVE}{unsealed} AND ({})",
+            words.join(" OR ")
+        ),
+        o,
+    )
+}
+
 /// Live claims (not yet expired at `now`), notes, members waiting, yields and the event record.
 fn claim_counts(conn: &Connection, o: &StatsOptions) -> Result<ClaimCounts> {
     let live_at = StatsOptions {
@@ -317,6 +339,7 @@ fn collect(conn: &Connection, o: &StatsOptions) -> Result<UsageStats> {
     s.rooms = rooms::rooms(conn, o, &sealed)?;
     fill_days(conn, o, &mut s)?;
     fill_senders(conn, o, &mut s)?;
+    s.status_messages = status_messages(conn, o)?;
     s.asks = asks::asks(conn, o, &sealed)?;
     s.claims = claim_counts(conn, o)?;
     s.machine_checkpoints = events::machine_checkpoint_counts(conn, o)?;

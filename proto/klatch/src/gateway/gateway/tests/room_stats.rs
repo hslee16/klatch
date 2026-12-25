@@ -100,3 +100,70 @@ fn it_reads_without_moving_the_cursor() {
     g.room_stats(&bob(), "lobby").unwrap();
     assert_eq!(g.read(&bob(), "lobby", false).unwrap().len(), before);
 }
+
+#[test]
+fn asks_reopened_and_closed_unresolved_are_counted() {
+    let (g, _) = timed();
+    g.join(&alice(), "lobby").unwrap();
+    g.join(&bob(), "lobby").unwrap();
+    let first = g.post(&alice(), "lobby", "seeking: a port").unwrap().seq;
+    g.post(&bob(), "lobby", &format!("answer to #{first}: 80"))
+        .unwrap();
+    g.post(&alice(), "lobby", &format!("closed #{first} ok"))
+        .unwrap();
+    g.post(&alice(), "lobby", &format!("reopen #{first}: wrong port"))
+        .unwrap();
+    g.post(&alice(), "lobby", &format!("closed #{first} unresolved"))
+        .unwrap();
+    let second = g.post(&alice(), "lobby", "seeking: a host").unwrap().seq;
+    g.post(&alice(), "lobby", &format!("closed #{second} ok"))
+        .unwrap();
+    // another member's reopen does not count, as on the board
+    g.post(&bob(), "lobby", &format!("reopen #{second}: no"))
+        .unwrap();
+    let s = g.room_stats(&bob(), "lobby").unwrap();
+    assert_eq!(
+        (s.asks_closed, s.asks_reopened, s.asks_unresolved),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn status_lines_are_counted_apart_from_the_rest() {
+    let (g, _) = timed();
+    g.join(&alice(), "lobby").unwrap();
+    for body in [
+        "status: done",
+        "working: the parser",
+        "parked: a build, back soon",
+        "pr: #4 a title",
+        "merged: #4",
+        "handoff: it to bob",
+        "the status: of this is prose",
+        "Status report follows",
+    ] {
+        g.post(&alice(), "lobby", body).unwrap();
+    }
+    let s = g.room_stats(&alice(), "lobby").unwrap();
+    assert_eq!((s.status_messages, s.messages), (5, 8));
+    assert!(
+        s.to_text().contains("status lines: 5 of 8"),
+        "{}",
+        s.to_text()
+    );
+}
+
+#[test]
+fn a_lease_that_ran_out_while_held_is_counted() {
+    let (g, t) = timed();
+    g.join(&alice(), "lobby").unwrap();
+    g.join(&bob(), "lobby").unwrap();
+    let spec = ClaimSpec::new("src/lib.rs", 60, "");
+    g.claim(&alice(), "lobby", &spec).unwrap();
+    assert_eq!(g.room_stats(&bob(), "lobby").unwrap().leases_expired, 0);
+    t.set(t.get() + 3600);
+    g.claim(&bob(), "lobby", &spec).unwrap();
+    let s = g.room_stats(&bob(), "lobby").unwrap();
+    assert_eq!(s.leases_expired, 1);
+    assert!(s.hold_median.is_some(), "{s:?}");
+}

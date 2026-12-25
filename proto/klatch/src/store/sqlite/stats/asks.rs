@@ -3,8 +3,8 @@
 
 use super::{LIVE, has, one, rows};
 use crate::domain::{
-    AskCounts, StatsOptions, answer_target, close_counts, closed_target, is_ask, median_and_p90,
-    reopen_target, still_ended, vocab,
+    AskCounts, CloseOutcome, StatsOptions, answer_target, close_counts, close_outcome,
+    closed_target, is_ask, median_and_p90, reopen_target, still_ended, vocab,
 };
 use crate::domain::{Counts, Result};
 use rusqlite::Connection;
@@ -95,14 +95,18 @@ fn reopened_ask(w: &AskWord, created: &Created) -> Option<AskKey> {
     (w.sender == *asker).then_some(key)
 }
 
-/// Seconds to the first answer by ask, and the set of asks closed and not reopened since.
-fn answers_and_closes(
-    words: &[AskWord],
-    sealed: &HashSet<String>,
-    created: &Created,
-) -> (HashMap<AskKey, i64>, HashSet<AskKey>) {
+/// What became of the created asks: seconds to the first answer, those closed and not reopened since, how many of
+/// those closes say `unresolved`, and how many asks their asker reopened.
+struct Outcomes {
+    first: HashMap<AskKey, i64>,
+    closed: i64,
+    unresolved: i64,
+    reopened: i64,
+}
+
+fn answers_and_closes(words: &[AskWord], sealed: &HashSet<String>, created: &Created) -> Outcomes {
     let mut first: HashMap<AskKey, i64> = HashMap::new();
-    let mut latest_close: HashMap<AskKey, i64> = HashMap::new();
+    let mut latest_close: HashMap<AskKey, (i64, bool)> = HashMap::new();
     let mut latest_reopen: HashMap<AskKey, i64> = HashMap::new();
     for w in words.iter().filter(|w| !sealed.contains(&w.label)) {
         if let Some((key, secs)) = answer_delay(w, created) {
@@ -110,8 +114,9 @@ fn answers_and_closes(
             *e = (*e).min(secs);
         }
         if let Some(key) = closed_ask(w, created) {
-            let e = latest_close.entry(key).or_insert(w.seq);
-            *e = (*e).max(w.seq);
+            // words come in seq order, so the last one written is the standing close
+            let unresolved = close_outcome(&w.text) == Some(CloseOutcome::Unresolved);
+            latest_close.insert(key, (w.seq, unresolved));
         }
         if let Some(key) = reopened_ask(w, created) {
             let e = latest_reopen.entry(key).or_insert(w.seq);
@@ -119,12 +124,17 @@ fn answers_and_closes(
         }
     }
     // closed unless the asker reopened after the latest close, by the board's own rule
-    let closed = latest_close
+    let standing: Vec<bool> = latest_close
         .iter()
-        .filter(|(key, close)| still_ended(Some(**close), latest_reopen.get(*key).copied()))
-        .map(|(key, _)| key.clone())
+        .filter(|(key, (close, _))| still_ended(Some(*close), latest_reopen.get(*key).copied()))
+        .map(|(_, (_, unresolved))| *unresolved)
         .collect();
-    (first, closed)
+    Outcomes {
+        first,
+        closed: standing.len() as i64,
+        unresolved: standing.iter().filter(|u| **u).count() as i64,
+        reopened: latest_reopen.len() as i64,
+    }
 }
 
 /// How many created asks declared a scope.
@@ -178,14 +188,17 @@ pub(super) fn asks(
     )?;
     let words = ask_words(conn, o)?;
     let created = created_asks(&words, sealed, o.since.unwrap_or(0));
-    let (first, closed) = answers_and_closes(&words, sealed, &created);
-    let (first_answer_median, first_answer_p90) = median_and_p90(first.values().copied().collect());
+    let done = answers_and_closes(&words, sealed, &created);
+    let (first_answer_median, first_answer_p90) =
+        median_and_p90(done.first.values().copied().collect());
     let (with_refs, ref_kinds) = with_refs(conn, o, &created)?;
     Ok(AskCounts {
         sealed_unread,
         created: created.len() as i64,
-        answered: first.len() as i64,
-        closed: closed.len() as i64,
+        answered: done.first.len() as i64,
+        closed: done.closed,
+        reopened: done.reopened,
+        unresolved: done.unresolved,
         first_answer_median,
         first_answer_p90,
         with_scope: with_scope(conn, o, &created)?,

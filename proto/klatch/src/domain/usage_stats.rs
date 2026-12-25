@@ -53,6 +53,9 @@ pub struct AskCounts {
     pub created: i64,
     pub answered: i64,
     pub closed: i64,
+    /// Asks their asker reopened at least once, and asks whose standing close says `unresolved` (#3257).
+    pub reopened: i64,
+    pub unresolved: i64,
     pub with_scope: i64,
     pub with_refs: i64,
     pub ref_kinds: Counts,
@@ -165,6 +168,8 @@ pub struct UsageStats {
     pub attribution: Counts,
     pub verified_senders: i64,
     pub kinds: Counts,
+    /// Live messages outside sealed labels that start with a status word (`STATUS_LINE_WORDS`): a count, no text.
+    pub status_messages: i64,
     pub asks: AskCounts,
     pub claims: ClaimCounts,
     pub machine_checkpoints: MachineCheckpointCounts,
@@ -183,6 +188,9 @@ pub struct UsageStats {
     pub credentials_issued: i64,
     pub credentials_revoked: i64,
 }
+
+/// The words that make a message a status line rather than something to act on (#3248, #3257).
+pub const STATUS_LINE_WORDS: [&str; 5] = ["status:", "working:", "parked:", "pr:", "merged:"];
 
 /// The class of a claim from its name alone: `ticket:` and `ask:` by prefix, a name with no colon is a file, anything
 /// else (`merge:main`, a custom word) is other. The reason and the note are never looked at.
