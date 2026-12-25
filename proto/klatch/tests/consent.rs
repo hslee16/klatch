@@ -104,7 +104,9 @@ fn a_change_is_reported_by_show() {
     set(&s, "wake-inbox", "on");
     let shown = show(&s);
     assert!(
-        shown.contains("join: off") && shown.contains("board: lobby") && shown.contains("wake-inbox: on"),
+        shown.contains("join: off")
+            && shown.contains("board: lobby")
+            && shown.contains("wake-inbox: on"),
         "{shown}"
     );
 }
