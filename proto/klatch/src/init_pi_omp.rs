@@ -5,7 +5,7 @@
 //! on #3081, 2026-12-18). The file is shown before it is written, a copy klatch did not write is never replaced, and
 //! `--uninstall` removes only klatch's own copy. Nothing is read from the harness's directories except the one file.
 
-use crate::init::{self, Io, Options, Places};
+use crate::init::{self, Io, Options, Places, Switch};
 use anyhow::{Context, bail};
 use klatch::domain::shown_path;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,15 @@ const EXTENSION: &str = include_str!("../assets/pi-omp/klatch.ts");
 
 /// The first words of every copy klatch has written; a file without them is someone else's.
 const MARKER: &str = "// klatch extension for Pi and omp";
+
+/// The one line of the extension that says whether claim enforcement is on without `KLATCH_ENFORCE` (#3194).
+const ENFORCE_OFF: &str = "const ENFORCE_BY_DEFAULT = false;";
+const ENFORCE_ON: &str = "const ENFORCE_BY_DEFAULT = true;";
+
+/// What the prompt says before it asks (owner addition on #3081); `init --help` says the same at `--enforce`.
+const ENFORCEMENT: &str = "Claim enforcement: with it on, an edit or write of a file or scope another member holds a claim on is blocked; with it off the edit goes through, with no warning from this extension.
+Cost: a handler runs before each edit. In omp it disables speculative subagent launch, and omp fails a handler closed after 30 s. klatch stops its own check after 3 s (Pi has no limit of its own) and then lets the edit through.
+It is off by default. Turn it on or off later with init --harness pi|omp --enforce or --no-enforce, or for one run with KLATCH_ENFORCE=1 or KLATCH_ENFORCE=0.";
 
 /// The file name the harness loads.
 const FILE: &str = "klatch.ts";
@@ -53,6 +62,21 @@ impl Harness {
 /// Whether a file is a copy klatch wrote (this one or an older release's).
 fn is_klatchs(text: &str) -> bool {
     text.starts_with(MARKER)
+}
+
+/// Whether the copy to write has enforcement on: the flag, else what klatch's installed copy says, asked about when the
+/// run asks questions (the installed setting is the default answer, so a plain yes changes nothing).
+fn enforcement(options: &Options, existing: Option<&str>, io: &mut Io) -> anyhow::Result<bool> {
+    let installed = existing.is_some_and(|text| text.lines().any(|line| line == ENFORCE_ON));
+    match options.enforce {
+        Switch::On => Ok(true),
+        Switch::Off => Ok(false),
+        Switch::Keep if options.yes => Ok(installed),
+        Switch::Keep => {
+            writeln!(io.out, "{ENFORCEMENT}")?;
+            io.ask("Turn claim enforcement on?", installed)
+        }
+    }
 }
 
 /// Where the file goes, asking when no flag said.
@@ -137,23 +161,28 @@ pub fn run(
     if options.uninstall {
         return uninstall(&path, existing, options, io);
     }
-    match &existing {
-        Some(text) if text == EXTENSION => {
-            writeln!(io.out, "already installed: {}", shown_path(&path))?;
-            return after(harness, &path, by_path, io);
-        }
-        Some(text) if !is_klatchs(text) => bail!(
+    if existing.as_deref().is_some_and(|text| !is_klatchs(text)) {
+        bail!(
             "{} exists and was not written by klatch; nothing was written",
             shown_path(&path)
-        ),
-        _ => {}
+        );
+    }
+    let enforce = enforcement(options, existing.as_deref(), io)?;
+    let wanted = if enforce {
+        EXTENSION.replacen(ENFORCE_OFF, ENFORCE_ON, 1)
+    } else {
+        EXTENSION.to_string()
+    };
+    if existing.as_deref() == Some(wanted.as_str()) {
+        writeln!(io.out, "already installed: {}", shown_path(&path))?;
+        return after(harness, &path, by_path, enforce, io);
     }
     let what = if existing.is_some() {
-        "Replace klatch's older copy of the extension at"
+        "Replace klatch's copy of the extension at"
     } else {
         "Write the klatch extension (a thin shell around this binary; it holds no credential) to"
     };
-    let question = format!("{what} {} ({} bytes)?", shown_path(&path), EXTENSION.len());
+    let question = format!("{what} {} ({} bytes)?", shown_path(&path), wanted.len());
     if !options.yes && !io.ask(&question, true)? {
         writeln!(io.out, "nothing written")?;
         return Ok(());
@@ -162,13 +191,19 @@ pub fn run(
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", shown_path(parent)))?;
     }
-    init::write_whole(&path, EXTENSION)?;
+    init::write_whole(&path, &wanted)?;
     writeln!(io.out, "wrote {}", shown_path(&path))?;
-    after(harness, &path, by_path, io)
+    after(harness, &path, by_path, enforce, io)
 }
 
 /// What to do next, said after an install: how it is loaded, what it needs, what it has not been tested on.
-fn after(harness: Harness, path: &Path, by_path: bool, io: &mut Io) -> anyhow::Result<()> {
+fn after(
+    harness: Harness,
+    path: &Path,
+    by_path: bool,
+    enforce: bool,
+    io: &mut Io,
+) -> anyhow::Result<()> {
     if by_path {
         writeln!(
             io.out,
@@ -192,9 +227,14 @@ fn after(harness: Harness, path: &Path, by_path: bool, io: &mut Io) -> anyhow::R
         harness.tested_on(),
         harness.word()
     )?;
+    let state = if enforce {
+        "on: an edit of a path another member holds is blocked (--no-enforce or KLATCH_ENFORCE=0 turns it off)"
+    } else {
+        "off: --enforce or KLATCH_ENFORCE=1 turns it on"
+    };
     writeln!(
         io.out,
-        "Claim enforcement (blocking an edit on a path another member holds) is in the extension and off by default (#3194): start the harness with KLATCH_ENFORCE=1 to turn it on. Unverified in a live session."
+        "Claim enforcement is {state}. Unverified in a live session."
     )?;
     Ok(())
 }

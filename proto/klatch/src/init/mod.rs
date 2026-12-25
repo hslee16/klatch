@@ -379,12 +379,12 @@ pub(crate) fn write_whole(path: &Path, text: &str) -> anyhow::Result<()> {
 }
 
 /// The first option set that only means something for Claude Code's settings, by its flag; `--scope` is not counted when
-/// `allow_scope` (a harness installer has a scope of its own).
-pub(crate) fn claude_only_flag(options: &Options, allow_scope: bool) -> Option<&'static str> {
+/// `piomp` (that installer has a scope of its own, and `--enforce` chooses the extension's claim enforcement, #3194).
+pub(crate) fn claude_only_flag(options: &Options, piomp: bool) -> Option<&'static str> {
     let set = [
-        (options.scope.is_some() && !allow_scope, "--scope"),
+        (options.scope.is_some() && !piomp, "--scope"),
         (options.no_session_end, "--no-session-end"),
-        (options.enforce != Switch::Keep, "--enforce"),
+        (options.enforce != Switch::Keep && !piomp, "--enforce"),
         (options.wake != Switch::Keep, "--wake"),
         (options.checkpoint != Switch::Keep, "--checkpoint"),
         (options.passive_claims != Switch::Keep, "--passive-claims"),
