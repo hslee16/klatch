@@ -173,7 +173,7 @@ fn what_is_cut_for_size_is_counted_in_one_line_that_says_how_to_read_it() {
     shows!(
         out,
         &format!(
-            "{} more messages not shown; run `klatch read lobby --peek`",
+            "{} more messages not shown; run `klatch history lobby --since 0`",
             20 - shown
         ),
     );

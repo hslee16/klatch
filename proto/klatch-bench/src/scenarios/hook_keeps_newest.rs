@@ -40,7 +40,7 @@ fn busy_room(w: &World) -> Res {
     )?;
     has(
         &seen,
-        "klatch read lobby --peek",
+        "klatch history lobby --since ",
         "and the way to read it is named",
     )?;
     // the cap leaves the messages unread
