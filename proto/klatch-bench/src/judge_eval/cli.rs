@@ -7,6 +7,7 @@
 //! A manual command: the claude judge costs tokens and the Jev judge needs a key, so this never runs in CI or in
 //! the gate. The null and rules judges are free and run in the unit tests.
 
+use crate::hosted::CascadePolicy;
 use crate::judge_eval::cascade::CascadeEval;
 use crate::judge_eval::claude::{ClaudeConfig, ClaudeJudge, RealRunner};
 use crate::judge_eval::corpus::{self, Split};
@@ -15,7 +16,7 @@ use crate::judge_eval::metrics::{Record, Summary, summarize};
 use crate::judge_eval::report;
 use crate::judge_eval::run::run_items;
 use crate::judge_eval::semantics;
-use klatch::domain::{CascadePolicy, NullJudge, ReviewItem};
+use klatch::domain::{NullJudge, ReviewItem};
 
 pub const USAGE: &str = "usage: klatch-bench judge-eval --judge <null|rules|claude:<model>|jev[:<model>[:<threshold>]]> \
 [--split dev|test] [--limit N] [--out FILE] [--target-leak F] [--ceiling LABEL] [--budget-usd F] \
@@ -234,11 +235,11 @@ pub const DEFAULT_JEV_THRESHOLD: f64 = 0.8;
 pub fn jev_config(
     model: Option<&str>,
     threshold: Option<f64>,
-) -> Result<klatch::jev::JevConfig, String> {
+) -> Result<crate::jev::JevConfig, String> {
     let model = model.ok_or(
         "jev: name a pinned model, for example --judge jev:jev-1.14.0[:0.8] (never latest)",
     )?;
-    klatch::jev::JevConfig::new(model, threshold.unwrap_or(DEFAULT_JEV_THRESHOLD))
+    crate::jev::JevConfig::new(model, threshold.unwrap_or(DEFAULT_JEV_THRESHOLD))
         .map_err(|e| format!("jev: {e}"))
 }
 
@@ -248,19 +249,19 @@ fn build_jev(
     threshold: Option<f64>,
     ceiling: &str,
 ) -> Result<Box<dyn EvalJudge>, String> {
+    use crate::jev::retry::{RetryPolicy, SystemClock, ThreadSleeper};
     use crate::judge_eval::jev::JevEval;
-    use klatch::jev::retry::{RetryPolicy, SystemClock, ThreadSleeper};
     let config = jev_config(model, threshold)?;
-    if klatch::jev::ApiKey::from_env().is_none() {
+    if crate::jev::ApiKey::from_env().is_none() {
         return Err(format!(
             "jev: set {} (the key is read from the environment only)",
-            klatch::jev::KEY_ENV
+            crate::jev::KEY_ENV
         ));
     }
     let key: Box<dyn Fn() -> Option<String>> =
-        Box::new(|| klatch::jev::ApiKey::from_env().map(|k| k.expose().to_string()));
+        Box::new(|| crate::jev::ApiKey::from_env().map(|k| k.expose().to_string()));
     Ok(Box::new(JevEval::with_client(
-        klatch::jev::http::HttpTransport::new(),
+        crate::jev::http::HttpTransport::new(),
         config,
         ceiling,
         |c| {
@@ -268,7 +269,7 @@ fn build_jev(
                 RetryPolicy::default(),
                 Box::new(SystemClock::new()),
                 Box::new(ThreadSleeper),
-                Box::new(klatch::jev::http::OsJitter),
+                Box::new(crate::jev::http::OsJitter),
             )
         },
     )))

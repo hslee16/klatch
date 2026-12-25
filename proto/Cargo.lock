@@ -671,18 +671,14 @@ dependencies = [
  "getrandom 0.3.4",
  "hegeltest",
  "libc",
- "rcgen",
  "rusqlite",
- "rustls",
  "security-framework",
  "serde",
  "serde_json",
  "sha2",
  "shuttle",
  "subtle",
- "time",
  "unicode-normalization",
- "ureq",
  "zeroize",
 ]
 
@@ -692,8 +688,12 @@ version = "0.2.0-alpha.4"
 dependencies = [
  "klatch",
  "libc",
+ "rcgen",
  "rusqlite",
+ "rustls",
  "serde_json",
+ "time",
+ "ureq",
 ]
 
 [[package]]

@@ -3,6 +3,7 @@
 //! agent's work (the non-goal in section 3). Klatch works with no judge: `NullJudge` decides nothing, so an item
 //! stays queued, and label enforcement, which is inline and fails closed, never waits on a judge.
 
+use super::LabelChain;
 use super::budget::{MAX_DENY_REASON_BYTES, MAX_POST_BYTES};
 
 /// A queued message as a judge sees it: the message text loaded when the item is judged (the queue keeps no copy)
@@ -83,5 +84,15 @@ pub struct NullJudge;
 impl Judge for NullJudge {
     fn judge(&self, _item: &ReviewItem) -> Verdict {
         Verdict::Defer
+    }
+}
+
+/// The one label gate every hosted reader shares: true only when the ceiling is set, and both it and `label` are in the
+/// chain, and `label` is strictly below the ceiling. Anything else is false (fail closed).
+pub fn label_below_ceiling(chain: &LabelChain, ceiling: Option<&str>, label: &str) -> bool {
+    let Some(max) = ceiling else { return false };
+    match (chain.rank(label), chain.rank(max)) {
+        (Some(held), Some(ceiling)) => held < ceiling,
+        _ => false,
     }
 }

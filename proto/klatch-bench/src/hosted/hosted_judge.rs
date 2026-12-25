@@ -5,7 +5,7 @@
 //! (`Defer`) for the rules, a local judge or the reviewer. The transport is a trait so tests use a fake and no
 //! network is involved.
 
-use super::{Judge, LabelChain, ReviewItem, Verdict};
+use klatch::domain::{Judge, LabelChain, ReviewItem, Verdict, label_below_ceiling};
 
 /// How the text reaches the hosted service. An `Err` is any failure (unreachable, timeout, a reply that does not
 /// parse); the judge turns it into `Defer`.
@@ -19,16 +19,6 @@ pub struct HostedConfig {
     pub enabled: bool,
     /// The label the hosted service may not see: only labels strictly below it are sent. `None` means no label is allowed.
     pub max_label: Option<String>,
-}
-
-/// The one label gate every hosted reader shares: true only when the ceiling is set, and both it and `label` are in the
-/// chain, and `label` is strictly below the ceiling. Anything else is false (fail closed).
-pub fn label_below_ceiling(chain: &LabelChain, ceiling: Option<&str>, label: &str) -> bool {
-    let Some(max) = ceiling else { return false };
-    match (chain.rank(label), chain.rank(max)) {
-        (Some(held), Some(ceiling)) => held < ceiling,
-        _ => false,
-    }
 }
 
 pub struct HostedJudge<T: HostedTransport> {

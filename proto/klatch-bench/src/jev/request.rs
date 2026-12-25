@@ -9,7 +9,7 @@
 
 use super::image::Image;
 use super::transport::{FilePart, MULTIPART_OVERHEAD};
-use crate::domain::{LabelChain, label_below_ceiling};
+use klatch::domain::{LabelChain, label_below_ceiling};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::fmt;

@@ -25,9 +25,8 @@
 //! else and never widen anything. The API key is read from `TYPESAFE_API_KEY` at call time and lives only in an
 //! [`ApiKey`], whose Debug and Display never show it.
 
-use crate::domain::{
-    HostedTransport, LabelChain, Lean, Reading, ReadingTransport, Verdict, label_below_ceiling,
-};
+use crate::hosted::{HostedTransport, Lean, Reading, ReadingTransport};
+use klatch::domain::{LabelChain, Verdict, label_below_ceiling};
 use std::fmt;
 
 pub mod answer;

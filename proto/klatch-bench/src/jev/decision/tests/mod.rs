@@ -1,6 +1,6 @@
 use super::*;
-use crate::domain::Verdict;
 use crate::jev::answer::{ChoiceAnswer, ScoreAnswer};
+use klatch::domain::Verdict;
 use std::collections::BTreeMap;
 
 pub(super) fn ans(choice: &str, probs: &[(&str, f64)], conf: f64) -> ChoiceAnswer {

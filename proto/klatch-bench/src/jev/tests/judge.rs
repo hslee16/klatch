@@ -112,7 +112,7 @@ fn message_text_goes_in_state_only_and_cannot_change_the_questions() {
 
 #[test]
 fn the_first_stage_reading_carries_the_pick_the_probability_and_the_confidence() {
-    use crate::domain::{Lean, Reading, ReadingTransport};
+    use crate::hosted::{Lean, Reading, ReadingTransport};
     let f = FakeTransport::saying(Ok(judge_reply("deny", 0.9)));
     let r = JevJudge::new(client(&f)).read("hi").unwrap();
     assert_eq!(r.lean, Lean::Deny);
@@ -123,7 +123,7 @@ fn the_first_stage_reading_carries_the_pick_the_probability_and_the_confidence()
 
 #[test]
 fn a_failed_or_unknown_first_stage_answer_is_no_reading() {
-    use crate::domain::ReadingTransport;
+    use crate::hosted::ReadingTransport;
     let f = FakeTransport::saying(Err(JevTransportError::Network));
     assert!(JevJudge::new(client(&f)).read("hi").is_err());
 }

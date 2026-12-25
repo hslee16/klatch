@@ -1,10 +1,11 @@
 use super::*;
-use crate::judge_eval::corpus::Truth;
-use crate::judge_eval::judges::EvalJudge;
-use klatch::domain::{HostedConfig, HostedJudge, Judge, LabelChain, ReviewItem, Verdict};
-use klatch::jev::{
+use crate::hosted::{HostedConfig, HostedJudge};
+use crate::jev::{
     ApiKey, JevClient, JevConfig, JevJudge, JevRequest, JevTransport, JevTransportError,
 };
+use crate::judge_eval::corpus::Truth;
+use crate::judge_eval::judges::EvalJudge;
+use klatch::domain::{Judge, LabelChain, ReviewItem, Verdict};
 use std::cell::RefCell;
 
 const MODEL: &str = "jev-1.14.0";

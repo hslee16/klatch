@@ -93,8 +93,7 @@ Also known:
   (#1138). The experimental TLS listener and
   WebSocket route are not in these binaries. A non-loopback bind is refused. An SSH forced command (#107) is a documented recipe, not a supported transport.
 - The Codex adapter (compiled in, unverified: #883, #590, #783, #782, #884): not supported.
-- The Jev adapter and the hosted judge (#898, #911, #918, #916, #927, #928): `jev-http` is not linked into any shipped
-  binary; a hosted verdict is opt-in and not supported.
+- The Jev adapter and the hosted judge (#898, #911, #918, #916, #927, #928): evaluation code in `klatch-bench` since #3262, in no shipped binary or published crate; not supported.
 - Kani proofs, shuttle and mutation runs and `experiments/`: development tools, not product.
 - Windows. Evidence from harnesses other than Claude Code (#880, #881, #1003). Non-coding members (#297).
 - An external security review (#167), a security advisory process (#438), support windows (#460), a domain (#421), a

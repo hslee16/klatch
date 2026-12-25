@@ -15,11 +15,23 @@ serde_json.workspace = true
 klatch = { path = "../klatch" }
 # a pseudo-terminal for the admin passphrase prompt (#1233): the proof is typed at a terminal, never read from the environment
 libc = "0.2"
+# The real Jev transport only (the `jev-http` feature).
+ureq = { version = "3.5.0", default-features = false, features = ["rustls"], optional = true }
 
 [features]
-# `judge-eval --judge jev` on the real HTTPS transport (klatch's `jev-http`); off by default so a plain build, and the
-# no-network audit of default builds, never carry an HTTP client
-jev-http = ["klatch/jev-http"]
+# `judge-eval --judge jev` on the real HTTPS transport (`klatch_bench::jev::http`, #871): ureq 3 with rustls and the
+# bundled web PKI roots, no other feature. Off by default so a plain build, and the no-network audit of default builds,
+# never carry an HTTP client; no shipped crate has one at all.
+jev-http = ["dep:ureq"]
 
 [dev-dependencies]
 rusqlite.workspace = true
+# A throwaway CA and server certificates made at test time for the Jev TLS verification tests (#927): never a file in the
+# repository. Dev-dependencies only, so no shipped binary links them; klatch-server's TLS tests use the same rcgen set.
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring", "pem"] }
+# rcgen's validity times are `time::OffsetDateTime`; already in the tree under rcgen. No features: a time is built from
+# the system clock's unix seconds, so a certificate is valid, or expired, relative to now and never to a fixed date.
+time = { version = "0.3", default-features = false }
+# The server side of the loopback TLS test server (the transport under test is the client, ureq's own rustls). Already in
+# the tree under ureq; same features as klatch-server, ring only.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

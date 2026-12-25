@@ -174,6 +174,30 @@ pub fn jev_http_problems_of(toml: &str, workspace: &str) -> Vec<String> {
     out
 }
 
+/// What is wrong with the library manifest `toml`: since the Jev client moved to the bench (#3262) it has no HTTP client
+/// at all, so no `jev-http` feature, no feature that names one and no `ureq` dependency under any name.
+pub fn library_http_client_problems(toml: &str, workspace: &str) -> Vec<String> {
+    let mut out = jev_http_problems_of(toml, workspace);
+    out.retain(|p| p != NOT_WHERE_UREQ_COMES_IN);
+    if feature_bodies_of(toml).contains_key("jev-http") {
+        out.push("the library has a jev-http feature".to_string());
+    }
+    let lines = toml.lines().map(str::trim).filter(|l| is_content(l));
+    for line in lines {
+        let declared = line.starts_with("ureq ")
+            || line.starts_with("ureq.")
+            || line.starts_with("ureq=")
+            || line.contains("dependencies.ureq]")
+            || (line.contains("package") && line.contains("\"ureq\""));
+        if declared {
+            out.push(format!("the library declares an HTTP client: {line}"));
+        }
+    }
+    out
+}
+
+const NOT_WHERE_UREQ_COMES_IN: &str = "jev-http is not where the HTTP client comes in";
+
 /// `jev_http_problems`, with `aliases` the other names `ureq` goes by.
 fn jev_problems(bodies: &BTreeMap<String, String>, aliases: &[&str]) -> Vec<String> {
     let mut out = unreadable(bodies);
@@ -184,7 +208,7 @@ fn jev_problems(bodies: &BTreeMap<String, String>, aliases: &[&str]) -> Vec<Stri
         .get("jev-http")
         .is_some_and(|b| b.contains("dep:ureq"))
     {
-        out.push("jev-http is not where the HTTP client comes in".to_string());
+        out.push(NOT_WHERE_UREQ_COMES_IN.to_string());
     }
     out
 }

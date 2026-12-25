@@ -1,6 +1,7 @@
 use super::fake::{FakeTransport, fixtures, status_with_headers};
 use super::*;
-use crate::domain::{HostedConfig, HostedJudge, Judge, LabelChain, ReviewItem, Verdict};
+use crate::hosted::{HostedConfig, HostedJudge};
+use klatch::domain::{Judge, LabelChain, ReviewItem, Verdict};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
