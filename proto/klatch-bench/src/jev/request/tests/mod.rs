@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::LabelChain;
+use klatch::domain::LabelChain;
 use serde_json::{Value, json};
 
 const MODEL: &str = "jev-1.14.0";

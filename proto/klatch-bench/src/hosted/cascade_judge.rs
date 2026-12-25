@@ -19,7 +19,8 @@
 //! sent to either, and with both gated the cascade defers. The gate is not repeated here; [`GatedReader`] is the first
 //! stage's, the second's is its own (`HostedJudge`).
 
-use super::{HostedConfig, Judge, LabelChain, ReviewItem, Verdict, label_below_ceiling};
+use super::HostedConfig;
+use klatch::domain::{Judge, LabelChain, ReviewItem, Verdict, label_below_ceiling};
 
 /// What the first judge leans to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

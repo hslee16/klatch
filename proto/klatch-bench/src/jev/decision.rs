@@ -11,7 +11,7 @@
 //! only ever makes the widening outcomes stricter.
 
 use super::answer::{ChoiceAnswer, ScoreAnswer};
-use crate::domain::Verdict;
+use klatch::domain::Verdict;
 use std::ops::RangeInclusive;
 
 /// The extra choice every routing question carries: send nothing anywhere.

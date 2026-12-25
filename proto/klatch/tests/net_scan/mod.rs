@@ -22,7 +22,7 @@
 //! another file, `cfg_attr` that adds `link_name` or `path`, `include!(concat!(..))`, a build script that emits
 //! `cargo:rustc-cfg=test`, a symbol resolved at run time through a table, or a descriptor inherited from the parent. The
 //! real boundary is elsewhere: the dependency-tree tests (no networking crate in the tree, none in `Cargo.lock` outside the
-//! optional `jev-http` feature), review of every allowlist line (exact file, exact line, a reason), and the code review of
+//! `jev-http` feature of klatch-bench), review of every allowlist line (exact file, exact line, a reason), and the code review of
 //! what the tree does let in. A new evasion found is a ticket and, if cheap, a self-test here (#1787). The accepted limits
 //! are listed in SECURITY.md, "Known limits of the source guards".
 #![allow(dead_code)]

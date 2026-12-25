@@ -150,8 +150,8 @@ fn the_crate_is_not_published_and_ships_through_archives_wheels_and_the_formula(
 
 #[test]
 fn the_optional_hosted_judge_transport_is_not_linked_into_the_server() {
-    // `jev-http` (ureq, rustls, ring, webpki-roots) is an optional feature of the klatch library that no shipped binary
-    // may link (#871). Since #108 the server links rustls, ring and rustls-webpki ITSELF, for its own TLS listener, so
+    // The judge transport (`jev-http`: ureq, rustls, ring, webpki-roots) is an optional feature of klatch-bench, which no
+    // shipped binary links (#871, #3262). Since #108 the server links rustls, ring and rustls-webpki ITSELF, for its own TLS listener, so
     // the old check (those three names absent from the server's tree) cannot stand. It is replaced by three that together
     // say more: (1) `ureq` and `webpki-roots`, the parts only the judge transport uses, are still absent from the
     // server's tree; (2) the library's own build, with its default features, links none of the five names, so the judge
@@ -171,7 +171,7 @@ fn the_optional_hosted_judge_transport_is_not_linked_into_the_server() {
     );
     assert!(
         linked.is_empty(),
-        "{linked:?} is in the klatch library's default build (the jev-http transport is optional)"
+        "{linked:?} is in the klatch library's default build (the jev-http transport is in klatch-bench, not here)"
     );
     assert_eq!(
         server_dependents("rustls"),
@@ -192,7 +192,7 @@ fn the_optional_hosted_judge_transport_is_not_linked_into_the_server() {
 
 #[test]
 fn the_only_tls_library_is_rustls_with_ring_and_no_other_crypto_or_tls_crate_is_linked() {
-    // #108 (decision of #157): rustls, which was already in the tree for the optional `jev-http` feature of the library.
+    // #108 (decision of #157): rustls, which was already in the tree for the optional `jev-http` judge transport.
     // OpenSSL is not linked for TLS (SQLCipher's vendored copy is the store's, behind `openssl-src`), and no second TLS
     // stack or a certificate generator is in the build: certificates are the operator's.
     let deps = dependency_names("normal,build");
