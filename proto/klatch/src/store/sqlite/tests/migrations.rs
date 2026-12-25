@@ -684,7 +684,7 @@ fn a_version_42_database_gains_the_machine_status_counts_and_keeps_its_data() {
         |s| joined_and_posted(s, "working: x"),
         "DROP TABLE machine_status_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 56);
+    assert_eq!(SCHEMA_VERSION, 57);
     let columns: String = s
         .conn
         .query_row(
@@ -964,4 +964,30 @@ fn migrate_v55_records_which_claim_was_shown_and_announces_nothing_again() {
     // a second migration of the same store changes nothing
     super::super::schema::migrate_v55(&s.conn).unwrap();
     assert_eq!(changes(&s, "r", "bob", 2), (vec![], vec![]));
+}
+
+#[test]
+fn a_version_56_database_gains_the_pr_claims_table_empty_and_records_a_later_claim() {
+    let (s, _db) = migrated_from(
+        "migrate-v56-pr-claims",
+        56,
+        |s| joined_and_posted(s, "hello"),
+        "DROP TABLE pr_claims;",
+    );
+    assert_eq!(
+        count(&s, "SELECT COUNT(*) FROM pr_claims"),
+        0,
+        "starts empty"
+    );
+    assert_eq!(s.tail("r", 0, 10).unwrap().len(), 1, "messages kept");
+    s.claim(
+        &ClaimRequest::new(("r", "carol"), "pr:7", 60, "add it"),
+        700,
+    )
+    .unwrap();
+    let kept = s.pr_claims("r").unwrap();
+    assert_eq!(
+        (kept[0].owner.as_str(), kept[0].since, kept[0].expires),
+        ("carol", 700, 0)
+    );
 }

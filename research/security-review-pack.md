@@ -227,9 +227,9 @@ rust-crypto, openssl and others; read in code).
 
 Added to main between 2026-12-05 and 2026-12-14. None of this calls a crypto library (the document test's crypto scan
 would have caught it); these are authorization and state surfaces, and the reviewer is asked whether they widen what a
-local, same-user caller can do. The code now has store schema 56 (VERSIONING.md): schema 52 added the `seats` table (#2811),
+local, same-user caller can do. The code now has store schema 57 (VERSIONING.md): schema 52 added the `seats` table (#2811),
 schema 53 the `delivery_attempts` table (#2815), store schema 54 the `store_generation` counter (#2868, a count of
-administrative acts that is also kept in a `.gen` file beside the key, so a store file with a lower count than that one is refused; SECURITY.md lists the older copies this does not catch) store schema 55 the `seats.forward` column (#2771, the unread count of a released dynamic seat, shown to its parent once) and store schema 56 the `claims_seen.claim` column (#2973, which claim a member was shown, a row id and no text); all are in `proto/klatch/src/store/sqlite/schema.rs`. The design
+administrative acts that is also kept in a `.gen` file beside the key, so a store file with a lower count than that one is refused; SECURITY.md lists the older copies this does not catch) store schema 55 the `seats.forward` column (#2771, the unread count of a released dynamic seat, shown to its parent once) and store schema 56 the `claims_seen.claim` column (#2973, which claim a member was shown, a row id and no text) and store schema 57 the `pr_claims` table (#3248, the claimant, path, claim reason and time of claims on `pr:N`, kept after the claim ends; the reason has passed the same checks as a live claim's); all are in `proto/klatch/src/store/sqlite/schema.rs`. The design
 records are design item 645, design item 639,
 design item 634 and design item 617 (taken from them, with the
 owner answers of 2026-12-13 in the ticket comments of #2771, #2769 and #2767).

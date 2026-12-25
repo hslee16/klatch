@@ -57,7 +57,7 @@ fn a_handoff_and_a_direct_message_are_still_delivered() {
 }
 
 #[test]
-fn a_claim_on_a_pr_shows_it_on_the_board_until_it_is_released_as_merged() {
+fn a_claim_on_a_pr_shows_it_on_the_board() {
     let g = room();
     let spec = ClaimSpec::new("pr:12", 600, "add the thing").shared(true);
     g.claim(&alice(), "r", &spec).unwrap();
@@ -71,9 +71,6 @@ fn a_claim_on_a_pr_shows_it_on_the_board_until_it_is_released_as_merged() {
         ),
         (12, Some("alice"), "add the thing")
     );
-    g.release_with_note(&alice(), ("r", "pr:12"), "merged")
-        .unwrap();
-    assert!(g.board(&bob(), "r").unwrap().prs.is_empty());
 }
 
 #[test]
