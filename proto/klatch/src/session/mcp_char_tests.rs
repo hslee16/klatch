@@ -1,11 +1,33 @@
 //! Characterisation of the MCP tool dispatch (#1441): what each `tools/call` answers, error paths included, so the
 //! dispatch can be split into smaller functions without a change of behaviour.
 
-use super::acp_tests::gateway;
 use super::{Session, SessionConfig};
 use crate::domain::Principal;
+use crate::gateway::{AllowAll, FixedClock, ForbidFloors, Gateway};
+use crate::store::SqliteStore;
 use serde_json::{Value, json};
 use std::io::Cursor;
+
+/// Room `r` (public) with one message from alice, room `vault` (private) with one, and `lib` the librarian at the lowest
+/// clearance.
+fn gateway() -> Gateway<SqliteStore> {
+    let g = Gateway::new(
+        SqliteStore::open_in_memory().unwrap(),
+        FixedClock(1_000),
+        ForbidFloors::new(AllowAll),
+    );
+    let human = Principal::unattributed("admin");
+    let alice = Principal::unattributed("alice");
+    g.join(&alice, "r").unwrap();
+    g.post(&alice, "r", "hello from alice").unwrap();
+    g.admin_set_room_label(&human, "vault", "private").unwrap();
+    g.admin_set_clearance(&human, "alice", "private").unwrap();
+    g.join(&alice, "vault").unwrap();
+    g.post(&alice, "vault", "the private plan").unwrap();
+    g.admin_set_librarian(&human, "lib", true).unwrap();
+    g.admin_set_clearance(&human, "lib", "public").unwrap();
+    g.for_members()
+}
 
 fn call(name: &str, args: Value) -> Value {
     json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":name,"arguments":args}})

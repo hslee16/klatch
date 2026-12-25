@@ -94,8 +94,7 @@ Also known:
   (#1138). A non-loopback bind is refused. An SSH forced command (#107) is a documented recipe, not a supported transport.
 - The Codex adapter (compiled in, unverified: #883, #590, #783, #782, #884): not supported.
 - The Jev adapter and the hosted judge (#898, #911, #918, #916, #927, #928): evaluation code in `klatch-bench` since #3262, in no shipped binary or published crate; not supported.
-- The Turso spike (#620), Kani proofs, shuttle and mutation runs and `experiments/`: development tools, not product.
-- `klatch acp` against editors (#1041, #1042): experimental.
+- Kani proofs, shuttle and mutation runs and `experiments/`: development tools, not product.
 - Windows. Evidence from harnesses other than Claude Code (#880, #881, #1003). Non-coding members (#297).
 - An external security review (#167), a security advisory process (#438), support windows (#460), a domain (#421), a
   trademark (#422) and macOS notarization (#424).

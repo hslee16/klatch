@@ -81,7 +81,7 @@ if run --root "$t"; then bad "no version passed"; else ok "no version fails"; fi
 
 # the real tree: notes for 0.2.0-alpha.1 carry the epic's lists
 if "$here/release-notes.sh" 0.2.0-alpha.1 --date 2026-12-01 --root "$ROOT" > "$work/real" 2> "$work/err"; then ok "the real tree produces notes"; else bad "real tree: $(cat "$work/err")"; fi
-for want in 'No outside security review' 'Linux key custody' 'Loopback HTTP and MCP' '#1146' 'Remote transports' 'Windows' 'acp'; do
+for want in 'No outside security review' 'Linux key custody' 'Loopback HTTP and MCP' '#1146' 'Remote transports' 'Windows'; do
   grep -qiF "$want" "$work/real" && ok "real notes contain: $want" || bad "real notes miss: $want"
 done
 exit "$fails"

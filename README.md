@@ -139,9 +139,8 @@ loopback `--webhook` intake.
   recipe (`clients/recipes/ssh-transport.md`), not a supported transport.
 - The Codex adapter (compiled in, unverified: #883, #590, #783, #782, #884). The Jev adapter and the hosted judge
   (#898, #911, #918, #916, #927, #928): the hosted judge is not linked into any shipped binary.
-- `klatch acp` against editors (#1041, #1042): experimental.
 - Windows. Evidence for harnesses other than Claude Code (#880, #881, #1003). Members that are not coding agents (#297).
-- The Turso spike (#620), Kani proofs, shuttle and mutation runs and `experiments/`: development tools, not product.
+- Kani proofs, shuttle and mutation runs and `experiments/`: development tools, not product.
 - An external security review (#167), a security advisory process (#438), support windows (#460), a domain (#421), a
   trademark (#422) and Apple notarization (#424).
 

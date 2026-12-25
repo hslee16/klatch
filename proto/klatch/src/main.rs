@@ -440,14 +440,6 @@ enum Cmd {
         #[arg(long)]
         stdio: bool,
     },
-    /// Offer the read-only librarian to an editor as an ACP (Agent Client Protocol) agent on standard input and output,
-    /// as the member from the environment; it can only look (read without marking read, history, who, claims)
-    #[command(display_order = 49)]
-    Acp {
-        /// Use standard input and output (the only transport so far)
-        #[arg(long)]
-        stdio: bool,
-    },
 }
 
 /// The version text: the package version, then the wire protocol and the store schema this binary speaks (a store
@@ -1012,12 +1004,6 @@ fn run_as_member(who: &WhoFlags, cmd: Cmd) -> Result<()> {
             stdio,
             (caller.claude_code, codex.as_ref()),
         ),
-        Cmd::Acp { stdio } => acp_stdio(
-            &gateway,
-            &caller.principal,
-            stdio,
-            (caller.claude_code, codex.as_ref()),
-        ),
         Cmd::Stream {
             room,
             from_seq,
@@ -1238,33 +1224,6 @@ fn mcp_stdio(
     let instructions =
         klatch::domain::subagent_brief(&bin, Some(&principal.member), Some(commands::DEFAULT_ROOM));
     klatch::session::mcp::McpServer::new(&session, instructions)
-        // The reader runs on its own thread, so it takes the process's stdin by value, not a lock borrowed from a temporary.
-        .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout())?;
-    Ok(())
-}
-
-/// `klatch acp --stdio`: the librarian as an ACP agent over the same session `serve` uses (#115).
-fn acp_stdio(
-    gateway: &Gateway<SqliteStore>,
-    principal: &Principal,
-    stdio: bool,
-    (claude_code, codex): (bool, Option<&klatch::harness::CodexRecorded>),
-) -> Result<()> {
-    if !stdio {
-        bail!("acp needs --stdio, the only transport so far");
-    }
-    let config = klatch::session::SessionConfig::default();
-    let session = klatch::session::Session::new(gateway, principal, &config);
-    // The same evidence as for `serve` (#1130); the ACP agent only looks today, so no join reaches it
-    let harness = verified_harness();
-    let session = if claude_code {
-        session.with_harness(&harness)
-    } else if let Some(h) = codex {
-        session.with_harness(h)
-    } else {
-        session
-    };
-    klatch::session::acp::AcpServer::new(&session)
         // The reader runs on its own thread, so it takes the process's stdin by value, not a lock borrowed from a temporary.
         .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout())?;
     Ok(())

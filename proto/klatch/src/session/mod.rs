@@ -1,8 +1,6 @@
 //! The session module (the `klatch-session` crate before the crates became modules): one gateway session over any duplex byte stream, speaking `PROTOCOL.md`.
 //! Identity comes from the `Principal` the transport supplies, never from a request.
 
-pub mod acp;
-pub(crate) mod acp_reader;
 mod backend;
 pub(crate) mod cancellable;
 mod find_method;
@@ -491,7 +489,7 @@ impl<'a, B: Backend + ?Sized> Session<'a, B> {
     }
 
     /// One plain request outside a stream, as the session's principal: the frames that answer it (a `response`, and a
-    /// `refusal` before it when a policy refused). Subscriptions are not available here. The MCP and ACP front ends call
+    /// `refusal` before it when a policy refused). Subscriptions are not available here. The MCP front end calls
     /// through this, so it meets exactly the checks a wire request meets (#299).
     pub fn call(&self, method: &str, params: serde_json::Value) -> Vec<ServerFrame> {
         let call = Call {
@@ -596,10 +594,6 @@ impl Pacer {
     }
 }
 
-#[cfg(test)]
-mod acp_cancel_tests;
-#[cfg(test)]
-mod acp_tests;
 #[cfg(test)]
 mod cancel_effect_tests;
 #[cfg(test)]

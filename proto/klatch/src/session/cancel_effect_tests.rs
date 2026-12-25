@@ -1,23 +1,18 @@
 //! Only a pure look may be cancelled (#1562). A request with an effect (a post, a claim, a read that moves the cursor)
 //! must never be reported `Cancelled`: the agent would be told "cancelled" after the effect happened. These tests hold
 //! the store's write lock from a second connection so the owner blocks inside the request after it has passed every
-//! check, then cancel, as the reviewer reproduced it. Also: the ACP hook key names the session, so two prompts with the
-//! same JSON-RPC id in different sessions do not collide, and a prompt for a session that does not exist is not recorded.
+//! check, then cancel, as the reviewer reproduced it.
 
-use super::cancel_hook_tests::{
-    ChanInput, HeldOwner, LineSink, PROMPT, WAIT, is_cancelled, shared, wait_in_flight,
-};
-use super::{Backend, CancelHook, Outcome, Session, SessionConfig};
+use super::cancel_hook_tests::{HeldOwner, PROMPT, WAIT, is_cancelled, shared, wait_in_flight};
+use super::{Backend, Outcome, Session, SessionConfig};
 use crate::domain::{Principal, Result};
 use crate::gateway::{AllowAll, Batch, Gateway, SharedGateway, Subscription, SystemClock};
 use crate::protocol::ServerFrame;
-use crate::session::acp_reader;
 use crate::session::methods::Call;
 use crate::store::SqliteStore;
 use crate::store::test_dir::{TempDb, temp_db};
 use serde_json::{Value, json};
-use std::io::Cursor;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// A shared gateway whose store waits up to 3 s for the write lock, so a held lock blocks the owner inside a write.
@@ -228,135 +223,6 @@ fn the_session_hands_only_pure_looks_to_the_cancellable_path() {
             "{method} did not reach the cancellable path"
         );
     }
-}
-
-/// Records every call id it is asked to cancel.
-#[derive(Default)]
-struct Recorder(Mutex<Vec<String>>);
-
-impl CancelHook for Recorder {
-    fn cancel(&self, call_id: &str) -> bool {
-        self.0.lock().unwrap().push(call_id.to_string());
-        true
-    }
-}
-
-/// The hook key the design names: the session and the JSON-RPC id.
-fn key(session: &str, id: u64) -> String {
-    format!("acp-{session}-{id}")
-}
-
-fn lines(items: &[Value]) -> Cursor<Vec<u8>> {
-    Cursor::new(
-        items
-            .iter()
-            .map(|v| format!("{v}\n"))
-            .collect::<String>()
-            .into_bytes(),
-    )
-}
-
-fn req(id: u64, method: &str, session: Option<&str>) -> Value {
-    let params = session.map_or_else(|| json!({}), |s| json!({"sessionId": s, "prompt": []}));
-    json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
-}
-
-#[test]
-fn the_hook_key_names_the_session_and_a_prompt_for_an_unknown_session_is_not_recorded() {
-    let hook = Arc::new(Recorder::default());
-    let input = lines(&[
-        req(1, "session/new", None),
-        req(2, "session/new", None),
-        // The same JSON-RPC id 3 in two sessions, and one prompt for a session that does not exist.
-        req(3, "session/prompt", Some("klatch-librarian-1")),
-        req(3, "session/prompt", Some("klatch-librarian-2")),
-        req(4, "session/prompt", Some("klatch-librarian-9")),
-        req(5, "session/prompt", Some("klatch-librarian-0")),
-        json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"klatch-librarian-1"}}),
-        json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"klatch-librarian-9"}}),
-    ]);
-    let (rx, reader) = acp_reader::spawn_with(input, hook.clone());
-    let got: Vec<_> = std::iter::from_fn(|| rx.recv().ok())
-        .map(|l| l.unwrap())
-        .collect();
-    reader.join().unwrap();
-    assert_eq!(
-        *hook.0.lock().unwrap(),
-        vec![key("klatch-librarian-1", 3)],
-        "only session 1's prompt is cancelled, under a key that names its session"
-    );
-    assert_ne!(key("klatch-librarian-1", 3), key("klatch-librarian-2", 3),);
-    let flag = |i: usize| {
-        got[i]
-            .1
-            .as_ref()
-            .map(|f| f.load(std::sync::atomic::Ordering::SeqCst))
-    };
-    assert_eq!(flag(2), Some(true));
-    assert_eq!(flag(3), Some(false), "session 2's prompt was cancelled");
-    assert_eq!(flag(4), None, "an unknown session's prompt was recorded");
-    assert_eq!(flag(5), None, "session 0's prompt was recorded");
-}
-
-#[test]
-fn two_prompts_with_the_same_jsonrpc_id_in_different_sessions_are_cancelled_one_at_a_time() {
-    let (gw, _db) = shared("cancel-same-id");
-    let backend = Arc::new(gw.session_backend());
-    let owner = HeldOwner::hold(&gw);
-    let (input_tx, input_rx) = std::sync::mpsc::channel::<Vec<u8>>();
-    let (lines_tx, lines) = std::sync::mpsc::channel::<String>();
-    let served = {
-        let backend = backend.clone();
-        std::thread::spawn(move || {
-            let who = Principal::unattributed("lib");
-            let config = SessionConfig::default();
-            let session = Session::over(&*backend, &who, &config);
-            let input = ChanInput {
-                rx: input_rx,
-                buf: Vec::new(),
-                pos: 0,
-            };
-            super::acp::AcpServer::new(&session).serve(input, LineSink(lines_tx, Vec::new()))
-        })
-    };
-    let send = |v: Value| input_tx.send(format!("{v}\n").into_bytes()).unwrap();
-    send(req(1, "session/new", None));
-    send(req(2, "session/new", None));
-    let prompt = |s: &str| {
-        json!({"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{
-            "sessionId": s, "prompt": [{"type":"text","text":"who r"}]}})
-    };
-    // Session 2's prompt is the one running in the backend; session 1's, with the same JSON-RPC id, waits behind it.
-    send(prompt("klatch-librarian-2"));
-    wait_in_flight(&backend, 1);
-    send(prompt("klatch-librarian-1"));
-    send(
-        json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"klatch-librarian-1"}}),
-    );
-    // The cancel is for session 1's prompt, not the running one: the running look is not touched.
-    let quiet = Instant::now() + Duration::from_millis(400);
-    while let Ok(line) = lines.recv_timeout(quiet.saturating_duration_since(Instant::now())) {
-        let m: Value = serde_json::from_str(&line).unwrap();
-        assert!(
-            m["id"] != 3,
-            "a cancel for session 1 ended session 2's running prompt: {m}"
-        );
-    }
-    assert_eq!(backend.in_flight(), 1);
-    owner.release();
-    let mut stops = Vec::new();
-    while stops.len() < 2 {
-        let line = lines
-            .recv_timeout(WAIT)
-            .unwrap_or_else(|_| panic!("a prompt never answered: {stops:?}"));
-        let m: Value = serde_json::from_str(&line).unwrap();
-        if m["id"] == 3 {
-            stops.push(m["result"]["stopReason"].clone());
-        }
-    }
-    assert_eq!(stops, vec![json!("end_turn"), json!("cancelled")]);
-    drop(input_tx);
-    served.join().unwrap().unwrap();
 }
 
 #[test]
