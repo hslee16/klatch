@@ -204,10 +204,15 @@ pub(super) fn look(
     room: &str,
     filter: &klatch::domain::WaitFilter,
     peek: bool,
+    me: &str,
 ) -> Result<Looked> {
+    // an open wait is woken by mail; a filter names what it is waiting for, status lines included (#3248)
+    let mail =
+        |m: &klatch::domain::Message| !filter.is_open() || klatch::domain::is_mail(m, me, room);
     if filter.is_open() && !peek {
-        let found = t.read(room, false)?;
+        let mut found = t.read(room, false)?;
         let seen_to = found.last().map(|m| m.seq);
+        found.retain(mail);
         let seen = found.iter().map(|m| m.seq).collect();
         return Ok(Looked {
             found,
@@ -219,7 +224,10 @@ pub(super) fn look(
     let seen_to = polled.iter().map(|m| m.seq).max();
     let seen = polled.iter().map(|m| m.seq).collect();
     Ok(Looked {
-        found: polled.into_iter().filter(|m| filter.accepts(m)).collect(),
+        found: polled
+            .into_iter()
+            .filter(|m| filter.accepts(m) && mail(m))
+            .collect(),
         seen_to,
         seen,
     })
@@ -334,7 +342,7 @@ type Woken<'a> = (
 fn gather_woken<'a>(t: &dyn Transport, a: &WaitArgs<'a>) -> Result<Vec<Woken<'a>>> {
     let mut woken = Vec::new();
     for (room, filter) in a.rooms {
-        let looked = look(t, room, filter, a.peek)?;
+        let looked = look(t, room, filter, a.peek, a.caller.0)?;
         if looked.found.is_empty() {
             if let Some(last) = looked.seen_to {
                 t.wait_seen(room, last)?;

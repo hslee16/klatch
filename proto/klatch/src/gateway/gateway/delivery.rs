@@ -10,12 +10,9 @@ use super::*;
 use std::collections::HashMap;
 
 const KEY: &str = "view:";
-/// The word that addresses every member (`@all`).
-pub(super) const BROADCAST: &str = "all";
+pub(super) use crate::domain::BROADCAST;
 
-/// The message kind of a broadcast (#674, decided on #635): a message for every member, whatever their view. The
-/// word `@all` in a body still counts until clients move to the kind; `all` is a reserved name so no member collides.
-pub const BROADCAST_KIND: &str = "broadcast";
+pub use crate::domain::BROADCAST_KIND;
 
 /// Whether `m` is a broadcast: it has the kind `broadcast`, or (the older form) it mentions `@all`.
 pub(super) fn is_broadcast(m: &Message) -> bool {

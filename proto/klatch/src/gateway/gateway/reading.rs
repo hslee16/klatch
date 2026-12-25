@@ -85,7 +85,11 @@ impl<S: Store> Gateway<S> {
         if shown || self.store.own_post_count(room, &who.member)? != 1 {
             return Ok(0);
         }
-        Ok(self.read_admitted(who, room, false)?.len())
+        let unread = self.read_admitted(who, room, false)?;
+        Ok(unread
+            .iter()
+            .filter(|m| crate::domain::is_mail(m, &who.member, room))
+            .count())
     }
 
     /// The unread messages without touching presence, membership or any position: a librarian's peek (#499, #750),
@@ -129,7 +133,8 @@ impl<S: Store> Gateway<S> {
             self.store
                 .wake_poll(Seat::new(room, &who.member), self.now())?
         };
-        let unread = Self::without_canary(unread);
+        let mut unread = Self::without_canary(unread);
+        unread.retain(|m| crate::domain::is_mail(m, &who.member, room));
         self.wake_visible(who, room, unread)
     }
 

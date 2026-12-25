@@ -22,7 +22,8 @@ impl<S: Store> Gateway<S> {
     ) -> Result<(Vec<Message>, Hidden)> {
         let room = asks.room;
         self.sweep_ask_routes_in(asks);
-        let messages = self.store.hook_read(Seat::new(room, &who.member), now)?;
+        let mut messages = self.store.hook_read(Seat::new(room, &who.member), now)?;
+        messages.retain(|m| crate::domain::is_mail(m, &who.member, room));
         let outside = self.hidden_count(who, asks, messages.clone())?;
         let messages = self.in_view_of(who, asks, messages)?;
         let messages = self.mark_advisory(room, messages)?;
