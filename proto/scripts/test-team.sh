@@ -544,7 +544,7 @@ if [ -z "$dog_allow" ]; then ok "the default allowlist lets a worker run klatch 
 # --- convention.rs, so a new one fails here until it is allowed or listed as not to be run
 conv_src="$(sed '/^#\[cfg(test)\]/,$d' "$here/../klatch/src/domain/convention.rs")"
 taught="$(grep -oE '\{bin\} --discover [a-z-]+' <<< "$conv_src" | awk '{print $3}' | sort -u)"
-if [ "$(grep -oF '{bin} ' <<< "$conv_src" | wc -l)" -eq "$(grep -oF '{bin} --discover ' <<< "$conv_src" | wc -l)" ] && grep -qx post <<< "$taught" && grep -qx status <<< "$taught"; then ok "every command in the convention text is spelled with --discover, and its verbs are read from the source"; else bad "convention verbs: $taught"; fi
+if [ "$(grep -oF '{bin} ' <<< "$conv_src" | wc -l)" -eq "$(grep -oF '{bin} --discover ' <<< "$conv_src" | wc -l)" ] && grep -qx post <<< "$taught" && grep -qx claim <<< "$taught"; then ok "every command in the convention text is spelled with --discover, and its verbs are read from the source"; else bad "convention verbs: $taught"; fi
 # mute is only mentioned ("a member who ran it still sees the message"), a worker is not told to run it
 taught="$(grep -vx mute <<< "$taught")"
 missed() { # spelling; the taught verbs no rule in $allow matches in that spelling
