@@ -69,8 +69,10 @@ mod room_require;
 mod room_settings;
 mod rooms;
 mod runs;
+mod user_decision;
 pub use rooms::invite_text;
 pub use runs::{Archive, RunInfo, run_prefix, valid_run_id};
+pub use user_decision::Decided;
 mod scrub;
 mod session_refusal;
 mod ssh_key;
@@ -210,6 +212,11 @@ impl<S: Store> Gateway<S> {
         post: PostArgs,
         handoff: &Handoff,
     ) -> Result<Posted> {
+        if handoff.kind == crate::domain::USER_DECISION_KIND {
+            return Err(Error::Invalid(
+                "that kind is written only by klatch's prompt hook".into(),
+            ));
+        }
         self.post_and_route(who, post, Some(handoff))
     }
 

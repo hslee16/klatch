@@ -96,6 +96,10 @@ impl Message {
         let Some(kind) = &self.kind else {
             return String::new();
         };
+        // the words are already the message's text (#3253)
+        if kind == crate::domain::USER_DECISION_KIND {
+            return " [from a user prompt]".to_string();
+        }
         match &self.payload {
             Some(p) => {
                 let flat_p = body_flat(p);
