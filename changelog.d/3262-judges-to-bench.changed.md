@@ -1,0 +1,1 @@
+- The `klatch` library no longer contains the Jev adapter, the two-stage cascade judge or the `HostedJudge` types, and has no `jev-http` feature or HTTP client dependency: they moved to `klatch-bench`, which the judge evaluation runs (#3262). `klatch judge run --hosted-judge` is unchanged.

@@ -174,10 +174,6 @@ cli = [
 # A test build only: lets KLATCH_NOW set the clock so time-dependent behaviour can be tested end to end. The
 # shipped binary is built without it and has no way to move its clock (DESIGN section 26.5).
 test-clock = []
-# The real HTTPS transport to Jev (`klatch::jev::http`, #871): ureq 3 with rustls and the bundled web PKI roots, no
-# other feature (no gzip, no proxy, no platform verifier, no cookies, no json). OFF by default and not in `cli` or
-# `client`, so the shipped binary, the wheels and the npm package do not link an HTTP client.
-jev-http = ["client", "dep:ureq"]
 # The Rust client's connect to the klatch-server daemon over a Unix socket (`Client::connect_socket`, #1095): one file,
 # `src/client/socket.rs`, naming `UnixStream` and nothing else. OFF by default and not in `cli` or `client`, so the
 # shipped `klatch` binary contains no socket code; a Rust integrator asks for it with `features = ["client-socket"]`.
@@ -216,7 +212,6 @@ subtle = { version = "2", optional = true }
 # The admin passphrase verifier (#1233): Argon2id, no other feature (no password-hash, no rand_core, no parallel).
 argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"], optional = true }
 chacha20poly1305 = { version = "0.10", optional = true }
-ureq = { version = "3.5.0", default-features = false, features = ["rustls"], optional = true }
 
 # Randomized-schedule tests of the std-thread code (#406, proto/scripts/shuttle). Only a build with
 # RUSTFLAGS="--cfg shuttle" compiles it in; a normal build never links it.
@@ -232,12 +227,3 @@ serde_json.workspace = true
 # the engine is an ordinary dependency that --locked and cargo-deny can see; the default build compiles the engine in
 # a nested cargo build outside the lockfile.
 hegeltest = { version = "=0.52.6", features = ["static-engine"] }
-# A throwaway CA and server certificates made at test time for the Jev TLS verification tests (#927): never a file in the
-# repository. Dev-dependencies only, so no shipped binary links them; klatch-server's TLS tests use the same rcgen set.
-rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring", "pem"] }
-# rcgen's validity times are `time::OffsetDateTime`; already in the tree under rcgen. No features: a time is built from
-# the system clock's unix seconds, so a certificate is valid, or expired, relative to now and never to a fixed date.
-time = { version = "0.3", default-features = false }
-# The server side of the loopback TLS test server (the transport under test is the client, ureq's own rustls). Already in
-# the tree under ureq; same features as klatch-server, ring only.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

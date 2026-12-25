@@ -12,7 +12,6 @@ mod asks_notes;
 mod board;
 mod briefing;
 mod card;
-mod cascade_judge;
 mod claim_age;
 mod claim_holder;
 mod convention;
@@ -37,7 +36,6 @@ pub use feed_fold::{
     FEED_MARK, FEED_SENDER, FEED_TITLE, FeedFact, fed_words, feed_fact, interleave,
 };
 mod hook;
-mod hosted_judge;
 mod invisible;
 mod judge;
 mod judge_loop;
@@ -166,10 +164,6 @@ pub use tasks::{
     Task, WORKING_PREFIX, open_tasks,
 };
 pub mod budget;
-pub use cascade_judge::{
-    CascadeJudge, CascadePolicy, Decided, FIRST_STAGE_REDACTION, GatedReader, Lean, Reader,
-    Reading, ReadingTransport, Stage,
-};
 pub use claim_age::{AgedClaim, FIRST_MILESTONE_SECS, due_milestone, milestone};
 pub use convention::{
     COMPACT_MARKER, CONVENTION_MARKER, FEED_ROOM, TEAM_MARKER, compact_brief, convention,
@@ -192,8 +186,7 @@ pub use hook::{
     json_text, outside_view_line, printed_len, refused_lines_within, render_hook, render_hook_at,
     render_hook_within,
 };
-pub use hosted_judge::{HostedConfig, HostedJudge, HostedTransport, label_below_ceiling};
-pub use judge::{Judge, NullJudge, ReviewItem, Verdict};
+pub use judge::{Judge, NullJudge, ReviewItem, Verdict, label_below_ceiling};
 pub use judge_loop::{Breaker, Narrowed, RulesJudge};
 pub use kind::{KIND_KEY, MemberKind};
 #[cfg(kani)]

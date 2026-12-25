@@ -12,7 +12,7 @@ use super::{
     Band, JevClient, JevTransport, Labelled, NoulThresholds, Question, ROUTE_QUESTION_ID,
     pick_screened, route_question,
 };
-use crate::domain::LabelChain;
+use klatch::domain::LabelChain;
 
 /// The id of the screen question in the shared request.
 pub const SCREEN_QUESTION_ID: &str = "needs_route";

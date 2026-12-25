@@ -103,13 +103,6 @@ proof/mod.rs	fmt	"too many recovery attempts; try again in {s} seconds"	s	a coun
 proof/mod.rs	fmt	"{e}"	e	the Display of a store or file error of the proof, not text of a caller; shown on the admin's own terminal
 proof/mod.rs	fmt	"{why}"	why	the sentence of check_new (a length rule with its constants, a space rule) or a literal of ask_new: the passphrase typed is never repeated; shown on the admin's own terminal
 proof/mod.rs	note_if_wrong	"{}"	failed_attempt_note(db)	failed_attempt_note is a literal sentence with a count (attempts_phrase) and shown_path of the limit file
-jev/request.rs	fmt	"a question is not valid: {why}"	why	every `why` of the Jev errors is a &'static str chosen in the code (RequestError, JevError::Malformed): no variant holds a reply body or a caller value
-jev/request.rs	fmt	"the request structure is not valid: {why}"	why	every `why` of the Jev errors is a &'static str chosen in the code (RequestError, JevError::Malformed): no variant holds a reply body or a caller value
-jev/error.rs	fmt	"Jev answered HTTP {status}"	status	an HTTP status code, a number
-jev/error.rs	fmt	"Jev answered HTTP {status} ({})"	status	an HTTP status code, a number
-jev/error.rs	fmt	"Jev answered HTTP {status} ({})"	t.name()	ErrorType::name returns one of three &'static str names
-jev/error.rs	fmt	"the Jev reply was refused: {why}"	why	every `why` of the Jev errors is a &'static str chosen in the code (RequestError, JevError::Malformed): no variant holds a reply body or a caller value
-jev/error.rs	fmt	"the request was not sent: {why}"	why	every `why` of the Jev errors is a &'static str chosen in the code (RequestError, JevError::Malformed): no variant holds a reply body or a caller value
 harness/negotiate.rs	parse	"capability {word} is listed twice"	word	a capability name that Capability::parse has just accepted (one of the fixed names), listed a second time
 harness/negotiate.rs	parse	"unknown mode {other:?}; use refuse or flag"	other	the mode word of the operator's own --require argument, shown back on their terminal debug-quoted
 harness/codex_record.rs	prune	"{}.json"	rec.pid	a process id, a number
@@ -205,7 +198,6 @@ domain/ask_refs.rs	check_value	"ref {n}: the value has a control character; it i
 domain/ask_refs.rs	check_value	"ref {n}: the value is empty"	n	a ref number or a count or a byte total, a number
 domain/ask_refs.rs	check_value	"ref {n}: the value is over {MAX_VALUE_BYTES} bytes; nothing was cut, shorten it or put the text in a snippet"	n	a ref number or a count or a byte total, a number
 domain/text.rs		"<shadows shown>"	shown	the definition of the real shown: it escapes what it is given (the guard's own helper)
-domain/cascade_judge.rs	new	"the {name} threshold must be a number from 0 to 1"	name	the name is one of three literals (deny, allow, redact) of the loop just above
 store/features.rs	require_features	"this store does not declare these features: {}"	names.join(", ")	the names of the store features the code requires (literal constants), listed when one is missing
 store/encrypt.rs	check_opens	"{n} damaged pages"	n	a count, a version or a row total, a number
 store/encrypt.rs	copy_once	"table {t} has {a} rows and its copy {b}"	a	a count, a version or a row total, a number

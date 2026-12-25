@@ -31,7 +31,7 @@ fn report_path() -> std::path::PathBuf {
 
 /// The last line of a run: where the report is. `$TMPDIR` names the directory, so the path is printed escaped (#1809).
 fn done_line(report: &std::path::Path) -> String {
-    format!("done; report at {}", crate::domain::shown_path(report))
+    format!("done; report at {}", klatch::domain::shown_path(report))
 }
 
 fn record(line: &str) {
@@ -165,8 +165,20 @@ fn the_synthetic_png_helpers_are_correct() {
 
 #[test]
 fn the_report_line_escapes_the_path() {
-    let hostile = crate::domain::path_echo_fixture::nasty_gone().join("klatch-jev-live.txt");
-    crate::domain::path_echo_fixture::clean(&done_line(&hostile));
+    // an escape sequence, a bidi override and a zero width character in one directory name (#1805, #1809)
+    let hostile =
+        std::path::Path::new("/nonexistent-klatch-1805/no\u{1b}]0;PWN\u{7}\u{202e}dir\u{200b}s");
+    let line = done_line(&hostile.join("klatch-jev-live.txt"));
+    assert!(
+        !line
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{202e}' | '\u{200b}')),
+        "a raw character is printed: {line:?}"
+    );
+    assert!(
+        line.contains("no\\u{1b}]0;PWN\\u{7}\\u{202e}dir\\u{200b}s"),
+        "{line}"
+    );
 }
 
 // ---- the live run ----

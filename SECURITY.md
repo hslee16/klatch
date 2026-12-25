@@ -831,8 +831,8 @@ when a row names a crate that is gone, or when a kind is not one of the three, s
 | klatch-server TLS 1.2 and 1.3 handshake: key exchange X25519, secp256r1, secp384r1 (ECDH) | `rustls` | public-key | The loopback listeners and the experimental mutual TLS listener (`klatch-server/src/tls.rs`: `rustls::crypto::ring::default_provider()` with `rustls::DEFAULT_VERSIONS`); loopback only, off unless configured | One line in `tls.rs` names the crypto provider; another provider (for example one with a hybrid post-quantum key exchange) is a change there |
 | Certificate and handshake signatures: ECDSA P-256 and P-384, Ed25519, RSA PKCS#1 and PSS (2048 to 8192 bits), plus the bulk ciphers AES-GCM and ChaCha20-Poly1305 | `ring` | public-key | Both TLS sides, through the `ring` provider of `rustls`; also `rcgen` in tests | Same provider line as above |
 | X.509 path validation and client certificate verification (`WebPkiClientVerifier`) | `rustls-webpki` | public-key | klatch-server mutual TLS (`tls.rs`), the Jev client's server check | Follows `rustls` |
-| Jev HTTPS client: `ureq` with `rustls` and the ring provider, TLS 1.2 and 1.3, web PKI roots (`RootCerts::WebPki`, `https_only`) | `ureq` | public-key | `jev/http.rs`, built only with the `jev-http` feature; this is the only klatch path that reaches the public internet | `ureq`'s `rustls-no-provider` feature lets a build supply its own provider; `TlsProvider::Rustls` is set in `agent_config_with_roots` |
-| The web PKI trust anchors (Mozilla root list) the Jev client checks servers against | `webpki-roots` | public-key | `jev/http.rs`, `jev-http` feature only | Replace the crate or pass other `RootCerts` |
+| Jev HTTPS client: `ureq` with `rustls` and the ring provider, TLS 1.2 and 1.3, web PKI roots (`RootCerts::WebPki`, `https_only`) | `ureq` | public-key | `klatch-bench/src/jev/http.rs`, built only with klatch-bench's `jev-http` feature; this is the only klatch path that reaches the public internet | `ureq`'s `rustls-no-provider` feature lets a build supply its own provider; `TlsProvider::Rustls` is set in `agent_config_with_roots` |
+| The web PKI trust anchors (Mozilla root list) the Jev client checks servers against | `webpki-roots` | public-key | `klatch-bench/src/jev/http.rs`, klatch-bench's `jev-http` feature only | Replace the crate or pass other `RootCerts` |
 | Test certificate authority and server certificates made at test time | `rcgen` | public-key | Dev dependency only; no shipped binary links it | Not shipped |
 | X.509 parsing used by `rcgen` for test certificates | `x509-parser` | public-key | Lock file only; not in any build of a shipped binary (`cargo tree -e normal -i x509-parser` prints nothing) | Not shipped |
 | OpenSSH public-key authentication: the forced-command route (`klatch serve --stdio --ssh-key LABEL` in `authorized_keys`, host keys and user keys such as Ed25519) | - | public-key | The OpenSSH program the human runs, not a crate and not linked by klatch; klatch relies on it to prove the key and then maps the key label to a member (`main.rs`, `member::open_ssh_member`). Unsupported but present (`clients/recipes/behind-a-tunnel.md`) | The human's choice of key type and OpenSSH configuration; klatch holds none of that |
@@ -855,11 +855,11 @@ hybrid group. rustls offers X25519MLKEM768 only from its `aws-lc-rs` provider (`
 So today the Jev client sends a classical-only ClientHello: its key exchange is X25519, secp256r1, secp384r1, all broken by
 a large quantum computer. A recording of that traffic, kept now and decrypted later (harvest-now-decrypt-later), would
 expose what klatch sends to Jev, so the risk is real in kind. It is small in practice: the client is the only outbound
-TLS path and only with the `jev-http` feature. Nothing here changes that; the owner scoped #2838 to inventory and watching.
+TLS path, only in klatch-bench and only with its `jev-http` feature; no shipped binary or published crate has it (#3262). Nothing here changes that; the owner scoped #2838 to inventory and watching.
 
 Upgrade when either holds: ring (or rustls with ring) gains a hybrid group; or ureq can use the rustls `aws-lc-rs` provider
 without pulling in extra native build requirements klatch has not accepted (`aws-lc-sys` is a C and assembly build). Then
-set the provider in `agent_config_with_roots` (`jev/http.rs`) and change this subsection. A test fails if `aws-lc-rs`
+set the provider in `agent_config_with_roots` (`klatch-bench/src/jev/http.rs`) and change this subsection. A test fails if `aws-lc-rs`
 enters `Cargo.lock` or the versions above drift from it, so this text cannot go stale quietly. The negotiated group is not
 shown in `klatch doctor`: that would need a handshake, and the offered list is fixed by the provider (no network call
 makes it more true than this paragraph).
@@ -881,7 +881,7 @@ makes it more true than this paragraph).
   hash, and the TLS provider is one line in each of two files; the store's cipher and the release signing are not
   klatch's to change.
 - When a post-quantum standard reaches the locked crates, the change is to the TLS provider (`klatch-server/src/tls.rs`
-  and the `ureq` TLS provider in `jev/http.rs`), then this table and the test beside it.
+  and the `ureq` TLS provider in `klatch-bench/src/jev/http.rs`), then this table and the test beside it.
 
 ## Post-quantum readiness
 
@@ -899,7 +899,7 @@ are the evidence.
 
 **Where public-key crypto is used.** The `public-key` rows of the inventory: the TLS stack (the experimental local mutual
 TLS listener of `klatch-server`, and the Jev HTTPS client, the one path that reaches the public internet and only in a
-build with the `jev-http` feature) and the release chain (cosign keyless signing, GitHub attestations, trusted
+klatch-bench build with the `jev-http` feature) and the release chain (cosign keyless signing, GitHub attestations, trusted
 publishing). The Jev client offers only classical key exchange groups today; the details and the condition for changing
 that are in [Jev client key exchange](#jev-client-key-exchange).
 

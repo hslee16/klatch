@@ -1,5 +1,5 @@
 use super::*;
-use klatch::domain::CascadePolicy;
+use crate::hosted::CascadePolicy;
 use serde_json::{Value, json};
 
 /// A corpus of 12 items: 6 allow, 3 redact, 3 deny, one of the allow items contested.

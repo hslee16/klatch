@@ -4,6 +4,8 @@
 
 mod harness;
 pub mod history;
+pub mod hosted;
+pub mod jev;
 pub mod judge_eval;
 pub mod mp;
 pub mod mp_run;

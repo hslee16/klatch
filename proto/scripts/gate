@@ -235,8 +235,9 @@ rust_step "clippy (warnings are errors)" no    "$proto" cargo clippy --workspace
 # The CI step "the client feature and the bare build compile on their own" (#910): a module declared without its
 # #[cfg(feature = "cli")] builds under the default features and breaks only these two, so CI alone caught it.
 rust_step "feature and bare builds"      no    "$proto" bash -c 'cargo build -p klatch --no-default-features --features client --locked && cargo build -p klatch --no-default-features --locked'
-# the optional real Jev transport (#871) is behind a feature no default build compiles: lint and test it here
-rust_step "jev-http feature"             no    "$proto" bash -c 'cargo clippy -p klatch --features jev-http --all-targets --locked -- -D warnings && cargo test -p klatch --features jev-http --lib --locked jev::'
+# the optional real Jev transport (#871), in the bench since #3262, is behind a feature no default build compiles: lint
+# and test it here
+rust_step "jev-http feature"             no    "$proto" bash -c 'cargo clippy -p klatch-bench --features jev-http --all-targets --locked -- -D warnings && cargo test -p klatch-bench --features jev-http --lib --locked jev::'
 # The CI step "Unit and integration tests" runs cargo nextest and then the doctests (#1331). A machine without nextest
 # falls back to cargo test and says so (cargo install cargo-nextest --locked, or brew install cargo-nextest).
 workspace_tests() {
