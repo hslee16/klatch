@@ -82,7 +82,8 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             last,
             since,
             json,
-        } => history_of(t, room, (since, last), json)?,
+            decisions,
+        } => history_of(t, room, (since, last), (json, decisions))?,
         MessagingCmd::Find { room, text } => find(t, &room, &text.join(" "))?,
         MessagingCmd::Invite { member, room, via } => invite(ctx, (&member, &room), &via)?,
         MessagingCmd::Grant {

@@ -33,6 +33,8 @@ pub trait Messages {
         message: (&str, &str, Option<&str>),
         handoff: &crate::gateway::Handoff,
     ) -> Result<Posted>;
+    /// Record the user's own answer to an open `decision:` ask (#3253); the prompt hook only.
+    fn record_user_decision(&self, ask: i64, words: &str) -> Result<crate::gateway::Decided>;
     /// Post an ask that declares a scope (#1171): `body` starts `seeking:` and `scope` is a valid scope.
     fn post_scoped(&self, room: &str, body: &str, scope: &str) -> Result<Posted>;
     /// Post an ask that may declare a scope (#1171) and carry refs to artifacts outside klatch (#1318). klatch never
@@ -97,6 +99,10 @@ impl<S: Store, G: Deref<Target = Gateway<S>>> Messages for Direct<S, G> {
         handoff: &crate::gateway::Handoff,
     ) -> Result<Posted> {
         self.gateway.post_handoff(&self.principal, message, handoff)
+    }
+    fn record_user_decision(&self, ask: i64, words: &str) -> Result<crate::gateway::Decided> {
+        self.gateway
+            .record_user_decision(&self.principal, ask, words)
     }
     fn post_scoped(&self, room: &str, body: &str, scope: &str) -> Result<Posted> {
         self.gateway
@@ -171,6 +177,7 @@ impl Messages for SharedTransport {
         post_labeled(room: &str, body: &str, label: Option<&str>) -> Result<Posted>;
         post_scoped(room: &str, body: &str, scope: &str) -> Result<Posted>;
         post_ask(room: &str, body: &str, ask: (Option<&str>, &[crate::domain::AskRef])) -> Result<Posted>;
+        record_user_decision(ask: i64, words: &str) -> Result<crate::gateway::Decided>;
     }
     fn post_handoff(
         &self,

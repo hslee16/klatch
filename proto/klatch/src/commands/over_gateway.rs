@@ -195,6 +195,7 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             last,
             since,
             json: false,
+            decisions: false,
         } => Call::History { room, last, since },
         MessagingCmd::Find { room, text } => Call::Find {
             room,

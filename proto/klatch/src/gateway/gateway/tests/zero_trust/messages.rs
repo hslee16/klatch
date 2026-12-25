@@ -40,6 +40,7 @@ pub(super) const GUARDED: &[(&str, Call)] = &[
 
 #[rustfmt::skip]
 pub(super) const OWN_RECORD: &[(&str, &str)] = &[
+    ("record_user_decision", "reads and posts only in the caller's own rooms, under the guards of a post (#3253)"),
     ("new", "builds the gateway"),
     ("with_notifier", "builds the gateway: who is told of a stored post"),
     ("for_members", "builds the gateway: members' admin acts need the admin agent role"),
@@ -65,4 +66,5 @@ pub(super) const NO_PRINCIPAL: &[&str] = &[
 
 #[rustfmt::skip]
 pub(super) const AFTER_END: &[(&str, OwnCall, Option<&str>)] = &[
+    ("record_user_decision", |g, w| g.record_user_decision(w, 1, "yes").map(|_| ()), None),
 ];

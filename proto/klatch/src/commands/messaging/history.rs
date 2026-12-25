@@ -9,12 +9,50 @@ pub(in crate::commands) fn history_of(
     t: &dyn Transport,
     room: Option<String>,
     (since, last): (Option<i64>, Option<usize>),
-    json: bool,
+    (json, decided): (bool, bool),
 ) -> Result<()> {
+    if decided {
+        return for_rooms(t, room, |room| decisions(t, room));
+    }
     if room.is_none() && since.is_some() {
         bail!("--since is a seq in one room: name the room, `klatch history ROOM --since N`");
     }
     for_rooms(t, room, |room| history(t, room, since, last, json))
+}
+
+/// `history ROOM --decisions` (#3253): every message of the kind only the prompt hook writes, over the whole room. A
+/// message a member merely worded like one is not among them.
+fn decisions(t: &dyn Transport, room: &str) -> Result<()> {
+    let mut since = 0;
+    let mut found = Vec::new();
+    loop {
+        let range = klatch::gateway::HistoryRange {
+            since: Some(since),
+            last: None,
+        };
+        let page = t.history(room, range)?;
+        let Some(last) = page.messages.last().map(|m| m.seq) else {
+            break;
+        };
+        since = last;
+        found.extend(
+            page.messages
+                .into_iter()
+                .filter(|m| m.kind.as_deref() == Some(klatch::domain::USER_DECISION_KIND)),
+        );
+        if page.more == 0 {
+            break;
+        }
+    }
+    if found.is_empty() {
+        println!("no decisions recorded in {room}.");
+        return Ok(());
+    }
+    eprintln!("{DATA_RULE}");
+    for m in &found {
+        println!("{}", message_row(m));
+    }
+    Ok(())
 }
 
 fn history(

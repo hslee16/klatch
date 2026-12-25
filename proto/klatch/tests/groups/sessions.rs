@@ -40,6 +40,8 @@ mod sessions;
 mod subagent_identity;
 #[path = "../subagent_name.rs"]
 mod subagent_name;
+#[path = "../user_decision.rs"]
+mod user_decision;
 #[path = "../wait.rs"]
 mod wait;
 #[path = "../wait_exited_once.rs"]

@@ -254,7 +254,18 @@ pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     }
     // Any other hook is a sign of life: it ends a park.
     let _ = t.sign_of_life();
+    // before the digest, so what the user just decided is in it (#3253)
+    let decided = args
+        .is("UserPromptSubmit")
+        .then(|| {
+            let entry = std::env::var("CLAUDE_CODE_ENTRYPOINT").ok();
+            super::user_decision::capture(t, ctx.stdin, entry.as_deref())
+        })
+        .flatten();
     let (mut text, mut notice) = hook_text(ctx, args)?;
+    if let Some(line) = decided {
+        append_line(&mut text, &line);
+    }
     if let Some(line) = passive {
         append_line(&mut text, &line);
     }

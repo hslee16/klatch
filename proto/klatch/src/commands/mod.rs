@@ -25,6 +25,7 @@ mod session;
 mod stop_warn;
 mod summary_main;
 mod tool_input;
+mod user_decision;
 mod wait;
 mod wait_part;
 mod wake_inbox;
