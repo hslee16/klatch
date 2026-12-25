@@ -70,7 +70,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             json,
         } => {
             if count {
-                unread_count(t, &room)?
+                unread_count(t, &room, ctx.me)?
             } else if json {
                 capped::read_json(t, &room, peek)?
             } else {
@@ -530,9 +530,11 @@ pub(super) const EMPTY_READ_NOTE: &str = "klatch: no unread messages here. Messa
      posts; use another name for a separate reader, or `who` to see who is in the room";
 
 /// `read --count` (#1011): how many messages `read` would show, as a bare number, with nothing marked read. It is the
-/// caller's own unread mail through the same guarded `read` peek, so a member sees only its own count.
-pub(super) fn unread_count(t: &dyn Transport, room: &str) -> Result<()> {
-    println!("{}", t.read(room, false)?.len());
+/// caller's own unread mail through the same guarded `read` peek; a status line that is not mail is left out (#3248).
+pub(super) fn unread_count(t: &dyn Transport, room: &str, me: &str) -> Result<()> {
+    let mut mail = t.read(room, false)?;
+    mail.retain(|m| klatch::domain::is_mail(m, me, room));
+    println!("{}", mail.len());
     Ok(())
 }
 

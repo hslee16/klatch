@@ -11,7 +11,7 @@
 
 use crate::domain::hook::clip;
 use crate::domain::parked::span;
-use crate::domain::{Message, flat};
+use crate::domain::{Attribution, Claim, Message, flat};
 
 /// A message starting with this text says its sender opened a pull request.
 pub const PR_PREFIX: &str = "pr:";
@@ -147,6 +147,37 @@ pub fn last_opened(messages: &[Message], number: u64) -> Option<i64> {
         .max()
 }
 
+/// A live claim on `pr:N` says the holder has pull request N open (#3248). For each number no `pr:` word names, the
+/// claim as the word it replaces, ordered before the log so that a later `merged:` word ends it as usual.
+pub fn claimed_words(claims: &[Claim], words: &[Message]) -> Vec<Message> {
+    let mut seen: Vec<u64> = Vec::new();
+    let mut out = Vec::new();
+    for c in claims {
+        let Some(number) = c.path.strip_prefix("pr:").and_then(|n| n.parse().ok()) else {
+            continue;
+        };
+        if seen.contains(&number) || last_opened(words, number).is_some() {
+            continue;
+        }
+        seen.push(number);
+        out.push(Message {
+            id: String::new(),
+            seq: 0,
+            sender: c.owner.clone(),
+            attribution: Attribution::Unattributed,
+            label: String::new(),
+            body: format!("{PR_PREFIX} #{number} {}", c.reason),
+            ts: c.since,
+            kind: None,
+            payload: None,
+            advisory: false,
+            scope: None,
+            refs: Vec::new(),
+        });
+    }
+    out
+}
+
 /// The pull requests in `messages` that were opened and not ended, oldest first. `confirms` says which `merged:`
 /// messages end a PR (the whole message, so its attribution counts and not only its sender's name, #2338); from anyone else it is only recorded on the PR as a claim (#2034). The holder is left unset.
 pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&Message) -> bool) -> Vec<OpenPr> {
@@ -175,7 +206,6 @@ pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&Message) -> bool) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::Attribution;
 
     /// The senders that confirm a `merged:` word in these tests: the integrator `ivy` and the human.
     fn confirms(who: &str) -> bool {

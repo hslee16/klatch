@@ -68,14 +68,16 @@ impl<S: Store> Gateway<S> {
                 credentialed.push(who.to_string());
             }
         }
-        let mut prs = crate::domain::open_prs(&words, &|m| {
+        let claims = self.store.claims(room, now)?;
+        let mut said = crate::domain::claimed_words(&claims, &words);
+        said.extend(words.iter().cloned());
+        let mut prs = crate::domain::open_prs(&said, &|m| {
             by_role.contains(&m.sender)
                 || (m.attribution == Attribution::Verified && credentialed.contains(&m.sender))
         });
         if prs.is_empty() {
             return Ok(prs);
         }
-        let claims = self.store.claims(room, now)?;
         for pr in &mut prs {
             let path = pr.path();
             pr.holder = claims
