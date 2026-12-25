@@ -175,7 +175,7 @@ pub use convention::{
     COMPACT_MARKER, CONVENTION_MARKER, FEED_ROOM, TEAM_MARKER, compact_brief, convention,
     convention_in, subagent_brief, team_convention,
 };
-pub use convention_words::{CONVENTION_WORDS, ConventionWord};
+pub use convention_words::{CONVENTION_WORDS, ConventionWord, TAUGHT_WORDS};
 pub use could_answer::{Blocker, CouldAnswer};
 pub use credentials::credential_kind;
 pub use cycle_notice::CycleNotice;
