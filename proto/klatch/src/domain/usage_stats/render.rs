@@ -99,6 +99,7 @@ fn text_senders(s: &UsageStats, o: &mut String) {
     let by = ["attribution", "messages"];
     table(o, "attribution", by, &s.attribution);
     table(o, "message kinds", ["kind", "messages"], &s.kinds);
+    put(o, format_args!("\nstatus lines: {}\n", s.status_messages));
 }
 
 fn text_asks(a: &AskCounts, o: &mut String) {
@@ -107,6 +108,13 @@ fn text_asks(a: &AskCounts, o: &mut String) {
         format_args!(
             "\nasks: {} created, {} answered, {} closed, {} with a declared scope, {} with refs\n",
             a.created, a.answered, a.closed, a.with_scope, a.with_refs
+        ),
+    );
+    put(
+        o,
+        format_args!(
+            "asks reopened: {}, closed unresolved: {}\n",
+            a.reopened, a.unresolved
         ),
     );
     put(
@@ -359,6 +367,7 @@ fn pairs(c: &Counts) -> Value {
 fn json_asks(a: &AskCounts) -> Value {
     json!({
         "created": a.created, "answered": a.answered, "closed": a.closed,
+        "reopened": a.reopened, "unresolved": a.unresolved,
         "with_scope": a.with_scope, "with_refs": a.with_refs,
         "ref_kinds": pairs(&a.ref_kinds),
         "first_answer_median_secs": a.first_answer_median,
@@ -463,6 +472,7 @@ impl UsageStats {
             "senders": {"distinct": self.senders_distinct, "verified": self.verified_senders, "top": pairs(&self.senders_top)},
             "attribution": pairs(&self.attribution),
             "kinds": pairs(&self.kinds),
+            "status_messages": self.status_messages,
             "asks": json_asks(&self.asks),
             "claims": json_claims(self),
         });

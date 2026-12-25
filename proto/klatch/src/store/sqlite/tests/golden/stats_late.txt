@@ -27,7 +27,10 @@ message kinds
   (none)  4
   note    1
 
+status lines: 0
+
 asks: 1 created, 0 answered, 0 closed, 0 with a declared scope, 0 with refs
+asks reopened: 0, closed unresolved: 0
 time to first answer: median -, p90 -
 2 messages under a sealed label were not read for asks
 
@@ -204,10 +207,13 @@ worker credentials: 0 issued, 0 revoked
       "count": 1
     }
   ],
+  "status_messages": 0,
   "asks": {
     "created": 1,
     "answered": 0,
     "closed": 0,
+    "reopened": 0,
+    "unresolved": 0,
     "with_scope": 0,
     "with_refs": 0,
     "ref_kinds": [],
