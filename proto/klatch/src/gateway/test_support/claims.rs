@@ -41,6 +41,11 @@ impl ClaimStore for SpyStore {
         self.inner.release_with(release, now)
     }
 
+    fn pr_claims(&self, room: &str) -> Result<Vec<Claim>> {
+        self.gate()?;
+        self.inner.pr_claims(room)
+    }
+
     fn last_release(&self, room: &str, path: &str) -> Result<Option<crate::domain::ReleaseNote>> {
         self.gate()?;
         self.inner.last_release(room, path)

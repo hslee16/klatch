@@ -154,6 +154,12 @@ pub trait ClaimStore {
         Ok(Vec::new())
     }
 
+    /// Every claim ever taken on a `pr:N` path of `room` (#3248): the path, the first claimant, the latest reason and
+    /// when it was first claimed, oldest first. `expires` is 0: these are records, not leases. The default knows none.
+    fn pr_claims(&self, _room: &str) -> Result<Vec<Claim>> {
+        Ok(Vec::new())
+    }
+
     /// The named claims of `room` whose lease lapsed within `window` seconds before `now`, (recorded by the sweep in `claim_lapses`, #1586, or
     /// not swept yet) and whose holder has not posted `done` since taking them (#1339): `(path, holder, expires)`, newest lapse first,
     /// at most `limit`. Ask and passive claims are left out. Read only. The default knows none.

@@ -147,13 +147,19 @@ pub fn last_opened(messages: &[Message], number: u64) -> Option<i64> {
         .max()
 }
 
-/// A live claim on `pr:N` says the holder has pull request N open (#3248). For each number no `pr:` word names, the
-/// claim as the word it replaces, ordered before the log so that a later `merged:` word ends it as usual.
+/// The pull request a claim path names: `pr:N`.
+pub fn pr_claim_number(path: &str) -> Option<u64> {
+    path.strip_prefix("pr:").and_then(|n| n.parse().ok())
+}
+
+/// A claim on `pr:N`, live or recorded, says its holder has pull request N open (#3248). For each number no `pr:` word
+/// names, the first such claim as the word it replaces, ordered before the log so that a later `merged:` word ends it
+/// as usual.
 pub fn claimed_words(claims: &[Claim], words: &[Message]) -> Vec<Message> {
     let mut seen: Vec<u64> = Vec::new();
     let mut out = Vec::new();
     for c in claims {
-        let Some(number) = c.path.strip_prefix("pr:").and_then(|n| n.parse().ok()) else {
+        let Some(number) = pr_claim_number(&c.path) else {
             continue;
         };
         if seen.contains(&number) || last_opened(words, number).is_some() {

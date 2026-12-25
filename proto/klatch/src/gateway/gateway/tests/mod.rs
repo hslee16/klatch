@@ -88,6 +88,7 @@ mod own_refusals;
 mod parked;
 mod passive_claim;
 mod possible_overwrite;
+mod pr_claim_record;
 mod pr_lifecycle;
 mod priority;
 mod process_exited;

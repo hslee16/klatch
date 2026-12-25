@@ -141,7 +141,7 @@ pub use machine_status::{
 pub use parked::{PARKED_DEFAULT_SECS, PARKED_MAX_SECS, PARKED_PREFIX, Parked, parse_parked};
 pub use pr_lifecycle::{
     MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, claimed_words, is_merged_note, last_opened,
-    open_prs, untracked_hint,
+    open_prs, pr_claim_number, untracked_hint,
 };
 pub use question_hint::{
     HINT_QUIET_SECS, PostHint, classify as classify_post, hint_note, post_hint,

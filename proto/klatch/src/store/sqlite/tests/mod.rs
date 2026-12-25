@@ -51,6 +51,7 @@ mod migrations;
 mod open_retry;
 mod path_echo;
 mod plaintext;
+mod pr_claims;
 mod read_only_probes;
 mod refusal_bound;
 mod review;

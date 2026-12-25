@@ -69,7 +69,10 @@ impl<S: Store> Gateway<S> {
             }
         }
         let claims = self.store.claims(room, now)?;
-        let mut said = crate::domain::claimed_words(&claims, &words);
+        // the records come first: the opener of a pull request is its first claimant, live or not
+        let mut claimed = self.store.pr_claims(room)?;
+        claimed.extend(claims.iter().cloned());
+        let mut said = crate::domain::claimed_words(&claimed, &words);
         said.extend(words.iter().cloned());
         let mut prs = crate::domain::open_prs(&said, &|m| {
             by_role.contains(&m.sender)
