@@ -197,7 +197,10 @@ message kinds
   (none)  2
   canary  2
 
+status lines: 0
+
 asks: 1 created, 0 answered, 1 closed, 0 with a declared scope, 0 with refs
+asks reopened: 0, closed unresolved: 1
 time to first answer: median -, p90 -
 2 messages under a sealed label were not read for asks
 

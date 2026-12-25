@@ -26,6 +26,14 @@ pub struct RoomStats {
     pub asks_closed: i64,
     /// Seconds from an ask to its first answer by someone else, median; none with no answers.
     pub first_answer_median: Option<i64>,
+    /// Asks reopened by their asker, and asks closed `unresolved` (#3257).
+    pub asks_reopened: i64,
+    pub asks_unresolved: i64,
+    /// Messages that are status lines (`STATUS_LINE_WORDS`), out of the unsealed messages.
+    pub status_messages: i64,
+    /// Claim leases that ran out while held, and the median seconds a claim was held.
+    pub leases_expired: i64,
+    pub hold_median: Option<i64>,
     /// Members who joined the room, and those of them who never posted in it.
     pub members: i64,
     pub never_posted: i64,
@@ -54,6 +62,11 @@ impl RoomStats {
             asks_answered: u.asks.answered,
             asks_closed: u.asks.closed,
             first_answer_median: u.asks.first_answer_median,
+            asks_reopened: u.asks.reopened,
+            asks_unresolved: u.asks.unresolved,
+            status_messages: u.status_messages,
+            leases_expired: u.claims.history.expired.iter().map(|(_, n)| n).sum(),
+            hold_median: u.claims.history.hold_median,
             members: u.members.joined,
             never_posted: u.members.never_posted,
             claims_live: u.claims.live.iter().map(|(_, n)| n).sum(),
@@ -90,6 +103,21 @@ impl RoomStats {
                 self.asks_created, self.asks_answered, self.asks_closed
             ),
         );
+        put(
+            &mut o,
+            format_args!(
+                "asks reopened: {}, closed unresolved: {}\n",
+                self.asks_reopened, self.asks_unresolved
+            ),
+        );
+        put(
+            &mut o,
+            format_args!(
+                "status lines: {} of {} unsealed messages\n",
+                self.status_messages,
+                self.messages - self.sealed
+            ),
+        );
         if let Some(m) = self.first_answer_median {
             put(&mut o, format_args!("first answer, median: {m}s\n"));
         }
@@ -97,6 +125,13 @@ impl RoomStats {
             &mut o,
             format_args!("claims held now: {}\n", self.claims_live),
         );
+        put(
+            &mut o,
+            format_args!("leases that ran out while held: {}\n", self.leases_expired),
+        );
+        if let Some(m) = self.hold_median {
+            put(&mut o, format_args!("claim held, median: {m}s\n"));
+        }
         if !self.senders_top.is_empty() {
             o.push_str("posts by sender:\n");
             for (name, n) in &self.senders_top {
@@ -129,10 +164,15 @@ impl RoomStats {
                 "answered": self.asks_answered,
                 "closed": self.asks_closed,
                 "first_answer_median": self.first_answer_median,
+                "reopened": self.asks_reopened,
+                "unresolved": self.asks_unresolved,
             },
             "members": self.members,
             "never_posted": self.never_posted,
             "claims_live": self.claims_live,
+            "status_messages": self.status_messages,
+            "leases_expired": self.leases_expired,
+            "hold_median": self.hold_median,
         })
     }
 }

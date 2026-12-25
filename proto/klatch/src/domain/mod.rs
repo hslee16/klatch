@@ -260,8 +260,8 @@ pub use toolguard::{
 };
 pub use usage_stats::{
     AskCounts, ClaimCounts, ClaimHistory, Counts, MachineCheckpointCounts, MachineStatusCounts,
-    MemberCounts, PassiveClaimCounts, RoomClass, RoomCount, StatsOptions, UsageStats, claim_class,
-    day_of, median_and_p90, start_of_day, vocab,
+    MemberCounts, PassiveClaimCounts, RoomClass, RoomCount, STATUS_LINE_WORDS, StatsOptions,
+    UsageStats, claim_class, day_of, median_and_p90, start_of_day, vocab,
 };
 pub use wait_filter::{Filter as WaitFilter, resolve_dm_targets, room_filters};
 pub use wake_cap::{cut_to, fit_prefix, mentioning};
