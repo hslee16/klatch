@@ -1,0 +1,1 @@
+- The convention text a new member is shown teaches a minimal core (ask, answer, close, claim, release, wait, finished, handoff, and claiming `pr:N`); other words are still read but no longer taught, and the marker is now `[klatch convention v5]` (#3247).

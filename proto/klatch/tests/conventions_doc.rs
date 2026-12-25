@@ -70,12 +70,10 @@ fn the_done_row_states_what_done_means_in_one_sentence() {
     );
 }
 
-/// #1184 and #1193: the need-info flow is told the same way in the convention text, CONVENTIONS.md and
+/// #1184 and #1193: the need-info flow is told the same way in CONVENTIONS.md and
 /// INTEGRATION.md: the first need-info stays in the lobby, from the second round a dm, the fixed lobby word and the dm wait.
 #[test]
-fn the_need_info_flow_docs_say_what_the_convention_text_says() {
-    let text = klatch::domain::convention("klatch");
-    assert!(text.contains("moved #N: dm with <member>") && text.contains("wait dm:<member>"));
+fn the_need_info_flow_is_told_the_same_way_in_both_documents() {
     let conv = doc();
     let integ =
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../INTEGRATION.md"))
@@ -134,4 +132,16 @@ fn the_delivery_tracking_section_states_the_lines_the_ladder_and_the_limits() {
     ] {
         assert!(d.contains(phrase), "the section does not say: {phrase}");
     }
+}
+
+/// #3247: the document says which words the session start text teaches.
+#[test]
+fn the_document_lists_the_taught_words() {
+    let d = doc();
+    let line = d
+        .lines()
+        .find(|l| l.starts_with("**Taught at session start:**"))
+        .expect("the taught line");
+    let taught: Vec<&str> = line.split('`').skip(1).step_by(2).collect();
+    assert_eq!(taught, klatch::domain::TAUGHT_WORDS, "{line}");
 }

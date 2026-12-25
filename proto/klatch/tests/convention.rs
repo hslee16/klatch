@@ -103,7 +103,7 @@ fn compact_is_the_short_brief_for_a_worker_and_keeps_the_name_and_room() {
         "{compact}"
     );
     assert!(
-        compact.len() * 3 < full.len(),
+        compact.len() * 2 < full.len(),
         "{} against {} bytes",
         compact.len(),
         full.len()

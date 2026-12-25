@@ -263,7 +263,7 @@ fn a_session_start_in_a_room_with_a_goal_carries_the_team_block_and_one_without_
     assert!(after.contains("wait-part"), "{after}");
     // the full convention is there once as well, and the team block comes after the briefing
     assert_eq!(
-        after.matches("[klatch convention v4]").count(),
+        after.matches("[klatch convention v5]").count(),
         1,
         "{after}"
     );
