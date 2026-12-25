@@ -240,7 +240,8 @@ pub(crate) mod claim_chars_corpus;
 pub(crate) mod path_echo_fixture;
 pub use fact::{fact_body, is_fact};
 pub use mention_notes::{
-    GONE_QUIET_SECS, QUIET_SECS, absent_names, gone_mentions, gone_note, is_gone, mention_notes,
+    GONE_QUIET_SECS, QUIET_SECS, absent_names, addressee_state, gone_mentions, gone_note, is_gone,
+    mention_notes,
 };
 pub use model_bin::{model_bin, model_bin_here};
 pub use room_stats::RoomStats;

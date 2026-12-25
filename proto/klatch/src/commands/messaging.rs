@@ -247,19 +247,6 @@ fn ask_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64)) {
     }
 }
 
-/// The notes on the `@name`s of a post (#2777), on standard error: a name that is no member, and a member not seen for
-/// a while. Only read when the text has an `@`; a failure to read the members says nothing.
-fn mention_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64), body: &str) {
-    if !body.contains('@') {
-        return;
-    }
-    if let Ok(members) = t.who(room) {
-        for note in klatch::domain::mention_notes(body, me, &members, now) {
-            eprintln!("{note}");
-        }
-    }
-}
-
 /// The line `post` prints on standard output. When the text names `@name`s that no member of the room bears, the line says
 /// so itself (#3188): the separate note on standard error is easy to miss, and "posted" alone reads as delivered.
 fn confirmation(t: &dyn Transport, room: &str, me: &str, body: &str) -> String {
@@ -328,7 +315,7 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     }
     super::never_read::note(t, room);
     super::never_read::mail_note(t, room);
-    mention_notes(t, room, (me, now), &body);
+    super::gone::address_notes(t, room, (me, now), &body);
     super::gone::mention_notes(t, room, (me, now), &body, posted_seq);
     // an ask word posted for an ask that is not open, and the asker closing its own review ask (which leaves it open),
     // are said on standard error (notes, never errors)
@@ -384,7 +371,8 @@ pub(super) fn ask(
     );
     super::never_read::note(ctx.t, room);
     super::never_read::mail_note(ctx.t, room);
-    mention_notes(ctx.t, room, (ctx.me, ctx.now), &body);
+    super::gone::address_notes(ctx.t, room, (ctx.me, ctx.now), &body);
+    super::gone::mention_notes(ctx.t, room, (ctx.me, ctx.now), &body, posted.seq);
     ask_notes(ctx.t, room, (ctx.me, ctx.now));
     Ok(())
 }
@@ -430,6 +418,7 @@ pub(super) fn ask_to(ctx: &Ctx, to: &str, text: &[String]) -> Result<()> {
     super::never_read::other_dm_mail_note(ctx.t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(to));
     super::gone::dm_note(ctx, to, &room, posted.seq);
+    super::gone::state_note(ctx.t, to, ctx.now);
     Ok(())
 }
 

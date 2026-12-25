@@ -2,6 +2,8 @@
 //! A file declares `mod common;` for itself, so the helpers are compiled once per module that uses them.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "../addressee_state.rs"]
+mod addressee_state;
 #[path = "../ask_answer.rs"]
 mod ask_answer;
 #[path = "../ask_refs.rs"]
