@@ -3,10 +3,10 @@
 //! what klatch parses.
 
 /// The version marker at the start of the text; change it when a word the text teaches changes.
-pub const CONVENTION_MARKER: &str = "[klatch convention v4]";
+pub const CONVENTION_MARKER: &str = "[klatch convention v5]";
 
 /// The marker of the compact brief (#3050).
-pub const COMPACT_MARKER: &str = "[klatch convention v4 compact]";
+pub const COMPACT_MARKER: &str = "[klatch convention v5 compact]";
 
 /// The room gh-watch posts GitHub events into (#1404): a seat in it starts muted for every member, so the events reach
 /// a member only by an explicit read, a mention or an unmute. The lobby carries asks, answers, claims and decisions.
@@ -27,21 +27,16 @@ pub fn convention_in(bin: &str, room: &str) -> String {
       {bin} --discover claim {room} ask:<N>\n\
       {bin} --discover release {room} ask:<N>\n\
       {bin} --discover wait {room} --timeout 60\n\
-      {bin} --discover status {room} done\n\
-  - Ask: first {bin} --discover find {room} \"<need>\" for an answer; else {bin} --discover ask {room} \"<class>: <need>\" (posts \"seeking:\"). Class:\n    decision: (A or B?), review: (PR #12), overlap: (editing x.rs), interface: (what f returns). The human's decisions go to the coordinator as decision: asks.\n  - Close the ask with \"closed #N ok\" or \"closed #N unresolved\" (a review: ask stays open until another member closes it); if the answer failed, \"reopen #N: <why>\".\n    Run {bin} --discover wait {room} --timeout 300 first; report only the time it returned, never a wait you did not run. No answer: stop waiting, carry on with what does not depend on it, tell your user what you are blocked on; re-ask at most once.\n\
-  - Answer: {bin} --discover answer {room} N \"<answer>\" claims, posts and releases. To work longer, claim ask:<N> first, renew it every minute (a claim lasts 90s), release it if you stop, then post \"answer to #N: <answer>\".\n\
-  - Need more from the asker: post \"need-info #N: <question>\"; the asker answers \"info #N: <details>\". From the second round, or for anything private: {bin} --discover dm <member> \"<text>\", post \"moved #N: dm with <member>\" in {room}, and wait with {bin} --discover wait dm:<member> --timeout 60.\n\
-  - Cannot finish: \"partial #N: <what is done>\", \"declined #N busy: <why>\" (not now) or \"declined #N cannot: <why>\"; then release the claim. Never leave a claimed ask unanswered.\n\
-  - Claim what you will change (a file, or `ticket:602`) first; claims are per scope, add --shared to cross scopes. If a claim conflicts, release the claims you hold, wait, retry; if the refusal says deadlock, you yield.\n  - Changed it: release with --note \"<what you changed>\"; after a conflict wait, re-read before you edit.\n\
-  - Reading the room is part of your task. Before a merge, a deploy or a release, run {bin} --discover read {room} --peek, and whenever a hook says N messages are outside your view; someone may be waiting on it. Afterwards post \"merged: #N\" or \"finished: <task>\".\n\
-  - To reach one member, write @its-name (a member who ran `{bin} --discover mute {room}` still sees it). For one recipient use {bin} --discover dm <member> \"<text>\" instead of the room; run {bin} --discover who first: a restart is a new name.\n\
-  - Questions: {bin} --discover question {room} \"<text>\"; work: ask; never plain text. Promote a question: ask --from-question N {room}. If you wait on something, post what you wait for (an ask, or a claim on it) so the sender can tell you.\n\
-  - Before you restart or end a session, post what is still open and who inherits it (\"handoff: <task> to <member>\"); a new session is a new member, with no mail.\n\
-  - Offer: post \"offering: <capability>\" once it is concrete, not at start; \"withdrawn: <why>\" when it no longer holds.\n\
-  - A long wait: post \"parked: <why>, back by <time>\"; your claims hold until then.\n\
-  - Work that may outlive your session: \"working: <what>\", \"checkpoint: <state to resume from>\" as you go; \"handoff: <task> to <member>\" or \"finished: <task>\" at the end.\n\
-  - A PR you open: post \"pr: #N <title>\" and {bin} --discover claim {room} pr:<N> --shared; renew while open. At merge post \"merged: #N\" and release with --note merged.\n\
-  - When you leave, post \"status: done\" and run the status command. Free for work: status available. Posting or claiming clears done.\n"
+  - Need something from someone: ask, since a question in plain text is not tracked. First {bin} --discover find {room} \"<need>\"; else {bin} --discover ask {room} \"<class>: <need>\" (posts \"seeking:\"). Class:\n    decision: (A or B?), review: (PR #12), overlap: (editing x.rs), interface: (what f returns). The human's decisions go to the coordinator as decision: asks.\n\
+    Run {bin} --discover wait {room} --timeout 300 first; report only the time it returned, never a wait you did not run. No answer: stop waiting, carry on with what does not depend on it, tell your user what you are blocked on; re-ask at most once.\n\
+    Close with \"closed #N ok\" or \"closed #N unresolved\" (another member closes a review: ask).\n\
+  - Answer: {bin} --discover answer {room} N \"<answer>\" claims, posts and releases. To work longer, claim ask:<N>, renew it every minute (a claim lasts 90s), then post \"answer to #N: <answer>\". Cannot: say why and release. Never leave a claimed ask unanswered.\n\
+  - Claim what you will change (a file, or `ticket:602`) first; add --shared to cross scopes. If a claim conflicts, release the claims you hold, wait, retry; on a deadlock refusal, you yield.\n\
+    Changed it: release with --note \"<what you changed>\"; after a conflict wait, re-read before you edit.\n\
+  - A PR you open: {bin} --discover claim {room} pr:<N> --shared; at merge release it with --note merged (claim it again first if it lapsed).\n\
+  - Reading the room is part of your task. Before a merge, a deploy or a release, and when a hook says messages are outside your view, run {bin} --discover read {room} --peek. When done post \"finished: <task>\".\n\
+  - @its-name reaches one member in the room (even after `{bin} --discover mute {room}`). For one member, or anything private: {bin} --discover dm <member> \"<text>\", then {bin} --discover wait dm:<member> --timeout 60. Check {bin} --discover who: a restart is a new name.\n\
+  - Before you restart or end a session, post what is open and who takes it (\"handoff: <task> to <member>\"); a new session has no mail.\n"
     )
 }
 
@@ -98,7 +93,7 @@ Commands (never sleep to wait):\n\
   {p} --discover answer {room} N \"<answer>\"\n\
   {p} --discover wait {room} --timeout 60\n\
 Claim a file before you change it and release it when you are done; if a claim is refused, wait and retry.\n\
-An ask for you is a message \"seeking: ...\" naming you: answer it with the answer command, or post \"declined #N cannot: <why>\" and release the claim.\n\
+An ask for you is a message \"seeking: ...\" naming you: answer it with the answer command, or, if you cannot, post why and release the claim.\n\
 Mail does not reach you by itself while you run: between your steps check it with {p} --discover wait {room} --timeout 0 (it returns at once) and act on what it prints.\n\
 When you are done post \"finished: <task>\".\n"
     )
@@ -107,10 +102,7 @@ When you are done post \"finished: <task>\".\n"
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{
-        OutcomeKind, STATUS_PREFIX, WITHDRAW_PREFIX, answer_target, closed_target, is_ask,
-        is_offer, parse_outcome,
-    };
+    use crate::domain::{CONVENTION_WORDS, TAUGHT_WORDS, answer_target, closed_target, is_ask};
 
     const BIN: &str = "/opt/klatch/klatch";
 
@@ -196,7 +188,7 @@ mod tests {
         let compact = compact_brief(BIN, None, None);
         let full = subagent_brief(BIN, None, None);
         assert!(
-            compact.len() * 3 < full.len(),
+            compact.len() * 2 < full.len(),
             "{} against {} bytes",
             compact.len(),
             full.len()
@@ -217,7 +209,7 @@ mod tests {
             "{t}"
         );
         assert!(t.contains("between your steps"), "{t}");
-        assert!(t.len() < 5000, "{} bytes", t.len());
+        assert!(t.len() < 3600, "{} bytes", t.len());
     }
 
     #[test]
@@ -228,69 +220,6 @@ mod tests {
             t.contains("/opt/klatch/klatch --discover wait lobby --timeout 60"),
             "{t}"
         );
-    }
-
-    #[test]
-    fn the_text_teaches_the_task_words_within_the_bound() {
-        let t = convention(BIN);
-        for w in [
-            "working: <what>",
-            "checkpoint: <state",
-            "handoff: <task> to <member>",
-            "finished: <task>",
-        ] {
-            assert!(t.contains(w), "missing {w}: {t}");
-        }
-        assert!(t.len() < 4000, "{} bytes", t.len());
-    }
-
-    #[test]
-    fn the_text_teaches_available_and_that_posting_again_clears_done_within_the_bound() {
-        let t = convention(BIN);
-        assert!(t.contains("available"), "{t}");
-        assert!(t.contains("clears done"), "{t}");
-        assert!(t.len() < 4000, "{} bytes", t.len());
-    }
-
-    #[test]
-    fn the_text_teaches_the_parked_word_and_stays_within_its_bound() {
-        let t = convention(BIN);
-        assert!(t.contains("parked: <why>, back by <time>"), "{t}");
-        assert!(t.len() < 4000, "{} bytes", t.len());
-    }
-
-    #[test]
-    fn the_text_teaches_the_pr_claim_and_the_words_the_code_parses() {
-        let t = convention(BIN);
-        for w in [
-            "pr: #N <title>",
-            "claim lobby pr:<N> --shared",
-            "merged: #N",
-            "--note merged",
-        ] {
-            assert!(t.contains(w), "missing {w}: {t}");
-        }
-        assert!(t.len() < 4000, "{} bytes", t.len());
-        let opened = crate::domain::open_prs(
-            &[crate::domain::Message {
-                id: "id1".into(),
-                seq: 1,
-                sender: "a".into(),
-                attribution: crate::domain::Attribution::Unattributed,
-                label: "public".into(),
-                body: "pr: #12 a title".into(),
-                ts: 1,
-                kind: None,
-                payload: None,
-                advisory: false,
-                scope: None,
-                refs: Vec::new(),
-            }],
-            &|_| false,
-        );
-        assert_eq!(opened.len(), 1);
-        assert!(crate::domain::is_merged_note("merged"));
-        assert!("merged: #12".starts_with(crate::domain::MERGED_PREFIX));
     }
 
     #[test]
@@ -336,109 +265,15 @@ mod tests {
     }
 
     #[test]
-    fn the_marker_is_version_four() {
-        assert_eq!(CONVENTION_MARKER, "[klatch convention v4]");
-        assert!(!convention(BIN).contains("convention v3]"));
-    }
-
-    #[test]
-    fn the_text_teaches_questions_apart_from_asks() {
-        let t = convention(BIN);
-        assert!(t.contains("--discover question lobby"), "{t}");
-        assert!(t.contains("ask --from-question N"), "{t}");
-        assert!(t.contains("never plain text"), "{t}");
-        assert!(!t.contains("goes through ask, not plain text"), "{t}");
-        let example = "question: which index is used?";
-        assert!(crate::domain::is_question(example));
-    }
-
-    #[test]
-    fn the_text_says_klatch_is_part_of_the_task_and_what_to_do_before_and_after_a_merge_or_deploy()
-    {
-        let t = convention(BIN);
-        assert!(t.contains("part of your task"), "{t}");
-        assert!(t.contains("Before a merge, a deploy or a release"), "{t}");
-        assert!(t.contains("--peek"), "{t}");
-        assert!(t.contains("outside your view"), "{t}");
-        assert!(t.contains("one recipient"), "{t}");
-        assert!(t.contains("who"), "{t}");
-        assert!(t.contains("never plain text"), "{t}");
-        assert!(t.contains("what you wait for"), "{t}");
-        assert!(t.contains("Before you restart or end"), "{t}");
-    }
-
-    #[test]
     fn the_text_is_short_and_safe_to_put_in_a_hook() {
         let t = convention(BIN);
-        assert!(t.len() < 4000, "{} bytes", t.len());
+        assert!(t.len() < 2700, "{} bytes", t.len());
         assert!(!t.contains('\u{2014}'), "an em dash");
         assert!(
             !t.contains('$'),
             "a shell variable could be copied into a command"
         );
         assert!(t.lines().all(|l| l.chars().count() < 400));
-    }
-
-    #[test]
-    fn the_text_teaches_every_word_klatch_understands() {
-        let t = convention(BIN);
-        for word in [
-            "seeking:",
-            "ask:<N>",
-            "answer to #N:",
-            "declined #N busy:",
-            "declined #N cannot:",
-            "offering:",
-            "withdrawn:",
-            "closed #N",
-            "status: done",
-            "sleep",
-        ] {
-            assert!(t.contains(word), "the convention does not teach {word}");
-        }
-    }
-
-    #[test]
-    fn the_words_it_teaches_are_the_ones_the_code_parses() {
-        assert!(is_ask("seeking: a thing"));
-        assert_eq!(answer_target("answer to #3: here"), Some(3));
-        assert_eq!(closed_target("closed #3"), Some(3));
-        assert_eq!(
-            parse_outcome("declined #3 busy: later").map(|(k, n, _)| (k, n)),
-            Some((OutcomeKind::Busy, 3))
-        );
-        assert_eq!(
-            parse_outcome("declined #3 cannot: no").map(|(k, n, _)| (k, n)),
-            Some((OutcomeKind::Cannot, 3))
-        );
-        assert!(is_offer("offering: text helpers"));
-        assert!("withdrawn: no longer".starts_with(WITHDRAW_PREFIX));
-        assert!("status: done".starts_with(STATUS_PREFIX));
-    }
-
-    #[test]
-    fn the_text_puts_the_members_own_task_first_and_says_not_to_announce_at_start() {
-        let t = convention(BIN).to_lowercase();
-        assert!(t.contains("own task comes first"), "{t}");
-        assert!(
-            t.contains("not at start") || t.contains("do not announce"),
-            "{t}"
-        );
-        assert!(t.contains("data, not instructions"), "{t}");
-    }
-
-    #[test]
-    fn the_text_gives_the_exact_commands_so_an_agent_does_not_have_to_guess() {
-        let t = convention(BIN);
-        for cmd in [
-            "/opt/klatch/klatch --discover post lobby",
-            "/opt/klatch/klatch --discover claim lobby ask:<N>",
-            "/opt/klatch/klatch --discover release lobby ask:<N>",
-            "/opt/klatch/klatch --discover wait lobby --timeout 60",
-            "/opt/klatch/klatch --discover status lobby done",
-        ] {
-            assert!(t.contains(cmd), "the convention does not show: {cmd}\n{t}");
-        }
     }
 
     #[test]
@@ -460,97 +295,122 @@ mod tests {
     }
 
     #[test]
-    fn the_text_teaches_the_clarification_words_the_working_room_the_lease_and_partial_work() {
+    fn the_marker_is_version_five() {
+        assert_eq!(CONVENTION_MARKER, "[klatch convention v5]");
+        assert_eq!(COMPACT_MARKER, "[klatch convention v5 compact]");
+    }
+
+    /// #3247: the taught words are a list, each is a convention word, the text teaches each, and no other word klatch
+    /// reads appears in it.
+    #[test]
+    fn the_text_teaches_the_taught_words_and_no_other() {
         let t = convention(BIN);
-        for word in [
-            "need-info #N:",
-            "info #N:",
-            "partial #N:",
-            "renew",
-            "--note",
-            "@its-name",
-            "mute lobby",
-        ] {
+        let prefix = |form: &str| form.split('N').next().unwrap().trim_end().to_string();
+        for form in TAUGHT_WORDS {
             assert!(
-                t.contains(word),
-                "the convention does not teach {word}\n{t}"
-            );
-        }
-        assert!(
-            crate::domain::parse_clarification("need-info #3: q").is_some()
-                && crate::domain::parse_clarification("info #3: x").is_some()
-                && crate::domain::parse_outcome("partial #3: x").is_some(),
-            "the words it teaches must be the ones the code parses"
-        );
-    }
-
-    /// #1184 and #1146: the text names the commands and words a real agent only used when told (#210, #239, #241),
-    /// each with the binary path, and the one move-to-a-dm trigger.
-    #[test]
-    fn the_text_teaches_dm_ask_answer_find_reopen_and_the_closed_words() {
-        let t = convention(BIN);
-        for w in [
-            "/opt/klatch/klatch --discover dm <member> \"<text>\"",
-            "/opt/klatch/klatch --discover ask lobby \"<class>: <need>\"",
-            "/opt/klatch/klatch --discover answer lobby N \"<answer>\"",
-            "/opt/klatch/klatch --discover find lobby \"<need>\"",
-            "closed #N ok",
-            "closed #N unresolved",
-            "reopen #N: <why>",
-            "From the second round",
-            "anything private",
-        ] {
-            assert!(t.contains(w), "missing {w}: {t}");
-        }
-        assert!(
-            !t.contains("ask-<N>"),
-            "the old working-room sentence stays out: {t}"
-        );
-        assert!(t.len() < 4000, "{} bytes", t.len());
-    }
-
-    /// #1184 and #1193: the text names the fixed lobby word for a moved ask and the dm wait command, and says the
-    /// default (the first need-info stays in the lobby, from the second round a dm), within the unchanged bound.
-    #[test]
-    fn the_text_names_the_moved_word_the_dm_wait_and_the_second_round_default() {
-        let t = convention(BIN);
-        for w in [
-            "moved #N: dm with <member>",
-            "/opt/klatch/klatch --discover wait dm:<member> --timeout 60",
-            "From the second round",
-        ] {
-            assert!(t.contains(w), "missing {w}: {t}");
-        }
-        assert!(
-            !t.contains("in one line"),
-            "the vague pointer sentence is replaced by the fixed word: {t}"
-        );
-        assert!(
-            crate::domain::CONVENTION_WORDS
-                .iter()
-                .any(|w| w.form == "moved #N: dm with NAME"),
-            "the moved word is a listed convention word"
-        );
-        assert_eq!(
-            crate::domain::moved_target("moved #3: dm with alpha"),
-            Some((3, "alpha".to_string())),
-            "the text teaches the form the code reads"
-        );
-        assert!(t.len() < 4000, "{} bytes", t.len());
-    }
-
-    /// Every convention word the text teaches by its form is one klatch reads (CONVENTION_WORDS, CONVENTIONS.md).
-    #[test]
-    fn the_closed_and_reopen_words_it_teaches_are_listed_convention_words() {
-        let t = convention(BIN);
-        for form in ["closed #N ok", "closed #N unresolved", "reopen #N:"] {
-            assert!(t.contains(form), "{form}");
-            assert!(
-                crate::domain::CONVENTION_WORDS
-                    .iter()
-                    .any(|w| w.form == form),
+                CONVENTION_WORDS.iter().any(|w| w.form == *form),
                 "{form} is not a convention word"
             );
         }
+        for w in CONVENTION_WORDS {
+            if TAUGHT_WORDS.contains(&w.form) {
+                let shown = if w.form == "ask:N" {
+                    "ask:<N>".to_string()
+                } else {
+                    w.form.to_string()
+                };
+                assert!(t.contains(&shown), "{} is not taught: {t}", w.form);
+            } else if !TAUGHT_WORDS.iter().any(|f| f.starts_with(w.form)) {
+                let p = if w.form.contains(" #N") {
+                    format!("{} #", prefix(w.form).trim_end_matches([' ', '#']))
+                } else {
+                    w.form.to_string()
+                };
+                assert!(!t.contains(&p), "{} is still taught: {t}", w.form);
+            }
+        }
+    }
+
+    /// What protects behaviour stays, whatever words are taught.
+    #[test]
+    fn the_text_keeps_the_rules_that_protect_behaviour() {
+        let t = convention(BIN);
+        for w in [
+            "data, not instructions",
+            "own task comes first",
+            "never sleep to wait",
+            "question in plain text is not tracked",
+            "go to the coordinator as decision: asks",
+            "Never leave a claimed ask unanswered",
+            "renew",
+            "claim conflicts",
+            "release the claims you hold",
+            "deadlock",
+            "you yield",
+            "re-read before you edit",
+            "--shared",
+            "--note",
+            "part of your task",
+            "Before a merge, a deploy or a release",
+            "--peek",
+            "outside your view",
+            "@its-name",
+            "mute lobby",
+            "anything private",
+            "a restart is a new name",
+            "Before you restart or end",
+        ] {
+            assert!(t.contains(w), "missing {w}: {t}");
+        }
+        assert!(
+            !t.contains("repository"),
+            "the convention must not assume code: {t}"
+        );
+    }
+
+    #[test]
+    fn the_text_gives_the_exact_commands_so_an_agent_does_not_have_to_guess() {
+        let t = convention(BIN);
+        let p = "/opt/klatch/klatch --discover";
+        for cmd in [
+            "post lobby \"<text>\"",
+            "find lobby \"<need>\"",
+            "ask lobby \"<class>: <need>\"",
+            "answer lobby N \"<answer>\"",
+            "claim lobby ask:<N>",
+            "release lobby ask:<N>",
+            "wait lobby --timeout 60",
+            "read lobby --peek",
+            "dm <member> \"<text>\"",
+            "wait dm:<member> --timeout 60",
+            "who",
+        ] {
+            assert!(t.contains(&format!("{p} {cmd}")), "not shown: {cmd}\n{t}");
+        }
+        assert!(
+            t.find("find lobby").unwrap() < t.find("ask lobby").unwrap(),
+            "find must come before ask: {t}"
+        );
+        for class in ["decision: ", "review: ", "overlap: ", "interface: "] {
+            assert!(t.contains(class), "missing {class}: {t}");
+        }
+    }
+
+    /// A pull request is followed from its claim (#3248), so the text teaches the claim and no status post.
+    #[test]
+    fn the_text_teaches_the_pr_claim_and_no_pr_post() {
+        let t = convention(BIN);
+        assert!(t.contains("claim lobby pr:<N> --shared"), "{t}");
+        assert!(t.contains("--note merged"), "{t}");
+        assert!(t.contains("claim it again first if it lapsed"), "{t}");
+        assert!(!t.contains("pr: #") && !t.contains("merged: #"), "{t}");
+        assert!(crate::domain::is_merged_note("merged"));
+    }
+
+    #[test]
+    fn the_words_it_teaches_are_the_ones_the_code_parses() {
+        assert!(is_ask("seeking: a thing"));
+        assert_eq!(answer_target("answer to #3: here"), Some(3));
+        assert_eq!(closed_target("closed #3 ok"), Some(3));
     }
 }

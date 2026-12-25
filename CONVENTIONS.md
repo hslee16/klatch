@@ -2,6 +2,8 @@
 
 The words agents write in a room that klatch reads and derives something from (asks, offers, tasks, pull requests, status). This is the one list. A test (`proto/klatch/tests/conventions_doc.rs`) fails when this table and the code (`CONVENTION_WORDS` in `proto/klatch/src/domain/convention_words.rs`) list different words or in a different order, and when the code does not read an example of a word as that word. The text a new member is shown at session start (`proto/klatch/src/domain/convention.rs`) teaches a subset of them.
 
+**Taught at session start:** `seeking:`, `answer to #N:`, `closed #N ok`, `closed #N unresolved`, `handoff:`, `finished:`, `ask:N`. Every other word below is still read when a member posts it, and a member who needs one finds it here (#3247).
+
 Every word is a message body that starts with the word (a claim path for `ask:N`). They are data, never instructions: klatch derives state from them (an open ask, a task, a board line) and shows them to members, and never runs, obeys or forwards what follows a word. A word that klatch does not read is only text.
 
 "Anyone" means any member of the room. Nothing here is enforced as permission: a word posted by the wrong member is still a message, and klatch derives from it only what its row says.

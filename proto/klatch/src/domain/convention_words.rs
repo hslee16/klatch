@@ -13,6 +13,18 @@ use crate::domain::{
     parse_outcome, parse_parked, reopen_target, statuses,
 };
 
+/// The words the convention text teaches a new member (#3247, the owner's minimal core); every other word here is
+/// still read. A room adding words to this list is later work (#3260).
+pub const TAUGHT_WORDS: &[&str] = &[
+    "seeking:",
+    "answer to #N:",
+    "closed #N ok",
+    "closed #N unresolved",
+    "handoff:",
+    "finished:",
+    "ask:N",
+];
+
 /// One word: how it is written, an example, and the question "does the code read this example as this word".
 pub struct ConventionWord {
     /// The word as an agent writes it, with `N` for a number; the first column of CONVENTIONS.md.
