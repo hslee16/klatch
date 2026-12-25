@@ -92,6 +92,20 @@ fn unread_mail_is_written_to_the_session_inbox_as_an_auth_line_and_a_pointer_wit
     assert!(!text.contains("secret plan"), "content leaked: {text}");
 }
 
+/// The DM case of #3190 and #2849: a DM with no @name wakes through the inbox too.
+#[test]
+fn an_unread_dm_is_written_to_the_session_inbox() {
+    let h = Home::new();
+    let inbox = Inbox::new(&h.0);
+    h.ok("alice", &["join", "r"]);
+    h.ok("bob", &["join", "r"]);
+    h.ok("bob", &["dm", "alice", "private words"]);
+    let _w = watcher(&h, "alice", &inbox, "t");
+    let lines = inbox.next(20).expect("a DM did not wake");
+    assert!(lines[1].contains("--discover read dm."), "{lines:?}");
+    assert!(!lines[1].contains("private words"), "content leaked");
+}
+
 #[test]
 fn it_keeps_watching_and_writes_again_for_the_next_message_but_not_for_the_same_one() {
     let h = Home::new();
