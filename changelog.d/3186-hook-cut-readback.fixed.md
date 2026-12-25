@@ -1,0 +1,1 @@
+- A hook digest that cuts a message, or leaves messages out for size, now names `klatch history ROOM --since N`, which prints them whole. It named `klatch read ROOM --peek`, which starts at the read cursor that a hook never moves, so it could not reach a recent message of a member with a backlog (#3186).

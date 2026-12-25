@@ -193,7 +193,13 @@ impl RoomDigest {
     }
 }
 
-/// One message line, clipped to what a session should see of it; the rest is a `read` away.
+/// The command that prints the room from `seq` on, whole and whatever the reader has read. A digest names it for what
+/// it cut: `read --peek` starts at the read cursor, which a hook never moves, so it may never get that far (#3186).
+fn history_from(room: &str, seq: i64) -> String {
+    format!("klatch history {room} --since {}", seq - 1)
+}
+
+/// One message line, clipped to what a session should see of it; the rest is a `history` away.
 fn message_line(room: RoomName, m: &Message, chars: usize) -> String {
     let room = room.0;
     let body = body_flat(&m.body);
@@ -207,16 +213,18 @@ fn message_line(room: RoomName, m: &Message, chars: usize) -> String {
         let kind = flat(kind);
         match &m.payload {
             Some(p) => line.push_str(&format!(
-                " [handoff {kind}, {} bytes of payload; `klatch read {room} --peek` shows it]",
-                p.len()
+                " [handoff {kind}, {} bytes of payload; `{}` shows it]",
+                p.len(),
+                history_from(room, m.seq)
             )),
             None => line.push_str(&format!(" [handoff {kind}]")),
         }
     }
     if total > chars {
         line.push_str(&format!(
-            " ... [{} more characters; run `klatch read {room} --peek` for all of it]",
-            total - chars
+            " ... [{} more characters; run `{}` for all of it]",
+            total - chars,
+            history_from(room, m.seq)
         ));
     }
     line.push('\n');
@@ -240,8 +248,12 @@ fn message_priority(d: &RoomDigest, level: BudgetLevel) -> Vec<usize> {
 
 /// The message lines of a room that fit `left`, oldest first as they are read. Which ones is decided by
 /// `message_priority`; the first that does not fit ends the selection, so what is kept is never a gap in the order of
-/// importance. A line is whole or absent.
-fn select_messages(d: &RoomDigest, left: &mut usize, level: BudgetLevel) -> Vec<String> {
+/// importance. A line is whole or absent. With the lines comes the oldest seq left out, if any was.
+fn select_messages(
+    d: &RoomDigest,
+    left: &mut usize,
+    level: BudgetLevel,
+) -> (Vec<String>, Option<i64>) {
     let mut kept: Vec<usize> = Vec::new();
     for i in message_priority(d, level) {
         let line = message_line(RoomName(&d.room), &d.messages[i], level.message_chars());
@@ -253,9 +265,15 @@ fn select_messages(d: &RoomDigest, left: &mut usize, level: BudgetLevel) -> Vec<
         kept.push(i);
     }
     kept.sort_unstable();
-    kept.into_iter()
+    let first_left_out = (0..d.messages.len())
+        .filter(|i| kept.binary_search(i).is_err())
+        .map(|i| d.messages[i].seq)
+        .min();
+    let lines = kept
+        .into_iter()
         .map(|i| message_line(RoomName(&d.room), &d.messages[i], level.message_chars()))
-        .collect()
+        .collect();
+    (lines, first_left_out)
 }
 
 mod sections;
@@ -333,6 +351,7 @@ struct RoomPlan<'a> {
     room: &'a str,
     messages: Vec<String>,
     messages_left_out: usize,
+    first_left_out: Option<i64>,
     others: Vec<String>,
     others_left_out: usize,
 }
@@ -381,12 +400,13 @@ fn plan_rooms(
             room: &d.room,
             messages: Vec::new(),
             messages_left_out: 0,
+            first_left_out: None,
             others_left_out: units.len() - kept,
             others: units.into_iter().take(kept).collect(),
         });
     }
     for (plan, d) in plans.iter_mut().zip(&active) {
-        plan.messages = select_messages(d, &mut left, level);
+        (plan.messages, plan.first_left_out) = select_messages(d, &mut left, level);
         plan.messages_left_out = d.messages.len() - plan.messages.len();
     }
     (plans, collapsed)
@@ -493,15 +513,16 @@ fn render_within_at(digests: &[RoomDigest], now: i64, budget: usize, level: Budg
     for p in plans {
         out.push_str(&RoomName(p.room).header_at(level.compact_header()));
         out.extend(p.messages.iter().map(String::as_str));
-        if p.messages_left_out > 0 {
+        if let Some(first) = p.first_left_out {
             let why = if level.count_only() {
                 " (this session's digest budget is spent)"
             } else {
                 ""
             };
             out.push_str(&format!(
-                "  [{} more messages not shown{why}; run `klatch read {} --peek`]\n",
-                p.messages_left_out, p.room
+                "  [{} more messages not shown{why}; run `{}`]\n",
+                p.messages_left_out,
+                history_from(p.room, first)
             ));
         }
         out.extend(p.others.iter().map(String::as_str));

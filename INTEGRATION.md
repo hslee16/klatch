@@ -133,7 +133,8 @@ envelope, no notice, no trailer. Klatch counts what each hook prints (bytes only
 prints at most 4000 bytes (`PROMPT_BUDGET_BYTES`), and a session, counted from its latest `SessionStart`, may have 48000
 bytes injected (`SESSION_BUDGET_BYTES`, about 12 000 tokens). As the bytes used pass half, three quarters and all of the
 session budget, digests get shorter (300 then 160 characters a line and a compact room header), then fewer (8 then 3
-messages a room), then only a count and the exact `klatch read ROOM --peek` command to read more. An addressed message
+messages a room), then only a count and the exact `klatch history ROOM --since N` command to read more (the same command
+is named on a clipped line: it prints the message whole, whatever the read cursor, #3186). An addressed message
 (a mention, `@all`, any message in a direct message room) and the member's own asks and claim changes are never dropped
 for the budget. Notes on rooms the guard refuses are printed at the session start and at a prompt, not at every tool call.
 A standing note is printed once per change (#1417): the derived stop-waiting and ask-cycle notes of a room, and the

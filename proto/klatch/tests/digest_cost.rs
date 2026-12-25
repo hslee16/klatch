@@ -120,7 +120,7 @@ fn a_session_near_its_budget_gets_shorter_digests_then_only_a_count_and_never_lo
         if out.contains("digest budget is spent") {
             spent = true;
             assert!(!out.contains("(unverified): www"), "count only: {out}");
-            assert!(out.contains("klatch read lobby --peek"), "{out}");
+            assert!(out.contains("klatch history lobby --since "), "{out}");
             break;
         }
         if out.contains(full_header) {

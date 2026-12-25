@@ -74,12 +74,12 @@ fn a_digest_clips_a_long_message_and_counts_the_messages_it_does_not_show() {
     hides!(out, &"x".repeat(1001));
     shows!(
         out,
-        "4000 more characters; run `klatch read lobby --peek` for all of it",
+        "4000 more characters; run `klatch history lobby --since 29` for all of it",
     );
     shows_newest_down_to!(out, 30, 11);
     shows!(
         out,
-        "10 more messages not shown; run `klatch read lobby --peek`",
+        "10 more messages not shown; run `klatch history lobby --since 0`",
     );
 }
 
@@ -396,7 +396,7 @@ fn a_handoff_shows_its_kind_and_size_in_the_hook_but_never_its_payload() {
         out.contains("[handoff work-order, 33 bytes of payload"),
         "{out}"
     );
-    assert!(out.contains("klatch read r --peek"), "{out}");
+    assert!(out.contains("klatch history r --since "), "{out}");
     assert!(
         !out.contains("secret-looking") && !out.contains("payload text"),
         "{out}"
