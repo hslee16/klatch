@@ -23,7 +23,7 @@ fn text(tc: &TestCase) -> String {
     let picks = tc.draw(gs::vecs(gs::integers::<usize>().max_value(CHARS.len() - 1)).max_size(60));
     let s: String = picks.iter().map(|&i| CHARS[i]).collect();
     // long enough, sometimes, to reach the cut of `shown`
-    s.repeat(1 + pick(tc, 4))
+    s.repeat(1 + pick(tc, 4)) + &"/".repeat(pick(tc, 4))
 }
 
 fn breaks_a_line(s: &str) -> bool {
@@ -113,14 +113,20 @@ fn a_url_password_that_is_only_a_reference_is_not_a_credential_and_one_with_text
     assert!(credential_kind(&both).is_some(), "{both}");
 }
 
-const SENDERS: [&str; 3] = ["ivy", "cred", "bob"];
-const WORDS: [&str; 7] = [
+// the integrator, and the words that move the queue, come up more than once: an order shows only after several of them
+const SENDERS: [&str; 4] = ["ivy", "ivy", "cred", "bob"];
+const WORDS: [&str; 12] = [
     "ready:",
+    "ready:",
+    "ready:",
+    "dropped:",
+    "dropped:",
     "integrating:",
     "checking:",
     "merged:",
-    "dropped:",
     "reverted:",
+    "pr:",
+    "pr:",
     "pr:",
 ];
 
@@ -128,14 +134,17 @@ const WORDS: [&str; 7] = [
 fn log(tc: &TestCase) -> Vec<(&'static str, u64, &'static str)> {
     let picks = tc.draw(
         gs::vecs(gs::integers::<usize>().max_value(WORDS.len() * 8 * SENDERS.len() - 1))
+            .min_size(8)
             .max_size(40),
     );
+    // few PRs in some logs, so that one is dropped and readied again behind others; more than the board keeps in others
+    let prs = tc.draw(gs::integers::<u64>().min_value(2).max_value(8));
     picks
         .iter()
         .map(|&i| {
             (
                 WORDS[i % WORDS.len()],
-                (i / WORDS.len() % 8) as u64,
+                (i / WORDS.len() % 8) as u64 % prs,
                 SENDERS[i / (WORDS.len() * 8)],
             )
         })
