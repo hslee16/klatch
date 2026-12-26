@@ -258,6 +258,40 @@ fn a_refused_post_is_a_tool_error_that_names_the_rule_and_never_repeats_the_text
 }
 
 #[test]
+fn a_post_over_mcp_says_what_was_seen_of_each_name_and_who_is_not_in_the_room() {
+    let h = Home::new();
+    let mut a = started(&h, "alice");
+    h.ok("bob", &["join", "lobby"]);
+    let r = a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "@bob and @nobody please reply"}),
+    );
+    let notes = r["result"]["structuredContent"]["addressed"].to_string();
+    assert!(notes.contains("@bob was seen "), "{r}");
+    assert!(notes.contains("no member named @nobody"), "{r}");
+    let r = a.call("klatch_post", json!({"room": "lobby", "body": "no names"}));
+    assert!(
+        r["result"]["structuredContent"]["addressed"].is_null(),
+        "{r}"
+    );
+}
+
+#[test]
+fn a_post_over_mcp_says_a_done_member_is_not_listening() {
+    let h = Home::new();
+    let mut a = started(&h, "alice");
+    h.ok("bob", &["join", "lobby"]);
+    h.ok("bob", &["status", "lobby", "done", "leaving"]);
+    let r = a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "@bob please reply"}),
+    );
+    let notes = r["result"]["structuredContent"]["addressed"].to_string();
+    assert!(notes.contains("bob said done"), "{r}");
+    assert!(!notes.contains("was seen"), "{r}");
+}
+
+#[test]
 fn wait_is_not_woken_by_a_status_line_and_read_still_shows_it() {
     let h = Home::new();
     let (mut a, mut b) = (started(&h, "alice"), started(&h, "bob"));
