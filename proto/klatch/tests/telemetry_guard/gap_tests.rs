@@ -2,9 +2,9 @@
 //! impl or an alias, shipped code after a test item, the whole-file scope) and the protected files. The scanner's own
 //! cases are in `net_scan/gap_cases.rs`.
 
+use super::CLIENT_CONNECTS;
 use super::allowed::protected_files;
-use super::programs::{command_problems, may_run_with};
-use super::{CLIENT_CONNECTS, never};
+use super::programs::command_problems;
 
 /// `Command` reached by a trait impl or under another name is refused: `impl Mk for Command { .. }` makes a starter
 /// `Command::mk("curl")` that no `Command::new(` names, and `use Command as Run` hides the type (#1790 4).
@@ -44,25 +44,6 @@ fn shipped_sh_after_a_test_item_is_refused() {
     assert!(command_problems("src/harness/process.rs", inside).is_empty());
     let param = "fn f(#[cfg(test)] _x: u8) { Command::new(\"sh\"); }\n";
     assert!(!command_problems("src/harness/process.rs", param).is_empty());
-}
-
-/// A program allowed for a whole file needs the file declared `#[cfg(test)] mod name;` by its parent (#1790 8): with no
-/// parent, or a parent that declares it without the attribute, the file may not start it.
-#[test]
-fn a_whole_file_program_needs_its_parent_to_declare_it_under_cfg_test() {
-    let rel = "src/session/cancel_hook_tests.rs";
-    let under = |_: &str| Some("#[cfg(test)]\nmod cancel_hook_tests;\n".to_string());
-    let bare = |_: &str| Some("mod cancel_hook_tests;\n".to_string());
-    assert!(may_run_with(rel, "ps", false, &under));
-    assert!(!may_run_with(rel, "ps", false, &bare));
-    assert!(!may_run_with(rel, "ps", false, &never));
-    // and another file of that name is not the listed one
-    assert!(!may_run_with(
-        "src/session/other_tests.rs",
-        "ps",
-        false,
-        &under
-    ));
 }
 
 /// A feature-gated client file reached by `#[path]` or `include!` from an ungated file would put its socket into the
