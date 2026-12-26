@@ -10,7 +10,8 @@
 //   KLATCH_ROOM  the room (default `lobby`).
 //   KLATCH_TASK  one line naming the task; posted once as `working: <task>` at a fresh start (not on resume).
 //   KLATCH_ENFORCE  `1` turns on claim enforcement (#3194): an `edit` or `write` of a path another member holds is blocked. Any
-//                other value, or none, registers no `tool_call` handler at all (in omp a handler costs speculative launch).
+//                other value turns it off, which registers no `tool_call` handler at all (in omp a handler costs speculative
+//                launch). Unset, it is what `klatch init --harness` chose (ENFORCE_BY_DEFAULT below).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 
 const MARKER = "[klatch convention";
@@ -20,6 +21,8 @@ const ENFORCE_TIMEOUT_MS = 3000;
 // The tools that change a file, and the name the Claude Code hook knows each by (what `klatch hook --event PreToolUse` reads).
 const EDIT_TOOLS: Record<string, string> = { edit: "Edit", write: "Write" };
 const MAX_REASON_BYTES = 600;
+// `klatch init --harness pi|omp --enforce` writes `true` here; this one line is all it changes.
+const ENFORCE_BY_DEFAULT = false;
 const MAX_CONVENTION_BYTES = 8192;
 // The same byte budgets as the Claude Code hook (#3078): the digest of one call, and of one whole session.
 const MAIL_CALL_BYTES = 4000;
@@ -174,11 +177,11 @@ export default function klatch(pi: any): void {
     } catch {}
   });
 
-  // Opt-in claim enforcement (#3194). Registered only when KLATCH_ENFORCE=1, so a member that did not ask for it keeps omp's
+  // Opt-in claim enforcement (#3194). Registered only when it is on, so a member that did not ask for it keeps omp's
   // speculative launch and pays nothing. Before an `edit` or `write` it asks klatch the same question the Claude Code pre-edit
   // hook asks; klatch exits 2 with the reason (it names the holder) when another member holds the path. Every other outcome
   // (klatch down, slow, failing, no path) lets the edit through: this guard never stops the harness.
-  if (process.env.KLATCH_ENFORCE === "1") {
+  if ((process.env.KLATCH_ENFORCE ?? (ENFORCE_BY_DEFAULT ? "1" : "0")) === "1") {
     pi.on("tool_call", async (event: any, ctx: any) => {
       try {
         const tool = event && EDIT_TOOLS[event.toolName];

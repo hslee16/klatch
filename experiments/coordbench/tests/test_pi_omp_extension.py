@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from helpers import BENCH
 import test_fake_model_server_harness as H
@@ -196,6 +197,19 @@ class Enforce(UnitBase):
             out, calls, _ = self.drive(self.edit(), KLATCH_NAME="w1", FAKE_BLOCK_PATH="src/b.rs", **env)
             self.assertNotIn("tool_call", out["registered"], env)
             self.assertNotIn("tool", out)
+
+    def test_the_default_klatch_init_writes_turns_it_on_and_the_variable_still_wins(self):
+        with open(EXT) as f:
+            source = f.read()
+        self.assertIn("const ENFORCE_BY_DEFAULT = false;", source)
+        chosen = os.path.join(self.tmp.name, "klatch.ts")
+        with open(chosen, "w") as f:
+            f.write(source.replace("const ENFORCE_BY_DEFAULT = false;", "const ENFORCE_BY_DEFAULT = true;", 1))
+        with mock.patch.dict(globals(), EXT=chosen):
+            out, _, _ = self.drive(self.edit(), KLATCH_NAME="w1", FAKE_BLOCK_PATH="src/b.rs")
+            self.assertIs(out["tool"]["block"], True)
+            out, _, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="0", FAKE_BLOCK_PATH="src/b.rs")
+            self.assertNotIn("tool_call", out["registered"])
 
     def test_an_edit_of_a_path_another_member_holds_is_blocked_with_the_holders_name(self):
         out, calls, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs")

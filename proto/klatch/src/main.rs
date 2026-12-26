@@ -226,7 +226,13 @@ enum Cmd {
         /// Do not install the SessionEnd hook that marks a finished session done (the default is to install it)
         #[arg(long)]
         no_session_end: bool,
-        /// Install the PreToolUse hook that blocks an edit of a path another member claimed (off by default)
+        /// Install the PreToolUse hook that blocks an edit of a path another member claimed (off by default).
+        ///
+        /// With --harness pi|omp: claim enforcement in the extension. With it on, an edit or write of a file or scope
+        /// another member holds a claim on is blocked; with it off the edit goes through, with no warning. A handler
+        /// runs before each edit; in omp it disables speculative subagent launch and omp fails it closed after 30 s;
+        /// klatch stops its own check after 3 s and lets the edit through. Off by default; change it with --enforce or
+        /// --no-enforce, or for one run with KLATCH_ENFORCE=1 or 0.
         #[arg(long, conflicts_with = "no_enforce")]
         enforce: bool,
         /// Remove klatch's PreToolUse hook

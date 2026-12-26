@@ -190,7 +190,7 @@ fn uninstall_removes_klatchs_file_and_nothing_else() {
 #[test]
 fn a_question_is_asked_when_nothing_was_said_and_a_no_writes_nothing() {
     let e = Ext::new();
-    let o = e.init("omp", &[], "user\nn\n");
+    let o = e.init("omp", &[], "user\n\nn\n");
     assert!(o.status.success(), "{}", out(&o));
     assert!(
         out(&o).contains("user scope or an explicit path"),
@@ -198,7 +198,7 @@ fn a_question_is_asked_when_nothing_was_said_and_a_no_writes_nothing() {
         out(&o)
     );
     assert!(!e.user_file("omp").exists());
-    let o = e.init("omp", &[], "user\ny\n");
+    let o = e.init("omp", &[], "user\n\ny\n");
     assert!(o.status.success(), "{}", out(&o));
     assert!(e.user_file("omp").exists());
 }
@@ -210,4 +210,88 @@ fn options_for_claude_codes_settings_are_refused() {
     assert!(!o.status.success());
     assert!(out(&o).contains("--wake"), "{}", out(&o));
     assert!(!e.user_file("omp").exists());
+}
+
+const OFF: &str = "const ENFORCE_BY_DEFAULT = false;";
+const ON: &str = "const ENFORCE_BY_DEFAULT = true;";
+
+fn installed(e: &Ext, harness: &str) -> String {
+    std::fs::read_to_string(e.user_file(harness)).unwrap()
+}
+
+/// The points the owner asked the prompt and the help to make (#3081, 2026-12-18).
+fn explains_enforcement(text: &str) {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for point in [
+        "another member holds a claim on is blocked",
+        "goes through",
+        "before each edit",
+        "speculative subagent launch",
+        "after 30 s",
+        "3 s",
+        "off by default",
+        "--enforce",
+        "--no-enforce",
+        "KLATCH_ENFORCE",
+    ] {
+        assert!(text.contains(point), "missing \"{point}\": {text}");
+    }
+}
+
+#[test]
+fn the_prompt_explains_enforcement_before_asking_and_a_yes_turns_it_on() {
+    let e = Ext::new();
+    let o = e.init("omp", &[], "user\ny\ny\n");
+    assert!(o.status.success(), "{}", out(&o));
+    let text = out(&o);
+    let (before, _) = text
+        .split_once("Turn claim enforcement on? [y/N]")
+        .expect("asked, defaulting to no");
+    explains_enforcement(before);
+    let file = installed(&e, "omp");
+    assert_eq!(file, EXTENSION.replacen(OFF, ON, 1));
+    assert!(file.contains(ON), "{file}");
+}
+
+#[test]
+fn the_flags_set_enforcement_and_a_rerun_without_one_keeps_it() {
+    let e = Ext::new();
+    let user = ["--scope", "user", "--yes"];
+    assert!(e.init("pi", &user, "").status.success());
+    assert_eq!(installed(&e, "pi"), EXTENSION, "off by default");
+
+    let o = e.init("pi", &["--scope", "user", "--yes", "--enforce"], "");
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(installed(&e, "pi").contains(ON));
+
+    let o = e.init("pi", &user, "");
+    assert!(out(&o).contains("already installed"), "{}", out(&o));
+    assert!(installed(&e, "pi").contains(ON), "kept");
+
+    // an older copy that had it on is replaced with it still on
+    let older = format!("// klatch extension for Pi and omp: old\n{ON}\n");
+    std::fs::write(e.user_file("pi"), older).unwrap();
+    assert!(e.init("pi", &user, "").status.success());
+    assert_eq!(installed(&e, "pi"), EXTENSION.replacen(OFF, ON, 1));
+
+    let o = e.init("pi", &["--scope", "user", "--yes", "--no-enforce"], "");
+    assert!(o.status.success(), "{}", out(&o));
+    assert_eq!(installed(&e, "pi"), EXTENSION);
+
+    // as for the Claude Code hook, --uninstall takes no --enforce
+    let gone = ["--scope", "user", "--uninstall", "--yes"];
+    let o = e.init("pi", &gone, "");
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(!e.user_file("pi").exists());
+}
+
+#[test]
+fn the_help_of_init_explains_enforcement_too() {
+    let o = Command::new(env!("CARGO_BIN_EXE_klatch"))
+        .env_remove("KLATCH_IDENTITY_FILE")
+        .env_clear()
+        .args(["init", "--help"])
+        .output()
+        .unwrap();
+    explains_enforcement(&out(&o));
 }
