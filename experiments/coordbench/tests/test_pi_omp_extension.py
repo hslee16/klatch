@@ -11,35 +11,18 @@ import stat
 import subprocess
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
 from helpers import BENCH
+import harness_behaviours as K
 import test_fake_model_server_harness as H
+from harness_behaviours import CONVENTION, lines, write_fake_klatch
 from test_run_fake import NEEDS_BIN, KLATCH_BIN
 
 ROOT = os.path.dirname(os.path.dirname(BENCH))
 EXT = os.path.join(ROOT, "proto", "klatch", "assets", "pi-omp", "klatch.ts")
-CONVENTION = "[klatch convention v2] You share the room with others. UNIQUE-CONVENTION-MARK"
-
-FAKE_KLATCH = """#!/bin/sh
-echo "$*" >> "$FAKE_KLATCH_LOG"
-case "$1" in
-  convention) echo "%s" ;;
-  claims) printf 'src/a.rs\tw1\t600s left\t\nsrc/b.rs\tw2\t600s left\t\n' ;;
-  hook) in=$(cat)
-        echo "$in" >> "$FAKE_KLATCH_LOG.stdin"
-        case "$in" in *PreToolUse*)
-          [ -n "$FAKE_HOOK_SLOW" ] && sleep 10
-          [ -n "$FAKE_HOOK_FAIL" ] && exit 1
-          case "$in" in *"$FAKE_BLOCK_PATH"*) [ -n "$FAKE_BLOCK_PATH" ] && { echo "klatch: $FAKE_BLOCK_PATH is claimed by w2 (editing the parser); ask w2 or pick another file" >&2; exit 2; } ;; esac
-          exit 0 ;;
-        esac
-        if [ -n "$FAKE_MAIL" ] && [ -f "$FAKE_MAIL" ]; then cat "$FAKE_MAIL"; rm -f "$FAKE_MAIL"; fi ;;
-esac
-exit 0
-""" % CONVENTION
-
 NODE_DRIVER = r"""
 const mod = await import("file://" + process.argv[1]);
 const handlers = {};
@@ -79,21 +62,6 @@ if (scenario.throwing && handlers.before_agent_start) {
 }
 console.log(JSON.stringify(out));
 """
-
-
-def lines(path):
-    if not os.path.exists(path):
-        return []
-    with open(path) as f:
-        return f.read().splitlines()
-
-
-def write_fake_klatch(directory):
-    path = os.path.join(directory, "fake-klatch")
-    with open(path, "w") as f:
-        f.write(FAKE_KLATCH)
-    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
-    return path
 
 
 class UnitBase(unittest.TestCase):
@@ -460,126 +428,30 @@ class RealKlatch(UnitBase):
         self.assertIn("done", klatch("who", "team", name="w2").stdout)
 
 
-class Live(H.HarnessCase):
-    """A real harness with the extension loaded: the first model request carries the convention exactly once."""
-
-    def extra_env(self):
-        return {"KLATCH_NAME": "w1", "KLATCH_BIN": self.bin, "FAKE_KLATCH_LOG": self.calls, "KLATCH_ROOM": "team"}
+class Live(K.Cases):
+    """A real harness with the extension loaded, held to every behaviour of the kit (#3100)."""
+    binary = None
 
     def setUp(self):
-        super().setUp()
-        self.bin = write_fake_klatch(self.tmp.name)
-        self.calls = os.path.join(self.tmp.name, "calls.log")
+        if not shutil.which(self.binary):
+            self.skipTest("%s is not installed" % self.binary)
 
-    def run_with_extension(self, klatch_bin=None):
-        env = {"PATH": os.environ["PATH"], "HOME": self.home, "TERM": "dumb"}
-        env.update(self.extra_env())
-        if klatch_bin:
-            env["KLATCH_BIN"] = klatch_bin
-        return subprocess.run([self.binary, "-p", "--no-session", "-e", EXT, "--model", "fake/fake-model", "write the file"],
-                              cwd=self.work, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              timeout=self.LIMIT)
+    def launch(self, base, home, work):
+        self.write_model_file(types.SimpleNamespace(home=home), base)
+        return [self.binary, "-p", "--no-session", "-e", EXT, "--model", "fake/fake-model", "write the file"]
 
-    def system_texts(self):
-        return [e["system"] if isinstance(e["system"], str) else json.dumps(e["system"]) for e in self.logged() if not e["aux"]]
-
-    def check_convention_once(self):
-        r = self.run_with_extension()
-        self.check_session(r)
-        first = self.system_texts()[0]
-        self.assertEqual(first.count("UNIQUE-CONVENTION-MARK"), 1, first[:600])
-        self.assertTrue(any(c.startswith("join ") for c in lines(self.calls)))
-
-    def check_claims_are_released_when_the_session_ends(self):
-        self.check_session(self.run_with_extension())
-        self.assertTrue(wait_for(lambda: "hook --no-join --checkpoint --event SessionEnd" in lines(self.calls)), lines(self.calls))
-
-    def check_runs_with_klatch_down(self):
-        r = self.run_with_extension(klatch_bin=os.path.join(self.tmp.name, "nowhere"))
-        self.check_session(r)
-        self.assertNotIn("UNIQUE-CONVENTION-MARK", self.system_texts()[0])
+    def run_session(self, scenario):
+        return K.scripted(self.launch)(scenario)
 
 
-MAIL_SCRIPT = {"model": "fake-model", "aux": {"text": "ok"}, "default": [
-    {"tool_calls": [{"name": "bash", "arguments": {"command": "echo hello-from-fake-model > out.txt; echo PING-FROM-W2 > %(flag)s"}}]},
-    {"text": "done"}]}
-
-
-class LiveMail(Live):
-    """Mail that arrives while the agent works reaches its second model request and not its first."""
-
-    def setUp(self):
-        self.flagdir = tempfile.TemporaryDirectory()
-        self.flag = os.path.join(self.flagdir.name, "arrived")
-        saved = H.SCRIPT
-        H.SCRIPT = json.loads(json.dumps(MAIL_SCRIPT).replace("%(flag)s", self.flag))
-        try:
-            super().setUp()
-        finally:
-            H.SCRIPT = saved
-
-    def tearDown(self):
-        super().tearDown()
-        self.flagdir.cleanup()
-
-    def extra_env(self):
-        # the fake klatch prints the mail once the model's bash call has created the flag file
-        env = super().extra_env()
-        env["FAKE_MAIL"] = self.flag
-        return env
-
-    def check_mail_in_second_request_only(self):
-        r = self.run_with_extension()
-        self.assertEqual(r.returncode, 0, r.stderr[-800:])
-        entries = [e for e in self.logged() if not e["aux"]]
-        self.assertEqual([e["turn"] for e in entries], [0, 1])
-        first, second = json.dumps(entries[0]["messages"]), json.dumps(entries[1]["messages"])
-        self.assertNotIn("PING-FROM-W2", first)
-        self.assertIn("PING-FROM-W2", second)
-
-
-class LivePi(Live):
+class LivePi(Live, unittest.TestCase):
     binary = "pi"
-    write_model_file = H.TestPi.write_model_file
-
-    def test_the_first_request_carries_the_convention_once(self):
-        self.check_convention_once()
-
-    def test_the_harness_still_runs_with_klatch_down(self):
-        self.check_runs_with_klatch_down()
-
-    def test_claims_are_released_when_the_session_ends(self):
-        self.check_claims_are_released_when_the_session_ends()
+    write_model_file = staticmethod(H.TestPi.write_model_file)
 
 
-class LiveOmp(Live):
+class LiveOmp(Live, unittest.TestCase):
     binary = "omp"
-    write_model_file = H.TestOmp.write_model_file
-
-    def test_the_first_request_carries_the_convention_once(self):
-        self.check_convention_once()
-
-    def test_the_harness_still_runs_with_klatch_down(self):
-        self.check_runs_with_klatch_down()
-
-    def test_claims_are_released_when_the_session_ends(self):
-        self.check_claims_are_released_when_the_session_ends()
-
-
-class LiveMailPi(LiveMail):
-    binary = "pi"
-    write_model_file = H.TestPi.write_model_file
-
-    def test_mail_reaches_the_second_request_only(self):
-        self.check_mail_in_second_request_only()
-
-
-class LiveMailOmp(LiveMail):
-    binary = "omp"
-    write_model_file = H.TestOmp.write_model_file
-
-    def test_mail_reaches_the_second_request_only(self):
-        self.check_mail_in_second_request_only()
+    write_model_file = staticmethod(H.TestOmp.write_model_file)
 
 
 if __name__ == "__main__":
