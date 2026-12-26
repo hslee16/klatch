@@ -1,0 +1,1 @@
+- The Pi and omp extension now adds the team convention block at session start when its room has a shared goal, as a Claude Code session does. `klatch convention --team` prints that block alone.

@@ -382,6 +382,10 @@ enum Cmd {
         /// small model that pays the text on every start, #3050): five commands and four rules, no ask classes
         #[arg(long)]
         compact: bool,
+        /// Only the team block for a room that has a shared goal, as a session start adds it (a harness extension asks
+        /// for it after it saw a goal on the board)
+        #[arg(long, conflicts_with = "compact")]
+        team: bool,
     },
     /// The hook that `klatch init --ensure-receivers` installs: runs the configured command for local receivers and prints one status line
     #[command(hide = true)]
@@ -797,7 +801,8 @@ fn run_cli(cli: Cli) -> Result<()> {
             name,
             room,
             compact,
-        } => run_convention(name.as_deref(), room.as_deref(), compact),
+            team,
+        } => run_convention(name.as_deref(), room.as_deref(), compact, team),
         Cmd::Admin { cmd } => admin::run(cmd),
         Cmd::Worker { cmd } => worker::run(cmd),
         Cmd::Anchor { cmd } => anchor::run(cmd),
@@ -822,7 +827,7 @@ fn wake_is_on() -> bool {
 }
 
 /// `klatch convention`: the brief for a child agent, with this binary's own path.
-fn run_convention(name: Option<&str>, room: Option<&str>, compact: bool) -> Result<()> {
+fn run_convention(name: Option<&str>, room: Option<&str>, compact: bool, team: bool) -> Result<()> {
     if let Some(n) = name.filter(|n| !klatch::domain::valid_name(n)) {
         bail!(
             "the name '{}' is not a member name (1 to 40 letters, digits, - _ .)",
@@ -836,7 +841,9 @@ fn run_convention(name: Option<&str>, room: Option<&str>, compact: bool) -> Resu
         );
     }
     let bin = klatch::domain::model_bin_here()?;
-    let text = if compact {
+    let text = if team {
+        klatch::domain::team_convention(&bin, room.unwrap_or(commands::DEFAULT_ROOM))
+    } else if compact {
         klatch::domain::compact_brief(&bin, name, room)
     } else {
         klatch::domain::subagent_brief(&bin, name, room)
@@ -1334,7 +1341,7 @@ mod echo_tests {
         for (name, room) in [(Some(h), None), (None, Some(h))] {
             let e = format!(
                 "{:#}",
-                super::run_convention(name, room, false).unwrap_err()
+                super::run_convention(name, room, false, false).unwrap_err()
             );
             assert!(e.contains("\\u{1b}"), "{e}");
             assert!(

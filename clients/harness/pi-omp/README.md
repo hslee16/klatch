@@ -12,6 +12,7 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a
   session posts nothing again.
 - **Convention.** It reads `klatch convention --name NAME --room ROOM` once and adds it to the system prompt: as a named
   section on Pi, as one more part of the prompt list on omp. It never replaces the harness's own prompt and adds itself once.
+  When the room's board lists a goal at that start, the team block (`klatch convention --team`) is added with it.
 
 - **Mail digest (#3078).** Before each prompt, and after each turn that ran tools, it asks `klatch hook` for the unread
   messages (the same priority order, data label and budgets as the Claude Code hook; the extension also caps one digest at 4000
