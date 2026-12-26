@@ -50,6 +50,7 @@ impl<S: Store> Gateway<S> {
             offers: self.board_offers(&messages, now, &roster),
             ended: roster.done.clone(),
             all: false,
+            facts_first: self.room_facts_first(room)?,
             members: roster.members,
             stale_members: roster.stale,
         })

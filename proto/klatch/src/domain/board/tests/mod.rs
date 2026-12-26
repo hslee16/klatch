@@ -82,6 +82,7 @@ fn sample() -> Board {
         goal_times: Vec::new(),
         ended: Vec::new(),
         all: false,
+        facts_first: false,
         waiting_on_user: Vec::new(),
         asks: vec![
             ask(1, ("api-1", "seeking: slugify"), 90),
