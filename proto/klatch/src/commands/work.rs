@@ -192,6 +192,7 @@ pub(super) fn claim(ctx: &Ctx, a: &ClaimArgs) -> Result<()> {
     if let Some(n) = earlier.filter(|n| n.owner != ctx.me) {
         println!("{}", last_release_line(&n, ctx.now));
     }
+    super::never_read::mail_note(ctx.t, room);
     Ok(())
 }
 
@@ -296,6 +297,7 @@ fn release_all(ctx: &Ctx, room: &str, note: Option<&str>) -> Result<()> {
         }
     }
     println!("released {} claim(s) in {room}", mine.len());
+    super::never_read::mail_note(ctx.t, room);
     Ok(())
 }
 
