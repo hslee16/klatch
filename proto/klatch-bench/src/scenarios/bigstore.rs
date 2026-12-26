@@ -381,10 +381,8 @@ fn history_paging(w: &World) -> Res {
         &["history", "r", "--since", &(total - 20).to_string()],
         &format!("[{total} "),
     )?;
-    let newest = page_ms(
-        &["history", "r", "--last", "200"],
-        &format!("[{} ", total - 199),
-    )?;
+    // the output budget keeps the newest of the window and leaves the oldest out (#3186), so look for the newest
+    let newest = page_ms(&["history", "r", "--last", "200"], &format!("[{total} "))?;
     // the cost must not grow with the position: the tail page may not take many times the head page
     let worst = middle.max(tail).max(newest);
     check(
