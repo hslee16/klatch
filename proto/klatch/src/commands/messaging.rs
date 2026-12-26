@@ -232,6 +232,7 @@ pub(super) fn dm(ctx: &Ctx, member: &str, body: &[String], label: Option<&str>) 
     super::never_read::other_dm_mail_note(t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(member));
     super::gone::dm_note(ctx, member, &room, posted.seq);
+    super::gone::state_note(t, member, ctx.now);
     Ok(())
 }
 

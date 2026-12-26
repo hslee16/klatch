@@ -1,0 +1,1 @@
+- `klatch dm` now says whether its recipient was seen just now, is idle or is gone, and the MCP `klatch_post` result has an `addressed` list saying the same of each `@name`, including a name that no member of the room has (#3252, #3286).

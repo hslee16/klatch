@@ -11,6 +11,7 @@ mod input;
 pub mod mcp;
 mod methods;
 pub mod policy;
+mod post_notes;
 mod role_methods;
 
 use crate::domain::Principal;

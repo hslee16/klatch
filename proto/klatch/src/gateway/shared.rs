@@ -14,7 +14,7 @@
 //! counter does not move for the owner's own commits), so an in-process wait wakes on a post at once.
 //! The `klatch` binary keeps building its own `Direct` over its own gateway and does not use this module.
 
-use crate::domain::{Error, Principal, Result};
+use crate::domain::{Error, MemberInfo, Principal, Result};
 use crate::gateway::{Batch, Direct, Gateway, HistoryRange, Subscription, Transport};
 use crate::protocol::ServerFrame;
 use crate::session::{Backend, Call};
@@ -397,6 +397,14 @@ impl Backend for SharedBackend {
         self.gateway
             .call_backend_as((Some(&keyed), &None), move |b, _| {
                 b.first_post_unread(&who, &room)
+            })?
+    }
+    fn members_seen(&self, who: &Principal, room: &str) -> Result<Option<Vec<MemberInfo>>> {
+        let (who, room) = (who.clone(), room.to_owned());
+        let keyed = who.clone();
+        self.gateway
+            .call_backend_as((Some(&keyed), &None), move |b, _| {
+                b.members_seen(&who, &room)
             })?
     }
     /// The subscription lives with the caller and goes to the owner for the length of one poll.
