@@ -483,9 +483,12 @@ fn clip_line(line: String) -> String {
 
 /// The sections present in the input, in order of importance.
 fn present_sections(input: &BriefingInput) -> Vec<Section> {
+    let (facts, decisions, asks) = facts::split(input);
     [
         goals::goals_section(&input.board.goals),
-        asks_section(&input.board.asks, input.now),
+        facts,
+        decisions,
+        asks_section(&asks, input.now),
         tasks_section(&input.board.tasks, input.now),
         claims_section(input.claims, input.me),
         prs_section(input.board),
@@ -576,6 +579,7 @@ pub fn other_rooms_line(rooms: &[(String, usize, usize)], cap: usize) -> String 
     line
 }
 
+mod facts;
 mod goals;
 
 #[cfg(test)]

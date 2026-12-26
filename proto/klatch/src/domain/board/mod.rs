@@ -80,6 +80,8 @@ pub struct Board {
     pub ended: Vec<String>,
     /// Draw every entry, also the ones that left the board by age (`board --all`).
     pub all: bool,
+    /// The owner opted the room into facts-first briefings (#3057).
+    pub facts_first: bool,
 }
 
 /// How long an unclaimed ask of an ended asker waits before the board says "asker gone" (#2846).

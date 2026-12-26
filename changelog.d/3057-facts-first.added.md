@@ -1,0 +1,1 @@
+- `klatch facts-first ROOM on|off`: the creator of a room can have session starts list its recent `fact:` posts and open `decision:` asks apart from the other asks (#3057).
