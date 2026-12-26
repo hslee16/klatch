@@ -278,6 +278,10 @@ worker credentials: 3 issued, 1 revoked
     "first_answer_p90_secs": 30,
     "sealed_unread": 2
   },
+  "goals": {
+    "counted": 0,
+    "pipeline": 0
+  },
   "claims": {
     "live": [
       {

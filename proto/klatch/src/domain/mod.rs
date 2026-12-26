@@ -123,9 +123,10 @@ pub use board::{
     MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS, MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer,
     PART_DONE_PREFIX, PART_PREFIX, Part, PartState, PartStep, PartTimes, PartWatch, PathReport,
     STATUS_PREFIX, WITHDRAW_PREFIX, age_hm, ask_reach_note, critical_path, current_offers,
-    dm_wake_note, goal_body, goal_times, is_offer, is_quiet, lint_goal, nudge_skipped_note,
-    open_goals, part_body, part_done_body, question_line, render_board, render_board_all,
-    render_path, render_who, render_who_json, render_who_probed, short_dir_name, statuses,
+    dm_wake_note, goal_body, goal_shapes, goal_times, is_offer, is_quiet, lint_goal,
+    nudge_skipped_note, open_goals, part_body, part_done_body, question_line, render_board,
+    render_board_all, render_path, render_who, render_who_json, render_who_probed, short_dir_name,
+    statuses,
 };
 pub use briefing::{
     BRIEFING_MAX_BYTES, BRIEFING_RECENT_MESSAGES, BriefingInput, Standing, StartSource, headline,
@@ -266,9 +267,9 @@ pub use toolguard::{
     patch_targets,
 };
 pub use usage_stats::{
-    AskCounts, ClaimCounts, ClaimHistory, Counts, MachineCheckpointCounts, MachineStatusCounts,
-    MemberCounts, PassiveClaimCounts, RoomClass, RoomCount, STATUS_LINE_WORDS, StatsOptions,
-    UsageStats, claim_class, day_of, median_and_p90, start_of_day, vocab,
+    AskCounts, ClaimCounts, ClaimHistory, Counts, GoalShapes, MachineCheckpointCounts,
+    MachineStatusCounts, MemberCounts, PassiveClaimCounts, RoomClass, RoomCount, STATUS_LINE_WORDS,
+    StatsOptions, UsageStats, claim_class, day_of, median_and_p90, start_of_day, vocab,
 };
 pub use wait_filter::{Filter as WaitFilter, resolve_dm_targets, room_filters};
 pub use wake_cap::{cut_to, fit_prefix, mentioning};

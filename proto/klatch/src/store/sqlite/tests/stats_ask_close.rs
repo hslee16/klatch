@@ -200,3 +200,34 @@ fn a_word_posted_before_the_ask_changes_neither_the_board_nor_the_report() {
         );
     }
 }
+
+#[test]
+fn the_report_counts_goals_of_three_or_more_parts_and_the_pipelines_outside_sealed_labels() {
+    let s = store();
+    let rows = [
+        (1, "goal: chain", "public"),
+        (2, "part: #1 a", "public"),
+        (3, "part: #1 after #2 b", "public"),
+        (4, "part: #1 after #3 c", "public"),
+        (5, "goal: sealed", "secret"),
+        (6, "part: #5 a", "secret"),
+        (7, "part: #5 after #6 b", "secret"),
+        (8, "part: #5 after #7 c", "secret"),
+    ];
+    for (seq, body, label) in rows {
+        exec(
+            &s,
+            &format!(
+                "INSERT INTO messages(room,seq,mid,sender,member,body,ts,attribution,label) \
+                 VALUES('lobby',{seq},'m{seq}','alice','alice','{body}',{ts},'unattributed','{label}');",
+                ts = NOW - 100 + seq
+            ),
+        );
+    }
+    exec(
+        &s,
+        "INSERT INTO policy(key,value,ts) VALUES('sealed:secret','1',0);",
+    );
+    let goals = s.usage_stats(&opts()).unwrap().goals;
+    assert_eq!((goals.counted, goals.pipeline), (1, 1));
+}

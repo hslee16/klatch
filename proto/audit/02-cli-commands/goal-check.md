@@ -1,1 +1,1 @@
-| `goal-check` | `board` | read only: the board read, then advice computed from it (#3070) |
+| `goal-check` | `board` | read only: the board and claims reads, then advice computed from them (#3070) |

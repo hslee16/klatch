@@ -18,7 +18,7 @@ mod queue;
 mod tasks;
 
 use crate::domain::{OpenAsk, flat};
-pub use goal_lint::lint_goal;
+pub use goal_lint::{goal_shapes, lint_goal};
 pub use goal_path::{
     GoalTimes, Link, PartTimes, PathReport, critical_path, goal_times, render_path,
 };

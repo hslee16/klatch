@@ -105,7 +105,7 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
             let Some(g) = goals.iter().find(|g| g.seq == goal) else {
                 bail!("no open goal with that number in this room; `klatch board` lists the goals");
             };
-            for warning in klatch::domain::lint_goal(g) {
+            for warning in klatch::domain::lint_goal(g, &t.claims(&room)?) {
                 println!("{warning}");
             }
         }
