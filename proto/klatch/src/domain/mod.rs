@@ -1,6 +1,7 @@
 //! The domain module (the `klatch-core` crate before the crates became modules): the types and pure logic every other crate shares.
 //! No I/O and no dependencies, so it can be tested without a database.
 
+mod activity;
 mod ask_bounds;
 mod ask_cycle;
 mod ask_find;
@@ -240,6 +241,7 @@ pub(crate) mod claim_chars_corpus;
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) mod path_echo_fixture;
+pub use activity::{ActivityTime, Gap, gap, marks_time};
 pub use fact::{fact_body, is_fact};
 pub use mention_notes::{
     GONE_QUIET_SECS, QUIET_SECS, absent_names, addressee_state, gone_mentions, gone_note, is_gone,

@@ -418,6 +418,9 @@ pub struct HookRun {
     pub max_bytes: i64,
     /// Bytes this event has injected since the member's latest `SessionStart`: the part of the session budget it spent.
     pub since_start: i64,
+    /// Seconds that ended with a run of this event, inside a turn and between turns (#3071). Durations only.
+    pub in_turn_secs: i64,
+    pub between_secs: i64,
 }
 
 #[cfg(test)]
