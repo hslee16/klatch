@@ -17,7 +17,9 @@ pub(in crate::commands) fn history_of(
     if room.is_none() && since.is_some() {
         bail!("--since is a seq in one room: name the room, `klatch history ROOM --since N`");
     }
-    for_rooms(t, room, |room| history(t, room, since, last, json))
+    for_rooms(t, room, |room| {
+        history(t, room, klatch::gateway::HistoryRange { since, last }, json)
+    })
 }
 
 /// `history ROOM --decisions` (#3253): every message of the kind only the prompt hook writes, over the whole room. A
@@ -58,11 +60,12 @@ fn decisions(t: &dyn Transport, room: &str) -> Result<()> {
 fn history(
     t: &dyn Transport,
     room: &str,
-    since: Option<i64>,
-    last: Option<usize>,
+    range: klatch::gateway::HistoryRange,
     json: bool,
 ) -> Result<()> {
-    let found = t.history(room, klatch::gateway::HistoryRange { since, last })?;
+    // `--last N` (or no range at all) is the NEWEST messages; `--since` alone pages forward from a seq
+    let newest = range.last.is_some() || range.since.is_none();
+    let found = t.history(room, range)?;
     if found.messages.is_empty() {
         if !json {
             eprintln!("klatch: no messages in that range.");
@@ -77,59 +80,73 @@ fn history(
         .iter()
         .map(|m| if json { m.json_row() } else { message_row(m) })
         .collect();
-    let budget = klatch::domain::budget::HISTORY_MAX_BYTES;
-    // `--last N` (or no range at all) is the NEWEST messages: a cut by the byte budget drops the oldest of them, and
-    // says so first (#3186). `--since` alone pages forward from a seq: a cut drops the newest and says where to resume.
-    if last.is_some() || since.is_none() {
-        let mut used = 0;
-        let mut from = rows.len();
-        while from > 0 {
-            let cost = rows[from - 1].len() + 1;
-            if from < rows.len() && used + cost > budget {
-                break;
-            }
-            used += cost;
-            from -= 1;
-        }
-        if from > 0 {
-            let resume = found.messages[0].seq - 1;
-            if json {
-                // after the rows, like the forward form's `more` object
-                for row in &rows[from..] {
-                    println!("{row}");
-                }
-                println!("{{\"older\":{from},\"since\":{resume}}}");
-                return Ok(());
-            }
-            println!(
-                "[{from} older messages not shown; run `klatch history {room} --since {resume}` to read them oldest first]"
-            );
-        }
-        for row in &rows[from..] {
+    if newest {
+        print_newest(room, &rows, found.messages[0].seq - 1, json);
+    } else {
+        let shown = forward_count(&rows);
+        for row in &rows[..shown] {
             println!("{row}");
         }
-        return Ok(());
+        let left = rows.len() - shown + found.more;
+        print_left(room, left, found.messages[shown - 1].seq, json);
     }
+    Ok(())
+}
+
+/// Where the newest rows that fit the byte budget start; the last one is always among them.
+fn newest_start(rows: &[String]) -> usize {
+    let mut used = 0;
+    let mut from = rows.len();
+    while from > 0 {
+        let cost = rows[from - 1].len() + 1;
+        if from < rows.len() && used + cost > klatch::domain::budget::HISTORY_MAX_BYTES {
+            break;
+        }
+        used += cost;
+        from -= 1;
+    }
+    from
+}
+
+/// How many of the oldest rows fit the byte budget; the first is always among them.
+fn forward_count(rows: &[String]) -> usize {
     let mut used = 0;
     let mut shown = 0;
-    for row in &rows {
-        if shown > 0 && used + row.len() + 1 > budget {
+    for row in rows {
+        if shown > 0 && used + row.len() + 1 > klatch::domain::budget::HISTORY_MAX_BYTES {
             break;
         }
         used += row.len() + 1;
         shown += 1;
+    }
+    shown
+}
+
+/// A cut by the byte budget drops the oldest of the newest messages, and says so first (#3186); in the JSON form the
+/// line comes after the rows, like the forward form's `more` object.
+fn print_newest(room: &str, rows: &[String], resume: i64, json: bool) {
+    let from = newest_start(rows);
+    if from > 0 && !json {
+        println!(
+            "[{from} older messages not shown; run `klatch history {room} --since {resume}` to read them oldest first]"
+        );
+    }
+    for row in &rows[from..] {
         println!("{row}");
     }
-    let left = found.messages.len() - shown + found.more;
-    if left > 0 {
-        let resume = found.messages[shown - 1].seq;
-        if json {
-            println!("{{\"more\":{left},\"resume_since\":{resume}}}");
-        } else {
-            println!(
-                "[{left} more messages not shown; run `klatch history {room} --since {resume}`]"
-            );
-        }
+    if from > 0 && json {
+        println!("{{\"older\":{from},\"since\":{resume}}}");
     }
-    Ok(())
+}
+
+/// A cut forward page drops the newest and says where to resume.
+fn print_left(room: &str, left: usize, resume: i64, json: bool) {
+    if left == 0 {
+        return;
+    }
+    if json {
+        println!("{{\"more\":{left},\"resume_since\":{resume}}}");
+    } else {
+        println!("[{left} more messages not shown; run `klatch history {room} --since {resume}`]");
+    }
 }
