@@ -376,6 +376,7 @@ fn open_prs_are_counted_and_the_ones_nobody_holds_are_numbered() {
         holder: holder.map(String::from),
         merged_claim: None,
         merged_claim_ts: None,
+        claimed_only: false,
     };
     let board = Board {
         prs: vec![pr(41, None), pr(42, Some("bob")), pr(43, None)],
