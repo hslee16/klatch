@@ -92,12 +92,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             label,
         } => grant(t, (&room, &member), &label)?,
         MessagingCmd::LeaseGrace { room, secs } => lease_grace::run(t, &room, &secs)?,
-        MessagingCmd::FactsFirst { room, state } => {
-            let on = state == "on";
-            t.set_room_facts_first(&room, on)?;
-            let now = if on { "facts first" } else { "the usual way" };
-            println!("{room} is now briefed {now} (audited)");
-        }
+        MessagingCmd::FactsFirst { room, state } => facts_first::run(t, &room, &state)?,
         MessagingCmd::Receipt { room, seq } => print!(
             "{}",
             klatch::domain::render_receipts(&t.receipt(&room, seq)?, ctx.now)
@@ -596,6 +591,7 @@ pub(super) fn invite(ctx: &Ctx, (member, room): (&str, &str), via: &str) -> Resu
     Ok(())
 }
 
+mod facts_first;
 #[cfg(test)]
 mod hint_tests;
 mod history;
