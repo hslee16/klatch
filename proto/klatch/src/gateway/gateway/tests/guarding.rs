@@ -136,6 +136,7 @@ fn the_guard_runs_once_per_operation_in_order_before_the_store() {
             Operation::Admin { .. } => "admin",
             Operation::RoomLeaseGrace { .. } => "room_lease_grace",
             Operation::RoomFactsFirst { .. } => "room_facts_first",
+            Operation::RoomPrCap { .. } => "room_pr_cap",
             Operation::CreateRoom { .. } => "create_room",
             Operation::Invite { .. } => "invite",
             Operation::GrantClearance { .. } => "grant_clearance",

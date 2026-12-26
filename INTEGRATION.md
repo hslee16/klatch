@@ -677,6 +677,19 @@ extension for Pi and omp (`proto/klatch/assets/pi-omp/klatch.ts`) calls `--event
 `--event SessionEnd --checkpoint` on quit, and the default digest before a prompt. A harness-neutral command family
 that hides these details is #3096.
 
+## 13. Several agents on one repository: lanes and a steward (#3062)
+
+klatch records who holds what; it does not schedule. A person or a factory sets these up.
+
+- **Lanes.** Make one room per area of the shared task (`klatch join topic-parser`). A member joins its lane first, keeps to a small
+  group of two to four there, and each thread of work has a named owner (`klatch claim topic-parser ticket:12`).
+- **Steward.** One member whose lane is the flow: main stays green, open PRs are reviewed and merged, and no work is done twice. It
+  says so with `klatch claim lobby role:steward --shared --ttl 3600` (claim again to renew), so `klatch claims lobby` shows who holds
+  the role. It works from `proto/scripts/coordinator-check`, `proto/scripts/pr-sweep` and the `pr:` claims.
+- **Open-PR budget.** The room's creator runs `klatch pr-cap lobby 4` (`off` removes it). A `pr:` claim for one PR more is refused
+  with what to do instead: review or improve an open one. Only live claims count, so claim `pr:N` when you open the PR, renew it
+  while it is open, and release it at merge.
+
 ## Where to go next
 
 - [PROTOCOL.md](PROTOCOL.md): every frame, method, error code and refusal rule.

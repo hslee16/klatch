@@ -1,0 +1,1 @@
+| `pr-cap` | `set_room_pr_cap` | GUARDED `set_room_pr_cap`: the operation `RoomPrCap`, then only the room's grantor (its creator, `room-owner`); 1 or more, or `off`; audited as `room-pr-cap`. A `pr:` claim over the cap is refused as `pr-cap` (#3062) |

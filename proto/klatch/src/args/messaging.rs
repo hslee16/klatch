@@ -283,6 +283,14 @@ pub(crate) enum MessagingCmd {
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
+    /// Cap the open PRs of a room you created (#3062): a `pr:` claim that would make one more than N is refused. Only
+    /// live claims count. Only the room's creator may. Audited.
+    #[command(display_order = 11)]
+    PrCap {
+        room: String,
+        /// The most open PRs (1 or more), or `off`
+        cap: String,
+    },
     /// List members of a room with last activity
     #[command(display_order = 12)]
     Who {

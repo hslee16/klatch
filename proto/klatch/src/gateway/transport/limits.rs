@@ -30,6 +30,7 @@ pub trait Limits {
     fn set_room_lease_grace(&self, room: &str, secs: Option<i64>) -> Result<()>;
     /// As the room's creator: brief `room` facts first, or not (#3057).
     fn set_room_facts_first(&self, room: &str, on: bool) -> Result<()>;
+    fn set_room_pr_cap(&self, room: &str, cap: Option<usize>) -> Result<()>;
     /// Switch ask routing in a room on, off, or with `None` back to the default (on) (#1460).
     fn admin_set_room_ask_routing(&self, room: &str, state: Option<bool>) -> Result<()>;
     /// Whether ask routing is on in a room, the read side of the switch above (#1716).
@@ -69,6 +70,9 @@ impl<S: Store, G: Deref<Target = Gateway<S>>> Limits for Direct<S, G> {
     fn set_room_facts_first(&self, room: &str, on: bool) -> Result<()> {
         self.gateway.set_room_facts_first(&self.principal, room, on)
     }
+    fn set_room_pr_cap(&self, room: &str, cap: Option<usize>) -> Result<()> {
+        self.gateway.set_room_pr_cap(&self.principal, room, cap)
+    }
     fn admin_set_room_ask_lease(&self, room: &str, secs: Option<i64>) -> Result<()> {
         self.gateway
             .admin_set_room_ask_lease(&self.principal, room, secs)
@@ -98,6 +102,7 @@ impl Limits for SharedTransport {
         admin_set_room_ask_lease(room: &str, secs: Option<i64>) -> Result<()>;
         set_room_lease_grace(room: &str, secs: Option<i64>) -> Result<()>;
         set_room_facts_first(room: &str, on: bool) -> Result<()>;
+        set_room_pr_cap(room: &str, cap: Option<usize>) -> Result<()>;
         admin_set_room_ask_routing(room: &str, state: Option<bool>) -> Result<()>;
         admin_room_ask_routing(room: &str) -> Result<bool>;
         admin_set_room_require(room: &str, spec: Option<&str>) -> Result<()>;

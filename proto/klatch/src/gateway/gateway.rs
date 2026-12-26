@@ -40,6 +40,7 @@ mod dm;
 mod dm_exchange;
 mod facts_first;
 mod lease;
+mod pr_cap;
 pub use lease::{
     DEFAULT_CAP_SECS, DEFAULT_EXTEND_SECS, DEFAULT_GRACE_SECS, LeaseAction, LeasePolicy,
     LeaseSource, Observed, lease_action,

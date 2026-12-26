@@ -9,6 +9,7 @@ pub(super) const GUARDED: &[(&str, Call)] = &[
     ("prune_members", |g, w| refused(g.prune_members(w, 0))),
     ("set_room_lease_grace", |g, w| refused(g.set_room_lease_grace(w, "plain", Some(60)))),
     ("set_room_facts_first", |g, w| refused(g.set_room_facts_first(w, "plain", true))),
+    ("set_room_pr_cap", |g, w| refused(g.set_room_pr_cap(w, "plain", Some(2)))),
     // the administrative acts
     // admin_close_room closes room "r": a closed room refuses before the guard is asked, so this area runs last in
     // the order of `zero_trust.rs` and this call stays at the head of the closing ones

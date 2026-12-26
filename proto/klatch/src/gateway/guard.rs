@@ -56,6 +56,10 @@ pub enum Operation {
     RoomLeaseGrace {
         room: String,
     },
+    /// The creator of a room capping its open PRs (#3062).
+    RoomPrCap {
+        room: String,
+    },
     /// The creator of a room opting it into facts-first briefings (#3057).
     RoomFactsFirst {
         room: String,
@@ -127,6 +131,7 @@ impl Operation {
             Operation::Admin { .. } => "admin",
             Operation::RoomLeaseGrace { .. } => "room_lease_grace",
             Operation::RoomFactsFirst { .. } => "room_facts_first",
+            Operation::RoomPrCap { .. } => "room_pr_cap",
             Operation::CreateRoom { .. } => "create_room",
             Operation::Invite { .. } => "invite",
             Operation::GrantClearance { .. } => "grant_clearance",
@@ -152,6 +157,7 @@ impl Operation {
             | Operation::Invite { room, .. }
             | Operation::RoomLeaseGrace { room }
             | Operation::RoomFactsFirst { room }
+            | Operation::RoomPrCap { room }
             | Operation::GrantClearance { room, .. }
             | Operation::Ack { room } => Some(room),
             Operation::Admin { .. } | Operation::ReviewNext | Operation::ReviewVerdict { .. } => {
