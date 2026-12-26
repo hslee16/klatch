@@ -513,6 +513,14 @@ are described in `scenarios/s10.json` (commands and cost estimates from the 2026
 approval. Tests: `tests/test_judge_measure.py` (a stub bench, the real rules judge on a tiny corpus with `KLATCH_BENCH_BIN`, the committed
 records' consistency).
 
+## Canaries (#3073)
+
+An instrument that cannot be seen to fail is not evidence. Before a suite with a real driver starts, `canary.py` runs the
+fixture's checker on the untouched fixture (it must fail every check but the ones listed as passing a no-op) and on a known
+good result (every check passes), and runs the board instrument on a double claim (reported) and on claims that follow each
+other (not reported). Any miss refuses the suite before anything is spent. Each record carries `canaries` and each ledger
+row ends in `canaries ok`. A new fixture needs an entry in `canary.CANARIES`. The fake driver runs none.
+
 ## Fake agents
 
 `fake_agent.py` reads a JSON script (the fixture's `fake.json`, or `--fake-script`) and performs file edits, git and klatch
