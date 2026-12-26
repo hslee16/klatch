@@ -167,3 +167,67 @@ fn a_lease_that_ran_out_while_held_is_counted() {
     assert_eq!(s.leases_expired, 1);
     assert!(s.hold_median.is_some(), "{s:?}");
 }
+
+fn claimed(paths: &[&str]) -> (Gateway<SpyStore>, std::rc::Rc<std::cell::Cell<i64>>) {
+    let (g, t) = timed();
+    g.join(&alice(), "lobby").unwrap();
+    for path in paths {
+        g.claim(&alice(), "lobby", &ClaimSpec::new(path, 1_000, ""))
+            .unwrap();
+    }
+    (g, t)
+}
+
+/// #3257: how many claims reached a `finished:` line of their holder, and the median seconds from the claim to it.
+fn finishes(g: &Gateway<SpyStore>) -> (i64, Option<i64>) {
+    let s = g.room_stats(&alice(), "lobby").unwrap();
+    (s.finishes, s.finish_median)
+}
+
+#[test]
+fn a_finished_line_of_the_holder_times_its_claim_once() {
+    let (g, t) = claimed(&["ticket:12"]);
+    assert_eq!(finishes(&g), (0, None));
+    t.set(1_090);
+    g.post(&alice(), "lobby", "finished: the thing").unwrap();
+    t.set(1_500);
+    g.post(&alice(), "lobby", "finished: the thing again")
+        .unwrap();
+    assert_eq!(finishes(&g), (1, Some(90)));
+}
+
+#[test]
+fn a_numbered_finished_line_counts_too() {
+    let (g, t) = claimed(&["ticket:12"]);
+    t.set(1_030);
+    g.post(&alice(), "lobby", "finished #7").unwrap();
+    assert_eq!(finishes(&g), (1, Some(30)));
+}
+
+#[test]
+fn a_finished_line_picks_the_only_ticket_claim_among_several() {
+    let (g, t) = claimed(&["src/a.rs", "ticket:12"]);
+    t.set(1_060);
+    g.post(&alice(), "lobby", "finished: the thing").unwrap();
+    assert_eq!(finishes(&g), (1, Some(60)));
+}
+
+#[test]
+fn a_finished_line_that_could_mean_two_claims_times_neither() {
+    let (g, t) = claimed(&["ticket:12", "ticket:13"]);
+    t.set(1_060);
+    g.post(&alice(), "lobby", "finished: the thing").unwrap();
+    assert_eq!(finishes(&g), (0, None));
+}
+
+#[test]
+fn another_members_finished_line_or_other_text_times_nothing() {
+    let (g, t) = claimed(&["ticket:12"]);
+    g.join(&bob(), "lobby").unwrap();
+    t.set(1_060);
+    g.post(&bob(), "lobby", "finished: the thing").unwrap();
+    g.post(&alice(), "lobby", "not finished: the thing")
+        .unwrap();
+    g.post(&alice(), "lobby", "finishedness: high").unwrap();
+    assert_eq!(finishes(&g), (0, None));
+}

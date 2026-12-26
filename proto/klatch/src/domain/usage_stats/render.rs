@@ -193,6 +193,16 @@ fn text_claim_history(h: &ClaimHistory, o: &mut String) {
             h.holds
         ),
     );
+    if h.finishes > 0 {
+        put(
+            o,
+            format_args!(
+                "claim to finished: median {} over {} claims\n",
+                opt(h.finish_median),
+                h.finishes
+            ),
+        );
+    }
 }
 
 fn text_machine(s: &UsageStats, o: &mut String) {
@@ -393,6 +403,8 @@ fn json_claims(s: &UsageStats) -> Value {
             "conflict_wait_median_secs": h.handled_wait_median,
             "hold_median_secs": h.hold_median,
             "holds": h.holds,
+            "finishes": h.finishes,
+            "finish_median_secs": h.finish_median,
         },
     })
 }

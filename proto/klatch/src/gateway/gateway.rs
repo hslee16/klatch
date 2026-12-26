@@ -342,6 +342,12 @@ impl<S: Store> Gateway<S> {
         self.notifier.posted(room, posted.seq, &who.member);
         self.ask_exits_after_post(room, (body, handoff.map(|h| h.kind)));
         self.park_by_post(who, body);
+        if crate::domain::is_finished_line(body) {
+            // the post is stored: a count that cannot be recorded never fails it
+            let _ = self
+                .store
+                .record_claim_finished(room, &who.member, self.now());
+        }
         self.store
             .clear_done(Seat::new(room, &who.member), self.now())?;
         Ok(posted)

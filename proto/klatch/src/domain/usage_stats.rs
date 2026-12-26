@@ -99,6 +99,9 @@ pub struct ClaimHistory {
     /// Median seconds a claim was held until it was released or its lease lapsed, and how many holds that covers.
     pub hold_median: Option<i64>,
     pub holds: i64,
+    /// Claims whose holder said `finished:` while holding them, and the median seconds from the claim to it (#3257).
+    pub finishes: i64,
+    pub finish_median: Option<i64>,
 }
 
 /// The machine checkpoints written in the window (#1408): how many, how many of those were a session's last, how many

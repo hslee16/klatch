@@ -45,6 +45,13 @@ pub trait ClaimStore {
     /// Release a claim you hold; `Error::NotFound` if you hold none on that exact path.
     fn release(&self, room: &str, owner: &str, path: &str) -> Result<()>;
 
+    /// The holder `owner` posted a `finished:` line in `room` (#3257): record how long its claim took, once per claim.
+    /// The claim meant is its only live ticket claim, else its only live claim; otherwise nothing is recorded. The
+    /// default records nothing.
+    fn record_claim_finished(&self, _room: &str, _owner: &str, _now: i64) -> Result<()> {
+        Ok(())
+    }
+
     /// `release` at a known moment, so a store that records claim events can say how long the claim was held (#1386).
     /// The default is `release`.
     fn release_at(&self, room: &str, owner: &str, path: &str, _now: i64) -> Result<()> {

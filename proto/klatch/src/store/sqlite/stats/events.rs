@@ -64,6 +64,9 @@ pub(super) fn claim_history(conn: &Connection, o: &StatsOptions) -> Result<Claim
     )?;
     h.holds = holds.len() as i64;
     h.hold_median = median_and_p90(holds).0;
+    let finished = claim_seconds(conn, o, "held", "event='finished'")?;
+    h.finishes = finished.len() as i64;
+    h.finish_median = median_and_p90(finished).0;
     Ok(h)
 }
 

@@ -316,7 +316,9 @@ worker credentials: 0 issued, 0 revoked
       "conflicts_handled": 1,
       "conflict_wait_median_secs": 90,
       "hold_median_secs": 100,
-      "holds": 5
+      "holds": 5,
+      "finishes": 0,
+      "finish_median_secs": null
     }
   },
   "machine_checkpoints": {

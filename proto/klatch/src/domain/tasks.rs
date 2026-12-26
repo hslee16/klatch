@@ -155,6 +155,11 @@ fn numbered<'a>(body: &'a str, prefix: &str) -> Option<(String, &'a str)> {
     (!n.is_empty()).then(|| (format!("#{n}"), after.trim()))
 }
 
+/// Whether `body` is a `finished:` line (also `finished #N`).
+pub fn is_finished_line(body: &str) -> bool {
+    numbered(body, FINISHED_PREFIX).is_some()
+}
+
 /// `working: WHAT`: start a task, or renew the one the title names.
 fn start(tasks: &mut Vec<Task>, what: &str, m: &Message) {
     let who = m.sender.as_str();
