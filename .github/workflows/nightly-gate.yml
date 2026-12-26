@@ -49,7 +49,7 @@ jobs:
           tool: nextest
       # Gate step 7 (cargo deny) and step 16 (licence notices) skip themselves when the tool is missing, so the runner installs
       # both, pinned and checksum verified the way ci.yml does (#2826); the nightly run is then all 16 steps. The versions
-      # match ci.yml for cargo-about; cargo-deny is the prebuilt release (the CI job uses the Docker action, which the gate cannot).
+      # match ci.yml for cargo-about; cargo-deny is the same prebuilt release as in ci.yml.
       - name: Install cargo-deny (pinned release, checksum verified)
         env:
           GH_TOKEN: ${{ github.token }}
