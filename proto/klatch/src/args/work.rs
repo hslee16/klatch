@@ -145,7 +145,7 @@ pub(crate) enum WorkCmd {
     #[command(display_order = 43)]
     Tasks { room: String },
     /// Counts only, no message text. `stats --me` is your own numbers (asks that name you and wait for a reply, asks you
-    /// opened, claims you hold); `stats ROOM` is the counts of a room you have joined (messages, senders, asks, claims)
+    /// opened, claims and goal parts you hold, posts, what your hooks printed this session); `stats ROOM` is the counts of a room you have joined (messages, senders, asks, claims)
     #[command(display_order = 45)]
     Stats {
         /// The room; without one, every room you have joined
@@ -156,6 +156,13 @@ pub(crate) enum WorkCmd {
         /// One JSON object instead of text
         #[arg(long)]
         json: bool,
+        /// A yes or no for a loop (#3068): one line per finding, exit 0 when none, 1 when any, 2 when the check could
+        /// not run. The thresholds in force are printed on standard error
+        #[arg(long, conflicts_with_all = ["me", "json"])]
+        check: bool,
+        /// With --check, a file of `key = number` lines replacing thresholds
+        #[arg(long, requires = "check")]
+        rules: Option<std::path::PathBuf>,
     },
     /// Advice about a recorded goal (#3070): one line per warning (a pipeline shape, a part everyone waits on, two parts
     /// naming one file, a serial tail, fewer than three parts), nothing when there is none. Read only; exit 0

@@ -58,6 +58,8 @@ mod pre_edit_warn;
 mod prefinish;
 #[path = "../settings_read.rs"]
 mod settings_read;
+#[path = "../stats_check.rs"]
+mod stats_check;
 #[path = "../stop_mail_hook.rs"]
 mod stop_mail_hook;
 #[path = "../toolguard.rs"]
