@@ -52,6 +52,8 @@ fn session(h: &Home, fake: &Path, script: &str, sid: &str) -> Child {
     std::os::unix::fs::symlink("/bin/sh", &bin).unwrap();
     // The script waits for the record to be written, so klatch never looks before the registry has it.
     let ready = h.0.join(format!("ready-{sid}"));
+    // a second session with the same id would find the first one's file and not wait (#3175)
+    let _ = std::fs::remove_file(&ready);
     let script = format!(
         "n=0; while [ ! -f '{}' ]; do kill -0 $PPID && [ $n -lt 3000 ] || exit 98; sleep 0.02; n=$((n+1)); done; {script}",
         ready.display()
