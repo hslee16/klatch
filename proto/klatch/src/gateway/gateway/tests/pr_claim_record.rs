@@ -91,3 +91,26 @@ fn a_claim_on_anything_else_records_no_pr() {
     }
     assert!(prs(&g).is_empty());
 }
+
+/// #3285: a claim may be a review, so a pull request known only from claims is not said to be opened by the claimant.
+#[test]
+fn a_pr_known_only_from_a_claim_says_who_claimed_it_and_not_who_opened_it() {
+    let (g, t) = room();
+    claim(&g, &alice(), "pr:12", "review it");
+    t.set(t.get() + 601);
+    let pr = g.board(&bob(), "r").unwrap().prs.remove(0);
+    for text in [pr.line(t.get()), pr.obligation(t.get())] {
+        assert!(text.contains("first claimed by alice"), "{text}");
+        assert!(!text.contains("opened by"), "{text}");
+    }
+}
+
+#[test]
+fn a_pr_line_keeps_its_opener_when_another_member_claims_it_to_review() {
+    let (g, t) = room();
+    g.post(&alice(), "r", "pr: #12 add the thing").unwrap();
+    claim(&g, &bob(), "pr:12", "review it");
+    g.release(&bob(), "r", "pr:12").unwrap();
+    let pr = g.board(&bob(), "r").unwrap().prs.remove(0);
+    assert!(pr.line(t.get()).contains("opened by alice"), "{pr:?}");
+}
