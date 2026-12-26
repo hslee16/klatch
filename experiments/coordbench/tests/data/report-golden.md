@@ -92,7 +92,7 @@ Per metric, median with quartiles, range, then mean and sd as a second line:
 | K2 | idle_turns | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | human_interventions | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Watch loop stalls (#2964), display only: a run whose harness read the streams late may have miscounted `asks_answered`, `asks_lost` and `late_asks`. No run is excluded or re-scored; invalid runs are listed too. Unknown means the record does not say (made before the field existed), not that there was no stall.
+Watch loop stalls (#2964), display only. A run that stamped stream lines when it read them (no `watch_loop.line_times` in its record) may have miscounted `asks_answered`, `asks_lost` and `late_asks`; a later one keeps write times, and a stall only delayed the loop's own actions. No run is excluded or re-scored; invalid runs are listed too. Unknown means the record does not say (made before the field existed), not that there was no stall.
 
 | Arm | Runs | Stalled | Unknown | Stalled runs |
 |---|---|---|---|---|
@@ -168,7 +168,7 @@ Per metric, median with quartiles, range, then mean and sd as a second line:
 | K2 | idle_turns | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | K2 | human_interventions | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Watch loop stalls (#2964), display only: a run whose harness read the streams late may have miscounted `asks_answered`, `asks_lost` and `late_asks`. No run is excluded or re-scored; invalid runs are listed too. Unknown means the record does not say (made before the field existed), not that there was no stall.
+Watch loop stalls (#2964), display only. A run that stamped stream lines when it read them (no `watch_loop.line_times` in its record) may have miscounted `asks_answered`, `asks_lost` and `late_asks`; a later one keeps write times, and a stall only delayed the loop's own actions. No run is excluded or re-scored; invalid runs are listed too. Unknown means the record does not say (made before the field existed), not that there was no stall.
 
 | Arm | Runs | Stalled | Unknown | Stalled runs |
 |---|---|---|---|---|

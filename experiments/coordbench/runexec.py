@@ -19,6 +19,7 @@ import agentcap
 import history as history_mod
 import injections
 import recovery
+import relay
 import roles as roles_mod
 import scenario as scenario_mod
 import schema
@@ -46,6 +47,7 @@ class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
         self.shared_tree = os.path.join(self.scratch, "shared")
         self.minutes = max(1, int(self.a.wall_s // 60))
         self.procs, self.states, self.offs, self.partial = {}, {}, {}, {}
+        self.relays = {}  # session key -> relay.Relay, its stdout into its stream log
         self.stamps = {}  # session key -> seconds since the agents started, one per stream line (timeline.json)
         self.agent_of = {}  # session key -> agent name; a restarted agent has a second session, key "<name>.r2"
         self.role_keys, self.repl_keys = set(), set()  # the role members, and the replacements the supervisor started (#1421)
@@ -255,7 +257,6 @@ class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
         argv, driver_extra = self.driver.command(name, self.arm, prompt, self.clones[name], log_dir, session=session_no,
                                           max_turns=extra.get("max_turns"), isolation=self.iso_for(name, bool(role)), **kw)
         env = self.agent_env(name, driver_extra, role)
-        logf = open(self.log_path(key, "stream"), "wb")
         errf = open(self.log_path(key, "err"), "wb")
         if a.stagger_s and session_no == 1:
             time.sleep(self.rng.uniform(0, a.stagger_s))
@@ -263,14 +264,14 @@ class RunExecution(RunMetrics, RoleSupport, IsolationSupport, PollSupport):
         # written) and not in argv, where every process of the user can read it (#1532)
         stdin = open(self.log_path(key, "prompt"), "rb") if self.driver.prompt_on_stdin else subprocess.DEVNULL
         try:
-            self.procs[key] = subprocess.Popen(argv, cwd=self.clones[name], env=env, stdin=stdin, stdout=logf,
+            self.procs[key] = subprocess.Popen(argv, cwd=self.clones[name], env=env, stdin=stdin, stdout=subprocess.PIPE,
                                                stderr=errf, start_new_session=True)
             orphan_guard.guard(-self.procs[key].pid)  # #2941: the agent's group, if this harness is killed
         finally:
             if stdin is not subprocess.DEVNULL:
                 stdin.close()
-        logf.close()
         errf.close()
+        self.relays[key] = relay.Relay(self.procs[key].stdout, self.log_path(key, "stream"))
         self.states[key] = streams.StreamState(klatch_bin=a.klatch_bin)
         self.offs[key], self.partial[key] = 0, b""
         self.stamps[key] = []
