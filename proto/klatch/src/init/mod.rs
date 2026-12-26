@@ -290,7 +290,7 @@ fn plan(label: &'static str, path: PathBuf, bin: &str, choices: &Choices) -> any
     .map_err(refuse)?;
     set_session_end(&mut merged, bin, choices.session_end).map_err(refuse)?;
     set_enforce(&mut merged, bin, choices.enforce).map_err(refuse)?;
-    set_wake(&mut merged, bin, choices.wake).map_err(refuse)?;
+    tend_wake(&mut merged, bin, choices.wake == Switch::Off).map_err(refuse)?;
     set_wake_inbox(&mut merged, bin, choices.wake_inbox).map_err(refuse)?;
     set_checkpoint(&mut merged, bin, choices.checkpoint).map_err(refuse)?;
     set_passive_claims(&mut merged, bin, choices.passive_claims).map_err(refuse)?;
