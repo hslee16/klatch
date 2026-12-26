@@ -7,6 +7,8 @@
 //! CONTRIBUTING.md. Draw plain integers and map them to values inside the test: Hegel prints and shrinks those without
 //! further setup.
 
+#[path = "properties/scrub.rs"]
+mod scrub;
 #[allow(dead_code)]
 #[path = "../src/store/test_dir.rs"]
 mod test_dir;
