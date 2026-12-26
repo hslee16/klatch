@@ -32,7 +32,8 @@ Session = collections.namedtuple("Session", "returncode stderr requests calls le
 FAKE_KLATCH = """#!/bin/sh
 echo "$*" >> "$FAKE_KLATCH_LOG"
 case "$1" in
-  convention) echo "%s" ;;
+  convention) case "$*" in *--team*) echo "[klatch team v1] UNIQUE-TEAM-MARK" ;; *) echo "%s" ;; esac ;;
+  board) echo "claims:"; [ -n "$FAKE_GOAL" ] && printf 'goals:\\n  #1 ship it\\n' ;;
   claims) printf 'src/a.rs\tw1\t600s left\t\nsrc/b.rs\tw2\t600s left\t\n' ;;
   hook) in=$(cat)
         echo "$in" >> "$FAKE_KLATCH_LOG.stdin"
