@@ -64,8 +64,8 @@ fn doctor_says_the_wake_hook_is_off_when_claude_is_older_than_the_floor() {
     let t = doctor(&s, Some(&dir));
     let l = line(&t, "harness:");
     assert!(l.starts_with("warn"), "{t}");
-    assert!(l.contains("2.0.7") && l.contains("2.1.319"), "{t}");
-    assert!(l.contains("turns its wake watcher off"), "{t}");
+    assert!(l.contains("2.0.7") && l.contains("2.1.224"), "{t}");
+    assert!(l.contains("turns the wake watcher off"), "{t}");
     assert!(t.contains("fix:") && t.contains("upgrade"), "{t}");
 }
 
@@ -76,7 +76,7 @@ fn doctor_says_a_wake_hook_can_run_at_or_above_the_floor_without_saying_it_is_on
     let t = doctor(&s, Some(&dir));
     let l = line(&t, "harness:");
     assert!(l.starts_with("ok"), "{t}");
-    assert!(l.contains("2.1.325") && l.contains("asyncRewake"), "{t}");
+    assert!(l.contains("2.1.325") && l.contains("2.1.224"), "{t}");
     assert!(
         l.contains("a wake hook can run") && !l.contains("wake hook is on"),
         "support is not installation (#2324): {t}"
@@ -143,7 +143,7 @@ fn a_slow_to_start_claude_still_answers_under_the_test_limit() {
     let dir = slow_claude(&s.home(), 1);
     let t = doctor(&s, Some(&dir));
     let l = line(&t, "harness:");
-    assert!(l.starts_with("ok") && l.contains("asyncRewake"), "{t}");
+    assert!(l.starts_with("ok") && l.contains("inbox wake"), "{t}");
 }
 
 /// #1866, #1878: a probe with no answer says which kind of no answer it was, and an answer that never came is never
@@ -522,4 +522,35 @@ fn the_inbox_wake_is_not_turned_off_by_the_retired_watchers_floor() {
     // it got as far as looking for the session's inbox, which this test does not give it
     assert!(!o.status.success(), "{e}");
     assert!(e.contains("CLAUDE_CODE_MESSAGING_SOCKET is not set"), "{e}");
+}
+
+/// #3302: a Claude Code between the two floors can run the inbox wake, so `doctor` does not call its wake off.
+#[test]
+fn doctor_does_not_judge_wake_by_the_retired_watchers_floor() {
+    let s = Setup::new();
+    let dir = fake_claude(&s.home(), "2.1.250 (Claude Code)");
+    let t = doctor(&s, Some(&dir));
+    let l = line(&t, "harness:");
+    assert!(l.starts_with("ok"), "{t}");
+    assert!(l.contains("2.1.250") && !l.contains("2.1.319"), "{t}");
+}
+
+/// A retired `asyncRewake` watcher that an older klatch installed keeps its own floor.
+#[test]
+fn the_retired_watcher_keeps_its_own_floor() {
+    let h = with_unread();
+    let dir = fake_claude(&h.0, "2.1.250 (Claude Code)");
+    let o = Command::new(env!("CARGO_BIN_EXE_klatch"))
+        .env_remove("KLATCH_IDENTITY_FILE")
+        .env("KLATCH_HOME", &h.0)
+        .env("KLATCH_KEY_DIR", h.0.join("keys"))
+        .env("KLATCH_NAME", "bob")
+        .env("PATH", path_with(Some(&dir)))
+        .args(["wake", "--timeout", "2"])
+        .output()
+        .unwrap();
+    let e = String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success(), "{e}");
+    assert!(o.stdout.is_empty(), "{o:?}");
+    assert!(e.contains("2.1.250") && e.contains("2.1.319"), "{e}");
 }
