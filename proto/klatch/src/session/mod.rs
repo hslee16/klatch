@@ -2,7 +2,6 @@
 //! Identity comes from the `Principal` the transport supplies, never from a request.
 
 mod backend;
-pub(crate) mod cancellable;
 mod find_method;
 mod fixed;
 mod frames;
@@ -20,7 +19,7 @@ use crate::protocol::{
     ClientFrame, DecodeError, PROTOCOL_VERSION, ServerFrame, decode_client_line,
 };
 use crate::store::Store;
-pub use backend::{Backend, CancelHook, NoCancel, Outcome};
+pub use backend::Backend;
 use frames::{
     Out, attribution, decode_refusal, failure, message_frame, ok, stream_refusal, stream_refusal_in,
 };
@@ -595,10 +594,6 @@ impl Pacer {
     }
 }
 
-#[cfg(test)]
-mod cancel_effect_tests;
-#[cfg(test)]
-mod cancel_hook_tests;
 #[cfg(test)]
 mod facilitator_tests;
 #[cfg(test)]
