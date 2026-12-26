@@ -39,5 +39,7 @@ copy (`UNINSTALL.md`). Claim enforcement is in the extension and off by default 
 When klatch cannot be run, the extension prints one `klatch:` line to standard error and goes on without it.
 
 Tests: `experiments/coordbench/tests/test_pi_omp_extension.py` (a fake `klatch` script and the fake model server of #3075; the
-live tests skip when `pi` or `omp` is not installed). Later parts (#3078 mail and wake, #3079 shutdown, #3080 timing) extend
+live tests skip when `pi` or `omp` is not installed). The live tests are the behaviour kit of #3100
+(`experiments/coordbench/tests/harness_behaviours.py`): the behaviours every harness adapter must have, so a new harness
+adds one launch function, not a test file. Later parts (#3078 mail and wake, #3079 shutdown, #3080 timing) extend
 this file.
