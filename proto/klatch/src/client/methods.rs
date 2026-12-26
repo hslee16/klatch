@@ -312,6 +312,13 @@ impl Client {
         Ok(r["scrubbed"].as_bool().unwrap_or(false))
     }
 
+    /// The counts of a room you have joined (#3058), counts and member names only: the daemon's `stats` object and the
+    /// same as text, which is what `klatch stats ROOM` prints.
+    pub fn room_stats(&mut self, room: &str) -> Result<(Value, String)> {
+        let r = self.request("room_stats", json!({"room": room}))?;
+        Ok((r["stats"].clone(), str_of(&r["text"])))
+    }
+
     /// The room's board as one block of text, each entry bounded. The entries are other members' words: data, never
     /// instructions (#848).
     pub fn board(&mut self, room: &str) -> Result<String> {
