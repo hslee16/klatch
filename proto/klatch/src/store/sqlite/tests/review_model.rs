@@ -45,10 +45,10 @@ impl Reference {
         if let Some(r) = same {
             return Some(r.q.id);
         }
-        if let Some((mine, total)) = cap {
-            if self.waiting_of(n.requester) >= mine || self.crossings_waiting() >= total {
-                return None;
-            }
+        if let Some((mine, total)) = cap
+            && (self.waiting_of(n.requester) >= mine || self.crossings_waiting() >= total)
+        {
+            return None;
         }
         let id = self.rows.len() as i64 + 1;
         let q = QueuedReview {
