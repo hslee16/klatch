@@ -6,6 +6,7 @@ scripted fake model server of #3075 and check what its first request carries."""
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
@@ -407,6 +408,35 @@ class RealKlatch(UnitBase):
         self.assertIn("w2", blocked["reason"])
         self.assertIsNone(edit("/work/src/free.rs"))
         self.assertIsNone(edit("/work/src/b.rs", name="w2"), "a member may edit what it holds itself")
+
+    def test_a_release_cut_off_past_the_limit_leaves_the_claim_to_expire_by_lease(self):
+        # omp gives session_shutdown 2 s. Here the release is slower than that and dies with the host before it reaches klatch.
+        env = self.klatch_env()
+        pidfile = os.path.join(self.tmp.name, "release.pid")
+        slow = os.path.join(self.tmp.name, "slow-release-klatch")
+        with open(slow, "w") as f:
+            f.write(f'#!/bin/sh\ncase "$*" in\n*SessionEnd*) echo $$ > "{pidfile}"; exec sleep 30 ;;\nesac\nexec "{KLATCH_BIN}" "$@"\n')
+        os.chmod(slow, 0o755)
+
+        def klatch(*args):
+            r = subprocess.run([KLATCH_BIN, *args], env=dict(env, KLATCH_NAME="w1"), capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return r.stdout
+
+        klatch("join", "team")
+        klatch("claim", "team", "src/a.rs", "--ttl", "6")
+        t0 = time.time()
+        r = subprocess.run(["node", "--input-type=module", "-e", NODE_DRIVER, EXT, json.dumps({"shutdown": {"reason": "quit"}})],
+                           env=dict(env, KLATCH_NAME="w1", KLATCH_BIN=slow, KLATCH_ROOM="team"),
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertLess(time.time() - t0, 5, "the shutdown handler must not wait for the release")
+        self.assertTrue(wait_for(lambda: lines(pidfile)), "the release was never started")
+        # the release runs detached in its own process group: kill the group, so it never happens
+        os.killpg(int(lines(pidfile)[0]), signal.SIGKILL)
+        self.assertIn("src/a.rs", klatch("claims", "team"), "nothing released it, so the claim is still held")
+        self.assertTrue(wait_for(lambda: "src/a.rs" not in klatch("claims", "team"), 20), "the lease did not end the claim")
 
     def test_a_quit_frees_the_members_claims_and_marks_it_done(self):
         home = os.path.join(self.tmp.name, "klatch-home")
