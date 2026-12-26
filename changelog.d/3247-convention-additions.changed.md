@@ -1,0 +1,1 @@
+- The convention taught at session start (now v6) again names `parked:` and `declined #N busy:` / `cannot:`, and tells a member that its user answers a `decision:` ask by starting a prompt with `D<N>: ` (#3247).

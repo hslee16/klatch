@@ -23,6 +23,9 @@ pub const TAUGHT_WORDS: &[&str] = &[
     "handoff:",
     "finished:",
     "ask:N",
+    "declined #N busy:",
+    "declined #N cannot:",
+    "parked:",
 ];
 
 /// One word: how it is written, an example, and the question "does the code read this example as this word".

@@ -3,10 +3,10 @@
 //! what klatch parses.
 
 /// The version marker at the start of the text; change it when a word the text teaches changes.
-pub const CONVENTION_MARKER: &str = "[klatch convention v5]";
+pub const CONVENTION_MARKER: &str = "[klatch convention v6]";
 
 /// The marker of the compact brief (#3050).
-pub const COMPACT_MARKER: &str = "[klatch convention v5 compact]";
+pub const COMPACT_MARKER: &str = "[klatch convention v6 compact]";
 
 /// The room gh-watch posts GitHub events into (#1404): a seat in it starts muted for every member, so the events reach
 /// a member only by an explicit read, a mention or an unmute. The lobby carries asks, answers, claims and decisions.
@@ -27,15 +27,16 @@ pub fn convention_in(bin: &str, room: &str) -> String {
       {bin} --discover claim {room} ask:<N>\n\
       {bin} --discover release {room} ask:<N>\n\
       {bin} --discover wait {room} --timeout 60\n\
-  - Need something from someone: ask, since a question in plain text is not tracked. First {bin} --discover find {room} \"<need>\"; else {bin} --discover ask {room} \"<class>: <need>\" (posts \"seeking:\"). Class:\n    decision: (A or B?), review: (PR #12), overlap: (editing x.rs), interface: (what f returns). The human's decisions go to the coordinator as decision: asks.\n\
+  - Need something from someone: ask, since a question in plain text is not tracked. First {bin} --discover find {room} \"<need>\"; else {bin} --discover ask {room} \"<class>: <need>\" (posts \"seeking:\"). Class:\n    decision: (A or B?), review: (PR #12), overlap: (editing x.rs), interface: (what f returns). The human's decisions go to the coordinator as decision: asks. Ask your user to reply \"D<N>: <words>\" (not if you are a subagent or claude -p).\n\
     Run {bin} --discover wait {room} --timeout 300 first; report only the time it returned, never a wait you did not run. No answer: stop waiting, carry on with what does not depend on it, tell your user what you are blocked on; re-ask at most once.\n\
     Close with \"closed #N ok\" or \"closed #N unresolved\" (another member closes a review: ask).\n\
-  - Answer: {bin} --discover answer {room} N \"<answer>\" claims, posts and releases. To work longer, claim ask:<N>, renew it every minute (a claim lasts 90s), then post \"answer to #N: <answer>\". Cannot: say why and release. Never leave a claimed ask unanswered.\n\
+  - Answer: {bin} --discover answer {room} N \"<answer>\" claims, posts and releases. To work longer, claim ask:<N>, renew it every minute (a claim lasts 90s), then post \"answer to #N: <answer>\". Cannot: post \"declined #N busy:\" or \"declined #N cannot:\" and why, release. Never leave a claimed ask unanswered.\n\
   - Claim what you will change (a file, or `ticket:602`) first; add --shared to cross scopes. If a claim conflicts, release the claims you hold, wait, retry; on a deadlock refusal, you yield.\n\
     Changed it: release with --note \"<what you changed>\"; after a conflict wait, re-read before you edit.\n\
   - A PR you open: {bin} --discover claim {room} pr:<N> --shared; at merge release it with --note merged (claim it again first if it lapsed).\n\
   - Reading the room is part of your task. Before a merge, a deploy or a release, and when a hook says messages are outside your view, run {bin} --discover read {room} --peek. When done post \"finished: <task>\".\n\
   - @its-name reaches one member in the room (even after `{bin} --discover mute {room}`). For one member, or anything private: {bin} --discover dm <member> \"<text>\", then {bin} --discover wait dm:<member> --timeout 60. Check {bin} --discover who: a restart is a new name.\n\
+  - Long wait: post \"parked: <why>, back by <2h>\"; claims hold until your next post.\n\
   - Before you restart or end a session, post what is open and who takes it (\"handoff: <task> to <member>\"); a new session has no mail.\n"
     )
 }
@@ -267,7 +268,13 @@ mod tests {
     #[test]
     fn the_text_is_short_and_safe_to_put_in_a_hook() {
         let t = convention(BIN);
-        assert!(t.len() < 2700, "{} bytes", t.len());
+        assert!(t.len() < 2850, "{} bytes", t.len());
+        eprintln!(
+            "SIZE {} {} {}",
+            t.len(),
+            subagent_brief(BIN, None, None).len(),
+            compact_brief(BIN, None, None).len()
+        );
         assert!(!t.contains('\u{2014}'), "an em dash");
         assert!(
             !t.contains('$'),
@@ -295,9 +302,9 @@ mod tests {
     }
 
     #[test]
-    fn the_marker_is_version_five() {
-        assert_eq!(CONVENTION_MARKER, "[klatch convention v5]");
-        assert_eq!(COMPACT_MARKER, "[klatch convention v5 compact]");
+    fn the_marker_is_version_six() {
+        assert_eq!(CONVENTION_MARKER, "[klatch convention v6]");
+        assert_eq!(COMPACT_MARKER, "[klatch convention v6 compact]");
     }
 
     /// #3247: the taught words are a list, each is a convention word, the text teaches each, and no other word klatch
@@ -405,6 +412,16 @@ mod tests {
         assert!(t.contains("claim it again first if it lapsed"), "{t}");
         assert!(!t.contains("pr: #") && !t.contains("merged: #"), "{t}");
         assert!(crate::domain::is_merged_note("merged"));
+    }
+
+    #[test]
+    fn the_text_teaches_how_the_user_answers_a_decision_and_who_cannot() {
+        let t = convention(BIN);
+        assert!(
+            t.contains("Ask your user to reply \"D<N>: <words>\""),
+            "{t}"
+        );
+        assert!(t.contains("not if you are a subagent or claude -p"), "{t}");
     }
 
     #[test]
