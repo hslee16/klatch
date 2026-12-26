@@ -269,7 +269,8 @@ enum Cmd {
         no_passive_claims: bool,
         /// Keep each member's status from its activity (on by default for a fresh install, #2766; `--no-machine-status` turns it off; #1403): a flag on the PostToolUse hook and a
         /// Stop hook set `working (auto)`, `idle (auto)` or `parked (auto)` in the status shown by who and the board.
-        /// It posts no message, records no tool, command or content, and never replaces a status the member set
+        /// It posts no message, records no tool, command or content, and never replaces a status the member set.
+        /// With `--harness pi|omp` it turns on the extension's turn and tool call events, off unless asked for (#3080)
         #[arg(long, conflicts_with = "no_machine_status")]
         machine_status: bool,
         /// Do not install the machine status flag, or remove it (and the Stop hook when nothing else needs it)
@@ -1081,6 +1082,7 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
                 machine_status: false,
                 stop_warn: false,
                 stop_mail: false,
+                record_only: false,
                 passive_claims: false,
                 pre_edit_warn: false,
                 pre_edit_claims: false,
