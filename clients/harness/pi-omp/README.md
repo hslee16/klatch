@@ -9,7 +9,8 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a
 
 - **Identity.** The member is `KLATCH_NAME` from the environment (set by the launcher; without it the extension does nothing).
   At a fresh start it runs `klatch join ROOM` and, when `KLATCH_TASK` is set, posts `working: <task>` once. A resumed Pi
-  session posts nothing again.
+  or omp session posts nothing again: it is told by Pi's resume reason, or by the session already holding messages (omp
+  gives no reason). A start forked from a session with messages posts nothing either.
 - **Convention.** It reads `klatch convention --name NAME --room ROOM` once and adds it to the system prompt: as a named
   section on Pi, as one more part of the prompt list on omp. It never replaces the harness's own prompt and adds itself once.
   When the room's board lists a goal at that start, the team block (`klatch convention --team`) is added with it.
