@@ -802,7 +802,7 @@ fn run_cli(cli: Cli) -> Result<()> {
         Cmd::Anchor { cmd } => anchor::run(cmd),
         Cmd::Run { cmd } => run::run(cmd),
         Cmd::Judge { cmd } => judge::run(cmd),
-        Cmd::Wait(WaitCmd::Wake { .. }) if !wake_is_on() => Ok(()),
+        Cmd::Wait(WaitCmd::Wake { inbox: false, .. }) if !wake_is_on() => Ok(()),
         cmd => match klatch::gateway_cli::socket_path(cli.socket) {
             Some(socket) => commands::over_gateway::run(&socket, cmd),
             None => run_as_member(&cli.who, cmd),
@@ -810,7 +810,7 @@ fn run_cli(cli: Cli) -> Result<()> {
     }
 }
 
-/// Whether the wake watcher may run: a harness probe that says the coding agent is too old for `asyncRewake` turns it
+/// Whether the retired watcher may run: a harness probe that says the coding agent is too old for `asyncRewake` turns it
 /// off (and says so on standard error, which an async hook never shows); one that cannot tell leaves it on (#482).
 fn wake_is_on() -> bool {
     let support = klatch::harness::wake_support_here();

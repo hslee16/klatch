@@ -39,13 +39,13 @@ fn the_inbox_wake_is_a_plain_async_session_start_hook_with_no_rewake_and_no_time
 fn the_inbox_wake_and_the_rewake_wake_are_two_consents_that_leave_each_other_alone() {
     let mut v = merge_hooks(None, BIN, None, true).unwrap();
     set_wake_inbox(&mut v, BIN, Switch::On).unwrap();
-    set_wake(&mut v, BIN, Switch::On).unwrap();
+    install_old_wake(&mut v, BIN).unwrap();
     assert_eq!(
         inbox_entries(&v).len(),
         1,
         "wake does not rewrite the inbox entry"
     );
-    set_wake(&mut v, BIN, Switch::Off).unwrap();
+    tend_wake(&mut v, BIN, true).unwrap();
     assert_eq!(
         inbox_entries(&v).len(),
         1,

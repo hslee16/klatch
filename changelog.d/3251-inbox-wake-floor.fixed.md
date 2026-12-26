@@ -1,0 +1,1 @@
+- The inbox wake runs on Claude Code 2.1.224 to 2.1.318 again: the retired watcher's 2.1.319 floor turned `klatch wake --inbox` off at once, though `klatch init --wake-inbox` accepted those versions (#3251).

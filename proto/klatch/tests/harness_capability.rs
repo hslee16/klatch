@@ -501,3 +501,25 @@ fn a_well_behaved_claude_still_answers_in_its_own_process_group() {
     let t = doctor(&s, Some(&dir));
     assert!(line(&t, "harness:").starts_with("ok"), "{t}");
 }
+
+/// The inbox wake has its own, lower floor (2.1.224, checked at `init`): the retired watcher's `asyncRewake` floor
+/// does not turn it off.
+#[test]
+fn the_inbox_wake_is_not_turned_off_by_the_retired_watchers_floor() {
+    let h = with_unread();
+    let dir = fake_claude(&h.0, "2.1.250 (Claude Code)");
+    let o = Command::new(env!("CARGO_BIN_EXE_klatch"))
+        .env_remove("KLATCH_IDENTITY_FILE")
+        .env_remove("CLAUDE_CODE_MESSAGING_SOCKET")
+        .env("KLATCH_HOME", &h.0)
+        .env("KLATCH_KEY_DIR", h.0.join("keys"))
+        .env("KLATCH_NAME", "bob")
+        .env("PATH", path_with(Some(&dir)))
+        .args(["wake", "--inbox", "--timeout", "2"])
+        .output()
+        .unwrap();
+    let e = String::from_utf8_lossy(&o.stderr);
+    // it got as far as looking for the session's inbox, which this test does not give it
+    assert!(!o.status.success(), "{e}");
+    assert!(e.contains("CLAUDE_CODE_MESSAGING_SOCKET is not set"), "{e}");
+}
