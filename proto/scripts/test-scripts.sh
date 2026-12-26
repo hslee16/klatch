@@ -306,9 +306,9 @@ run_gate "" --long
 if grep -q "cases=5000" "$work/log"; then ok "--long raises the case budget"; else bad "--long: $(cat "$work/log")"; fi
 run_gate ""
 if grep -q "cases=500" "$work/log"; then ok "the default budget is small"; else bad "default budget: $(cat "$work/log")"; fi
-# #3240: the two properties that live in the lib run in the properties step too, at the same case budget; a renamed one
+# #3240, #3300: the properties that live in the lib run in the properties step too, at the same case budget; a renamed one
 # would be filtered to nothing and pass, so each name must still be a test in the source
-lib_props="a_database_of_any_older_version the_indexed_reads_of_the_queue"
+lib_props="a_database_of_any_older_version the_indexed_reads_of_the_queue the_queue_answers_as_a_plain_list"
 for name in $lib_props; do
   if grep -E -- "--lib.* $name.*cases=500\$" "$work/log" > /dev/null && grep -rq "fn $name" "$here/../klatch/src"; then ok "the properties step runs the lib property $name at the gate budget (#3240)"; else bad "lib property $name: $(grep -e --lib "$work/log")"; fi
 done

@@ -55,6 +55,7 @@ mod pr_claims;
 mod read_only_probes;
 mod refusal_bound;
 mod review;
+mod review_model;
 mod runs;
 mod schema_equality;
 mod seats;
