@@ -9,7 +9,9 @@
 //!
 //! Transport: JSON-RPC 2.0, one message per line, nothing but messages on the output (specification revision
 //! 2025-06-18, read on 2026-11-18). Requests are answered one at a time, so a `klatch_wait` holds the connection until it
-//! returns, which it does within its bound.
+//! returns, which it does within its bound, or until the client cancels it ([`McpServer::serve_cancellable`]).
+
+mod stdio;
 
 use super::{Backend, Session};
 use crate::protocol::ServerFrame;
@@ -363,6 +365,10 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
         }
         let deadline = Instant::now() + Duration::from_secs(secs.unsigned_abs());
         loop {
+            // asked before every poll: a cancelled wait takes no message (#3307)
+            if self.cancelled() {
+                return Ok(Ok(timeout_marker()));
+            }
             let got = match self.poll_rooms(&a.rooms) {
                 Ok(got) => got,
                 Err(failure) => return Ok(Err(failure)),
@@ -370,16 +376,15 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
             if !got.messages.is_empty() {
                 return Ok(Ok(with_notice(woken_json(&got))));
             }
-            if self.wait_over(deadline) {
-                return Ok(Ok(json!({"messages": [], "timeout": true})));
+            if Instant::now() >= deadline {
+                return Ok(Ok(timeout_marker()));
             }
             std::thread::sleep(WAIT_POLL);
         }
     }
 
-    /// The deadline has passed, or the caller cancelled.
-    fn wait_over(&self, deadline: Instant) -> bool {
-        Instant::now() >= deadline || self.cancel.is_some_and(|c| c())
+    fn cancelled(&self) -> bool {
+        self.cancel.is_some_and(|c| c())
     }
 
     /// Read every room once; the messages that came, each with its room, and how many more are unread (#1390). The
@@ -414,6 +419,11 @@ impl<'a, B: Backend + ?Sized> McpServer<'a, B> {
         }
         Ok(got)
     }
+}
+
+/// The result of a `klatch_wait` that took nothing.
+fn timeout_marker() -> Value {
+    json!({"messages": [], "timeout": true})
 }
 
 /// The result of a `klatch_wait` that found messages.
