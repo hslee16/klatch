@@ -351,9 +351,9 @@ fn the_notification_has_no_id_and_names_the_channel_method() {
 
 #[test]
 fn the_tap_sees_initialized_and_passes_every_line_on() {
-    let ready = AtomicBool::new(false);
+    let ready = Arc::new(AtomicBool::new(false));
     let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n";
-    let tap = Tap::new(io::BufReader::new(input.as_bytes()), &ready);
+    let tap = Tap::new(io::BufReader::new(input.as_bytes()), Arc::clone(&ready));
     let mut seen_ready = Vec::new();
     let mut lines = Vec::new();
     let mut tap = tap;

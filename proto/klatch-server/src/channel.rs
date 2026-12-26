@@ -347,25 +347,26 @@ impl Write for LineWriter {
 }
 
 /// The MCP server's input, watched for the client's `notifications/initialized`: nothing is pushed before the client has
-/// finished the handshake. Every line is passed on unchanged.
-pub struct Tap<'a, R> {
+/// finished the handshake. Every line is passed on unchanged. It owns its input and shares the flag, so it can go to the
+/// reader thread of [`McpServer::serve_cancellable`](klatch::session::mcp::McpServer::serve_cancellable).
+pub struct Tap<R> {
     inner: R,
-    ready: &'a AtomicBool,
+    ready: Arc<AtomicBool>,
 }
 
-impl<'a, R> Tap<'a, R> {
-    pub fn new(inner: R, ready: &'a AtomicBool) -> Self {
+impl<R> Tap<R> {
+    pub fn new(inner: R, ready: Arc<AtomicBool>) -> Self {
         Tap { inner, ready }
     }
 }
 
-impl<R: Read> Read for Tap<'_, R> {
+impl<R: Read> Read for Tap<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.inner.read(buf)
     }
 }
 
-impl<R: BufRead> BufRead for Tap<'_, R> {
+impl<R: BufRead> BufRead for Tap<R> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         self.inner.fill_buf()
     }
