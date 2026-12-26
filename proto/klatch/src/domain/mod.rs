@@ -162,7 +162,7 @@ pub use seat_dynamic::{
 };
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,
-    Task, WORKING_PREFIX, open_tasks,
+    Task, WORKING_PREFIX, is_finished_line, open_tasks,
 };
 pub use user_decision::{
     MAX_DECISION_CHARS, USER_DECISION_KIND, is_decision_ask, is_open_decision, prompt_decisions,

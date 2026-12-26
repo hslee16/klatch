@@ -8,6 +8,10 @@ use crate::store::{ClaimRequest, Release};
 use rusqlite::params;
 
 impl ClaimStore for SqliteStore {
+    fn record_claim_finished(&self, room: &str, owner: &str, now: i64) -> Result<()> {
+        self.note_claim_finished(room, owner, now)
+    }
+
     fn release_anchored(&self, anchor: &str, now: i64) -> Result<Vec<(String, String, String)>> {
         self.do_release_anchored(anchor, now)
     }

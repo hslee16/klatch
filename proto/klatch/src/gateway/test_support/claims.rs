@@ -3,6 +3,10 @@
 use super::*;
 
 impl ClaimStore for SpyStore {
+    fn record_claim_finished(&self, room: &str, owner: &str, now: i64) -> Result<()> {
+        self.inner.record_claim_finished(room, owner, now)
+    }
+
     fn claim(&self, request: &ClaimRequest, now: i64) -> Result<()> {
         self.gate()?;
         self.inner.claim(request, now)

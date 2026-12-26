@@ -34,6 +34,9 @@ pub struct RoomStats {
     /// Claim leases that ran out while held, and the median seconds a claim was held.
     pub leases_expired: i64,
     pub hold_median: Option<i64>,
+    /// Claims whose holder said `finished:`, and the median seconds from the claim to it.
+    pub finishes: i64,
+    pub finish_median: Option<i64>,
     /// Members who joined the room, and those of them who never posted in it.
     pub members: i64,
     pub never_posted: i64,
@@ -67,6 +70,8 @@ impl RoomStats {
             status_messages: u.status_messages,
             leases_expired: u.claims.history.expired.iter().map(|(_, n)| n).sum(),
             hold_median: u.claims.history.hold_median,
+            finishes: u.claims.history.finishes,
+            finish_median: u.claims.history.finish_median,
             members: u.members.joined,
             never_posted: u.members.never_posted,
             claims_live: u.claims.live.iter().map(|(_, n)| n).sum(),
@@ -132,6 +137,12 @@ impl RoomStats {
         if let Some(m) = self.hold_median {
             put(&mut o, format_args!("claim held, median: {m}s\n"));
         }
+        if let Some(m) = self.finish_median {
+            put(
+                &mut o,
+                format_args!("claim to finished, median: {m}s over {}\n", self.finishes),
+            );
+        }
         if !self.senders_top.is_empty() {
             o.push_str("posts by sender:\n");
             for (name, n) in &self.senders_top {
@@ -173,6 +184,8 @@ impl RoomStats {
             "status_messages": self.status_messages,
             "leases_expired": self.leases_expired,
             "hold_median": self.hold_median,
+            "finishes": self.finishes,
+            "finish_median": self.finish_median,
         })
     }
 }
