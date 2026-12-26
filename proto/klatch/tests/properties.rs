@@ -10,6 +10,8 @@
 #[allow(dead_code)]
 #[path = "../src/store/test_dir.rs"]
 mod test_dir;
+#[path = "properties/toolguard.rs"]
+mod toolguard;
 
 use hegel::TestCase;
 use hegel::generators as gs;
