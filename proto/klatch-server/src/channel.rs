@@ -15,7 +15,7 @@ use klatch::domain::Principal;
 use klatch::gateway::{Gateway, pause_for_change};
 use klatch::store::SqliteStore;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -242,6 +242,8 @@ fn short(s: &str) -> String {
 #[derive(Default)]
 pub struct Selector {
     seen: HashSet<String>,
+    /// What was last pushed for each room, so that a mark which did not hold cannot push it again (#3180).
+    pushed: HashMap<String, (usize, i64, Vec<Shown>)>,
 }
 
 impl Selector {
@@ -277,6 +279,11 @@ impl Selector {
             let sender = src.sender_of(&room, newest).ok().flatten();
             let messages = src.unread_messages(&room).unwrap_or_default();
             src.wake_mark(&room)?;
+            let now = (unread, newest, messages.clone());
+            if self.pushed.get(&room) == Some(&now) {
+                continue;
+            }
+            self.pushed.insert(room.clone(), now);
             events.push(Event {
                 room,
                 unread,

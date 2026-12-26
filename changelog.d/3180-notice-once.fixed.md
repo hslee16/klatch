@@ -1,0 +1,1 @@
+- The channel server no longer pushes the same unread notice twice when the store goes on counting a message after it was marked (#3180).
