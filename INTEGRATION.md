@@ -251,6 +251,11 @@ Claude Code behaviour that shapes this, read on 2026-11-22 from the Claude Code 
   show the `(auto)` mark, and `klatch admin stats` counts the updates by class. It is display only: liveness verdicts do
   not read it. With it on an agent can drop its `working:` and `parked:` status lines.
 
+- Pre-finish print (#3059). `klatch status ROOM done` prints, on standard error, at most four lines over every room
+  the member is in: asks addressed to it with no reply, mentions with no later message of its own, goal parts it holds
+  that are not done and parts that wait on those. Room names and numbers only. With `--stop-warn` a `Stop` also puts
+  the lines in its `systemMessage`, which the human sees and the model does not. It never blocks. It reads the newest
+  200 messages of each room for mentions and replies, and a `Stop` served over a gateway does not add the lines.
 - Stop warning (opt in, `klatch init --stop-warn`, #1344). A `Stop` command that carries `--stop-warn` (the flag also
   rides on `PostToolUse` and `SessionEnd` as the record of the consent) prints one `systemMessage` line for the human
   when a turn ends with `background_tasks` or `session_crons` still listed: how many remain, the task kinds (shell,

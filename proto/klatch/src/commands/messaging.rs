@@ -109,9 +109,12 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             json,
         } => who(t, room.as_deref(), ctx.now, (all, probe, json))?,
         MessagingCmd::Status { room, status } => {
-            t.set_status(&room, &text_words(&status)?)?;
+            // once: `-` reads the words from standard input
+            let words = text_words(&status)?;
+            t.set_status(&room, &words)?;
             println!("status set");
             super::never_read::mail_note(t, &room);
+            super::prefinish::note_if_done(t, ctx.me, &words);
         }
         MessagingCmd::Mute { room } => mute(t, &room, true)?,
         MessagingCmd::Unmute { room } => mute(t, &room, false)?,

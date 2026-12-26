@@ -54,6 +54,8 @@ mod passive_claims;
 mod pr_line_hint;
 #[path = "../pre_edit_warn.rs"]
 mod pre_edit_warn;
+#[path = "../prefinish.rs"]
+mod prefinish;
 #[path = "../settings_read.rs"]
 mod settings_read;
 #[path = "../stop_mail_hook.rs"]

@@ -70,6 +70,7 @@ mod model;
 mod model_bin;
 pub(crate) mod parked;
 mod pr_lifecycle;
+mod prefinish;
 mod quiet;
 mod receipt;
 mod room_stats;
@@ -142,6 +143,7 @@ pub use pr_lifecycle::{
     MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, claimed_words, is_merged_note, last_opened,
     open_prs, pr_claim_number, untracked_hint,
 };
+pub use prefinish::{RoomOwed, prefinish_lines};
 pub use question_hint::{
     HINT_QUIET_SECS, PostHint, classify as classify_post, hint_note, post_hint,
 };
