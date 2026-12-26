@@ -2,7 +2,7 @@
 //! Exit 0 with none, 1 with any, 2 when a room or the rules file could not be read: a failed check is never clean.
 
 use super::*;
-use klatch::domain::{CheckRoom, CheckRules, check_room};
+use klatch::domain::{CheckRoom, CheckRules, check_room, shown_path};
 use klatch::gateway::HistoryRange;
 use std::path::PathBuf;
 
@@ -29,7 +29,7 @@ fn findings(ctx: &Ctx, room: Option<String>, rules: Option<PathBuf>) -> Result<V
     let rules = match rules {
         Some(path) => {
             let text = std::fs::read_to_string(&path)
-                .with_context(|| format!("cannot read {}", path.display()))?;
+                .with_context(|| format!("cannot read {}", shown_path(&path)))?;
             CheckRules::parse(&text).map_err(anyhow::Error::msg)?
         }
         None => CheckRules::default(),
