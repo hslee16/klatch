@@ -66,6 +66,7 @@ mod stats_ask_close;
 mod stats_events;
 mod stats_fixture;
 mod stats_golden;
+mod stats_handoff;
 mod throttle_summary;
 mod txn_guards;
 mod wait_cycles;
