@@ -199,6 +199,7 @@ pub(super) fn resolve(
                     shown_command(&argv(s, &home, &name, &server))
                 )?;
             }
+            write!(io.out, "{OMP_NOTE}")?;
             bail!(
                 "init --channel needs a scope here: pass --channel=local, --channel=project or --channel=user; nothing was written"
             );
@@ -224,6 +225,9 @@ pub(super) fn set_env_name(settings: &mut Value, name: &str) -> Result<(), Strin
     Ok(())
 }
 
+/// omp reads a project `.mcp.json`, which is where `--scope project` puts the entry (#3086).
+const OMP_NOTE: &str = "Note: omp also loads .mcp.json, so an omp session in this repository would start the project-scope server as this same member, sharing its read position. --channel=local avoids that.\n";
+
 const REQUIREMENTS: &str = "Start Claude Code with the channel loaded, at every launch:\n  DO_NOT_TRACK=0 claude --dangerously-load-development-channels server:klatch\nRequirements: a claude.ai or Console login; feature-flag fetching on (DO_NOT_TRACK=1 turns channels off); an interactive session (ignored under -p); the development flag at every launch. The wake hook stays as it is: the channel and the wake watcher share one wake cursor, so a message is announced once by whichever fires first, and a session launched without the flag is still woken.\nCheck with `claude mcp list` (a failing server shows there, not in the session) and `klatch doctor`.\n";
 
 /// After the settings are written: show the command and run it on consent.
@@ -235,6 +239,9 @@ pub(super) fn register(r: &Resolved, yes: bool, io: &mut Io) -> anyhow::Result<(
         r.scope.word(),
         r.name
     )?;
+    if r.scope == McpScope::Project {
+        write!(io.out, "{OMP_NOTE}")?;
+    }
     let claude = match (&r.claude, r.print) {
         (_, true) => None,
         (None, false) => {
