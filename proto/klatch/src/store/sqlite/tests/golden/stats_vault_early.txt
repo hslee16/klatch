@@ -160,6 +160,10 @@ worker credentials: 0 issued, 0 revoked
     "first_answer_p90_secs": null,
     "sealed_unread": 0
   },
+  "goals": {
+    "counted": 0,
+    "pipeline": 0
+  },
   "claims": {
     "live": [],
     "notes": [],

@@ -7,6 +7,7 @@
 
 mod asks;
 mod events;
+mod goals;
 mod members;
 mod rooms;
 
@@ -341,6 +342,7 @@ fn collect(conn: &Connection, o: &StatsOptions) -> Result<UsageStats> {
     fill_senders(conn, o, &mut s)?;
     s.status_messages = status_messages(conn, o)?;
     s.asks = asks::asks(conn, o, &sealed)?;
+    s.goals = goals::shapes(conn, o, &sealed)?;
     s.claims = claim_counts(conn, o)?;
     s.machine_checkpoints = events::machine_checkpoint_counts(conn, o)?;
     s.machine_status = events::machine_status_counts(conn, o)?;

@@ -179,3 +179,28 @@ fn goal_path_names_the_chain_of_parts_that_ended_last_and_the_members_who_finish
             .contains("no goal")
     );
 }
+
+#[test]
+fn goal_check_reads_claimed_paths_and_stats_counts_pipeline_shaped_goals() {
+    let (h, g, [lexer, grammar, _docs]) = setup();
+    h.ok("dev1", &["claim", "lobby", &format!("part:{lexer}")]);
+    h.ok("dev1", &["claim", "lobby", "src"]);
+    h.ok("dev2", &["claim", "lobby", &format!("part:{grammar}")]);
+    // an exclusive claim cannot be taken under dev1's, so dev1 lets go of the directory in between
+    h.ok("dev1", &["release", "lobby", "src"]);
+    h.ok("dev2", &["claim", "lobby", "src/a.rs"]);
+    h.ok("dev1", &["claim", "lobby", "src/a.rs.bak"]);
+    let apart = h.ok("lead", &["goal-check", "lobby", &g]);
+    assert!(!apart.contains("overlap:"), "{apart}");
+    h.ok("lead", &["part", "lobby", &g, "test src/a.rs"]);
+    let out = h.ok("lead", &["goal-check", "lobby", &g]);
+    assert!(
+        out.contains("overlap:") && out.contains("src/a.rs"),
+        "{out}"
+    );
+    let stats = h.ok("lead", &["stats", "lobby"]);
+    assert!(
+        stats.contains("goals of 3 or more parts: 1, pipeline-shaped: 0"),
+        "{stats}"
+    );
+}

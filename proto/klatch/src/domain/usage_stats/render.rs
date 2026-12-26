@@ -341,6 +341,15 @@ impl UsageStats {
         text_rooms(self, &mut o);
         text_senders(self, &mut o);
         text_asks(&self.asks, &mut o);
+        if self.goals.counted > 0 {
+            put(
+                &mut o,
+                format_args!(
+                    "goals of 3 or more parts: {}, pipeline-shaped: {}\n",
+                    self.goals.counted, self.goals.pipeline
+                ),
+            );
+        }
         text_claims(self, &mut o);
         text_machine(self, &mut o);
         table(
@@ -486,6 +495,7 @@ impl UsageStats {
             "kinds": pairs(&self.kinds),
             "status_messages": self.status_messages,
             "asks": json_asks(&self.asks),
+            "goals": {"counted": self.goals.counted, "pipeline": self.goals.pipeline},
             "claims": json_claims(self),
         });
         let map = top.as_object_mut().expect("a JSON object");
