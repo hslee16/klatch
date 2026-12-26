@@ -49,7 +49,7 @@
 # ASKSUP_LAUNCH (required unless --dry-run: the command that starts a helper for $ASKSUP_MEMBER), ASKSUP_KLATCH (default
 # klatch), ASKSUP_ROOM (default lobby), ASKSUP_POLL_SECS (default 15), ASKSUP_MIN_AGE_SECS (default 60: an ask younger than
 # this is left to the room), ASKSUP_STATE (a directory; default a temporary one that is removed at exit, so the spend cap
-# then only lasts one run: set it for a cap that survives a restart), ASKSUP_TEST_DROP_TERMS (test knob).
+# then only lasts one run: set it for a cap that survives a restart), ASKSUP_TEST_DROP_TERMS and ASKSUP_TEST_NAP_SLICE (test knobs).
 # Exit codes: 0 stopped by a signal, or --once / --dry-run finished; 1 usage or setup; 2 run from inside a helper.
 # shellcheck disable=SC2329 # the stop functions are called from traps
 set -uo pipefail
@@ -161,7 +161,7 @@ nap() { # seconds, in one second slices run in the background and waited for: a 
   # whose parent was killed notices within a second
   local left="$1"
   while [ "$left" -gt 0 ] && sup_alive; do
-    /bin/sleep 1 &
+    /bin/sleep "${ASKSUP_TEST_NAP_SLICE:-1}" &
     napid=$!
     wait "$napid"
     left=$((left - 1))
