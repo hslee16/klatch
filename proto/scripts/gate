@@ -256,7 +256,8 @@ fi
 rust_step "workspace tests"              hegel "$proto" workspace_tests
 # a credentialed worker runs this gate with KLATCH_IDENTITY_FILE set (#613); set a throwaway one on purpose and run
 # the suites that build their own homes, to prove they are immune to it
-rust_step "immune to an inherited bundle" no   "$proto" env KLATCH_IDENTITY_FILE=/nonexistent/gate-bogus.bundle cargo test -p klatch --locked --test identity ${tt_cargo[@]+"${tt_cargo[@]}"}
+# --workspace here and in the property step, not -p klatch: -p resolves other features and compiles klatch a second time (#3342)
+rust_step "immune to an inherited bundle" no   "$proto" env KLATCH_IDENTITY_FILE=/nonexistent/gate-bogus.bundle cargo test --workspace --locked --test identity ${tt_cargo[@]+"${tt_cargo[@]}"}
 # cargo-deny reads the advisory database and the licence policy; a machine without it skips the step and says so
 if cargo deny --version > /dev/null 2>&1; then
   rust_step "cargo deny"            no    "$proto" cargo deny --manifest-path Cargo.toml check
@@ -267,7 +268,7 @@ fi
 rust_step "test-clock build tests"       no    "$root" release/run-test-clock.sh
 # then the two properties that live in the lib, at the same case budget (#3240); "${@:2}" drops the "--" of tt_cargo
 # shellcheck disable=SC2016
-rust_step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" bash -c 'cargo test -p klatch --locked --test properties --test models --test crypto "$@" && cargo test -p klatch --locked --lib -- "${@:2}" a_database_of_any_older_version the_indexed_reads_of_the_queue the_queue_answers_as_a_plain_list' bash ${tt_cargo[@]+"${tt_cargo[@]}"}
+rust_step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" bash -c 'cargo test --workspace --locked --test properties --test models --test crypto "$@" && cargo test --workspace --locked --lib -- "${@:2}" a_database_of_any_older_version the_indexed_reads_of_the_queue the_queue_answers_as_a_plain_list' bash ${tt_cargo[@]+"${tt_cargo[@]}"}
 # Shuttle smoke (#406): 200 random schedules of each std-thread test, in its own target dir (so a cold first run builds
 # for about 40 s, then it is seconds). The long run and the mutation check are by hand: proto/scripts/shuttle
 rust_step "shuttle smoke (200 schedules)" no   "$root" proto/scripts/shuttle smoke
