@@ -131,6 +131,18 @@ export default function klatch(pi: any): void {
     );
   };
 
+  // A room with an open goal (its board has a `goals:` section) also gets the team block (#3056), as the Claude Code
+  // session start adds it. Empty on any failure, so the convention itself is never lost to it.
+  const teamBlock = (): string => {
+    try {
+      if (!/^goals:$/m.test(run(bin, ["board", room]))) return "";
+      const text = run(bin, ["convention", "--team", "--room", room]).trim();
+      return Buffer.byteLength(text) <= MAX_CONVENTION_BYTES ? "\n\n" + text : "";
+    } catch {
+      return "";
+    }
+  };
+
   pi.on("session_start", async (event: any, ctx: any) => {
     try {
       run(bin, ["join", room]);
@@ -138,6 +150,7 @@ export default function klatch(pi: any): void {
       const text = run(bin, ["convention", "--name", name, "--room", room]);
       convention = Buffer.byteLength(text) <= MAX_CONVENTION_BYTES ? text.trim() : "";
       if (!convention) warn("the convention text is over its size cap");
+      else convention += teamBlock();
       const fresh = !event || event.reason === undefined || event.reason === "startup" || event.reason === "new";
       if (task && fresh) run(bin, ["post", room, "working: " + task]);
     } catch (e: any) {

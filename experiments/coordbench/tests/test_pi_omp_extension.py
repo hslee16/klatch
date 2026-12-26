@@ -113,6 +113,18 @@ class Unit(UnitBase):
         out, _, _ = self.drive({"start": {}, "prompt": "pi"}, KLATCH_NAME="w1", KLATCH_BIN=self.bin)
         self.assertEqual(out["pi"], {"klatch": CONVENTION})
 
+    def test_a_room_with_an_open_goal_also_gets_the_team_block(self):
+        out, calls, _ = self.drive({"start": {}, "prompt": "omp"}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                                   KLATCH_ROOM="team", FAKE_GOAL="1")
+        self.assertIn("convention --team --room team", calls)
+        self.assertEqual(out["omp"]["first"], ["base", CONVENTION + "\n\n[klatch team v1] UNIQUE-TEAM-MARK"])
+        self.assertIsNone(out["omp"]["second"], "a second prompt must not append it again")
+
+    def test_a_room_without_a_goal_gets_no_team_block(self):
+        _, calls, _ = self.drive({"start": {}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        self.assertIn("board team", calls)
+        self.assertEqual([c for c in calls if "--team" in c], [])
+
     def test_with_klatch_missing_it_prints_one_line_and_changes_nothing(self):
         out, _, err = self.drive({"start": {}, "prompt": "omp"}, KLATCH_NAME="w1",
                                  KLATCH_BIN=os.path.join(self.tmp.name, "nowhere"))
@@ -348,6 +360,21 @@ class RealKlatch(UnitBase):
         digest = subprocess.run([KLATCH_BIN, "hook", "--no-join"], env=dict(env, KLATCH_NAME="w1"), capture_output=True,
                                 text=True, input='{"hook_event_name":"UserPromptSubmit"}', timeout=60)
         self.assertIn("unread-mail-marker", digest.stdout)
+
+    def test_a_stated_goal_brings_the_team_block_with_the_convention(self):
+        env = self.klatch_env()
+        for args in (["join", "team"], ["goal", "team", "ship the parser"]):
+            subprocess.run([KLATCH_BIN, *args], env=dict(env, KLATCH_NAME="w2"), check=True, capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=60)
+        r = subprocess.run(["node", "--input-type=module", "-e", NODE_DRIVER, EXT,
+                            json.dumps({"start": {}, "prompt": "omp"})],
+                           env=dict(env, KLATCH_NAME="w1", KLATCH_BIN=KLATCH_BIN, KLATCH_ROOM="team",
+                                    FAKE_KLATCH_LOG=self.log), capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        system = json.loads(r.stdout.strip().splitlines()[-1])["omp"]["first"][1]
+        self.assertIn("[klatch convention", system)
+        self.assertIn('[klatch team v1] The room "team" has a goal', system)
 
     def test_enforcement_blocks_an_edit_of_a_path_another_member_holds_and_only_that(self):
         env = self.klatch_env()
