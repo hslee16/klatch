@@ -274,6 +274,15 @@ pub(crate) enum MessagingCmd {
         /// Seconds, or `off`
         secs: String,
     },
+    /// Opt a room you created into facts-first briefings (#3057): a session start then lists the recent `fact:` posts
+    /// and the open `decision:` asks apart from the other asks. Only the room's creator may. Audited.
+    #[command(display_order = 11)]
+    FactsFirst {
+        room: String,
+        /// `on` or `off`
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
     /// List members of a room with last activity
     #[command(display_order = 12)]
     Who {

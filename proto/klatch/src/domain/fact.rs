@@ -19,6 +19,13 @@ pub fn fact_body(what: &str, how: &str) -> Result<String, String> {
 
 const PREFIX: &str = "fact:";
 
+/// What a fact post saw and how it checked it (empty when it says no how).
+pub fn fact_parts(body: &str) -> Option<(&str, &str)> {
+    let rest = body.strip_prefix(PREFIX)?;
+    let (what, how) = rest.rsplit_once(" | how:").unwrap_or((rest, ""));
+    Some((what.trim(), how.trim()))
+}
+
 /// Whether a message body is a fact post.
 pub fn is_fact(body: &str) -> bool {
     body.starts_with(PREFIX)

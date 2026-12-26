@@ -1,0 +1,1 @@
+| `facts-first` | `set_room_facts_first` | GUARDED `set_room_facts_first`: the operation `RoomFactsFirst`, then only the room's grantor (its creator, `room-owner`); `on` or `off` only; audited as `room-facts-first` (#3057) |

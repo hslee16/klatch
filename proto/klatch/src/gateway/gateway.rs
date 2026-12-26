@@ -38,6 +38,7 @@ pub use delivery::DeliveryView;
 pub use delivery_retry::WakePort;
 mod dm;
 mod dm_exchange;
+mod facts_first;
 mod lease;
 pub use lease::{
     DEFAULT_CAP_SECS, DEFAULT_EXTEND_SECS, DEFAULT_GRACE_SECS, LeaseAction, LeasePolicy,

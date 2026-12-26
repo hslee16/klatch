@@ -92,6 +92,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             label,
         } => grant(t, (&room, &member), &label)?,
         MessagingCmd::LeaseGrace { room, secs } => lease_grace::run(t, &room, &secs)?,
+        MessagingCmd::FactsFirst { room, state } => facts_first::run(t, &room, &state)?,
         MessagingCmd::Receipt { room, seq } => print!(
             "{}",
             klatch::domain::render_receipts(&t.receipt(&room, seq)?, ctx.now)
@@ -590,6 +591,7 @@ pub(super) fn invite(ctx: &Ctx, (member, room): (&str, &str), via: &str) -> Resu
     Ok(())
 }
 
+mod facts_first;
 #[cfg(test)]
 mod hint_tests;
 mod history;
