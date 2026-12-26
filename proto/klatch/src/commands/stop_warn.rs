@@ -116,6 +116,19 @@ pub(super) fn output(input: Option<&Value>, consent: bool) -> Option<String> {
     Some(serde_json::json!({ "systemMessage": line }).to_string())
 }
 
+/// `warning` (the hook's output, if any) with the pre-finish `lines` (#3059) added to its `systemMessage`. Never a
+/// decision, so the stop is never blocked.
+pub(super) fn with_lines(warning: Option<String>, lines: Vec<String>) -> Option<String> {
+    if lines.is_empty() {
+        return warning;
+    }
+    let first = warning
+        .and_then(|json| serde_json::from_str::<Value>(&json).ok())
+        .and_then(|v| v["systemMessage"].as_str().map(str::to_string));
+    let all: Vec<String> = first.into_iter().chain(lines).collect();
+    Some(serde_json::json!({ "systemMessage": all.join("\n") }).to_string())
+}
+
 /// `output` for a SubagentStop hook (#1594).
 pub(super) fn subagent_output(input: Option<&Value>, consent: bool) -> Option<String> {
     if !consent {
