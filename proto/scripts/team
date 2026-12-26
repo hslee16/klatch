@@ -19,6 +19,8 @@
 #
 # TASKS_FILE: one task per line, `name | ticket | prompt` (ticket is a number, or - for none; blank lines and lines
 # starting with # are ignored). Names are lowercase letters, digits and hyphens.
+# Under a task, indented lines may brief it (#3055), one each: `output:`, `where:`, `not yours:`, `done when:`. They go
+# to the worker as written (1000 bytes a task); a brief with no `not yours:` line warns and still starts.
 #
 # RUN THIS YOURSELF, IN YOUR OWN TERMINAL, never from inside a coding-agent session: `klatch worker issue` refuses
 # to run there, by design (credentials are issued by a launcher outside any agent), and nothing here works around it.
@@ -153,16 +155,37 @@ fi
 case "$sock" in /*) ;; *) sock="$PWD/$sock" ;; esac
 
 # --- the tasks file
-tasks_names=(); tasks_tickets=(); tasks_prompts=()
+brief_cap=1000 # bytes of brief lines per task
+tasks_names=(); tasks_tickets=(); tasks_prompts=(); tasks_briefs=()
 trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; printf '%s' "$s"; }
 
-parse_tasks() { # file: fills the three arrays or dies with exit 2 before anything is issued
+parse_tasks() { # file: fills the four arrays or dies with exit 2 before anything is issued
   [ -f "$1" ] || die "no such tasks file: $1" 2
-  local line n=0 name ticket prompt rest
+  local line n=0 name ticket prompt rest field label value last
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
     [ -z "$(trim "$line")" ] && continue
     case "$(trim "$line")" in \#*) continue ;; esac
+    # an indented brief line adds to the task above it (#3055); klatch carries it and never writes it
+    field="$(trim "$line")"; label=""
+    case "$line" in
+      [[:space:]]*)
+        case "$field" in
+          "output:"*) label="Output" ;;
+          "where:"*) label="Where to look" ;;
+          "not yours:"*) label="Not yours" ;;
+          "done when:"*) label="Done when" ;;
+        esac ;;
+    esac
+    if [ -n "$label" ]; then
+      [ "${#tasks_names[@]}" -gt 0 ] || die "$1 line $n: a '${field%%:*}:' line with no task above it" 2
+      last=$((${#tasks_names[@]} - 1)); value="$(trim "${field#*:}")"
+      [ -n "$value" ] || die "$1 line $n: empty '${field%%:*}:' line" 2
+      case $'\n'"${tasks_briefs[$last]}" in *$'\n'"$label: "*) die "$1 line $n: a second '${field%%:*}:' line for one task" 2 ;; esac
+      tasks_briefs[last]="${tasks_briefs[$last]:+${tasks_briefs[$last]}$'\n'}$label: $value"
+      [ "$(printf '%s' "${tasks_briefs[$last]}" | wc -c)" -le "$brief_cap" ] || die "$1 line $n: the brief is over $brief_cap bytes" 2
+      continue
+    fi
     case "$line" in *"|"*"|"*) ;; *) die "$1 line $n: expected name | ticket | prompt" 2 ;; esac
     name="$(trim "${line%%|*}")"; rest="${line#*|}"
     ticket="$(trim "${rest%%|*}")"; prompt="$(trim "${rest#*|}")"
@@ -171,7 +194,7 @@ parse_tasks() { # file: fills the three arrays or dies with exit 2 before anythi
     [ -n "$prompt" ] || die "$1 line $n: empty prompt" 2
     local i
     for i in "${tasks_names[@]+"${tasks_names[@]}"}"; do [ "$i" = "$name" ] && die "$1 line $n: duplicate name '$name'" 2; done
-    tasks_names+=("$name"); tasks_tickets+=("$ticket"); tasks_prompts+=("$prompt")
+    tasks_names+=("$name"); tasks_tickets+=("$ticket"); tasks_prompts+=("$prompt"); tasks_briefs+=("")
   done < "$1"
   [ "${#tasks_names[@]}" -gt 0 ] || die "$1 has no tasks" 2
 }
@@ -473,8 +496,12 @@ ticket_holder() { # name ticket -> owner on stdout; returns 2 when the board cou
   return 0
 }
 
-start_one() { # name ticket prompt; returns 1 when this worker could not start
-  local name="$1" ticket="$2" prompt="$3" r="$run/$1"
+start_one() { # name ticket prompt brief; returns 1 when this worker could not start
+  local name="$1" ticket="$2" prompt="$3" brief="${4:-}" r="$run/$1"
+  if [ -n "$brief" ]; then
+    case $'\n'"$brief" in *$'\n'"Not yours: "*) ;; *) echo "team: $name: the brief has no 'not yours:' line, so nothing says what belongs to someone else" >&2 ;; esac
+    prompt="$prompt"$'\n'"$brief" # part of the task text, so a relaunch keeps it
+  fi
   if alive "$name"; then echo "team: $name is already running (pid $(cat "$r.pid")); stop it first" >&2; return 1; fi
   if [ "$ticket" != "-" ]; then
     local holder rc=0
@@ -556,7 +583,7 @@ cmd_start() {
   ensure_daemon || die "$daemon_error" 2
   local i failed=0
   for i in "${!tasks_names[@]}"; do
-    start_one "${tasks_names[$i]}" "${tasks_tickets[$i]}" "${tasks_prompts[$i]}" || failed=1
+    start_one "${tasks_names[$i]}" "${tasks_tickets[$i]}" "${tasks_prompts[$i]}" "${tasks_briefs[$i]}" || failed=1
   done
   exit "$failed"
 }

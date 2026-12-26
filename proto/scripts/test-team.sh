@@ -267,6 +267,34 @@ for t in t1 t2 t3 t4; do
 done
 if [ ! -s "$fake/klatch.log" ]; then ok "nothing is issued when the tasks file is bad"; else bad "issued: $(cat "$fake/klatch.log")"; fi
 
+# --- the optional part brief under a task (#3055): stored in the task file, checked before anything is issued
+newenv
+printf 'alpha | 11 | Build it.\n  output: a PR with tests\n  where: proto/klatch, room lobby\n  not yours: the docs belong to beta\n  done when: cargo test passes\n\nbeta | 12 | Fix it.\n  done when: the test passes\n' > "$work/brief"
+run_team start "$work/brief" > "$work/out" 2>&1; rc=$?
+waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
+want='Your task (ticket #11): Build it.
+Output: a PR with tests
+Where to look: proto/klatch, room lobby
+Not yours: the docs belong to beta
+Done when: cargo test passes'
+if [ "$rc" -eq 0 ] && [ "$(cat "$td/run/alpha.task" 2> /dev/null)" = "$want" ]; then ok "brief lines reach the worker's task under their labels"; else bad "brief rc=$rc: $(cat "$td/run/alpha.task" 2> /dev/null) / $(cat "$work/out")"; fi
+if grep -q "beta: .*not yours" "$work/out" && ! grep -q "alpha: .*not yours" "$work/out"; then ok "a brief with no 'not yours' line warns and still starts"; else bad "boundary warning: $(cat "$work/out")"; fi
+echo 2 > "$fake/unread-alpha"
+FAKE_CLAUDE_DRAIN=1 TEAM_MAX_RESTARTS=3 run_team resume alpha > "$work/out" 2>&1; waitfor "$td/run/alpha.exit"; waitfor "$fake/claude-alpha/prompt.2"
+if grep -q "^Not yours: the docs belong to beta$" "$fake/claude-alpha/prompt.2" 2> /dev/null; then ok "a relaunch keeps the brief"; else bad "resume brief: $(cat "$fake/claude-alpha/prompt.2" 2> /dev/null) / $(cat "$work/out")"; fi
+rm -f "$fake/unread-alpha"
+newenv
+run_team start "$tasks" > "$work/out" 2>&1; waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
+if ! grep -q "not yours" "$work/out"; then ok "a task with no brief lines gets no warning"; else bad "warned: $(cat "$work/out")"; fi
+newenv
+printf '  output: orphan\na | 1 | x\n' > "$work/b1"; printf 'a | 1 | x\n  output: one\n  output: two\n' > "$work/b2"
+printf 'a | 1 | x\n  done when:\n' > "$work/b3"; { printf 'a | 1 | x\n  where: '; head -c 1100 /dev/zero | tr '\0' w; echo; } > "$work/b4"
+for t in b1 b2 b3 b4; do
+  run_team start "$work/$t" > "$work/out" 2>&1; rc=$?
+  if [ "$rc" -eq 2 ] && grep -q "line" "$work/out" && ! grep -q "expected name" "$work/out"; then ok "bad brief $t is refused with exit 2 and its own reason"; else bad "$t exit $rc: $(cat "$work/out")"; fi
+done
+if [ ! -s "$fake/klatch.log" ]; then ok "nothing is issued when a brief is bad"; else bad "issued: $(cat "$fake/klatch.log")"; fi
+
 # --- an issue failure starts no worker for that task and the rest go on
 newenv
 FAKE_ISSUE_FAIL=alpha run_team start "$tasks" > "$work/out" 2>&1; rc=$?
