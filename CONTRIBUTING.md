@@ -268,6 +268,10 @@ harness fail, revert.
 cat > tasks.txt <<'EOF'
 # name | ticket | prompt
 alpha | 101 | Build the thing described in the ticket; open a PR.
+  output: a pull request
+  where: the ticket and the lobby
+  not yours: the docs belong to beta
+  done when: the gate passes
 EOF
 ! proto/scripts/team start tasks.txt     # from a Claude Code prompt; or without the ! in a plain terminal
 proto/scripts/team status                # running, done, stopped or failed; exit code; cost
