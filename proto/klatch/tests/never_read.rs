@@ -312,6 +312,44 @@ fn a_post_says_nothing_after_the_direct_message_was_read() {
     assert!(!err.contains("for you"), "{err}");
 }
 
+// ---- the same notice after the other commands that write (#3178) --------------------------------------------------
+
+/// Runs `args` as `worker` with one message waiting for it and returns the lines that say so.
+fn mail_after(h: &Home, args: &[&str]) -> Vec<String> {
+    // the text names the command, so a second call is not refused as a repeat
+    let text = format!("the temperatures before {}", args.join(" "));
+    h.ok("old", &["post", "lobby", "@worker", &text]);
+    let err = stderr(&h.run("worker", args));
+    assert!(!err.contains("temperatures"), "never the content: {err}");
+    let said = err.lines().filter(|l| l.contains("for you in lobby"));
+    said.map(str::to_string).collect()
+}
+
+#[test]
+fn a_claim_and_a_release_say_when_mail_is_waiting() {
+    let h = caught_up();
+    assert_eq!(mail_after(&h, &["claim", "lobby", "src/x.rs"]).len(), 1);
+    assert_eq!(mail_after(&h, &["release", "lobby", "src/x.rs"]).len(), 1);
+    h.ok("worker", &["claim", "lobby", "src/y.rs"]);
+    assert_eq!(mail_after(&h, &["release", "lobby", "--all"]).len(), 1);
+}
+
+#[test]
+fn a_status_says_when_mail_is_waiting() {
+    let h = caught_up();
+    assert_eq!(mail_after(&h, &["status", "lobby", "done"]).len(), 1);
+}
+
+#[test]
+fn an_answer_says_when_mail_is_waiting() {
+    let h = caught_up();
+    h.ok("old", &["ask", "lobby", "decision: A or B?"]);
+    h.ok("worker", &["read", "lobby"]);
+    let asks = String::from_utf8(h.run("worker", &["asks", "lobby"]).stdout).unwrap();
+    let n = asks.trim_start_matches('#').split(' ').next().unwrap();
+    assert_eq!(mail_after(&h, &["answer", "lobby", n, "A"]).len(), 1);
+}
+
 // ---- the same notice after a dm and a question (#3178) ---------------------------------------------------------
 
 /// The lines of `err` that say mail waits for the caller.
