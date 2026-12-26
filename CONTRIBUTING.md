@@ -41,7 +41,7 @@ generates cases to try to break it. They live in `proto/klatch/tests/properties.
 is run against the real gateway and a tiny separate model, which must agree after every step; also the exhaustive role table). Two that need the
 store's insides live in the lib (`store/sqlite/tests/review.rs` and `migration_property.rs`); the gate runs them again at its
 budget, about half a minute. They run inside the
-normal `cargo test`: the properties and the models take a few seconds together (100 cases each; about 10 s in the gate at 500). **A pass is evidence, not proof**: it means no
+normal `cargo test`: the properties and the models take a few seconds together (100 cases each; the gate runs them at 500 in its property step, about two minutes with the other properties). **A pass is evidence, not proof**: it means no
 counterexample was found in the cases tried. Do not call anything property tested "proven".
 
 **Run**
@@ -143,7 +143,7 @@ second; `KLATCH_MODEL_TRACES=dir cargo test -p klatch --test rooms model_replay:
 ## Before you open a pull request: the local gate
 
 ```
-proto/scripts/gate            # about 30 minutes for a Rust change on a quiet machine (measured 1943 s, #3104), less when the change cannot touch Rust; stops at the first failure and says how to replay it
+proto/scripts/gate            # about 25 minutes for a Rust change (see below), less when the change cannot touch Rust; stops at the first failure and says how to replay it
 proto/scripts/gate --full     # every step, even when the change cannot touch Rust (the nightly gate always does)
 proto/scripts/gate --long     # 5000 property cases and sequences each, by hand, takes minutes
 ```
@@ -152,18 +152,20 @@ Scope (#3115): when every file a change touches is independent of Rust (a change
 TypeScript or coordbench file that no Rust source names), the gate skips the eleven steps that only compile or test Rust,
 names each skipped step with its reason, and runs the rest. `proto/scripts/gate-scope` decides; a file under `proto/`,
 `.github/`, `release/`, `install/`, `fixtures/` or `wire/`, a top-level file, or a file a Rust source names by its exact path
-is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step. Step 11 has a narrower rule (`gate-scope --tools`): when no changed file is a script, a release check, a workflow, a manifest or a file a script of `proto/scripts` or `install/` names, the script tests of `proto/scripts` (about 12 minutes) are skipped and the gate says so.
+is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step. Step 11 has a narrower rule (`gate-scope --tools`): when no changed file is a script, a release check, a workflow, a manifest or a file a script of `proto/scripts` or `install/` names, the script tests of `proto/scripts` (most of step 11's time) are skipped and the gate says so.
+
+Time: over 20 full runs recorded on one machine in December 2026, the gate took a median of 1455 s (1019 to 1714 s), not counting a wait for the build slot. The largest steps were release and shell checks (median 585 s), coordbench (252 s), workspace tests (181 s), property tests and models (112 s) and bench scenarios (103 s). A loaded machine is slower (#3104).
 
 Commit first: the gate checks the commit CI will see, and it refuses (naming the files, running nothing) when a tracked file has uncommitted changes, because fmt, clippy and the tests read the working tree and a file edited after the commit could pass here and fail in CI (#763). `--allow-dirty` checks the working tree anyway and says so.
 
-When step 11, the release and shell checks (about twenty scripts and linters), fails, the gate prints the failing command line and the last 40 lines of its stdout and stderr; a passing check prints nothing. To keep the full output of every check of that step, run `GATE_LOG=/tmp/gate.log proto/scripts/gate`; each check's command line, output and exit status are appended to that file (off by default) (#1081).
+When step 11, the release and shell checks (some 70 scripts and linters), fails, the gate prints the failing command line and the last 40 lines of its stdout and stderr; a passing check prints nothing. To keep the full output of every check of that step, run `GATE_LOG=/tmp/gate.log proto/scripts/gate`; each check's command line, output and exit status are appended to that file (off by default) (#1081).
 
 It runs, in order: `cargo fmt --check`, clippy with warnings as errors, the workspace tests, `cargo deny` (skipped, with
 a note, if it is not installed), the test-clock tests (the list CI runs too, `release/test-clock.list`; a new test-clock test goes there, #2447), the property tests and models with a bigger budget (500 cases
 each, one fixed seed), the repository's own checks (release numbers agree, the installer, the README quickstart,
 shellcheck), and the fast subset of the coordbench tests (`experiments/coordbench/run_tests.py`; CI runs none of them, #1471;
-about 75 seconds, no network, no model, no credential; the full suite is `KLATCH_BIN=proto/target/debug/klatch python3 -I
-experiments/coordbench/run_tests.py --all`, about ten minutes, run it when you change the harness), then the non-timing bench scenarios (`klatch-bench --layer functional` and `--layer fault`, about a minute once built, no network; CI runs none of them, #2438; the scale layer and the timing budgets stay manual, see the table above). The Hegel seed comes from the commit you are on, so a failure repeats exactly and each commit tries
+about four minutes, no network, no model, no credential; the full suite is `KLATCH_BIN=proto/target/debug/klatch python3 -I
+experiments/coordbench/run_tests.py --all`, about ten minutes, run it when you change the harness), then the non-timing bench scenarios (`klatch-bench --layer functional` and `--layer fault`, about two minutes, no network; CI runs none of them, #2438; the scale layer and the timing budgets stay manual, see the table above). The Hegel seed comes from the commit you are on, so a failure repeats exactly and each commit tries
 different cases; when a Hegel step fails the gate prints the exact `HEGEL_SEED=... cargo test` command to replay it.
 
 It is stricter than CI on purpose, because CI stays light (see above): CI runs the cheap subset on every pull request
@@ -180,7 +182,7 @@ To run the gate automatically before every push, opt in with
 
 ### Measuring the gate and CI (#3105)
 
-`GATE_TIMES=<file> proto/scripts/gate` appends one tab separated line per step: the step number, its name, `ok`, `skipped` or `FAILED`, the seconds, the short commit and the one minute load average. A skipped step is a line too, so a record always has the same 16 names, and a failed run ends with its `FAILED` line. Nothing is written unless the variable is set. Keep the files of a few runs and compare the same step across them; read the load column before blaming a step, because a loaded machine doubles the time of a test (#3104). `GATE_CHECK_TIMES=<file>` appends one tab separated line per release and shell check (step 11 and the checks of the later steps that run through the watchdog): the seconds, the exit status, the load and the command, so the largest block of the gate can be read check by check (#3105, #3125). The eight largest independent script tests of that step (about 700 of its 1,000 seconds) run two at a time, in four pairs, each through the same watchdog; everything else stays serial, so at most two checks run at once (#3125).
+`GATE_TIMES=<file> proto/scripts/gate` appends one tab separated line per step: the step number, its name, `ok`, `skipped` or `FAILED`, the seconds, the short commit and the one minute load average. A skipped step is a line too, so a record always has the same 16 names, and a failed run ends with its `FAILED` line. Nothing is written unless the variable is set. Keep the files of a few runs and compare the same step across them; read the load column before blaming a step, because a loaded machine doubles the time of a test (#3104). `GATE_CHECK_TIMES=<file>` appends one tab separated line per release and shell check (step 11 and the checks of the later steps that run through the watchdog): the seconds, the exit status, the load and the command, so the largest block of the gate can be read check by check (#3105, #3125). The eight largest independent script tests of that step run two at a time, in four pairs, each through the same watchdog; everything else stays serial, so at most two checks run at once (#3125).
 
 CI numbers come from the REST API only (never GraphQL). Wall time of the `CI` workflow on pull requests (median and 90th percentile, in seconds, over the last 100 completed runs):
 

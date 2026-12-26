@@ -19,7 +19,7 @@
 # only compile or test Rust are skipped, each named with its reason, and the step count stays 16. Anything unclear is a full run;
 # --full or GATE_FULL=1 forces one, and the nightly gate always runs everything. The repository checks, coordbench, the bench
 # scenarios and the TypeScript tests still run. Step 11 has its own, narrower rule (`gate-scope --tools`): when no changed file is a
-# script, a release check, a workflow, a manifest or a file a script names, the script tests of proto/scripts (about 12 minutes,
+# script, a release check, a workflow, a manifest or a file a script names, the script tests of proto/scripts (most of that step's time,
 # shell and Python tools that never build klatch) are skipped and the gate prints a line saying so; the cheap release checks,
 # the Python suites and the recipe demos still run.
 #
@@ -128,7 +128,7 @@ case "$scope_line" in
   *) scope_line="rust: yes (the scope answer could not be read, so a full run)" ;;
 esac
 echo "gate: scope: $scope_line"
-# #3115, step 11: the script tests of proto/scripts (about 12 minutes of the gate) test shell and Python tools that never build
+# #3115, step 11: the script tests of proto/scripts (most of step 11's time) test shell and Python tools that never build
 # klatch; a change that is only Rust sources, fragments, design items and notes cannot affect them. Same rule: only an exact
 # "tools: no (...)" skips them; --full, a missing gate-scope or any other answer runs every one.
 tools_skip=0
@@ -371,7 +371,7 @@ tool_check() {
   check "$@"
 }
 
-# The eight largest independent script tests (about 700 of the 1,016 s of this step, #3105) run two at a time, in four pairs, through
+# The eight largest independent script tests of this step (#3105) run two at a time, in four pairs, through
 # check_together (#3125, owner decision 2026-12-19); the load rule stays: two at once, the watchdog on each, the rest serial.
 repo_checks() {
   # GATE_CHEAP_LIST_RUNNER: test seam, a stand-in for release/run-cheap-checks.sh; only the cheap checks run (#3105)
