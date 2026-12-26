@@ -97,3 +97,55 @@ fn a_subagent_a_programmatic_session_and_a_posted_line_record_nothing() {
     let got = decisions(&h);
     assert!(got.contains("no decisions recorded"), "{got}");
 }
+
+/// The board's section for what waits on the user, or "" when it has none.
+fn waiting(h: &Home) -> String {
+    let board = h.ok("bob", &["board", "lobby"]);
+    board
+        .lines()
+        .skip_while(|l| !l.starts_with("waiting on your user"))
+        .enumerate()
+        .take_while(|(i, l)| *i == 0 || l.starts_with(' '))
+        .map(|(_, l)| format!("{l}\n"))
+        .collect()
+}
+
+#[test]
+fn the_board_shows_a_decision_as_waiting_until_the_user_answers_it() {
+    let (h, n) = room_with_a_decision_ask();
+    h.ok("bob", &["ask", "lobby", "review: not a decision"]);
+    let before = waiting(&h);
+    assert!(before.contains(&format!("#{n} bob")), "{before}");
+    assert!(before.contains("A or B?"), "{before}");
+    assert!(!before.contains("not a decision"), "{before}");
+    // a member's words claiming the user said so are not the user's record
+    h.ok(
+        "alice",
+        &["post", "lobby", &format!("my user decided #{n}: B")],
+    );
+    assert_eq!(waiting(&h).lines().count(), 2, "{}", waiting(&h));
+    // the asker's own session records it: the ask stays open for klatch (an asker's answer ends none) and waits no more
+    prompt(&h, "bob", &format!("D{n}: B"), "cli", None);
+    assert_eq!(waiting(&h), "");
+    assert!(
+        h.ok("bob", &["asks", "lobby"]).contains("A or B?"),
+        "the ask is still open"
+    );
+}
+
+#[test]
+fn a_decision_ask_another_member_answered_is_not_listed_as_waiting() {
+    let (h, n) = room_with_a_decision_ask();
+    h.ok("alice", &["post", "lobby", &format!("answer to #{n}: B")]);
+    assert_eq!(waiting(&h), "");
+}
+
+#[test]
+fn a_closed_decision_ask_no_longer_waits() {
+    let (h, n) = room_with_a_decision_ask();
+    h.ok(
+        "bob",
+        &["post", "lobby", &format!("closed #{n} unresolved")],
+    );
+    assert_eq!(waiting(&h), "");
+}

@@ -4,6 +4,7 @@
 //! not been seen for a while (DESIGN section 25.8).
 
 mod asks;
+mod decisions;
 mod goal_lint;
 mod goal_path;
 mod goals;
@@ -52,6 +53,8 @@ impl Now {
 pub struct Board {
     pub room: String,
     pub asks: Vec<OpenAsk>,
+    /// The numbers of the open `decision:` asks with no answer recorded from a user prompt (#3253).
+    pub waiting_on_user: Vec<i64>,
     /// Open questions (#2767), unanswered ones first when drawn; never counted as open asks.
     pub questions: Vec<crate::domain::OpenQuestion>,
     pub offers: Vec<Offer>,
@@ -135,6 +138,7 @@ type Render = fn(&Board, Now, &mut String);
 /// that needs data the `Board` does not carry also adds a field to `Board` and one line where the gateway fills it
 /// (`gateway/gateway/board/mod.rs`).
 const SECTIONS: &[Render] = &[
+    decisions::render,
     asks::render,
     questions::render,
     offers::render,

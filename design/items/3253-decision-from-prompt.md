@@ -4,4 +4,8 @@ The user's answer to a decision ask is captured from their prompt (#3253; no sch
 
     Limits, accepted: this stops a member from mistaking a relay for the human's own word and is not proof against a hostile process on the same account. The hook cannot tell a typed prompt from one a scheduler or another process put into the session; requiring the prompt to start with `D<N>:` keeps out messages that arrive wrapped in tags. Subagents, programmatic sessions (`CLAUDE_CODE_ENTRYPOINT` `sdk-*`) and credentialed members record nothing, because their prompts are written by programs or agents. A closed ask takes nothing; an ask a member has already answered still does, and the latest record is the current one. A stronger form (terminal with the admin passphrase) for chosen acts is left open.
 
-    Left out of this slice: hooks served by the daemon or over a gateway, a board section for what waits on the user, teaching the form in the convention text, and harnesses other than Claude Code.
+    The board opens with `waiting on your user`: the open `decision:` asks with no record, absent when there are none. "Open" is the ask list's own rule, so a close or another member's answer removes an ask from the section too, though the user may still answer it until it is closed; a member's words saying the user decided do not count. It is derived on each read, and the record query runs only when a decision ask is open.
+
+Hooks served by the daemon or over the gateway socket do not record, and nothing is missing there: every member on that path holds a credential (the gateway client requires a key bundle), and a credentialed member records nothing because an agent writes its prompts. Letting such a client claim that a prompt came from the human would be a new owner decision.
+
+Still left: harnesses other than Claude Code, and a check in a live session.
