@@ -268,3 +268,5 @@ commands/questions.rs	check_addressee	"`{}` is not a member name: {usage}"	usage
 commands/questions.rs	check_addressee	"you cannot ask yourself a question: {usage}"	usage	a literal usage line the call site passes in (a constant string of the command, never caller text; the name itself is shown through shown())
 domain/stats_check.rs	parse	"rules line {}: {why}"	at+0	a line number
 domain/stats_check.rs	parse	"rules line {}: {why}"	why	a literal of the code at every call of bad()
+gateway/gateway/pr_cap.rs	claim_within_pr_cap	"room {} holds at most {cap} open PRs ({} held); review or improve one of them instead, or release \\\n                 one that merged"	cap	a number the room's creator set
+gateway/gateway/pr_cap.rs	claim_within_pr_cap	"room {} holds at most {cap} open PRs ({} held); review or improve one of them instead, or release \\\n                 one that merged"	names.join(", ")	each name is built with shown(..), and the last is a count

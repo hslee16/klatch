@@ -1,0 +1,1 @@
+- `klatch pr-cap ROOM N` lets a room creator cap the open PRs: a `pr:` claim that would make one more than N live ones is refused and says to review or improve an open PR instead (`off` removes the cap) (#3062).

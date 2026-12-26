@@ -92,7 +92,8 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             label,
         } => grant(t, (&room, &member), &label)?,
         MessagingCmd::LeaseGrace { room, secs } => lease_grace::run(t, &room, &secs)?,
-        MessagingCmd::FactsFirst { room, state } => facts_first::run(t, &room, &state)?,
+        MessagingCmd::FactsFirst { room, state } => room_opts::facts_first(t, &room, &state)?,
+        MessagingCmd::PrCap { room, cap } => room_opts::pr_cap(t, &room, &cap)?,
         MessagingCmd::Receipt { room, seq } => print!(
             "{}",
             klatch::domain::render_receipts(&t.receipt(&room, seq)?, ctx.now)
@@ -591,9 +592,9 @@ pub(super) fn invite(ctx: &Ctx, (member, room): (&str, &str), via: &str) -> Resu
     Ok(())
 }
 
-mod facts_first;
 #[cfg(test)]
 mod hint_tests;
 mod history;
 mod lease_grace;
+mod room_opts;
 pub(in crate::commands) use history::history_of;

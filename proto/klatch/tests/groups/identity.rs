@@ -36,6 +36,8 @@ mod json_output;
 mod lobby;
 #[path = "../member_kind.rs"]
 mod member_kind;
+#[path = "../pr_cap_cli.rs"]
+mod pr_cap_cli;
 #[path = "../read_json.rs"]
 mod read_json;
 #[path = "../room_lease_grace_cli.rs"]
