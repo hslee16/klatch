@@ -40,18 +40,15 @@ pub fn is_test_only_spawner(
     listed_and_test_only(rel, exempt, parent_text)
 }
 
-/// Where a program name may be started: the file, and whether the call has to be in test code. `WholeFile` is a file that
-/// its parent declares under `#[cfg(test)]`; `InTestItem` is a `#[cfg(test)]` item inside a shipped file.
+/// Where a program name may be started: the file, and whether the call has to be in test code. `InTestItem` is a `#[cfg(test)]` item inside a shipped file.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Scope {
     Shipped,
     InTestItem,
-    WholeFile,
 }
 
 /// The programs klatch starts by literal name, and the only files that may start each (#1783: a name allowed in one file
-/// is not allowed in all). git finds a repository (and the build script reads the commit); ps is the process table of a
-/// unit test; secret-tool, busctl and dbus-send ask the keyring (the last two only whether a locked keyring hid a key, #561; dbus-send only where busctl is missing, #563); codex is only
+/// is not allowed in all). git finds a repository (and the build script reads the commit); secret-tool, busctl and dbus-send ask the keyring (the last two only whether a locked keyring hid a key, #561; dbus-send only where busctl is missing, #563); codex is only
 /// `--version` and `queue --help` in `klatch doctor`; claude is `--version` and `mcp get klatch` in `klatch doctor`, and `mcp add` in `klatch init --channel` after a yes (#2784), and before `klatch wake`
 /// (#482: no login, no model call) and, only when an operator opts in with `klatch judge run --hosted-judge`, one headless
 /// call per queued item (#960): the one call that reaches a model service; sh runs only in unit tests (a script that must
@@ -60,7 +57,6 @@ pub enum Scope {
 pub const PROGRAM_FILES: &[(&str, &str, Scope)] = &[
     ("git", "src/member/scope.rs", Scope::Shipped),
     ("git", "build.rs", Scope::Shipped),
-    ("ps", "src/session/cancel_hook_tests.rs", Scope::WholeFile),
     ("secret-tool", "src/keys/linux.rs", Scope::Shipped),
     ("busctl", "src/keys/linux.rs", Scope::Shipped),
     ("dbus-send", "src/keys/linux.rs", Scope::Shipped),
@@ -80,23 +76,12 @@ pub const TEST_CRATE_PROGRAMS: &[&str] = &["bash", "sh", "ps", "kill", "secret-t
 /// Whether the file at `rel` may start the program `p` by literal name, `in_test` saying whether the call is inside a
 /// `#[cfg(test)]` item.
 fn may_run(rel: &str, p: &str, in_test: bool) -> bool {
-    may_run_with(rel, p, in_test, &parent_text)
-}
-
-/// `may_run` with the declaring file of `rel` read by `parent` (a planted parent in a test).
-pub fn may_run_with(
-    rel: &str,
-    p: &str,
-    in_test: bool,
-    parent: &dyn Fn(&str) -> Option<String>,
-) -> bool {
     let listed = PROGRAM_FILES.iter().any(|(prog, file, scope)| {
         *prog == p
             && *file == rel
             && match scope {
                 Scope::Shipped => true,
                 Scope::InTestItem => in_test,
-                Scope::WholeFile => is_test_only_spawner(rel, &[file], parent),
             }
     });
     listed || (rel.starts_with("tests/") && TEST_CRATE_PROGRAMS.contains(&p))
