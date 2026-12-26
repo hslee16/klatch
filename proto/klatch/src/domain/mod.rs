@@ -244,8 +244,10 @@ pub use mention_notes::{
     mention_notes,
 };
 pub use model_bin::{model_bin, model_bin_here};
-pub use room_stats::RoomStats;
-pub use self_stats::{SelfClaim, SelfRoom, owed_line, render_self, render_self_json, self_room};
+pub use room_stats::{ROOM_STATS_TOP, RoomStats};
+pub use self_stats::{
+    SelfClaim, SelfRoom, owed_line, own_posts, render_self, render_self_json, self_room, state_word,
+};
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
 pub use text::{

@@ -145,7 +145,7 @@ pub(crate) enum WorkCmd {
     #[command(display_order = 43)]
     Tasks { room: String },
     /// Counts only, no message text. `stats --me` is your own numbers (asks that name you and wait for a reply, asks you
-    /// opened, claims you hold); `stats ROOM` is the counts of a room you have joined (messages, senders, asks, claims)
+    /// opened, claims and goal parts you hold, posts, what your hooks printed this session); `stats ROOM` is the counts of a room you have joined (messages, senders, asks, claims)
     #[command(display_order = 45)]
     Stats {
         /// The room; without one, every room you have joined

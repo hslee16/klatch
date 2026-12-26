@@ -1,0 +1,1 @@
+- `klatch stats --me` also shows your posts, the goal parts you hold, the state the room shows you in, and what your hooks printed this session against the budget; a session start or compact says in one line when asks that name you wait for a reply (#3066).

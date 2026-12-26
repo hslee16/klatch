@@ -259,7 +259,8 @@ fn briefing_text(
     use crate::domain::{BRIEFING_MAX_BYTES, printed_len};
     let names: Vec<String> = briefed_rooms.iter().map(|(r, _)| r.clone()).collect();
     let others = crate::domain::other_rooms_line(&cut_digest(d, &names), BRIEFING_MAX_BYTES / 4);
-    let mut left = BRIEFING_MAX_BYTES.saturating_sub(printed_len(&others));
+    let owed = owed_text(s, d.now);
+    let mut left = BRIEFING_MAX_BYTES.saturating_sub(printed_len(&others) + printed_len(&owed));
     let mut out = String::new();
     for (room, kind) in briefed_rooms {
         let standing = standing_of(s.t, room, *kind);
@@ -268,8 +269,27 @@ fn briefing_text(
             out.push_str(&text);
         }
     }
+    out.push_str(&owed);
     out.push_str(&others);
     out
+}
+
+/// One line when asks that name this member wait for its reply (#3066), over the rooms it has joined; empty otherwise
+/// or when a room cannot be read.
+fn owed_text(s: &SessionStart, now: i64) -> String {
+    let rooms: Vec<crate::domain::SelfRoom> =
+        s.t.rooms()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|room| {
+                let board = s.t.board(room).ok()?;
+                let claims = s.t.claims(room).ok()?;
+                Some(crate::domain::self_room(s.me, now, &board, &claims))
+            })
+            .collect();
+    crate::domain::owed_line(&rooms)
+        .map(|line| format!("klatch: {line}\n"))
+        .unwrap_or_default()
 }
 
 /// The team block (#3056) for the first briefed room that has an open goal; empty when none has, or when the board or
