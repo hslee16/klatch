@@ -3,6 +3,7 @@
 use super::super::machine_checkpoint::{CheckpointWrite, StatusWrite};
 use super::super::{SqliteStore, be};
 use crate::domain::delivery::AttemptRow;
+use crate::domain::{Gap, gap, marks_time};
 use crate::domain::{HookRun, MemberAttrs, MemberInfo, Parked, Result};
 use crate::domain::{Message, ReleaseOutcome, SeatClaim, SeatOutcome, SeatRecord, SpawnOutcome};
 use crate::store::MemberStore;
@@ -247,11 +248,37 @@ impl MemberStore for SqliteStore {
                     params![member],
                 )?;
             }
+            // the time since the member's latest event goes to the row of the one that ends it (#3071)
+            let (mut in_turn, mut between) = (0, 0);
+            let marks = marks_time(event);
+            if marks {
+                let before: Vec<(String, i64)> = self.rows(
+                    "SELECT event,last_ts FROM hook_runs WHERE member=?1 AND latest=1",
+                    params![member],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?;
+                if let Some((before, at)) = before.first() {
+                    let secs = (now - at).max(0);
+                    match gap(before, event) {
+                        Some(Gap::InTurn) => in_turn = secs,
+                        Some(Gap::BetweenTurns) => between = secs,
+                        None => {}
+                    }
+                }
+                self.exec(
+                    "UPDATE hook_runs SET latest=0 WHERE member=?1",
+                    params![member],
+                )?;
+            }
             self.exec(
                 "INSERT INTO hook_runs(member,event,last_ts,runs,last_bytes,total_bytes,max_bytes,since_start) VALUES(?1,?2,?3,1,?4,?4,?4,?4)
                  ON CONFLICT(member,event) DO UPDATE SET last_ts=?3, runs=runs+1, last_bytes=?4,
                    total_bytes=total_bytes+?4, max_bytes=MAX(max_bytes,?4), since_start=since_start+?4",
                 params![member, event, now, bytes],
+            )?;
+            self.exec(
+                "UPDATE hook_runs SET in_turn_secs=in_turn_secs+?3, between_secs=between_secs+?4, latest=?5 WHERE member=?1 AND event=?2",
+                params![member, event, in_turn, between, marks],
             )
             .map(|_| ())
         })
@@ -259,7 +286,7 @@ impl MemberStore for SqliteStore {
 
     fn hook_runs(&self, member: &str) -> Result<Vec<HookRun>> {
         self.rows(
-            "SELECT event,last_ts,runs,last_bytes,total_bytes,max_bytes,since_start FROM hook_runs WHERE member=?1 ORDER BY event",
+            "SELECT event,last_ts,runs,last_bytes,total_bytes,max_bytes,since_start,in_turn_secs,between_secs FROM hook_runs WHERE member=?1 ORDER BY event",
             params![member],
             |r| {
                 Ok(HookRun {
@@ -270,6 +297,8 @@ impl MemberStore for SqliteStore {
                     total_bytes: r.get(4)?,
                     max_bytes: r.get(5)?,
                     since_start: r.get(6)?,
+                    in_turn_secs: r.get(7)?,
+                    between_secs: r.get(8)?,
                 })
             },
         )

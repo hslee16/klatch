@@ -1,0 +1,1 @@
+- `klatch stats --me` shows your time so far in turns and between turns, and your tool call count, measured from hook timestamps; without the Stop hook it says "not measured" (#3071). This moves the store to schema version 58, so upgrade every klatch that shares a store together.

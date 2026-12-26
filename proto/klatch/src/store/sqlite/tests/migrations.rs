@@ -684,7 +684,7 @@ fn a_version_42_database_gains_the_machine_status_counts_and_keeps_its_data() {
         |s| joined_and_posted(s, "working: x"),
         "DROP TABLE machine_status_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 57);
+    assert_eq!(SCHEMA_VERSION, 58);
     let columns: String = s
         .conn
         .query_row(

@@ -2,7 +2,9 @@
 //! number comes from the board and the claims a member can already read; nothing here holds message text, and nothing
 //! is about another member (who has read a message is never shown, #2769).
 
-use super::{Board, Claim, PartState, SESSION_BUDGET_BYTES, mentions, safe_line, secs_between};
+use super::{
+    ActivityTime, Board, Claim, PartState, SESSION_BUDGET_BYTES, mentions, safe_line, secs_between,
+};
 
 /// One claim the member holds: its path (typed by the member, escaped) and the seconds left on the lease.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,7 +99,11 @@ fn minutes(secs: i64) -> String {
 }
 
 /// The text form: one line per room, counts only, then what this session's hooks have printed (`hook_bytes`).
-pub fn render_self(rooms: &[SelfRoom], hook_bytes: Option<u64>) -> String {
+pub fn render_self(
+    rooms: &[SelfRoom],
+    hook_bytes: Option<u64>,
+    time: Option<ActivityTime>,
+) -> String {
     let mut out = String::new();
     for r in rooms {
         let oldest = r
@@ -130,11 +136,25 @@ pub fn render_self(rooms: &[SelfRoom], hook_bytes: Option<u64>) -> String {
             "hook bytes this session: {used} of {SESSION_BUDGET_BYTES}\n"
         ));
     }
+    match time {
+        Some(t) => out.push_str(&format!(
+            "time so far: in turns {}, between turns {}, tool calls {}\n",
+            minutes(t.in_turn_secs as i64),
+            minutes(t.between_turns_secs as i64),
+            t.tool_calls
+        )),
+        None => out.push_str("time: not measured (it needs klatch's hooks, Stop included)\n"),
+    }
     out
 }
 
 /// The JSON form: one object, counts only.
-pub fn render_self_json(me: &str, rooms: &[SelfRoom], hook_bytes: Option<u64>) -> String {
+pub fn render_self_json(
+    me: &str,
+    rooms: &[SelfRoom],
+    hook_bytes: Option<u64>,
+    time: Option<ActivityTime>,
+) -> String {
     use super::hook::Escaped;
     let text = |s: &str| format!("{}", Escaped(&safe_line(s)));
     let one = |r: &SelfRoom| {
@@ -165,11 +185,15 @@ pub fn render_self_json(me: &str, rooms: &[SelfRoom], hook_bytes: Option<u64>) -
     };
     let rooms: Vec<String> = rooms.iter().map(one).collect();
     format!(
-        "{{\"member\":\"{}\",\"rooms\":[{}],\"hook_bytes\":{}}}",
+        "{{\"member\":\"{}\",\"rooms\":[{}],\"hook_bytes\":{},\"time\":{}}}",
         text(me),
         rooms.join(","),
         hook_bytes.map_or("null".to_string(), |used| format!(
             "{{\"used\":{used},\"budget\":{SESSION_BUDGET_BYTES}}}"
+        )),
+        time.map_or("null".to_string(), |t| format!(
+            "{{\"in_turn_secs\":{},\"between_turns_secs\":{},\"tool_calls\":{}}}",
+            t.in_turn_secs, t.between_turns_secs, t.tool_calls
         ))
     )
 }
@@ -268,8 +292,8 @@ mod tests {
         let b = board(vec![ask(7, "bob", "seeking: SECRET-ASK-TEXT @alice", 840)]);
         let cs = [claim("src/a.rs", "alice", 90)];
         let r = self_room("alice", NOW, &b, &cs);
-        let text = render_self(std::slice::from_ref(&r), Some(5));
-        let json = render_self_json("alice", &[r], Some(5));
+        let text = render_self(std::slice::from_ref(&r), Some(5), None);
+        let json = render_self_json("alice", &[r], Some(5), None);
         for out in [&text, &json] {
             assert!(!out.contains("SECRET"), "{out}");
             assert!(

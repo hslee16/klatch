@@ -23,7 +23,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE TABLE claims_seen(room TEXT NOT NULL, member TEXT NOT NULL, owner TEXT NOT NULL, path TEXT NOT NULL, expires INTEGER NOT NULL, claim INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,member,owner,path));
  CREATE TABLE asks_reported(room TEXT NOT NULL, member TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(room,member,seq));
  CREATE TABLE asks_escalated(room TEXT NOT NULL, member TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(room,member,seq));
- CREATE TABLE hook_runs(member TEXT NOT NULL, event TEXT NOT NULL, last_ts INTEGER NOT NULL, runs INTEGER NOT NULL, last_bytes INTEGER NOT NULL, total_bytes INTEGER NOT NULL DEFAULT 0, max_bytes INTEGER NOT NULL DEFAULT 0, since_start INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(member,event));
+ CREATE TABLE hook_runs(member TEXT NOT NULL, event TEXT NOT NULL, last_ts INTEGER NOT NULL, runs INTEGER NOT NULL, last_bytes INTEGER NOT NULL, total_bytes INTEGER NOT NULL DEFAULT 0, max_bytes INTEGER NOT NULL DEFAULT 0, since_start INTEGER NOT NULL DEFAULT 0, in_turn_secs INTEGER NOT NULL DEFAULT 0, between_secs INTEGER NOT NULL DEFAULT 0, latest INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(member,event));
  CREATE TABLE claim_waits(room TEXT NOT NULL, member TEXT NOT NULL, path TEXT NOT NULL, ts INTEGER NOT NULL, scope TEXT NOT NULL DEFAULT '', told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,member,path));
  CREATE TABLE sessions(session_id TEXT PRIMARY KEY, member TEXT NOT NULL, ts INTEGER NOT NULL);
  CREATE TABLE member_scope(member TEXT PRIMARY KEY, scope TEXT NOT NULL, ts INTEGER NOT NULL);
@@ -569,6 +569,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v54,
     migrate_v55,
     migrate_v56,
+    migrate_v57,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -835,6 +836,28 @@ pub(super) fn migrate_v56(conn: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS pr_claims(room TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL, PRIMARY KEY(room,path));",
     )
     .map_err(be)
+}
+
+/// Version 57 to 58: where a member's time went (#3071). `in_turn_secs` and `between_secs` add up the seconds that
+/// ended with a run of that event, and `latest` marks the row the next gap is measured from. Durations only. Existing
+/// rows start at zero with no marker: what happened before was never measured.
+pub(super) fn migrate_v57(conn: &Connection) -> Result<()> {
+    for column in ["in_turn_secs", "between_secs", "latest"] {
+        let has: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('hook_runs') WHERE name=?1",
+                params![column],
+                |r| r.get(0),
+            )
+            .map_err(be)?;
+        if has == 0 {
+            conn.execute_batch(&format!(
+                "ALTER TABLE hook_runs ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0;"
+            ))
+            .map_err(be)?;
+        }
+    }
+    Ok(())
 }
 
 /// Bring a database that is at `version` up to the current schema, one step at a time.

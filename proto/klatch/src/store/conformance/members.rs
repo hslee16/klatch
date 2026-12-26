@@ -348,3 +348,31 @@ pub fn an_unpark_of_a_member_that_is_not_parked_changes_nothing<S: Store>(make: 
         "the lease was changed"
     );
 }
+
+/// #3071: the gap between a member's hook events is attributed to the turn or to the time between turns, and the
+/// two sum to the wall time of the sequence.
+pub fn hook_gaps_are_split_into_turn_and_between_turn_time<S: Store>(make: fn() -> S) {
+    let s = make();
+    let seq = [
+        ("SessionStart", 100),
+        ("UserPromptSubmit", 110),
+        ("PostToolUse", 140),
+        ("SubagentStop", 150),
+        ("PostToolUse", 170),
+        ("Stop", 200),
+        ("UserPromptSubmit", 500),
+        ("Stop", 560),
+    ];
+    for (event, at) in seq {
+        s.record_hook_run(&HookEvent::new("alice", event, 0), at)
+            .unwrap();
+        // another member's events in between change nothing
+        s.record_hook_run(&HookEvent::new("bob", "PostToolUse", 0), at + 1)
+            .unwrap();
+    }
+    let runs = s.hook_runs("alice").unwrap();
+    let in_turn: i64 = runs.iter().map(|r| r.in_turn_secs).sum();
+    let between: i64 = runs.iter().map(|r| r.between_secs).sum();
+    assert_eq!((in_turn, between), (90 + 60, 300));
+    assert_eq!(in_turn + between, 560 - 110);
+}

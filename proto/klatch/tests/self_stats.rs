@@ -161,3 +161,59 @@ fn a_session_start_says_when_asks_wait_for_the_member_and_is_silent_otherwise() 
     let asker = start(&h, "bob", r#"{"session_id":"s2","source":"compact"}"#);
     assert!(!asker.contains("to you unanswered"), "{asker}");
 }
+
+// time from hook timestamps (#3071)
+
+fn hook_in(h: &Home, who: &str, args: &[&str], stdin: &str) {
+    let o = h.run_stdin(who, args, stdin);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
+fn run_hook(h: &Home, event: &str) {
+    hook_in(h, "alice", &["hook", "--event", event], "{}");
+}
+
+#[test]
+fn time_is_not_measured_without_a_stop_hook_and_is_not_shown_as_zero() {
+    let h = Home::new();
+    setup(&h);
+    run_hook(&h, "PostToolUse");
+    let out = h.ok("alice", &["stats", "--me"]);
+    assert!(out.contains("time: not measured"), "{out}");
+    let v: serde_json::Value =
+        serde_json::from_str(&h.ok("alice", &["stats", "--me", "--json"])).unwrap();
+    assert!(v["time"].is_null(), "{v}");
+}
+
+#[test]
+fn turns_and_tool_calls_are_counted_from_the_hooks_and_no_tool_text_is_kept() {
+    let h = Home::new();
+    setup(&h);
+    hook_in(
+        &h,
+        "alice",
+        &["hook", "--event", "UserPromptSubmit"],
+        r#"{"prompt":"SECRET-PROMPT-3071"}"#,
+    );
+    for _ in 0..2 {
+        hook_in(
+            &h,
+            "alice",
+            &["hook", "--event", "PostToolUse"],
+            r#"{"tool_name":"Bash","tool_input":{"command":"SECRET-ARG-3071"}}"#,
+        );
+    }
+    run_hook(&h, "Stop");
+    let out = h.ok("alice", &["stats", "--me"]);
+    assert!(out.contains("tool calls 2"), "{out}");
+    assert!(out.contains("in turns"), "{out}");
+    let v: serde_json::Value =
+        serde_json::from_str(&h.ok("alice", &["stats", "--me", "--json"])).unwrap();
+    assert_eq!(v["time"]["tool_calls"], 2, "{v}");
+    assert!(v["time"]["in_turn_secs"].is_u64(), "{v}");
+    assert!(v["time"]["between_turns_secs"].is_u64(), "{v}");
+    assert!(
+        !out.contains("SECRET") && !v.to_string().contains("SECRET"),
+        "{out} {v}"
+    );
+}

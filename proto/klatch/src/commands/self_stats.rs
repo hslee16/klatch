@@ -43,17 +43,21 @@ pub(super) fn run(ctx: &Ctx, room: Option<String>, me: bool, json: bool) -> Resu
         })
         .collect();
     // counted since the latest session start, which is what the hooks' budget counts (#1406)
-    let hook_bytes = ctx.t.hook_runs(ctx.me).ok().map(|runs| {
+    let runs = ctx.t.hook_runs(ctx.me).ok();
+    let hook_bytes = runs.as_ref().map(|runs| {
         let used: i64 = runs.iter().map(|r| r.since_start).sum();
         used.max(0) as u64
     });
+    let time = runs
+        .as_deref()
+        .and_then(klatch::domain::ActivityTime::from_runs);
     if json {
         println!(
             "{}",
-            klatch::domain::render_self_json(ctx.me, &read, hook_bytes)
+            klatch::domain::render_self_json(ctx.me, &read, hook_bytes, time)
         );
     } else {
-        print!("{}", klatch::domain::render_self(&read, hook_bytes));
+        print!("{}", klatch::domain::render_self(&read, hook_bytes, time));
     }
     Ok(())
 }
