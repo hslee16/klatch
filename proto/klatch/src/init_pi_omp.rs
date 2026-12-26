@@ -20,6 +20,9 @@ const MARKER: &str = "// klatch extension for Pi and omp";
 const ENFORCE_OFF: &str = "const ENFORCE_BY_DEFAULT = false;";
 const ENFORCE_ON: &str = "const ENFORCE_BY_DEFAULT = true;";
 
+/// The same for activity events (#3080), chosen with `--machine-status`.
+const ACTIVITY_OFF: &str = "const ACTIVITY_BY_DEFAULT = false;";
+const ACTIVITY_ON: &str = "const ACTIVITY_BY_DEFAULT = true;";
 /// What the prompt says before it asks (owner addition on #3081); `init --help` says the same at `--enforce`.
 const ENFORCEMENT: &str = "Claim enforcement: with it on, an edit or write of a file or scope another member holds a claim on is blocked; with it off the edit goes through, with no warning from this extension.
 Cost: a handler runs before each edit. In omp it disables speculative subagent launch, and omp fails a handler closed after 30 s. klatch stops its own check after 3 s (Pi has no limit of its own) and then lets the edit through.
@@ -168,14 +171,24 @@ pub fn run(
         );
     }
     let enforce = enforcement(options, existing.as_deref(), io)?;
-    let wanted = if enforce {
-        EXTENSION.replacen(ENFORCE_OFF, ENFORCE_ON, 1)
-    } else {
-        EXTENSION.to_string()
+    let mut wanted = EXTENSION.to_string();
+    if enforce {
+        wanted = wanted.replacen(ENFORCE_OFF, ENFORCE_ON, 1);
+    }
+    // no question: it is off unless the flag, now or at an earlier install, asked for it
+    let activity = match options.machine_status {
+        Switch::On => true,
+        Switch::Off => false,
+        Switch::Keep => existing
+            .as_deref()
+            .is_some_and(|text| text.lines().any(|line| line == ACTIVITY_ON)),
     };
+    if activity {
+        wanted = wanted.replacen(ACTIVITY_OFF, ACTIVITY_ON, 1);
+    }
     if existing.as_deref() == Some(wanted.as_str()) {
         writeln!(io.out, "already installed: {}", shown_path(&path))?;
-        return after(harness, &path, by_path, enforce, io);
+        return after(harness, &path, by_path, (enforce, activity), io);
     }
     let what = if existing.is_some() {
         "Replace klatch's copy of the extension at"
@@ -193,7 +206,7 @@ pub fn run(
     }
     init::write_whole(&path, &wanted)?;
     writeln!(io.out, "wrote {}", shown_path(&path))?;
-    after(harness, &path, by_path, enforce, io)
+    after(harness, &path, by_path, (enforce, activity), io)
 }
 
 /// What to do next, said after an install: how it is loaded, what it needs, what it has not been tested on.
@@ -201,7 +214,7 @@ fn after(
     harness: Harness,
     path: &Path,
     by_path: bool,
-    enforce: bool,
+    (enforce, activity): (bool, bool),
     io: &mut Io,
 ) -> anyhow::Result<()> {
     if by_path {
@@ -236,6 +249,12 @@ fn after(
         io.out,
         "Claim enforcement is {state}. Unverified in a live session."
     )?;
+    let state = if activity {
+        "on: turn and tool call events are recorded, never their content (--no-machine-status or KLATCH_MACHINE_STATUS=0 turns it off)"
+    } else {
+        "off: --machine-status or KLATCH_MACHINE_STATUS=1 turns it on"
+    };
+    writeln!(io.out, "Activity events are {state}.")?;
     Ok(())
 }
 

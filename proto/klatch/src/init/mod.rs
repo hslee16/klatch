@@ -388,7 +388,10 @@ pub(crate) fn claude_only_flag(options: &Options, piomp: bool) -> Option<&'stati
         (options.wake != Switch::Keep, "--wake"),
         (options.checkpoint != Switch::Keep, "--checkpoint"),
         (options.passive_claims != Switch::Keep, "--passive-claims"),
-        (options.machine_status != Switch::Keep, "--machine-status"),
+        (
+            options.machine_status != Switch::Keep && !piomp,
+            "--machine-status",
+        ),
         (options.stop_warn != Switch::Keep, "--stop-warn"),
         (options.stop_mail != Switch::Keep, "--stop-mail"),
         (options.wake_inbox != Switch::Keep, "--wake-inbox"),

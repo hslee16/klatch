@@ -36,6 +36,8 @@ load with `-e` (`--extension-dir DIR`). With neither flag it asks; with `--yes` 
 project, shows what it writes and asks first, leaves a `klatch.ts` it did not write alone, and `--uninstall` removes only its own
 copy (`UNINSTALL.md`). Claim enforcement is in the extension and off by default (#3194): with `klatch init --harness pi|omp --enforce` (or a yes to its question), or `KLATCH_ENFORCE=1` in the harness's environment, an `edit` or `write` of a path another member holds is blocked, with the holder named; klatch down or slow never blocks. `KLATCH_ENFORCE=0` turns it off for one run, and `--no-enforce` for the installed copy. When off, the extension registers no `tool_call` handler at all (in omp a handler costs speculative subagent launch). Not yet run in a live session.
 
+**Activity events (#3080)**, off unless asked for: with `klatch init --harness pi|omp --machine-status`, or `KLATCH_MACHINE_STATUS=1`, the extension notes each prompt, tool result and end of a run with `klatch hook --record-only` (counts and timestamps only; no argument, output or prompt is sent, nothing is printed, no mail is read). `klatch stats --me` then shows time in turns, between turns and tool calls, and the status follows activity. The calls run in the background, so a tool call does not wait for klatch. `--no-machine-status` turns it off. Not yet run in a live session.
+
 When klatch cannot be run, the extension prints one `klatch:` line to standard error and goes on without it.
 
 Tests: `experiments/coordbench/tests/test_pi_omp_extension.py` (a fake `klatch` script and the fake model server of #3075; the

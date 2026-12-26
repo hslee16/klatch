@@ -29,6 +29,7 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
             machine_status,
             stop_warn,
             stop_mail,
+            record_only,
             passive_claims,
             pre_edit_warn,
             pre_edit_claims,
@@ -45,6 +46,7 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
                 machine_status,
                 stop_warn,
                 stop_mail,
+                record_only,
                 passive_claims,
                 pre_edit_warn,
                 pre_edit_claims,
@@ -157,6 +159,8 @@ pub(super) struct HookArgs {
     pub(super) stop_warn: bool,
     /// The stop mail consent (#3059, #3157): the hook command carries `--stop-mail`.
     pub(super) stop_mail: bool,
+    /// `--record-only` (#3080): note the event and nothing else.
+    pub(super) record_only: bool,
     /// The passive claims consent (#1401): the hook command carries `--passive-claims`.
     pub(super) passive_claims: bool,
     /// The pre-edit overlap warning consent (#1402): the PreToolUse command carries `--pre-edit-warn`.
@@ -205,6 +209,10 @@ pub(super) fn note_permission_mode(ctx: &Ctx) {
 
 pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     let t = ctx.t;
+    if args.record_only {
+        record_only(ctx, args);
+        return Ok(());
+    }
     if args.is("SessionEnd") {
         // nothing is told to a session that is over; the log gets the line (#2384)
         if let Some(why) = ctx.unreadable {
@@ -280,6 +288,19 @@ pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     }
     print_hook(ctx, args, &text, notice.as_deref());
     Ok(())
+}
+
+/// `--record-only` (#3080): the run is noted for the member's time and the machine status follows when asked; nothing is
+/// printed and no cursor moves. A turn that ends here has no background work to report.
+fn record_only(ctx: &Ctx, args: &HookArgs) {
+    let t = ctx.t;
+    let event = args.event.as_deref().unwrap_or("hook");
+    let _ = t.sign_of_life();
+    if event == "Stop" {
+        super::machine_status::on_stop(t, args.machine_status, false);
+    }
+    super::machine_status::on_tool_use(t, args.machine_status && event == "PostToolUse");
+    let _ = t.record_hook_run(event, 0);
 }
 
 /// The one line for a hook whose input could not be read (#2384). It carries nothing from the input.
