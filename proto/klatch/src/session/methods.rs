@@ -635,9 +635,8 @@ pub(crate) fn handle<S: Store>(
         | "kind"
         | "label_order"
         | "prune" => handle_rooms(g, who, call, harness),
-        "claim" | "release" | "claims" | "claim_waiters" | "stuck" | "could_answer" => {
-            handle_claims(g, who, call)
-        }
+        "claim" | "release" | "claims" | "claim_waiters" | "stuck" | "could_answer"
+        | "room_stats" => handle_claims(g, who, call),
         "role_act" | "review_next" | "review_verdict" => {
             crate::session::role_methods::handle(g, who, call)
         }
@@ -856,6 +855,10 @@ fn handle_claims<S: Store>(g: &Gateway<S>, who: &Principal, call: Call) -> Vec<S
             |ws| claim_waiters_json(&ws),
         ),
         "stuck" => call.run(|p: RoomParams| g.stuck(who, &p.room), |ev| stuck_json(&ev)),
+        "room_stats" => call.run(
+            |p: RoomParams| g.room_stats(who, &p.room),
+            |s: crate::domain::RoomStats| json!({ "stats": s.to_json(), "text": s.to_text() }),
+        ),
         "could_answer" => call.run(
             |p: CouldAnswerParams| g.could_answer(who, &p.room, &p.member, p.ask),
             |c: crate::domain::CouldAnswer| {

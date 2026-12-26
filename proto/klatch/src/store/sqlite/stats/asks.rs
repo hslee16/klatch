@@ -1,5 +1,5 @@
 //! The ask section of the usage report (#1377): asks created in the window, answered, closed, scoped and referenced.
-//! The only place a message body is read: at most its first 48 characters, matched and dropped.
+//! Of a body, at most the first 48 characters are read, matched and dropped.
 
 use super::{LIVE, has, one, rows};
 use crate::domain::{
@@ -102,14 +102,29 @@ struct Outcomes {
     closed: i64,
     unresolved: i64,
     reopened: i64,
+    /// Who answered which ask.
+    answered: HashSet<(String, AskKey)>,
+}
+
+/// Counts by name, most first, then by name.
+fn by_member<'a>(names: impl Iterator<Item = &'a String>) -> Counts {
+    let mut n: BTreeMap<String, i64> = BTreeMap::new();
+    for name in names {
+        *n.entry(name.clone()).or_default() += 1;
+    }
+    let mut counts: Counts = n.into_iter().collect();
+    counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    counts
 }
 
 fn answers_and_closes(words: &[AskWord], sealed: &HashSet<String>, created: &Created) -> Outcomes {
     let mut first: HashMap<AskKey, i64> = HashMap::new();
     let mut latest_close: HashMap<AskKey, (i64, bool)> = HashMap::new();
     let mut latest_reopen: HashMap<AskKey, i64> = HashMap::new();
+    let mut answered = HashSet::new();
     for w in words.iter().filter(|w| !sealed.contains(&w.label)) {
         if let Some((key, secs)) = answer_delay(w, created) {
+            answered.insert((w.sender.clone(), key.clone()));
             let e = first.entry(key).or_insert(i64::MAX);
             *e = (*e).min(secs);
         }
@@ -134,6 +149,7 @@ fn answers_and_closes(words: &[AskWord], sealed: &HashSet<String>, created: &Cre
         closed: standing.len() as i64,
         unresolved: standing.iter().filter(|u| **u).count() as i64,
         reopened: latest_reopen.len() as i64,
+        answered,
     }
 }
 
@@ -204,5 +220,7 @@ pub(super) fn asks(
         with_scope: with_scope(conn, o, &created)?,
         with_refs,
         ref_kinds,
+        opened_by: by_member(created.values().map(|(asker, _, _)| asker)),
+        answered_by: by_member(done.answered.iter().map(|(who, _)| who)),
     })
 }

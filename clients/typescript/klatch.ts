@@ -487,6 +487,11 @@ export class Client {
     return (await this.request("claim_waiters", { room })).waiters;
   }
 
+  /** The counts of a room you have joined (#3058): `{ stats, text }`. Counts and member names only, never message text. */
+  async roomStats(room: string): Promise<Record<string, any>> {
+    return await this.request("room_stats", { room });
+  }
+
   /** Whether `member` could answer open ask `ask` in `room` now (#671): `{ member, ask, could, blockers: [{ rule, reason }] }`. A read only; asking about a member other than yourself is an admin act. Rule words and names only, never the ask's text. */
   async couldAnswer(room: string, member: string, ask: number): Promise<Record<string, any>> {
     return await this.request("could_answer", { room, member, ask });

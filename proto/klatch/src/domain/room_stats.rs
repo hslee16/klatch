@@ -48,6 +48,14 @@ pub struct RoomStats {
     pub never_posted: i64,
     /// Claims held now.
     pub claims_live: i64,
+    /// Asks each member opened, and asks each member gave an answer to (another's ask, counted once), most first.
+    pub asks_opened_by: Vec<(String, i64)>,
+    pub answers_given_by: Vec<(String, i64)>,
+    /// `@name`s of a member in another's unsealed message, and those the member named posted after.
+    pub mentions: i64,
+    pub mentions_replied: i64,
+    /// Members who posted and whose read cursor never moved.
+    pub never_read: i64,
 }
 
 impl RoomStats {
@@ -83,6 +91,11 @@ impl RoomStats {
             members: u.members.joined,
             never_posted: u.members.never_posted,
             claims_live: u.claims.live.iter().map(|(_, n)| n).sum(),
+            asks_opened_by: u.asks.opened_by.clone(),
+            answers_given_by: u.asks.answered_by.clone(),
+            mentions: u.mentions.made,
+            mentions_replied: u.mentions.replied,
+            never_read: u.members.never_read,
         }
     }
 
@@ -105,8 +118,8 @@ impl RoomStats {
         put(
             &mut o,
             format_args!(
-                "members: {} ({} never posted)\n",
-                self.members, self.never_posted
+                "members: {} ({} never posted, {} posted and never read)\n",
+                self.members, self.never_posted, self.never_read
             ),
         );
         put(
@@ -121,6 +134,13 @@ impl RoomStats {
             format_args!(
                 "asks reopened: {}, closed unresolved: {}\n",
                 self.asks_reopened, self.asks_unresolved
+            ),
+        );
+        put(
+            &mut o,
+            format_args!(
+                "mentions: {}, followed by a post of the member named: {}\n",
+                self.mentions, self.mentions_replied
             ),
         );
         put(
@@ -166,6 +186,17 @@ impl RoomStats {
                 put(&mut o, format_args!("  {name}: {n}\n"));
             }
         }
+        for (title, rows) in [
+            ("asks opened by member", &self.asks_opened_by),
+            ("asks answered by member", &self.answers_given_by),
+        ] {
+            if !rows.is_empty() {
+                put(&mut o, format_args!("{title}:\n"));
+                for (name, n) in rows {
+                    put(&mut o, format_args!("  {name}: {n}\n"));
+                }
+            }
+        }
         if !self.days.is_empty() {
             o.push_str("messages by day:\n");
             for (day, n) in &self.days {
@@ -178,7 +209,16 @@ impl RoomStats {
     #[cfg(feature = "client")]
     pub fn to_json(&self) -> serde_json::Value {
         use serde_json::json;
+        let by = |rows: &[(String, i64)]| {
+            rows.iter()
+                .map(|(member, n)| json!({"member": member, "asks": n}))
+                .collect::<Vec<_>>()
+        };
         json!({
+            "asks_opened_by": by(&self.asks_opened_by),
+            "answers_given_by": by(&self.answers_given_by),
+            "mentions": {"made": self.mentions, "replied": self.mentions_replied},
+            "never_read": self.never_read,
             "room": self.room,
             "now": self.now,
             "now_day": super::day_of(self.now),

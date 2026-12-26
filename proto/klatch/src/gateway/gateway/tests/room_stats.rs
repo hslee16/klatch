@@ -231,3 +231,41 @@ fn another_members_finished_line_or_other_text_times_nothing() {
     g.post(&alice(), "lobby", "finishedness: high").unwrap();
     assert_eq!(finishes(&g), (0, None));
 }
+
+/// alice mentions bob (who later posts) and carol (who never does), asks once, and bob answers it.
+fn talking_lobby() -> Gateway<SpyStore> {
+    let (g, _) = timed();
+    for who in [alice(), bob(), carol()] {
+        g.join(&who, "lobby").unwrap();
+    }
+    g.post(&alice(), "lobby", "@bob @carol MARKER-3058-mention")
+        .unwrap();
+    let ask = g.post(&alice(), "lobby", "seeking: a port").unwrap().seq;
+    g.post(&bob(), "lobby", &format!("answer to #{ask}: 80"))
+        .unwrap();
+    g
+}
+
+#[test]
+fn each_member_has_the_asks_it_opened_and_the_answers_it_gave() {
+    let s = talking_lobby().room_stats(&bob(), "lobby").unwrap();
+    assert_eq!(s.asks_opened_by, vec![("alice".to_string(), 1)]);
+    assert_eq!(s.answers_given_by, vec![("bob".to_string(), 1)]);
+}
+
+#[test]
+fn a_mention_counts_as_replied_when_the_member_named_posts_later() {
+    let g = talking_lobby();
+    let s = g.room_stats(&alice(), "lobby").unwrap();
+    assert_eq!((s.mentions, s.mentions_replied), (2, 1));
+    let all = format!("{:?}\n{}\n{}", s, s.to_text(), s.to_json());
+    assert!(!all.contains("MARKER-3058"), "{all}");
+}
+
+#[test]
+fn a_member_who_posted_and_never_read_is_counted() {
+    let g = talking_lobby();
+    assert_eq!(g.room_stats(&alice(), "lobby").unwrap().never_read, 2);
+    g.read(&bob(), "lobby", true).unwrap();
+    assert_eq!(g.room_stats(&alice(), "lobby").unwrap().never_read, 1);
+}
