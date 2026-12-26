@@ -363,8 +363,15 @@ fn stop_hook(ctx: &Ctx, args: &HookArgs) {
     super::passive::release(t, args.passive_claims);
     // a headless worker that is about to stop is handed its unread mail once (#3059, #3157); else warn only: one fixed
     // line for the human, counts and kinds, never a task's text (#1344)
-    let json =
-        stop_mail_block(ctx, args).or_else(|| super::stop_warn::output(ctx.stdin, args.stop_warn));
+    let json = stop_mail_block(ctx, args).or_else(|| {
+        // the pre-finish lines ride on the same consent as the warning, and like it go to the human only (#3059)
+        let owed = if args.stop_warn {
+            super::prefinish::lines(t, ctx.me)
+        } else {
+            Vec::new()
+        };
+        super::stop_warn::with_lines(super::stop_warn::output(ctx.stdin, args.stop_warn), owed)
+    });
     let _ = t.record_hook_run("Stop", json.as_ref().map_or(0, String::len));
     if let Some(json) = json {
         print!("{json}");
