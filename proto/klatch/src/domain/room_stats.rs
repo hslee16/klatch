@@ -7,6 +7,9 @@
 use super::UsageStats;
 use std::fmt::Write;
 
+/// How many senders the room view lists, most messages first.
+pub const ROOM_STATS_TOP: usize = 20;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RoomStats {
     pub room: String,

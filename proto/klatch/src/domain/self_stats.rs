@@ -2,7 +2,7 @@
 //! number comes from the board and the claims a member can already read; nothing here holds message text, and nothing
 //! is about another member (who has read a message is never shown, #2769).
 
-use super::{Board, Claim, mentions, safe_line, secs_between};
+use super::{Board, Claim, PartState, SESSION_BUDGET_BYTES, mentions, safe_line, secs_between};
 
 /// One claim the member holds: its path (typed by the member, escaped) and the seconds left on the lease.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +25,30 @@ pub struct SelfRoom {
     pub opened: usize,
     /// The member's live claims.
     pub claims: Vec<SelfClaim>,
+    /// Goal parts the member holds (#3054).
+    pub parts_held: usize,
+    /// The member's live messages in the room; none when the store cannot say (the room view lists only the top senders).
+    pub posts: Option<i64>,
+    /// What the room shows the member as ([`state_word`]); none when it shows no known state.
+    pub state: Option<&'static str>,
+}
+
+/// The state word of a status: `working`, `idle`, `parked`, `done` or `available`, else none. The member's own words
+/// after it are never shown.
+pub fn state_word(status: &str) -> Option<&'static str> {
+    let first = status.split_whitespace().next()?;
+    ["working", "idle", "parked", "done", "available"]
+        .into_iter()
+        .find(|w| *w == first)
+}
+
+/// `me`'s count out of the room view's `top` senders: none when the list is full and `me` is not on it.
+pub fn own_posts(me: &str, senders_top: &[(String, i64)], top: usize) -> Option<i64> {
+    senders_top
+        .iter()
+        .find(|(name, _)| name == me)
+        .map(|(_, n)| *n)
+        .or((senders_top.len() < top).then_some(0))
 }
 
 /// The member `me`'s numbers in the room of `board`, with the live `claims` of that room.
@@ -53,6 +77,14 @@ pub fn self_room(me: &str, now: i64, board: &Board, claims: &[Claim]) -> SelfRoo
                 held_seconds: c.held(now),
             })
             .collect(),
+        parts_held: board
+            .goals
+            .iter()
+            .flat_map(|g| &g.parts)
+            .filter(|p| matches!(&p.state, PartState::Held(who) if who == me))
+            .count(),
+        posts: None,
+        state: None,
     }
 }
 
@@ -64,20 +96,23 @@ fn minutes(secs: i64) -> String {
     }
 }
 
-/// The text form: one line per room, counts only.
-pub fn render_self(rooms: &[SelfRoom]) -> String {
+/// The text form: one line per room, counts only, then what this session's hooks have printed (`hook_bytes`).
+pub fn render_self(rooms: &[SelfRoom], hook_bytes: Option<u64>) -> String {
     let mut out = String::new();
     for r in rooms {
         let oldest = r
             .oldest_owed_secs
             .map(|s| format!(" (oldest {})", minutes(s)))
             .unwrap_or_default();
+        let posts = r.posts.map(|n| format!(", posts {n}")).unwrap_or_default();
+        let state = r.state.map(|s| format!(", shown {s}")).unwrap_or_default();
         out.push_str(&format!(
-            "[{}] owed {}{oldest}, opened {}, claims held {}\n",
+            "[{}] owed {}{oldest}, opened {}, claims held {}, parts held {}{posts}{state}\n",
             safe_line(&r.room),
             r.owed,
             r.opened,
-            r.claims.len()
+            r.claims.len(),
+            r.parts_held
         ));
         for c in &r.claims {
             let held = c
@@ -90,11 +125,16 @@ pub fn render_self(rooms: &[SelfRoom]) -> String {
             ));
         }
     }
+    if let Some(used) = hook_bytes {
+        out.push_str(&format!(
+            "hook bytes this session: {used} of {SESSION_BUDGET_BYTES}\n"
+        ));
+    }
     out
 }
 
 /// The JSON form: one object, counts only.
-pub fn render_self_json(me: &str, rooms: &[SelfRoom]) -> String {
+pub fn render_self_json(me: &str, rooms: &[SelfRoom], hook_bytes: Option<u64>) -> String {
     use super::hook::Escaped;
     let text = |s: &str| format!("{}", Escaped(&safe_line(s)));
     let one = |r: &SelfRoom| {
@@ -111,20 +151,26 @@ pub fn render_self_json(me: &str, rooms: &[SelfRoom]) -> String {
             })
             .collect();
         format!(
-            "{{\"room\":\"{}\",\"owed\":{},\"oldest_owed_seconds\":{},\"opened\":{},\"claims\":[{}]}}",
+            "{{\"room\":\"{}\",\"owed\":{},\"oldest_owed_seconds\":{},\"opened\":{},\"claims\":[{}],\"parts_held\":{},\"posts\":{},\"state\":{}}}",
             text(&r.room),
             r.owed,
             r.oldest_owed_secs
                 .map_or("null".to_string(), |s| s.to_string()),
             r.opened,
-            claims.join(",")
+            claims.join(","),
+            r.parts_held,
+            r.posts.map_or("null".to_string(), |n| n.to_string()),
+            r.state.map_or("null".to_string(), |s| format!("\"{s}\""))
         )
     };
     let rooms: Vec<String> = rooms.iter().map(one).collect();
     format!(
-        "{{\"member\":\"{}\",\"rooms\":[{}]}}",
+        "{{\"member\":\"{}\",\"rooms\":[{}],\"hook_bytes\":{}}}",
         text(me),
-        rooms.join(",")
+        rooms.join(","),
+        hook_bytes.map_or("null".to_string(), |used| format!(
+            "{{\"used\":{used},\"budget\":{SESSION_BUDGET_BYTES}}}"
+        ))
     )
 }
 
@@ -222,8 +268,8 @@ mod tests {
         let b = board(vec![ask(7, "bob", "seeking: SECRET-ASK-TEXT @alice", 840)]);
         let cs = [claim("src/a.rs", "alice", 90)];
         let r = self_room("alice", NOW, &b, &cs);
-        let text = render_self(std::slice::from_ref(&r));
-        let json = render_self_json("alice", &[r]);
+        let text = render_self(std::slice::from_ref(&r), Some(5));
+        let json = render_self_json("alice", &[r], Some(5));
         for out in [&text, &json] {
             assert!(!out.contains("SECRET"), "{out}");
             assert!(
@@ -236,6 +282,23 @@ mod tests {
             json.contains("\"owed\":1") && json.contains("\"member\":\"alice\""),
             "{json}"
         );
+    }
+
+    #[test]
+    fn a_state_is_one_of_the_known_words_and_never_the_members_own_text() {
+        assert_eq!(state_word("working (auto)"), Some("working"));
+        assert_eq!(state_word("idle (auto)"), Some("idle"));
+        assert_eq!(state_word("done"), Some("done"));
+        assert_eq!(state_word("SECRET words"), None);
+        assert_eq!(state_word(""), None);
+    }
+
+    #[test]
+    fn a_member_off_a_full_top_list_has_no_post_count_rather_than_zero() {
+        let top = [("bob".to_string(), 3)];
+        assert_eq!(own_posts("bob", &top, 1), Some(3));
+        assert_eq!(own_posts("alice", &top, 2), Some(0));
+        assert_eq!(own_posts("alice", &top, 1), None);
     }
 
     #[test]

@@ -83,3 +83,81 @@ fn a_member_of_another_room_is_refused_and_learns_nothing() {
     );
     assert!(text.contains("members of a room"), "{text}");
 }
+
+// the rest of the self view (#3066): posts, parts, this session's hook bytes, and the briefing line
+
+fn mine(h: &Home, who: &str) -> serde_json::Value {
+    serde_json::from_str(&h.ok(who, &["stats", "--me", "--json"])).unwrap()
+}
+
+fn start(h: &Home, who: &str, payload: &str) -> String {
+    let o = hook_with_payload(h, Some(who), payload, &["hook", "--event", "SessionStart"]);
+    assert!(o.status.success(), "{o:?}");
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn number_before(board: &str, needle: &str) -> String {
+    let line = board
+        .lines()
+        .find(|l| l.contains(needle))
+        .unwrap_or_else(|| panic!("no line with {needle}: {board}"));
+    let at = line.find('#').expect("a number") + 1;
+    line[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect()
+}
+
+#[test]
+fn a_member_sees_how_many_posts_are_its_own() {
+    let h = Home::new();
+    setup(&h);
+    h.ok("alice", &["post", "lobby", "one SECRET-BODY"]);
+    h.ok("alice", &["post", "lobby", "two SECRET-BODY"]);
+    assert_eq!(mine(&h, "alice")["rooms"][0]["posts"], 2);
+    let out = h.ok("alice", &["stats", "--me"]);
+    assert!(
+        out.contains("posts 2") && !out.contains("SECRET") && !out.contains("bob"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_member_sees_the_goal_parts_it_holds() {
+    let h = Home::new();
+    setup(&h);
+    h.ok("bob", &["goal", "lobby", "ship SECRET-GOAL"]);
+    let g = number_before(&h.ok("bob", &["board", "lobby"]), "SECRET-GOAL");
+    h.ok("bob", &["part", "lobby", &g, "lex SECRET-PART"]);
+    let p = number_before(&h.ok("bob", &["board", "lobby"]), "SECRET-PART");
+    h.ok("alice", &["claim", "lobby", &format!("part:{p}")]);
+    assert_eq!(mine(&h, "alice")["rooms"][0]["parts_held"], 1);
+    assert_eq!(mine(&h, "bob")["rooms"][0]["parts_held"], 0);
+    let out = h.ok("alice", &["stats", "--me"]);
+    assert!(
+        out.contains("parts held 1") && !out.contains("SECRET"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_member_sees_what_its_hooks_printed_against_the_session_budget() {
+    let h = Home::new();
+    setup(&h);
+    start(&h, "alice", r#"{"session_id":"s1"}"#);
+    let v = mine(&h, "alice");
+    assert!(v["hook_bytes"]["used"].as_i64().unwrap() > 0, "{v}");
+    assert_eq!(v["hook_bytes"]["budget"], 48_000, "{v}");
+    let out = h.ok("alice", &["stats", "--me"]);
+    assert!(out.contains("of 48000"), "{out}");
+}
+
+#[test]
+fn a_session_start_says_when_asks_wait_for_the_member_and_is_silent_otherwise() {
+    let h = Home::new();
+    setup(&h);
+    let text = start(&h, "alice", r#"{"session_id":"s1","source":"compact"}"#);
+    assert!(text.contains("1 ask to you unanswered, oldest "), "{text}");
+    let asker = start(&h, "bob", r#"{"session_id":"s2","source":"compact"}"#);
+    assert!(!asker.contains("to you unanswered"), "{asker}");
+}

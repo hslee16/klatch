@@ -20,7 +20,7 @@ impl<S: Store> Gateway<S> {
         let opts = crate::domain::StatsOptions {
             room: Some(room.to_string()),
             since: None,
-            top: 20,
+            top: crate::domain::ROOM_STATS_TOP,
             now: self.now(),
         };
         let usage = self.store.usage_stats_of(&opts)?;
