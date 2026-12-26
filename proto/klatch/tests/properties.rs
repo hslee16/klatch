@@ -12,6 +12,8 @@
 mod test_dir;
 #[path = "properties/toolguard.rs"]
 mod toolguard;
+#[path = "properties/wire.rs"]
+mod wire;
 
 use hegel::TestCase;
 use hegel::generators as gs;
