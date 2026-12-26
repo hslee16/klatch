@@ -201,8 +201,7 @@ pub(super) struct Looked {
 /// wait that shows a bounded part of a big room leaves the rest unread and unremembered.
 pub(super) fn look(
     t: &dyn Transport,
-    room: &str,
-    filter: &klatch::domain::WaitFilter,
+    (room, filter): (&str, &klatch::domain::WaitFilter),
     peek: bool,
     me: &str,
 ) -> Result<Looked> {
@@ -254,14 +253,7 @@ pub(super) fn print_woken(t: &dyn Transport, a: &WaitArgs, waited: u64) -> Resul
         print_capped(room, &found, (true, (WAIT_MAX_MESSAGES, WAIT_MAX_BYTES)))
     };
     let omitted = &found[shown..];
-    if a.json && !omitted.is_empty() {
-        println!("{{\"more\":{}}}", omitted.len());
-    } else if !omitted.is_empty() {
-        println!(
-            "{}",
-            wait_omitted_note(room, omitted, consuming, a.caller.0)
-        );
-    }
+    print_omitted(a, room, omitted, consuming);
     mark_woken(
         t,
         (room, consuming),
@@ -274,17 +266,41 @@ pub(super) fn print_woken(t: &dyn Transport, a: &WaitArgs, waited: u64) -> Resul
         return Ok(true);
     }
     if consuming {
-        for line in dm_help_lines(t, a.caller.0, room, &found[..shown]) {
-            println!("{line}");
-        }
-        // the cycle was said before the wait began (#273); the rest is derived from the room now (#789)
-        let now = a.caller.1 + waited as i64;
-        for line in asks_note_lines(t, (a.caller.0, now), (room, true), false) {
-            println!("{line}");
-        }
+        print_after_consuming(t, a, (room, &found[..shown]), waited);
     }
     eprintln!("{DATA_RULE}");
     Ok(true)
+}
+
+fn print_omitted(a: &WaitArgs, room: &str, omitted: &[klatch::domain::Message], consuming: bool) {
+    if omitted.is_empty() {
+        return;
+    }
+    if a.json {
+        println!("{{\"more\":{}}}", omitted.len());
+    } else {
+        println!(
+            "{}",
+            wait_omitted_note(room, omitted, consuming, a.caller.0)
+        );
+    }
+}
+
+/// What follows the messages a wait consumed: the dm help, then the asks note.
+fn print_after_consuming(
+    t: &dyn Transport,
+    a: &WaitArgs,
+    (room, shown): (&str, &[klatch::domain::Message]),
+    waited: u64,
+) {
+    for line in dm_help_lines(t, a.caller.0, room, shown) {
+        println!("{line}");
+    }
+    // the cycle was said before the wait began (#273); the rest is derived from the room now (#789)
+    let now = a.caller.1 + waited as i64;
+    for line in asks_note_lines(t, (a.caller.0, now), (room, true), false) {
+        println!("{line}");
+    }
 }
 
 /// The line that says how many matches a wait left out and how to get them.
@@ -342,7 +358,7 @@ type Woken<'a> = (
 fn gather_woken<'a>(t: &dyn Transport, a: &WaitArgs<'a>) -> Result<Vec<Woken<'a>>> {
     let mut woken = Vec::new();
     for (room, filter) in a.rooms {
-        let looked = look(t, room, filter, a.peek, a.caller.0)?;
+        let looked = look(t, (room, filter), a.peek, a.caller.0)?;
         if looked.found.is_empty() {
             if let Some(last) = looked.seen_to {
                 t.wait_seen(room, last)?;
