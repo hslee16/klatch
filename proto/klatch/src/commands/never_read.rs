@@ -19,11 +19,11 @@ pub(super) fn note(t: &dyn Transport, room: &str) {
     }
 }
 
-/// The one line a member gets after a post when messages addressed to it (an ask for it, a direct message, a mention) are
-/// still unread (#3178): a member driven from a plain shell has no hook to say so. A count and the command, never the
-/// content, on standard error. Said on every post while the mail waits, so it cannot be missed; reading it ends it. The
-/// first-post notice (#1411) already covers a member that never read the room, so this stays quiet then. A failure to
-/// count says nothing.
+/// The one line a member gets after a command that writes (post, ask, question, answer, claim, release, status) when
+/// messages addressed to it (an ask for it, a direct message, a mention) are still unread (#3178): a member driven from
+/// a plain shell has no hook to say so. A count and the command, never the content, on standard error. Said each time
+/// while the mail waits, so it cannot be missed; reading it ends it. The first-post notice (#1411) already covers a
+/// member that never read the room, so this stays quiet then. A failure to count says nothing.
 pub(super) fn mail_note(t: &dyn Transport, room: &str) {
     // The room posted in, then the member's own direct-message rooms: a dm is a room of its own, so mail there waits
     // unseen the same way.

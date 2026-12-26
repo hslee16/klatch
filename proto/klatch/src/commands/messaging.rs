@@ -105,6 +105,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
         MessagingCmd::Status { room, status } => {
             t.set_status(&room, &text_words(&status)?)?;
             println!("status set");
+            super::never_read::mail_note(t, &room);
         }
         MessagingCmd::Mute { room } => mute(t, &room, true)?,
         MessagingCmd::Unmute { room } => mute(t, &room, false)?,
@@ -453,6 +454,7 @@ pub(super) fn answer(ctx: &Ctx, room: &str, n: i64, text: &[String]) -> Result<(
         );
     }
     if super::questions::answer_question(ctx, room, n, &text)? {
+        super::never_read::mail_note(ctx.t, room);
         return Ok(());
     }
     if !ctx.t.open_asks(room)?.iter().any(|a| a.seq == n) {
@@ -484,6 +486,7 @@ pub(super) fn answer(ctx: &Ctx, room: &str, n: i64, text: &[String]) -> Result<(
     posted?;
     released?;
     println!("answered #{n} in {room} (queued; claim released)");
+    super::never_read::mail_note(ctx.t, room);
     Ok(())
 }
 
@@ -493,6 +496,7 @@ pub(super) fn release(t: &dyn Transport, room: &str, path: &str, note: Option<&s
         None => t.release(room, path)?,
     }
     println!("{}", super::work::released_line(path));
+    super::never_read::mail_note(t, room);
     Ok(())
 }
 
