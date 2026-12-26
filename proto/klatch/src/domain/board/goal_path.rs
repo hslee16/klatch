@@ -5,6 +5,7 @@
 
 use super::goals::{GOAL_PREFIX, PART_DONE_PREFIX, number_ref, parse_part};
 use crate::domain::{Message, flat};
+use std::collections::BTreeMap;
 
 /// When one part was added and, if it was said to be done, when and by whom.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +46,8 @@ pub struct PathReport {
     pub serial_tail: Option<i64>,
     /// The longest single part and its seconds.
     pub longest: (i64, i64),
+    /// Seconds that members who had finished their parts waited for the last part to be done, summed over members.
+    pub idle: i64,
 }
 
 /// The timestamps of every goal in `messages`. A part of a goal nobody stated is left out; the first `part-done` for a
@@ -124,12 +127,18 @@ pub fn critical_path(goal: &GoalTimes) -> Option<PathReport> {
         .iter()
         .map(|&(p, ts)| (p.seq, ts - started(goal, p)))
         .max_by_key(|&(seq, secs)| (secs, std::cmp::Reverse(seq)))?;
+    // done is in the order of finishing, so a member's last entry wins
+    let finished: BTreeMap<&str, i64> = done
+        .iter()
+        .filter_map(|&(p, ts)| p.done.as_ref().map(|(_, who)| (who.as_str(), ts)))
+        .collect();
     Some(PathReport {
         goal: goal.seq,
         elapsed: last_ts - goal.at,
         chain,
         serial_tail: done.len().checked_sub(2).map(|i| last_ts - done[i].1),
         longest,
+        idle: finished.values().map(|ts| last_ts - ts).sum(),
     })
 }
 
@@ -160,5 +169,9 @@ pub fn render_path(report: &PathReport) -> String {
     } else {
         out.push_str(&format!("longest part: #{part}, {secs} s\n"));
     }
+    out.push_str(&format!(
+        "idle member-seconds: {} (members who had finished, waiting for the last part)\n",
+        report.idle
+    ));
     out
 }

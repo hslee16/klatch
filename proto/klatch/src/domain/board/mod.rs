@@ -8,6 +8,7 @@ mod decisions;
 mod goal_lint;
 mod goal_path;
 mod goals;
+mod handoff;
 mod members;
 mod offers;
 mod part_watch;
@@ -26,6 +27,7 @@ pub use goals::{
     GOAL_PREFIX, Goal, PART_DONE_PREFIX, PART_PREFIX, Part, PartState, goal_body, open_goals,
     part_body, part_done_body,
 };
+pub use handoff::{HandoffChain, HandoffWord, handoff_chain};
 pub use members::{
     BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS, MemberStatus, STATUS_PREFIX, age_hm,
     age_phrase, ask_reach_note, dm_wake_note, is_quiet, nudge_skipped_note, render_who,

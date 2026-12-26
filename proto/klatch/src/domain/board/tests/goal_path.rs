@@ -116,3 +116,11 @@ fn a_goal_type_is_the_one_exported() {
         parts: Vec::new(),
     };
 }
+
+#[test]
+fn idle_member_seconds_count_the_members_who_had_finished_while_a_part_was_open() {
+    let r = critical_path(&goal_times(&room())[0]).unwrap();
+    assert_eq!(r.idle, 600 + 500);
+    let out = render_path(&r);
+    assert!(out.contains("idle member-seconds: 1100"), "{out}");
+}

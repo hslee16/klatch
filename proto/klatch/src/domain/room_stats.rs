@@ -56,6 +56,8 @@ pub struct RoomStats {
     pub mentions_replied: i64,
     /// Members who posted and whose read cursor never moved.
     pub never_read: i64,
+    /// The critical path of asks and answers (#3061), when anyone answered another's ask.
+    pub handoff: Option<super::HandoffChain>,
 }
 
 impl RoomStats {
@@ -96,6 +98,7 @@ impl RoomStats {
             mentions: u.mentions.made,
             mentions_replied: u.mentions.replied,
             never_read: u.members.never_read,
+            handoff: u.handoff.clone(),
         }
     }
 
@@ -180,6 +183,9 @@ impl RoomStats {
                 ),
             );
         }
+        if let Some(c) = &self.handoff {
+            put(&mut o, format_args!("{}\n", c.line()));
+        }
         if !self.senders_top.is_empty() {
             o.push_str("posts by sender:\n");
             for (name, n) in &self.senders_top {
@@ -219,6 +225,11 @@ impl RoomStats {
             "answers_given_by": by(&self.answers_given_by),
             "mentions": {"made": self.mentions, "replied": self.mentions_replied},
             "never_read": self.never_read,
+            "critical_path": self.handoff.as_ref().map(|c| json!({
+                "seconds": c.seconds,
+                "start": c.start,
+                "links": c.links.iter().map(|(member, s)| json!({"member": member, "seconds": s})).collect::<Vec<_>>(),
+            })),
             "room": self.room,
             "now": self.now,
             "now_day": super::day_of(self.now),
