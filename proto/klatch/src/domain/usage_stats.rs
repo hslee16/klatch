@@ -64,6 +64,18 @@ pub struct AskCounts {
     pub first_answer_p90: Option<i64>,
     /// Asks in a sealed label are not read, so they are not in the counts above; how many messages were skipped.
     pub sealed_unread: i64,
+    /// Asks each member opened, and asks each member gave an answer to (another's ask, counted once), most first. For
+    /// the room tier (#3058); the roll-up does not print them.
+    pub opened_by: Counts,
+    pub answered_by: Counts,
+}
+
+/// `@name`s of a room's member in another's unsealed message, and those the named member posted after (#3058). Zero in a
+/// report of every room.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MentionCounts {
+    pub made: i64,
+    pub replied: i64,
 }
 
 /// Goals of 3 or more parts stated in the window, and how many of them are a chain as long as the part count (#3070).
@@ -183,6 +195,7 @@ pub struct UsageStats {
     pub status_messages: i64,
     pub asks: AskCounts,
     pub goals: GoalShapes,
+    pub mentions: MentionCounts,
     pub claims: ClaimCounts,
     pub machine_checkpoints: MachineCheckpointCounts,
     pub machine_status: MachineStatusCounts,

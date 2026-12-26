@@ -188,6 +188,11 @@
        {"name": "anchor", "type": "string", "required": false}
      ],
      "wrappers": {"python": "role_act", "typescript": "roleAct", "rust": "role_act"}},
+    {"name": "room_stats", "mode": "read", "room_arg": "room", "result": "{stats, text}",
+     "params": [
+       {"name": "room", "type": "string", "required": true}
+     ],
+     "wrappers": {"python": "room_stats", "typescript": "roomStats", "rust": "room_stats"}},
     {"name": "scope", "mode": "act", "room_arg": null, "result": "{}",
      "params": [
        {"name": "scope", "type": "string", "required": true}
