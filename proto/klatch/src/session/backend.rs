@@ -5,7 +5,7 @@
 //! sequence numbers are the same.
 
 use super::methods::{Call, handle};
-use crate::domain::{Error, Principal, Result};
+use crate::domain::{Error, MemberInfo, Principal, Result};
 use crate::gateway::{Batch, Gateway, Subscription};
 use crate::protocol::ServerFrame;
 use crate::store::Store;
@@ -90,6 +90,11 @@ pub trait Backend {
     fn first_post_unread(&self, _who: &Principal, _room: &str) -> Result<usize> {
         Ok(0)
     }
+    /// The members of a room the principal may read, for the notes on whom a post names (#3252). The default names none,
+    /// which says nothing about anyone.
+    fn members_seen(&self, _who: &Principal, _room: &str) -> Result<Option<Vec<MemberInfo>>> {
+        Ok(None)
+    }
     /// Whether the credential the principal proved still works, for a session that is idle (#2502): `Ok` while it does,
     /// else the refusal of rule `credential` (revoked, expired, or replaced by another). It renews nothing, so an idle
     /// session never keeps its own credential alive by being looked at. `Busy` is a store momentarily locked: it says
@@ -152,6 +157,9 @@ impl<S: Store> Backend for Gateway<S> {
     }
     fn first_post_unread(&self, who: &Principal, room: &str) -> Result<usize> {
         Gateway::first_post_unread(self, who, room)
+    }
+    fn members_seen(&self, who: &Principal, room: &str) -> Result<Option<Vec<MemberInfo>>> {
+        Gateway::who(self, who, room).map(Some)
     }
     fn verify_credential(&self, member: &str, token: &str) -> Result<Principal> {
         let token =

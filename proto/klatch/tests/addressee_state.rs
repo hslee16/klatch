@@ -44,3 +44,15 @@ fn an_ask_naming_a_gone_member_says_nobody_is_waiting() {
     assert_has(&err, &["bob said done", "no live session"]);
     assert_lacks(&err, &["@bob was seen"]);
 }
+
+#[test]
+fn a_dm_to_a_member_seen_just_now_says_so_without_claiming_it_was_read() {
+    let h = Home::new();
+    h.ok("alice", &["join", "lobby"]);
+    h.ok("bob", &["join", "lobby"]);
+    let out = h.run("alice", &["dm", "bob", "please reply"]);
+    assert!(out.status.success(), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("@bob was seen "), "{err}");
+    assert!(err.contains("not proof it has read this"), "{err}");
+}
