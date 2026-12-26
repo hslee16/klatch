@@ -103,7 +103,7 @@ fn a_session_start_that_joins_shows_the_convention_once_with_the_binary_path() {
     let h = Home::new().with_store();
     let start = h.ok("fresh", &["hook", "--event", "SessionStart"]);
     assert!(
-        start.contains("[klatch convention v5]"),
+        start.contains("[klatch convention v6]"),
         "no convention: {start}"
     );
     assert!(
@@ -112,11 +112,11 @@ fn a_session_start_that_joins_shows_the_convention_once_with_the_binary_path() {
         start.contains("klatch --discover wait lobby"),
         "no command: {start}"
     );
-    assert_eq!(start.matches("[klatch convention v5]").count(), 1);
+    assert_eq!(start.matches("[klatch convention v6]").count(), 1);
     assert!(start.contains("seeking:") && start.contains("handoff:"));
     let again = h.ok("fresh", &["hook", "--event", "SessionStart"]);
     assert!(
-        again.contains("[klatch convention v5]"),
+        again.contains("[klatch convention v6]"),
         "a restarted session needs it too: {again}"
     );
 }
