@@ -1341,7 +1341,7 @@ mod echo_tests {
         for (name, room) in [(Some(h), None), (None, Some(h))] {
             let e = format!(
                 "{:#}",
-                super::run_convention(name, room, false).unwrap_err()
+                super::run_convention(name, room, false, false).unwrap_err()
             );
             assert!(e.contains("\\u{1b}"), "{e}");
             assert!(
