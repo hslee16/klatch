@@ -36,6 +36,9 @@ pub struct OpenPr {
     pub merged_claim: Option<String>,
     /// When that claim was made (#2845); the board collapses the PR once it is older than `MERGED_COLLAPSE_SECS`.
     pub merged_claim_ts: Option<i64>,
+    /// Known only from claims on `pr:N`, which may be a review (#3285): `opener` is then the first claimant, and the
+    /// board does not say that member opened it.
+    pub claimed_only: bool,
 }
 
 /// How long a PR whose merge was only claimed keeps its own line on the board (#2845); after it the board counts it.
@@ -52,6 +55,7 @@ impl OpenPr {
             holder: None,
             merged_claim: None,
             merged_claim_ts: None,
+            claimed_only: false,
         }
     }
 
@@ -71,6 +75,11 @@ impl OpenPr {
         let title = clip(&self.title);
         let state = match &self.holder {
             Some(h) => format!("held by {}", flat(h)),
+            None if self.claimed_only => format!(
+                "no owner; first claimed by {} {} ago, not ended",
+                flat(&self.opener),
+                span(now - self.ts)
+            ),
             None => format!(
                 "open without an owner for {}, opened by {}",
                 span(now - self.ts),
@@ -87,8 +96,16 @@ impl OpenPr {
 
     /// The line a digest shows for an unowned PR: what it is and what to do about it.
     pub fn obligation(&self, now: i64) -> String {
+        let (what, who) = if self.claimed_only {
+            (
+                "claimed PR, not ended, without an owner",
+                "first claimed by",
+            )
+        } else {
+            ("open PR without an owner", "opened by")
+        };
         format!(
-            "open PR without an owner: #{} \"{}\" (opened by {} {} ago); take it with `claim pr:{} --shared`, or release it with --note merged if it is over",
+            "{what}: #{} \"{}\" ({who} {} {} ago); take it with `claim pr:{} --shared`, or release it with --note merged if it is over",
             self.number,
             clip(&self.title),
             flat(&self.opener),
@@ -193,7 +210,10 @@ pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&Message) -> bool) -> Ve
     for m in ordered {
         if let Some((number, title)) = m.body.strip_prefix(PR_PREFIX).and_then(number_of) {
             if !prs.iter().any(|p| p.number == number) {
-                prs.push(OpenPr::new(number, &m.sender, title, m.ts));
+                let mut pr = OpenPr::new(number, &m.sender, title, m.ts);
+                // a stored message has a seq from 1: 0 is the word `claimed_words` made from a claim
+                pr.claimed_only = m.seq == 0;
+                prs.push(pr);
             }
         } else if let Some((number, _)) = m.body.strip_prefix(MERGED_PREFIX).and_then(number_of) {
             if confirms(m) {
