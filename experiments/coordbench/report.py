@@ -643,8 +643,9 @@ def _scenario_lines(sc, s):
     return lines + _tests_lines(msglabel.relabel_tests(s["tests"], s["arms"]))
 
 
-WATCH_LOOP_NOTE = ("Watch loop stalls (#2964), display only: a run whose harness read the streams late may have miscounted "
-                   "`asks_answered`, `asks_lost` and `late_asks`. No run is excluded or re-scored; invalid runs are listed "
+WATCH_LOOP_NOTE = ("Watch loop stalls (#2964), display only. A run that stamped stream lines when "
+                   "it read them (no `watch_loop.line_times` in its record) may have miscounted `asks_answered`, `asks_lost` and "
+                   "`late_asks`; a later one keeps write times, and a stall only delayed the loop's own actions. No run is excluded or re-scored; invalid runs are listed "
                    "too. Unknown means the record does not say (made before the field existed), not that there was no stall.")
 
 

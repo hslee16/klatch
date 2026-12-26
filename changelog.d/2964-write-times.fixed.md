@@ -1,0 +1,1 @@
+- coordbench stamps each agent stream line when the agent writes it, not when the watch loop reads it, so a stalled loop no longer puts an answer before its ask or misses a late ask. Records made this way carry `watch_loop.line_times` (#2964).
