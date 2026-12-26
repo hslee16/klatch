@@ -78,6 +78,7 @@ mod router;
 mod scope;
 mod screen;
 mod self_stats;
+mod stats_check;
 mod stuck;
 mod subagent_name;
 mod summary;
@@ -162,6 +163,7 @@ pub use seat_dynamic::{
     KIND_DYNAMIC, MAX_DYNAMIC_PER_PARENT, RULE_CAP, RULE_EXISTS, RULE_NOT_PARENT, RULE_NOT_SPAWNED,
     RULE_RELEASED, ReleaseOutcome, SpawnOutcome, forwarded_line, release_rule, spawn_rule,
 };
+pub use stats_check::{CheckRoom, CheckRules, check_room};
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,
     Task, WORKING_PREFIX, is_finished_line, open_tasks,

@@ -23,6 +23,7 @@ mod questions;
 mod records;
 mod self_stats;
 mod session;
+mod stats_check;
 mod stop_warn;
 mod summary_main;
 mod tool_input;
