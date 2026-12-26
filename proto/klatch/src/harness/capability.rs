@@ -20,8 +20,13 @@ impl std::fmt::Display for Version {
     }
 }
 
+/// The oldest Claude Code with the session inbox socket, which the inbox wake writes to (#3168): the floor `klatch
+/// doctor` and the harness negotiation judge wake by (#3302).
+pub const INBOX_WAKE_FLOOR: Version = Version(2, 1, 224);
+
 /// The oldest Claude Code on which `asyncRewake` was seen to wake an idle session (RESEARCH-NOTES 47.3 ran 2.1.319
-/// to 2.1.325). An older one may work too; nothing there was measured, so the watcher is not trusted on it.
+/// to 2.1.325). An older one may work too; nothing there was measured, so the retired watcher that an older klatch
+/// installed is not trusted on it.
 pub const ASYNC_REWAKE_FLOOR: Version = Version(2, 1, 319);
 
 /// How long `claude --version` may take.
@@ -85,7 +90,7 @@ pub fn parse_version(text: &str) -> Option<Version> {
     })
 }
 
-/// Whether the wake watcher can be relied on, and why not.
+/// Whether the harness can be woken, and why not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Support {
     /// The harness answered with a version at or above the floor.
@@ -97,7 +102,20 @@ pub enum Support {
 }
 
 impl Support {
-    /// Whether the wake watcher may run: only a probe that answered "too old" turns it off.
+    /// Why the retired `asyncRewake` watcher may not run: it keeps its own, higher floor. A probe that could not tell
+    /// refuses nothing.
+    pub fn retired_watcher_refusal(&self) -> Option<String> {
+        match self {
+            Support::Supported(v) | Support::Unsupported(v) if *v < ASYNC_REWAKE_FLOOR => {
+                Some(format!(
+                    "the claude on the PATH is {v}, older than {ASYNC_REWAKE_FLOOR}, the oldest on which asyncRewake was measured, so klatch turns its wake watcher off, the retired one an older klatch installed (klatch init --wake-inbox replaces it)"
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a wake path may run: only a probe that answered "too old" turns it off.
     pub fn wake_enabled(&self) -> bool {
         !matches!(self, Support::Unsupported(_))
     }
@@ -106,10 +124,10 @@ impl Support {
     pub fn say(&self) -> String {
         match self {
             Support::Supported(v) => format!(
-                "the claude on the PATH is {v}, which supports asyncRewake (the oldest measured is {ASYNC_REWAKE_FLOOR}), so a wake hook can run here (this does not say that one is installed)"
+                "the claude on the PATH is {v}, which has the session inbox the inbox wake needs ({INBOX_WAKE_FLOOR} or later), so a wake hook can run here (this does not say that one is installed)"
             ),
             Support::Unsupported(v) => format!(
-                "the claude on the PATH is {v}, older than {ASYNC_REWAKE_FLOOR}, the oldest on which asyncRewake was measured, so klatch turns its wake watcher off (the other hooks still deliver at the next prompt or tool call; an idle session sees nothing until then)"
+                "the claude on the PATH is {v}, older than {INBOX_WAKE_FLOOR}, which the inbox wake needs, so klatch turns the wake watcher off (the other hooks still deliver at the next prompt or tool call; an idle session sees nothing until then)"
             ),
             Support::Unknown(why) => format!("{why}, so the wake hook is left as it is"),
         }
@@ -121,7 +139,7 @@ pub fn wake_support(answer: Option<&str>) -> Support {
     match answer {
         None => Support::Unknown("claude --version did not answer".into()),
         Some(text) => match parse_version(text) {
-            Some(v) if v >= ASYNC_REWAKE_FLOOR => Support::Supported(v),
+            Some(v) if v >= INBOX_WAKE_FLOOR => Support::Supported(v),
             Some(v) => Support::Unsupported(v),
             None => Support::Unknown("claude --version did not print a version".into()),
         },
@@ -379,12 +397,29 @@ mod tests {
     #[test]
     fn only_a_version_below_the_floor_turns_the_wake_hook_off() {
         assert_eq!(
-            wake_support(Some("2.1.318 (Claude Code)")),
-            Support::Unsupported(Version(2, 1, 318))
+            wake_support(Some("2.1.223 (Claude Code)")),
+            Support::Unsupported(Version(2, 1, 223))
         );
-        assert!(!wake_support(Some("2.1.318")).wake_enabled());
-        assert!(wake_support(Some("2.1.319")).wake_enabled());
+        assert!(!wake_support(Some("2.1.223")).wake_enabled());
+        assert!(wake_support(Some("2.1.224")).wake_enabled());
         assert!(wake_support(Some("3.0.0")).wake_enabled());
+    }
+
+    #[test]
+    fn the_retired_watcher_needs_the_asyncrewake_floor() {
+        let why = wake_support(Some("2.1.318")).retired_watcher_refusal();
+        assert!(why.unwrap().contains("2.1.319"));
+        assert!(
+            wake_support(Some("2.1.319"))
+                .retired_watcher_refusal()
+                .is_none()
+        );
+        assert!(
+            wake_support(Some("2.0.1"))
+                .retired_watcher_refusal()
+                .is_some()
+        );
+        assert!(wake_support(None).retired_watcher_refusal().is_none());
     }
 
     #[test]
@@ -565,7 +600,7 @@ mod tests {
     #[test]
     fn the_sentence_names_the_version_the_floor_and_what_still_works() {
         let s = wake_support(Some("2.0.1")).say();
-        assert!(s.contains("2.0.1") && s.contains("2.1.319") && s.contains("off"));
+        assert!(s.contains("2.0.1") && s.contains("2.1.224") && s.contains("off"));
         assert!(s.contains("next prompt"));
         assert!(!s.contains('\u{2014}'));
     }

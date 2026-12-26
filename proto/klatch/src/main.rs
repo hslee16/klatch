@@ -813,11 +813,11 @@ fn run_cli(cli: Cli) -> Result<()> {
 /// Whether the retired watcher may run: a harness probe that says the coding agent is too old for `asyncRewake` turns it
 /// off (and says so on standard error, which an async hook never shows); one that cannot tell leaves it on (#482).
 fn wake_is_on() -> bool {
-    let support = klatch::harness::wake_support_here();
-    if !support.wake_enabled() {
-        eprintln!("klatch: {}", support.say());
+    let refusal = klatch::harness::wake_support_here().retired_watcher_refusal();
+    if let Some(why) = &refusal {
+        eprintln!("klatch: {why}");
     }
-    support.wake_enabled()
+    refusal.is_none()
 }
 
 /// `klatch convention`: the brief for a child agent, with this binary's own path.
