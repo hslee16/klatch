@@ -4,9 +4,9 @@
 use super::{LIVE, has, one, rows};
 use crate::domain::{
     AskCounts, CloseOutcome, StatsOptions, answer_target, close_counts, close_outcome,
-    closed_target, is_ask, median_and_p90, reopen_target, still_ended, vocab,
+    closed_target, handoff_chain, is_ask, median_and_p90, reopen_target, still_ended, vocab,
 };
-use crate::domain::{Counts, Result};
+use crate::domain::{Counts, HandoffChain, HandoffWord, Result};
 use rusqlite::Connection;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -187,6 +187,30 @@ fn with_refs(conn: &Connection, o: &StatsOptions, created: &Created) -> Result<(
         }
     }
     Ok((with.len() as i64, kinds.into_iter().collect()))
+}
+
+/// The critical path of one room's asks and answers in the window (#3061); a report over every room has none.
+pub(super) fn handoffs(
+    conn: &Connection,
+    o: &StatsOptions,
+    sealed: &HashSet<String>,
+) -> Result<Option<HandoffChain>> {
+    if o.room.is_none() {
+        return Ok(None);
+    }
+    let since = o.since.unwrap_or(0);
+    let words = ask_words(conn, o)?;
+    let open: Vec<HandoffWord> = words
+        .iter()
+        .filter(|w| !sealed.contains(&w.label) && w.ts >= since)
+        .map(|w| HandoffWord {
+            seq: w.seq,
+            sender: &w.sender,
+            ts: w.ts,
+            head: &w.text,
+        })
+        .collect();
+    Ok(handoff_chain(&open))
 }
 
 /// The asks, their answers and closes, from the first characters of ask-word messages outside sealed labels.

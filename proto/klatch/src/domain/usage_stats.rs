@@ -196,6 +196,8 @@ pub struct UsageStats {
     pub asks: AskCounts,
     pub goals: GoalShapes,
     pub mentions: MentionCounts,
+    /// The critical path of asks and answers (#3061), for a report over one room only.
+    pub handoff: Option<crate::domain::HandoffChain>,
     pub claims: ClaimCounts,
     pub machine_checkpoints: MachineCheckpointCounts,
     pub machine_status: MachineStatusCounts,

@@ -6,6 +6,7 @@ use crate::domain::{Attribution, MemberInfo, MemberPlace, Message, OpenAsk, Park
 mod goal_lint;
 mod goal_path;
 mod goals;
+mod handoff;
 mod idle;
 mod notes;
 mod offers;
