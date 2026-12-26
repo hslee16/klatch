@@ -16,6 +16,8 @@ mod hook_input;
 mod hook_no_store;
 #[path = "../hook_output.rs"]
 mod hook_output;
+#[path = "../hook_record_only.rs"]
+mod hook_record_only;
 #[path = "../init.rs"]
 mod init;
 #[path = "../init_checkpoint.rs"]

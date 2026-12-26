@@ -22,9 +22,10 @@ pub fn gap(before: &str, after: &str) -> Option<Gap> {
 }
 
 /// Whether an event moves the point the next gap is measured from. A subagent ending says nothing about the turn of
-/// the member it runs under, so it does not.
+/// the member it runs under, so it does not; nor does a hook run with no event name (`hook`), which a harness may make
+/// in the middle of a turn to fetch mail (#3080).
 pub fn marks_time(event: &str) -> bool {
-    event != "SubagentStop"
+    !matches!(event, "SubagentStop" | "hook")
 }
 
 /// A member's time so far.

@@ -12,6 +12,9 @@
 //   KLATCH_ENFORCE  `1` turns on claim enforcement (#3194): an `edit` or `write` of a path another member holds is blocked. Any
 //                other value turns it off, which registers no `tool_call` handler at all (in omp a handler costs speculative
 //                launch). Unset, it is what `klatch init --harness` chose (ENFORCE_BY_DEFAULT below).
+//   KLATCH_MACHINE_STATUS  `1` reports activity (#3080): turn start, each tool result and turn end, as the record-only hook
+//                runs that `klatch stats --me` reads, and the `working (auto)`/`idle (auto)` status. Never an argument,
+//                output or prompt. Any other value is off; unset, it is what `klatch init --harness` chose.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 
 const MARKER = "[klatch convention";
@@ -23,6 +26,10 @@ const EDIT_TOOLS: Record<string, string> = { edit: "Edit", write: "Write" };
 const MAX_REASON_BYTES = 600;
 // `klatch init --harness pi|omp --enforce` writes `true` here; this one line is all it changes.
 const ENFORCE_BY_DEFAULT = false;
+// `klatch init --harness pi|omp --machine-status` writes `true` here, the same way.
+const ACTIVITY_BY_DEFAULT = false;
+// Records waiting on a slow klatch are dropped past this many, so they cannot pile up.
+const MAX_PENDING_RECORDS = 32;
 const MAX_CONVENTION_BYTES = 8192;
 // The same byte budgets as the Claude Code hook (#3078): the digest of one call, and of one whole session.
 const MAIL_CALL_BYTES = 4000;
@@ -96,6 +103,34 @@ export default function klatch(pi: any): void {
     }
   };
 
+  // Activity records (#3080) run one after another, so klatch times them in the order they happened, and no handler for a
+  // tool call waits for one.
+  const activity = (process.env.KLATCH_MACHINE_STATUS ?? (ACTIVITY_BY_DEFAULT ? "1" : "0")) === "1";
+  let records: Promise<void> = Promise.resolve();
+  let pending = 0;
+  let inTurn = false;
+  const record = (event: string): void => {
+    if (!activity || pending >= MAX_PENDING_RECORDS) return;
+    pending += 1;
+    records = records.then(
+      () =>
+        new Promise<void>((resolve) => {
+          const done = () => {
+            pending -= 1;
+            resolve();
+          };
+          try {
+            const args = ["hook", "--no-join", "--record-only", "--machine-status", "--event", event];
+            const child = spawn(bin, args, { stdio: "ignore", timeout: CALL_TIMEOUT_MS, env: process.env });
+            child.once("error", done);
+            child.once("exit", done);
+          } catch {
+            done();
+          }
+        }),
+    );
+  };
+
   pi.on("session_start", async (event: any, ctx: any) => {
     try {
       run(bin, ["join", room]);
@@ -113,6 +148,8 @@ export default function klatch(pi: any): void {
   // Runs before every prompt, so it must be idempotent.
   pi.on("before_agent_start", async (event: any) => {
     const result: any = {};
+    inTurn = true;
+    record("UserPromptSubmit");
     try {
       if (convention) {
         if (Array.isArray(event.systemPrompt)) {
@@ -151,9 +188,12 @@ export default function klatch(pi: any): void {
   // After a compaction the model has forgotten what it claimed: write the machine checkpoint and tell it once.
   const afterCompaction = async () => {
     try {
+      await records;
       // `--event Stop` is what makes this the checkpoint; without it `hook` prints the digest and marks the mail read,
       // and nobody shows it to the model (found against a real binary, #3093).
       run(bin, ["hook", "--no-join", "--checkpoint", "--event", "Stop"], "{}");
+      // that Stop is not the end of this turn: say so, or the rest of it would not be counted
+      if (inTurn) record("UserPromptSubmit");
       const held = ownClaims();
       if (held.length) {
         const text = "klatch: you still hold these claims in room " + room + ": " + held.join(", ") + ". Release each when you finish with it.";
@@ -206,6 +246,18 @@ export default function klatch(pi: any): void {
       } catch {
         return undefined;
       }
+    });
+  }
+
+  if (activity) {
+    pi.on("tool_result", async () => {
+      record("PostToolUse");
+    });
+    // The end of the run of one prompt. Waiting here delays no tool call, and lets the record out before a one-shot run ends.
+    pi.on("agent_end", async () => {
+      inTurn = false;
+      record("Stop");
+      await records;
     });
   }
 

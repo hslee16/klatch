@@ -295,3 +295,26 @@ fn the_help_of_init_explains_enforcement_too() {
         .unwrap();
     explains_enforcement(&out(&o));
 }
+
+#[test]
+fn activity_events_are_off_until_machine_status_is_asked_for_and_a_rerun_keeps_it() {
+    const ON: &str = "const ACTIVITY_BY_DEFAULT = true;";
+    let e = Ext::new();
+    let user = ["--scope", "user", "--yes"];
+    assert!(e.init("omp", &user, "").status.success());
+    assert!(!installed(&e, "omp").contains(ON));
+
+    let o = e.init("omp", &["--scope", "user", "--yes", "--machine-status"], "");
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(installed(&e, "omp").contains(ON));
+    assert!(e.init("omp", &user, "").status.success());
+    assert!(installed(&e, "omp").contains(ON), "kept");
+
+    let o = e.init(
+        "omp",
+        &["--scope", "user", "--yes", "--no-machine-status"],
+        "",
+    );
+    assert!(o.status.success(), "{}", out(&o));
+    assert_eq!(installed(&e, "omp"), EXTENSION);
+}

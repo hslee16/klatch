@@ -100,6 +100,11 @@ pub(crate) enum AgentsCmd {
         /// does it (`klatch init --stop-mail`).
         #[arg(long)]
         stop_mail: bool,
+        /// Only note that this event happened, for the member's time in turns and tool calls (#3080): print nothing, and
+        /// read and mark no mail. With `--machine-status` the status follows too. For a harness whose extension hands mail
+        /// over by another call (Pi and omp)
+        #[arg(long, requires = "event")]
+        record_only: bool,
         /// Claim files as they are edited (#1401): on PostToolUse claim the repo-relative path of each file an edit or
         /// write touched, for a short lease that every further edit renews, and print one line when another member
         /// holds it (never a block); on Stop and SessionEnd release those claims. Consent lives here: only a hook
