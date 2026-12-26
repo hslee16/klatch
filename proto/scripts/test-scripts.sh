@@ -45,7 +45,12 @@ chmod +x "$work/repo-checks"
 printf 'import os, sys\nprint("stub coordbench runner")\nopen(os.environ["FAKE_LOG"], "a").write("COORDBENCH-RUNNER\\n") if os.environ.get("FAKE_LOG") else None\nsys.exit(0)\n' > "$work/cb-ok.py"
 printf 'import sys\nprint("stub coordbench failure")\nsys.exit(1)\n' > "$work/cb-bad.py"
 # a fixture copy of the gate takes the files the gate sources with it (#2942)
-copy_gate() { mkdir -p "$1" && cp "$gate" "$here/lowload.sh" "$1/"; } # dir
+# Step 3 also calls a release script (#3264); a fixture gets a stub for it, ignored so that it is not an untracked file.
+copy_gate() { # dir
+  mkdir -p "$1" "$1/../../release" && cp "$gate" "$here/lowload.sh" "$1/" || return 1
+  printf '#!/bin/sh\nexit 0\n' > "$1/../../release/run-remote-listeners.sh" && chmod +x "$1/../../release/run-remote-listeners.sh"
+  printf '.gitignore\nrun-remote-listeners.sh\n' > "$1/../../release/.gitignore"
+}
 run_gate() { # fail-pattern, args...
   FAKE_LOG="$work/log"; : > "$FAKE_LOG"
   FAKE_FAIL="$1"; shift
@@ -301,6 +306,12 @@ run_gate "" --long
 if grep -q "cases=5000" "$work/log"; then ok "--long raises the case budget"; else bad "--long: $(cat "$work/log")"; fi
 run_gate ""
 if grep -q "cases=500" "$work/log"; then ok "the default budget is small"; else bad "default budget: $(cat "$work/log")"; fi
+# #3240: the two properties that live in the lib run in the properties step too, at the same case budget; a renamed one
+# would be filtered to nothing and pass, so each name must still be a test in the source
+lib_props="a_database_of_any_older_version the_indexed_reads_of_the_queue"
+for name in $lib_props; do
+  if grep -E -- "--lib.* $name.*cases=500\$" "$work/log" > /dev/null && grep -rq "fn $name" "$here/../klatch/src"; then ok "the properties step runs the lib property $name at the gate budget (#3240)"; else bad "lib property $name: $(grep -e --lib "$work/log")"; fi
+done
 
 # ---- the gate checks the commit, not the working tree (#763): in a throwaway repository with a commit
 g="$work/grepo"; copy_gate "$g/proto/scripts"; git -C "$g" init -q

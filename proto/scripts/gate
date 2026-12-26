@@ -158,6 +158,7 @@ replay_hint() {
   echo
   echo "To replay the property tests exactly:"
   echo "    cd proto && HEGEL_SEED=$HEGEL_SEED HEGEL_TEST_CASES=$cases cargo test -p klatch --test properties --test models --test crypto"
+  echo "    and for the two in the lib: the same variables, cargo test -p klatch --lib -- a_database_of_any_older_version the_indexed_reads_of_the_queue"
   echo "A failing property also prints its shrunk input and a line #[hegel::reproduce_failure(\"...\")]: add it under"
   echo "#[hegel::test] to replay that one failure from the blob alone (CONTRIBUTING.md, \"Property tests\")."
 }
@@ -264,7 +265,9 @@ else
 fi
 # The tests that need the test-clock build come from release/test-clock.list, the list CI runs too (#2447).
 rust_step "test-clock build tests"       no    "$root" release/run-test-clock.sh
-rust_step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" cargo test -p klatch --locked --test properties --test models --test crypto ${tt_cargo[@]+"${tt_cargo[@]}"}
+# then the two properties that live in the lib, at the same case budget (#3240); "${@:2}" drops the "--" of tt_cargo
+# shellcheck disable=SC2016
+rust_step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" bash -c 'cargo test -p klatch --locked --test properties --test models --test crypto "$@" && cargo test -p klatch --locked --lib -- "${@:2}" a_database_of_any_older_version the_indexed_reads_of_the_queue' bash ${tt_cargo[@]+"${tt_cargo[@]}"}
 # Shuttle smoke (#406): 200 random schedules of each std-thread test, in its own target dir (so a cold first run builds
 # for about 40 s, then it is seconds). The long run and the mutation check are by hand: proto/scripts/shuttle
 rust_step "shuttle smoke (200 schedules)" no   "$root" proto/scripts/shuttle smoke

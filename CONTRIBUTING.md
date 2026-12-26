@@ -38,7 +38,9 @@ klatch uses [Hegel](https://hegel.dev) (the `hegeltest` crate, a dev-dependency,
 software) for property tests: instead of one example, a test states something that must hold for every input and Hegel
 generates cases to try to break it. They live in `proto/klatch/tests/properties.rs` (pure functions) and
 `proto/klatch/tests/models.rs` (model-based: a random sequence of claims, releases, posts, parks, reads and acknowledgements
-is run against the real gateway and a tiny separate model, which must agree after every step; also the exhaustive role table). They run inside the
+is run against the real gateway and a tiny separate model, which must agree after every step; also the exhaustive role table). Two that need the
+store's insides live in the lib (`store/sqlite/tests/review.rs` and `migration_property.rs`); the gate runs them again at its
+budget, about half a minute. They run inside the
 normal `cargo test`: the properties and the models take a few seconds together (100 cases each; about 10 s in the gate at 500). **A pass is evidence, not proof**: it means no
 counterexample was found in the cases tried. Do not call anything property tested "proven".
 
