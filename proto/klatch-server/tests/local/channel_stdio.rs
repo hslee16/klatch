@@ -522,3 +522,35 @@ fn a_long_message_and_several_messages_are_shown_in_the_notice() {
     alice.stop();
     bob.stop();
 }
+
+/// #3314: a cancelled wait ends, gets no response, and takes no message.
+#[test]
+fn a_cancelled_wait_ends_without_a_response_and_takes_nothing() {
+    let home = Home::new();
+    let mut a = Server::start(&home.0, "alice");
+    let mut b = Server::start(&home.0, "bob");
+    join_lobby(&mut a);
+    join_lobby(&mut b);
+    a.send(
+        &json!({"jsonrpc": "2.0", "id": "w1", "method": "tools/call",
+        "params": {"name": "klatch_wait", "arguments": {"rooms": ["lobby"], "timeout": 55}}}),
+    );
+    a.send(
+        &json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+        "params": {"requestId": "w1"}}),
+    );
+    // `request` gives up after 20 s, well before the wait would time out on its own
+    let pong = a.request("ping", json!({}));
+    assert!(pong["result"].is_object(), "{pong}");
+    post(&mut b, "over to you");
+    let read = a.call("klatch_read", json!({"room": "lobby"}));
+    let bodies = read["structuredContent"]["messages"].to_string();
+    assert!(bodies.contains("over to you"), "{read}");
+    assert!(
+        a.notifications.iter().all(|v| v["id"] != json!("w1")),
+        "{:?}",
+        a.notifications
+    );
+    a.stop();
+    b.stop();
+}
