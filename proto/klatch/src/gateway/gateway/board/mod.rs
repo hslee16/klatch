@@ -10,6 +10,7 @@ use super::*;
 
 mod asks;
 mod could_answer;
+mod decisions;
 mod digest;
 mod feed;
 mod members;
@@ -33,8 +34,10 @@ impl<S: Store> Gateway<S> {
         let roster = self.board_roster(room, now, &messages)?;
         let tasks = self.board_tasks(room, now, &roster.members)?;
         let (queue, merge_holder, halt) = self.merge_queue_of(room, now)?;
+        let asks = self.store.open_asks(room, now)?;
         Ok(crate::domain::Board {
             room: room.into(),
+            waiting_on_user: self.waiting_on_user(room, &asks)?,
             tasks,
             goals: crate::domain::open_goals(&messages, &self.store.claims(room, now)?),
             goal_times: crate::domain::goal_times(&messages),
@@ -42,7 +45,7 @@ impl<S: Store> Gateway<S> {
             queue,
             merge_holder,
             halt,
-            asks: self.store.open_asks(room, now)?,
+            asks,
             questions: self.store.open_questions(room, now, false)?,
             offers: self.board_offers(&messages, now, &roster),
             ended: roster.done.clone(),

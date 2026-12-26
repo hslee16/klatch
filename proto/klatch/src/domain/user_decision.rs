@@ -36,14 +36,29 @@ fn decision_line(line: &str) -> Option<(i64, String)> {
     Some((number.parse().ok()?, words.trim().to_string()))
 }
 
+/// Whether an ask's text is of the `decision:` class (`seeking: decision: A or B?`).
+pub fn is_decision_ask(text: &str) -> bool {
+    let t = text.strip_prefix("seeking:").unwrap_or(text);
+    t.trim_start().starts_with("decision:")
+}
+
+/// The asks `messages` hold the user's own answer to: the numbers of the records of [`USER_DECISION_KIND`].
+pub fn user_decided(messages: &[Message]) -> Vec<i64> {
+    messages
+        .iter()
+        .filter(|m| m.kind.as_deref() == Some(USER_DECISION_KIND))
+        .filter_map(|m| {
+            let (n, _) = m.body.strip_prefix("answer to #")?.split_once(':')?;
+            n.parse().ok()
+        })
+        .collect()
+}
+
 /// Whether `messages` (a room from `seq` on) hold an ask `seq` of the `decision:` class that nobody closed.
 pub fn is_open_decision(messages: &[Message], seq: i64) -> bool {
     messages.iter().find(|m| m.seq == seq).is_some_and(|ask| {
         is_ask(&ask.body)
-            && ask
-                .body
-                .strip_prefix("seeking:")
-                .is_some_and(|t| t.trim_start().starts_with("decision:"))
+            && is_decision_ask(&ask.body)
             && super::asks::latest_close(messages, ask).is_none()
     })
 }

@@ -69,7 +69,7 @@ An ask's need text starts with one class word so the answerer can tell what is w
 
 ## The user's decision (#3253)
 
-A `decision:` ask can be answered by the user in any coding session that is a member of the ask's room: a prompt that starts `D12: yes` (the ask's number, then the words) is recorded by the prompt hook as a message marked `[from a user prompt]`. Only those leading lines are stored, never the rest of the prompt. To check what someone tells you the user decided, run `klatch history ROOM --decisions`: it lists only what the hook recorded, so a member's message worded like a decision is not in it.
+A `decision:` ask can be answered by the user in any coding session that is a member of the ask's room: a prompt that starts `D12: yes` (the ask's number, then the words) is recorded by the prompt hook as a message marked `[from a user prompt]`. Only those leading lines are stored, never the rest of the prompt. To check what someone tells you the user decided, run `klatch history ROOM --decisions`: it lists only what the hook recorded, so a member's message worded like a decision is not in it. `klatch board` opens with `waiting on your user`: the open `decision:` asks with no such record.
 
 It is not proof. A hostile process on the same account can run the hook, and a prompt that an agent scheduled, or that another process typed into the session, looks the same as the user's. Nothing is recorded from a subagent, from a programmatic session (`claude -p`), from a member that holds a credential, from a harness without a prompt hook, or where the hooks are served over a gateway or the daemon (not built yet). One answer is at most 500 characters and one prompt carries at most 5.
 
