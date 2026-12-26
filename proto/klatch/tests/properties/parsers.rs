@@ -115,7 +115,8 @@ fn a_url_password_that_is_only_a_reference_is_not_a_credential_and_one_with_text
 
 // the integrator, and the words that move the queue, come up more than once: an order shows only after several of them
 const SENDERS: [&str; 4] = ["ivy", "ivy", "cred", "bob"];
-const WORDS: [&str; 12] = [
+// each fold has its own words, so that few draws are spent on ones it does not read
+const QUEUE: [&str; 9] = [
     "ready:",
     "ready:",
     "ready:",
@@ -125,15 +126,13 @@ const WORDS: [&str; 12] = [
     "checking:",
     "merged:",
     "reverted:",
-    "pr:",
-    "pr:",
-    "pr:",
 ];
+const OPENED: [&str; 3] = ["pr:", "pr:", "merged:"];
 
 /// A log of words about a few pull requests, as (word, number, sender).
-fn log(tc: &TestCase) -> Vec<(&'static str, u64, &'static str)> {
+fn log(tc: &TestCase, words: &[&'static str]) -> Vec<(&'static str, u64, &'static str)> {
     let picks = tc.draw(
-        gs::vecs(gs::integers::<usize>().max_value(WORDS.len() * 8 * SENDERS.len() - 1))
+        gs::vecs(gs::integers::<usize>().max_value(words.len() * 8 * SENDERS.len() - 1))
             .min_size(8)
             .max_size(40),
     );
@@ -143,9 +142,9 @@ fn log(tc: &TestCase) -> Vec<(&'static str, u64, &'static str)> {
         .iter()
         .map(|&i| {
             (
-                WORDS[i % WORDS.len()],
-                (i / WORDS.len() % 8) as u64 % prs,
-                SENDERS[i / (WORDS.len() * 8)],
+                words[i % words.len()],
+                (i / words.len() % 8) as u64 % prs,
+                SENDERS[i / (words.len() * 8)],
             )
         })
         .collect()
@@ -184,7 +183,7 @@ fn confirms(m: &Message) -> bool {
 fn the_merge_queue_is_first_in_first_out_holds_each_pr_once_and_an_ended_one_holds_no_place(
     tc: TestCase,
 ) {
-    let log = log(&tc);
+    let log = log(&tc, &QUEUE);
     let mut said = messages(&log);
     let queue = merge_queue(&said, &trusted, &confirms);
 
@@ -237,7 +236,7 @@ fn the_merge_queue_is_first_in_first_out_holds_each_pr_once_and_an_ended_one_hol
 
 #[hegel::test]
 fn an_open_pr_is_listed_once_in_the_order_opened_until_a_confirming_merged_word(tc: TestCase) {
-    let log = log(&tc);
+    let log = log(&tc, &OPENED);
     let prs = open_prs(&messages(&log), &|m| trusted(m) || confirms(m));
 
     // the model: number, opener and first unconfirmed claimant, oldest first
