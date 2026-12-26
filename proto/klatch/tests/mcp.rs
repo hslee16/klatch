@@ -977,3 +977,56 @@ fn a_third_member_moves_no_cursor_in_a_dm_over_mcp() {
     let who = h.ok("alice", &["who", "dm.alice.bob", "--all"]);
     assert!(!who.contains("carol"), "{who}");
 }
+
+fn cancel(m: &mut Mcp, id: Value) {
+    m.send(
+        &json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                   "params": {"requestId": id}}),
+    );
+}
+
+fn wait_request(id: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+           "params": {"name": "klatch_wait", "arguments": {"rooms": ["lobby"], "timeout": 55}}})
+}
+
+/// #3307: a cancelled wait ends, gets no response, and takes no message.
+#[test]
+fn a_cancelled_wait_ends_without_a_response_and_takes_nothing() {
+    let h = Home::new();
+    let (mut a, mut b) = (Mcp::start(&h, "alice"), Mcp::start(&h, "bob"));
+    a.init();
+    b.init();
+    a.send(&wait_request(json!("w1")));
+    cancel(&mut a, json!("w1"));
+    a.send(&json!({"jsonrpc": "2.0", "id": "after", "method": "ping"}));
+    let v = a
+        .line(20)
+        .expect("the request behind a cancelled wait is answered");
+    assert_eq!(v["id"], json!("after"), "{v}");
+    b.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "over to you"}),
+    );
+    let r = a.call("klatch_read", json!({"room": "lobby"}));
+    let bodies = r["result"]["structuredContent"]["messages"].to_string();
+    assert!(bodies.contains("over to you"), "{r}");
+}
+
+/// #3307: a request cancelled while it is still queued is not run; a cancel that names nothing pending changes nothing.
+#[test]
+fn a_queued_request_cancelled_is_not_run_and_an_unknown_id_is_ignored() {
+    let h = Home::new();
+    let mut a = Mcp::start(&h, "alice");
+    a.init();
+    cancel(&mut a, json!("p1"));
+    a.send(&json!({"jsonrpc": "2.0", "id": "p1", "method": "ping"}));
+    assert_eq!(a.line(20).expect("a response")["id"], json!("p1"));
+    a.send(&wait_request(json!(900)));
+    a.send(&json!({"jsonrpc": "2.0", "id": 901, "method": "tools/call",
+        "params": {"name": "klatch_post", "arguments": {"room": "lobby", "body": "never sent"}}}));
+    cancel(&mut a, json!(901));
+    cancel(&mut a, json!(900));
+    let r = a.call("klatch_history", json!({"room": "lobby"}));
+    assert!(!r.to_string().contains("never sent"), "{r}");
+}

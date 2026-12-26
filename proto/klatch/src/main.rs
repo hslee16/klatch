@@ -1231,7 +1231,7 @@ fn mcp_stdio(
         klatch::domain::subagent_brief(&bin, Some(&principal.member), Some(commands::DEFAULT_ROOM));
     klatch::session::mcp::McpServer::new(&session, instructions)
         // The reader runs on its own thread, so it takes the process's stdin by value, not a lock borrowed from a temporary.
-        .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout())?;
+        .serve_cancellable(std::io::BufReader::new(std::io::stdin()), std::io::stdout())?;
     Ok(())
 }
 
