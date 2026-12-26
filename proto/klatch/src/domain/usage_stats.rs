@@ -66,6 +66,14 @@ pub struct AskCounts {
     pub sealed_unread: i64,
 }
 
+/// Goals of 3 or more parts stated in the window, and how many of them are a chain as long as the part count (#3070).
+/// Goals in a sealed label are not read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GoalShapes {
+    pub counted: i64,
+    pub pipeline: i64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClaimCounts {
     pub live: Counts,
@@ -174,6 +182,7 @@ pub struct UsageStats {
     /// Live messages outside sealed labels that start with a status word (`STATUS_LINE_WORDS`): a count, no text.
     pub status_messages: i64,
     pub asks: AskCounts,
+    pub goals: GoalShapes,
     pub claims: ClaimCounts,
     pub machine_checkpoints: MachineCheckpointCounts,
     pub machine_status: MachineStatusCounts,

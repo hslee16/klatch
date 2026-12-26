@@ -40,6 +40,9 @@ pub struct RoomStats {
     /// Claims whose holder said `finished:`, and the median seconds from the claim to it.
     pub finishes: i64,
     pub finish_median: Option<i64>,
+    /// Goals of 3 or more parts, and those of them shaped as a pipeline (#3070).
+    pub goals_counted: i64,
+    pub goals_pipeline: i64,
     /// Members who joined the room, and those of them who never posted in it.
     pub members: i64,
     pub never_posted: i64,
@@ -75,6 +78,8 @@ impl RoomStats {
             hold_median: u.claims.history.hold_median,
             finishes: u.claims.history.finishes,
             finish_median: u.claims.history.finish_median,
+            goals_counted: u.goals.counted,
+            goals_pipeline: u.goals.pipeline,
             members: u.members.joined,
             never_posted: u.members.never_posted,
             claims_live: u.claims.live.iter().map(|(_, n)| n).sum(),
@@ -146,6 +151,15 @@ impl RoomStats {
                 format_args!("claim to finished, median: {m}s over {}\n", self.finishes),
             );
         }
+        if self.goals_counted > 0 {
+            put(
+                &mut o,
+                format_args!(
+                    "goals of 3 or more parts: {}, pipeline-shaped: {}\n",
+                    self.goals_counted, self.goals_pipeline
+                ),
+            );
+        }
         if !self.senders_top.is_empty() {
             o.push_str("posts by sender:\n");
             for (name, n) in &self.senders_top {
@@ -181,6 +195,7 @@ impl RoomStats {
                 "reopened": self.asks_reopened,
                 "unresolved": self.asks_unresolved,
             },
+            "goals": {"counted": self.goals_counted, "pipeline": self.goals_pipeline},
             "members": self.members,
             "never_posted": self.never_posted,
             "claims_live": self.claims_live,

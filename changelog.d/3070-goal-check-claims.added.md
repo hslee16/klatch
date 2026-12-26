@@ -1,0 +1,1 @@
+- `klatch goal-check` also reads the paths a part holder claims and warns when no two parts with known paths are disjoint; `stats ROOM` and `admin stats` count goals of 3 or more parts and how many are pipeline-shaped (#3070).
