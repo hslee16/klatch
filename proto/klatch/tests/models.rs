@@ -6,6 +6,8 @@
 //! --test models`. A failure prints the shortest failing sequence (each rule notes what it did) and a replay blob
 //! (see CONTRIBUTING.md, "Property tests").
 
+#[path = "models/asks.rs"]
+mod asks;
 #[path = "models/roles.rs"]
 mod roles;
 #[allow(dead_code)]
