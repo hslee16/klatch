@@ -385,7 +385,8 @@ mod tests;
 
 /// The tests that start a process stay here: this file may start `claude`, and a test file of its own would need that
 /// permission too.
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod process_tests {
     use super::*;
     use crate::store::test_dir::TestDir;
