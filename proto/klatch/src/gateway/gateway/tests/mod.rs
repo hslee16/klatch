@@ -45,6 +45,7 @@ mod delivery_view;
 mod digest;
 mod digest_ask_reads;
 mod digest_lock;
+mod directives;
 mod dm;
 mod dm_nudge;
 mod dm_presence;

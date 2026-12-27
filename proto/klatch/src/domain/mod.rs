@@ -120,14 +120,15 @@ pub use asks_notes::{
     AsksView, NOTES_PER_KIND, SERVED_WINDOW, derived_asks_notes, notes_fingerprint,
 };
 pub use board::{
-    BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, GOAL_PREFIX, Goal, GoalTimes, HandoffChain,
-    HandoffWord, Link, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS, MemberStatus, OFFER_PREFIX,
-    OFFER_TTL_SECS, Offer, PART_DONE_PREFIX, PART_PREFIX, Part, PartState, PartStep, PartTimes,
-    PartWatch, PathReport, STATUS_PREFIX, WITHDRAW_PREFIX, age_hm, ask_reach_note, critical_path,
-    current_offers, dm_wake_note, goal_body, goal_shapes, goal_times, handoff_chain, is_offer,
-    is_quiet, lint_goal, nudge_skipped_note, open_goals, part_body, part_done_body, question_line,
-    render_board, render_board_all, render_path, render_who, render_who_json, render_who_probed,
-    short_dir_name, statuses,
+    BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, DIRECTIVE_PREFIX, DIRECTIVE_WORDS,
+    Directive, GOAL_PREFIX, Goal, GoalTimes, HandoffChain, HandoffWord, Link, MEMBER_ACTIVE_SECS,
+    MEMBER_RETENTION_SECS, MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, PART_DONE_PREFIX,
+    PART_PREFIX, Part, PartState, PartStep, PartTimes, PartWatch, PathReport, STATUS_PREFIX,
+    WITHDRAW_PREFIX, age_hm, ask_reach_note, critical_path, current_offers, directives,
+    dm_wake_note, goal_body, goal_shapes, goal_times, handoff_chain, is_offer, is_quiet, lint_goal,
+    nudge_skipped_note, open_goals, part_body, part_done_body, question_line, render_board,
+    render_board_all, render_path, render_who, render_who_json, render_who_probed, short_dir_name,
+    statuses,
 };
 pub use briefing::{
     BRIEFING_MAX_BYTES, BRIEFING_RECENT_MESSAGES, BriefingInput, Standing, StartSource, headline,

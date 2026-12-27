@@ -31,7 +31,7 @@ impl Reach<'_> {
     fn class_of(&self, m: &Message) -> Option<Importance> {
         let addressed =
             crate::domain::mentions(&m.body, self.me) || super::delivery::is_broadcast(m);
-        if self.is_ask_for_me(m, addressed) || self.answers_own_ask(m) {
+        if self.is_ask_for_me(m, addressed) || self.answers_own_ask(m) || self.is_directive(m) {
             Some(Importance::Ask)
         } else if self.in_dm {
             Some(Importance::Dm)
@@ -40,6 +40,13 @@ impl Reach<'_> {
         } else {
             None
         }
+    }
+
+    /// A `directive:` of a coordinating role (#3063): the role gives it its authority, never the word alone.
+    fn is_directive(&self, m: &Message) -> bool {
+        m.sender != self.me
+            && self.coordinators.contains(&m.sender)
+            && m.body.starts_with(crate::domain::DIRECTIVE_PREFIX)
     }
 
     /// An ask that is addressed to the caller, could be answered by it, or was routed to it.
@@ -161,7 +168,7 @@ impl<S: Store> Gateway<S> {
 
     /// The senders among `messages` that coordinate and can post to a room: the admin agent and the integrator (a
     /// facilitator may not post to a room at all).
-    fn coordinators_among(&self, messages: &[Message]) -> HashSet<String> {
+    pub(super) fn coordinators_among(&self, messages: &[Message]) -> HashSet<String> {
         let mut coordinators: HashSet<String> = HashSet::new();
         let mut checked: HashSet<&str> = HashSet::new();
         for m in messages {

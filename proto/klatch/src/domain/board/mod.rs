@@ -5,6 +5,7 @@
 
 mod asks;
 mod decisions;
+mod directives;
 mod goal_lint;
 mod goal_path;
 mod goals;
@@ -19,6 +20,7 @@ mod queue;
 mod tasks;
 
 use crate::domain::{OpenAsk, flat};
+pub use directives::{DIRECTIVE_PREFIX, DIRECTIVE_WORDS, Directive, directives};
 pub use goal_lint::{goal_shapes, lint_goal};
 pub use goal_path::{
     GoalTimes, Link, PartTimes, PathReport, critical_path, goal_times, render_path,
@@ -84,6 +86,8 @@ pub struct Board {
     pub all: bool,
     /// The owner opted the room into facts-first briefings (#3057).
     pub facts_first: bool,
+    /// Recent `directive:` posts of coordinating roles and their answers (#3063).
+    pub directives: Vec<Directive>,
 }
 
 /// How long an unclaimed ask of an ended asker waits before the board says "asker gone" (#2846).
@@ -142,6 +146,7 @@ type Render = fn(&Board, Now, &mut String);
 /// that needs data the `Board` does not carry also adds a field to `Board` and one line where the gateway fills it
 /// (`gateway/gateway/board/mod.rs`).
 const SECTIONS: &[Render] = &[
+    directives::render,
     decisions::render,
     asks::render,
     questions::render,
