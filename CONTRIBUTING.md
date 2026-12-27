@@ -305,6 +305,33 @@ What klatch owns is smaller: the scope of the token a worker holds (a fine-grain
 
 Settings are environment variables listed at the top of the script (budget `TEAM_MAX_BUDGET`, wall clock `TEAM_MAX_SECONDS`, `TEAM_MODEL`, `TEAM_ROOM`, `TEAM_LAUNCHER`). `proto/scripts/test-team.sh` tests it with a fake klatch and a fake claude.
 
+## Removing tests (#3111)
+
+Removing a test is cheap to do and expensive to get wrong: several repository guards are tests or checks that read other
+tests, and a deleted test can be the only thing that catches a change. Follow this for every removal.
+
+1. One pull request per area (Rust tests, Python and shell tests, documentation tests), with no other change in it.
+2. Before removing, grep the repository for each test name, and check the guards that could count it:
+   - `release/check-test-modules.sh` (every file beside a `tests/GROUP/main.rs` needs its `mod` line)
+   - `proto/klatch/tests/identity_env_isolation.rs`, `proto/klatch/tests/telemetry_guard/`,
+     `proto/klatch-server/tests/no_network.rs` and `route_audit.rs` (they scan sources)
+   - `proto/klatch/src/gateway/gateway/tests/zero_trust.rs`, `proto/klatch/tests/shared_forward.rs`, `authz_audit.rs`,
+     `hygiene.rs` and `keys_zeroized_buffers.rs`
+   - `release/check-test-clock.sh` with `release/test-clock.list` (a listed test must exist)
+   - the audit rows in `proto/audit/` and other tables that name test functions
+
+   Then run the whole `klatch` library and crate (`proto/scripts/heavy cargo test -p klatch`), not one test target,
+   because the guards scan other tests.
+3. In the pull request, give each removed test its class and the reason: group 1, clearly tautological; group 2, the
+   owner decided it in a linked comment; group 3, never removed. A test tied to an incident (an issue number in its name,
+   comment or temporary directory name) is group 3 unless the incident is gone.
+4. For a test of code in the module groups of `proto/scripts/mutants`, mutation comparison is evidence: run the module's
+   mutants with the test and without it and compare the missed lists (cargo-mutants records only the first failing test,
+   so one run cannot show that a test catches nothing). Changing the pinned value or code by hand and seeing another test
+   fail is the cheaper check for a single assertion. Whether the full comparison is required is not decided (#3111).
+5. After: the gate is green, and the pull request states the tests removed, the tests remaining and the wall time of the
+   affected test binaries before and after.
+
 ## CodeScene components (code health, #1441)
 
 The CodeScene Refactoring Targets tab needs architectural components before it can show local refactoring opportunities. They are defined once, in `.codescene/components.json`, an exact partition of the tracked source files (every `*.rs`, `*.py`, `*.ts`, `*.sh` and shebang script is in exactly one component; no file is in two, because CodeScene's behaviour for overlaps is not documented). `proto/scripts/codescene-components check` verifies that against `git ls-files` and runs in the local gate, so a new directory or source file must be assigned to a component in the same pull request. Nothing here calls CodeScene.
@@ -350,14 +377,14 @@ Once a month the person who owns the store runs `klatch admin stats --since YYYY
   its README; line 1 is the section title, `###` headings are the subsections) and do not append a section to
   RESEARCH-NOTES.md (`release/research-fragments.sh`, #859). Refer to an unassembled note as "the research note for #NNN".
   Never renumber a section already in RESEARCH-NOTES.md.
-- Union merge (#1065): the root `.gitattributes` marks a few append-only files `merge=union` (`proto/AUTHZ-AUDIT.md`, the `mod x;`
+- Union merge (#1065): the root `.gitattributes` marks a few append-only files `merge=union` (the `mod x;`
   registries `domain/mod.rs`, `gateway/mod.rs`, `gateway/gateway/tests/mod.rs` and the bench `scenarios/mod.rs`), so two branches that each
   add a line at the same place merge with both lines kept and no conflict. The union driver is built in to git: there is
   nothing to configure or register. It applies to merges git runs itself (your `git merge`, `proto/scripts/pr-sweep`, the
   integrator) and NOT on GitHub, which ignores `.gitattributes` merge strategies: GitHub's `mergeable_state` can say
   `dirty` while the local merge is clean, so the integrator merges locally and pushes. A union merge keeps both sides of
-  two edits of the SAME line, so after such a merge read the file: `authz_audit.rs` fails on an AUTHZ-AUDIT row that
-  appears twice (delete the stale copy), and a duplicate `mod` or `pub use` does not compile. Add a file to
+  two edits of the SAME line, so after such a merge read the file: a duplicate `mod` or
+  `pub use` does not compile, and `release/check-union-duplicates.sh` reports a repeated line. Add a file to
   `.gitattributes` only if its conflicts are always both-sides-added lines and a check catches a duplicate; never a
   file with code bodies. `proto/scripts/test-merge-union.sh` proves it. A union-merged `mod` registry can also be
   in an order rustfmt rejects: after merging main run `proto/scripts/fmt-after-merge` (cargo fmt, commit if changed,
