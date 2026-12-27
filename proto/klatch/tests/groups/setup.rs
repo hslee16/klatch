@@ -8,10 +8,10 @@ mod auto_checkpoint;
 mod consent;
 #[path = "../hook_failure.rs"]
 mod hook_failure;
-#[path = "../hook_identity.rs"]
-mod hook_identity;
 #[path = "../hook_hermes.rs"]
 mod hook_hermes;
+#[path = "../hook_identity.rs"]
+mod hook_identity;
 #[path = "../hook_input.rs"]
 mod hook_input;
 #[path = "../hook_no_store.rs"]

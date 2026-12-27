@@ -19,7 +19,11 @@ fn pre_tool_call(h: &Home, tool: &str, input: serde_json::Value) -> Output {
         "hook_event_name": "pre_tool_call", "tool_name": tool, "tool_input": input,
         "session_id": "20261226_000000_abc123", "cwd": "/w", "profile": "default", "extra": {}
     });
-    h.run_stdin("alice", &["hook", "--event", "PreToolUse"], &payload.to_string())
+    h.run_stdin(
+        "alice",
+        &["hook", "--event", "PreToolUse"],
+        &payload.to_string(),
+    )
 }
 
 fn assert_blocked(o: &Output) {
@@ -33,7 +37,10 @@ fn assert_blocked(o: &Output) {
 fn write_file_and_both_patch_shapes_on_a_claimed_path_are_blocked() {
     let h = claimed_by_bob();
     for (tool, input) in [
-        ("write_file", serde_json::json!({"path": "src/a.rs", "content": "x"})),
+        (
+            "write_file",
+            serde_json::json!({"path": "src/a.rs", "content": "x"}),
+        ),
         (
             "patch",
             serde_json::json!({"path": "/w/src/a.rs", "old_string": "a", "new_string": "b"}),
@@ -52,7 +59,10 @@ fn write_file_and_both_patch_shapes_on_a_claimed_path_are_blocked() {
 fn an_unclaimed_path_and_a_read_are_allowed() {
     let h = claimed_by_bob();
     for (tool, input) in [
-        ("write_file", serde_json::json!({"path": "src/other.rs", "content": "x"})),
+        (
+            "write_file",
+            serde_json::json!({"path": "src/other.rs", "content": "x"}),
+        ),
         ("read_file", serde_json::json!({"path": "src/a.rs"})),
     ] {
         let o = pre_tool_call(&h, tool, input);
