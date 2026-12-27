@@ -77,6 +77,18 @@ pub fn team_convention(bin: &str, room: &str) -> String {
     )
 }
 
+/// The team block for a `team` launch whose room has no goal (#3056): the same behaviours, without the sentence that
+/// points at the goal and without the line about parts, which only a goal has.
+pub fn team_launch_convention(bin: &str, room: &str) -> String {
+    let rules: String = team_convention(bin, room)
+        .lines()
+        .skip(1)
+        .filter(|line| !line.trim_start().starts_with("- Parts:"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    format!("{TEAM_MARKER} Work as a team in the room \"{room}\":\n{rules}")
+}
+
 /// The compact brief for a worker-style member (#3050): the five commands a worker needs and four rules, for a small model
 /// that pays the text on every start. No ask classes, no handoff words, no offers. It carries its own marker, so a
 /// session that holds it is not told the full convention as well.
@@ -132,6 +144,19 @@ mod tests {
             "parallel",
         ] {
             assert!(t.contains(rule), "{rule}: {t}");
+        }
+    }
+
+    #[test]
+    fn the_launch_block_with_no_goal_names_no_goal_and_no_parts() {
+        let full = team_convention(BIN, "work");
+        let t = team_launch_convention(BIN, "work");
+        assert!(t.starts_with(TEAM_MARKER), "{t}");
+        assert!(!t.contains("has a goal"), "{t}");
+        assert!(!t.contains("part"), "{t}");
+        // every other line is the taught line, unchanged
+        for line in full.lines().skip(1).filter(|l| !l.contains("- Parts:")) {
+            assert!(t.lines().any(|x| x == line), "{line}: {t}");
         }
     }
 
