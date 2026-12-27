@@ -684,7 +684,7 @@ fn a_version_42_database_gains_the_machine_status_counts_and_keeps_its_data() {
         |s| joined_and_posted(s, "working: x"),
         "DROP TABLE machine_status_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 59);
+    assert_eq!(SCHEMA_VERSION, 60);
     let columns: String = s
         .conn
         .query_row(
@@ -990,4 +990,25 @@ fn a_version_56_database_gains_the_pr_claims_table_empty_and_records_a_later_cla
         (kept[0].owner.as_str(), kept[0].since, kept[0].expires),
         ("carol", 700, 0)
     );
+}
+
+#[test]
+fn a_version_59_database_keeps_the_words_of_its_ended_asks_apart() {
+    let (s, _db) = migrated_from(
+        "migrate-v59-settled-words",
+        59,
+        |s| {
+            joined_and_posted(s, "seeking: a");
+            s.post(Seat::new("r", "alice"), "closed #1 ok", 3).unwrap();
+            s.post(Seat::new("r", "alice"), "seeking: b", 4).unwrap();
+        },
+        "DROP TABLE settled_words;",
+    );
+    let words: Vec<String> = s
+        .open_ask_words("r")
+        .unwrap()
+        .into_iter()
+        .map(|m| m.body)
+        .collect();
+    assert_eq!(words, ["seeking: b"]);
 }

@@ -37,7 +37,7 @@ pub trait AskStore: MessageStore + ClaimStore {
     /// Each carries its working room, `ask-<N>`, if anyone has joined it.
     fn open_asks(&self, room: &str, now: i64) -> Result<Vec<OpenAsk>> {
         // by prefix at any depth, not from a tail window: an ask, an answer or a decline can be older than any window
-        let messages = self.words(room, &crate::domain::ASK_WORDS)?;
+        let messages = self.open_ask_words(room)?;
         let mut asks = open_asks(&messages, &self.claims(room, now)?);
         // what an ask carries is read for the open asks only; with none, nothing is read
         let seqs: Vec<i64> = asks.iter().map(|a| a.seq).collect();

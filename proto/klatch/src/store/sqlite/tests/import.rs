@@ -135,7 +135,8 @@ fn the_import_is_not_part_of_the_store_bound_so_the_gateway_and_server_cannot_ca
             "klatch/src/store/area/import.rs",
             "klatch/src/store/sqlite/api/import.rs",
             "klatch/src/store/sqlite/tests/import.rs",
-            "klatch/src/store/sqlite/tests/import_cursor.rs"
+            "klatch/src/store/sqlite/tests/import_cursor.rs",
+            "klatch/src/store/sqlite/tests/settled_asks.rs"
         ],
         "{hits:?}"
     );
