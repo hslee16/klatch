@@ -49,6 +49,16 @@ fn an_entry_the_terminal_refuses_at_a_code_prompt_is_called_a_wrong_recovery_cod
     assert_eq!(e.to_string(), CODE_TEXT);
 }
 
+/// The recovery code typed at `restore` is matched by its words, whatever their spacing and case.
+#[test]
+fn the_recovery_code_at_a_restore_prompt_is_matched_without_regard_to_spacing_and_case() {
+    let typed = &mut Typed::new(&["  klatch-abcd \t  efgh "]);
+    prove_by_recovery_code("KLATCH-ABCD EFGH", typed, "a test").unwrap();
+    let joined = &mut Typed::new(&["KLATCH-ABCDEFGH"]);
+    let e = prove_by_recovery_code("KLATCH-ABCD EFGH", joined, "a test").unwrap_err();
+    assert_eq!(e, ProofError::WrongCode);
+}
+
 #[test]
 fn a_wrong_passphrase_is_still_called_a_wrong_passphrase() {
     let s = store();

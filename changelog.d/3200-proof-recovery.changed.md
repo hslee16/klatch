@@ -1,0 +1,1 @@
+- Code health: the proofs made with the store's recovery code (`reset-passphrase`, `restore`, `recover`) moved to their own module, `proof/recovery.rs`; `cs review` of `proof/mod.rs` goes from 8.54 to 9.68, behaviour unchanged (#3200).
