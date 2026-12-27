@@ -5,7 +5,16 @@
 use crate::domain::{Claim, claim_overlaps, scopes_collide};
 
 /// The tools that write a file named in their input.
-pub const EDIT_TOOLS: [&str; 5] = ["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"];
+pub const EDIT_TOOLS: [&str; 7] = [
+    "Edit",
+    "Write",
+    "MultiEdit",
+    "NotebookEdit",
+    "apply_patch",
+    // Hermes (#3049)
+    "write_file",
+    "patch",
+];
 
 /// What to do with a tool call.
 #[derive(Debug, Clone, PartialEq, Eq)]

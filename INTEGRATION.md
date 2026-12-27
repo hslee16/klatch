@@ -655,6 +655,10 @@ that are easy to get wrong:
   when there is no mail), the shape Hermes reads from a `pre_llm_call` shell hook; it wins over the shape `--event` gives. A
   Hermes hook command is `klatch hook --no-join --format context`, allowlisted by Hermes itself (`hermes hooks doctor`).
   Without it Hermes ignores the output, so the mail is marked shown and never seen.
+  The other Hermes hooks (from the v1.0.7 source, not run live): `pre_tool_call` with
+  `klatch hook --event PreToolUse` blocks `write_file` and `patch` on a path another member claimed (opt in; warnings are
+  dropped by Hermes); `on_session_end` fires after every turn, so give it `--event Stop`; give
+  `--event SessionEnd --checkpoint` only to `on_session_finalize`.
 - **The member is the process's** (`KLATCH_NAME`, `--as-member`, a key bundle), as for every command. Add `--no-join` unless
   the harness should join the default lobby.
 - **Nothing beyond the digest happens unless a flag asks for it**; the flags are the consents `klatch init` records for Claude

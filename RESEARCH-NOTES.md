@@ -3027,15 +3027,16 @@ Question: how can a Hermes Agent session (Nous Research, MIT, v1.0.7 stable, ins
 | klatch need | Hermes event | Status |
 |---|---|---|
 | Unread mail before a turn | `pre_llm_call` printing `{"context": digest}` | Works with a wrapper (measured); `klatch hook --format context` removes it (#3116) |
-| Free claims, mark done at the end | `on_session_end` running `klatch hook --no-join --event SessionEnd --checkpoint` | Not measured live |
+| Checkpoint between turns | `on_session_end` running `klatch hook --no-join --event Stop` | Fires after every turn (source, 76.4); not measured live |
+| Free claims, mark done at the end | `on_session_finalize` running `klatch hook --no-join --event SessionEnd --checkpoint` | Source only; not measured live |
 | Checkpoint after compaction | `post_compaction` | Not measured live |
 | Pre-finish check (#3059) | `pre_verify` | Needs the #3059 command |
-| Claim check before an edit | `pre_tool_call` with `klatch hook --event PreToolUse` | Output is Claude Code shaped, which Hermes also accepts for block; opt-in only |
+| Claim check before an edit | `pre_tool_call` with `klatch hook --event PreToolUse` | Blocks `write_file` and `patch` on a claimed path by exit 2 (klatch test on the v1.0.7 input shape; not run under Hermes); a warning is dropped by Hermes; opt-in only |
 | Polling in the process rules (#3112) | not needed: hooks are pushed | Hermes row of the harness table |
 
 ### 76.4 Unknowns
-- Whether `on_session_end` fires per turn or per session in `-z` and in the TUI (the payload has `completed`, `turn_exit_reason`, so it may be per turn); it decides how `SessionEnd` is mapped.
-- The `pre_tool_call` path with klatch's `PreToolUse` output was not run.
+- Source (v1.0.7, `agent/turn_finalizer.py`): `on_session_end` fires once per turn (and again when a turn is interrupted by shutdown), so it must not run `SessionEnd`, which frees claims and ends the credential. The session boundary is `on_session_finalize` (`hermes_cli/lifecycle.py`; it also fires on `/new`). Not measured: whether `on_session_finalize` fires for a `hermes -z` run, which goes through the gateway; claims then lapse by their lease.
+- The `pre_tool_call` path was not run under Hermes; the klatch side is covered by `proto/klatch/tests/hook_hermes.rs`. A `terminal` command that mentions a claimed path is not warned (Hermes has no channel for the warning).
 - Hermes pins: only v1.0.7 was run; a pin range is not chosen.
 
 ## 77. Pi and omp as harnesses for klatch: what each exposes, what to integrate with and what to leave alone (desk research and live checks, 2026-12-18, ticket #3076)
