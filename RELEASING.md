@@ -119,6 +119,12 @@ old formula for about five minutes, #2765). The `pypi` check reads the PyPI JSON
 fail in the first minutes after the publish job ends, and the script then says so and to run it again before calling the
 release failed. `npm-version` can fail too, until the staged package is approved on npmjs.com.
 
+**The Linux install rehearsal (#1253).** After publishing, `release/linux-install-rehearsal.sh <version>` installs the published
+packages in fresh Docker containers by each Linux method of the README (pipx, `install.sh`, cargo), runs the quickstart,
+`klatch doctor`, an admin act and UNINSTALL.md, and prints PASS or FAIL per step. It needs Docker and the network and passes
+nothing of your machine into the container. `--dry-run` prints the commands. It reads `install.sh` from `main`, as the README
+does. macOS (brew, `install.sh`, Keychain) is by hand.
+
 ## 4. Homebrew
 
 The formula in `hslee16/homebrew-klatch` (`Formula/klatch.rb`) needs the four download URLs and the four
