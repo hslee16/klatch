@@ -6,7 +6,7 @@
 //! The classes, most important first:
 //!
 //! 1. `Ask`: an ask addressed to the reader, an open ask the reader could answer (#1171, #671), and an answer or close
-//!    that points at one of the reader's own asks.
+//!    that points at one of the reader's own asks; a `directive:` of a member that holds a coordinating role (#3063).
 //! 2. `Dm`: any message in a direct message room the reader is in.
 //! 3. `Claim`: reserved for claim events that touch files the reader holds or waits on. A claim event is not a message in
 //!    the room's log (claims are their own records), so no message has this class; the hook digest prints those events

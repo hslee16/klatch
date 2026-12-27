@@ -12,6 +12,7 @@ mod asks;
 mod could_answer;
 mod decisions;
 mod digest;
+mod directives;
 mod feed;
 mod members;
 mod offers;
@@ -36,6 +37,7 @@ impl<S: Store> Gateway<S> {
         let (queue, merge_holder, halt) = self.merge_queue_of(room, now)?;
         let asks = self.store.open_asks(room, now)?;
         Ok(crate::domain::Board {
+            directives: self.board_directives(room, now, &roster.members)?,
             room: room.into(),
             waiting_on_user: self.waiting_on_user(room, &asks)?,
             tasks,
