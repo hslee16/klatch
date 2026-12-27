@@ -19,12 +19,18 @@
 # at the top level, which a hygiene test lists) and its exact path is not named in any Rust source under proto/ (a test that
 # reads a client file or a document names it). Anything it cannot work out (no repository, no base, no difference) is
 # "yes": a full run. --full or GATE_FULL=1 is always "yes". The nightly gate runs everything either way.
+#
+# --suites asks which of the bench scenarios, coordbench tests and TypeScript client tests the change can reach
+# (release/suite-map.list, #3113): `suites: skip <names> (<why>)` or `suites: all (<why>)`. --unmapped lists the tracked files
+# the map has no line for and exits 1 if there is one.
 set -uo pipefail
 repo=""
 base=""
 head="HEAD"
 full=0
 tools=0
+suites=0
+unmapped=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) repo="${2:-}"; shift 2 ;;
@@ -32,14 +38,40 @@ while [ $# -gt 0 ]; do
     --head) head="${2:-}"; shift 2 ;;
     --full) full=1; shift ;;
     --tools) tools=1; shift ;;
-    -h | --help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --suites) suites=1; shift ;;
+    --unmapped) unmapped=1; shift ;;
+    -h | --help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "gate-scope: unknown option $1" >&2; exit 2 ;;
   esac
 done
 here="$(cd "$(dirname "$0")" && pwd)"
 [ -n "$repo" ] || repo="$(cd "$here/../.." && pwd)"
 
+all_suites="bench coordbench typescript"
+map="$repo/release/suite-map.list"
+# suites_of <path>: print what the first matching line of the map says; status 1 when no line matches
+suites_of() {
+  local pattern rest
+  case "$1" in */*) ;; *) echo all; return 0 ;; esac
+  while read -r pattern rest; do
+    case "$pattern" in "" | \#*) continue ;; esac
+    # shellcheck disable=SC2254
+    case "$1" in $pattern) echo "$rest"; return 0 ;; esac
+  done < "$map"
+  return 1
+}
+if [ "$unmapped" -eq 1 ]; then
+  [ -r "$map" ] || { echo "gate-scope: no $map" >&2; exit 2; }
+  tracked="$(git -C "$repo" ls-files)" || exit 2
+  missing=0
+  while IFS= read -r f; do
+    suites_of "$f" > /dev/null || { echo "$f"; missing=1; }
+  done <<< "$tracked"
+  exit "$missing"
+fi
+
 yes() {
+  if [ "$suites" -eq 1 ]; then echo "suites: all ($1)"; exit 0; fi
   if [ "$tools" -eq 1 ]; then echo "tools: yes ($1)"; else echo "rust: yes ($1)"; fi
   exit 0
 }
@@ -67,6 +99,32 @@ if [ "$tools" -eq 1 ]; then
     fi
   done <<< "$files"
   echo "tools: no ($count changed file(s), none a script, a check, a workflow, a manifest or something a script names)"
+  exit 0
+fi
+
+if [ "$suites" -eq 1 ]; then
+  [ -r "$map" ] || yes "no suite map, so every suite runs"
+  # only a change the Rust steps are skipped for can skip a suite
+  rust="$("$here/gate-scope" --repo "$repo" --base "$base" --head "$head")"
+  case "$rust" in "rust: no ("*) ;; *) yes "the Rust steps are needed" ;; esac
+  needed=""
+  count=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    count=$((count + 1))
+    reached="$(suites_of "$f")" || yes "$f has no line in the suite map"
+    case "$reached" in all) yes "$f can reach every suite" ;; esac
+    needed="$needed $reached"
+    # a suite whose own sources name the file reads it, whatever the map says
+    if grep -rqF --include='*.py' --include='*.sh' -- "${f##*/}" "$repo/experiments/coordbench" 2> /dev/null; then needed="$needed coordbench"; fi
+    if grep -rqF --include='*.ts' --exclude-dir=node_modules -- "${f##*/}" "$repo/clients/typescript" 2> /dev/null; then needed="$needed typescript"; fi
+  done <<< "$files"
+  skip=""
+  for s in $all_suites; do
+    case " $needed " in *" $s "*) ;; *) skip="$skip $s" ;; esac
+  done
+  [ -n "$skip" ] || yes "the change reaches every suite"
+  echo "suites: skip$skip ($count changed file(s), none of which these read)"
   exit 0
 fi
 

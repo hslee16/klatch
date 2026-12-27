@@ -155,6 +155,16 @@ if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_gate "--layer fault" ; the
   if grep -q "FAILED at step 13: bench scenarios" "$work/out"; then ok "a step that still runs fails the gate at its own number when the Rust steps are skipped (#3115)"; else bad "failure number: $(cat "$work/out")"; fi
 fi
 
+# the other suites (#3113): skipped only when the Rust steps are and the answer to --suites names them
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1" in --suites) echo "suites: skip bench typescript (stub: nothing they read changed)" ;; *) echo "rust: no (stub: nothing Rust reads changed)" ;; esac\n' > "$work/scope-suites"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1" in --suites) echo "suites: skip coordbench (stub: nothing it reads changed)" ;; *) echo "rust: yes (stub: a Rust file changed)" ;; esac\n' > "$work/scope-suites-rust"
+chmod +x "$work/scope-suites" "$work/scope-suites-rust"
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-suites" run_gate "" && grep -q "bench scenarios (functional, fault) *skipped (nothing it reads changed" "$work/out" && grep -q "TypeScript client tests .*skipped (nothing it reads changed" "$work/out" && grep -q "coordbench tests (fast subset) *ok" "$work/out" && ! grep -q "^run -p klatch-bench" "$work/log" && grep -q "\[16/16\]" "$work/out"; then ok "a suite the change cannot reach is skipped, says so, and the others run (#3113)"; else bad "suite skip: $(cat "$work/out") // $(cat "$work/log")"; fi
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-suites-rust" run_gate "" && grep -q "coordbench tests (fast subset) *ok" "$work/out"; then ok "a change that needs the Rust steps runs every suite (#3113)"; else bad "rust change skipped a suite: $(cat "$work/out")"; fi
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-suites" run_gate "" --full && ! grep -q "nothing it reads changed" "$work/out"; then ok "--full runs every suite (#3113)"; else bad "--full suites: $(cat "$work/out")"; fi
+
 # the seed the gate must derive from this commit
 sha="$(git -C "$repo" rev-parse --short=8 HEAD)"
 want_seed=$((16#$sha))
@@ -295,9 +305,9 @@ fi
 
 # the workspace tests use nextest, then the doctests, as CI does (#1331); without nextest the gate says so and uses cargo test
 run_gate ""
-if grep -q "^nextest run --workspace --locked" "$work/log" && grep -q "^test --workspace --doc --locked" "$work/log" && ! grep -q "^test --workspace --locked" "$work/log"; then ok "with nextest the gate runs nextest and the doctests, as CI does (#1331)"; else bad "nextest step: $(cat "$work/log")"; fi
+if grep -q "^nextest run --workspace --locked" "$work/log" && grep -q "^test --workspace --doc --locked" "$work/log" && ! grep -qE "^test --workspace --locked (\||-- )" "$work/log"; then ok "with nextest the gate runs nextest and the doctests, as CI does (#1331)"; else bad "nextest step: $(cat "$work/log")"; fi
 run_gate "nextest --version"
-if grep -q "workspace tests *ok" "$work/out" && grep -q "cargo-nextest is not installed" "$work/out" && grep -q "^test --workspace --locked" "$work/log" && ! grep -q "^nextest run" "$work/log"; then ok "without nextest the gate prints a notice and falls back to cargo test (#1331)"; else bad "nextest fallback: $(cat "$work/out")"; fi
+if grep -q "workspace tests *ok" "$work/out" && grep -q "cargo-nextest is not installed" "$work/out" && grep -qE "^test --workspace --locked (\||-- )" "$work/log" && ! grep -q "^nextest run" "$work/log"; then ok "without nextest the gate prints a notice and falls back to cargo test (#1331)"; else bad "nextest fallback: $(cat "$work/out")"; fi
 if run_gate "nextest run"; then bad "the gate passed although nextest failed (#1331)"; else
   if grep -q "FAILED at step" "$work/out" && grep -q "workspace tests" "$work/out" && ! grep -q "GATE PASSED" "$work/out"; then ok "a failing nextest run fails the gate at the workspace tests step (#1331)"; else bad "nextest failure: $(cat "$work/out")"; fi
 fi
