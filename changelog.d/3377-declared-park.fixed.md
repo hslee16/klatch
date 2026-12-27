@@ -1,0 +1,1 @@
+- A `parked:` post now outlasts the turn that posted it: the Stop and tool hooks no longer end it and cut the claims back to 600 seconds. It ends at your next prompt or session start, at your next post that is not `parked:`, or at its return time (#3377).

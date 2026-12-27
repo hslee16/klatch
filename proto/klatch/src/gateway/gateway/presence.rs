@@ -24,30 +24,32 @@ impl<S: Store> Gateway<S> {
         check_member(who)?;
         self.check_own_record_live(who)?;
         let now = self.now();
-        self.store.unpark(&who.member, now)?;
-        if background_tasks + crons == 0 {
+        if self.declared_park(&who.member, now)? {
             return Ok(());
         }
-        let plural = |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
-        let mut parts = Vec::new();
-        if background_tasks > 0 {
-            parts.push(plural(background_tasks, "background task"));
+        self.store.unpark(&who.member, now)?;
+        match Parked::from_stop(background_tasks, crons, now) {
+            Some(parked) => self.store.park(&who.member, &parked, now),
+            None => Ok(()),
         }
-        if crons > 0 {
-            parts.push(plural(crons, "cron"));
-        }
-        let parked = Parked {
-            why: parts.join(", "),
-            back_by: now + PARKED_DEFAULT_SECS,
-        };
-        self.store.park(&who.member, &parked, now)
     }
 
     /// Any hook that runs is a sign of life: it ends a park.
     pub fn sign_of_life(&self, who: &Principal) -> Result<()> {
         check_member(who)?;
         self.check_own_record_live_and_renew(who)?;
-        self.store.unpark(&who.member, self.now())
+        let now = self.now();
+        if self.declared_park(&who.member, now)? {
+            return Ok(());
+        }
+        self.store.unpark(&who.member, now)
+    }
+
+    /// A park the member declared still holds: the hooks of the turn that declared it must not end it (#3377). A new
+    /// prompt, a session start or a post that is not `parked:` does.
+    fn declared_park(&self, member: &str, now: i64) -> Result<bool> {
+        let parked = self.store.park_of(member)?;
+        Ok(parked.is_some_and(|p| p.holds(now) && p.declared()))
     }
 
     /// Remember that the caller is a child of `parent`, the member whose session started the caller's (#24); `None`
@@ -102,6 +104,10 @@ impl<S: Store> Gateway<S> {
         } else {
             // every other hook event proves the session is alive, so it renews the credential (#1027)
             self.check_own_record_live_and_renew(who)?;
+        }
+        // the member was woken: whatever it waited for, it is here (#3377)
+        if matches!(event, "SessionStart" | "UserPromptSubmit") {
+            self.store.unpark(&who.member, self.now())?;
         }
         self.store.record_hook_run(
             &HookEvent::new(&who.member, event, bytes as i64),

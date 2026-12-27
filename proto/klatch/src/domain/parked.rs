@@ -23,6 +23,29 @@ pub struct Parked {
 }
 
 impl Parked {
+    /// The park the Stop hook makes: what still runs in the background, for `PARKED_DEFAULT_SECS`. None when nothing runs.
+    pub fn from_stop(background_tasks: usize, crons: usize, now: i64) -> Option<Parked> {
+        let plural = |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
+        let parts: Vec<String> = [(background_tasks, "background task"), (crons, "cron")]
+            .into_iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, w)| plural(n, w))
+            .collect();
+        (!parts.is_empty()).then(|| Parked {
+            why: parts.join(", "),
+            back_by: now + PARKED_DEFAULT_SECS,
+        })
+    }
+
+    /// The member said so itself, in a `parked:` post: the reason is not the counts `from_stop` writes (#3377). A post
+    /// that gives exactly those words is taken for a Stop park.
+    pub fn declared(&self) -> bool {
+        !self.why.split(", ").all(|part| {
+            matches!(part.split_once(' '), Some((n, "background task" | "background tasks" | "cron" | "crons"))
+                if n.parse::<usize>().is_ok())
+        })
+    }
+
     /// The park holds at `now`: its return time has not come.
     pub fn holds(&self, now: i64) -> bool {
         self.back_by > now
