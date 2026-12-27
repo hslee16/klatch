@@ -35,6 +35,29 @@ fn a_failure_is_classified_by_its_words_and_not_by_a_directory_name() {
     assert_eq!(classify(&e("something new"), &f), Kind::Other);
 }
 
+/// A message that names two things is about the first in the order: the fit, then the CRL, the intermediates, the CA,
+/// the key and the certificate (#3200).
+#[test]
+fn a_message_that_names_two_things_is_about_the_first_in_order() {
+    let f = files();
+    let order = [
+        ("do not fit together", Kind::NoFit),
+        ("client CRL file", Kind::CrlFile),
+        ("client intermediates file", Kind::IntermediatesFile),
+        ("client CA file", Kind::CaFile),
+        ("key file", Kind::KeyFile),
+        ("server certificate", Kind::Certificate),
+    ];
+    for (at, (words, kind)) in order.iter().enumerate() {
+        for (later, _) in &order[at..] {
+            let said = anyhow::anyhow!("{later}: {words}");
+            assert_eq!(classify(&said, &f), *kind, "{later}: {words}");
+        }
+    }
+    let other_list = anyhow::anyhow!("key file: goes backwards: ");
+    assert_eq!(classify(&other_list, &f), Kind::KeyFile);
+}
+
 #[test]
 fn every_line_is_a_fixed_template_with_no_file_name() {
     let f = files();

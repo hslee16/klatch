@@ -783,6 +783,15 @@ Open questions for the owner, not decided here: which tickets (the ticket text s
 to 8 pairs, so 3 or 4 pairs against 6 to 8 pairs is itself a choice), the host of the experiment (a fork or a scratch clone), and
 the budget. The PRs the experiment makes must not auto-merge.
 
+## Interleaved stream, offline (#3361, `interleaved.py`)
+
+A scripted stream (a long job running, then a quick question, a steer and a new job) played through a real klatch
+binary by scripted members in a temporary store; no model is run. `python3 interleaved.py --klatch PATH` prints what was
+found and the counts and times; `--plant` adds a failure that must then be detected: `silent_branch` (an ask left open
+with no live claim), `fork_storm` (more asks than the limit), `crossed_wires` (an answer carries another ask's result
+marker), `context_bleed` (a branch's message carries another brief's marker). `klatch stuck` also lists the silent
+branch's ask once it is 60 seconds old; the run does not wait for that. Design: `research/notes/3176-omnithread.md`.
+
 ## Pi and omp workers on a local model (`pidriver.py`, #3082)
 
 One cell per call: N `omp` or `pi` workers (`-p --mode json`), each with a private HOME whose model file points at

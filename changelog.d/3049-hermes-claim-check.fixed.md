@@ -1,0 +1,1 @@
+- The claim hook now blocks Hermes Agent's `write_file` and `patch` tools on a path another member claimed; before, it allowed them without a word. Hermes's `on_session_end` fires after every turn, so it takes `--event Stop`, not `SessionEnd` (#3049).

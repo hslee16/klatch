@@ -1,0 +1,1 @@
+- A `Stop` hook under `--stop-warn` sent over a gateway to a daemon older than the command is no longer refused whole: it runs without the lines on what you owe, and says so (#3370).

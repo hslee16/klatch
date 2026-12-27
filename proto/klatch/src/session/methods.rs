@@ -143,6 +143,7 @@ struct DmParams {
 struct NoParams {}
 /// One harness hook of the connection's member (#2853). All are optional; an unknown one is refused, so none can name
 /// a member or a session.
+/// A param added here needs a line in `commands/hook_over_gateway.rs` `NEWER_PARAMS` if the hook can run without it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HookParams {
@@ -158,6 +159,9 @@ pub(crate) struct HookParams {
     /// At `Stop`: background tasks or crons still run.
     #[serde(default)]
     pub waiting: bool,
+    /// At `Stop`, under `--stop-warn`: the notice names what the member still owes (#3324).
+    #[serde(default)]
+    pub stop_warn: bool,
     /// At `PreToolUse`, the tool call to judge: the tool, the paths it names, its command and working directory.
     pub tool: Option<String>,
     #[serde(default)]

@@ -63,6 +63,19 @@ impl SqliteStore {
         })
     }
 
+    pub(super) fn do_park_of(&self, member: &str) -> Result<Option<Parked>> {
+        self.optional(
+            "SELECT why, back_by FROM member_parked WHERE member=?1",
+            params![member],
+            |r| {
+                Ok(Parked {
+                    why: r.get(0)?,
+                    back_by: r.get(1)?,
+                })
+            },
+        )
+    }
+
     pub(super) fn do_unpark(&self, member: &str, now: i64) -> Result<()> {
         self.immediate(|| {
             if self.exec("DELETE FROM member_parked WHERE member=?1", params![member])? == 0 {

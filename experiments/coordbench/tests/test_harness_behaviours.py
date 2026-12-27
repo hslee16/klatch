@@ -1,6 +1,10 @@
 """The behaviour kit (#3100) run against a toy adapter: a good one passes every behaviour, and one broken in any single way
 fails the behaviour that names the break. No harness, node, server or network is needed."""
+import os
+import signal
+import subprocess
 import sys
+import tempfile
 import unittest
 
 import harness_behaviours as K
@@ -82,6 +86,23 @@ for turn in (0, 1):
 if sys.argv[2]:
     subprocess.Popen(["sleep", "60"], stdin=subprocess.DEVNULL)
 """
+
+
+class Leftovers(unittest.TestCase):
+    """What `scripted` still counts as a session's process (#3380)."""
+
+    def test_a_detached_child_working_in_the_session_directory_is_found(self):
+        # like omp's worker daemon: its own group, a command line that does not name the directory, its cwd under it
+        with tempfile.TemporaryDirectory() as tmp:
+            child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"], cwd=tmp,
+                                     stdin=subprocess.DEVNULL, start_new_session=True)
+            try:
+                found = [int(line.split()[0]) for line in K._alive(-1, tmp, set())]
+                self.assertIn(child.pid, found)
+                self.assertNotIn(os.getpid(), found)
+            finally:
+                os.kill(child.pid, signal.SIGKILL)
+                child.wait(timeout=10)
 
 
 if __name__ == "__main__":

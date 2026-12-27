@@ -731,7 +731,22 @@ fn placeholder(value: &str) -> bool {
 /// `placeholder` for a caller that already knows the `Facts` of the value. The first character alone no longer
 /// makes a placeholder (#2351): `$`, `<`, `[`, `{` and `*` must go on as a reference, a bracketed name or a mask.
 pub(super) fn placeholder_known(value: &str, facts: &Facts) -> bool {
-    let opened = match value.chars().next() {
+    opens_as_placeholder(value, facts)
+        || (value.starts_with('%') && (value.ends_with('%') || value.len() < 3))
+        || facts.all_masked
+        || PLACEHOLDER_WORDS
+            .iter()
+            .any(|word| value.eq_ignore_ascii_case(word))
+}
+
+/// The words that stand for a password that is not written down.
+const PLACEHOLDER_WORDS: [&str; 6] = [
+    "pass", "password", "secret", "passwd", "changeme", "redacted",
+];
+
+/// Whether the first character of `value` opens a reference, a bracketed name or a mask and the value goes on as one.
+fn opens_as_placeholder(value: &str, facts: &Facts) -> bool {
+    match value.chars().next() {
         // What is left of a value after a label that sat inside brackets or a path: `${PGPASSWORD}@host`.
         Some('(' | '.' | '>' | '}') => true,
         Some('$') => reference(&value[1..], facts.name),
@@ -742,15 +757,7 @@ pub(super) fn placeholder_known(value: &str, facts: &Facts) -> bool {
         // A mask or bold (`**`), emphasis (`*optional*`) or a YAML alias (`*name`).
         Some('*') => value.starts_with("**") || value.ends_with('*') || facts.bare,
         _ => false,
-    };
-    opened
-        || (value.starts_with('%') && (value.ends_with('%') || value.len() < 3))
-        || facts.all_masked
-        || [
-            "pass", "password", "secret", "passwd", "changeme", "redacted",
-        ]
-        .iter()
-        .any(|word| value.eq_ignore_ascii_case(word))
+    }
 }
 
 /// Whether what follows a `$` is a variable or an expansion: `NAME`, `{...}`, `(...)`, `env:NAME`, `a.b`,

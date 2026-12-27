@@ -32,6 +32,7 @@ release/check-union-duplicates.sh
 release/test-check-union-duplicates.sh
 release/check-sigpipe.sh
 release/test-check-sigpipe.sh
+release/check-suite-map.sh
 release/check-cheap-checks.sh
 release/test-check-cheap-checks.sh
 release/check-test-clock.sh

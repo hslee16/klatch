@@ -73,6 +73,7 @@
        {"name": "bin", "type": "string", "required": false},
        {"name": "machine_status", "type": "boolean", "required": false},
        {"name": "waiting", "type": "boolean", "required": false},
+       {"name": "stop_warn", "type": "boolean", "required": false},
        {"name": "tool", "type": "string", "required": false},
        {"name": "targets", "type": "array", "required": false},
        {"name": "command", "type": "string", "required": false},

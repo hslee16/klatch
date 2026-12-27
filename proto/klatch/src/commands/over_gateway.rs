@@ -21,6 +21,7 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
         stop_warn,
         stop_mail,
         record_only,
+        owed,
         passive_claims,
         pre_edit_warn,
         pre_edit_claims,
@@ -38,6 +39,7 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
             stop_warn,
             stop_mail,
             record_only,
+            owed,
             passive_claims,
             pre_edit_warn,
             pre_edit_claims,
@@ -56,6 +58,24 @@ pub(crate) fn run(socket: &Path, cmd: Cmd) -> Result<()> {
 }
 
 fn messaging(cmd: MessagingCmd) -> Result<Call> {
+    match cmd {
+        c @ MessagingCmd::Ask { .. } => ask(c),
+        c @ MessagingCmd::Question { .. } => question(c),
+        c @ (MessagingCmd::Goal { .. }
+        | MessagingCmd::Part { .. }
+        | MessagingCmd::PartDone { .. }
+        | MessagingCmd::Fact { .. }) => record(&c),
+        c @ (MessagingCmd::Join { .. }
+        | MessagingCmd::Post { .. }
+        | MessagingCmd::Dm { .. }
+        | MessagingCmd::Answer { .. }
+        | MessagingCmd::Status { .. }) => write(c),
+        c => look(c),
+    }
+}
+
+/// The commands that say something as typed: `join`, `post`, `dm`, `answer`, `status`.
+fn write(cmd: MessagingCmd) -> Result<Call> {
     Ok(match cmd {
         MessagingCmd::Join { room } => Call::Join { room },
         MessagingCmd::Post {
@@ -70,18 +90,6 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             label,
             handoff: kind.map(|k| (k, payload)),
         },
-        c @ (MessagingCmd::Goal { .. }
-        | MessagingCmd::Part { .. }
-        | MessagingCmd::PartDone { .. }
-        | MessagingCmd::Fact { .. }) => {
-            let (room, body) = super::records::record_post(&c).expect("a record command")?;
-            Call::Post {
-                room,
-                body: text_words(&[body])?,
-                label: None,
-                handoff: None,
-            }
-        }
         MessagingCmd::Dm {
             member,
             body,
@@ -91,101 +99,22 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             body: text_words(&body)?,
             label,
         },
-        MessagingCmd::Ask {
-            args,
-            to,
-            scope,
-            refs,
-            ref_labels,
-            ref_snippet_files,
-            from_question,
-        } => {
-            let given = ask_refs::given(&refs, &ref_labels, &ref_snippet_files);
-            match to {
-                Some(member) => {
-                    if from_question.is_some() {
-                        bail!(
-                            "--from-question goes with a room ask: klatch ask ROOM --from-question N [TEXT]"
-                        );
-                    }
-                    if scope.is_some() {
-                        bail!(
-                            "--scope goes with a room ask: klatch ask ROOM TEXT --scope S (a dm ask carries no scope)"
-                        );
-                    }
-                    if given {
-                        bail!(ask_refs::DM_REFUSAL);
-                    }
-                    Call::AskTo {
-                        member,
-                        text: text_words(&args)?,
-                    }
-                }
-                None => {
-                    let Some((room, text)) = args.split_first() else {
-                        bail!("klatch ask needs a room and text, or --to MEMBER and text");
-                    };
-                    let refs = ask_refs::build_refs(&refs, &ref_labels, &ref_snippet_files)?;
-                    let (room, text) = (room.clone(), text_words(text)?);
-                    match from_question {
-                        Some(number) => Call::Promote {
-                            room,
-                            number,
-                            text,
-                            scope,
-                            refs,
-                        },
-                        None => Call::Ask {
-                            room,
-                            text,
-                            scope,
-                            refs,
-                        },
-                    }
-                }
-            }
-        }
-        MessagingCmd::Question {
-            args,
-            to,
-            dm,
-            topic,
-            refs,
-            ref_labels,
-            ref_snippet_files,
-        } => match dm {
-            Some(member) => {
-                if ask_refs::given(&refs, &ref_labels, &ref_snippet_files) {
-                    bail!(
-                        "--ref goes with a room question: klatch question ROOM TEXT --ref KIND:VALUE (a dm question carries no refs)"
-                    );
-                }
-                Call::QuestionDm {
-                    member,
-                    text: text_words(&args)?,
-                    topic,
-                }
-            }
-            None => {
-                let Some((room, text)) = args.split_first() else {
-                    bail!(
-                        "klatch question needs a room and text: klatch question ROOM <what you want to know>"
-                    );
-                };
-                Call::Question {
-                    room: room.clone(),
-                    text: text_words(text)?,
-                    to,
-                    topic,
-                    refs: ask_refs::build_refs(&refs, &ref_labels, &ref_snippet_files)?,
-                }
-            }
-        },
         MessagingCmd::Answer { room, number, text } => Call::Answer {
             room,
             number,
             text: text_words(&text)?,
         },
+        MessagingCmd::Status { room, status } => Call::Status {
+            room,
+            status: text_words(&status)?,
+        },
+        _ => return Err(unsupported(&command_name())),
+    })
+}
+
+/// The commands that only look: `read`, `history`, `find`, `who`.
+fn look(cmd: MessagingCmd) -> Result<Call> {
+    Ok(match cmd {
         MessagingCmd::Read {
             room,
             peek,
@@ -210,11 +139,111 @@ fn messaging(cmd: MessagingCmd) -> Result<Call> {
             probe: false,
             json: false,
         } => Call::Who { room, all },
-        MessagingCmd::Status { room, status } => Call::Status {
-            room,
-            status: text_words(&status)?,
-        },
         _ => return Err(unsupported(&command_name())),
+    })
+}
+
+/// `goal`, `part`, `part-done` and `fact`: the record line, posted.
+fn record(cmd: &MessagingCmd) -> Result<Call> {
+    let (room, body) = super::records::record_post(cmd).expect("a record command")?;
+    Ok(Call::Post {
+        room,
+        body: text_words(&[body])?,
+        label: None,
+        handoff: None,
+    })
+}
+
+/// `ask`: to a member with `--to`, else in a room.
+fn ask(cmd: MessagingCmd) -> Result<Call> {
+    let MessagingCmd::Ask {
+        args,
+        to,
+        scope,
+        refs,
+        ref_labels,
+        ref_snippet_files,
+        from_question,
+    } = cmd
+    else {
+        return Err(unsupported(&command_name()));
+    };
+    let given = ask_refs::given(&refs, &ref_labels, &ref_snippet_files);
+    if let Some(member) = to {
+        if from_question.is_some() {
+            bail!("--from-question goes with a room ask: klatch ask ROOM --from-question N [TEXT]");
+        }
+        if scope.is_some() {
+            bail!(
+                "--scope goes with a room ask: klatch ask ROOM TEXT --scope S (a dm ask carries no scope)"
+            );
+        }
+        if given {
+            bail!(ask_refs::DM_REFUSAL);
+        }
+        let text = text_words(&args)?;
+        return Ok(Call::AskTo { member, text });
+    }
+    let Some((room, text)) = args.split_first() else {
+        bail!("klatch ask needs a room and text, or --to MEMBER and text");
+    };
+    let refs = ask_refs::build_refs(&refs, &ref_labels, &ref_snippet_files)?;
+    let (room, text) = (room.clone(), text_words(text)?);
+    Ok(match from_question {
+        Some(number) => Call::Promote {
+            room,
+            number,
+            text,
+            scope,
+            refs,
+        },
+        None => Call::Ask {
+            room,
+            text,
+            scope,
+            refs,
+        },
+    })
+}
+
+/// `question`: in the dm with a member with `--dm`, else in a room.
+fn question(cmd: MessagingCmd) -> Result<Call> {
+    let MessagingCmd::Question {
+        args,
+        to,
+        dm,
+        topic,
+        refs,
+        ref_labels,
+        ref_snippet_files,
+    } = cmd
+    else {
+        return Err(unsupported(&command_name()));
+    };
+    if let Some(member) = dm {
+        if ask_refs::given(&refs, &ref_labels, &ref_snippet_files) {
+            bail!(
+                "--ref goes with a room question: klatch question ROOM TEXT --ref KIND:VALUE (a dm question carries no refs)"
+            );
+        }
+        let text = text_words(&args)?;
+        return Ok(Call::QuestionDm {
+            member,
+            text,
+            topic,
+        });
+    }
+    let Some((room, text)) = args.split_first() else {
+        bail!(
+            "klatch question needs a room and text: klatch question ROOM <what you want to know>"
+        );
+    };
+    Ok(Call::Question {
+        room: room.clone(),
+        text: text_words(text)?,
+        to,
+        topic,
+        refs: ask_refs::build_refs(&refs, &ref_labels, &ref_snippet_files)?,
     })
 }
 
@@ -298,3 +327,6 @@ fn command_name() -> String {
         .find(|a| !a.starts_with('-'))
         .unwrap_or_else(|| "this command".into())
 }
+
+#[cfg(test)]
+mod tests;

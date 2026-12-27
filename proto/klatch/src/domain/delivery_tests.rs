@@ -354,7 +354,6 @@ fn a_resolved_outcome_word_round_trips_its_cause_and_noun() {
 
 #[test]
 fn a_pair_takes_ten_open_trackings_and_refuses_the_eleventh() {
-    assert_eq!(PAIR_OPEN_CAP, 10);
     assert!(!pair_full(0));
     assert!(!pair_full(9), "nine open: the tenth is still tracked");
     assert!(pair_full(10), "ten open: the eleventh is not");

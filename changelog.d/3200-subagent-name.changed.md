@@ -1,0 +1,1 @@
+- Code health: the shell splitter behind the subagent name check is split into smaller functions, with the same results (#3200).

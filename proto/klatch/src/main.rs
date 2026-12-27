@@ -74,8 +74,8 @@ struct WhoFlags {
     #[arg(long, global = true)]
     discover: bool,
     /// This is a Codex session (it has no registry record): when no name is given, the member comes from the hook's
-    /// session id and working directory on standard input, or from CODEX_THREAD_ID for a command. A resumed session
-    /// keeps its member.
+    /// session id and working directory on standard input, or from CODEX_SESSION_ID (else CODEX_THREAD_ID) for a
+    /// command. A resumed session keeps its member.
     #[arg(long, global = true)]
     codex: bool,
     /// The scope this member works in (default: $KLATCH_SCOPE, else a coding session's repository). Claims conflict
@@ -105,7 +105,7 @@ fn call_of(cmd: &Cmd) -> Call {
     Call {
         hook: matches!(
             cmd,
-            Cmd::Agents(AgentsCmd::Hook { .. }) | Cmd::Wait(WaitCmd::Wake { .. })
+            Cmd::Agents(AgentsCmd::Hook { owed: false, .. }) | Cmd::Wait(WaitCmd::Wake { .. })
         ),
         session_end: matches!(cmd, Cmd::Agents(AgentsCmd::Hook { event: Some(e), .. }) if e == "SessionEnd"),
     }
@@ -1096,6 +1096,7 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
                 stop_warn: false,
                 stop_mail: false,
                 record_only: false,
+                owed: false,
                 passive_claims: false,
                 pre_edit_warn: false,
                 pre_edit_claims: false,

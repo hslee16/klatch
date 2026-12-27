@@ -188,3 +188,24 @@ fn goal_shapes_counts_goals_of_three_or_more_parts_and_the_pipelines() {
     assert_eq!(goal_shapes(&lines, |_, _| true), (2, 1));
     assert_eq!(goal_shapes(&lines, |_, seq| seq != 1), (1, 0));
 }
+
+#[test]
+fn each_shared_path_gets_one_warning_in_first_seen_order_with_its_parts_once() {
+    let g = goal(&[
+        (2, None, "src/b.rs and src/a.rs"),
+        (3, None, "src/a.rs"),
+        (4, None, "src/a.rs and src/b.rs"),
+        (5, None, "docs/guide.md"),
+    ]);
+    let out: Vec<String> = lint_goal(&g, &[])
+        .into_iter()
+        .filter(|w| w.starts_with("overlap: "))
+        .collect();
+    assert_eq!(
+        out,
+        [
+            "overlap: parts #2 and #3 and #4 touch src/a.rs and could collide",
+            "overlap: parts #2 and #4 touch src/b.rs and could collide",
+        ]
+    );
+}

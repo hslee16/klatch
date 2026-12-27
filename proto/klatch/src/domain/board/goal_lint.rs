@@ -198,28 +198,38 @@ fn none_disjoint(parts: usize, paths: &[(i64, Vec<String>)]) -> Option<usize> {
     (parts >= 3 && known.len() >= 2 && !apart).then_some(known.len())
 }
 
+/// The paths two parts both touch, the deeper of each pair.
+fn shared_paths<'a>(mine: &'a [String], theirs: &'a [String]) -> impl Iterator<Item = &'a str> {
+    let pairs = mine
+        .iter()
+        .flat_map(move |x| theirs.iter().map(move |y| (x, y)));
+    pairs
+        .filter(|(x, y)| claim_overlaps(x, y))
+        .map(|(x, y)| if x.len() >= y.len() { x } else { y }.as_str())
+}
+
+/// Puts `parts` under `path` once each, keeping the paths in the order first seen.
+fn add_parts<'a>(by_path: &mut Vec<(&'a str, Vec<i64>)>, path: &'a str, parts: [i64; 2]) {
+    let at = by_path.iter().position(|(known, _)| *known == path);
+    let at = at.unwrap_or_else(|| {
+        by_path.push((path, Vec::new()));
+        by_path.len() - 1
+    });
+    for seq in parts {
+        if !by_path[at].1.contains(&seq) {
+            by_path[at].1.push(seq);
+        }
+    }
+}
+
 /// One warning for each path that two or more parts touch: of two paths where one covers the other, the deeper one is
 /// named, so a claimed directory does not put the parts under it together.
 fn overlaps(paths: &[(i64, Vec<String>)]) -> Vec<String> {
     let mut by_path: Vec<(&str, Vec<i64>)> = Vec::new();
     for (i, (a, mine)) in paths.iter().enumerate() {
         for (b, theirs) in &paths[i + 1..] {
-            for x in mine {
-                for y in theirs.iter().filter(|y| claim_overlaps(x, y)) {
-                    let path = if x.len() >= y.len() { x } else { y };
-                    let at = match by_path.iter().position(|(known, _)| known == path) {
-                        Some(at) => at,
-                        None => {
-                            by_path.push((path, Vec::new()));
-                            by_path.len() - 1
-                        }
-                    };
-                    for seq in [a, b] {
-                        if !by_path[at].1.contains(seq) {
-                            by_path[at].1.push(*seq);
-                        }
-                    }
-                }
+            for path in shared_paths(mine, theirs) {
+                add_parts(&mut by_path, path, [*a, *b]);
             }
         }
     }

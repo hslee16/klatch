@@ -176,6 +176,11 @@ pub trait MemberStore {
         Ok(())
     }
 
+    /// The member's park, past or ahead. The default knows none.
+    fn park_of(&self, _member: &str) -> Result<Option<Parked>> {
+        Ok(None)
+    }
+
     /// End a member's park on a sign of life: claims and leases it held that run past a normal lease are cut back
     /// to one from `now`. Does nothing for a member that is not parked.
     fn unpark(&self, _member: &str, _now: i64) -> Result<()> {

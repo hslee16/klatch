@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Merge one pull request only when its required checks passed on the head that gets merged (#3374). Branch protection
+# requires only `test`, so GitHub would accept a merge while the other two are pending or failed. REST only.
+#
+#   proto/scripts/merge-if-green [--repo OWNER/NAME] PR
+#
+# Exit 0: merged. Exit 1: not merged (a check is not passed, the pull request is not open, or GitHub refused).
+# Exit 2: usage, or GitHub could not be read. It does not wait: `gh pr checks PR --watch` does.
+set -uo pipefail
+required=("test (ubuntu-latest)" "repo-checks (ubuntu-latest)" "test-clients (ubuntu-latest)")
+
+usage() { echo "usage: proto/scripts/merge-if-green [--repo OWNER/NAME] PR" >&2; exit 2; }
+repo="{owner}/{repo}" # gh fills this in from the checkout
+if [ "${1:-}" = --repo ]; then
+  [ $# -ge 2 ] || usage
+  repo="$2"
+  shift 2
+fi
+[ $# -eq 1 ] && [[ "$1" =~ ^[0-9]+$ ]] || usage
+pr="$1"
+
+pull="$(gh api "repos/$repo/pulls/$pr")" || { echo "merge-if-green: could not read pull request #$pr" >&2; exit 2; }
+read -r state head <<< "$(printf '%s' "$pull" | python3 -I -c 'import json,sys; p=json.load(sys.stdin); print(p["state"], p["head"]["sha"])')"
+[ -n "${head:-}" ] || { echo "merge-if-green: could not read the head of #$pr" >&2; exit 2; }
+[ "$state" = open ] || { echo "merge-if-green: #$pr is $state; not merged"; exit 1; }
+
+# every run of the name on that head must have passed; no run at all is not a pass
+verdict='
+import json, sys
+runs = json.load(sys.stdin)["check_runs"]
+bad = [r["conclusion"] if r["status"] == "completed" else r["status"] for r in runs
+       if (r["status"], r["conclusion"]) != ("completed", "success")]
+print("missing" if not runs else ", ".join(map(str, bad)) if bad else "success")
+'
+refused=0
+for name in "${required[@]}"; do
+  got="$(gh api -X GET "repos/$repo/commits/$head/check-runs" -f check_name="$name" -f filter=latest | python3 -I -c "$verdict")" \
+    || { echo "merge-if-green: could not read the check $name of #$pr" >&2; exit 2; }
+  [ "$got" = success ] || { echo "merge-if-green: $name: $got"; refused=1; }
+done
+[ "$refused" -eq 0 ] || { echo "merge-if-green: #$pr not merged"; exit 1; }
+
+# sha: GitHub refuses the merge if the head moved since the checks were read
+gh api -X PUT "repos/$repo/pulls/$pr/merge" -f sha="$head" -f merge_method=merge > /dev/null \
+  || { echo "merge-if-green: GitHub refused; #$pr not merged"; exit 1; }
+echo "merge-if-green: merged #$pr at $head"

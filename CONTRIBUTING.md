@@ -152,7 +152,7 @@ Scope (#3115): when every file a change touches is independent of Rust (a change
 TypeScript or coordbench file that no Rust source names), the gate skips the eleven steps that only compile or test Rust,
 names each skipped step with its reason, and runs the rest. `proto/scripts/gate-scope` decides; a file under `proto/`,
 `.github/`, `release/`, `install/`, `fixtures/` or `wire/`, a top-level file, or a file a Rust source names by its exact path
-is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step. Step 11 has a narrower rule (`gate-scope --tools`): when no changed file is a script, a release check, a workflow, a manifest or a file a script of `proto/scripts` or `install/` names, the script tests of `proto/scripts` (most of step 11's time) are skipped and the gate says so.
+is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step. Step 11 has a narrower rule (`gate-scope --tools`): when no changed file is a script, a release check, a workflow, a manifest or a file a script of `proto/scripts` or `install/` names, the script tests of `proto/scripts` (most of step 11's time) are skipped and the gate says so. When the Rust steps are skipped, `gate-scope --suites` also reads `release/suite-map.list` (#3113) and the gate skips the coordbench, bench scenario or TypeScript step that the changed paths cannot reach; a path with no line in the map runs all three, and the gate test `gate-scope --unmapped` fails until a new directory has one. CI does not read the map: it keeps the Rust rule above.
 
 Time: over 20 full runs recorded on one machine in December 2026, the gate took a median of 1455 s (1019 to 1714 s), not counting a wait for the build slot. The largest steps were release and shell checks (median 585 s), coordbench (252 s), workspace tests (181 s), property tests and models (112 s) and bench scenarios (103 s). A loaded machine is slower (#3104).
 
@@ -305,6 +305,33 @@ What klatch owns is smaller: the scope of the token a worker holds (a fine-grain
 
 Settings are environment variables listed at the top of the script (budget `TEAM_MAX_BUDGET`, wall clock `TEAM_MAX_SECONDS`, `TEAM_MODEL`, `TEAM_ROOM`, `TEAM_LAUNCHER`). `proto/scripts/test-team.sh` tests it with a fake klatch and a fake claude.
 
+## Removing tests (#3111)
+
+Removing a test is cheap to do and expensive to get wrong: several repository guards are tests or checks that read other
+tests, and a deleted test can be the only thing that catches a change. Follow this for every removal.
+
+1. One pull request per area (Rust tests, Python and shell tests, documentation tests), with no other change in it.
+2. Before removing, grep the repository for each test name, and check the guards that could count it:
+   - `release/check-test-modules.sh` (every file beside a `tests/GROUP/main.rs` needs its `mod` line)
+   - `proto/klatch/tests/identity_env_isolation.rs`, `proto/klatch/tests/telemetry_guard/`,
+     `proto/klatch-server/tests/no_network.rs` and `route_audit.rs` (they scan sources)
+   - `proto/klatch/src/gateway/gateway/tests/zero_trust.rs`, `proto/klatch/tests/shared_forward.rs`, `authz_audit.rs`,
+     `hygiene.rs` and `keys_zeroized_buffers.rs`
+   - `release/check-test-clock.sh` with `release/test-clock.list` (a listed test must exist)
+   - the audit rows in `proto/audit/` and other tables that name test functions
+
+   Then run the whole `klatch` library and crate (`proto/scripts/heavy cargo test -p klatch`), not one test target,
+   because the guards scan other tests.
+3. In the pull request, give each removed test its class and the reason: group 1, clearly tautological; group 2, the
+   owner decided it in a linked comment; group 3, never removed. A test tied to an incident (an issue number in its name,
+   comment or temporary directory name) is group 3 unless the incident is gone.
+4. For a test of code in the module groups of `proto/scripts/mutants`, mutation comparison is evidence: run the module's
+   mutants with the test and without it and compare the missed lists (cargo-mutants records only the first failing test,
+   so one run cannot show that a test catches nothing). Changing the pinned value or code by hand and seeing another test
+   fail is the cheaper check for a single assertion. Whether the full comparison is required is not decided (#3111).
+5. After: the gate is green, and the pull request states the tests removed, the tests remaining and the wall time of the
+   affected test binaries before and after.
+
 ## CodeScene components (code health, #1441)
 
 The CodeScene Refactoring Targets tab needs architectural components before it can show local refactoring opportunities. They are defined once, in `.codescene/components.json`, an exact partition of the tracked source files (every `*.rs`, `*.py`, `*.ts`, `*.sh` and shebang script is in exactly one component; no file is in two, because CodeScene's behaviour for overlaps is not documented). `proto/scripts/codescene-components check` verifies that against `git ls-files` and runs in the local gate, so a new directory or source file must be assigned to a component in the same pull request. Nothing here calls CodeScene.
@@ -327,7 +354,9 @@ Once a month the person who owns the store runs `klatch admin stats --since YYYY
   command. Detail and the Claude Code behaviour behind it: [INTEGRATION.md](INTEGRATION.md), "How an agent learns of events
   without a shell loop".
 - Run `proto/scripts/gate` before you open a pull request. Branch and open a pull request; never push to `main`. Merge only
-  after every check is confirmed green.
+  after every check is confirmed green, with `proto/scripts/merge-if-green PR`: it merges only when `test`, `repo-checks`
+  and `test-clients` passed on the head it merges (branch protection requires only `test`, #3374). Wait first with
+  `gh pr checks PR --watch`.
 - Write the test first and watch it fail; say so in the pull request if a test was not red first.
 - Check the history before you file, start, close or re-scope a ticket (#2320): `proto/scripts/project-history search "<two or
   three terms>"`, `brief N`, `inflight N`. A new ticket ends with `History checked:` and what you searched. How to read the
@@ -350,14 +379,14 @@ Once a month the person who owns the store runs `klatch admin stats --since YYYY
   its README; line 1 is the section title, `###` headings are the subsections) and do not append a section to
   RESEARCH-NOTES.md (`release/research-fragments.sh`, #859). Refer to an unassembled note as "the research note for #NNN".
   Never renumber a section already in RESEARCH-NOTES.md.
-- Union merge (#1065): the root `.gitattributes` marks a few append-only files `merge=union` (`proto/AUTHZ-AUDIT.md`, the `mod x;`
+- Union merge (#1065): the root `.gitattributes` marks a few append-only files `merge=union` (the `mod x;`
   registries `domain/mod.rs`, `gateway/mod.rs`, `gateway/gateway/tests/mod.rs` and the bench `scenarios/mod.rs`), so two branches that each
   add a line at the same place merge with both lines kept and no conflict. The union driver is built in to git: there is
   nothing to configure or register. It applies to merges git runs itself (your `git merge`, `proto/scripts/pr-sweep`, the
   integrator) and NOT on GitHub, which ignores `.gitattributes` merge strategies: GitHub's `mergeable_state` can say
   `dirty` while the local merge is clean, so the integrator merges locally and pushes. A union merge keeps both sides of
-  two edits of the SAME line, so after such a merge read the file: `authz_audit.rs` fails on an AUTHZ-AUDIT row that
-  appears twice (delete the stale copy), and a duplicate `mod` or `pub use` does not compile. Add a file to
+  two edits of the SAME line, so after such a merge read the file: a duplicate `mod` or
+  `pub use` does not compile, and `release/check-union-duplicates.sh` reports a repeated line. Add a file to
   `.gitattributes` only if its conflicts are always both-sides-added lines and a check catches a duplicate; never a
   file with code bodies. `proto/scripts/test-merge-union.sh` proves it. A union-merged `mod` registry can also be
   in an order rustfmt rejects: after merging main run `proto/scripts/fmt-after-merge` (cargo fmt, commit if changed,

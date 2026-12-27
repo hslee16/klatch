@@ -6,8 +6,12 @@
 mod auto_checkpoint;
 #[path = "../consent.rs"]
 mod consent;
+#[path = "../convention_cost.rs"]
+mod convention_cost;
 #[path = "../hook_failure.rs"]
 mod hook_failure;
+#[path = "../hook_hermes.rs"]
+mod hook_hermes;
 #[path = "../hook_identity.rs"]
 mod hook_identity;
 #[path = "../hook_input.rs"]

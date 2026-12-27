@@ -6,6 +6,8 @@
 mod asks_notes_hooks;
 #[path = "../codex_identity.rs"]
 mod codex_identity;
+#[path = "../codex_lease_wiring.rs"]
+mod codex_lease_wiring;
 #[path = "../codex_registry.rs"]
 mod codex_registry;
 #[path = "../digest_cost.rs"]

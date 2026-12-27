@@ -105,6 +105,11 @@ pub(crate) enum AgentsCmd {
         /// over by another call (Pi and omp)
         #[arg(long, requires = "event")]
         record_only: bool,
+        /// Print only what you still owe, the pre-finish lines of `--stop-warn` (#3059), as plain text on a Stop event,
+        /// and nothing else: nothing is recorded, read, marked or ended. Nothing over a gateway. For a harness whose
+        /// extension shows them itself (Pi and omp, #3078)
+        #[arg(long, requires = "event", conflicts_with = "record_only")]
+        owed: bool,
         /// Claim files as they are edited (#1401): on PostToolUse claim the repo-relative path of each file an edit or
         /// write touched, for a short lease that every further edit renews, and print one line when another member
         /// holds it (never a block); on Stop and SessionEnd release those claims. Consent lives here: only a hook

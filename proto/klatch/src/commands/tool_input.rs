@@ -20,9 +20,13 @@ pub(super) fn tool_input(v: &serde_json::Value) -> Option<ToolInput> {
         .filter_map(|k| text(k))
         .map(String::from)
         .collect();
-    if tool == "apply_patch" {
+    // Hermes's `patch` tool carries its V4A patch under `patch` (#3049)
+    if tool == "apply_patch" || tool == "patch" {
         targets.extend(patch_targets(
-            text("command").or(text("input")).unwrap_or(""),
+            text("command")
+                .or(text("input"))
+                .or(text("patch"))
+                .unwrap_or(""),
         ));
     }
     Some(ToolInput {

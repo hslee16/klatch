@@ -93,3 +93,58 @@ fn a_member_whose_session_ended_is_hidden_after_ten_minutes_as_before() {
     let b = g.board(&bob(), "r").unwrap();
     assert!(b.members.iter().all(|m| m.name != "alice"));
 }
+
+/// alice claims for the default ttl and then says it waits for two hours.
+fn declared(g: &Gateway<SpyStore>) {
+    g.join(&alice(), "r").unwrap();
+    g.claim(&alice(), "r", &ClaimSpec::new("src/x", 600, ""))
+        .unwrap();
+    g.post(&alice(), "r", "parked: waiting on CI, back by 2h")
+        .unwrap();
+}
+
+fn parked_and_left(g: &Gateway<SpyStore>) -> (Option<String>, i64) {
+    let who = g.who(&bob(), "r").unwrap();
+    let why = who
+        .iter()
+        .find(|m| m.name == "alice")
+        .and_then(|m| m.parked.as_ref().map(|p| p.why.clone()));
+    let claims = g.claims(&bob(), "r").unwrap();
+    (why, claims[0].expires - 1_000)
+}
+
+#[test]
+fn the_end_of_the_turn_that_declared_a_park_keeps_it_and_its_claims() {
+    let (g, _t) = timed();
+    declared(&g);
+    let held = (Some("waiting on CI".to_string()), 7_200);
+    // the tool call that posted, then the stop: with and without background work
+    g.sign_of_life(&alice()).unwrap();
+    g.record_hook_run(&alice(), "PostToolUse", 0).unwrap();
+    assert_eq!(parked_and_left(&g), held);
+    g.record_stop(&alice(), 0, 0).unwrap();
+    assert_eq!(parked_and_left(&g), held);
+    g.record_stop(&alice(), 1, 0).unwrap();
+    g.record_hook_run(&alice(), "Stop", 0).unwrap();
+    assert_eq!(parked_and_left(&g), held);
+}
+
+#[test]
+fn a_new_prompt_or_session_start_ends_a_declared_park() {
+    for event in ["UserPromptSubmit", "SessionStart"] {
+        let (g, _t) = timed();
+        declared(&g);
+        g.record_hook_run(&alice(), event, 0).unwrap();
+        assert_eq!(parked_and_left(&g), (None, 600), "{event}");
+    }
+}
+
+#[test]
+fn a_declared_park_past_its_return_time_does_not_block_a_stop_park() {
+    let (g, t) = timed();
+    declared(&g);
+    t.set(1_000 + 3 * 3600);
+    g.record_stop(&alice(), 1, 0).unwrap();
+    let who = g.who(&bob(), "r").unwrap();
+    assert_eq!(who[0].parked.as_ref().unwrap().why, "1 background task");
+}

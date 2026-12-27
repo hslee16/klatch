@@ -102,156 +102,249 @@ pub struct CheckRoom<'a> {
 
 /// The findings of one room, rule by rule in a fixed order.
 pub fn check_room(r: &CheckRoom, rules: &CheckRules, now: i64) -> Vec<String> {
-    let mut out = Vec::new();
-    let room = r.room;
-    let age = |ts: i64| now.saturating_sub(ts).max(0);
-    let done = |m: &MemberInfo| m.status.as_deref().is_some_and(|s| s.trim() == "done");
-    let away = |m: &MemberInfo| done(m) || m.parked.as_ref().is_some_and(|p| p.holds(now));
-    let member = |name: &str| r.members.iter().find(|m| m.name == name);
+    let look = Look { r, rules, now };
     let open_goals: Vec<&Goal> = r
         .goals
         .iter()
         .filter(|g| g.parts.iter().any(|p| p.state != PartState::Done))
         .collect();
+    let mut out = Vec::new();
+    look.silent_members(&open_goals, &mut out);
+    look.silent_room(&open_goals, &mut out);
+    look.unanswered_asks(&mut out);
+    look.unanswered_mentions(&mut out);
+    look.stale_claims(&mut out);
+    look.goal_parts(&open_goals, &mut out);
+    look.status_share(&mut out);
+    out
+}
 
-    if let Some(since) = open_goals.iter().map(|g| g.seq).min() {
-        for m in r.members {
-            let took_part = r
+fn said_done(m: &MemberInfo) -> bool {
+    m.status.as_deref().is_some_and(|s| s.trim() == "done")
+}
+
+/// Only a numbered claim is named: a path is a member's own words.
+fn claim_name(path: &str) -> String {
+    match path.split_once(':') {
+        Some((kind @ ("ask" | "pr" | "ticket"), n)) if n.parse::<u64>().is_ok() => {
+            format!("{kind}:{n}")
+        }
+        _ => "path".to_string(),
+    }
+}
+
+/// One room, the thresholds and the time of the check: each rule is a method.
+struct Look<'a> {
+    r: &'a CheckRoom<'a>,
+    rules: &'a CheckRules,
+    now: i64,
+}
+
+impl Look<'_> {
+    fn age(&self, ts: i64) -> i64 {
+        self.now.saturating_sub(ts).max(0)
+    }
+
+    /// Done, or parked until a time that has not passed.
+    fn away(&self, m: &MemberInfo) -> bool {
+        said_done(m) || m.parked.as_ref().is_some_and(|p| p.holds(self.now))
+    }
+
+    fn member(&self, name: &str) -> Option<&MemberInfo> {
+        self.r.members.iter().find(|m| m.name == name)
+    }
+
+    fn silent_members(&self, open_goals: &[&Goal], out: &mut Vec<String>) {
+        let Some(since) = open_goals.iter().map(|g| g.seq).min() else {
+            return;
+        };
+        for m in self.r.members {
+            let took_part = self
+                .r
                 .history
                 .iter()
                 .any(|x| x.seq >= since && x.sender == m.name);
-            let secs = age(m.last_seen);
-            if took_part && !away(m) && secs >= rules.silent_member_secs {
+            let secs = self.age(m.last_seen);
+            if took_part && !self.away(m) && secs >= self.rules.silent_member_secs {
                 out.push(format!(
-                    "silent_member room={room} member={} silent_secs={secs}",
-                    m.name
+                    "silent_member room={} member={} silent_secs={secs}",
+                    self.r.room, m.name
                 ));
             }
         }
     }
 
-    let open_work = !open_goals.is_empty() || !r.asks.is_empty() || !r.claims.is_empty();
-    if let Some(last) = r.history.iter().map(|m| m.ts).max() {
-        let secs = age(last);
-        if open_work && secs >= rules.silent_room_secs {
-            out.push(format!("silent_room room={room} silent_secs={secs}"));
+    fn silent_room(&self, open_goals: &[&Goal], out: &mut Vec<String>) {
+        let open_work =
+            !open_goals.is_empty() || !self.r.asks.is_empty() || !self.r.claims.is_empty();
+        let Some(last) = self.r.history.iter().map(|m| m.ts).max() else {
+            return;
+        };
+        let secs = self.age(last);
+        if open_work && secs >= self.rules.silent_room_secs {
+            out.push(format!(
+                "silent_room room={} silent_secs={secs}",
+                self.r.room
+            ));
         }
     }
 
-    for a in r.asks {
-        let secs = age(a.ts);
-        let answered = r
+    /// Another member said an answer word for the ask.
+    fn answered(&self, a: &OpenAsk) -> bool {
+        self.r
             .history
             .iter()
-            .any(|m| m.sender != a.sender && helper_word_target(&m.body) == Some(a.seq));
-        if !a.claimed && a.waiting_on_asker.is_none() && !answered && secs >= rules.unanswered_secs
-        {
-            out.push(format!(
-                "unanswered_ask room={room} ask=#{} member={} age_secs={secs}",
-                a.seq, a.sender
-            ));
-        }
+            .any(|m| m.sender != a.sender && helper_word_target(&m.body) == Some(a.seq))
     }
 
-    for m in r.history {
-        let secs = age(m.ts);
-        if secs < rules.unanswered_secs || is_ask(&m.body) || helper_word_target(&m.body).is_some()
-        {
-            continue;
-        }
-        for who in r.members {
-            let followed = r
-                .history
-                .iter()
-                .any(|x| x.seq > m.seq && x.sender == who.name);
-            if who.name != m.sender && !done(who) && !followed && mentions(&m.body, &who.name) {
+    fn unanswered_asks(&self, out: &mut Vec<String>) {
+        for a in self.r.asks {
+            let secs = self.age(a.ts);
+            let waits_for_a_helper = !a.claimed && a.waiting_on_asker.is_none();
+            if waits_for_a_helper && !self.answered(a) && secs >= self.rules.unanswered_secs {
                 out.push(format!(
-                    "unanswered_mention room={room} member={} message=#{} age_secs={secs}",
-                    who.name, m.seq
+                    "unanswered_ask room={} ask=#{} member={} age_secs={secs}",
+                    self.r.room, a.seq, a.sender
                 ));
             }
         }
     }
 
-    for c in r.claims {
-        // only a numbered claim is named: a path is a member's own words
-        let what = match c.path.split_once(':') {
-            Some((kind @ ("ask" | "pr" | "ticket"), n)) if n.parse::<u64>().is_ok() => {
-                format!("{kind}:{n}")
+    /// `who` is named in `m`, is another member still working, and has posted nothing since.
+    fn owes_a_word(&self, who: &MemberInfo, m: &Message) -> bool {
+        let followed = self
+            .r
+            .history
+            .iter()
+            .any(|x| x.seq > m.seq && x.sender == who.name);
+        who.name != m.sender && !said_done(who) && !followed && mentions(&m.body, &who.name)
+    }
+
+    fn unanswered_mentions(&self, out: &mut Vec<String>) {
+        for m in self.r.history {
+            let secs = self.age(m.ts);
+            // asks have their own rule, and an answer word needs no reply
+            let exempt = is_ask(&m.body) || helper_word_target(&m.body).is_some();
+            if secs < self.rules.unanswered_secs || exempt {
+                continue;
             }
-            _ => "path".to_string(),
-        };
-        let unseen = member(&c.owner).map(|m| age(m.last_seen));
-        if unseen.is_none_or(|secs| secs >= rules.holder_unseen_secs) {
+            for who in self.r.members.iter().filter(|who| self.owes_a_word(who, m)) {
+                out.push(format!(
+                    "unanswered_mention room={} member={} message=#{} age_secs={secs}",
+                    self.r.room, who.name, m.seq
+                ));
+            }
+        }
+    }
+
+    fn stale_claims(&self, out: &mut Vec<String>) {
+        for c in self.r.claims {
+            let unseen = self.member(&c.owner).map(|m| self.age(m.last_seen));
+            if unseen.is_some_and(|secs| secs < self.rules.holder_unseen_secs) {
+                continue;
+            }
             let secs = unseen.map_or("not_listed".to_string(), |s| s.to_string());
             out.push(format!(
-                "stale_claim room={room} member={} claim={what} unseen_secs={secs}",
-                c.owner
+                "stale_claim room={} member={} claim={} unseen_secs={secs}",
+                self.r.room,
+                c.owner,
+                claim_name(&c.path)
             ));
         }
     }
 
-    for g in &open_goals {
-        let times = r.goal_times.iter().find(|t| t.seq == g.seq);
-        let mut finished: Vec<(i64, &str)> = times
+    /// The held parts of the open goals: idle holders and stragglers.
+    fn goal_parts(&self, open_goals: &[&Goal], out: &mut Vec<String>) {
+        for g in open_goals {
+            let times = self.r.goal_times.iter().find(|t| t.seq == g.seq);
+            let finished = finished_parts(times);
+            for p in &g.parts {
+                let PartState::Held(holder) = &p.state else {
+                    continue;
+                };
+                let Some(t) = times.and_then(|t| t.parts.iter().find(|x| x.seq == p.seq)) else {
+                    continue;
+                };
+                let held = HeldPart {
+                    seq: p.seq,
+                    holder,
+                    start: start_of(t.after, t.posted, times),
+                };
+                self.idle_part(&held, out);
+                self.straggler(&held, &finished, out);
+            }
+        }
+    }
+
+    fn idle_part(&self, p: &HeldPart, out: &mut Vec<String>) {
+        let said = self
+            .r
+            .history
             .iter()
-            .flat_map(|t| &t.parts)
-            .filter_map(|p| {
-                let (at, who) = p.done.as_ref()?;
-                Some((
-                    at.saturating_sub(start_of(p.after, p.posted, times)),
-                    who.as_str(),
-                ))
-            })
-            .collect();
-        finished.sort_unstable();
-        let median = finished.get(finished.len() / 2).map(|(secs, _)| *secs);
-        for p in &g.parts {
-            let PartState::Held(holder) = &p.state else {
-                continue;
-            };
-            let Some(t) = times.and_then(|t| t.parts.iter().find(|x| x.seq == p.seq)) else {
-                continue;
-            };
-            let start = start_of(t.after, t.posted, times);
-            let said = r
-                .history
-                .iter()
-                .filter(|m| m.sender == *holder)
-                .map(|m| m.ts)
-                .max();
-            let idle = age(said.map_or(start, |ts| ts.max(start)));
-            if idle >= rules.part_idle_secs && !member(holder).is_some_and(away) {
-                out.push(format!(
-                    "idle_part room={room} part=#{} member={holder} idle_secs={idle}",
-                    p.seq
-                ));
-            }
-            let open = age(start);
-            let others = finished.iter().any(|(_, who)| who != holder);
-            if let Some(median) = median
-                && others
-                && open >= STRAGGLER_MIN_SECS
-                && open > median.saturating_mul(rules.straggler_factor)
-            {
-                out.push(format!(
-                    "straggler room={room} part=#{} member={holder} open_secs={open} median_secs={median}",
-                    p.seq
-                ));
-            }
-        }
-    }
-
-    if r.messages >= SHARE_MIN_MESSAGES {
-        let pct = r.status_messages.saturating_mul(100) / r.messages;
-        if pct > rules.status_share_pct {
+            .filter(|m| m.sender == p.holder)
+            .map(|m| m.ts)
+            .max();
+        let idle = self.age(said.map_or(p.start, |ts| ts.max(p.start)));
+        if idle >= self.rules.part_idle_secs && !self.member(p.holder).is_some_and(|m| self.away(m))
+        {
             out.push(format!(
-                "status_share room={room} status_messages={} messages={} pct={pct}",
-                r.status_messages, r.messages
+                "idle_part room={} part=#{} member={} idle_secs={idle}",
+                self.r.room, p.seq, p.holder
             ));
         }
     }
-    out
+
+    /// Open far longer than the median of its goal's done parts, at least one of them another member's.
+    fn straggler(&self, p: &HeldPart, finished: &[(i64, &str)], out: &mut Vec<String>) {
+        let Some(&(median, _)) = finished.get(finished.len() / 2) else {
+            return;
+        };
+        let open = self.age(p.start);
+        let others = finished.iter().any(|(_, who)| *who != p.holder);
+        let slow =
+            open >= STRAGGLER_MIN_SECS && open > median.saturating_mul(self.rules.straggler_factor);
+        if others && slow {
+            out.push(format!(
+                "straggler room={} part=#{} member={} open_secs={open} median_secs={median}",
+                self.r.room, p.seq, p.holder
+            ));
+        }
+    }
+
+    fn status_share(&self, out: &mut Vec<String>) {
+        if self.r.messages < SHARE_MIN_MESSAGES {
+            return;
+        }
+        let pct = self.r.status_messages.saturating_mul(100) / self.r.messages;
+        if pct > self.rules.status_share_pct {
+            out.push(format!(
+                "status_share room={} status_messages={} messages={} pct={pct}",
+                self.r.room, self.r.status_messages, self.r.messages
+            ));
+        }
+    }
+}
+
+/// A part someone holds and when it could start.
+struct HeldPart<'a> {
+    seq: i64,
+    holder: &'a str,
+    start: i64,
+}
+
+/// How long each done part of a goal took and who did it, shortest first.
+fn finished_parts(times: Option<&GoalTimes>) -> Vec<(i64, &str)> {
+    let mut finished: Vec<(i64, &str)> = times
+        .iter()
+        .flat_map(|t| &t.parts)
+        .filter_map(|p| {
+            let (at, who) = p.done.as_ref()?;
+            let start = start_of(p.after, p.posted, times);
+            Some((at.saturating_sub(start), who.as_str()))
+        })
+        .collect();
+    finished.sort_unstable();
+    finished
 }
 
 /// When a part could start: when it was posted, or when the part it comes after was done if that is later.

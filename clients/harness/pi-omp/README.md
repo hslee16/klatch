@@ -19,8 +19,11 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a
   messages (the same priority order, data label and budgets as the Claude Code hook; the extension also caps one digest at 4000
   bytes and a session at 48000) and hands them to the model as a hidden message: with the next prompt, or steered in before the
   next model call. After the last turn nothing is queued, since that would start another model call. Not available in a one-shot
-  `-p` run: an idle agent is not woken (`proto/scripts/team resume` relaunches with the digest as the prompt). The pre-finish
-  check of #3059 waits for the command that #3059 adds.
+  `-p` run: an idle agent is not woken (`proto/scripts/team resume` relaunches with the digest as the prompt). 
+- **Pre-finish print (#3059, #3078).** When a run ends, with a UI, it asks `klatch hook --owed --event Stop` and shows you
+  what the member still owes (asks and mentions with no reply, open parts), in at most four lines of numbers. It goes to the
+  screen only, never to the model, so it starts no turn, and it records and marks nothing. Without a UI (a one-shot `-p` run)
+  or over `KLATCH_SOCKET` nothing is shown. Tested against a fake harness, not yet seen in a live session.
 - **Compaction and shutdown (#3079).** After a compaction (`session_compact`) it writes the machine checkpoint (`klatch hook
   --checkpoint`) and tells the model once which claims it still holds, since it has forgotten. At the end of the session
   (`session_shutdown`; on Pi only a quit, not a reload, new session, resume or fork) it starts a detached

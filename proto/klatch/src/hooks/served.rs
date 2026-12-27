@@ -2,7 +2,7 @@
 //! unknown parameter is refused. Every string is bounded before it is used, no path is ever opened or resolved (the
 //! caller resolves its own), and what is returned is bounded by the hook budgets.
 
-use super::{SessionStart, digest_text, end_session, session_level, session_start};
+use super::{SessionStart, digest_text, end_session, owed_lines, session_level, session_start};
 use crate::domain::{
     Asker, Claim, Error, Held, MachineClass, Principal, Result, StartSource, ToolCall, ToolVerdict,
     judge_tool, valid_name,
@@ -114,6 +114,10 @@ fn render(
                 let _ = t.set_machine_status(class.word());
             }
             let _ = t.record_hook_run("Stop", 0);
+            if p.stop_warn {
+                let lines = owed_lines(t, me);
+                a.notice = (!lines.is_empty()).then(|| lines.join("\n"));
+            }
         }
         Some(Event::SubagentStop) => {
             let _ = t.record_hook_run("SubagentStop", 0);

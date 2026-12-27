@@ -91,7 +91,6 @@ mod tests {
         assert_eq!(spawn_rule(None, false, 0), None);
         assert_eq!(spawn_rule(None, false, 7), None);
         assert_eq!(spawn_rule(None, false, 8), Some(RULE_CAP));
-        assert_eq!(MAX_DYNAMIC_PER_PARENT, 8);
     }
 
     #[test]
