@@ -1,1 +1,3 @@
+**A map of paths to gate suites (#3113).**
+
 Suite map (#3113; 2026-12-26). `release/suite-map.list` says which of the gate's bench scenario, coordbench and TypeScript steps a changed path can reach; `gate-scope --suites` reads it only when the Rust steps are already skipped, because all three drive the built klatch binary. A path with no line, and every top-level file, reaches all three; `release/check-suite-map.sh` (cheap list, so the gate and CI) fails on a tracked file with no line. CI runs none of the three by path: its client suites are unchanged. Replay over the 100 merged pull requests to #3360: 11 would have skipped at least one step, 2 all three (research notes), none of them followed by a nightly failure.
