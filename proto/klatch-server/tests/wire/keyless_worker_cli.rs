@@ -735,6 +735,13 @@ fn a_keyless_workers_hooks_run_through_the_gateway() {
     let owed = "mentions of you with no reply: lobby #";
     assert!(said(&stopped).contains(owed), "{}", said(&stopped));
     assert!(!said(&stopped).contains("HOOKNEWS"), "{}", said(&stopped));
+    // what the CLI's retry against an older daemon relies on (#3370): an unknown param is `invalid_params`
+    let mut own = w.peer("probe");
+    let refused = own.hook(serde_json::json!({"event": "Stop", "from_the_future": true}));
+    assert!(
+        matches!(&refused, Err(klatch::client::Error::Api(a)) if a.code == "invalid_params"),
+        "{refused:?}"
+    );
     let unasked = hook(&w, &bundle, "Stop", &[], "{}");
     assert!(unasked.status.success(), "{}", said(&unasked));
     assert!(!said(&unasked).contains(owed), "{}", said(&unasked));
