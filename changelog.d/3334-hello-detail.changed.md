@@ -1,0 +1,1 @@
+- The Python and TypeScript clients' "the first frame is hello" error now says what arrived instead (the kind of frame, the end of the stream, or nothing in 10 s), never its contents.

@@ -15,6 +15,7 @@ frame this version does not know, and a field it does not know, are ignored, as 
 """
 import contextlib
 import queue
+import re
 import socket
 import subprocess
 import threading
@@ -73,6 +74,21 @@ def _connect_unix(path):
         sock.close()
         raise
     return sock
+
+
+def _not_hello(frame, timed_out):
+    """Why the handshake failed: the kind of thing that arrived, never its words (#3334)."""
+    if frame is None:
+        got = "nothing in 10 s" if timed_out else "the end of the stream"
+    else:
+        kind = frame.get("type")
+        if kind == "_error":
+            got = "a line that is not a frame"
+        elif isinstance(kind, str) and re.fullmatch("[a-z_]{1,32}", kind):
+            got = f"{'an' if kind[0] in 'aeiou' else 'a'} {kind} frame"
+        else:
+            got = "a frame of another type"
+    return "the first frame is hello: got " + got
 
 
 class Client:
@@ -173,7 +189,7 @@ class Client:
         self._pumper.start()
         hello = self._frame(timeout=10)
         if hello is None or hello.get("type") != "hello":
-            raise ProtocolError("the first frame is hello")
+            raise ProtocolError(_not_hello(hello, timed_out=not self._ended))
         self.member = hello["member"]
         self.attribution = hello["attribution"]
         self.clearance = hello["clearance"]

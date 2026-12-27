@@ -440,13 +440,30 @@ class JunkFirstDaemon(FakeDaemon):
         super()._session(conn)
 
 
+class HelloFailure(unittest.TestCase):
+    """What the ProtocolError says arrived instead of hello (#3334): the kind of thing only, never its words."""
+
+    def test_it_names_what_arrived(self):
+        for frame, timed_out, got in (
+            (None, True, "nothing in 10 s"),
+            (None, False, "the end of the stream"),
+            ({"type": "_error", "error": "SECRET"}, False, "a line that is not a frame"),
+            ({"type": "response", "error": {"message": "SECRET"}}, False, "a response frame"),
+            ({"type": "SECRET words"}, False, "a frame of another type"),
+            ({"type": "x" * 33}, False, "a frame of another type"),
+            ({"type": ["SECRET"]}, False, "a frame of another type"),
+        ):
+            with self.subTest(got=got):
+                self.assertEqual(kc._not_hello(frame, timed_out), "the first frame is hello: got " + got)
+
+
 class FirstLine(unittest.TestCase):
     def test_a_line_that_is_not_a_frame_before_the_hello_is_a_protocol_error(self):
         d = JunkFirstDaemon()
         self.addCleanup(d.stop)
         with self.assertRaises(kc.ProtocolError) as cm:
             kc.Client.connect_socket(d.path)
-        self.assertEqual(str(cm.exception), "the first frame is hello")
+        self.assertEqual(str(cm.exception), "the first frame is hello: got a line that is not a frame")
 
 
 def caught(room, seq=0):
@@ -836,7 +853,7 @@ class StdioChildCleanup(unittest.TestCase):
     def assert_failed_and_gone(self, mode):
         error = self.connect("heartbeat", mode)
         self.assertIsInstance(error, kc.ProtocolError)
-        self.assertEqual(str(error), "the first frame is hello")
+        self.assertEqual(str(error), "the first frame is hello: got a heartbeat frame")
         # `error` holds the traceback and so the half-made client: no garbage collection has cleaned up for us
         self.assertFalse(alive(self.pids()[0]), "the child outlived the failed hello")
 
