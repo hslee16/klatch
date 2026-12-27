@@ -409,3 +409,18 @@ fn a_heredoc_body_is_text_not_commands() {
     );
     check(&["bash <<'EOF'\nKLATCH_NAME=a klatch who\nEOF"], false);
 }
+
+#[test]
+fn a_here_string_is_not_a_heredoc() {
+    check(
+        &[
+            "cat <<<x\nklatch post lobby hi",
+            "cat <<< x\nklatch post lobby hi",
+            "grep a <<<'x'\ncargo test\nklatch who",
+            "<<<x klatch who",
+            "<<< x klatch who",
+        ],
+        true,
+    );
+    check(&["cat <<<klatch\ncargo test"], false);
+}
