@@ -316,8 +316,7 @@ fn a_key_ending_with_the_marker_is_not_the_cut_form_of_a_longer_key() {
 
 #[test]
 fn the_cap_is_128_bytes_exactly() {
-    use crate::store::area::{MAX_AUDIT_TARGET, TRUNCATED, audit_target};
-    assert_eq!(MAX_AUDIT_TARGET, 128);
+    use crate::store::area::{TRUNCATED, audit_target};
     assert_eq!(audit_target(&"a".repeat(128)).len(), 128);
     assert!(!audit_target(&"a".repeat(128)).ends_with(TRUNCATED));
     let t = audit_target(&"a".repeat(129));

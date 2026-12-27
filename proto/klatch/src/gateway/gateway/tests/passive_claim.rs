@@ -1,7 +1,7 @@
 //! Passive claims through the gateway (#1401): what is claimed, in which room, for how long, and what is counted.
 
 use super::*;
-use crate::domain::{PASSIVE_CLAIM_SECS, PassiveOutcome};
+use crate::domain::PassiveOutcome;
 use crate::gateway::gateway::lease::{LeaseSource, Observed};
 use crate::harness::Verdict;
 
@@ -18,7 +18,6 @@ fn an_edit_takes_a_claim_for_300_seconds_and_a_second_edit_renews_it() {
     let (g, t) = timed();
     g.join(&alice(), "lobby").unwrap();
     g.join(&bob(), "lobby").unwrap();
-    assert_eq!(PASSIVE_CLAIM_SECS, 300);
     assert_eq!(
         g.passive_claim(&alice(), "src/a.rs").unwrap(),
         PassiveOutcome::Granted

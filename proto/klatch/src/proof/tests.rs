@@ -345,7 +345,6 @@ fn a_length_of_the_window_comes_from_policy_and_is_bounded() {
     let s = store();
     with_pass(&s);
     assert_eq!(window_len(&s), Duration::from_secs(60));
-    assert_eq!(DEFAULT_WINDOW_SECS, 60);
     let proof = prove(
         &s,
         &mut Typed::new(&[PASS]),

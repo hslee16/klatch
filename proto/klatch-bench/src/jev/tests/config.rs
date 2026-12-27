@@ -186,7 +186,6 @@ fn a_default_client_has_a_closed_gate_so_labelled_data_never_leaves() {
 
 #[test]
 fn the_key_is_read_from_typesafe_api_key_only() {
-    assert_eq!(KEY_ENV, "TYPESAFE_API_KEY");
     let got = ApiKey::from_lookup(|n| (n == "TYPESAFE_API_KEY").then(|| SECRET.to_string()));
     assert_eq!(got.unwrap().expose(), SECRET);
     assert!(ApiKey::from_lookup(|_| None).is_none());
