@@ -1,0 +1,2 @@
+- The bench issues keyless bundles for its fifty-worker, sealed label, pull request merger and worker list scenarios, served by a throwaway `klatch-server daemon` in the scenario's temporary home (#2853). Their timings now include the daemon, so they are not comparable with earlier keyed runs.
+- `klatch doctor`'s warning about a mix of keyed and keyless credentials names what a keyless worker still cannot do (`claim --anchor`, `wake`, the hook extras) and that it needs a running daemon; it no longer lists hooks and `wait` filters.

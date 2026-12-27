@@ -66,3 +66,31 @@ fn a_store_whose_key_is_gone_cannot_be_examined_and_fails() {
     std::fs::remove_dir_all(w.home.join("keys")).unwrap();
     assert!(w.check_integrity().is_err());
 }
+
+#[test]
+fn a_keyless_worker_works_through_the_worlds_own_daemon_which_ends_with_the_world() {
+    let w = World::new(&crate::find_binary().expect("the klatch binary"));
+    w.set_clock(1_800_000_000);
+    let bundle = w
+        .issue_keyless_worker("w-k", "internal", (60, None))
+        .expect("issue");
+    let text = std::fs::read_to_string(&bundle).unwrap();
+    assert!(
+        !text.lines().any(|l| l.starts_with("store ")),
+        "the bundle holds the store key"
+    );
+    let posted = w.as_worker(&bundle, &["post", "r", "one"]);
+    assert!(posted.ok, "{}", posted.stderr);
+    // the daemon reads the world's clock at every call
+    w.advance(120);
+    let late = w.as_worker(&bundle, &["post", "r", "two"]);
+    assert!(late.stderr.contains("expired"), "{}", late.stderr);
+    let pid = w.daemon_pid().expect("a daemon is running") as libc::pid_t;
+    drop(w);
+    // SAFETY: signal 0 only asks whether the process is there
+    assert_ne!(
+        unsafe { libc::kill(pid, 0) },
+        0,
+        "the daemon outlived the world"
+    );
+}
