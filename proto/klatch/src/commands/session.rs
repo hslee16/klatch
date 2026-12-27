@@ -25,6 +25,8 @@ pub(super) fn run(ctx: &Ctx, cmd: SessionCmd) -> Result<()> {
             // only an edit or a write names a file worth recording or claiming
             let path = path.filter(|_| class.keeps_paths());
             let _ = t.sign_of_life();
+            // counted as the tool hook is, so `stats --me` has the call and the time around it (#3096)
+            let _ = t.record_hook_run("PostToolUse", 0);
             if checkpoint {
                 let _ = t.note_tool(class.word(), path.as_deref());
             }
@@ -44,6 +46,7 @@ pub(super) fn run(ctx: &Ctx, cmd: SessionCmd) -> Result<()> {
             passive_claims,
         } => {
             let _ = t.record_stop(usize::from(waiting), 0);
+            let _ = t.record_hook_run("Stop", 0);
             super::machine_status::on_stop(t, machine_status, waiting);
             super::checkpoint::stop_checkpoint(t, checkpoint);
             super::passive::release(t, passive_claims);
