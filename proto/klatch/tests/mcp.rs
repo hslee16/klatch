@@ -122,7 +122,7 @@ fn initialize_carries_the_room_convention_as_instructions() {
 }
 
 #[test]
-fn tools_list_names_the_eleven_tools_with_object_schemas() {
+fn tools_list_names_the_twelve_tools_with_object_schemas() {
     let h = Home::new();
     let mut m = started(&h, "alice");
     let r = m.rpc("tools/list", json!({}));
@@ -141,6 +141,7 @@ fn tools_list_names_the_eleven_tools_with_object_schemas() {
             "klatch_questions",
             "klatch_read",
             "klatch_release",
+            "klatch_stats",
             "klatch_wait",
             "klatch_who"
         ]
@@ -1029,4 +1030,27 @@ fn a_queued_request_cancelled_is_not_run_and_an_unknown_id_is_ignored() {
     cancel(&mut a, json!(900));
     let r = a.call("klatch_history", json!({"room": "lobby"}));
     assert!(!r.to_string().contains("never sent"), "{r}");
+}
+
+#[test]
+fn a_member_reads_its_rooms_counts_over_mcp_and_no_other_rooms() {
+    let h = Home::new();
+    let (mut a, mut b) = (started(&h, "alice"), started(&h, "bob"));
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "SECRETWORDS"}),
+    );
+    b.call("klatch_post", json!({"room": "lobby", "body": "hi"}));
+    a.call("klatch_post", json!({"room": "den", "body": "private"}));
+    let r = b.call("klatch_stats", json!({"room": "lobby"}));
+    assert!(!is_error(&r), "{r}");
+    let got = &r["result"]["structuredContent"];
+    assert_eq!(got["stats"]["messages"], 2, "{r}");
+    assert!(got["notice"].as_str().unwrap_or("").contains("data"), "{r}");
+    assert!(!r.to_string().contains("SECRETWORDS"), "{r}");
+    let r = b.call("klatch_stats", json!({"room": "den"}));
+    assert!(is_error(&r), "{r}");
+    let said = r.to_string();
+    assert!(said.contains("not-a-member"), "{said}");
+    assert!(!said.contains("alice"), "{said}");
 }
