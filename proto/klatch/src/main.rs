@@ -105,7 +105,7 @@ fn call_of(cmd: &Cmd) -> Call {
     Call {
         hook: matches!(
             cmd,
-            Cmd::Agents(AgentsCmd::Hook { .. }) | Cmd::Wait(WaitCmd::Wake { .. })
+            Cmd::Agents(AgentsCmd::Hook { owed: false, .. }) | Cmd::Wait(WaitCmd::Wake { .. })
         ),
         session_end: matches!(cmd, Cmd::Agents(AgentsCmd::Hook { event: Some(e), .. }) if e == "SessionEnd"),
     }
