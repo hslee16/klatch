@@ -101,7 +101,7 @@ proof/mod.rs	fmt	"too many wrong attempts; try again in {s} seconds"	s	a count o
 proof/mod.rs	fmt	"too many recovery attempts; try again in {s} seconds"	s	a count of seconds, a number
 proof/mod.rs	fmt	"{e}"	e	the Display of a store or file error of the proof, not text of a caller; shown on the admin's own terminal
 proof/mod.rs	fmt	"{why}"	why	the sentence of check_new (a length rule with its constants, a space rule) or a literal of ask_new: the passphrase typed is never repeated; shown on the admin's own terminal
-proof/mod.rs	note_if_wrong	"{}"	failed_attempt_note(db)	failed_attempt_note is a literal sentence with a count (attempts_phrase) and shown_path of the limit file
+proof/recovery.rs	note_if_wrong	"{}"	failed_attempt_note(db)	failed_attempt_note is a literal sentence with a count (attempts_phrase) and shown_path of the limit file
 harness/negotiate.rs	parse	"capability {word} is listed twice"	word	a capability name that Capability::parse has just accepted (one of the fixed names), listed a second time
 harness/negotiate.rs	parse	"unknown mode {other:?}; use refuse or flag"	other	the mode word of the operator's own --require argument, shown back on their terminal debug-quoted
 harness/codex_record.rs	prune	"{}.json"	rec.pid	a process id, a number
