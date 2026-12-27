@@ -19,13 +19,13 @@ static N: AtomicU32 = AtomicU32::new(0);
 use crate::ENV;
 
 /// A throwaway store with a daemon, and a separate home for the worker. The directory is short because a socket path is.
-struct World {
+pub(crate) struct World {
     dir: PathBuf,
     daemon: Child,
 }
 
 impl World {
-    fn new() -> World {
+    pub(crate) fn new() -> World {
         let dir = PathBuf::from(format!(
             "/tmp/kw{}-{}",
             std::process::id(),
@@ -67,17 +67,17 @@ impl World {
         w
     }
 
-    fn sock(&self) -> PathBuf {
+    pub(crate) fn sock(&self) -> PathBuf {
         self.dir.join("s").join("d.sock")
     }
 
-    fn worker_home(&self) -> PathBuf {
+    pub(crate) fn worker_home(&self) -> PathBuf {
         self.dir.join("w")
     }
 
     /// Issue a credential for `member` in the daemon's store (the caller holds ENV), and write the keyless bundle for it
     /// in the worker's home.
-    fn keyless_bundle(&self, member: &str) -> PathBuf {
+    pub(crate) fn keyless_bundle(&self, member: &str) -> PathBuf {
         self.keyless_bundle_at(member, "public")
     }
 
@@ -112,14 +112,14 @@ impl World {
         path
     }
 
-    fn gateway(&self) -> klatch::gateway::Gateway<klatch::store::SqliteStore> {
+    pub(crate) fn gateway(&self) -> klatch::gateway::Gateway<klatch::store::SqliteStore> {
         let store =
             klatch::member::custody::open_store(&klatch::member::db_path().unwrap()).unwrap();
         klatch::gateway::Gateway::new(store, klatch::member::CliClock, klatch::gateway::AllowAll)
     }
 
     /// `klatch ARGS` as the worker: its own home (which holds no store), no key directory, the socket and the bundle.
-    fn worker(&self, bundle: &Path, socket: bool, args: &[&str]) -> Output {
+    pub(crate) fn worker(&self, bundle: &Path, socket: bool, args: &[&str]) -> Output {
         let klatch = Path::new(env!("CARGO_BIN_EXE_klatch-server")).with_file_name("klatch");
         assert!(
             klatch.exists(),
@@ -157,7 +157,7 @@ impl Drop for World {
     }
 }
 
-fn launcher() -> klatch::domain::Principal {
+pub(crate) fn launcher() -> klatch::domain::Principal {
     klatch::domain::Principal::unattributed("launcher")
 }
 

@@ -24,6 +24,7 @@ mod records;
 mod self_stats;
 mod session;
 mod stats_check;
+pub(crate) mod stats_scope;
 mod stop_warn;
 mod summary_main;
 mod tool_input;

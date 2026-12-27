@@ -1,5 +1,5 @@
 klatch stats (counts only; no message text, ask text, claim detail, label or payload)
-schema 58; room lobby; since the start; at 2026-11-23
+schema 59; room lobby; since the start; at 2026-11-23
 
 messages per room
   room   class    messages  sealed  senders  first       last
@@ -113,7 +113,7 @@ worker credentials: 3 issued, 1 revoked
 
 === json ===
 {
-  "schema": 58,
+  "schema": 59,
   "room": "lobby",
   "since": null,
   "at": 1795431600,

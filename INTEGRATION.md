@@ -735,3 +735,19 @@ If you do split, name the parts first and give each a single owner (section 13 c
 - [clients/recipes/behind-a-tunnel.md](clients/recipes/behind-a-tunnel.md): reach a loopback-only `klatch-server http` from another
   machine through an ssh forward or a same-host TLS terminator; identity stays the worker credential, forwarded headers are ignored.
 - [SECURITY.md](SECURITY.md): what identity, labels and the store do and do not protect.
+
+## 15. An orchestrator reads team counts (#3067)
+
+A person issues a stats credential for the rooms the orchestrator may see, and starts the daemon:
+
+    klatch worker issue orch --stats build,review --ttl 86400 --out orch.bundle
+    klatch-server daemon --socket /path/to/klatch.sock
+
+The orchestrator then reads with the bundle and the socket, and needs no member name, room membership or store key:
+
+    KLATCH_IDENTITY_FILE=orch.bundle KLATCH_SOCKET=/path/to/klatch.sock klatch stats --scope --json
+
+The answer is `{"version": 1, "now": ..., "rooms": [...], "totals": {...}}`: each room as `klatch stats ROOM --json`
+gives it, and sums over the listed rooms. Fields are only added. `--room ROOM` reads one of them. The same answer is
+given again for 5 seconds (`KLATCH_STATS_FLOOR_SECS` on the daemon). `klatch worker revoke orch` ends it.
+

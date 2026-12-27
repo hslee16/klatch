@@ -421,6 +421,18 @@ impl Backend for SharedBackend {
         self.gateway.posts.fetch_add(1, Ordering::SeqCst);
         frames.unwrap_or_else(|e| Self::failed(id, &e))
     }
+    fn scope_stats(
+        &self,
+        member: &str,
+        token: &str,
+        room: Option<&str>,
+        floor: i64,
+    ) -> Result<serde_json::Value> {
+        let (member, token) = (member.to_owned(), token.to_owned());
+        let room = room.map(str::to_owned);
+        self.gateway
+            .call_backend(move |b| b.scope_stats(&member, &token, room.as_deref(), floor))?
+    }
     fn verify_credential(&self, member: &str, token: &str) -> Result<Principal> {
         let (member, token) = (member.to_owned(), token.to_owned());
         self.gateway

@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "now": 1000,
+  "rooms": [
+    {
+      "asks_opened_by": [
+        {
+          "member": "bob",
+          "asks": 1
+        }
+      ],
+      "answers_given_by": [],
+      "mentions": {
+        "made": 0,
+        "replied": 0
+      },
+      "never_read": 2,
+      "critical_path": null,
+      "room": "seen",
+      "now": 1000,
+      "now_day": "1970-01-01",
+      "messages": 2,
+      "sealed": 0,
+      "senders": 2,
+      "days": [
+        {
+          "day": "1970-01-01",
+          "messages": 2
+        }
+      ],
+      "senders_top": [
+        {
+          "sender": "alice",
+          "messages": 1
+        },
+        {
+          "sender": "bob",
+          "messages": 1
+        }
+      ],
+      "asks": {
+        "created": 1,
+        "answered": 0,
+        "closed": 0,
+        "first_answer_median": null,
+        "reopened": 0,
+        "unresolved": 0
+      },
+      "goals": {
+        "counted": 0,
+        "pipeline": 0
+      },
+      "members": 2,
+      "never_posted": 0,
+      "claims_live": 1,
+      "status_messages": 0,
+      "leases_expired": 0,
+      "hold_median": null,
+      "finishes": 0,
+      "finish_median": null
+    }
+  ],
+  "totals": {
+    "rooms": 1,
+    "messages": 2,
+    "asks_created": 1,
+    "asks_answered": 0,
+    "asks_closed": 0,
+    "asks_reopened": 0,
+    "asks_unresolved": 0,
+    "claims_live": 1,
+    "leases_expired": 0,
+    "mentions": 0,
+    "mentions_replied": 0
+  }
+}

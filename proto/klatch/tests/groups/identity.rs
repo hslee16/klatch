@@ -66,3 +66,5 @@ mod wait_json;
 mod who_json;
 #[path = "../worker_declared_harness.rs"]
 mod worker_declared_harness;
+#[path = "../worker_stats_scope.rs"]
+mod worker_stats_scope;

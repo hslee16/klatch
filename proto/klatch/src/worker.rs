@@ -40,8 +40,18 @@ pub enum WorkerCmd {
         #[arg(conflicts_with_all = ["count", "prefix", "out_dir"], required_unless_present = "count")]
         member: Option<String>,
         /// The highest label the worker may read and post, at most the agent cap
-        #[arg(long)]
-        clearance: String,
+        #[arg(long, required_unless_present = "stats")]
+        clearance: Option<String>,
+        /// Issue a read-only stats credential for these rooms instead of a worker's: it reads their counts with
+        /// `klatch stats --scope` and nothing else. It lives `--ttl` seconds and is not renewed
+        #[arg(
+            long,
+            value_name = "ROOM",
+            value_delimiter = ',',
+            requires = "member",
+            conflicts_with_all = ["clearance", "parent", "harness", "keyless", "max_life", "count", "prefix", "out_dir"]
+        )]
+        stats: Vec<String>,
         /// The idle timeout in seconds (1 to 30 days): a credential lives this long from issue and, each time it is
         /// used, this long from that use, up to `--max-life`
         #[arg(long, default_value_t = 3600)]
@@ -205,6 +215,31 @@ fn issue_one(
     Ok(())
 }
 
+/// Issue a stats credential (#3067) and write its bundle, which holds the token and no key at all.
+fn issue_stats(
+    (gateway, launcher): (&Gateway<SqliteStore>, &Principal),
+    (member, rooms, ttl): (&str, &[String], i64),
+    out: &std::path::Path,
+) -> Result<()> {
+    let token = gateway.admin_issue_stats_credential(launcher, member, rooms, ttl)?;
+    let written = klatch::keys::Bundle {
+        member: member.to_string(),
+        token,
+        store_key: None,
+        label_keys: Vec::new(),
+    }
+    .write(out);
+    // no live credential may be left that nobody holds the token of
+    written.inspect_err(|_| {
+        let _ = gateway.admin_revoke_credential(launcher, member);
+    })?;
+    println!(
+        "wrote the stats bundle for {member} to {} (read only, lives {ttl}s from now)",
+        klatch::domain::shown_path(out)
+    );
+    Ok(())
+}
+
 /// The time left until `end` for a credential still standing; `ended` for one revoked or past it (#2864).
 fn left(c: &klatch::gateway::CredentialInfo, now: i64, end: i64) -> String {
     if c.state == "revoked" {
@@ -259,6 +294,7 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
         WorkerCmd::Issue {
             member,
             clearance,
+            stats,
             ttl,
             max_life,
             parent,
@@ -269,6 +305,15 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
             prefix,
             out_dir,
         } => {
+            if !stats.is_empty() {
+                let (Some(member), Some(out)) = (member, out) else {
+                    bail!("give one name with --out");
+                };
+                return issue_stats((&gateway, &launcher), (&member, &stats, ttl), &out);
+            }
+            let Some(clearance) = clearance else {
+                bail!("give --clearance");
+            };
             let plan = plan_issue(member, out, count, prefix, out_dir)?;
             let issued = issue_all(
                 (&gateway, &launcher, &db),
@@ -309,6 +354,15 @@ pub fn run(cmd: WorkerCmd) -> Result<()> {
                     )),
                     left(&c, now, c.expires),
                     left(&c, now, hard_end(c.expires, c.cap)),
+                );
+            }
+            for c in gateway.admin_stats_credentials(&launcher)? {
+                println!(
+                    "{}\t{}\tstats {}\texpires in {}s",
+                    c.member,
+                    c.state,
+                    c.rooms.join(","),
+                    (c.expires - now).max(0),
                 );
             }
         }

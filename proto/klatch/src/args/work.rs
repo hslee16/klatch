@@ -160,6 +160,13 @@ pub(crate) enum WorkCmd {
         /// not run. The thresholds in force are printed on standard error
         #[arg(long, conflicts_with_all = ["me", "json"])]
         check: bool,
+        /// With the bundle of a stats credential: the counts of the rooms it lists, through the daemon
+        /// (`KLATCH_SOCKET`)
+        #[arg(long, conflicts_with_all = ["room", "me", "check"])]
+        scope: bool,
+        /// With --scope, one of the listed rooms
+        #[arg(long = "room", requires = "scope", value_name = "ROOM")]
+        only: Option<String>,
         /// With --check, a file of `key = number` lines replacing thresholds
         #[arg(long, requires = "check")]
         rules: Option<std::path::PathBuf>,

@@ -257,3 +257,7 @@ The frames and the session are the same over every transport; only how the bytes
   that sends no frame within the first-frame timeout (default 10 seconds) is closed; one over the connection cap gets one
   `refusal` with rule `daemon.connections` and is closed; a first line over `MAX_LINE_BYTES` gets a `refusal` with rule
   `frame.too_large` and is closed.
+
+A first request may instead be `stats_scope` (#3067), with `params` `{"member", "token", "room"?}` of a stats
+credential: the daemon answers it with one response, `result` `{"stats": {...}, "text": "..."}` (version 1) or `ok`
+false with error code `stats.refused`, and closes the connection. It starts no session and makes no member.

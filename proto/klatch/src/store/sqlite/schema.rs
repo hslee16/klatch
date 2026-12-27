@@ -66,6 +66,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE INDEX ask_route_events_ts ON ask_route_events(ts);
  CREATE TABLE claim_lapses(room TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, expires INTEGER NOT NULL, since INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,path,owner));
  CREATE TABLE pr_claims(room TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL, PRIMARY KEY(room,path));
+ CREATE TABLE stats_credentials(member TEXT PRIMARY KEY, token_hash BLOB NOT NULL, rooms TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE seats(name TEXT PRIMARY KEY, kind TEXT NOT NULL, holder_session TEXT NOT NULL DEFAULT '', epoch INTEGER NOT NULL DEFAULT 1, takeover_policy TEXT NOT NULL DEFAULT 'same-user', parent TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, released INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, forward INTEGER NOT NULL DEFAULT -1);
  CREATE TABLE delivery_attempts(room TEXT NOT NULL, seq INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, outcome TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,seq,recipient,attempt));
  CREATE TABLE store_generation(id INTEGER PRIMARY KEY CHECK(id=1), gen INTEGER NOT NULL);";
@@ -570,6 +571,7 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v55,
     migrate_v56,
     migrate_v57,
+    migrate_v58,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -858,6 +860,15 @@ pub(super) fn migrate_v57(conn: &Connection) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Version 58 to 59: the stats credentials (#3067), apart from the members' credentials so that no check of a member
+/// ever accepts one.
+pub(super) fn migrate_v58(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS stats_credentials(member TEXT PRIMARY KEY, token_hash BLOB NOT NULL, rooms TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);",
+    )
+    .map_err(be)
 }
 
 /// Bring a database that is at `version` up to the current schema, one step at a time.

@@ -408,28 +408,6 @@ fn refuse_excess(mut stream: UnixStream) {
     let _ = stream.shutdown(Shutdown::Both);
 }
 
-/// What a first request asked for.
-enum First {
-    /// An `identify` request.
-    Identify { id: String, params: Value },
-    /// Anything else: an ordinary first request of the session.
-    Other,
-}
-
-fn classify(line: &[u8]) -> First {
-    let Ok(v) = serde_json::from_slice::<Value>(line) else {
-        return First::Other;
-    };
-    let is_identify = v["type"] == "request" && v["method"] == "identify";
-    match v["id"].as_str() {
-        Some(id) if is_identify => First::Identify {
-            id: id.to_string(),
-            params: v["params"].clone(),
-        },
-        _ => First::Other,
-    }
-}
-
 /// The principal an `identify` names, or the reason it is refused (never the name or the token).
 fn identify(params: &Value, backend: &SharedBackend) -> Result<Principal, String> {
     let text = |k: &str| params.get(k).map(|v| v.as_str());
@@ -581,6 +559,12 @@ fn serve_inner(stream: UnixStream, evidence: &PeerEvidence, shared: &Shared) -> 
         First::Identify { id, params } => {
             serve_identified((id, params), shared, (stream, out, reader), closer)
         }
+        First::Stats { id, params } => {
+            let answer = stats::answer(id, &params, &shared.backend);
+            out.write_all(encode_line(&answer).as_bytes())?;
+            let _ = stream.shutdown(Shutdown::Both);
+            Ok(())
+        }
     }
 }
 
@@ -588,7 +572,9 @@ fn serve_inner(stream: UnixStream, evidence: &PeerEvidence, shared: &Shared) -> 
 mod accept;
 #[path = "daemon_first.rs"]
 mod first;
-use first::first_line_within;
+#[path = "daemon_stats.rs"]
+mod stats;
+use first::{First, classify, first_line_within};
 #[cfg(test)]
 #[path = "daemon_tests.rs"]
 mod tests;

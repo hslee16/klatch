@@ -170,6 +170,26 @@ pub struct NewCredential<'a> {
     pub max_life: i64,
 }
 
+/// A stats credential to register (#3067): the hash of its token, the rooms it reads and how long it lives.
+#[derive(Debug, Clone, Copy)]
+pub struct NewStatsCredential<'a> {
+    pub member: &'a str,
+    pub token_hash: &'a [u8],
+    pub rooms: &'a [String],
+    pub ttl: i64,
+}
+
+/// A registered stats credential, apart from the members' credentials.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatsCredentialRecord {
+    pub member: String,
+    pub token_hash: Vec<u8>,
+    pub rooms: Vec<String>,
+    pub issued: i64,
+    pub expires: i64,
+    pub revoked: bool,
+}
+
 /// A registered credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CredentialRecord {

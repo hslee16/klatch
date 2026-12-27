@@ -809,6 +809,12 @@ fn run_cli(cli: Cli) -> Result<()> {
         Cmd::Run { cmd } => run::run(cmd),
         Cmd::Judge { cmd } => judge::run(cmd),
         Cmd::Wait(WaitCmd::Wake { inbox: false, .. }) if !wake_is_on() => Ok(()),
+        Cmd::Work(WorkCmd::Stats {
+            scope: true,
+            only,
+            json,
+            ..
+        }) => commands::stats_scope::run(cli.socket, only.as_deref(), json),
         cmd => match klatch::gateway_cli::socket_path(cli.socket) {
             Some(socket) => commands::over_gateway::run(&socket, cmd),
             None => run_as_member(&cli.who, cmd),

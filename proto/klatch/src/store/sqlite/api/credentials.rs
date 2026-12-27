@@ -39,4 +39,30 @@ impl CredentialStore for SqliteStore {
             credential_from_row,
         )
     }
+
+    fn issue_stats_credential(&self, c: &crate::store::NewStatsCredential, now: i64) -> Result<()> {
+        self.do_issue_stats_credential(c, now)
+    }
+
+    fn stats_credential(
+        &self,
+        member: &str,
+    ) -> Result<Option<crate::store::StatsCredentialRecord>> {
+        self.do_stats_credential(member)
+    }
+
+    fn stats_credentials(&self) -> Result<Vec<crate::store::StatsCredentialRecord>> {
+        self.do_stats_credentials()
+    }
+
+    fn revoke_stats_credential(&self, member: &str) -> Result<bool> {
+        Ok(self.exec(
+            "UPDATE stats_credentials SET revoked=1 WHERE member=?1 AND revoked=0",
+            params![member],
+        )? > 0)
+    }
+
+    fn note_stats_read(&self, member: &str, now: i64) -> Result<()> {
+        self.do_note_stats_read(member, now)
+    }
 }

@@ -60,6 +60,19 @@ pub trait Backend {
     /// Prove a member from the text of its credential token: `Verified` when it is live, else the refusal. Nothing
     /// weaker is ever returned for a bad token.
     fn verify_credential(&self, member: &str, token: &str) -> Result<Principal>;
+    /// What a stats credential (#3067) reads: `{stats, text}`. It makes no principal. The default refuses.
+    fn scope_stats(
+        &self,
+        _member: &str,
+        _token: &str,
+        _room: Option<&str>,
+        _floor: i64,
+    ) -> Result<serde_json::Value> {
+        Err(Error::Refused {
+            rule: "credential".into(),
+            reason: "stats scope is not served here".into(),
+        })
+    }
     /// Keep a `member-fixed` refusal the session made for the principal (#1084): a refusal row and a look at the breaker.
     fn note_member_fixed(&self, who: &Principal);
     /// Keep the server's counts-only note of forwarded identity headers it ignored (#1490): one audit row, text of
@@ -124,6 +137,21 @@ impl<S: Store> Backend for Gateway<S> {
                 reason: "the credential is not valid".into(),
             })?;
         Gateway::verify_credential(self, member, &token)
+    }
+    fn scope_stats(
+        &self,
+        member: &str,
+        token: &str,
+        room: Option<&str>,
+        floor: i64,
+    ) -> Result<serde_json::Value> {
+        let token =
+            crate::keys::Token::parse(token).ok_or_else(|| crate::domain::Error::Refused {
+                rule: "credential".into(),
+                reason: "the credential is not valid".into(),
+            })?;
+        let stats = Gateway::scope_stats(self, member, &token, room, floor)?;
+        Ok(serde_json::json!({"stats": stats.to_json(), "text": stats.to_text()}))
     }
     fn note_member_fixed(&self, who: &Principal) {
         Gateway::note_member_fixed(self, who);

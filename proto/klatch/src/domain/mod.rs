@@ -80,6 +80,7 @@ mod scope;
 mod screen;
 mod self_stats;
 mod stats_check;
+mod stats_scope;
 mod stuck;
 mod subagent_name;
 mod summary;
@@ -254,6 +255,7 @@ pub use room_stats::{ROOM_STATS_TOP, RoomStats};
 pub use self_stats::{
     SelfClaim, SelfRoom, owed_line, own_posts, render_self, render_self_json, self_room, state_word,
 };
+pub use stats_scope::{SCOPE_STATS_VERSION, STATS_SCOPE_MAX_ROOMS, ScopeStats};
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
 pub use text::{

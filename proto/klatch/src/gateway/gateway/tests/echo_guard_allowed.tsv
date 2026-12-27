@@ -30,6 +30,8 @@ gateway/gateway/facilitator.rs	check_need_info	"one need-info message per ask, a
 gateway/gateway/facilitator.rs	check_need_info	"{to} did not ask #{n}; only the asker may be asked"	n	an ask number (i64)
 gateway/gateway/crossing.rs	crossing_cap_refusal	"you already have {cap} crossings waiting for a verdict, the most allowed; {NEXT_STEP}wait for a verdict on one (klatch crossings), then ask again"	cap	a number: the crossing cap (usize)
 gateway/gateway/workers.rs	issue_recording	"no random source: {e}"	e	the error of the operating system random source, no caller text
+gateway/gateway/stats_scope.rs	admin_issue_stats_credential	"no random source: {e}"	e	the error of the operating system random source, no caller text
+gateway/shared.rs	scope_stats	"<expression>"	room.as_deref()	not an error text: the room is passed on to the backend that checks it against the credential's listed rooms
 gateway/gateway/lease.rs	set_lease_key	"the {action} is 1 to {max} seconds, or off for the default"	action	a literal of the code at each call, the name of the setting being changed
 gateway/gateway/lease.rs	set_lease_key	"the {action} is 1 to {max} seconds, or off for the default"	max	a number: the largest allowed seconds, a constant of the code
 gateway/gateway/runs.rs	check_run	"room {room} {why}"	why	the closure parameter: a literal at two calls and a format! at the third that wraps the run id in shown
