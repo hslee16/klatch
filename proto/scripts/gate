@@ -17,11 +17,11 @@
 # Scope (#3115): when every file changed since the merge base with origin/main is independent of Rust (proto/scripts/gate-scope
 # says how it decides; a changelog fragment, a research note, a Python or TypeScript client file no Rust test names), the steps that
 # only compile or test Rust are skipped, each named with its reason, and the step count stays 16. Anything unclear is a full run;
-# --full or GATE_FULL=1 forces one, and the nightly gate always runs everything. The repository checks, coordbench, the bench
-# scenarios and the TypeScript tests still run. Step 11 has its own, narrower rule (`gate-scope --tools`): when no changed file is a
+# --full or GATE_FULL=1 forces one, and the nightly gate always runs everything. The repository checks still run. Step 11 has its own, narrower rule (`gate-scope --tools`): when no changed file is a
 # script, a release check, a workflow, a manifest or a file a script names, the script tests of proto/scripts (most of that step's time,
 # shell and Python tools that never build klatch) are skipped and the gate prints a line saying so; the cheap release checks,
-# the Python suites and the recipe demos still run.
+# the Python suites and the recipe demos still run. When the Rust steps are skipped, release/suite-map.list may also skip the
+# coordbench, bench scenario and TypeScript steps (#3113); a path it has no line for runs them.
 #
 # The Hegel seed is taken from the commit you are on, so a failure repeats exactly and each commit tries different
 # cases. Set HEGEL_SEED yourself to use another. `proto/scripts/install-git-hook` makes a pre-push hook that runs this
@@ -39,7 +39,7 @@ set -uo pipefail
 # a keyless team worker has KLATCH_SOCKET set (#2853); the tests here use their own stores, so it is not handed on
 unset KLATCH_SOCKET
 
-usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/gate [--long] [--allow-dirty] [--full]"; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/gate [--long] [--allow-dirty] [--full]"; }
 long=0
 allow_dirty=0
 full=0
@@ -142,6 +142,16 @@ case "$tools_line" in
   "tools: yes ("*")") echo "gate: scope: $tools_line" ;;
 esac
 export GATE_SKIP_SCRIPT_TESTS="$tools_skip"
+# #3113: with the Rust steps skipped, the bench, coordbench or TypeScript suite may be one the change cannot reach
+# (release/suite-map.list). Only an exact "suites: skip <names> (...)" skips; any other answer runs all three.
+suite_skip=" "
+if [ "$rust_skip" -eq 1 ]; then
+  suites_line="$("$scope_cmd" --suites 2> /dev/null)"
+  suites_line="${suites_line%%$'\n'*}"
+  case "$suites_line" in
+    "suites: skip "*" ("*")") suite_skip="${suites_line#suites: skip }"; suite_skip=" ${suite_skip%% (*} "; echo "gate: scope: $suites_line" ;;
+  esac
+fi
 # #2629: one gate at a time on this machine (across worktrees): wait for the lock, never kill its holder, give up with a clear
 # message after KLATCH_HEAVY_WAIT_SECS (default 3600). The lock is released on exit and on INT, TERM and HUP. A gate started by
 # another script that holds the lock (test-scripts.sh) passes through. KLATCH_FULL_SPEED=1 skips it.
@@ -213,6 +223,16 @@ rust_step() {
   else
     step "$@"
   fi
+}
+
+# suite_step <suite> <name> <hegel?> <dir> <command...>: a step skipped, and said so, when the suite map says so (#3113)
+suite_step() {
+  local suite="$1"
+  shift
+  case "$suite_skip" in
+    *" $suite "*) n=$((n + 1)); printf '[%d/%d] %-34s skipped (nothing it reads changed)\n' "$n" "$total" "$1"; record_time "$1" skipped 0 ;;
+    *) step "$@" ;;
+  esac
 }
 
 # #1101: a gate run once left about 50 orphaned /bin/sleep 3600 processes (the team watchdog) and fork failed machine-wide.
@@ -428,7 +448,7 @@ coordbench_tests() {
   cargo build -p klatch-bench --locked --manifest-path "$proto/Cargo.toml" || return 1
   env KLATCH_BIN="$proto/target/debug/klatch" python3 -I "${GATE_COORDBENCH_RUNNER:-experiments/coordbench/run_tests.py}"
 }
-step "coordbench tests (fast subset)" no  "$root" coordbench_tests
+suite_step coordbench "coordbench tests (fast subset)" no  "$root" coordbench_tests
 
 # The bench scenarios (#2438): nothing ran them, and five failed on main after four deliberate changes, each merged with its own
 # tests green. The owner decided (2026-12-08) on a gate step, local only (CI stays light). It runs the non-timing layers,
@@ -439,7 +459,7 @@ bench_scenarios() {
   cargo run -p klatch-bench --locked -- --layer functional || return 1
   cargo run -p klatch-bench --locked -- --layer fault
 }
-step "bench scenarios (functional, fault)" no "$proto" bench_scenarios
+suite_step bench "bench scenarios (functional, fault)" no "$proto" bench_scenarios
 
 # CI steps the gate did not run (#1034). Each runs here too; the two that need a tool the machine may lack skip with a message,
 # as cargo deny does. The gate refuses a dirty tree, so the dry run packages the commit; --allow-dirty is passed on only
@@ -453,7 +473,7 @@ if command -v node > /dev/null 2>&1 && command -v npm > /dev/null 2>&1; then
     (cd "$root/clients/typescript" && KLATCH_BIN="$proto/target/debug/klatch" node --experimental-strip-types --test conformance.test.ts http.test.ts daemon_wait.test.ts) \
       && (cd "$root/clients/typescript" && npm ci --ignore-scripts && node --experimental-strip-types --test package.test.ts)
   }
-  step "TypeScript client tests"    no    "$root" ts_tests
+  suite_step typescript "TypeScript client tests"    no    "$root" ts_tests
 else
   n=$((n + 1)); printf '[%d/%d] %-34s skipped (node is not installed; CI runs it)\n' "$n" "$total" "TypeScript client tests"; record_time "TypeScript client tests" skipped 0
 fi

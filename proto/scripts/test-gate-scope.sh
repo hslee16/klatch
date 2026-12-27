@@ -120,4 +120,41 @@ case "$out" in "rust: yes"*) ok "no origin/main to compare with gets a full run:
 narrow="$(grep -E '^rust_step .*cargo test -p klatch( |$)' "$here/gate")"
 if [ -z "$narrow" ]; then ok "no gate step compiles klatch's tests under a second feature set"; else bad "second feature set: $narrow"; fi
 
+# --suites (#3113): when the Rust steps are skipped, which of bench, coordbench and typescript can the change reach?
+# release/suite-map.list says; a path it has no rule for runs them all.
+mapfile_src="$here/../../release/suite-map.list"
+(
+  cd "$repo" && git reset -q --hard "$base" && mkdir -p release clients/typescript experiments/coordbench \
+    && cp "$mapfile_src" release/suite-map.list && printf '%s\n' 'open("NAMED-note.md")' > experiments/coordbench/reads.py \
+    && git add -A && git commit -q -m map
+)
+base="$(git -C "$repo" rev-parse HEAD)"
+suites() { # suites <label> <wanted first words> <path...>
+  local label="$1" expect="$2" out f
+  shift 2
+  out="$( (cd "$repo" && git reset -q --hard "$base" && for f in "$@"; do mkdir -p "$(dirname "$f")"; echo "x$RANDOM" >> "$f"; done && git add -A && git commit -q -m change) && "$scope" --repo "$repo" --base "$base" --suites)"
+  case "$out" in
+    "$expect ("*) ok "$label: $out" ;;
+    *) bad "$label: wanted $expect, got: $out" ;;
+  esac
+}
+suites "a changelog fragment reaches none of the three" "suites: skip bench coordbench typescript" changelog.d/5-a.added.md
+suites "a research note reaches none of the three" "suites: skip bench coordbench typescript" research/notes/a.md
+suites "a coordbench file runs coordbench only" "suites: skip bench typescript" experiments/coordbench/b.py
+suites "a design item runs coordbench, which scans design/" "suites: skip bench typescript" design/items/1-a.md
+suites "a TypeScript client file runs the TypeScript tests" "suites: skip bench coordbench" clients/typescript/a.ts
+suites "a file coordbench names runs coordbench" "suites: skip bench typescript" research/NAMED-note.md
+suites "a path with no rule runs everything" "suites: all" newdir/a.txt
+suites "a top-level file runs everything" "suites: all" INTEGRATION.md
+suites "a Rust file runs everything" "suites: all" changelog.d/6-b.added.md proto/klatch/src/a.rs
+(cd "$repo" && git reset -q --hard "$base" && git rm -q release/suite-map.list && git commit -q -m nomap)
+out="$("$scope" --repo "$repo" --base "$base" --suites)"
+case "$out" in "suites: all ("*) ok "without the map everything runs" ;; *) bad "no map: $out" ;; esac
+# the guard: every tracked file of this repository matches a rule of the map
+out="$("$scope" --unmapped)"; rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ]; then ok "every tracked file has a rule in release/suite-map.list"; else bad "unmapped files (rc=$rc): $out"; fi
+(cd "$repo" && git reset -q --hard "$base" && mkdir -p newdir && : > newdir/a.txt && git add -A && git commit -q -m new)
+out="$("$scope" --repo "$repo" --unmapped)"; rc=$?
+if [ "$rc" -eq 1 ] && [ "$out" = newdir/a.txt ]; then ok "a tracked file with no rule is named and fails"; else bad "unmapped new file (rc=$rc): $out"; fi
+
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
