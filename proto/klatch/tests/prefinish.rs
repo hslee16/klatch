@@ -130,3 +130,32 @@ fn a_mention_further_back_than_a_plain_history_shows_is_still_listed() {
         "{said}"
     );
 }
+
+#[test]
+fn owed_prints_the_lines_alone_and_records_marks_and_ends_nothing() {
+    let h = lab();
+    h.ok("boss", &["ask", "lab", "review: @worker SECRET-ASK"]);
+    let ask = seq_of(&h, "SECRET-ASK");
+    h.ok(
+        "worker",
+        &["post", "lab", "parked: waiting on CI, back by 2h"],
+    );
+    h.ok("boss", &["post", "lab", "unread-mail-marker"]);
+    let parked = h.ok("boss", &["who", "lab"]);
+    assert!(parked.contains("waiting on CI"), "{parked}");
+    let o = hook_with_payload(
+        &h,
+        Some("worker"),
+        STOP,
+        &["hook", "--no-join", "--owed", "--event", "Stop"],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let said = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(
+        said.trim(),
+        format!("klatch: asks for you with no reply: lab #{ask}"),
+    );
+    assert_eq!(h.ok("boss", &["who", "lab"]), parked);
+    let digest = h.ok("worker", &["hook", "--no-join"]);
+    assert!(digest.contains("unread-mail-marker"), "{digest}");
+}

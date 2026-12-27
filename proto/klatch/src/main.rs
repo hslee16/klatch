@@ -105,7 +105,7 @@ fn call_of(cmd: &Cmd) -> Call {
     Call {
         hook: matches!(
             cmd,
-            Cmd::Agents(AgentsCmd::Hook { .. }) | Cmd::Wait(WaitCmd::Wake { .. })
+            Cmd::Agents(AgentsCmd::Hook { owed: false, .. }) | Cmd::Wait(WaitCmd::Wake { .. })
         ),
         session_end: matches!(cmd, Cmd::Agents(AgentsCmd::Hook { event: Some(e), .. }) if e == "SessionEnd"),
     }
@@ -1090,6 +1090,7 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
                 stop_warn: false,
                 stop_mail: false,
                 record_only: false,
+                owed: false,
                 passive_claims: false,
                 pre_edit_warn: false,
                 pre_edit_claims: false,

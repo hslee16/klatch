@@ -35,7 +35,8 @@ case "$1" in
   convention) case "$*" in *--team*) echo "[klatch team v1] UNIQUE-TEAM-MARK" ;; *) echo "%s" ;; esac ;;
   board) echo "claims:"; [ -n "$FAKE_GOAL" ] && printf 'goals:\\n  #1 ship it\\n' ;;
   claims) printf 'src/a.rs\tw1\t600s left\t\nsrc/b.rs\tw2\t600s left\t\n' ;;
-  hook) in=$(cat)
+  hook) case "$*" in *--owed*) [ -n "$FAKE_OWED" ] && echo "$FAKE_OWED"; exit 0 ;; esac
+        in=$(cat)
         echo "$in" >> "$FAKE_KLATCH_LOG.stdin"
         case "$in" in *PreToolUse*)
           [ -n "$FAKE_HOOK_SLOW" ] && sleep 10

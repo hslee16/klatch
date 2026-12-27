@@ -24,6 +24,7 @@ const ENFORCE_TIMEOUT_MS = 3000;
 // The tools that change a file, and the name the Claude Code hook knows each by (what `klatch hook --event PreToolUse` reads).
 const EDIT_TOOLS: Record<string, string> = { edit: "Edit", write: "Write" };
 const MAX_REASON_BYTES = 600;
+const MAX_OWED_BYTES = 1000;
 // `klatch init --harness pi|omp --enforce` writes `true` here; this one line is all it changes.
 const ENFORCE_BY_DEFAULT = false;
 // `klatch init --harness pi|omp --machine-status` writes `true` here, the same way.
@@ -275,13 +276,26 @@ export default function klatch(pi: any): void {
     pi.on("tool_result", async () => {
       record("PostToolUse");
     });
-    // The end of the run of one prompt. Waiting here delays no tool call, and lets the record out before a one-shot run ends.
-    pi.on("agent_end", async () => {
-      inTurn = false;
-      record("Stop");
-      await records;
-    });
   }
+
+  // The pre-finish print (#3059, #3078): what this member still owes, in at most four lines of numbers, for the person at
+  // the screen only. Nothing goes to the model, so it cannot start another turn. Without a UI (a one-shot run, a
+  // subagent) klatch is not asked.
+  const showOwed = (ctx: any): void => {
+    try {
+      if (!ctx || !ctx.hasUI || !ctx.ui || typeof ctx.ui.notify !== "function") return;
+      const text = run(bin, ["hook", "--no-join", "--owed", "--event", "Stop"]).trim();
+      if (text) ctx.ui.notify(cut(text, MAX_OWED_BYTES), "info");
+    } catch {}
+  };
+
+  // The end of the run of one prompt. Waiting here delays no tool call, and lets the record out before a one-shot run ends.
+  pi.on("agent_end", async (_event: any, ctx: any) => {
+    inTurn = false;
+    record("Stop");
+    showOwed(ctx);
+    await records;
+  });
 
   // Mail that arrives while the agent works reaches it before its next model call: after a turn that ran tools (so the run
   // goes on), the digest is queued as a steering message. After the last turn nothing is queued (that would start another
