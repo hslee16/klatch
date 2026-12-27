@@ -1,0 +1,1 @@
+- `release/linux-install-rehearsal.sh` runs the Linux half of the clean-machine install rehearsal in throwaway containers (#1253).
