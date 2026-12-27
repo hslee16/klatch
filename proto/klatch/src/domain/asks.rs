@@ -579,7 +579,7 @@ pub fn review_close_note(open: &[OpenAsk], me: &str, body: &str) -> Option<Strin
 }
 
 /// The ask number an answer, close, decline, failure, partial, clarification, reopen or moved word at the start of `body` names.
-fn word_target(body: &str) -> Option<i64> {
+pub fn word_target(body: &str) -> Option<i64> {
     answer_target(body)
         .or_else(|| closed_target(body))
         .or_else(|| parse_outcome(body).map(|(_, n, _)| n))
@@ -677,6 +677,27 @@ impl<'a> Named<'a> {
     }
 }
 
+/// Where the ask `n` stays ended, given the words said after it as `(seq, sender, body)`: the seq of the latest word
+/// that ends it, or `None` while it is open. An answer by someone else or a close by the asker (by another member for
+/// a `review:` ask) ends it; a `reopen` by the asker after the latest of those (#232) puts it back.
+pub fn ended_at<'a>(
+    n: i64,
+    (asker, ask_text): (&str, &str),
+    words: impl Iterator<Item = (i64, &'a str, &'a str)>,
+) -> Option<i64> {
+    let (mut end, mut reopen) = (None, None);
+    for (seq, sender, body) in words {
+        if (sender != asker && answer_target(body) == Some(n))
+            || (close_counts(asker, ask_text, sender) && closed_target(body) == Some(n))
+        {
+            end = end.max(Some(seq));
+        } else if sender == asker && reopen_target(body) == Some(n) {
+            reopen = reopen.max(Some(seq));
+        }
+    }
+    end.filter(|_| still_ended(end, reopen))
+}
+
 /// The asks in `messages` that are still open. `live_claims` are unexpired claims.
 pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
     let mut asks: Vec<&Message> = messages.iter().filter(|m| is_ask(&m.body)).collect();
@@ -685,24 +706,10 @@ pub fn open_asks(messages: &[Message], live_claims: &[Claim]) -> Vec<OpenAsk> {
     asks.into_iter()
         .map(|a| (a, named.after(a)))
         .filter(|(a, words)| {
-            // An answer by someone else or a close by the asker (by another member for a `review:` ask) ends the ask; a `reopen` by the asker after the
-            // latest of those (#232) puts it back. Only the asker's reopen counts.
-            let latest = |ends: bool| {
-                words
-                    .iter()
-                    .filter(|m| {
-                        if ends {
-                            (m.sender != a.sender && answer_target(&m.body) == Some(a.seq))
-                                || (close_counts(&a.sender, &a.body, &m.sender)
-                                    && closed_target(&m.body) == Some(a.seq))
-                        } else {
-                            m.sender == a.sender && reopen_target(&m.body) == Some(a.seq)
-                        }
-                    })
-                    .map(|m| m.seq)
-                    .max()
-            };
-            !still_ended(latest(true), latest(false))
+            let said = words
+                .iter()
+                .map(|m| (m.seq, m.sender.as_str(), m.body.as_str()));
+            ended_at(a.seq, (&a.sender, &a.body), said).is_none()
         })
         .map(|(a, words)| OpenAsk {
             seq: a.seq,

@@ -3,7 +3,7 @@
 use super::super::messaging::View;
 use super::super::schema::{POSTS_SINCE_SQL, WORD_HEAD};
 use super::super::{MESSAGE_COLUMNS, SqliteStore, be};
-use crate::domain::{Message, Posted, Result};
+use crate::domain::{ASK_WORDS, Message, Posted, Result};
 use crate::keys::TEXT_PREFIX;
 use crate::store::{MessageStore, Shown};
 use crate::store::{NewMessage, Seat, Seq};
@@ -69,6 +69,37 @@ impl SqliteStore {
             "SELECT {MESSAGE_COLUMNS} FROM messages WHERE room=?1{head} AND ({tests}{sealed}) ORDER BY +seq"
         );
         (sql, args)
+    }
+}
+
+impl SqliteStore {
+    /// `words` for the ask words, without those of an ended ask (#2973).
+    pub(in crate::store::sqlite) fn open_words_sql<'a>(
+        &self,
+        room: &'a str,
+        held: &'a [String],
+    ) -> (String, Vec<&'a str>) {
+        let (sql, args) = self.words_sql(room, &ASK_WORDS, held);
+        let sql = sql.replace(
+            " ORDER BY +seq",
+            " AND NOT EXISTS(SELECT 1 FROM settled_words s WHERE s.room=messages.room AND s.seq=messages.seq) ORDER BY +seq",
+        );
+        (sql, args)
+    }
+
+    fn matching(
+        &self,
+        (sql, args): (String, Vec<&str>),
+        prefixes: &[&str],
+    ) -> Result<Vec<Message>> {
+        let found = self.rows(&sql, rusqlite::params_from_iter(args), |r| {
+            self.open_word(r)
+        })?;
+        Ok(found
+            .into_iter()
+            .flatten()
+            .filter(|m| prefixes.iter().any(|p| m.body.starts_with(p)))
+            .collect())
     }
 }
 
@@ -156,15 +187,12 @@ impl MessageStore for SqliteStore {
             return Ok(Vec::new());
         }
         let held = self.held_labels();
-        let (sql, args) = self.words_sql(room, prefixes, &held);
-        let found = self.rows(&sql, rusqlite::params_from_iter(args), |r| {
-            self.open_word(r)
-        })?;
-        Ok(found
-            .into_iter()
-            .flatten()
-            .filter(|m| prefixes.iter().any(|p| m.body.starts_with(p)))
-            .collect())
+        self.matching(self.words_sql(room, prefixes, &held), prefixes)
+    }
+
+    fn open_ask_words(&self, room: &str) -> Result<Vec<Message>> {
+        let held = self.held_labels();
+        self.matching(self.open_words_sql(room, &held), &ASK_WORDS)
     }
 
     fn message_room(&self, id: &str) -> Result<Option<String>> {

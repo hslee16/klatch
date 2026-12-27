@@ -1,0 +1,1 @@
+- Reading the open asks of a room no longer reads its closed asks, so a hook does not slow down as closed asks accumulate. The store schema moves to version 60: upgrade the CLI and the daemon together, since an older klatch refuses a newer store.
