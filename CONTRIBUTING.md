@@ -354,7 +354,9 @@ Once a month the person who owns the store runs `klatch admin stats --since YYYY
   command. Detail and the Claude Code behaviour behind it: [INTEGRATION.md](INTEGRATION.md), "How an agent learns of events
   without a shell loop".
 - Run `proto/scripts/gate` before you open a pull request. Branch and open a pull request; never push to `main`. Merge only
-  after every check is confirmed green.
+  after every check is confirmed green, with `proto/scripts/merge-if-green PR`: it merges only when `test`, `repo-checks`
+  and `test-clients` passed on the head it merges (branch protection requires only `test`, #3374). Wait first with
+  `gh pr checks PR --watch`.
 - Write the test first and watch it fail; say so in the pull request if a test was not red first.
 - Check the history before you file, start, close or re-scope a ticket (#2320): `proto/scripts/project-history search "<two or
   three terms>"`, `brief N`, `inflight N`. A new ticket ends with `History checked:` and what you searched. How to read the

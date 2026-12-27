@@ -420,6 +420,7 @@ repo_checks() {
     && tool_check proto/scripts/test-merge-union.sh \
     && tool_check proto/scripts/test-fmt-after-merge.sh \
     && tool_check proto/scripts/test-project-history.sh \
+    && tool_check proto/scripts/test-merge-if-green.sh \
     && check sh install/test-install.sh \
     && check experiments/gates/test-check-binary.sh \
     && check experiments/variance/test-repeat.sh \
