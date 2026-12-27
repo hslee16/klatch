@@ -1,0 +1,1 @@
+- Code health: the Rust client keeps its tests in their own files, and the HTTP transport's socket-free helpers are in `client/http/wire.rs`; behaviour is unchanged (#3200).

@@ -6,6 +6,7 @@
 //! keep their own tests in `http.rs`.
 
 use super::*;
+use std::io::BufRead;
 use std::net::TcpListener;
 use std::sync::atomic::AtomicUsize;
 
