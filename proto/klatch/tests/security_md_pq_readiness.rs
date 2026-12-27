@@ -18,62 +18,54 @@ fn section() -> String {
     s.to_string()
 }
 
-#[test]
-fn the_section_links_the_inventory() {
-    let s = section();
-    assert!(
-        s.contains("(#cryptographic-inventory-and-agility)"),
-        "the section must link the inventory by anchor"
-    );
-}
+/// What the section must keep: the link to the inventory, the gate, the epic and the primitives.
+const NEEDED: [&str; 12] = [
+    "(#cryptographic-inventory-and-agility)",
+    "#2834",
+    "#2838",
+    "X25519MLKEM768",
+    "SQLCipher",
+    "AES-256",
+    "Argon2id",
+    "ChaCha20-Poly1305",
+    "SHA-256",
+    "CNSA 2.0",
+    "NIST IR 8547",
+    "remote transport",
+];
+
+/// Claim words; each may appear only in a line that negates it ("does not make klatch quantum safe").
+const CLAIMS: [&str; 10] = [
+    "certified",
+    "certification",
+    "compliant with",
+    "complies with",
+    "quantum-safe",
+    "quantum safe",
+    "quantum-proof",
+    "guarantee",
+    "fips validated",
+    "fips-validated",
+];
 
 #[test]
-fn the_section_names_the_gate_the_epic_and_the_store_primitives() {
+fn the_section_keeps_its_facts_and_makes_no_claim_of_compliance() {
     let s = section();
-    for needle in [
-        "#2834",
-        "#2838",
-        "X25519MLKEM768",
-        "SQLCipher",
-        "AES-256",
-        "Argon2id",
-        "ChaCha20-Poly1305",
-        "SHA-256",
-        "CNSA 2.0",
-        "NIST IR 8547",
-        "remote transport",
-    ] {
-        assert!(s.contains(needle), "the section lacks {needle:?}");
-    }
-}
-
-#[test]
-fn the_section_makes_no_claim_of_compliance() {
-    let s = section().to_lowercase();
-    for word in [
-        "certified",
-        "certification",
-        "compliant with",
-        "complies with",
-        "quantum-safe",
-        "quantum safe",
-        "quantum-proof",
-        "guarantee",
-        "fips validated",
-        "fips-validated",
-    ] {
-        // The words may appear only in a negation such as "does not make klatch quantum safe"; those lines
-        // contain "not " or "no ".
-        for line in s.lines().filter(|l| l.contains(word)) {
-            assert!(
-                line.contains("not ") || line.contains(" no ") || line.contains("never"),
-                "claim word {word:?} in a non-negated line: {line}"
-            );
+    let mut bad: Vec<String> = NEEDED
+        .iter()
+        .filter(|n| !s.contains(**n))
+        .map(|n| format!("the section lacks {n:?}"))
+        .collect();
+    let lower = s.to_lowercase();
+    for word in CLAIMS {
+        for line in lower.lines().filter(|l| l.contains(word)) {
+            if !(line.contains("not ") || line.contains(" no ") || line.contains("never")) {
+                bad.push(format!("claim word {word:?} in a non-negated line: {line}"));
+            }
         }
     }
-}
-
-#[test]
-fn the_section_has_no_em_dash() {
-    assert!(!section().contains('\u{2014}'));
+    if s.contains('\u{2014}') {
+        bad.push("the section has an em dash".to_string());
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
