@@ -158,6 +158,9 @@ pub(crate) struct HookParams {
     /// At `Stop`: background tasks or crons still run.
     #[serde(default)]
     pub waiting: bool,
+    /// At `Stop`, under `--stop-warn`: the notice names what the member still owes (#3324).
+    #[serde(default)]
+    pub stop_warn: bool,
     /// At `PreToolUse`, the tool call to judge: the tool, the paths it names, its command and working directory.
     pub tool: Option<String>,
     #[serde(default)]
