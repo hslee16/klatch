@@ -435,7 +435,7 @@ fn sealed_label(w: &World) -> Res {
     Ok(vec![])
 }
 
-/// Issues a credential bundle for `member` with the given clearance and ttl, parented to `lead`.
+/// Issues a keyless credential bundle for `member` with the given clearance and ttl, parented to `lead`.
 fn issue_bundle(
     w: &World,
     member: &str,
@@ -457,6 +457,7 @@ fn issue_bundle(
             "lead",
             "--out",
             &out.to_string_lossy(),
+            "--keyless",
         ],
     );
     (o, out)
@@ -476,6 +477,8 @@ fn workers(w: &World) -> Res {
     check(hi.ok, format!("issue failed: {}", hi.stderr))?;
     let (lo, lo_path) = issue_bundle(w, "w-lo", "internal", "600");
     check(lo.ok, format!("issue failed: {}", lo.stderr))?;
+    // neither bundle holds a key: the workers reach the store through the world's daemon (#2853)
+    w.start_daemon()?;
     check_worker_posts_and_export(w, &hi_path, &lo_path)?;
     check_audit_names_parent_not_token(w)?;
     check_revocation_and_expiry(w, &hi_path)?;
@@ -488,7 +491,7 @@ fn check_worker_posts_and_export(
     hi_path: &std::path::Path,
     lo_path: &std::path::Path,
 ) -> Result<(), String> {
-    // the worker with the clearance and the bundle's label key writes under the sealed label, verified, with no
+    // the worker with the clearance writes under the sealed label, verified, with no
     // keystore and no typed name
     let post = w.as_worker(
         hi_path,
