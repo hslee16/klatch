@@ -30,6 +30,7 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
             stop_warn,
             stop_mail,
             record_only,
+            owed,
             passive_claims,
             pre_edit_warn,
             pre_edit_claims,
@@ -47,6 +48,7 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
                 stop_warn,
                 stop_mail,
                 record_only,
+                owed,
                 passive_claims,
                 pre_edit_warn,
                 pre_edit_claims,
@@ -161,6 +163,8 @@ pub(super) struct HookArgs {
     pub(super) stop_mail: bool,
     /// `--record-only` (#3080): note the event and nothing else.
     pub(super) record_only: bool,
+    /// `--owed` (#3078): print the pre-finish lines and do nothing else.
+    pub(super) owed: bool,
     /// The passive claims consent (#1401): the hook command carries `--passive-claims`.
     pub(super) passive_claims: bool,
     /// The pre-edit overlap warning consent (#1402): the PreToolUse command carries `--pre-edit-warn`.
@@ -209,6 +213,14 @@ pub(super) fn note_permission_mode(ctx: &Ctx) {
 
 pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     let t = ctx.t;
+    if args.owed {
+        if args.is("Stop") {
+            for line in super::prefinish::lines(t, ctx.me) {
+                println!("{line}");
+            }
+        }
+        return Ok(());
+    }
     if args.record_only {
         record_only(ctx, args);
         return Ok(());

@@ -24,6 +24,10 @@ const SERVED: [&str; 7] = [
 ];
 
 pub(super) fn run(socket: &Path, args: &HookArgs) -> Result<()> {
+    // `--owed` only reads, and the daemon has no method for that alone: sending the Stop would act
+    if args.owed {
+        return Ok(());
+    }
     let (input, unreadable) = klatch::member::hook_stdin();
     let event = args.event.as_deref();
     let ask = |params: Value| klatch::gateway_cli::hook(socket, params);

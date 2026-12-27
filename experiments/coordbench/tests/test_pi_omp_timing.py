@@ -61,11 +61,10 @@ class Unit(Base):
     def records(self):
         return [c for c in lines(self.log) if "--record-only" in c]
 
-    def test_off_by_default_no_handler_and_no_event(self):
+    def test_off_by_default_no_tool_handler_and_no_event(self):
         for env in ({}, {"KLATCH_MACHINE_STATUS": "0"}):
             out = self.run_steps(TURN, KLATCH_NAME="w1", KLATCH_BIN=self.recorder(), **env)
             self.assertNotIn("tool_result", out["handlers"])
-            self.assertNotIn("agent_end", out["handlers"])
             self.assertEqual(self.records(), [])
 
     def test_opted_in_the_three_events_arrive_in_order_and_carry_nothing_of_the_work(self):

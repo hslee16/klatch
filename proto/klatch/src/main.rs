@@ -1090,6 +1090,7 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
                 stop_warn: false,
                 stop_mail: false,
                 record_only: false,
+                owed: false,
                 passive_claims: false,
                 pre_edit_warn: false,
                 pre_edit_claims: false,

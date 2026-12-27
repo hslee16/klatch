@@ -58,6 +58,12 @@ if (scenario.tool && handlers.tool_call) {
 if (scenario.compact && handlers.session_compact) await handlers.session_compact({});
 if (scenario.shutdown && handlers.session_shutdown) await handlers.session_shutdown(scenario.shutdown);
 if (scenario.turn && handlers.turn_end) await handlers.turn_end(scenario.turn);
+if (scenario.end) {
+  const notes = [];
+  const ui = { notify: (m, t) => notes.push([m, t]) };
+  if (handlers.agent_end) await handlers.agent_end({}, { hasUI: scenario.end.hasUI, ui });
+  out.notes = notes;
+}
 if (scenario.throwing && handlers.before_agent_start) {
   try { await handlers.before_agent_start(null); out.survived = true; } catch (e) { out.survived = false; }
 }
@@ -248,6 +254,31 @@ class Enforce(UnitBase):
         out, _, _ = self.drive({"tool": {"toolName": "edit", "input": None}}, KLATCH_NAME="w1", KLATCH_ENFORCE="1")
         self.assertNotIn("toolThrew", out)
         self.assertIsNone(out["tool"])
+
+
+class PreFinish(UnitBase):
+    """The pre-finish print (#3059, #3078): what the member still owes, shown to the person when a run ends."""
+
+    OWED = "[klatch] asks for you with no reply: lobby #3"
+
+    def end(self, has_ui, **env):
+        out, calls, _ = self.drive({"start": {}, "end": {"hasUI": has_ui}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                                   **env)
+        return out, [c for c in calls if "--owed" in c]
+
+    def test_the_end_of_a_run_shows_the_person_what_is_still_owed(self):
+        out, asked = self.end(True, FAKE_OWED=self.OWED)
+        self.assertEqual(out["notes"], [[self.OWED, "info"]])
+        self.assertEqual(asked, ["hook --no-join --owed --event Stop"])
+        self.assertEqual(out["sent"], [], "nothing goes to the model")
+
+    def test_nothing_owed_shows_nothing(self):
+        out, _ = self.end(True)
+        self.assertEqual(out["notes"], [])
+
+    def test_without_a_ui_nothing_is_asked(self):
+        out, asked = self.end(False, FAKE_OWED=self.OWED)
+        self.assertEqual((out["notes"], asked), ([], []))
 
 
 class Mail(UnitBase):
