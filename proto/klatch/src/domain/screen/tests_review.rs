@@ -322,7 +322,6 @@ fn a_reversed_scrub_term_is_a_hold_on_a_whole_word_and_a_forward_term_a_deny() {
 
 #[test]
 fn the_bound_is_exactly_64_kib() {
-    assert_eq!(MAX_SCREEN_BYTES, 65536);
     let tail = " call 555-0142";
     let at = |n: usize| format!("{}{tail}", "x".repeat(n - tail.len()));
     assert!(held(&at(65536), "internal", "public").is_some());

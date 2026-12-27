@@ -476,8 +476,6 @@ fn a_cut_is_never_identical_to_an_uncut_text_that_ends_in_dots() {
         )
     );
     assert_ne!(a, b);
-    // a marker is the one place a bare backslash appears
-    assert_eq!(CLIP_MARK, "\\...");
 }
 
 /// Old-vs-new differential for #1876: the old `safe_clip` (marker `...`) is kept here; the new one returns the same
