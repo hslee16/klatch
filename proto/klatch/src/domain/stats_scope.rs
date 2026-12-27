@@ -35,6 +35,7 @@ impl ScopeStats {
         ]
     }
 
+    #[cfg(feature = "client")]
     pub fn to_json(&self) -> serde_json::Value {
         let totals: serde_json::Map<String, serde_json::Value> = self
             .totals()
