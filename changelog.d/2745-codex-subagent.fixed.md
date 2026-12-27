@@ -1,0 +1,1 @@
+- Codex: a `klatch` command run in a subagent thread is now the same member the session's hooks joined: commands read `CODEX_SESSION_ID` first, then `CODEX_THREAD_ID` (#2745). From reading the Codex source; not observed on a live Codex.

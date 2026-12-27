@@ -196,7 +196,7 @@ fn session_id_of(v: &serde_json::Value) -> Option<String> {
 
 /// A Codex session as klatch sees it: the evidence and the directory it works in.
 pub(crate) struct CodexSession {
-    /// The plain session id (the hook's, else `CODEX_THREAD_ID`): data that names the member, never evidence of a harness.
+    /// The plain session id (the hook's, else a command's `CODEX_SESSION_ID` or `CODEX_THREAD_ID`): data that names the member, never evidence of a harness.
     id: String,
     evidence: PeerEvidence,
     cwd: Option<String>,
@@ -231,7 +231,13 @@ fn codex_for(who: &Who, named: bool, is_hook: bool, input: &HookInput) -> Option
     if named || !who.codex || nameless(input) {
         return None;
     }
-    let thread = std::env::var("CODEX_THREAD_ID").ok();
+    // a command in a subagent thread has its own thread id and the session id the hooks receive (#2745). A hook
+    // takes neither from a session id in the environment: that is not one Codex set for the hook
+    let session = (!is_hook)
+        .then(|| std::env::var("CODEX_SESSION_ID").ok())
+        .flatten()
+        .filter(|id| plain_id(id).is_some());
+    let thread = session.or_else(|| std::env::var("CODEX_THREAD_ID").ok());
     codex_session(is_hook, input.value.as_ref(), thread)
 }
 
@@ -264,7 +270,8 @@ fn codex_member_base(cwd: Option<&str>) -> String {
 }
 
 /// The Codex session behind a call (#341, RESEARCH-NOTES 37): for a hook, the `session_id` and `cwd` on standard
-/// input, else `CODEX_THREAD_ID`; for a command the agent runs, `CODEX_THREAD_ID` and the working directory. `None`
+/// input, else `CODEX_THREAD_ID`; for a command the agent runs, `CODEX_SESSION_ID` (the root thread's and every
+/// subagent's, #2745), else `CODEX_THREAD_ID` for a Codex that does not set it, and the working directory. `None`
 /// when there is no usable id (an id with anything but letters, digits, `-` and `_` is ignored). The id is the
 /// same across `exec resume`, so a resumed session is the same member; `ensure_session_member` keeps the first name.
 fn codex_session(
