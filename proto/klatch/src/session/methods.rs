@@ -143,6 +143,7 @@ struct DmParams {
 struct NoParams {}
 /// One harness hook of the connection's member (#2853). All are optional; an unknown one is refused, so none can name
 /// a member or a session.
+/// A param added here needs a line in `commands/hook_over_gateway.rs` `NEWER_PARAMS` if the hook can run without it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HookParams {

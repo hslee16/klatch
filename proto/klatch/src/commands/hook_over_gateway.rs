@@ -8,6 +8,7 @@ use super::stop_warn;
 use super::tool_input::tool_input;
 use anyhow::Result;
 use klatch::domain::hook_output_json;
+use klatch::gateway_cli::HookAnswer;
 use klatch::member::Unreadable;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -48,12 +49,17 @@ pub(super) fn run(socket: &Path, args: &HookArgs) -> Result<()> {
                 "waiting": tasks + crons > 0,
                 "machine_status": args.machine_status,
             });
-            // sent only when asked for: a daemon that does not know the param refuses the whole hook
+            // sent only when asked for
             if args.stop_warn {
                 params["stop_warn"] = json!(true);
             }
-            let owed = ask(params)?.notice;
-            let owed = owed.iter().flat_map(|n| n.lines().map(str::to_string));
+            let (answer, older) = ask_older(params, ask)?;
+            let owed = answer
+                .notice
+                .iter()
+                .flat_map(|n| n.lines())
+                .map(str::to_string);
+            let owed = owed.chain(older);
             let warning = stop_warn::output(input.as_ref(), args.stop_warn);
             let line = stop_warn::with_lines(warning, owed.collect());
             print_stop("Stop", line, unreadable);
@@ -157,4 +163,121 @@ fn append_line(text: &mut String, line: &str) {
         text.push('\n');
     }
     text.push_str(line);
+}
+
+/// The params a released daemon may not know. It refuses the whole hook over one, so the hook is asked again without
+/// it (#3370). Only a param the hook still does its job without belongs here.
+const NEWER_PARAMS: [&str; 1] = ["stop_warn"];
+
+/// `ask`, and once more without the newer params when the daemon refuses `params`; the line says what was left out.
+/// A daemon reads the params before it does anything, so the refused call changed nothing.
+fn ask_older(
+    mut params: Value,
+    mut ask: impl FnMut(Value) -> Result<HookAnswer>,
+) -> Result<(HookAnswer, Option<String>)> {
+    let refusal = match ask(params.clone()) {
+        Ok(answer) => return Ok((answer, None)),
+        Err(e) => e,
+    };
+    let bad_params = matches!(
+        refusal.downcast_ref(),
+        Some(klatch::client::Error::Api(a)) if a.code == "invalid_params"
+    );
+    let dropped: Vec<&str> = NEWER_PARAMS
+        .into_iter()
+        .filter(|k| {
+            bad_params
+                && params
+                    .as_object_mut()
+                    .is_some_and(|p| p.remove(*k).is_some())
+        })
+        .collect();
+    if dropped.is_empty() {
+        return Err(refusal);
+    }
+    let note = format!(
+        "[klatch] the daemon is older than this command and does not know {}; the hook ran without it",
+        dropped.join(", ")
+    );
+    Ok((ask(params)?, Some(note)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use klatch::client::{ApiError, Error};
+
+    /// A daemon that refuses any params holding a name in `unknown`, as one older than that param does.
+    fn older<'a>(
+        unknown: &'a [&str],
+        seen: &'a mut Vec<Value>,
+    ) -> impl FnMut(Value) -> Result<HookAnswer> + 'a {
+        move |p: Value| {
+            seen.push(p.clone());
+            if unknown.iter().any(|k| p.get(k).is_some()) {
+                return Err(refused("invalid_params"));
+            }
+            Ok(HookAnswer {
+                context: "ran".into(),
+                notice: None,
+                block: None,
+            })
+        }
+    }
+
+    fn refused(code: &str) -> anyhow::Error {
+        anyhow::Error::new(Error::Api(ApiError {
+            code: code.into(),
+            message: "no".into(),
+            refusals: Vec::new(),
+        }))
+    }
+
+    #[test]
+    fn a_daemon_older_than_a_param_still_runs_the_hook_without_it_and_it_is_said() {
+        let mut seen = Vec::new();
+        let params = json!({"event": "Stop", "waiting": true, "stop_warn": true});
+        let (answer, note) = ask_older(params, older(&["stop_warn"], &mut seen)).unwrap();
+        assert_eq!(answer.context, "ran");
+        assert_eq!(seen[1], json!({"event": "Stop", "waiting": true}));
+        let note = note.unwrap();
+        assert!(
+            note.contains("older") && note.contains("stop_warn"),
+            "{note}"
+        );
+    }
+
+    #[test]
+    fn a_daemon_that_knows_the_params_is_asked_once_and_nothing_is_said() {
+        let mut seen = Vec::new();
+        let params = json!({"event": "Stop", "stop_warn": true});
+        let (_, note) = ask_older(params, older(&[], &mut seen)).unwrap();
+        assert_eq!((seen.len(), note), (1, None));
+    }
+
+    #[test]
+    fn a_refusal_that_no_newer_param_explains_is_returned_as_it_came() {
+        for (params, code, asked) in [
+            (json!({"event": "Stop"}), "invalid_params", 1),
+            (
+                json!({"event": "Stop", "stop_warn": true}),
+                "identity.refused",
+                1,
+            ),
+            (
+                json!({"event": "Stop", "stop_warn": true}),
+                "invalid_params",
+                2,
+            ),
+        ] {
+            let mut calls = 0;
+            let answer = ask_older(params.clone(), |_| {
+                calls += 1;
+                Err(refused(code))
+            });
+            let e = answer.err().unwrap();
+            assert!(e.to_string().contains("no"), "{e}");
+            assert_eq!(calls, asked, "{params} {code}");
+        }
+    }
 }
