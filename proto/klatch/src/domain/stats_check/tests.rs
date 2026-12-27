@@ -89,6 +89,7 @@ fn times(ago: i64, done: &[Option<(i64, &str)>]) -> GoalTimes {
 
 #[derive(Default)]
 struct Room {
+    asks: Vec<OpenAsk>,
     goals: Vec<Goal>,
     goal_times: Vec<GoalTimes>,
     claims: Vec<Claim>,
@@ -103,7 +104,7 @@ impl Room {
         check_room(
             &CheckRoom {
                 room: "lab",
-                asks: &[],
+                asks: &self.asks,
                 goals: &self.goals,
                 goal_times: &self.goal_times,
                 claims: &self.claims,
@@ -240,4 +241,64 @@ fn a_rules_file_sets_known_keys_only() {
     ] {
         assert!(CheckRules::parse(bad).is_err(), "{bad}");
     }
+}
+
+fn ask(seq: i64, sender: &str, ago: i64) -> OpenAsk {
+    OpenAsk {
+        seq,
+        sender: sender.into(),
+        text: "SECRET".into(),
+        ts: NOW - ago,
+        claimed: false,
+        outcomes: Vec::new(),
+        waiting_on_asker: None,
+        room: None,
+        moved: None,
+        scope: None,
+        refs: Vec::new(),
+    }
+}
+
+#[test]
+fn an_old_ask_is_unanswered_until_claimed_or_answered_by_another_member() {
+    let mut r = Room {
+        asks: vec![ask(7, "al", 901)],
+        ..Room::default()
+    };
+    let found = ["unanswered_ask room=lab ask=#7 member=al age_secs=901"];
+    assert_eq!(r.check(), found);
+    r.history = vec![msg(8, "al", "answer to #7: mine", 901)];
+    assert_eq!(r.check(), found, "the asker's own word does not answer");
+    r.history = vec![msg(8, "bo", "answer to #7: yes", 901)];
+    assert_eq!(r.check(), Vec::<String>::new());
+    r.history.clear();
+    r.asks[0].claimed = true;
+    assert_eq!(r.check(), Vec::<String>::new());
+    r.asks = vec![ask(7, "al", 899)];
+    assert_eq!(r.check(), Vec::<String>::new(), "not old enough");
+}
+
+#[test]
+fn a_room_is_silent_only_with_open_work() {
+    let mut r = Room {
+        history: vec![msg(1, "al", "x", 1800)],
+        ..Room::default()
+    };
+    assert_eq!(r.check(), Vec::<String>::new());
+    r.claims = vec![claim("p", "al")];
+    r.members = vec![member("al", 0, None)];
+    assert_eq!(r.check(), ["silent_room room=lab silent_secs=1800"]);
+}
+
+#[test]
+fn a_mention_skips_asks_done_members_and_the_sender() {
+    let r = Room {
+        members: vec![member("bo", 0, Some("done")), member("al", 0, None)],
+        history: vec![
+            msg(1, "al", "@bo @al SECRET", 901),
+            msg(2, "cy", "answer to #1: @al", 901),
+        ],
+        ..Room::default()
+    };
+    assert_eq!(r.check(), Vec::<String>::new());
 }
