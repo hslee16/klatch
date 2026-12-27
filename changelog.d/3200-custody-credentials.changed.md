@@ -1,0 +1,1 @@
+- Internal: `member/custody.rs` keeps its tests in `custody/tests.rs`, and the placeholder check of the credential scanner is split in two; no behaviour change (#3200).

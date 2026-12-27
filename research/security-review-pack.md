@@ -327,7 +327,7 @@ in the file of that row. The document test checks each name is defined in its fi
 |---|---|---|
 | `proto/klatch/src/store/sqlite/tests/encryption.rs` | `rekeying_moves_the_store_to_a_new_key_and_the_old_key_stops_working`, `a_store_keeps_working_for_other_connections_after_a_rekey` | read in code |
 | `proto/klatch/src/member/custody/survivor_tests.rs` | `a_rotation_that_died_after_the_store_was_rekeyed_is_finished_by_the_next_open`, `rotating_again_after_a_crash_before_the_store_was_rekeyed_reuses_the_stored_second_key`, `a_second_key_equal_to_the_current_one_is_not_rotated_to_again` | read in code |
-| `proto/klatch/src/member/custody.rs` | `rotating_the_key_moves_the_archives_to_the_new_key_so_they_still_restore`, `rotating_with_an_archive_that_does_not_open_refuses_and_changes_nothing` | read in code |
+| `proto/klatch/src/member/custody/tests.rs` | `rotating_the_key_moves_the_archives_to_the_new_key_so_they_still_restore`, `rotating_with_an_archive_that_does_not_open_refuses_and_changes_nothing` | read in code |
 | `proto/klatch/src/member/custody/label_rotation_tests.rs` | `rotating_a_label_key_moves_every_message_and_the_archive_and_the_old_key_opens_none`, `rotating_one_label_leaves_another_sealed_label_alone` | read in code |
 | `proto/klatch/src/member/custody/label_recovery_tests.rs` | `a_code_that_opens_nothing_of_the_label_is_refused_and_the_right_one_is_stored`, `a_sealed_label_with_nothing_sealed_takes_no_code_and_says_how_to_make_a_key` | read in code |
 | `proto/klatch/src/store/sqlite/tests/archive_rekey.rs` | `rekeying_moves_every_archive_to_the_new_key_and_keeps_its_messages`, `a_rekey_that_died_half_way_leaves_every_file_under_one_of_the_two_keys_and_can_be_repeated` | read in code |
