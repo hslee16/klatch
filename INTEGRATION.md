@@ -585,12 +585,12 @@ What each part tells us:
   with that id; `klatch-who-lobby.txt` listing the member as `codex` (the harness column). Finding of 2026-12-06 (#2297): `CODEX_THREAD_ID` is absent from the hook environment (only
   `CODEX_HOME` and `CODEX_MANAGED_*` are present), so "`session_id` equals `CODEX_THREAD_ID`" cannot be shown from hooks.
   klatch names a hook's session by its `session_id`; it takes `CODEX_THREAD_ID` only when a readable input has none (never
-  when the input could not be read, #2384). A command the agent runs has no hook input, so there klatch has only
-  `CODEX_THREAD_ID`. Read in the Codex source at tag `rust-v0.174.0`, not observed live: a hook gets the environment of the
+  when the input could not be read, #2384). A command the agent runs has no hook input, so there klatch takes
+  `CODEX_SESSION_ID`, then `CODEX_THREAD_ID` for a Codex that does not set it (0.147.0 does not). Read in the Codex source at tag `rust-v0.174.0`, not observed live: a hook gets the environment of the
   `codex` process itself, with no thread id added (so one inherited from an outer Codex would show through); an agent's
   shell command gets `CODEX_THREAD_ID` (its own thread) and `CODEX_SESSION_ID` (the id hooks receive, shared by a root
-  thread and its subagent threads). For the root thread the two are the same value. klatch does not read
-  `CODEX_SESSION_ID` (#2745).
+  thread and its subagent threads). For the root thread the two are the same value; in a subagent thread only
+  `CODEX_SESSION_ID` is the id the hooks joined, so its commands are the same member (#2745; not observed live).
 - **#883 and #1561 item 4**: this kit answers identity and process questions only. Context injection, wake, pre-action
   enforcement, permission mode and the pull path (the per-claim checklist of #64) are not exercised, and no capability is
   granted for Codex until the owner decides on #884.
