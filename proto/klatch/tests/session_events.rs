@@ -268,3 +268,15 @@ fn a_session_start_in_a_room_with_a_goal_carries_the_team_block_and_one_without_
         "{after}"
     );
 }
+
+#[test]
+fn session_tool_and_stop_count_toward_the_members_time_as_the_hooks_do() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    h.ok("a", &["session", "prompt"]);
+    h.ok("a", &["session", "tool", "run"]);
+    h.ok("a", &["session", "stop"]);
+    let stats = h.ok("a", &["stats", "--me", "--json"]);
+    // without a Stop run the split is "not measured" (no `time` object), so a hook-free harness would get no figures
+    assert!(stats.contains("\"tool_calls\":1"), "{stats}");
+}
