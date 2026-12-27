@@ -80,6 +80,8 @@ mod session_refusal;
 mod ssh_key;
 mod tripwire;
 pub(crate) use tripwire::CANARY_KIND;
+mod stats_scope;
+pub use stats_scope::{STATS_FLOOR_DEFAULT_SECS, StatsCredentialInfo};
 mod workers;
 pub use workers::{
     CredentialInfo, CredentialSpec, DEFAULT_CREDENTIAL_MAX_LIFE_SECS, MAX_CREDENTIAL_TTL_SECS,
@@ -125,6 +127,8 @@ pub struct Gateway<S: Store> {
     harness_records: Option<Box<dyn harness_shown::HarnessRecords>>,
     /// The minute's count of credential refusals (#2858, R9): how many kept a row and how many were left out.
     credential_refusals: std::cell::Cell<workers::RefusalWindow>,
+    /// The last answer each stats credential was given (#3067), kept for the floor.
+    stats_cache: stats_scope::StatsCache,
     /// The room-level policy rows of the pass running now, empty between commands (#2973). See `room_policy.rs`.
     held_room_policy: room_policy::HeldRows,
 }
@@ -145,6 +149,7 @@ impl<S: Store> Gateway<S> {
             leases: None,
             harness_records: None,
             credential_refusals: Default::default(),
+            stats_cache: Default::default(),
             held_room_policy: Default::default(),
         }
     }

@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 
 mod question;
 mod rooms;
+mod stats;
+pub use stats::scope_stats;
 mod talk;
 mod wait;
 

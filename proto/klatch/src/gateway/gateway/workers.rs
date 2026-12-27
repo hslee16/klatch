@@ -245,7 +245,7 @@ impl<S: Store> Gateway<S> {
     /// `CREDENTIAL_REFUSAL_ROWS_PER_MINUTE` rows, whoever sent them (the check sees a claimed name, not a source, so a
     /// cap per name would not hold against names that change). The rest are counted in memory, and when the minute is
     /// over one audit row says how many were left out. The refusal itself is never affected.
-    fn credential_refusal_may_write(&self) -> bool {
+    pub(super) fn credential_refusal_may_write(&self) -> bool {
         let now = self.now();
         let minute = now - now.rem_euclid(60);
         let mut w = self.credential_refusals.get();
@@ -301,8 +301,10 @@ impl<S: Store> Gateway<S> {
             )));
         }
         self.administer(who, ("revoke-credential", member), |now| {
-            if self.store.revoke_credential(member, now)? {
-                Ok(String::new())
+            let worker = self.store.revoke_credential(member, now)?;
+            let stats = self.store.revoke_stats_credential(member)?;
+            if worker || stats {
+                Ok(if stats { "stats".into() } else { String::new() })
             } else {
                 Err(Error::NotFound(format!(
                     "{member} has no live credential",

@@ -119,6 +119,7 @@ mod scrub;
 mod scrub_lookalikes;
 mod seat_shown;
 mod ssh_key;
+mod stats_scope;
 mod stream;
 mod stuck;
 mod tasks;

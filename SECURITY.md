@@ -296,6 +296,14 @@ Supported versions: the newest release only, the current practice and not a poli
   packaged binary: it must print its version, refuse a `0.0.0.0` bind, and start and stop a daemon on a socket. It is
   not published on crates.io; it comes from the archives, the platform wheels and Homebrew.
 
+**The stats credential** (#3067) is for an orchestrator that must see how rooms are doing without a passphrase. Only
+`klatch worker issue NAME --stats ROOM[,ROOM]` makes one, behind the admin passphrase at a terminal. Its bundle holds
+the token and no key; it is no member, so it cannot post, claim, answer or read messages, and `identify` refuses it.
+Through `klatch-server daemon` it reads the counts and member names of the listed rooms, and sums that name nobody;
+never message text, ask text or a claim reason, never a direct message room, never a store-wide figure. A room not
+listed is refused with one fixed sentence. Revoking it stops reads at once, and each day's reads are one audit row
+(`stats-read`, a count rewritten in place). Who reads the bundle file reads what it reads.
+
 ## What is not protected (read this)
 
 - **A hostile process running as you.** It can read the key (the macOS item is readable by any program of yours so

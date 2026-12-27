@@ -48,8 +48,8 @@ pub use gateway::{
     DEFAULT_CREDENTIAL_MAX_LIFE_SECS, DEFAULT_EXTEND_SECS, DEFAULT_GRACE_SECS, Decided,
     DeliveryView, Digest, Found, Gateway, Handoff, HarnessRecords, History, HistoryRange,
     LeaseAction, LeasePolicy, LeaseSource, MAX_CREDENTIAL_TTL_SECS, Observed, RateLimitEntry,
-    Refused, RunInfo, WakePort, check_credential, find_window, invite_text, lease_action,
-    run_prefix, shadow_notice, unshadow, valid_run_id,
+    Refused, RunInfo, STATS_FLOOR_DEFAULT_SECS, StatsCredentialInfo, WakePort, check_credential,
+    find_window, invite_text, lease_action, run_prefix, shadow_notice, unshadow, valid_run_id,
 };
 pub use guard::{AllowAll, ForbidFloors, Guard, Operation, RequireHuman};
 pub use harness_records::FsHarnessRecords;

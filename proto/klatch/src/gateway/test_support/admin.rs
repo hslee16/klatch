@@ -85,6 +85,29 @@ impl CredentialStore for SpyStore {
     fn credentials(&self) -> Result<Vec<crate::store::CredentialRecord>> {
         self.inner.credentials()
     }
+
+    fn issue_stats_credential(&self, c: &crate::store::NewStatsCredential, now: i64) -> Result<()> {
+        self.inner.issue_stats_credential(c, now)
+    }
+
+    fn stats_credential(
+        &self,
+        member: &str,
+    ) -> Result<Option<crate::store::StatsCredentialRecord>> {
+        self.inner.stats_credential(member)
+    }
+
+    fn stats_credentials(&self) -> Result<Vec<crate::store::StatsCredentialRecord>> {
+        self.inner.stats_credentials()
+    }
+
+    fn revoke_stats_credential(&self, member: &str) -> Result<bool> {
+        self.inner.revoke_stats_credential(member)
+    }
+
+    fn note_stats_read(&self, member: &str, now: i64) -> Result<()> {
+        self.inner.note_stats_read(member, now)
+    }
 }
 
 impl PolicyStore for SpyStore {
