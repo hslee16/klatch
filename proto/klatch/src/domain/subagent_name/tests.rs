@@ -424,3 +424,28 @@ fn a_here_string_is_not_a_heredoc() {
     );
     check(&["cat <<<klatch\ncargo test"], false);
 }
+
+#[test]
+fn a_here_string_fed_to_a_shell_is_a_script() {
+    check(
+        &[
+            "bash <<<\"klatch post lobby hi\"",
+            "sh <<< 'klatch who lobby'",
+            "bash<<<'klatch who'",
+            "0<<<'klatch who' bash",
+            "bash -s <<<'cd x; klatch who'",
+            "env FOO=1 zsh <<<'klatch who'",
+        ],
+        true,
+    );
+    check(
+        &[
+            "bash <<<\"KLATCH_NAME=a klatch who\"",
+            "bash <<<'klatch who --as-member a'",
+            "bash <<<'echo klatch'",
+            "cat <<<'klatch who'",
+            "grep klatch <<<\"bash\"",
+        ],
+        false,
+    );
+}

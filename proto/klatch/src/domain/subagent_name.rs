@@ -145,15 +145,38 @@ fn scan(command: &str, depth: usize) -> (bool, bool) {
         klatch |= k;
         named |= n;
     }
-    // a heredoc body is text, unless the command it feeds is a shell
-    for (at, body) in bodies {
+    // a heredoc body or a here-string is text, unless the command it feeds is a shell
+    let strings = commands.iter().enumerate().flat_map(|(at, words)| {
+        let strings = here_strings(words).into_iter();
+        strings.map(move |text| (at, text))
+    });
+    for (at, script) in bodies
+        .iter()
+        .map(|(at, body)| (*at, body.as_str()))
+        .chain(strings)
+    {
         if depth < MAX_DEPTH && runs_a_shell(&commands[at]) {
-            let (k, n) = scan(&body, depth + 1);
+            let (k, n) = scan(script, depth + 1);
             klatch |= k;
             named |= n;
         }
     }
     (klatch, named)
+}
+
+/// The texts of the here-strings of one simple command: the rest of a `<<<word`, or the word after a bare `<<<`.
+fn here_strings(words: &[String]) -> Vec<&str> {
+    let mut words = words.iter().map(String::as_str);
+    let mut texts = Vec::new();
+    while let Some(word) = words.next() {
+        let op = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        match op.strip_prefix("<<<") {
+            Some("") => texts.extend(words.next()),
+            Some(text) => texts.push(text),
+            None => {}
+        }
+    }
+    texts
 }
 
 /// A word that stands before a command word without being a program: an assignment or a shell keyword.
@@ -438,6 +461,10 @@ impl Splitter {
             // a here-string: consume all three, or the last two read as `<<`
             '<' if chars.as_str().starts_with("<<") => {
                 chars.nth(1);
+                // it ends the word before it, unless that is its file descriptor (`0<<<x`)
+                if !self.word.chars().all(|c| c.is_ascii_digit()) {
+                    self.end_word();
+                }
                 self.in_word = true;
                 self.word.push_str("<<<");
             }
