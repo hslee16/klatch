@@ -136,14 +136,37 @@ def _script(flag):
         {"tool_calls": [{"name": "bash", "arguments": {"command": command}}]}, {"text": "done"}]}
 
 
+def _working_in(directory):
+    """Pids whose working directory is under the directory: a detached daemon may name it nowhere else (#3380)."""
+    root = os.path.realpath(directory) + os.sep
+    cwds = []
+    if os.path.isdir("/proc/self"):
+        for pid in os.listdir("/proc"):
+            try:
+                if pid.isdigit():
+                    cwds.append((int(pid), os.readlink("/proc/%s/cwd" % pid)))
+            except OSError:
+                pass  # gone, or another user's
+    else:
+        out = subprocess.run(["lsof", "-w", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fn"], capture_output=True,
+                             text=True, stdin=subprocess.DEVNULL).stdout  # exit 1 on some systems with full output
+        pid = 0
+        for line in out.splitlines():
+            if line.startswith("p"):
+                pid = int(line[1:])
+            elif line.startswith("n"):
+                cwds.append((pid, line[1:]))
+    return {pid for pid, cwd in cwds if (cwd + os.sep).startswith(root)}
+
+
 def _alive(group, directory, skip):
-    """Processes of the harness's group, or naming the session's directory, as "pid command" lines."""
+    """Processes of the harness's group, or naming or working in the session's directory, as "pid command" lines."""
     out = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,command="], capture_output=True, text=True,
                          stdin=subprocess.DEVNULL, check=True).stdout
-    found = []
+    found, working = [], _working_in(directory)
     for line in out.splitlines():
         pid, pgid, command = (line.split(None, 2) + [""])[:3]
-        if int(pid) not in skip and (int(pgid) == group or directory in command):
+        if int(pid) not in skip and (int(pgid) == group or directory in command or int(pid) in working):
             found.append("%s %s" % (pid, command))
     return found
 
