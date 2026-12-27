@@ -1,0 +1,1 @@
+- Code health: the Claude Code version probe is split into smaller functions and its tests moved to their own file; behaviour is unchanged (#3200).
