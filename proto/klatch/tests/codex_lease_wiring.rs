@@ -15,6 +15,7 @@ const THREAD: &str = "019a1b2c-3d4e-7f80-9a0b-1c2d3e4f5a6b";
 fn codex(h: &Home, args: &[&str], stdin: &str) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_klatch"))
         .env_clear()
+        .env_remove("KLATCH_IDENTITY_FILE")
         .env("KLATCH_HOME", &h.0)
         .env("KLATCH_KEY_DIR", h.0.join("keys"))
         .env("HOME", &h.0)
