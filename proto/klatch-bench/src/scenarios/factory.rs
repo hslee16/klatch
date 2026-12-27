@@ -27,7 +27,7 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
     sorted[((sorted.len() as f64 - 1.0) * p) as usize]
 }
 
-/// Issues the credential bundles of all the workers into `dir`.
+/// Issues the keyless credential bundles of all the workers into `dir`.
 fn issue_workers(w: &World, dir: &str) -> Result<(), String> {
     let issued = w.run(
         "launcher",
@@ -44,6 +44,7 @@ fn issue_workers(w: &World, dir: &str) -> Result<(), String> {
             "factory",
             "--out-dir",
             dir,
+            "--keyless",
         ],
     );
     check(
@@ -112,6 +113,7 @@ fn fifty_workers(w: &World) -> Res {
     let dir = w.home.join("bundles");
     let dir_s = dir.to_string_lossy().into_owned();
     issue_workers(w, &dir_s)?;
+    w.start_daemon()?;
     let launcher = w.worker_launcher();
     let started = Instant::now();
     // every worker, at once: join, post, contend for one path, take its own, and read

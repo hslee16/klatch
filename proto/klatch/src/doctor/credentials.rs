@@ -78,7 +78,7 @@ pub(super) fn report_credential_forms(r: &mut Report, live: Vec<(String, Option<
             keyed.join(", "),
             keyless.join(", ")
         ),
-        Some("a worker with a keyed bundle can open the store itself, so revocation, clearance and seals do not bind it (#2853). If its work needs no hooks and no `wait --only`, `--from` or `--peek`, run `klatch worker revoke NAME`, delete the old bundle (it still holds the store key) and issue again with `--keyless`"),
+        Some("a worker with a keyed bundle can open the store itself, so revocation, clearance and seals do not bind it (#2853). If its work needs no `claim --anchor`, `wake` or hook extras (`--checkpoint`, `--passive-claims`, `--pre-edit-warn`, `--pre-edit-claims`), run `klatch worker revoke NAME`, delete the old bundle (it still holds the store key) and issue again with `--keyless`, with `KLATCH_SOCKET` naming a running `klatch-server daemon`"),
     );
 }
 
@@ -212,6 +212,17 @@ mod form_tests {
             l[0].1
         );
         assert!(l[0].1.contains("keyless: b"), "{}", l[0].1);
+        // the advice names what a keyless worker still cannot do, not what the gateway now serves
+        let mut r = Report { lines: Vec::new() };
+        let mixed = vec![
+            ("a".to_string(), Some(Keyed)),
+            ("b".to_string(), Some(Keyless)),
+        ];
+        report_credential_forms(&mut r, mixed);
+        let fix = r.lines[0].2.as_deref().unwrap_or_default().to_string();
+        assert!(fix.contains("claim --anchor"), "{fix}");
+        assert!(fix.contains("KLATCH_SOCKET"), "{fix}");
+        assert!(!fix.contains("wait --only"), "{fix}");
         assert!(l[0].1.contains("1 more"), "{}", l[0].1);
     }
 

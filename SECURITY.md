@@ -398,8 +398,9 @@ listed is refused with one fixed sentence. Revoking it stops reads at once, and 
   clearance, remove a seal, and write audit rows. Credentials, clearance, revocation and sealing bound what a worker does
   through klatch; they do not bound a worker that holds the bundle. Rotating the store key ends that access; revoking the
   credential does not. No sandbox removes the bundle's own key. **The team launcher (`proto/scripts/team`) issues keyless
-  bundles**, so this limit does not apply to its workers; it still applies to every bundle `worker issue` writes without
-  `--keyless`, including the factory recipes that use `claim --anchor` and bundles issued earlier. The fix is opt-in for
+  bundles**, as do the bench's fifty-worker, credential key, pull request merger and worker list scenarios, so this limit
+  does not apply to those workers; it still applies to every bundle `worker issue` writes without `--keyless`, including
+  the factory recipes that use `claim --anchor` and bundles issued earlier. The fix is opt-in for
   a worker you launch yourself: `klatch worker issue --keyless` writes a format 2 bundle with no
   `store` line and no label key, and a worker holding one refuses to open the store. With `KLATCH_SOCKET` naming the socket of a
   `klatch-server daemon` that the human runs, such a worker can post, dm, ask, answer, use questions, read, look back,

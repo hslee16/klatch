@@ -45,7 +45,7 @@ fn pr_lifecycle_by_clock(w: &World) -> Res {
         "the board names who claimed the merge",
     )?;
     // a member that holds a live credential confirms it with the same note
-    let bundle = w.issue_worker("merger", "internal", (600, None))?;
+    let bundle = w.issue_keyless_worker("merger", "internal", (600, None))?;
     for args in [
         &["join", "lobby"][..],
         &["claim", "lobby", "pr:7", "--shared"],
