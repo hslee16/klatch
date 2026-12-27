@@ -1,0 +1,1 @@
+- `INTEGRATION.md` section 14 says when to split a task across several agents and when one agent does better, with the cost and the evidence (#3064).
