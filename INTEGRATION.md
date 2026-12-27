@@ -691,6 +691,37 @@ klatch records who holds what; it does not schedule. A person or a factory sets 
   with what to do instead: review or improve an open one. Only live claims count, so claim `pr:N` when you open the PR, renew it
   while it is open, and release it at merge.
 
+## 14. Team or solo (#3064)
+
+Start with one agent. A team is worth it for work one agent cannot finish within its limits, or when the information is split
+across members. klatch makes no claim that a team beats one agent.
+
+Split the task when:
+
+- the work is parallel and decomposable: many files, many sources, parts that do not need each other's results;
+- different members hold different information, so talking adds something none of them has.
+
+Use one agent, or order the parts as dependencies, when:
+
+- each step needs the one before it;
+- every member would see the same information and the task fits one agent's context;
+- the parts keep colliding on the same files.
+
+Before you launch, weigh:
+
+- **Cost.** Anthropic [reports](https://www.anthropic.com/engineering/multi-agent-research-system) about 4 times the tokens of
+  a chat for one agent and about 15 times for a multi-agent system. Compare a team with what the same tokens buy from one
+  longer run or several independent attempts.
+- **Fit.** One [controlled study](https://arxiv.org/abs/2512.08296) measured teams against a single agent from 81 percent better
+  (a decomposable task) to 70 percent worse (sequential planning).
+- **Speed.** In a small local trial (one local model, one harness) a team solved no coding task that one agent could not, and one
+  agent was 1.6 to 2.7 times faster on every task. A planner cannot know in advance which part is hard, and one badly sized part
+  undoes a good split.
+- **A check.** Have one member check each part's result by a different method (the `review:` ask class). The same study found
+  that teams without a central check tend to pass errors on.
+
+If you do split, name the parts first and give each a single owner (section 13 covers lanes and the open-PR budget).
+
 ## Where to go next
 
 - [PROTOCOL.md](PROTOCOL.md): every frame, method, error code and refusal rule.
