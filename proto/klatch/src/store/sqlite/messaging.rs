@@ -49,6 +49,7 @@ impl SqliteStore {
                     "INSERT INTO messages(room,seq,mid,sender,member,body,ts,attribution,label,kind,payload) VALUES(?1,?2,?3,?4,?4,?5,?6,?7,?8,?9,?10)",
                     params![room, seq, id, sender, stored, now, attribution_text(attribution), label, message.kind, payload],
                 )?;
+            settled::added(&self.conn, room, body)?;
             self.touch(room, sender, now)?;
             Ok(Posted { id, seq })
         })

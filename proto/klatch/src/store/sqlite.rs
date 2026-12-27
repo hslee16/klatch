@@ -35,6 +35,7 @@ mod schema;
 mod seal;
 mod seats;
 mod seats_dynamic;
+mod settled;
 mod stats;
 mod stats_credentials;
 mod tasks;
