@@ -115,4 +115,9 @@ case "$out" in "rust: yes"*) ok "no difference at all gets a full run: $out" ;; 
 out="$("$scope" --repo "$repo")"
 case "$out" in "rust: yes"*) ok "no origin/main to compare with gets a full run: $out" ;; *) bad "no default base: $out" ;; esac
 
+# the gate's klatch test steps use the workspace's feature resolution, so they reuse what the workspace tests built: `cargo test
+# -p klatch` without features resolves differently and compiles klatch and its test harness a second time (#3342)
+narrow="$(grep -E '^rust_step .*cargo test -p klatch( |$)' "$here/gate")"
+if [ -z "$narrow" ]; then ok "no gate step compiles klatch's tests under a second feature set"; else bad "second feature set: $narrow"; fi
+
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

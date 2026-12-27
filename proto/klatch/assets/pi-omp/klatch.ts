@@ -143,6 +143,15 @@ export default function klatch(pi: any): void {
     }
   };
 
+  // Messages at the start mean a resumed session (#3345): omp gives no reason, and `pi -c` says "startup".
+  const hasPast = (ctx: any): boolean => {
+    try {
+      return ctx.sessionManager.getEntries().some((e: any) => e && e.type === "message");
+    } catch {
+      return false;
+    }
+  };
+
   pi.on("session_start", async (event: any, ctx: any) => {
     try {
       run(bin, ["join", room]);
@@ -152,7 +161,7 @@ export default function klatch(pi: any): void {
       if (!convention) warn("the convention text is over its size cap");
       else convention += teamBlock();
       const fresh = !event || event.reason === undefined || event.reason === "startup" || event.reason === "new";
-      if (task && fresh) run(bin, ["post", room, "working: " + task]);
+      if (task && fresh && !hasPast(ctx)) run(bin, ["post", room, "working: " + task]);
     } catch (e: any) {
       warn(e && e.code ? String(e.code) : "klatch failed");
     }

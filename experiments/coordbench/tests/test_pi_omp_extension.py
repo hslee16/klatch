@@ -33,7 +33,8 @@ pi.sendMessage = (m, o) => sent.push([m, o]);
 const out = { registered: Object.keys(handlers), sent, pid: process.pid };
 const scenario = JSON.parse(process.argv[2]);
 const ctx = scenario.sessionId ? { sessionManager: { getSessionId: () => scenario.sessionId } }
-  : scenario.brokenSessionId ? { sessionManager: { getSessionId: () => { throw new Error("no session"); } } } : undefined;
+  : scenario.brokenSessionId ? { sessionManager: { getSessionId: () => { throw new Error("no session"); } } }
+  : scenario.entries ? { sessionManager: { getEntries: () => scenario.entries } } : undefined;
 if (handlers.session_start && scenario.start) await handlers.session_start(scenario.start, ctx);
 if (scenario.prompt === "omp" && handlers.before_agent_start) {
   const e = { systemPrompt: ["base"] };
@@ -103,6 +104,19 @@ class Unit(UnitBase):
                                  KLATCH_ROOM="team", KLATCH_TASK="fix the parser")
         self.assertEqual([c for c in calls if c.startswith("post ")], [])
         self.assertTrue(any(c.startswith("convention") for c in calls), "a resumed session still needs the convention")
+
+    def test_a_start_with_past_messages_does_not_post_working_again(self):
+        """omp gives no resume reason, and `pi -c` says "startup": the session's own entries tell (#3345)."""
+        past = [{"type": "model_change"}, {"type": "message", "message": {"role": "user"}}]
+        for start in ({}, {"reason": "startup"}):
+            _, calls, _ = self.drive({"start": start, "entries": past}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                                     KLATCH_ROOM="team", KLATCH_TASK="fix the parser")
+            self.assertEqual([c for c in calls if c.startswith("post ")], [], start)
+
+    def test_a_start_with_no_past_messages_still_posts_working(self):
+        _, calls, _ = self.drive({"start": {}, "entries": [{"type": "model_change"}]}, KLATCH_NAME="w1",
+                                 KLATCH_BIN=self.bin, KLATCH_ROOM="team", KLATCH_TASK="fix the parser")
+        self.assertIn("post team working: fix the parser", calls)
 
     def test_omp_gets_the_convention_appended_once_and_the_base_prompt_kept(self):
         out, _, _ = self.drive({"start": {}, "prompt": "omp"}, KLATCH_NAME="w1", KLATCH_BIN=self.bin)
