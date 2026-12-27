@@ -258,6 +258,17 @@ fn a_session_start_in_a_room_with_a_goal_carries_the_team_block_and_one_without_
     );
     h.ok("lead", &["goal", "lobby", "ship the parser"]);
     h.ok("lead", &["part", "lobby", "1", "write the lexer"]);
+    // `proto/scripts/team` looks for this heading to tell whether the launch room has a goal
+    let board = h.ok("lead", &["board", "lobby"]);
+    assert!(board.lines().any(|l| l.starts_with("goals:")), "{board}");
+    let launch = h.ok(
+        "lead",
+        &["convention", "--team", "--no-goal", "--room", "lobby"],
+    );
+    assert!(
+        launch.starts_with("[klatch team v1] Work as a team"),
+        "{launch}"
+    );
     let after = h.ok("dev2", &["session", "start"]);
     assert!(after.contains("[klatch team v1]"), "{after}");
     assert!(after.contains("wait-part"), "{after}");

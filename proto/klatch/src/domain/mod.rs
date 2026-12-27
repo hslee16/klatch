@@ -180,7 +180,7 @@ pub mod budget;
 pub use claim_age::{AgedClaim, FIRST_MILESTONE_SECS, due_milestone, milestone};
 pub use convention::{
     COMPACT_MARKER, CONVENTION_MARKER, FEED_ROOM, TEAM_MARKER, compact_brief, convention,
-    convention_in, subagent_brief, team_convention,
+    convention_in, subagent_brief, team_convention, team_launch_convention,
 };
 pub use convention_words::{CONVENTION_WORDS, ConventionWord, TAUGHT_WORDS};
 pub use could_answer::{Blocker, CouldAnswer};

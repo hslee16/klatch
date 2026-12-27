@@ -533,9 +533,20 @@ ensure_worktree() { # name; creates the worker's worktree on branch alee/<name> 
   fi || { echo "team: $name: no worktree: $out" >&2; return 1; }
 }
 
+# The team block for a launch with no goal (#3056). A room with an open goal gets the fuller block from the session-start
+# hook, so nothing is added then. A board that cannot be read counts as no goal (the room may not exist yet).
+team_block() {
+  local board
+  board="$(KLATCH_NAME="$launcher" "$klatch" board "$room" 2> /dev/null)"
+  grep -q '^goals:' <<< "$board" && return 0
+  echo
+  "$klatch" convention --team --no-goal --room "$room" || echo "team: the team block could not be printed; the brief goes without it" >&2
+}
+
 launch() { # name ticket: the task file is already written; brief, hooks, runner, background process
   local name="$1" r="$run/$1"
   brief "$name" "$2" > "$r.brief"
+  team_block >> "$r.brief"
   private_dir "$r.home"
   if [ "$isolation" = sandbox ]; then private_dir "$r.gh"; write_sandbox_profile "$name" "$dir/worktrees/$name"; fi
   settings_json > "$r.settings.json"

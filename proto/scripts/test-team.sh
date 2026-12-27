@@ -48,6 +48,8 @@ if [ "$1" = read ]; then
     *" --peek "*) i=0; while [ "$i" -lt "$u" ]; do i=$((i + 1)); echo "[$i 2026-11-21 bob] hello mail $i"; done ;;
   esac
 fi
+if [ "$1" = board ]; then [ -n "${FAKE_BOARD:-}" ] && cat "$FAKE_BOARD"; fi
+if [ "$1" = convention ]; then echo "[klatch team v1] stand-in for: $*"; fi
 if [ "$1" = claims ]; then
   [ -n "${FAKE_CLAIMS_FAIL:-}" ] && { echo "no such room" >&2; exit 1; }
   [ -n "${FAKE_CLAIMS:-}" ] && cat "$FAKE_CLAIMS"
@@ -183,6 +185,8 @@ rule_matches() { # command; reads the allowlist in $allow, returns 0 when some B
   done
   return 1
 }
+# #3056: a launch in a room with no goal puts the team block in each worker's brief
+if grep -q '^\[klatch team v1\] stand-in for: convention --team --no-goal --room lobby$' "$td/run/alpha.brief" && grep -q '^\[klatch team v1\]' "$a/args"; then ok "a launch with no goal gives each worker the team block (#3056)"; else bad "team block: $(tail -5 "$td/run/alpha.brief")"; fi
 wtp="$td/worktrees/alpha"
 sc_miss=""
 for cmd in "proto/scripts/gate" "proto/scripts/gate --quick" "bash proto/scripts/gate" "$wtp/proto/scripts/gate" "$wtp/proto/scripts/gate --quick" "bash $wtp/proto/scripts/gate" \
@@ -243,6 +247,12 @@ if grep -q '"type":"result"' "$work/out"; then ok "logs prints a worker's log"; 
 if run_team logs nobody > "$work/out" 2>&1; then bad "logs of an unknown worker succeeded"; else ok "logs of an unknown worker fails"; fi
 
 # --- the permission mode and allowlist can be overridden, and only on request (#594)
+newenv
+printf 'goals:\n  #3 ship it (0 of 0 parts done)\n' > "$work/board.txt"
+FAKE_BOARD="$work/board.txt" run_team start "$tasks" > "$work/out" 2>&1
+waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
+if [ -s "$td/run/alpha.brief" ] && ! grep -q 'klatch team v1' "$td/run/alpha.brief"; then ok "a room with a goal gets no second team block from the launcher (#3056)"; else bad "goal launch brief: $(tail -3 "$td/run/alpha.brief" 2>&1)"; fi
+
 newenv
 TEAM_PERMISSION_MODE=bypassPermissions run_team start "$tasks" > "$work/out" 2>&1; waitfor "$td/run/alpha.exit"
 if grep -qx "bypassPermissions" <<< "$(grep -A1 -x -- "--permission-mode" "$fake/claude-alpha/args")"; then ok "TEAM_PERMISSION_MODE=bypassPermissions restores bypassPermissions when asked"; else bad "bypass override: $(cat "$work/out")"; fi
