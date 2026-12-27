@@ -16,14 +16,17 @@
 use super::{ApiError, Client, Error, Identity, Result};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
+use std::io::{self, BufReader, Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-/// The longest line of a reply that is accepted: a frame is far smaller, and a peer that never ends a line is not served.
-const MAX_LINE: u64 = 4 * 1024 * 1024;
+mod wire;
+use wire::{
+    PostStep, header_safe, is_hello, parse_url, post_step, read_head, read_line, take_event,
+};
+
 /// How often a post is tried again when the session's inbox is full (it drains, so it is tried again soon).
 const POST_ATTEMPTS: u32 = 40;
 const POST_RETRY: Duration = Duration::from_millis(50);
@@ -97,42 +100,6 @@ impl HttpFault {
     fn take(&self) -> bool {
         self.0.swap(false, Ordering::SeqCst)
     }
-}
-
-/// A loopback server address from a url, or why it is not one. Pure: nothing is resolved and nothing connects.
-fn parse_url(url: &str) -> std::result::Result<SocketAddr, String> {
-    let refuse = || {
-        format!(
-            "the url is http://127.0.0.1:PORT (plain http, loopback address only, no path or credentials), not {url:?}"
-        )
-    };
-    let rest = url.strip_prefix("http://").ok_or_else(refuse)?;
-    let rest = rest.strip_suffix('/').unwrap_or(rest);
-    let (host, port) = if let Some(inner) = rest.strip_prefix('[') {
-        let (h, p) = inner.split_once("]:").ok_or_else(refuse)?;
-        (format!("[{h}]"), p)
-    } else {
-        let (h, p) = rest.rsplit_once(':').ok_or_else(refuse)?;
-        (h.to_string(), p)
-    };
-    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(refuse());
-    }
-    let port: u16 = port.parse().map_err(|_| refuse())?;
-    if port == 0 {
-        return Err(refuse());
-    }
-    let ip = match host.as_str() {
-        "127.0.0.1" | "localhost" => Ipv4Addr::LOCALHOST.into(),
-        "[::1]" => Ipv6Addr::LOCALHOST.into(),
-        _ => return Err(refuse()),
-    };
-    Ok(SocketAddr::new(ip, port))
-}
-
-/// A header value that cannot split a request: visible ASCII only, no space, not empty.
-fn header_safe(v: &str) -> bool {
-    !v.is_empty() && v.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// The state both halves of the transport share.
@@ -460,80 +427,6 @@ fn closed_error() -> io::Error {
     io::Error::new(io::ErrorKind::BrokenPipe, "the session is closed")
 }
 
-/// What one answer to a post means: taken, to be tried again (a full inbox, while attempts are left), or refused.
-enum PostStep {
-    Done,
-    Retry,
-    Refused(u16),
-}
-
-fn post_step(status: u16, attempt: u32) -> PostStep {
-    match status {
-        202 => PostStep::Done,
-        429 if attempt + 1 < POST_ATTEMPTS => PostStep::Retry,
-        other => PostStep::Refused(other),
-    }
-}
-
-/// The status and the headers (names lower-cased) of a reply.
-fn read_head<R: BufRead>(r: &mut R) -> io::Result<(u16, HashMap<String, String>)> {
-    let line = read_line(r)?.ok_or(io::ErrorKind::UnexpectedEof)?;
-    let status = line
-        .split(' ')
-        .nth(1)
-        .and_then(|s| s.parse::<u16>().ok())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "not an http reply"))?;
-    let mut headers = HashMap::new();
-    loop {
-        let h = read_line(r)?.ok_or(io::ErrorKind::UnexpectedEof)?;
-        if h.is_empty() {
-            return Ok((status, headers));
-        }
-        if let Some((n, v)) = h.split_once(':') {
-            headers.insert(n.to_ascii_lowercase(), v.trim().to_string());
-        }
-    }
-}
-
-/// One line without its line end, at most `MAX_LINE` bytes; `None` at the end of the stream.
-fn read_line<R: BufRead>(r: &mut R) -> io::Result<Option<String>> {
-    let mut buf = Vec::new();
-    let n = r.by_ref().take(MAX_LINE + 1).read_until(b'\n', &mut buf)?;
-    if n == 0 {
-        return Ok(None);
-    }
-    if buf.last() != Some(&b'\n') {
-        return if n as u64 > MAX_LINE {
-            Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "a line is too long",
-            ))
-        } else {
-            Ok(None) // the stream ended inside a line: that line was never finished
-        };
-    }
-    while matches!(buf.last(), Some(b'\n' | b'\r')) {
-        buf.pop();
-    }
-    Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
-}
-
-/// Fold one stream line into the event being built: the event (its `data:` lines joined) when a blank line ends one that
-/// has data, else `None`. A comment (heartbeat), `event:`, `id:` and `retry:` lines carry nothing the frame does not.
-fn take_event(data: &mut Vec<String>, line: &str) -> Option<String> {
-    if line.is_empty() {
-        return (!data.is_empty()).then(|| data.join("\n"));
-    }
-    if let Some(d) = line.strip_prefix("data:") {
-        data.push(d.strip_prefix(' ').unwrap_or(d).to_string());
-    }
-    None
-}
-
-fn is_hello(data: &str) -> bool {
-    serde_json::from_str::<Value>(data).is_ok_and(|f| f["type"] == "hello")
-}
-
 /// The stream as a `Read` of frame lines (the `data:` of each event, then a newline), across reconnects.
 struct SseReader {
     shared: Arc<Shared>,
@@ -782,53 +675,4 @@ impl Client {
 mod stream_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_plain_loopback_http_url_with_a_port_is_a_server_address() {
-        for (url, want) in [
-            ("http://127.0.0.1:7777", "127.0.0.1:7777"),
-            ("http://127.0.0.1:7777/", "127.0.0.1:7777"),
-            ("http://localhost:80", "127.0.0.1:80"),
-            ("http://[::1]:9", "[::1]:9"),
-        ] {
-            assert_eq!(parse_url(url).unwrap().to_string(), want, "{url}");
-        }
-        for url in [
-            "https://127.0.0.1:1",
-            "127.0.0.1:1",
-            "http://127.0.0.2:1",
-            "http://127.0.0.1",
-            "http://127.0.0.1:",
-            "http://127.0.0.1:0",
-            "http://127.0.0.1:65536",
-            "http://127.0.0.1:+1",
-            "http://127.0.0.1:1/x",
-            "http://a@127.0.0.1:1",
-            "http://localhost.evil.test:1",
-            "http://[::ffff:127.0.0.1]:1",
-            "http://[::1:1",
-            "http://0.0.0.0:1",
-            "",
-        ] {
-            assert!(parse_url(url).is_err(), "{url}");
-        }
-    }
-
-    #[test]
-    fn a_header_value_is_visible_ascii_without_spaces() {
-        assert!(header_safe("w-1") && header_safe("a1b2.c3_d4"));
-        for bad in ["", "a b", "a\r\nb", "a\nb", "a\0b", "é"] {
-            assert!(!header_safe(bad), "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn a_line_ends_at_a_newline_and_an_unfinished_line_is_not_one() {
-        let mut r = io::Cursor::new(b"data: x\r\n\nrest".to_vec());
-        assert_eq!(read_line(&mut r).unwrap().as_deref(), Some("data: x"));
-        assert_eq!(read_line(&mut r).unwrap().as_deref(), Some(""));
-        assert_eq!(read_line(&mut r).unwrap(), None);
-    }
-}
+mod tests;
