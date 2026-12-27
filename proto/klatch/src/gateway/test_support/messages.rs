@@ -270,6 +270,11 @@ impl MemberStore for SpyStore {
         self.inner.park(member, parked, now)
     }
 
+    fn park_of(&self, member: &str) -> Result<Option<crate::domain::Parked>> {
+        self.gate()?;
+        self.inner.park_of(member)
+    }
+
     fn unpark(&self, member: &str, now: i64) -> Result<()> {
         self.gate()?;
         self.inner.unpark(member, now)

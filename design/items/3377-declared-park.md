@@ -1,0 +1,3 @@
+Declared parks outlive their turn (#3377; 2026-12-27; amends item 46).
+
+Item 46 ended a park on any hook, so the tool hook and the Stop hook of the turn that posted `parked:` undid it, against the convention ("post `parked:`, end the turn, claims hold"). Now a park from a `parked:` post ends only on a `SessionStart` or `UserPromptSubmit` hook, a post that is not `parked:`, or its return time. A park the Stop hook made from background work still ends on any hook. The two are told apart by the reason (the Stop park's is its counts), so no schema change; a post with exactly those words counts as a Stop park. Limit: a member woken without either hook, a harness that sends neither, shows parked until it posts.

@@ -282,3 +282,34 @@ fn hook_latency_with_the_machine_status_flag_stays_small() {
     let (with_stop, with_tool) = results[1];
     assert!(with_stop < 3000 && with_tool < 3000, "{results:?}");
 }
+
+/// The hooks of the turn that posts `parked:` run after the post; they must not undo it (#3377).
+#[test]
+fn a_declared_park_outlives_its_turns_hooks_and_ends_at_the_next_prompt() {
+    let h = Home::new();
+    setup(&h);
+    h.ok("alice", &["claim", "lobby", "src/x"]);
+    h.ok(
+        "alice",
+        &["post", "lobby", "parked: waiting on CI, back by 2h"],
+    );
+    tool(&h, "alice", false);
+    stop(&h, "alice", "");
+    assert!(
+        seen(&h, "alice").contains("parked, back in"),
+        "{}",
+        seen(&h, "alice")
+    );
+    run(
+        &h,
+        "alice",
+        "UserPromptSubmit",
+        r#","prompt":"go on""#,
+        false,
+    );
+    assert!(
+        !seen(&h, "alice").contains("parked, back in"),
+        "{}",
+        seen(&h, "alice")
+    );
+}

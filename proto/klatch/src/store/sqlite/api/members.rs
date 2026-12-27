@@ -398,6 +398,10 @@ impl MemberStore for SqliteStore {
         self.do_park(member, parked, now)
     }
 
+    fn park_of(&self, member: &str) -> Result<Option<Parked>> {
+        self.do_park_of(member)
+    }
+
     fn unpark(&self, member: &str, now: i64) -> Result<()> {
         self.do_unpark(member, now)
     }
