@@ -43,12 +43,19 @@ pub(super) fn run(socket: &Path, args: &HookArgs) -> Result<()> {
         _ if input.as_ref().is_some_and(inside_subagent) => {}
         Some("Stop") => {
             let (tasks, crons) = input.as_ref().map_or((0, 0), background_counts);
-            ask(json!({
+            let mut params = json!({
                 "event": "Stop",
                 "waiting": tasks + crons > 0,
                 "machine_status": args.machine_status,
-            }))?;
-            let line = stop_warn::output(input.as_ref(), args.stop_warn);
+            });
+            // sent only when asked for: a daemon that does not know the param refuses the whole hook
+            if args.stop_warn {
+                params["stop_warn"] = json!(true);
+            }
+            let owed = ask(params)?.notice;
+            let owed = owed.iter().flat_map(|n| n.lines().map(str::to_string));
+            let warning = stop_warn::output(input.as_ref(), args.stop_warn);
+            let line = stop_warn::with_lines(warning, owed.collect());
             print_stop("Stop", line, unreadable);
         }
         _ => digest(socket, args, (input.as_ref(), unreadable))?,

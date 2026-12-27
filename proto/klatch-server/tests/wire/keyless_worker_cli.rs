@@ -731,6 +731,13 @@ fn a_keyless_workers_hooks_run_through_the_gateway() {
     );
     assert!(stopped.status.success(), "{}", said(&stopped));
     assert!(said(&stopped).contains("background"), "{}", said(&stopped));
+    // the pre-finish lines (#3324): numbers only, never what the peer wrote
+    let owed = "mentions of you with no reply: lobby #";
+    assert!(said(&stopped).contains(owed), "{}", said(&stopped));
+    assert!(!said(&stopped).contains("HOOKNEWS"), "{}", said(&stopped));
+    let unasked = hook(&w, &bundle, "Stop", &[], "{}");
+    assert!(unasked.status.success(), "{}", said(&unasked));
+    assert!(!said(&unasked).contains(owed), "{}", said(&unasked));
     assert!(
         files_under(&w.worker_home().join("store")).is_empty()
             && files_under(&w.worker_home().join("no-keys")).is_empty()
