@@ -783,6 +783,24 @@ Open questions for the owner, not decided here: which tickets (the ticket text s
 to 8 pairs, so 3 or 4 pairs against 6 to 8 pairs is itself a choice), the host of the experiment (a fork or a scratch clone), and
 the budget. The PRs the experiment makes must not auto-merge.
 
+## Pi and omp workers on a local model (`pidriver.py`, #3082)
+
+One cell per call: N `omp` or `pi` workers (`-p --mode json`), each with a private HOME whose model file points at
+`--base-url`, all in one git working directory.
+
+    python3 pidriver.py --harness omp --arm K-cli --base-url http://127.0.0.1:8080/v1 --model ID --task "..." \
+        --klatch-bin PATH --server-flags "..." --server-pid PID --run-dir DIR
+
+Arms: `B0` (no coordination tool), `K-cli` (the commands of the hook-free recipe, INTEGRATION.md section 11, pasted into
+the prompt) and `K-ext` (the installed extension). `record.json` holds the arm, model id, server flags and each worker's
+pid, status (`finished`, `failed`, `killed`, `timeout`, `not-started`) and tokens. The cost is tokens (`cost_unit`
+"ktoken"), never a price, and is not pooled with the Claude runs. `--max-parallel` caps the workers running at once,
+`--time-limit` and `--max-load` guard the cell, and each worker's process group is killed when it ends.
+
+Not built: `K-mcp`, pass or fail checking of units (so no `units_per_ktoken` yet), wiring into `run.py` and `report.py`.
+Tested only with scripted fake harness processes; the token fields follow Pi's documented `--mode json` output and have
+not been checked against a live `pi` or `omp` run.
+
 ## Unregistered runs (owner decisions of 2026-12-06)
 
 A paid run normally needs the signed pre-registration of SPEC section 15. Two suites are exempt, each by its own flag and by its
