@@ -14,7 +14,7 @@
 //! The work grows in step with the text (#2350): a matcher never reads the rest of the text, or of a long word,
 //! again for each prefix or label it finds. Bounding the work this way cuts nothing short.
 
-use super::credential_urls::without_url_references;
+use super::credential_urls::{beside_references, user_len, without_url_references};
 use super::credential_words::{Word, value_edge, word_from, words};
 use super::screen::letterforms::straight;
 
@@ -795,7 +795,35 @@ fn real_password(p: &str) -> bool {
 /// digit is a password and not a reference (`$tr0ngPass9`, #2351, owner decision 2026-12-08). Every other `$name`
 /// stays a reference, and so does any `$name` after a label; `${name}` is the way out for a template.
 fn credential_password(p: &str) -> bool {
-    real_password(p) || (p.len() >= 3 && mixed_dollar_name(p)) || expansion_default_password(p)
+    real_password(p)
+        || (p.len() >= 3 && mixed_dollar_name(p))
+        || expansion_default_password(p)
+        || text_beside_reference(p)
+}
+
+/// The same after a label, where the value runs on into whatever follows it (`${PASS};Server=db`): only the text
+/// attached to the reference counts, and it must be as long as any labelled secret and hold a digit. A path does not.
+pub(super) fn labelled_beside_reference(value: &str) -> bool {
+    beside_references(value).is_some_and(|(literal, _)| {
+        let literal = literal
+            .split([';', ',', '&', '"', '\'', '`', ')', '<', '>', '|'])
+            .next()
+            .unwrap_or("")
+            .trim_start_matches(['-', '_', ':']);
+        literal.len() >= 8
+            && !literal.starts_with(['/', '.'])
+            && literal.bytes().any(|b| b.is_ascii_digit())
+            && real_password(literal)
+    })
+}
+
+/// A password that begins with a braced reference and goes on with text of its own, or holds a second reference with
+/// a literal default (#3298, owner decision 2026-12-27). Separators around that text are not part of it.
+fn text_beside_reference(p: &str) -> bool {
+    beside_references(p).is_some_and(|(literal, references)| {
+        let literal = literal.trim_matches(|c| value_edge(c) || "-_.:".contains(c));
+        real_password(literal) || references.iter().any(|r| expansion_default_password(r))
+    })
 }
 
 /// `${NAME:-word}`, `${NAME-word}`, `${NAME:=word}`, `${NAME=word}`, `${NAME:+word}` or `${NAME+word}` with a
@@ -847,16 +875,11 @@ fn url_password(text: &str) -> bool {
 }
 
 /// `user:pa#ss@host`: a password that holds `#` or `?`, which cut the authority short above (#2073). The user must be a
-/// plain name (so `host:8080?x=a@b` is not `user:password`), and a port followed by `?` or `#` is a port.
+/// plain name or references (so `host:8080?x=a@b` is not `user:password`), and a port followed by `?` or `#` is a port.
 fn unescaped_userinfo_password(rest: &str) -> bool {
     // Read only as far as each part can go, not to the end of the word: the user stops at its first character that
     // is not a plain one, and the password at `@`, at `/` (which a password here cannot hold) or at a space.
-    let plain =
-        |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '~' | '%' | '+' | '-');
-    let Some(user_len) = rest.find(|c| !plain(c)) else {
-        return false;
-    };
-    examined(user_len);
+    let user_len = user_len(rest);
     let Some(after) = rest[user_len..].strip_prefix(':') else {
         return false;
     };
@@ -867,7 +890,10 @@ fn unescaped_userinfo_password(rest: &str) -> bool {
     examined(stop);
     let pw = &after[..stop];
     let after_digits = pw.trim_start_matches(|c: char| c.is_ascii_digit());
-    let a_port = after_digits.len() < pw.len() && after_digits.starts_with(['?', '#']);
+    // a port given as a reference is followed by a query, which holds `=`
+    let a_port = (after_digits.len() < pw.len() && after_digits.starts_with(['?', '#']))
+        || beside_references(pw)
+            .is_some_and(|(literal, _)| literal.starts_with(['?', '#']) && literal.contains('='));
     user_len > 0 && after[stop..].starts_with('@') && !a_port && credential_password(pw)
 }
 

@@ -113,3 +113,65 @@ fn a_secret_elsewhere_in_the_same_text_is_still_found() {
         format!("{{{{ password: {made_up} {safe}"),
     ]);
 }
+
+#[test]
+fn text_of_its_own_after_a_braced_reference_is_a_password() {
+    let made_up = literal();
+    refused(&[
+        url(&format!("${{DB_PASSWORD}}{made_up}")),
+        url(&format!("${{A}}-${{B}}{made_up}")),
+        url(&format!("${{A}}{made_up}${{B}}")),
+        url(&format!("${{A}}${{B:-{made_up}}}")),
+        url(&format!("${{A:-${{B}}}}{made_up}")),
+        format!("curl -u app:${{PW}}{made_up} https://example.com"),
+        format!("mysqldump tool --password=${{PW}}{made_up}"),
+    ]);
+}
+
+#[test]
+fn a_braced_reference_with_only_separators_or_short_marks_passes() {
+    accepted(&[
+        url("${A}"),
+        url("${A}-${B}"),
+        url("${A}_v2"),
+        url("${A}!"),
+        url("${A:-${B}}"),
+        url("${A}-password"),
+        "mysql tool --password=${PW}; echo done".to_string(),
+    ]);
+}
+
+#[test]
+fn a_reference_user_does_not_hide_a_password_with_a_question_mark_or_hash() {
+    let made_up = literal();
+    let mut cases = Vec::new();
+    for user in ["${DB_USER}", "$DB_USER", "app-${ENV}", "${U:-app}"] {
+        for mark in ["?", "#"] {
+            cases.push(format!(
+                "postgres://{user}:{made_up}{mark}x@db.example.com/x"
+            ));
+        }
+    }
+    refused(&cases);
+    accepted(&[
+        "https://${HOST}:${PORT}?email=a@example.com".to_string(),
+        "https://${HOST}:8080?email=a@example.com".to_string(),
+        "http://db:${PORT}?user=a@example.com".to_string(),
+        "postgres://${DB_USER}:${DB_PASSWORD}@db.example.com/x".to_string(),
+    ]);
+}
+
+#[test]
+fn text_after_a_braced_reference_that_follows_a_label_is_a_password() {
+    let made_up = literal();
+    refused(&[
+        format!("password: ${{DB_PASSWORD}}{made_up}"),
+        format!("DB_PASSWORD=${{X}}-{made_up}"),
+    ]);
+    accepted(&[
+        "password: ${DB_PASSWORD}".to_string(),
+        "Password=${DB_PASS};Server=db01.example.com;Port=5432".to_string(),
+        "password: ${PREFIX}-password".to_string(),
+        "secret: ${ROOT}/prod/db01/key".to_string(),
+    ]);
+}
