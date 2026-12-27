@@ -173,12 +173,13 @@ enum Found<'a> {
     EnvSplit(String),
 }
 
-/// A redirection word that stands before a command word: `>out`, `2>err`, `<in`, `>>log`, or the bare operator whose
+/// A redirection word that stands before a command word: `>out`, `2>err`, `<in`, `>>log`, `<<<word`, or the bare operator whose
 /// target is the next word. Returns how many more words it takes (0 or 1).
 fn redirection(word: &str) -> Option<usize> {
     let op = word.trim_start_matches(|c: char| c.is_ascii_digit());
     let target = op
         .strip_prefix(">>")
+        .or_else(|| op.strip_prefix("<<<"))
         .or_else(|| op.strip_prefix(['>', '<']))?;
     Some(usize::from(target.is_empty()))
 }
@@ -363,7 +364,7 @@ impl Splitter {
     }
 
     /// After a `<`: `<[-]WORD` makes `<<[-]WORD` a heredoc; remember its delimiter and read it. False (nothing read)
-    /// when it is not a heredoc: a here-string `<<<`, or a `<<` that no delimiter word follows (`$((1<<2))`).
+    /// when it is not a heredoc: a `<<` that no delimiter word follows (`$((1<<2))`).
     fn open_heredoc(&mut self, chars: &mut std::str::Chars) -> bool {
         let mut look = chars.clone();
         if look.next() != Some('<') {
@@ -447,6 +448,12 @@ impl Splitter {
             '\\' => {
                 self.in_word = true;
                 self.escaped(chars);
+            }
+            // a here-string: consume all three, or the last two read as `<<`
+            '<' if chars.as_str().starts_with("<<") => {
+                chars.nth(1);
+                self.in_word = true;
+                self.word.push_str("<<<");
             }
             '<' if self.open_heredoc(chars) => {}
             c if c.is_whitespace() && c != '\n' => self.end_word(),
@@ -829,5 +836,20 @@ mod tests {
             true,
         );
         check(&["bash <<'EOF'\nKLATCH_NAME=a klatch who\nEOF"], false);
+    }
+
+    #[test]
+    fn a_here_string_is_not_a_heredoc() {
+        check(
+            &[
+                "cat <<<x\nklatch post lobby hi",
+                "cat <<< x\nklatch post lobby hi",
+                "grep a <<<'x'\ncargo test\nklatch who",
+                "<<<x klatch who",
+                "<<< x klatch who",
+            ],
+            true,
+        );
+        check(&["cat <<<klatch\ncargo test"], false);
     }
 }
