@@ -1,0 +1,1 @@
+- `proto/scripts/merge-if-green PR` merges a pull request only when `test`, `repo-checks` and `test-clients` passed on the head it merges (#3374); branch protection requires only `test`.
