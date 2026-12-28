@@ -93,15 +93,13 @@ fn a_url_password_that_is_only_a_reference_is_not_a_credential_and_one_with_text
     );
 
     let secret = literal(&tc);
-    // not here: text after a reference (`${X}secret`) is not judged yet (#3298)
     let own = [
         secret.clone(),
         format!("${{{name}:-{secret}}}"),
         format!("{secret}{reference}"),
+        format!("${{{name}}}{secret}"),
     ];
-    // nor this: with a reference for the user, a password holding `?` or `#` is not seen (#3298)
-    let cut = |p: &str| user.starts_with('$') && p.contains(['?', '#']);
-    for password in own.iter().filter(|p| !cut(p)) {
+    for password in &own {
         assert!(
             credential_kind(&url(password)).is_some(),
             "{}",

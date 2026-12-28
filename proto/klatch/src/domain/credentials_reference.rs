@@ -5,6 +5,7 @@ use super::{
     BLOB_LABELS, LABELS, SECRET_FIELDS, SHAPES, Shape, alnum, blank_templates, credential_password,
     placeholder, value_char, whole_label,
 };
+use crate::domain::credential_urls::{beside_references, user_len};
 
 fn trim_value(word: &str) -> &str {
     word.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | ',' | ';' | ')' | '(' | '.'))
@@ -84,16 +85,16 @@ pub(super) fn unescaped_userinfo_password(rest: &str) -> bool {
     let Some((info, _)) = token.split_once('@') else {
         return false;
     };
-    let Some((user, pw)) = info.split_once(':') else {
+    // #3298 changed two rules on purpose: references count in the user, and a reference can stand for a port.
+    let user = user_len(info);
+    let Some(pw) = info[user..].strip_prefix(':') else {
         return false;
     };
-    let plain_user = !user.is_empty()
-        && user
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '~' | '%' | '+' | '-'));
     let after_digits = pw.trim_start_matches(|c: char| c.is_ascii_digit());
-    let a_port = after_digits.len() < pw.len() && after_digits.starts_with(['?', '#']);
-    plain_user && !pw.contains('/') && !a_port && credential_password(pw)
+    let a_port = (after_digits.len() < pw.len() && after_digits.starts_with(['?', '#']))
+        || beside_references(pw)
+            .is_some_and(|(literal, _)| literal.starts_with(['?', '#']) && literal.contains('='));
+    user > 0 && !pw.contains('/') && !a_port && credential_password(pw)
 }
 
 /// A value that reads as a secret after a label: long enough, not a placeholder, and with a digit or a symbol
