@@ -1,6 +1,6 @@
 # Which suites of the local gate a changed path can reach (#3113). Read by `proto/scripts/gate-scope --suites`; used only when
 # the Rust steps are skipped (a change that needs them runs every suite: these suites drive the built klatch binary).
-# A line is a bash `case` pattern (`*` also matches `/`), then the suites it reaches: bench, coordbench, typescript, or `all`
+# A line is a bash `case` pattern (`*` also matches `/`), then the suites it reaches: bench, coordbench, typescript, python, experiments, or `all`
 # or `none`. The first matching line wins. A path with no line, and every top-level file, reaches all of them; the gate test
 # `gate-scope --unmapped` fails on a tracked file with no line, so a new directory gets one on purpose.
 proto/*                  all
@@ -12,8 +12,10 @@ fixtures/*               all
 .claude/*                all
 .codescene/*             all
 clients/typescript/*     typescript
+clients/python/*         coordbench typescript python
 clients/*                coordbench typescript
-experiments/*            coordbench
+# the experiment tests of step 11 import coordbench, so any experiment reaches both
+experiments/*            coordbench experiments
 design/*                 coordbench
 changelog.d/*            none
 research/*               none

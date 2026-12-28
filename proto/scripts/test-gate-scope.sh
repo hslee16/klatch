@@ -120,12 +120,13 @@ case "$out" in "rust: yes"*) ok "no origin/main to compare with gets a full run:
 narrow="$(grep -E '^rust_step .*cargo test -p klatch( |$)' "$here/gate")"
 if [ -z "$narrow" ]; then ok "no gate step compiles klatch's tests under a second feature set"; else bad "second feature set: $narrow"; fi
 
-# --suites (#3113): when the Rust steps are skipped, which of bench, coordbench and typescript can the change reach?
+# --suites (#3113): when the Rust steps are skipped, which of the suites can the change reach?
 # release/suite-map.list says; a path it has no rule for runs them all.
 mapfile_src="$here/../../release/suite-map.list"
 (
-  cd "$repo" && git reset -q --hard "$base" && mkdir -p release clients/typescript experiments/coordbench \
+  cd "$repo" && git reset -q --hard "$base" && mkdir -p release clients/typescript clients/python experiments/coordbench experiments/adoption \
     && cp "$mapfile_src" release/suite-map.list && printf '%s\n' 'open("NAMED-note.md")' > experiments/coordbench/reads.py \
+    && printf '%s\n' 'open("PY-note.md")' > clients/python/reads.py && printf '%s\n' 'cat EXP-note.md' > experiments/adoption/reads.sh \
     && git add -A && git commit -q -m map
 )
 base="$(git -C "$repo" rev-parse HEAD)"
@@ -138,12 +139,16 @@ suites() { # suites <label> <wanted first words> <path...>
     *) bad "$label: wanted $expect, got: $out" ;;
   esac
 }
-suites "a changelog fragment reaches none of the three" "suites: skip bench coordbench typescript" changelog.d/5-a.added.md
-suites "a research note reaches none of the three" "suites: skip bench coordbench typescript" research/notes/a.md
-suites "a coordbench file runs coordbench only" "suites: skip bench typescript" experiments/coordbench/b.py
-suites "a design item runs coordbench, which scans design/" "suites: skip bench typescript" design/items/1-a.md
-suites "a TypeScript client file runs the TypeScript tests" "suites: skip bench coordbench" clients/typescript/a.ts
-suites "a file coordbench names runs coordbench" "suites: skip bench typescript" research/NAMED-note.md
+suites "a changelog fragment reaches no suite" "suites: skip bench coordbench typescript python experiments" changelog.d/5-a.added.md
+suites "a research note reaches no suite" "suites: skip bench coordbench typescript python experiments" research/notes/a.md
+suites "a coordbench file runs coordbench and the experiment tests, which import it" "suites: skip bench typescript python" experiments/coordbench/b.py
+suites "another experiment runs the experiment tests" "suites: skip bench typescript python" experiments/adoption/a.py
+suites "a design item runs coordbench, which scans design/" "suites: skip bench typescript python experiments" design/items/1-a.md
+suites "a TypeScript client file runs the TypeScript tests" "suites: skip bench coordbench python experiments" clients/typescript/a.ts
+suites "a Python client file runs the Python client tests" "suites: skip bench experiments" clients/python/a.py
+suites "a file coordbench names runs coordbench" "suites: skip bench typescript python experiments" research/NAMED-note.md
+suites "a file the Python client names runs its tests" "suites: skip bench coordbench typescript experiments" research/PY-note.md
+suites "a file an experiment test names runs the experiment tests" "suites: skip bench coordbench typescript python" research/EXP-note.md
 suites "a path with no rule runs everything" "suites: all" newdir/a.txt
 suites "a top-level file runs everything" "suites: all" INTEGRATION.md
 suites "a Rust file runs everything" "suites: all" changelog.d/6-b.added.md proto/klatch/src/a.rs
