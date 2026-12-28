@@ -48,5 +48,28 @@ triggers="$(sed -n '/^on:/,/^permissions:/p' "$workflow" | grep -E '^  [a-z_]+:'
 if [ "$triggers" = "workflow_dispatch " ]; then ok "the workflow is started by hand only"; else bad "triggers: $triggers"; fi
 if grep -q 'scripts/mutants --globs' "$workflow"; then ok "the workflow takes its files from the module table"; else bad "the workflow does not read the module table"; fi
 
+# a shard that loses its runner (#3444): each mutant is named as it starts, one shard can run alone, tests are bounded
+out="$(printf '%s\n' 'Found 2 mutants to test' 'DEBUG cargo_mutants::lab: starting jobserver' \
+  'DEBUG worker thread{build_dir="/x"}:mutant{name="src/a.rs:3:5: replace f with 0"}:run{phase=Test}: start process quoted_argv=cargo' \
+  'TRACE worker thread{build_dir="/x"}:mutant{name="src/a.rs:3:5: replace f with 0"}: cargo_mutants::mutant: apply' \
+  'error: something broke' | "$mutants" --names 2>&1)"
+if [ "$out" = 'Found 2 mutants to test
+mutant: Test src/a.rs:3:5: replace f with 0
+error: something broke' ]; then ok "--names names each mutant as it starts and drops the other debug lines"; else bad "--names: $out"; fi
+# shellcheck disable=SC2016 # the workflow's text is matched as it stands
+if grep -q -- '-L debug' "$workflow" && grep -q 'scripts/mutants --names' "$workflow" && grep -A1 'scripts/mutants --names$' "$workflow" | grep -q '^ *rc=${PIPESTATUS\[0\]}$'; then
+  ok "the workflow names the running mutant and keeps cargo-mutants' exit status"
+else bad "the workflow does not name the running mutant"; fi
+if grep -q "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: 'prlimit --data=[0-9]* --'" "$workflow"; then
+  ok "each test process has a memory limit"; else bad "no memory limit on the test processes"; fi
+plan() { # MODULE SHARDS ONLY: run the plan step's script, print its outputs
+  : > "$tmp/out"
+  MODULE="$1" SHARDS="$2" ONLY="$3" PARALLEL=2 GITHUB_OUTPUT="$tmp/out" bash -e -c \
+    "$(sed -n '/- id: plan/,/^  mutants:/p' "$workflow" | sed -n '/run: |/,$p' | sed '1d;/^  mutants:/d')" 2> /dev/null || { echo refused; return; }
+  grep '^shard=' "$tmp/out"
+}
+got="$(plan domain-security 3 '') $(plan domain-security 8 0) $(plan domain-security 8 7) $(plan domain-security 8 8) $(plan domain-security 8 '1,2')"
+if [ "$got" = 'shard=[0,1,2] shard=[0] shard=[7] refused refused' ]; then ok "one shard of a module can run alone"; else bad "plan: $got"; fi
+
 [ "$fails" -eq 0 ] && echo "test-mutants: all passed"
 exit $((fails > 0))
