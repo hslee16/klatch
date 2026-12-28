@@ -4,7 +4,7 @@ klatch is a **public local-only pre-release**: a scoped MVP, **not a 1.0**, with
 (planned for the first unmarked release, #167). **Do not put sensitive data in it.** It runs on one machine for one
 person and their agents. Remote transports (TLS, mutual TLS, an HTTPS front end, a reverse proxy, WebSocket, gRPC,
 exposing `klatch-server` to other machines) are not part of this release (an experimental mutual TLS listener and a WebSocket
-route on the listeners that exist are in the source, off unless you configure them, unreviewed and unsupported); the README lists what is in and out of scope.
+route are in the source, compiled only with `--features remote-listeners`, unreviewed and unsupported); the README lists what is in and out of scope.
 Supported versions: the newest release only, the current practice and not a policy (#460).
 
 ## What is protected
@@ -159,8 +159,9 @@ Supported versions: the newest release only, the current practice and not a poli
   package manager contact the network (GitHub); the documents never tell you to pipe a download into a shell.
 - **`klatch-server` is a second binary with a second, different claim.** It ships next to `klatch` in every archive,
   wheel and Homebrew install, and it does open sockets, so the claim above does not cover it. Its claim is:
-  klatch-server opens loopback listeners only, plus one mutual TLS listener that exists only when you name your own
-  certificates, starts no program and makes no outbound connection. A non-loopback bind of the plaintext listener
+  klatch-server opens loopback listeners only, starts no program and makes no outbound connection. What follows about
+  `https` and `/v1/ws` applies only to a build with `--features remote-listeners` (no release and no default build has it),
+  which adds one mutual TLS listener that exists only when you name your own certificates. A non-loopback bind of the plaintext listener
   (`http --listen 0.0.0.0:0`) is refused before anything listens, a Unix socket (`daemon --socket`) is mode 0600 and
   closes a peer of another user, and no HTTP client is in its dependency tree. The network crates it links are rustls
   (with ring), for `klatch-server https` (#108), and the frame layer of tungstenite for the WebSocket route (below), which is experimental and unreviewed: mutual TLS is mandatory (a client
@@ -295,6 +296,14 @@ Supported versions: the newest release only, the current practice and not a poli
   packaged binary: it must print its version, refuse a `0.0.0.0` bind, and start and stop a daemon on a socket. It is
   not published on crates.io; it comes from the archives, the platform wheels and Homebrew.
 
+**The stats credential** (#3067) is for an orchestrator that must see how rooms are doing without a passphrase. Only
+`klatch worker issue NAME --stats ROOM[,ROOM]` makes one, behind the admin passphrase at a terminal. Its bundle holds
+the token and no key; it is no member, so it cannot post, claim, answer or read messages, and `identify` refuses it.
+Through `klatch-server daemon` it reads the counts and member names of the listed rooms, and sums that name nobody;
+never message text, ask text or a claim reason, never a direct message room, never a store-wide figure. A room not
+listed is refused with one fixed sentence. Revoking it stops reads at once, and each day's reads are one audit row
+(`stats-read`, a count rewritten in place). Who reads the bundle file reads what it reads.
+
 ## What is not protected (read this)
 
 - **A hostile process running as you.** It can read the key (the macOS item is readable by any program of yours so
@@ -389,13 +398,14 @@ Supported versions: the newest release only, the current practice and not a poli
   clearance, remove a seal, and write audit rows. Credentials, clearance, revocation and sealing bound what a worker does
   through klatch; they do not bound a worker that holds the bundle. Rotating the store key ends that access; revoking the
   credential does not. No sandbox removes the bundle's own key. **The team launcher (`proto/scripts/team`) issues keyless
-  bundles**, so this limit does not apply to its workers; it still applies to every bundle `worker issue` writes without
-  `--keyless`, including the factory recipes that use `claim --anchor` and bundles issued earlier. The fix is opt-in for
+  bundles**, as do the bench's fifty-worker, credential key, pull request merger and worker list scenarios, so this limit
+  does not apply to those workers; it still applies to every bundle `worker issue` writes without `--keyless`, including
+  the factory recipes that use `claim --anchor` and bundles issued earlier. The fix is opt-in for
   a worker you launch yourself: `klatch worker issue --keyless` writes a format 2 bundle with no
   `store` line and no label key, and a worker holding one refuses to open the store. With `KLATCH_SOCKET` naming the socket of a
   `klatch-server daemon` that the human runs, such a worker can post, dm, ask, answer, use questions, read, look back,
   wait (filtered or peeking too: what it looked at is recorded for that member's own later waits only, moves no read
-  cursor and hides nothing from anyone else), claim, release, list members, find answered asks (`find`: only over what `history` shows the member) and run hooks (one `hook` request, rendered by the daemon for the member of the credential, with bounded input, and no path opened or resolved by the daemon); the daemon checks its credential on each request. For a sealed label the daemon reads the key from the human's keystore for
+  cursor and hides nothing from anyone else), claim, release, list members, set its own status, find answered asks (`find`: only over what `history` shows the member) and run hooks (one `hook` request, rendered by the daemon for the member of the credential, with bounded input, and no path opened or resolved by the daemon); the daemon checks its credential on each request. For a sealed label the daemon reads the key from the human's keystore for
   one request of a member cleared to it, so lowering the clearance or revoking the credential ends that worker's access.
   The socket also accepts a typed name from any process of the same user (see Identity below), so this binds the worker's
   credential, not a worker that types another cleared name that holds no credential. It is still not a full worker: the
@@ -421,7 +431,7 @@ Supported versions: the newest release only, the current practice and not a poli
 - **Hand-opened Claude Code sessions** are discovered through the harness registry; Linux behaviour is unobserved (#171,
   #797).
 - **Also open:** #1146 (the member convention text does not teach ask, answer and reopen), #1182 (a dead claim holder is
-  invisible to `stuck` until the TTL), #1042 (ACP resource links and cancel), #543 (a deadlock refusal with no cycle).
+  invisible to `stuck` until the TTL), #543 (a deadlock refusal with no cycle).
 - **Platforms.** Tested: macOS arm64, Linux x86_64, Linux aarch64 and macOS x86_64 (the last two by the manual Platform tests workflow, not per-PR CI).
   Windows is unsupported. The macOS binaries are not signed with an Apple Developer ID or notarized (#424): a browser
   download is quarantined (`xattr -d com.apple.quarantine <file>` once you have verified it).
@@ -852,8 +862,8 @@ when a row names a crate that is gone, or when a kind is not one of the three, s
 | klatch-server TLS 1.2 and 1.3 handshake: key exchange X25519, secp256r1, secp384r1 (ECDH) | `rustls` | public-key | The loopback listeners and the experimental mutual TLS listener (`klatch-server/src/tls.rs`: `rustls::crypto::ring::default_provider()` with `rustls::DEFAULT_VERSIONS`); loopback only, off unless configured | One line in `tls.rs` names the crypto provider; another provider (for example one with a hybrid post-quantum key exchange) is a change there |
 | Certificate and handshake signatures: ECDSA P-256 and P-384, Ed25519, RSA PKCS#1 and PSS (2048 to 8192 bits), plus the bulk ciphers AES-GCM and ChaCha20-Poly1305 | `ring` | public-key | Both TLS sides, through the `ring` provider of `rustls`; also `rcgen` in tests | Same provider line as above |
 | X.509 path validation and client certificate verification (`WebPkiClientVerifier`) | `rustls-webpki` | public-key | klatch-server mutual TLS (`tls.rs`), the Jev client's server check | Follows `rustls` |
-| Jev HTTPS client: `ureq` with `rustls` and the ring provider, TLS 1.2 and 1.3, web PKI roots (`RootCerts::WebPki`, `https_only`) | `ureq` | public-key | `jev/http.rs`, built only with the `jev-http` feature; this is the only klatch path that reaches the public internet | `ureq`'s `rustls-no-provider` feature lets a build supply its own provider; `TlsProvider::Rustls` is set in `agent_config_with_roots` |
-| The web PKI trust anchors (Mozilla root list) the Jev client checks servers against | `webpki-roots` | public-key | `jev/http.rs`, `jev-http` feature only | Replace the crate or pass other `RootCerts` |
+| Jev HTTPS client: `ureq` with `rustls` and the ring provider, TLS 1.2 and 1.3, web PKI roots (`RootCerts::WebPki`, `https_only`) | `ureq` | public-key | `klatch-bench/src/jev/http.rs`, built only with klatch-bench's `jev-http` feature; this is the only klatch path that reaches the public internet | `ureq`'s `rustls-no-provider` feature lets a build supply its own provider; `TlsProvider::Rustls` is set in `agent_config_with_roots` |
+| The web PKI trust anchors (Mozilla root list) the Jev client checks servers against | `webpki-roots` | public-key | `klatch-bench/src/jev/http.rs`, klatch-bench's `jev-http` feature only | Replace the crate or pass other `RootCerts` |
 | Test certificate authority and server certificates made at test time | `rcgen` | public-key | Dev dependency only; no shipped binary links it | Not shipped |
 | X.509 parsing used by `rcgen` for test certificates | `x509-parser` | public-key | Lock file only; not in any build of a shipped binary (`cargo tree -e normal -i x509-parser` prints nothing) | Not shipped |
 | OpenSSH public-key authentication: the forced-command route (`klatch serve --stdio --ssh-key LABEL` in `authorized_keys`, host keys and user keys such as Ed25519) | - | public-key | The OpenSSH program the human runs, not a crate and not linked by klatch; klatch relies on it to prove the key and then maps the key label to a member (`main.rs`, `member::open_ssh_member`). Unsupported but present (`clients/recipes/behind-a-tunnel.md`) | The human's choice of key type and OpenSSH configuration; klatch holds none of that |
@@ -876,11 +886,11 @@ hybrid group. rustls offers X25519MLKEM768 only from its `aws-lc-rs` provider (`
 So today the Jev client sends a classical-only ClientHello: its key exchange is X25519, secp256r1, secp384r1, all broken by
 a large quantum computer. A recording of that traffic, kept now and decrypted later (harvest-now-decrypt-later), would
 expose what klatch sends to Jev, so the risk is real in kind. It is small in practice: the client is the only outbound
-TLS path and only with the `jev-http` feature. Nothing here changes that; the owner scoped #2838 to inventory and watching.
+TLS path, only in klatch-bench and only with its `jev-http` feature; no shipped binary or published crate has it (#3262). Nothing here changes that; the owner scoped #2838 to inventory and watching.
 
 Upgrade when either holds: ring (or rustls with ring) gains a hybrid group; or ureq can use the rustls `aws-lc-rs` provider
 without pulling in extra native build requirements klatch has not accepted (`aws-lc-sys` is a C and assembly build). Then
-set the provider in `agent_config_with_roots` (`jev/http.rs`) and change this subsection. A test fails if `aws-lc-rs`
+set the provider in `agent_config_with_roots` (`klatch-bench/src/jev/http.rs`) and change this subsection. A test fails if `aws-lc-rs`
 enters `Cargo.lock` or the versions above drift from it, so this text cannot go stale quietly. The negotiated group is not
 shown in `klatch doctor`: that would need a handshake, and the offered list is fixed by the provider (no network call
 makes it more true than this paragraph).
@@ -902,7 +912,7 @@ makes it more true than this paragraph).
   hash, and the TLS provider is one line in each of two files; the store's cipher and the release signing are not
   klatch's to change.
 - When a post-quantum standard reaches the locked crates, the change is to the TLS provider (`klatch-server/src/tls.rs`
-  and the `ureq` TLS provider in `jev/http.rs`), then this table and the test beside it.
+  and the `ureq` TLS provider in `klatch-bench/src/jev/http.rs`), then this table and the test beside it.
 
 ## Post-quantum readiness
 
@@ -920,7 +930,7 @@ are the evidence.
 
 **Where public-key crypto is used.** The `public-key` rows of the inventory: the TLS stack (the experimental local mutual
 TLS listener of `klatch-server`, and the Jev HTTPS client, the one path that reaches the public internet and only in a
-build with the `jev-http` feature) and the release chain (cosign keyless signing, GitHub attestations, trusted
+klatch-bench build with the `jev-http` feature) and the release chain (cosign keyless signing, GitHub attestations, trusted
 publishing). The Jev client offers only classical key exchange groups today; the details and the condition for changing
 that are in [Jev client key exchange](#jev-client-key-exchange).
 

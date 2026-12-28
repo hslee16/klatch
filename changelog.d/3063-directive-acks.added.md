@@ -1,0 +1,1 @@
+- A `directive:` posted by a member with the admin or integrator role is shown first in capped views, and `klatch board` lists it for 24 hours with how many other members answered `ack #N` or `declined #N` (reading alone is not counted). The convention does not teach these words, so ask for the answer in the directive itself (#3063).

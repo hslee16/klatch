@@ -1,0 +1,1 @@
+- `team start` with more than one worker tells the person launching, on stderr, to split only independent parts or information spread across members, and otherwise to use one agent (#3064).

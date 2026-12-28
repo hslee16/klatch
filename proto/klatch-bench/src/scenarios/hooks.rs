@@ -281,7 +281,7 @@ fn convention_brief(w: &World) -> Res {
     let t = w.ok("parent", &["convention", "--name", "kid"])?;
     has(&t, "KLATCH_NAME=kid", "the child's name is on its commands")?;
     has(&t, "--discover join lobby", "the brief says how to join")?;
-    has(&t, "[klatch convention v4]", "the convention is included")?;
+    has(&t, "[klatch convention v7]", "the convention is included")?;
     Ok(vec![])
 }
 
@@ -374,7 +374,7 @@ fn digest_budget(w: &World) -> Res {
     )?;
     has(
         &out,
-        "klatch read r --peek",
+        "klatch history r --since ",
         "the line does not say how to read them",
     )?;
     Ok(vec![("digest_hook_ms".into(), digest_hook_ms)])

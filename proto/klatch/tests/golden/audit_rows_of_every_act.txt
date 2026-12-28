@@ -170,7 +170,7 @@ no archives in <HOME>/archive
 
 ### $ klatch admin stats
 klatch stats (counts only; no message text, ask text, claim detail, label or payload)
-schema 56; room all; since the start; at <TODAY>
+schema 61; room all; since the start; at <TODAY>
 
 messages per room
   room  class    messages  sealed  senders  first       last
@@ -197,7 +197,10 @@ message kinds
   (none)  2
   canary  2
 
+status lines: 0
+
 asks: 1 created, 0 answered, 1 closed, 0 with a declared scope, 0 with refs
+asks reopened: 0, closed unresolved: 1
 time to first answer: median -, p90 -
 2 messages under a sealed label were not read for asks
 

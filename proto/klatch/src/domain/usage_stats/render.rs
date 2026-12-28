@@ -99,6 +99,7 @@ fn text_senders(s: &UsageStats, o: &mut String) {
     let by = ["attribution", "messages"];
     table(o, "attribution", by, &s.attribution);
     table(o, "message kinds", ["kind", "messages"], &s.kinds);
+    put(o, format_args!("\nstatus lines: {}\n", s.status_messages));
 }
 
 fn text_asks(a: &AskCounts, o: &mut String) {
@@ -107,6 +108,13 @@ fn text_asks(a: &AskCounts, o: &mut String) {
         format_args!(
             "\nasks: {} created, {} answered, {} closed, {} with a declared scope, {} with refs\n",
             a.created, a.answered, a.closed, a.with_scope, a.with_refs
+        ),
+    );
+    put(
+        o,
+        format_args!(
+            "asks reopened: {}, closed unresolved: {}\n",
+            a.reopened, a.unresolved
         ),
     );
     put(
@@ -185,6 +193,16 @@ fn text_claim_history(h: &ClaimHistory, o: &mut String) {
             h.holds
         ),
     );
+    if h.finishes > 0 {
+        put(
+            o,
+            format_args!(
+                "claim to finished: median {} over {} claims\n",
+                opt(h.finish_median),
+                h.finishes
+            ),
+        );
+    }
 }
 
 fn text_machine(s: &UsageStats, o: &mut String) {
@@ -323,6 +341,15 @@ impl UsageStats {
         text_rooms(self, &mut o);
         text_senders(self, &mut o);
         text_asks(&self.asks, &mut o);
+        if self.goals.counted > 0 {
+            put(
+                &mut o,
+                format_args!(
+                    "goals of 3 or more parts: {}, pipeline-shaped: {}\n",
+                    self.goals.counted, self.goals.pipeline
+                ),
+            );
+        }
         text_claims(self, &mut o);
         text_machine(self, &mut o);
         table(
@@ -359,6 +386,7 @@ fn pairs(c: &Counts) -> Value {
 fn json_asks(a: &AskCounts) -> Value {
     json!({
         "created": a.created, "answered": a.answered, "closed": a.closed,
+        "reopened": a.reopened, "unresolved": a.unresolved,
         "with_scope": a.with_scope, "with_refs": a.with_refs,
         "ref_kinds": pairs(&a.ref_kinds),
         "first_answer_median_secs": a.first_answer_median,
@@ -384,6 +412,8 @@ fn json_claims(s: &UsageStats) -> Value {
             "conflict_wait_median_secs": h.handled_wait_median,
             "hold_median_secs": h.hold_median,
             "holds": h.holds,
+            "finishes": h.finishes,
+            "finish_median_secs": h.finish_median,
         },
     })
 }
@@ -463,7 +493,15 @@ impl UsageStats {
             "senders": {"distinct": self.senders_distinct, "verified": self.verified_senders, "top": pairs(&self.senders_top)},
             "attribution": pairs(&self.attribution),
             "kinds": pairs(&self.kinds),
+            "status_messages": self.status_messages,
             "asks": json_asks(&self.asks),
+            // one room's chain of dependent asks and answers (#3061); null over all rooms and where nobody answered
+            "critical_path": self.handoff.as_ref().map(|c| json!({
+                "seconds": c.seconds,
+                "start": c.start,
+                "links": c.links.iter().map(|(member, s)| json!({"member": member, "seconds": s})).collect::<Vec<_>>(),
+            })),
+            "goals": {"counted": self.goals.counted, "pipeline": self.goals.pipeline},
             "claims": json_claims(self),
         });
         let map = top.as_object_mut().expect("a JSON object");

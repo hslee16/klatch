@@ -1,0 +1,1 @@
+- `klatch convention --compact` prints a short brief (about a quarter of the size) for a worker that only claims, answers, posts and waits: five commands and four rules, no ask classes, handoff words or offers, with its own marker. It is for a small model that pays the convention text on every start; it is never the default (#3050).

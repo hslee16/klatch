@@ -11,7 +11,8 @@ fn websocket_is_the_frame_layer_of_tungstenite_alone_with_no_handshake_no_runtim
     // limits, ping and pong and the close handshake, over any `Read + Write`. It does no I/O of its own and brings no HTTP
     // parser, no `sha1` (banned by deny.toml) and no runtime; the upgrade request is read by `loopback.rs`.
     let deps = dependency_names("normal");
-    assert!(deps.iter().any(|d| d == "tungstenite"));
+    let linked = deps.iter().any(|d| d == "tungstenite");
+    assert_eq!(linked, cfg!(feature = "remote-listeners"));
     for n in [
         "http",
         "httparse",

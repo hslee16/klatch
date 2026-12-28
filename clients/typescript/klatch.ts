@@ -79,6 +79,16 @@ function connectUnix(path: string): Promise<Socket> {
   });
 }
 
+/** Why the handshake failed: the kind of thing that arrived, never its words (#3334). */
+function notHello(frame: Frame | null, timedOut: boolean): string {
+  const prefix = "the first frame is hello: got ";
+  if (frame === null) return prefix + (timedOut ? "nothing in 10 s" : "the end of the stream");
+  const kind = String(frame.type);
+  if (kind === "_error") return prefix + "a line that is not a frame";
+  if (!/^[a-z_]{1,32}$/.test(kind)) return prefix + "a frame of another type";
+  return `${prefix}${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind} frame`;
+}
+
 /** One session with the gateway. Calls may overlap: each request gets the response that carries its id, and messages go
  * to `nextMessage` and `collect` whatever else is waiting (#2410). */
 export class Client {
@@ -224,10 +234,14 @@ export class Client {
   }
 
   private async hello() {
-    const timer = setTimeout(() => this.takeGreeting(null), 10_000);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      this.takeGreeting(null);
+    }, 10_000);
     const hello = await this.greeting;
     clearTimeout(timer);
-    if (hello === null || hello.type !== "hello") throw new ProtocolError("the first frame is hello");
+    if (hello === null || hello.type !== "hello") throw new ProtocolError(notHello(hello, timedOut));
     this.member = String(hello.member);
     this.attribution = String(hello.attribution);
     this.clearance = String(hello.clearance);
@@ -435,12 +449,13 @@ export class Client {
   async readBounded(
     room: string,
     peek = false,
-    opts: { maxMessages?: number; maxBytes?: number; unseen?: boolean } = {},
+    opts: { maxMessages?: number; maxBytes?: number; unseen?: boolean; mail?: boolean } = {},
   ): Promise<{ messages: Message[]; omitted: number | null; byImportance: boolean }> {
     const params: Record<string, unknown> = { room, peek };
     if (opts.maxMessages !== undefined) params["max_messages"] = opts.maxMessages;
     if (opts.maxBytes !== undefined) params["max_bytes"] = opts.maxBytes;
     if (opts.unseen !== undefined) params["unseen"] = opts.unseen;
+    if (opts.mail !== undefined) params["mail"] = opts.mail;
     const r = await this.request("read", params);
     return { messages: r.messages, omitted: r.omitted ?? null, byImportance: r.by_importance ?? false };
   }
@@ -484,6 +499,11 @@ export class Client {
   /** Who waits on a live claim in a room (#1725): `[{ member, path, holder, claim, waiting_secs }]`, one per refused claim still inside the 120 second wait window and per live claim that blocks it. Names, paths and seconds only, never a reason. */
   async claimWaiters(room: string): Promise<Record<string, any>[]> {
     return (await this.request("claim_waiters", { room })).waiters;
+  }
+
+  /** The counts of a room you have joined (#3058): `{ stats, text }`. Counts and member names only, never message text. */
+  async roomStats(room: string): Promise<Record<string, any>> {
+    return await this.request("room_stats", { room });
   }
 
   /** Whether `member` could answer open ask `ask` in `room` now (#671): `{ member, ask, could, blockers: [{ rule, reason }] }`. A read only; asking about a member other than yourself is an admin act. Rule words and names only, never the ask's text. */

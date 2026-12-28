@@ -26,7 +26,8 @@ pub enum Setting {
     Join(bool),
     SessionEnd(bool),
     Enforce(bool),
-    Wake(bool),
+    /// The retired wake hook: it can only be switched off.
+    WakeOff,
     WakeInbox(bool),
     /// The machine checkpoint (#1408).
     Checkpoint(bool),
@@ -74,12 +75,12 @@ const LEGEND: &str = "What each one changes (only klatch's own hook entries in t
   join: SessionStart joins the session to the default lobby (off: --no-join is added to that command)
   session-end: a SessionEnd hook marks a finished session done in klatch's store
   enforce: a PreToolUse hook blocks an edit of a path another member claimed
-  wake: asyncRewake hooks on SessionStart and Stop wake an idle session for unread messages
+  wake: retired (its watcher stopped after an hour); it can only be switched off, wake-inbox replaces it
   wake-inbox: a plain async SessionStart hook wakes an idle Claude Code session (2.1.224 or later) through its own inbox socket, with no time limit
   checkpoint: a Stop hook and a flag on PostToolUse and SessionEnd keep a machine checkpoint (tool classes and edited paths, never a command or content)
   passive-claims: a flag on PostToolUse, SessionEnd and Stop claims the repo-relative path of each file you edit for 5 minutes (renewed by each edit, released when the turn ends); it warns when another member holds the path and never blocks
   machine-status: a flag on PostToolUse, SessionEnd and Stop sets the member's status from activity (working, idle, parked, marked auto), posting no message and never replacing a status the member set
-  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
+  stop-warn: a flag on PostToolUse, SessionEnd and Stop prints one warning line to you when a turn ends with background tasks or crons still running (counts and kinds only, never a command or description), plus up to four lines naming by number the asks, mentions and goal parts you have left open, and never stops anything (it adds klatch's Stop hook, which records background counts and liveness as usual, and a SubagentStop hook of its own that prints the same warning when a subagent ends and records nothing)
   stop-mail: a flag on PostToolUse, SessionEnd and Stop hands a headless worker the unread mail addressed to it when it is about to stop, by blocking that stop once so it continues (for claude -p workers; off for interactive sessions)
   pre-edit-warn: a PreToolUse hook of its own for Edit, Write, MultiEdit and NotebookEdit prints one line when another member holds the path about to be edited (names and counts only, never a reason or message text), and never blocks (enforce is the blocking hook)
   pre-edit-claims: the same hook also takes the passive claim before the first edit of a path (needs passive-claims, which releases it when the turn ends)
@@ -188,7 +189,10 @@ impl Setting {
             "join" => switch().map(Self::Join),
             "session-end" => switch().map(Self::SessionEnd),
             "enforce" => switch().map(Self::Enforce),
-            "wake" => switch().map(Self::Wake),
+            "wake" if value == "on" => Err(
+                "the wake hook is retired and can only be switched off; use `klatch consent wake-inbox on`".into(),
+            ),
+            "wake" => switch().map(|_| Self::WakeOff),
             "wake-inbox" => switch().map(Self::WakeInbox),
             "checkpoint" => switch().map(Self::Checkpoint),
             "passive-claims" => switch().map(Self::PassiveClaims),
@@ -247,7 +251,7 @@ pub fn apply(settings: &mut Value, setting: &Setting) -> Result<(), String> {
         Setting::Join(on) => rewrite_session_start(&mut next, bin, state.board.as_deref(), *on)?,
         Setting::SessionEnd(on) => init::set_session_end(&mut next, bin, *on)?,
         Setting::Enforce(on) => init::set_enforce(&mut next, bin, switch_of(*on))?,
-        Setting::Wake(on) => init::set_wake(&mut next, bin, switch_of(*on))?,
+        Setting::WakeOff => init::tend_wake(&mut next, bin, true)?,
         Setting::WakeInbox(on) => init::set_wake_inbox(&mut next, bin, switch_of(*on))?,
         Setting::Checkpoint(on) => init::set_checkpoint(&mut next, bin, switch_of(*on))?,
         Setting::PassiveClaims(on) => {
@@ -406,6 +410,12 @@ mod tests {
         assert!(read_state(&foreign).is_none());
     }
 
+    /// An older klatch's wake hook, beside the hooks `installed` wrote.
+    fn klatch_old_wake(v: &mut serde_json::Value) {
+        let bin = read_state(v).unwrap().bin;
+        init::install_old_wake(v, &bin).unwrap();
+    }
+
     #[test]
     fn the_state_reads_back_what_was_set() {
         let mut v = installed();
@@ -417,12 +427,14 @@ mod tests {
         apply(&mut v, &Setting::Board(Some("lobby".into()))).unwrap();
         apply(&mut v, &Setting::Join(false)).unwrap();
         apply(&mut v, &Setting::Enforce(true)).unwrap();
-        apply(&mut v, &Setting::Wake(true)).unwrap();
+        klatch_old_wake(&mut v);
         let s = read_state(&v).unwrap();
         assert_eq!(
             (s.board.as_deref(), s.join, s.enforce, s.wake),
             (Some("lobby"), false, true, true)
         );
+        apply(&mut v, &Setting::WakeOff).unwrap();
+        assert!(!read_state(&v).unwrap().wake);
     }
 
     #[test]
@@ -455,7 +467,7 @@ mod tests {
     #[test]
     fn applying_without_klatch_installed_fails_and_changes_nothing() {
         let mut v = json!({"hooks": {}});
-        assert!(apply(&mut v, &Setting::Wake(true)).is_err());
+        assert!(apply(&mut v, &Setting::Enforce(true)).is_err());
         assert_eq!(v, json!({"hooks": {}}));
     }
 
@@ -587,5 +599,15 @@ mod path_echo_tests {
         install(&project, &v);
         let (_, r) = run_in(&project, ("enforce", "on"), true, "");
         clean(&err(r));
+    }
+
+    #[test]
+    fn the_retired_wake_hook_can_only_be_switched_off() {
+        let refused = Setting::parse("wake", "on").unwrap_err();
+        assert!(
+            refused.contains("retired") && refused.contains("wake-inbox"),
+            "{refused}"
+        );
+        assert_eq!(Setting::parse("wake", "off"), Ok(Setting::WakeOff));
     }
 }

@@ -51,7 +51,8 @@ Detail:
 
 ## Merging
 
-Branch and open a pull request; never push to `main`. Merge only after the check on the PR head is green. Never force-push.
+Branch and open a pull request; never push to `main`. Merge only after the checks on the PR head are green,
+with `proto/scripts/merge-if-green PR`. Never force-push.
 Never rebase: merge `main` into the branch instead. Sources: [CONTRIBUTING.md](CONTRIBUTING.md) ("Working on klatch"),
 [proto/scripts/PR-SWEEP.md](proto/scripts/PR-SWEEP.md) ("What it never does"),
 [proto/scripts/INTEGRATOR.md](proto/scripts/INTEGRATOR.md).

@@ -1,0 +1,1 @@
+- The subagent name guard read a here-string (`<<<word`) as a heredoc, so a klatch command without a name on a later line got through (#3384).

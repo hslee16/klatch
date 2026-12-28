@@ -290,7 +290,7 @@ fn plan(label: &'static str, path: PathBuf, bin: &str, choices: &Choices) -> any
     .map_err(refuse)?;
     set_session_end(&mut merged, bin, choices.session_end).map_err(refuse)?;
     set_enforce(&mut merged, bin, choices.enforce).map_err(refuse)?;
-    set_wake(&mut merged, bin, choices.wake).map_err(refuse)?;
+    tend_wake(&mut merged, bin, choices.wake == Switch::Off).map_err(refuse)?;
     set_wake_inbox(&mut merged, bin, choices.wake_inbox).map_err(refuse)?;
     set_checkpoint(&mut merged, bin, choices.checkpoint).map_err(refuse)?;
     set_passive_claims(&mut merged, bin, choices.passive_claims).map_err(refuse)?;
@@ -379,16 +379,19 @@ pub(crate) fn write_whole(path: &Path, text: &str) -> anyhow::Result<()> {
 }
 
 /// The first option set that only means something for Claude Code's settings, by its flag; `--scope` is not counted when
-/// `allow_scope` (a harness installer has a scope of its own).
-pub(crate) fn claude_only_flag(options: &Options, allow_scope: bool) -> Option<&'static str> {
+/// `piomp` (that installer has a scope of its own, and `--enforce` chooses the extension's claim enforcement, #3194).
+pub(crate) fn claude_only_flag(options: &Options, piomp: bool) -> Option<&'static str> {
     let set = [
-        (options.scope.is_some() && !allow_scope, "--scope"),
+        (options.scope.is_some() && !piomp, "--scope"),
         (options.no_session_end, "--no-session-end"),
-        (options.enforce != Switch::Keep, "--enforce"),
+        (options.enforce != Switch::Keep && !piomp, "--enforce"),
         (options.wake != Switch::Keep, "--wake"),
         (options.checkpoint != Switch::Keep, "--checkpoint"),
         (options.passive_claims != Switch::Keep, "--passive-claims"),
-        (options.machine_status != Switch::Keep, "--machine-status"),
+        (
+            options.machine_status != Switch::Keep && !piomp,
+            "--machine-status",
+        ),
         (options.stop_warn != Switch::Keep, "--stop-warn"),
         (options.stop_mail != Switch::Keep, "--stop-mail"),
         (options.wake_inbox != Switch::Keep, "--wake-inbox"),

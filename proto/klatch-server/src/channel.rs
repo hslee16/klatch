@@ -15,7 +15,7 @@ use klatch::domain::Principal;
 use klatch::gateway::{Gateway, pause_for_change};
 use klatch::store::SqliteStore;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -242,6 +242,8 @@ fn short(s: &str) -> String {
 #[derive(Default)]
 pub struct Selector {
     seen: HashSet<String>,
+    /// What was last pushed for each room, so that a mark which did not hold cannot push it again (#3180).
+    pushed: HashMap<String, (usize, i64, Vec<Shown>)>,
 }
 
 impl Selector {
@@ -277,6 +279,11 @@ impl Selector {
             let sender = src.sender_of(&room, newest).ok().flatten();
             let messages = src.unread_messages(&room).unwrap_or_default();
             src.wake_mark(&room)?;
+            let now = (unread, newest, messages.clone());
+            if self.pushed.get(&room) == Some(&now) {
+                continue;
+            }
+            self.pushed.insert(room.clone(), now);
             events.push(Event {
                 room,
                 unread,
@@ -347,25 +354,26 @@ impl Write for LineWriter {
 }
 
 /// The MCP server's input, watched for the client's `notifications/initialized`: nothing is pushed before the client has
-/// finished the handshake. Every line is passed on unchanged.
-pub struct Tap<'a, R> {
+/// finished the handshake. Every line is passed on unchanged. It owns its input and shares the flag, so it can go to the
+/// reader thread of [`McpServer::serve_cancellable`](klatch::session::mcp::McpServer::serve_cancellable).
+pub struct Tap<R> {
     inner: R,
-    ready: &'a AtomicBool,
+    ready: Arc<AtomicBool>,
 }
 
-impl<'a, R> Tap<'a, R> {
-    pub fn new(inner: R, ready: &'a AtomicBool) -> Self {
+impl<R> Tap<R> {
+    pub fn new(inner: R, ready: Arc<AtomicBool>) -> Self {
         Tap { inner, ready }
     }
 }
 
-impl<R: Read> Read for Tap<'_, R> {
+impl<R: Read> Read for Tap<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.inner.read(buf)
     }
 }
 
-impl<R: BufRead> BufRead for Tap<'_, R> {
+impl<R: BufRead> BufRead for Tap<R> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         self.inner.fill_buf()
     }

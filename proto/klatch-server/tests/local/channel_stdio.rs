@@ -4,7 +4,7 @@
 //!
 //! What this verifies: the initialize result declares the channel capability, a post by another member produces exactly
 //! one notification with the meta keys and, for one short message, the text shown whole (#2784), a muted room (not mentioned) and a message older than the
-//! server produce none, and the eleven tools still list and work. What it cannot verify: that Claude Code loads and shows
+//! server produce none, and the twelve tools still list and work. What it cannot verify: that Claude Code loads and shows
 //! the channel (a research preview, interactive sessions only, started with
 //! `--dangerously-load-development-channels server:klatch`).
 
@@ -201,7 +201,7 @@ const QUIET: Duration = Duration::from_millis(2500);
 const SETTLE: Duration = Duration::from_millis(700);
 
 #[test]
-fn initialize_declares_the_channel_capability_and_the_eleven_tools_list_and_work() {
+fn initialize_declares_the_channel_capability_and_the_twelve_tools_list_and_work() {
     let home = Home::new();
     let mut s = Server::start(&home.0, "alice");
     let init = s.request(
@@ -236,6 +236,7 @@ fn initialize_declares_the_channel_capability_and_the_eleven_tools_list_and_work
             "klatch_questions",
             "klatch_read",
             "klatch_release",
+            "klatch_stats",
             "klatch_wait",
             "klatch_who"
         ]
@@ -418,7 +419,7 @@ fn a_dropped_server_does_not_outlive_its_test_even_with_its_input_open() {
     assert!(!alive(pid), "the server child {pid} was left running");
 }
 
-/// Bob sends `to` a direct message through the library (the eleven tools have no dm), as `from`.
+/// Bob sends `to` a direct message through the library (the twelve tools have no dm), as `from`.
 fn dm_from(home: &Path, from: &str, to: &str, body: &str) -> String {
     use klatch::member::{Call, Who, open_member};
     let _lock: MutexGuard<()> = ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -521,4 +522,36 @@ fn a_long_message_and_several_messages_are_shown_in_the_notice() {
     );
     alice.stop();
     bob.stop();
+}
+
+/// #3314: a cancelled wait ends, gets no response, and takes no message.
+#[test]
+fn a_cancelled_wait_ends_without_a_response_and_takes_nothing() {
+    let home = Home::new();
+    let mut a = Server::start(&home.0, "alice");
+    let mut b = Server::start(&home.0, "bob");
+    join_lobby(&mut a);
+    join_lobby(&mut b);
+    a.send(
+        &json!({"jsonrpc": "2.0", "id": "w1", "method": "tools/call",
+        "params": {"name": "klatch_wait", "arguments": {"rooms": ["lobby"], "timeout": 55}}}),
+    );
+    a.send(
+        &json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+        "params": {"requestId": "w1"}}),
+    );
+    // `request` gives up after 20 s, well before the wait would time out on its own
+    let pong = a.request("ping", json!({}));
+    assert!(pong["result"].is_object(), "{pong}");
+    post(&mut b, "over to you");
+    let read = a.call("klatch_read", json!({"room": "lobby"}));
+    let bodies = read["structuredContent"]["messages"].to_string();
+    assert!(bodies.contains("over to you"), "{read}");
+    assert!(
+        a.notifications.iter().all(|v| v["id"] != json!("w1")),
+        "{:?}",
+        a.notifications
+    );
+    a.stop();
+    b.stop();
 }

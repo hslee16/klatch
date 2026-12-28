@@ -14,7 +14,7 @@
 //! counter does not move for the owner's own commits), so an in-process wait wakes on a post at once.
 //! The `klatch` binary keeps building its own `Direct` over its own gateway and does not use this module.
 
-use crate::domain::{Error, Principal, Result};
+use crate::domain::{Error, MemberInfo, Principal, Result};
 use crate::gateway::{Batch, Direct, Gateway, HistoryRange, Subscription, Transport};
 use crate::protocol::ServerFrame;
 use crate::session::{Backend, Call};
@@ -24,8 +24,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-
-mod cancel;
 
 /// Makes the harness a connection's `join` is judged by. Called on the owner thread, so the harness need not be `Send`.
 type HarnessMaker = Arc<dyn Fn() -> Box<dyn crate::harness::Harness> + Send + Sync>;
@@ -223,7 +221,6 @@ impl SharedGateway {
             gateway: self.clone(),
             harness: None,
             claude_code: None,
-            inflight: Arc::default(),
         }
     }
 
@@ -284,27 +281,13 @@ impl SharedGateway {
     }
 }
 
-/// The session loop's view of a shared gateway (`SharedGateway::session_backend`). `Clone`, `Send` and `Sync`. A clone
-/// is a new connection's handle and starts with no looks in flight (see `cancel`).
+/// The session loop's view of a shared gateway (`SharedGateway::session_backend`). `Clone`, `Send` and `Sync`.
+#[derive(Clone)]
 pub struct SharedBackend {
     gateway: SharedGateway,
     harness: Option<HarnessMaker>,
     /// The version probe of a Claude Code connection (`with_claude_code`).
     claude_code: Option<VersionProbe>,
-    inflight: Arc<cancel::InFlight>,
-}
-
-impl Clone for SharedBackend {
-    fn clone(&self) -> Self {
-        Self {
-            gateway: self.gateway.clone(),
-            harness: self.harness.clone(),
-            claude_code: self.claude_code,
-            // Call ids belong to one connection: two connections may both have a request "1", so a clone never shares
-            // the registry a cancel looks in.
-            inflight: Arc::default(),
-        }
-    }
 }
 
 impl SharedBackend {
@@ -399,6 +382,14 @@ impl Backend for SharedBackend {
                 b.first_post_unread(&who, &room)
             })?
     }
+    fn members_seen(&self, who: &Principal, room: &str) -> Result<Option<Vec<MemberInfo>>> {
+        let (who, room) = (who.clone(), room.to_owned());
+        let keyed = who.clone();
+        self.gateway
+            .call_backend_as((Some(&keyed), &None), move |b, _| {
+                b.members_seen(&who, &room)
+            })?
+    }
     /// The subscription lives with the caller and goes to the owner for the length of one poll.
     fn poll(&self, sub: &mut Subscription, who: &Principal, max: usize) -> Result<Batch> {
         let who = who.clone();
@@ -430,21 +421,17 @@ impl Backend for SharedBackend {
         self.gateway.posts.fetch_add(1, Ordering::SeqCst);
         frames.unwrap_or_else(|e| Self::failed(id, &e))
     }
-    fn handle_cancellable(
+    fn scope_stats(
         &self,
-        who: &Principal,
-        call: Call,
-        _harness: Option<&dyn crate::harness::Harness>,
-    ) -> crate::session::Outcome {
-        // Only a pure look can be cancelled; a request with an effect is a plain `handle` and is never `Cancelled`.
-        // The connection's own harness (set by the daemon's edge) judges a `join`, as in `handle`.
-        if !crate::session::cancellable::is_look(&call) {
-            return crate::session::Outcome::Done(self.handle(who, call));
-        }
-        self.look_cancellable(who, call)
-    }
-    fn canceller(&self) -> Arc<dyn crate::session::CancelHook> {
-        self.inflight.clone()
+        member: &str,
+        token: &str,
+        room: Option<&str>,
+        floor: i64,
+    ) -> Result<serde_json::Value> {
+        let (member, token) = (member.to_owned(), token.to_owned());
+        let room = room.map(str::to_owned);
+        self.gateway
+            .call_backend(move |b| b.scope_stats(&member, &token, room.as_deref(), floor))?
     }
     fn verify_credential(&self, member: &str, token: &str) -> Result<Principal> {
         let (member, token) = (member.to_owned(), token.to_owned());

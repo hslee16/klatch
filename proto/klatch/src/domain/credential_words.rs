@@ -4,8 +4,8 @@
 //! skipped; the answers are the ones a full read of the value would give.
 
 use super::credentials::{
-    Facts, closer, examined, expansion_default_password, name_char, name_len, placeholder_known,
-    placeholder_mask,
+    Facts, closer, examined, expansion_default_password, labelled_beside_reference, name_char,
+    name_len, placeholder_known, placeholder_mask,
 };
 
 /// Punctuation that is not part of a value at either end of it.
@@ -131,7 +131,8 @@ impl<'a> Word<'a> {
     pub(super) fn secret_looking(&self, from: usize) -> bool {
         let (a, value) = self.value(from);
         let holds = |last: Option<usize>| last.is_some_and(|i| i >= a);
-        // A `${NAME:-word}` with a literal word is judged like the one in a URL or a command (#2662). Only the front
+        // A `${NAME:-word}` with a literal word is judged like the one in a URL or a command (#2662), and so is text
+        // attached to a braced reference (#3298). Only the front
         // of the value is read, so many labels in one long word cost no more than a fixed run each.
         if value.starts_with("${") {
             let cut = (0..=EXPANSION_READ.min(value.len()))
@@ -140,7 +141,7 @@ impl<'a> Word<'a> {
                 .unwrap_or(0);
             let front = &value[..cut];
             examined(front.len());
-            if expansion_default_password(front) {
+            if expansion_default_password(front) || labelled_beside_reference(front) {
                 return true;
             }
         }

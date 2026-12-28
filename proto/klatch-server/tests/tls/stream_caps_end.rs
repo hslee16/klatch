@@ -18,6 +18,7 @@ fn stream_request(member: &str, token: &str) -> String {
     )
 }
 
+#[cfg(feature = "remote-listeners")]
 /// What the server answers to `head`, until the end of the connection or for at most `within`: a refusal ends the
 /// connection, but a stream wrongly let in never does. Returns the bytes and whether the connection ended.
 fn answer(net: &Net, head: &str, within: Duration) -> (String, bool) {
@@ -210,6 +211,7 @@ fn a_server_without_short_limits_ignores_the_panic_knob() {
     );
 }
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn over_tls_a_member_at_her_cap_gets_the_refusal_a_full_server_gives_and_a_slot_given_back_is_usable()
  {
@@ -247,6 +249,7 @@ fn over_tls_a_member_at_her_cap_gets_the_refusal_a_full_server_gives_and_a_slot_
     drop(a2);
 }
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn over_tls_a_stream_is_cut_at_the_maximum_age_and_its_slot_comes_back() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());

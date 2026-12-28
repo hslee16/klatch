@@ -1,0 +1,1 @@
+- The inbox wake watcher (`klatch wake --inbox`) no longer ends on a passing store or daemon error, which left the session without a wake until it restarted. It says what failed, backs off (up to 60 s) and keeps watching (#3287, #3190).

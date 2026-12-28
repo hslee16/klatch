@@ -122,7 +122,7 @@ fn initialize_carries_the_room_convention_as_instructions() {
 }
 
 #[test]
-fn tools_list_names_the_eleven_tools_with_object_schemas() {
+fn tools_list_names_the_twelve_tools_with_object_schemas() {
     let h = Home::new();
     let mut m = started(&h, "alice");
     let r = m.rpc("tools/list", json!({}));
@@ -141,6 +141,7 @@ fn tools_list_names_the_eleven_tools_with_object_schemas() {
             "klatch_questions",
             "klatch_read",
             "klatch_release",
+            "klatch_stats",
             "klatch_wait",
             "klatch_who"
         ]
@@ -255,6 +256,75 @@ fn a_refused_post_is_a_tool_error_that_names_the_rule_and_never_repeats_the_text
         !r.to_string().contains(secret),
         "the refusal repeated the secret"
     );
+}
+
+#[test]
+fn a_post_over_mcp_says_what_was_seen_of_each_name_and_who_is_not_in_the_room() {
+    let h = Home::new();
+    let mut a = started(&h, "alice");
+    h.ok("bob", &["join", "lobby"]);
+    let r = a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "@bob and @nobody please reply"}),
+    );
+    let notes = r["result"]["structuredContent"]["addressed"].to_string();
+    assert!(notes.contains("@bob was seen "), "{r}");
+    assert!(notes.contains("no member named @nobody"), "{r}");
+    let r = a.call("klatch_post", json!({"room": "lobby", "body": "no names"}));
+    assert!(
+        r["result"]["structuredContent"]["addressed"].is_null(),
+        "{r}"
+    );
+}
+
+#[test]
+fn a_post_over_mcp_says_a_done_member_is_not_listening() {
+    let h = Home::new();
+    let mut a = started(&h, "alice");
+    h.ok("bob", &["join", "lobby"]);
+    h.ok("bob", &["status", "lobby", "done", "leaving"]);
+    let r = a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "@bob please reply"}),
+    );
+    let notes = r["result"]["structuredContent"]["addressed"].to_string();
+    assert!(notes.contains("bob said done"), "{r}");
+    assert!(!notes.contains("was seen"), "{r}");
+}
+
+#[test]
+fn wait_is_not_woken_by_a_status_line_and_read_still_shows_it() {
+    let h = Home::new();
+    let (mut a, mut b) = (started(&h, "alice"), started(&h, "bob"));
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "working: the docs"}),
+    );
+    let r = b.call("klatch_wait", json!({"rooms": ["lobby"], "timeout": 1}));
+    assert_eq!(r["result"]["structuredContent"]["timeout"], true, "{r}");
+    let r = b.call("klatch_read", json!({"room": "lobby", "peek": true}));
+    assert_eq!(bodies(&r), ["working: the docs"], "{r}");
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "status: @bob done"}),
+    );
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "over to you"}),
+    );
+    let r = b.call("klatch_wait", json!({"rooms": ["lobby"], "timeout": 5}));
+    assert_eq!(bodies(&r), ["status: @bob done", "over to you"], "{r}");
+    // what was passed over on the way to the mail is read with it, as `klatch wait` does
+    let r = b.call("klatch_read", json!({"room": "lobby"}));
+    assert_eq!(bodies(&r), Vec::<String>::new(), "{r}");
+}
+
+fn bodies(r: &serde_json::Value) -> Vec<String> {
+    let rows = r["result"]["structuredContent"]["messages"].as_array();
+    rows.into_iter()
+        .flatten()
+        .map(|m| m["body"].as_str().unwrap_or("").to_string())
+        .collect()
 }
 
 #[test]
@@ -907,4 +977,80 @@ fn a_third_member_moves_no_cursor_in_a_dm_over_mcp() {
     assert!(r.get("error").is_some() || is_error(&r), "{r}");
     let who = h.ok("alice", &["who", "dm.alice.bob", "--all"]);
     assert!(!who.contains("carol"), "{who}");
+}
+
+fn cancel(m: &mut Mcp, id: Value) {
+    m.send(
+        &json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                   "params": {"requestId": id}}),
+    );
+}
+
+fn wait_request(id: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+           "params": {"name": "klatch_wait", "arguments": {"rooms": ["lobby"], "timeout": 55}}})
+}
+
+/// #3307: a cancelled wait ends, gets no response, and takes no message.
+#[test]
+fn a_cancelled_wait_ends_without_a_response_and_takes_nothing() {
+    let h = Home::new();
+    let (mut a, mut b) = (Mcp::start(&h, "alice"), Mcp::start(&h, "bob"));
+    a.init();
+    b.init();
+    a.send(&wait_request(json!("w1")));
+    cancel(&mut a, json!("w1"));
+    a.send(&json!({"jsonrpc": "2.0", "id": "after", "method": "ping"}));
+    let v = a
+        .line(20)
+        .expect("the request behind a cancelled wait is answered");
+    assert_eq!(v["id"], json!("after"), "{v}");
+    b.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "over to you"}),
+    );
+    let r = a.call("klatch_read", json!({"room": "lobby"}));
+    let bodies = r["result"]["structuredContent"]["messages"].to_string();
+    assert!(bodies.contains("over to you"), "{r}");
+}
+
+/// #3307: a request cancelled while it is still queued is not run; a cancel that names nothing pending changes nothing.
+#[test]
+fn a_queued_request_cancelled_is_not_run_and_an_unknown_id_is_ignored() {
+    let h = Home::new();
+    let mut a = Mcp::start(&h, "alice");
+    a.init();
+    cancel(&mut a, json!("p1"));
+    a.send(&json!({"jsonrpc": "2.0", "id": "p1", "method": "ping"}));
+    assert_eq!(a.line(20).expect("a response")["id"], json!("p1"));
+    a.send(&wait_request(json!(900)));
+    a.send(&json!({"jsonrpc": "2.0", "id": 901, "method": "tools/call",
+        "params": {"name": "klatch_post", "arguments": {"room": "lobby", "body": "never sent"}}}));
+    cancel(&mut a, json!(901));
+    cancel(&mut a, json!(900));
+    let r = a.call("klatch_history", json!({"room": "lobby"}));
+    assert!(!r.to_string().contains("never sent"), "{r}");
+}
+
+#[test]
+fn a_member_reads_its_rooms_counts_over_mcp_and_no_other_rooms() {
+    let h = Home::new();
+    let (mut a, mut b) = (started(&h, "alice"), started(&h, "bob"));
+    a.call(
+        "klatch_post",
+        json!({"room": "lobby", "body": "SECRETWORDS"}),
+    );
+    b.call("klatch_post", json!({"room": "lobby", "body": "hi"}));
+    a.call("klatch_post", json!({"room": "den", "body": "private"}));
+    let r = b.call("klatch_stats", json!({"room": "lobby"}));
+    assert!(!is_error(&r), "{r}");
+    let got = &r["result"]["structuredContent"];
+    assert_eq!(got["stats"]["messages"], 2, "{r}");
+    assert!(got["notice"].as_str().unwrap_or("").contains("data"), "{r}");
+    assert!(!r.to_string().contains("SECRETWORDS"), "{r}");
+    let r = b.call("klatch_stats", json!({"room": "den"}));
+    assert!(is_error(&r), "{r}");
+    let said = r.to_string();
+    assert!(said.contains("not-a-member"), "{said}");
+    assert!(!said.contains("alice"), "{said}");
 }

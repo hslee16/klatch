@@ -78,6 +78,37 @@ pub(super) fn run_work(ctx: &Ctx, cmd: WorkCmd) -> Result<()> {
             probe,
         } => for_rooms(t, room, |room| claims(ctx, room, (json, mine, probe)))?,
         WorkCmd::Refusals { limit } => my_refusals(ctx, limit)?,
+        WorkCmd::Stats {
+            room,
+            check: true,
+            rules,
+            ..
+        } => super::stats_check::run(ctx, room, rules),
+        WorkCmd::Stats { room, me, json, .. } => super::self_stats::run(ctx, room, me, json)?,
+        WorkCmd::WaitPart {
+            room,
+            part,
+            timeout,
+        } => super::wait_part::run(ctx, &room, part, timeout)?,
+        WorkCmd::GoalPath { room, goal } => {
+            let times = t.board(&room)?.goal_times;
+            let Some(g) = times.iter().find(|g| g.seq == goal) else {
+                bail!("no goal with that number in this room; `klatch board` lists the goals");
+            };
+            match klatch::domain::critical_path(g) {
+                Some(report) => print!("{}", klatch::domain::render_path(&report)),
+                None => println!("no part of goal #{goal} is done yet"),
+            }
+        }
+        WorkCmd::GoalCheck { room, goal } => {
+            let goals = t.board(&room)?.goals;
+            let Some(g) = goals.iter().find(|g| g.seq == goal) else {
+                bail!("no open goal with that number in this room; `klatch board` lists the goals");
+            };
+            for warning in klatch::domain::lint_goal(g, &t.claims(&room)?) {
+                println!("{warning}");
+            }
+        }
     }
     Ok(())
 }
@@ -167,6 +198,7 @@ pub(super) fn claim(ctx: &Ctx, a: &ClaimArgs) -> Result<()> {
     if let Some(n) = earlier.filter(|n| n.owner != ctx.me) {
         println!("{}", last_release_line(&n, ctx.now));
     }
+    super::never_read::mail_note(ctx.t, room);
     Ok(())
 }
 
@@ -271,6 +303,7 @@ fn release_all(ctx: &Ctx, room: &str, note: Option<&str>) -> Result<()> {
         }
     }
     println!("released {} claim(s) in {room}", mine.len());
+    super::never_read::mail_note(ctx.t, room);
     Ok(())
 }
 
@@ -383,6 +416,7 @@ mod echo_tests {
             reason: "r\u{200b}x\u{2800}".into(),
             expires: 100,
             scope: "git:\u{202e}x".into(),
+            since: 0,
         };
         let line = c.row(40);
         assert!(line.contains("src/\\u{202e}txt.exe"), "{line}");
@@ -406,6 +440,7 @@ mod echo_tests {
             reason: format!("r{text}"),
             expires: 100,
             scope: String::new(),
+            since: 0,
         };
         let n = klatch::domain::ReleaseNote {
             owner: "bob".into(),
@@ -442,6 +477,7 @@ mod echo_tests {
             reason: p.into(),
             expires: 100,
             scope: String::new(),
+            since: 0,
         };
         let row = |p: &str| claim(p).row(40);
         let path = |p: &str| row(p).split('\t').next().unwrap().to_string();

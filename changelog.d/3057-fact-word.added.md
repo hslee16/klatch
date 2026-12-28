@@ -1,0 +1,1 @@
+- `klatch fact ROOM --how HOW WHAT...` posts `fact: WHAT | how: HOW`: what a member observed and how it checked it, kept apart from a recommendation. Both parts are required and one line each; klatch writes the line and never judges it. The convention text and a room's facts-first view are not part of this change (#3057).

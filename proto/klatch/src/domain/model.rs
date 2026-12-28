@@ -20,6 +20,9 @@ pub struct Message {
     /// `read`, `wait` and the hook digest, from the room's policy keys, so it is never read from a stored message
     /// and never from a sender's text.
     pub advisory: bool,
+    /// Whether this is a `directive:` of someone who may give one (#3063), set by the gateway on what it returns, from
+    /// the sender's role and never from the text alone. The store leaves it `false`.
+    pub directive: bool,
     /// The scope the asker declared on an ask (#1171), shown beside the ask. The store leaves it `None`; the gateway
     /// sets it on an ask message it returns, from the ask's scope record, never from the message text. Display only.
     pub scope: Option<String>,
@@ -46,6 +49,15 @@ impl Message {
         label
     }
 
+    /// What a delivered directive ends with: how to answer it (#3063). Empty for every other message.
+    pub fn reply_mark(&self) -> String {
+        if !self.directive {
+            return String::new();
+        }
+        let n = self.seq;
+        format!(" [reply `ack #{n}` or `declined #{n}: <why>`]")
+    }
+
     /// ` [scope S]` after an ask that declares a scope (#1171), empty for every other message. A scope is 1 to 80
     /// characters of letters, digits and `. _ : - /`, so it prints as it is and cannot carry a line break.
     pub fn scope_mark(&self) -> String {
@@ -61,7 +73,8 @@ impl Message {
         use super::hook::Escaped;
         let text = |s: &str| format!("{}", Escaped(s));
         let marks = format!(
-            "{}{}{}",
+            "{}{}{}{}",
+            self.reply_mark(),
             self.scope_mark(),
             self.refs_mark(),
             self.handoff_mark()
@@ -96,6 +109,10 @@ impl Message {
         let Some(kind) = &self.kind else {
             return String::new();
         };
+        // the words are already the message's text (#3253)
+        if kind == crate::domain::USER_DECISION_KIND {
+            return " [from a user prompt]".to_string();
+        }
         match &self.payload {
             Some(p) => {
                 let flat_p = body_flat(p);
@@ -218,9 +235,16 @@ pub struct Claim {
     /// The scope the claim lives in: empty for a member with none, `*` for a shared or room-wide claim, otherwise
     /// the claimer's scope (DESIGN section 27).
     pub scope: String,
+    /// Unix seconds at which the holder first took the claim (a renewal keeps it); 0 when the store does not know.
+    pub since: i64,
 }
 
 impl Claim {
+    /// Seconds the holder has held the claim, or `None` when the start is unknown.
+    pub fn held(&self, now: i64) -> Option<i64> {
+        (self.since > 0).then(|| crate::domain::secs_between(now, self.since))
+    }
+
     /// One `klatch claims` row, every typed field escaped.
     pub fn row(&self, now: i64) -> String {
         let scope = if self.scope.is_empty() {
@@ -228,8 +252,12 @@ impl Claim {
         } else {
             format!("\tscope: {}", crate::domain::safe_line(&self.scope))
         };
+        let held = self
+            .held(now)
+            .map(|n| format!("\theld: {n}s"))
+            .unwrap_or_default();
         format!(
-            "{}\t{}\t{}s left\t{}{scope}",
+            "{}\t{}\t{}s left\t{}{scope}{held}",
             crate::domain::safe_line(&self.path),
             crate::domain::safe_line(&self.owner),
             crate::domain::secs_between(self.expires, now),
@@ -245,13 +273,14 @@ impl Claim {
         use super::hook::Escaped;
         let text = |s: &str| format!("{}", Escaped(&crate::domain::safe_line(s)));
         format!(
-            "{{\"path\":\"{}\",\"owner\":\"{}\",\"reason\":\"{}\",\"expires\":{},\"seconds_left\":{},\"scope\":\"{}\"}}",
+            "{{\"path\":\"{}\",\"owner\":\"{}\",\"reason\":\"{}\",\"expires\":{},\"seconds_left\":{},\"scope\":\"{}\",\"held_seconds\":{}}}",
             text(&self.path),
             text(&self.owner),
             text(&self.reason),
             self.expires,
             crate::domain::secs_between(self.expires, now),
-            text(&self.scope)
+            text(&self.scope),
+            self.held(now).map_or("null".to_string(), |n| n.to_string())
         )
     }
 }
@@ -389,21 +418,6 @@ impl Principal {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn principals_carry_their_attribution() {
-        assert_eq!(Principal::verified("a").attribution, Attribution::Verified);
-        assert_eq!(
-            Principal::unattributed("a").attribution,
-            Attribution::Unattributed
-        );
-        assert_eq!(Principal::verified("a").member, "a");
-    }
-}
-
 /// The latest run of one hook event for a member: when, how many times so far, and how much it printed.
 /// Never the content, only its size.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -417,4 +431,22 @@ pub struct HookRun {
     pub max_bytes: i64,
     /// Bytes this event has injected since the member's latest `SessionStart`: the part of the session budget it spent.
     pub since_start: i64,
+    /// Seconds that ended with a run of this event, inside a turn and between turns (#3071). Durations only.
+    pub in_turn_secs: i64,
+    pub between_secs: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn principals_carry_their_attribution() {
+        assert_eq!(Principal::verified("a").attribution, Attribution::Verified);
+        assert_eq!(
+            Principal::unattributed("a").attribution,
+            Attribution::Unattributed
+        );
+        assert_eq!(Principal::verified("a").member, "a");
+    }
 }

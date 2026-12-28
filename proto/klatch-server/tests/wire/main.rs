@@ -16,5 +16,6 @@ mod forwarded_report;
 mod http_wire;
 mod keyless_worker_cli;
 mod mcp_http;
+mod stats_scope;
 mod webhook_intake;
 mod wire_http_golden;

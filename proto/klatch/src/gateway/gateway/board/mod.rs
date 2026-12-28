@@ -10,13 +10,16 @@ use super::*;
 
 mod asks;
 mod could_answer;
+mod decisions;
 mod digest;
+mod directives;
 mod feed;
 mod members;
 mod offers;
 mod prs;
 mod queue;
 mod receipt;
+mod room_stats;
 mod tasks;
 
 /// What a narrowed view held back: the count and the newest seq, `None` when nothing (#673).
@@ -32,18 +35,24 @@ impl<S: Store> Gateway<S> {
         let roster = self.board_roster(room, now, &messages)?;
         let tasks = self.board_tasks(room, now, &roster.members)?;
         let (queue, merge_holder, halt) = self.merge_queue_of(room, now)?;
+        let asks = self.store.open_asks(room, now)?;
         Ok(crate::domain::Board {
+            directives: self.board_directives(room, now, &roster.members)?,
             room: room.into(),
+            waiting_on_user: self.waiting_on_user(room)?,
             tasks,
+            goals: crate::domain::open_goals(&messages, &self.store.claims(room, now)?),
+            goal_times: crate::domain::goal_times(&messages),
             prs: self.open_prs_of(room, now)?,
             queue,
             merge_holder,
             halt,
-            asks: self.store.open_asks(room, now)?,
+            asks,
             questions: self.store.open_questions(room, now, false)?,
             offers: self.board_offers(&messages, now, &roster),
             ended: roster.done.clone(),
             all: false,
+            facts_first: self.room_facts_first(room)?,
             members: roster.members,
             stale_members: roster.stale,
         })

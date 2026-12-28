@@ -1,6 +1,6 @@
 use crate::domain::{
-    Claim, Error, MemberInfo, Message, PARKED_DEFAULT_SECS, Parked, Posted, Principal, Result,
-    RoomDigest, parse_parked, shown, valid_name,
+    Claim, Error, MemberInfo, Message, Parked, Posted, Principal, Result, RoomDigest, parse_parked,
+    shown, valid_name,
 };
 use crate::gateway::{Clock, Guard, Operation};
 use crate::store::{ClaimRequest, HookEvent, NewMessage, Release, Seat, Seq, Store};
@@ -38,7 +38,9 @@ pub use delivery::DeliveryView;
 pub use delivery_retry::WakePort;
 mod dm;
 mod dm_exchange;
+mod facts_first;
 mod lease;
+mod pr_cap;
 pub use lease::{
     DEFAULT_CAP_SECS, DEFAULT_EXTEND_SECS, DEFAULT_GRACE_SECS, LeaseAction, LeasePolicy,
     LeaseSource, Observed, lease_action,
@@ -69,13 +71,17 @@ mod room_require;
 mod room_settings;
 mod rooms;
 mod runs;
+mod user_decision;
 pub use rooms::invite_text;
 pub use runs::{Archive, RunInfo, run_prefix, valid_run_id};
+pub use user_decision::Decided;
 mod scrub;
 mod session_refusal;
 mod ssh_key;
 mod tripwire;
 pub(crate) use tripwire::CANARY_KIND;
+mod stats_scope;
+pub use stats_scope::{STATS_FLOOR_DEFAULT_SECS, StatsCredentialInfo};
 mod workers;
 pub use workers::{
     CredentialInfo, CredentialSpec, DEFAULT_CREDENTIAL_MAX_LIFE_SECS, MAX_CREDENTIAL_TTL_SECS,
@@ -121,6 +127,8 @@ pub struct Gateway<S: Store> {
     harness_records: Option<Box<dyn harness_shown::HarnessRecords>>,
     /// The minute's count of credential refusals (#2858, R9): how many kept a row and how many were left out.
     credential_refusals: std::cell::Cell<workers::RefusalWindow>,
+    /// The last answer each stats credential was given (#3067), kept for the floor.
+    stats_cache: stats_scope::StatsCache,
     /// The room-level policy rows of the pass running now, empty between commands (#2973). See `room_policy.rs`.
     held_room_policy: room_policy::HeldRows,
 }
@@ -141,6 +149,7 @@ impl<S: Store> Gateway<S> {
             leases: None,
             harness_records: None,
             credential_refusals: Default::default(),
+            stats_cache: Default::default(),
             held_room_policy: Default::default(),
         }
     }
@@ -210,6 +219,11 @@ impl<S: Store> Gateway<S> {
         post: PostArgs,
         handoff: &Handoff,
     ) -> Result<Posted> {
+        if handoff.kind == crate::domain::USER_DECISION_KIND {
+            return Err(Error::Invalid(
+                "that kind is written only by klatch's prompt hook".into(),
+            ));
+        }
         self.post_and_route(who, post, Some(handoff))
     }
 
@@ -335,6 +349,12 @@ impl<S: Store> Gateway<S> {
         self.notifier.posted(room, posted.seq, &who.member);
         self.ask_exits_after_post(room, (body, handoff.map(|h| h.kind)));
         self.park_by_post(who, body);
+        if crate::domain::is_finished_line(body) {
+            // the post is stored: a count that cannot be recorded never fails it
+            let _ = self
+                .store
+                .record_claim_finished(room, &who.member, self.now());
+        }
         self.store
             .clear_done(Seat::new(room, &who.member), self.now())?;
         Ok(posted)

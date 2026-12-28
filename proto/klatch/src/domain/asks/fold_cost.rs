@@ -16,6 +16,7 @@ fn msg(seq: i64, sender: &str, body: String) -> Message {
         kind: None,
         payload: None,
         advisory: false,
+        directive: false,
         scope: None,
         refs: Vec::new(),
     }

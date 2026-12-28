@@ -112,6 +112,10 @@ impl SqliteStore {
                     )
                     .map_err(be)?;
             }
+            // a word that is now sealed may not end an ask any more (#2973)
+            if count > 0 {
+                super::settled::rebuild(&self.conn)?;
+            }
             Ok(count)
         })
     }

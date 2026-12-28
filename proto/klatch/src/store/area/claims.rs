@@ -1,6 +1,6 @@
 //! The `ClaimStore` area of the store seam; `Store` in the parent module combines every area.
 
-use crate::domain::{Claim, ClaimChanges, Error, PassiveTaken, ReleaseNote, Result};
+use crate::domain::{AskClaimants, Claim, ClaimChanges, Error, PassiveTaken, ReleaseNote, Result};
 use crate::store::{ClaimRequest, Release};
 
 pub trait ClaimStore {
@@ -42,8 +42,20 @@ pub trait ClaimStore {
     /// kept. The default notes nothing.
     fn note_passive_failure(&self, _now: i64) {}
 
+    /// Who claimed which ask of the room, kept after the claim is gone (#3253). The default records nobody.
+    fn ask_claimants(&self, _room: &str) -> Result<AskClaimants> {
+        Ok(AskClaimants::default())
+    }
+
     /// Release a claim you hold; `Error::NotFound` if you hold none on that exact path.
     fn release(&self, room: &str, owner: &str, path: &str) -> Result<()>;
+
+    /// The holder `owner` posted a `finished:` line in `room` (#3257): record how long its claim took, once per claim.
+    /// The claim meant is its only live ticket claim, else its only live claim; otherwise nothing is recorded. The
+    /// default records nothing.
+    fn record_claim_finished(&self, _room: &str, _owner: &str, _now: i64) -> Result<()> {
+        Ok(())
+    }
 
     /// `release` at a known moment, so a store that records claim events can say how long the claim was held (#1386).
     /// The default is `release`.
@@ -151,6 +163,12 @@ pub trait ClaimStore {
     /// The claims taken, within the window, on a path another member released after a deadlock yield (#909): `(path,
     /// previous, new)`, sorted. Read only. The default knows none.
     fn claim_overwrites(&self, _room: &str, _now: i64) -> Result<Vec<(String, String, String)>> {
+        Ok(Vec::new())
+    }
+
+    /// Every claim ever taken on a `pr:N` path of `room` (#3248): the path, the first claimant, the latest reason and
+    /// when it was first claimed, oldest first. `expires` is 0: these are records, not leases. The default knows none.
+    fn pr_claims(&self, _room: &str) -> Result<Vec<Claim>> {
         Ok(Vec::new())
     }
 

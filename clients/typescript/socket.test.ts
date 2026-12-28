@@ -161,13 +161,18 @@ describe("klatch client over the daemon's Unix socket", () => {
 
     it("rejects a first frame that is not hello with a ProtocolError", async () => {
       d.hello = { type: "heartbeat" };
-      await assert.rejects(Client.connectSocket(d.path), ProtocolError);
+      await assert.rejects(Client.connectSocket(d.path), (e: Error) => e instanceof ProtocolError && e.message === "the first frame is hello: got a heartbeat frame");
+    });
+
+    it("never repeats a first frame's type when it is not a plain word (#3334)", async () => {
+      d.hello = { type: "SECRET words" };
+      await assert.rejects(Client.connectSocket(d.path), { message: "the first frame is hello: got a frame of another type" });
     });
 
     it("rejects with a ProtocolError when the gateway goes before it says hello", async () => {
       d.hello = null;
       setTimeout(() => d.dropClients(), 300);
-      await assert.rejects(Client.connectSocket(d.path), ProtocolError);
+      await assert.rejects(Client.connectSocket(d.path), (e: Error) => e instanceof ProtocolError && e.message === "the first frame is hello: got the end of the stream");
     });
   });
 
@@ -760,7 +765,7 @@ describe("klatch client stdio child cleanup", { skip: process.platform === "win3
     it(`a failed hello ${what}`, async () => {
       const error = await settled(connect("heartbeat", mode));
       assert.ok(error instanceof ProtocolError, String(error));
-      assert.equal(error.message, "the first frame is hello");
+      assert.equal(error.message, "the first frame is hello: got a heartbeat frame");
       assert.equal(alive(pids()[0]), false, "the child outlived the failed hello");
     });
   }

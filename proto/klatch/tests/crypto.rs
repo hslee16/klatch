@@ -436,7 +436,7 @@ fn a_pinned_key_bundle_reads_to_the_pinned_fields_and_writes_back_to_the_same_by
     assert_eq!(std::fs::read_to_string(&out).unwrap(), BUNDLE_TEXT);
 }
 
-#[hegel::test(test_cases = 20)]
+#[hegel::test]
 fn a_key_bundle_reads_back_what_was_written(tc: TestCase) {
     let dir = scratch("bundle-rt");
     let token = Token::parse(&format!(

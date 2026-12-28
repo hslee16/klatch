@@ -135,6 +135,7 @@ fn stream_request(member: &str, token: &str) -> String {
     )
 }
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn the_caps_of_the_two_routes_are_counted_apart() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());

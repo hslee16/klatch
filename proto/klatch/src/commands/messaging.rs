@@ -24,6 +24,13 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             label.as_deref(),
             kind.as_deref().map(|k| (k, payload.as_deref())),
         )?,
+        c @ (MessagingCmd::Goal { .. }
+        | MessagingCmd::Part { .. }
+        | MessagingCmd::PartDone { .. }
+        | MessagingCmd::Fact { .. }) => {
+            let (room, body) = super::records::record_post(&c).expect("a record command")?;
+            post_command(ctx, (&room, &[body]), None, None)?
+        }
         MessagingCmd::Ask {
             args,
             to,
@@ -63,7 +70,7 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             json,
         } => {
             if count {
-                unread_count(t, &room)?
+                unread_count(t, &room, ctx.me)?
             } else if json {
                 capped::read_json(t, &room, peek)?
             } else {
@@ -75,7 +82,8 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             last,
             since,
             json,
-        } => history_of(t, room, (since, last), json)?,
+            decisions,
+        } => history_of(t, room, (since, last), (json, decisions))?,
         MessagingCmd::Find { room, text } => find(t, &room, &text.join(" "))?,
         MessagingCmd::Invite { member, room, via } => invite(ctx, (&member, &room), &via)?,
         MessagingCmd::Grant {
@@ -84,6 +92,8 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             label,
         } => grant(t, (&room, &member), &label)?,
         MessagingCmd::LeaseGrace { room, secs } => lease_grace::run(t, &room, &secs)?,
+        MessagingCmd::FactsFirst { room, state } => room_opts::facts_first(t, &room, &state)?,
+        MessagingCmd::PrCap { room, cap } => room_opts::pr_cap(t, &room, &cap)?,
         MessagingCmd::Receipt { room, seq } => print!(
             "{}",
             klatch::domain::render_receipts(&t.receipt(&room, seq)?, ctx.now)
@@ -95,8 +105,12 @@ pub(super) fn run_messaging(ctx: &Ctx, cmd: MessagingCmd) -> Result<()> {
             json,
         } => who(t, room.as_deref(), ctx.now, (all, probe, json))?,
         MessagingCmd::Status { room, status } => {
-            t.set_status(&room, &text_words(&status)?)?;
+            // once: `-` reads the words from standard input
+            let words = text_words(&status)?;
+            t.set_status(&room, &words)?;
             println!("status set");
+            super::never_read::mail_note(t, &room);
+            super::prefinish::note_if_done(t, ctx.me, &words);
         }
         MessagingCmd::Mute { room } => mute(t, &room, true)?,
         MessagingCmd::Unmute { room } => mute(t, &room, false)?,
@@ -221,8 +235,10 @@ pub(super) fn dm(ctx: &Ctx, member: &str, body: &[String], label: Option<&str>) 
         "sent to {member} in room {room} (queued; `klatch read {room}` shows the thread). To wait for the reply: `klatch wait {room}`"
     );
     super::never_read::note(t, &room);
+    super::never_read::other_dm_mail_note(t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(member));
     super::gone::dm_note(ctx, member, &room, posted.seq);
+    super::gone::state_note(t, member, ctx.now);
     Ok(())
 }
 
@@ -236,19 +252,6 @@ fn ask_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64)) {
     ];
     for note in notes.into_iter().flatten() {
         eprintln!("{note}");
-    }
-}
-
-/// The notes on the `@name`s of a post (#2777), on standard error: a name that is no member, and a member not seen for
-/// a while. Only read when the text has an `@`; a failure to read the members says nothing.
-fn mention_notes(t: &dyn Transport, room: &str, (me, now): (&str, i64), body: &str) {
-    if !body.contains('@') {
-        return;
-    }
-    if let Ok(members) = t.who(room) {
-        for note in klatch::domain::mention_notes(body, me, &members, now) {
-            eprintln!("{note}");
-        }
     }
 }
 
@@ -320,7 +323,7 @@ pub(super) fn post(t: &dyn Transport, args: &PostArgs) -> Result<()> {
     }
     super::never_read::note(t, room);
     super::never_read::mail_note(t, room);
-    mention_notes(t, room, (me, now), &body);
+    super::gone::address_notes(t, room, (me, now), &body);
     super::gone::mention_notes(t, room, (me, now), &body, posted_seq);
     // an ask word posted for an ask that is not open, and the asker closing its own review ask (which leaves it open),
     // are said on standard error (notes, never errors)
@@ -376,7 +379,8 @@ pub(super) fn ask(
     );
     super::never_read::note(ctx.t, room);
     super::never_read::mail_note(ctx.t, room);
-    mention_notes(ctx.t, room, (ctx.me, ctx.now), &body);
+    super::gone::address_notes(ctx.t, room, (ctx.me, ctx.now), &body);
+    super::gone::mention_notes(ctx.t, room, (ctx.me, ctx.now), &body, posted.seq);
     ask_notes(ctx.t, room, (ctx.me, ctx.now));
     Ok(())
 }
@@ -419,8 +423,10 @@ pub(super) fn ask_to(ctx: &Ctx, to: &str, text: &[String]) -> Result<()> {
         "asked #{} of {to} in room {room} (private, queued; `klatch wait {room}` for the answer)",
         posted.seq
     );
+    super::never_read::other_dm_mail_note(ctx.t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(to));
     super::gone::dm_note(ctx, to, &room, posted.seq);
+    super::gone::state_note(ctx.t, to, ctx.now);
     Ok(())
 }
 
@@ -453,6 +459,7 @@ pub(super) fn answer(ctx: &Ctx, room: &str, n: i64, text: &[String]) -> Result<(
         );
     }
     if super::questions::answer_question(ctx, room, n, &text)? {
+        super::never_read::mail_note(ctx.t, room);
         return Ok(());
     }
     if !ctx.t.open_asks(room)?.iter().any(|a| a.seq == n) {
@@ -484,6 +491,7 @@ pub(super) fn answer(ctx: &Ctx, room: &str, n: i64, text: &[String]) -> Result<(
     posted?;
     released?;
     println!("answered #{n} in {room} (queued; claim released)");
+    super::never_read::mail_note(ctx.t, room);
     Ok(())
 }
 
@@ -493,6 +501,7 @@ pub(super) fn release(t: &dyn Transport, room: &str, path: &str, note: Option<&s
         None => t.release(room, path)?,
     }
     println!("{}", super::work::released_line(path));
+    super::never_read::mail_note(t, room);
     Ok(())
 }
 
@@ -521,9 +530,11 @@ pub(super) const EMPTY_READ_NOTE: &str = "klatch: no unread messages here. Messa
      posts; use another name for a separate reader, or `who` to see who is in the room";
 
 /// `read --count` (#1011): how many messages `read` would show, as a bare number, with nothing marked read. It is the
-/// caller's own unread mail through the same guarded `read` peek, so a member sees only its own count.
-pub(super) fn unread_count(t: &dyn Transport, room: &str) -> Result<()> {
-    println!("{}", t.read(room, false)?.len());
+/// caller's own unread mail through the same guarded `read` peek; a status line that is not mail is left out (#3248).
+pub(super) fn unread_count(t: &dyn Transport, room: &str, me: &str) -> Result<()> {
+    let mut mail = t.read(room, false)?;
+    mail.retain(|m| klatch::domain::is_mail(m, me, room));
+    println!("{}", mail.len());
     Ok(())
 }
 
@@ -585,4 +596,5 @@ pub(super) fn invite(ctx: &Ctx, (member, room): (&str, &str), via: &str) -> Resu
 mod hint_tests;
 mod history;
 mod lease_grace;
+mod room_opts;
 pub(in crate::commands) use history::history_of;

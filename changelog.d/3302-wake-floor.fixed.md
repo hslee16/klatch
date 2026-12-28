@@ -1,0 +1,1 @@
+- `klatch doctor`'s `harness:` line and the harness negotiation judge wake by the inbox wake's floor (Claude Code 2.1.224), not the retired watcher's 2.1.319 (#3302).

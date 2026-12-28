@@ -1,0 +1,1 @@
+- `klatch stats ROOM` and `klatch admin stats` also count asks reopened and closed unresolved, and status lines; the room tier adds claim leases that ran out while held and the median time a claim was held. Counts only (#3257).

@@ -29,6 +29,7 @@ fn hostile_digest() -> RoomDigest {
             reason: evil.into(),
             expires: 100,
             scope: String::new(),
+            since: 0,
         }],
         released: vec![ReleasedClaim {
             owner: "eve".into(),

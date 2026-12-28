@@ -7,7 +7,7 @@
 //! never does, and a capability name this build does not know is an error everywhere, so a room that names one
 //! refuses every joiner (fail closed).
 
-use super::capability::{ASYNC_REWAKE_FLOOR, Support};
+use super::capability::{INBOX_WAKE_FLOOR, Support};
 
 /// One thing a harness may or may not do (the rows of DESIGN section 20's table, less the hook trust step, which is
 /// a condition on the hook rows and not a capability of its own).
@@ -145,7 +145,7 @@ impl Harness for ClaudeCode {
         match self.wake_support() {
             Support::Supported(_) => None,
             Support::Unsupported(v) => Some(format!(
-                "the claude on the PATH is {v}, older than {ASYNC_REWAKE_FLOOR}"
+                "the claude on the PATH is {v}, older than {INBOX_WAKE_FLOOR}"
             )),
             Support::Unknown(why) => {
                 Some(format!("{why}; the claude on the PATH is the one measured"))
@@ -493,7 +493,7 @@ mod tests {
         let old = ClaudeCode::new(Support::Unsupported(Version(2, 0, 7)));
         let said = negotiate(&req, &old).say("r", &old, &req);
         assert!(
-            said.contains("wake (the claude on the PATH is 2.0.7, older than 2.1.319)"),
+            said.contains("wake (the claude on the PATH is 2.0.7, older than 2.1.224)"),
             "{said}"
         );
         let generic = Generic;

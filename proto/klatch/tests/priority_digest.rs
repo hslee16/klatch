@@ -400,7 +400,7 @@ fn the_hook_digest_keeps_both_asks_and_the_message_to_me_within_its_cap_and_says
         assert!(out.contains(must), "missing {must:?} in {out}");
     }
     assert!(out.contains("more messages not shown"), "{out}");
-    assert!(out.contains("klatch read r --peek"), "{out}");
+    assert!(out.contains("klatch history r --since "), "{out}");
 }
 
 #[test]

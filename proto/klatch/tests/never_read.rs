@@ -311,3 +311,122 @@ fn a_post_says_nothing_after_the_direct_message_was_read() {
     let err = stderr(&h.run("worker", &["post", "lobby", "thanks"]));
     assert!(!err.contains("for you"), "{err}");
 }
+
+// ---- the same notice after the other commands that write (#3178) --------------------------------------------------
+
+/// Runs `args` as `worker` with one message waiting for it and returns the lines that say so.
+fn mail_after(h: &Home, args: &[&str]) -> Vec<String> {
+    // the text names the command, so a second call is not refused as a repeat
+    let text = format!("the temperatures before {}", args.join(" "));
+    h.ok("old", &["post", "lobby", "@worker", &text]);
+    let err = stderr(&h.run("worker", args));
+    assert!(!err.contains("temperatures"), "never the content: {err}");
+    let said = err.lines().filter(|l| l.contains("for you in lobby"));
+    said.map(str::to_string).collect()
+}
+
+#[test]
+fn a_claim_and_a_release_say_when_mail_is_waiting() {
+    let h = caught_up();
+    assert_eq!(mail_after(&h, &["claim", "lobby", "src/x.rs"]).len(), 1);
+    assert_eq!(mail_after(&h, &["release", "lobby", "src/x.rs"]).len(), 1);
+    h.ok("worker", &["claim", "lobby", "src/y.rs"]);
+    assert_eq!(mail_after(&h, &["release", "lobby", "--all"]).len(), 1);
+}
+
+#[test]
+fn a_status_says_when_mail_is_waiting() {
+    let h = caught_up();
+    assert_eq!(mail_after(&h, &["status", "lobby", "done"]).len(), 1);
+}
+
+#[test]
+fn an_answer_says_when_mail_is_waiting() {
+    let h = caught_up();
+    h.ok("old", &["ask", "lobby", "decision: A or B?"]);
+    h.ok("worker", &["read", "lobby"]);
+    let asks = String::from_utf8(h.run("worker", &["asks", "lobby"]).stdout).unwrap();
+    let n = asks.trim_start_matches('#').split(' ').next().unwrap();
+    assert_eq!(mail_after(&h, &["answer", "lobby", n, "A"]).len(), 1);
+}
+
+// ---- the same notice after a dm and a question (#3178) ---------------------------------------------------------
+
+/// The lines of `err` that say mail waits for the caller.
+fn mail_lines(err: &str) -> Vec<&str> {
+    err.lines().filter(|l| l.contains("for you in")).collect()
+}
+
+#[test]
+fn a_dm_says_when_a_direct_message_from_someone_else_is_waiting() {
+    let h = caught_up();
+    h.ok(
+        "old",
+        &["dm", "worker", "the", "temperatures", "are", "25C"],
+    );
+    let err = stderr(&h.run("worker", &["dm", "third", "hello"]));
+    let line = mail_lines(&err);
+    assert_eq!(line.len(), 1, "{err}");
+    assert!(line[0].contains("1 message"), "{err}");
+    assert!(line[0].contains("klatch read dm.old.worker"), "{err}");
+    assert!(line[0].contains("DATA"), "{err}");
+    assert!(!err.contains("temperatures"), "never the content: {err}");
+}
+
+#[test]
+fn a_dm_does_not_say_it_about_the_thread_it_was_sent_in() {
+    let h = caught_up();
+    h.ok("old", &["dm", "worker", "hello"]);
+    let err = stderr(&h.run("worker", &["dm", "old", "hi", "back"]));
+    assert!(mail_lines(&err).is_empty(), "{err}");
+}
+
+#[test]
+fn a_dm_says_nothing_after_the_other_direct_message_was_read() {
+    let h = caught_up();
+    h.ok("old", &["dm", "worker", "hello"]);
+    h.ok("worker", &["read", "dm.old.worker"]);
+    let err = stderr(&h.run("worker", &["dm", "third", "hello"]));
+    assert!(mail_lines(&err).is_empty(), "{err}");
+}
+
+#[test]
+fn a_question_says_when_mail_is_waiting_in_the_room_and_in_a_dm() {
+    let h = caught_up();
+    h.ok("old", &["post", "lobby", "@worker", "are", "you", "there"]);
+    h.ok("old", &["dm", "worker", "hello"]);
+    let err = stderr(&h.run("worker", &["question", "lobby", "which port is free?"]));
+    let line = mail_lines(&err);
+    assert_eq!(line.len(), 2, "{err}");
+    assert!(line[0].contains("klatch read lobby"), "{err}");
+    assert!(line[1].contains("klatch read dm.old.worker"), "{err}");
+}
+
+#[test]
+fn a_dm_question_says_when_a_direct_message_from_someone_else_is_waiting() {
+    let h = caught_up();
+    h.ok("third", &["join", "lobby"]);
+    h.ok("old", &["dm", "worker", "hello"]);
+    let o = h.run(
+        "worker",
+        &["question", "--dm", "third", "which port is free?"],
+    );
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    let line = mail_lines(&err);
+    assert_eq!(line.len(), 1, "{err}");
+    assert!(line[0].contains("klatch read dm.old.worker"), "{err}");
+}
+
+#[test]
+fn an_ask_to_one_member_says_when_a_direct_message_from_someone_else_is_waiting() {
+    let h = caught_up();
+    h.ok("third", &["join", "lobby"]);
+    h.ok("old", &["dm", "worker", "hello"]);
+    let o = h.run("worker", &["ask", "--to", "third", "review the parser"]);
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    let line = mail_lines(&err);
+    assert_eq!(line.len(), 1, "{err}");
+    assert!(line[0].contains("klatch read dm.old.worker"), "{err}");
+}

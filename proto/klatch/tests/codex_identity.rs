@@ -11,14 +11,17 @@ use std::process::{Command, Output, Stdio};
 enum Input<'a> {
     Hook(&'a str),
     Thread(&'a str),
+    /// A command of a subagent thread: `CODEX_SESSION_ID` and its own `CODEX_THREAD_ID`.
+    Subagent(&'a str, &'a str),
 }
 
 /// One klatch call as a Codex session would make it: a clean environment, no typed name, no registry (a HOME with
 /// none), the hook's JSON on standard input or the thread id as `CODEX_THREAD_ID`.
 fn call(h: &Home, args: &[&str], input: Input) -> Output {
-    let (payload, thread) = match input {
-        Input::Hook(json) => (json, None),
-        Input::Thread(id) => ("", Some(id)),
+    let (payload, session, thread) = match input {
+        Input::Hook(json) => (json, None, None),
+        Input::Thread(id) => ("", None, Some(id)),
+        Input::Subagent(session, thread) => ("", Some(session), Some(thread)),
     };
     let mut c = Command::new(env!("CARGO_BIN_EXE_klatch"));
     c.env_remove("KLATCH_IDENTITY_FILE");
@@ -33,6 +36,9 @@ fn call(h: &Home, args: &[&str], input: Input) -> Output {
         .stderr(Stdio::piped());
     if let Some(t) = thread {
         c.env("CODEX_THREAD_ID", t);
+    }
+    if let Some(s) = session {
+        c.env("CODEX_SESSION_ID", s);
     }
     let mut child = c.spawn().unwrap();
     child
@@ -109,6 +115,24 @@ fn a_command_the_agent_runs_is_the_member_its_hook_made_by_the_thread_id() {
     let read = h.ok("observer", &["read", "lobby"]);
     let line = read.lines().find(|l| l.contains("from the agent")).unwrap();
     assert!(line.contains("codex-proj"), "{read}");
+}
+
+/// A Codex subagent thread runs its commands with its own `CODEX_THREAD_ID` and the root session's `CODEX_SESSION_ID`,
+/// which is the id its hooks receive (#2745).
+#[test]
+fn a_command_in_a_subagent_thread_is_the_member_the_hooks_joined() {
+    let h = Home::new().with_store();
+    start(&h, THREAD, "/work/proj", "startup");
+    for thread in [THREAD, "019a1b2c-ffff-7f80-9a0b-aaaaaaaaaaaa"] {
+        let text = format!("from {thread}");
+        let out = call(
+            &h,
+            &["--codex", "post", "lobby", &text],
+            Input::Subagent(THREAD, thread),
+        );
+        assert!(out.status.success(), "{out:?}");
+    }
+    assert_eq!(members(&h), vec!["codex-proj"], "no second member");
 }
 
 #[test]

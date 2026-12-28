@@ -1,0 +1,1 @@
+- The board no longer says a member opened a pull request that it only claimed: with no holder, a pull request known only from `pr:N` claims reads "no owner; first claimed by NAME, not ended" (#3285).

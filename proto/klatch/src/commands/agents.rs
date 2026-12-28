@@ -29,9 +29,12 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
             machine_status,
             stop_warn,
             stop_mail,
+            record_only,
+            owed,
             passive_claims,
             pre_edit_warn,
             pre_edit_claims,
+            source,
         } => hook(
             ctx,
             &HookArgs {
@@ -44,9 +47,12 @@ pub(super) fn run_agents(ctx: &Ctx, cmd: AgentsCmd) -> Result<()> {
                 machine_status,
                 stop_warn,
                 stop_mail,
+                record_only,
+                owed,
                 passive_claims,
                 pre_edit_warn,
                 pre_edit_claims,
+                source,
             },
         )?,
         AgentsCmd::Act { cmd } => roles::act(t, cmd)?,
@@ -155,12 +161,18 @@ pub(super) struct HookArgs {
     pub(super) stop_warn: bool,
     /// The stop mail consent (#3059, #3157): the hook command carries `--stop-mail`.
     pub(super) stop_mail: bool,
+    /// `--record-only` (#3080): note the event and nothing else.
+    pub(super) record_only: bool,
+    /// `--owed` (#3078): print the pre-finish lines and do nothing else.
+    pub(super) owed: bool,
     /// The passive claims consent (#1401): the hook command carries `--passive-claims`.
     pub(super) passive_claims: bool,
     /// The pre-edit overlap warning consent (#1402): the PreToolUse command carries `--pre-edit-warn`.
     pub(super) pre_edit_warn: bool,
     /// The first-edit passive claim consent (#1458): the PreToolUse command carries `--pre-edit-claims`.
     pub(super) pre_edit_claims: bool,
+    /// The start source a flag named (`klatch session start --source`, #3096); else the hook input's own.
+    pub(super) source: Option<String>,
 }
 
 impl HookArgs {
@@ -201,6 +213,18 @@ pub(super) fn note_permission_mode(ctx: &Ctx) {
 
 pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     let t = ctx.t;
+    if args.owed {
+        if args.is("Stop") {
+            for line in super::prefinish::lines(t, ctx.me) {
+                println!("{line}");
+            }
+        }
+        return Ok(());
+    }
+    if args.record_only {
+        record_only(ctx, args);
+        return Ok(());
+    }
     if args.is("SessionEnd") {
         // nothing is told to a session that is over; the log gets the line (#2384)
         if let Some(why) = ctx.unreadable {
@@ -250,9 +274,25 @@ pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     }
     // Any other hook is a sign of life: it ends a park.
     let _ = t.sign_of_life();
+    // before the digest, so what the user just decided is in it (#3253)
+    let decided = args
+        .is("UserPromptSubmit")
+        .then(|| {
+            let entry = std::env::var("CLAUDE_CODE_ENTRYPOINT").ok();
+            super::user_decision::capture(t, ctx.stdin, entry.as_deref())
+        })
+        .flatten();
     let (mut text, mut notice) = hook_text(ctx, args)?;
+    if let Some(line) = decided {
+        append_line(&mut text, &line);
+    }
     if let Some(line) = passive {
         append_line(&mut text, &line);
+    }
+    // a session launched to load the channel that cannot get one is told once, and so is the person (#3214, #3402)
+    if let Some(line) = args.event.as_deref().and_then(super::channel_notice::once) {
+        append_line(&mut text, &line);
+        append_line(notice.get_or_insert_default(), &line);
     }
     if let Some(why) = ctx.unreadable {
         let line = unread_line(why);
@@ -261,6 +301,19 @@ pub(super) fn hook(ctx: &Ctx, args: &HookArgs) -> Result<()> {
     }
     print_hook(ctx, args, &text, notice.as_deref());
     Ok(())
+}
+
+/// `--record-only` (#3080): the run is noted for the member's time and the machine status follows when asked; nothing is
+/// printed and no cursor moves. A turn that ends here has no background work to report.
+fn record_only(ctx: &Ctx, args: &HookArgs) {
+    let t = ctx.t;
+    let event = args.event.as_deref().unwrap_or("hook");
+    let _ = t.sign_of_life();
+    if event == "Stop" {
+        super::machine_status::on_stop(t, args.machine_status, false);
+    }
+    super::machine_status::on_tool_use(t, args.machine_status && event == "PostToolUse");
+    let _ = t.record_hook_run(event, 0);
 }
 
 /// The one line for a hook whose input could not be read (#2384). It carries nothing from the input.
@@ -344,8 +397,15 @@ fn stop_hook(ctx: &Ctx, args: &HookArgs) {
     super::passive::release(t, args.passive_claims);
     // a headless worker that is about to stop is handed its unread mail once (#3059, #3157); else warn only: one fixed
     // line for the human, counts and kinds, never a task's text (#1344)
-    let json =
-        stop_mail_block(ctx, args).or_else(|| super::stop_warn::output(ctx.stdin, args.stop_warn));
+    let json = stop_mail_block(ctx, args).or_else(|| {
+        // the pre-finish lines ride on the same consent as the warning, and like it go to the human only (#3059)
+        let owed = if args.stop_warn {
+            super::prefinish::lines(t, ctx.me)
+        } else {
+            Vec::new()
+        };
+        super::stop_warn::with_lines(super::stop_warn::output(ctx.stdin, args.stop_warn), owed)
+    });
     let _ = t.record_hook_run("Stop", json.as_ref().map_or(0, String::len));
     if let Some(json) = json {
         print!("{json}");
@@ -381,11 +441,19 @@ read it and act on what falls inside your own task, then finish.\n{text}"
 fn hook_text(ctx: &Ctx, args: &HookArgs) -> Result<(String, Option<String>)> {
     let t = ctx.t;
     if args.is("SessionStart") {
+        let source = args
+            .source
+            .as_deref()
+            .and_then(klatch::domain::StartSource::parse)
+            .or_else(|| start_source(ctx.stdin));
+        if source == Some(klatch::domain::StartSource::Compact) {
+            let _ = t.record_hook_run(klatch::domain::COMPACTION, 0);
+        }
         return Ok(session_start(&SessionStart {
             t,
             me: ctx.me,
             now: ctx.now,
-            source: start_source(ctx.stdin),
+            source,
             board: args.board.as_deref(),
             no_join: args.no_join,
             bin: &klatch::domain::model_bin_here,

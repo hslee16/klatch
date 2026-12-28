@@ -111,3 +111,14 @@ fn no_nudge_notice_for_prompting_unknown_gone_or_own_modes() {
     ];
     assert_eq!(nudge_skipped_note(&members, "asker", 1000), None);
 }
+
+#[test]
+fn the_wake_notes_name_the_inbox_wake_and_not_the_refused_flag() {
+    let members = [with_mode("byp", Some("bypassPermissions"))];
+    for note in [
+        dm_wake_note("bob"),
+        nudge_skipped_note(&members, "asker", 1000).unwrap(),
+    ] {
+        assert!(note.contains("klatch init --wake-inbox"), "{note}");
+    }
+}

@@ -74,8 +74,8 @@ struct WhoFlags {
     #[arg(long, global = true)]
     discover: bool,
     /// This is a Codex session (it has no registry record): when no name is given, the member comes from the hook's
-    /// session id and working directory on standard input, or from CODEX_THREAD_ID for a command. A resumed session
-    /// keeps its member.
+    /// session id and working directory on standard input, or from CODEX_SESSION_ID (else CODEX_THREAD_ID) for a
+    /// command. A resumed session keeps its member.
     #[arg(long, global = true)]
     codex: bool,
     /// The scope this member works in (default: $KLATCH_SCOPE, else a coding session's repository). Claims conflict
@@ -105,7 +105,7 @@ fn call_of(cmd: &Cmd) -> Call {
     Call {
         hook: matches!(
             cmd,
-            Cmd::Agents(AgentsCmd::Hook { .. }) | Cmd::Wait(WaitCmd::Wake { .. })
+            Cmd::Agents(AgentsCmd::Hook { owed: false, .. }) | Cmd::Wait(WaitCmd::Wake { .. })
         ),
         session_end: matches!(cmd, Cmd::Agents(AgentsCmd::Hook { event: Some(e), .. }) if e == "SessionEnd"),
     }
@@ -226,7 +226,13 @@ enum Cmd {
         /// Do not install the SessionEnd hook that marks a finished session done (the default is to install it)
         #[arg(long)]
         no_session_end: bool,
-        /// Install the PreToolUse hook that blocks an edit of a path another member claimed (off by default)
+        /// Install the PreToolUse hook that blocks an edit of a path another member claimed (off by default).
+        ///
+        /// With --harness pi|omp: claim enforcement in the extension. With it on, an edit or write of a file or scope
+        /// another member holds a claim on is blocked; with it off the edit goes through, with no warning. A handler
+        /// runs before each edit; in omp it disables speculative subagent launch and omp fails it closed after 30 s;
+        /// klatch stops its own check after 3 s and lets the edit through. Off by default; change it with --enforce or
+        /// --no-enforce, or for one run with KLATCH_ENFORCE=1 or 0.
         #[arg(long, conflicts_with = "no_enforce")]
         enforce: bool,
         /// Remove klatch's PreToolUse hook
@@ -263,7 +269,8 @@ enum Cmd {
         no_passive_claims: bool,
         /// Keep each member's status from its activity (on by default for a fresh install, #2766; `--no-machine-status` turns it off; #1403): a flag on the PostToolUse hook and a
         /// Stop hook set `working (auto)`, `idle (auto)` or `parked (auto)` in the status shown by who and the board.
-        /// It posts no message, records no tool, command or content, and never replaces a status the member set
+        /// It posts no message, records no tool, command or content, and never replaces a status the member set.
+        /// With `--harness pi|omp` it turns on the extension's turn and tool call events, off unless asked for (#3080)
         #[arg(long, conflicts_with = "no_machine_status")]
         machine_status: bool,
         /// Do not install the machine status flag, or remove it (and the Stop hook when nothing else needs it)
@@ -371,6 +378,20 @@ enum Cmd {
         /// The room the child works in (default lobby), named in every command of the brief
         #[arg(long)]
         room: Option<String>,
+        /// The short brief for a worker that only claims, answers, posts and waits (about a quarter of the size; for a
+        /// small model that pays the text on every start, #3050): five commands and four rules, no ask classes
+        #[arg(long)]
+        compact: bool,
+        /// The brief for a subagent, which is also what no flag prints; the note on stderr is for the parent
+        #[arg(long, conflicts_with_all = ["compact", "team"])]
+        subagent: bool,
+        /// Only the team block for a room that has a shared goal, as a session start adds it (a harness extension asks
+        /// for it after it saw a goal on the board)
+        #[arg(long, conflicts_with = "compact")]
+        team: bool,
+        /// With --team: the team block for a `team` launch whose room has no goal (#3056), with no line about parts
+        #[arg(long, requires = "team")]
+        no_goal: bool,
     },
     /// The hook that `klatch init --ensure-receivers` installs: runs the configured command for local receivers and prints one status line
     #[command(hide = true)]
@@ -432,14 +453,6 @@ enum Cmd {
     /// an agent runtime that can attach a tool server can post, read, wait, claim and release without a harness
     #[command(display_order = 48)]
     Mcp {
-        /// Use standard input and output (the only transport so far)
-        #[arg(long)]
-        stdio: bool,
-    },
-    /// Offer the read-only librarian to an editor as an ACP (Agent Client Protocol) agent on standard input and output,
-    /// as the member from the environment; it can only look (read without marking read, history, who, claims)
-    #[command(display_order = 49)]
-    Acp {
         /// Use standard input and output (the only transport so far)
         #[arg(long)]
         stdio: bool,
@@ -790,13 +803,30 @@ fn run_cli(cli: Cli) -> Result<()> {
             println!("{}", ensure_receivers::run(&event, &argv, timeout, &cwd));
             Ok(())
         }
-        Cmd::Convention { name, room } => run_convention(name.as_deref(), room.as_deref()),
+        Cmd::Convention {
+            name,
+            room,
+            compact,
+            subagent: _,
+            team,
+            no_goal,
+        } => run_convention(name.as_deref(), room.as_deref(), compact, team, no_goal),
         Cmd::Admin { cmd } => admin::run(cmd),
         Cmd::Worker { cmd } => worker::run(cmd),
         Cmd::Anchor { cmd } => anchor::run(cmd),
         Cmd::Run { cmd } => run::run(cmd),
         Cmd::Judge { cmd } => judge::run(cmd),
-        Cmd::Wait(WaitCmd::Wake { .. }) if !wake_is_on() => Ok(()),
+        Cmd::Wait(WaitCmd::Wake {
+            inbox: false,
+            addressed: false,
+            ..
+        }) if !wake_is_on() => Ok(()),
+        Cmd::Work(WorkCmd::Stats {
+            scope: true,
+            only,
+            json,
+            ..
+        }) => commands::stats_scope::run(cli.socket, only.as_deref(), json),
         cmd => match klatch::gateway_cli::socket_path(cli.socket) {
             Some(socket) => commands::over_gateway::run(&socket, cmd),
             None => run_as_member(&cli.who, cmd),
@@ -804,18 +834,24 @@ fn run_cli(cli: Cli) -> Result<()> {
     }
 }
 
-/// Whether the wake watcher may run: a harness probe that says the coding agent is too old for `asyncRewake` turns it
+/// Whether the retired watcher may run: a harness probe that says the coding agent is too old for `asyncRewake` turns it
 /// off (and says so on standard error, which an async hook never shows); one that cannot tell leaves it on (#482).
 fn wake_is_on() -> bool {
-    let support = klatch::harness::wake_support_here();
-    if !support.wake_enabled() {
-        eprintln!("klatch: {}", support.say());
+    let refusal = klatch::harness::wake_support_here().retired_watcher_refusal();
+    if let Some(why) = &refusal {
+        eprintln!("klatch: {why}");
     }
-    support.wake_enabled()
+    refusal.is_none()
 }
 
 /// `klatch convention`: the brief for a child agent, with this binary's own path.
-fn run_convention(name: Option<&str>, room: Option<&str>) -> Result<()> {
+fn run_convention(
+    name: Option<&str>,
+    room: Option<&str>,
+    compact: bool,
+    team: bool,
+    no_goal: bool,
+) -> Result<()> {
     if let Some(n) = name.filter(|n| !klatch::domain::valid_name(n)) {
         bail!(
             "the name '{}' is not a member name (1 to 40 letters, digits, - _ .)",
@@ -829,7 +865,21 @@ fn run_convention(name: Option<&str>, room: Option<&str>) -> Result<()> {
         );
     }
     let bin = klatch::domain::model_bin_here()?;
-    print!("{}", klatch::domain::subagent_brief(&bin, name, room));
+    let team_room = room.unwrap_or(commands::DEFAULT_ROOM);
+    let text = if team && no_goal {
+        klatch::domain::team_launch_convention(&bin, team_room)
+    } else if team {
+        klatch::domain::team_convention(&bin, team_room)
+    } else if compact {
+        klatch::domain::compact_brief(&bin, name, room)
+    } else {
+        klatch::domain::subagent_brief(&bin, name, room)
+    };
+    print!("{text}");
+    if !compact && !team {
+        // stderr, so the reminder is not part of what the parent pastes (#3055)
+        eprintln!("{}", klatch::domain::PART_BRIEF_REMINDER);
+    }
     Ok(())
 }
 
@@ -999,12 +1049,6 @@ fn run_as_member(who: &WhoFlags, cmd: Cmd) -> Result<()> {
             stdio,
             (caller.claude_code, codex.as_ref()),
         ),
-        Cmd::Acp { stdio } => acp_stdio(
-            &gateway,
-            &caller.principal,
-            stdio,
-            (caller.claude_code, codex.as_ref()),
-        ),
         Cmd::Stream {
             room,
             from_seq,
@@ -1065,27 +1109,34 @@ fn session_as_hook(cmd: Cmd) -> Cmd {
     ) {
         return Cmd::Session { cmd };
     }
-    let hook = |event: &str, json: bool, board: Option<String>, no_join: bool| AgentsCmd::Hook {
-        event: Some(event.to_string()),
-        format: Some(if json { "context" } else { "text" }.to_string()),
-        board,
-        no_join,
-        checkpoint: false,
-        machine_status: false,
-        stop_warn: false,
-        stop_mail: false,
-        passive_claims: false,
-        pre_edit_warn: false,
-        pre_edit_claims: false,
-    };
+    let hook =
+        |event: &str, json: bool, board: Option<String>, no_join: bool, source: Option<String>| {
+            AgentsCmd::Hook {
+                event: Some(event.to_string()),
+                format: Some(if json { "context" } else { "text" }.to_string()),
+                board,
+                no_join,
+                checkpoint: false,
+                machine_status: false,
+                stop_warn: false,
+                stop_mail: false,
+                record_only: false,
+                owed: false,
+                passive_claims: false,
+                pre_edit_warn: false,
+                pre_edit_claims: false,
+                source,
+            }
+        };
     Cmd::Agents(match cmd {
         SessionCmd::Start {
             board,
             no_join,
             json,
-        } => hook("SessionStart", json, board, no_join),
-        SessionCmd::Prompt { json } => hook("UserPromptSubmit", json, None, false),
-        SessionCmd::End => hook("SessionEnd", false, None, false),
+            source,
+        } => hook("SessionStart", json, board, no_join, source),
+        SessionCmd::Prompt { json } => hook("UserPromptSubmit", json, None, false, None),
+        SessionCmd::End => hook("SessionEnd", false, None, false, None),
         SessionCmd::Tool { .. }
         | SessionCmd::Stop { .. }
         | SessionCmd::Compact { .. }
@@ -1221,34 +1272,7 @@ fn mcp_stdio(
         klatch::domain::subagent_brief(&bin, Some(&principal.member), Some(commands::DEFAULT_ROOM));
     klatch::session::mcp::McpServer::new(&session, instructions)
         // The reader runs on its own thread, so it takes the process's stdin by value, not a lock borrowed from a temporary.
-        .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout())?;
-    Ok(())
-}
-
-/// `klatch acp --stdio`: the librarian as an ACP agent over the same session `serve` uses (#115).
-fn acp_stdio(
-    gateway: &Gateway<SqliteStore>,
-    principal: &Principal,
-    stdio: bool,
-    (claude_code, codex): (bool, Option<&klatch::harness::CodexRecorded>),
-) -> Result<()> {
-    if !stdio {
-        bail!("acp needs --stdio, the only transport so far");
-    }
-    let config = klatch::session::SessionConfig::default();
-    let session = klatch::session::Session::new(gateway, principal, &config);
-    // The same evidence as for `serve` (#1130); the ACP agent only looks today, so no join reaches it
-    let harness = verified_harness();
-    let session = if claude_code {
-        session.with_harness(&harness)
-    } else if let Some(h) = codex {
-        session.with_harness(h)
-    } else {
-        session
-    };
-    klatch::session::acp::AcpServer::new(&session)
-        // The reader runs on its own thread, so it takes the process's stdin by value, not a lock borrowed from a temporary.
-        .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout())?;
+        .serve_cancellable(std::io::BufReader::new(std::io::stdin()), std::io::stdout())?;
     Ok(())
 }
 
@@ -1347,7 +1371,10 @@ mod echo_tests {
     fn a_refused_convention_name_is_echoed_escaped() {
         let h = "\u{1b}[2J\u{202e}\u{200b}";
         for (name, room) in [(Some(h), None), (None, Some(h))] {
-            let e = format!("{:#}", super::run_convention(name, room).unwrap_err());
+            let e = format!(
+                "{:#}",
+                super::run_convention(name, room, false, false, false).unwrap_err()
+            );
             assert!(e.contains("\\u{1b}"), "{e}");
             assert!(
                 !e.chars().any(|c| c.is_control()) && !e.contains(['\u{202e}', '\u{200b}']),

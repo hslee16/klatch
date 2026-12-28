@@ -1,0 +1,1 @@
+- tls: the handshake write timeout test allows one kernel tick of rounding on Linux (a 150 ms timeout reads back as 152 ms there); the other two Linux failures in #3215 are not reproduced yet.

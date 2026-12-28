@@ -278,3 +278,35 @@ fn the_inbox_wake_hook_is_left_alone_by_the_channel() {
         s["hooks"]["SessionStart"]
     );
 }
+
+// #3086: omp reads a project `.mcp.json`, so a project-scope entry gives its sessions the Claude Code member.
+#[test]
+fn a_project_scope_entry_says_omp_would_load_it_and_the_other_scopes_do_not() {
+    for (scope, noted) in [
+        (McpScope::Project, true),
+        (McpScope::Local, false),
+        (McpScope::User, false),
+    ] {
+        let dir = TestDir::new("chan-omp");
+        let mut req = request(Some(scope), None);
+        req.print = true;
+        let (out, result) = go(&opts(req), &dir, "");
+        result.unwrap();
+        assert_eq!(out.contains("omp also loads .mcp.json"), noted, "{out}");
+    }
+}
+
+#[test]
+fn a_project_scope_note_comes_before_the_consent_question() {
+    let dir = TestDir::new("chan-omp-ask");
+    let claude = fake_claude(&dir, 0);
+    let (out, result) = go(
+        &opts(request(Some(McpScope::Project), Some(claude))),
+        &dir,
+        "\n\n\ny\nn\n",
+    );
+    result.unwrap();
+    let note = out.find("omp also loads .mcp.json").expect(&out);
+    let ask = out.find("Run it with the claude CLI?").expect(&out);
+    assert!(note < ask, "{out}");
+}

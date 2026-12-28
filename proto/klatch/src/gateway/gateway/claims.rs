@@ -59,11 +59,11 @@ impl<S: Store> Gateway<S> {
         let member_scope = self.store.member_scope(&who.member)?;
         let scope = crate::domain::claim_scope(path, shared, member_scope.as_deref());
         let anchor = normalize_anchor(anchor.unwrap_or(""));
-        self.store.claim(
+        self.claim_within_pr_cap(
+            who,
             &ClaimRequest::new((room, &who.member), path, ttl, reason)
                 .scoped(&scope)
                 .anchored(&anchor),
-            self.now(),
         )?;
         // a member that claims is back at work: a `done` it set earlier no longer holds (#260)
         self.store

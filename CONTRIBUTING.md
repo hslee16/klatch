@@ -24,7 +24,7 @@ Claude Code channel, see `proto/klatch-server/README.md`; not published).
 | bench history and drift (outside the repo; see the design item 209) | `klatch-bench --record` after a run, then `klatch-bench --trend` (flags a metric over 1.5x baseline in each of the last 5 runs) |
 | Linux portability (glibc needs, musl static builds) | Actions, Linux portability, Run workflow; switch it on for pull requests at v1.0 |
 | Linux key custody (the Secret Service against a real gnome-keyring, the headless fallbacks, key latency) | `proto/linux-keys/run.sh` (Docker; `--bench` adds latency), or Actions, Linux keys, Run workflow; run it after changing `proto/klatch/src/keys`, `member/custody.rs` or `proto/linux-keys` |
-| mutation survivors of `keys::linux` (`src/keys/linux.rs` is not compiled on macOS; cargo-mutants on an ubuntu runner, #1602) | Actions, Linux mutants, Run workflow, or `gh workflow run linux-mutants.yml` (input `file`, default `src/keys/linux.rs`); the artifact `linux-mutants-out` holds `mutants.out` (`missed.txt` lists the survivors) and a builder then pins each one with a test |
+| mutation survivors of `keys::linux` (`src/keys/linux.rs` is not compiled on macOS; cargo-mutants on an ubuntu runner, #1602) | Actions, Linux mutants, Run workflow, or `gh workflow run linux-mutants.yml` (input `file`, default `src/keys/linux.rs`); the artifact `linux-mutants-out-0` holds `mutants.out` (`missed.txt` lists the survivors) and a builder then pins each one with a test. For a module of `proto/scripts/mutants`: `-f module=NAME -f shards=N` (one artifact per shard; these are Linux numbers, #2293) |
 | the declared minimum Rust (builds and compiles the tests with exactly the `rust-version` of `proto/Cargo.toml`, #2176) | Actions, Min Rust, Run workflow, or `gh workflow run min-rust.yml`; on failure raise `rust-version` in `Cargo.toml`, the README and `proto/klatch/tests/rust_version.rs` together |
 | release dry run (every build a release does, nothing published) | Actions, Release dry run, Run workflow |
 | fuzzing | `cargo +nightly fuzz run decode` in `proto/klatch` |
@@ -38,8 +38,10 @@ klatch uses [Hegel](https://hegel.dev) (the `hegeltest` crate, a dev-dependency,
 software) for property tests: instead of one example, a test states something that must hold for every input and Hegel
 generates cases to try to break it. They live in `proto/klatch/tests/properties.rs` (pure functions) and
 `proto/klatch/tests/models.rs` (model-based: a random sequence of claims, releases, posts, parks, reads and acknowledgements
-is run against the real gateway and a tiny separate model, which must agree after every step; also the exhaustive role table). They run inside the
-normal `cargo test`: the properties and the models take a few seconds together (100 cases each; about 10 s in the gate at 500). **A pass is evidence, not proof**: it means no
+is run against the real gateway and a tiny separate model, which must agree after every step; also the exhaustive role table). Two that need the
+store's insides live in the lib (`store/sqlite/tests/review.rs` and `migration_property.rs`); the gate runs them again at its
+budget, about half a minute. They run inside the
+normal `cargo test`: the properties and the models take a few seconds together (100 cases each; the gate runs them at 500 in its property step, about two minutes with the other properties). **A pass is evidence, not proof**: it means no
 counterexample was found in the cases tried. Do not call anything property tested "proven".
 
 **Run**
@@ -141,7 +143,7 @@ second; `KLATCH_MODEL_TRACES=dir cargo test -p klatch --test rooms model_replay:
 ## Before you open a pull request: the local gate
 
 ```
-proto/scripts/gate            # about 30 minutes for a Rust change on a quiet machine (measured 1943 s, #3104), less when the change cannot touch Rust; stops at the first failure and says how to replay it
+proto/scripts/gate            # about 25 minutes for a Rust change (see below), less when the change cannot touch Rust; stops at the first failure and says how to replay it
 proto/scripts/gate --full     # every step, even when the change cannot touch Rust (the nightly gate always does)
 proto/scripts/gate --long     # 5000 property cases and sequences each, by hand, takes minutes
 ```
@@ -150,18 +152,20 @@ Scope (#3115): when every file a change touches is independent of Rust (a change
 TypeScript or coordbench file that no Rust source names), the gate skips the eleven steps that only compile or test Rust,
 names each skipped step with its reason, and runs the rest. `proto/scripts/gate-scope` decides; a file under `proto/`,
 `.github/`, `release/`, `install/`, `fixtures/` or `wire/`, a top-level file, or a file a Rust source names by its exact path
-is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step. Step 11 has a narrower rule (`gate-scope --tools`): when no changed file is a script, a release check, a workflow, a manifest or a file a script of `proto/scripts` or `install/` names, the script tests of `proto/scripts` (about 12 minutes) are skipped and the gate says so.
+is Rust-relevant, and anything it cannot work out is a full run. `--full` or `GATE_FULL=1` forces every step. Step 11 has a narrower rule (`gate-scope --tools`): when no changed file is a script, a release check, a workflow, a manifest or a file a script of `proto/scripts` or `install/` names, the script tests of `proto/scripts` (most of step 11's time) are skipped and the gate says so. When the Rust steps are skipped, `gate-scope --suites` also reads `release/suite-map.list` (#3113) and the gate skips the coordbench, bench scenario or TypeScript step that the changed paths cannot reach; a path with no line in the map runs all three, and the gate test `gate-scope --unmapped` fails until a new directory has one. CI does not read the map: it keeps the Rust rule above.
+
+Time: over 20 full runs recorded on one machine in December 2026, the gate took a median of 1455 s (1019 to 1714 s), not counting a wait for the build slot. The largest steps were release and shell checks (median 585 s), coordbench (252 s), workspace tests (181 s), property tests and models (112 s) and bench scenarios (103 s). A loaded machine is slower (#3104).
 
 Commit first: the gate checks the commit CI will see, and it refuses (naming the files, running nothing) when a tracked file has uncommitted changes, because fmt, clippy and the tests read the working tree and a file edited after the commit could pass here and fail in CI (#763). `--allow-dirty` checks the working tree anyway and says so.
 
-When step 11, the release and shell checks (about twenty scripts and linters), fails, the gate prints the failing command line and the last 40 lines of its stdout and stderr; a passing check prints nothing. To keep the full output of every check of that step, run `GATE_LOG=/tmp/gate.log proto/scripts/gate`; each check's command line, output and exit status are appended to that file (off by default) (#1081).
+When step 11, the release and shell checks (some 70 scripts and linters), fails, the gate prints the failing command line and the last 40 lines of its stdout and stderr; a passing check prints nothing. To keep the full output of every check of that step, run `GATE_LOG=/tmp/gate.log proto/scripts/gate`; each check's command line, output and exit status are appended to that file (off by default) (#1081).
 
 It runs, in order: `cargo fmt --check`, clippy with warnings as errors, the workspace tests, `cargo deny` (skipped, with
 a note, if it is not installed), the test-clock tests (the list CI runs too, `release/test-clock.list`; a new test-clock test goes there, #2447), the property tests and models with a bigger budget (500 cases
 each, one fixed seed), the repository's own checks (release numbers agree, the installer, the README quickstart,
 shellcheck), and the fast subset of the coordbench tests (`experiments/coordbench/run_tests.py`; CI runs none of them, #1471;
-about 75 seconds, no network, no model, no credential; the full suite is `KLATCH_BIN=proto/target/debug/klatch python3 -I
-experiments/coordbench/run_tests.py --all`, about ten minutes, run it when you change the harness), then the non-timing bench scenarios (`klatch-bench --layer functional` and `--layer fault`, about a minute once built, no network; CI runs none of them, #2438; the scale layer and the timing budgets stay manual, see the table above). The Hegel seed comes from the commit you are on, so a failure repeats exactly and each commit tries
+about four minutes, no network, no model, no credential; the full suite is `KLATCH_BIN=proto/target/debug/klatch python3 -I
+experiments/coordbench/run_tests.py --all`, about ten minutes, run it when you change the harness), then the non-timing bench scenarios (`klatch-bench --layer functional` and `--layer fault`, about two minutes, no network; CI runs none of them, #2438; the scale layer and the timing budgets stay manual, see the table above). The Hegel seed comes from the commit you are on, so a failure repeats exactly and each commit tries
 different cases; when a Hegel step fails the gate prints the exact `HEGEL_SEED=... cargo test` command to replay it.
 
 It is stricter than CI on purpose, because CI stays light (see above): CI runs the cheap subset on every pull request
@@ -178,7 +182,7 @@ To run the gate automatically before every push, opt in with
 
 ### Measuring the gate and CI (#3105)
 
-`GATE_TIMES=<file> proto/scripts/gate` appends one tab separated line per step: the step number, its name, `ok`, `skipped` or `FAILED`, the seconds, the short commit and the one minute load average. A skipped step is a line too, so a record always has the same 16 names, and a failed run ends with its `FAILED` line. Nothing is written unless the variable is set. Keep the files of a few runs and compare the same step across them; read the load column before blaming a step, because a loaded machine doubles the time of a test (#3104). `GATE_CHECK_TIMES=<file>` appends one tab separated line per release and shell check (step 11 and the checks of the later steps that run through the watchdog): the seconds, the exit status, the load and the command, so the largest block of the gate can be read check by check (#3105, #3125). The eight largest independent script tests of that step (about 700 of its 1,000 seconds) run two at a time, in four pairs, each through the same watchdog; everything else stays serial, so at most two checks run at once (#3125).
+`GATE_TIMES=<file> proto/scripts/gate` appends one tab separated line per step: the step number, its name, `ok`, `skipped` or `FAILED`, the seconds, the short commit and the one minute load average. A skipped step is a line too, so a record always has the same 16 names, and a failed run ends with its `FAILED` line. Nothing is written unless the variable is set. Keep the files of a few runs and compare the same step across them; read the load column before blaming a step, because a loaded machine doubles the time of a test (#3104). `GATE_CHECK_TIMES=<file>` appends one tab separated line per release and shell check (step 11 and the checks of the later steps that run through the watchdog): the seconds, the exit status, the load and the command, so the largest block of the gate can be read check by check (#3105, #3125). The eight largest independent script tests of that step run two at a time, in four pairs, each through the same watchdog; everything else stays serial, so at most two checks run at once (#3125).
 
 CI numbers come from the REST API only (never GraphQL). Wall time of the `CI` workflow on pull requests (median and 90th percentile, in seconds, over the last 100 completed runs):
 
@@ -202,7 +206,7 @@ lone run is not slowed, and nice +10 stays),
 take a machine-wide lock so one gate or whole-lib run goes at a time (a directory under `/tmp`, shared by every worktree; it
 waits up to `KLATCH_HEAVY_WAIT_SECS`, default 3600 (60 minutes), prints who holds it and since when, never kills the holder, takes over a
 lock whose holder is gone, and fails with a clear message when the wait runs out), and wait up to `KLATCH_LOAD_WAIT_SECS`
-(default 600) while the 1-minute load average is above `KLATCH_LOAD_MAX` (default twice the cores), then go on and say so. Run a
+(default 600) while the 1-minute load average is above `KLATCH_LOAD_MAX` (default twice the cores) or swap use is at or above `KLATCH_SWAP_MAX` percent (default 80; 0 turns it off) while free memory is below `KLATCH_MEM_FREE_MIN` percent (default 25), since swap alone stays full long after the pressure is gone, then go on and say so, with the job and thread caps at 2 while swap is high (#3232). If the machine is paging with nothing of yours running, a bloated `fseventsd` is the usual cause: restart it. Run a
 whole-lib test the same way: `proto/scripts/heavy cargo test -p klatch --lib`. `KLATCH_FULL_SPEED=1` turns all of it off and
 restores the plain commands. CI is not affected: it runs cargo directly and never sources `proto/scripts/lowload.sh`. To compare,
 run `KLATCH_FULL_SPEED=1 proto/scripts/gate` and `proto/scripts/gate` on a quiet machine and watch `uptime`.
@@ -266,6 +270,10 @@ harness fail, revert.
 cat > tasks.txt <<'EOF'
 # name | ticket | prompt
 alpha | 101 | Build the thing described in the ticket; open a PR.
+  output: a pull request
+  where: the ticket and the lobby
+  not yours: the docs belong to beta
+  done when: the gate passes
 EOF
 ! proto/scripts/team start tasks.txt     # from a Claude Code prompt; or without the ! in a plain terminal
 proto/scripts/team status                # running, done, stopped or failed; exit code; cost
@@ -297,6 +305,34 @@ What klatch owns is smaller: the scope of the token a worker holds (a fine-grain
 
 Settings are environment variables listed at the top of the script (budget `TEAM_MAX_BUDGET`, wall clock `TEAM_MAX_SECONDS`, `TEAM_MODEL`, `TEAM_ROOM`, `TEAM_LAUNCHER`). `proto/scripts/test-team.sh` tests it with a fake klatch and a fake claude.
 
+## Removing tests (#3111)
+
+Removing a test is cheap to do and expensive to get wrong: several repository guards are tests or checks that read other
+tests, and a deleted test can be the only thing that catches a change. Follow this for every removal.
+
+1. One pull request per area (Rust tests, Python and shell tests, documentation tests), with no other change in it.
+2. Before removing, grep the repository for each test name, and check the guards that could count it:
+   - `release/check-test-modules.sh` (every file beside a `tests/GROUP/main.rs` needs its `mod` line)
+   - `proto/klatch/tests/identity_env_isolation.rs`, `proto/klatch/tests/telemetry_guard/`,
+     `proto/klatch-server/tests/no_network.rs` and `route_audit.rs` (they scan sources)
+   - `proto/klatch/src/gateway/gateway/tests/zero_trust.rs`, `proto/klatch/tests/shared_forward.rs`, `authz_audit.rs`,
+     `hygiene.rs` and `keys_zeroized_buffers.rs`
+   - `release/check-test-clock.sh` with `release/test-clock.list` (a listed test must exist)
+   - the audit rows in `proto/audit/` and other tables that name test functions
+
+   Then run the whole `klatch` library and crate (`proto/scripts/heavy cargo test -p klatch`), not one test target,
+   because the guards scan other tests.
+3. In the pull request, give each removed test its class and the reason: group 1, clearly tautological; group 2, the
+   owner decided it in a linked comment; group 3, never removed. A test tied to an incident (an issue number in its name,
+   comment or temporary directory name) is group 3 unless the incident is gone.
+4. For a test of code in the module groups of `proto/scripts/mutants`, a mutation comparison is **required** before the
+   removal (owner decision, #3111): run the module's mutants with the test and without it, compare the missed lists, and
+   give the result in the pull request (cargo-mutants records only the first failing test, so one run cannot show that a
+   test catches nothing, and changing one value by hand does not replace the comparison). For other tests, the reading
+   and the name search of step 2 are the evidence.
+5. After: the gate is green, and the pull request states the tests removed, the tests remaining and the wall time of the
+   affected test binaries before and after.
+
 ## CodeScene components (code health, #1441)
 
 The CodeScene Refactoring Targets tab needs architectural components before it can show local refactoring opportunities. They are defined once, in `.codescene/components.json`, an exact partition of the tracked source files (every `*.rs`, `*.py`, `*.ts`, `*.sh` and shebang script is in exactly one component; no file is in two, because CodeScene's behaviour for overlaps is not documented). `proto/scripts/codescene-components check` verifies that against `git ls-files` and runs in the local gate, so a new directory or source file must be assigned to a component in the same pull request. Nothing here calls CodeScene.
@@ -319,7 +355,9 @@ Once a month the person who owns the store runs `klatch admin stats --since YYYY
   command. Detail and the Claude Code behaviour behind it: [INTEGRATION.md](INTEGRATION.md), "How an agent learns of events
   without a shell loop".
 - Run `proto/scripts/gate` before you open a pull request. Branch and open a pull request; never push to `main`. Merge only
-  after every check is confirmed green.
+  after every check is confirmed green, with `proto/scripts/merge-if-green PR`: it merges only when `test`, `repo-checks`
+  and `test-clients` passed on the head it merges (branch protection requires only `test`, #3374). Wait first with
+  `gh pr checks PR --watch`.
 - Write the test first and watch it fail; say so in the pull request if a test was not red first.
 - Check the history before you file, start, close or re-scope a ticket (#2320): `proto/scripts/project-history search "<two or
   three terms>"`, `brief N`, `inflight N`. A new ticket ends with `History checked:` and what you searched. How to read the
@@ -342,14 +380,14 @@ Once a month the person who owns the store runs `klatch admin stats --since YYYY
   its README; line 1 is the section title, `###` headings are the subsections) and do not append a section to
   RESEARCH-NOTES.md (`release/research-fragments.sh`, #859). Refer to an unassembled note as "the research note for #NNN".
   Never renumber a section already in RESEARCH-NOTES.md.
-- Union merge (#1065): the root `.gitattributes` marks a few append-only files `merge=union` (`proto/AUTHZ-AUDIT.md`, the `mod x;`
+- Union merge (#1065): the root `.gitattributes` marks a few append-only files `merge=union` (the `mod x;`
   registries `domain/mod.rs`, `gateway/mod.rs`, `gateway/gateway/tests/mod.rs` and the bench `scenarios/mod.rs`), so two branches that each
   add a line at the same place merge with both lines kept and no conflict. The union driver is built in to git: there is
   nothing to configure or register. It applies to merges git runs itself (your `git merge`, `proto/scripts/pr-sweep`, the
   integrator) and NOT on GitHub, which ignores `.gitattributes` merge strategies: GitHub's `mergeable_state` can say
   `dirty` while the local merge is clean, so the integrator merges locally and pushes. A union merge keeps both sides of
-  two edits of the SAME line, so after such a merge read the file: `authz_audit.rs` fails on an AUTHZ-AUDIT row that
-  appears twice (delete the stale copy), and a duplicate `mod` or `pub use` does not compile. Add a file to
+  two edits of the SAME line, so after such a merge read the file: a duplicate `mod` or
+  `pub use` does not compile, and `release/check-union-duplicates.sh` reports a repeated line. Add a file to
   `.gitattributes` only if its conflicts are always both-sides-added lines and a check catches a duplicate; never a
   file with code bodies. `proto/scripts/test-merge-union.sh` proves it. A union-merged `mod` registry can also be
   in an order rustfmt rejects: after merging main run `proto/scripts/fmt-after-merge` (cargo fmt, commit if changed,

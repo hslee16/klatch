@@ -26,6 +26,7 @@ cat > "$bin/klatch" <<'SH'
 echo "klatch $*" >> "$FAKE_DIR/calls.log"
 [ -e "$FAKE_DIR/fail-$1" ] && { echo "klatch: boom in $1" >&2; exit 1; }
 cat "$FAKE_DIR/$1.txt" 2> /dev/null
+[ -e "$FAKE_DIR/rc-$1" ] && exit "$(cat "$FAKE_DIR/rc-$1")"
 exit 0
 SH
 chmod +x "$bin/klatch"
@@ -174,13 +175,39 @@ banned='post|claim|release|answer|dm|admin|run|worker|join|mute|ask|act|anchor|i
 : > "$fake/calls.log"; run
 bad_calls="$(grep '^klatch ' "$fake/calls.log" | awk '{print $2}' | grep -E "^($banned)\$" || true)"
 if [ -z "$bad_calls" ]; then ok "the klatch commands that ran hold no mutating subcommand ($(grep -c '^klatch ' "$fake/calls.log") calls)"; else bad "mutating calls ran: $bad_calls"; fi
-if q '^klatch ' "$fake/calls.log" && ! grep -v '^klatch \(board\|asks\|claims\|stuck\) \|^gh-watch status$' "$fake/calls.log" | q .; then ok "only board, asks, claims, stuck and gh-watch status were called"; else bad "calls: $(cat "$fake/calls.log")"; fi
+if q '^klatch ' "$fake/calls.log" && ! grep -Ev '^klatch (board|asks|claims|stuck) |^klatch stats [^ ]+ --check$|^gh-watch status$' "$fake/calls.log" | q .; then ok "only board, asks, claims, stuck, stats --check and gh-watch status were called"; else bad "calls: $(cat "$fake/calls.log")"; fi
 cmds="$(FAKE_DIR="$fake" PATH="$bin:$PATH" python3 -I "$cc" --print-commands 2>&1)"
 if [ -n "$cmds" ]; then ok "--print-commands lists the commands it can run"; else bad "no command list"; fi
 if printf '%s\n' "$cmds" | grep '^klatch ' | awk '{print $2}' | q -E "^($banned)\$"; then bad "the command list holds a mutating subcommand: $cmds"; else ok "the script's command list holds no mutating klatch subcommand"; fi
 if printf '%s\n' "$cmds" | q 'pr merge\|gh '; then bad "the command list mentions gh: $cmds"; else ok "the command list holds no gh pr merge"; fi
 if grep -nE 'pr merge|"(post|claim|release|answer|dm|admin|run|worker|join|mute|ask)"' "$cc" | q .; then bad "the script source names a mutating subcommand: $(grep -nE 'pr merge|"(post|claim|release|answer|dm|admin|run|worker|join|mute|ask)"' "$cc")"; else ok "the script source names no mutating subcommand and no pr merge"; fi
 if grep -nE '"(start|install|ensure)"' "$cc" | q .; then bad "the script may start something"; else ok "the script never calls gh-watch start, ensure or install"; fi
+
+# The room's health check (#3058): `stats ROOM --check` exits 0 with nothing, 1 with one line per finding, 2 when it failed.
+: > "$fake/calls.log"; run
+if q "^klatch stats lobby --check$" "$fake/calls.log" && section "ROOM HEALTH" | q "^  nothing off$"; then ok "a clean room check prints 'nothing off'"; else bad "health clean: $(cat "$work/out")"; fi
+printf 'silent-room lobby idle=4000s\nunanswered lobby #7 age=1200s\n' > "$fake/stats.txt"; echo 1 > "$fake/rc-stats"
+run
+if section "ROOM HEALTH" | q "^  silent-room lobby idle=4000s$" && section "ROOM HEALTH" | q "^  unanswered lobby #7" && ! section "ROOM HEALTH" | q -i error; then ok "the findings of a room check are printed"; else bad "health findings: $(cat "$work/out")"; fi
+: > "$fake/stats.txt"; echo 2 > "$fake/rc-stats"
+run
+if section "ROOM HEALTH" | q "error: .* exited 2" && ! section "ROOM HEALTH" | q "nothing off"; then ok "a room check that could not run is an error, never clean"; else bad "health failed: $(cat "$work/out")"; fi
+echo 1 > "$fake/rc-stats"
+run
+if section "ROOM HEALTH" | q "error: .* exited 1" && ! section "ROOM HEALTH" | q "nothing off"; then ok "exit 1 with no finding is an error"; else bad "health exit 1: $(cat "$work/out")"; fi
+rm -f "$fake/rc-stats" "$fake/stats.txt"
+
+# A claim that is old and the only live one of its set is printed (#3048); nothing is ever acted on.
+printf 'run7:part-3\tbuilder-a\t500s left\t\tscope: *\theld: 2400s\nsrc/a.rs\tbuilder-a\t500s left\t\tscope: *\theld: 2600s\nsrc/b.rs\tbuilder-a\t500s left\t\tscope: *\theld: 100s\nrun8:part-1\tbuilder-a\t500s left\t\tscope: *\theld: 90s\nrun9:part-2\tbuilder-a\t500s left\t\tscope: *\theld: 3000s\tholder last seen 400s ago\n' > "$fake/claims.txt"
+run
+if section LONE | q "run7:part-3.*builder-a.*held 2400s"; then ok "the only live claim of its set, held 2400 s, is flagged"; else bad "lone: $(cat "$work/out")"; fi
+if section LONE | q "run9:part-2.*held 3000s"; then ok "a holder note after the held time does not hide the claim"; else bad "note: $(cat "$work/out")"; fi
+if section LONE | q "src/a.rs"; then bad "a claim with a live sibling in its set was flagged"; else ok "a claim with a live sibling in its set is not flagged"; fi
+if section LONE | q "run8"; then bad "a young lone claim was flagged"; else ok "a young lone claim is not flagged"; fi
+if section CLAIMS | q "held: 2400s"; then ok "the claim rows keep the held time"; else bad "claims: $(cat "$work/out")"; fi
+printf 'run7:part-3\tbuilder-a\t500s left\t\tscope: *\n' > "$fake/claims.txt"
+run
+if section LONE | q "none"; then ok "a claim whose age is unknown is never flagged"; else bad "unknown age: $(cat "$work/out")"; fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "coordinator-check tests: all passed"; else echo "coordinator-check tests: $fails FAILED"; exit 1; fi

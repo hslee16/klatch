@@ -15,6 +15,7 @@ frame this version does not know, and a field it does not know, are ignored, as 
 """
 import contextlib
 import queue
+import re
 import socket
 import subprocess
 import threading
@@ -73,6 +74,21 @@ def _connect_unix(path):
         sock.close()
         raise
     return sock
+
+
+def _not_hello(frame, timed_out):
+    """Why the handshake failed: the kind of thing that arrived, never its words (#3334)."""
+    if frame is None:
+        got = "nothing in 10 s" if timed_out else "the end of the stream"
+    else:
+        kind = frame.get("type")
+        if kind == "_error":
+            got = "a line that is not a frame"
+        elif isinstance(kind, str) and re.fullmatch("[a-z_]{1,32}", kind):
+            got = f"{'an' if kind[0] in 'aeiou' else 'a'} {kind} frame"
+        else:
+            got = "a frame of another type"
+    return "the first frame is hello: got " + got
 
 
 class Client:
@@ -173,7 +189,7 @@ class Client:
         self._pumper.start()
         hello = self._frame(timeout=10)
         if hello is None or hello.get("type") != "hello":
-            raise ProtocolError("the first frame is hello")
+            raise ProtocolError(_not_hello(hello, timed_out=not self._ended))
         self.member = hello["member"]
         self.attribution = hello["attribution"]
         self.clearance = hello["clearance"]
@@ -331,7 +347,7 @@ class Client:
         message list; `read_bounded` also says how many were left."""
         return self.read_bounded(room, peek, max_messages, max_bytes)["messages"]
 
-    def read_bounded(self, room, peek=False, max_messages=None, max_bytes=None, unseen=None):
+    def read_bounded(self, room, peek=False, max_messages=None, max_bytes=None, unseen=None, mail=None):
         """`read` with the whole answer: {"messages": [...], "omitted": n or None, "by_importance": bool}. `omitted` is
         the number of messages a bounded read left unread (None when no bound was given, as the server sends no count);
         `by_importance` is True when the page is not in `seq` order."""
@@ -339,7 +355,7 @@ class Client:
             "read",
             room=room,
             peek=peek,
-            **_given(("max_messages", max_messages), ("max_bytes", max_bytes), ("unseen", unseen)),
+            **_given(("max_messages", max_messages), ("max_bytes", max_bytes), ("unseen", unseen), ("mail", mail)),
         )
         return {"messages": r["messages"], "omitted": r.get("omitted"), "by_importance": r.get("by_importance", False)}
 
@@ -375,6 +391,11 @@ class Client:
         one per refused claim still inside the 120 second wait window and per live claim that blocks it. Names, paths
         and seconds only, never a reason."""
         return self.request("claim_waiters", room=room)["waiters"]
+
+    def room_stats(self, room):
+        """The counts of a room you have joined (#3058): {"stats": {...}, "text": str}. Counts and member names only,
+        never message text."""
+        return self.request("room_stats", room=room)
 
     def stuck(self, room):
         """The stuck cases of a room as events (stale_ask, nobody_capable, ask_cycle, claim_deadlock, long_exchange, dead_holder, possible_overwrite): a kind, a stable

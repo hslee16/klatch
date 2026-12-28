@@ -41,7 +41,7 @@ fn who_never_claims_a_wake_route_in_any_mode() {
 
 const TOLD: &[&str] = &[
     "this may not wake bob",
-    "cannot tell whether it has a wake hook",
+    "cannot tell whether it has the inbox wake",
     "idle",
     "next prompt or tool call",
 ];

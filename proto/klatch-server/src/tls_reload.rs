@@ -144,24 +144,22 @@ fn classify(error: &anyhow::Error, files: &TlsFiles) -> Kind {
     for p in paths.into_iter().flatten() {
         text = text.replace(&shown_path(p), "");
     }
-    if text.contains("do not fit together") {
-        Kind::NoFit
-    } else if text.contains("client CRL file") && text.contains(" goes backwards: ") {
-        Kind::CrlRollback
-    } else if text.contains("client CRL file") {
-        Kind::CrlFile
-    } else if text.contains("client intermediates file") {
-        Kind::IntermediatesFile
-    } else if text.contains("client CA file") {
-        Kind::CaFile
-    } else if text.contains("key file") {
-        Kind::KeyFile
-    } else if text.contains("server certificate") {
-        Kind::Certificate
-    } else {
-        Kind::Other
-    }
+    KINDS
+        .iter()
+        .find(|(words, _)| words.iter().all(|w| text.contains(w)))
+        .map_or(Kind::Other, |(_, kind)| *kind)
 }
+
+/// The words of a failure and the file they are about: the first row whose words are all there decides.
+const KINDS: &[(&[&str], Kind)] = &[
+    (&["do not fit together"], Kind::NoFit),
+    (&["client CRL file", " goes backwards: "], Kind::CrlRollback),
+    (&["client CRL file"], Kind::CrlFile),
+    (&["client intermediates file"], Kind::IntermediatesFile),
+    (&["client CA file"], Kind::CaFile),
+    (&["key file"], Kind::KeyFile),
+    (&["server certificate"], Kind::Certificate),
+];
 
 /// What a build of the new configuration gives: the configuration and what its CRLs say.
 type Built = (SharedConfig, InForce);
@@ -415,6 +413,17 @@ fn alert_for(line: &str) -> Option<String> {
     })
 }
 
+/// Print the line of one reload, with its ALERT when it failed: one write for both, so a reader that sees the failed
+/// line (a test, a log tail) never sees it without the ALERT that goes with it (#2636).
+fn log_reload(line: &str) {
+    let mut text = format!("{line}\n");
+    if let Some(alert) = alert_for(line) {
+        text.push_str(&alert);
+        text.push('\n');
+    }
+    let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), text.as_bytes());
+}
+
 /// Watch `flag` (set by SIGHUP) until `stop`: each time it is set, and at least [`SPACING`] after the last start, reload
 /// and print the line (and an ALERT line when the reload failed). Runs on its own thread, never on the accept loop's.
 /// `in_force` is what the CRLs the server started with say.
@@ -434,14 +443,7 @@ pub fn watch(
         if due && flag.swap(false, Ordering::SeqCst) {
             last = Some(Instant::now());
             if let Some(line) = reload_once(opts, current, &mut slot, stop, &mut in_force) {
-                // one write for the line and its ALERT: a reader that sees the failed line (a test, a log tail) must
-                // never see it without the ALERT that goes with it (#2636)
-                let mut text = format!("{line}\n");
-                if let Some(alert) = alert_for(&line) {
-                    text.push_str(&alert);
-                    text.push('\n');
-                }
-                let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), text.as_bytes());
+                log_reload(&line);
             }
         }
     }

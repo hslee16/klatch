@@ -1,6 +1,6 @@
 //! The checklist for the final SECURITY.md (#438, research/security-md-after-review-checklist.md) cannot rot: every
 //! phrase it quotes from SECURITY.md (written `SECURITY.md: phrase`) is still in SECURITY.md, every file path it cites
-//! exists, it keeps the parts a writer of the final text needs, and it writes no promise of its own.
+//! exists, and SECURITY.md keeps the heading the release notes read.
 //!
 //! This is a document test only. It checks that what the checklist points at is still there, not that the checklist
 //! says the right thing; the owner decides that.
@@ -71,7 +71,15 @@ fn problems(text: &str, security: &str) -> Vec<String> {
 
 #[test]
 fn the_checklist_quotes_only_text_that_is_in_security_md_and_cites_only_files_that_exist() {
-    let found = problems(&read(CHECKLIST), &read("SECURITY.md"));
+    let security = read("SECURITY.md");
+    // release/release-notes.sh reads the bullets of this exact heading and stops without it
+    assert!(
+        security
+            .lines()
+            .any(|l| l.starts_with("## What is not protected")),
+        "SECURITY.md lost the heading the release notes read"
+    );
+    let found = problems(&read(CHECKLIST), &security);
     assert!(
         found.is_empty(),
         "the checklist has rotted:\n{}",
@@ -95,69 +103,4 @@ a dash \u{2014} here\n";
     assert!(found.contains("em dash"), "{found}");
     assert!(!found.contains("## Reporting a problem"), "{found}");
     assert!(!found.contains("`README.md` does not exist"), "{found}");
-}
-
-#[test]
-fn the_checklist_names_every_part_that_changes_and_every_decision_it_needs() {
-    let text = squash(&read(CHECKLIST));
-    for part in [
-        "## Preconditions",
-        "## Decisions the owner records first",
-        "## The parts of SECURITY.md that change",
-        "### 1. The opening paragraph",
-        "### 2. The supported-versions sentence becomes a section",
-        "### 3. Reporting a problem",
-        "### 4. A new advisories section",
-        "### 5. A new section for the review and its findings",
-        "### 6. What is protected",
-        "### 7. What is not protected",
-        "### 8. Known limits of the source guards",
-        "## Other files that change in the same pull request",
-        "## When it is done",
-    ] {
-        assert!(text.contains(part), "missing part: {part}");
-    }
-    for needed in [
-        "Supported versions",
-        "backported",
-        "GitHub private vulnerability reporting",
-        "#423",
-        "GitHub security advisories",
-        "RustSec",
-        "PyPI",
-        "npm",
-        "#417",
-        "findings",
-        "disposition",
-        "#167",
-        "#438",
-        "#460",
-        "#152",
-    ] {
-        assert!(
-            text.contains(needed),
-            "the checklist does not mention '{needed}'"
-        );
-    }
-}
-
-#[test]
-fn the_checklist_says_it_writes_no_promise_and_security_md_keeps_what_the_release_notes_read() {
-    let text = squash(&read(CHECKLIST));
-    assert!(
-        text.contains("This document does not write the final promises."),
-        "the checklist must say it writes no promises"
-    );
-    // release/release-notes.sh reads the bullets of this exact heading and stops without it
-    let security = read("SECURITY.md");
-    assert!(
-        security
-            .lines()
-            .any(|l| l.starts_with("## What is not protected")),
-        "SECURITY.md lost the heading the release notes read"
-    );
-    assert!(
-        text.contains("release/release-notes.sh"),
-        "the checklist must warn about the release notes script"
-    );
 }

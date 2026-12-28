@@ -17,16 +17,9 @@ fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn require(file: &str, phrases: &[&str]) {
-    let text = squash(&read(file));
-    for p in phrases {
-        assert!(text.contains(p), "{file} no longer says `{p}`");
-    }
-}
-
-#[test]
-fn security_md_states_the_legacy_keychain_prompt_as_measured() {
-    require(
+/// The measured facts and limits each document must keep, word for word.
+const FACTS: &[(&str, &[&str])] = &[
+    (
         "SECURITY.md",
         &[
             "measured 2026-12-05 on macOS 27.2.1 arm64",
@@ -36,29 +29,11 @@ fn security_md_states_the_legacy_keychain_prompt_as_measured() {
             "an agent that can drive the screen or knows the keychain password can pass it",
             "whether an agent can click the dialog was not tested",
             "the Deny path's error code was not exercised",
-        ],
-    );
-}
-
-#[test]
-fn security_md_states_why_user_presence_is_not_built() {
-    require(
-        "SECURITY.md",
-        &[
             "SecAccessControl user-presence",
             "keychain-access-groups entitlement and a provisioning profile",
             "-34018 for ad-hoc and Apple Development signed command-line binaries",
             "an entitled binary without a profile is killed at launch",
             "tied to Developer ID (#424) and not built",
-        ],
-    );
-}
-
-#[test]
-fn security_md_states_the_store_rewrite_limit_and_where_it_stops() {
-    require(
-        "SECURITY.md",
-        &[
             "a same-user process that holds the store key can rewrite the admin passphrase verifier and rows",
             "a change made by SQL on the open store is not audited",
             "Linux has no mechanism that holds against a same-user process without a daemon",
@@ -67,12 +42,8 @@ fn security_md_states_the_store_rewrite_limit_and_where_it_stops() {
             "a hostile process under the same account is out of scope for the first release",
             "a signed helper or external review revisits it",
         ],
-    );
-}
-
-#[test]
-fn the_review_pack_lists_the_same_limits() {
-    require(
+    ),
+    (
         "research/security-review-pack.md",
         &[
             "owner decision 2026-12-05",
@@ -83,5 +54,17 @@ fn the_review_pack_lists_the_same_limits() {
             "only a separate-user helper held",
             "a signed helper or external review revisits it",
         ],
-    );
+    ),
+];
+
+#[test]
+fn the_documents_keep_the_measured_custody_facts_and_limits() {
+    let mut lost = Vec::new();
+    for (file, phrases) in FACTS {
+        let text = squash(&read(file));
+        for p in phrases.iter().filter(|p| !text.contains(**p)) {
+            lost.push(format!("{file} no longer says `{p}`"));
+        }
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
 }

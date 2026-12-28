@@ -19,6 +19,8 @@
 #
 # TASKS_FILE: one task per line, `name | ticket | prompt` (ticket is a number, or - for none; blank lines and lines
 # starting with # are ignored). Names are lowercase letters, digits and hyphens.
+# Under a task, indented lines may brief it (#3055), one each: `output:`, `where:`, `not yours:`, `done when:`. They go
+# to the worker as written (1000 bytes a task); a brief with no `not yours:` line warns and still starts.
 #
 # RUN THIS YOURSELF, IN YOUR OWN TERMINAL, never from inside a coding-agent session: `klatch worker issue` refuses
 # to run there, by design (credentials are issued by a launcher outside any agent), and nothing here works around it.
@@ -100,8 +102,7 @@ token_file="${TEAM_WORKER_GH_TOKEN_FILE:-}"
 # domain/model_bin.rs does: the bare `klatch` when PATH finds this file, ~/... under HOME, else the path (the resolved
 # one on Linux). Each spelling of the one binary gets a rule per taught verb, and no other; test-team.sh reads the verbs
 # from convention.rs. --discover changes nothing for a worker: its credential (KLATCH_IDENTITY_FILE) decides who it is
-# before discovery is looked at, and over the daemon socket the flag is not read. `status` is not served over the
-# daemon yet, so klatch itself refuses it.
+# before discovery is looked at, and over the daemon socket the flag is not read.
 # shellcheck disable=SC2088  # the ~ is literal: it is the text of the command a worker types
 klatch_spellings() { # one per line
   local p h="${HOME%/}" real found
@@ -119,7 +120,7 @@ default_allowed() { # name ticket
   for c in join post claim release read wait who board claims history ask answer find dm; do out="$out,Bash($k $c:*)"; done
   local b
   while IFS= read -r b; do
-    for c in post claim release read wait who ask answer find dm status question; do out="$out,Bash($b --discover $c:*)"; done
+    for c in post claim release read wait who ask answer find dm status question board fact part-done wait-part; do out="$out,Bash($b --discover $c:*)"; done
   done < <(klatch_spellings | awk '!seen[$0]++')
   for c in "git add" "git commit" "git status" "git diff" "git log" "git show" "git fetch" "git merge" "git checkout" "git branch" \
     "git worktree" "git rev-parse" "gh pr create" "gh pr view" "gh pr checks" "cargo" "rustc" "rustfmt" \
@@ -154,16 +155,37 @@ fi
 case "$sock" in /*) ;; *) sock="$PWD/$sock" ;; esac
 
 # --- the tasks file
-tasks_names=(); tasks_tickets=(); tasks_prompts=()
+brief_cap=1000 # bytes of brief lines per task
+tasks_names=(); tasks_tickets=(); tasks_prompts=(); tasks_briefs=()
 trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; printf '%s' "$s"; }
 
-parse_tasks() { # file: fills the three arrays or dies with exit 2 before anything is issued
+parse_tasks() { # file: fills the four arrays or dies with exit 2 before anything is issued
   [ -f "$1" ] || die "no such tasks file: $1" 2
-  local line n=0 name ticket prompt rest
+  local line n=0 name ticket prompt rest field label value last
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
     [ -z "$(trim "$line")" ] && continue
     case "$(trim "$line")" in \#*) continue ;; esac
+    # an indented brief line adds to the task above it (#3055); klatch carries it and never writes it
+    field="$(trim "$line")"; label=""
+    case "$line" in
+      [[:space:]]*)
+        case "$field" in
+          "output:"*) label="Output" ;;
+          "where:"*) label="Where to look" ;;
+          "not yours:"*) label="Not yours" ;;
+          "done when:"*) label="Done when" ;;
+        esac ;;
+    esac
+    if [ -n "$label" ]; then
+      [ "${#tasks_names[@]}" -gt 0 ] || die "$1 line $n: a '${field%%:*}:' line with no task above it" 2
+      last=$((${#tasks_names[@]} - 1)); value="$(trim "${field#*:}")"
+      [ -n "$value" ] || die "$1 line $n: empty '${field%%:*}:' line" 2
+      case $'\n'"${tasks_briefs[$last]}" in *$'\n'"$label: "*) die "$1 line $n: a second '${field%%:*}:' line for one task" 2 ;; esac
+      tasks_briefs[last]="${tasks_briefs[$last]:+${tasks_briefs[$last]}$'\n'}$label: $value"
+      [ "$(printf '%s' "${tasks_briefs[$last]}" | wc -c)" -le "$brief_cap" ] || die "$1 line $n: the brief is over $brief_cap bytes" 2
+      continue
+    fi
     case "$line" in *"|"*"|"*) ;; *) die "$1 line $n: expected name | ticket | prompt" 2 ;; esac
     name="$(trim "${line%%|*}")"; rest="${line#*|}"
     ticket="$(trim "${rest%%|*}")"; prompt="$(trim "${rest#*|}")"
@@ -172,7 +194,7 @@ parse_tasks() { # file: fills the three arrays or dies with exit 2 before anythi
     [ -n "$prompt" ] || die "$1 line $n: empty prompt" 2
     local i
     for i in "${tasks_names[@]+"${tasks_names[@]}"}"; do [ "$i" = "$name" ] && die "$1 line $n: duplicate name '$name'" 2; done
-    tasks_names+=("$name"); tasks_tickets+=("$ticket"); tasks_prompts+=("$prompt")
+    tasks_names+=("$name"); tasks_tickets+=("$ticket"); tasks_prompts+=("$prompt"); tasks_briefs+=("")
   done < "$1"
   [ "${#tasks_names[@]}" -gt 0 ] || die "$1 has no tasks" 2
 }
@@ -474,8 +496,12 @@ ticket_holder() { # name ticket -> owner on stdout; returns 2 when the board cou
   return 0
 }
 
-start_one() { # name ticket prompt; returns 1 when this worker could not start
-  local name="$1" ticket="$2" prompt="$3" r="$run/$1"
+start_one() { # name ticket prompt brief; returns 1 when this worker could not start
+  local name="$1" ticket="$2" prompt="$3" brief="${4:-}" r="$run/$1"
+  if [ -n "$brief" ]; then
+    case $'\n'"$brief" in *$'\n'"Not yours: "*) ;; *) echo "team: $name: the brief has no 'not yours:' line, so nothing says what belongs to someone else" >&2 ;; esac
+    prompt="$prompt"$'\n'"$brief" # part of the task text, so a relaunch keeps it
+  fi
   if alive "$name"; then echo "team: $name is already running (pid $(cat "$r.pid")); stop it first" >&2; return 1; fi
   if [ "$ticket" != "-" ]; then
     local holder rc=0
@@ -507,9 +533,20 @@ ensure_worktree() { # name; creates the worker's worktree on branch alee/<name> 
   fi || { echo "team: $name: no worktree: $out" >&2; return 1; }
 }
 
+# The team block for a launch with no goal (#3056). A room with an open goal gets the fuller block from the session-start
+# hook, so nothing is added then. A board that cannot be read counts as no goal (the room may not exist yet).
+team_block() {
+  local board
+  board="$(KLATCH_NAME="$launcher" "$klatch" board "$room" 2> /dev/null)"
+  grep -q '^goals:' <<< "$board" && return 0
+  echo
+  "$klatch" convention --team --no-goal --room "$room" || echo "team: the team block could not be printed; the brief goes without it" >&2
+}
+
 launch() { # name ticket: the task file is already written; brief, hooks, runner, background process
   local name="$1" r="$run/$1"
   brief "$name" "$2" > "$r.brief"
+  team_block >> "$r.brief"
   private_dir "$r.home"
   if [ "$isolation" = sandbox ]; then private_dir "$r.gh"; write_sandbox_profile "$name" "$dir/worktrees/$name"; fi
   settings_json > "$r.settings.json"
@@ -555,9 +592,11 @@ cmd_start() {
   preflight_isolation
   # before any credential: a run that cannot have a daemon issues nothing
   ensure_daemon || die "$daemon_error" 2
+  # to the person launching, never to a worker (#3064): a team is not the default
+  [ "${#tasks_names[@]}" -gt 1 ] && echo "team: team or solo? Split only independent parts or information spread across members; otherwise use one agent (INTEGRATION.md, \"team or solo\")." >&2
   local i failed=0
   for i in "${!tasks_names[@]}"; do
-    start_one "${tasks_names[$i]}" "${tasks_tickets[$i]}" "${tasks_prompts[$i]}" || failed=1
+    start_one "${tasks_names[$i]}" "${tasks_tickets[$i]}" "${tasks_prompts[$i]}" "${tasks_briefs[$i]}" || failed=1
   done
   exit "$failed"
 }

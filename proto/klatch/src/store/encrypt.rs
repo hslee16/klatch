@@ -233,13 +233,9 @@ pub fn ensure_encrypted_consenting(
     key: &Key,
     consent: Option<&dyn Fn() -> Result<()>>,
 ) -> Result<Outcome> {
-    let (enc, old) = (sidecar(path, ".encrypting"), sidecar(path, ".old"));
+    let old = sidecar(path, ".old");
     let rec = sidecar(path, ".converting");
-    if !is_plaintext(path)
-        && !same_file(path, &old)
-        && !record_names(&rec, &old)
-        && std::fs::symlink_metadata(&rec).is_err()
-    {
+    if nothing_to_convert(path, &old, &rec) {
         return Ok(Outcome::Nothing);
     }
     let lock = lock_dir(path)?;
@@ -254,21 +250,7 @@ pub fn ensure_encrypted_consenting(
                 "a plaintext database needs KLATCH_MIGRATE_PLAINTEXT=1 to be adopted; left as it is",
             ));
         };
-        refuse_taken_name(&old)?;
-        refuse_plaintext_copy_name(&enc)?;
-        before()?;
-        // under the lock nobody else is writing the copy: a leftover one is from a run that died
-        let _ = std::fs::remove_file(&enc);
-        drop_record(&rec);
-        // the plaintext stays locked against every other process until the swap and the scrub are done (#373)
-        let (tables, rows, held) = convert(path, &enc, key)?;
-        write_record(&rec, path, &lock)?;
-        swap(path, &enc, &old)?;
-        flush_names(&lock);
-        scrub_and_remove(&old)?;
-        drop_record(&rec);
-        drop(held);
-        return Ok(Outcome::Encrypted { tables, rows });
+        return adopt_plaintext(path, key, &lock, before);
     }
     if record_names(&rec, &old) {
         flush_names(&lock);
@@ -284,6 +266,40 @@ pub fn ensure_encrypted_consenting(
     // the record names nothing now: what it named is gone, or never reached the second name
     drop_record(&rec);
     Ok(Outcome::Nothing)
+}
+
+/// No plaintext at `path` and no conversion that left something beside it: decided before the directory is locked.
+fn nothing_to_convert(path: &Path, old: &Path, rec: &Path) -> bool {
+    !is_plaintext(path)
+        && !same_file(path, old)
+        && !record_names(rec, old)
+        && std::fs::symlink_metadata(rec).is_err()
+}
+
+/// Convert the plaintext database at `path`, under the directory lock `lock`, after `before` (the caller's backup).
+fn adopt_plaintext(
+    path: &Path,
+    key: &Key,
+    lock: &File,
+    before: &dyn Fn() -> Result<()>,
+) -> Result<Outcome> {
+    let (enc, old) = (sidecar(path, ".encrypting"), sidecar(path, ".old"));
+    let rec = sidecar(path, ".converting");
+    refuse_taken_name(&old)?;
+    refuse_plaintext_copy_name(&enc)?;
+    before()?;
+    // under the lock nobody else is writing the copy: a leftover one is from a run that died
+    let _ = std::fs::remove_file(&enc);
+    drop_record(&rec);
+    // the plaintext stays locked against every other process until the swap and the scrub are done (#373)
+    let (tables, rows, held) = convert(path, &enc, key)?;
+    write_record(&rec, path, lock)?;
+    swap(path, &enc, &old)?;
+    flush_names(lock);
+    scrub_and_remove(&old)?;
+    drop_record(&rec);
+    drop(held);
+    Ok(Outcome::Encrypted { tables, rows })
 }
 
 /// Ask for the directory's names to reach the disk, so that the zeros written over the plaintext cannot outlast the
@@ -995,19 +1011,7 @@ fn set_aside(db: &Path, key: &Key) -> Result<SetAside> {
         },
     };
     let Some(held) = held else {
-        // the second names come first: SQLite removes the log beside an empty file as soon as it reads it
-        let (aside, made) = keep_damaged(db)?;
-        let held = hold_damaged_alone(db).inspect_err(|_| unlink(&made))?;
-        // the logs have their second names; left here they would be applied to the backup
-        for ext in ["-wal", "-shm", "-journal"] {
-            match std::fs::remove_file(sidecar(db, ext)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(io("clearing the damaged store's log", e));
-                }
-                _ => {}
-            }
-        }
-        return Ok((Replaced::Damaged(aside), Some(held), None));
+        return set_aside_damaged(db);
     };
     // its log is folded in, so the kept copy is whole
     for ext in ["-wal", "-shm"] {
@@ -1015,6 +1019,23 @@ fn set_aside(db: &Path, key: &Key) -> Result<SetAside> {
     }
     let (aside, made) = keep_before_restore(db)?;
     Ok((Replaced::Kept(aside), Some(held), made))
+}
+
+/// `set_aside` for a store that cannot be opened: the file and its logs keep second names, and nothing is folded.
+fn set_aside_damaged(db: &Path) -> Result<SetAside> {
+    // the second names come first: SQLite removes the log beside an empty file as soon as it reads it
+    let (aside, made) = keep_damaged(db)?;
+    let held = hold_damaged_alone(db).inspect_err(|_| unlink(&made))?;
+    // the logs have their second names; left here they would be applied to the backup
+    for ext in ["-wal", "-shm", "-journal"] {
+        match std::fs::remove_file(sidecar(db, ext)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(io("clearing the damaged store's log", e));
+            }
+            _ => {}
+        }
+    }
+    Ok((Replaced::Damaged(aside), Some(held), None))
 }
 
 #[cfg(test)]

@@ -1,0 +1,1 @@
+- `klatch dm`, `klatch question` and `klatch ask --to` now also say, on standard error, when messages addressed to the sender are waiting (a count and the `klatch read` command, never the content), as `klatch post` and `klatch ask` do. After a direct message only the other direct message rooms are named, not the thread it was sent in (#3178).

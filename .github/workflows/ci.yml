@@ -266,11 +266,22 @@ jobs:
       - name: Third-party licence notices are current and complete (SQLCipher, OpenSSL, libtomcrypt)
         if: runner.os == 'Linux'
         run: ./check-notices.sh
-      # A Docker action, which only runs on Linux; the policy does not depend on the operating system.
+      # The pinned release, not the Docker action: building its image failed on Docker Hub 401s (#3107). The nightly
+      # gate installs the same version.
+      - name: Install cargo-deny (pinned release, checksum verified)
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DENY_VERSION: "0.22.3"
+          DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          set -euo pipefail
+          name="cargo-deny-${DENY_VERSION}-x86_64-unknown-linux-musl"
+          gh release download "$DENY_VERSION" -R EmbarkStudios/cargo-deny -p "$name.tar.gz" -D "$RUNNER_TEMP"
+          echo "${DENY_SHA256}  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP" "$name/cargo-deny"
+          install -m 0755 "$RUNNER_TEMP/$name/cargo-deny" "$HOME/.cargo/bin/cargo-deny"
       - name: Dependency policy (licences, advisories, sources, refused crypto crates)
         if: runner.os == 'Linux'
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          manifest-path: proto/Cargo.toml
-          command: check
-          arguments: --locked
+        working-directory: .
+        run: cargo deny --manifest-path proto/Cargo.toml --locked check

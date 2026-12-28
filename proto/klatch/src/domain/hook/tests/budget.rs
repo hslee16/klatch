@@ -173,7 +173,7 @@ fn what_is_cut_for_size_is_counted_in_one_line_that_says_how_to_read_it() {
     shows!(
         out,
         &format!(
-            "{} more messages not shown; run `klatch read lobby --peek`",
+            "{} more messages not shown; run `klatch history lobby --since 0`",
             20 - shown
         ),
     );
@@ -225,6 +225,7 @@ fn several_rooms_share_one_budget_and_claims_are_not_starved_by_messages() {
         reason: String::new(),
         expires: 100,
         scope: String::new(),
+        since: 0,
     };
     let rooms: Vec<RoomDigest> = ["a", "b", "c"]
         .iter()
@@ -255,6 +256,7 @@ fn a_flood_of_claims_in_the_first_room_leaves_later_rooms_their_header_and_count
             reason: String::new(),
             expires: 100,
             scope: String::new(),
+            since: 0,
         })
         .collect();
     let long = "r".repeat(40);

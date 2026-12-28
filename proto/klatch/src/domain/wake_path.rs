@@ -2,7 +2,7 @@
 //!
 //! Claude Code holds a socket nudge to a session that bypasses permission prompts and drops it after about five
 //! minutes (RESEARCH-NOTES 47.2), so a member in `bypassPermissions`, or one that has reported no mode, is woken by
-//! its hooks and the wake watcher (`klatch init --wake`) and never counted on for a nudge. Only the modes that were
+//! its hooks and the wake watcher (`klatch init --wake-inbox`) and never counted on for a nudge. Only the modes that were
 //! measured to prompt may get one. The mode is self-reported and as new as the last hook: this picks a wake path, it
 //! is never a security control, and never evidence that a wake hook is installed, so `who` does not print it (#2324).
 

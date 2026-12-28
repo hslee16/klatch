@@ -246,7 +246,7 @@ fn a_cascade_names_two_stages_and_only_judges_that_report_a_pick() {
 fn the_policy_defaults_are_conservative_and_each_knob_can_be_set() {
     let o = parse(&["--judge", "cascade:claude:haiku,claude:sonnet"]).unwrap();
     let p = o.cascade_policy().unwrap();
-    assert_eq!(p, klatch::domain::CascadePolicy::default());
+    assert_eq!(p, crate::hosted::CascadePolicy::default());
     assert_eq!(
         p.redact_threshold, None,
         "a redact is escalated unless asked"

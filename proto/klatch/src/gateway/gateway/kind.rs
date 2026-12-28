@@ -101,7 +101,8 @@ impl<S: Store> Gateway<S> {
     /// gateway, the admin acts or the launcher reads the level.
     pub(super) fn with_evidence(&self, members: &mut [MemberInfo]) -> Result<()> {
         for m in members {
-            m.evidence = self.evidence_of(&m.name)?;
+            let ended = m.status.as_deref() == Some(crate::domain::SESSION_END_STATUS);
+            m.evidence = self.evidence_of(&m.name)?.unless_ended(ended);
         }
         Ok(())
     }
@@ -188,9 +189,16 @@ impl<S: Store> Gateway<S> {
         if messages.is_empty() {
             return Ok(messages);
         }
+        let prefixed: Vec<Message> = messages
+            .iter()
+            .filter(|m| m.body.starts_with(crate::domain::DIRECTIVE_PREFIX))
+            .cloned()
+            .collect();
+        let coordinators = self.coordinators_among(&prefixed);
         let prefix = super::room_require::advisory_prefix(room);
         let flagged = self.store.policy_list(&prefix)?;
         for m in &mut messages {
+            m.directive = crate::domain::is_directive(m, &coordinators);
             m.advisory = flagged
                 .iter()
                 .any(|(key, _)| key.strip_prefix(&prefix) == Some(m.sender.as_str()));

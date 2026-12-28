@@ -128,9 +128,20 @@ pub fn set_enforce(settings: &mut Value, bin: &str, how: Switch) -> Result<(), S
     set_optional(settings, bin, (&spec, how))
 }
 
-/// The wake watcher (#37): an `asyncRewake` hook that wakes an idle session for unread messages. Opt in with
-/// `--wake`.
-pub fn set_wake(settings: &mut Value, bin: &str, how: Switch) -> Result<(), String> {
+/// The retired wake watcher (#37, #3168). klatch no longer installs it: an entry an older klatch wrote is kept up to
+/// date, or removed with `remove` (`--no-wake`, `consent wake off`).
+pub fn tend_wake(settings: &mut Value, bin: &str, remove: bool) -> Result<(), String> {
+    let how = if remove { Switch::Off } else { Switch::Keep };
+    wake_hooks(settings, bin, how)
+}
+
+/// The settings an older klatch's `init --wake` wrote, for the tests of what still tends them.
+#[cfg(test)]
+pub fn install_old_wake(settings: &mut Value, bin: &str) -> Result<(), String> {
+    wake_hooks(settings, bin, Switch::On)
+}
+
+fn wake_hooks(settings: &mut Value, bin: &str, how: Switch) -> Result<(), String> {
     // At session start, and again whenever a turn ends: a watcher is one-shot, so each turn starts the next one.
     for event in ["SessionStart", "Stop"] {
         let spec = Optional {

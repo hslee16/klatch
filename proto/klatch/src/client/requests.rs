@@ -146,6 +146,7 @@ pub struct ReadRequest<'a> {
     pub max_messages: Option<usize>,
     pub max_bytes: Option<usize>,
     pub unseen: bool,
+    pub mail: bool,
 }
 
 impl<'a> ReadRequest<'a> {
@@ -156,6 +157,7 @@ impl<'a> ReadRequest<'a> {
             max_messages: None,
             max_bytes: None,
             unseen: false,
+            mail: false,
         }
     }
 
@@ -168,6 +170,12 @@ impl<'a> ReadRequest<'a> {
     /// Only what a `wait` of this member has not yet looked at (with `peek`; see `wait_seen`).
     pub fn unseen(mut self, unseen: bool) -> Self {
         self.unseen = unseen;
+        self
+    }
+
+    /// Only what is mail for this member: a status line that names no one is left out (#3248).
+    pub fn mail(mut self, mail: bool) -> Self {
+        self.mail = mail;
         self
     }
 

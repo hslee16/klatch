@@ -1,0 +1,1 @@
+- `proto/scripts/team` takes an optional brief under a task line (`output:`, `where:`, `not yours:`, `done when:`), kept across a relaunch; a brief with no `not yours:` line warns (#3055).

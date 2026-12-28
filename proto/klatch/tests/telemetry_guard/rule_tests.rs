@@ -43,12 +43,17 @@ fn every_networking_crate_is_refused_in_a_planted_tree() {
     assert!(network_crates_in(&tree_crates(clean)).is_empty());
 }
 
-/// The real Jev transport is an outbound network capability, so no default build may carry it: no feature a shipped
-/// feature reaches turns on `jev-http` or `ureq` (#871).
+/// An outbound HTTP client is a network capability, so no shipped feature may reach one (#871). The library has none since
+/// the Jev client moved to the bench (#3262); the rule itself is exercised on planted manifests.
 #[test]
 fn the_optional_jev_http_transport_is_in_no_default_feature() {
-    let problems = jev_http_problems(&feature_bodies());
+    let problems: Vec<String> = SHIPPED
+        .iter()
+        .filter(|name| !feature_bodies().contains_key(**name))
+        .map(|name| format!("no feature {name}"))
+        .collect();
     assert!(problems.is_empty(), "{problems:?}");
+    assert!(feature_bodies().values().all(|b| !b.contains("ureq")));
     assert!(jev_http_problems(&feature_bodies_of(corpus::OK_MANIFEST)).is_empty());
 }
 
@@ -444,16 +449,16 @@ fn a_shipped_sh_after_a_test_gate_that_hides_nothing_is_refused() {
 /// #1848 M21: a listed test-only file matches by its exact path, never as a suffix of a longer one.
 #[test]
 fn a_listed_file_is_matched_by_its_exact_path() {
-    let declared = |_: &str| Some("#[cfg(test)]\nmod tests;\n".to_string());
+    let declared = |_: &str| Some("#[cfg(test)]\nmod stream_tests;\n".to_string());
     assert!(listed_and_test_only(
-        "src/jev/http/tests.rs",
+        "src/client/http/stream_tests.rs",
         TEST_ONLY_LOOPBACK_SERVERS,
         &declared
     ));
     for rel in [
-        "x/src/jev/http/tests.rs",
-        "fuzz/src/jev/http/tests.rs",
-        "src/a/src/jev/http/tests.rs",
+        "x/src/client/http/stream_tests.rs",
+        "fuzz/src/client/http/stream_tests.rs",
+        "src/a/src/client/http/stream_tests.rs",
     ] {
         assert!(
             !listed_and_test_only(rel, TEST_ONLY_LOOPBACK_SERVERS, &declared),

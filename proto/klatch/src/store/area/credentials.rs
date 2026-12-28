@@ -1,7 +1,7 @@
 //! The `CredentialStore` area of the store seam; `Store` in the parent module combines every area.
 
 use crate::domain::Result;
-use crate::store::{CredentialRecord, NewCredential};
+use crate::store::{CredentialRecord, NewCredential, NewStatsCredential, StatsCredentialRecord};
 
 pub trait CredentialStore {
     /// Register a credential for a member. A member that holds a live one (not revoked, not expired) cannot be given
@@ -30,5 +30,34 @@ pub trait CredentialStore {
 
     fn credentials(&self) -> Result<Vec<CredentialRecord>> {
         Ok(Vec::new())
+    }
+
+    /// Register a stats credential (#3067). A name that holds a live one cannot be given another. The default
+    /// registers nothing.
+    fn issue_stats_credential(&self, _credential: &NewStatsCredential, _now: i64) -> Result<()> {
+        Err(crate::domain::Error::Invalid(
+            "this store keeps no credentials".into(),
+        ))
+    }
+
+    fn stats_credential(&self, _member: &str) -> Result<Option<StatsCredentialRecord>> {
+        Ok(None)
+    }
+
+    fn stats_credentials(&self) -> Result<Vec<StatsCredentialRecord>> {
+        Ok(Vec::new())
+    }
+
+    /// Revoke a name's stats credential; false when there is none or it was already revoked.
+    fn revoke_stats_credential(&self, _member: &str) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// Count one read in the day's audit row of this credential. The default refuses: a read that cannot be counted
+    /// is not answered.
+    fn note_stats_read(&self, _member: &str, _now: i64) -> Result<()> {
+        Err(crate::domain::Error::Invalid(
+            "this store keeps no audit of stats reads".into(),
+        ))
     }
 }

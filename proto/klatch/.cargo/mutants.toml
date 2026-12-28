@@ -1,5 +1,6 @@
-# cargo-mutants configuration for klatch (#407, DESIGN item 84). By hand only: run it with proto/scripts/mutants, never
-# from CI, the gate or a pull request. It measures whether the tests would notice a change to the code; it proves nothing.
+# cargo-mutants configuration for klatch (#407, DESIGN item 84). By hand only: run it with proto/scripts/mutants, or a
+# run of linux-mutants.yml started by hand (#2293), never from the gate or a pull request. It measures whether the tests
+# would notice a change to the code; it proves nothing.
 #
 # Which files are examined is decided by proto/scripts/mutants (its module table: the security modules), not here, so
 # that one module can be run at a time. This file holds what applies to every run.

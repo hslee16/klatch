@@ -9,6 +9,8 @@ struct Fake {
     marked: RefCell<Vec<String>>,
     outside: RefCell<Option<(usize, i64)>>,
     texts: RefCell<BTreeMap<i64, String>>,
+    /// The mark is taken and changes nothing: what stays unread is counted again at the next look.
+    mark_does_not_stick: bool,
 }
 
 impl Fake {
@@ -53,6 +55,9 @@ impl Rooms for Fake {
     }
     fn wake_mark(&self, room: &str) -> Result<()> {
         self.marked.borrow_mut().push(room.into());
+        if self.mark_does_not_stick {
+            return Ok(());
+        }
         if let Some(r) = self.rooms.borrow_mut().get_mut(room) {
             r.0 = 0;
         }
@@ -100,6 +105,24 @@ fn a_room_with_unread_is_announced_once_and_marked() {
     );
     assert_eq!(*fake.marked.borrow(), ["lobby"]);
     assert!(s.look(&fake).unwrap().is_empty(), "never twice");
+}
+
+/// #3180: the store can go on counting a message after the mark (a librarian writes no position), and the same notice
+/// must still not be pushed again.
+#[test]
+fn the_same_unread_messages_are_announced_once_even_when_the_mark_does_not_stick() {
+    let fake = Fake {
+        mark_does_not_stick: true,
+        ..Fake::default()
+    };
+    fake.room("lobby", (0, 0, "bob"));
+    let mut s = started(&fake);
+    fake.room("lobby", (1, 69, "bob"));
+    assert_eq!(s.look(&fake).unwrap().len(), 1);
+    assert!(s.look(&fake).unwrap().is_empty(), "the same notice again");
+    fake.room("lobby", (2, 70, "bob"));
+    assert_eq!(s.look(&fake).unwrap().len(), 1, "a new message is news");
+    assert!(s.look(&fake).unwrap().is_empty());
 }
 
 #[test]
@@ -351,9 +374,9 @@ fn the_notification_has_no_id_and_names_the_channel_method() {
 
 #[test]
 fn the_tap_sees_initialized_and_passes_every_line_on() {
-    let ready = AtomicBool::new(false);
+    let ready = Arc::new(AtomicBool::new(false));
     let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n";
-    let tap = Tap::new(io::BufReader::new(input.as_bytes()), &ready);
+    let tap = Tap::new(io::BufReader::new(input.as_bytes()), Arc::clone(&ready));
     let mut seen_ready = Vec::new();
     let mut lines = Vec::new();
     let mut tap = tap;

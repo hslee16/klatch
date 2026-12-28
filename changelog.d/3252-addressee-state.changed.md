@@ -1,0 +1,1 @@
+- `post` and `ask` now say what klatch saw of each addressee at post time: seen just now (working or waiting, not proof of a read), idle, or gone. An ask naming a member that is done or has no live session now says so, as a post already did; `ask --to` says when its addressee was seen (#3252).

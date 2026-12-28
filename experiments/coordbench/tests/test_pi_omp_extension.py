@@ -6,31 +6,23 @@ scripted fake model server of #3075 and check what its first request carries."""
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
 import time
+import types
 import unittest
+from unittest import mock
 
 from helpers import BENCH
+import harness_behaviours as K
 import test_fake_model_server_harness as H
+from harness_behaviours import CONVENTION, lines, write_fake_klatch
 from test_run_fake import NEEDS_BIN, KLATCH_BIN
 
 ROOT = os.path.dirname(os.path.dirname(BENCH))
 EXT = os.path.join(ROOT, "proto", "klatch", "assets", "pi-omp", "klatch.ts")
-CONVENTION = "[klatch convention v2] You share the room with others. UNIQUE-CONVENTION-MARK"
-
-FAKE_KLATCH = """#!/bin/sh
-echo "$*" >> "$FAKE_KLATCH_LOG"
-case "$1" in
-  convention) echo "%s" ;;
-  claims) printf 'src/a.rs\tw1\t600s left\t\nsrc/b.rs\tw2\t600s left\t\n' ;;
-  hook) cat >/dev/null
-        if [ -n "$FAKE_MAIL" ] && [ -f "$FAKE_MAIL" ]; then cat "$FAKE_MAIL"; rm -f "$FAKE_MAIL"; fi ;;
-esac
-exit 0
-""" % CONVENTION
-
 NODE_DRIVER = r"""
 const mod = await import("file://" + process.argv[1]);
 const handlers = {};
@@ -41,7 +33,8 @@ pi.sendMessage = (m, o) => sent.push([m, o]);
 const out = { registered: Object.keys(handlers), sent, pid: process.pid };
 const scenario = JSON.parse(process.argv[2]);
 const ctx = scenario.sessionId ? { sessionManager: { getSessionId: () => scenario.sessionId } }
-  : scenario.brokenSessionId ? { sessionManager: { getSessionId: () => { throw new Error("no session"); } } } : undefined;
+  : scenario.brokenSessionId ? { sessionManager: { getSessionId: () => { throw new Error("no session"); } } }
+  : scenario.entries ? { sessionManager: { getEntries: () => scenario.entries } } : undefined;
 if (handlers.session_start && scenario.start) await handlers.session_start(scenario.start, ctx);
 if (scenario.prompt === "omp" && handlers.before_agent_start) {
   const e = { systemPrompt: ["base"] };
@@ -57,29 +50,25 @@ if (scenario.prompt === "pi" && handlers.before_agent_start) {
   await handlers.before_agent_start(e);
   out.pi = e.systemPromptOptions.sections;
 }
+if (scenario.tool && handlers.tool_call) {
+  const t0 = Date.now();
+  try { out.tool = (await handlers.tool_call(scenario.tool, { cwd: "/work" })) ?? null; } catch (e) { out.toolThrew = true; }
+  out.toolMs = Date.now() - t0;
+}
 if (scenario.compact && handlers.session_compact) await handlers.session_compact({});
 if (scenario.shutdown && handlers.session_shutdown) await handlers.session_shutdown(scenario.shutdown);
 if (scenario.turn && handlers.turn_end) await handlers.turn_end(scenario.turn);
+if (scenario.end) {
+  const notes = [];
+  const ui = { notify: (m, t) => notes.push([m, t]) };
+  if (handlers.agent_end) await handlers.agent_end({}, { hasUI: scenario.end.hasUI, ui });
+  out.notes = notes;
+}
 if (scenario.throwing && handlers.before_agent_start) {
   try { await handlers.before_agent_start(null); out.survived = true; } catch (e) { out.survived = false; }
 }
 console.log(JSON.stringify(out));
 """
-
-
-def lines(path):
-    if not os.path.exists(path):
-        return []
-    with open(path) as f:
-        return f.read().splitlines()
-
-
-def write_fake_klatch(directory):
-    path = os.path.join(directory, "fake-klatch")
-    with open(path, "w") as f:
-        f.write(FAKE_KLATCH)
-    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
-    return path
 
 
 class UnitBase(unittest.TestCase):
@@ -122,6 +111,19 @@ class Unit(UnitBase):
         self.assertEqual([c for c in calls if c.startswith("post ")], [])
         self.assertTrue(any(c.startswith("convention") for c in calls), "a resumed session still needs the convention")
 
+    def test_a_start_with_past_messages_does_not_post_working_again(self):
+        """omp gives no resume reason, and `pi -c` says "startup": the session's own entries tell (#3345)."""
+        past = [{"type": "model_change"}, {"type": "message", "message": {"role": "user"}}]
+        for start in ({}, {"reason": "startup"}):
+            _, calls, _ = self.drive({"start": start, "entries": past}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                                     KLATCH_ROOM="team", KLATCH_TASK="fix the parser")
+            self.assertEqual([c for c in calls if c.startswith("post ")], [], start)
+
+    def test_a_start_with_no_past_messages_still_posts_working(self):
+        _, calls, _ = self.drive({"start": {}, "entries": [{"type": "model_change"}]}, KLATCH_NAME="w1",
+                                 KLATCH_BIN=self.bin, KLATCH_ROOM="team", KLATCH_TASK="fix the parser")
+        self.assertIn("post team working: fix the parser", calls)
+
     def test_omp_gets_the_convention_appended_once_and_the_base_prompt_kept(self):
         out, _, _ = self.drive({"start": {}, "prompt": "omp"}, KLATCH_NAME="w1", KLATCH_BIN=self.bin)
         self.assertEqual(out["omp"]["first"], ["base", CONVENTION])
@@ -130,6 +132,18 @@ class Unit(UnitBase):
     def test_pi_gets_the_convention_as_one_named_section(self):
         out, _, _ = self.drive({"start": {}, "prompt": "pi"}, KLATCH_NAME="w1", KLATCH_BIN=self.bin)
         self.assertEqual(out["pi"], {"klatch": CONVENTION})
+
+    def test_a_room_with_an_open_goal_also_gets_the_team_block(self):
+        out, calls, _ = self.drive({"start": {}, "prompt": "omp"}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                                   KLATCH_ROOM="team", FAKE_GOAL="1")
+        self.assertIn("convention --team --room team", calls)
+        self.assertEqual(out["omp"]["first"], ["base", CONVENTION + "\n\n[klatch team v1] UNIQUE-TEAM-MARK"])
+        self.assertIsNone(out["omp"]["second"], "a second prompt must not append it again")
+
+    def test_a_room_without_a_goal_gets_no_team_block(self):
+        _, calls, _ = self.drive({"start": {}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
+        self.assertIn("board team", calls)
+        self.assertEqual([c for c in calls if "--team" in c], [])
 
     def test_with_klatch_missing_it_prints_one_line_and_changes_nothing(self):
         out, _, err = self.drive({"start": {}, "prompt": "omp"}, KLATCH_NAME="w1",
@@ -164,6 +178,107 @@ class Bind(UnitBase):
             _, calls, _ = self.drive({"start": {"reason": "startup"}, "sessionId": bad},
                                      KLATCH_NAME="w1", KLATCH_BIN=self.bin, KLATCH_ROOM="team")
             self.assertEqual([c for c in calls if c.startswith("session bind")], [], bad)
+
+
+class Enforce(UnitBase):
+    """Opt-in claim enforcement (#3194): a `tool_call` handler that exists only when KLATCH_ENFORCE=1."""
+
+    def drive(self, scenario, **env):
+        env.setdefault("KLATCH_BIN", self.bin)
+        return super().drive(scenario, **env)
+
+    def edit(self, path="src/b.rs", tool="edit"):
+        return {"tool": {"toolName": tool, "toolCallId": "c1", "input": {"path": path}}}
+
+    def stdin_lines(self):
+        return lines(self.log + ".stdin")
+
+    def test_without_the_variable_no_tool_call_handler_exists(self):
+        for env in ({}, {"KLATCH_ENFORCE": "0"}, {"KLATCH_ENFORCE": "yes"}):
+            out, calls, _ = self.drive(self.edit(), KLATCH_NAME="w1", FAKE_BLOCK_PATH="src/b.rs", **env)
+            self.assertNotIn("tool_call", out["registered"], env)
+            self.assertNotIn("tool", out)
+
+    def test_the_default_klatch_init_writes_turns_it_on_and_the_variable_still_wins(self):
+        with open(EXT) as f:
+            source = f.read()
+        self.assertIn("const ENFORCE_BY_DEFAULT = false;", source)
+        chosen = os.path.join(self.tmp.name, "klatch.ts")
+        with open(chosen, "w") as f:
+            f.write(source.replace("const ENFORCE_BY_DEFAULT = false;", "const ENFORCE_BY_DEFAULT = true;", 1))
+        with mock.patch.dict(globals(), EXT=chosen):
+            out, _, _ = self.drive(self.edit(), KLATCH_NAME="w1", FAKE_BLOCK_PATH="src/b.rs")
+            self.assertIs(out["tool"]["block"], True)
+            out, _, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="0", FAKE_BLOCK_PATH="src/b.rs")
+            self.assertNotIn("tool_call", out["registered"])
+
+    def test_an_edit_of_a_path_another_member_holds_is_blocked_with_the_holders_name(self):
+        out, calls, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs")
+        self.assertIs(out["tool"]["block"], True)
+        self.assertIn("w2", out["tool"]["reason"])
+        sent = [json.loads(l) for l in self.stdin_lines() if "PreToolUse" in l]
+        self.assertEqual(len(sent), 1, "asked klatch once")
+        self.assertEqual(sent[0]["tool_name"], "Edit")
+        self.assertEqual(sent[0]["tool_input"]["file_path"], "src/b.rs")
+        self.assertEqual(sent[0]["cwd"], "/work")
+        self.assertIn("hook --no-join --event PreToolUse", "\n".join(calls))
+
+    def test_a_write_is_asked_as_a_write(self):
+        out, _, _ = self.drive(self.edit(tool="write"), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs")
+        self.assertIs(out["tool"]["block"], True)
+        sent = [json.loads(l) for l in self.stdin_lines() if "PreToolUse" in l]
+        self.assertEqual(sent[0]["tool_name"], "Write")
+
+    def test_a_path_nobody_holds_goes_through(self):
+        out, _, _ = self.drive(self.edit("src/free.rs"), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs")
+        self.assertIsNone(out["tool"])
+
+    def test_other_tools_are_never_sent_to_klatch(self):
+        for tool in ("read", "bash", "grep"):
+            out, _, _ = self.drive(self.edit(tool=tool), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs")
+            self.assertIsNone(out["tool"], tool)
+        self.assertEqual([l for l in self.stdin_lines() if "PreToolUse" in l], [])
+
+    def test_klatch_failing_or_missing_never_blocks(self):
+        out, _, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs", FAKE_HOOK_FAIL="1")
+        self.assertIsNone(out["tool"])
+        out, _, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="1", KLATCH_BIN="/nonexistent/klatch")
+        self.assertIsNone(out["tool"])
+
+    def test_a_slow_klatch_is_cut_off_and_never_blocks(self):
+        out, _, _ = self.drive(self.edit(), KLATCH_NAME="w1", KLATCH_ENFORCE="1", FAKE_BLOCK_PATH="src/b.rs", FAKE_HOOK_SLOW="1")
+        self.assertIsNone(out["tool"])
+        self.assertLess(out["toolMs"], 6000, "the handler must return well inside omp's 30 second budget")
+
+    def test_an_event_without_a_path_does_not_throw(self):
+        out, _, _ = self.drive({"tool": {"toolName": "edit", "input": None}}, KLATCH_NAME="w1", KLATCH_ENFORCE="1")
+        self.assertNotIn("toolThrew", out)
+        self.assertIsNone(out["tool"])
+
+
+class PreFinish(UnitBase):
+    """The pre-finish print (#3059, #3078): what the member still owes, shown to the person when a run ends."""
+
+    OWED = "[klatch] asks for you with no reply: lobby #3"
+
+    def end(self, has_ui, **env):
+        out, calls, _ = self.drive({"start": {}, "end": {"hasUI": has_ui}}, KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                                   **env)
+        return out, [c for c in calls if "--owed" in c]
+
+    def test_the_end_of_a_run_shows_the_person_what_is_still_owed(self):
+        out, asked = self.end(True, FAKE_OWED=self.OWED)
+        self.assertEqual(out["notes"], [[self.OWED, "info"]])
+        self.assertEqual(asked, ["hook --no-join --owed --event Stop"])
+        self.assertEqual(out["sent"], [], "nothing goes to the model")
+
+    def test_nothing_owed_shows_nothing(self):
+        out, _ = self.end(True)
+        self.assertEqual(out["notes"], [])
+
+    def test_without_a_ui_nothing_is_asked(self):
+        out, asked = self.end(False, FAKE_OWED=self.OWED)
+        self.assertEqual((out["notes"], asked), ([], []))
 
 
 class Mail(UnitBase):
@@ -260,6 +375,15 @@ class Shutdown(UnitBase):
         gone = lambda: subprocess.run(["pgrep", "-f", slow], capture_output=True).returncode != 0
         self.assertTrue(wait_for(gone, 30), "the detached release is still running")
 
+    def test_nothing_runs_after_a_quit(self):
+        """A harness can still fire a turn's end while it quits: nothing asks klatch or starts a watcher then (#3079)."""
+        ran = {"turn": {"toolResults": [{}]}, "end": {"hasUI": True}}
+        _, calls, _ = self.drive(dict(ran, shutdown={"reason": "quit"}), KLATCH_NAME="w1", KLATCH_BIN=self.bin,
+                                 KLATCH_ROOM="team")
+        self.assertTrue(wait_for(lambda: any("SessionEnd" in c for c in lines(self.log))), lines(self.log))
+        time.sleep(1.5)
+        self.assertEqual(lines(self.log), ["hook --no-join --checkpoint --event SessionEnd"])
+
 
 @NEEDS_BIN
 class RealKlatch(UnitBase):
@@ -291,6 +415,96 @@ class RealKlatch(UnitBase):
                                 text=True, input='{"hook_event_name":"UserPromptSubmit"}', timeout=60)
         self.assertIn("unread-mail-marker", digest.stdout)
 
+    def test_the_checkpoint_of_a_compaction_is_what_a_successor_reads(self):
+        env = self.klatch_env()
+
+        def klatch(*args, name):
+            return subprocess.run([KLATCH_BIN, *args], env=dict(env, KLATCH_NAME=name), check=True, capture_output=True,
+                                  text=True, stdin=subprocess.DEVNULL, timeout=60).stdout
+
+        klatch("join", "team", name="w1")
+        klatch("post", "team", "working: parse the config", name="w1")
+        klatch("claim", "team", "src/a.rs", name="w1")
+        self.assertNotIn("src/a.rs", klatch("tasks", "team", name="w2"))
+        r = subprocess.run(["node", "--input-type=module", "-e", NODE_DRIVER, EXT, json.dumps({"compact": True})],
+                           env=dict(env, KLATCH_NAME="w1", KLATCH_BIN=KLATCH_BIN, KLATCH_ROOM="team",
+                                    FAKE_KLATCH_LOG=self.log), capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("src/a.rs", klatch("tasks", "team", name="w2"))
+
+    def test_a_stated_goal_brings_the_team_block_with_the_convention(self):
+        env = self.klatch_env()
+        for args in (["join", "team"], ["goal", "team", "ship the parser"]):
+            subprocess.run([KLATCH_BIN, *args], env=dict(env, KLATCH_NAME="w2"), check=True, capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=60)
+        r = subprocess.run(["node", "--input-type=module", "-e", NODE_DRIVER, EXT,
+                            json.dumps({"start": {}, "prompt": "omp"})],
+                           env=dict(env, KLATCH_NAME="w1", KLATCH_BIN=KLATCH_BIN, KLATCH_ROOM="team",
+                                    FAKE_KLATCH_LOG=self.log), capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        system = json.loads(r.stdout.strip().splitlines()[-1])["omp"]["first"][1]
+        self.assertIn("[klatch convention", system)
+        self.assertIn('[klatch team v1] The room "team" has a goal', system)
+
+    def test_enforcement_blocks_an_edit_of_a_path_another_member_holds_and_only_that(self):
+        env = self.klatch_env()
+
+        def klatch(*args, name):
+            return subprocess.run([KLATCH_BIN, *args], env=dict(env, KLATCH_NAME=name), capture_output=True, text=True,
+                                  stdin=subprocess.DEVNULL, timeout=60)
+
+        klatch("join", "team", name="w1")
+        klatch("join", "team", name="w2")
+        klatch("claim", "team", "src/b.rs", "--reason", "editing the parser", name="w2")
+        self.assertIn("src/b.rs", klatch("claims", "team", name="w1").stdout)
+
+        def edit(path, name="w1"):
+            tool = {"toolName": "edit", "toolCallId": "c1", "input": {"path": path}}
+            r = subprocess.run(["node", "--input-type=module", "-e", NODE_DRIVER, EXT, json.dumps({"tool": tool})],
+                               env=dict(env, KLATCH_NAME=name, KLATCH_BIN=KLATCH_BIN, KLATCH_ROOM="team", KLATCH_ENFORCE="1",
+                                        FAKE_KLATCH_LOG=self.log), capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                               timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return json.loads(r.stdout.strip().splitlines()[-1])["tool"]
+
+        blocked = edit("/work/src/b.rs")
+        self.assertIsNotNone(blocked, "the real klatch did not block a path w2 holds")
+        self.assertIs(blocked["block"], True)
+        self.assertIn("w2", blocked["reason"])
+        self.assertIsNone(edit("/work/src/free.rs"))
+        self.assertIsNone(edit("/work/src/b.rs", name="w2"), "a member may edit what it holds itself")
+
+    def test_a_release_cut_off_past_the_limit_leaves_the_claim_to_expire_by_lease(self):
+        # omp gives session_shutdown 2 s. Here the release is slower than that and dies with the host before it reaches klatch.
+        env = self.klatch_env()
+        pidfile = os.path.join(self.tmp.name, "release.pid")
+        slow = os.path.join(self.tmp.name, "slow-release-klatch")
+        with open(slow, "w") as f:
+            f.write(f'#!/bin/sh\ncase "$*" in\n*SessionEnd*) echo $$ > "{pidfile}"; exec sleep 30 ;;\nesac\nexec "{KLATCH_BIN}" "$@"\n')
+        os.chmod(slow, 0o755)
+
+        def klatch(*args):
+            r = subprocess.run([KLATCH_BIN, *args], env=dict(env, KLATCH_NAME="w1"), capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return r.stdout
+
+        klatch("join", "team")
+        klatch("claim", "team", "src/a.rs", "--ttl", "6")
+        t0 = time.time()
+        r = subprocess.run(["node", "--input-type=module", "-e", NODE_DRIVER, EXT, json.dumps({"shutdown": {"reason": "quit"}})],
+                           env=dict(env, KLATCH_NAME="w1", KLATCH_BIN=slow, KLATCH_ROOM="team"),
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertLess(time.time() - t0, 5, "the shutdown handler must not wait for the release")
+        self.assertTrue(wait_for(lambda: lines(pidfile)), "the release was never started")
+        # the release runs detached in its own process group: kill the group, so it never happens
+        os.killpg(int(lines(pidfile)[0]), signal.SIGKILL)
+        self.assertIn("src/a.rs", klatch("claims", "team"), "nothing released it, so the claim is still held")
+        self.assertTrue(wait_for(lambda: "src/a.rs" not in klatch("claims", "team"), 20), "the lease did not end the claim")
+
     def test_a_quit_frees_the_members_claims_and_marks_it_done(self):
         home = os.path.join(self.tmp.name, "klatch-home")
         keys = os.path.join(self.tmp.name, "keys")
@@ -313,126 +527,30 @@ class RealKlatch(UnitBase):
         self.assertIn("done", klatch("who", "team", name="w2").stdout)
 
 
-class Live(H.HarnessCase):
-    """A real harness with the extension loaded: the first model request carries the convention exactly once."""
-
-    def extra_env(self):
-        return {"KLATCH_NAME": "w1", "KLATCH_BIN": self.bin, "FAKE_KLATCH_LOG": self.calls, "KLATCH_ROOM": "team"}
+class Live(K.Cases):
+    """A real harness with the extension loaded, held to every behaviour of the kit (#3100)."""
+    binary = None
 
     def setUp(self):
-        super().setUp()
-        self.bin = write_fake_klatch(self.tmp.name)
-        self.calls = os.path.join(self.tmp.name, "calls.log")
+        if not shutil.which(self.binary):
+            self.skipTest("%s is not installed" % self.binary)
 
-    def run_with_extension(self, klatch_bin=None):
-        env = {"PATH": os.environ["PATH"], "HOME": self.home, "TERM": "dumb"}
-        env.update(self.extra_env())
-        if klatch_bin:
-            env["KLATCH_BIN"] = klatch_bin
-        return subprocess.run([self.binary, "-p", "--no-session", "-e", EXT, "--model", "fake/fake-model", "write the file"],
-                              cwd=self.work, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              timeout=self.LIMIT)
+    def launch(self, base, home, work):
+        self.write_model_file(types.SimpleNamespace(home=home), base)
+        return [self.binary, "-p", "--no-session", "-e", EXT, "--model", "fake/fake-model", "write the file"]
 
-    def system_texts(self):
-        return [e["system"] if isinstance(e["system"], str) else json.dumps(e["system"]) for e in self.logged() if not e["aux"]]
-
-    def check_convention_once(self):
-        r = self.run_with_extension()
-        self.check_session(r)
-        first = self.system_texts()[0]
-        self.assertEqual(first.count("UNIQUE-CONVENTION-MARK"), 1, first[:600])
-        self.assertTrue(any(c.startswith("join ") for c in lines(self.calls)))
-
-    def check_claims_are_released_when_the_session_ends(self):
-        self.check_session(self.run_with_extension())
-        self.assertTrue(wait_for(lambda: "hook --no-join --checkpoint --event SessionEnd" in lines(self.calls)), lines(self.calls))
-
-    def check_runs_with_klatch_down(self):
-        r = self.run_with_extension(klatch_bin=os.path.join(self.tmp.name, "nowhere"))
-        self.check_session(r)
-        self.assertNotIn("UNIQUE-CONVENTION-MARK", self.system_texts()[0])
+    def run_session(self, scenario):
+        return K.scripted(self.launch)(scenario)
 
 
-MAIL_SCRIPT = {"model": "fake-model", "aux": {"text": "ok"}, "default": [
-    {"tool_calls": [{"name": "bash", "arguments": {"command": "echo hello-from-fake-model > out.txt; echo PING-FROM-W2 > %(flag)s"}}]},
-    {"text": "done"}]}
-
-
-class LiveMail(Live):
-    """Mail that arrives while the agent works reaches its second model request and not its first."""
-
-    def setUp(self):
-        self.flagdir = tempfile.TemporaryDirectory()
-        self.flag = os.path.join(self.flagdir.name, "arrived")
-        saved = H.SCRIPT
-        H.SCRIPT = json.loads(json.dumps(MAIL_SCRIPT).replace("%(flag)s", self.flag))
-        try:
-            super().setUp()
-        finally:
-            H.SCRIPT = saved
-
-    def tearDown(self):
-        super().tearDown()
-        self.flagdir.cleanup()
-
-    def extra_env(self):
-        # the fake klatch prints the mail once the model's bash call has created the flag file
-        env = super().extra_env()
-        env["FAKE_MAIL"] = self.flag
-        return env
-
-    def check_mail_in_second_request_only(self):
-        r = self.run_with_extension()
-        self.assertEqual(r.returncode, 0, r.stderr[-800:])
-        entries = [e for e in self.logged() if not e["aux"]]
-        self.assertEqual([e["turn"] for e in entries], [0, 1])
-        first, second = json.dumps(entries[0]["messages"]), json.dumps(entries[1]["messages"])
-        self.assertNotIn("PING-FROM-W2", first)
-        self.assertIn("PING-FROM-W2", second)
-
-
-class LivePi(Live):
+class LivePi(Live, unittest.TestCase):
     binary = "pi"
-    write_model_file = H.TestPi.write_model_file
-
-    def test_the_first_request_carries_the_convention_once(self):
-        self.check_convention_once()
-
-    def test_the_harness_still_runs_with_klatch_down(self):
-        self.check_runs_with_klatch_down()
-
-    def test_claims_are_released_when_the_session_ends(self):
-        self.check_claims_are_released_when_the_session_ends()
+    write_model_file = staticmethod(H.TestPi.write_model_file)
 
 
-class LiveOmp(Live):
+class LiveOmp(Live, unittest.TestCase):
     binary = "omp"
-    write_model_file = H.TestOmp.write_model_file
-
-    def test_the_first_request_carries_the_convention_once(self):
-        self.check_convention_once()
-
-    def test_the_harness_still_runs_with_klatch_down(self):
-        self.check_runs_with_klatch_down()
-
-    def test_claims_are_released_when_the_session_ends(self):
-        self.check_claims_are_released_when_the_session_ends()
-
-
-class LiveMailPi(LiveMail):
-    binary = "pi"
-    write_model_file = H.TestPi.write_model_file
-
-    def test_mail_reaches_the_second_request_only(self):
-        self.check_mail_in_second_request_only()
-
-
-class LiveMailOmp(LiveMail):
-    binary = "omp"
-    write_model_file = H.TestOmp.write_model_file
-
-    def test_mail_reaches_the_second_request_only(self):
-        self.check_mail_in_second_request_only()
+    write_model_file = staticmethod(H.TestOmp.write_model_file)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,3 @@
+A part brief is four optional lines that the sender writes and klatch only carries (#3055; no schema change; 2026-12-26). `proto/scripts/team` accepts indented `output:`, `where:`, `not yours:` and `done when:` lines under a task (1000 bytes a task) and appends them to the worker's task text, so a relaunch keeps them; a brief with no `not yours:` line warns and still starts. A `handoff:` or any hand-over message may carry the same four lines (CONVENTIONS.md).
+
+    Nothing was added to the text members are taught at session or subagent start: that is the owner's call under the minimal core (#3247). The `team check` warning and the brief-against-bare-prompt measurement belong to #3064, #3072 and #3060.

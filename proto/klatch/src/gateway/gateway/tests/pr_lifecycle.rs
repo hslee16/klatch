@@ -118,9 +118,10 @@ fn a_park_keeps_the_pr_claim_and_renewing_extends_it() {
 }
 
 #[test]
-fn a_lapsed_claim_with_no_pr_word_shows_nothing() {
+fn a_lapsed_claim_with_no_pr_word_leaves_the_pr_open_with_no_holder() {
     let (g, t) = setup();
     claim_pr(&g, &alice(), 7);
     t.set(5_000);
-    assert!(g.board(&bob(), "r").unwrap().prs.is_empty());
+    assert_eq!(g.board(&bob(), "r").unwrap().prs.len(), 1);
+    assert_eq!(holder(&g), None);
 }

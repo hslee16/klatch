@@ -13,10 +13,10 @@
 //! thresholds are meant to be chosen on the dev split and scored on the test split; choosing them on the split they are
 //! scored on tunes to that split. The two files must come from the same corpus and split, and are refused otherwise.
 
+use crate::hosted::{CascadePolicy, Lean, Reading};
 use crate::judge_eval::corpus::Truth;
 use crate::judge_eval::interval::rate_with_interval;
 use crate::judge_eval::metrics::Called;
-use klatch::domain::{CascadePolicy, Lean, Reading};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt::Write;

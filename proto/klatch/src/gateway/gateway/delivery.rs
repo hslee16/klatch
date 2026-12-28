@@ -10,12 +10,9 @@ use super::*;
 use std::collections::HashMap;
 
 const KEY: &str = "view:";
-/// The word that addresses every member (`@all`).
-pub(super) const BROADCAST: &str = "all";
+pub(super) use crate::domain::BROADCAST;
 
-/// The message kind of a broadcast (#674, decided on #635): a message for every member, whatever their view. The
-/// word `@all` in a body still counts until clients move to the kind; `all` is a reserved name so no member collides.
-pub const BROADCAST_KIND: &str = "broadcast";
+pub use crate::domain::BROADCAST_KIND;
 
 /// Whether `m` is a broadcast: it has the kind `broadcast`, or (the older form) it mentions `@all`.
 pub(super) fn is_broadcast(m: &Message) -> bool {
@@ -29,6 +26,11 @@ pub enum DeliveryView {
     Default,
     All,
     Scope,
+}
+
+/// A message that is for `member`: a mention, a broadcast, or a routed ask.
+fn is_addressed(m: &Message, member: &str, routed: &[i64]) -> bool {
+    crate::domain::mentions(&m.body, member) || is_broadcast(m) || routed.contains(&m.seq)
 }
 
 impl<S: Store> Gateway<S> {
@@ -78,29 +80,48 @@ impl<S: Store> Gateway<S> {
         match self.store.policy_get(&format!("{KEY}{}", who.member))? {
             Some(v) if v == "all" => Ok(messages),
             Some(v) if v == "scope" => self.in_view(who, room, messages),
-            _ => {
-                let routed = self.routed_asks_in(&RoomAsks::new(room, self.now()), &who.member)?;
-                // a helper's word on an ask the member posted is news it waits for (#2772); the asks are read only
-                // when one of the messages has such a word
-                let mut own: Option<Vec<i64>> = None;
-                let mut keep = Vec::new();
-                for m in messages {
-                    let mut wanted = crate::domain::mentions(&m.body, &who.member)
-                        || is_broadcast(&m)
-                        || routed.contains(&m.seq);
-                    if !wanted && let Some(n) = crate::domain::helper_word_target(&m.body) {
-                        if own.is_none() {
-                            own = Some(self.own_ask_seqs(room, &who.member)?);
-                        }
-                        wanted = own.as_ref().is_some_and(|o| o.contains(&n));
-                    }
-                    if wanted {
-                        keep.push(m);
-                    }
+            _ => self.wake_on_mail(who, room, messages),
+        }
+    }
+
+    /// The default wake view: only mail for the member (#2772).
+    fn wake_on_mail(
+        &self,
+        who: &Principal,
+        room: &str,
+        messages: Vec<Message>,
+    ) -> Result<Vec<Message>> {
+        let routed = self.routed_asks_in(&RoomAsks::new(room, self.now()), &who.member)?;
+        // a helper's word on an ask the member posted is news it waits for (#2772); the asks are read only
+        // when one of the messages has such a word
+        let mut own: Option<Vec<i64>> = None;
+        let mut keep = Vec::new();
+        for m in messages {
+            let mut wanted = is_addressed(&m, &who.member, &routed);
+            if !wanted && let Some(n) = crate::domain::helper_word_target(&m.body) {
+                if own.is_none() {
+                    own = Some(self.own_ask_seqs(room, &who.member)?);
                 }
-                Ok(keep)
+                wanted = own.as_ref().is_some_and(|o| o.contains(&n));
+            }
+            if wanted {
+                keep.push(m);
             }
         }
+        Ok(keep)
+    }
+
+    /// Whether `sender` shares `mine` scope; reads the sender's scope once and remembers it.
+    fn scope_matches(
+        &self,
+        seen: &mut HashMap<String, Option<String>>,
+        sender: &str,
+        mine: &Option<String>,
+    ) -> Result<bool> {
+        let theirs = self.store.member_scope(sender)?;
+        let same = theirs == *mine;
+        seen.insert(sender.to_string(), theirs);
+        Ok(same)
     }
 
     /// The numbers of the asks `member` posted in `room`.
@@ -162,17 +183,10 @@ impl<S: Store> Gateway<S> {
         let mut kept = Vec::new();
         let mut hidden = Vec::new();
         for m in messages {
-            let addressed = crate::domain::mentions(&m.body, &who.member)
-                || is_broadcast(&m)
-                || routed.contains(&m.seq);
+            let addressed = is_addressed(&m, &who.member, &routed);
             let same_scope = match scopes.get(&m.sender) {
                 Some(s) => *s == mine,
-                None => {
-                    let theirs = self.store.member_scope(&m.sender)?;
-                    let same = theirs == mine;
-                    scopes.insert(m.sender.clone(), theirs);
-                    same
-                }
+                None => self.scope_matches(&mut scopes, &m.sender, &mine)?,
             };
             if addressed || same_scope {
                 kept.push(m);

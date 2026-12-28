@@ -217,6 +217,7 @@ fn mcp_and_the_event_streams_are_counted_apart() {
     let _wait = held_wait(&rig.net, &rig.dir, "alice", &rig.tokens[0]);
 }
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn over_tls_the_cap_holds_too() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());

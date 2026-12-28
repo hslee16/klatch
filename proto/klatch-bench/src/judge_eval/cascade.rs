@@ -2,11 +2,10 @@
 //! needs that the `Judge` seam does not carry: which stage decided, and the tokens and cost of the stages actually
 //! called. Policy, gate and fallbacks are the domain's; nothing here decides anything.
 
+use crate::hosted::{CascadeJudge, CascadePolicy, Lean, Reader, Reading, Stage};
 use crate::judge_eval::corpus::Truth;
 use crate::judge_eval::judges::{EvalJudge, Judged};
-use klatch::domain::{
-    CascadeJudge, CascadePolicy, Judge, Lean, Reader, Reading, ReviewItem, Stage, Verdict,
-};
+use klatch::domain::{Judge, ReviewItem, Verdict};
 use std::cell::RefCell;
 use std::rc::Rc;
 

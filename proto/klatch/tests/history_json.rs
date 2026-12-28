@@ -67,3 +67,24 @@ fn history_json_for_a_room_with_no_messages_prints_nothing() {
     h.ok("a", &["join", "lobby"]);
     assert!(h.ok("a", &["history", "lobby", "--json"]).is_empty());
 }
+
+#[test]
+fn a_forward_json_page_cut_by_bytes_ends_with_the_left_count_and_where_to_resume() {
+    let h = seeded();
+    for i in 0..20 {
+        h.ok(
+            "a",
+            &["post", "lobby", &format!("{i} {}", "x".repeat(2000))],
+        );
+    }
+    let out = h.ok("b", &["history", "lobby", "--since", "0", "--json"]);
+    let v = rows(&out);
+    let (note, shown) = v.split_last().unwrap();
+    assert!(note["more"].as_u64().unwrap() >= 1, "{note}");
+    assert_eq!(note["resume_since"], shown.last().unwrap()["seq"], "{note}");
+    assert_eq!(
+        shown.len() as u64 + note["more"].as_u64().unwrap(),
+        23,
+        "{note}"
+    );
+}

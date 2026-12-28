@@ -1,0 +1,1 @@
+- A prompt that starts `D<N>: words` records your answer to open `decision:` ask N, marked as coming from a user prompt; `klatch history ROOM --decisions` lists what was recorded, so a relayed approval can be checked. Not proof against a hostile process on the same account (#3253).

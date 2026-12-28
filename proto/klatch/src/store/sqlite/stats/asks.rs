@@ -1,12 +1,12 @@
 //! The ask section of the usage report (#1377): asks created in the window, answered, closed, scoped and referenced.
-//! The only place a message body is read: at most its first 48 characters, matched and dropped.
+//! Of a body, at most the first 48 characters are read, matched and dropped.
 
 use super::{LIVE, has, one, rows};
 use crate::domain::{
-    AskCounts, StatsOptions, answer_target, close_counts, closed_target, is_ask, median_and_p90,
-    reopen_target, still_ended, vocab,
+    AskCounts, CloseOutcome, StatsOptions, answer_target, close_counts, close_outcome,
+    closed_target, handoff_chain, is_ask, median_and_p90, reopen_target, still_ended, vocab,
 };
-use crate::domain::{Counts, Result};
+use crate::domain::{Counts, HandoffChain, HandoffWord, Result};
 use rusqlite::Connection;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -95,23 +95,43 @@ fn reopened_ask(w: &AskWord, created: &Created) -> Option<AskKey> {
     (w.sender == *asker).then_some(key)
 }
 
-/// Seconds to the first answer by ask, and the set of asks closed and not reopened since.
-fn answers_and_closes(
-    words: &[AskWord],
-    sealed: &HashSet<String>,
-    created: &Created,
-) -> (HashMap<AskKey, i64>, HashSet<AskKey>) {
+/// What became of the created asks: seconds to the first answer, those closed and not reopened since, how many of
+/// those closes say `unresolved`, and how many asks their asker reopened.
+struct Outcomes {
+    first: HashMap<AskKey, i64>,
+    closed: i64,
+    unresolved: i64,
+    reopened: i64,
+    /// Who answered which ask.
+    answered: HashSet<(String, AskKey)>,
+}
+
+/// Counts by name, most first, then by name.
+fn by_member<'a>(names: impl Iterator<Item = &'a String>) -> Counts {
+    let mut n: BTreeMap<String, i64> = BTreeMap::new();
+    for name in names {
+        *n.entry(name.clone()).or_default() += 1;
+    }
+    let mut counts: Counts = n.into_iter().collect();
+    counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    counts
+}
+
+fn answers_and_closes(words: &[AskWord], sealed: &HashSet<String>, created: &Created) -> Outcomes {
     let mut first: HashMap<AskKey, i64> = HashMap::new();
-    let mut latest_close: HashMap<AskKey, i64> = HashMap::new();
+    let mut latest_close: HashMap<AskKey, (i64, bool)> = HashMap::new();
     let mut latest_reopen: HashMap<AskKey, i64> = HashMap::new();
+    let mut answered = HashSet::new();
     for w in words.iter().filter(|w| !sealed.contains(&w.label)) {
         if let Some((key, secs)) = answer_delay(w, created) {
+            answered.insert((w.sender.clone(), key.clone()));
             let e = first.entry(key).or_insert(i64::MAX);
             *e = (*e).min(secs);
         }
         if let Some(key) = closed_ask(w, created) {
-            let e = latest_close.entry(key).or_insert(w.seq);
-            *e = (*e).max(w.seq);
+            // words come in seq order, so the last one written is the standing close
+            let unresolved = close_outcome(&w.text) == Some(CloseOutcome::Unresolved);
+            latest_close.insert(key, (w.seq, unresolved));
         }
         if let Some(key) = reopened_ask(w, created) {
             let e = latest_reopen.entry(key).or_insert(w.seq);
@@ -119,12 +139,18 @@ fn answers_and_closes(
         }
     }
     // closed unless the asker reopened after the latest close, by the board's own rule
-    let closed = latest_close
+    let standing: Vec<bool> = latest_close
         .iter()
-        .filter(|(key, close)| still_ended(Some(**close), latest_reopen.get(*key).copied()))
-        .map(|(key, _)| key.clone())
+        .filter(|(key, (close, _))| still_ended(Some(*close), latest_reopen.get(*key).copied()))
+        .map(|(_, (_, unresolved))| *unresolved)
         .collect();
-    (first, closed)
+    Outcomes {
+        first,
+        closed: standing.len() as i64,
+        unresolved: standing.iter().filter(|u| **u).count() as i64,
+        reopened: latest_reopen.len() as i64,
+        answered,
+    }
 }
 
 /// How many created asks declared a scope.
@@ -163,6 +189,30 @@ fn with_refs(conn: &Connection, o: &StatsOptions, created: &Created) -> Result<(
     Ok((with.len() as i64, kinds.into_iter().collect()))
 }
 
+/// The critical path of one room's asks and answers in the window (#3061); a report over every room has none.
+pub(super) fn handoffs(
+    conn: &Connection,
+    o: &StatsOptions,
+    sealed: &HashSet<String>,
+) -> Result<Option<HandoffChain>> {
+    if o.room.is_none() {
+        return Ok(None);
+    }
+    let since = o.since.unwrap_or(0);
+    let words = ask_words(conn, o)?;
+    let open: Vec<HandoffWord> = words
+        .iter()
+        .filter(|w| !sealed.contains(&w.label) && w.ts >= since)
+        .map(|w| HandoffWord {
+            seq: w.seq,
+            sender: &w.sender,
+            ts: w.ts,
+            head: &w.text,
+        })
+        .collect();
+    Ok(handoff_chain(&open))
+}
+
 /// The asks, their answers and closes, from the first characters of ask-word messages outside sealed labels.
 pub(super) fn asks(
     conn: &Connection,
@@ -178,18 +228,23 @@ pub(super) fn asks(
     )?;
     let words = ask_words(conn, o)?;
     let created = created_asks(&words, sealed, o.since.unwrap_or(0));
-    let (first, closed) = answers_and_closes(&words, sealed, &created);
-    let (first_answer_median, first_answer_p90) = median_and_p90(first.values().copied().collect());
+    let done = answers_and_closes(&words, sealed, &created);
+    let (first_answer_median, first_answer_p90) =
+        median_and_p90(done.first.values().copied().collect());
     let (with_refs, ref_kinds) = with_refs(conn, o, &created)?;
     Ok(AskCounts {
         sealed_unread,
         created: created.len() as i64,
-        answered: first.len() as i64,
-        closed: closed.len() as i64,
+        answered: done.first.len() as i64,
+        closed: done.closed,
+        reopened: done.reopened,
+        unresolved: done.unresolved,
         first_answer_median,
         first_answer_p90,
         with_scope: with_scope(conn, o, &created)?,
         with_refs,
         ref_kinds,
+        opened_by: by_member(created.values().map(|(asker, _, _)| asker)),
+        answered_by: by_member(done.answered.iter().map(|(who, _)| who)),
     })
 }

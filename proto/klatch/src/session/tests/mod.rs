@@ -120,6 +120,7 @@ mod recheck;
 mod recheck_busy;
 mod replay;
 mod room_create_wire;
+mod room_stats;
 mod stuck;
 mod wait_seen_wire;
 mod wire;

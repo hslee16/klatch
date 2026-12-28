@@ -144,7 +144,7 @@ pub fn render_who_json(members: &[MemberInfo], now: i64, all: bool, exited: &[St
             opt(m.mode.as_deref().map(flat)),
             opt(harness_text(m.harness_shown.as_deref())),
             opt(harness_text(m.declared_harness.as_deref())),
-            m.evidence.word()
+            m.evidence.unless_ended(exited.contains(&m.name)).word()
         ));
     }
     out
@@ -235,7 +235,10 @@ fn who_line(m: &MemberInfo, now: Now, exited: bool) -> String {
     if let Some(declared) = harness_text(m.declared_harness.as_deref()) {
         out.push_str(&format!("\tharness declared by credential: {declared}"));
     }
-    out.push_str(&format!("\tevidence: {}", m.evidence.word()));
+    out.push_str(&format!(
+        "\tevidence: {}",
+        m.evidence.unless_ended(exited).word()
+    ));
     out
 }
 
@@ -386,7 +389,7 @@ pub fn ask_reach_note(members: &[MemberInfo], me: &str, now: i64) -> Option<Stri
 /// so it claims neither that `to` will be woken nor that it cannot be.
 pub fn dm_wake_note(to: &str) -> String {
     format!(
-        "klatch: this may not wake {}: klatch cannot tell whether it has a wake hook (`klatch init --wake`) or another \
+        "klatch: this may not wake {}: klatch cannot tell whether it has the inbox wake (`klatch init --wake-inbox`) or another \
          push route; if it is idle without one, it does not see this until its next prompt or tool call.",
         flat(to)
     )
@@ -406,7 +409,7 @@ pub fn nudge_skipped_note(members: &[MemberInfo], me: &str, now: i64) -> Option<
     (!skipped.is_empty()).then(|| {
         format!(
             "klatch: no socket nudge for {} (permission mode bypassPermissions: Claude Code holds and drops it). \
-             klatch cannot tell whether a wake hook is installed there (`klatch init --wake`); a member that is idle \
+             klatch cannot tell whether the inbox wake is installed there (`klatch init --wake-inbox`); a member that is idle \
              without one does not see this until its next prompt or tool call.",
             skipped.join(", ")
         )

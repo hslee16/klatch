@@ -1,0 +1,1 @@
+- Pi and omp extension: `klatch init --harness pi|omp --machine-status` (or `KLATCH_MACHINE_STATUS=1`) reports turns and tool calls, so `klatch stats --me` shows time in and between turns; counts and timestamps only, off unless asked for, and `klatch hook --record-only` records without printing or reading mail (#3080).

@@ -373,6 +373,9 @@ impl SqliteStore {
             "DELETE FROM claims WHERE room=?1 AND owner=?2 AND path=?3",
             params![req.room, req.owner, req.path],
         )?;
+        if req.reason != crate::domain::PASSIVE_REASON {
+            self.record_pr_claim((req.room, req.path), (req.owner, req.reason), since)?;
+        }
         // the holder is back on this path (granted, renewed or passive): an older lapse of it no longer stands, even
         // after a later clean release (#1586)
         self.exec(
@@ -394,6 +397,11 @@ impl SqliteStore {
             params![req.room, req.path, req.owner, req.reason, req.now + req.ttl, req.scope, req.anchor, req.ttl, since, noted],
         )?;
         if let Some(seq) = ask_number(req.path) {
+            // kept after the claim is gone: whose answer takes a decision off the user's list (#3253)
+            self.exec(
+                "INSERT OR IGNORE INTO ask_claimants(room,seq,owner,since) VALUES(?1,?2,?3,?4)",
+                params![req.room, seq, req.owner, req.now],
+            )?;
             self.exec(
                 "INSERT INTO ask_leases(room,seq,owner,expires) VALUES(?1,?2,?3,?4)
                  ON CONFLICT(room,seq) DO UPDATE SET owner=?3, expires=?4",

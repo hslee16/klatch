@@ -2,7 +2,7 @@
 """coordinator-check: ONE read-only look at the lobby for the coordinator (#1387).
 
 Prints, in order: the board, the open asks (those that name the coordinator are flagged), the claims, the stale claims,
-the stuck cases and the first line of `gh-watch status`. Usage: coordinator-check [--room ROOM] [--print-commands].
+the stuck cases, the findings of the room health check and the first line of `gh-watch status`. Usage: coordinator-check [--room ROOM] [--print-commands].
 
 What it never does: post, claim, answer, release, merge, kill, start the gh-watch receiver or forwarder, or change a
 store. It runs only the read commands in COMMANDS below (`--print-commands` lists them, and a test checks that none of
@@ -28,6 +28,8 @@ import subprocess
 import sys
 
 STALE_SECONDS = 3600
+# A claim held longer than this that is the only live one of its set is printed (#3048); COORDCHECK_LONE_SECONDS changes it.
+LONE_SECONDS = int(os.environ.get("COORDCHECK_LONE_SECONDS") or 1800)
 CAP = 20
 LINE_MAX = 120
 TIMEOUT = 30
@@ -40,6 +42,7 @@ COMMANDS = {
     "asks": ["klatch", "asks", "{room}"],
     "claims": ["klatch", "claims", "{room}"],
     "stuck": ["klatch", "stuck", "{room}"],
+    "health": ["klatch", "stats", "{room}", "--check"],
     "ghwatch": ["{gh_watch}", "status"],
 }
 
@@ -95,9 +98,9 @@ def command(key, room):
     return [part.format(room=room, gh_watch=gh_watch) for part in COMMANDS[key]]
 
 
-def run(key, room, keep_output=False):
+def run(key, room, keep_output=False, finds=False):
     """(lines, None) on success, (None, the error, every line of it) on failure; with keep_output a failing command that printed
-    something returns its first line with the exit code appended."""
+    something returns its first line with the exit code appended; with finds, exit 1 with output is a result (findings)."""
     argv = command(key, room)
     if argv[0] == "klatch":
         argv[0] = klatch_bin()
@@ -109,6 +112,8 @@ def run(key, room, keep_output=False):
         return None, "error: %s timed out after %ds" % (" ".join(argv[:2]).split("/")[-1], TIMEOUT)
     except OSError as e:
         return None, "error: %s" % clean(str(e))
+    if p.returncode == 1 and finds and p.stdout.strip():
+        return p.stdout.splitlines(), None
     if p.returncode != 0 and keep_output and p.stdout.strip():
         return [p.stdout.splitlines()[0] + " (exit %d)" % p.returncode], None
     if p.returncode != 0:
@@ -157,8 +162,36 @@ def claim_rows(claim_lines):
     for l in claim_lines:
         parts = l.split("\t")
         if len(parts) >= 2 and parts[0].strip():
-            rows.append((clean(parts[0]), clean(parts[1]), clean(parts[2]) if len(parts) > 2 else ""))
+            rows.append((clean(parts[0]), clean(parts[1]), clean(parts[2]) if len(parts) > 2 else "", held_seconds(l)))
     return rows
+
+
+def claim_set(path):
+    """The set a claim belongs to: the word before the first colon (`run7:part-3`), else the first path segment."""
+    head = path.split(":", 1)[0] if ":" in path else path.split("/", 1)[0]
+    return head or path
+
+
+def held_seconds(row):
+    """The `held: Ns` a claim row carries (a holder note may follow it), or None when the row has none (a store that does not know the start)."""
+    m = re.search(r"\theld: (\d+)s(\t|\s*$)", row)
+    return int(m.group(1)) if m else None
+
+
+def lone_old(lines):
+    """Claims held longer than LONE_SECONDS that are the only live claim of their set. A holder that keeps working is
+    never stale, so this is a different question: it prints, it never acts."""
+    parsed = []
+    for l in lines:
+        parts = l.split("\t")
+        if len(parts) >= 2 and parts[0].strip():
+            parsed.append((clean(parts[0]), clean(parts[1]), held_seconds(l)))
+    sets = {}
+    for path, _, _ in parsed:
+        sets[claim_set(path)] = sets.get(claim_set(path), 0) + 1
+    return ["%s  %s  held %ds, the only live claim of %s" % (path, who, held, claim_set(path))
+            for path, who, held in parsed
+            if held is not None and held >= LONE_SECONDS and sets[claim_set(path)] == 1]
 
 
 def main(argv):
@@ -201,7 +234,7 @@ def main(argv):
 
     claims, claims_err = run("claims", room)
     rows = claim_rows(claims) if claims is not None else None
-    out += section("CLAIMS", capped(["%s  %s  %s" % r for r in rows]) if rows else None, claims_err, "no active claims")
+    out += section("CLAIMS", capped(["%s  %s  %s%s" % (p, h, left, "" if age is None else "  held: %ds" % age) for p, h, left, age in rows]) if rows else None, claims_err, "no active claims")
 
     title = "STALE CLAIMS (holder last seen more than %ds ago on the board, or not on it)" % STALE_SECONDS
     if claims_err or board_err:
@@ -209,15 +242,25 @@ def main(argv):
     else:
         seen = members(board)
         stale = []
-        for path, holder, left in rows:
+        for path, holder, left, _ in rows:
             if holder not in seen:
                 stale.append("%s  %s  holder not on the board" % (path, holder))
             elif seen[holder] > STALE_SECONDS:
                 stale.append("%s  %s  holder last seen %ds ago" % (path, holder, seen[holder]))
         out += section(title, capped(stale) if stale else None, None, "none")
 
+    lone_title = "LONE OLD CLAIMS (held at least %ds, the only live claim of its set; printed, never acted on)" % LONE_SECONDS
+    if claims_err:
+        out += section(lone_title, None, "error: needs claims (see the error above)", "")
+    else:
+        lone = lone_old(claims or [])
+        out += section(lone_title, capped(lone) if lone else None, None, "none")
+
     stuck, stuck_err = run("stuck", room)
     out += section("STUCK (klatch stuck)", capped([clean(l) for l in stuck if l.strip()]) if stuck else None, stuck_err, "none")
+
+    health, health_err = run("health", room, finds=True)
+    out += section("ROOM HEALTH (klatch stats --check)", capped([clean(l) for l in health if l.strip()]) if health else None, health_err, "nothing off")
 
     # gh-watch status exits non-zero when something is down but still prints what it found: show that line with the exit code
     gw, gw_err = run("ghwatch", room, keep_output=True)

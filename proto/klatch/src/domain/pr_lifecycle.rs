@@ -11,7 +11,7 @@
 
 use crate::domain::hook::clip;
 use crate::domain::parked::span;
-use crate::domain::{Message, flat};
+use crate::domain::{Attribution, Claim, Message, flat};
 
 /// A message starting with this text says its sender opened a pull request.
 pub const PR_PREFIX: &str = "pr:";
@@ -36,6 +36,9 @@ pub struct OpenPr {
     pub merged_claim: Option<String>,
     /// When that claim was made (#2845); the board collapses the PR once it is older than `MERGED_COLLAPSE_SECS`.
     pub merged_claim_ts: Option<i64>,
+    /// Known only from claims on `pr:N`, which may be a review (#3285): `opener` is then the first claimant, and the
+    /// board does not say that member opened it.
+    pub claimed_only: bool,
 }
 
 /// How long a PR whose merge was only claimed keeps its own line on the board (#2845); after it the board counts it.
@@ -52,6 +55,7 @@ impl OpenPr {
             holder: None,
             merged_claim: None,
             merged_claim_ts: None,
+            claimed_only: false,
         }
     }
 
@@ -71,6 +75,11 @@ impl OpenPr {
         let title = clip(&self.title);
         let state = match &self.holder {
             Some(h) => format!("held by {}", flat(h)),
+            None if self.claimed_only => format!(
+                "no owner; first claimed by {} {} ago, not ended",
+                flat(&self.opener),
+                span(now - self.ts)
+            ),
             None => format!(
                 "open without an owner for {}, opened by {}",
                 span(now - self.ts),
@@ -87,8 +96,16 @@ impl OpenPr {
 
     /// The line a digest shows for an unowned PR: what it is and what to do about it.
     pub fn obligation(&self, now: i64) -> String {
+        let (what, who) = if self.claimed_only {
+            (
+                "claimed PR, not ended, without an owner",
+                "first claimed by",
+            )
+        } else {
+            ("open PR without an owner", "opened by")
+        };
         format!(
-            "open PR without an owner: #{} \"{}\" (opened by {} {} ago); take it with `claim pr:{} --shared`, or release it with --note merged if it is over",
+            "{what}: #{} \"{}\" ({who} {} {} ago); take it with `claim pr:{} --shared`, or release it with --note merged if it is over",
             self.number,
             clip(&self.title),
             flat(&self.opener),
@@ -147,6 +164,44 @@ pub fn last_opened(messages: &[Message], number: u64) -> Option<i64> {
         .max()
 }
 
+/// The pull request a claim path names: `pr:N`.
+pub fn pr_claim_number(path: &str) -> Option<u64> {
+    path.strip_prefix("pr:").and_then(|n| n.parse().ok())
+}
+
+/// A claim on `pr:N`, live or recorded, says its holder has pull request N open (#3248). For each number no `pr:` word
+/// names, the first such claim as the word it replaces, ordered before the log so that a later `merged:` word ends it
+/// as usual.
+pub fn claimed_words(claims: &[Claim], words: &[Message]) -> Vec<Message> {
+    let mut seen: Vec<u64> = Vec::new();
+    let mut out = Vec::new();
+    for c in claims {
+        let Some(number) = pr_claim_number(&c.path) else {
+            continue;
+        };
+        if seen.contains(&number) || last_opened(words, number).is_some() {
+            continue;
+        }
+        seen.push(number);
+        out.push(Message {
+            id: String::new(),
+            seq: 0,
+            sender: c.owner.clone(),
+            attribution: Attribution::Unattributed,
+            label: String::new(),
+            body: format!("{PR_PREFIX} #{number} {}", c.reason),
+            ts: c.since,
+            kind: None,
+            payload: None,
+            advisory: false,
+            directive: false,
+            scope: None,
+            refs: Vec::new(),
+        });
+    }
+    out
+}
+
 /// The pull requests in `messages` that were opened and not ended, oldest first. `confirms` says which `merged:`
 /// messages end a PR (the whole message, so its attribution counts and not only its sender's name, #2338); from anyone else it is only recorded on the PR as a claim (#2034). The holder is left unset.
 pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&Message) -> bool) -> Vec<OpenPr> {
@@ -156,7 +211,10 @@ pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&Message) -> bool) -> Ve
     for m in ordered {
         if let Some((number, title)) = m.body.strip_prefix(PR_PREFIX).and_then(number_of) {
             if !prs.iter().any(|p| p.number == number) {
-                prs.push(OpenPr::new(number, &m.sender, title, m.ts));
+                let mut pr = OpenPr::new(number, &m.sender, title, m.ts);
+                // a stored message has a seq from 1: 0 is the word `claimed_words` made from a claim
+                pr.claimed_only = m.seq == 0;
+                prs.push(pr);
             }
         } else if let Some((number, _)) = m.body.strip_prefix(MERGED_PREFIX).and_then(number_of) {
             if confirms(m) {
@@ -175,7 +233,6 @@ pub fn open_prs(messages: &[Message], confirms: &dyn Fn(&Message) -> bool) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::Attribution;
 
     /// The senders that confirm a `merged:` word in these tests: the integrator `ivy` and the human.
     fn confirms(who: &str) -> bool {
@@ -199,6 +256,7 @@ mod tests {
             kind: None,
             payload: None,
             advisory: false,
+            directive: false,
             scope: None,
             refs: Vec::new(),
         }

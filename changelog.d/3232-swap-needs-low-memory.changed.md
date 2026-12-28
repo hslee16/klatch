@@ -1,0 +1,1 @@
+- The load guard counts high swap use only while free memory is low too (KLATCH_MEM_FREE_MIN, default 25 percent): macOS keeps pages in swap long after the pressure has gone, so swap alone made every start wait and run slow on a healthy machine (#3232).

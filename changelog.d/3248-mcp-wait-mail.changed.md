@@ -1,0 +1,1 @@
+- MCP `klatch_wait` is no longer woken by a status line that names no one, like the hook digest and `klatch wait`; `klatch_read`, `klatch_history` and the wire `read` still return it. The wire `read` gains an optional `mail` flag for this (#3248).

@@ -1,0 +1,1 @@
+- coordbench: a run with a real driver now starts only after canaries pass in the same session (the fixture checker passes a known good result and fails a no-op, and the board instrument catches a double claim); each record and ledger row says so (#3073).

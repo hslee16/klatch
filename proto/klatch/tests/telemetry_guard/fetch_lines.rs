@@ -42,6 +42,12 @@ const VERIFY_HOSTS: &[&str] = &["crates.io", "pypi.org", "api.github.com"];
 const NAMED: &[(&str, &[&str], bool, bool)] = &[
     ("install/install.sh", GITHUB_HOSTS, false, true),
     ("release/verify-published.sh", VERIFY_HOSTS, false, true),
+    (
+        "release/linux-install-rehearsal-inner.sh",
+        README_HOSTS,
+        false,
+        true,
+    ),
     ("install/test-install.sh", &[], false, false),
     ("README.md", README_HOSTS, false, false),
     ("UNINSTALL.md", GITHUB_HOSTS, false, false),

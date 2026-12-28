@@ -1,0 +1,1 @@
+- CI: CodeQL code scanning is now a workflow file instead of GitHub default setup; the Rust analysis no longer runs on pull requests, only weekly and on pushes to `main` (#3106).

@@ -2,18 +2,17 @@
 //! keeps the raw reply so the runner can also read Jev's own pick, confidence and token usage. The verdict is the
 //! production one, threshold and label gate included.
 //!
-//! The command line builds it on the real transport (`klatch::jev::http`, the klatch-bench feature `jev-http`);
+//! The command line builds it on the real transport (`crate::jev::http`, the klatch-bench feature `jev-http`);
 //! tests build it on the fake transport. The key is read from `TYPESAFE_API_KEY` only and is never printed.
 
-use crate::judge_eval::corpus::Truth;
-use crate::judge_eval::judges::{EvalJudge, Judged};
-use klatch::domain::{
-    HostedConfig, HostedJudge, Judge, LabelChain, ReviewItem, Verdict, label_below_ceiling,
-};
-use klatch::jev::{
+use crate::hosted::{HostedConfig, HostedJudge};
+use crate::jev::{
     ApiKey, JUDGE_QUESTION_ID, JevClient, JevConfig, JevJudge, JevRequest, JevTransport,
     JevTransportError, judge_question, parse_response,
 };
+use crate::judge_eval::corpus::Truth;
+use crate::judge_eval::judges::{EvalJudge, Judged};
+use klatch::domain::{Judge, LabelChain, ReviewItem, Verdict, label_below_ceiling};
 use std::cell::RefCell;
 use std::rc::Rc;
 

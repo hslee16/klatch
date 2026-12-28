@@ -1,0 +1,1 @@
+- A status line (`pr:`, `merged:`, `working:`, `parked:`, `status:`) is no longer delivered, woken for or counted as unread unless it names you, mentions `@all` or is in a direct message with you; `read` and `history` still show it, and `wait --only` still returns it. A live claim on `pr:N` now shows the pull request on the board without a `pr:` line (#3248).

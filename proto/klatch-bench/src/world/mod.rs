@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 mod codex;
+mod daemon;
 mod integrity;
 mod read_all;
 mod terminal;
@@ -26,6 +27,8 @@ mod tests;
 
 pub struct World {
     pub bin: PathBuf,
+    /// Declared before `_dir`, so the daemon is stopped before its store is removed.
+    daemon: std::cell::RefCell<Option<daemon::Daemon>>,
     /// The store directory every command of this world uses (`KLATCH_HOME`).
     pub home: PathBuf,
     /// Holds the directory: removed with the world, also on a panic, and capped in size (#995).
@@ -77,6 +80,7 @@ impl World {
         World {
             _dir: dir,
             bin: bin.to_path_buf(),
+            daemon: Default::default(),
             home,
             calls: Cell::new(0),
             clock: Cell::new(None),

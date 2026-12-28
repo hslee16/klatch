@@ -1,0 +1,1 @@
+- `klatch stats --me [--json]` shows a member its own numbers per room: open asks that name it and wait for a reply (with the age of the oldest), asks it opened, and the claims it holds with the lease left. Counts and its own claim paths only; no message text and nothing about another member. Over the daemon wire it is not available yet (#3066).

@@ -31,6 +31,7 @@ use crate::inbox::Inbox;
 use crate::loopback::{self, Budget, Head, Limits, Pending, Response, Stream};
 use crate::wire_sessions::{Sessions, register};
 use crate::wire_sse::SseWriter;
+#[cfg(feature = "remote-listeners")]
 use crate::wire_ws;
 use anyhow::{Context, Result, bail};
 use klatch::domain::Principal;
@@ -116,6 +117,7 @@ pub(crate) struct Shared {
     pub(crate) forwarded: crate::forwarded::Ignored,
     /// The WebSocket route's origins and deadlines (#112).
     pub(crate) ws: crate::wire_ws_caps::Settings,
+    #[cfg_attr(not(feature = "remote-listeners"), allow(dead_code))]
     /// Open WebSocket connections per member.
     pub(crate) ws_open: crate::wire_ws_caps::Open,
     /// Open `GET /v1/stream` connections per member (#1517): the WebSocket route's guard, counted apart.
@@ -231,6 +233,7 @@ enum Route {
     Stream,
     Frames,
     Mcp,
+    #[cfg(feature = "remote-listeners")]
     Ws,
 }
 
@@ -240,6 +243,7 @@ impl Route {
             STREAM_PATH => Some(Route::Stream),
             FRAMES_PATH => Some(Route::Frames),
             crate::mcp_http::PATH => Some(Route::Mcp),
+            #[cfg(feature = "remote-listeners")]
             wire_ws::PATH => Some(Route::Ws),
             _ => None,
         }
@@ -247,12 +251,15 @@ impl Route {
 
     fn method(self) -> &'static str {
         match self {
-            Route::Stream | Route::Ws => "GET",
+            Route::Stream => "GET",
+            #[cfg(feature = "remote-listeners")]
+            Route::Ws => "GET",
             Route::Frames | Route::Mcp => "POST",
         }
     }
 }
 
+#[cfg_attr(not(feature = "remote-listeners"), allow(dead_code))]
 pub(crate) fn serve_connection(stream: Stream, shared: &Shared) {
     serve_gated(stream, shared, None, Limits::default());
 }
@@ -292,6 +299,7 @@ pub(crate) fn serve_gated(
     };
     match route {
         Route::Stream => open_session(stream, &head, shared),
+        #[cfg(feature = "remote-listeners")]
         Route::Ws => wire_ws::serve(stream, &head, &first, shared),
         Route::Frames => {
             let pending = Pending {
@@ -460,9 +468,9 @@ fn input_box(input: io::BufReader<Inbox>) -> Box<dyn BufRead + Send> {
 /// (#1173, #1207). Launchers also wait for the newline before they trust the line.
 fn announce_listening(out: &mut dyn Write, addr: &dyn std::fmt::Display, max_connections: usize) {
     let line = format!(
-        "klatch-server: http listening on {addr} (loopback only, up to {max_connections} connections), GET {STREAM_PATH}, POST {FRAMES_PATH}, POST {} (MCP) and GET {} (WebSocket)\n",
+        "klatch-server: http listening on {addr} (loopback only, up to {max_connections} connections), GET {STREAM_PATH}, POST {FRAMES_PATH}, POST {} (MCP){}\n",
         crate::mcp_http::PATH,
-        wire_ws::PATH
+        crate::wire_ws_caps::LISTENING
     );
     let _ = out.write_all(line.as_bytes());
     let _ = out.flush();

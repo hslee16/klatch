@@ -58,7 +58,7 @@ pub(super) fn check_channel(r: &mut Report, claude: Option<&Path>, do_not_track:
     if entry.args.first().map(String::as_str) != Some("channel") {
         return;
     }
-    if channels_off_by(do_not_track) {
+    if klatch::harness::channel_flag::channels_off_by(do_not_track) {
         r.add(
             Status::Warn,
             "channel: DO_NOT_TRACK is set here; a Claude Code started from this environment shows \"Channels are not currently available\"",
@@ -112,12 +112,6 @@ fn report_start(r: &mut Report, entry: &Entry) {
     }
 }
 
-/// Whether this value of `DO_NOT_TRACK` makes Claude Code report "Channels are not currently available" (#2784, seen in
-/// the #3167 lab): any value but unset, empty or `0`.
-fn channels_off_by(value: Option<&str>) -> bool {
-    value.is_some_and(|v| !v.is_empty() && v != "0")
-}
-
 /// The first executable called `claude` on PATH.
 pub(super) fn find_claude() -> Option<PathBuf> {
     crate::init::channel::find_on_path("claude", std::env::var_os("PATH").as_deref())
@@ -127,6 +121,7 @@ pub(super) fn find_claude() -> Option<PathBuf> {
 mod tests {
     use super::*;
     use crate::test_dir::TestDir;
+    use klatch::harness::channel_flag::channels_off_by;
     use std::os::unix::fs::PermissionsExt;
 
     fn script(dir: &Path, name: &str, body: &str) -> PathBuf {

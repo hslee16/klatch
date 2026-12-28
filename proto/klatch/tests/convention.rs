@@ -81,3 +81,77 @@ fn the_commands_the_text_teaches_exist_with_the_shape_it_shows() {
         );
     }
 }
+
+#[test]
+fn compact_is_the_short_brief_for_a_worker_and_keeps_the_name_and_room() {
+    let compact = text(&run(&[
+        "convention",
+        "--compact",
+        "--name",
+        "w1",
+        "--room",
+        "work",
+    ]));
+    let full = text(&run(&["convention", "--name", "w1", "--room", "work"]));
+    let bin = env!("CARGO_BIN_EXE_klatch");
+    assert!(
+        compact.starts_with(klatch::domain::COMPACT_MARKER),
+        "{compact}"
+    );
+    assert!(
+        compact.contains(&format!("KLATCH_NAME=w1 {bin} --discover claim work")),
+        "{compact}"
+    );
+    assert!(
+        compact.len() * 2 < full.len(),
+        "{} against {} bytes",
+        compact.len(),
+        full.len()
+    );
+}
+
+/// #3077: the team block (#3056) alone, for a harness extension that found an open goal in its room.
+#[test]
+fn team_prints_only_the_team_block_for_the_room() {
+    let t = text(&run(&["convention", "--team", "--room", "work"]));
+    let bin = env!("CARGO_BIN_EXE_klatch");
+    assert!(t.starts_with(klatch::domain::TEAM_MARKER), "{t}");
+    assert!(t.contains(&format!("{bin} --discover board work")), "{t}");
+    assert!(!t.contains(klatch::domain::CONVENTION_MARKER), "{t}");
+    let o = run(&["convention", "--team", "--compact"]);
+    assert!(!o.status.success());
+}
+
+#[test]
+fn the_parent_is_reminded_of_the_part_brief_outside_the_pasted_text() {
+    for args in [&["convention"][..], &["convention", "--subagent"][..]] {
+        let o = run(args);
+        let pasted = text(&o);
+        let note = String::from_utf8(o.stderr.clone()).unwrap();
+        for line in ["Output:", "Where to look:", "Not yours:", "Done when:"] {
+            assert!(note.contains(line), "{args:?} {note}");
+            assert!(!pasted.contains(line), "{args:?} {pasted}");
+        }
+    }
+    assert_eq!(
+        text(&run(&["convention"])),
+        text(&run(&["convention", "--subagent"]))
+    );
+}
+
+#[test]
+fn the_other_forms_of_the_convention_carry_no_part_brief_reminder() {
+    for args in [
+        &["convention", "--compact"][..],
+        &["convention", "--team"][..],
+    ] {
+        let o = run(args);
+        assert!(o.status.success());
+        assert!(o.stderr.is_empty(), "{args:?}");
+    }
+    assert!(
+        !run(&["convention", "--subagent", "--compact"])
+            .status
+            .success()
+    );
+}

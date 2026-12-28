@@ -113,11 +113,12 @@ pub(super) fn message_row(m: &klatch::domain::Message) -> String {
 fn row_in(room: Option<&str>, m: &klatch::domain::Message) -> String {
     let room = room.map_or_else(String::new, |r| format!("{r} "));
     format!(
-        "[{room}{} {} {}] {}{}{}{}",
+        "[{room}{} {} {}] {}{}{}{}{}",
         m.seq,
         m.ts,
         m.sender_label(),
         body_flat(&m.body),
+        m.reply_mark(),
         m.scope_mark(),
         m.refs_mark(),
         m.handoff_mark()
@@ -201,13 +202,17 @@ pub(super) struct Looked {
 /// wait that shows a bounded part of a big room leaves the rest unread and unremembered.
 pub(super) fn look(
     t: &dyn Transport,
-    room: &str,
-    filter: &klatch::domain::WaitFilter,
+    (room, filter): (&str, &klatch::domain::WaitFilter),
     peek: bool,
+    me: &str,
 ) -> Result<Looked> {
+    // an open wait is woken by mail; a filter names what it is waiting for, status lines included (#3248)
+    let mail =
+        |m: &klatch::domain::Message| !filter.is_open() || klatch::domain::is_mail(m, me, room);
     if filter.is_open() && !peek {
-        let found = t.read(room, false)?;
+        let mut found = t.read(room, false)?;
         let seen_to = found.last().map(|m| m.seq);
+        found.retain(mail);
         let seen = found.iter().map(|m| m.seq).collect();
         return Ok(Looked {
             found,
@@ -219,7 +224,10 @@ pub(super) fn look(
     let seen_to = polled.iter().map(|m| m.seq).max();
     let seen = polled.iter().map(|m| m.seq).collect();
     Ok(Looked {
-        found: polled.into_iter().filter(|m| filter.accepts(m)).collect(),
+        found: polled
+            .into_iter()
+            .filter(|m| filter.accepts(m) && mail(m))
+            .collect(),
         seen_to,
         seen,
     })
@@ -246,14 +254,7 @@ pub(super) fn print_woken(t: &dyn Transport, a: &WaitArgs, waited: u64) -> Resul
         print_capped(room, &found, (true, (WAIT_MAX_MESSAGES, WAIT_MAX_BYTES)))
     };
     let omitted = &found[shown..];
-    if a.json && !omitted.is_empty() {
-        println!("{{\"more\":{}}}", omitted.len());
-    } else if !omitted.is_empty() {
-        println!(
-            "{}",
-            wait_omitted_note(room, omitted, consuming, a.caller.0)
-        );
-    }
+    print_omitted(a, room, omitted, consuming);
     mark_woken(
         t,
         (room, consuming),
@@ -266,17 +267,41 @@ pub(super) fn print_woken(t: &dyn Transport, a: &WaitArgs, waited: u64) -> Resul
         return Ok(true);
     }
     if consuming {
-        for line in dm_help_lines(t, a.caller.0, room, &found[..shown]) {
-            println!("{line}");
-        }
-        // the cycle was said before the wait began (#273); the rest is derived from the room now (#789)
-        let now = a.caller.1 + waited as i64;
-        for line in asks_note_lines(t, (a.caller.0, now), (room, true), false) {
-            println!("{line}");
-        }
+        print_after_consuming(t, a, (room, &found[..shown]), waited);
     }
     eprintln!("{DATA_RULE}");
     Ok(true)
+}
+
+fn print_omitted(a: &WaitArgs, room: &str, omitted: &[klatch::domain::Message], consuming: bool) {
+    if omitted.is_empty() {
+        return;
+    }
+    if a.json {
+        println!("{{\"more\":{}}}", omitted.len());
+    } else {
+        println!(
+            "{}",
+            wait_omitted_note(room, omitted, consuming, a.caller.0)
+        );
+    }
+}
+
+/// What follows the messages a wait consumed: the dm help, then the asks note.
+fn print_after_consuming(
+    t: &dyn Transport,
+    a: &WaitArgs,
+    (room, shown): (&str, &[klatch::domain::Message]),
+    waited: u64,
+) {
+    for line in dm_help_lines(t, a.caller.0, room, shown) {
+        println!("{line}");
+    }
+    // the cycle was said before the wait began (#273); the rest is derived from the room now (#789)
+    let now = a.caller.1 + waited as i64;
+    for line in asks_note_lines(t, (a.caller.0, now), (room, true), false) {
+        println!("{line}");
+    }
 }
 
 /// The line that says how many matches a wait left out and how to get them.
@@ -334,7 +359,7 @@ type Woken<'a> = (
 fn gather_woken<'a>(t: &dyn Transport, a: &WaitArgs<'a>) -> Result<Vec<Woken<'a>>> {
     let mut woken = Vec::new();
     for (room, filter) in a.rooms {
-        let looked = look(t, room, filter, a.peek)?;
+        let looked = look(t, (room, filter), a.peek, a.caller.0)?;
         if looked.found.is_empty() {
             if let Some(last) = looked.seen_to {
                 t.wait_seen(room, last)?;

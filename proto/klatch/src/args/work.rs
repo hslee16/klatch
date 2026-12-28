@@ -144,6 +144,62 @@ pub(crate) enum WorkCmd {
     /// List the open durable tasks in a room with their full latest checkpoint (working, checkpoint, handoff)
     #[command(display_order = 43)]
     Tasks { room: String },
+    /// Counts only, no message text. `stats --me` is your own numbers (asks that name you and wait for a reply, asks you
+    /// opened, claims and goal parts you hold, posts, unanswered mentions and answers you gave in the last 200 messages, what your hooks printed this session); `stats ROOM` is the counts of a room you have joined (messages, senders, asks, claims)
+    #[command(display_order = 45)]
+    Stats {
+        /// The room; without one, every room you have joined
+        room: Option<String>,
+        /// Show your own numbers, not a room's
+        #[arg(long)]
+        me: bool,
+        /// One JSON object instead of text
+        #[arg(long)]
+        json: bool,
+        /// A yes or no for a loop (#3068): one line per finding, exit 0 when none, 1 when any, 2 when the check could
+        /// not run. The thresholds in force are printed on standard error
+        #[arg(long, conflicts_with_all = ["me", "json"])]
+        check: bool,
+        /// With the bundle of a stats credential: the counts of the rooms it lists, through the daemon
+        /// (`KLATCH_SOCKET`)
+        #[arg(long, conflicts_with_all = ["room", "me", "check"])]
+        scope: bool,
+        /// With --scope, one of the listed rooms
+        #[arg(long = "room", requires = "scope", value_name = "ROOM")]
+        only: Option<String>,
+        /// With --check, a file of `key = number` lines replacing thresholds
+        #[arg(long, requires = "check")]
+        rules: Option<std::path::PathBuf>,
+    },
+    /// Advice about a recorded goal (#3070): one line per warning (a pipeline shape, a part everyone waits on, two parts
+    /// naming one file, a serial tail, fewer than three parts), nothing when there is none. Read only; exit 0
+    #[command(display_order = 46)]
+    GoalCheck {
+        room: String,
+        /// The goal's number, as the board shows it
+        goal: i64,
+    },
+    /// Where the time of a goal went (#3061): the chain of parts that ended last, each with the member that said it done
+    /// and its seconds, the serial tail and the longest part's share. From the timestamps of the goal's posts; no text
+    /// is read. Read only; exit 0
+    #[command(display_order = 48)]
+    GoalPath {
+        room: String,
+        /// The goal's number, as the board shows it
+        goal: i64,
+    },
+    /// Wait for a part you are blocked on (#3069): returns the moment the part is done, or was held and is free again
+    /// (released, or its claim lapsed), with one line saying which; at the timeout it says who holds it. One command,
+    /// no `sleep` loop. Exit 0
+    #[command(display_order = 47)]
+    WaitPart {
+        room: String,
+        /// The part's number, as the board shows it
+        part: i64,
+        /// Seconds to wait (default 60, at most 300); 0 looks once
+        #[arg(long, default_value_t = 60)]
+        timeout: u64,
+    },
     /// List active claims in a room
     #[command(display_order = 44)]
     Claims {

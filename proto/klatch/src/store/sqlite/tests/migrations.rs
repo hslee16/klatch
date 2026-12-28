@@ -684,7 +684,7 @@ fn a_version_42_database_gains_the_machine_status_counts_and_keeps_its_data() {
         |s| joined_and_posted(s, "working: x"),
         "DROP TABLE machine_status_events;",
     );
-    assert_eq!(SCHEMA_VERSION, 56);
+    assert_eq!(SCHEMA_VERSION, 61);
     let columns: String = s
         .conn
         .query_row(
@@ -964,4 +964,67 @@ fn migrate_v55_records_which_claim_was_shown_and_announces_nothing_again() {
     // a second migration of the same store changes nothing
     super::super::schema::migrate_v55(&s.conn).unwrap();
     assert_eq!(changes(&s, "r", "bob", 2), (vec![], vec![]));
+}
+
+#[test]
+fn a_version_56_database_gains_the_pr_claims_table_empty_and_records_a_later_claim() {
+    let (s, _db) = migrated_from(
+        "migrate-v56-pr-claims",
+        56,
+        |s| joined_and_posted(s, "hello"),
+        "DROP TABLE pr_claims;",
+    );
+    assert_eq!(
+        count(&s, "SELECT COUNT(*) FROM pr_claims"),
+        0,
+        "starts empty"
+    );
+    assert_eq!(s.tail("r", 0, 10).unwrap().len(), 1, "messages kept");
+    s.claim(
+        &ClaimRequest::new(("r", "carol"), "pr:7", 60, "add it"),
+        700,
+    )
+    .unwrap();
+    let kept = s.pr_claims("r").unwrap();
+    assert_eq!(
+        (kept[0].owner.as_str(), kept[0].since, kept[0].expires),
+        ("carol", 700, 0)
+    );
+}
+
+#[test]
+fn a_version_59_database_keeps_the_words_of_its_ended_asks_apart() {
+    let (s, _db) = migrated_from(
+        "migrate-v59-settled-words",
+        59,
+        |s| {
+            joined_and_posted(s, "seeking: a");
+            s.post(Seat::new("r", "alice"), "closed #1 ok", 3).unwrap();
+            s.post(Seat::new("r", "alice"), "seeking: b", 4).unwrap();
+        },
+        "DROP TABLE settled_words;",
+    );
+    let words: Vec<String> = s
+        .open_ask_words("r")
+        .unwrap()
+        .into_iter()
+        .map(|m| m.body)
+        .collect();
+    assert_eq!(words, ["seeking: b"]);
+}
+
+#[test]
+fn a_version_60_database_notes_where_each_room_stood_and_records_later_claimers() {
+    let (s, _db) = migrated_from(
+        "migrate-v60-ask-claimants",
+        60,
+        |s| joined_and_posted(s, "seeking: decision: a"),
+        "DROP TABLE ask_claimants; DROP TABLE ask_claim_cutoffs;",
+    );
+    assert_eq!(s.ask_claimants("r").unwrap().unrecorded_to, 1);
+    s.claim(&ClaimRequest::new(("r", "carol"), "ask:2", 60, ""), 700)
+        .unwrap();
+    s.release("r", "carol", "ask:2").unwrap();
+    let kept = s.ask_claimants("r").unwrap().claims;
+    assert_eq!(kept, [(2, "carol".to_string(), 700)]);
 }

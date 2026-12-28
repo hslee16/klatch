@@ -23,7 +23,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE TABLE claims_seen(room TEXT NOT NULL, member TEXT NOT NULL, owner TEXT NOT NULL, path TEXT NOT NULL, expires INTEGER NOT NULL, claim INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,member,owner,path));
  CREATE TABLE asks_reported(room TEXT NOT NULL, member TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(room,member,seq));
  CREATE TABLE asks_escalated(room TEXT NOT NULL, member TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(room,member,seq));
- CREATE TABLE hook_runs(member TEXT NOT NULL, event TEXT NOT NULL, last_ts INTEGER NOT NULL, runs INTEGER NOT NULL, last_bytes INTEGER NOT NULL, total_bytes INTEGER NOT NULL DEFAULT 0, max_bytes INTEGER NOT NULL DEFAULT 0, since_start INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(member,event));
+ CREATE TABLE hook_runs(member TEXT NOT NULL, event TEXT NOT NULL, last_ts INTEGER NOT NULL, runs INTEGER NOT NULL, last_bytes INTEGER NOT NULL, total_bytes INTEGER NOT NULL DEFAULT 0, max_bytes INTEGER NOT NULL DEFAULT 0, since_start INTEGER NOT NULL DEFAULT 0, in_turn_secs INTEGER NOT NULL DEFAULT 0, between_secs INTEGER NOT NULL DEFAULT 0, latest INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(member,event));
  CREATE TABLE claim_waits(room TEXT NOT NULL, member TEXT NOT NULL, path TEXT NOT NULL, ts INTEGER NOT NULL, scope TEXT NOT NULL DEFAULT '', told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,member,path));
  CREATE TABLE sessions(session_id TEXT PRIMARY KEY, member TEXT NOT NULL, ts INTEGER NOT NULL);
  CREATE TABLE member_scope(member TEXT PRIMARY KEY, scope TEXT NOT NULL, ts INTEGER NOT NULL);
@@ -65,8 +65,14 @@ pub(super) const SCHEMA: &str = "CREATE TABLE members(tenant TEXT NOT NULL DEFAU
  CREATE TABLE ask_route_events(room TEXT NOT NULL, seq INTEGER NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL, PRIMARY KEY(room,seq,outcome));
  CREATE INDEX ask_route_events_ts ON ask_route_events(ts);
  CREATE TABLE claim_lapses(room TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, expires INTEGER NOT NULL, since INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,path,owner));
+ CREATE TABLE pr_claims(room TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL, PRIMARY KEY(room,path));
+ CREATE TABLE stats_credentials(member TEXT PRIMARY KEY, token_hash BLOB NOT NULL, rooms TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE settled_words(room TEXT NOT NULL, seq INTEGER NOT NULL, ask INTEGER NOT NULL, PRIMARY KEY(room, seq)) WITHOUT ROWID;
+ CREATE INDEX settled_words_ask ON settled_words(room, ask);
  CREATE TABLE seats(name TEXT PRIMARY KEY, kind TEXT NOT NULL, holder_session TEXT NOT NULL DEFAULT '', epoch INTEGER NOT NULL DEFAULT 1, takeover_policy TEXT NOT NULL DEFAULT 'same-user', parent TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, released INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, forward INTEGER NOT NULL DEFAULT -1);
  CREATE TABLE delivery_attempts(room TEXT NOT NULL, seq INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL, ts INTEGER NOT NULL, path TEXT NOT NULL, outcome TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,seq,recipient,attempt));
+ CREATE TABLE ask_claimants(room TEXT NOT NULL, seq INTEGER NOT NULL, owner TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(room, seq, owner)) WITHOUT ROWID;
+ CREATE TABLE ask_claim_cutoffs(room TEXT PRIMARY KEY, seq INTEGER NOT NULL) WITHOUT ROWID;
  CREATE TABLE store_generation(id INTEGER PRIMARY KEY CHECK(id=1), gen INTEGER NOT NULL);";
 
 /// The messages the delivery retry run may track (#2769): direct messages, questions, mentions and the reply words of
@@ -567,6 +573,11 @@ pub(super) const MIGRATIONS: &[Step] = &[
     migrate_v53,
     migrate_v54,
     migrate_v55,
+    migrate_v56,
+    migrate_v57,
+    migrate_v58,
+    migrate_v59,
+    migrate_v60,
 ];
 
 /// Version 37 to 38: the references an asker attaches to an ask (#1318), one row per ref in the order given. An ask with
@@ -823,6 +834,67 @@ pub(super) fn migrate_v55(conn: &Connection) -> Result<()> {
         .map_err(be)?;
     }
     Ok(())
+}
+
+/// Version 56 to 57: the pull requests named by a claim on `pr:N` (#3248), one row per room and path with the first
+/// claimant, the latest claim reason and when it was first claimed, so the board keeps the pull request after the claim
+/// lapses or is released. Existing stores start empty, so a claim that ended before the upgrade is not shown.
+pub(super) fn migrate_v56(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS pr_claims(room TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL, PRIMARY KEY(room,path));",
+    )
+    .map_err(be)
+}
+
+/// Version 57 to 58: where a member's time went (#3071). `in_turn_secs` and `between_secs` add up the seconds that
+/// ended with a run of that event, and `latest` marks the row the next gap is measured from. Durations only. Existing
+/// rows start at zero with no marker: what happened before was never measured.
+pub(super) fn migrate_v57(conn: &Connection) -> Result<()> {
+    for column in ["in_turn_secs", "between_secs", "latest"] {
+        let has: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('hook_runs') WHERE name=?1",
+                params![column],
+                |r| r.get(0),
+            )
+            .map_err(be)?;
+        if has == 0 {
+            conn.execute_batch(&format!(
+                "ALTER TABLE hook_runs ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0;"
+            ))
+            .map_err(be)?;
+        }
+    }
+    Ok(())
+}
+
+/// Version 58 to 59: the stats credentials (#3067), apart from the members' credentials so that no check of a member
+/// ever accepts one.
+pub(super) fn migrate_v58(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS stats_credentials(member TEXT PRIMARY KEY, token_hash BLOB NOT NULL, rooms TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);",
+    )
+    .map_err(be)
+}
+
+/// Version 59 to 60: which messages belong to an ended ask (#2973), worked out for the history that is there.
+pub(super) fn migrate_v59(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS settled_words(room TEXT NOT NULL, seq INTEGER NOT NULL, ask INTEGER NOT NULL, PRIMARY KEY(room, seq)) WITHOUT ROWID;
+         CREATE INDEX IF NOT EXISTS settled_words_ask ON settled_words(room, ask);",
+    )
+    .map_err(be)?;
+    super::settled::rebuild(conn)
+}
+/// Version 60 to 61: who claimed each ask (#3253). The asks already there have no such record, so each room's last
+/// seq is noted and an answer to an ask at or before it counts whoever wrote it.
+pub(super) fn migrate_v60(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS ask_claimants(room TEXT NOT NULL, seq INTEGER NOT NULL, owner TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(room, seq, owner)) WITHOUT ROWID;
+         CREATE TABLE IF NOT EXISTS ask_claim_cutoffs(room TEXT PRIMARY KEY, seq INTEGER NOT NULL) WITHOUT ROWID;
+         INSERT OR IGNORE INTO ask_claim_cutoffs(room,seq) SELECT room, MAX(seq) FROM messages GROUP BY room;",
+    )
+    .map_err(be)
 }
 
 /// Bring a database that is at `version` up to the current schema, one step at a time.

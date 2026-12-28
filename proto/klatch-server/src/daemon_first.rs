@@ -4,6 +4,7 @@
 //! connection slot for as long as it likes. The first frame instead gets one deadline, fixed when the frame starts, and
 //! the socket's timeout is set to the time left before each read, as `loopback::read_some` does for the HTTP head.
 
+use serde_json::Value;
 use std::io::{self, BufRead, BufReader};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
@@ -65,4 +66,29 @@ pub(super) fn first_line_within(
         }
         super::unless_gone(stream.set_read_timeout(Some(left)))
     })
+}
+
+/// What a first request asked for.
+pub(super) enum First {
+    /// An `identify` request.
+    Identify { id: String, params: Value },
+    /// A `stats_scope` request (#3067): one answer and no session.
+    Stats { id: String, params: Value },
+    /// Anything else: an ordinary first request of the session.
+    Other,
+}
+
+pub(super) fn classify(line: &[u8]) -> First {
+    let Ok(v) = serde_json::from_slice::<Value>(line) else {
+        return First::Other;
+    };
+    let (true, Some(id)) = (v["type"] == "request", v["id"].as_str()) else {
+        return First::Other;
+    };
+    let (id, params) = (id.to_string(), v["params"].clone());
+    match v["method"].as_str() {
+        Some("identify") => First::Identify { id, params },
+        Some("stats_scope") => First::Stats { id, params },
+        _ => First::Other,
+    }
 }

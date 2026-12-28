@@ -1,0 +1,19 @@
+# Which suites of the local gate a changed path can reach (#3113). Read by `proto/scripts/gate-scope --suites`; used only when
+# the Rust steps are skipped (a change that needs them runs every suite: these suites drive the built klatch binary).
+# A line is a bash `case` pattern (`*` also matches `/`), then the suites it reaches: bench, coordbench, typescript, or `all`
+# or `none`. The first matching line wins. A path with no line, and every top-level file, reaches all of them; the gate test
+# `gate-scope --unmapped` fails on a tracked file with no line, so a new directory gets one on purpose.
+proto/*                  all
+release/*                all
+install/*                all
+wire/*                   all
+fixtures/*               all
+.github/*                all
+.claude/*                all
+.codescene/*             all
+clients/typescript/*     typescript
+clients/*                coordbench typescript
+experiments/*            coordbench
+design/*                 coordbench
+changelog.d/*            none
+research/*               none

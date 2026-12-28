@@ -1,0 +1,1 @@
+- Pi and omp extension: a resumed session no longer posts `working:` a second time when it starts with messages already in it (omp gives no resume reason, and `pi -c` reports a plain startup) (#3345). Run `klatch init` again to install the new extension.

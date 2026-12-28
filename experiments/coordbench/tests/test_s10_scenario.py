@@ -139,6 +139,8 @@ class S10Base(Base):
         self.assertEqual(len(recs), 1, out + err)
         r = recs[0]
         self.assertEqual(schema.validate_record(r), [], r["notes"])
+        # a run that failed in setup is a valid record with no metrics: say why (#3328)
+        self.assertIn("scenario_metrics", r, "%s: %s\n%s%s" % (r["outcome"], r["notes"], out, err))
         return r, r["scenario_metrics"]
 
     def logs_of(self, name):

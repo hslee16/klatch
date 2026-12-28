@@ -3,9 +3,14 @@ use super::offers::*;
 use super::*;
 use crate::domain::{Attribution, MemberInfo, MemberPlace, Message, OpenAsk, Parked};
 
+mod goal_lint;
+mod goal_path;
+mod goals;
+mod handoff;
 mod idle;
 mod notes;
 mod offers;
+mod part_watch;
 mod render;
 mod seat;
 mod watching;
@@ -26,6 +31,7 @@ fn msg(seq: i64, said: (&str, &str), ts: i64) -> Message {
         kind: None,
         payload: None,
         advisory: false,
+        directive: false,
         scope: None,
         refs: Vec::new(),
     }
@@ -74,8 +80,13 @@ fn sample() -> Board {
     Board {
         room: "lobby".into(),
         questions: Vec::new(),
+        goals: Vec::new(),
+        goal_times: Vec::new(),
         ended: Vec::new(),
         all: false,
+        facts_first: false,
+        directives: vec![],
+        waiting_on_user: Vec::new(),
         asks: vec![
             ask(1, ("api-1", "seeking: slugify"), 90),
             claimed(ask(2, ("docs-1", "seeking: the api"), 80)),

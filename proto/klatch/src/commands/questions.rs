@@ -54,6 +54,7 @@ pub(super) fn question(
         posted.seq
     );
     super::never_read::note(ctx.t, room);
+    super::never_read::mail_note(ctx.t, room);
     // the `@name` of --to gets the mention notes of any post (#2777)
     if let Ok(members) = ctx.t.who(room) {
         for note in klatch::domain::mention_notes(&body, ctx.me, &members, ctx.now) {
@@ -130,6 +131,7 @@ fn question_dm(ctx: &Ctx, member: &str, args: &[String], topic: Option<&str>) ->
         "asked question #{} of {member} in room {room} (private, queued; no deliverable owed; `klatch wait {room}` for the answer)",
         posted.seq
     );
+    super::never_read::other_dm_mail_note(ctx.t, &room);
     eprintln!("{}", klatch::domain::dm_wake_note(member));
     super::gone::dm_note(ctx, member, &room, posted.seq);
     Ok(())

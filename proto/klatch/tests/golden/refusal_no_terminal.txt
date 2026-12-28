@@ -30,6 +30,10 @@ Error: this needs the admin passphrase, typed at a real terminal; run it yoursel
 Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
 (ended: refused)
 
+### $ klatch admin directive r stop
+Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
+(ended: refused)
+
 ### $ klatch admin label r private
 Error: this needs the admin passphrase, typed at a real terminal; run it yourself in a terminal
 (ended: refused)

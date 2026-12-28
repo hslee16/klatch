@@ -243,6 +243,26 @@ fn a_wake_hook_that_is_off_says_an_idle_session_sees_no_mail() {
     );
 }
 
+#[test]
+fn doctor_names_the_rung_of_the_wake_ladder() {
+    let s = Setup::new();
+    assert!(line(&text(&doctor(&s)), "wake ladder").contains("none"));
+    assert!(
+        s.init(&["--scope", "project", "--yes"], "")
+            .status
+            .success()
+    );
+    let t = text(&doctor(&s));
+    assert!(line(&t, "wake ladder").contains("hooks only"), "{t}");
+    assert!(
+        s.init(&["--scope", "project", "--yes", "--wake-inbox"], "")
+            .status
+            .success()
+    );
+    let t = text(&doctor(&s));
+    assert!(line(&t, "wake ladder").contains("inbox wake"), "{t}");
+}
+
 /// A main checkout with `hooks` in its local settings and a linked worktree of it, made by git itself (#2922).
 fn worktree_of_project(s: &Setup, program: &str) -> std::path::PathBuf {
     let main = s.project();

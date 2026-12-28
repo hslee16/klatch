@@ -11,6 +11,8 @@ pub struct WorkerLauncher {
     bin: PathBuf,
     home: PathBuf,
     now: Option<i64>,
+    /// The world's daemon, when it runs one: where a keyless worker's commands go.
+    socket: Option<PathBuf>,
 }
 
 impl WorkerLauncher {
@@ -24,6 +26,9 @@ impl WorkerLauncher {
             .stdin(Stdio::null());
         if let Some(t) = self.now {
             c.env("KLATCH_NOW", t.to_string());
+        }
+        if let Some(s) = &self.socket {
+            c.env("KLATCH_SOCKET", s);
         }
         Run::of_started(c.output(), &self.bin)
     }
@@ -69,6 +74,7 @@ impl World {
             bin: self.bin.clone(),
             home: self.home.clone(),
             now: self.clock.get(),
+            socket: self.socket(),
         }
     }
 
@@ -79,6 +85,9 @@ impl World {
         c.env_remove("KLATCH_NAME")
             .env_remove("KLATCH_KEY_DIR")
             .env("KLATCH_IDENTITY_FILE", bundle);
+        if let Some(s) = self.socket() {
+            c.env("KLATCH_SOCKET", s);
+        }
         c
     }
 
@@ -99,6 +108,29 @@ impl World {
         clearance: &str,
         life: (i64, Option<i64>),
     ) -> Result<PathBuf, String> {
+        self.issue(member, clearance, life, false)
+    }
+
+    /// As `issue_worker`, but the bundle holds no store key (#2853): the world's daemon is started, and the worker's
+    /// commands reach the store through it.
+    pub fn issue_keyless_worker(
+        &self,
+        member: &str,
+        clearance: &str,
+        life: (i64, Option<i64>),
+    ) -> Result<PathBuf, String> {
+        let bundle = self.issue(member, clearance, life, true)?;
+        self.start_daemon()?;
+        Ok(bundle)
+    }
+
+    fn issue(
+        &self,
+        member: &str,
+        clearance: &str,
+        life: (i64, Option<i64>),
+        keyless: bool,
+    ) -> Result<PathBuf, String> {
         let out = self.home.join(format!("{member}.bundle"));
         let (ttl, max_life) = life;
         let request = IssueRequest {
@@ -108,7 +140,10 @@ impl World {
             max_life: max_life.map(|m| m.to_string()),
             out: out.to_string_lossy().into_owned(),
         };
-        let args = request.argv();
+        let mut args = request.argv();
+        if keyless {
+            args.push("--keyless");
+        }
         // a launcher command asks for the admin passphrase at a terminal (#1233)
         self.set_passphrase();
         let (ok, text) = crate::pty::run_on_pty(

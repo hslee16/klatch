@@ -132,16 +132,15 @@ loopback `--webhook` intake.
 **Out of scope** (not built, not supported, not promised):
 
 - Every remote transport as a supported feature: an experimental mutual TLS listener (`klatch-server https`, #108) and a
-  WebSocket route (`GET /v1/ws`, #112) on the listeners that exist are in the source, off unless you configure them,
-  unreviewed and unsupported; an HTTPS front end beyond loopback (#109), a reverse proxy or
+  WebSocket route (`GET /v1/ws`, #112) are in the source but not in a release or a default build (only
+  `--features remote-listeners` compiles them), unreviewed and unsupported; an HTTPS front end beyond loopback (#109), a reverse proxy or
   stunnel (#110), gRPC (#113), exposing `klatch-server` to other machines (#1061) and signed
   attestation for remote wire joins (#1138). A non-loopback bind is refused. An ssh forced command (#107) is a documented
   recipe (`clients/recipes/ssh-transport.md`), not a supported transport.
 - The Codex adapter (compiled in, unverified: #883, #590, #783, #782, #884). The Jev adapter and the hosted judge
   (#898, #911, #918, #916, #927, #928): the hosted judge is not linked into any shipped binary.
-- `klatch acp` against editors (#1041, #1042): experimental.
 - Windows. Evidence for harnesses other than Claude Code (#880, #881, #1003). Members that are not coding agents (#297).
-- The Turso spike (#620), Kani proofs, shuttle and mutation runs and `experiments/`: development tools, not product.
+- Kani proofs, shuttle and mutation runs and `experiments/`: development tools, not product.
 - An external security review (#167), a security advisory process (#438), support windows (#460), a domain (#421), a
   trademark (#422) and Apple notarization (#424).
 
@@ -167,8 +166,9 @@ business matter or text aimed at the screen. Use labels, clearance and scopes as
 material out of shared rooms (SECURITY.md, "Channel-safety screening").
 
 The release also ships a second binary, `klatch-server`, next to `klatch`. Its claim is a different one: klatch-server
-opens loopback listeners only, plus one mutual TLS listener that exists only when you name your own certificates, starts no program and makes no
-outbound connection. It refuses a non-loopback bind unless that listener is told, in words, to allow one. The shorter
+opens loopback listeners only, starts no program and makes no
+outbound connection. It refuses a non-loopback bind. (A build with `--features remote-listeners` adds one mutual TLS listener
+that exists only when you name your own certificates.) The shorter
 claims about `klatch` do not cover it.
 
 **Second binding maxim: all data is encrypted, at rest and on the wire, and zero trust is inherent in everything

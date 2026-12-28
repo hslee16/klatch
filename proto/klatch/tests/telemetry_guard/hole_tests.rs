@@ -9,8 +9,8 @@ use super::installer::{GITHUB_HOSTS, installer_problems};
 use super::pipes::lines_piping_a_download;
 use super::{
     allowed::net_problems, client_feature_problems, feature_bodies_of, holes,
-    installer_url_problems, jev_http_problems, jev_http_problems_of, manifest,
-    pipes_a_download_into_a_shell, repo, with_included,
+    installer_url_problems, jev_http_problems, jev_http_problems_of, library_http_client_problems,
+    manifest, pipes_a_download_into_a_shell, repo, with_included,
 };
 
 const SHIPPED: &[&str] = &["default", "client", "cli"];
@@ -93,13 +93,23 @@ fn a_renamed_ureq_turned_on_by_default_is_refused() {
     assert!(jev_http_problems_of(&plain, "").is_empty());
 }
 
-/// The real manifest and its workspace pass the feature check with renames resolved.
+/// The real manifest and its workspace hold no HTTP client, with renames resolved (#3262), and a planted one is refused.
 #[test]
 fn the_real_manifest_passes_the_feature_check_with_renames_resolved() {
     let toml = std::fs::read_to_string(manifest("Cargo.toml")).unwrap();
     let workspace = std::fs::read_to_string(manifest("../Cargo.toml")).unwrap();
-    let problems = jev_http_problems_of(&toml, &workspace);
+    let problems = library_http_client_problems(&toml, &workspace);
     assert!(problems.is_empty(), "{problems:?}");
+    for planted in [
+        "[dependencies]\nureq = \"3\"\n",
+        "[dependencies]\nureq.workspace = true\n",
+        "[dependencies.ureq]\nversion = \"3\"\n",
+        "[dependencies]\nhttp = { package = \"ureq\", version = \"3\" }\n",
+        "[features]\njev-http = []\n",
+    ] {
+        let problems = library_http_client_problems(&format!("{toml}\n{planted}"), &workspace);
+        assert!(!problems.is_empty(), "{planted}");
+    }
 }
 
 /// F2 and F11 (#1869): a chain deeper than three features, and a chain through hyphenated names, are planted; F4: a

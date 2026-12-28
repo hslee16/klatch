@@ -1,0 +1,1 @@
+- `klatch claim`, `release`, `answer` and `status` now also say, on standard error, when messages addressed to the caller are waiting (a count and the `klatch read` command, never the content), as `klatch post` and `klatch ask` do (#3178).

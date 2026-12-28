@@ -1,0 +1,1 @@
+- A `Stop` hook with `--stop-warn` served over a gateway now adds the pre-finish lines naming the asks, mentions and goal parts the member has left open, as a local one does. The CLI and the daemon need to be the same version: an older daemon refuses the new `stop_warn` param and with it that `Stop` hook. (#3324)

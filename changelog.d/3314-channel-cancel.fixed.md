@@ -1,0 +1,1 @@
+- `klatch-server channel` now acts on `notifications/cancelled`: a cancelled `klatch_wait` ends, is not answered and takes no message, and a request cancelled before it starts is not run.

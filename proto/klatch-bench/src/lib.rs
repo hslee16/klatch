@@ -4,6 +4,8 @@
 
 mod harness;
 pub mod history;
+pub mod hosted;
+pub mod jev;
 pub mod judge_eval;
 pub mod mp;
 pub mod mp_run;
@@ -13,6 +15,8 @@ mod scenarios;
 pub mod store_stats;
 mod world;
 
+#[path = "../../klatch/tests/common/orphan_guard.rs"]
+mod orphan_guard;
 /// The scratch directory of the tests and of each world, shared with the klatch crate by a path attribute (#995).
 #[allow(dead_code)]
 #[path = "../../klatch/src/store/test_dir.rs"]
@@ -508,6 +512,23 @@ fn build_server_binary() -> Result<std::path::PathBuf, String> {
     let dir = layout.target.join("bench-bin-server");
     let built = dir.join(&layout.name).join(exe_name("klatch-server"));
     let args = server_build_args(&layout.name, &dir);
+    obtain_binary(&dir, &built, || run_cargo(args, &built))
+}
+
+/// `klatch-server` with the test clock, for the daemon a keyless worker talks to (#2853): the world moves the clock,
+/// and the daemon is the process that decides whether a credential has expired.
+pub fn find_daemon_binary() -> Result<std::path::PathBuf, String> {
+    static BINARY: std::sync::OnceLock<Result<std::path::PathBuf, String>> =
+        std::sync::OnceLock::new();
+    BINARY.get_or_init(build_daemon_binary).clone()
+}
+
+fn build_daemon_binary() -> Result<std::path::PathBuf, String> {
+    let layout = BuildLayout::of_running_bench()?;
+    let dir = layout.target.join("bench-bin-daemon");
+    let built = dir.join(&layout.name).join(exe_name("klatch-server"));
+    let crates = ["-p", "klatch-server", "--features", "klatch/test-clock"];
+    let args = cargo_build_args(&crates, &layout.name, &dir);
     obtain_binary(&dir, &built, || run_cargo(args, &built))
 }
 

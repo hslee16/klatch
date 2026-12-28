@@ -1,0 +1,1 @@
+- `klatch stats ROOM` and `klatch admin stats` now count the claims whose holder said `finished:` while holding them, and the median time from the claim to it (#3257). A claim already released before the line is not counted.

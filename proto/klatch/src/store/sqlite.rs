@@ -27,6 +27,7 @@ mod leases;
 mod machine_checkpoint;
 mod messaging;
 mod parking;
+mod pr_claims;
 mod releases;
 mod review;
 mod rows;
@@ -34,7 +35,9 @@ mod schema;
 mod seal;
 mod seats;
 mod seats_dynamic;
+mod settled;
 mod stats;
+mod stats_credentials;
 mod tasks;
 pub use archive::{
     ArchiveInfo, ArchiveState, archives_to_rekey, list_archives, rekey_archives, rekey_archives_in,

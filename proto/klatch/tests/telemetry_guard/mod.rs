@@ -55,7 +55,7 @@ use crate::net_scan;
 
 pub use features::{
     client_feature_problems, feature_bodies, feature_bodies_of, jev_http_problems,
-    jev_http_problems_of,
+    jev_http_problems_of, library_http_client_problems,
 };
 pub use installer::installer_url_problems;
 pub use pipes::pipes_a_download_into_a_shell;
@@ -163,15 +163,12 @@ pub fn listed_and_test_only(
         && parent(rel).is_some_and(|text| declared_under_cfg_test(&text, module_name(rel)))
 }
 
-/// Test-only modules that may open a loopback socket: the unit tests of the optional real Jev transport (`jev-http`,
-/// #871) start a server on 127.0.0.1 inside the test and talk to it, so the transport can be tested without leaving the
-/// machine. Exact paths, and each must be declared `#[cfg(test)] mod name;` in its parent so it is never part of a
-/// shipped binary. The transport itself (`src/jev/http.rs`) names no socket type and is not exempt. The second entry is the
+/// Test-only modules that may open a loopback socket. Exact paths, and each must be declared `#[cfg(test)] mod name;` in
+/// its parent so it is never part of a shipped binary. The one entry is the
 /// stand-in server of the Rust HTTP client's differential tests (#1441): it listens on 127.0.0.1 inside the test, so the
 /// reader and the post retry can be driven by scripted replies; the client itself (`src/client/http.rs`) still listens for
 /// nothing.
-pub const TEST_ONLY_LOOPBACK_SERVERS: &[&str] =
-    &["src/jev/http/tests.rs", "src/client/http/stream_tests.rs"];
+pub const TEST_ONLY_LOOPBACK_SERVERS: &[&str] = &["src/client/http/stream_tests.rs"];
 
 pub fn may_open_loopback_socket(rel: &str) -> bool {
     listed_and_test_only(rel, TEST_ONLY_LOOPBACK_SERVERS, &parent_text)

@@ -4,6 +4,8 @@
 # One command per line, run from the repository root; `#` lines and blank lines are skipped. A new release/check-*.sh or
 # release/test-*.sh goes here, or in release/cheap-checks.gate-only with a reason: release/check-cheap-checks.sh fails otherwise.
 release/check-timeouts.sh
+release/check-codeql-workflow.sh
+release/test-check-codeql-workflow.sh
 release/check-versions.sh
 release/test-check-versions.sh
 release/test-pep440.sh
@@ -27,11 +29,13 @@ release/test-compare-formula.sh
 release/test-tag-checks.sh
 release/test-release-ref.sh
 release/test-rollback-rehearsal.sh
+release/test-linux-install-rehearsal.sh
 release/test-verify-published.sh
 release/check-union-duplicates.sh
 release/test-check-union-duplicates.sh
 release/check-sigpipe.sh
 release/test-check-sigpipe.sh
+release/check-suite-map.sh
 release/check-cheap-checks.sh
 release/test-check-cheap-checks.sh
 release/check-test-clock.sh
@@ -41,3 +45,5 @@ release/test-kani-shuttle-empty.sh
 release/check-test-modules.sh
 release/test-check-test-modules.sh
 release/test-check-ci-results.sh
+# the mutation module table names every split of a measured file (#3408)
+proto/scripts/test-mutants.sh

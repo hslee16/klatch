@@ -16,15 +16,53 @@ fn read(rel: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn lower(rel: &str) -> String {
-    read(rel).to_lowercase()
+/// What one document must and must not say. `any_case` and `never` ignore case.
+struct Doc {
+    name: &'static str,
+    any_case: &'static [&'static str],
+    exact: &'static [&'static str],
+    never: &'static [&'static str],
+    never_exact: &'static [&'static str],
 }
 
-#[test]
-fn the_user_documents_keep_no_sentence_from_before_the_daemon() {
-    for doc in ["README.md", "SECURITY.md", "UNINSTALL.md"] {
-        let text = lower(doc);
-        for stale in [
+/// The "on macOS" key sentence is from #480; "no unmarked release" is the gate wording of 2026-11-14 (#419).
+const DOCS: &[Doc] = &[
+    Doc {
+        name: "README.md",
+        any_case: &[
+            "local-only pre-release",
+            "not a 1.0",
+            "sensitive data",
+            "outside security review",
+        ],
+        exact: &[
+            "Remote transports are not part of this release",
+            "stdio, a Unix socket",
+            "none of these is encrypted",
+            "none leaves the machine",
+            "a non-loopback listener refuses to start",
+            "clients/recipes/behind-a-tunnel.md",
+            "never forward or proxy the port",
+            "manual Platform tests workflow",
+            "on macOS the key is in a file readable only by you",
+            "macOS arm64",
+            "Linux x86_64",
+            "Linux aarch64",
+            "macOS x86_64",
+            "Windows",
+            "unsupported",
+            "Out of scope",
+            "Known limits",
+            "xattr -d com.apple.quarantine",
+            "Unattributed",
+            "#563",
+            "#561",
+            "#1027",
+            "newest release only",
+            "Optional tools",
+            "proto/scripts/team",
+        ],
+        never: &[
             "no daemon",
             "no network transport",
             "opens no socket",
@@ -33,61 +71,18 @@ fn the_user_documents_keep_no_sentence_from_before_the_daemon() {
             "nothing built",
             "nothing is built",
             "no network transport exists yet",
-        ] {
-            assert!(
-                !text.contains(stale),
-                "{doc} still says '{stale}', which is not true of what ships"
-            );
-        }
-    }
-}
-
-#[test]
-fn the_integration_guide_does_not_deny_the_daemon_and_the_loopback_transport() {
-    let text = lower("INTEGRATION.md");
-    assert!(!text.contains("there is no daemon and no network transport"));
-    assert!(text.contains("klatch-server"));
-}
-
-#[test]
-fn design_no_longer_says_nothing_is_built_or_that_the_store_is_plaintext() {
-    let text = lower("DESIGN.md");
-    for stale in [
-        "nothing is built",
-        "stores plaintext",
-        "stores and transmits plaintext",
-        "transmits plaintext",
-        "no public release",
-        "the release does not happen until",
-    ] {
-        assert!(!text.contains(stale), "DESIGN.md still says '{stale}'");
-    }
-    assert!(
-        text.contains("no unmarked release"),
-        "the gate is worded as 'no unmarked release' (decision of 2026-11-14, #419)"
-    );
-}
-
-#[test]
-fn the_scope_sentence_is_in_the_readme_and_security() {
-    for doc in ["README.md", "SECURITY.md"] {
-        let text = lower(doc);
-        for phrase in [
+        ],
+        never_exact: &["built and smoke tested"],
+    },
+    Doc {
+        name: "SECURITY.md",
+        any_case: &[
             "local-only pre-release",
             "not a 1.0",
             "sensitive data",
             "outside security review",
-        ] {
-            assert!(text.contains(phrase), "{doc} lacks '{phrase}'");
-        }
-    }
-}
-
-#[test]
-fn the_wire_statement_is_stated_honestly_in_both_documents() {
-    for doc in ["README.md", "SECURITY.md"] {
-        let text = read(doc);
-        for phrase in [
+        ],
+        exact: &[
             "Remote transports are not part of this release",
             "stdio, a Unix socket",
             "none of these is encrypted",
@@ -95,93 +90,96 @@ fn the_wire_statement_is_stated_honestly_in_both_documents() {
             "a non-loopback listener refuses to start",
             "clients/recipes/behind-a-tunnel.md",
             "never forward or proxy the port",
-        ] {
-            assert!(text.contains(phrase), "{doc} lacks '{phrase}'");
+            "manual Platform tests workflow",
+            "on macOS the key is in a file readable only by you",
+            "`klatch-server`",
+            "loopback listeners only",
+            "proto/klatch-server/tests/no_network.rs",
+            "proto/klatch/tests/no_telemetry.rs",
+        ],
+        never: &[
+            "no daemon",
+            "no network transport",
+            "opens no socket",
+            "nothing to encrypt yet",
+            "not yet released",
+            "nothing built",
+            "nothing is built",
+            "no network transport exists yet",
+        ],
+        never_exact: &["built and smoke tested"],
+    },
+    Doc {
+        name: "UNINSTALL.md",
+        any_case: &[],
+        exact: &[
+            "klatch-server",
+            "--socket",
+            "SIGTERM",
+            "klatch-server daemon",
+            "security delete-generic-password",
+        ],
+        never: &[
+            "no daemon",
+            "no network transport",
+            "opens no socket",
+            "nothing to encrypt yet",
+            "not yet released",
+            "nothing built",
+            "nothing is built",
+            "no network transport exists yet",
+        ],
+        never_exact: &[],
+    },
+    Doc {
+        name: "INTEGRATION.md",
+        any_case: &["klatch-server"],
+        exact: &[],
+        never: &["there is no daemon and no network transport"],
+        never_exact: &[],
+    },
+    Doc {
+        name: "DESIGN.md",
+        any_case: &["no unmarked release"],
+        exact: &[],
+        never: &[
+            "nothing is built",
+            "stores plaintext",
+            "stores and transmits plaintext",
+            "transmits plaintext",
+            "no public release",
+            "the release does not happen until",
+        ],
+        never_exact: &[],
+    },
+];
+
+#[test]
+fn the_release_documents_say_what_ships_and_nothing_from_before_the_daemon() {
+    let mut bad = Vec::new();
+    for d in DOCS {
+        // "On macOS" at the start of a sentence counts as "on macOS"
+        let text = read(d.name).replace("On macOS", "on macOS");
+        let low = text.to_lowercase();
+        let name = d.name;
+        for p in d
+            .any_case
+            .iter()
+            .filter(|p| !low.contains(&p.to_lowercase()))
+        {
+            bad.push(format!("{name} lacks '{p}'"));
+        }
+        for p in d.exact.iter().filter(|p| !text.contains(**p)) {
+            bad.push(format!("{name} lacks '{p}'"));
+        }
+        for p in d.never.iter().filter(|p| low.contains(**p)) {
+            bad.push(format!(
+                "{name} still says '{p}', which is not true of what ships"
+            ));
+        }
+        for p in d.never_exact.iter().filter(|p| text.contains(**p)) {
+            bad.push(format!("{name} still says '{p}'"));
         }
     }
-}
-
-#[test]
-fn klatch_server_has_its_own_claim_and_the_klatch_claim_is_kept() {
-    let security = read("SECURITY.md");
-    assert!(
-        security.contains("`klatch-server`")
-            && security.contains("loopback listeners only")
-            && security.contains("proto/klatch-server/tests/no_network.rs"),
-        "SECURITY.md needs a separate klatch-server claim pinned by no_network.rs"
-    );
-    assert!(
-        security.contains("proto/klatch/tests/no_telemetry.rs"),
-        "the klatch claim stays and names its test"
-    );
-}
-
-#[test]
-fn the_platforms_are_all_tested_and_the_manual_workflow_is_named() {
-    for doc in ["README.md", "SECURITY.md"] {
-        let text = read(doc);
-        assert!(
-            text.contains("manual Platform tests workflow")
-                && !text.contains("built and smoke tested"),
-            "{doc} must say Linux aarch64 and macOS x86_64 are tested by the manual Platform tests workflow"
-        );
-    }
-    let readme = read("README.md");
-    for phrase in [
-        "macOS arm64",
-        "Linux x86_64",
-        "Linux aarch64",
-        "macOS x86_64",
-        "Windows",
-        "unsupported",
-    ] {
-        assert!(
-            readme.contains(phrase),
-            "README platform table lacks '{phrase}'"
-        );
-    }
-}
-
-#[test]
-fn macos_key_storage_agrees_between_readme_and_security() {
-    for doc in ["README.md", "SECURITY.md"] {
-        let text = read(doc).replace("On macOS", "on macOS");
-        assert!(
-            text.contains("on macOS the key is in a file readable only by you"),
-            "{doc} must say that on macOS the key is in a file readable only by you (#480)"
-        );
-    }
-}
-
-#[test]
-fn the_known_limits_and_the_out_of_scope_list_are_in_the_readme() {
-    let text = read("README.md");
-    for phrase in [
-        "Out of scope",
-        "Known limits",
-        "xattr -d com.apple.quarantine",
-        "Unattributed",
-        "#563",
-        "#561",
-        "#1027",
-        "newest release only",
-        "Optional tools",
-        "proto/scripts/team",
-    ] {
-        assert!(text.contains(phrase), "README lacks '{phrase}'");
-    }
-}
-
-#[test]
-fn uninstall_removes_both_binaries_the_socket_and_the_daemon() {
-    let text = read("UNINSTALL.md");
-    for phrase in [
-        "klatch-server",
-        "--socket",
-        "SIGTERM",
-        "klatch-server daemon",
-        "security delete-generic-password",
-    ] {
-        assert!(text.contains(phrase), "UNINSTALL.md lacks '{phrase}'");
-    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

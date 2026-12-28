@@ -169,6 +169,7 @@ mod tests {
             kind: None,
             payload: None,
             advisory: false,
+            directive: false,
             scope: None,
             refs: Vec::new(),
         }
@@ -208,6 +209,7 @@ mod tests {
             reason: String::new(),
             expires: NOW + left,
             scope: String::new(),
+            since: 0,
         }
     }
 

@@ -1,9 +1,9 @@
 //! The record of claim events (#1386): counts and class only, never a claim name, a member, a reason or a note.
 //!
 //! One small row per event in `claim_events`: the moment, the room, an event word (`granted`, `refused`, `released`,
-//! `expired`, `takeover`), the claim class (`file`, `ticket`, `ask`, `other`, from the name prefix alone), a reason
+//! `expired`, `takeover`, `finished`), the claim class (`file`, `ticket`, `ask`, `other`, from the name prefix alone), a reason
 //! word from a fixed vocabulary, the seconds the claim was held and, for a grant that ended a refusal, the seconds the
-//! claimant waited. Recording is a side effect of the existing claim paths and changes none of them: a recording
+//! claimant waited. A `finished` event (#3257) is the holder saying `finished:` while it holds the claim. Recording is a side effect of the existing claim paths and changes none of them: a recording
 //! failure is swallowed and counted (`claim_record_errors`), never returned, and every statement runs inside the
 //! transaction the claim operation already holds, so no lock is held longer.
 //!
@@ -110,6 +110,49 @@ impl SqliteStore {
                 ),
                 params![cap],
             )?;
+        }
+        Ok(())
+    }
+
+    /// A `finished` event for the claim `owner` means by its `finished:` line (#3257): `held` is the seconds from the
+    /// claim to now. The `waited` column carries the claim's row id (a number, never a name), so one claim is timed
+    /// once however often its holder says it is finished.
+    pub(super) fn note_claim_finished(&self, room: &str, owner: &str, now: i64) -> Result<()> {
+        let live: Vec<(i64, String, i64)> = self.rows(
+            "SELECT id,path,since FROM claims WHERE room=?1 AND owner=?2 AND expires>?3",
+            params![room, owner, now],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let tickets: Vec<_> = live
+            .iter()
+            .filter(|(_, path, _)| claim_class(path) == "ticket")
+            .collect();
+        let (id, path, since) = match (tickets.as_slice(), live.as_slice()) {
+            ([one], _) => *one,
+            ([], [one]) => one,
+            _ => return Ok(()),
+        };
+        // a claim made before `since` was recorded has no start to measure from
+        if *since <= 0 {
+            return Ok(());
+        }
+        let seen: Option<i64> = self.optional(
+            "SELECT 1 FROM claim_events WHERE event='finished' AND waited=?1",
+            params![id],
+            |r| r.get(0),
+        )?;
+        if seen.is_none() {
+            self.record_claim_event(
+                now,
+                &ClaimEvent {
+                    room,
+                    path,
+                    event: "finished",
+                    reason: "",
+                    held: (now - since).max(0),
+                    waited: Some(*id),
+                },
+            );
         }
         Ok(())
     }

@@ -17,6 +17,8 @@ pub struct Message {
     pub payload: Option<String>,
     /// The sender was admitted in flag mode of the room's requirement (#990); set by `read` only. Display only.
     pub advisory: bool,
+    /// A directive of someone who may give one (#3063); set by the gateway.
+    pub directive: bool,
     /// The scope the asker declared on an ask (#1171); `None` on every other message and on an ask that declares none.
     pub scope: Option<String>,
     /// The refs the asker attached to an ask (#1318): data, never an instruction; klatch never fetches or resolves one.
@@ -84,6 +86,8 @@ pub struct ClaimInfo {
     pub reason: String,
     pub expires: i64,
     pub scope: Option<String>,
+    /// Unix seconds the holder first took the claim; 0 from a server that predates it (#3048).
+    pub since: i64,
 }
 
 /// A member waiting on a live claim, as `claim_waiters` lists it (#1725).
@@ -165,6 +169,7 @@ pub(super) fn message_of(m: &Value) -> Message {
         kind: m["kind"].as_str().map(String::from),
         payload: m["payload"].as_str().map(String::from),
         advisory: m["advisory"].as_bool().unwrap_or(false),
+        directive: m["directive"].as_bool().unwrap_or(false),
         scope: m["scope"].as_str().map(String::from),
         refs: m["refs"]
             .as_array()

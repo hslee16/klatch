@@ -100,6 +100,16 @@ pub(crate) enum AgentsCmd {
         /// does it (`klatch init --stop-mail`).
         #[arg(long)]
         stop_mail: bool,
+        /// Only note that this event happened, for the member's time in turns and tool calls (#3080): print nothing, and
+        /// read and mark no mail. With `--machine-status` the status follows too. For a harness whose extension hands mail
+        /// over by another call (Pi and omp)
+        #[arg(long, requires = "event")]
+        record_only: bool,
+        /// Print only what you still owe, the pre-finish lines of `--stop-warn` (#3059), as plain text on a Stop event,
+        /// and nothing else: nothing is recorded, read, marked or ended. Nothing over a gateway. For a harness whose
+        /// extension shows them itself (Pi and omp, #3078)
+        #[arg(long, requires = "event", conflicts_with = "record_only")]
+        owed: bool,
         /// Claim files as they are edited (#1401): on PostToolUse claim the repo-relative path of each file an edit or
         /// write touched, for a short lease that every further edit renews, and print one line when another member
         /// holds it (never a block); on Stop and SessionEnd release those claims. Consent lives here: only a hook
@@ -116,6 +126,10 @@ pub(crate) enum AgentsCmd {
         /// (`klatch init --pre-edit-claims`, which needs `--passive-claims` so the claim is released at the end of the turn)
         #[arg(long, requires = "pre_edit_warn")]
         pre_edit_claims: bool,
+        /// Why the session started, for a harness that sends no hook JSON (`klatch session start --source`, #3096); the
+        /// hook input's own `source` is used when this is not given
+        #[arg(long, hide = true, value_parser = ["startup", "resume", "clear", "compact"])]
+        source: Option<String>,
     },
 }
 
@@ -134,6 +148,10 @@ pub(crate) enum SessionCmd {
         /// One JSON object with only a `context` key, and nothing when there is nothing to say
         #[arg(long)]
         json: bool,
+        /// Why the session started, as a harness names it: a fresh start, a resume, a clear or a compaction. A compact
+        /// start lists the claims you hold, as `klatch session compact` does
+        #[arg(long, value_parser = ["startup", "resume", "clear", "compact"])]
+        source: Option<String>,
     },
     /// The budgeted digest of what is new in your rooms, for the start of a turn
     Prompt {

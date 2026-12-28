@@ -48,6 +48,44 @@ pub(crate) enum MessagingCmd {
         #[arg(long)]
         label: Option<String>,
     },
+    /// Post what you observed and how you checked it, as `fact: WHAT | how: HOW` (#3057): evidence kept apart from a
+    /// recommendation, so a teammate can weigh it before agreeing. Flags go before the text
+    #[command(display_order = 2)]
+    Fact {
+        room: String,
+        /// How you checked it (required): the command you ran, the file you read, the log line
+        #[arg(long)]
+        how: String,
+        /// What you observed: everything after the room is text
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        what: Vec<String>,
+    },
+    /// State the room's shared goal (#3054): posts `goal: TEXT`. The board lists it with its parts. A record only:
+    /// klatch assigns nothing and closes nothing. Flags go before the text
+    #[command(display_order = 2)]
+    Goal {
+        room: String,
+        /// The goal: everything after the room is text
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        text: Vec<String>,
+    },
+    /// Add a part to a goal (#3054): posts `part: #GOAL TEXT`. Hold a part with `claim ROOM part:N`; `--after N` makes
+    /// it wait on part N. Flags go before the text
+    #[command(display_order = 2)]
+    Part {
+        room: String,
+        /// The goal's number, as the board shows it
+        goal: i64,
+        /// Wait on this part: the board shows this one as blocked until that one is done
+        #[arg(long)]
+        after: Option<i64>,
+        /// What the part is: everything after the goal is text
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        text: Vec<String>,
+    },
+    /// Say a part is done (#3054): posts `part-done: #N`. klatch does not check it
+    #[command(display_order = 2)]
+    PartDone { room: String, part: i64 },
     /// Post a message to a room. Give `-` as the text to read it from stdin, so private text is not a process
     /// argument (visible to `ps`). Flags go before the text: everything after the room is the message, so
     /// a `--word` there is posted as words
@@ -194,6 +232,9 @@ pub(crate) enum MessagingCmd {
         /// object when the cap left messages out (#3097)
         #[arg(long)]
         json: bool,
+        /// Only the decisions a user typed into a prompt (#3253), from the whole room
+        #[arg(long, conflicts_with_all = ["json", "last", "since"])]
+        decisions: bool,
     },
     /// Find earlier asks in a room's history that someone already answered and that look like the text (#239), with
     /// the answer. A match is the text as a substring of the ask, or two shared words of 4 or more letters (one
@@ -232,6 +273,23 @@ pub(crate) enum MessagingCmd {
         room: String,
         /// Seconds, or `off`
         secs: String,
+    },
+    /// Opt a room you created into facts-first briefings (#3057): a session start then lists the recent `fact:` posts
+    /// and the open `decision:` asks apart from the other asks. Only the room's creator may. Audited.
+    #[command(display_order = 11)]
+    FactsFirst {
+        room: String,
+        /// `on` or `off`
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+    /// Cap the open PRs of a room you created (#3062): a `pr:` claim that would make one more than N is refused. Only
+    /// live claims count. Only the room's creator may. Audited.
+    #[command(display_order = 11)]
+    PrCap {
+        room: String,
+        /// The most open PRs (1 or more), or `off`
+        cap: String,
     },
     /// List members of a room with last activity
     #[command(display_order = 12)]

@@ -1,0 +1,1 @@
+- `history ROOM`, a wait that consumes what it shows and the wire's bounded `read` are split into smaller functions; behaviour is unchanged (#3200).

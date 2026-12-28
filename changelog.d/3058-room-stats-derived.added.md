@@ -1,0 +1,1 @@
+- Room statistics for members (`klatch stats ROOM`) now count the asks each member opened and answered, mentions followed by a post of the member named, and members who posted and never read, and the daemon serves them as `room_stats` (`roomStats` in TypeScript). Counts and member names only (#3058).

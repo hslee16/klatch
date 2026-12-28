@@ -65,7 +65,7 @@ base_env() {
   export FAKE_DIR="$fake" ASKSUP_KLATCH="$bin/klatch" ASKSUP_LAUNCH="$bin/launch" ASKSUP_ROOM=lobby ASKSUP_CANDIDATES="helper1 helper2"
   export ASKSUP_STATE="$work/state" ASKSUP_POLL_SECS=1 ASKSUP_PAUSE_SECS=0 ASKSUP_MIN_AGE_SECS=0 ASKSUP_MAX_HELPERS=1
   export ASKSUP_START_USD=1 ASKSUP_MAX_TOTAL_USD=100 ASKSUP_HELPER_SECS=3600 ASKSUP_OFF_FILE="$work/off"
-  unset ASKSUP_ACTIVE ASKSUP_TEST_DROP_TERMS
+  unset ASKSUP_ACTIVE ASKSUP_TEST_DROP_TERMS ASKSUP_TEST_NAP_SLICE
   rm -f "$work/off"
 }
 run_once() { "$sup" --once > "$fake/out" 2>&1; }
@@ -109,6 +109,12 @@ waitfor() { # file, pattern, seconds (default 60): a loaded machine starts thing
   local i=0 max=$(( ${3:-60} * 5 ))
   while [ "$i" -lt "$max" ]; do grep -q -- "$2" "$1" 2> /dev/null && return 0; /bin/sleep 0.2; i=$((i + 1)); done
   return 1
+}
+passes() { grep -c '^klatch asks ' "$fake/calls.log" | tr -d ' '; }
+more_passes() { # wait until n more whole passes have begun and ended: "nothing was started" then means something
+  local want=$(($(passes) + ${1:-2} + 1)) i=0
+  while [ "$(passes)" -lt "$want" ] && [ "$i" -lt 300 ]; do /bin/sleep 0.2; i=$((i + 1)); done
+  [ "$(passes)" -ge "$want" ]
 }
 base_env
 
@@ -240,23 +246,31 @@ if [ "$rc" -eq 0 ] && grep -q 'would start helper1 for ask #5' "$fake/out" && [ 
 
 # ---- one helper per ask, a retry only after the first ended ----
 newworld; rm -f "$fake/launch-quick"; ask 5 alice; yes_for 5 helper1; yes_for 5 helper2
-ASKSUP_MAX_HELPERS=3 ASKSUP_MAX_PER_ASK=2 run_bg
+ASKSUP_TEST_NAP_SLICE=0.2 ASKSUP_MAX_HELPERS=3 ASKSUP_MAX_PER_ASK=2 run_bg
 waitfor "$fake/launches.log" '^5 helper1' 60 && s=1 || s=0
-/bin/sleep 3
-if [ "$s" -eq 1 ] && [ "$(launches)" -eq 1 ]; then ok "while the helper for an ask is running, no second helper is started for it (3 passes later: still one)"; else bad "second helper while running s=$s launches=$(launches)"; fi
+more_passes 3 && p=1 || p=0
+if [ "$s" -eq 1 ] && [ "$p" -eq 1 ] && [ "$(launches)" -eq 1 ]; then ok "while the helper for an ask is running, no second helper is started for it (3 passes later: still one)"; else bad "second helper while running s=$s launches=$(launches)"; fi
 touch "$fake/stop-helper1"
 waitfor "$fake/launches.log" '^5 helper2' 60 && r=1 || r=0
 touch "$fake/stop-helper2"
-/bin/sleep 3
-if [ "$r" -eq 1 ] && [ "$(launches)" -eq 2 ]; then ok "after the first helper ended with the ask still open, one more is started (a different identity), up to ASKSUP_MAX_PER_ASK"; else bad "retry r=$r launches=$(launches)"; fi
+more_passes 3 && p=1 || p=0
+if [ "$r" -eq 1 ] && [ "$p" -eq 1 ] && [ "$(launches)" -eq 2 ]; then ok "after the first helper ended with the ask still open, one more is started (a different identity), up to ASKSUP_MAX_PER_ASK"; else bad "retry r=$r launches=$(launches)"; fi
 kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30
 
 newworld; rm -f "$fake/launch-quick"; touch "$fake/launch-fails"; ask 5 alice; yes_for 5 helper1
-ASKSUP_MAX_PER_ASK=1 run_bg
+ASKSUP_TEST_NAP_SLICE=0.2 ASKSUP_MAX_PER_ASK=1 run_bg
 waitfor "$fake/launches.log" '^5 helper1' 60 && s=1 || s=0
-/bin/sleep 3
-if [ "$s" -eq 1 ] && [ "$(launches)" -eq 1 ]; then ok "a helper that fails to start still counts: with ASKSUP_MAX_PER_ASK=1 the ask is not tried again"; else bad "failed launch retried: $(launches)"; fi
+more_passes 3 && p=1 || p=0
+if [ "$s" -eq 1 ] && [ "$p" -eq 1 ] && [ "$(launches)" -eq 1 ]; then ok "a helper that fails to start still counts: with ASKSUP_MAX_PER_ASK=1 the ask is not tried again"; else bad "failed launch retried: $(launches)"; fi
 kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30
+
+# ---- the test knob that shortens a pause (#3105): the scenarios that wait for whole passes use it, the signal tests do not ----
+newworld; base_env; ASKSUP_TEST_NAP_SLICE=0.1 run_bg
+waitfor "$fake/calls.log" '^klatch asks ' && s=1 || s=0
+t0=$SECONDS; more_passes 8 && p=1 || p=0; took=$((SECONDS - t0))
+if [ "$s" -eq 1 ] && [ "$p" -eq 1 ] && [ "$took" -le 6 ]; then ok "ASKSUP_TEST_NAP_SLICE=0.1 makes a one second poll a tenth: 8 more passes in under 7 s"; else bad "nap slice s=$s p=$p took=$took passes=$(passes)"; fi
+kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30
+base_env
 
 # ---- the time limit per helper ----
 newworld; rm -f "$fake/launch-quick"; ask 5 alice; yes_for 5 helper1
@@ -285,15 +299,9 @@ done
 
 # ---- #224 scenarios 2 (a helper busy a long time) and 5 (the asker gone before the answer), with fake helpers (#671) ----
 # These prove the supervisor's own logic only. No model runs, and nothing here says how a real helper behaves.
-passes() { grep -c '^klatch asks ' "$fake/calls.log" | tr -d ' '; }
-more_passes() { # wait until n more whole passes have begun and ended: "nothing was started" then means something
-  local want=$(($(passes) + ${1:-2} + 1)) i=0
-  while [ "$(passes)" -lt "$want" ] && [ "$i" -lt 300 ]; do /bin/sleep 0.2; i=$((i + 1)); done
-  [ "$(passes)" -ge "$want" ]
-}
 gone_from_asks() { grep -v "^#$1 " "$fake/asks.txt" > "$fake/asks.new"; mv "$fake/asks.new" "$fake/asks.txt"; }
 started() { grep -c "^$1 " "$fake/launches.log" | tr -d ' '; } # ask -> how many helpers were started for it
-stays() { newworld; base_env; rm -f "$fake/launch-quick"; } # helpers that stay until their stop file is there
+stays() { newworld; base_env; rm -f "$fake/launch-quick"; export ASKSUP_TEST_NAP_SLICE=0.2; } # helpers that stay until their stop file is there
 end_bg() { kill -TERM "$ipid" 2> /dev/null; stop_wait "$ipid" 30; }
 
 stays; ask 5 alice; yes_for 5 helper1

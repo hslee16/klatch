@@ -52,6 +52,7 @@ pub(super) enum RoomAct {
     CanaryRetire { room: String },
     ReleaseClaim { room: String, path: String },
     CloseAsk { room: String, n: i64 },
+    Directive { room: String, text: String },
 }
 
 pub(super) enum MemberAct {
@@ -223,6 +224,7 @@ impl From<AdminCmd> for Route {
             C::Reopen { room } => Route::room(RoomAct::Reopen { room }),
             C::ReleaseClaim { room, path } => Route::room(RoomAct::ReleaseClaim { room, path }),
             C::CloseAsk { room, n } => Route::room(RoomAct::CloseAsk { room, n }),
+            C::Directive { room, text } => Route::room(RoomAct::Directive { room, text }),
             C::Label { room, label } => Route::room(RoomAct::Label { room, label }),
             C::Canary { room } => Route::room(RoomAct::Canary { room }),
             C::CanaryRetire { room } => Route::room(RoomAct::CanaryRetire { room }),

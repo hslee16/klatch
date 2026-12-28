@@ -1,0 +1,1 @@
+- The MCP server has a read-only `klatch_stats` tool: the counts of a room you joined (the figures of `klatch stats ROOM`), numbers and member names only (#3067).

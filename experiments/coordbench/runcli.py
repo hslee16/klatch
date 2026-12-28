@@ -6,6 +6,7 @@ import os
 import tempfile
 
 import approval as approval_mod
+import canary
 import planspend
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -132,6 +133,21 @@ def parse_args(argv):
     a.prereg = None  # the signed record's identity, set by run.py when a paid run passes the pre-registration guard
     a.preregistration = a.preregistration or os.path.join(a.results_dir, "preregistration.json")
     return a
+
+
+def canary_problem(a, fx):
+    """Why a run whose records count is refused (#3073), or None with the canaries of this session in a.canaries. The fake
+    driver runs none: nothing it produces is a result about a model."""
+    if a.driver == "fake":
+        return None
+    result = canary.run(fx)
+    result["board"] = canary.board_canary()
+    bad = ["%s: %s" % (k, v) for k, v in list(result["cases"].items()) + [("board", result["board"])] if v != "ok"]
+    if bad:
+        return "a canary failed, so no result of this instrument is recorded (%s)" % "; ".join(bad)
+    result["ok"] = True
+    a.canaries = result
+    return None
 
 
 def resolve_caps(a):

@@ -6,7 +6,7 @@ use super::corpus::{DAEMON_NAME_LINES, NEVER_LINES};
 use super::{
     DAEMON_ONLY, TCP_LISTENERS, file_problems, line_problems, tls_problems, token_problems,
 };
-use crate::scan_common::{code_of, net_scan, tree};
+use crate::scan_common::{FEATURES, code_of, net_scan, tree};
 use std::path::Path;
 
 /// The file `rel` of `sources`, or a panic naming it.
@@ -81,7 +81,7 @@ pub fn callers<'a>(sources: &'a [(String, String)], name: &str) -> Vec<&'a str> 
 
 /// The crates of klatch-server's build that depend on `krate` directly, sorted and without repeats.
 pub fn server_dependents(krate: &str) -> Vec<String> {
-    let args = [
+    let mut args = vec![
         "-p",
         "klatch-server",
         "--edges",
@@ -91,6 +91,7 @@ pub fn server_dependents(krate: &str) -> Vec<String> {
         "--depth",
         "1",
     ];
+    args.extend(FEATURES);
     let mut names: Vec<String> = tree(&args).into_iter().skip(1).collect();
     names.sort();
     names.dedup();

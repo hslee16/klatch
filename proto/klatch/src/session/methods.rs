@@ -91,6 +91,9 @@ struct ReadParams {
     /// Optional (#2853): only what a `wait` of the caller has not yet looked at; needs `peek`, consumes nothing.
     #[serde(default)]
     unseen: bool,
+    /// Optional (#3248): only what is mail for the caller, as a wait is woken by; needs no other field.
+    #[serde(default)]
+    mail: bool,
 }
 /// Record what a peeking or filtered `wait` of the connection's member looked at (#2853).
 #[derive(Deserialize)]
@@ -140,6 +143,7 @@ struct DmParams {
 struct NoParams {}
 /// One harness hook of the connection's member (#2853). All are optional; an unknown one is refused, so none can name
 /// a member or a session.
+/// A param added here needs a line in `commands/hook_over_gateway.rs` `NEWER_PARAMS` if the hook can run without it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HookParams {
@@ -155,6 +159,9 @@ pub(crate) struct HookParams {
     /// At `Stop`: background tasks or crons still run.
     #[serde(default)]
     pub waiting: bool,
+    /// At `Stop`, under `--stop-warn`: the notice names what the member still owes (#3324).
+    #[serde(default)]
+    pub stop_warn: bool,
     /// At `PreToolUse`, the tool call to judge: the tool, the paths it names, its command and working directory.
     pub tool: Option<String>,
     #[serde(default)]
@@ -237,6 +244,25 @@ impl Call {
 /// The most a bounded read cuts a byte limit down to: below it the cut marker would not fit.
 const MIN_READ_BYTES: usize = 1000;
 
+/// A read that asks for no bound, ranking or filter returns everything in sequence.
+fn is_plain(p: &ReadParams) -> bool {
+    let bounded = p.max_messages.is_some() || p.max_bytes.is_some();
+    !(p.unseen || p.mail || bounded)
+}
+
+/// Leave only what is mail for `member`; the sequence numbers of what was taken out.
+fn keep_mail(all: &mut Vec<Message>, member: &str, room: &str) -> Vec<i64> {
+    let mut passed = Vec::new();
+    all.retain(|m| {
+        let mail = crate::domain::is_mail(m, member, room);
+        if !mail {
+            passed.push(m.seq);
+        }
+        mail
+    });
+    passed
+}
+
 /// `read`, bounded when the caller gave `max_messages` or `max_bytes` (#1390): whole messages, the most important
 /// first (#1405), and the cursor moves over only those shown (a peek moves nothing), so the next read continues with
 /// the rest and shows none twice. The second
@@ -249,7 +275,7 @@ fn read_bounded<S: Store>(
     if p.unseen && !p.peek {
         return Err(Error::Invalid("unseen goes with peek".into()));
     }
-    if !p.unseen && p.max_messages.is_none() && p.max_bytes.is_none() {
+    if is_plain(p) {
         let all = g.read(who, &p.room, !p.peek)?;
         return Ok((all.iter().map(message_json).collect(), None, false));
     }
@@ -259,7 +285,22 @@ fn read_bounded<S: Store>(
     } else {
         g.read_ranked(who, &p.room)?
     };
-    let all: Vec<Message> = ranked.into_iter().map(|(_, m)| m).collect();
+    let mut all: Vec<Message> = ranked.into_iter().map(|(_, m)| m).collect();
+    let passed = if p.mail {
+        keep_mail(&mut all, &who.member, &p.room)
+    } else {
+        Vec::new()
+    };
+    let (rows, shown) = cut_page(&all, p);
+    if !p.peek && shown > 0 {
+        mark_page(g, who, (&p.room, &all[..shown]), passed)?;
+    }
+    let reordered = crate::domain::is_reordered(&all[..shown]);
+    Ok((rows, Some(all.len() - shown), reordered))
+}
+
+/// The wire rows of as many of `all` as the caller's limits allow, and how many that is.
+fn cut_page(all: &[Message], p: &ReadParams) -> (Vec<Value>, usize) {
     let max_bytes = p.max_bytes.unwrap_or(usize::MAX).max(MIN_READ_BYTES);
     let mut rows: Vec<Value> = all.iter().map(message_json).collect();
     let sizes: Vec<usize> = rows.iter().map(|v| v.to_string().len()).collect();
@@ -277,14 +318,23 @@ fn read_bounded<S: Store>(
     {
         cut_body(first, size, max_bytes - 1);
     }
-    if !p.peek && shown > 0 {
-        // not always a prefix of the unread messages: the cursor moves over the contiguous run and the shown seqs
-        // beyond it are remembered (#1405)
-        let seqs: Vec<i64> = all[..shown].iter().map(|m| m.seq).collect();
-        g.mark_shown(who, &p.room, crate::store::Shown::Read, &seqs)?;
-    }
-    let reordered = crate::domain::is_reordered(&all[..shown]);
-    Ok((rows, Some(all.len() - shown), reordered))
+    (rows, shown)
+}
+
+/// Move the caller's cursor over a page it was shown.
+fn mark_page<S: Store>(
+    g: &Gateway<S>,
+    who: &Principal,
+    (room, shown): (&str, &[Message]),
+    passed: Vec<i64>,
+) -> Result<(), Error> {
+    // not always a prefix of the unread messages: the cursor moves over the contiguous run and the shown seqs
+    // beyond it are remembered (#1405)
+    let mut seqs: Vec<i64> = shown.iter().map(|m| m.seq).collect();
+    // what was passed over on the way to the mail goes with it, as a `klatch wait` reads through it (#3248)
+    let through = seqs.iter().copied().max().unwrap_or(0);
+    seqs.extend(passed.into_iter().filter(|s| *s < through));
+    g.mark_shown(who, room, crate::store::Shown::Read, &seqs)
 }
 
 /// Only the named messages, and only for the caller's own later waits: a position is never taken from the caller, so a
@@ -462,7 +512,7 @@ fn receipts_json(r: &crate::domain::Receipts, now: i64) -> Value {
 fn claims_json(cs: &[Claim]) -> Value {
     let one = |c: &Claim| {
         let mut v = json!({
-            "path": c.path, "owner": c.owner, "reason": c.reason, "expires": c.expires
+            "path": c.path, "owner": c.owner, "reason": c.reason, "expires": c.expires, "since": c.since
         });
         if !c.scope.is_empty() {
             v["scope"] = json!(c.scope);
@@ -485,75 +535,76 @@ fn claim_waiters_json(ws: &[crate::domain::ClaimWait]) -> Value {
 
 /// The stuck-case events as the wire shows them (#271): a kind, a stable key, and ids, names and numbers; no text.
 fn stuck_json(events: &[crate::domain::StuckEvent]) -> Value {
+    json!({ "events": events.iter().map(stuck_row).collect::<Vec<_>>() })
+}
+
+fn stuck_row(e: &crate::domain::StuckEvent) -> Value {
     use crate::domain::StuckEvent;
-    let one = |e: &StuckEvent| {
-        let mut v = json!({ "kind": e.kind(), "key": e.key() });
-        match e {
-            StuckEvent::StaleAsk {
-                ask,
-                asker,
-                age_secs,
-            } => {
-                v["ask"] = json!(ask);
-                v["asker"] = json!(asker);
-                v["age_secs"] = json!(age_secs);
-            }
-            StuckEvent::NobodyCapable { ask, asker, cannot } => {
-                v["ask"] = json!(ask);
-                v["asker"] = json!(asker);
-                v["cannot"] = json!(cannot);
-            }
-            StuckEvent::AskCycle { members, asks } => {
-                v["members"] = json!(members);
-                v["asks"] = json!(asks);
-            }
-            StuckEvent::ClaimDeadlock { members } => {
-                v["members"] = json!(members);
-            }
-            StuckEvent::LongExchange {
-                room,
-                members,
-                messages,
-            } => {
-                v["room"] = json!(room);
-                v["members"] = json!(members);
-                v["messages"] = json!(messages);
-            }
-            StuckEvent::DeadHolder {
-                room,
-                claim,
-                holder,
-            } => {
-                v["room"] = json!(room);
-                v["claim"] = json!(claim);
-                v["holder"] = json!(holder);
-            }
-            StuckEvent::LapsedClaim {
-                room,
-                claim,
-                holder,
-                lapsed_secs,
-            } => {
-                v["room"] = json!(room);
-                v["claim"] = json!(claim);
-                v["holder"] = json!(holder);
-                v["lapsed_secs"] = json!(lapsed_secs);
-            }
-            StuckEvent::PossibleOverwrite {
-                room,
-                path,
-                previous,
-                new,
-            } => {
-                v["room"] = json!(room);
-                v["path"] = json!(path);
-                v["previous"] = json!(previous);
-                v["new"] = json!(new);
-            }
+    let mut v = json!({ "kind": e.kind(), "key": e.key() });
+    match e {
+        StuckEvent::StaleAsk {
+            ask,
+            asker,
+            age_secs,
+        } => {
+            v["ask"] = json!(ask);
+            v["asker"] = json!(asker);
+            v["age_secs"] = json!(age_secs);
         }
-        v
-    };
-    json!({ "events": events.iter().map(one).collect::<Vec<_>>() })
+        StuckEvent::NobodyCapable { ask, asker, cannot } => {
+            v["ask"] = json!(ask);
+            v["asker"] = json!(asker);
+            v["cannot"] = json!(cannot);
+        }
+        StuckEvent::AskCycle { members, asks } => {
+            v["members"] = json!(members);
+            v["asks"] = json!(asks);
+        }
+        StuckEvent::ClaimDeadlock { members } => {
+            v["members"] = json!(members);
+        }
+        StuckEvent::LongExchange {
+            room,
+            members,
+            messages,
+        } => {
+            v["room"] = json!(room);
+            v["members"] = json!(members);
+            v["messages"] = json!(messages);
+        }
+        StuckEvent::DeadHolder {
+            room,
+            claim,
+            holder,
+        } => {
+            v["room"] = json!(room);
+            v["claim"] = json!(claim);
+            v["holder"] = json!(holder);
+        }
+        StuckEvent::LapsedClaim {
+            room,
+            claim,
+            holder,
+            lapsed_secs,
+        } => {
+            v["room"] = json!(room);
+            v["claim"] = json!(claim);
+            v["holder"] = json!(holder);
+            v["lapsed_secs"] = json!(lapsed_secs);
+        }
+        StuckEvent::PossibleOverwrite {
+            room,
+            path,
+            previous,
+            new,
+        } => {
+            v["room"] = json!(room);
+            v["path"] = json!(path);
+            v["previous"] = json!(previous);
+            v["new"] = json!(new);
+        }
+    }
+    v
 }
 
 /// Session-start housekeeping, every member's: remove the members not seen for the fixed retention. It takes no
@@ -588,9 +639,8 @@ pub(crate) fn handle<S: Store>(
         | "kind"
         | "label_order"
         | "prune" => handle_rooms(g, who, call, harness),
-        "claim" | "release" | "claims" | "claim_waiters" | "stuck" | "could_answer" => {
-            handle_claims(g, who, call)
-        }
+        "claim" | "release" | "claims" | "claim_waiters" | "stuck" | "could_answer"
+        | "room_stats" => handle_claims(g, who, call),
         "role_act" | "review_next" | "review_verdict" => {
             crate::session::role_methods::handle(g, who, call)
         }
@@ -809,6 +859,10 @@ fn handle_claims<S: Store>(g: &Gateway<S>, who: &Principal, call: Call) -> Vec<S
             |ws| claim_waiters_json(&ws),
         ),
         "stuck" => call.run(|p: RoomParams| g.stuck(who, &p.room), |ev| stuck_json(&ev)),
+        "room_stats" => call.run(
+            |p: RoomParams| g.room_stats(who, &p.room),
+            |s: crate::domain::RoomStats| json!({ "stats": s.to_json(), "text": s.to_text() }),
+        ),
         "could_answer" => call.run(
             |p: CouldAnswerParams| g.could_answer(who, &p.room, &p.member, p.ask),
             |c: crate::domain::CouldAnswer| {

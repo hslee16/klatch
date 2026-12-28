@@ -1,6 +1,7 @@
 //! #1796: every flag family that names a path prints it escaped. Each test drives the real error or log message builder
 //! with a path holding an escape sequence, a bidi override and a zero width character.
 
+#[cfg(feature = "remote-listeners")]
 use crate::tls_crl::Stage;
 use std::path::{Path, PathBuf};
 
@@ -117,6 +118,7 @@ fn webhook_secret_file_errors_are_escaped() {
 
 // --tls-cert, --tls-key, --tls-client-ca, --tls-client-intermediates
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn tls_pem_file_errors_are_escaped() {
     use std::os::unix::fs::PermissionsExt;
@@ -169,6 +171,7 @@ fn tls_pem_file_errors_are_escaped() {
 
 // --tls-client-crl
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn tls_crl_file_errors_are_escaped() {
     use std::os::unix::fs::PermissionsExt;
@@ -198,6 +201,7 @@ fn tls_crl_file_errors_are_escaped() {
     clean(&err(read(&link)));
 }
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn tls_crl_content_errors_are_escaped() {
     use rustls::pki_types::CertificateRevocationListDer;
@@ -215,6 +219,7 @@ fn tls_crl_content_errors_are_escaped() {
     )));
 }
 
+#[cfg(feature = "remote-listeners")]
 #[test]
 fn tls_crl_log_lines_are_escaped() {
     clean(&crate::tls_crl::expired_file_alert(&nasty_gone()));

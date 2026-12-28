@@ -1,0 +1,3 @@
+`directive:` acknowledgements (#3063; no schema change; 2026-12-26). A message starting `directive:` counts as one only when its sender holds the admin or integrator role; from anyone else it is an ordinary message. For its readers it is in the first class of a capped view, and the board lists it for 24 hours with the number of other listed members who answered `ack #N` or `declined #N`, the latest answer of each counting. Delivery and reading are not counted or shown (#2769), and nothing is enforced.
+
+Not decided, so not built: the words in the taught convention or in any delivered text (owner decision), a way for a person without a role to give a directive, and the metrics of time to acknowledge.

@@ -1,0 +1,1 @@
+- `klatch session tool` and `session stop` are counted like the tool and Stop hooks, so `klatch stats --me` shows time in and between turns and tool calls for a harness that uses the session commands (#3096).

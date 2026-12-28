@@ -39,6 +39,7 @@ fn claim(path: &str, owner: &str, left: i64) -> Claim {
         reason: "SECRET-CLAIM-REASON".into(),
         expires: NOW + left,
         scope: String::new(),
+        since: 0,
     }
 }
 

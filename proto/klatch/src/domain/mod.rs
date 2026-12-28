@@ -1,6 +1,7 @@
 //! The domain module (the `klatch-core` crate before the crates became modules): the types and pure logic every other crate shares.
 //! No I/O and no dependencies, so it can be tested without a database.
 
+mod activity;
 mod ask_bounds;
 mod ask_cycle;
 mod ask_find;
@@ -12,7 +13,6 @@ mod asks_notes;
 mod board;
 mod briefing;
 mod card;
-mod cascade_judge;
 mod claim_age;
 mod claim_holder;
 mod convention;
@@ -27,6 +27,7 @@ pub mod delivery;
 mod dm;
 mod error;
 mod evidence;
+mod fact;
 mod feed_fold;
 mod mention_notes;
 mod question_hint;
@@ -36,7 +37,6 @@ pub use feed_fold::{
     FEED_MARK, FEED_SENDER, FEED_TITLE, FeedFact, fed_words, feed_fact, interleave,
 };
 mod hook;
-mod hosted_judge;
 mod invisible;
 mod judge;
 mod judge_loop;
@@ -71,10 +71,16 @@ mod model;
 mod model_bin;
 pub(crate) mod parked;
 mod pr_lifecycle;
+mod prefinish;
+mod quiet;
 mod receipt;
+mod room_stats;
 mod router;
 mod scope;
 mod screen;
+mod self_stats;
+mod stats_check;
+mod stats_scope;
 mod stuck;
 mod subagent_name;
 mod summary;
@@ -85,6 +91,7 @@ mod toolguard;
 #[cfg(test)]
 mod toolguard_tests;
 mod usage_stats;
+mod user_decision;
 mod wait_filter;
 mod wake_cap;
 mod wake_path;
@@ -106,18 +113,22 @@ pub use asks::{
     ASK_LEASE_DEFAULT_SECS, ASK_LEASE_MAX_SECS, ASK_PREFIX, ASK_WORDS, AskRoom, CLAIM_DEFAULT_SECS,
     CLAIM_MAX_SECS, Clarification, CloseOutcome, HUMAN_CLOSER, MovedDm, NO_CAPABLE_AFTER, OpenAsk,
     Outcome, OutcomeKind, ROOM_ACTIVE_SECS, STALE_AFTER_SECS, answer_target, claim_ttl,
-    close_counts, close_outcome, closed_target, helper_word_target, is_ask, latest_close,
+    close_counts, close_outcome, closed_target, ended_at, helper_word_target, is_ask, latest_close,
     moved_target, open_asks, parse_clarification, parse_outcome, reopen_target, review_close_note,
-    still_ended, unknown_ask_note,
+    still_ended, unknown_ask_note, word_target,
 };
 pub use asks_notes::{
     AsksView, NOTES_PER_KIND, SERVED_WINDOW, derived_asks_notes, notes_fingerprint,
 };
 pub use board::{
-    BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, MEMBER_ACTIVE_SECS, MEMBER_RETENTION_SECS,
-    MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, STATUS_PREFIX, WITHDRAW_PREFIX, age_hm,
-    ask_reach_note, current_offers, dm_wake_note, is_offer, is_quiet, nudge_skipped_note,
-    question_line, render_board, render_board_all, render_who, render_who_json, render_who_probed,
+    BOARD_LIST_LIMIT, BOARD_WORDS, Board, BoardMember, DIRECTIVE_PREFIX, DIRECTIVE_WORDS,
+    Directive, GOAL_PREFIX, Goal, GoalTimes, HandoffChain, HandoffWord, Link, MEMBER_ACTIVE_SECS,
+    MEMBER_RETENTION_SECS, MemberStatus, OFFER_PREFIX, OFFER_TTL_SECS, Offer, PART_DONE_PREFIX,
+    PART_PREFIX, Part, PartState, PartStep, PartTimes, PartWatch, PathReport, STATUS_PREFIX,
+    WITHDRAW_PREFIX, age_hm, ask_reach_note, critical_path, current_offers, directives,
+    dm_wake_note, goal_body, goal_shapes, goal_times, handoff_chain, is_directive, is_offer,
+    is_quiet, lint_goal, nudge_skipped_note, open_goals, part_body, part_done_body, question_line,
+    render_board, render_board_all, render_path, render_who, render_who_json, render_who_probed,
     short_dir_name, statuses,
 };
 pub use briefing::{
@@ -134,9 +145,10 @@ pub use machine_status::{
 };
 pub use parked::{PARKED_DEFAULT_SECS, PARKED_MAX_SECS, PARKED_PREFIX, Parked, parse_parked};
 pub use pr_lifecycle::{
-    MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, is_merged_note, last_opened, open_prs,
-    untracked_hint,
+    MERGED_PREFIX, OpenPr, PR_PREFIX, PR_WORDS, claimed_words, is_merged_note, last_opened,
+    open_prs, pr_claim_number, untracked_hint,
 };
+pub use prefinish::{RoomOwed, prefinish_lines};
 pub use question_hint::{
     HINT_QUIET_SECS, PostHint, classify as classify_post, hint_note, post_hint,
 };
@@ -145,6 +157,7 @@ pub use questions::{
     QuestionText, is_question, open_questions, parse_question, promoted_from, question_body,
     sort_questions, valid_topic,
 };
+pub use quiet::{BROADCAST, BROADCAST_KIND, is_mail};
 pub use seat::{
     ClaimMode, KIND_PERSISTENT, POLICY_CREDENTIAL, POLICY_SAME_USER, RULE_CREDENTIAL, RULE_HELD,
     RULE_SUPERSEDED, SEAT_LEASE_SECS, SeatClaim, SeatOutcome, SeatRecord, SeatShown, holder_alive,
@@ -154,18 +167,22 @@ pub use seat_dynamic::{
     KIND_DYNAMIC, MAX_DYNAMIC_PER_PARENT, RULE_CAP, RULE_EXISTS, RULE_NOT_PARENT, RULE_NOT_SPAWNED,
     RULE_RELEASED, ReleaseOutcome, SpawnOutcome, forwarded_line, release_rule, spawn_rule,
 };
+pub use stats_check::{CheckRoom, CheckRules, check_room};
 pub use tasks::{
     CHECKPOINT_PREFIX, Checkpoint, FINISHED_PREFIX, HANDOFF_PREFIX, TASK_HOLD_SECS, TASK_WORDS,
-    Task, WORKING_PREFIX, open_tasks,
+    Task, WORKING_PREFIX, is_finished_line, open_tasks,
+};
+pub use user_decision::{
+    AskClaimants, MAX_DECISION_CHARS, USER_DECISION_KIND, decisions_waiting, is_decision_ask,
+    is_open_decision, prompt_decisions, user_decided,
 };
 pub mod budget;
-pub use cascade_judge::{
-    CascadeJudge, CascadePolicy, Decided, FIRST_STAGE_REDACTION, GatedReader, Lean, Reader,
-    Reading, ReadingTransport, Stage,
-};
 pub use claim_age::{AgedClaim, FIRST_MILESTONE_SECS, due_milestone, milestone};
-pub use convention::{CONVENTION_MARKER, FEED_ROOM, convention, convention_in, subagent_brief};
-pub use convention_words::{CONVENTION_WORDS, ConventionWord};
+pub use convention::{
+    COMPACT_MARKER, CONVENTION_MARKER, FEED_ROOM, PART_BRIEF_REMINDER, TEAM_MARKER, compact_brief,
+    convention, convention_in, subagent_brief, team_convention, team_launch_convention,
+};
+pub use convention_words::{CONVENTION_WORDS, ConventionWord, TAUGHT_WORDS};
 pub use could_answer::{Blocker, CouldAnswer};
 pub use credentials::credential_kind;
 pub use cycle_notice::CycleNotice;
@@ -178,12 +195,11 @@ pub use dm::{
 pub use error::{Error, NEXT_STEP, Result};
 pub use evidence::EvidenceLevel;
 pub use hook::{
-    RoomDigest, bare_context_json, cut_lines_to_fit, hook_context_json, hook_output_json,
-    json_text, outside_view_line, printed_len, refused_lines_within, render_hook, render_hook_at,
-    render_hook_within,
+    RoomDigest, STILL_ANSWER, bare_context_json, cut_lines_to_fit, hook_context_json,
+    hook_output_json, json_text, outside_view_line, printed_len, refused_lines_within, render_hook,
+    render_hook_at, render_hook_within,
 };
-pub use hosted_judge::{HostedConfig, HostedJudge, HostedTransport, label_below_ceiling};
-pub use judge::{Judge, NullJudge, ReviewItem, Verdict};
+pub use judge::{Judge, NullJudge, ReviewItem, Verdict, label_below_ceiling};
 pub use judge_loop::{Breaker, Narrowed, RulesJudge};
 pub use kind::{KIND_KEY, MemberKind};
 #[cfg(kani)]
@@ -228,10 +244,19 @@ pub(crate) mod claim_chars_corpus;
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) mod path_echo_fixture;
+pub use activity::{ActivityTime, COMPACTION, Gap, gap, marks_time};
+pub use fact::{fact_body, is_fact};
 pub use mention_notes::{
-    GONE_QUIET_SECS, QUIET_SECS, absent_names, gone_mentions, gone_note, is_gone, mention_notes,
+    GONE_QUIET_SECS, QUIET_SECS, absent_names, addressee_state, gone_mentions, gone_note, is_gone,
+    mention_notes,
 };
 pub use model_bin::{model_bin, model_bin_here};
+pub use room_stats::{ROOM_STATS_TOP, RoomStats};
+pub use self_stats::{
+    Recent, SELF_LOOK_BACK, SelfClaim, SelfRoom, owed_line, own_posts, recent, render_self,
+    render_self_json, self_room, state_word,
+};
+pub use stats_scope::{SCOPE_STATS_VERSION, STATS_SCOPE_MAX_ROOMS, ScopeStats};
 #[cfg(kani)]
 pub(crate) use text::safe_name_bytes;
 pub use text::{
@@ -248,9 +273,10 @@ pub use toolguard::{
     patch_targets,
 };
 pub use usage_stats::{
-    AskCounts, ClaimCounts, ClaimHistory, Counts, MachineCheckpointCounts, MachineStatusCounts,
-    MemberCounts, PassiveClaimCounts, RoomClass, RoomCount, StatsOptions, UsageStats, claim_class,
-    day_of, median_and_p90, start_of_day, vocab,
+    AskCounts, ClaimCounts, ClaimHistory, Counts, GoalShapes, MachineCheckpointCounts,
+    MachineStatusCounts, MemberCounts, MentionCounts, PassiveClaimCounts, RoomClass, RoomCount,
+    STATUS_LINE_WORDS, StatsOptions, UsageStats, claim_class, day_of, median_and_p90, start_of_day,
+    vocab,
 };
 pub use wait_filter::{Filter as WaitFilter, resolve_dm_targets, room_filters};
 pub use wake_cap::{cut_to, fit_prefix, mentioning};

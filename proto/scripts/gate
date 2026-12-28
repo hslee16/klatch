@@ -17,11 +17,11 @@
 # Scope (#3115): when every file changed since the merge base with origin/main is independent of Rust (proto/scripts/gate-scope
 # says how it decides; a changelog fragment, a research note, a Python or TypeScript client file no Rust test names), the steps that
 # only compile or test Rust are skipped, each named with its reason, and the step count stays 16. Anything unclear is a full run;
-# --full or GATE_FULL=1 forces one, and the nightly gate always runs everything. The repository checks, coordbench, the bench
-# scenarios and the TypeScript tests still run. Step 11 has its own, narrower rule (`gate-scope --tools`): when no changed file is a
-# script, a release check, a workflow, a manifest or a file a script names, the script tests of proto/scripts (about 12 minutes,
+# --full or GATE_FULL=1 forces one, and the nightly gate always runs everything. The repository checks still run. Step 11 has its own, narrower rule (`gate-scope --tools`): when no changed file is a
+# script, a release check, a workflow, a manifest or a file a script names, the script tests of proto/scripts (most of that step's time,
 # shell and Python tools that never build klatch) are skipped and the gate prints a line saying so; the cheap release checks,
-# the Python suites and the recipe demos still run.
+# the Python suites and the recipe demos still run. When the Rust steps are skipped, release/suite-map.list may also skip the
+# coordbench, bench scenario and TypeScript steps (#3113); a path it has no line for runs them.
 #
 # The Hegel seed is taken from the commit you are on, so a failure repeats exactly and each commit tries different
 # cases. Set HEGEL_SEED yourself to use another. `proto/scripts/install-git-hook` makes a pre-push hook that runs this
@@ -39,7 +39,7 @@ set -uo pipefail
 # a keyless team worker has KLATCH_SOCKET set (#2853); the tests here use their own stores, so it is not handed on
 unset KLATCH_SOCKET
 
-usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/gate [--long] [--allow-dirty] [--full]"; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Usage: proto/scripts/gate [--long] [--allow-dirty] [--full]"; }
 long=0
 allow_dirty=0
 full=0
@@ -128,7 +128,7 @@ case "$scope_line" in
   *) scope_line="rust: yes (the scope answer could not be read, so a full run)" ;;
 esac
 echo "gate: scope: $scope_line"
-# #3115, step 11: the script tests of proto/scripts (about 12 minutes of the gate) test shell and Python tools that never build
+# #3115, step 11: the script tests of proto/scripts (most of step 11's time) test shell and Python tools that never build
 # klatch; a change that is only Rust sources, fragments, design items and notes cannot affect them. Same rule: only an exact
 # "tools: no (...)" skips them; --full, a missing gate-scope or any other answer runs every one.
 tools_skip=0
@@ -142,6 +142,16 @@ case "$tools_line" in
   "tools: yes ("*")") echo "gate: scope: $tools_line" ;;
 esac
 export GATE_SKIP_SCRIPT_TESTS="$tools_skip"
+# #3113: with the Rust steps skipped, the bench, coordbench or TypeScript suite may be one the change cannot reach
+# (release/suite-map.list). Only an exact "suites: skip <names> (...)" skips; any other answer runs all three.
+suite_skip=" "
+if [ "$rust_skip" -eq 1 ]; then
+  suites_line="$("$scope_cmd" --suites 2> /dev/null)"
+  suites_line="${suites_line%%$'\n'*}"
+  case "$suites_line" in
+    "suites: skip "*" ("*")") suite_skip="${suites_line#suites: skip }"; suite_skip=" ${suite_skip%% (*} "; echo "gate: scope: $suites_line" ;;
+  esac
+fi
 # #2629: one gate at a time on this machine (across worktrees): wait for the lock, never kill its holder, give up with a clear
 # message after KLATCH_HEAVY_WAIT_SECS (default 3600). The lock is released on exit and on INT, TERM and HUP. A gate started by
 # another script that holds the lock (test-scripts.sh) passes through. KLATCH_FULL_SPEED=1 skips it.
@@ -158,6 +168,7 @@ replay_hint() {
   echo
   echo "To replay the property tests exactly:"
   echo "    cd proto && HEGEL_SEED=$HEGEL_SEED HEGEL_TEST_CASES=$cases cargo test -p klatch --test properties --test models --test crypto"
+  echo "    and for those in the lib: the same variables, cargo test -p klatch --lib -- a_database_of_any_older_version the_indexed_reads_of_the_queue the_queue_answers_as_a_plain_list"
   echo "A failing property also prints its shrunk input and a line #[hegel::reproduce_failure(\"...\")]: add it under"
   echo "#[hegel::test] to replay that one failure from the blob alone (CONTRIBUTING.md, \"Property tests\")."
 }
@@ -214,6 +225,16 @@ rust_step() {
   fi
 }
 
+# suite_step <suite> <name> <hegel?> <dir> <command...>: a step skipped, and said so, when the suite map says so (#3113)
+suite_step() {
+  local suite="$1"
+  shift
+  case "$suite_skip" in
+    *" $suite "*) n=$((n + 1)); printf '[%d/%d] %-34s skipped (nothing it reads changed)\n' "$n" "$total" "$1"; record_time "$1" skipped 0 ;;
+    *) step "$@" ;;
+  esac
+}
+
 # #1101: a gate run once left about 50 orphaned /bin/sleep 3600 processes (the team watchdog) and fork failed machine-wide.
 # Count them now and fail at the end if the run added any (sleeps another session left earlier are not blamed on this run).
 # Only sleeps in THIS run's process group count: an orphan keeps the process group of the script that started it, so a gate in
@@ -234,9 +255,12 @@ step "fmt"                          no    "$proto" cargo fmt --all --check
 rust_step "clippy (warnings are errors)" no    "$proto" cargo clippy --workspace --all-targets --locked -- -D warnings
 # The CI step "the client feature and the bare build compile on their own" (#910): a module declared without its
 # #[cfg(feature = "cli")] builds under the default features and breaks only these two, so CI alone caught it.
-rust_step "feature and bare builds"      no    "$proto" bash -c 'cargo build -p klatch --no-default-features --features client --locked && cargo build -p klatch --no-default-features --locked'
-# the optional real Jev transport (#871) is behind a feature no default build compiles: lint and test it here
-rust_step "jev-http feature"             no    "$proto" bash -c 'cargo clippy -p klatch --features jev-http --all-targets --locked -- -D warnings && cargo test -p klatch --features jev-http --lib --locked jev::'
+# then klatch-server with --features remote-listeners (#3264), which the script skips when nothing it builds changed
+# shellcheck disable=SC2016
+rust_step "feature and bare builds"      no    "$proto" bash -c 'cargo build -p klatch --no-default-features --features client --locked && cargo build -p klatch --no-default-features --locked && "$1"' bash "$here/../../release/run-remote-listeners.sh"
+# the optional real Jev transport (#871), in the bench since #3262, is behind a feature no default build compiles: lint
+# and test it here
+rust_step "jev-http feature"             no    "$proto" bash -c 'cargo clippy -p klatch-bench --features jev-http --all-targets --locked -- -D warnings && cargo test -p klatch-bench --features jev-http --lib --locked jev::'
 # The CI step "Unit and integration tests" runs cargo nextest and then the doctests (#1331). A machine without nextest
 # falls back to cargo test and says so (cargo install cargo-nextest --locked, or brew install cargo-nextest).
 workspace_tests() {
@@ -252,7 +276,8 @@ fi
 rust_step "workspace tests"              hegel "$proto" workspace_tests
 # a credentialed worker runs this gate with KLATCH_IDENTITY_FILE set (#613); set a throwaway one on purpose and run
 # the suites that build their own homes, to prove they are immune to it
-rust_step "immune to an inherited bundle" no   "$proto" env KLATCH_IDENTITY_FILE=/nonexistent/gate-bogus.bundle cargo test -p klatch --locked --test identity ${tt_cargo[@]+"${tt_cargo[@]}"}
+# --workspace here and in the property step, not -p klatch: -p resolves other features and compiles klatch a second time (#3342)
+rust_step "immune to an inherited bundle" no   "$proto" env KLATCH_IDENTITY_FILE=/nonexistent/gate-bogus.bundle cargo test --workspace --locked --test identity ${tt_cargo[@]+"${tt_cargo[@]}"}
 # cargo-deny reads the advisory database and the licence policy; a machine without it skips the step and says so
 if cargo deny --version > /dev/null 2>&1; then
   rust_step "cargo deny"            no    "$proto" cargo deny --manifest-path Cargo.toml check
@@ -261,7 +286,9 @@ else
 fi
 # The tests that need the test-clock build come from release/test-clock.list, the list CI runs too (#2447).
 rust_step "test-clock build tests"       no    "$root" release/run-test-clock.sh
-rust_step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" cargo test -p klatch --locked --test properties --test models --test crypto ${tt_cargo[@]+"${tt_cargo[@]}"}
+# then the two properties that live in the lib, at the same case budget (#3240); "${@:2}" drops the "--" of tt_cargo
+# shellcheck disable=SC2016
+rust_step "property tests and models"    hegel "$proto" env HEGEL_TEST_CASES="$cases" bash -c 'cargo test --workspace --locked --test properties --test models --test crypto "$@" && cargo test --workspace --locked --lib -- "${@:2}" a_database_of_any_older_version the_indexed_reads_of_the_queue the_queue_answers_as_a_plain_list' bash ${tt_cargo[@]+"${tt_cargo[@]}"}
 # Shuttle smoke (#406): 200 random schedules of each std-thread test, in its own target dir (so a cold first run builds
 # for about 40 s, then it is seconds). The long run and the mutation check are by hand: proto/scripts/shuttle
 rust_step "shuttle smoke (200 schedules)" no   "$root" proto/scripts/shuttle smoke
@@ -344,12 +371,18 @@ check_together() {
 cheap_release_checks() {
   local line cmds
   # an unreadable or empty list is a failure, not a step that runs nothing (#2889)
-  cmds="$(release/run-cheap-checks.sh --list)" || { echo "gate: release/run-cheap-checks.sh --list failed" >&2; return 1; }
+  cmds="$(${GATE_CHEAP_LIST_RUNNER:-release/run-cheap-checks.sh} --list)" || { echo "gate: release/run-cheap-checks.sh --list failed" >&2; return 1; }
   [ -n "$cmds" ] || { echo "gate: release/run-cheap-checks.sh --list printed no checks" >&2; return 1; }
+  # two at a time through check_together (#3105): the 38 checks ran strictly one after the other, about 150 s; the load rule of
+  # #2629 still holds (two at once, the watchdog on each). An odd last line runs alone.
+  local first=""
   while IFS= read -r line; do
-    # shellcheck disable=SC2086
-    check $line || return 1
+    if [ -z "$first" ]; then first="$line"; continue; fi
+    check_together "check $first" "check $line" || return 1
+    first=""
   done <<< "$cmds"
+  # shellcheck disable=SC2086
+  if [ -n "$first" ]; then check $first || return 1; fi
 }
 # GATE_REPO_CHECKS_RUNNER is a test seam like the coordbench one below: proto/scripts/test-scripts.sh points it at a stub, or
 # every passing gate it starts would run all of these again (#2942). The gate says so when it is set.
@@ -359,9 +392,11 @@ tool_check() {
   check "$@"
 }
 
-# The eight largest independent script tests (about 700 of the 1,016 s of this step, #3105) run two at a time, in four pairs, through
+# The eight largest independent script tests of this step (#3105) run two at a time, in four pairs, through
 # check_together (#3125, owner decision 2026-12-19); the load rule stays: two at once, the watchdog on each, the rest serial.
 repo_checks() {
+  # GATE_CHEAP_LIST_RUNNER: test seam, a stand-in for release/run-cheap-checks.sh; only the cheap checks run (#3105)
+  if [ -n "${GATE_CHEAP_LIST_RUNNER:-}" ]; then cheap_release_checks; return; fi
   if [ -n "${GATE_TOGETHER_RUNNER:-}" ]; then check_together "check $GATE_TOGETHER_RUNNER one" "check $GATE_TOGETHER_RUNNER two"; return; fi
   if [ -n "${GATE_REPO_CHECKS_RUNNER:-}" ]; then check "$GATE_REPO_CHECKS_RUNNER"; return; fi
   cargo build -p klatch --locked --manifest-path "$proto/Cargo.toml" > /dev/null 2>&1 || true
@@ -385,6 +420,7 @@ repo_checks() {
     && tool_check proto/scripts/test-merge-union.sh \
     && tool_check proto/scripts/test-fmt-after-merge.sh \
     && tool_check proto/scripts/test-project-history.sh \
+    && tool_check proto/scripts/test-merge-if-green.sh \
     && check sh install/test-install.sh \
     && check experiments/gates/test-check-binary.sh \
     && check experiments/variance/test-repeat.sh \
@@ -413,7 +449,7 @@ coordbench_tests() {
   cargo build -p klatch-bench --locked --manifest-path "$proto/Cargo.toml" || return 1
   env KLATCH_BIN="$proto/target/debug/klatch" python3 -I "${GATE_COORDBENCH_RUNNER:-experiments/coordbench/run_tests.py}"
 }
-step "coordbench tests (fast subset)" no  "$root" coordbench_tests
+suite_step coordbench "coordbench tests (fast subset)" no  "$root" coordbench_tests
 
 # The bench scenarios (#2438): nothing ran them, and five failed on main after four deliberate changes, each merged with its own
 # tests green. The owner decided (2026-12-08) on a gate step, local only (CI stays light). It runs the non-timing layers,
@@ -424,7 +460,7 @@ bench_scenarios() {
   cargo run -p klatch-bench --locked -- --layer functional || return 1
   cargo run -p klatch-bench --locked -- --layer fault
 }
-step "bench scenarios (functional, fault)" no "$proto" bench_scenarios
+suite_step bench "bench scenarios (functional, fault)" no "$proto" bench_scenarios
 
 # CI steps the gate did not run (#1034). Each runs here too; the two that need a tool the machine may lack skip with a message,
 # as cargo deny does. The gate refuses a dirty tree, so the dry run packages the commit; --allow-dirty is passed on only
@@ -438,7 +474,7 @@ if command -v node > /dev/null 2>&1 && command -v npm > /dev/null 2>&1; then
     (cd "$root/clients/typescript" && KLATCH_BIN="$proto/target/debug/klatch" node --experimental-strip-types --test conformance.test.ts http.test.ts daemon_wait.test.ts) \
       && (cd "$root/clients/typescript" && npm ci --ignore-scripts && node --experimental-strip-types --test package.test.ts)
   }
-  step "TypeScript client tests"    no    "$root" ts_tests
+  suite_step typescript "TypeScript client tests"    no    "$root" ts_tests
 else
   n=$((n + 1)); printf '[%d/%d] %-34s skipped (node is not installed; CI runs it)\n' "$n" "$total" "TypeScript client tests"; record_time "TypeScript client tests" skipped 0
 fi

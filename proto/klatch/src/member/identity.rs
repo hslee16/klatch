@@ -196,7 +196,7 @@ fn session_id_of(v: &serde_json::Value) -> Option<String> {
 
 /// A Codex session as klatch sees it: the evidence and the directory it works in.
 pub(crate) struct CodexSession {
-    /// The plain session id (the hook's, else `CODEX_THREAD_ID`): data that names the member, never evidence of a harness.
+    /// The plain session id (the hook's, else a command's `CODEX_SESSION_ID` or `CODEX_THREAD_ID`): data that names the member, never evidence of a harness.
     id: String,
     evidence: PeerEvidence,
     cwd: Option<String>,
@@ -231,7 +231,13 @@ fn codex_for(who: &Who, named: bool, is_hook: bool, input: &HookInput) -> Option
     if named || !who.codex || nameless(input) {
         return None;
     }
-    let thread = std::env::var("CODEX_THREAD_ID").ok();
+    // a command in a subagent thread has its own thread id and the session id the hooks receive (#2745). A hook
+    // takes neither from a session id in the environment: that is not one Codex set for the hook
+    let session = (!is_hook)
+        .then(|| std::env::var("CODEX_SESSION_ID").ok())
+        .flatten()
+        .filter(|id| plain_id(id).is_some());
+    let thread = session.or_else(|| std::env::var("CODEX_THREAD_ID").ok());
     codex_session(is_hook, input.value.as_ref(), thread)
 }
 
@@ -264,7 +270,8 @@ fn codex_member_base(cwd: Option<&str>) -> String {
 }
 
 /// The Codex session behind a call (#341, RESEARCH-NOTES 37): for a hook, the `session_id` and `cwd` on standard
-/// input, else `CODEX_THREAD_ID`; for a command the agent runs, `CODEX_THREAD_ID` and the working directory. `None`
+/// input, else `CODEX_THREAD_ID`; for a command the agent runs, `CODEX_SESSION_ID` (the root thread's and every
+/// subagent's, #2745), else `CODEX_THREAD_ID` for a Codex that does not set it, and the working directory. `None`
 /// when there is no usable id (an id with anything but letters, digits, `-` and `_` is ignored). The id is the
 /// same across `exec resume`, so a resumed session is the same member; `ensure_session_member` keeps the first name.
 fn codex_session(
@@ -483,18 +490,12 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     if let Some(n) = notice {
         eprintln!("klatch: {n}");
     }
-    // A typed name is a persistent seat from its next start (#2771): this session holds it, or is refused and told.
-    if let (true, Some(name), Some(sid)) = (is_hook, typed.as_deref(), stdin_session.as_deref())
-        && crate::domain::valid_name(name)
-        && !super::seat::opted_out()
-        && super::seat::at_hook_as(
-            store,
-            name,
-            sid,
-            (call.session_end, starts_session(input.value.as_ref())),
-            (super::seat::asked_dynamic(), now()),
-        )? == super::seat::SeatStep::EndOnly
-    {
+    if seat_ends_session(
+        store,
+        call,
+        (typed.as_deref(), stdin_session.as_deref()),
+        &input,
+    )? {
         return Ok(None);
     }
     let evidence = settle_name(evidence, store)?;
@@ -513,6 +514,36 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
         claude_code,
         codex_session,
     }))
+}
+
+/// A typed name is a persistent seat from its next start (#2771): this session holds it, or is refused and told.
+/// True when the hook only ends the session and acts as nobody.
+fn seat_ends_session(
+    store: &SqliteStore,
+    call: Call,
+    (typed, stdin_session): (Option<&str>, Option<&str>),
+    input: &HookInput,
+) -> Result<bool> {
+    let (true, Some(name), Some(sid)) = (call.hook, typed, stdin_session) else {
+        return Ok(false);
+    };
+    if !crate::domain::valid_name(name) || super::seat::opted_out() {
+        return Ok(false);
+    }
+    let at = now();
+    if !call.session_end {
+        super::seat::keep_running_holder(store, name, sid, at, &|holder| {
+            super::seat::holder_running(holder, at)
+        })?;
+    }
+    let step = super::seat::at_hook_as(
+        store,
+        name,
+        sid,
+        (call.session_end, starts_session(input.value.as_ref())),
+        (super::seat::asked_dynamic(), at),
+    )?;
+    Ok(step == super::seat::SeatStep::EndOnly)
 }
 
 /// A typed name that a credentialed member holds is renamed, and the caller is told (#2854): the new name has none of

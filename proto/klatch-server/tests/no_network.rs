@@ -150,8 +150,8 @@ fn the_crate_is_not_published_and_ships_through_archives_wheels_and_the_formula(
 
 #[test]
 fn the_optional_hosted_judge_transport_is_not_linked_into_the_server() {
-    // `jev-http` (ureq, rustls, ring, webpki-roots) is an optional feature of the klatch library that no shipped binary
-    // may link (#871). Since #108 the server links rustls, ring and rustls-webpki ITSELF, for its own TLS listener, so
+    // The judge transport (`jev-http`: ureq, rustls, ring, webpki-roots) is an optional feature of klatch-bench, which no
+    // shipped binary links (#871, #3262). Since #108 the server links rustls, ring and rustls-webpki ITSELF, for its own TLS listener, so
     // the old check (those three names absent from the server's tree) cannot stand. It is replaced by three that together
     // say more: (1) `ureq` and `webpki-roots`, the parts only the judge transport uses, are still absent from the
     // server's tree; (2) the library's own build, with its default features, links none of the five names, so the judge
@@ -171,8 +171,14 @@ fn the_optional_hosted_judge_transport_is_not_linked_into_the_server() {
     );
     assert!(
         linked.is_empty(),
-        "{linked:?} is in the klatch library's default build (the jev-http transport is optional)"
+        "{linked:?} is in the klatch library's default build (the jev-http transport is in klatch-bench, not here)"
     );
+    // a default build links no TLS at all (#3264), and `cargo tree --invert` of an absent crate is an error
+    if !cfg!(feature = "remote-listeners") {
+        let linked = present(&deps, &["rustls", "rustls-webpki", "ring"]);
+        assert!(linked.is_empty(), "{linked:?} is linked into klatch-server");
+        return;
+    }
     assert_eq!(
         server_dependents("rustls"),
         ["klatch-server"],
@@ -192,11 +198,14 @@ fn the_optional_hosted_judge_transport_is_not_linked_into_the_server() {
 
 #[test]
 fn the_only_tls_library_is_rustls_with_ring_and_no_other_crypto_or_tls_crate_is_linked() {
-    // #108 (decision of #157): rustls, which was already in the tree for the optional `jev-http` feature of the library.
+    // #108 (decision of #157): rustls, which was already in the tree for the optional `jev-http` judge transport.
     // OpenSSL is not linked for TLS (SQLCipher's vendored copy is the store's, behind `openssl-src`), and no second TLS
     // stack or a certificate generator is in the build: certificates are the operator's.
     let deps = dependency_names("normal,build");
-    assert!(deps.iter().any(|d| d == "rustls") && deps.iter().any(|d| d == "ring"));
+    for name in ["rustls", "ring"] {
+        let linked = deps.iter().any(|d| d == name);
+        assert_eq!(linked, cfg!(feature = "remote-listeners"), "{name}");
+    }
     let other = present(&deps, corpus::OTHER_TLS_CRATES);
     assert!(other.is_empty(), "{other:?} is linked into klatch-server");
     // the certificate generator the tests use is a dev-dependency only
@@ -269,7 +278,7 @@ fn the_documents_state_the_servers_own_claim() {
     // The claim for `klatch-server` is the one this audit backs; the shorter claim for `klatch` ("no telemetry, no
     // outbound calls") is not reused for it (#1236).
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let claim = "klatch-server opens loopback listeners only, plus one mutual TLS listener that exists only when you name your own certificates, starts no program and makes no outbound connection";
+    let claim = "klatch-server opens loopback listeners only, starts no program and makes no outbound connection";
     for doc in ["SECURITY.md", "README.md"] {
         // the documents wrap their lines: compare with the whitespace folded
         let text = std::fs::read_to_string(root.join(doc)).unwrap();

@@ -45,12 +45,17 @@ chmod +x "$work/repo-checks"
 printf 'import os, sys\nprint("stub coordbench runner")\nopen(os.environ["FAKE_LOG"], "a").write("COORDBENCH-RUNNER\\n") if os.environ.get("FAKE_LOG") else None\nsys.exit(0)\n' > "$work/cb-ok.py"
 printf 'import sys\nprint("stub coordbench failure")\nsys.exit(1)\n' > "$work/cb-bad.py"
 # a fixture copy of the gate takes the files the gate sources with it (#2942)
-copy_gate() { mkdir -p "$1" && cp "$gate" "$here/lowload.sh" "$1/"; } # dir
+# Step 3 also calls a release script (#3264); a fixture gets a stub for it, ignored so that it is not an untracked file.
+copy_gate() { # dir
+  mkdir -p "$1" "$1/../../release" && cp "$gate" "$here/lowload.sh" "$1/" || return 1
+  printf '#!/bin/sh\nexit 0\n' > "$1/../../release/run-remote-listeners.sh" && chmod +x "$1/../../release/run-remote-listeners.sh"
+  printf '.gitignore\nrun-remote-listeners.sh\n' > "$1/../../release/.gitignore"
+}
 run_gate() { # fail-pattern, args...
   FAKE_LOG="$work/log"; : > "$FAKE_LOG"
   FAKE_FAIL="$1"; shift
   # --allow-dirty: these tests run in whatever checkout they are in, which may have uncommitted changes (#763)
-  env PATH="$shim:$PATH" GATE_FULL="${GATE_FULL:-1}" GATE_SCOPE_RUNNER="${GATE_SCOPE_RUNNER:-}" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_TIMES="${GATE_TIMES:-}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
+  env PATH="$shim:$PATH" GATE_FULL="${GATE_FULL:-1}" GATE_SCOPE_RUNNER="${GATE_SCOPE_RUNNER:-}" GATE_COORDBENCH_RUNNER="${GATE_COORDBENCH_RUNNER:-$work/cb-ok.py}" GATE_TIMES="${GATE_TIMES:-}" GATE_REPO_CHECKS_RUNNER="$work/repo-checks" FAKE_CHECKS_FAIL="${FAKE_CHECKS_FAIL:-}" GATE_CHEAP_LIST_RUNNER="${GATE_CHEAP_LIST_RUNNER:-}" FAKE_CHEAP_FAIL="${FAKE_CHEAP_FAIL:-}" FAKE_NOISE="${FAKE_NOISE:-}" FAKE_LOG="$FAKE_LOG" FAKE_FAIL="$FAKE_FAIL" REAL_CARGO="$real_cargo" "$gate" --allow-dirty "$@" > "$work/out" 2>&1
 }
 
 # #3115: the gate skips the Rust steps for a change that cannot touch them. gate-scope is replaced by stubs that print its answer.
@@ -104,6 +109,19 @@ elif grep -q "^end one" "$work/log" && grep -q "^end two" "$work/log" && grep -q
   ok "a failing paired check fails the gate, the other one still finishes, and the failure shows its output (#3125)"
 else bad "together fail: $(cat "$work/log") // $(tail -12 "$work/out")"; fi
 
+# #3105: the cheap release checks run two at a time, in list order, an odd last one alone, and a failing pair stops the rest.
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" = --list ] && { echo "$0 a"; echo "$0 b"; echo "$0 c"; echo "$0 d"; echo "$0 e"; exit 0; }\necho "start $1" >> "$FAKE_LOG"\n/bin/sleep 2\necho "end $1" >> "$FAKE_LOG"\ncase " $FAKE_CHEAP_FAIL " in *" $1 "*) exit 1 ;; esac\nexit 0\n' > "$work/cheap-stub"
+chmod +x "$work/cheap-stub"
+if GATE_CHEAP_LIST_RUNNER="$work/cheap-stub" GATE_FULL=1 run_gate "" \
+  && [ "$(grep -E '^(start|end) ' "$work/log" | sed -n 1,2p | sort | tr '\n' ' ')" = "start a start b " ] \
+  && [ "$(grep -c '^end' "$work/log")" -eq 5 ] && [ "$(grep -E '^(start|end) ' "$work/log" | sed -n 9,10p | tr '\n' ' ')" = "start e end e " ]; then
+  ok "the cheap release checks run two at a time and an odd last one alone (#3105)"
+else bad "cheap pairs: $(tr '\n' ' ' < "$work/log") // $(tail -5 "$work/out")"; fi
+if FAKE_CHEAP_FAIL=b GATE_CHEAP_LIST_RUNNER="$work/cheap-stub" GATE_FULL=1 run_gate ""; then bad "the gate passed with a failing cheap check"
+elif ! grep -q "start c" "$work/log" && grep -q "end a" "$work/log"; then ok "a failing cheap check fails the gate and the later pairs do not start (#3105)"
+else bad "cheap fail: $(tr '\n' ' ' < "$work/log")"; fi
+
 # GATE_CHECK_TIMES=<file> (#3105, #3125): one tab separated line per check run through the watchdog, so step 11 can be read
 # check by check: seconds, exit status, one minute load average, the command. Off when unset.
 rm -f "$work/ctimes"
@@ -136,6 +154,16 @@ if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-bad" run_gate "" && ! grep -q "ski
 if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-no" run_gate "--layer fault" ; then bad "the gate passed although a bench run failed with the Rust steps skipped"; else
   if grep -q "FAILED at step 13: bench scenarios" "$work/out"; then ok "a step that still runs fails the gate at its own number when the Rust steps are skipped (#3115)"; else bad "failure number: $(cat "$work/out")"; fi
 fi
+
+# the other suites (#3113): skipped only when the Rust steps are and the answer to --suites names them
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1" in --suites) echo "suites: skip bench typescript (stub: nothing they read changed)" ;; *) echo "rust: no (stub: nothing Rust reads changed)" ;; esac\n' > "$work/scope-suites"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1" in --suites) echo "suites: skip coordbench (stub: nothing it reads changed)" ;; *) echo "rust: yes (stub: a Rust file changed)" ;; esac\n' > "$work/scope-suites-rust"
+chmod +x "$work/scope-suites" "$work/scope-suites-rust"
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-suites" run_gate "" && grep -q "bench scenarios (functional, fault) *skipped (nothing it reads changed" "$work/out" && grep -q "TypeScript client tests .*skipped (nothing it reads changed" "$work/out" && grep -q "coordbench tests (fast subset) *ok" "$work/out" && ! grep -q "^run -p klatch-bench" "$work/log" && grep -q "\[16/16\]" "$work/out"; then ok "a suite the change cannot reach is skipped, says so, and the others run (#3113)"; else bad "suite skip: $(cat "$work/out") // $(cat "$work/log")"; fi
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-suites-rust" run_gate "" && grep -q "coordbench tests (fast subset) *ok" "$work/out"; then ok "a change that needs the Rust steps runs every suite (#3113)"; else bad "rust change skipped a suite: $(cat "$work/out")"; fi
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-suites" run_gate "" --full && ! grep -q "nothing it reads changed" "$work/out"; then ok "--full runs every suite (#3113)"; else bad "--full suites: $(cat "$work/out")"; fi
 
 # the seed the gate must derive from this commit
 sha="$(git -C "$repo" rev-parse --short=8 HEAD)"
@@ -277,9 +305,9 @@ fi
 
 # the workspace tests use nextest, then the doctests, as CI does (#1331); without nextest the gate says so and uses cargo test
 run_gate ""
-if grep -q "^nextest run --workspace --locked" "$work/log" && grep -q "^test --workspace --doc --locked" "$work/log" && ! grep -q "^test --workspace --locked" "$work/log"; then ok "with nextest the gate runs nextest and the doctests, as CI does (#1331)"; else bad "nextest step: $(cat "$work/log")"; fi
+if grep -q "^nextest run --workspace --locked" "$work/log" && grep -q "^test --workspace --doc --locked" "$work/log" && ! grep -qE "^test --workspace --locked (\||-- )" "$work/log"; then ok "with nextest the gate runs nextest and the doctests, as CI does (#1331)"; else bad "nextest step: $(cat "$work/log")"; fi
 run_gate "nextest --version"
-if grep -q "workspace tests *ok" "$work/out" && grep -q "cargo-nextest is not installed" "$work/out" && grep -q "^test --workspace --locked" "$work/log" && ! grep -q "^nextest run" "$work/log"; then ok "without nextest the gate prints a notice and falls back to cargo test (#1331)"; else bad "nextest fallback: $(cat "$work/out")"; fi
+if grep -q "workspace tests *ok" "$work/out" && grep -q "cargo-nextest is not installed" "$work/out" && grep -qE "^test --workspace --locked (\||-- )" "$work/log" && ! grep -q "^nextest run" "$work/log"; then ok "without nextest the gate prints a notice and falls back to cargo test (#1331)"; else bad "nextest fallback: $(cat "$work/out")"; fi
 if run_gate "nextest run"; then bad "the gate passed although nextest failed (#1331)"; else
   if grep -q "FAILED at step" "$work/out" && grep -q "workspace tests" "$work/out" && ! grep -q "GATE PASSED" "$work/out"; then ok "a failing nextest run fails the gate at the workspace tests step (#1331)"; else bad "nextest failure: $(cat "$work/out")"; fi
 fi
@@ -288,6 +316,12 @@ run_gate "" --long
 if grep -q "cases=5000" "$work/log"; then ok "--long raises the case budget"; else bad "--long: $(cat "$work/log")"; fi
 run_gate ""
 if grep -q "cases=500" "$work/log"; then ok "the default budget is small"; else bad "default budget: $(cat "$work/log")"; fi
+# #3240, #3300: the properties that live in the lib run in the properties step too, at the same case budget; a renamed one
+# would be filtered to nothing and pass, so each name must still be a test in the source
+lib_props="a_database_of_any_older_version the_indexed_reads_of_the_queue the_queue_answers_as_a_plain_list"
+for name in $lib_props; do
+  if grep -E -- "--lib.* $name.*cases=500\$" "$work/log" > /dev/null && grep -rq "fn $name" "$here/../klatch/src"; then ok "the properties step runs the lib property $name at the gate budget (#3240)"; else bad "lib property $name: $(grep -e --lib "$work/log")"; fi
+done
 
 # ---- the gate checks the commit, not the working tree (#763): in a throwaway repository with a commit
 g="$work/grepo"; copy_gate "$g/proto/scripts"; git -C "$g" init -q
@@ -372,7 +406,8 @@ printf '#!/bin/sh\necho SLOW-START\n/bin/sleep 271 &\nwait\n' > "$w/release/chec
 printf '#!/bin/sh\necho SHOULD-NOT-RUN >> "%s/ran-slow"\nexit 0\n' "$work" > "$w/release/check-versions.sh"
 cp "$here/../../release/run-cheap-checks.sh" "$w/release/run-cheap-checks.sh"
 cp "$here/../../release/run-test-clock.sh" "$here/../../release/test-clock.list" "$w/release/"
-printf 'release/check-timeouts.sh\nrelease/check-versions.sh\n' > "$w/release/cheap-checks.list"
+printf '#!/bin/sh\nexit 0\n' > "$w/release/check-pair.sh"
+printf 'release/check-timeouts.sh\nrelease/check-pair.sh\nrelease/check-versions.sh\n' > "$w/release/cheap-checks.list"
 chmod +x "$w/proto/scripts/shuttle" "$w"/release/*.sh
 rm -f "$work/ran-slow"
 FAKE_LOG="$work/log"; : > "$FAKE_LOG"

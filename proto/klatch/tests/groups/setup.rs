@@ -6,8 +6,12 @@
 mod auto_checkpoint;
 #[path = "../consent.rs"]
 mod consent;
+#[path = "../convention_cost.rs"]
+mod convention_cost;
 #[path = "../hook_failure.rs"]
 mod hook_failure;
+#[path = "../hook_hermes.rs"]
+mod hook_hermes;
 #[path = "../hook_identity.rs"]
 mod hook_identity;
 #[path = "../hook_input.rs"]
@@ -16,6 +20,8 @@ mod hook_input;
 mod hook_no_store;
 #[path = "../hook_output.rs"]
 mod hook_output;
+#[path = "../hook_record_only.rs"]
+mod hook_record_only;
 #[path = "../init.rs"]
 mod init;
 #[path = "../init_checkpoint.rs"]
@@ -54,8 +60,12 @@ mod passive_claims;
 mod pr_line_hint;
 #[path = "../pre_edit_warn.rs"]
 mod pre_edit_warn;
+#[path = "../prefinish.rs"]
+mod prefinish;
 #[path = "../settings_read.rs"]
 mod settings_read;
+#[path = "../stats_check.rs"]
+mod stats_check;
 #[path = "../stop_mail_hook.rs"]
 mod stop_mail_hook;
 #[path = "../toolguard.rs"]

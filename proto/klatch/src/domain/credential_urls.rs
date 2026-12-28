@@ -38,6 +38,66 @@ fn braced(text: &str) -> Option<usize> {
     (name > 0).then(|| text.len() - after.len())
 }
 
+/// The length of a `${...}` at the front of `text`, with whatever it holds, nested braces included. A space or a `/`
+/// ends the search, so the work stays in step with the text.
+fn closed_braces(text: &str) -> Option<usize> {
+    if !text.starts_with("${") {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut read = 0;
+    let end = text.bytes().enumerate().skip(1).find_map(|(i, b)| {
+        read = i;
+        match b {
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            _ if b == b'/' || b.is_ascii_whitespace() => return Some(None),
+            _ => {}
+        }
+        (depth == 0).then_some(Some(i + 1))
+    });
+    examined(read);
+    end.flatten()
+}
+
+/// The literal text of a password that begins with a braced reference, with every closed `${...}` taken out, and
+/// those references (#3298). `None` when `password` does not begin with a closed one.
+pub(super) fn beside_references(password: &str) -> Option<(String, Vec<&str>)> {
+    closed_braces(password)?;
+    let (mut literal, mut references, mut rest) = (String::new(), Vec::new(), password);
+    while let Some(at) = rest.find("${") {
+        let Some(len) = closed_braces(&rest[at..]) else {
+            break;
+        };
+        literal.push_str(&rest[..at]);
+        references.push(&rest[at..at + len]);
+        rest = &rest[at + len..];
+    }
+    literal.push_str(rest);
+    Some((literal, references))
+}
+
+/// How many bytes of `text` are the user of a URL: plain characters, `$NAME` and `${...}` (#3298).
+pub(super) fn user_len(text: &str) -> usize {
+    let mut at = 0;
+    loop {
+        at += run(&text[at..], |b| {
+            b.is_ascii_alphanumeric() || b"._~%+-".contains(&b)
+        });
+        let rest = &text[at..];
+        if let Some(len) = closed_braces(rest) {
+            at += len;
+        } else if let Some(name) = rest.strip_prefix('$') {
+            match run(name, |b| b.is_ascii_alphanumeric() || b == b'_') {
+                0 => return at,
+                len => at += 1 + len,
+            }
+        } else {
+            return at;
+        }
+    }
+}
+
 /// The length of one subscript, `['key']`, `["key"]` or `[key]`, at the front of `text`.
 fn subscript(text: &str) -> Option<usize> {
     let rest = text.strip_prefix('[')?;

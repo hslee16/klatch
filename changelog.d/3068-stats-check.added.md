@@ -1,0 +1,1 @@
+- `klatch stats --check [ROOM] [--rules FILE]` prints one line per finding (silent member or room, unanswered ask or mention, stale claim, idle part, straggler, high status share) and exits 0, 1 or 2 (could not check) (#3068).

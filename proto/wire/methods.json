@@ -73,6 +73,7 @@
        {"name": "bin", "type": "string", "required": false},
        {"name": "machine_status", "type": "boolean", "required": false},
        {"name": "waiting", "type": "boolean", "required": false},
+       {"name": "stop_warn", "type": "boolean", "required": false},
        {"name": "tool", "type": "string", "required": false},
        {"name": "targets", "type": "array", "required": false},
        {"name": "command", "type": "string", "required": false},
@@ -147,7 +148,8 @@
        {"name": "peek", "type": "boolean", "required": false},
        {"name": "max_messages", "type": "integer", "required": false},
        {"name": "max_bytes", "type": "integer", "required": false},
-       {"name": "unseen", "type": "boolean", "required": false}
+       {"name": "unseen", "type": "boolean", "required": false},
+       {"name": "mail", "type": "boolean", "required": false}
      ],
      "wrappers": {"python": "read_bounded", "typescript": "readBounded", "rust": "read_bounded"}},
     {"name": "receipt", "mode": "read", "room_arg": "room", "result": "{seq, posted, recipients}",
@@ -187,6 +189,11 @@
        {"name": "anchor", "type": "string", "required": false}
      ],
      "wrappers": {"python": "role_act", "typescript": "roleAct", "rust": "role_act"}},
+    {"name": "room_stats", "mode": "read", "room_arg": "room", "result": "{stats, text}",
+     "params": [
+       {"name": "room", "type": "string", "required": true}
+     ],
+     "wrappers": {"python": "room_stats", "typescript": "roomStats", "rust": "room_stats"}},
     {"name": "scope", "mode": "act", "room_arg": null, "result": "{}",
      "params": [
        {"name": "scope", "type": "string", "required": true}

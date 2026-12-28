@@ -19,13 +19,13 @@ static N: AtomicU32 = AtomicU32::new(0);
 use crate::ENV;
 
 /// A throwaway store with a daemon, and a separate home for the worker. The directory is short because a socket path is.
-struct World {
+pub(crate) struct World {
     dir: PathBuf,
     daemon: Child,
 }
 
 impl World {
-    fn new() -> World {
+    pub(crate) fn new() -> World {
         let dir = PathBuf::from(format!(
             "/tmp/kw{}-{}",
             std::process::id(),
@@ -67,17 +67,17 @@ impl World {
         w
     }
 
-    fn sock(&self) -> PathBuf {
+    pub(crate) fn sock(&self) -> PathBuf {
         self.dir.join("s").join("d.sock")
     }
 
-    fn worker_home(&self) -> PathBuf {
+    pub(crate) fn worker_home(&self) -> PathBuf {
         self.dir.join("w")
     }
 
     /// Issue a credential for `member` in the daemon's store (the caller holds ENV), and write the keyless bundle for it
     /// in the worker's home.
-    fn keyless_bundle(&self, member: &str) -> PathBuf {
+    pub(crate) fn keyless_bundle(&self, member: &str) -> PathBuf {
         self.keyless_bundle_at(member, "public")
     }
 
@@ -112,14 +112,14 @@ impl World {
         path
     }
 
-    fn gateway(&self) -> klatch::gateway::Gateway<klatch::store::SqliteStore> {
+    pub(crate) fn gateway(&self) -> klatch::gateway::Gateway<klatch::store::SqliteStore> {
         let store =
             klatch::member::custody::open_store(&klatch::member::db_path().unwrap()).unwrap();
         klatch::gateway::Gateway::new(store, klatch::member::CliClock, klatch::gateway::AllowAll)
     }
 
     /// `klatch ARGS` as the worker: its own home (which holds no store), no key directory, the socket and the bundle.
-    fn worker(&self, bundle: &Path, socket: bool, args: &[&str]) -> Output {
+    pub(crate) fn worker(&self, bundle: &Path, socket: bool, args: &[&str]) -> Output {
         let klatch = Path::new(env!("CARGO_BIN_EXE_klatch-server")).with_file_name("klatch");
         assert!(
             klatch.exists(),
@@ -157,7 +157,7 @@ impl Drop for World {
     }
 }
 
-fn launcher() -> klatch::domain::Principal {
+pub(crate) fn launcher() -> klatch::domain::Principal {
     klatch::domain::Principal::unattributed("launcher")
 }
 
@@ -288,6 +288,40 @@ fn a_keyless_worker_joins_and_reads_the_board_and_claims_until_it_is_revoked() {
         let out = w.worker(&bundle, true, &args);
         assert!(!out.status.success(), "{args:?}: {}", said(&out));
     }
+}
+
+#[test]
+fn a_keyless_worker_sets_its_status_until_it_is_revoked() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let w = World::new();
+    let bundle = w.keyless_bundle("w-1");
+    let mut peer = w.peer("peer");
+    peer.join("r").unwrap();
+    let mut status_of = |name: &str| {
+        let members = peer.who("r").unwrap();
+        members.into_iter().find(|m| m.name == name).unwrap().status
+    };
+
+    // the command as CONVENTIONS.md spells it (#3040); the session start text no longer teaches it (#3247)
+    for text in ["available", "done"] {
+        let out = w.worker(&bundle, true, &["--discover", "status", "r", text]);
+        assert!(out.status.success(), "{}", said(&out));
+        assert_eq!(said(&out), "status set\n");
+        assert_eq!(status_of("w-1").as_deref(), Some(text));
+    }
+    assert_eq!(status_of("peer"), None, "only the caller's own status");
+
+    w.gateway()
+        .admin_revoke_credential(&launcher(), "w-1")
+        .unwrap();
+    let out = w.worker(&bundle, true, &["status", "r", "available"]);
+    assert!(!out.status.success(), "{}", said(&out));
+    assert_eq!(status_of("w-1").as_deref(), Some("done"));
+    let made: Vec<_> = files_under(&w.worker_home())
+        .into_iter()
+        .filter(|p| p != &bundle)
+        .collect();
+    assert!(made.is_empty(), "the worker made {made:?}");
 }
 
 #[test]
@@ -697,6 +731,20 @@ fn a_keyless_workers_hooks_run_through_the_gateway() {
     );
     assert!(stopped.status.success(), "{}", said(&stopped));
     assert!(said(&stopped).contains("background"), "{}", said(&stopped));
+    // the pre-finish lines (#3324): numbers only, never what the peer wrote
+    let owed = "mentions of you with no reply: lobby #";
+    assert!(said(&stopped).contains(owed), "{}", said(&stopped));
+    assert!(!said(&stopped).contains("HOOKNEWS"), "{}", said(&stopped));
+    // what the CLI's retry against an older daemon relies on (#3370): an unknown param is `invalid_params`
+    let mut own = w.peer("probe");
+    let refused = own.hook(serde_json::json!({"event": "Stop", "from_the_future": true}));
+    assert!(
+        matches!(&refused, Err(klatch::client::Error::Api(a)) if a.code == "invalid_params"),
+        "{refused:?}"
+    );
+    let unasked = hook(&w, &bundle, "Stop", &[], "{}");
+    assert!(unasked.status.success(), "{}", said(&unasked));
+    assert!(!said(&unasked).contains(owed), "{}", said(&unasked));
     assert!(
         files_under(&w.worker_home().join("store")).is_empty()
             && files_under(&w.worker_home().join("no-keys")).is_empty()

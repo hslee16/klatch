@@ -267,7 +267,6 @@ fn the_pack_names_every_source_file_that_calls_a_crypto_library() {
                 || name.ends_with("_tests.rs")
                 || name == "tests.rs"
                 || rel.contains("/kani_proofs/")
-                || rel.contains("/jev/")
                 || rel.contains("/shuttle_tests");
             if is_test || !rel.ends_with(".rs") {
                 return;

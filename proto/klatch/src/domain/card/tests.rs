@@ -39,6 +39,7 @@ fn claim(path: &str, owner: &str, expires: i64) -> Claim {
         reason: "r".into(),
         expires,
         scope: String::new(),
+        since: 0,
     }
 }
 
@@ -81,6 +82,7 @@ fn board() -> Board {
                 holder: Some("alice".into()),
                 merged_claim: None,
                 merged_claim_ts: None,
+                claimed_only: false,
             },
             OpenPr {
                 number: 8,
@@ -90,6 +92,7 @@ fn board() -> Board {
                 holder: Some("bob".into()),
                 merged_claim: None,
                 merged_claim_ts: None,
+                claimed_only: false,
             },
         ],
         ..Default::default()

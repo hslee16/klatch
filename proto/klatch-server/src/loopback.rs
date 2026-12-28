@@ -59,6 +59,7 @@ pub fn bind_loopback(addr: &str) -> Result<TcpListener> {
     Ok(listener)
 }
 
+#[cfg(feature = "remote-listeners")]
 /// The one other way to a listener (#108): the address of a mutual TLS listener. The text is parsed, never resolved
 /// (an IP address and a port, no host name), and `klatch::session::policy::check_mutual_tls_bind` decides before any
 /// socket exists: a client CA must be configured, and an address off loopback needs the operator's explicit allowance
@@ -69,6 +70,7 @@ pub fn bind_mutual_tls(addr: &str, tls: klatch::session::policy::TlsBind) -> Res
     bind_checked(parsed)
 }
 
+#[cfg(feature = "remote-listeners")]
 /// The check of [`bind_mutual_tls`] alone, so a caller can refuse before it opens anything else.
 pub fn check_mutual_tls_addr(
     addr: &str,
@@ -89,6 +91,7 @@ fn bind_checked(addr: SocketAddr) -> Result<TcpListener> {
     TcpListener::bind(addr).map_err(|e| anyhow::anyhow!("cannot listen on {addr}: {}", e.kind()))
 }
 
+#[cfg_attr(not(feature = "remote-listeners"), allow(dead_code))]
 /// Two connected local sockets, as the type of a connection: what the TLS listener hands the HTTP handlers (one end)
 /// while it carries the other end's bytes through TLS. In-process, nothing listens and no address is involved.
 pub fn connected_pair() -> std::io::Result<(Stream, Stream)> {

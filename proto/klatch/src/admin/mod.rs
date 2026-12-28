@@ -71,6 +71,9 @@ pub enum AdminCmd {
         #[arg(value_parser = clap::value_parser!(i64).range(1..))]
         n: i64,
     },
+    /// Give ROOM a `directive:` as yourself: members get it first, with how to answer it, and `klatch board` counts
+    /// the answers. No agent can give it in your name
+    Directive { room: String, text: String },
     /// Lift a removal
     Allow {
         member: String,
@@ -623,6 +626,7 @@ mod tests {
             kind: Some("note".into()),
             payload: Some("p".into()),
             advisory: false,
+            directive: false,
             scope: None,
             refs: Vec::new(),
         };

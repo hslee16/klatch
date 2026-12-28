@@ -46,7 +46,7 @@ import roles as roles_mod
 import schema
 import storeexport
 # the names below were defined here before the split (#1455); tests and callers still reach them as run.NAME
-from runcli import BASELINE_SUITE_ID, PILOT_SUITE_ID, DEFAULT_ARMS, DEFAULT_RUN_USD, DEFAULT_SUITE_USD, dry_run, estimate, load_cost_model, model_ratio, parse_args, resolve_caps  # noqa: F401
+from runcli import BASELINE_SUITE_ID, PILOT_SUITE_ID, DEFAULT_ARMS, DEFAULT_RUN_USD, DEFAULT_SUITE_USD, dry_run, estimate, load_cost_model, model_ratio, parse_args, resolve_caps, canary_problem  # noqa: F401
 from runenv import GuardError, commit_of, git, guard_paths, inside, kill_group, klatch_facts, minimal_env, now_iso, sha256_file  # noqa: F401
 from runexec import RunExecution, RunSpot
 from runprompt import TASK_BOARD, build_prompt  # noqa: F401
@@ -146,7 +146,7 @@ class Suite:
     def skeleton(self, run_id, arm, seed, started):
         a = self.args
         sha, schema_no, version_output = self.klatch_facts
-        return {
+        rec = {
             "schema": schema.SCHEMA_VERSION, "run_id": run_id, "milestone": a.suite_id, "scenario": self.fx.name,
             "topology": self.fx.topology, "arm": arm, "arm_text_version": a.arm_text_version,
             "metric_version": metricver.METRIC_VERSION, "preregistration": a.prereg,
@@ -172,6 +172,9 @@ class Suite:
             "outcome_checks": [], "roles": None, "isolation": None, "messaging_verified": None,
             "artifacts": {"streams": None, "store_export": None, "checker_report": None}, "notes": "",
         }
+        if getattr(a, "canaries", None):  # #3073: only a run that had canaries says so
+            rec["canaries"] = a.canaries
+        return rec
 
     def execute(self, rec, spot, notes):
         """One run's execution (runexec.RunExecution); git is looked up here so that run.git can be patched."""
@@ -185,8 +188,9 @@ class Suite:
             f.write("\n")
         ledger = os.path.join(self.args.results_dir, "LEDGER.md")
         with open(ledger, "a") as f:
-            f.write("%s | %s | %s | %s | %s | %.4f\n" % (rec["run_id"], rec["scenario"], rec["arm"], rec["outcome"],
-                                                        str(rec["valid"]).lower(), rec["spend"]["usd"]))
+            f.write("%s | %s | %s | %s | %s | %.4f%s\n" % (rec["run_id"], rec["scenario"], rec["arm"], rec["outcome"],
+                                                          str(rec["valid"]).lower(), rec["spend"]["usd"],
+                                                          " | canaries ok" if rec.get("canaries") else ""))
 
     def write_meta(self, started, ended=None, not_run=()):
         a = self.args
@@ -608,7 +612,7 @@ def _plan_exhausted(a):
 
 def _run_suite(a, fx, plan):
     driver, problem = (_claude_driver if a.driver == "claude" else _fake_driver)(a, fx)
-    problem = problem or isolation_problem(a, driver) or _plan_problem(a)
+    problem = problem or isolation_problem(a, driver) or _plan_problem(a) or canary_problem(a, fx)
     if problem:
         return _refuse(problem)
     if getattr(a, "plan_spend_file", None):

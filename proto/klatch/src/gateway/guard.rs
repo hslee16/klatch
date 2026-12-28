@@ -56,6 +56,14 @@ pub enum Operation {
     RoomLeaseGrace {
         room: String,
     },
+    /// The creator of a room capping its open PRs (#3062).
+    RoomPrCap {
+        room: String,
+    },
+    /// The creator of a room opting it into facts-first briefings (#3057).
+    RoomFactsFirst {
+        room: String,
+    },
     /// Making a room that does not exist yet, by joining or posting to it (#188).
     CreateRoom {
         room: String,
@@ -122,6 +130,8 @@ impl Operation {
             Operation::Mute { .. } => "mute",
             Operation::Admin { .. } => "admin",
             Operation::RoomLeaseGrace { .. } => "room_lease_grace",
+            Operation::RoomFactsFirst { .. } => "room_facts_first",
+            Operation::RoomPrCap { .. } => "room_pr_cap",
             Operation::CreateRoom { .. } => "create_room",
             Operation::Invite { .. } => "invite",
             Operation::GrantClearance { .. } => "grant_clearance",
@@ -146,6 +156,8 @@ impl Operation {
             | Operation::CreateRoom { room }
             | Operation::Invite { room, .. }
             | Operation::RoomLeaseGrace { room }
+            | Operation::RoomFactsFirst { room }
+            | Operation::RoomPrCap { room }
             | Operation::GrantClearance { room, .. }
             | Operation::Ack { room } => Some(room),
             Operation::Admin { .. } | Operation::ReviewNext | Operation::ReviewVerdict { .. } => {
@@ -208,7 +220,7 @@ impl Guard for AllowAll {
 /// which an agent could otherwise lift for itself (#972), and which member an ssh key label is (#107).
 /// Keep this list in step with the `administer` calls that write those policies; the floors tests fail when a
 /// listed act stops being refused.
-const FLOOR_ACTIONS: [&str; 8] = [
+const FLOOR_ACTIONS: [&str; 9] = [
     "cap",
     "chain",
     "scrub-add",
@@ -217,6 +229,7 @@ const FLOOR_ACTIONS: [&str; 8] = [
     "room-clear",
     "member-rate-limit",
     "ssh-key",
+    "directive",
 ];
 
 /// Whether the admin act edits a floor.

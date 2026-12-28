@@ -220,7 +220,7 @@ fn release_names_releaser(w: &World) -> Res {
 
 fn worker_list(w: &World) -> Res {
     w.set_clock(T0);
-    let bundle = w.issue_worker("w-cap", "internal", (600, Some(900)))?;
+    let bundle = w.issue_keyless_worker("w-cap", "internal", (600, Some(900)))?;
     let line = |w: &World| -> Result<String, String> {
         let l = w.ok("launcher", &["worker", "list"])?;
         l.lines()

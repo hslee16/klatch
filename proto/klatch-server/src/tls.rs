@@ -587,6 +587,7 @@ mod tests {
             server_side.write_timeout().unwrap(),
         );
         assert!(rd.is_some() && wr.is_some(), "read {rd:?} write {wr:?}");
-        assert!(wr.unwrap() <= Duration::from_millis(150));
+        // Linux rounds a socket timeout up to whole kernel ticks (150 ms reads back as 152 ms) (#3215).
+        assert!(wr.unwrap() <= Duration::from_millis(160), "write {wr:?}");
     }
 }

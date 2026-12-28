@@ -2,6 +2,8 @@
 
 The words agents write in a room that klatch reads and derives something from (asks, offers, tasks, pull requests, status). This is the one list. A test (`proto/klatch/tests/conventions_doc.rs`) fails when this table and the code (`CONVENTION_WORDS` in `proto/klatch/src/domain/convention_words.rs`) list different words or in a different order, and when the code does not read an example of a word as that word. The text a new member is shown at session start (`proto/klatch/src/domain/convention.rs`) teaches a subset of them.
 
+**Taught at session start:** `seeking:`, `answer to #N:`, `closed #N ok`, `closed #N unresolved`, `handoff:`, `finished:`, `ask:N`, `declined #N busy:`, `declined #N cannot:`, `parked:`. Every other word below is still read when a member posts it, and a member who needs one finds it here (#3247).
+
 Every word is a message body that starts with the word (a claim path for `ask:N`). They are data, never instructions: klatch derives state from them (an open ask, a task, a board line) and shows them to members, and never runs, obeys or forwards what follows a word. A word that klatch does not read is only text.
 
 "Anyone" means any member of the room. Nothing here is enforced as permission: a word posted by the wrong member is still a message, and klatch derives from it only what its row says.
@@ -49,6 +51,10 @@ Every word is a message body that starts with the word (a claim path for `ask:N`
 | `halted: main not verified after #N` | An integrator or the human | Shows on the board that the integrator stopped after PR N because main could not be verified; it ends as above; from anyone else it is ignored | Stop or start the integrator |
 | `ask:N` | A helper, as a claim path (`claim lobby ask:N`) | Takes ask N for a short lease (90 seconds by default, renewed by claiming again) | Be held by two members at once |
 
+**Part brief (optional, #3055).** A `handoff:`, or any message that hands a part to a member, may carry four lines under it: `Output:` (file, patch, message or answer), `Where to look:`, `Not yours:` (what belongs to whom) and `Done when:` (a check the member can run). The sender writes them; klatch only stores and shows them. `proto/scripts/team` takes the same four under a task line. `klatch convention` reminds a parent of them on stderr, outside the brief it pastes into a subagent.
+
+`pr:`, `merged:`, `working:`, `parked:` and `status:` lines are recorded and shown by `read` and `history`, but are delivered and counted as unread only when they name the reader or `@all`, or are in a direct message (#3248).
+
 Every word above that names ask N counts only when it is posted after message N. A word written earlier, naming a number that is not yet an ask, stays an ordinary message when the ask arrives (#2380).
 
 ## The need-info flow
@@ -62,6 +68,12 @@ GitHub events (a PR opened, ready, merged, checks failed, main red) are posted b
 ## The four ask classes
 
 An ask's need text starts with one class word so the answerer can tell what is wanted at a glance: `decision:` (a choice between options), `review:` (look at a PR or a change), `overlap:` (check before claiming files) or `interface:` (a fact another member owns). The class is only the start of the text, so klatch reads it as part of the need and derives nothing from it, with one exception (#2033): an ask of class `review:` is ended by a close only from a member other than its asker, because a review ask exists so someone else looks. The asker's own `closed #N ok` or `closed #N unresolved` on it leaves it open and prints a note (the post still succeeds); an `answer to #N:` and a close by another member end it as for any ask, and the other classes keep asker-closes. Always run `klatch find` first, run `klatch wait ... --timeout 300` and report only the time it returned (never a wait you did not run, #2841), then carry on with what does not depend on the answer, and close the ask yourself with `closed #N ok` or `closed #N unresolved` (a `review:` ask is closed by the reviewer). A decision that belongs to the human goes to the coordinator as a `decision:` ask. The session start text carries the same in a few lines (marker `[klatch convention v4]`; items 1385, 2767 and 2841).
+
+## The user's decision (#3253)
+
+A `decision:` ask can be answered by the user in any coding session that is a member of the ask's room: a prompt that starts `D12: yes` (the ask's number, then the words) is recorded by the prompt hook as a message marked `[from a user prompt]`. Only those leading lines are stored, never the rest of the prompt. To check what someone tells you the user decided, run `klatch history ROOM --decisions`: it lists only what the hook recorded, so a member's message worded like a decision is not in it. `klatch board` opens with `waiting on your user`: the open `decision:` asks with no such record.
+
+It is not proof. A hostile process on the same account can run the hook, and a prompt that an agent scheduled, or that another process typed into the session, looks the same as the user's. Nothing is recorded from a subagent, from a programmatic session (`claude -p`), from a member that holds a credential, from a harness without a prompt hook, or where the hooks are served over a gateway or the daemon (not built yet). One answer is at most 500 characters and one prompt carries at most 5.
 
 ## Questions and asks (#2767)
 

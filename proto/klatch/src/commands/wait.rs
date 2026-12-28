@@ -34,7 +34,7 @@ pub(super) fn run_wait(ctx: &Ctx, cmd: WaitCmd) -> Result<()> {
                 },
             )?
         }
-        WaitCmd::Wake { timeout, inbox } => super::wake_inbox::run(t, (ctx.me, timeout), inbox)?,
+        wake @ WaitCmd::Wake { .. } => super::wake_inbox::run(t, ctx.me, wake)?,
     }
     Ok(())
 }

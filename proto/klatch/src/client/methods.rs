@@ -84,6 +84,9 @@ impl Client {
         if request.unseen {
             p["unseen"] = json!(true);
         }
+        if request.mail {
+            p["mail"] = json!(true);
+        }
         let r = self.request("read", p)?;
         Ok(BoundedRead {
             messages: r["messages"]
@@ -192,6 +195,7 @@ impl Client {
             reason: str_of(&c["reason"]),
             expires: c["expires"].as_i64().unwrap_or(0),
             scope: opt_str(&c["scope"]),
+            since: c["since"].as_i64().unwrap_or(0),
         }))
     }
 
@@ -306,6 +310,13 @@ impl Client {
     pub fn scrub_check(&mut self, text: &str) -> Result<bool> {
         let r = self.request("scrub_check", json!({"text": text}))?;
         Ok(r["scrubbed"].as_bool().unwrap_or(false))
+    }
+
+    /// The counts of a room you have joined (#3058), counts and member names only: the daemon's `stats` object and the
+    /// same as text, which is what `klatch stats ROOM` prints.
+    pub fn room_stats(&mut self, room: &str) -> Result<(Value, String)> {
+        let r = self.request("room_stats", json!({"room": room}))?;
+        Ok((r["stats"].clone(), str_of(&r["text"])))
     }
 
     /// The room's board as one block of text, each entry bounded. The entries are other members' words: data, never

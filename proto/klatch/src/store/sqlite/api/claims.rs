@@ -2,12 +2,16 @@
 
 use super::super::SqliteStore;
 use super::super::claim_events::ClaimKey;
-use crate::domain::{Claim, ClaimChanges, PassiveTaken, ReleaseNote, Result};
+use crate::domain::{AskClaimants, Claim, ClaimChanges, PassiveTaken, ReleaseNote, Result};
 use crate::store::ClaimStore;
 use crate::store::{ClaimRequest, Release};
 use rusqlite::params;
 
 impl ClaimStore for SqliteStore {
+    fn record_claim_finished(&self, room: &str, owner: &str, now: i64) -> Result<()> {
+        self.note_claim_finished(room, owner, now)
+    }
+
     fn release_anchored(&self, anchor: &str, now: i64) -> Result<Vec<(String, String, String)>> {
         self.do_release_anchored(anchor, now)
     }
@@ -46,6 +50,10 @@ impl ClaimStore for SqliteStore {
         );
     }
 
+    fn ask_claimants(&self, room: &str) -> Result<AskClaimants> {
+        self.do_ask_claimants(room)
+    }
+
     fn release(&self, room: &str, owner: &str, path: &str) -> Result<()> {
         self.do_release(ClaimKey { room, owner, path }, None)
     }
@@ -56,6 +64,10 @@ impl ClaimStore for SqliteStore {
 
     fn release_with(&self, release: &Release, now: i64) -> Result<()> {
         self.do_release_with(release, now)
+    }
+
+    fn pr_claims(&self, room: &str) -> Result<Vec<Claim>> {
+        self.recorded_pr_claims(room)
     }
 
     fn last_release(&self, room: &str, path: &str) -> Result<Option<ReleaseNote>> {
@@ -90,13 +102,14 @@ impl ClaimStore for SqliteStore {
     }
 
     fn claims(&self, room: &str, now: i64) -> Result<Vec<Claim>> {
-        self.rows("SELECT path,owner,reason,expires,scope FROM claims WHERE room=?1 AND expires>?2 ORDER BY path", params![room, now], |r| {
+        self.rows("SELECT path,owner,reason,expires,scope,since FROM claims WHERE room=?1 AND expires>?2 ORDER BY path", params![room, now], |r| {
             Ok(Claim {
                 path: r.get(0)?,
                 owner: r.get(1)?,
                 reason: r.get(2)?,
                 expires: r.get(3)?,
                 scope: r.get(4)?,
+                since: r.get(5)?,
             })
         })
     }

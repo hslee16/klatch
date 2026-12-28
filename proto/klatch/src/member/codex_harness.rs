@@ -30,11 +30,15 @@ pub fn piomp_dir() -> Option<PathBuf> {
 }
 
 /// The lease source of a member command: the Claude Code registry under `$HOME`, and the Pi and omp records under klatch's
-/// home when that is known (#304, #3185).
+/// home when that is known, and its Codex records the same way (#304, #3185, #3198).
 pub(super) fn lease_source(home: &std::path::Path) -> SysLeaseSource {
     let source = SysLeaseSource::under_home(home);
-    match piomp_dir() {
+    let source = match piomp_dir() {
         Some(dir) => source.with_piomp_dir(dir),
+        None => source,
+    };
+    match codex_dir() {
+        Some(dir) => source.with_codex_dir(dir),
         None => source,
     }
 }

@@ -13,6 +13,7 @@ fn msg(seq: i64, sender: &str, body: &str, ts: i64) -> Message {
         kind: None,
         payload: None,
         advisory: false,
+        directive: false,
         scope: None,
         refs: Vec::new(),
     }
@@ -25,6 +26,7 @@ fn claim(path: &str) -> Claim {
         reason: String::new(),
         expires: 1000,
         scope: String::new(),
+        since: 0,
     }
 }
 

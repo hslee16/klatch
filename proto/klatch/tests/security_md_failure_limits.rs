@@ -82,7 +82,7 @@ fn recover_and_restore_are_documented_with_the_limit_the_code_applies_to_them() 
         "SECURITY.md says recover and restore have no failure limit; proof/filelimit.rs applies one (#1281)"
     );
     // the code: both acts charge the file limit before the code is checked, on the passphrase schedule
-    let proof = read("proto/klatch/src/proof/mod.rs");
+    let proof = read("proto/klatch/src/proof/recovery.rs");
     let recover = proof
         .split("pub fn recovery_proof_for_recover(")
         .nth(1)

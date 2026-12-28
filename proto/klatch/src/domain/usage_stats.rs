@@ -53,6 +53,9 @@ pub struct AskCounts {
     pub created: i64,
     pub answered: i64,
     pub closed: i64,
+    /// Asks their asker reopened at least once, and asks whose standing close says `unresolved` (#3257).
+    pub reopened: i64,
+    pub unresolved: i64,
     pub with_scope: i64,
     pub with_refs: i64,
     pub ref_kinds: Counts,
@@ -61,6 +64,26 @@ pub struct AskCounts {
     pub first_answer_p90: Option<i64>,
     /// Asks in a sealed label are not read, so they are not in the counts above; how many messages were skipped.
     pub sealed_unread: i64,
+    /// Asks each member opened, and asks each member gave an answer to (another's ask, counted once), most first. For
+    /// the room tier (#3058); the roll-up does not print them.
+    pub opened_by: Counts,
+    pub answered_by: Counts,
+}
+
+/// `@name`s of a room's member in another's unsealed message, and those the named member posted after (#3058). Zero in a
+/// report of every room.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MentionCounts {
+    pub made: i64,
+    pub replied: i64,
+}
+
+/// Goals of 3 or more parts stated in the window, and how many of them are a chain as long as the part count (#3070).
+/// Goals in a sealed label are not read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GoalShapes {
+    pub counted: i64,
+    pub pipeline: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -96,6 +119,9 @@ pub struct ClaimHistory {
     /// Median seconds a claim was held until it was released or its lease lapsed, and how many holds that covers.
     pub hold_median: Option<i64>,
     pub holds: i64,
+    /// Claims whose holder said `finished:` while holding them, and the median seconds from the claim to it (#3257).
+    pub finishes: i64,
+    pub finish_median: Option<i64>,
 }
 
 /// The machine checkpoints written in the window (#1408): how many, how many of those were a session's last, how many
@@ -165,7 +191,13 @@ pub struct UsageStats {
     pub attribution: Counts,
     pub verified_senders: i64,
     pub kinds: Counts,
+    /// Live messages outside sealed labels that start with a status word (`STATUS_LINE_WORDS`): a count, no text.
+    pub status_messages: i64,
     pub asks: AskCounts,
+    pub goals: GoalShapes,
+    pub mentions: MentionCounts,
+    /// The critical path of asks and answers (#3061), for a report over one room only.
+    pub handoff: Option<crate::domain::HandoffChain>,
     pub claims: ClaimCounts,
     pub machine_checkpoints: MachineCheckpointCounts,
     pub machine_status: MachineStatusCounts,
@@ -183,6 +215,9 @@ pub struct UsageStats {
     pub credentials_issued: i64,
     pub credentials_revoked: i64,
 }
+
+/// The words that make a message a status line rather than something to act on (#3248, #3257).
+pub const STATUS_LINE_WORDS: [&str; 5] = ["status:", "working:", "parked:", "pr:", "merged:"];
 
 /// The class of a claim from its name alone: `ticket:` and `ask:` by prefix, a name with no colon is a file, anything
 /// else (`merge:main`, a custom word) is other. The reason and the note are never looked at.

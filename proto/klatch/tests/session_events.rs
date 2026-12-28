@@ -227,3 +227,67 @@ fn session_stop_and_compact_write_the_checkpoint_with_classes_and_paths_only() {
         text(&o)
     );
 }
+
+#[test]
+fn session_start_takes_the_source_as_a_flag_and_a_compact_start_says_so() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    h.ok("a", &["claim", "lobby", "src/a.rs"]);
+    // the briefing header names a compaction, as the harness's own compact start does
+    let compact = h.ok("a", &["session", "start", "--source", "compact"]);
+    assert!(compact.contains("after compact"), "{compact}");
+    assert!(compact.contains("you hold 1"), "{compact}");
+    let fresh = h.ok("a", &["session", "start", "--source", "startup"]);
+    assert!(!fresh.contains("after compact"), "{fresh}");
+    for source in ["resume", "clear"] {
+        h.ok("a", &["session", "start", "--source", source]);
+    }
+    // anything else is refused with the four names
+    let bad = h.fail("a", &["session", "start", "--source", "whatever"]);
+    assert!(bad.contains("startup, resume, clear, compact"), "{bad}");
+}
+
+#[test]
+fn a_session_start_in_a_room_with_a_goal_carries_the_team_block_and_one_without_does_not() {
+    let h = Home::new();
+    h.ok("lead", &["join", "lobby"]);
+    let before = h.ok("dev1", &["session", "start"]);
+    assert!(
+        !before.contains("[klatch team v1]"),
+        "no goal, no team block: {before}"
+    );
+    h.ok("lead", &["goal", "lobby", "ship the parser"]);
+    h.ok("lead", &["part", "lobby", "1", "write the lexer"]);
+    // `proto/scripts/team` looks for this heading to tell whether the launch room has a goal
+    let board = h.ok("lead", &["board", "lobby"]);
+    assert!(board.lines().any(|l| l.starts_with("goals:")), "{board}");
+    let launch = h.ok(
+        "lead",
+        &["convention", "--team", "--no-goal", "--room", "lobby"],
+    );
+    assert!(
+        launch.starts_with("[klatch team v1] Work as a team"),
+        "{launch}"
+    );
+    let after = h.ok("dev2", &["session", "start"]);
+    assert!(after.contains("[klatch team v1]"), "{after}");
+    assert!(after.contains("wait-part"), "{after}");
+    // the full convention is there once as well, and the team block comes after the briefing
+    assert_eq!(
+        after.matches("[klatch convention v7]").count(),
+        1,
+        "{after}"
+    );
+}
+
+#[test]
+fn session_tool_and_stop_count_toward_the_members_time_as_the_hooks_do() {
+    let h = Home::new();
+    h.ok("a", &["join", "lobby"]);
+    h.ok("a", &["session", "prompt"]);
+    h.ok("a", &["session", "tool", "run"]);
+    h.ok("a", &["session", "stop"]);
+    let stats = h.ok("a", &["stats", "--me", "--json"]);
+    // without a Stop run the split is "not measured" (no `time` object), so a hook-free harness would get no figures
+    assert!(stats.contains("\"tool_calls\":1"), "{stats}");
+}

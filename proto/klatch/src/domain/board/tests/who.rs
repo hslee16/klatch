@@ -323,6 +323,27 @@ fn who_marks_a_declared_scope_that_differs_from_the_derived_repository() {
 }
 
 #[test]
+fn a_session_the_probe_finds_gone_is_not_shown_as_evidenced() {
+    use crate::domain::EvidenceLevel;
+    let mut bob = peer("bob", 990, None);
+    bob.evidence = EvidenceLevel::Evidenced;
+    let mut dee = peer("dee", 990, None);
+    dee.evidence = EvidenceLevel::Credentialed;
+    let gone = ["bob".to_string(), "dee".to_string()];
+    let who = render_who_probed(&[bob.clone(), dee], 1000, false, &gone);
+    assert!(
+        who.lines()
+            .next()
+            .unwrap()
+            .ends_with("\tevidence: unverified"),
+        "{who}"
+    );
+    assert!(who.contains("\tevidence: credentialed"), "{who}");
+    let json = crate::domain::render_who_json(&[bob], 1000, false, &gone);
+    assert!(json.contains("\"unverified\""), "{json}");
+}
+
+#[test]
 fn who_and_the_board_show_each_members_evidence_level() {
     use crate::domain::EvidenceLevel;
     let mut a = peer("alice", 990, None);

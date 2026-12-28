@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::domain::{Claim, HookRun, MemberInfo, Message, Parked, Posted};
+use crate::domain::{Gap, gap, marks_time};
 use crate::store::conformance as c;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -55,6 +56,8 @@ struct Faulty {
     parents: RefCell<BTreeMap<String, String>>,
     /// (member, event) -> the run so far
     hooks: RefCell<BTreeMap<(String, String), HookRun>>,
+    /// member -> the event and time the next gap is measured from
+    hook_marks: RefCell<BTreeMap<String, (String, i64)>>,
     fault: Fault,
 }
 
@@ -68,6 +71,7 @@ impl Faulty {
             statuses: Default::default(),
             parents: Default::default(),
             hooks: Default::default(),
+            hook_marks: Default::default(),
             fault: fault(),
         }
     }
@@ -191,6 +195,8 @@ impl MemberStore for Faulty {
                 total_bytes: 0,
                 max_bytes: 0,
                 since_start: 0,
+                in_turn_secs: 0,
+                between_secs: 0,
             });
         e.last_ts = now;
         e.runs = if self.fault == Fault::HookRunsAreNotCounted {
@@ -202,6 +208,19 @@ impl MemberStore for Faulty {
         e.total_bytes += run.bytes;
         e.max_bytes = e.max_bytes.max(run.bytes);
         e.since_start += run.bytes;
+        if marks_time(run.event) {
+            let before = self
+                .hook_marks
+                .borrow_mut()
+                .insert(run.member.into(), (run.event.into(), now));
+            if let Some((before, at)) = before {
+                match gap(&before, run.event) {
+                    Some(Gap::InTurn) => e.in_turn_secs += (now - at).max(0),
+                    Some(Gap::BetweenTurns) => e.between_secs += (now - at).max(0),
+                    None => {}
+                }
+            }
+        }
         Ok(())
     }
 

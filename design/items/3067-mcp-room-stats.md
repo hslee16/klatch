@@ -1,0 +1,2 @@
+An MCP member reads its room's counts with `klatch_stats` (#3067; no schema or wire change; 2026-12-26).
+It is the `room_stats` read for a room the member joined, so an MCP-only orchestrator that is a member reads counts without a shell. It widens nothing: the same gateway membership check, names and numbers only, with the data notice. Not built: the orchestrator tier itself (a human-issued `stats` credential scope listing rooms, decided on #3065), and with it `stats --scope`, rollups, the daily audit row, the read floor and the versioned JSON golden.
