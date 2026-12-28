@@ -56,8 +56,9 @@ out="$(printf '%s\n' 'Found 2 mutants to test' 'DEBUG cargo_mutants::lab: starti
 if [ "$out" = 'Found 2 mutants to test
 mutant: Test src/a.rs:3:5: replace f with 0
 error: something broke' ]; then ok "--names names each mutant as it starts and drops the other debug lines"; else bad "--names: $out"; fi
+after="$(grep -A1 'scripts/mutants --names$' "$workflow")" # the filter's line and the one that reads the status
 # shellcheck disable=SC2016 # the workflow's text is matched as it stands
-if grep -q -- '-L debug' "$workflow" && grep -q 'scripts/mutants --names' "$workflow" && grep -A1 'scripts/mutants --names$' "$workflow" | grep -q '^ *rc=${PIPESTATUS\[0\]}$'; then
+if grep -q -- '-L debug' "$workflow" && grep -q '^ *rc=${PIPESTATUS\[0\]}$' <<< "$after"; then
   ok "the workflow names the running mutant and keeps cargo-mutants' exit status"
 else bad "the workflow does not name the running mutant"; fi
 if grep -q "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: 'prlimit --data=[0-9]* --'" "$workflow"; then
