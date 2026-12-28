@@ -283,6 +283,34 @@ fn a_store_file_is_read_without_changing_it() {
     assert!(!r.to_text().contains("TOPSECRET"));
 }
 
+/// #3058: `admin stats --room` (the store file) and the member view (the open store) give the same room numbers.
+#[test]
+fn the_member_view_gives_the_numbers_of_the_admin_report_for_the_room() {
+    use crate::domain::RoomStats;
+    let path = temp_db("usage-stats-room");
+    let key = crate::store::insecure_test_key();
+    let s = SqliteStore::open(&path, &key).unwrap();
+    s.post(Seat::new("lobby", "alice"), "seeking: review: @bob", D1)
+        .unwrap();
+    s.post(Seat::new("lobby", "bob"), "answer to #1: ok", D1 + 30)
+        .unwrap();
+    s.post(Seat::new("lobby", "carol"), "status: done", D2)
+        .unwrap();
+    s.post(Seat::new("other", "dave"), "elsewhere", D2).unwrap();
+    s.join("lobby", "erin", D2).unwrap();
+    let opts = crate::domain::StatsOptions {
+        room: Some("lobby".to_string()),
+        ..opts()
+    };
+    let member = RoomStats::from_usage("lobby", &s.usage_stats_of(&opts).unwrap());
+    let admin = SqliteStore::read_usage_stats(&path, &key, &opts).unwrap();
+    assert_eq!(member, RoomStats::from_usage("lobby", &admin));
+    assert_eq!(
+        (member.messages, member.senders, member.never_posted),
+        (3, 3, 1)
+    );
+}
+
 /// A store where alice, bob, carol and dave posted and erin only joined (#1411): bob read, dave was only shown.
 fn never_read_store() -> SqliteStore {
     let s = store();
