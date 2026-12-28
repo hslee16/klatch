@@ -184,10 +184,11 @@ pub fn render_self(
     }
     match time {
         Some(t) => out.push_str(&format!(
-            "time so far: in turns {}, between turns {}, tool calls {}\n",
+            "time so far: in turns {}, between turns {}, tool calls {}, compactions {}\n",
             minutes(t.in_turn_secs as i64),
             minutes(t.between_turns_secs as i64),
-            t.tool_calls
+            t.tool_calls,
+            t.compactions
         )),
         None => out.push_str("time: not measured (it needs klatch's hooks, Stop included)\n"),
     }
@@ -245,8 +246,8 @@ pub fn render_self_json(
             "{{\"used\":{used},\"budget\":{SESSION_BUDGET_BYTES}}}"
         )),
         time.map_or("null".to_string(), |t| format!(
-            "{{\"in_turn_secs\":{},\"between_turns_secs\":{},\"tool_calls\":{}}}",
-            t.in_turn_secs, t.between_turns_secs, t.tool_calls
+            "{{\"in_turn_secs\":{},\"between_turns_secs\":{},\"tool_calls\":{},\"compactions\":{}}}",
+            t.in_turn_secs, t.between_turns_secs, t.tool_calls, t.compactions
         ))
     )
 }

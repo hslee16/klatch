@@ -1,0 +1,1 @@
+- `klatch stats --me` counts the compactions of your context beside your turn times and tool calls, from the session start a compaction makes (and, with activity records on, from Pi and omp). A count only.
