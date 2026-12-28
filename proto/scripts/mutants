@@ -6,6 +6,7 @@
 #
 #   proto/scripts/mutants --list                 the modules and how many mutants each has
 #   proto/scripts/mutants --globs MODULE         print the module's file globs (linux-mutants.yml reads them)
+#   proto/scripts/mutants --names                filter `cargo mutants -L debug`: name each mutant as it starts
 #   proto/scripts/mutants --unplaced [SRC]       split files of measured modules that are in none and not left out
 #   proto/scripts/mutants --left-out             those left out by name, with the reason
 #   proto/scripts/mutants MODULE...              run these modules, one after the other
@@ -69,6 +70,18 @@ EOF
 
 # The split files of listed files that are in no module and not left out: x/*.rs, x_*.rs and *_x.rs beside x.rs (and
 # the singular of x). Test files are not counted. A split under an unrelated name is not seen.
+# stdin is the output of `cargo mutants -L debug`: keep what it prints without -L, add a line as each mutant starts (#3444)
+name_running() {
+  awk '
+    /mutant\{name=".*"\}:run\{phase=[A-Za-z]+\}: start process/ {
+      name = $0; sub(/.*mutant\{name="/, "", name); sub(/"\}:run\{phase=.*/, "", name)
+      phase = $0; sub(/.*:run\{phase=/, "", phase); sub(/\}: start process.*/, "", phase)
+      print "mutant: " phase " " name; fflush(); next
+    }
+    /^ *([0-9.]+s )?(TRACE|DEBUG) / { next }
+    { print; fflush() }'
+}
+
 unplaced() {
   local src="$1" m w f d s x g listed
   set -f
@@ -127,6 +140,7 @@ while [ $# -gt 0 ]; do
     --list) command -v cargo-mutants > /dev/null 2>&1 || { echo "mutants: cargo-mutants is not installed (see the header)" >&2; exit 2; }; list_modules; exit 0 ;;
     --summary) want_summary=1 ;;
     --left-out) left_out; exit 0 ;;
+    --names) name_running; exit 0 ;;
     --unplaced) unplaced "${2:-$(cd "$(dirname "$0")/../klatch/src" && pwd)}"; exit 0 ;;
     --globs) files="$(module_files "${2:-}")" || { echo "mutants: unknown module ${2:-(none)} (one of: $modules)" >&2; exit 2; }
       set -f # print the globs as they are, not the files they match here
