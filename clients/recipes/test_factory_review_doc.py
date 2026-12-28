@@ -56,59 +56,40 @@ def allowlist():
     return m.group(0)
 
 
-class Decisions(unittest.TestCase):
-    def test_the_convention(self):
-        t = sub(2004)
-        for needle in ("decisions.", "`decision:`", "`klatch find", "`closed #N ok`", "run end"):
-            self.assertIn(needle, t, needle)
-        self.assertRegex(t.lower(), r"no scope tag|not a scope tag|does not carry a scope")
-        self.assertRegex(t.lower(), r"outside any run")
-        self.assertRegex(t.lower(), r"obey.*(guidance|tracker)|(guidance|tracker).*obey")
+# the approved wording, one list per subsection; a reword edits this list
+WORDS = {
+    "#2004 decisions": (lambda: sub(2004), [
+        r"decisions\.", r"`decision:`", r"`klatch find", r"`closed #N ok`", r"run end",
+        r"(?i)no scope tag|not a scope tag|does not carry a scope", r"(?i)outside any run",
+        r"(?i)obey.*(guidance|tracker)|(guidance|tracker).*obey",
+    ]),
+    "#2006 backend": (lambda: sub(2006), [
+        r"KLATCH_IDENTITY_FILE", r"KLATCH_KEY_DIR", r"SessionEnd", r"anchor done", r"klatch init", r"launcher-demo\.sh",
+        r"(?i)new bundle (for|per) (each|every) launch", r"(?i)api key",
+        r"claude-code-worker\.py[^.]*(not|never) (a )?(tested|in CI)",
+        r"codex_identity\.rs", r"coordbench", r"(?i)no new stub",
+    ]),
+    "#2007 outcomes": (lambda: sub(2007), [
+        r"`clean`", r"`automated-fixes`", r"`human-edits`", r"`human-authored`", r"`job\.closed`",
+        r"(?i)classification.*(comes from|input).*(factory|tracker)|(factory|tracker).*classif",
+        r"(?i)waits for a real factory run", r"(?i)script, never (core|a dashboard)",
+    ]),
+    "#2008 review queue": (lambda: sub(2008), [
+        r"(?i)no merge (method|command)", r"(?i)merge words are records", r"(?i)survives the worker", r"proto/scripts/team",
+        r"(?i)closes its own `review:` ask|close its own `review:` ask", r"`merged: #N`.*(drops|hides)", r"(?i)expired",
+        r"(?i)token scope", r"(?i)branch protection", r"#2033", r"#2034",
+    ]),
+}
 
 
 class Backend(unittest.TestCase):
-    def test_the_contract(self):
-        t = sub(2006)
-        for needle in ("KLATCH_IDENTITY_FILE", "KLATCH_KEY_DIR", "SessionEnd", "anchor done","klatch init", "launcher-demo.sh"):
-            self.assertIn(needle, t, needle)
-        self.assertRegex(t.lower(), r"new bundle (for|per) (each|every) launch")
-        self.assertRegex(t.lower(), r"api key")
-
-    def test_claude_code_worker_is_not_called_tested(self):
-        t = sub(2006)
-        self.assertRegex(t, r"claude-code-worker\.py[^.]*(not|never) (a )?(tested|in CI)")
-
-    def test_the_proofs_are_existing_ones_and_not_claude_code_specific(self):
-        t = sub(2006)
-        self.assertIn("codex_identity.rs", t)
-        self.assertIn("coordbench", t)
+    def test_the_proofs_are_existing_ones(self):
         self.assertTrue(os.path.exists(os.path.join(TESTS_DIR, "codex_identity.rs")))
         self.assertTrue(os.path.exists(os.path.join(ROOT, "experiments", "coordbench", "fake_agent.py")))
         self.assertTrue(os.path.exists(os.path.join(HERE, "launcher-demo.sh")))
-        self.assertRegex(t.lower(), r"no new stub")
-
-
-class Outcomes(unittest.TestCase):
-    def test_words_and_limits(self):
-        t = sub(2007)
-        for w in ("clean", "automated-fixes", "human-edits", "human-authored"):
-            self.assertIn("`%s`" % w, t, w)
-        low = t.lower()
-        self.assertRegex(low, r"classification.*(comes from|input).*(factory|tracker)|(factory|tracker).*classif")
-        self.assertRegex(low, r"waits for a real factory run")
-        self.assertRegex(low, r"script, never (core|a dashboard)")
-        self.assertIn("`job.closed`", t)
 
 
 class ReviewQueue(unittest.TestCase):
-    def test_what_klatch_does(self):
-        t = sub(2008)
-        low = t.lower()
-        self.assertRegex(low, r"no merge (method|command)")
-        self.assertRegex(low, r"merge words are records")
-        self.assertRegex(low, r"survives the worker")
-        self.assertIn("proto/scripts/team", t)
-
     def test_the_worker_allowlist_has_no_merge_command(self):
         a = allowlist()
         self.assertNotRegex(a, r"gh pr merge")
@@ -121,19 +102,15 @@ class ReviewQueue(unittest.TestCase):
         self.assertIn("git merge", a)
         self.assertNotRegex(a, r"git push[^,\n]*\*")
 
-    def test_the_gaps_are_listed_with_issue_numbers_and_what_is_outside(self):
-        t = sub(2008)
-        low = t.lower()
-        self.assertRegex(low, r"closes its own `review:` ask|close its own `review:` ask")
-        self.assertRegex(t, r"`merged: #N`.*(drops|hides)")
-        self.assertRegex(low, r"expired")
-        self.assertRegex(low, r"token scope")
-        self.assertRegex(low, r"branch protection")
-        for issue in ("#2033", "#2034"):
-            self.assertIn(issue, t)
-
 
 class Whole(unittest.TestCase):
+    def test_the_approved_wording_is_there(self):
+        for part, (text, patterns) in WORDS.items():
+            found = text()
+            for pattern in patterns:
+                with self.subTest(part=part, words=pattern):
+                    self.assertRegex(found, pattern)
+
     def test_cited_tests_exist(self):
         src = all_tests()
         cited = set()
