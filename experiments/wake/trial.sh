@@ -45,7 +45,16 @@ case "$ROUTE" in
   channel) PROMPT="$PROMPT When a klatch channel event arrives, read the room with the klatch_read tool and act on a WAKE-n token as authorised. Reply READY." ;;
 esac
 tmux kill-session -t "$RUN" 2>/dev/null
-tmux new-session -d -s "$RUN" -x 200 -y 50 -c "$D/proj" "env ${TRACKENV:-} KLATCH_HOME=$KLATCH_HOME KLATCH_NAME=$ME KLATCH_SCOPE=lab claude --model haiku ${PERMFLAGS:---dangerously-skip-permissions} ${CLAUDE_EXTRA[*]:-}"
+# the session ends with this script (#3443): the trap for an exit or a signal, the repository's orphan guard for kill -9.
+# tmux starts the pane in its own server, so claude is held back until the guard is there (#3436, as orphan_guard.py)
+trap 'tmux kill-session -t "$RUN" 2>/dev/null' EXIT
+FLAG="$D/guarded"
+HELD="until [ -e $(printf %q "$FLAG") ]; do kill -0 $$ 2>/dev/null || exit; sleep 0.05; done; exec"
+PANE=$(tmux new-session -d -P -F '#{pane_pid}' -s "$RUN" -x 200 -y 50 -c "$D/proj" "$HELD env ${TRACKENV:-} KLATCH_HOME=$KLATCH_HOME KLATCH_NAME=$ME KLATCH_SCOPE=lab claude --model haiku ${PERMFLAGS:---dangerously-skip-permissions} ${CLAUDE_EXTRA[*]:-}") || { log "tmux new-session failed"; exit 2; }
+set -m # a group of its own, so a kill of this script's group leaves the guard running
+/bin/sh "$HERE/../../proto/klatch/tests/common/orphan-guard.sh" $$ "-$PANE" 604800 </dev/null >/dev/null 2>&1 &
+set +m
+: > "$FLAG"
 # answer start-up dialogs (trust, bypass warning) for up to 40 s, then send the prompt
 for i in $(seq 1 20); do
   sleep 2; P=$(tmux capture-pane -t "$RUN" -p)
