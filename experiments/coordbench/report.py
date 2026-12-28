@@ -82,6 +82,7 @@ CONT.update({
     "hook_bytes_injected": (_store("hook_bytes_injected"), None),
     "messages_stored": (_store("messages_stored"), None),
     "store_bytes": (_store("store_bytes"), None),
+    "team_latency_s": (_store("team_latency_s"), False),
 })
 TESTED = ("units_completed", "cost_usd", "turns", "wall_s", "tokens", "messages", "coordination_context_tokens")
 # Tested only for a scenario whose own declared primary it is (S7, #1529, #1670), so the pre-registered Holm family grows only

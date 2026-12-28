@@ -92,6 +92,15 @@ class TestMetrics(unittest.TestCase):
         self.assertIsNone(storeexport.find_tool(None, {}))
 
 
+class TestCriticalPath(unittest.TestCase):
+    def test_the_path_is_its_seconds_and_member_chain_and_null_without_one(self):
+        report = {"critical_path": {"seconds": 40, "start": "bob", "links": [{"member": "alice", "seconds": 40}]}}
+        self.assertEqual(storeexport.path_metrics(report),
+                         {"team_latency_s": 40, "team_latency_chain": {"start": "bob", "links": [{"member": "alice", "seconds": 40}]}})
+        for none in ({"critical_path": None}, {}):
+            self.assertEqual(storeexport.path_metrics(none), {"team_latency_s": None, "team_latency_chain": None})
+
+
 class TestAsksFromStreams(unittest.TestCase):
     def stream(self, *cmds):
         lines, n = [], 0
@@ -135,7 +144,7 @@ class TestReport(unittest.TestCase):
             r["scenario_metrics"] = {"store": {"claim_conflicts": conflicts, "claims_granted": 5, "asks_created": 3,
                                               "asks_answered": 2, "time_to_first_answer_s": 14, "hook_bytes_injected": 900,
                                               "members_posted_never_read": 1, "messages_stored": 12,
-                                              "store_bytes": 4096}} if conflicts is not None else \
+                                              "store_bytes": 4096, "team_latency_s": 40}} if conflicts is not None else \
                 {"store": {"reason": "no klatch store in a B0 arm"}}
             recs.append(r)
         a = report.analyse(recs, resamples=200)
@@ -144,7 +153,7 @@ class TestReport(unittest.TestCase):
         self.assertEqual(cell["K2"]["metrics"]["claim_conflicts"]["median"], 3)
         self.assertIsNone(cell["B0"]["metrics"]["claim_conflicts"])
         for name in ("claim_conflicts", "claims_granted", "asks_created", "time_to_first_answer_s", "hook_bytes_injected",
-                     "messages_stored", "store_bytes"):
+                     "messages_stored", "store_bytes", "team_latency_s"):
             self.assertIn("| K2 | %s |" % name, text)
             self.assertNotIn("| B0 | %s |" % name, text)
 
@@ -223,6 +232,9 @@ class RealExport(Base):
         self.assertIsInstance(sm["time_to_first_answer_s"], (int, float))
         self.assertIn("hook_bytes_injected", sm)
         self.assertIn("members_posted_never_read", sm)
+        # the critical path is computed for one room, so the run's room is named in a second export (#3061)
+        self.assertIsInstance(sm["team_latency_s"], int, r["notes"])
+        self.assertTrue(sm["team_latency_chain"]["links"], sm)
 
     def test_the_ask_counts_are_cross_checked_against_the_streams(self):
         r = self.run_k()

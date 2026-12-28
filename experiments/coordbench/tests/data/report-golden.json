@@ -630,6 +630,7 @@
       "messages_stored": null,
       "roles_cost_usd": null,
       "store_bytes": null,
+      "team_latency_s": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1500.0,
@@ -771,6 +772,7 @@
       "messages_stored": [],
       "roles_cost_usd": [],
       "store_bytes": [],
+      "team_latency_s": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
@@ -902,6 +904,7 @@
       "messages_stored": null,
       "roles_cost_usd": null,
       "store_bytes": null,
+      "team_latency_s": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1200.0,
@@ -1010,6 +1013,7 @@
       "messages_stored": [],
       "roles_cost_usd": [],
       "store_bytes": [],
+      "team_latency_s": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
@@ -1293,6 +1297,7 @@
       "messages_stored": null,
       "roles_cost_usd": null,
       "store_bytes": null,
+      "team_latency_s": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1600.0,
@@ -1445,6 +1450,7 @@
       "messages_stored": [],
       "roles_cost_usd": [],
       "store_bytes": [],
+      "team_latency_s": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
@@ -1581,6 +1587,7 @@
       "messages_stored": null,
       "roles_cost_usd": null,
       "store_bytes": null,
+      "team_latency_s": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1600.0,
@@ -1734,6 +1741,7 @@
       "messages_stored": [],
       "roles_cost_usd": [],
       "store_bytes": [],
+      "team_latency_s": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
@@ -1870,6 +1878,7 @@
       "messages_stored": null,
       "roles_cost_usd": null,
       "store_bytes": null,
+      "team_latency_s": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1500.0,
@@ -2011,6 +2020,7 @@
       "messages_stored": [],
       "roles_cost_usd": [],
       "store_bytes": [],
+      "team_latency_s": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
@@ -2143,6 +2153,7 @@
       "messages_stored": null,
       "roles_cost_usd": null,
       "store_bytes": null,
+      "team_latency_s": null,
       "time_to_first_answer_s": null,
       "tokens": {
        "max": 1600.0,
@@ -2295,6 +2306,7 @@
       "messages_stored": [],
       "roles_cost_usd": [],
       "store_bytes": [],
+      "team_latency_s": [],
       "time_to_first_answer_s": [],
       "tokens": [
        1000.0,
