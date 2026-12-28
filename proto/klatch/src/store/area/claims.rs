@@ -1,6 +1,6 @@
 //! The `ClaimStore` area of the store seam; `Store` in the parent module combines every area.
 
-use crate::domain::{Claim, ClaimChanges, Error, PassiveTaken, ReleaseNote, Result};
+use crate::domain::{AskClaimants, Claim, ClaimChanges, Error, PassiveTaken, ReleaseNote, Result};
 use crate::store::{ClaimRequest, Release};
 
 pub trait ClaimStore {
@@ -41,6 +41,11 @@ pub trait ClaimStore {
     /// Note that a passive claim step failed (#1401), by event word, so the failure is counted and nothing else is
     /// kept. The default notes nothing.
     fn note_passive_failure(&self, _now: i64) {}
+
+    /// Who claimed which ask of the room, kept after the claim is gone (#3253). The default records nobody.
+    fn ask_claimants(&self, _room: &str) -> Result<AskClaimants> {
+        Ok(AskClaimants::default())
+    }
 
     /// Release a claim you hold; `Error::NotFound` if you hold none on that exact path.
     fn release(&self, room: &str, owner: &str, path: &str) -> Result<()>;

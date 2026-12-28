@@ -39,7 +39,7 @@ impl<S: Store> Gateway<S> {
         Ok(crate::domain::Board {
             directives: self.board_directives(room, now, &roster.members)?,
             room: room.into(),
-            waiting_on_user: self.waiting_on_user(room, &asks)?,
+            waiting_on_user: self.waiting_on_user(room)?,
             tasks,
             goals: crate::domain::open_goals(&messages, &self.store.claims(room, now)?),
             goal_times: crate::domain::goal_times(&messages),

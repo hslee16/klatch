@@ -3,6 +3,7 @@
 //! member can post. It is evidence that the words came from a prompt, not proof against a hostile process on the
 //! same account, and a prompt an agent schedules or another session types looks the same as the human's.
 
+use super::asks::{answer_target, ended_at};
 use super::{Message, is_ask};
 
 /// The kind only the hook's recording path writes; `post_handoff` refuses it.
@@ -63,6 +64,48 @@ pub fn is_open_decision(messages: &[Message], seq: i64) -> bool {
     })
 }
 
+/// Who claimed which ask (#3253): each `(ask, member, first claim)`, and the last seq the room had when klatch
+/// began to keep this. An ask at or before it may have been claimed with no record.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AskClaimants {
+    pub unrecorded_to: i64,
+    pub claims: Vec<(i64, String, i64)>,
+}
+
+impl AskClaimants {
+    fn counts(&self, ask: i64, answer: &Message) -> bool {
+        ask <= self.unrecorded_to
+            || self
+                .claims
+                .iter()
+                .any(|(n, by, since)| *n == ask && *by == answer.sender && *since <= answer.ts)
+    }
+}
+
+/// The decision asks among `asks` that still wait on the user (#3253): no record of the user's own answer, and not
+/// ended by a close or by the answer of a member that claimed them. `words` are the room's answers, closes and
+/// reopens. A `reopen` by the asker puts an ask back, as everywhere.
+pub fn decisions_waiting(
+    asks: Vec<Message>,
+    words: &[Message],
+    claimants: &AskClaimants,
+) -> Vec<Message> {
+    let decided = user_decided(words);
+    asks.into_iter()
+        .filter(|a| is_ask(&a.body) && is_decision_ask(&a.body) && !decided.contains(&a.seq))
+        .filter(|a| {
+            let said = words
+                .iter()
+                .filter(|m| {
+                    m.seq > a.seq
+                        && (answer_target(&m.body) != Some(a.seq) || claimants.counts(a.seq, m))
+                })
+                .map(|m| (m.seq, m.sender.as_str(), m.body.as_str()));
+            ended_at(a.seq, (&a.sender, &a.body), said).is_none()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,5 +138,34 @@ mod tests {
         assert_eq!(prompt_decisions(&long), vec![(2, "ok".into())]);
         let many: String = (1..=9).map(|n| format!("D{n}: y\n")).collect();
         assert_eq!(prompt_decisions(&many).len(), MAX_DECISIONS);
+    }
+
+    #[test]
+    fn an_ask_from_before_claims_were_recorded_takes_any_other_members_answer() {
+        let message = |seq, sender: &str, body: &str| Message {
+            seq,
+            sender: sender.into(),
+            body: body.into(),
+            id: String::new(),
+            attribution: crate::domain::Attribution::Unattributed,
+            label: "public".into(),
+            ts: 0,
+            kind: None,
+            payload: None,
+            advisory: false,
+            directive: false,
+            scope: None,
+            refs: Vec::new(),
+        };
+        let asks = vec![message(1, "bob", "seeking: decision: A or B?")];
+        let words = [message(2, "carol", "answer to #1: B")];
+        let left = |unrecorded_to| {
+            let claimants = AskClaimants {
+                unrecorded_to,
+                claims: vec![],
+            };
+            decisions_waiting(asks.clone(), &words, &claimants).len()
+        };
+        assert_eq!((left(0), left(1)), (1, 0));
     }
 }
