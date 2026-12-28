@@ -58,6 +58,8 @@ mod self_stats;
 mod session_bind;
 #[path = "../session_events.rs"]
 mod session_events;
+#[path = "../split_by_release.rs"]
+mod split_by_release;
 #[path = "../typed_name_shadow.rs"]
 mod typed_name_shadow;
 #[path = "../wait_json.rs"]
