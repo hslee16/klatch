@@ -45,3 +45,5 @@ release/test-kani-shuttle-empty.sh
 release/check-test-modules.sh
 release/test-check-test-modules.sh
 release/test-check-ci-results.sh
+# the mutation module table names every split of a measured file (#3408)
+proto/scripts/test-mutants.sh
