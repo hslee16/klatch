@@ -1,4 +1,4 @@
-//! `klatch stats --me` (#3066): the member's own numbers, from the board and the claims it can already read; and
+//! `klatch stats --me` (#3066): the member's own numbers, from the board, claims and messages it can already read; and
 //! `klatch stats ROOM` (#3058): the counts of a room the member has joined.
 
 use super::*;
@@ -39,6 +39,15 @@ pub(super) fn run(ctx: &Ctx, room: Option<String>, me: bool, json: bool) -> Resu
                 .ok()
                 .and_then(|ms| ms.into_iter().find(|m| m.name == ctx.me))
                 .and_then(|m| klatch::domain::state_word(m.status.as_deref()?));
+            let range = klatch::gateway::HistoryRange {
+                last: Some(klatch::domain::SELF_LOOK_BACK),
+                ..Default::default()
+            };
+            own.recent = ctx
+                .t
+                .history(r, range)
+                .ok()
+                .map(|h| klatch::domain::recent(ctx.me, ctx.now, &h.messages));
             Some(own)
         })
         .collect();

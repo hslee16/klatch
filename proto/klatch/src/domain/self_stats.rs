@@ -1,9 +1,10 @@
 //! `klatch stats --me` (#3066, tier 1 of #3065): a member reads its own counters so it can notice what it owes. Every
-//! number comes from the board and the claims a member can already read; nothing here holds message text, and nothing
+//! number comes from the board, the claims and the messages a member can already read; nothing shown holds message text, and nothing
 //! is about another member (who has read a message is never shown, #2769).
 
 use super::{
-    ActivityTime, Board, Claim, PartState, SESSION_BUDGET_BYTES, mentions, safe_line, secs_between,
+    ActivityTime, Board, Claim, Message, PartState, SESSION_BUDGET_BYTES, answer_target, mentions,
+    safe_line, secs_between, stats_check::open_mention,
 };
 
 /// One claim the member holds: its path (typed by the member, escaped) and the seconds left on the lease.
@@ -13,6 +14,36 @@ pub struct SelfClaim {
     pub seconds_left: i64,
     /// Seconds the member has held it (renewals included); none when the store does not know.
     pub held_seconds: Option<i64>,
+}
+
+/// How many of a room's latest messages [`recent`] is read from.
+pub const SELF_LOOK_BACK: usize = 200;
+
+/// What the latest messages of a room say about the member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Recent {
+    /// Messages that name the member, outside asks and answers, which it has posted nothing since.
+    pub mentions: usize,
+    /// Seconds since the oldest of those.
+    pub oldest_mention_secs: Option<i64>,
+    /// Answers the member gave.
+    pub answers: usize,
+}
+
+/// `me`'s [`Recent`] numbers out of `history`.
+pub fn recent(me: &str, now: i64, history: &[Message]) -> Recent {
+    let open: Vec<&Message> = history
+        .iter()
+        .filter(|m| open_mention(history, m, me))
+        .collect();
+    Recent {
+        mentions: open.len(),
+        oldest_mention_secs: open.iter().map(|m| secs_between(now, m.ts)).max(),
+        answers: history
+            .iter()
+            .filter(|m| m.sender == me && answer_target(&m.body).is_some())
+            .count(),
+    }
 }
 
 /// A member's own numbers for one room.
@@ -33,6 +64,8 @@ pub struct SelfRoom {
     pub posts: Option<i64>,
     /// What the room shows the member as ([`state_word`]); none when it shows no known state.
     pub state: Option<&'static str>,
+    /// Mentions and answers; none when the room's messages could not be read.
+    pub recent: Option<Recent>,
 }
 
 /// The state word of a status: `working`, `idle`, `parked`, `done` or `available`, else none. The member's own words
@@ -87,6 +120,7 @@ pub fn self_room(me: &str, now: i64, board: &Board, claims: &[Claim]) -> SelfRoo
             .count(),
         posts: None,
         state: None,
+        recent: None,
     }
 }
 
@@ -96,6 +130,17 @@ fn minutes(secs: i64) -> String {
     } else {
         format!("{} min", (secs + 30) / 60)
     }
+}
+
+fn recent_words(r: Recent) -> String {
+    let oldest = r
+        .oldest_mention_secs
+        .map(|s| format!(" (oldest {})", minutes(s)))
+        .unwrap_or_default();
+    format!(
+        ", mentions unanswered {}{oldest}, answers {}",
+        r.mentions, r.answers
+    )
 }
 
 /// The text form: one line per room, counts only, then what this session's hooks have printed (`hook_bytes`).
@@ -112,8 +157,9 @@ pub fn render_self(
             .unwrap_or_default();
         let posts = r.posts.map(|n| format!(", posts {n}")).unwrap_or_default();
         let state = r.state.map(|s| format!(", shown {s}")).unwrap_or_default();
+        let recent = r.recent.map(recent_words).unwrap_or_default();
         out.push_str(&format!(
-            "[{}] owed {}{oldest}, opened {}, claims held {}, parts held {}{posts}{state}\n",
+            "[{}] owed {}{oldest}, opened {}, claims held {}, parts held {}{posts}{state}{recent}\n",
             safe_line(&r.room),
             r.owed,
             r.opened,
@@ -171,7 +217,7 @@ pub fn render_self_json(
             })
             .collect();
         format!(
-            "{{\"room\":\"{}\",\"owed\":{},\"oldest_owed_seconds\":{},\"opened\":{},\"claims\":[{}],\"parts_held\":{},\"posts\":{},\"state\":{}}}",
+            "{{\"room\":\"{}\",\"owed\":{},\"oldest_owed_seconds\":{},\"opened\":{},\"claims\":[{}],\"parts_held\":{},\"posts\":{},\"state\":{},\"mentions\":{},\"oldest_mention_seconds\":{},\"answers\":{}}}",
             text(&r.room),
             r.owed,
             r.oldest_owed_secs
@@ -180,7 +226,14 @@ pub fn render_self_json(
             claims.join(","),
             r.parts_held,
             r.posts.map_or("null".to_string(), |n| n.to_string()),
-            r.state.map_or("null".to_string(), |s| format!("\"{s}\""))
+            r.state.map_or("null".to_string(), |s| format!("\"{s}\"")),
+            r.recent
+                .map_or("null".to_string(), |x| x.mentions.to_string()),
+            r.recent
+                .and_then(|x| x.oldest_mention_secs)
+                .map_or("null".to_string(), |s| s.to_string()),
+            r.recent
+                .map_or("null".to_string(), |x| x.answers.to_string())
         )
     };
     let rooms: Vec<String> = rooms.iter().map(one).collect();

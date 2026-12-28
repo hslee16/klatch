@@ -253,7 +253,8 @@ pub use mention_notes::{
 pub use model_bin::{model_bin, model_bin_here};
 pub use room_stats::{ROOM_STATS_TOP, RoomStats};
 pub use self_stats::{
-    SelfClaim, SelfRoom, owed_line, own_posts, render_self, render_self_json, self_room, state_word,
+    Recent, SELF_LOOK_BACK, SelfClaim, SelfRoom, owed_line, own_posts, recent, render_self,
+    render_self_json, self_room, state_word,
 };
 pub use stats_scope::{SCOPE_STATS_VERSION, STATS_SCOPE_MAX_ROOMS, ScopeStats};
 #[cfg(kani)]
