@@ -51,8 +51,9 @@ pub trait Rooms {
     fn unread_messages(&self, _room: &str) -> Result<Vec<Shown>> {
         Ok(Vec::new())
     }
-    /// Remember that everything unread in the room was pointed at (`Gateway::wake_mark`).
-    fn wake_mark(&self, room: &str) -> Result<()>;
+    /// Remember that everything unread in the room was pointed at (`Gateway::wake_mark`). False when another notice had
+    /// already claimed it, as a second channel server of the same member does (#3180).
+    fn wake_mark(&self, room: &str) -> Result<bool>;
     /// The store's change token, `None` when it has none.
     fn token(&self) -> Option<u64>;
 }
@@ -92,7 +93,7 @@ impl Rooms for Live<'_> {
             })
             .collect())
     }
-    fn wake_mark(&self, room: &str) -> Result<()> {
+    fn wake_mark(&self, room: &str) -> Result<bool> {
         Ok(self.gateway.wake_mark(self.who, room)?)
     }
     fn token(&self) -> Option<u64> {
@@ -278,7 +279,10 @@ impl Selector {
             let outside_view = src.outside_view(&room).ok().flatten();
             let sender = src.sender_of(&room, newest).ok().flatten();
             let messages = src.unread_messages(&room).unwrap_or_default();
-            src.wake_mark(&room)?;
+            // a second channel server of this member counted the same mail: only the one whose mark claims it speaks
+            if !src.wake_mark(&room)? {
+                continue;
+            }
             let now = (unread, newest, messages.clone());
             if self.pushed.get(&room) == Some(&now) {
                 continue;

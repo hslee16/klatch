@@ -73,9 +73,10 @@ pub trait MessageStore {
         self.read(at, false, now)
     }
 
-    /// Remember that a watcher pointed at the room up to `seq` (forward only). The default remembers nothing.
-    fn wake_seen(&self, _at: Seat, _seq: Seq, _now: i64) -> Result<()> {
-        Ok(())
+    /// Remember that a watcher pointed at the room up to `seq` (forward only). True when this call moved the position,
+    /// so of two watchers looking at once only one announces (#3180). The default remembers nothing, so it is always true.
+    fn wake_seen(&self, _at: Seat, _seq: Seq, _now: i64) -> Result<bool> {
+        Ok(true)
     }
 
     /// Messages from others that a hook has not shown yet, for the member's hook only. Remembers what it

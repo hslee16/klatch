@@ -247,7 +247,7 @@ impl AskStore for SpyStore {
         self.inner.untold_routes(room, member, bit)
     }
 
-    fn mark_told(&self, room: &str, member: &str, seqs: &[i64], bit: i64) -> Result<()> {
+    fn mark_told(&self, room: &str, member: &str, seqs: &[i64], bit: i64) -> Result<bool> {
         self.gate()?;
         self.inner.mark_told(room, member, seqs, bit)
     }

@@ -61,6 +61,19 @@ fn counting_refreshes_presence_so_a_waiting_session_is_not_taken_for_gone() {
     );
 }
 
+/// #3180: of two watchers that counted the same mail, only the first mark claims it.
+#[test]
+fn only_the_first_wake_mark_of_the_same_mail_claims_it() {
+    let g = open();
+    g.join(&alice(), "r").unwrap();
+    g.set_delivery_view(&alice(), DeliveryView::All).unwrap();
+    g.post(&bob(), "r", "one").unwrap();
+    assert!(g.wake_mark(&alice(), "r").unwrap());
+    assert!(!g.wake_mark(&alice(), "r").unwrap());
+    g.post(&bob(), "r", "two").unwrap();
+    assert!(g.wake_mark(&alice(), "r").unwrap());
+}
+
 #[test]
 fn a_wake_mark_stops_the_next_wake_but_not_a_wait_or_a_read() {
     let g = open();
