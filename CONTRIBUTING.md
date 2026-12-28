@@ -196,6 +196,54 @@ Seconds per job of one run (take the run id from the pull request's checks page 
 gh api "repos/hslee16/klatch/actions/runs/RUN_ID/jobs?per_page=100" --jq '.jobs[]|[.name,((.completed_at|fromdate)-(.started_at|fromdate))]|@tsv'
 ```
 
+The 20 slowest tests of each CI shard of one run (nextest prints a time on every test line; an older `gh` has no `--allow-escape-sequences`, drop the flag there):
+
+```sh
+for job in $(gh api "repos/hslee16/klatch/actions/runs/RUN_ID/jobs?per_page=100" --jq '.jobs[]|select(.name|startswith("shard"))|.id'); do
+  echo "job $job"; gh api --allow-escape-sequences "repos/hslee16/klatch/actions/jobs/$job/logs" |
+    sed -E $'s/\x1b\\[[0-9;]*m//g' | sed -En 's/.* (PASS|SLOW|FAIL) \[ *([0-9.]+)s\] *\([ 0-9\/]+\) (.*)/\2 \3/p' | sort -rn | head -20
+done
+```
+
+Seconds per job over the last 30 pull request runs of `CI` (median and 90th percentile), the wait before the run's first job started, and which job finished last how often:
+
+```sh
+for r in $(gh api 'repos/hslee16/klatch/actions/runs?per_page=100&event=pull_request&status=completed' --jq '[.workflow_runs[]|select(.name=="CI")][:30][]|"\(.id),\(.run_started_at)"'); do
+  gh api "repos/hslee16/klatch/actions/runs/${r%,*}/jobs?per_page=100" | jq -c --arg t "${r#*,}" '[.jobs[]|select(.conclusion=="success" or .conclusion=="failure")]|{queue:(([.[].started_at]|min|fromdate)-($t|fromdate)),last:(max_by(.completed_at).name),jobs:[.[]|{name,s:((.completed_at|fromdate)-(.started_at|fromdate))}]}'
+done | jq -s 'def q(p): sort|.[length*p|floor]; {queue:{median:([.[].queue]|q(0.5)),p90:([.[].queue]|q(0.9))},last:(group_by(.last)|map({(.[0].last):length})|add),jobs:([.[].jobs[]]|group_by(.name)|map({(.[0].name):{median:([.[].s]|q(0.5)),p90:([.[].s]|q(0.9))}})|add)}'
+```
+
+Red pull request runs of `CI` among the last 100, and the runs that passed only on a rerun (the same commit, so not the change's fault):
+
+```sh
+gh api 'repos/hslee16/klatch/actions/runs?per_page=100&event=pull_request&status=completed' --jq '[.workflow_runs[]|select(.name=="CI" and (.conclusion=="success" or .conclusion=="failure"))]|{runs:length,red:([.[]|select(.conclusion=="failure")]|length),passed_on_rerun:([.[]|select(.conclusion=="success" and .run_attempt>1)]|length)}'
+```
+
+Wall time of the `CodeQL` workflow (median and 90th percentile, seconds):
+
+```sh
+gh api 'repos/hslee16/klatch/actions/runs?per_page=100&status=completed' --jq '[.workflow_runs[]|select(.name=="CodeQL")|((.updated_at|fromdate)-(.run_started_at|fromdate))]|sort|{n:length,median:.[length/2|floor],p90:.[length*0.9|floor]}'
+```
+
+Minutes from first commit to PR open, and from PR open to merge, over the last 50 merged PRs:
+
+```sh
+gh api 'repos/hslee16/klatch/pulls?state=closed&per_page=100' --jq '[.[]|select(.merged_at)][:50][]|"\(.number) \(.created_at) \(.merged_at)"' |
+while read -r n opened merged; do
+  first=$(gh api "repos/hslee16/klatch/pulls/$n/commits?per_page=100" --jq '[.[].commit.author.date]|min')
+  jq -n --arg f "$first" --arg o "$opened" --arg m "$merged" '{to_open:((($o|fromdate)-($f|fromdate))/60),to_merge:((($m|fromdate)-($o|fromdate))/60)}'
+done | jq -s 'def q(k;p): [.[][k]]|sort|.[length*p|floor]|.*10|round/10; {n:length,to_open:{median:q("to_open";0.5),p90:q("to_open";0.9)},to_merge:{median:q("to_merge";0.5),p90:q("to_merge";0.9)}}'
+```
+
+Local gate time per step is the `GATE_TIMES` record above. Counts of tests (Rust test functions, Python tests, TypeScript tests, shell test scripts):
+
+```sh
+git grep -hE '#\[((tokio|hegel)::)?test[](]' -- 'proto/*.rs' | wc -l
+git grep -hE '^[[:space:]]*(async )?def test_' -- '*.py' | wc -l
+git grep -hE '^[[:space:]]*(it|test)\(' -- '*.ts' '*.mjs' '*.js' | wc -l
+git ls-files '*test-*.sh' | wc -l
+```
+
 ### Keeping the machine usable (#2629)
 
 Gates and whole-lib runs started side by side each start thousands of threads and many temp dirs; on a 12 core machine they have
