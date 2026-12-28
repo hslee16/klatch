@@ -20,8 +20,8 @@
 # reads a client file or a document names it). Anything it cannot work out (no repository, no base, no difference) is
 # "yes": a full run. --full or GATE_FULL=1 is always "yes". The nightly gate runs everything either way.
 #
-# --suites asks which of the bench scenarios, coordbench tests and TypeScript client tests the change can reach
-# (release/suite-map.list, #3113): `suites: skip <names> (<why>)` or `suites: all (<why>)`. --unmapped lists the tracked files
+# --suites asks which of the bench scenarios, coordbench tests, TypeScript client tests, and (in step 11) Python client
+# tests and experiment tests the change can reach (release/suite-map.list, #3113): `suites: skip <names> (<why>)` or `suites: all (<why>)`. --unmapped lists the tracked files
 # the map has no line for and exits 1 if there is one.
 set -uo pipefail
 repo=""
@@ -47,7 +47,7 @@ done
 here="$(cd "$(dirname "$0")" && pwd)"
 [ -n "$repo" ] || repo="$(cd "$here/../.." && pwd)"
 
-all_suites="bench coordbench typescript"
+all_suites="bench coordbench typescript python experiments"
 map="$repo/release/suite-map.list"
 # suites_of <path>: print what the first matching line of the map says; status 1 when no line matches
 suites_of() {
@@ -118,6 +118,8 @@ if [ "$suites" -eq 1 ]; then
     # a suite whose own sources name the file reads it, whatever the map says
     if grep -rqF --include='*.py' --include='*.sh' -- "${f##*/}" "$repo/experiments/coordbench" 2> /dev/null; then needed="$needed coordbench"; fi
     if grep -rqF --include='*.ts' --exclude-dir=node_modules -- "${f##*/}" "$repo/clients/typescript" 2> /dev/null; then needed="$needed typescript"; fi
+    if grep -rqF --include='*.py' -- "${f##*/}" "$repo/clients/python" 2> /dev/null; then needed="$needed python"; fi
+    if grep -rqF --include='*.py' --include='*.sh' -- "${f##*/}" "$repo/experiments/gates" "$repo/experiments/variance" "$repo/experiments/dm-adoption" "$repo/experiments/adoption" 2> /dev/null; then needed="$needed experiments"; fi
   done <<< "$files"
   skip=""
   for s in $all_suites; do

@@ -39,7 +39,7 @@ if command -v node > /dev/null 2>&1; then
 fi
 # a stub for the release and shell checks of step 11 (#2942): they are every script test in the repository, minutes per gate
 # shellcheck disable=SC2016
-printf '#!/bin/sh\necho "REPO-CHECKS skip=${GATE_SKIP_SCRIPT_TESTS:-0}" >> "$FAKE_LOG"\n[ -z "$FAKE_CHECKS_FAIL" ] || { echo "stub repo checks failure"; exit 1; }\n' > "$work/repo-checks"
+printf '#!/bin/sh\necho "REPO-CHECKS skip=${GATE_SKIP_SCRIPT_TESTS:-0} suites=[${GATE_SKIP_SUITES:-}]" >> "$FAKE_LOG"\n[ -z "$FAKE_CHECKS_FAIL" ] || { echo "stub repo checks failure"; exit 1; }\n' > "$work/repo-checks"
 chmod +x "$work/repo-checks"
 # a stub for the coordbench runner (#1471): the real fast subset takes over a minute, and these tests run the gate many times
 printf 'import os, sys\nprint("stub coordbench runner")\nopen(os.environ["FAKE_LOG"], "a").write("COORDBENCH-RUNNER\\n") if os.environ.get("FAKE_LOG") else None\nsys.exit(0)\n' > "$work/cb-ok.py"
@@ -162,6 +162,17 @@ printf '#!/bin/sh\ncase "$1" in --suites) echo "suites: skip bench typescript (s
 printf '#!/bin/sh\ncase "$1" in --suites) echo "suites: skip coordbench (stub: nothing it reads changed)" ;; *) echo "rust: yes (stub: a Rust file changed)" ;; esac\n' > "$work/scope-suites-rust"
 chmod +x "$work/scope-suites" "$work/scope-suites-rust"
 if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-suites" run_gate "" && grep -q "bench scenarios (functional, fault) *skipped (nothing it reads changed" "$work/out" && grep -q "TypeScript client tests .*skipped (nothing it reads changed" "$work/out" && grep -q "coordbench tests (fast subset) *ok" "$work/out" && ! grep -q "^run -p klatch-bench" "$work/log" && grep -q "\[16/16\]" "$work/out"; then ok "a suite the change cannot reach is skipped, says so, and the others run (#3113)"; else bad "suite skip: $(cat "$work/out") // $(cat "$work/log")"; fi
+# step 11 is told the same skipped suites, and runs its Python client and experiment tests through suite_check
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1" in --suites) echo "suites: skip python experiments (stub: nothing they read changed)" ;; *) echo "rust: no (stub: nothing Rust reads changed)" ;; esac\n' > "$work/scope-step11"
+chmod +x "$work/scope-step11"
+if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-step11" run_gate "" && grep -q "^REPO-CHECKS .*suites=\[ python experiments \]" "$work/log" && GATE_FULL=1 run_gate "" && grep -q "^REPO-CHECKS .*suites=\[ \]" "$work/log"; then ok "step 11 is told which suites to skip, and none under --full (#3113)"; else bad "step 11 suites: $(cat "$work/log")"; fi
+missing=""
+for c in "clients/python" experiments/gates/ experiments/variance/ experiments/dm-adoption/ experiments/adoption/test_adoption experiments/adoption/test_runner; do
+  suite=experiments; [ "$c" = clients/python ] && suite=python
+  grep -q "suite_check $suite [^\"]*$c" "$gate" || missing="$missing $c"
+done
+if [ -z "$missing" ]; then ok "the Python client and experiment tests of step 11 are skippable by suite (#3113)"; else bad "not through suite_check:$missing"; fi
 if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-suites-rust" run_gate "" && grep -q "coordbench tests (fast subset) *ok" "$work/out"; then ok "a change that needs the Rust steps runs every suite (#3113)"; else bad "rust change skipped a suite: $(cat "$work/out")"; fi
 if GATE_FULL=0 GATE_SCOPE_RUNNER="$work/scope-suites" run_gate "" --full && ! grep -q "nothing it reads changed" "$work/out"; then ok "--full runs every suite (#3113)"; else bad "--full suites: $(cat "$work/out")"; fi
 
