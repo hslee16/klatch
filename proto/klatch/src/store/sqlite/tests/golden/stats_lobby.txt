@@ -211,6 +211,16 @@ worker credentials: 3 issued, 1 revoked
     "first_answer_p90_secs": 30,
     "sealed_unread": 0
   },
+  "critical_path": {
+    "seconds": 30,
+    "start": "alice",
+    "links": [
+      {
+        "member": "bob",
+        "seconds": 30
+      }
+    ]
+  },
   "goals": {
     "counted": 0,
     "pipeline": 0

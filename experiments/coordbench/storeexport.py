@@ -47,12 +47,12 @@ def _parse_report(stdout):
     return report, None
 
 
-def export(tool, home, key_dir, env=None, timeout=120):
+def export(tool, home, key_dir, env=None, timeout=120, room=None):
     """(report dict or None, note or None): the counts-only report of the run store at home, opened with the key in key_dir."""
     if not tool or not os.path.exists(tool):
         return None, "store export skipped: the klatch-bench tool was not found (%s; build it with cargo build -p klatch-bench)" % (
             tool or "no path")
-    p, note = _run_tool([tool, "store-stats", "--home", home, "--key-dir", key_dir, "--json"], env, timeout)
+    p, note = _run_tool([tool, "store-stats", "--home", home, "--key-dir", key_dir, "--json"] + (["--room", room] if room else []), env, timeout)
     if p is None:
         return None, note
     if p.returncode != 0:
@@ -96,6 +96,16 @@ def deadlock_refusals(report):
     (S5, #1370: whether the store saw the cycle). Zero is a real zero only when the list exists."""
     refused = _get(report, "claims", "history", "refused")
     return _sum(refused, ("deadlock",))
+
+
+def path_metrics(report):
+    """The team's derived latency (#3061) from a report made for one room: the seconds of the critical path of its asks and
+    answers, and the members along it. Null when the room has no chain (nobody answered an ask), never zero."""
+    path = report.get("critical_path")
+    if not isinstance(path, dict):
+        return {"team_latency_s": None, "team_latency_chain": None}
+    return {"team_latency_s": path.get("seconds"),
+            "team_latency_chain": {"start": path.get("start"), "links": path.get("links")}}
 
 
 def metrics(report):

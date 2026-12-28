@@ -560,7 +560,9 @@ the record keeps null with a note, and the run stays valid.
 From it the harness fills `metrics.claim_conflicts` and, under `scenario_metrics.store`: `claims_granted`,
 `claims_refused_by_rule`, `claims_released`, `claims_expired`, `asks_created`, `asks_answered`, `asks_closed`,
 `time_to_first_answer_s`, `members_posted_never_read`, `hook_bytes_injected`, `messages_stored` (over all rooms),
-`store_bytes` (the size of `rooms.db` and its write-ahead log, measured by the harness, not from the export), and `asks_cross_check` (the ask counts of the
+`store_bytes` (the size of `rooms.db` and its write-ahead log, measured by the harness, not from the export),
+`team_latency_s` (the critical path of the run room's asks and answers, from a second export for that room; the member
+chain is `team_latency_chain`; null where nobody answered an ask), and `asks_cross_check` (the ask counts of the
 streams, from `asks.py`, next to the store's, with a mismatch flag and a note). The scenario files (`s1` to `s5`, `s7`, `s9`) have a
 `store_metrics` section naming the export field behind each one, and the report shows them per arm. In S4 the ask metrics stay
 stream-based for every arm; the store counts sit beside them with the cross-check. Tests: `tests/test_store_export.py` (with `KLATCH_BIN` set, fake K agents claim,
