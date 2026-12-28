@@ -1,0 +1,1 @@
+- The mutation module table lists the files split out of the security modules (credential scanner, stats scope, room policy, passive claims, sealed-label recovery and rotation, claim chain, stats credentials, archive key moves), and a check in CI fails when a split file is neither listed nor left out by name (#3408).
