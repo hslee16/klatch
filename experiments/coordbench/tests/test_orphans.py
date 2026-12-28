@@ -160,5 +160,37 @@ class Orphans(unittest.TestCase):
                 self.check_stand_in(p, 2)
 
 
+    @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
+    def test_gate_tmux_drivers_start_nothing_before_the_guard(self):
+        # #3436: tmux starts the pane in its own server; a kill between that and the guard must not leave it behind
+        self.env["TMUX_TMPDIR"] = self.tmp
+
+        def tmux(*a):
+            return subprocess.run(["tmux", "-L", "gates", *a], env=self.env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True).stdout
+
+        def reap():
+            tmux("kill-server")
+            for pid in self.started():
+                if alive(pid):
+                    os.kill(pid, signal.SIGKILL)
+        self.addCleanup(reap)
+        for name, args in (("tui.py", []), ("wake.py", ["--delay", "1"])):
+            with self.subTest(name):
+                mark = os.path.join(self.tmp, name + ".guarding")
+                driver = os.path.join(EXP, "gates", name)
+                p = self.python(EXP, "import runpy, time, orphan_guard\n"
+                                     "def held(*a, **k):\n    open(%r, 'w').close(); time.sleep(90)\n"
+                                     "orphan_guard.guard = held\n"
+                                     "sys.argv = [%r, '--bin', %r] + %r\n"
+                                     "runpy.run_path(%r, run_name='__main__')" % (mark, driver, self.stand_in(), args, driver))
+                self.assertTrue(wait_until(lambda: os.path.exists(mark)), "no pane: " + self.output())
+                time.sleep(1)
+                self.assertEqual(self.started(), [], "the command ran before it was guarded")
+                p.kill()
+                p.wait()
+                self.assertTrue(wait_until(lambda: not tmux("list-sessions"), 15), tmux("list-sessions"))
+
+
 if __name__ == "__main__":
     unittest.main()

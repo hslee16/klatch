@@ -27,10 +27,10 @@ def tm(*x): return subprocess.run(["tmux", "-L", "gates", *x], capture_output=Tr
 def screen(): return tm("capture-pane", "-p", "-t", sess, "-S", "-200")
 def send(text):
     tm("send-keys", "-t", sess, "-l", text); time.sleep(0.4); tm("send-keys", "-t", sess, "Enter")
-env = ""
-pane = tm("new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", sess, "-x", "180", "-y", "50", "-c", proj,
-          f"{env} {a.bin} --settings {sf} --setting-sources local --permission-mode default --model haiku")
-orphan_guard.guard(-int(pane))  # #2941: the tmux server is detached and would keep the session for ever
+cmd = f"{a.bin} --settings {sf} --setting-sources local --permission-mode default --model haiku"
+# #2941: the tmux server is detached and would keep the session for ever
+orphan_guard.tmux_pane(lambda held: tm("new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", sess, "-x", "180", "-y", "50",
+                                       "-c", proj, held), cmd, sf + ".guarded")
 t_start = time.time(); time.sleep(4)
 if "trust" in screen().lower():
     tm("send-keys", "-t", sess, "Down"); tm("send-keys", "-t", sess, "Enter"); time.sleep(2); t_start = time.time()

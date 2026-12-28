@@ -35,8 +35,9 @@ def wait(pred, t):
     return False
 cmd = (f"{a.bin} --settings {sf} "
        f"--setting-sources local --permission-mode {a.mode} --model haiku")
-pane = tm("new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", sess, "-x", "180", "-y", "50", "-c", proj, cmd)
-orphan_guard.guard(-int(pane))  # #2941: the tmux server is detached and would keep the session for ever
+# #2941: the tmux server is detached and would keep the session for ever
+orphan_guard.tmux_pane(lambda held: tm("new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", sess, "-x", "180", "-y", "50",
+                                       "-c", proj, held), cmd, sf + ".guarded")
 time.sleep(4)
 for _ in range(6):  # trust and bypass-acceptance dialogs
     s = screen()
