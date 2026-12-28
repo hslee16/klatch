@@ -146,7 +146,7 @@ class Cell:
         for name in self.names:
             checked([self.a.klatch_bin, "join", ROOM], self.env(self.path("setup"), name), self.path("work"))
         if self.a.arm == "K-ext":
-            checked([self.a.klatch_bin, "init", "--harness", self.a.harness, "--extension-dir", self.path("ext"), "--yes"],
+            checked([self.a.klatch_bin, "init", "--harness", self.a.harness, "--extension-dir", self.path("ext"), "--yes", "--force"],
                     self.env(self.path("setup")), self.path("work"))
             self.extension = self.path("ext", "klatch.ts")
 
