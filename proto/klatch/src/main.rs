@@ -678,10 +678,17 @@ fn print_hook_failure(e: &anyhow::Error, event: Option<&str>, plain: bool) {
     match event {
         Some("SessionEnd") => {}
         Some(_) if plain => println!("{line}"),
-        Some(event) => print!(
-            "{}",
-            klatch::domain::hook_output_json(event, &line, Some(&line))
-        ),
+        // context on a stop hook sends the model on for another turn, so the same failure would loop (#3452)
+        Some(event) => {
+            let context = match event {
+                "Stop" | "SubagentStop" => "",
+                _ => &line,
+            };
+            print!(
+                "{}",
+                klatch::domain::hook_output_json(event, context, Some(&line))
+            )
+        }
         None => println!("{line}"),
     }
 }
