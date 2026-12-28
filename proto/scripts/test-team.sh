@@ -305,6 +305,14 @@ for t in b1 b2 b3 b4; do
 done
 if [ ! -s "$fake/klatch.log" ]; then ok "nothing is issued when a brief is bad"; else bad "issued: $(cat "$fake/klatch.log")"; fi
 
+# --- team or solo (#3064): a launch of several workers says so to the person launching, on stderr, once; one worker does not
+printf 'alpha | 590 | first\nbeta | 591 | second\n' > "$work/two"
+run_team start "$work/two" > "$work/out" 2> "$work/err"; waitfor "$td/run/alpha.exit"; waitfor "$td/run/beta.exit"
+if [ "$(grep -c 'team or solo' "$work/err")" = 1 ] && grep -q 'independent parts or information spread across members; otherwise use one agent' "$work/err" && ! grep -q 'team or solo' "$work/out"; then ok "a launch of two workers warns once, on stderr, that one agent may be enough"; else bad "team or solo warning: $(cat "$work/err" "$work/out")"; fi
+printf 'alpha | 590 | first\n' > "$work/one"
+run_team start "$work/one" > "$work/out" 2>&1; waitfor "$td/run/alpha.exit"
+if ! grep -q 'team or solo' "$work/out"; then ok "a launch of one worker has no team or solo warning"; else bad "warning on one worker: $(cat "$work/out")"; fi
+
 # --- an issue failure starts no worker for that task and the rest go on
 newenv
 FAKE_ISSUE_FAIL=alpha run_team start "$tasks" > "$work/out" 2>&1; rc=$?
