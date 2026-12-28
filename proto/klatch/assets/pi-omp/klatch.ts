@@ -267,6 +267,7 @@ export default function klatch(pi: any): void {
       run(bin, ["hook", "--no-join", "--checkpoint", "--event", "Stop"], "{}");
       // that Stop is not the end of this turn: say so, or the rest of it would not be counted
       if (inTurn) record("UserPromptSubmit");
+      record("Compaction"); // counted for `klatch stats --me` (#3071)
       const held = ownClaims();
       if (held.length) {
         const text = "klatch: you still hold these claims in room " + room + ": " + held.join(", ") + ". Release each when you finish with it.";

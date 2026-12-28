@@ -244,7 +244,7 @@ pub(crate) mod claim_chars_corpus;
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) mod path_echo_fixture;
-pub use activity::{ActivityTime, Gap, gap, marks_time};
+pub use activity::{ActivityTime, COMPACTION, Gap, gap, marks_time};
 pub use fact::{fact_body, is_fact};
 pub use mention_notes::{
     GONE_QUIET_SECS, QUIET_SECS, absent_names, addressee_state, gone_mentions, gone_note, is_gone,

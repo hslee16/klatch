@@ -53,6 +53,7 @@ pub(super) fn run(ctx: &Ctx, cmd: SessionCmd) -> Result<()> {
         }
         SessionCmd::Compact { checkpoint } => {
             super::checkpoint::stop_checkpoint(t, checkpoint);
+            let _ = t.record_hook_run(klatch::domain::COMPACTION, 0);
             let (text, _) = session_start(&SessionStart {
                 t,
                 me: ctx.me,

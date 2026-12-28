@@ -77,7 +77,7 @@ class Unit(Base):
         self.run_steps([{"prompt": "p"}, {"compact": True}, {"tool": "t"}, {"end": "e"}],
                        KLATCH_NAME="w1", KLATCH_BIN=self.recorder(), KLATCH_MACHINE_STATUS="1")
         events = [c.split("--event ")[1].split()[0] for c in lines(self.log) if "--event " in c]
-        self.assertEqual(events, ["UserPromptSubmit", "Stop", "UserPromptSubmit", "PostToolUse", "Stop"])
+        self.assertEqual(events, ["UserPromptSubmit", "Stop", "UserPromptSubmit", "Compaction", "PostToolUse", "Stop"])
 
     def test_a_slow_klatch_adds_no_delay_to_a_tool_call(self):
         out = self.run_steps([{"tool": "a"}, {"tool": "b"}, {"tool": "c"}], KLATCH_NAME="w1",
