@@ -10,6 +10,9 @@ pub enum Gap {
     BetweenTurns,
 }
 
+/// The name a compaction of the member's context is recorded under. It is no harness event: it is only counted.
+pub const COMPACTION: &str = "Compaction";
+
 /// The gap between `before` and the event `after` that followed it. A turn starts at a prompt and ends at `Stop`; a
 /// gap across a session start or end, or across a turn end that was never reported, is not known.
 pub fn gap(before: &str, after: &str) -> Option<Gap> {
@@ -23,9 +26,9 @@ pub fn gap(before: &str, after: &str) -> Option<Gap> {
 
 /// Whether an event moves the point the next gap is measured from. A subagent ending says nothing about the turn of
 /// the member it runs under, so it does not; nor does a hook run with no event name (`hook`), which a harness may make
-/// in the middle of a turn to fetch mail (#3080).
+/// in the middle of a turn to fetch mail (#3080). A compaction is a count, not a turn boundary.
 pub fn marks_time(event: &str) -> bool {
-    !matches!(event, "SubagentStop" | "hook")
+    !matches!(event, "SubagentStop" | "hook" | COMPACTION)
 }
 
 /// A member's time so far.
@@ -34,6 +37,7 @@ pub struct ActivityTime {
     pub in_turn_secs: u64,
     pub between_turns_secs: u64,
     pub tool_calls: u64,
+    pub compactions: u64,
 }
 
 impl ActivityTime {
@@ -42,10 +46,27 @@ impl ActivityTime {
     pub fn from_runs(runs: &[HookRun]) -> Option<Self> {
         runs.iter().find(|r| r.event == "Stop" && r.runs > 0)?;
         let sum = |f: fn(&HookRun) -> i64| runs.iter().map(f).sum::<i64>().max(0) as u64;
+        let count = |event| sum_runs(runs, event);
         Some(Self {
             in_turn_secs: sum(|r| r.in_turn_secs),
             between_turns_secs: sum(|r| r.between_secs),
-            tool_calls: sum(|r| if r.event == "PostToolUse" { r.runs } else { 0 }),
+            tool_calls: count("PostToolUse"),
+            compactions: count(COMPACTION),
         })
+    }
+}
+
+fn sum_runs(runs: &[HookRun], event: &str) -> u64 {
+    let of = runs.iter().filter(|r| r.event == event);
+    of.map(|r| r.runs).sum::<i64>().max(0) as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_compaction_count_does_not_move_the_point_time_is_measured_from() {
+        assert!(!marks_time(COMPACTION));
     }
 }

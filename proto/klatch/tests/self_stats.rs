@@ -218,6 +218,30 @@ fn turns_and_tool_calls_are_counted_from_the_hooks_and_no_tool_text_is_kept() {
     );
 }
 
+#[test]
+fn compactions_are_counted_from_a_session_start_that_says_so() {
+    let h = Home::new();
+    setup(&h);
+    hook_in(&h, "alice", &["hook", "--event", "SessionStart"], "{}");
+    run_hook(&h, "UserPromptSubmit");
+    for _ in 0..2 {
+        hook_in(
+            &h,
+            "alice",
+            &["hook", "--event", "SessionStart"],
+            r#"{"source":"compact"}"#,
+        );
+    }
+    h.ok("alice", &["session", "compact"]);
+    run_hook(&h, "UserPromptSubmit");
+    run_hook(&h, "Stop");
+    let out = h.ok("alice", &["stats", "--me"]);
+    assert!(out.contains("compactions 3"), "{out}");
+    let v: serde_json::Value =
+        serde_json::from_str(&h.ok("alice", &["stats", "--me", "--json"])).unwrap();
+    assert_eq!(v["time"]["compactions"], 3, "{v}");
+}
+
 // plain mentions and answers given (#3066)
 
 #[test]

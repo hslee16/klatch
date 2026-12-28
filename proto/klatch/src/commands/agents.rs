@@ -441,15 +441,19 @@ read it and act on what falls inside your own task, then finish.\n{text}"
 fn hook_text(ctx: &Ctx, args: &HookArgs) -> Result<(String, Option<String>)> {
     let t = ctx.t;
     if args.is("SessionStart") {
+        let source = args
+            .source
+            .as_deref()
+            .and_then(klatch::domain::StartSource::parse)
+            .or_else(|| start_source(ctx.stdin));
+        if source == Some(klatch::domain::StartSource::Compact) {
+            let _ = t.record_hook_run(klatch::domain::COMPACTION, 0);
+        }
         return Ok(session_start(&SessionStart {
             t,
             me: ctx.me,
             now: ctx.now,
-            source: args
-                .source
-                .as_deref()
-                .and_then(klatch::domain::StartSource::parse)
-                .or_else(|| start_source(ctx.stdin)),
+            source,
             board: args.board.as_deref(),
             no_join: args.no_join,
             bin: &klatch::domain::model_bin_here,
