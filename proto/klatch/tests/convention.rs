@@ -121,3 +121,37 @@ fn team_prints_only_the_team_block_for_the_room() {
     let o = run(&["convention", "--team", "--compact"]);
     assert!(!o.status.success());
 }
+
+#[test]
+fn the_parent_is_reminded_of_the_part_brief_outside_the_pasted_text() {
+    for args in [&["convention"][..], &["convention", "--subagent"][..]] {
+        let o = run(args);
+        let pasted = text(&o);
+        let note = String::from_utf8(o.stderr.clone()).unwrap();
+        for line in ["Output:", "Where to look:", "Not yours:", "Done when:"] {
+            assert!(note.contains(line), "{args:?} {note}");
+            assert!(!pasted.contains(line), "{args:?} {pasted}");
+        }
+    }
+    assert_eq!(
+        text(&run(&["convention"])),
+        text(&run(&["convention", "--subagent"]))
+    );
+}
+
+#[test]
+fn the_other_forms_of_the_convention_carry_no_part_brief_reminder() {
+    for args in [
+        &["convention", "--compact"][..],
+        &["convention", "--team"][..],
+    ] {
+        let o = run(args);
+        assert!(o.status.success());
+        assert!(o.stderr.is_empty(), "{args:?}");
+    }
+    assert!(
+        !run(&["convention", "--subagent", "--compact"])
+            .status
+            .success()
+    );
+}

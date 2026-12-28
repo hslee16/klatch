@@ -101,7 +101,8 @@ impl<S: Store> Gateway<S> {
     /// gateway, the admin acts or the launcher reads the level.
     pub(super) fn with_evidence(&self, members: &mut [MemberInfo]) -> Result<()> {
         for m in members {
-            m.evidence = self.evidence_of(&m.name)?;
+            let ended = m.status.as_deref() == Some(crate::domain::SESSION_END_STATUS);
+            m.evidence = self.evidence_of(&m.name)?.unless_ended(ended);
         }
         Ok(())
     }

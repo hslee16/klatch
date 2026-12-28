@@ -382,6 +382,9 @@ enum Cmd {
         /// small model that pays the text on every start, #3050): five commands and four rules, no ask classes
         #[arg(long)]
         compact: bool,
+        /// The brief for a subagent, which is also what no flag prints; the note on stderr is for the parent
+        #[arg(long, conflicts_with_all = ["compact", "team"])]
+        subagent: bool,
         /// Only the team block for a room that has a shared goal, as a session start adds it (a harness extension asks
         /// for it after it saw a goal on the board)
         #[arg(long, conflicts_with = "compact")]
@@ -804,6 +807,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             name,
             room,
             compact,
+            subagent: _,
             team,
             no_goal,
         } => run_convention(name.as_deref(), room.as_deref(), compact, team, no_goal),
@@ -868,6 +872,10 @@ fn run_convention(
         klatch::domain::subagent_brief(&bin, name, room)
     };
     print!("{text}");
+    if !compact && !team {
+        // stderr, so the reminder is not part of what the parent pastes (#3055)
+        eprintln!("{}", klatch::domain::PART_BRIEF_REMINDER);
+    }
     Ok(())
 }
 
