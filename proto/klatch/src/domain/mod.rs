@@ -160,8 +160,8 @@ pub use questions::{
 pub use quiet::{BROADCAST, BROADCAST_KIND, is_mail};
 pub use seat::{
     ClaimMode, KIND_PERSISTENT, POLICY_CREDENTIAL, POLICY_SAME_USER, RULE_CREDENTIAL, RULE_HELD,
-    RULE_SUPERSEDED, SEAT_LEASE_SECS, SeatClaim, SeatOutcome, SeatRecord, SeatShown, holder_alive,
-    seat_phrase, settle, valid_session_id,
+    RULE_SUPERSEDED, SEAT_LEASE_SECS, SEAT_NUMBERS, SeatClaim, SeatOutcome, SeatRecord, SeatShown,
+    holder_alive, numbered_name, numbered_of, seat_phrase, settle, valid_session_id,
 };
 pub use seat_dynamic::{
     KIND_DYNAMIC, MAX_DYNAMIC_PER_PARENT, RULE_CAP, RULE_EXISTS, RULE_NOT_PARENT, RULE_NOT_SPAWNED,

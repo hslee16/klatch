@@ -73,6 +73,23 @@ pub struct FsRegistry {
 }
 
 impl FsRegistry {
+    /// Whether every record of `session` is of an interactive Claude Code session in a terminal (#3453): `claude -p`,
+    /// the SDKs and the desktop app record another entrypoint. No record says no.
+    pub fn interactive_cli(&self, session: &str) -> bool {
+        let terminal = |pid: u32| {
+            std::fs::read_to_string(self.dir.join(format!("{pid}.json")))
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .is_some_and(|v| v["kind"] == "interactive" && v["entrypoint"] == "cli")
+        };
+        let records = self.records().0;
+        let mut own = records
+            .iter()
+            .filter(|r| r.session_id == session)
+            .peekable();
+        own.peek().is_some() && own.all(|r| terminal(r.pid))
+    }
+
     /// `records`, with the records of the pids in `alive` (the pids of a readable process table, `None` when there is
     /// none) read before the others, whatever their age: a forged record for a pid that does not run cannot push a
     /// record of a running process out of the bound (#1692).

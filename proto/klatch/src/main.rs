@@ -103,6 +103,7 @@ impl WhoFlags {
 /// What the command says about its caller's standard input (see `klatch::member::Call`).
 fn call_of(cmd: &Cmd) -> Call {
     Call {
+        channel: false,
         hook: matches!(
             cmd,
             Cmd::Agents(AgentsCmd::Hook { owed: false, .. }) | Cmd::Wait(WaitCmd::Wake { .. })

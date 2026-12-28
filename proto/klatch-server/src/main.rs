@@ -199,6 +199,14 @@ fn check_channel() -> ! {
     }
 }
 
+/// The channel server's calls: it settles the numbered seat of its session as the session's hooks do (#3453).
+fn channel_call() -> Call {
+    Call {
+        channel: true,
+        ..Call::default()
+    }
+}
+
 fn run_channel(args: &[&str]) -> Result<()> {
     if args == ["--check"] {
         check_channel();
@@ -212,7 +220,7 @@ fn run_channel(args: &[&str]) -> Result<()> {
             webhook::PATH
         );
     }
-    let Some(member) = open_member(&Who::default(), Call::default())? else {
+    let Some(member) = open_member(&Who::default(), channel_call())? else {
         bail!("no member to act as");
     };
     let name = member.principal().member.clone();
@@ -232,7 +240,7 @@ fn run_channel(args: &[&str]) -> Result<()> {
         let watcher_name = name.clone();
         scope.spawn(move || {
             let result = (|| -> Result<()> {
-                let Some(m) = open_member(&Who::default(), Call::default())? else {
+                let Some(m) = open_member(&Who::default(), channel_call())? else {
                     bail!("no member to act as");
                 };
                 if m.principal().member != watcher_name {

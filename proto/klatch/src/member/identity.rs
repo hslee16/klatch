@@ -182,13 +182,6 @@ fn name_session(
     Ok(member)
 }
 
-/// Whether a hook's input is the start of a session: the one hook that may say a typed name became a seat.
-fn starts_session(input: Option<&serde_json::Value>) -> bool {
-    input
-        .and_then(|v| v.get("hook_event_name")?.as_str())
-        .is_some_and(|e| e == "SessionStart")
-}
-
 /// The session id in a hook's input, when it is text.
 fn session_id_of(v: &serde_json::Value) -> Option<String> {
     v.get("session_id")?.as_str().map(String::from)
@@ -468,7 +461,23 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     }
     let session_dir = session_dir_of(session.as_ref(), codex.as_ref());
     let codex_session = codex.as_ref().map(|c| c.id.clone());
-    let typed = declared.clone();
+    // a typed name is a persistent seat, and interactive sessions that share it are numbered (#2771, #3453)
+    let declared = match declared {
+        Some(name) => {
+            let typed = super::numbered::Typed {
+                name,
+                from_env: who.as_member.is_none(),
+                stdin_session: stdin_session.as_deref(),
+                stdin: input.value.as_ref(),
+            };
+            match super::numbered::settle(store, call, typed)? {
+                Some(name) => Some(name),
+                // a late end of a displaced session acts as nobody
+                None => return Ok(None),
+            }
+        }
+        None => None,
+    };
     let probe = Probe {
         declared,
         found,
@@ -490,14 +499,6 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
     if let Some(n) = notice {
         eprintln!("klatch: {n}");
     }
-    if seat_ends_session(
-        store,
-        call,
-        (typed.as_deref(), stdin_session.as_deref()),
-        &input,
-    )? {
-        return Ok(None);
-    }
     let evidence = settle_name(evidence, store)?;
     let principal = unshadowed_principal(resolve_principal(&LocalIdentity, &evidence)?, store)?;
     // a parent that ends releases the dynamic seats it left unreleased (#2771); the end of a session never fails
@@ -514,36 +515,6 @@ pub(crate) fn identify(who: &Who, call: Call, store: &SqliteStore) -> Result<Opt
         claude_code,
         codex_session,
     }))
-}
-
-/// A typed name is a persistent seat from its next start (#2771): this session holds it, or is refused and told.
-/// True when the hook only ends the session and acts as nobody.
-fn seat_ends_session(
-    store: &SqliteStore,
-    call: Call,
-    (typed, stdin_session): (Option<&str>, Option<&str>),
-    input: &HookInput,
-) -> Result<bool> {
-    let (true, Some(name), Some(sid)) = (call.hook, typed, stdin_session) else {
-        return Ok(false);
-    };
-    if !crate::domain::valid_name(name) || super::seat::opted_out() {
-        return Ok(false);
-    }
-    let at = now();
-    if !call.session_end {
-        super::seat::keep_running_holder(store, name, sid, at, &|holder| {
-            super::seat::holder_running(holder, at)
-        })?;
-    }
-    let step = super::seat::at_hook_as(
-        store,
-        name,
-        sid,
-        (call.session_end, starts_session(input.value.as_ref())),
-        (super::seat::asked_dynamic(), at),
-    )?;
-    Ok(step == super::seat::SeatStep::EndOnly)
 }
 
 /// A typed name that a credentialed member holds is renamed, and the caller is told (#2854): the new name has none of
