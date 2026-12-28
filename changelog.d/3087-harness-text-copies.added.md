@@ -1,0 +1,1 @@
+- SECURITY.md now says what a coding harness does with text klatch gives it: it goes to the model provider and is saved in plaintext in the harness's session file, so sealed rooms do not suit such a harness, and an extension runs with your rights and environment. `klatch init --harness pi|omp` prints one line saying so (#3087).

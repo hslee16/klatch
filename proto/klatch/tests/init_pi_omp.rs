@@ -103,6 +103,14 @@ fn the_user_scope_installs_the_extension_for_each_harness() {
             text.contains("not verified"),
             "stays unverified until run live: {text}"
         );
+        let copies: Vec<&str> = text
+            .lines()
+            .filter(|l| l.contains("model provider"))
+            .collect();
+        assert_eq!(copies.len(), 1, "where the text goes (#3087): {text}");
+        for part in ["plaintext", "session file", "sealed rooms", "SECURITY.md"] {
+            assert!(copies[0].contains(part), "{part}: {text}");
+        }
         assert!(
             text.contains("KLATCH_ENFORCE=1"),
             "how to turn enforcement on: {text}"

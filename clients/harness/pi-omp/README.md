@@ -48,6 +48,10 @@ copy (`UNINSTALL.md`). Claim enforcement is in the extension and off by default 
 
 **Activity events (#3080)**, off unless asked for: with `klatch init --harness pi|omp --machine-status`, or `KLATCH_MACHINE_STATUS=1`, the extension notes each prompt, tool result and end of a run with `klatch hook --record-only` (counts and timestamps only; no argument, output or prompt is sent, nothing is printed, no mail is read). `klatch stats --me` then shows time in turns, between turns and tool calls, and the status follows activity. The calls run in the background, so a tool call does not wait for klatch. `--no-machine-status` turns it off. Not yet run in a live session.
 
+**Where the text goes (#3087).** What the extension adds to a session is sent to the model provider and saved in plaintext in
+the harness's own session file, and the digest is not displayed. Do not use it with sealed rooms. The extension itself runs
+in process with your rights and environment. See `SECURITY.md`, "What a coding harness does with text klatch gives it".
+
 When klatch cannot be run, the extension prints one `klatch:` line to standard error and goes on without it.
 
 Tests: `experiments/coordbench/tests/test_pi_omp_extension.py` (a fake `klatch` script and the fake model server of #3075; the
