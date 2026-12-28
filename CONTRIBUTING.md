@@ -325,10 +325,11 @@ tests, and a deleted test can be the only thing that catches a change. Follow th
 3. In the pull request, give each removed test its class and the reason: group 1, clearly tautological; group 2, the
    owner decided it in a linked comment; group 3, never removed. A test tied to an incident (an issue number in its name,
    comment or temporary directory name) is group 3 unless the incident is gone.
-4. For a test of code in the module groups of `proto/scripts/mutants`, mutation comparison is evidence: run the module's
-   mutants with the test and without it and compare the missed lists (cargo-mutants records only the first failing test,
-   so one run cannot show that a test catches nothing). Changing the pinned value or code by hand and seeing another test
-   fail is the cheaper check for a single assertion. Whether the full comparison is required is not decided (#3111).
+4. For a test of code in the module groups of `proto/scripts/mutants`, a mutation comparison is **required** before the
+   removal (owner decision, #3111): run the module's mutants with the test and without it, compare the missed lists, and
+   give the result in the pull request (cargo-mutants records only the first failing test, so one run cannot show that a
+   test catches nothing, and changing one value by hand does not replace the comparison). For other tests, the reading
+   and the name search of step 2 are the evidence.
 5. After: the gate is green, and the pull request states the tests removed, the tests remaining and the wall time of the
    affected test binaries before and after.
 
