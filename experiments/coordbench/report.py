@@ -25,6 +25,7 @@ import json
 import os
 import sys
 
+import canaryshare
 import fixhash
 import metricver
 import msglabel
@@ -376,6 +377,8 @@ def analyse(records, primary=None, seed=DEFAULT_SEED, resamples=DEFAULT_RESAMPLE
     out = {"records": len(records), "invalid_runs": sum(1 for r in records if not r.get("valid", True)),
            "primary_metric": primary, "bootstrap_seed": seed, "bootstrap_resamples": resamples, "scenarios": {},
            "conditions": conditions(records)}
+    if canaryshare.share(records):
+        out["canaries"] = canaryshare.share(records)
     primary_tests = []
     total = 0
     for sc in sorted(by):
@@ -721,6 +724,7 @@ def render_markdown(a, cmp_=None, baseline_dir=None, source=None, comparison_onl
     if not comparison_only:
         L += _conditions_lines(a)
         L += fixhash.mixed_version_lines(a)
+        L += canaryshare.lines(a.get("canaries"))
     if cmp_ is not None:
         L += _comparison_lines(cmp_, baseline_dir)
     if comparison_only:
