@@ -31,6 +31,7 @@ mod tool_input;
 mod user_decision;
 mod wait;
 mod wait_part;
+mod wake_addressed;
 mod wake_inbox;
 mod work;
 

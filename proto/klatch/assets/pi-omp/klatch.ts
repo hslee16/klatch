@@ -37,6 +37,9 @@ const MAIL_CALL_BYTES = 4000;
 const MAIL_SESSION_BYTES = 48000;
 const MAIL_TYPE = "klatch-mail";
 const CLAIMS_TYPE = "klatch-claims";
+const WAKE_TYPE = "klatch-wake";
+// The most turns mail may start without a prompt from a person (#3078); after that it waits for the next prompt.
+const MAX_WAKES = 3;
 // Run detached at shutdown: `hook --event SessionEnd` frees every claim of the member, marks it done in each room and ends its
 // credential, and `--checkpoint` writes the final checkpoint. omp gives a shutdown handler 2 seconds, so the handler only
 // starts this and returns; if the process is cut off, the claim lease is the backstop.
@@ -153,6 +156,51 @@ export default function klatch(pi: any): void {
     }
   };
 
+  // Waking an idle session (#3078): while nothing runs, `klatch wake --addressed` watches for mail addressed to this member
+  // (a DM, a mention, an ask to it) and exits 2 with a pointer without content; that starts a turn. klatch marks what it
+  // pointed at, so the same message never wakes twice, and at most MAX_WAKES turns start without a prompt from a person.
+  // Only with a UI: a one-shot run or a subagent has no idle session to wake.
+  let watcher: any;
+  let wakes = 0;
+  const unwatch = (): void => {
+    const child = watcher;
+    watcher = undefined;
+    try {
+      if (child) child.kill();
+    } catch {}
+  };
+  const watch = (ctx: any): void => {
+    unwatch();
+    if (!ctx || !ctx.hasUI || wakes >= MAX_WAKES) return;
+    try {
+      const child = spawn(bin, ["wake", "--addressed"], { stdio: ["ignore", "ignore", "pipe"], env: process.env });
+      watcher = child;
+      let said = "";
+      child.stderr.on("data", (d: any) => {
+        if (said.length < MAIL_CALL_BYTES) said += String(d);
+      });
+      child.on("error", () => {});
+      child.once("close", (code: number | null) => {
+        if (watcher !== child) return;
+        watcher = undefined;
+        // an older klatch refuses the flag with exit 2 as well, so only its pointer counts
+        const at = said.indexOf("[klatch]");
+        if (code !== 2 || at < 0) return;
+        wakes += 1;
+        try {
+          const content = cut(said.slice(at).trim(), MAIL_CALL_BYTES);
+          pi.sendMessage({ customType: WAKE_TYPE, content, display: true }, { triggerTurn: true, deliverAs: "followUp" });
+        } catch {}
+      });
+      // the watcher never holds the harness open; it ends by itself when the harness is gone
+      child.unref();
+      child.stderr.unref?.();
+    } catch {}
+  };
+  pi.on("input", async (event: any) => {
+    if (event && event.source === "interactive") wakes = 0;
+  });
+
   pi.on("session_start", async (event: any, ctx: any) => {
     try {
       run(bin, ["join", room]);
@@ -163,6 +211,7 @@ export default function klatch(pi: any): void {
       else convention += teamBlock();
       const fresh = !event || event.reason === undefined || event.reason === "startup" || event.reason === "new";
       if (task && fresh && !hasPast(ctx)) run(bin, ["post", room, "working: " + task]);
+      watch(ctx);
     } catch (e: any) {
       warn(e && e.code ? String(e.code) : "klatch failed");
     }
@@ -172,6 +221,7 @@ export default function klatch(pi: any): void {
   pi.on("before_agent_start", async (event: any) => {
     const result: any = {};
     inTurn = true;
+    unwatch();
     record("UserPromptSubmit");
     try {
       if (convention) {
@@ -231,6 +281,7 @@ export default function klatch(pi: any): void {
   pi.on("session_shutdown", async (event: any) => {
     try {
       const reason = event && event.reason;
+      unwatch();
       if (reason !== undefined && reason !== "quit") return;
       const child = spawn(bin, SESSION_END_ARGS, { detached: true, stdio: ["pipe", "ignore", "ignore"], env: process.env });
       child.stdin.on("error", () => {});
@@ -294,6 +345,7 @@ export default function klatch(pi: any): void {
     inTurn = false;
     record("Stop");
     showOwed(ctx);
+    watch(ctx);
     await records;
   });
 

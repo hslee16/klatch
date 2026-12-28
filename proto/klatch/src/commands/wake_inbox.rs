@@ -15,9 +15,20 @@ use std::os::unix::net::UnixStream;
 const SOCKET_VAR: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
 const TOKEN_VAR: &str = "CLAUDE_CODE_MESSAGING_TOKEN";
 
-/// `klatch wake`: the asyncRewake watcher, or with `--inbox` this one. Watches until the session is gone (`timeout` 0) or for
-/// `timeout` seconds.
-pub(super) fn run(t: &dyn Transport, (me, timeout): (&str, u64), inbox: bool) -> Result<()> {
+/// `klatch wake`: the asyncRewake watcher, with `--addressed` the one of `wake_addressed`, or with `--inbox` this one.
+/// Watches until the session is gone (`timeout` 0) or for `timeout` seconds.
+pub(super) fn run(t: &dyn Transport, me: &str, wake: WaitCmd) -> Result<()> {
+    let WaitCmd::Wake {
+        timeout,
+        inbox,
+        addressed,
+    } = wake
+    else {
+        bail!("not a wake command");
+    };
+    if addressed {
+        return super::wake_addressed::run(t, (me, timeout));
+    }
     if !inbox {
         return super::wait::wake(t, (me, timeout));
     }
