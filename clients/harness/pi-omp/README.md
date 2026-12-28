@@ -22,7 +22,8 @@ Part 1 (#3077) does two things, part 2 (#3078) adds a third and part 3 (#3079) a
 - **Idle wake (#3078).** With a UI, while the session is idle it runs `klatch wake --addressed`, which ends only for mail
   addressed to this member (a DM, a mention, an ask routed to it) and starts a turn with a pointer that carries no message
   text. One wake covers the unread batch and the same message never wakes twice; at most 3 wakes in a row without a prompt
-  you typed, after which mail waits for your next prompt. Installing the extension is the opt-in.
+  you typed, after which mail waits for your next prompt. Installing the extension is the opt-in. A wake after a long idle
+  may read the whole context again, uncached (`INTEGRATION.md`, "What a wake costs").
   Without a UI (a one-shot `-p` run, a subagent) nothing is woken (`proto/scripts/team resume` relaunches with the digest as
   the prompt). It needs a `klatch` with `wake --addressed`. Tested against a fake harness, not yet seen in a live session.
 - **Pre-finish print (#3059, #3078).** When a run ends, with a UI, it asks `klatch hook --owed --event Stop` and shows you

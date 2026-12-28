@@ -7,7 +7,7 @@
 //! socket, and keeps watching; it moves no read cursor except the wake cursor, so the same mail never wakes twice. It ends
 //! when it is no longer the member's newest watcher or when the process that started it (the session) is gone.
 
-use super::wait::{WAKE_POLL, first_unread_room, wake_lock, wake_pointer};
+use super::wait::{WAKE_POLL, unread_rooms, wake_lock, wake_pointer};
 use super::*;
 use std::io::Write as _;
 use std::os::unix::net::UnixStream;
@@ -50,15 +50,28 @@ pub(super) fn run(t: &dyn Transport, me: &str, wake: WaitCmd) -> Result<()> {
         },
         step: &mut || {
             let _ = t.retry_due();
-            first_unread_room(t)?
-                .map(|(room, unread, newest)| wake_pointer(t, me, (&room, unread, newest)))
-                .transpose()
+            pointers(t, me)
         },
         post: &mut |pointer| post(&socket, token.as_deref(), pointer),
         say: &mut |line| eprintln!("{line}"),
         sleep: &mut std::thread::sleep,
     });
     Ok(())
+}
+
+/// One text for every room with unread mail, a line each, so mail waiting in several rooms is one wake (#3399): each wake
+/// is a model turn, and after a long idle it may read the whole context again. A room whose pointer fails after another
+/// was made is left for the next look, because the ones already made are marked and would be lost.
+fn pointers(t: &dyn Transport, me: &str) -> Result<Option<String>> {
+    let mut lines: Vec<String> = Vec::new();
+    for (room, unread, newest) in unread_rooms(t)? {
+        match wake_pointer(t, me, (&room, unread, newest)) {
+            Ok(line) => lines.push(line),
+            Err(e) if lines.is_empty() => return Err(e),
+            Err(_) => break,
+        }
+    }
+    Ok((!lines.is_empty()).then(|| lines.join("\n")))
 }
 
 /// The longest wait between two tries while the transport keeps failing.

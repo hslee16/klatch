@@ -480,7 +480,7 @@ pub(super) fn wake(t: &dyn Transport, (me, timeout): (&str, u64)) -> Result<()> 
         // the watcher is the one process that is awake while every session is idle, so it also runs the retry ladder of
         // internal delivery tracking (#2769); a failure there never stops a watcher
         let _ = t.retry_due();
-        if let Some((room, unread, newest)) = first_unread_room(t)? {
+        if let Some((room, unread, newest)) = unread_rooms(t)?.next() {
             // The count and newest seq make the text differ each time: Claude Code drops a repeat (#550).
             // Remember what it pointed at, so the same messages never wake the session again (a watcher
             // started again after every turn would otherwise loop on a message nobody read). They stay
@@ -516,17 +516,16 @@ pub(super) fn wake_pointer(
     Ok(pointer)
 }
 
-/// The first of the member's rooms with unread messages, with its unread count and newest seq.
-pub(super) fn first_unread_room(t: &dyn Transport) -> Result<Option<(String, usize, i64)>> {
-    for room in t.rooms()? {
+/// The member's rooms with unread messages, each with its unread count and newest seq.
+pub(super) fn unread_rooms(
+    t: &dyn Transport,
+) -> Result<impl Iterator<Item = (String, usize, i64)> + '_> {
+    Ok(t.rooms()?.into_iter().filter_map(move |room| {
         let (unread, newest) = summary_or_trace(&room, t.wake_summary(&room), &mut |line| {
             eprintln!("{line}");
         });
-        if unread > 0 {
-            return Ok(Some((room, unread, newest)));
-        }
-    }
-    Ok(None)
+        (unread > 0).then_some((room, unread, newest))
+    }))
 }
 
 /// A room whose summary failed counts as nothing unread, but says so (#2849): a swallowed error looked exactly like

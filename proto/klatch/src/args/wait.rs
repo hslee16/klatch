@@ -31,7 +31,8 @@ pub(crate) enum WaitCmd {
         json: bool,
     },
     /// Watch for unread messages and, when one arrives, exit 2 with a one-line pointer (no content): the command
-    /// of an `asyncRewake` hook. Quiet at its timeout. Moves no read cursor; refreshes presence.
+    /// of an `asyncRewake` hook. Quiet at its timeout. Moves no read cursor; refreshes presence. Each wake costs a model
+    /// turn, and after a long idle that turn may read the whole context again, uncached (#3399)
     #[command(display_order = 11)]
     Wake {
         /// Seconds to watch (default 3500, at most 3600; with `--inbox` or `--addressed` the default is no limit, 0)
